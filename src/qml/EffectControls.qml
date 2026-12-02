@@ -127,7 +127,18 @@ Item {
             section(qsTr("Vignette"), ["vignetteAmount", "vignetteMidpoint", "vignetteFeather"])
             return rows.filter(r => r.kind === "heading" || (r.param !== undefined ? !!r.param : r.params.every(x => !!x)))
         }
-        for (const p of fx.params) {
+        const list = fx.params
+        for (let i = 0; i < list.length; ++i) {
+            const p = list[i]
+            // A point on the picture ("Center X", "Center Y") shows as one
+            // row with two numbers, as Premiere does.
+            const next = list[i + 1]
+            if (next && p.label.endsWith(" X") && next.label.endsWith(" Y")
+                    && p.label.slice(0, -2) === next.label.slice(0, -2) && p.choices.length === 0 && next.choices.length === 0) {
+                rows.push({ kind: "pair", label: p.label.slice(0, -2), params: [p, next], offset: [0, 0] })
+                ++i
+                continue
+            }
             if (p.choices.length > 0)
                 rows.push({ kind: "choice", param: p, label: p.label })
             else if (!p.animatable && p.min === 0 && p.max === 1)

@@ -697,6 +697,15 @@ Item {
                         }
                     }
                 }
+                // Points of the clip's effects (Corner Pin, Ramp, Lens Flare...).
+                EffectPoints {
+                    id: effectPoints
+                    objectName: monitor.isSource ? "" : "effectPoints"
+                    anchors.fill: parent
+                    clipId: overlay.clipId
+                    bounds: overlay.bounds
+                    position: program.position
+                }
             }
         }
 
