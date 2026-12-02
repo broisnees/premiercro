@@ -1,0 +1,16 @@
+[
+ { "run": "workspace.audio" },
+ { "wait": 300 },
+ { "eval": "timeline.selectIds([timeline.clipAt(timeline.tracks.find(t => !t.video).index, 10)])" },
+ { "wait": 200 },
+ { "check": "Ui.frameOf('sound') === 'C' && soundPanel.ids.length === 1", "note": "Essential Sound docks in the Audio workspace and sees the clip" },
+ { "eval": "soundPanel.setType('dialogue')" },
+ { "wait": 200 },
+ { "check": "soundPanel.type === 'dialogue'", "note": "tagging as Dialogue" },
+ { "eval": "soundPanel.toggle('denoise', true, { amount: 40 })" },
+ { "check": "soundPanel.has('denoise')", "note": "Reduce Noise adds DeNoise to the clip" },
+ { "wait": 500 },
+ { "shot": "/tmp/claude-1000/-home-nees--t3-projects-premiercro/ca72ab31-7850-4bb7-8142-6400af9b29a8/scratchpad/sound.png" },
+ { "run": "workspace.editing" },
+ { "wait": 300 }
+]
