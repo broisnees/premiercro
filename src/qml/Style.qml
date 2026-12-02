@@ -7,6 +7,11 @@ import QtQuick
 QtObject {
     readonly property real lift: (typeof prefs !== "undefined" ? prefs.appearanceBrightness : 0) * 0.035
     function gray(v) { const x = Math.max(0, Math.min(1, v + lift)); return Qt.rgba(x, x, x, 1) }
+    // Appearance > Contrast: lines, field borders and dim text pushed away
+    // from the panels (high) or toward them (low).
+    readonly property real contrast: typeof prefs === "undefined" ? 0 : prefs.appearanceContrast === "high" ? 1 : prefs.appearanceContrast === "low" ? -1 : 0
+    function edge(v) { return gray(v + contrast * 0.09) }
+    function ink(v) { const x = Math.max(0, Math.min(1, v + contrast * (v > 0.8 ? 0.06 : 0.14))); return Qt.rgba(x, x, x, 1) }
 
     readonly property color window: gray(0.071)
     readonly property color panel: gray(0.137)
@@ -14,15 +19,15 @@ QtObject {
     readonly property color header: gray(0.118)
     readonly property color raised: gray(0.196)
     readonly property color field: gray(0.090)
-    readonly property color fieldBorder: gray(0.267)
-    readonly property color border: gray(0.035)
-    readonly property color line: gray(0.220)
+    readonly property color fieldBorder: edge(0.267)
+    readonly property color border: contrast > 0 ? gray(0.0) : gray(0.035)
+    readonly property color line: edge(0.220)
     readonly property color hover: gray(0.235)
     readonly property color pressed: gray(0.290)
     readonly property color menu: gray(0.165)
-    readonly property color text: "#ececec"
-    readonly property color textDim: "#a9a9a9"
-    readonly property color textFaint: "#6e6e6e"
+    readonly property color text: ink(0.925)
+    readonly property color textDim: ink(0.663)
+    readonly property color textFaint: ink(0.431)
     readonly property color accent: (typeof prefs !== "undefined" && prefs.appearanceHighlight === "accent") ? theme.accent : "#2d8ceb"
     readonly property color accentText: (typeof prefs !== "undefined" && prefs.appearanceHighlight === "accent") ? theme.accentForeground : "white"
     readonly property color selection: Qt.alpha(accent, 0.32)
@@ -51,7 +56,7 @@ QtObject {
     readonly property int radius: Math.min(3, theme.radius)
 
     // Premiere's label colors, in its order.
-    readonly property var labels: [
+    readonly property var builtInLabels: [
         { name: qsTr("Violet"), color: "#9b93f0" }, { name: qsTr("Iris"), color: "#7f95e8" },
         { name: qsTr("Caribbean"), color: "#3cc4b4" }, { name: qsTr("Lavender"), color: "#e08ac1" },
         { name: qsTr("Cerulean"), color: "#3ba3e6" }, { name: qsTr("Forest"), color: "#6cc08a" },
@@ -61,7 +66,23 @@ QtObject {
         { name: qsTr("Tan"), color: "#c8a47e" }, { name: qsTr("Green"), color: "#4fa649" },
         { name: qsTr("Brown"), color: "#9a6b47" }, { name: qsTr("Yellow"), color: "#e4d04a" }
     ]
+    // The sixteen as Preferences > Labels renames and recolors them.
+    readonly property var labels: {
+        const names = typeof prefs !== "undefined" ? prefs.labelNames || [] : []
+        const colors = typeof prefs !== "undefined" ? prefs.labelColors || [] : []
+        return builtInLabels.map((l, i) => ({ name: names[i] || l.name, color: colors[i] || l.color }))
+    }
     function labelColor(index, fallback) { return index >= 0 && index < labels.length ? labels[index].color : fallback }
+    // Label Defaults: the label an item of a kind shows until it gets its
+    // own ("bin", "sequence", "video", "audio", "movie", "still", "title",
+    // "adjustment"); -1 keeps the kind's color.
+    function defaultLabel(kind) {
+        if (typeof prefs === "undefined")
+            return -1
+        const key = "label" + kind.charAt(0).toUpperCase() + kind.slice(1)
+        return prefs[key] === undefined ? -1 : prefs[key]
+    }
+    function itemColor(label, kind, fallback) { return labelColor(label >= 0 ? label : defaultLabel(kind), fallback) }
 
     // 24-unit icons: f is filled, s is stroked (w wide).
     readonly property var icons: ({

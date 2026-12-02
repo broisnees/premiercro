@@ -137,6 +137,7 @@ WaveformItem::WaveformItem(QQuickItem *parent)
     : QQuickPaintedItem(parent)
 {
     setAntialiasing(false);
+    connect(this, &WaveformItem::changed, this, [this] { update(); });
     connect(WaveformStore::instance(), &WaveformStore::ready, this, [this](const QString &path) {
         if (path == m_path) {
             m_peaks = WaveformStore::instance()->peaks(path);
@@ -206,9 +207,11 @@ void WaveformItem::paint(QPainter *painter)
         float peak = 0;
         for (int i = qMax(0, from); i < qMin(to, int(m_peaks.size())); ++i)
             peak = qMax(peak, m_peaks[i]);
-        // Square root lifts quiet material so dialogue reads, as Premiere's
-        // logarithmic waveforms do.
-        const double level = std::sqrt(qMin(1.0, double(peak) * m_gain));
+        // Logarithmic: 48 dB up the height, as Premiere's scaling lifts quiet
+        // material so dialogue reads; linear shows the peaks as they are.
+        const double amplitude = qMin(1.0, double(peak) * m_gain);
+        const double level = m_logarithmic ? (amplitude <= 0 ? 0.0 : qBound(0.0, 1 + 20 * std::log10(amplitude) / 48, 1.0))
+                                           : amplitude;
         if (m_rectified) {
             // Premiere draws rectified waveforms rising from the bottom.
             const double top = h - level * (h - 1);

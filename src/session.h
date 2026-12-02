@@ -25,16 +25,30 @@ public:
     qint64 sourceOut() const;
 
     Q_INVOKABLE void loadSource(const QString &path);
+    // Preferences > Media > Timecode: count from the media's own start
+    // timecode (true) or from zero.
+    void setUseMediaTimecode(bool on) { m_useMediaTimecode = on; }
+    // The Source monitor's file grew: reload it where it was, playing on
+    // if it was playing (or, with `resume`, if it had stopped at the end).
+    void sourceGrew(const QString &path, bool resume);
     // Media Browser: show a file in the Source monitor before importing it.
     Q_INVOKABLE bool previewFile(const QString &path);
     Q_INVOKABLE void markSourceIn();
     Q_INVOKABLE void markSourceOut();
     Q_INVOKABLE void clearSourceMarks();
     Q_INVOKABLE bool editSource(bool overwrite);
+    // Three- and four-point editing: Insert or Overwrite follow the
+    // sequence In and Out as well as the source's. When both sides are
+    // fully marked and differ in length, `fit` picks the Fit Clip answer
+    // ("speed", "ignoreSourceIn", "ignoreSourceOut", "ignoreSequenceIn",
+    // "ignoreSequenceOut"); left empty, fitClipNeeded asks for one.
+    Q_INVOKABLE bool editSourceFit(bool overwrite, const QString &fit);
 
 signals:
     void sourceChanged();
     void sourceMarksChanged();
+    void sourceEdited(); // an Insert or Overwrite from the Source monitor landed
+    void fitClipNeeded(bool overwrite, qint64 sourceFrames, qint64 sequenceFrames);
     void message(const QString &text);
 
 private:
@@ -43,4 +57,5 @@ private:
     Player *m_program;
     Player *m_source;
     QString m_sourcePath;
+    bool m_useMediaTimecode = true;
 };

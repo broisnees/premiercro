@@ -4044,6 +4044,258 @@ private slots:
         QVERIFY(state.markers.isEmpty());
     }
 
+    void syncLockFollowsInsertsAndRipples()
+    {
+        TimelineState::editOptions() = {};
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> a = state.place(fakeMedia("a", 3), -1, -1, 0, 0, 3, false);
+        const QList<int> music = state.place(fakeMedia("m", 2, false, true), -1, -1, 120, 0, 4, false);
+        const QList<int> title = {state.placeTitle(150, 1, 30, "T")};
+        // Insert on V1/A1: V2 and A2 are sync-locked and move along.
+        state.place(fakeMedia("b", 1), -1, -1, 30, 0, 3, true);
+        QCOMPARE(state.find(music[0])->start, 150);
+        QCOMPARE(state.find(title[0])->start, 180);
+        state.setTrackFlag(4, "syncLock", false);
+        state.place(fakeMedia("c", 1), -1, -1, 0, 0, 3, true);
+        QCOMPARE(state.find(music[0])->start, 150); // A2 stays put with Sync Lock off
+        QCOMPARE(state.find(title[0])->start, 210);
+        QVERIFY(TimelineState::fromJson(state.toJson()).tracks[4].syncLock == false);
+
+        // Ripple trim of V1/A1's last clip: V2's title after it follows.
+        const int last = onTrack(state, 0, 100)->id;
+        QCOMPARE(onTrack(state, 0, 100)->start, 90);
+        QVERIFY(state.trim(last, false, -30, true));
+        QCOMPARE(state.find(last)->end(), 120);
+        QCOMPARE(state.find(title[0])->start, 180);
+        QCOMPARE(state.find(music[0])->start, 150);
+
+        // Ripple delete closes the span on empty sync-locked tracks only.
+        TimelineState s2 = TimelineState::makeDefault();
+        const QList<int> x = s2.place(fakeMedia("x", 2), -1, -1, 0, 0, 3, false);
+        const QList<int> y = s2.place(fakeMedia("y", 2), -1, -1, 60, 0, 3, false);
+        const int t2 = s2.placeTitle(150, 1, 10, "T2");
+        s2.markers.append(Marker{100, 0, {}, {}, 0, {}, {}, {}});
+        s2.markers.append(Marker{150, 0, {}, {}, 0, {}, {}, {}});
+        TimelineState::editOptions().rippleMarkers = true;
+        QVERIFY(s2.remove(x, true));
+        QCOMPARE(s2.find(y[0])->start, 0);
+        QCOMPARE(s2.find(t2)->start, 90);
+        QCOMPARE(s2.markers.size(), 2);
+        QCOMPARE(s2.markers[0].frame, 40);
+        TimelineState::editOptions() = {};
+    }
+
+    void rippleTrimAddsEditsOnSyncLockedTracks()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> a = state.place(fakeMedia("a", 4), -1, -1, 0, 0, 3, false);
+        const int bed = state.place(fakeMedia("m", 10, false, true), -1, -1, 0, 0, 4, false)[0];
+        state.place(fakeMedia("n", 1, false, true), -1, -1, 300, 0, 4, false);
+        // Without options the straddling music bed blocks a shortening: the
+        // clip after it can't move into it.
+        QVERIFY(!state.trim(a[0], false, -30, true));
+        TimelineState::editOptions().addEdits = true;
+        QVERIFY(state.trim(a[0], false, -30, true));
+        QCOMPARE(state.find(a[0])->duration, 90);
+        QCOMPARE(state.clipsOnTrack(4).size(), 3); // the bed was cut and closed up
+        QCOMPARE(state.find(bed)->end(), 90);
+        QCOMPARE(onTrack(state, 4, 280)->start, 270);
+        TimelineState::editOptions() = {};
+        TimelineState::editOptions().shiftOverlapping = true;
+        TimelineState s2 = TimelineState::makeDefault();
+        const QList<int> b = s2.place(fakeMedia("b", 4), 0, 3'000'000, 0, 0, 3, false);
+        const int t = s2.placeTitle(80, 1, 60, "T");
+        QVERIFY(s2.trim(b[0], false, 20, true));
+        QCOMPARE(s2.find(t)->start, 100); // it straddled the trim point and moved
+        TimelineState::editOptions() = {};
+    }
+
+    void throughEditsJoinAndTracksComeAndGo()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> a = state.place(fakeMedia("a", 4), -1, -1, 0, 0, 3, false);
+        const QList<int> pieces = state.split(a, 50);
+        QCOMPARE(pieces.size(), 2);
+        const Clip *right = onTrack(state, 0, 60);
+        QVERIFY(state.isThroughEdit(*state.find(a[0]), *right));
+        state.find(right->id)->in += 1; // a different frame: a real cut
+        QVERIFY(!state.isThroughEdit(*state.find(a[0]), *onTrack(state, 0, 60)));
+        state.find(onTrack(state, 0, 60)->id)->in -= 1;
+        QVERIFY(state.joinThroughEdits({a[0]}));
+        QCOMPARE(state.clips.size(), 2);
+        QCOMPARE(state.find(a[0])->duration, 120);
+        QCOMPARE(state.find(a[1])->duration, 120);
+
+        QVERIFY(state.addTracks(true, 2, 0)); // before V1
+        QCOMPARE(state.tracks.size(), 8);
+        QCOMPARE(state.find(a[0])->track, 2);
+        QCOMPARE(state.find(a[1])->track, 5);
+        QVERIFY(state.addTracks(false, 1, 1)); // after A1
+        QCOMPARE(state.find(a[1])->track, 5);
+        QCOMPARE(state.trackName(6), QString("A2"));
+        QVERIFY(state.deleteTracks({2}));
+        QCOMPARE(state.clips.size(), 1);
+        QCOMPARE(state.clips[0].link, 0);
+        QVERIFY(state.setWorkArea(10, 90));
+        QVERIFY(!state.setWorkArea(50, 20));
+        const TimelineState loaded = TimelineState::fromJson(state.toJson());
+        QCOMPARE(loaded.workIn, 10);
+        QCOMPARE(loaded.workOut, 90);
+        Clip &clip = state.clips[0];
+        clip.markers.append(Marker{12, 0, "m", {}, 3, {}, {}, {}});
+        QCOMPARE(TimelineState::fromJson(state.toJson()).clips[0].markers.value(0).color, 3);
+    }
+
+    void mediaCacheManagementAndLabelPresets()
+    {
+        QTemporaryDir dir;
+        Settings prefs(dir.path() + "/preferences.json");
+        prefs.set("mediaCacheLocation", dir.path() + "/cache");
+        QDir().mkpath(dir.path() + "/cache/waveforms");
+        QDir().mkpath(dir.path() + "/cache/proxies");
+        auto write = [&](const QString &name, int daysOld) {
+            QFile file(dir.path() + "/cache/" + name);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QByteArray(1000, 'x'));
+            file.flush();
+            file.setFileTime(QDateTime::currentDateTime().addDays(-daysOld), QFileDevice::FileModificationTime);
+        };
+        write("waveforms/old.pk", 40);
+        write("waveforms/new.pk", 1);
+        write("proxies/old.mp4", 400);
+        prefs.set("mediaCacheManage", "never");
+        QCOMPARE(prefs.pruneCache(), 0);
+        prefs.set("mediaCacheManage", "age");
+        prefs.set("mediaCacheMaxDays", 30);
+        QCOMPARE(prefs.pruneCache(), 1);
+        QVERIFY(QFile::exists(dir.path() + "/cache/waveforms/new.pk"));
+        QVERIFY(QFile::exists(dir.path() + "/cache/proxies/old.mp4"));
+        prefs.set("mediaCacheManage", "size");
+        QCOMPARE(prefs.pruneCache(), 0); // 2 KB is under the 20 GB default
+
+        prefs.set("labelNames", QStringList{"Iris", "Plum"});
+        prefs.set("labelBin", 4);
+        QVERIFY(prefs.saveLabelPreset("Mine/Two"));
+        QCOMPARE(prefs.labelPresets(), QStringList{"Mine-Two"});
+        prefs.resetKeys({"labelNames", "labelBin"});
+        QCOMPARE(prefs.get("labelBin").toInt(), -1);
+        QVERIFY(prefs.loadLabelPreset("Mine-Two"));
+        QCOMPARE(prefs.get("labelNames").toStringList().value(1), QString("Plum"));
+        QCOMPARE(prefs.get("labelBin").toInt(), 4);
+        QVERIFY(!prefs.loadLabelPreset(dir.path() + "/preferences.json"));
+    }
+
+    void continuousBezierAndDefaultTransitions()
+    {
+        // 0 → 10 → 10: Auto Bezier overshoots past 10 between the last two
+        // keys; Continuous Bezier stays flat there and smooth before.
+        Param param;
+        param.keys = {{0, 0, 5}, {10, 10, 5}, {20, 10, 5}};
+        QVERIFY(param.at(15) > 10.01);
+        for (Keyframe &key : param.keys)
+            key.interpolation = 6;
+        QCOMPARE(param.at(15), 10.0);
+        QVERIFY(param.at(5) > 0 && param.at(5) < 10);
+        QVERIFY(std::abs(param.at(9.9) - 10) < 0.1);
+
+        TimelineState state = TimelineState::makeDefault();
+        Clip a;
+        a.id = 1;
+        a.track = 0;
+        a.start = 0;
+        a.duration = 60;
+        a.video = true;
+        a.path = "a.mp4";
+        a.sourceUs = 10'000'000;
+        Clip b = a;
+        b.id = 2;
+        b.start = 60;
+        state.clips = {a, b};
+        TimelineState::EditOptions saved = TimelineState::editOptions();
+        TimelineState::editOptions().videoTransition = "wipe";
+        QVERIFY(state.setTransition(2, true, 20, ""));
+        QCOMPARE(state.find(2)->transInType, QString("wipe"));
+        QVERIFY(state.setTransition(2, true, 10, ""));
+        QCOMPARE(state.find(2)->transInType, QString("wipe")); // kept, not reset
+        TimelineState::editOptions().videoTransition = "nonsense";
+        QVERIFY(state.setTransition(1, false, 0, ""));
+        QVERIFY(state.setTransition(1, true, 10, ""));
+        QCOMPARE(state.find(1)->transInType, QString("dissolve"));
+        TimelineState::editOptions() = saved;
+        QVERIFY(Exporter::Settings::fromMap({{"usePreviews", true}}).usePreviews);
+
+        // The playhead field's shorthand.
+        Timeline timeline;
+        QCOMPARE(timeline.parseTimecode("1:2", -1), 32);          // omitted leading zeros
+        QCOMPARE(timeline.parseTimecode("10000", -1), 1800);      // omitted separators: 1:00:00
+        QCOMPARE(timeline.parseTimecode("00:00:00:45", -1), 45);  // overflowing frames
+        QCOMPARE(timeline.parseTimecode("90:00", -1), 2700);      // overflowing seconds
+        QCOMPARE(timeline.parseTimecode("+15", 100), 115);        // relative
+        QCOMPARE(timeline.parseTimecode("-100", 100), 70);
+        QCOMPARE(timeline.parseTimecode(".150", 7), 150);         // absolute frame
+        QCOMPARE(timeline.parseTimecode(".x", 7), 7);
+
+        // Media > Timecode: Use Media Source reads the file's own start.
+        if (!m_colors.isEmpty()) {
+            const QString stamped = m_media.filePath("stamped.mov");
+            QVERIFY(ffmpeg({"-f", "lavfi", "-i", "color=gray:s=64x48:r=25:d=1", "-c:v", "mpeg4", "-timecode", "01:00:10:05", stamped}));
+            const MediaInfo info = MediaInfo::probe(stamped);
+            QCOMPARE(info.startTimecode, QString("01:00:10:05"));
+            QVERIFY(MediaInfo::probe(m_colors).startTimecode.isEmpty());
+        }
+    }
+
+    void graphicsPreferences()
+    {
+        effects::GraphicsOptions &options = effects::graphicsOptions();
+        const effects::GraphicsOptions saved = options;
+        options.smartQuotes = true;
+        options.hindiDigits = true;
+        QCOMPARE(effects::shapeText("\"Hi\" it's 42"), QString::fromUtf8("“Hi” it’s ٤٢"));
+        options.smartQuotes = options.hindiDigits = false;
+        QCOMPARE(effects::shapeText("\"7\""), QString("\"7\""));
+        options.defaultFont = "DejaVu Sans";
+        QCOMPARE(effects::make("text").strings.value("font").toString(), QString("DejaVu Sans"));
+
+        // Per-line backgrounds leave the corner beside a short line empty.
+        Effect text = effects::make("text");
+        text.strings["text"] = "WWWWWWWW\nW";
+        text.params["bgOpacity"].value = 100;
+        auto corner = [&] {
+            const QImage image = Compositor::renderGraphic({text}, 0, 0.25, QSize(1920, 1080));
+            // Just inside the block's bottom-left corner.
+            const QRect box = [&] {
+                QRect r;
+                for (int y = 0; y < image.height(); ++y)
+                    for (int x = 0; x < image.width(); ++x)
+                        if (qAlpha(image.pixel(x, y)) > 200)
+                            r = r.united(QRect(x, y, 1, 1));
+                return r;
+            }();
+            return qAlpha(image.pixel(box.left() + 1, box.bottom() - 1));
+        };
+        options.backgroundPerLine = false;
+        QVERIFY(corner() > 200);
+        options.backgroundPerLine = true;
+        QCOMPARE(corner(), 0);
+        options = saved;
+
+        // Growing files: a longer file is probed again and reported.
+        if (!m_tone.isEmpty()) {
+            const QString growing = m_media.filePath("growing.wav");
+            QVERIFY(ffmpeg({"-f", "lavfi", "-i", "sine=f=500:d=1", growing}));
+            MediaPool pool;
+            QVERIFY(pool.addNow(growing));
+            QCOMPARE(pool.refreshGrowing(), 0); // the first pass only notes sizes
+            QSignalSpy grown(&pool, &MediaPool::grown);
+            QVERIFY(ffmpeg({"-y", "-f", "lavfi", "-i", "sine=f=500:d=3", growing}));
+            QCOMPARE(pool.refreshGrowing(), 1);
+            QCOMPARE(grown.size(), 1);
+            QVERIFY(pool.info(growing)->durationUs > 2'500'000);
+        }
+        QVERIFY(!Exporter::Settings::fromMap({}).usePreviews);
+    }
+
     void groupsAndCloseGap()
     {
         TimelineState state = TimelineState::makeDefault();

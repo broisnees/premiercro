@@ -124,6 +124,8 @@ ApplicationWindow {
             const name = keymap.importFrom(paths[0])
             toast.show(name !== "" ? qsTr("Imported keyboard shortcuts “%1”").arg(name) : qsTr("That file isn't a keyboard shortcuts preset."))
         }
+        else if (purpose === "labelPreset")
+            toast.show(prefs.loadLabelPreset(paths[0]) ? qsTr("Label colors imported.") : qsTr("That file isn't a label color preset."))
         else if (purpose === "keyboardExport")
             keymap.exportTo(paths[0]) ? toast.show(qsTr("Saved %1").arg(paths[0].split("/").pop())) : toast.show(qsTr("Couldn't save the keyboard shortcuts."))
         else if (purpose.startsWith("effectFile:")) {
@@ -403,7 +405,10 @@ ApplicationWindow {
             // File
             { id: "file.newProject", label: qsTr("New Project"), category: qsTr("File"), keys: ["Ctrl+Alt+N"], run: () => win.guardUnsaved(() => { project.newProject(); session.loadSource(""); win.showHome = false }) },
             { id: "file.newSequence", label: qsTr("New Sequence…"), category: qsTr("File"), keys: ["Ctrl+N"], run: () => sequenceDialog.openNew() },
-            { id: "file.open", label: qsTr("Open Project…"), category: qsTr("File"), keys: ["Ctrl+O"], run: () => win.guardUnsaved(() => win.openFiles("open", qsTr("Open Project"), false, qsTr("Premiercro project"), ["*.pcro"])) },
+            // General > When Opening a Project: the Open dialog, or Home first.
+            { id: "file.open", label: qsTr("Open Project…"), category: qsTr("File"), keys: ["Ctrl+O"],
+              run: () => win.guardUnsaved(() => { if (prefs.generalOpenProject === "home" && !win.showHome) win.showHome = true
+                                                  else win.openFiles("open", qsTr("Open Project"), false, qsTr("Premiercro project"), ["*.pcro"]) }) },
             { id: "file.closeProject", label: qsTr("Close Project"), category: qsTr("File"), keys: ["Ctrl+Shift+W"], run: () => win.guardUnsaved(() => { project.newProject(); session.loadSource(""); win.showHome = true }) },
             { id: "file.save", label: qsTr("Save"), category: qsTr("File"), keys: ["Ctrl+S"], run: () => win.saveProject(false) },
             { id: "file.saveAs", label: qsTr("Save As…"), category: qsTr("File"), keys: ["Ctrl+Shift+S"], run: () => win.saveProject(true) },
@@ -496,12 +501,43 @@ ApplicationWindow {
               run: () => timeline.setClipValue(timeline.selection, "enabled", !timeline.clip(timeline.selection[0]).enabled) },
             { id: "clip.group", label: qsTr("Group"), category: qsTr("Clip"), keys: ["Ctrl+G"], enabled: () => timeline.selection.length > 1, run: () => timeline.groupSelection(true) },
             { id: "clip.ungroup", label: qsTr("Ungroup"), category: qsTr("Clip"), keys: ["Ctrl+Shift+G"], enabled: () => timeline.selectionGrouped(), run: () => timeline.groupSelection(false) },
-            { id: "sequence.renderInOut", label: qsTr("Render In to Out"), category: qsTr("Sequence"), keys: ["Return"],
+            { id: "clip.multicamEnable", label: qsTr("Enable"), category: qsTr("Multi-Camera"), keys: [],
+              enabled: () => timeline.selection.some(id => timeline.isMulticamClip(id)),
+              run: () => { const ids = timeline.selection.filter(id => timeline.isMulticamClip(id))
+                           timeline.setMulticamEnabled(ids, !ids.every(id => timeline.multicamEnabled(id))) } },
+            { id: "clip.multicamFlatten", label: qsTr("Flatten"), category: qsTr("Multi-Camera"), keys: [],
+              enabled: () => timeline.selection.some(id => timeline.isMulticamClip(id)),
+              run: () => timeline.flattenMulticam(timeline.selection) },
+            // Timeline panel: rendering, the work area, tracks, headers and patching.
+            // Render commands cover the work area while its bar shows.
+            { id: "sequence.renderEffectsInOut", label: qsTr("Render Effects In to Out"), category: qsTr("Sequence"), keys: ["Return"],
               enabled: () => !previews.busy && timeline.duration > 0,
-              run: () => previews.render(timeline.inPoint >= 0 ? timeline.inPoint : 0, timeline.outPoint >= 0 ? timeline.outPoint : timeline.duration) },
+              run: () => { const r = timelinePanel.renderRange(); timelinePanel.render(r[0], r[1], 2) } },
+            { id: "sequence.renderSelection", label: qsTr("Render Selection"), category: qsTr("Sequence"), keys: [],
+              enabled: () => !previews.busy && timeline.selection.length > 0, run: () => timelinePanel.renderSelection() },
+            { id: "sequence.joinThroughEdits", label: qsTr("Join Through Edits"), category: qsTr("Sequence"), keys: [],
+              run: () => timeline.joinThroughEdits(timeline.selection) },
+            { id: "sequence.addTracks", label: qsTr("Add Tracks…"), category: qsTr("Sequence"), keys: [], run: () => timelinePanel.openAddTracks() },
+            { id: "sequence.deleteTracks", label: qsTr("Delete Tracks…"), category: qsTr("Sequence"), keys: [], run: () => timelinePanel.openDeleteTracks() },
+            { id: "sequence.deleteEmptyTracks", label: qsTr("Delete Empty Tracks"), category: qsTr("Sequence"), keys: [], run: () => timeline.deleteEmptyTracks() },
+            { id: "sequence.workAreaBar", label: qsTr("Work Area Bar"), category: qsTr("Sequence"), keys: [], run: () => prefs.set("timelineWorkArea", !prefs.timelineWorkArea) },
+            { id: "sequence.workIn", label: qsTr("Set Work Area Bar In Point"), category: qsTr("Sequence"), keys: ["Alt+["], run: () => timelinePanel.setWorkPoint(true) },
+            { id: "sequence.workOut", label: qsTr("Set Work Area Bar Out Point"), category: qsTr("Sequence"), keys: ["Alt+]"], run: () => timelinePanel.setWorkPoint(false) },
+            { id: "sequence.toggleVideoTargets", label: qsTr("Toggle All Video Tracks Targeting"), category: qsTr("Sequence"), keys: ["Ctrl+0"],
+              run: () => timeline.setTargeted(true, !timeline.videoTargeted) },
+            { id: "sequence.toggleAudioTargets", label: qsTr("Toggle All Audio Tracks Targeting"), category: qsTr("Sequence"), keys: ["Ctrl+9"],
+              run: () => timeline.setTargeted(false, !timeline.audioTargeted) },
+            { id: "sequence.toggleVideoPatch", label: qsTr("Toggle All Source Video"), category: qsTr("Sequence"), keys: ["Ctrl+Alt+0"], run: () => timeline.videoPatched = !timeline.videoPatched },
+            { id: "sequence.toggleAudioPatch", label: qsTr("Toggle All Source Audio"), category: qsTr("Sequence"), keys: ["Ctrl+Alt+9"], run: () => timeline.audioPatched = !timeline.audioPatched },
+            { id: "timeline.customizeVideoHeader", label: qsTr("Customize Video Header…"), category: qsTr("Timeline"), keys: [], run: () => timelinePanel.customizeHeader(true) },
+            { id: "timeline.customizeAudioHeader", label: qsTr("Customize Audio Header…"), category: qsTr("Timeline"), keys: [], run: () => timelinePanel.customizeHeader(false) },
+            { id: "markers.ripple", label: qsTr("Ripple Sequence Markers"), category: qsTr("Markers"), keys: [], run: () => prefs.set("markersRipple", !prefs.markersRipple) },
+            { id: "sequence.renderInOut", label: qsTr("Render In to Out"), category: qsTr("Sequence"), keys: [],
+              enabled: () => !previews.busy && timeline.duration > 0,
+              run: () => { const r = timelinePanel.renderRange(); timelinePanel.render(r[0], r[1], 1) } },
             { id: "sequence.cancelRender", label: qsTr("Stop Rendering"), category: qsTr("Sequence"), keys: [], enabled: () => previews.busy, run: () => previews.cancel() },
             { id: "sequence.deleteRenderInOut", label: qsTr("Delete Render Files In to Out"), category: qsTr("Sequence"), keys: [],
-              run: () => previews.deleteRange(timeline.inPoint >= 0 ? timeline.inPoint : 0, timeline.outPoint >= 0 ? timeline.outPoint : timeline.duration) },
+              run: () => { const r = timelinePanel.renderRange(); previews.deleteRange(r[0], r[1]) } },
             { id: "sequence.deleteRenderFiles", label: qsTr("Delete Render Files"), category: qsTr("Sequence"), keys: [], run: () => previews.deleteAll() },
             { id: "sequence.expandTracks", label: qsTr("Expand All Tracks"), category: qsTr("Sequence"), keys: ["Shift+="], run: () => timeline.setTrackHeights(2, Math.round(prefs.timelineTrackHeight * 2.4)) },
             { id: "sequence.minimizeTracks", label: qsTr("Minimize All Tracks"), category: qsTr("Sequence"), keys: ["Shift+-"], run: () => timeline.setTrackHeights(2, 0) },
@@ -536,6 +572,7 @@ ApplicationWindow {
                   const clip = timeline.clip(id)
                   session.loadSource(clip.path)
                   source.seek(clip.inPoint + (program.position - clip.start) * clip.speed)
+                  if (prefs.timelineMatchFrameIn) session.markSourceIn() // Timeline preference
                   Ui.activeMonitor = "source"
                   Ui.showSourceTab()
               } },
@@ -547,8 +584,8 @@ ApplicationWindow {
                   const head = Math.abs(program.position - clip.start) < Math.abs(program.position - (clip.start + clip.length))
                   timeline.trimClip(clip.clipId, head, head ? program.position - clip.start : program.position - clip.start - clip.length, false)
               } },
-            { id: "sequence.videoTransition", label: qsTr("Apply Video Transition"), category: qsTr("Sequence"), keys: ["Ctrl+D"], run: () => timeline.addTransition(program.position, true, false, "dissolve", prefs.timelineVideoTransitionFrames) },
-            { id: "sequence.audioTransition", label: qsTr("Apply Audio Transition"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+D"], run: () => timeline.addTransition(program.position, false, true, "crossfade", prefs.audioTransitionFrames) },
+            { id: "sequence.videoTransition", label: qsTr("Apply Video Transition"), category: qsTr("Sequence"), keys: ["Ctrl+D"], run: () => timeline.addTransition(program.position, true, false, prefs.transitionVideoDefault, prefs.timelineVideoTransitionFrames) },
+            { id: "sequence.audioTransition", label: qsTr("Apply Audio Transition"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+D"], run: () => timeline.addTransition(program.position, false, true, prefs.transitionAudioDefault, prefs.audioTransitionFrames) },
             { id: "sequence.defaultTransitions", label: qsTr("Apply Default Transitions to Selection"), category: qsTr("Sequence"), keys: ["Shift+D"], run: () => timeline.addTransition(program.position, true, true, "", prefs.timelineVideoTransitionFrames) },
             { id: "sequence.lift", label: qsTr("Lift"), category: qsTr("Sequence"), keys: [";"], run: () => timeline.liftInOut(false) },
             { id: "sequence.extract", label: qsTr("Extract"), category: qsTr("Sequence"), keys: ["'"], run: () => timeline.liftInOut(true) },
@@ -1005,6 +1042,17 @@ ApplicationWindow {
     Connections { target: mediaPool; function onMessage(text) { toast.show(text) } }
     Connections { target: timeline; function onMessage(text) { toast.show(text) } }
     Connections { target: project; function onMessage(text) { toast.show(text) } }
+    // General > Show Project Load Error dialog.
+    Connections {
+        target: project
+        function onLoadProblems(heading, details, offline) {
+            if (!prefs.generalLoadErrors)
+                return
+            const list = details.slice(0, 8).join("\n") + (details.length > 8 ? "\n" + qsTr("…and %n more", "", details.length - 8) : "")
+            confirm.ask(qsTr("Project Load Error"), heading + "\n\n" + list, offline ? qsTr("Link Media…") : qsTr("OK"),
+                        offline ? () => commands.run("file.linkMedia") : null)
+        }
+    }
     Connections { target: session; function onMessage(text) { toast.show(text) } }
     Connections { target: proxies; function onMessage(text) { toast.show(text) } }
     Connections { target: library; function onMessage(text) { toast.show(text) } }
@@ -1244,6 +1292,9 @@ ApplicationWindow {
             Cmd { command: "clip.createMulticam" }
             AppMenu {
                 title: qsTr("Multi-Camera")
+                Cmd { command: "clip.multicamEnable"; checkable: true; checked: timeline.selection.some(id => timeline.multicamEnabled(id)) }
+                Cmd { command: "clip.multicamFlatten" }
+                PMenuSeparator {}
                 Cmd { command: "multicam.view"; checkable: true; checked: Ui.multicamView }
                 PMenuSeparator {}
                 Cmd { command: "multicam.angle1" }
@@ -1304,7 +1355,9 @@ ApplicationWindow {
                 Cmd { command: "captions.toggle"; checkable: true; checked: timeline.showCaptions }
             }
             PMenuSeparator {}
+            Cmd { command: "sequence.renderEffectsInOut" }
             Cmd { command: "sequence.renderInOut" }
+            Cmd { command: "sequence.renderSelection" }
             Cmd { command: "sequence.cancelRender" }
             Cmd { command: "sequence.deleteRenderInOut" }
             Cmd { command: "sequence.deleteRenderFiles" }
@@ -1357,6 +1410,9 @@ ApplicationWindow {
             PMenuSeparator {}
             Cmd { command: "sequence.addVideoTrack" }
             Cmd { command: "sequence.addAudioTrack" }
+            Cmd { command: "sequence.addTracks" }
+            Cmd { command: "sequence.deleteTracks" }
+            Cmd { command: "sequence.deleteEmptyTracks" }
         }
         AppMenu {
             title: qsTr("&Markers")
@@ -1381,6 +1437,8 @@ ApplicationWindow {
             Cmd { command: "markers.edit" }
             Cmd { command: "markers.clear" }
             Cmd { command: "markers.clearAll" }
+            PMenuSeparator {}
+            Cmd { command: "markers.ripple"; checkable: true; checked: prefs.markersRipple }
         }
         AppMenu {
             title: qsTr("&Graphics and Titles")
@@ -1789,6 +1847,8 @@ ApplicationWindow {
     MixerTracksDialog { id: mixerTracksDialog; objectName: "mixerTracksDialog" }
     KeyboardDialog { id: keyboardDialog }
     ResetDialog { id: resetDialog }
+    property int resetAtLaunch: 0 // set by main.cpp: 1 Alt held, 2 Alt+Shift
+    onResetAtLaunchChanged: if (resetAtLaunch > 0) Qt.callLater(() => resetDialog.openAtLaunch(resetAtLaunch === 2))
     SequenceDialog { id: sequenceDialog }
     SpeedDialog { id: speedDialog }
     FrameHoldDialog { id: frameHoldDialog }

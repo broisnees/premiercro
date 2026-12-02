@@ -1441,7 +1441,39 @@ Effect make(const QString &type)
         for (const StringDef &s : def->strings)
             effect.strings.insert(s.key, s.defaultValue);
     }
+    // Preferences > Graphics > Default font for new text.
+    if (type == "text" && !graphicsOptions().defaultFont.isEmpty())
+        effect.strings.insert("font", graphicsOptions().defaultFont);
     return effect;
+}
+
+GraphicsOptions &graphicsOptions()
+{
+    static GraphicsOptions options;
+    return options;
+}
+
+QString shapeText(const QString &text)
+{
+    const GraphicsOptions &o = graphicsOptions();
+    if (!o.smartQuotes && !o.hindiDigits)
+        return text;
+    QString out;
+    out.reserve(text.size());
+    for (int i = 0; i < text.size(); ++i) {
+        const QChar c = text[i];
+        // A quote opens after a space, a line break or an opening bracket.
+        const bool opening = i == 0 || text[i - 1].isSpace() || QStringLiteral("([{").contains(text[i - 1]);
+        if (o.smartQuotes && c == '"')
+            out += opening ? QChar(0x201C) : QChar(0x201D);
+        else if (o.smartQuotes && c == '\'')
+            out += opening ? QChar(0x2018) : QChar(0x2019);
+        else if (o.hindiDigits && c >= '0' && c <= '9')
+            out += QChar(0x0660 + (c.unicode() - '0'));
+        else
+            out += c;
+    }
+    return out;
 }
 
 QVariantMap defForQml(const QString &type)

@@ -28,6 +28,12 @@ struct Track {
     bool muted = false;  // audio
     bool solo = false;   // audio
     bool locked = false;
+    // Sync Lock: insert, extract and ripple edits on other tracks shift this
+    // one too, so it stays in step with them.
+    bool syncLock = true;
+    // What the track's clips show as their keyframe line: "" their own
+    // (Opacity or Volume), "track" the track's volume automation, "none".
+    QString keyframes;
     double volume = 0;   // audio, dB
     double pan = 0;      // audio, -100 left to 100 right
     QString name;        // empty: "Video 1", "Audio 2"
@@ -121,7 +127,9 @@ struct Clip {
     QString soundType;          // Essential Sound: dialogue, music, sfx, ambience, or empty
     int channels = 0;           // 0 stereo, 1 left only, 2 right only, 3 mono mix, 4 swapped
     int interpolation = 0;      // Time Interpolation for speed changes: 0 frame sampling, 1 frame blending, 2 optical flow
-    int angle = 0;              // a nested multicam sequence: which camera shows
+    // A nested multicam sequence: which camera shows. Multi-Camera > Enable
+    // off stores -1 - angle, and the nest then shows all its tracks.
+    int angle = 0;
     // Frame Hold: the source time (frames) a video clip shows throughout,
     // or -1; with holdFilters its effects freeze on that frame too.
     double holdAt = -1;
@@ -135,6 +143,9 @@ struct Clip {
     int label = -1;       // label color; -1 picks by kind
     bool enabled = true;  // Premiere's Enable: off renders nothing
     QVector<Effect> effects;
+    // Clip markers: on the media, so `frame` counts source frames at the
+    // sequence rate (the same scale as `in`).
+    QVector<Marker> markers;
 
     qint64 transIn = 0;
     qint64 transOut = 0;
@@ -205,6 +216,10 @@ struct TimelineState {
     int addSrt(const QString &srt); // returns how many captions it read
     qint64 inPoint = -1;
     qint64 outPoint = -1;
+    // The work area bar: what render commands cover while it shows; -1
+    // follows the sequence's start or end.
+    qint64 workIn = -1;
+    qint64 workOut = -1;
     double masterVolume = 0; // dB
     int nextId = 1;
     int nextLink = 1;
@@ -223,6 +238,17 @@ struct TimelineState {
     qint64 framesFromTimecode(qint64 hours, qint64 minutes, qint64 seconds, qint64 frames) const;
 
     static TimelineState makeDefault(int videoTracks = 3, int audioTracks = 3);
+
+    // How ripple edits treat what isn't part of them, from Preferences and
+    // the Markers menu. Edits happen on the main thread, which sets these.
+    struct EditOptions {
+        bool rippleMarkers = false;    // sequence markers move with ripples and inserts
+        bool shiftOverlapping = false; // ripple trims shift clips that straddle the trim point
+        bool addEdits = false;         // ripple trims cut straddling clips to keep sync
+        QString videoTransition = "dissolve"; // Set Selected as Default Transition
+        QString audioTransition = "crossfade";
+    };
+    static EditOptions &editOptions();
 
     // Time
     double fps() const { return double(fpsNum) / fpsDen; }
@@ -261,7 +287,23 @@ struct TimelineState {
     void adoptFormat(const MediaInfo &info);
     void setFormat(int width, int height, int fpsNum, int fpsDen);
     void clearRange(int track, qint64 from, qint64 to, const QSet<int> &keep = {}, QHash<int, int> *links = nullptr);
-    void openGap(qint64 at, qint64 length);
+    // Splits and shifts the tracks at `at`: the `receivers` always, other
+    // tracks while their Sync Lock is on.
+    void openGap(qint64 at, qint64 length, const QSet<int> &receivers = {});
+    // Markers from `from` on move by `delta` (Ripple Sequence Markers);
+    // a removal (delta < 0) drops those in the removed span.
+    void rippleMarkers(qint64 from, qint64 delta);
+    // A cut whose two sides play on from each other: same media, speed
+    // and direction, source time continuing and no transition between.
+    bool isThroughEdit(const Clip &left, const Clip &right) const;
+    // Joins through edits at either end of `ids` (and their linked clips).
+    bool joinThroughEdits(const QList<int> &ids);
+    // Add Tracks: `count` tracks of a kind after the `after`-th track of
+    // that kind (0 before the first, past the last appends).
+    bool addTracks(bool video, int count, int after);
+    // Delete Tracks: these tracks and their clips; one of each kind stays.
+    bool deleteTracks(const QList<int> &list);
+    bool setWorkArea(qint64 in, qint64 out);
     QList<int> place(const MediaInfo &info, qint64 inUs, qint64 outUs, qint64 at, int videoTrack, int audioTrack,
                      bool insert, bool wantVideo = true, bool wantAudio = true, double stillSeconds = 5);
     int placeTitle(qint64 at, int track, qint64 length, const QString &text);

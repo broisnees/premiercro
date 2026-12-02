@@ -1,6 +1,8 @@
 #include "player.h"
 #include "audiofeed.h"
+
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QDir>
 
 #include <QAudioDevice>
@@ -296,8 +298,11 @@ void Player::play()
     if (m_playing && m_rate == 1)
         return;
     m_stopAt = -1;
-    if (m_position >= lastFrame())
+    if (m_position >= lastFrame()) {
+        if (!m_returnToStart)
+            return;
         m_position = 0;
+    }
     m_rate = 1;
     startPlayback();
 }
@@ -406,6 +411,8 @@ void Player::tick()
         } else {
             elapsed -= m_latency;
         }
+        // Playback > Audio Offset moves the picture against the sound.
+        elapsed -= m_audioOffset;
     }
     elapsed = qMax(0.0, elapsed);
     qint64 frame = m_playFrom + qint64(std::floor(elapsed * m_state.fps() * m_rate));
@@ -428,7 +435,8 @@ void Player::tick()
     if (frame != m_position) {
         m_position = frame;
         emit positionChanged();
-        requestRender();
+        if (m_backgroundVideo || QGuiApplication::applicationState() == Qt::ApplicationActive)
+            requestRender();
     }
 
     if (m_feed) {

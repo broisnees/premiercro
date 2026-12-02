@@ -44,6 +44,9 @@ class WaveformItem : public QQuickPaintedItem {
     Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY changed)
     Q_PROPERTY(double gain READ gain WRITE setGain NOTIFY changed)
     Q_PROPERTY(bool rectified MEMBER m_rectified NOTIFY changed)
+    // Logarithmic Waveform Scaling: decibels up the height, so quiet
+    // passages read; off draws the peaks linearly.
+    Q_PROPERTY(bool logarithmic MEMBER m_logarithmic NOTIFY changed)
 
 public:
     explicit WaveformItem(QQuickItem *parent = nullptr);
@@ -70,5 +73,6 @@ private:
     QColor m_color{"#9fe2b0"};
     double m_gain = 1;
     bool m_rectified = true;
+    bool m_logarithmic = true;
     QVector<float> m_peaks;
 };

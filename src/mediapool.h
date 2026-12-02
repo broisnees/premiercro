@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QPointF>
 #include <QSet>
+#include <QTimer>
 
 // The Project panel's bin: every imported file with its probed details and
 // the In and Out marks set on it in the Source monitor. Probing runs on the
@@ -118,6 +119,11 @@ public:
     void setOrganization(const QJsonObject &json);
     // Rewrites keys after files move (Link Media, Project Manager).
     static QJsonObject remapOrganization(const QJsonObject &json, const QHash<QString, QString> &paths);
+    // Growing files (Preferences > Media): files still being written are
+    // probed again every `seconds` while their size changes. refreshGrowing
+    // does one pass and returns how many grew.
+    void setGrowingRefresh(bool on, int seconds);
+    Q_INVOKABLE int refreshGrowing();
 
 signals:
     void countChanged();
@@ -127,6 +133,7 @@ signals:
     void message(const QString &text);
     void organizationChanged();
     void revisionChanged();
+    void grown(const QString &path, qint64 durationUs);
 
 private:
     struct Item {
@@ -165,4 +172,6 @@ private:
     QSet<QString> m_inFlight;
     int m_pending = 0;
     double m_stillSeconds = 5;
+    QTimer *m_growTimer = nullptr;
+    QHash<QString, qint64> m_seenSize; // file sizes at the last growing-files pass
 };

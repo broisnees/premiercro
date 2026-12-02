@@ -9,6 +9,7 @@ Item {
     property real iconSize: 14
     property color tint: Style.textDim
     property bool flat: true
+    property int clickModifiers: 0 // the keys held for the last click, for Shift-click
     signal clicked()
     signal rightClicked()
 
@@ -49,7 +50,10 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onClicked: (event) => event.button === Qt.RightButton ? button.rightClicked() : button.clicked()
+        onClicked: (event) => {
+            button.clickModifiers = event.modifiers
+            event.button === Qt.RightButton ? button.rightClicked() : button.clicked()
+        }
     }
     PTip {
         visible: mouse.containsMouse && button.tip !== "" && (typeof prefs === "undefined" || prefs.generalTooltips)

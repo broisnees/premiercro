@@ -144,7 +144,10 @@ int main(int argc, char *argv[])
         RenderOptions options;
         options.hardwareDecode = prefs.get("graphicsHardwareDecode").toBool();
         options.fitToFrame = prefs.get("mediaScaling").toString() != "none";
-        options.maxDecoders = qBound(2, prefs.get("memoryMaxDecoders").toInt(), 64);
+        // Memory > Optimize rendering for Memory: fewer open decoders and
+        // less read-ahead than the numbers below ask for.
+        const bool lean = prefs.get("memoryOptimize").toString() == "memory";
+        options.maxDecoders = qBound(2, prefs.get("memoryMaxDecoders").toInt(), lean ? 4 : 64);
         options.useProxies = program.useProxies();
         RenderOptions programOptions = options;
         programOptions.usePreviews = true;
@@ -165,7 +168,7 @@ int main(int argc, char *argv[])
         voiceOver.setMonitorInput(!prefs.get("audioMuteInputRecording").toBool());
         timeline.setAutomationThinning(prefs.get("audioThinLinear").toBool(),
                                        prefs.get("audioThinInterval").toBool() ? prefs.get("audioThinIntervalMs").toInt() : 0);
-        program.setPrefetch(prefs.get("memoryPrefetchFrames").toInt());
+        program.setPrefetch(lean ? qMin(2, prefs.get("memoryPrefetchFrames").toInt()) : prefs.get("memoryPrefetchFrames").toInt());
         program.setScrubAudio(prefs.get("audioScrub").toBool());
         source.setScrubAudio(prefs.get("audioScrub").toBool());
         project.setAutosaveInterval(prefs.get("autosaveRecoverySeconds").toInt());
@@ -180,11 +183,71 @@ int main(int argc, char *argv[])
     applyPrefs();
     QObject::connect(&prefs, &Settings::changed, &app, applyPrefs);
     QObject::connect(&session, &Session::sourceChanged, &app, applyAudio);
+    // How ripple edits treat sync-locked tracks and markers (Trim
+    // preferences, Markers > Ripple Sequence Markers).
+    auto applyEditPrefs = [&] {
+        TimelineState::EditOptions &edits = TimelineState::editOptions();
+        edits.rippleMarkers = prefs.get("markersRipple").toBool();
+        edits.shiftOverlapping = prefs.get("trimShiftOverlapping").toBool();
+        edits.addEdits = prefs.get("trimAddEdits").toBool();
+        edits.videoTransition = prefs.get("transitionVideoDefault").toString();
+        edits.audioTransition = prefs.get("transitionAudioDefault").toString();
+        EditPrefs timelinePrefs;
+        timelinePrefs.restoreOpen = prefs.get("timelineRestoreSequences").toBool();
+        timelinePrefs.mismatchWarning = prefs.get("timelineMismatchWarning").toBool();
+        timelinePrefs.autoTracks = prefs.get("timelineAutoTracks").toBool();
+        timelinePrefs.stereoAsMono = prefs.get("timelineStereoMedia").toString() == "mono";
+        timeline.setEditPrefs(timelinePrefs);
+        program.setReturnToStart(prefs.get("timelineReturnToStart").toBool());
+        for (Player *player : {&program, &source}) {
+            player->setAudioOffset(prefs.get("playbackAudioOffsetMs").toInt());
+            player->setBackgroundVideo(prefs.get("playbackBackgroundVideo").toBool());
+        }
+        project.setAutosaveProject(prefs.get("autosaveSaveProject").toBool());
+        session.setUseMediaTimecode(prefs.get("mediaTimecode").toString() == "source");
+        pool.setGrowingRefresh(prefs.get("mediaGrowingRefresh").toBool(), prefs.get("mediaGrowingSeconds").toInt());
+        effects::GraphicsOptions graphics;
+        auto join = [&](const char *key) { const QString v = prefs.get(key).toString(); return v == "miter" ? 0 : v == "bevel" ? 2 : 1; };
+        auto cap = [&](const char *key) { const QString v = prefs.get(key).toString(); return v == "butt" ? 0 : v == "square" ? 2 : 1; };
+        graphics.ligatures = prefs.get("graphicsLigatures").toBool();
+        graphics.hindiDigits = prefs.get("graphicsHindiDigits").toBool();
+        graphics.smartQuotes = prefs.get("graphicsSmartQuotes").toBool();
+        graphics.rightToLeft = prefs.get("graphicsDirection").toString() == "rtl";
+        graphics.textJoin = join("graphicsTextJoin");
+        graphics.miterLimit = qBound(1.0, prefs.get("graphicsMiterLimit").toDouble(), 100.0);
+        graphics.textCap = cap("graphicsTextCap");
+        graphics.backgroundPerLine = prefs.get("graphicsBackgroundFill").toString() == "perLine";
+        graphics.shapeJoin = join("graphicsShapeJoin");
+        graphics.shapeCap = cap("graphicsShapeCap");
+        graphics.defaultFont = prefs.get("graphicsDefaultFont").toString();
+        graphics.missingFont = prefs.get("graphicsMissingFont").toString();
+        graphics.emojiFont = prefs.get("graphicsEmojiFont").toString();
+        graphics.captionFont = prefs.get("graphicsCaptionFont").toString();
+        effects::graphicsOptions() = graphics;
+    };
+    applyEditPrefs();
+    QObject::connect(&prefs, &Settings::changed, &app, applyEditPrefs);
+    // Media Cache management runs at start, when its settings change and
+    // every hour after.
+    auto pruneCache = [&] { prefs.pruneCache(); };
+    QTimer::singleShot(5000, &app, pruneCache);
+    QTimer cacheTimer;
+    cacheTimer.setInterval(3'600'000);
+    QObject::connect(&cacheTimer, &QTimer::timeout, &app, pruneCache);
+    cacheTimer.start();
+    QObject::connect(&prefs, &Settings::changed, &app, [&](const QString &key) {
+        if (key.startsWith("mediaCache"))
+            pruneCache();
+    });
     QObject::connect(&program, &Player::optionsChanged, &app, [&] {
         if (program.renderOptions().useProxies != program.useProxies())
             applyPrefs();
     });
     QObject::connect(&project, &Project::opened, &prefs, &Settings::addRecent);
+    QObject::connect(&pool, &MediaPool::grown, &app, [&](const QString &path, qint64 durationUs) {
+        timeline.updateSourceLength(path, durationUs);
+        session.sourceGrew(path, prefs.get("mediaGrowingResume").toBool());
+    });
     QObject::connect(&pool, &MediaPool::imported, &proxies, [&](const QStringList &paths) {
         if (prefs.get("mediaCreateProxies").toBool())
             proxies.create(paths);
@@ -253,16 +316,26 @@ int main(int argc, char *argv[])
 
     // premiercro [open] FILE...: a project opens, media imports.
     QVariantList files;
+    // Holding Alt (Alt+Shift for the cache too) while Premiercro starts, or
+    // --reset, opens Reset Options before anything else.
+    const Qt::KeyboardModifiers held = QGuiApplication::queryKeyboardModifiers();
+    int reset = held & Qt::AltModifier ? (held & Qt::ShiftModifier ? 2 : 1) : 0;
     for (int i = 1; i < argc; ++i) {
         const QString arg = QString::fromLocal8Bit(argv[i]);
         if (arg == "open" && i == 1)
             continue;
+        if (arg == "--reset") {
+            reset = qMax(reset, 1);
+            continue;
+        }
         files.append(QFileInfo(arg).absoluteFilePath());
     }
     if (!files.isEmpty()) {
         engine.rootObjects().first()->setProperty("startedWithFile", true);
         project.openOrImport(files);
     }
+    if (reset)
+        engine.rootObjects().first()->setProperty("resetAtLaunch", reset);
 
     // PREMIERCRO_SCRIPT=steps.json replays input for interaction checks.
     if (const QString script = qEnvironmentVariable("PREMIERCRO_SCRIPT"); !script.isEmpty()) {

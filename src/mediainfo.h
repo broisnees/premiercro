@@ -19,6 +19,9 @@ struct MediaInfo {
     int fpsNum = 30;
     int fpsDen = 1;
     QString videoCodec;
+    // The start timecode the camera or recorder wrote ("01:00:00:00"),
+    // or empty; Preferences > Media decides whether monitors count from it.
+    QString startTimecode;
 
     bool hasAudio = false;
     int sampleRate = 0;

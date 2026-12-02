@@ -1060,7 +1060,7 @@ Item {
                         width: keyMouse.containsMouse || keyMouse.pressed ? 11 : 10
                         height: width
                         rotation: keyItem.modelData.interpolation === 1 ? 0 : 45
-                        radius: keyItem.modelData.interpolation === 2 || keyItem.modelData.interpolation === 5 ? width / 2 : 0
+                        radius: keyItem.modelData.interpolation === 2 || keyItem.modelData.interpolation >= 5 ? width / 2 : 0
                         antialiasing: true
                         color: keyItem.picked ? Style.accent : keyMouse.containsMouse ? "white" : keyItem.current ? "#9cc8f5" : "#cfcfcf"
                         border.color: keyItem.picked ? "white" : "#141414"

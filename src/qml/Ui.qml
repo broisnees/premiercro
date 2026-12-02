@@ -112,6 +112,11 @@ QtObject {
     property string referenceFrame: ""  // its image, saved from the program
     property real referenceAt: -1
     property string trimKind: "roll"
+    // The frame a timeline edge trim lands on, shown alone in the Program
+    // Monitor when Composite Preview During Trim is off.
+    property string trimFrame: ""
+    // A cut or copied transition: { video, type, frames }.
+    property var transitionClipboard: null
     function trimNudge(delta) {
         const point = timeline.editPointAt(program.position)
         if (!point.frame && point.frame !== 0)

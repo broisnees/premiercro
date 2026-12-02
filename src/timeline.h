@@ -22,6 +22,14 @@ struct SequenceEntry {
 // apply one TimelineState operation and push before and after onto a single
 // undo stack, so undo can also reach back into other sequences. Rows are
 // diffed by clip id, so delegates survive edits.
+// Timeline preferences the edits follow, set from Preferences.
+struct EditPrefs {
+    bool restoreOpen = true;    // reopen every sequence tab a project had
+    bool mismatchWarning = true; // ask about a first clip unlike the sequence
+    bool autoTracks = true;     // add the partner track an edit needs
+    bool stereoAsMono = false;  // Default Audio Tracks: stereo media as two mono clips
+};
+
 class Timeline : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(double fps READ fps NOTIFY formatChanged)
@@ -38,6 +46,9 @@ class Timeline : public QAbstractListModel {
     Q_PROPERTY(double masterVolume READ masterVolume NOTIFY changed)
     Q_PROPERTY(QVariantList selection READ selection NOTIFY selectionChanged)
     Q_PROPERTY(int videoTarget READ videoTarget NOTIFY targetsChanged)
+    // Ctrl+0 / Ctrl+9 untarget (or retarget) every video / audio track.
+    Q_PROPERTY(bool videoTargeted READ videoTargeted NOTIFY targetsChanged)
+    Q_PROPERTY(bool audioTargeted READ audioTargeted NOTIFY targetsChanged)
     Q_PROPERTY(int audioTarget READ audioTarget NOTIFY targetsChanged)
     Q_PROPERTY(bool linkedSelection READ linkedSelection WRITE setLinkedSelection NOTIFY selectionChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged)
@@ -56,7 +67,8 @@ public:
         IdRole = Qt::UserRole + 1, NameRole, PathRole, KindRole, TrackRole, RowRole, StartRole, DurationRole, InRole,
         VideoRole, LinkRole, SelectedRole, SourceUsRole, InUsRole, PrevRole, NextRole, TransInRole, TransOutRole,
         TransInTypeRole, TransOutTypeRole, SpeedRole, ReverseRole, LabelRole, EnabledRole, EffectCountRole,
-        VolumeRole, KeyframedRole, SequenceIdRole, BandRole
+        VolumeRole, KeyframedRole, SequenceIdRole, BandRole, ThroughRole, SyncOffsetRole, DuplicatesRole,
+        ClipMarkersRole, SourceNameRole
     };
 
     explicit Timeline(MediaPool *pool = nullptr, QObject *parent = nullptr);
@@ -102,6 +114,11 @@ public:
     double masterVolume() const { return m_state.masterVolume; }
     QVariantList selection() const;
     int videoTarget() const { return m_videoTarget; }
+    bool videoTargeted() const { return m_videoTargeted; }
+    bool audioTargeted() const { return m_audioTargeted; }
+    Q_INVOKABLE void setTargeted(bool video, bool on);
+    // The targeted track of a kind, or -1 while that kind is untargeted.
+    int targetOf(bool video) const;
     int audioTarget() const { return m_audioTarget; }
     bool linkedSelection() const { return m_linkedSelection; }
     void setLinkedSelection(bool on);
@@ -151,11 +168,15 @@ public:
     Q_INVOKABLE qint64 reverseMatchFrame(const QString &path, qint64 sourceFrame) const;
     // Points clips at media that moved: {old path: new path}, in every sequence.
     bool remapMedia(const QHash<QString, QString> &moves, bool undoable);
+    // A growing file got longer: its clips may now trim out further.
+    void updateSourceLength(const QString &path, qint64 durationUs);
     Q_INVOKABLE QVariantMap sequenceInfo(int id) const;
 
     // Editing
+    // fitLength > 0 is Fit to Fill: the marked source plays at whatever
+    // speed fills that many frames.
     Q_INVOKABLE QVariantList placeMedia(const QString &path, qint64 frame, int track = -1, bool insert = false,
-                                        qint64 inUs = -1, qint64 outUs = -1);
+                                        qint64 inUs = -1, qint64 outUs = -1, qint64 fitLength = 0);
     Q_INVOKABLE int addTitle(qint64 frame, const QString &text, qint64 frames = -1);
     Q_INVOKABLE QVariantList addSynthetic(const QString &kind, qint64 frame, qint64 frames);
     Q_INVOKABLE bool slideClip(int id, qint64 delta);
@@ -239,6 +260,14 @@ public:
     // Cut to `angle` at `frame`: splits the multicam clip there (unless at
     // its start) and switches the part from `frame` on.
     Q_INVOKABLE bool switchAngle(int id, qint64 frame, int angle);
+    // Clip > Multi-Camera > Enable: off, a multicam nest shows every camera
+    // composited like any nest; on again, the angle it had.
+    Q_INVOKABLE bool setMulticamEnabled(const QVariantList &ids, bool on);
+    Q_INVOKABLE bool multicamEnabled(int id) const;
+    Q_INVOKABLE bool isMulticamClip(int id) const;
+    // Flatten: each multicam clip becomes the clips of its showing camera
+    // (and the sound it plays), so the edit no longer needs the source.
+    Q_INVOKABLE int flattenMulticam(const QVariantList &ids);
     Q_INVOKABLE int multicamClipAt(qint64 frame) const; // on the video target, else the topmost
     // Submix tracks: buses addressed as 1000 + index in the calls above.
     Q_PROPERTY(QVariantList submixes READ submixes NOTIFY tracksChanged)
@@ -250,6 +279,43 @@ public:
     Q_INVOKABLE void setTrackHeights(int kind, int height); // kind: 0 video, 1 audio, 2 all
     Q_INVOKABLE bool setMasterVolume(double db);
     Q_INVOKABLE bool addTrack(bool video);
+    // Add Tracks dialog: counts, and after which track of the kind (0
+    // before the first, a large number after the last).
+    Q_INVOKABLE bool addTracks(int videoCount, int videoAfter, int audioCount, int audioAfter, int submixCount);
+    // Delete Tracks: these tracks with their clips (one of each kind stays).
+    Q_INVOKABLE bool deleteTracks(const QVariantList &tracks);
+    Q_INVOKABLE bool deleteEmptyTracks();
+    // The track header's keyframe button: "" clip keyframes, "track", "none".
+    // A way of looking, like track heights: saved but not undone.
+    Q_INVOKABLE void setTrackKeyframes(int track, const QString &mode);
+    // Shift-click on a header button: every track of the kind at once.
+    Q_INVOKABLE bool setSyncLockAll(bool video, bool on);
+    Q_INVOKABLE bool setFlagAll(bool video, const QString &flag, bool on);
+    // Through edits: join those touching `ids` (every one when empty).
+    Q_INVOKABLE bool joinThroughEdits(const QVariantList &ids);
+    Q_INVOKABLE int throughEditCount(const QVariantList &ids) const;
+    // Work area bar; -1 follows the sequence's start or end.
+    Q_PROPERTY(qint64 workIn READ workIn NOTIFY changed)
+    Q_PROPERTY(qint64 workOut READ workOut NOTIFY changed)
+    qint64 workIn() const { return m_state.workIn; }
+    qint64 workOut() const { return m_state.workOut; }
+    Q_INVOKABLE bool setWorkArea(qint64 in, qint64 out);
+    // Clip markers, kept on the clip in source frames; `frame` is a sequence frame.
+    Q_INVOKABLE bool addClipMarker(int id, qint64 frame);
+    Q_INVOKABLE bool removeClipMarker(int id, qint64 sourceFrame);
+    // Track keyframes in the timeline: the volume ("volume") or pan ("pan")
+    // automation points of a track, [{frame, value}], and taking one away.
+    Q_INVOKABLE QVariantList trackAutomationKeys(int track, const QString &key) const;
+    Q_INVOKABLE bool removeTrackAutomationKey(int track, const QString &key, double frame);
+    Q_INVOKABLE bool moveTrackAutomationKey(int track, const QString &key, double fromFrame, double toFrame, double value);
+    // Source patching on or off per kind (Ctrl+Alt+0 / Ctrl+Alt+9, Alt-click
+    // the patch): Insert and Overwrite leave an unpatched kind out.
+    Q_PROPERTY(bool videoPatched READ videoPatched WRITE setVideoPatched NOTIFY targetsChanged)
+    Q_PROPERTY(bool audioPatched READ audioPatched WRITE setAudioPatched NOTIFY targetsChanged)
+    bool videoPatched() const { return m_videoPatched; }
+    bool audioPatched() const { return m_audioPatched; }
+    void setVideoPatched(bool on) { if (on != m_videoPatched) { m_videoPatched = on; emit targetsChanged(); } }
+    void setAudioPatched(bool on) { if (on != m_audioPatched) { m_audioPatched = on; emit targetsChanged(); } }
     Q_INVOKABLE bool removeTrack(int track);
     Q_INVOKABLE bool toggleMarker(qint64 frame);
     Q_INVOKABLE bool addMarker(qint64 frame);
@@ -454,7 +520,12 @@ public:
     // for the monitor's motion path.
     Q_INVOKABLE QVariantMap motionPath(int id) const;
 
+    void setEditPrefs(const EditPrefs &prefs) { m_prefs = prefs; }
+
 signals:
+    // The first clip in an empty sequence differs from its settings (and
+    // Preferences asks to be told): QML offers to change the sequence.
+    void clipMismatch(const QString &name, int width, int height, int fpsNum, int fpsDen);
     void changed();
     void stateChanged();
     void formatChanged();
@@ -491,8 +562,13 @@ private:
     QSet<int> m_selection;
     QVector<Clip> m_clipboard;
     int m_videoTarget = 0;
+    bool m_videoTargeted = true;
+    bool m_audioTargeted = true;
     int m_audioTarget = 0;
     bool m_linkedSelection = true;
     bool m_thinLinear = true;
     int m_thinIntervalMs = 0;
+    bool m_videoPatched = true;
+    EditPrefs m_prefs;
+    bool m_audioPatched = true;
 };

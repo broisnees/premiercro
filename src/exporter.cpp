@@ -1605,7 +1605,10 @@ bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const 
     // Each pass renders the frames again; the first pass only analyzes.
     RenderOptions renderOptions = options;
     renderOptions.useProxies = settings.useProxies;
-    renderOptions.usePreviews = settings.usePreviews;
+    // Use Previews: rendered previews stand in for their stretch, but only
+    // at the sequence's own size and rate, where they match pixel for pixel.
+    renderOptions.usePreviews = settings.usePreviews && settings.fpsNum <= 0
+                                && (settings.width <= 0 || (settings.width == root->width && settings.height == root->height));
     const QImage overlayImage = settings.effects && !settings.imageOverlay.isEmpty() ? QImage(settings.imageOverlay) : QImage();
     const qint64 startFrame = parseTimecode(settings.startTimecode, outputRate);
     const QString overlayName = settings.nameOverlay;

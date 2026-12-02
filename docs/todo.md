@@ -577,17 +577,17 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Decrease Video Tracks Height (Ctrl+-)
 - [x] Increase Audio Tracks Height (Alt+=)
 - [x] Decrease Audio Tracks Height (Alt+-)
-- [ ] Set Work Area Bar In Point (Alt+[)
-- [ ] Set Work Area Bar Out Point (Alt+])
+- [x] Set Work Area Bar In Point (Alt+[)
+- [x] Set Work Area Bar Out Point (Alt+])
 - [x] Show Next Screen (Page Down)
 - [x] Show Previous Screen (Page Up)
 - [x] Zoom to sequence (toggle) (\ (doc says Roman and Russian keyboards))
 - [x] Click: Toggle selected state (patching), Toggle selected state (targeting)
 - [ ] Ctrl+Drag: Toggle on/off while dragging, based on first track (patching), Same (targeting)
-- [ ] Drag: Swap tracks (patching), n/a (targeting)
+- [~] Drag: Swap tracks (patching), n/a (targeting)
 - [ ] Shift+Drag: Move whole set of tracks up or down (patching), n/a (targeting)
 - [~] Shift+Scroll: Change all video or all audio track heights (patching), Same (targeting)
-- [ ] Alt+Click: Toggle "Gap" (patching), n/a (targeting)
+- [x] Alt+Click: Toggle "Gap" (patching), n/a (targeting)
 - [~] Alt+Scroll: Change height of single track (patching), Same (targeting)
 - [ ] Ctrl+Alt+Drag: Toggle "Gap" (patching), n/a (targeting)
 
@@ -778,14 +778,14 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Playhead position timecode field**
 
-- [~] typed entry supports omitted leading zeros
-- [~] omitted separators
-- [~] overflow values
-- [~] +N / -N relative
-- [~] .N absolute frame number
+- [x] typed entry supports omitted leading zeros
+- [x] omitted separators
+- [x] overflow values
+- [x] +N / -N relative
+- [x] .N absolute frame number
 - [~] Buttons, left to right: Insert and overwrite sequences as nests or individual clips, Snap in Timeline (S), Linked Selection, Add Marker, Timeline Display Settings (wrench), Caption track options
 - [x] Time ruler
-- [ ] work area bar (optional)
+- [x] work area bar (optional)
 - [x] playhead (blue)
 - [x] zoom scroll bar
 - [x] vertical scroll bar
@@ -799,7 +799,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Toggle Track Lock
 - [x] Toggle Track Output (eye)
 - [x] Track name (editable when expanded)
-- [ ] Customize Video Header options: Track Keyframes, Go to Previous/Next Keyframe, Add-Remove Keyframe, Track Name, Toggle Track Output, Sync Lock, Track Lock. A proxy toggle button may also exist (unsure)
+- [x] Customize Video Header options: Track Keyframes, Go to Previous/Next Keyframe, Add-Remove Keyframe, Track Name, Toggle Track Output, Sync Lock, Track Lock. A proxy toggle button may also exist (unsure)
 - [x] Source patch
 - [x] target toggle
 - [x] Sync Lock
@@ -807,32 +807,32 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Mute (M)
 - [x] Solo (S)
 - [x] Voice-over record (microphone)
-- [~] Track meter
-- [ ] volume knob
-- [ ] pan knob in expanded header
+- [x] Track meter
+- [x] volume knob
+- [x] pan knob in expanded header
 
 **Customize Audio Header options**
 
-- [ ] Track Meter
-- [ ] Track Volume
-- [ ] Left/Right Balance
-- [ ] Track Keyframes
+- [x] Track Meter
+- [x] Track Volume
+- [x] Left/Right Balance
+- [x] Track Keyframes
 - [x] Mute
 - [x] Solo
 - [x] Voice-over Record
 - [x] Track Name
-- [ ] Keyframe navigation
+- [x] Keyframe navigation
 - [~] Mix / Master track at the bottom with its own keyframes and volume
 
 **Track header context menu**
 
 - [x] Rename
 - [x] Add Track
-- [ ] Add Tracks
+- [x] Add Tracks
 - [x] Delete Track
-- [ ] Delete Tracks
-- [ ] Delete Empty Tracks
-- [ ] Customize
+- [x] Delete Tracks
+- [x] Delete Empty Tracks
+- [x] Customize
 - [~] Add Audio Submix Track
 
 **Track resizing**
@@ -840,12 +840,12 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] drag between tracks
 - [x] header width draggable (about 2x minimum max)
 - [x] Shift+wheel all tracks
-- [~] Alt+wheel single track
+- [x] Alt+wheel single track
 - [x] Ctrl/Alt +/- keyboard
 
 **Add Tracks dialog**
 
-- [ ] number of video tracks and placement (Before first, After last, etc.), number of audio tracks with placement and track type (Standard, 5.1, Adaptive, Mono), number of audio submix tracks with type
+- [~] number of video tracks and placement (Before first, After last, etc.), number of audio tracks with placement and track type (Standard, 5.1, Adaptive, Mono), number of audio submix tracks with type
 
 #### 4.3 Targeting, patching, locking
 
@@ -860,42 +860,42 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Sync Lock**
 
-- [~] tracks with it on shift during insert
+- [x] tracks with it on shift during insert
 - [x] ripple delete
-- [ ] ripple trim even when not part of the edit
+- [x] ripple trim even when not part of the edit
 - [x] Track Lock: no edits possible; hatched display
 - [x] Track Output / Mute: excluded from previews and export
-- [ ] Keyboard: Ctrl+0 / Ctrl+9 toggle all video / audio targets; Ctrl+Alt+0 / Ctrl+Alt+9 toggle all source video / audio
+- [x] Keyboard: Ctrl+0 / Ctrl+9 toggle all video / audio targets; Ctrl+Alt+0 / Ctrl+Alt+9 toggle all source video / audio
 
 #### 4.4 Linked selection, snapping, groups
 
 - [~] Linked Selection toggle: when on, clicking a linked A/V clip selects both; Alt-click overrides temporarily. Link/Unlink Ctrl+L
-- [ ] Out-of-sync indicators (red frame offset badges) when unlinked A/V drift; can be hidden via Timeline preference
+- [x] Out-of-sync indicators (red frame offset badges) when unlinked A/V drift; can be hidden via Timeline preference
 - [x] Snapping (S): clip edges snap to clip edges, markers, playhead; vertical snap line shows. Preference "Snap playhead in Timeline when Snap is enabled"
 - [x] Group / Ungroup (Ctrl+G / Ctrl+Shift+G)
 
 #### 4.5 Timeline Display Settings (wrench)
 
 - [x] Show Video Thumbnails
-- [ ] Show Video Keyframes
+- [x] Show Video Keyframes
 - [x] Show Video Names
 - [x] Show Audio Waveform
-- [ ] Show Audio Keyframes
+- [x] Show Audio Keyframes
 - [x] Show Audio Names
-- [ ] Show Duplicate Frame Markers
-- [ ] Show Through Edits
-- [ ] Show Clip Markers
+- [x] Show Duplicate Frame Markers
+- [x] Show Through Edits
+- [x] Show Clip Markers
 - [x] Show Effect Badges (fx badges colored when effects applied)
-- [ ] Show Source Clip Name and Label [unsure]
+- [x] Show Source Clip Name and Label [unsure]
 - [-] Show Comment Markers (Frame.io) [unsure]
-- [ ] Rectified Audio Waveforms
-- [ ] Logarithmic Waveform Scaling
-- [ ] Dynamic Waveforms (24.x live update with volume)
-- [ ] Composite Preview During Trim
-- [ ] Animate Track Height Changes
+- [x] Rectified Audio Waveforms
+- [x] Logarithmic Waveform Scaling
+- [x] Dynamic Waveforms (24.x live update with volume)
+- [x] Composite Preview During Trim
+- [x] Animate Track Height Changes
 - [x] Minimize All Tracks / Expand All Tracks
-- [ ] Save Preset... / Manage Presets... / preset list
-- [ ] Customize Video Header... / Customize Audio Header
+- [x] Save Preset... / Manage Presets... / preset list
+- [x] Customize Video Header... / Customize Audio Header
 
 #### 4.6 Clip context menu (Timeline, 24.x/25.x)
 
@@ -907,18 +907,18 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Transition context menu**
 
-- [ ] Set Selected as Default Transition
-- [ ] Set Duration
+- [x] Set Selected as Default Transition
+- [x] Set Duration
 - [x] Clear
-- [ ] Cut
-- [ ] Copy
+- [x] Cut
+- [x] Copy
 
 **Keyframe context menu**
 
 - [x] Linear
 - [x] Bezier
 - [x] Auto Bezier
-- [ ] Continuous Bezier
+- [~] Continuous Bezier
 - [x] Hold
 - [x] Ease In
 - [x] Ease Out
@@ -931,8 +931,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [x] Each clip shows one property line (default Opacity for video, Volume for audio) selectable via Show Clip Keyframes or the fx badge context
 - [~] Drag the line vertically to change the whole value; Ctrl-click or Pen tool adds a keyframe; Shift-click selects multiple; marquee with Pen selects contiguous
-- [ ] Ctrl-click a keyframe toggles Linear and Auto Bezier
-- [ ] Track keyframes (track volume, pan, mute) shown when header keyframe mode set to Track Keyframes
+- [x] Ctrl-click a keyframe toggles Linear and Auto Bezier
+- [x] Track keyframes (track volume, pan, mute) shown when header keyframe mode set to Track Keyframes
 - [~] Audio track mixer automation writes track keyframes
 
 #### 4.8 Rendering, render bar, work area
@@ -953,18 +953,18 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [~] Render Effects In to Out (Enter, red only), Render In to Out (red and yellow), Render Audio, Render Selection, Delete Render Files, Delete Render Files In to Out
 - [x] Preview files move with edits and get trimmed when a segment changes
-- [ ] "Play after rendering previews" preference
-- [ ] Export can "Use Previews"
+- [x] "Play after rendering previews" preference
+- [x] Export can "Use Previews"
 
 **Work area bar**
 
-- [ ] off by default since 2015
-- [ ] enable from the sequence panel menu
-- [ ] Alt+[ and Alt+] set its In/Out
-- [ ] hover tooltip shows start
-- [ ] end
-- [ ] duration
-- [ ] When enabled, render commands operate on work area instead of In/Out
+- [x] off by default since 2015
+- [x] enable from the sequence panel menu
+- [x] Alt+[ and Alt+] set its In/Out
+- [x] hover tooltip shows start
+- [x] end
+- [x] duration
+- [x] When enabled, render commands operate on work area instead of In/Out
 
 #### 4.9 Nesting, subsequences, adjustment layers
 
@@ -987,14 +987,14 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [x] Create Multi-Camera Source Sequence: name, synchronize point (In Points, Out Points, Timecode, Clip Marker, Audio), sequence preset, audio settings (camera 1, all cameras, switch audio), offset, camera names, processed clips bin, create in bin
 - [x] Program Monitor Toggle Multi-Camera View (Shift+0) shows camera grid; press 1-9 during playback to cut
-- [ ] Clip > Multi-Camera > Enable
-- [ ] Flatten
+- [x] Clip > Multi-Camera > Enable
+- [x] Flatten
 - [x] Camera N
 - [ ] Project panel multi-camera thumbnail options
 
 #### 4.12 Trimming
 
-- [~] Selection tool trims edges; Ctrl changes to ripple (or always with Trim preference "Allow Selection tool to choose Roll and Ripple trims without modifier key")
+- [x] Selection tool trims edges; Ctrl changes to ripple (or always with Trim preference "Allow Selection tool to choose Roll and Ripple trims without modifier key")
 - [x] Ripple Edit (B)
 - [x] Rolling Edit (N)
 - [x] Slip (Y)
@@ -1006,7 +1006,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Shift+T opens/toggles trim type
 - [x] Ctrl+Left/Right trims by one
 - [x] Ctrl+Shift by Large Trim Offset
-- [ ] loop playback around edit
+- [x] loop playback around edit
 - [x] Q/W ripple trim to playhead, Ctrl+Alt+Q/W trim to playhead without ripple, E extend edit
 - [x] Trimming actions are logged in History
 
@@ -1028,8 +1028,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Color (8 colors)
 - [x] type
 - [x] URL/Frame target
-- [ ] Clip markers vs sequence markers
-- [ ] Ripple Sequence Markers option
+- [x] Clip markers vs sequence markers
+- [x] Ripple Sequence Markers option
 - [x] Markers panel lists them
 
 ### 5. Preferences
@@ -1037,23 +1037,23 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 #### 5.1 General
 
 - [x] At Startup (Show Home / Open Most Recent)
-- [ ] When Opening a Project (Show Open dialog / Show Home)
+- [x] When Opening a Project (Show Open dialog / Show Home)
 - [x] Bins: Double-click
 - [ ] Bins: + Ctrl
 - [ ] Bins: + Alt
 - [ ] Projects: Double-click / + Alt
 - [x] Show Event Indicator
 - [x] Show Tool Tips
-- [ ] Show Project Load Error dialog
+- [x] Show Project Load Error dialog
 - [ ] Show Workspace Reset Warning dialog on double click
-- [ ] GPU accelerated UI rendering (restart required)
-- [ ] Display Color Management (requires GPU acceleration)
-- [ ] Extended Dynamic Range Monitoring
+- [-] GPU accelerated UI rendering (restart required) (Qt Quick always draws through the GPU (QRhi); a software UI would also lose the GPU monitors)
+- [-] Display Color Management (requires GPU acceleration) (needs per-display ICC/OS color management (macOS/Windows only))
+- [-] Extended Dynamic Range Monitoring (needs OS EDR/HDR display support (macOS/Windows only))
 
 #### 5.2 Appearance
 
 - [~] Theme: Darkest / Dark / Light
-- [ ] High contrast / Low contrast mode
+- [x] High contrast / Low contrast mode
 - [x] Brightness (pre-24.x)
 - [x] Interactive Controls / Focus Indicators (pre-24.x)
 
@@ -1097,7 +1097,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Automatically Save Every
 - [x] Maximum Project Versions
 - [-] Save backup project to Creative Cloud
-- [ ] Auto Save also saves the current project(s)
+- [x] Auto Save also saves the current project(s)
 - [-] Team Projects auto-save Location
 
 **Behavior**
@@ -1125,16 +1125,16 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 5.8 Color (24.x/25.x, newer builds)
 
-- [ ] Display Color Management
-- [ ] Extended Dynamic Range Monitoring
+- [-] Display Color Management (needs per-display ICC/OS color management (macOS/Windows only))
+- [-] Extended Dynamic Range Monitoring (needs OS EDR/HDR display support (macOS/Windows only))
 - [ ] 25.2+ color management defaults (input LUT, log auto-detect, tone mapping)
 
 #### 5.9 Control Surface
 
-- [ ] Device Class list
-- [ ] Add (EUCON, Mackie)
-- [ ] Edit (MIDI Input Device, MIDI Output Device)
-- [ ] Remove
+- [-] Device Class list (control surfaces (EUCON, Mackie) are special hardware)
+- [-] Add (EUCON, Mackie) (control surface hardware)
+- [-] Edit (MIDI Input Device, MIDI Output Device) (control surface hardware)
+- [-] Remove (control surface hardware)
 
 #### 5.10 Device Control
 
@@ -1145,30 +1145,30 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 5.11 Graphics
 
-- [ ] Text: Ligatures
-- [ ] Text: Hindi digits
-- [ ] Text: Smart quotes
-- [ ] Text: Default paragraph direction (Left to right / Right to left)
-- [ ] Text: Stroke line join (Miter + Miter limit / Round / Bevel)
-- [ ] Text: Stroke line cap (Butt / Round / Square)
-- [ ] Text: Background fill (All lines / Per-line)
-- [ ] Default Subtitle and text font
-- [ ] Missing font replacement
-- [ ] Default emoji font
-- [ ] Shapes: Stroke line join / Stroke line cap
-- [ ] Closed Captions: Default closed caption font
+- [x] Text: Ligatures
+- [x] Text: Hindi digits
+- [x] Text: Smart quotes
+- [x] Text: Default paragraph direction (Left to right / Right to left)
+- [x] Text: Stroke line join (Miter + Miter limit / Round / Bevel)
+- [x] Text: Stroke line cap (Butt / Round / Square)
+- [x] Text: Background fill (All lines / Per-line)
+- [x] Default Subtitle and text font
+- [x] Missing font replacement
+- [x] Default emoji font
+- [x] Shapes: Stroke line join / Stroke line cap
+- [x] Closed Captions: Default closed caption font
 - [ ] Always import embedded CEA-708 closed captions with wide aspect
 
 #### 5.12 Labels
 
-- [~] Label Colors: 16 named swatches (editable name + color)
-- [~] Label Defaults: Bin, Sequence, Video, Audio, Movie, Still, Dynamic Link, and other item types
-- [ ] Label color preset: Save / Import / folder
+- [x] Label Colors: 16 named swatches (editable name + color)
+- [x] Label Defaults: Bin, Sequence, Video, Audio, Movie, Still, Dynamic Link, and other item types
+- [x] Label color preset: Save / Import / folder
 
 #### 5.13 Media
 
 - [ ] Indeterminate Media Timebase
-- [ ] Timecode (Use Media Source / Generate)
+- [x] Timecode (Use Media Source / Generate)
 - [ ] Frame Count (Start at 0 / Start at 1 / Timecode Conversion)
 - [x] Default Media Scaling (None / Scale to frame size / Set to frame size / Fit to frame)
 - [ ] Write XMP ID to files on import
@@ -1180,11 +1180,11 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [ ] Allow duplicate media during project import
 - [ ] Create folder for imported projects
 - [ ] Automatically Hide Dependent Clips
-- [ ] Growing Files: Automatically refresh growing files
-- [ ] Growing Files: Refresh growing files every N seconds
-- [ ] Growing Files: Automatically resume playback for growing files in Source monitor
+- [x] Growing Files: Automatically refresh growing files
+- [x] Growing Files: Refresh growing files every N seconds
+- [x] Growing Files: Automatically resume playback for growing files in Source monitor
 - [x] Enable hardware accelerated decoding (requires restart)
-- [ ] Enable ProRes hardware accelerated encoding, if available
+- [-] Enable ProRes hardware accelerated encoding, if available (Apple silicon ProRes engines only (macOS))
 
 #### 5.14 Media Cache
 
@@ -1192,8 +1192,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [ ] Media Cache Database location
 - [x] Remove Media Cache Files: Delete
 - [ ] Save .cfa and .pek files next to originals when possible
-- [ ] Media Cache Management: Do not automatically delete cache files
-- [ ] Automatically delete cache files older than N days
+- [x] Media Cache Management: Do not automatically delete cache files
+- [x] Automatically delete cache files older than N days
 - [x] Automatically delete oldest cache files when cache exceeds N GB
 
 **Cache contents**
@@ -1205,7 +1205,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [-] Installed RAM
 - [-] RAM reserved for other applications
 - [-] RAM available for Premiere Pro
-- [ ] Optimize rendering for (Performance / Memory)
+- [x] Optimize rendering for (Performance / Memory)
 
 #### 5.16 Playback
 
@@ -1216,13 +1216,13 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [-] Pause Media Encoder queue during playback
 - [-] Enable Mercury Transmit
 - [~] Audio Device / Primary Audio Device
-- [ ] Audio offset
+- [x] Audio offset
 - [-] Video Device list: Device Name, Video Stream on/off, Video Offset, Audio Stream on/off, Setup
-- [ ] Disable video output when in the background
+- [x] Disable video output when in the background
 
 #### 5.17 Sync Settings
 
-- [ ] Sync Settings Now button, Use Settings From a Different Account..., Clear Settings..., checkboxes for what to sync (Preferences/Settings, Workspace Layouts, Keyboard Shortcuts), When syncing (Ask my preference / Always upload / Always download), Automatically clear settings on app quit
+- [-] Sync Settings Now button, Use Settings From a Different Account..., Clear Settings..., checkboxes for what to sync (Preferences/Settings, Workspace Layouts, Keyboard Shortcuts), When syncing (Ask my preference / Always upload / Always download), Automatically clear settings on app quit (Adobe cloud account sync)
 
 #### 5.18 Timeline
 
@@ -1230,21 +1230,21 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Audio Transition Default Duration
 - [x] Still Image Default Duration
 - [x] Timeline Playback Auto-Scrolling (No Scroll / Page Scroll / Smooth Scroll)
-- [ ] Timeline Mouse Scrolling (Vertical / Horizontal)
-- [ ] Default Audio Tracks: Mono Media
-- [ ] Default Audio Tracks: Stereo Media
-- [ ] Default Audio Tracks: 5.1 Media
-- [ ] Default Audio Tracks: Multichannel Mono Media
-- [ ] Set focus on the Timeline when performing Insert/Overwrite edits
+- [x] Timeline Mouse Scrolling (Vertical / Horizontal)
+- [~] Default Audio Tracks: Mono Media
+- [x] Default Audio Tracks: Stereo Media
+- [~] Default Audio Tracks: 5.1 Media
+- [~] Default Audio Tracks: Multichannel Mono Media
+- [x] Set focus on the Timeline when performing Insert/Overwrite edits
 - [x] Snap playhead in Timeline when Snap is enabled
-- [ ] At playback end, return to beginning when restarting playback
-- [ ] Display out of sync indicators for unlinked clips
-- [ ] Play after rendering previews
-- [ ] Show Clip Mismatch Warning dialog
-- [ ] Match frame sets in point
-- [ ] Restore open sequences when opening projects
-- [ ] Add tracks automatically when editing source clips onto the Timeline
-- [ ] Reset Fit Clip dialog
+- [x] At playback end, return to beginning when restarting playback
+- [x] Display out of sync indicators for unlinked clips
+- [x] Play after rendering previews
+- [x] Show Clip Mismatch Warning dialog
+- [x] Match frame sets in point
+- [x] Restore open sequences when opening projects
+- [x] Add tracks automatically when editing source clips onto the Timeline
+- [x] Reset Fit Clip dialog
 
 **Track compatibility rules**
 
@@ -1259,31 +1259,31 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 #### 5.19 Trim
 
 - [x] Large Trim Offset
-- [ ] Allow Selection tool to choose Roll and Ripple trims without modifier key
-- [ ] Shift clips that overlap trim point during ripple trimming
-- [ ] Ripple trim adds edits to keep both sides of trim in sync
-- [ ] Playhead position determines trim monitor loop playback
+- [x] Allow Selection tool to choose Roll and Ripple trims without modifier key
+- [x] Shift clips that overlap trim point during ripple trimming
+- [x] Ripple trim adds edits to keep both sides of trim in sync
+- [x] Playhead position determines trim monitor loop playback
 
 #### 5.20 Transcription (Media Analysis and Transcription in 25.x+)
 
-- [ ] Cache analysis results for re-use (sidecar next to media / in Media Cache / do not cache)
-- [ ] Analyze all imported media to visually search your projects
-- [ ] Automatically transcribe clips
-- [ ] Transcription preferences (Auto-transcribe all imported clips / only clips in sequence)
-- [ ] Speaker Labeling (Yes, separate speakers / No)
-- [ ] Enable language auto-detection
-- [ ] Default language
+- [-] Cache analysis results for re-use (sidecar next to media / in Media Cache / do not cache) (no speech/vision engine (whisper, vosk) on this system)
+- [-] Analyze all imported media to visually search your projects (no vision model available)
+- [-] Automatically transcribe clips (no speech-to-text engine (whisper, vosk) installed)
+- [-] Transcription preferences (Auto-transcribe all imported clips / only clips in sequence) (no speech-to-text engine installed)
+- [-] Speaker Labeling (Yes, separate speakers / No) (no speech-to-text engine installed)
+- [-] Enable language auto-detection (no speech-to-text engine installed)
+- [-] Default language (no speech-to-text engine installed)
 
 #### 5.22 Reset options dialog (launch-time)
 
-- [~] Shown when holding a modifier during launch
-- [ ] Items (checkboxes)
+- [x] Shown when holding a modifier during launch
+- [x] Items (checkboxes)
 - [x] Reset app preferences (keeps custom keyboard shortcut sets)
 - [~] Clear media cache
 - [-] Reset plugin loading cache
 - [-] Disable third-party plugins (one time only)
-- [ ] Alt+Shift preselects both preferences and plugin cache
-- [ ] Buttons: Continue (apply and launch), Cancel/Quit
+- [~] Alt+Shift preselects both preferences and plugin cache
+- [x] Buttons: Continue (apply and launch), Cancel/Quit
 
 ### 6. Effects and transitions (Effects panel, 24.x/25.x)
 

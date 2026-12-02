@@ -36,6 +36,13 @@ class Player : public QObject {
     Q_PROPERTY(bool useProxies READ useProxies WRITE setUseProxies NOTIFY optionsChanged)
 
 public:
+    // Timeline preference: Play at the end starts over from the beginning.
+    void setReturnToStart(bool on) { m_returnToStart = on; }
+    // Playback preferences: how late the sound device is (the picture
+    // waits that long), and whether to stop drawing frames while
+    // Premiercro is in the background.
+    void setAudioOffset(int ms) { m_audioOffset = qBound(-1000, ms, 1000) / 1000.0; }
+    void setBackgroundVideo(bool on) { m_backgroundVideo = on; }
     explicit Player(QObject *parent = nullptr);
     ~Player() override;
 
@@ -83,7 +90,11 @@ public:
     // Shift+J / Shift+L: slow shuttle, a quarter speed first, then half.
     Q_INVOKABLE void shuttleSlow(int direction);
     Q_INVOKABLE void playRange(qint64 from, qint64 to);
-    Q_INVOKABLE QString timecode(qint64 frame) const { return m_state.timecode(frame); }
+    Q_INVOKABLE QString timecode(qint64 frame) const { return m_state.timecode(frame + m_timecodeStart); }
+    // Frames the shown timecode counts from: a clip's own start timecode
+    // in the Source monitor, 0 otherwise.
+    void setTimecodeStart(qint64 frames) { m_timecodeStart = frames; }
+    qint64 timecodeStart() const { return m_timecodeStart; }
     // Export Frame: the current frame at full sequence size.
     Q_INVOKABLE bool saveFrame(const QString &path);
 
@@ -108,6 +119,10 @@ private:
     void setAudioError(const QString &error);
     double previewScale() const;
     qint64 lastFrame() const;
+    bool m_returnToStart = true;
+    double m_audioOffset = 0;
+    qint64 m_timecodeStart = 0;
+    bool m_backgroundVideo = true;
 
     // Shared with the render thread, under m_mutex.
     mutable std::mutex m_mutex;

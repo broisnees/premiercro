@@ -316,6 +316,44 @@ QStringList MediaPool::offlinePaths() const
     return list;
 }
 
+void MediaPool::setGrowingRefresh(bool on, int seconds)
+{
+    if (!m_growTimer) {
+        m_growTimer = new QTimer(this);
+        connect(m_growTimer, &QTimer::timeout, this, &MediaPool::refreshGrowing);
+    }
+    m_growTimer->stop();
+    if (!on)
+        return;
+    m_growTimer->setInterval(qBound(1, seconds, 3600) * 1000);
+    m_growTimer->start();
+}
+
+int MediaPool::refreshGrowing()
+{
+    int grew = 0;
+    for (int row = 0; row < m_items.size(); ++row) {
+        const QString path = m_items[row].info.path;
+        if (m_items[row].info.isStill || m_forcedOffline.contains(path))
+            continue;
+        const qint64 size = QFileInfo(path).size();
+        const qint64 before = m_seenSize.value(path, -1);
+        m_seenSize.insert(path, size);
+        if (before < 0 || size == before)
+            continue;
+        const MediaInfo info = MediaInfo::probe(path);
+        if (!info.valid || info.durationUs == m_items[row].info.durationUs)
+            continue;
+        m_items[row].info = info;
+        emit dataChanged(index(row), index(row));
+        emit grown(path, info.durationUs);
+        ++grew;
+    }
+    if (grew)
+        bump();
+    return grew;
+}
+
 bool MediaPool::relink(const QString &from, const QString &to)
 {
     const int row = rowOf(from);

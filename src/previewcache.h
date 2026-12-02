@@ -33,8 +33,9 @@ public:
     double progress() const { return m_progress; }
 
     // Renders [from, to) of the open sequence in the background; only the
-    // parts not already covered and not plain media get rendered.
-    Q_INVOKABLE void render(qint64 from, qint64 to);
+    // parts not already covered and not plain media get rendered. minCost 2
+    // renders red stretches only (Render Effects In to Out).
+    Q_INVOKABLE void render(qint64 from, qint64 to, int minCost = 1);
     Q_INVOKABLE void cancel() { m_cancel = true; }
     Q_INVOKABLE void deleteAll();
     Q_INVOKABLE void deleteRange(qint64 from, qint64 to);

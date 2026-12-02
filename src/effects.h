@@ -121,4 +121,25 @@ QVariantMap defForQml(const QString &type);
 QStringList transitionTypes(bool video);
 QString transitionName(const QString &type);
 QString transitionCategory(const QString &type);
+
+// Preferences > Graphics: how text and shape layers draw, for every render.
+struct GraphicsOptions {
+    bool ligatures = true;
+    bool hindiDigits = false;     // 0-9 drawn as Arabic-Indic digits
+    bool smartQuotes = false;     // straight quotes drawn curly
+    bool rightToLeft = false;     // default paragraph direction
+    int textJoin = 1;             // stroke line join: 0 miter, 1 round, 2 bevel
+    double miterLimit = 4;
+    int textCap = 1;              // stroke line cap: 0 butt, 1 round, 2 square
+    bool backgroundPerLine = false;
+    int shapeJoin = 0;
+    int shapeCap = 0;
+    QString defaultFont = "Noto Sans";   // new text layers
+    QString missingFont = "Noto Sans";   // stands in for fonts not installed
+    QString emojiFont = "Noto Color Emoji";
+    QString captionFont = "Noto Sans";
+};
+GraphicsOptions &graphicsOptions();
+// The text a layer draws, after smart quotes and digit shaping.
+QString shapeText(const QString &text);
 }

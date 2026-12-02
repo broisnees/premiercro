@@ -514,17 +514,173 @@ void TimelineState::clearRange(int track, qint64 from, qint64 to, const QSet<int
     clips += pieces;
 }
 
-void TimelineState::openGap(qint64 at, qint64 length)
+TimelineState::EditOptions &TimelineState::editOptions()
+{
+    static EditOptions options;
+    return options;
+}
+
+void TimelineState::openGap(qint64 at, qint64 length, const QSet<int> &receivers)
 {
     if (length <= 0)
         return;
+    auto shifts = [&](int track) {
+        return editable(track) && (receivers.isEmpty() || receivers.contains(track) || tracks[track].syncLock);
+    };
     QHash<int, int> links;
     for (int i = clips.size() - 1; i >= 0; --i)
-        if (editable(clips[i].track) && clips[i].start < at && at < clips[i].end())
+        if (shifts(clips[i].track) && clips[i].start < at && at < clips[i].end())
             splitClip(*this, i, at, &links);
     for (Clip &clip : clips)
-        if (editable(clip.track) && clip.start >= at)
+        if (shifts(clip.track) && clip.start >= at)
             clip.start += length;
+    rippleMarkers(at, length);
+}
+
+void TimelineState::rippleMarkers(qint64 from, qint64 delta)
+{
+    if (!editOptions().rippleMarkers || delta == 0)
+        return;
+    for (int i = markers.size() - 1; i >= 0; --i) {
+        Marker &marker = markers[i];
+        if (delta < 0 && marker.frame >= from + delta && marker.frame < from)
+            markers.removeAt(i);
+        else if (marker.frame >= from)
+            marker.frame += delta;
+    }
+}
+
+bool TimelineState::isThroughEdit(const Clip &left, const Clip &right) const
+{
+    if (left.track != right.track || left.end() != right.start || left.id == right.id)
+        return false;
+    if (left.kind != right.kind || left.path != right.path || left.sequenceId != right.sequenceId || left.video != right.video)
+        return false;
+    if (left.kind != "media" && left.kind != "sequence")
+        return false;
+    if (std::abs(left.speed - right.speed) > 1e-9 || left.reverse != right.reverse || left.holdAt >= 0 || right.holdAt >= 0)
+        return false;
+    if (left.transOut > 0 || right.transIn > 0)
+        return false;
+    return std::abs(left.sourceAt(double(left.end())) - right.sourceAt(double(right.start))) < 0.5;
+}
+
+bool TimelineState::joinThroughEdits(const QList<int> &ids)
+{
+    bool changed = false;
+    QList<int> pending = withLinked(ids);
+    // Each join removes the right-hand clip; keep going until nothing joins.
+    for (int guard = 0; guard < 4096; ++guard) {
+        bool joined = false;
+        for (const int id : std::as_const(pending)) {
+            const Clip *clip = find(id);
+            if (!clip)
+                continue;
+            for (const bool head : {true, false}) {
+                const Clip *other = head ? adjacentBefore(*clip) : adjacentAfter(*clip);
+                if (!other)
+                    continue;
+                const Clip &left = head ? *other : *clip;
+                const Clip &right = head ? *clip : *other;
+                if (!isThroughEdit(left, right))
+                    continue;
+                const int leftId = left.id, rightId = right.id;
+                Clip &keep = *find(leftId);
+                const Clip gone = *find(rightId);
+                keep.duration += gone.duration;
+                keep.transOut = gone.transOut;
+                keep.transOutType = gone.transOutType;
+                for (const Marker &marker : gone.markers)
+                    if (!keep.markers.contains(marker))
+                        keep.markers.append(marker);
+                clips.removeAt(indexOf(rightId));
+                pending.removeAll(rightId);
+                if (!pending.contains(leftId))
+                    pending.append(leftId);
+                joined = changed = true;
+                break;
+            }
+            if (joined)
+                break;
+        }
+        if (!joined)
+            break;
+    }
+    return changed;
+}
+
+bool TimelineState::addTracks(bool video, int count, int after)
+{
+    count = qMin(count, 64 - int(tracks.size()));
+    if (count <= 0)
+        return false;
+    int at = int(tracks.size());
+    if (after <= 0) {
+        for (int i = 0; i < tracks.size(); ++i)
+            if (tracks[i].video == video) {
+                at = i;
+                break;
+            }
+    } else {
+        const int last = trackOfKind(video, after);
+        at = last >= 0 ? last + 1 : int(tracks.size());
+    }
+    for (Clip &clip : clips)
+        if (clip.track >= at)
+            clip.track += count;
+    for (int i = 0; i < count; ++i) {
+        Track track;
+        track.video = video;
+        tracks.insert(at, track);
+    }
+    return true;
+}
+
+bool TimelineState::deleteTracks(const QList<int> &list)
+{
+    QList<int> doomed;
+    for (const int track : list)
+        if (validTrack(track) && !doomed.contains(track))
+            doomed.append(track);
+    std::sort(doomed.begin(), doomed.end(), std::greater<int>());
+    bool changed = false;
+    for (const int track : std::as_const(doomed)) {
+        int sameKind = 0;
+        for (const Track &t : std::as_const(tracks))
+            sameKind += t.video == tracks[track].video;
+        if (sameKind <= 1)
+            continue;
+        clips.removeIf([track](const Clip &clip) { return clip.track == track; });
+        tracks.removeAt(track);
+        for (Clip &clip : clips)
+            if (clip.track > track)
+                --clip.track;
+        changed = true;
+    }
+    if (changed) {
+        // Links to clips that went with their track are gone too.
+        QHash<int, int> count;
+        for (const Clip &clip : std::as_const(clips))
+            if (clip.link)
+                ++count[clip.link];
+        for (Clip &clip : clips)
+            if (clip.link && count.value(clip.link) < 2)
+                clip.link = 0;
+    }
+    return changed;
+}
+
+bool TimelineState::setWorkArea(qint64 in, qint64 out)
+{
+    in = in < 0 ? -1 : in;
+    out = out < 0 ? -1 : out;
+    if (in >= 0 && out >= 0 && out <= in)
+        return false;
+    if (in == workIn && out == workOut)
+        return false;
+    workIn = in;
+    workOut = out;
+    return true;
 }
 
 QList<int> TimelineState::place(const MediaInfo &info, qint64 inUs, qint64 outUs, qint64 at, int videoTrack,
@@ -551,7 +707,7 @@ QList<int> TimelineState::place(const MediaInfo &info, qint64 inUs, qint64 outUs
     at = qMax<qint64>(0, at);
 
     if (insert)
-        openGap(at, length);
+        openGap(at, length, {video ? videoTrack : -1, audio ? audioTrack : -1});
     const int link = video && audio ? nextLink++ : 0;
     const bool sequence = info.path.startsWith("sequence://");
     auto add = [&](bool isVideo, int track) {
@@ -817,11 +973,71 @@ bool TimelineState::trim(int id, bool head, qint64 delta, bool ripple)
                 high = qMin(high, nextStart - clip.end());
         }
     }
+    // Sync-locked tracks outside the edit follow a ripple trim: what starts
+    // after the trim point moves with it. Without Trim's "add edits", a
+    // shortening can't pull their clips into the ones before.
+    const EditOptions &options = editOptions();
+    const qint64 point = head ? find(id)->start : find(id)->end();
+    QVector<int> followers;
+    if (ripple) {
+        QSet<int> own;
+        for (const int memberId : group)
+            own.insert(find(memberId)->track);
+        for (int t = 0; t < tracks.size(); ++t)
+            if (!own.contains(t) && editable(t) && tracks[t].syncLock)
+                followers.append(t);
+    }
+    auto moves = [&](const Clip &clip) {
+        return clip.start >= point || (options.shiftOverlapping && clip.start < point && clip.end() > point);
+    };
+    for (const int t : std::as_const(followers)) {
+        if (options.addEdits)
+            break;
+        qint64 firstMoving = kHuge, lastStill = 0;
+        for (const Clip &clip : std::as_const(clips)) {
+            if (clip.track != t)
+                continue;
+            if (moves(clip))
+                firstMoving = qMin(firstMoving, clip.start);
+            else
+                lastStill = qMax(lastStill, clip.end());
+        }
+        if (firstMoving == kHuge)
+            continue;
+        const qint64 room = qMax<qint64>(0, firstMoving - lastStill);
+        if (head)
+            high = qMin(high, room);
+        else
+            low = qMax(low, -room);
+    }
     if (low > high)
         return false;
     const qint64 d = qBound(low, delta, high);
     if (d == 0)
         return false;
+
+    if (ripple) {
+        const qint64 shift = head ? -d : d;
+        // A removal takes out [from, to) on the followers; an insert opens at the point.
+        const qint64 from = shift < 0 ? (head ? point : point + shift) : point;
+        const qint64 to = shift < 0 ? from - shift : point;
+        QHash<int, int> links;
+        for (const int t : std::as_const(followers)) {
+            if (options.addEdits) {
+                if (shift < 0) {
+                    clearRange(t, from, to, {}, &links);
+                } else {
+                    for (int i = clips.size() - 1; i >= 0; --i)
+                        if (clips[i].track == t && clips[i].start < point && point < clips[i].end())
+                            splitClip(*this, i, point, &links);
+                }
+            }
+            for (Clip &clip : clips)
+                if (clip.track == t && (options.addEdits ? clip.start >= to : moves(clip)))
+                    clip.start += shift;
+        }
+        rippleMarkers(to, shift);
+    }
 
     for (const int memberId : group) {
         Clip &clip = *find(memberId);
@@ -931,10 +1147,43 @@ bool TimelineState::remove(const QList<int> &ids, bool ripple)
         return false;
     if (ripple) {
         std::sort(removed.begin(), removed.end(), [](const Clip &a, const Clip &b) { return a.start > b.start; });
-        for (const Clip &gone : removed)
+        QSet<int> touched;
+        for (const Clip &gone : std::as_const(removed))
+            touched.insert(gone.track);
+        for (const Clip &gone : std::as_const(removed))
             for (Clip &clip : clips)
                 if (clip.track == gone.track && clip.start >= gone.end())
                     clip.start -= gone.duration;
+        // Sync-locked tracks with nothing removed close the same spans,
+        // where those spans are empty on them; the spans merged first so
+        // linked video and audio count once.
+        QVector<QPair<qint64, qint64>> spans;
+        for (const Clip &gone : std::as_const(removed))
+            spans.append({gone.start, gone.end()});
+        std::sort(spans.begin(), spans.end());
+        QVector<QPair<qint64, qint64>> merged;
+        for (const auto &span : std::as_const(spans)) {
+            if (!merged.isEmpty() && span.first <= merged.last().second)
+                merged.last().second = qMax(merged.last().second, span.second);
+            else
+                merged.append(span);
+        }
+        for (int i = merged.size() - 1; i >= 0; --i) {
+            const auto [from, to] = merged[i];
+            for (int t = 0; t < tracks.size(); ++t) {
+                if (touched.contains(t) || !editable(t) || !tracks[t].syncLock)
+                    continue;
+                bool free = true;
+                for (const Clip &clip : std::as_const(clips))
+                    free &= !(clip.track == t && clip.start < to && clip.end() > from);
+                if (!free)
+                    continue;
+                for (Clip &clip : clips)
+                    if (clip.track == t && clip.start >= to)
+                        clip.start -= to - from;
+            }
+            rippleMarkers(to, from - to);
+        }
     }
     return true;
 }
@@ -945,13 +1194,17 @@ bool TimelineState::lift(qint64 from, qint64 to, bool extract)
         return false;
     const TimelineState before = *this;
     QHash<int, int> links;
+    // Extract leaves tracks with Sync Lock off alone, so they keep their place.
+    auto takesPart = [&](int track) { return editable(track) && (!extract || tracks[track].syncLock); };
     for (int track = 0; track < tracks.size(); ++track)
-        if (editable(track))
+        if (takesPart(track))
             clearRange(track, from, to, {}, &links);
-    if (extract)
+    if (extract) {
         for (Clip &clip : clips)
-            if (editable(clip.track) && clip.start >= to)
+            if (takesPart(clip.track) && clip.start >= to)
                 clip.start -= to - from;
+        rippleMarkers(to, from - to);
+    }
     return !(*this == before);
 }
 
@@ -1005,8 +1258,11 @@ bool TimelineState::setTransition(int id, bool head, qint64 frames, const QStrin
     const Clip *neighbor = head ? adjacentBefore(*clip) : adjacentAfter(*clip);
     const int neighborId = neighbor ? neighbor->id : 0;
     QString kind = type;
-    if (kind.isEmpty())
+    // No type keeps the one there, or a new transition gets the default.
+    if (kind.isEmpty() && (head ? clip->transIn : clip->transOut) > 0)
         kind = head ? clip->transInType : clip->transOutType;
+    if (!effects::transitionTypes(clip->video).contains(kind))
+        kind = clip->video ? editOptions().videoTransition : editOptions().audioTransition;
     if (!effects::transitionTypes(clip->video).contains(kind))
         kind = clip->video ? "dissolve" : "crossfade";
     // A different transition starts from its own defaults.
@@ -1230,7 +1486,7 @@ bool TimelineState::setTrackFlag(int track, const QString &flag, const QVariant 
         return true;
     }
     bool *target = flag == "hidden" ? &t.hidden : flag == "muted" ? &t.muted : flag == "solo" ? &t.solo
-                 : flag == "locked" ? &t.locked : nullptr;
+                 : flag == "locked" ? &t.locked : flag == "syncLock" ? &t.syncLock : nullptr;
     if (!target || *target == value.toBool())
         return false;
     *target = value.toBool();
@@ -1310,8 +1566,12 @@ QList<int> TimelineState::paste(const QVector<Clip> &source, qint64 at, bool ins
     for (const Clip &clip : source)
         span = qMax(span, clip.end());
     at = qMax<qint64>(0, at);
-    if (insert)
-        openGap(at, span);
+    if (insert) {
+        QSet<int> receivers;
+        for (const Clip &clip : source)
+            receivers.insert(validTrack(clip.track) && tracks[clip.track].video == clip.video ? clip.track : trackOfKind(clip.video, 999));
+        openGap(at, span, receivers);
+    }
     QHash<int, int> links;
     for (Clip clip : source) {
         // Tracks beyond this sequence fall back to its last track of the kind.
@@ -1647,11 +1907,36 @@ Effect effectFromJson(const QJsonObject &json)
     return effect;
 }
 
+static QJsonArray markersToJson(const QVector<Marker> &list)
+{
+    QJsonArray array;
+    for (const Marker &marker : list)
+        array.append(QJsonObject{{"frame", double(marker.frame)}, {"duration", double(marker.duration)},
+                                 {"name", marker.name}, {"comment", marker.comment}, {"color", marker.color},
+                                 {"type", marker.type}, {"url", marker.url}, {"target", marker.target}});
+    return array;
+}
+
+static Marker markerFromJson(const QJsonObject &object)
+{
+    Marker marker;
+    marker.frame = qint64(object.value("frame").toDouble());
+    marker.duration = qint64(object.value("duration").toDouble());
+    marker.name = object.value("name").toString();
+    marker.comment = object.value("comment").toString();
+    marker.color = object.value("color").toInt();
+    marker.type = object.value("type").toString();
+    marker.url = object.value("url").toString();
+    marker.target = object.value("target").toString();
+    return marker;
+}
+
 QJsonObject TimelineState::toJson() const
 {
     auto trackJson = [](const Track &track) {
         return QJsonObject{{"video", track.video}, {"hidden", track.hidden}, {"muted", track.muted},
-                                      {"solo", track.solo}, {"locked", track.locked}, {"volume", track.volume},
+                                      {"solo", track.solo}, {"locked", track.locked}, {"syncLock", track.syncLock},
+                                      {"keyframes", track.keyframes}, {"volume", track.volume},
                                       {"pan", track.pan}, {"name", track.name}, {"height", track.height},
                                       {"automation", track.automation}, {"kind", track.kind}, {"output", track.output},
                                       {"sends", [&track] {
@@ -1688,13 +1973,10 @@ QJsonObject TimelineState::toJson() const
             {"transIn", double(clip.transIn)}, {"transOut", double(clip.transOut)},
             {"transInType", clip.transInType}, {"transOutType", clip.transOutType},
             {"transInSettings", QJsonObject::fromVariantMap(clip.transInSettings)},
-            {"transOutSettings", QJsonObject::fromVariantMap(clip.transOutSettings)}});
+            {"transOutSettings", QJsonObject::fromVariantMap(clip.transOutSettings)},
+            {"markers", markersToJson(clip.markers)}});
     }
-    QJsonArray markerArray;
-    for (const Marker &marker : markers)
-        markerArray.append(QJsonObject{{"frame", double(marker.frame)}, {"duration", double(marker.duration)},
-                                       {"name", marker.name}, {"comment", marker.comment}, {"color", marker.color},
-                                       {"type", marker.type}, {"url", marker.url}, {"target", marker.target}});
+    const QJsonArray markerArray = markersToJson(markers);
     return QJsonObject{{"fps", QJsonArray{fpsNum, fpsDen}},
                        {"size", QJsonArray{width, height}},
                        {"formatSet", formatSet},
@@ -1721,6 +2003,8 @@ QJsonObject TimelineState::toJson() const
                        {"nextLink", nextLink},
                        {"in", double(inPoint)},
                        {"out", double(outPoint)},
+                       {"workIn", double(workIn)},
+                       {"workOut", double(workOut)},
                        {"masterVolume", masterVolume},
                        {"markers", markerArray},
                        {"tracks", trackArray},
@@ -1766,19 +2050,13 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
     state.nextLink = json.value("nextLink").toInt(1);
     state.inPoint = qint64(json.value("in").toDouble(-1));
     state.outPoint = qint64(json.value("out").toDouble(-1));
+    state.workIn = qMax<qint64>(-1, qint64(json.value("workIn").toDouble(-1)));
+    state.workOut = qMax<qint64>(-1, qint64(json.value("workOut").toDouble(-1)));
     state.masterVolume = json.value("masterVolume").toDouble(0);
     for (const QJsonValue value : json.value("markers").toArray()) {
         Marker marker;
         if (value.isObject()) {
-            const QJsonObject object = value.toObject();
-            marker.frame = qint64(object.value("frame").toDouble());
-            marker.duration = qint64(object.value("duration").toDouble());
-            marker.name = object.value("name").toString();
-            marker.comment = object.value("comment").toString();
-            marker.color = object.value("color").toInt();
-            marker.type = object.value("type").toString();
-            marker.url = object.value("url").toString();
-            marker.target = object.value("target").toString();
+            marker = markerFromJson(value.toObject());
         } else {
             marker.frame = qint64(value.toDouble()); // version 1: frames only
         }
@@ -1791,6 +2069,9 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         track.muted = object.value("muted").toBool();
         track.solo = object.value("solo").toBool();
         track.locked = object.value("locked").toBool();
+        track.syncLock = object.value("syncLock").toBool(true);
+        const QString keyframes = object.value("keyframes").toString();
+        track.keyframes = keyframes == "track" || keyframes == "none" ? keyframes : QString();
         track.volume = object.value("volume").toDouble(0);
         track.pan = object.value("pan").toDouble(0);
         track.name = object.value("name").toString();
@@ -1848,7 +2129,7 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         clip.soundType = object.value("soundType").toString();
         clip.channels = std::clamp(object.value("channels").toInt(), 0, 4);
         clip.interpolation = std::clamp(object.value("interpolation").toInt(), 0, 2);
-        clip.angle = std::max(0, object.value("angle").toInt());
+        clip.angle = std::max(-64, object.value("angle").toInt());
         clip.holdAt = object.value("holdAt").toDouble(-1);
         clip.holdFilters = object.value("holdFilters").toBool();
         clip.fit = std::clamp(object.value("fit").toInt(-1), -1, 1);
@@ -1863,6 +2144,9 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         clip.transOutType = object.value("transOutType").toString("dissolve");
         clip.transInSettings = object.value("transInSettings").toObject().toVariantMap();
         clip.transOutSettings = object.value("transOutSettings").toObject().toVariantMap();
+        for (const QJsonValue marker : object.value("markers").toArray())
+            if (marker.isObject())
+                clip.markers.append(markerFromJson(marker.toObject()));
         if (object.contains("effects")) {
             for (const QJsonValue effect : object.value("effects").toArray())
                 clip.effects.append(effectFromJson(effect.toObject()));

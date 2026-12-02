@@ -124,7 +124,9 @@ QHash<int, QByteArray> Timeline::roleNames() const
             {TransInTypeRole, "transInType"}, {TransOutTypeRole, "transOutType"},
             {SpeedRole, "speed"},       {ReverseRole, "reverse"},     {LabelRole, "label"},
             {EnabledRole, "clipEnabled"}, {EffectCountRole, "effectCount"}, {VolumeRole, "volume"},
-            {KeyframedRole, "keyframed"}, {SequenceIdRole, "sequenceId"}, {BandRole, "band"}};
+            {KeyframedRole, "keyframed"}, {SequenceIdRole, "sequenceId"}, {BandRole, "band"},
+            {ThroughRole, "throughEdit"}, {SyncOffsetRole, "syncOffset"}, {DuplicatesRole, "duplicates"},
+            {ClipMarkersRole, "clipMarkers"}, {SourceNameRole, "sourceName"}};
 }
 
 QVariant Timeline::data(const QModelIndex &index, int role) const
@@ -182,9 +184,70 @@ QVariant Timeline::data(const QModelIndex &index, int role) const
         for (const Keyframe &key : param.keys)
             keys.append(QVariantMap{{"x", (clip.frameAt(key.time) - clip.start) / qMax<qint64>(1, clip.duration)},
                                     {"y", bandFromValue(clip.video, key.value)},
-                                    {"frame", clip.frameAt(key.time)}});
-        return QVariantMap{{"level", bandFromValue(clip.video, param.value)}, {"keys", keys}};
+                                    {"frame", clip.frameAt(key.time)}, {"interpolation", key.interpolation}});
+        return QVariantMap{{"level", bandFromValue(clip.video, param.value)}, {"keys", keys},
+                           {"effect", int(effect - clip.effects.constData())}, {"key", clip.video ? "opacity" : "level"}};
     }
+    case ThroughRole: {
+        // A through edit at this clip's head: the cut Premiere marks with a dotted line.
+        const Clip *before = m_state.adjacentBefore(clip);
+        return before && m_state.isThroughEdit(*before, clip);
+    }
+    case SyncOffsetRole: {
+        // Frames this clip has slipped against its linked partner from the
+        // same media; 0 when in sync.
+        if (!clip.link || clip.holdAt >= 0)
+            return 0;
+        for (const Clip &other : m_state.clips)
+            if (other.link == clip.link && other.id != clip.id && other.video != clip.video && other.path == clip.path
+                && other.holdAt < 0 && std::abs(other.speed - clip.speed) < 1e-9 && other.reverse == clip.reverse)
+                return qint64(std::llround(double(clip.start) - other.frameAt(clip.sourceAt(double(clip.start)))));
+        return 0;
+    }
+    case DuplicatesRole: {
+        // Stretches of this clip's source that another clip in the sequence
+        // also shows: [{from, to (0..1 along the clip), color}].
+        if (!clip.video || clip.kind != "media" || clip.holdAt >= 0)
+            return QVariantList();
+        auto range = [](const Clip &c) {
+            const double a = c.sourceAt(double(c.start)), b = c.sourceAt(double(c.end()));
+            return qMakePair(qMin(a, b), qMax(a, b));
+        };
+        const auto mine = range(clip);
+        QVariantList list;
+        for (const Clip &other : m_state.clips) {
+            if (other.id == clip.id || !other.video || other.path != clip.path || other.holdAt >= 0)
+                continue;
+            const auto theirs = range(other);
+            const double from = qMax(mine.first, theirs.first), to = qMin(mine.second, theirs.second);
+            if (to - from < 0.5)
+                continue;
+            double x0 = (clip.frameAt(from) - clip.start) / qMax<qint64>(1, clip.duration);
+            double x1 = (clip.frameAt(to) - clip.start) / qMax<qint64>(1, clip.duration);
+            if (x0 > x1)
+                std::swap(x0, x1);
+            list.append(QVariantMap{{"from", qBound(0.0, x0, 1.0)}, {"to", qBound(0.0, x1, 1.0)},
+                                    {"color", qMin(clip.id, other.id) % 10}});
+        }
+        return list;
+    }
+    case ClipMarkersRole: {
+        QVariantList list;
+        for (const Marker &marker : clip.markers) {
+            const double at = clip.frameAt(double(marker.frame));
+            if (at < clip.start - 0.5 || at > clip.end() + 0.5)
+                continue;
+            list.append(QVariantMap{{"x", (at - clip.start) / qMax<qint64>(1, clip.duration)}, {"frame", marker.frame},
+                                    {"name", marker.name}, {"color", marker.color}});
+        }
+        return list;
+    }
+    case SourceNameRole:
+        if (clip.kind == "sequence") {
+            const int i = entryIndex(clip.sequenceId);
+            return i >= 0 ? m_sequences[i].name : clip.name;
+        }
+        return clip.path.isEmpty() ? clip.name : QFileInfo(clip.path).fileName();
     }
     return {};
 }
@@ -302,8 +365,9 @@ void Timeline::reset(const QVector<SequenceEntry> &sequences, int active, const 
     m_nextSequence = maxId + 1;
     m_active = entryIndex(active) >= 0 ? active : m_sequences.first().id;
     m_open.clear();
+    // Timeline preferences: reopen the project's sequence tabs, or just the active one.
     for (const int id : open)
-        if (entryIndex(id) >= 0 && !m_open.contains(id))
+        if (m_prefs.restoreOpen && entryIndex(id) >= 0 && !m_open.contains(id))
             m_open.append(id);
     if (!m_open.contains(m_active))
         m_open.append(m_active);
@@ -338,7 +402,10 @@ void Timeline::applyState(int sequenceId, const TimelineState &incoming)
     TimelineState next = incoming;
     if (sequenceId == m_active && next.tracks.size() == m_state.tracks.size())
         for (int i = 0; i < next.tracks.size(); ++i)
+        {
             next.tracks[i].height = m_state.tracks[i].height;
+            next.tracks[i].keyframes = m_state.tracks[i].keyframes;
+        }
     if (sequenceId != m_active) {
         // Undo reaching into a sequence that isn't open: show it, as Premiere does.
         const int index = entryIndex(sequenceId);
@@ -387,7 +454,7 @@ void Timeline::applyState(int sequenceId, const TimelineState &incoming)
     m_state = next;
     m_state.clips = rows;
     if (!m_state.clips.isEmpty())
-        emit dataChanged(index(0), index(m_state.clips.size() - 1), {PrevRole, NextRole});
+        emit dataChanged(index(0), index(m_state.clips.size() - 1), {PrevRole, NextRole, ThroughRole, SyncOffsetRole, DuplicatesRole});
 
     QSet<int> selection = m_selection;
     selection.removeIf([&](int id) { return !nextRows.contains(id); });
@@ -599,6 +666,20 @@ bool Timeline::remapMedia(const QHash<QString, QString> &moves, bool undoable)
     return true;
 }
 
+void Timeline::updateSourceLength(const QString &path, qint64 durationUs)
+{
+    QVector<SequenceEntry> next = library();
+    bool changed = false;
+    for (SequenceEntry &entry : next)
+        for (Clip &clip : entry.state.clips)
+            if (clip.kind == "media" && clip.path == path && clip.sourceUs >= 0 && clip.sourceUs != durationUs) {
+                clip.sourceUs = durationUs;
+                changed = true;
+            }
+    if (changed)
+        applyLibrary(next, m_active);
+}
+
 int Timeline::nestSelection()
 {
     if (m_selection.isEmpty()) {
@@ -699,7 +780,7 @@ bool Timeline::insertFrameHold(qint64 frame, qint64 frames)
     return edit(tr("Insert Frame Hold Segment"), [&](TimelineState &state) {
         // Everything after the playhead moves along; the gap on the clip's
         // track holds the playhead's frame.
-        state.openGap(frame, frames);
+        state.openGap(frame, frames, {segment.track});
         segment.holdAt = segment.holdAt >= 0 ? segment.holdAt : segment.sourceAt(double(frame));
         segment.id = state.nextId++;
         segment.start = frame;
@@ -835,6 +916,12 @@ QVariantList Timeline::tracks() const
         list.append(QVariantMap{{"index", track}, {"name", m_state.trackName(track)}, {"label", m_state.trackLabel(track)},
                                 {"video", t.video}, {"hidden", t.hidden}, {"muted", t.muted}, {"solo", t.solo},
                                 {"locked", t.locked}, {"volume", t.volume}, {"pan", t.pan}, {"height", t.height},
+                                {"syncLock", t.syncLock}, {"keyframes", t.keyframes}, {"empty", [&] {
+                                     for (const Clip &clip : m_state.clips)
+                                         if (clip.track == track)
+                                             return false;
+                                     return true;
+                                 }()},
                                 {"automation", t.automation}, {"output", t.output}, {"effectCount", int(t.effects.size())},
                                 {"effectNames", [&t] {
                                      QStringList names;
@@ -1004,7 +1091,24 @@ void Timeline::setTarget(int track)
     if (!m_state.validTrack(track))
         return;
     (m_state.tracks[track].video ? m_videoTarget : m_audioTarget) = track;
+    (m_state.tracks[track].video ? m_videoTargeted : m_audioTargeted) = true;
     emit targetsChanged();
+}
+
+void Timeline::setTargeted(bool video, bool on)
+{
+    bool &flag = video ? m_videoTargeted : m_audioTargeted;
+    if (flag == on)
+        return;
+    flag = on;
+    emit targetsChanged();
+}
+
+int Timeline::targetOf(bool video) const
+{
+    if (!(video ? m_videoTargeted : m_audioTargeted))
+        return -1;
+    return video ? m_videoTarget : m_audioTarget;
 }
 
 double Timeline::keyTime(const Clip &clip, qint64 frame) const
@@ -1014,7 +1118,8 @@ double Timeline::keyTime(const Clip &clip, qint64 frame) const
 
 // ---- Editing ----------------------------------------------------------------------
 
-QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, bool insert, qint64 inUs, qint64 outUs)
+QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, bool insert, qint64 inUs, qint64 outUs,
+                                  qint64 fitLength)
 {
     MediaInfo info;
     if (path.startsWith("sequence://")) {
@@ -1051,26 +1156,63 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
         }
         info = *found;
     }
-    int video = m_videoTarget, audio = m_audioTarget;
-    if (m_state.validTrack(track)) {
-        const int number = m_state.trackNumber(track);
-        if (m_state.tracks[track].video) {
-            video = track;
-            audio = m_state.trackOfKind(false, number);
-        } else {
-            audio = track;
-            video = m_state.trackOfKind(true, number);
-        }
-    }
     const double stillSeconds = m_pool ? m_pool->property("stillSeconds").toDouble() : 0;
+    const bool wasEmpty = m_state.clips.isEmpty();
     QList<int> ids;
     edit(insert ? tr("Insert %1").arg(info.name) : tr("Overwrite %1").arg(info.name), [&](TimelineState &state) {
-        ids = state.place(info, inUs, outUs, frame, video, audio, insert, true, true, stillSeconds > 0 ? stillSeconds : 5);
+        int video = m_videoTarget, audio = m_audioTarget;
+        if (state.validTrack(track)) {
+            const bool onVideo = state.tracks[track].video;
+            const int number = state.trackNumber(track);
+            // Dropped on V3 with sound but there's no A3: add the tracks
+            // up to it, as Premiere does with the preference on.
+            if (m_prefs.autoTracks && (onVideo ? info.hasAudio : info.hasVideo)) {
+                int have = 0;
+                for (const Track &t : std::as_const(state.tracks))
+                    have += t.video != onVideo;
+                if (have < number)
+                    state.addTracks(!onVideo, number - have, 999);
+            }
+            const int at = state.trackOfKind(onVideo, number);
+            (onVideo ? video : audio) = at;
+            (onVideo ? audio : video) = state.trackOfKind(!onVideo, number);
+        }
+        const bool wantVideo = track >= 0 || m_videoPatched, wantAudio = track >= 0 || m_audioPatched;
+        if (fitLength > 0 && inUs >= 0 && outUs > inUs && !info.isStill) {
+            // Fit to Fill: make room for exactly fitLength frames, place no
+            // more than that, then stretch the clip over the marked source.
+            const qint64 natural = state.usToFrames(outUs) - state.usToFrames(inUs);
+            const QSet<int> receivers{wantVideo ? video : -1, wantAudio ? audio : -1};
+            if (insert)
+                state.openGap(frame, fitLength, receivers);
+            else
+                for (const int t : receivers)
+                    if (state.validTrack(t) && state.editable(t))
+                        state.clearRange(t, frame, frame + fitLength);
+            const qint64 placeOut = natural > fitLength ? state.framesToUs(state.usToFrames(inUs) + fitLength) : outUs;
+            ids = state.place(info, inUs, placeOut, frame, video, audio, false, wantVideo, wantAudio, 5);
+            for (const int id : std::as_const(ids))
+                if (Clip *clip = state.find(id)) {
+                    clip->speed = double(natural) / double(fitLength);
+                    clip->duration = fitLength;
+                }
+            return;
+        }
+        ids = state.place(info, inUs, outUs, frame, video, audio, insert, wantVideo, wantAudio, stillSeconds > 0 ? stillSeconds : 5);
     });
     if (ids.isEmpty()) {
         emit message(tr("Nothing was placed: the target tracks are locked."));
         return {};
     }
+    if (wasEmpty && m_prefs.mismatchWarning && m_state.formatSet && info.hasVideo && !info.isStill && info.width > 0
+        && (info.width != m_state.width || info.height != m_state.height
+            || (info.fpsNum > 0 && qint64(info.fpsNum) * m_state.fpsDen != qint64(m_state.fpsNum) * info.fpsDen)))
+        emit clipMismatch(info.name, info.width, info.height, info.fpsNum, info.fpsDen);
+    // Default Audio Tracks: stereo media as two mono clips on two tracks.
+    if (m_prefs.stereoAsMono && info.channels == 2)
+        for (const int id : std::as_const(ids))
+            if (!clipIsVideo(id))
+                breakoutToMono(id);
     setSelection(QSet<int>(ids.begin(), ids.end()));
     QVariantList result;
     for (const int id : ids)
@@ -1236,15 +1378,20 @@ bool Timeline::rippleDeleteGap(int track, qint64 frame)
     }
     if (to <= from)
         return false;
+    // The gap's track and every sync-locked one close it together.
+    auto follows = [&](const TimelineState &state, int t) {
+        return state.editable(t) && (t == track || state.tracks[t].syncLock);
+    };
     for (const Clip &clip : m_state.clips)
-        if (m_state.editable(clip.track) && clip.start < to && clip.end() > from) {
+        if (follows(m_state, clip.track) && clip.start < to && clip.end() > from) {
             emit message(tr("The gap can't close: another track has clips in it."));
             return false;
         }
     return edit(tr("Ripple Delete"), [&](TimelineState &state) {
         for (Clip &clip : state.clips)
-            if (state.editable(clip.track) && clip.start >= to)
+            if (follows(state, clip.track) && clip.start >= to)
                 clip.start -= to - from;
+        state.rippleMarkers(to, from - to);
     });
 }
 
@@ -1284,7 +1431,7 @@ bool Timeline::addTransition(qint64 frame, bool video, bool audio, const QString
     if (!m_selection.isEmpty()) {
         candidates = QList<int>(m_selection.begin(), m_selection.end());
     } else {
-        for (const int track : {video ? m_videoTarget : -1, audio ? m_audioTarget : -1}) {
+        for (const int track : {video ? targetOf(true) : -1, audio ? targetOf(false) : -1}) {
             int best = 0;
             qint64 bestDistance = std::numeric_limits<qint64>::max();
             for (const Clip &clip : m_state.clips) {
@@ -2052,6 +2199,107 @@ bool Timeline::switchAngle(int id, qint64 frame, int angle)
     });
 }
 
+bool Timeline::isMulticamClip(int id) const
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || clip->kind != "sequence")
+        return false;
+    const int index = entryIndex(clip->sequenceId);
+    return index >= 0 && m_sequences[index].state.multicam;
+}
+
+bool Timeline::multicamEnabled(int id) const
+{
+    const Clip *clip = m_state.find(id);
+    return isMulticamClip(id) && clip->angle >= 0;
+}
+
+bool Timeline::setMulticamEnabled(const QVariantList &ids, bool on)
+{
+    QList<int> list;
+    for (const int id : expand(idList(ids)))
+        if (isMulticamClip(id) && multicamEnabled(id) != on)
+            list.append(id);
+    if (list.isEmpty())
+        return false;
+    return edit(on ? tr("Enable Multi-Camera") : tr("Disable Multi-Camera"), [&](TimelineState &state) {
+        for (const int id : list)
+            if (Clip *clip = state.find(id))
+                clip->angle = -1 - clip->angle;
+    });
+}
+
+int Timeline::flattenMulticam(const QVariantList &ids)
+{
+    QList<int> list;
+    for (const int id : expand(idList(ids)))
+        if (isMulticamClip(id))
+            list.append(id);
+    if (list.isEmpty())
+        return 0;
+    int made = 0;
+    edit(tr("Flatten Multi-Camera"), [&](TimelineState &state) {
+        QHash<int, int> newLinks; // the nest's link → the link its pieces share
+        for (const int id : std::as_const(list)) {
+            const Clip *found = state.find(id);
+            if (!found)
+                continue;
+            const Clip nest = *found;
+            const TimelineState &inner = m_sequences[entryIndex(nest.sequenceId)].state;
+            // Inner frames per outer frame, for sequences at different rates.
+            const double rate = inner.fps() / state.fps();
+            // Video shows the angle's camera track; sound comes from the
+            // inner audio tracks that play (camera 1's, unless changed).
+            QVector<int> sources;
+            int seen = 0;
+            const int angle = nest.angle >= 0 ? nest.angle : -1 - nest.angle;
+            for (int t = 0; t < inner.tracks.size(); ++t) {
+                const Track &track = inner.tracks[t];
+                if (nest.video && track.video && seen++ == angle)
+                    sources.append(t);
+                if (!nest.video && !track.video && !track.muted && sources.isEmpty())
+                    sources.append(t);
+            }
+            const double from = nest.sourceAt(double(nest.start)) * rate;
+            const double to = from + double(nest.duration) * nest.speed * rate;
+            QVector<Clip> pieces;
+            for (const Clip &c : inner.clips) {
+                if (!sources.contains(c.track) || c.end() <= from || c.start >= to)
+                    continue;
+                const double a = qMax(double(c.start), from), b = qMin(double(c.end()), to);
+                Clip piece = c;
+                piece.track = nest.track;
+                piece.start = nest.start + std::llround((a - from) / rate / nest.speed);
+                piece.duration = qMax<qint64>(1, std::llround((b - a) / rate / nest.speed));
+                piece.in = std::llround((double(c.in) + (a - c.start) * c.speed) / rate);
+                piece.speed = c.speed * nest.speed;
+                piece.label = nest.label;
+                piece.group = nest.group;
+                piece.transIn = a == double(c.start) ? c.transIn : 0;
+                piece.transOut = b == double(c.end()) ? c.transOut : 0;
+                // The nest's own effects (Motion, Opacity, color) carry on.
+                if (!nest.effects.isEmpty())
+                    piece.effects = nest.effects;
+                piece.markers.clear();
+                pieces.append(piece);
+            }
+            state.clips.removeIf([&](const Clip &c) { return c.id == id; });
+            for (Clip &piece : pieces) {
+                piece.id = state.nextId++;
+                piece.link = 0;
+                if (nest.link) {
+                    if (!newLinks.contains(nest.link))
+                        newLinks.insert(nest.link, state.nextLink++);
+                    piece.link = newLinks.value(nest.link);
+                }
+                state.clips.append(piece);
+                ++made;
+            }
+        }
+    });
+    return made;
+}
+
 bool Timeline::breakoutToMono(int id)
 {
     const Clip *clip = m_state.find(id);
@@ -2129,6 +2377,167 @@ bool Timeline::removeTrack(int track)
     if (!done)
         emit message(tr("Only an empty track can be deleted, and one of each kind stays."));
     return done;
+}
+
+bool Timeline::addTracks(int videoCount, int videoAfter, int audioCount, int audioAfter, int submixCount)
+{
+    const bool done = edit(tr("Add Tracks"), [&](TimelineState &state) {
+        state.addTracks(true, qBound(0, videoCount, 64), videoAfter);
+        state.addTracks(false, qBound(0, audioCount, 64), audioAfter);
+        for (int i = 0; i < qBound(0, submixCount, 16) && state.submixes.size() < 16; ++i) {
+            Track submix;
+            submix.video = false;
+            state.submixes.append(submix);
+        }
+    });
+    if (done)
+        fixTargets();
+    return done;
+}
+
+bool Timeline::deleteTracks(const QVariantList &list)
+{
+    QList<int> doomed;
+    for (const QVariant &v : list)
+        doomed.append(v.toInt());
+    return edit(tr("Delete Tracks"), [&](TimelineState &state) { state.deleteTracks(doomed); });
+}
+
+bool Timeline::deleteEmptyTracks()
+{
+    QList<int> empty;
+    for (int t = 0; t < m_state.tracks.size(); ++t)
+        if (m_state.clipsOnTrack(t).isEmpty())
+            empty.append(t);
+    const bool done = edit(tr("Delete Empty Tracks"), [&](TimelineState &state) { state.deleteTracks(empty); });
+    if (!done)
+        emit message(tr("There are no empty tracks to delete."));
+    return done;
+}
+
+void Timeline::setTrackKeyframes(int track, const QString &mode)
+{
+    if (!m_state.validTrack(track))
+        return;
+    const QString value = mode == "track" || mode == "none" ? mode : QString();
+    if (m_state.tracks[track].keyframes == value)
+        return;
+    m_state.tracks[track].keyframes = value;
+    if (const int index = entryIndex(m_active); index >= 0)
+        m_sequences[index].state.tracks = m_state.tracks;
+    emit tracksChanged();
+    emit viewEdited();
+}
+
+bool Timeline::setSyncLockAll(bool video, bool on)
+{
+    return edit(tr("Sync Lock"), [&](TimelineState &state) {
+        for (Track &track : state.tracks)
+            if (track.video == video)
+                track.syncLock = on;
+    });
+}
+
+bool Timeline::setFlagAll(bool video, const QString &flag, bool on)
+{
+    return edit(tr("Track Setting"), [&](TimelineState &state) {
+        for (int t = 0; t < state.tracks.size(); ++t)
+            if (state.tracks[t].video == video)
+                state.setTrackFlag(t, flag, on);
+    });
+}
+
+bool Timeline::joinThroughEdits(const QVariantList &ids)
+{
+    QList<int> list = idList(ids);
+    if (list.isEmpty())
+        for (const Clip &clip : m_state.clips)
+            list.append(clip.id);
+    const bool done = edit(tr("Join Through Edits"), [&](TimelineState &state) { state.joinThroughEdits(list); });
+    if (!done)
+        emit message(tr("There are no through edits to join."));
+    return done;
+}
+
+int Timeline::throughEditCount(const QVariantList &ids) const
+{
+    QList<int> list = idList(ids);
+    if (list.isEmpty())
+        for (const Clip &clip : m_state.clips)
+            list.append(clip.id);
+    QSet<QPair<int, int>> found;
+    for (const int id : m_state.withLinked(list)) {
+        const Clip *clip = m_state.find(id);
+        if (!clip)
+            continue;
+        if (const Clip *before = m_state.adjacentBefore(*clip); before && m_state.isThroughEdit(*before, *clip))
+            found.insert({before->id, clip->id});
+        if (const Clip *after = m_state.adjacentAfter(*clip); after && m_state.isThroughEdit(*clip, *after))
+            found.insert({clip->id, after->id});
+    }
+    return int(found.size());
+}
+
+bool Timeline::setWorkArea(qint64 in, qint64 out)
+{
+    return edit(tr("Set Work Area"), [&](TimelineState &state) { state.setWorkArea(in, out); });
+}
+
+bool Timeline::addClipMarker(int id, qint64 frame)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || frame < clip->start || frame >= clip->end())
+        return false;
+    const qint64 at = std::llround(clip->sourceAt(double(frame)));
+    return edit(tr("Add Clip Marker"), [&](TimelineState &state) {
+        Clip *c = state.find(id);
+        for (const Marker &m : std::as_const(c->markers))
+            if (m.frame == at)
+                return;
+        Marker marker;
+        marker.frame = at;
+        c->markers.append(marker);
+        std::sort(c->markers.begin(), c->markers.end(), [](const Marker &a, const Marker &b) { return a.frame < b.frame; });
+    });
+}
+
+bool Timeline::removeClipMarker(int id, qint64 sourceFrame)
+{
+    return edit(tr("Clear Clip Marker"), [&](TimelineState &state) {
+        if (Clip *c = state.find(id))
+            c->markers.removeIf([&](const Marker &m) { return m.frame == sourceFrame; });
+    });
+}
+
+QVariantList Timeline::trackAutomationKeys(int track, const QString &key) const
+{
+    const Track *t = m_state.bus(track);
+    if (!t)
+        return {};
+    QVariantList list;
+    for (const Keyframe &k : (key == "pan" ? t->panAuto : t->volumeAuto).keys)
+        list.append(QVariantMap{{"frame", k.time}, {"value", k.value}});
+    return list;
+}
+
+bool Timeline::removeTrackAutomationKey(int track, const QString &key, double frame)
+{
+    return edit(tr("Delete Track Keyframe"), [&](TimelineState &state) {
+        if (Track *t = state.bus(track)) {
+            Param &param = key == "pan" ? t->panAuto : t->volumeAuto;
+            param.keys.removeIf([&](const Keyframe &k) { return std::abs(k.time - frame) < 0.5; });
+        }
+    });
+}
+
+bool Timeline::moveTrackAutomationKey(int track, const QString &key, double fromFrame, double toFrame, double value)
+{
+    return edit(tr("Move Track Keyframe"), [&](TimelineState &state) {
+        if (Track *t = state.bus(track)) {
+            Param &param = key == "pan" ? t->panAuto : t->volumeAuto;
+            param.moveKey(fromFrame, qMax(0.0, toFrame), key == "pan" ? qBound(-100.0, value, 100.0) : qBound(-96.0, value, 15.0));
+        }
+    }, QString("automationKey:%1:%2").arg(track).arg(key));
 }
 
 bool Timeline::toggleMarker(qint64 frame)
@@ -2213,8 +2622,8 @@ bool Timeline::clearInOut()
 
 bool Timeline::markClip(qint64 frame)
 {
-    const Clip *clip = m_state.clipAt(m_videoTarget, frame);
-    if (!clip)
+    const Clip *clip = m_videoTargeted ? m_state.clipAt(m_videoTarget, frame) : nullptr;
+    if (!clip && m_audioTargeted)
         clip = m_state.clipAt(m_audioTarget, frame);
     if (!clip)
         return false;
@@ -3065,8 +3474,8 @@ qint64 Timeline::gapOnTrack(int track, qint64 frame, bool forward) const
 bool Timeline::selectAtPlayhead(qint64 frame)
 {
     QList<int> ids;
-    for (const int track : {m_videoTarget, m_audioTarget})
-        if (const Clip *clip = m_state.clipAt(track, frame))
+    for (const int track : {targetOf(true), targetOf(false)})
+        if (const Clip *clip = m_state.validTrack(track) ? m_state.clipAt(track, frame) : nullptr)
             ids.append(clip->id);
     if (ids.isEmpty())
         return false;
@@ -3114,8 +3523,10 @@ bool Timeline::selectAdjacent(qint64 frame, bool forward)
 qint64 Timeline::nextTargetedEdit(qint64 frame, bool forward) const
 {
     qint64 best = forward ? std::numeric_limits<qint64>::max() : -1;
+    // With nothing targeted, every track's edits count, as in Premiere.
+    const bool any = m_videoTargeted || m_audioTargeted;
     for (const Clip &clip : m_state.clips) {
-        if (clip.track != m_videoTarget && clip.track != m_audioTarget)
+        if (any && clip.track != targetOf(true) && clip.track != targetOf(false))
             continue;
         for (const qint64 edge : {clip.start, clip.end()}) {
             if (forward && edge > frame)
@@ -3277,6 +3688,9 @@ qint64 Timeline::parseTimecode(const QString &text, qint64 fallback) const
         ok = delta >= 0;
         return ok ? qMax<qint64>(0, fallback + (digits.startsWith('-') ? -delta : delta)) : fallback;
     }
+    // .N: an absolute frame number, as Premiere's timecode fields take it.
+    if (digits.startsWith('.') && QRegularExpression("^\\.\\d{1,9}$").match(digits).hasMatch())
+        return digits.mid(1).toLongLong();
     QStringList parts = digits.split(QRegularExpression("[:;.,]"), Qt::SkipEmptyParts);
     if (parts.size() == 1) {
         const QString run = parts.first();

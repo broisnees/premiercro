@@ -109,6 +109,13 @@ MediaInfo MediaInfo::probe(const QString &path)
 
     if (format->duration != AV_NOPTS_VALUE && format->duration > 0)
         info.durationUs = format->duration;
+    // Embedded start timecode: on the video stream, a tmcd track or the file.
+    for (unsigned i = 0; i < format->nb_streams && info.startTimecode.isEmpty(); ++i)
+        if (const AVDictionaryEntry *tc = av_dict_get(format->streams[i]->metadata, "timecode", nullptr, 0))
+            info.startTimecode = QString::fromUtf8(tc->value);
+    if (info.startTimecode.isEmpty())
+        if (const AVDictionaryEntry *tc = av_dict_get(format->metadata, "timecode", nullptr, 0))
+            info.startTimecode = QString::fromUtf8(tc->value);
 
     if (video >= 0) {
         const AVStream *stream = format->streams[video];

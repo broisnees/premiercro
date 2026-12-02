@@ -12,6 +12,7 @@
 #include <QJsonObject>
 #include <QMediaDevices>
 #include <QSaveFile>
+#include <QRegularExpression>
 #include <QStandardPaths>
 
 Settings::Settings(const QString &file, QObject *parent)
@@ -91,10 +92,12 @@ QVariantMap Settings::defaults()
         {"exportFrameFormat", "png"},
         {"exportFrameImport", false},
         // Labels
-        {"labelVideo", 0},
-        {"labelAudio", 5},
-        {"labelTitle", 3},
-        {"labelSequence", 7},
+        // Label defaults per kind of item: a label index, or -1 for the
+        // kind's own color.
+        {"labelVideo", -1},
+        {"labelAudio", -1},
+        {"labelTitle", -1},
+        {"labelSequence", -1},
         // Media
         {"mediaScaling", "fit"},
         {"mediaCreateProxies", false},
@@ -124,6 +127,75 @@ QVariantMap Settings::defaults()
         {"timelineSnapPlayhead", true},
         {"timelineShowNames", true},
         {"timelineBands", false},
+        // Timeline Display Settings (wrench) and Timeline preferences
+        {"timelineAudioBands", false},
+        {"timelineDuplicateFrames", false},
+        {"timelineThroughEdits", false},
+        {"timelineClipMarkers", true},
+        {"timelineSourceNames", false},
+        {"timelineRectified", false},
+        {"timelineLogWaveforms", true},
+        {"timelineDynamicWaveforms", true},
+        {"timelineTrimComposite", true},
+        {"timelineAnimateHeights", true},
+        {"timelineDisplayPresets", "[]"},
+        {"timelineVideoHeader", QStringList{"syncLock", "lock", "output", "keyframes", "name"}},
+        {"timelineAudioHeader", QStringList{"syncLock", "lock", "mute", "solo", "voiceOver", "keyframes", "name", "volume", "meter"}},
+        {"timelineWorkArea", false},
+        {"timelineMouseScroll", "horizontal"},
+        {"timelineFocusAfterEdit", true},
+        {"timelineReturnToStart", true},
+        {"timelineOutOfSync", true},
+        {"timelinePlayAfterRender", false},
+        {"timelineMismatchWarning", true},
+        {"timelineMatchFrameIn", false},
+        {"timelineRestoreSequences", true},
+        {"timelineAutoTracks", true},
+        {"timelineStereoMedia", "file"},
+        {"markersRipple", false},
+        {"trimNoModifier", false},
+        {"trimShiftOverlapping", false},
+        {"trimAddEdits", false},
+        {"trimLoopFromPlayhead", false},
+        // Labels: names and colors over Premiere's sixteen ([] keeps them),
+        // and defaults for the kinds the four above don't cover.
+        {"labelNames", QStringList()},
+        // General, Appearance, Auto Save, Media Cache, Memory and Playback.
+        {"generalOpenProject", "dialog"},
+        {"timelineFitClip", ""},
+        {"transitionVideoDefault", "dissolve"},
+        {"mediaTimecode", "source"},
+        {"mediaGrowingRefresh", true},
+        {"mediaGrowingSeconds", 60},
+        {"mediaGrowingResume", false},
+        {"graphicsLigatures", true},
+        {"graphicsHindiDigits", false},
+        {"graphicsSmartQuotes", false},
+        {"graphicsDirection", "ltr"},
+        {"graphicsTextJoin", "round"},
+        {"graphicsMiterLimit", 4},
+        {"graphicsTextCap", "round"},
+        {"graphicsBackgroundFill", "all"},
+        {"graphicsShapeJoin", "miter"},
+        {"graphicsShapeCap", "butt"},
+        {"graphicsDefaultFont", "Noto Sans"},
+        {"graphicsMissingFont", "Noto Sans"},
+        {"graphicsEmojiFont", "Noto Color Emoji"},
+        {"graphicsCaptionFont", "Noto Sans"}, // "source" uses the file's start timecode, "generate" counts from zero
+        {"transitionAudioDefault", "crossfade"}, // the Fit Clip answer to always use, "" asks
+        {"generalLoadErrors", true},
+        {"appearanceContrast", "normal"},
+        {"autosaveSaveProject", false},
+        {"mediaCacheManage", "size"},
+        {"mediaCacheMaxDays", 90},
+        {"memoryOptimize", "performance"},
+        {"playbackAudioOffsetMs", 0},
+        {"playbackBackgroundVideo", true},
+        {"labelColors", QStringList()},
+        {"labelBin", -1},
+        {"labelMovie", -1},
+        {"labelStill", -1},
+        {"labelAdjustment", -1},
         // Workspaces: the one in use, each one's rearranged panels and frame
         // sizes as JSON, and the ones I've saved myself.
         {"workspaceName", "editing"},
@@ -260,6 +332,41 @@ bool Settings::clearCache(bool includeProxies)
     return ok;
 }
 
+int Settings::pruneCache()
+{
+    const QString mode = value("mediaCacheManage").toString();
+    if (mode == "never")
+        return 0;
+    QFileInfoList files;
+    for (const QString &sub : {QStringLiteral("waveforms"), QStringLiteral("thumbnails")}) {
+        QDirIterator it(cacheDirectory() + "/" + sub, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext())
+            files.append(it.nextFileInfo());
+    }
+    std::sort(files.begin(), files.end(), [](const QFileInfo &a, const QFileInfo &b) { return a.lastModified() < b.lastModified(); });
+    int removed = 0;
+    if (mode == "age") {
+        const QDateTime cutoff = QDateTime::currentDateTime().addDays(-qMax(1, value("mediaCacheMaxDays").toInt()));
+        for (const QFileInfo &file : std::as_const(files))
+            if (file.lastModified() < cutoff && QFile::remove(file.absoluteFilePath()))
+                ++removed;
+        return removed;
+    }
+    // Over the size limit: the oldest go first. The limit counts the
+    // whole cache folder, proxies and previews too, but only these go.
+    const qint64 limit = qint64(qMax(1.0, value("mediaCacheMaxGb").toDouble()) * 1e9);
+    qint64 total = cacheSize();
+    for (const QFileInfo &file : std::as_const(files)) {
+        if (total <= limit)
+            break;
+        if (QFile::remove(file.absoluteFilePath())) {
+            total -= file.size();
+            ++removed;
+        }
+    }
+    return removed;
+}
+
 QVariantList Settings::audioOutputs() const
 {
     QVariantList list{QVariantMap{{"id", ""}, {"name", tr("System Default")}}};
@@ -314,6 +421,56 @@ QVariantMap Settings::fileDetails(const QString &path)
     return {{"size", double(info.size())}, {"modified", info.lastModified().toString("yyyy-MM-dd HH:mm")},
             {"created", info.birthTime().isValid() ? info.birthTime().toString("yyyy-MM-dd HH:mm") : QString()},
             {"folder", info.absolutePath()}, {"name", info.fileName()}};
+}
+
+static const QStringList kLabelKeys{"labelNames", "labelColors", "labelBin", "labelSequence", "labelVideo", "labelAudio",
+                                    "labelMovie", "labelStill", "labelTitle", "labelAdjustment"};
+
+QString Settings::labelPresetFolder() const
+{
+    const QString folder = QFileInfo(m_file).absolutePath() + "/label-presets";
+    QDir().mkpath(folder);
+    return folder;
+}
+
+QStringList Settings::labelPresets() const
+{
+    QStringList names;
+    for (const QFileInfo &info : QDir(labelPresetFolder()).entryInfoList({"*.json"}, QDir::Files, QDir::Name))
+        names.append(info.completeBaseName());
+    return names;
+}
+
+bool Settings::saveLabelPreset(const QString &name)
+{
+    QString clean = name.trimmed();
+    clean.replace(QRegularExpression(R"([/\\:*?"<>|])"), "-");
+    if (clean.isEmpty())
+        return false;
+    QJsonObject object{{"premiercroLabels", 1}};
+    for (const QString &key : kLabelKeys)
+        object.insert(key, QJsonValue::fromVariant(value(key)));
+    QDir().mkpath(labelPresetFolder());
+    QSaveFile file(labelPresetFolder() + "/" + clean + ".json");
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    file.write(QJsonDocument(object).toJson());
+    return file.commit();
+}
+
+bool Settings::loadLabelPreset(const QString &pathOrName)
+{
+    const QString path = pathOrName.contains('/') ? pathOrName : labelPresetFolder() + "/" + pathOrName + ".json";
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+    const QJsonObject object = QJsonDocument::fromJson(file.readAll()).object();
+    if (!object.contains("premiercroLabels"))
+        return false;
+    for (const QString &key : kLabelKeys)
+        if (object.contains(key))
+            set(key, object.value(key).toVariant());
+    return true;
 }
 
 bool Settings::fileExists(const QString &path)

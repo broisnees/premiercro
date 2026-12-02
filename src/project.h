@@ -68,6 +68,8 @@ public:
     // Premiere's Auto Save: numbered copies beside the project, every
     // `minutes`, keeping the newest `keep`.
     void setVersions(bool enabled, int minutes, int keep);
+    // Auto Save preference: each version also saves the project itself.
+    void setAutosaveProject(bool on) { m_autosaveProject = on; }
     QStringList recentProjects() const;
 
     // Convenience for single-sequence callers (the command line, tests).
@@ -81,6 +83,9 @@ signals:
     void recoveryChanged();
     void message(const QString &text);
     void opened(const QString &path);
+    // Opening hit trouble: the file didn't read, or media is offline.
+    // QML shows the Project Load Error dialog when Preferences asks for it.
+    void loadProblems(const QString &heading, const QStringList &details, bool offline);
 
 private:
     void autosave();
@@ -97,5 +102,6 @@ private:
     std::unique_ptr<QLockFile> m_lock;
     QTimer m_versionTimer;
     int m_keepVersions = 20;
+    bool m_autosaveProject = false;
     void saveVersion();
 };
