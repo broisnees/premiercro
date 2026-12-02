@@ -206,3 +206,219 @@ const Caption *TimelineState::captionAt(qint64 frame) const
             return &c;
     return nullptr;
 }
+
+QString TimelineState::toSrt() const
+{
+    auto stamp = [this](qint64 frame) {
+        const qint64 ms = framesToUs(frame) / 1000;
+        return QString("%1:%2:%3,%4").arg(ms / 3'600'000, 2, 10, QChar('0')).arg(ms / 60'000 % 60, 2, 10, QChar('0'))
+            .arg(ms / 1000 % 60, 2, 10, QChar('0')).arg(ms % 1000, 3, 10, QChar('0'));
+    };
+    QString out;
+    int index = 1;
+    for (const Caption &c : captions)
+        out += QString("%1\n%2 --> %3\n%4\n\n").arg(index++).arg(stamp(c.start), stamp(c.end()), c.text.trimmed());
+    return out;
+}
+
+int TimelineState::addSrt(const QString &srt)
+{
+    static const QRegularExpression timing(
+        "(\\d+):(\\d+):(\\d+)[,.](\\d+)\\s*-->\\s*(\\d+):(\\d+):(\\d+)[,.](\\d+)");
+    auto frames = [this](const QRegularExpressionMatch &m, int first) {
+        const qint64 ms = m.captured(first).toLongLong() * 3'600'000 + m.captured(first + 1).toLongLong() * 60'000
+                          + m.captured(first + 2).toLongLong() * 1000 + m.captured(first + 3).leftJustified(3, '0').left(3).toLongLong();
+        return usToFrames(ms * 1000);
+    };
+    int count = 0;
+    QString text = srt;
+    text.replace("\r\n", "\n");
+    for (const QString &block : text.split(QRegularExpression("\\n\\s*\\n"), Qt::SkipEmptyParts)) {
+        const QStringList lines = block.trimmed().split('\n');
+        for (int i = 0; i < lines.size(); ++i) {
+            const QRegularExpressionMatch m = timing.match(lines[i]);
+            if (!m.hasMatch())
+                continue;
+            const qint64 from = frames(m, 1), to = frames(m, 5);
+            const QString body = lines.mid(i + 1).join('\n').trimmed();
+            if (to > from && !body.isEmpty()) {
+                addCaption(from, to - from, body);
+                ++count;
+            }
+            break;
+        }
+    }
+    return count;
+}
+
+bool TimelineState::usesDropFrame() const
+{
+    const qint64 nominal = std::llround(fps());
+    return dropFrame && fpsDen == 1001 && (nominal == 30 || nominal == 60);
+}
+
+qint64 TimelineState::framesFromTimecode(qint64 hours, qint64 minutes, qint64 seconds, qint64 frames) const
+{
+    const qint64 nominal = qMax<qint64>(1, std::llround(fps()));
+    const qint64 counted = ((hours * 60 + minutes) * 60 + seconds) * nominal + frames;
+    if (!usesDropFrame())
+        return counted;
+    // Two frame numbers (four at 59.94) are skipped each minute, except
+    // every tenth.
+    const qint64 drop = nominal / 15;
+    const qint64 totalMinutes = hours * 60 + minutes;
+    return counted - drop * (totalMinutes - totalMinutes / 10);
+}
+
+QString TimelineState::timecode(qint64 frame) const
+{
+    const qint64 nominal = qMax<qint64>(1, std::llround(fps()));
+    const bool negative = frame < 0;
+    frame = std::abs(frame);
+    if (usesDropFrame()) {
+        const qint64 drop = nominal / 15;
+        const qint64 perMinute = nominal * 60 - drop;
+        const qint64 perTenMinutes = perMinute * 10 + drop;
+        const qint64 tens = frame / perTenMinutes, rest = frame % perTenMinutes;
+        const qint64 number = frame + 9 * drop * tens + (rest < drop ? 0 : drop * ((rest - drop) / perMinute));
+        const qint64 seconds = number / nominal;
+        return QString("%1%2:%3:%4;%5")
+            .arg(negative ? "-" : "")
+            .arg(seconds / 3600, 2, 10, QChar('0'))
+            .arg(seconds / 60 % 60, 2, 10, QChar('0'))
+            .arg(seconds % 60, 2, 10, QChar('0'))
+            .arg(number % nominal, 2, 10, QChar('0'));
+    }
+    const qint64 seconds = frame / nominal;
+    return QString("%1%2:%3:%4:%5")
+        .arg(negative ? "-" : "")
+        .arg(seconds / 3600, 2, 10, QChar('0'))
+        .arg(seconds / 60 % 60, 2, 10, QChar('0'))
+        .arg(seconds % 60, 2, 10, QChar('0'))
+        .arg(frame % nominal, 2, 10, QChar('0'));
+}
+
+// ---- Lookup ---------------------------------------------------------------------
+
+int TimelineState::indexOf(int id) const
+{
+    for (int i = 0; i < clips.size(); ++i)
+        if (clips[i].id == id)
+            return i;
+    return -1;
+}
+
+Clip *TimelineState::find(int id)
+{
+    const int index = indexOf(id);
+    return index < 0 ? nullptr : &clips[index];
+}
+
+const Clip *TimelineState::find(int id) const
+{
+    const int index = indexOf(id);
+    return index < 0 ? nullptr : &clips[index];
+}
+
+QList<int> TimelineState::withLinked(const QList<int> &ids) const
+{
+    QList<int> result;
+    QSet<int> links;
+    for (const int id : ids)
+        if (const Clip *clip = find(id)) {
+            if (!result.contains(id))
+                result.append(id);
+            if (clip->link)
+                links.insert(clip->link);
+        }
+    for (const Clip &clip : clips)
+        if (clip.link && links.contains(clip.link) && !result.contains(clip.id))
+            result.append(clip.id);
+    return result;
+}
+
+QVector<int> TimelineState::clipsOnTrack(int track) const
+{
+    QVector<int> result;
+    for (int i = 0; i < clips.size(); ++i)
+        if (clips[i].track == track)
+            result.append(i);
+    std::sort(result.begin(), result.end(), [this](int a, int b) { return clips[a].start < clips[b].start; });
+    return result;
+}
+
+const Clip *TimelineState::clipAt(int track, qint64 frame) const
+{
+    for (const Clip &clip : clips)
+        if (clip.track == track && clip.start <= frame && frame < clip.end())
+            return &clip;
+    return nullptr;
+}
+
+const Clip *TimelineState::adjacentBefore(const Clip &clip) const
+{
+    for (const Clip &other : clips)
+        if (other.track == clip.track && other.id != clip.id && other.end() == clip.start)
+            return &other;
+    return nullptr;
+}
+
+const Clip *TimelineState::adjacentAfter(const Clip &clip) const
+{
+    for (const Clip &other : clips)
+        if (other.track == clip.track && other.id != clip.id && other.start == clip.end())
+            return &other;
+    return nullptr;
+}
+
+// ---- Tracks ---------------------------------------------------------------------
+
+QVector<int> TimelineState::displayOrder() const
+{
+    QVector<int> video, audio;
+    for (int i = 0; i < tracks.size(); ++i)
+        (tracks[i].video ? video : audio).append(i);
+    std::reverse(video.begin(), video.end());
+    return video + audio;
+}
+
+int TimelineState::displayRow(int track) const { return displayOrder().indexOf(track); }
+
+int TimelineState::trackNumber(int track) const
+{
+    if (!validTrack(track))
+        return 0;
+    int number = 0;
+    for (int i = 0; i <= track; ++i)
+        if (tracks[i].video == tracks[track].video)
+            ++number;
+    return number;
+}
+
+QString TimelineState::trackName(int track) const
+{
+    if (!validTrack(track))
+        return {};
+    return QString("%1%2").arg(tracks[track].video ? "V" : "A").arg(trackNumber(track));
+}
+
+QString TimelineState::trackLabel(int track) const
+{
+    if (!validTrack(track))
+        return {};
+    if (!tracks[track].name.isEmpty())
+        return tracks[track].name;
+    return QString("%1 %2").arg(tracks[track].video ? "Video" : "Audio").arg(trackNumber(track));
+}
+
+int TimelineState::trackOfKind(bool video, int number) const
+{
+    int count = 0, last = -1;
+    for (int i = 0; i < tracks.size(); ++i)
+        if (tracks[i].video == video) {
+            last = i;
+            if (++count == number)
+                return i;
+        }
+    return last;
+}
