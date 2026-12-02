@@ -8,15 +8,25 @@
 #include <memory>
 
 // A decoded picture ready for the GPU: 8-bit YUV 4:2:0 planes, NV12 (from
-// hardware decoders) or RGBA for sources with alpha or RGB content. The
-// planes are shared with libav, so passing a frame around never copies it.
+// hardware decoders) or RGBA for sources with alpha or RGB content. Sources
+// deeper than 8 bits keep their precision as 16-bit samples: 4:2:0 planes
+// with the value in the low bits (yuv420p10, yuv420p12) or P010, the
+// hardware decoders' layout, with the value in the high bits. The planes are
+// shared with libav, so passing a frame around never copies it.
 struct VideoFrame {
-    enum Format { RGBA, YUV420P, NV12 };
+    enum Format { RGBA, YUV420P, NV12, YUV420P16, P010 };
+    enum Transfer { Sdr = 0, Pq = 1, Hlg = 2 };
     Format format = YUV420P;
     int width = 0;
     int height = 0;
     int colorspace = 709; // 601, 709 or 2020
     bool fullRange = false;
+    int bits = 8;          // significant bits per sample
+    int transfer = Sdr;    // HDR frames are tone-mapped to Rec. 709 when drawn
+    bool deep() const { return format == YUV420P16 || format == P010; }
+    // What a 16-bit texture's normalized sample is multiplied by to read as
+    // a fraction of the source's own code range.
+    float sampleScale() const;
     int rotation = 0;
     QSize display;        // after pixel aspect and rotation
     std::shared_ptr<AVFrame> frame;
@@ -25,6 +35,16 @@ struct VideoFrame {
     QImage toImage(QSize maxSize = {}) const;
 };
 using VideoFramePtr = std::shared_ptr<const VideoFrame>;
+
+// HDR to the Rec. 709 sequence, the same math as toSdr() in shaders/fx.frag.
+// `rgb` holds non-linear Rec. 2020 R'G'B' (PQ or HLG encoded); it comes back
+// as display-referred Rec. 709 in 0..1. HDR reference white (203 nits, BT.2408)
+// lands near SDR white and highlights up to the 1000 nit peak roll off into it.
+namespace hdr {
+constexpr float kReferenceWhite = 203.0f;
+constexpr float kPeak = 1000.0f;
+void toSdr(float rgb[3], int transfer);
+}
 
 // Decodes one video file for one reader. Sequential requests decode forward;
 // anything else seeks to the keyframe before it. Frames come back as QImage

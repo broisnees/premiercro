@@ -2,6 +2,8 @@
 
 #include <QThread>
 #include <QTransform>
+#include <algorithm>
+#include <cmath>
 
 namespace {
 // Jumping further ahead than this seeks rather than decoding every frame.
@@ -355,6 +357,11 @@ VideoFramePtr VideoDecoder::normalize()
     }
     const AVPixelFormat format = AVPixelFormat(src->format);
     result->fullRange = src->color_range == AVCOL_RANGE_JPEG || format == AV_PIX_FMT_YUVJ420P;
+    result->transfer = src->color_trc == AVCOL_TRC_SMPTE2084 ? VideoFrame::Pq
+                     : src->color_trc == AVCOL_TRC_ARIB_STD_B67 ? VideoFrame::Hlg : VideoFrame::Sdr;
+    // HDR without a matrix tag is Rec. 2020 in practice.
+    if (result->transfer != VideoFrame::Sdr && src->colorspace == AVCOL_SPC_UNSPECIFIED)
+        result->colorspace = 2020;
 
     auto shared = [](AVFrame *frame) { return std::shared_ptr<AVFrame>(frame, [](AVFrame *f) { av_frame_free(&f); }); };
     if (format == AV_PIX_FMT_YUV420P || format == AV_PIX_FMT_YUVJ420P || format == AV_PIX_FMT_NV12) {
@@ -365,12 +372,26 @@ VideoFramePtr VideoDecoder::normalize()
         result->frame = shared(copy);
         return result;
     }
+    // 10 and 12-bit 4:2:0 and P010 go to the GPU as they are, as 16-bit
+    // textures, so the extra precision survives until the shader grades it.
+    if (format == AV_PIX_FMT_YUV420P10LE || format == AV_PIX_FMT_YUV420P12LE || format == AV_PIX_FMT_P010LE) {
+        AVFrame *copy = av_frame_clone(src);
+        if (!copy)
+            return nullptr;
+        result->format = format == AV_PIX_FMT_P010LE ? VideoFrame::P010 : VideoFrame::YUV420P16;
+        result->bits = format == AV_PIX_FMT_YUV420P12LE ? 12 : 10;
+        result->frame = shared(copy);
+        return result;
+    }
 
     // Everything else is converted once on the CPU: RGB and alpha sources to
-    // RGBA, other YUV layouts (10-bit, 4:2:2, 4:4:4) to 8-bit 4:2:0.
+    // RGBA, other 8-bit YUV layouts (4:2:2, 4:4:4) to 4:2:0, and deeper YUV
+    // ones (10-bit 4:2:2 ProRes, say) to 10 or 12-bit 4:2:0, keeping their depth.
     const AVPixFmtDescriptor *descriptor = av_pix_fmt_desc_get(format);
     const bool rgba = descriptor && (descriptor->flags & (AV_PIX_FMT_FLAG_RGB | AV_PIX_FMT_FLAG_ALPHA | AV_PIX_FMT_FLAG_PAL));
-    const AVPixelFormat target = rgba ? AV_PIX_FMT_RGBA : AV_PIX_FMT_YUV420P;
+    const int depth = descriptor ? descriptor->comp[0].depth : 8;
+    const AVPixelFormat target = rgba ? AV_PIX_FMT_RGBA
+                               : depth > 10 ? AV_PIX_FMT_YUV420P12LE : depth > 8 ? AV_PIX_FMT_YUV420P10LE : AV_PIX_FMT_YUV420P;
     m_normalizeSws = sws_getCachedContext(m_normalizeSws, src->width, src->height, format, src->width, src->height,
                                           target, SWS_BILINEAR, nullptr, nullptr, nullptr);
     if (!m_normalizeSws)
@@ -386,10 +407,77 @@ VideoFramePtr VideoDecoder::normalize()
         av_frame_free(&out);
         return nullptr;
     }
-    result->format = rgba ? VideoFrame::RGBA : VideoFrame::YUV420P;
+    result->format = rgba ? VideoFrame::RGBA : target == AV_PIX_FMT_YUV420P ? VideoFrame::YUV420P : VideoFrame::YUV420P16;
+    result->bits = target == AV_PIX_FMT_YUV420P12LE ? 12 : target == AV_PIX_FMT_YUV420P10LE ? 10 : 8;
     result->fullRange = rgba ? true : result->fullRange;
+    if (rgba)
+        result->transfer = VideoFrame::Sdr;
     result->frame = shared(out);
     return result;
+}
+
+float VideoFrame::sampleScale() const
+{
+    if (format == YUV420P16)
+        return 65535.0f / float((1 << bits) - 1);
+    if (format == P010)
+        return 65535.0f / (1023.0f * 64.0f);
+    return 1.0f;
+}
+
+namespace hdr {
+
+namespace {
+float pqToNits(float e)
+{
+    constexpr float m1 = 0.1593017578125f, m2 = 78.84375f, c1 = 0.8359375f, c2 = 18.8515625f, c3 = 18.6875f;
+    const float p = std::pow(std::clamp(e, 0.0f, 1.0f), 1.0f / m2);
+    return 10000.0f * std::pow(std::max(p - c1, 0.0f) / (c2 - c3 * p), 1.0f / m1);
+}
+float hlgToScene(float e)
+{
+    constexpr float a = 0.17883277f, b = 0.28466892f, c = 0.55991073f;
+    e = std::clamp(e, 0.0f, 1.0f);
+    return e <= 0.5f ? e * e / 3.0f : (std::exp((e - c) / a) + b) / 12.0f;
+}
+}
+
+void toSdr(float rgb[3], int transfer)
+{
+    float l[3];
+    if (transfer == VideoFrame::Pq) {
+        for (int i = 0; i < 3; ++i)
+            l[i] = pqToNits(rgb[i]) / kReferenceWhite;
+    } else {
+        // HLG: scene light through the BT.2100 OOTF for a 1000 nit display
+        // (system gamma 1.2).
+        for (int i = 0; i < 3; ++i)
+            l[i] = hlgToScene(rgb[i]);
+        const float y = 0.2627f * l[0] + 0.6780f * l[1] + 0.0593f * l[2];
+        const float gain = kPeak * std::pow(std::max(y, 1e-6f), 0.2f) / kReferenceWhite;
+        for (float &v : l)
+            v *= gain;
+    }
+    // Rec. 2020 primaries to Rec. 709, in linear light.
+    float c[3] = {1.6605f * l[0] - 0.5876f * l[1] - 0.0728f * l[2],
+                  -0.1246f * l[0] + 1.1329f * l[1] - 0.0083f * l[2],
+                  -0.0182f * l[0] - 0.1006f * l[1] + 1.1187f * l[2]};
+    // Highlights roll off on the brightest channel, so hues hold: linear up
+    // to the knee, then an extended Reinhard curve that reaches 1 at the peak.
+    constexpr float knee = 0.8f;
+    constexpr float white = (kPeak / kReferenceWhite - knee) / (1.0f - knee);
+    const float m = std::max({c[0], c[1], c[2]});
+    if (m > knee) {
+        const float u = (m - knee) / (1.0f - knee);
+        const float mapped = knee + (1.0f - knee) * u * (1.0f + u / (white * white)) / (1.0f + u);
+        for (float &v : c)
+            v *= mapped / m;
+    }
+    // Display-referred Rec. 709 (BT.1886, gamma 2.4).
+    for (int i = 0; i < 3; ++i)
+        rgb[i] = std::pow(std::clamp(c[i], 0.0f, 1.0f), 1.0f / 2.4f);
+}
+
 }
 
 QImage VideoFrame::toImage(QSize maxSize) const
@@ -401,20 +489,42 @@ QImage VideoFrame::toImage(QSize maxSize) const
         target = target.scaled(maxSize, Qt::KeepAspectRatio);
     target = target.expandedTo(QSize(2, 2));
     const QSize scaled = (rotation == 90 || rotation == 270) ? target.transposed() : target;
-    const AVPixelFormat source = format == RGBA ? AV_PIX_FMT_RGBA : format == NV12 ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
-    SwsContext *sws = sws_getContext(width, height, source, scaled.width(), scaled.height(), AV_PIX_FMT_RGBA,
-                                     SWS_BILINEAR, nullptr, nullptr, nullptr);
+    const AVPixelFormat source = format == RGBA ? AV_PIX_FMT_RGBA : format == NV12 ? AV_PIX_FMT_NV12
+                               : format == P010 ? AV_PIX_FMT_P010LE
+                               : format == YUV420P16 ? (bits == 12 ? AV_PIX_FMT_YUV420P12LE : AV_PIX_FMT_YUV420P10LE)
+                               : AV_PIX_FMT_YUV420P;
+    // HDR goes through 16-bit R'G'B' so tone mapping starts from the full
+    // precision, then down to 8 bits after it.
+    const bool toneMap = transfer != Sdr && format != RGBA;
+    SwsContext *sws = sws_getContext(width, height, source, scaled.width(), scaled.height(),
+                                     toneMap ? AV_PIX_FMT_RGBA64LE : AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
     if (!sws)
         return {};
     if (format != RGBA) {
         const int *coefficients = sws_getCoefficients(colorspace == 601 ? SWS_CS_ITU601 : colorspace == 2020 ? SWS_CS_BT2020 : SWS_CS_ITU709);
         sws_setColorspaceDetails(sws, coefficients, fullRange ? 1 : 0, sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
     }
-    QImage image(scaled, QImage::Format_RGBA8888);
+    QImage image(scaled, toneMap ? QImage::Format_RGBA64 : QImage::Format_RGBA8888);
     uint8_t *planes[4] = {image.bits(), nullptr, nullptr, nullptr};
     int strides[4] = {int(image.bytesPerLine()), 0, 0, 0};
     sws_scale(sws, frame->data, frame->linesize, 0, height, planes, strides);
     sws_freeContext(sws);
+    if (toneMap) {
+        QImage sdr(image.size(), QImage::Format_RGBA8888);
+        for (int y = 0; y < image.height(); ++y) {
+            const quint16 *in = reinterpret_cast<const quint16 *>(image.constScanLine(y));
+            uchar *out = sdr.scanLine(y);
+            for (int x = 0; x < image.width(); ++x, in += 4, out += 4) {
+                float rgb[3] = {in[0] / 65535.0f, in[1] / 65535.0f, in[2] / 65535.0f};
+                hdr::toSdr(rgb, transfer);
+                out[0] = uchar(std::lround(rgb[0] * 255));
+                out[1] = uchar(std::lround(rgb[1] * 255));
+                out[2] = uchar(std::lround(rgb[2] * 255));
+                out[3] = 255;
+            }
+        }
+        image = sdr;
+    }
     if (rotation)
         image = image.transformed(QTransform().rotate(rotation));
     return image;
@@ -431,6 +541,19 @@ QImage VideoDecoder::convert(const AVFrame *frame, qint64 us, QSize maxSize)
     if (frame->width <= 0 || frame->height <= 0 || frame->format < 0)
         return m_image;
 
+    // HDR thumbnails and monitor stills get the same tone mapping as the
+    // renderers, rather than looking washed out.
+    if (frame->color_trc == AVCOL_TRC_SMPTE2084 || frame->color_trc == AVCOL_TRC_ARIB_STD_B67) {
+        if (const VideoFramePtr normalized = normalize()) {
+            const QImage image = normalized->toImage(target).convertToFormat(QImage::Format_ARGB32);
+            if (!image.isNull()) {
+                m_image = image;
+                m_imageUs = us;
+                m_imageSize = target;
+            }
+        }
+        return m_image;
+    }
     const QSize scaled = (m_rotation == 90 || m_rotation == 270) ? target.transposed() : target;
 #if Q_BYTE_ORDER == Q_LITTLE_ENDIAN
     constexpr AVPixelFormat outFormat = AV_PIX_FMT_BGRA;
