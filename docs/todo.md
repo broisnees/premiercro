@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1239 working, 94 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1240 working, 93 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -2084,7 +2084,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Go to Previous/Next Keyframe
 - [x] Reset Parameter
 - [x] Expand property to see Value graph and Velocity graph; drag Bezier handles
-- [~] Summary keyframes on collapsed effect headings
+- [x] Summary keyframes on effect headings (one per keyed time; click picks them all, drag moves them together, double-click goes there)
 - [x] Markers in Effect Controls time ruler
 
 **Mask controls**

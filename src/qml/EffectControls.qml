@@ -814,6 +814,24 @@ Item {
         property string blockKey
         property int clipId: controls.videoId
         property bool picked: false
+        // The effect's keyframes, for the summary on the heading's lane.
+        property var effectData: null
+        readonly property bool collapsedNow: controls.collapsed[clipId + ":" + blockKey] === true
+        // One entry per time any property has a key: {frame, entries}.
+        readonly property var summaryKeys: {
+            const fx = effectData
+            if (!fx || !fx.params)
+                return []
+            const byFrame = {}
+            for (const p of fx.params)
+                for (const k of p.keys || []) {
+                    const at = Math.round(k.frame * 1000) / 1000
+                    if (!byFrame[at])
+                        byFrame[at] = { frame: k.frame, entries: [] }
+                    byFrame[at].entries.push({ clipId: clipId, index: fx.index, type: fx.type, key: p.key, frame: k.frame, value: k.value, interpolation: k.interpolation })
+                }
+            return Object.values(byFrame).sort((a, b) => a.frame - b.frame)
+        }
         signal toggled()
         signal reset()
         signal removed()
@@ -861,6 +879,63 @@ Item {
                 font.pixelSize: Style.body + 1
             }
         }
+        // Summary keyframes: every time the effect has a key, on its
+        // heading's lane, so a collapsed effect still shows its timing.
+        // Click picks all the keys there, drag moves them together,
+        // double-click goes there.
+        Item {
+            id: summaryLane
+            objectName: "summaryLane"
+            x: controls.leftWidth
+            width: controls.laneWidth
+            height: parent.height
+            visible: blockHeader.summaryKeys.length > 0
+            Repeater {
+                model: blockHeader.summaryKeys
+                Item {
+                    id: summaryKey
+                    objectName: "summaryKey"
+                    required property var modelData
+                    readonly property bool picked: { Ui.selectedKeys; return modelData.entries.every(e => Ui.isKeySelected(e.clipId, e.index, e.key, e.frame)) }
+                    readonly property real shownFrame: modelData.frame + (picked && controls.keyDragging ? controls.keyDrag : 0)
+                    x: controls.laneX(shownFrame) - width / 2
+                    width: 12
+                    height: parent.height
+                    Icon {
+                        anchors.centerIn: parent
+                        name: "kfLinear"
+                        size: 11
+                        color: summaryKey.picked ? Style.accent : summaryMouse.containsMouse ? Style.strong : Style.gray(0.6)
+                    }
+                    MouseArea {
+                        id: summaryMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        preventStealing: true
+                        cursorShape: pressed ? Qt.SizeHorCursor : Qt.PointingHandCursor
+                        property real pressFrame
+                        onPressed: (event) => {
+                            Ui.activePanel = "effectControls"
+                            pressFrame = controls.frameAtLane(mapToItem(summaryLane, event.x, 0).x)
+                            Ui.selectedKeys = (event.modifiers & Qt.ShiftModifier) ? Ui.selectedKeys.concat(summaryKey.modelData.entries) : summaryKey.modelData.entries
+                        }
+                        onPositionChanged: (event) => {
+                            if (!pressed)
+                                return
+                            const at = controls.frameAtLane(mapToItem(summaryLane, event.x, 0).x)
+                            if (!controls.keyDragging && Math.abs(at - pressFrame) < 1)
+                                return
+                            const landed = controls.snapKeyFrame(summaryKey.modelData.frame + at - pressFrame)
+                            controls.keyDrag = landed - summaryKey.modelData.frame
+                            controls.keyDragging = true
+                        }
+                        onReleased: controls.finishKeyDrag()
+                        onCanceled: { controls.keyDrag = 0; controls.keyDragging = false; controls.keyHint = "" }
+                        onDoubleClicked: program.seek(Math.round(summaryKey.modelData.frame))
+                    }
+                }
+            }
+        }
         Row {
             x: controls.leftWidth - width - 4
             anchors.verticalCenter: parent.verticalCenter
@@ -894,6 +969,7 @@ Item {
             removable: !block.fx.intrinsic
             blockKey: String(block.fx.index)
             clipId: block.clipId
+            effectData: block.fx
             onToggled: timeline.setEffectEnabled(block.clipId, block.fx.index, !block.fx.enabled)
             onReset: timeline.resetEffect(block.clipId, block.fx.index)
             onRemoved: timeline.removeEffect(block.clipId, block.fx.index)

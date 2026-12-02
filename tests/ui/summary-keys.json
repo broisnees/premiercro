@@ -1,0 +1,5 @@
+[
+ { "eval": "const id = timeline.clipAt(timeline.videoTarget, 30); timeline.selectIds([id]); const fx = timeline.clip(id).effects.find(e => e.type === 'motion'); Ui.transitionClipboard = { id: id, index: fx.index }; timeline.setAnimated(id, fx.index, 'scale', true, 20); timeline.setParam(id, fx.index, 'scale', 80, 40); timeline.setAnimated(id, fx.index, 'rotation', true, 40); timeline.setParam(id, fx.index, 'rotation', 10, 60); Ui.showPanel('effectControls'); program.seek(30)" },
+ { "wait": 500 },
+ { "check": "(() => { const all = []; (function f(o) { if (!o) return; if (o.objectName === 'summaryKey' && o.visible) all.push(o); for (const c of Array.from(o.children || [])) f(c) })(effectControlsPanel); const motion = all.filter(k => k.modelData.entries[0].index === Ui.transitionClipboard.index); Ui.transitionClipboard.n = motion.length; return motion.length === 3 && motion.some(k => k.modelData.entries.length === 2) })()", "note": "the Motion heading summarizes its keys: one per time, two properties at the shared one" }
+]

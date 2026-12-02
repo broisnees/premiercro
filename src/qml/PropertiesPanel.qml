@@ -19,12 +19,14 @@ Item {
     function refresh() {
         const list = ids.length ? timeline.sharedProperties(ids, program.position) : []
         const first = ids.length ? timeline.clip(ids[0], program.position) : ({})
-        const key = JSON.stringify([list, ids, first.name, first.speed, first.reverse])
+        const speed = speedOf(ids)
+        const key = JSON.stringify([list, ids, first.name, speed])
         if (key === groupsKey)
             return
         groupsKey = key
         groups = list
         clipData = first
+        speedInfo = speed
     }
     onIdsChanged: refresh()
     Connections { target: timeline; function onChanged() { panel.refresh() } }
@@ -32,12 +34,12 @@ Item {
     onVisibleChanged: if (visible) refresh()
     Component.onCompleted: refresh()
 
-    // The speed every selected clip shares (or -1 when they differ), and
-    // whether they're all reversed.
-    readonly property var speedInfo: {
-        groupsKey
+    // The speed every selected clip shares (`same` false when they differ),
+    // and whether they're all reversed; set by refresh().
+    property var speedInfo: ({ speed: 1, reverse: false, same: true, any: false })
+    function speedOf(list) {
         let speed = -2, reverse = false, same = true
-        for (const id of ids) {
+        for (const id of list) {
             const c = timeline.clip(id)
             if (!c.id)
                 continue
