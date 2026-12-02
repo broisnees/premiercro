@@ -261,3 +261,426 @@ Item {
         }
         Text { x: 61; y: faderTrack.y + faderTrack.height + 1; text: "dB"; color: Style.textFaint; font.pixelSize: 8 }
     }
+
+    // Premiere's small strip controls: a flat dropdown with a tiny arrow,
+    // and square toggle buttons.
+    component MiniCombo: Rectangle {
+        id: combo
+        property var options: []      // display names
+        property int current: 0
+        signal picked(int index)
+        implicitHeight: 16
+        radius: 2
+        color: comboMouse.containsMouse ? "#2e2e2e" : "#232323"
+        border.color: "#3c3c3c"
+        Text {
+            x: 4
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - 16
+            text: combo.options[combo.current] || ""
+            color: Style.text
+            font.pixelSize: 9
+            elide: Text.ElideRight
+        }
+        Icon {
+            anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter }
+            name: "chevronDown"; size: 7; color: Style.textDim
+        }
+        MouseArea { id: comboMouse; anchors.fill: parent; hoverEnabled: true; onClicked: comboMenu.popup(combo, 0, combo.height) }
+        PMenu {
+            id: comboMenu
+            Repeater {
+                model: combo.options
+                PMenuItem {
+                    required property string modelData
+                    required property int index
+                    text: modelData
+                    checkable: true
+                    checked: index === combo.current
+                    onTriggered: combo.picked(index)
+                }
+            }
+        }
+    }
+    component MiniToggle: Rectangle {
+        id: toggle
+        property string label
+        property bool on: false
+        property string tip
+        property color onColor: Style.accent
+        signal clicked()
+        width: 16
+        height: 14
+        radius: 2
+        color: on ? onColor : toggleMouse.containsMouse ? "#333" : "#1e1e1e"
+        border.color: on ? onColor : "#4a4a4a"
+        Text { anchors.centerIn: parent; text: toggle.label; color: toggle.on ? "white" : Style.textDim; font.pixelSize: 8; font.weight: Font.DemiBold }
+        MouseArea { id: toggleMouse; anchors.fill: parent; hoverEnabled: true; onClicked: toggle.clicked() }
+        PTip { text: toggle.tip; visible: toggleMouse.containsMouse && toggle.tip !== "" }
+    }
+
+    component Strip: Rectangle {
+        id: strip
+        property var trackInfo: ({})
+        property int trackIndex: -1
+        property bool master: false
+        property var clip: null
+        readonly property var v: master ? ({ volume: timeline.masterVolume, pan: 0, automated: false }) : (mixer.values[trackIndex] || ({ volume: 0, pan: 0, automated: false }))
+        readonly property real volume: mixer.clipMixer && !master ? mixer.paramOf(clip, "volume", "level", 0) : v.volume
+        readonly property real pan: mixer.clipMixer && !master ? mixer.paramOf(clip, "panner", "pan", 0) : v.pan
+        readonly property string mode: trackInfo.automation || "read"
+        readonly property bool submix: trackIndex >= 1000
+        readonly property real level: program.trackLevels[submix ? timeline.tracks.length + trackIndex - 1000 : trackIndex] || 0
+        property var sends: []
+        function refreshSends() { if (!master && !submix && trackIndex >= 0) sends = timeline.trackSends(trackIndex) }
+        Component.onCompleted: refreshSends()
+        onTrackIndexChanged: refreshSends()
+        Connections { target: timeline; function onChanged() { strip.refreshSends() } }
+        property bool touching: false
+        property bool latched: false
+        property real heldValue: 0
+        width: 88
+        color: master ? Style.panelAlt : "transparent"
+        border.color: Style.line
+
+        // Automation: Write records the whole time it plays, Latch from the
+        // first touch until playback stops, Touch only while held.
+        function writeVolume(dbValue) {
+            if (mixer.clipMixer && !master) {
+                mixer.setClipParam(clip, "volume", "level", dbValue)
+                return
+            }
+            if (master) {
+                timeline.setMasterVolume(dbValue)
+                return
+            }
+            const writing = program.playing && ["write", "latch", "touch"].includes(mode)
+            if (writing || (v.automated && mode !== "off"))
+                timeline.writeTrackAutomation(trackIndex, "volume", dbValue, program.position)
+            else
+                timeline.setTrackFlag(trackIndex, "volume", dbValue)
+            heldValue = dbValue
+            if (mode === "latch" && program.playing)
+                latched = true
+        }
+        function writePan(value) {
+            if (mixer.clipMixer && !master) {
+                mixer.setClipParam(clip, "panner", "pan", value)
+                return
+            }
+            const writing = program.playing && ["write", "latch", "touch"].includes(mode)
+            if (writing || (v.automated && mode !== "off"))
+                timeline.writeTrackAutomation(trackIndex, "pan", value, program.position)
+            else
+                timeline.setTrackFlag(trackIndex, "pan", value)
+        }
+        Timer {
+            interval: 66
+            repeat: true
+            running: !strip.master && !mixer.clipMixer && program.playing && !strip.touching
+                     && (strip.mode === "write" || (strip.mode === "latch" && strip.latched))
+            onTriggered: timeline.writeTrackAutomation(strip.trackIndex, "volume", strip.heldValue, program.position)
+        }
+        Connections {
+            target: program
+            function onPlayingChanged() {
+                if (!program.playing)
+                    strip.latched = false
+                else
+                    strip.heldValue = strip.volume
+            }
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 4
+            spacing: 3
+
+            // Effect inserts: five slots in Premiere's light box.
+            Rectangle {
+                visible: mixer.showEffects && !mixer.clipMixer
+                Layout.fillWidth: true
+                Layout.preferredHeight: 5 * 14 + 4 + (strip.master || strip.submix ? 0 : 2 * 14 + 3)
+                radius: 2
+                color: "#c4c4c4"
+                opacity: strip.master ? 0.35 : 1
+                Column {
+                    anchors.fill: parent
+                    anchors.margins: 2
+                    Repeater {
+                        model: 5
+                        Item {
+                            id: slot
+                            required property int index
+                            readonly property string effect: strip.master ? "" : ((strip.trackInfo.effectNames || [])[index] || "")
+                            width: parent.width
+                            height: 14
+                            Rectangle { visible: slot.index < 4; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#b2b2b2" }
+                            Text {
+                                x: 3
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 14
+                                text: slot.effect
+                                color: "#111"
+                                font.pixelSize: 8
+                                elide: Text.ElideRight
+                            }
+                            Icon {
+                                visible: !strip.master
+                                anchors { right: parent.right; rightMargin: 1; verticalCenter: parent.verticalCenter }
+                                name: "chevronDown"
+                                size: 6
+                                color: "#6a6a6a"
+                            }
+                            MouseArea {
+                                id: slotMouse
+                                anchors.fill: parent
+                                enabled: !strip.master
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                hoverEnabled: true
+                                onClicked: {
+                                    slotMenu.slot = slot.index
+                                    slotMenu.filled = slot.effect !== ""
+                                    slotMenu.popup()
+                                }
+                                onDoubleClicked: if (slot.effect !== "") Ui.openTrackFx(strip.trackIndex, slot.index)
+                            }
+                            PTip { text: slot.effect !== "" ? qsTr("%1 (double-click to edit)").arg(slot.effect) : qsTr("Effect Selection"); visible: slotMouse.containsMouse }
+                        }
+                    }
+                }
+                // Sends: under the inserts, as in Premiere's box.
+                Rectangle {
+                    visible: !strip.master && !strip.submix
+                    x: 2; y: 5 * 14 + 3
+                    width: parent.width - 4; height: 1
+                    color: "#8f8f8f"
+                }
+                Column {
+                    visible: !strip.master && !strip.submix
+                    x: 2; y: 5 * 14 + 5
+                    width: parent.width - 4
+                    Repeater {
+                        model: 2
+                        Item {
+                            id: sendRow
+                            required property int index
+                            readonly property var send: (strip.sends || [])[index] || ({ target: -1, level: 0, pre: false })
+                            readonly property string targetName: send.target >= 0 && timeline.submixes[send.target] ? timeline.submixes[send.target].name : ""
+                            width: parent.width
+                            height: 14
+                            Text {
+                                x: 2
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 34
+                                text: sendRow.targetName !== "" ? (sendRow.send.pre ? "› " : "") + sendRow.targetName : ""
+                                color: "#111"
+                                font.pixelSize: 8
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                visible: sendRow.targetName !== ""
+                                anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                                text: Number(sendRow.send.level).toFixed(1)
+                                color: "#174a8a"
+                                font.pixelSize: 8
+                            }
+                            Icon {
+                                anchors { right: parent.right; rightMargin: 1; verticalCenter: parent.verticalCenter }
+                                name: "chevronDown"; size: 6; color: "#6a6a6a"
+                            }
+                            MouseArea {
+                                id: sendMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                // Drag the level up or down; click for the target.
+                                property real startY
+                                property real startLevel
+                                property bool dragged: false
+                                onPressed: (e) => { startY = e.y; startLevel = sendRow.send.level; dragged = false }
+                                onPositionChanged: (e) => {
+                                    if (!pressed || sendRow.targetName === "" || Math.abs(e.y - startY) < 3)
+                                        return
+                                    dragged = true
+                                    timeline.setTrackSend(strip.trackIndex, sendRow.index, sendRow.send.target,
+                                                          Math.max(-96, Math.min(15, Math.round((startLevel + (startY - e.y) * 0.25) * 10) / 10)), sendRow.send.pre)
+                                }
+                                onClicked: if (!dragged) { sendMenu.row = sendRow.index; sendMenu.popup() }
+                                onDoubleClicked: if (sendRow.targetName !== "") timeline.setTrackSend(strip.trackIndex, sendRow.index, sendRow.send.target, 0, sendRow.send.pre)
+                            }
+                            PTip { text: qsTr("Send: click to pick a submix, drag up or down for its level"); visible: sendMouse.containsMouse }
+                        }
+                    }
+                }
+                PMenu {
+                    id: sendMenu
+                    property int row: 0
+                    readonly property var send: (strip.sends || [])[row] || ({ target: -1, level: 0, pre: false })
+                    PMenuItem { text: qsTr("None"); onTriggered: timeline.setTrackSend(strip.trackIndex, sendMenu.row, -1, 0, false) }
+                    PMenuSeparator {}
+                    Repeater {
+                        model: timeline.submixes
+                        PMenuItem {
+                            required property var modelData
+                            text: modelData.name
+                            checkable: true
+                            checked: sendMenu.send.target === modelData.submix
+                            onTriggered: timeline.setTrackSend(strip.trackIndex, sendMenu.row, modelData.submix, sendMenu.send.level, sendMenu.send.pre)
+                        }
+                    }
+                    PMenuItem { text: qsTr("New Submix Track"); onTriggered: { const i = timeline.addSubmix(); timeline.setTrackSend(strip.trackIndex, sendMenu.row, i, 0, false) } }
+                    PMenuSeparator {}
+                    PMenuItem {
+                        enabled: sendMenu.send.target >= 0
+                        text: qsTr("Pre-Fader")
+                        checkable: true
+                        checked: sendMenu.send.pre
+                        onTriggered: timeline.setTrackSend(strip.trackIndex, sendMenu.row, sendMenu.send.target, sendMenu.send.level, !sendMenu.send.pre)
+                    }
+                }
+                PMenu {
+                    id: slotMenu
+                    property int slot: 0
+                    property bool filled: false
+                    PMenuItem { enabled: slotMenu.filled; text: qsTr("Edit…"); onTriggered: Ui.openTrackFx(strip.trackIndex, slotMenu.slot) }
+                    PMenuItem {
+                        enabled: slotMenu.filled
+                        text: qsTr("Bypass")
+                        onTriggered: {
+                            const fx = timeline.trackEffects(strip.trackIndex)[slotMenu.slot]
+                            if (fx)
+                                timeline.setTrackEffectEnabled(strip.trackIndex, slotMenu.slot, !fx.enabled)
+                        }
+                    }
+                    PMenuItem { text: qsTr("None"); onTriggered: timeline.setTrackEffect(strip.trackIndex, slotMenu.slot, "") }
+                    PMenuSeparator {}
+                    // Submenus come in through insertMenu; a Repeater can't make menus.
+                    Instantiator {
+                        model: mixer.categories
+                        onObjectAdded: (index, object) => slotMenu.insertMenu(slotMenu.count, object)
+                        onObjectRemoved: (index, object) => slotMenu.removeMenu(object)
+                        delegate: PMenu {
+                            id: categoryMenu
+                            required property string modelData
+                            title: modelData
+                            Repeater {
+                                model: mixer.catalog.filter(e => e.category === categoryMenu.modelData)
+                                PMenuItem {
+                                    required property var modelData
+                                    text: modelData.name
+                                    onTriggered: {
+                                        const count = (strip.trackInfo.effectCount || 0)
+                                        timeline.setTrackEffect(strip.trackIndex, slotMenu.slot, modelData.type)
+                                        Ui.openTrackFx(strip.trackIndex, Math.min(slotMenu.slot, count))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Output assignment.
+            MiniCombo {
+                visible: !mixer.clipMixer && !strip.master
+                Layout.fillWidth: true
+                options: [qsTr("Mix")].concat(strip.submix ? [] : timeline.submixes.map(m => m.name)).concat(strip.submix ? [] : [qsTr("New Submix Track")])
+                current: strip.submix || strip.trackInfo.output === undefined ? 0 : strip.trackInfo.output + 1
+                onPicked: (index) => {
+                    if (strip.submix)
+                        return
+                    if (index === options.length - 1) {
+                        const created = timeline.addSubmix()
+                        timeline.setTrackFlag(strip.trackIndex, "output", created)
+                    } else {
+                        timeline.setTrackFlag(strip.trackIndex, "output", index - 1)
+                    }
+                }
+            }
+            Item { visible: strip.master && !mixer.clipMixer; Layout.preferredHeight: 16 }
+
+            PanKnob {
+                Layout.alignment: Qt.AlignHCenter
+                visible: !strip.master
+                value: strip.pan
+                onEdited: (value) => strip.writePan(value)
+            }
+            Item { visible: strip.master; Layout.preferredHeight: 46 }
+
+            MiniCombo {
+                visible: !mixer.clipMixer && !strip.master
+                Layout.fillWidth: true
+                readonly property var modes: ["off", "read", "latch", "touch", "write"]
+                options: [qsTr("Off"), qsTr("Read"), qsTr("Latch"), qsTr("Touch"), qsTr("Write")]
+                current: Math.max(0, modes.indexOf(strip.mode))
+                onPicked: (index) => timeline.setTrackAutomation(strip.trackIndex, modes[index])
+            }
+            Item { visible: strip.master && !mixer.clipMixer; Layout.preferredHeight: 16 }
+            Row {
+                Layout.alignment: Qt.AlignHCenter
+                visible: !strip.master
+                spacing: 3
+                MiniToggle {
+                    label: "M"
+                    onColor: "#c9a227"
+                    on: mixer.clipMixer ? (strip.clip ? strip.clip.enabled === false : false) : strip.trackInfo.muted === true
+                    tip: mixer.clipMixer ? qsTr("Mute Clip") : qsTr("Mute Track")
+                    onClicked: mixer.clipMixer ? (strip.clip && timeline.setClipValue([strip.clip.clipId], "enabled", strip.clip.enabled === false))
+                                               : timeline.setTrackFlag(strip.trackIndex, "muted", !strip.trackInfo.muted)
+                }
+                MiniToggle {
+                    visible: !mixer.clipMixer && !strip.submix
+                    label: "S"
+                    onColor: "#3f9a4e"
+                    on: strip.trackInfo.solo === true
+                    tip: qsTr("Solo Track")
+                    onClicked: timeline.setTrackFlag(strip.trackIndex, "solo", !strip.trackInfo.solo)
+                }
+                MiniToggle {
+                    visible: !mixer.clipMixer
+                    label: "A"
+                    on: strip.v.automated === true
+                    tip: strip.v.automated ? qsTr("Clear this track's volume and pan automation") : qsTr("No automation recorded yet")
+                    onClicked: timeline.clearTrackAutomation(strip.trackIndex)
+                }
+            }
+            Item { visible: strip.master; Layout.preferredHeight: 14 }
+
+            Fader {
+                Layout.fillHeight: true
+                Layout.alignment: Qt.AlignHCenter
+                Layout.minimumHeight: 120
+                value: strip.volume
+                levelLeft: strip.master ? program.levelLeft : strip.level
+                levelRight: strip.master ? program.levelRight : strip.level
+                onMoved: (dbValue) => strip.writeVolume(dbValue)
+                onHeld: (down) => strip.touching = down
+            }
+            HotNumber {
+                Layout.alignment: Qt.AlignHCenter
+                value: strip.volume
+                from: -96
+                to: 15
+                decimals: 1
+                step: 0.2
+                onEdited: (v) => strip.writeVolume(v)
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 20
+                color: Style.header
+                Text {
+                    anchors.centerIn: parent
+                    width: parent.width - 4
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                    text: strip.master ? qsTr("Mix")
+                        : mixer.clipMixer ? (strip.clip ? strip.clip.name : qsTr("(no clip)"))
+                        : strip.submix ? strip.trackInfo.label + "  " + strip.trackInfo.name
+                        : strip.trackInfo.name + "  " + strip.trackInfo.label
+                    color: Style.text
+                    font.pixelSize: Style.small
+                }
+            }
+        }
+    }
