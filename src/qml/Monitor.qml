@@ -1,0 +1,801 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import Premiercro
+
+// The Source and Program monitors: GPU picture, transform handles for the
+// selected clip, zoom and pan, timecodes, scrubber and transport.
+Item {
+    id: monitor
+    property bool isSource: false
+    readonly property var player: isSource ? source : program
+    readonly property string role: isSource ? "source" : "program"
+    readonly property real markIn: isSource ? session.sourceIn : timeline.inPoint
+    readonly property real markOut: isSource ? session.sourceOut : timeline.outPoint
+    readonly property bool empty: isSource ? session.sourcePath === "" : timeline.duration === 0
+    property alias textEditor: textEditor
+
+    function activate() {
+        Ui.activeMonitor = role
+        Ui.activePanel = role
+    }
+    readonly property var zoomLevels: [0, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4]
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 6
+        spacing: 4
+
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+
+            ProgramView {
+                id: view
+                anchors.fill: parent
+                anchors.leftMargin: multicamView.visible || comparison.visible ? parent.width / 2 : 0
+                player: monitor.player
+                showSafeMargins: Ui.safeMargins && !monitor.isSource
+                feedsScopes: !monitor.isSource
+            }
+
+            Text {
+                visible: monitor.empty
+                anchors.centerIn: parent
+                width: parent.width - 40
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                color: Style.textDim
+                font.pixelSize: Style.title
+                renderType: Text.NativeRendering
+                text: monitor.isSource ? qsTr("Double-click a clip in the Project panel to open it here.")
+                                       : qsTr("Drop media from the Project panel onto the timeline.")
+            }
+
+            // Click, pan, Type tool and the context menu.
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                cursorShape: Ui.tool === "hand" ? Qt.OpenHandCursor : Ui.tool === "type" && !monitor.isSource ? Qt.IBeamCursor : Qt.ArrowCursor
+                property point pressAt
+                property point startPan
+                onPressed: (event) => {
+                    monitor.activate()
+                    pressAt = Qt.point(event.x, event.y)
+                    startPan = view.pan
+                    if (event.button === Qt.RightButton) {
+                        monitorMenu.popup()
+                        return
+                    }
+                    if (Ui.tool === "type" && !monitor.isSource) {
+                        if (textEditor.editAt(event.x, event.y))
+                            return
+                        const r = view.frameRect
+                        const s = r.width / timeline.frameWidth
+                        const id = timeline.addTitle(program.position, qsTr("Title"), Math.round(prefs.timelineStillSeconds * timeline.fps))
+                        if (id) {
+                            const fx = timeline.clip(id).effects.findIndex(e => e.type === "motion")
+                            timeline.setParam(id, fx, "x", (event.x - r.x) / s - timeline.frameWidth / 2, program.position)
+                            timeline.setParam(id, fx, "y", (event.y - r.y) / s - timeline.frameHeight / 2, program.position)
+                            timeline.selectIds([id])
+                            // Straight into typing, the placeholder selected.
+                            const layers = timeline.graphicLayers(id, program.position)
+                            if (layers.length > 0)
+                                textEditor.begin(id, layers[0])
+                        }
+                        Ui.tool = "select"
+                    }
+                }
+                onPositionChanged: (event) => {
+                    if (pressed && Ui.tool === "hand" && view.zoom > 0)
+                        view.pan = Qt.point(startPan.x + event.x - pressAt.x, startPan.y + event.y - pressAt.y)
+                }
+                onDoubleClicked: (event) => {
+                    if (!textEditor.editAt(event.x, event.y))
+                        monitor.player.togglePlay()
+                }
+                onWheel: (wheel) => {
+                    if (wheel.modifiers & (Qt.ControlModifier | Qt.AltModifier)) {
+                        const current = view.zoom > 0 ? view.zoom : view.frameRect.width / timeline.frameWidth
+                        view.zoom = Math.max(0.05, Math.min(8, current * (wheel.angleDelta.y > 0 ? 1.2 : 1 / 1.2)))
+                    } else {
+                        monitor.player.step(wheel.angleDelta.y > 0 ? -1 : 1)
+                    }
+                }
+            }
+
+            // Source waveform: a sound file shows its sound, with the In/Out
+            // range and the playhead, as Premiere's Source Monitor does.
+            Item {
+                id: sourceWave
+                anchors.fill: parent
+                anchors.margins: 10
+                z: 5
+                readonly property var media: monitor.isSource && session.sourcePath !== "" ? mediaPool.get(session.sourcePath) : null
+                visible: media !== null && media.hasVideo === false && media.hasAudio === true
+                Rectangle { anchors.fill: parent; color: "#101410" }
+                Waveform {
+                    anchors.fill: parent
+                    path: sourceWave.visible ? session.sourcePath : ""
+                    startUs: 0
+                    endUs: sourceWave.media ? sourceWave.media.durationUs : 1
+                    color: "#3fbf73"
+                }
+                Rectangle {
+                    visible: session.sourceIn >= 0 || session.sourceOut >= 0
+                    x: Math.max(0, session.sourceIn) / Math.max(1, source.duration) * parent.width
+                    width: ((session.sourceOut >= 0 ? session.sourceOut : source.duration) - Math.max(0, session.sourceIn)) / Math.max(1, source.duration) * parent.width
+                    height: parent.height
+                    color: Qt.alpha(Style.accent, 0.15)
+                }
+                Rectangle {
+                    x: source.position / Math.max(1, source.duration) * parent.width
+                    width: 1
+                    height: parent.height
+                    color: Style.accent
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onPressed: (e) => { monitor.activate(); source.scrub(Math.round(e.x / width * source.duration)) }
+                    onPositionChanged: (e) => { if (pressed) source.scrub(Math.round(Math.max(0, Math.min(1, e.x / width)) * source.duration)) }
+                }
+            }
+
+            // Comparison view: a reference frame on the left (set from the
+            // program at any moment) to match shots against, the program on
+            // the right.
+            Rectangle {
+                id: comparison
+                visible: Ui.comparisonView && !monitor.isSource
+                anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+                width: parent.width / 2
+                z: 54
+                color: "#0b0b0b"
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    anchors.bottomMargin: 30
+                    fillMode: Image.PreserveAspectFit
+                    cache: false
+                    source: Ui.referenceFrame !== "" ? "file://" + Ui.referenceFrame + "?" + Ui.referenceAt : ""
+                }
+                Text {
+                    anchors.centerIn: parent
+                    visible: Ui.referenceFrame === ""
+                    text: qsTr("No reference frame yet.")
+                    color: Style.textFaint
+                    font.pixelSize: Style.body
+                }
+                RowLayout {
+                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 4 }
+                    Text {
+                        Layout.fillWidth: true
+                        text: Ui.referenceAt >= 0 ? qsTr("Reference: %1").arg(timeline.timecode(Ui.referenceAt)) : qsTr("Reference")
+                        color: Style.textDim
+                        font.pixelSize: Style.small
+                    }
+                    PButton { text: qsTr("Set to Current Frame"); onClicked: Ui.run("view.setReference") }
+                    PButton { text: qsTr("Go to Reference"); enabled: Ui.referenceAt >= 0; onClicked: program.seek(Ui.referenceAt) }
+                }
+            }
+
+            // Multi-camera view: the cameras of the multicam clip under the
+            // playhead on the left, the program on the right. Click a
+            // camera (or press its number) to cut to it.
+            Rectangle {
+                id: multicamView
+                visible: Ui.multicamView && !monitor.isSource && clipId !== 0
+                anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+                width: parent.width / 2
+                z: 55
+                color: "#0b0b0b"
+                property int clipId: 0
+                property var angles: []
+                property int active: 0
+                function refresh() {
+                    clipId = timeline.multicamClipAt(program.position)
+                    angles = clipId ? timeline.multicamAngles(clipId, program.position) : []
+                    active = clipId ? (timeline.clip(clipId).angle || 0) : 0
+                }
+                Connections { target: program; function onPositionChanged() { if (Ui.multicamView && !multiTimer.running) multiTimer.start() } }
+                Connections { target: timeline; function onChanged() { if (Ui.multicamView) multicamView.refresh() } }
+                Connections { target: Ui; function onMulticamViewChanged() { multicamView.refresh() } }
+                Timer { id: multiTimer; interval: program.playing ? 250 : 60; onTriggered: multicamView.refresh() }
+                readonly property int columns: angles.length <= 4 ? 2 : 3
+                Grid {
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    columns: multicamView.columns
+                    spacing: 4
+                    Repeater {
+                        model: multicamView.angles
+                        Rectangle {
+                            required property var modelData
+                            width: (parent.width - (multicamView.columns - 1) * 4) / multicamView.columns
+                            height: width * 9 / 16
+                            color: "black"
+                            border.width: 2
+                            border.color: modelData.angle === multicamView.active ? (program.playing ? "#e0362d" : "#e8c341") : "#333"
+                            Image {
+                                anchors.fill: parent
+                                anchors.margins: 2
+                                fillMode: Image.PreserveAspectFit
+                                asynchronous: true
+                                cache: false
+                                source: modelData.us >= 0 ? "image://thumb/" + Math.round(modelData.us / 40000) * 40000 + "/" + encodeURIComponent(modelData.path) : ""
+                            }
+                            Text {
+                                x: 6; y: 4
+                                text: (modelData.angle + 1) + "  " + modelData.name
+                                color: "white"
+                                style: Text.Outline
+                                styleColor: "black"
+                                font.pixelSize: Style.small
+                            }
+                            MouseArea { anchors.fill: parent; onClicked: win.cutToAngle(modelData.angle) }
+                        }
+                    }
+                }
+            }
+
+            // Trim mode: the edit point under the playhead as two frames, the
+            // outgoing clip's last and the incoming clip's first, with
+            // nudges and a choice of roll or ripple, as Premiere's Trim
+            // Monitor.
+            Rectangle {
+                id: trimView
+                anchors.fill: parent
+                z: 60
+                visible: Ui.trimMode && !monitor.isSource
+                color: "#0b0b0b"
+                property var point: ({})
+                property var outClip: ({})
+                property var inClip: ({})
+                function refresh() {
+                    point = timeline.editPointAt(program.position)
+                    outClip = point.outgoing ? timeline.clip(point.outgoing) : ({})
+                    inClip = point.incoming ? timeline.clip(point.incoming) : ({})
+                }
+                onVisibleChanged: if (visible) refresh()
+                Connections { target: timeline; function onChanged() { if (trimView.visible) trimView.refresh() } }
+                Connections { target: program; function onPositionChanged() { if (trimView.visible) trimView.refresh() } }
+                function frameUrl(clip, last) {
+                    if (!clip.path || clip.kind !== "media")
+                        return ""
+                    const frames = last ? clip.inPoint + Math.max(0, clip.length - 1) * (clip.speed || 1) : clip.inPoint
+                    return "image://thumb/" + Math.round(frames * 1e6 / timeline.fps) + "/" + encodeURIComponent(clip.path)
+                }
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    spacing: 6
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: 6
+                        Repeater {
+                            model: [{ last: true, label: qsTr("Outgoing"), kind: "out" }, { last: false, label: qsTr("Incoming"), kind: "in" }]
+                            Rectangle {
+                                required property var modelData
+                                readonly property var clip: modelData.last ? trimView.outClip : trimView.inClip
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                color: "black"
+                                border.width: Ui.trimKind === modelData.kind || Ui.trimKind === "roll" ? 2 : 1
+                                border.color: Ui.trimKind === modelData.kind ? "#e8c341" : Ui.trimKind === "roll" ? Style.accent : Style.line
+                                Image {
+                                    anchors.fill: parent
+                                    anchors.margins: 2
+                                    fillMode: Image.PreserveAspectFit
+                                    asynchronous: true
+                                    source: trimView.frameUrl(parent.clip, parent.modelData.last)
+                                }
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: !parent.clip.name
+                                    text: qsTr("(gap)")
+                                    color: Style.textFaint
+                                    font.pixelSize: Style.body
+                                }
+                                Text {
+                                    x: 8; y: 6
+                                    text: parent.modelData.label + (parent.clip.name ? ": " + parent.clip.name : "")
+                                    color: "white"
+                                    style: Text.Outline
+                                    styleColor: "black"
+                                    font.pixelSize: Style.small
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: Ui.trimKind = parent.modelData.kind
+                                    onDoubleClicked: Ui.trimKind = "roll"
+                                }
+                            }
+                        }
+                    }
+                    RowLayout {
+                        Layout.alignment: Qt.AlignHCenter
+                        spacing: 6
+                        PButton { text: "-5"; onClicked: Ui.trimNudge(-5) }
+                        PButton { text: "-1"; onClicked: Ui.trimNudge(-1) }
+                        PComboBox {
+                            Layout.preferredWidth: 160
+                            boxed: true
+                            readonly property var kinds: ["roll", "out", "in"]
+                            model: [qsTr("Roll"), qsTr("Ripple Outgoing"), qsTr("Ripple Incoming")]
+                            currentIndex: kinds.indexOf(Ui.trimKind)
+                            onActivated: (index) => Ui.trimKind = kinds[index]
+                        }
+                        PButton { text: "+1"; onClicked: Ui.trimNudge(1) }
+                        PButton { text: "+5"; onClicked: Ui.trimNudge(5) }
+                        Text { text: timeline.timecode(trimView.point.frame || 0); color: Style.accent; font.pixelSize: Style.body; font.features: { "tnum": 1 } }
+                        IconButton { icon: "close"; tip: qsTr("Leave Trim Mode (Shift+T)"); onClicked: Ui.trimMode = false }
+                    }
+                }
+            }
+
+            // Text editing in the monitor: a box over the title's text that
+            // takes the typing, while the renderer draws the real text
+            // underneath at every keystroke.
+            Item {
+                id: textEditor
+                anchors.fill: parent
+                z: 50
+                visible: clipId !== 0 && textLayer !== null
+                property int clipId: 0
+                property var textLayer: null
+                readonly property rect frame: view.frameRect
+                readonly property real s: frame.width / Math.max(1, timeline.frameWidth)
+
+                // The text layer under a point in this item, from the selected
+                // titles or the top clip at the playhead.
+                function hitAt(x, y) {
+                    if (monitor.isSource)
+                        return null
+                    const candidates = timeline.selection.slice()
+                    const top = timeline.topVideoClipAt(program.position)
+                    if (top && !candidates.includes(top))
+                        candidates.push(top)
+                    for (const id of candidates) {
+                        const layers = timeline.graphicLayers(id, program.position)
+                        for (let i = layers.length - 1; i >= 0; --i) {
+                            const l = layers[i]
+                            if (l.type !== "text")
+                                continue
+                            // Into the layer's own (unrotated) space.
+                            const dx = (x - frame.x) / s - l.cx, dy = (y - frame.y) / s - l.cy
+                            const a = -l.rotation * Math.PI / 180
+                            const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a)
+                            const pad = l.fontSize * 0.3
+                            if (Math.abs(lx) <= l.w / 2 + pad && Math.abs(ly) <= l.h / 2 + pad)
+                                return { clipId: id, layer: l }
+                        }
+                    }
+                    return null
+                }
+                function editAt(x, y) {
+                    const hit = hitAt(x, y)
+                    if (!hit)
+                        return false
+                    begin(hit.clipId, hit.layer)
+                    return true
+                }
+                function begin(id, found) {
+                    program.pause()
+                    clipId = id
+                    textLayer = found
+                    editor.loading = true
+                    editor.text = found.text
+                    editor.loading = false
+                    editor.forceActiveFocus()
+                    editor.selectAll()
+                    Ui.tool = "select"
+                }
+                function finish() {
+                    clipId = 0
+                    textLayer = null
+                }
+                function refresh() {
+                    if (clipId === 0)
+                        return
+                    const index = textLayer.index
+                    const next = timeline.graphicLayers(clipId, program.position).find(l => l.index === index)
+                    if (next)
+                        textLayer = next
+                    else
+                        finish()
+                }
+                Connections { target: timeline; function onChanged() { textEditor.refresh() } }
+                Connections { target: program; function onPositionChanged() { textEditor.finish() } }
+
+                // Click outside the box to finish.
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: textEditor.visible
+                    onPressed: (event) => {
+                        textEditor.finish()
+                        event.accepted = false
+                    }
+                }
+                Item {
+                    id: textBox
+                    readonly property var l: textEditor.textLayer || ({ cx: 0, cy: 0, w: 0, h: 0, rotation: 0, fontSize: 10 })
+                    readonly property real pad: l.fontSize * 0.3 * textEditor.s
+                    width: l.w * textEditor.s + pad * 2
+                    height: l.h * textEditor.s + pad * 2
+                    x: textEditor.frame.x + l.cx * textEditor.s - width / 2
+                    y: textEditor.frame.y + l.cy * textEditor.s - height / 2
+                    rotation: l.rotation
+                    Rectangle {
+                        anchors.fill: parent
+                        color: "transparent"
+                        border.color: Style.accent
+                        border.width: 1
+                    }
+                    TextEdit {
+                        id: editor
+                        property bool loading: false
+                        anchors.fill: parent
+                        anchors.margins: textBox.pad
+                        // The renderer draws the glyphs; this shows the caret
+                        // and selection in the same place.
+                        color: "transparent"
+                        selectionColor: Qt.alpha(Style.accent, 0.45)
+                        selectedTextColor: "transparent"
+                        font.family: textBox.l.font || "Noto Sans"
+                        font.pixelSize: Math.max(1, Math.round(textBox.l.fontSize * textEditor.s))
+                        font.weight: textBox.l.weight === "Black" ? Font.Black : textBox.l.weight === "Bold" ? Font.Bold
+                                   : textBox.l.weight === "Medium" ? Font.Medium : Font.Normal
+                        font.italic: textBox.l.italic === true
+                        horizontalAlignment: textBox.l.align === "Left" ? TextEdit.AlignLeft : textBox.l.align === "Right" ? TextEdit.AlignRight : TextEdit.AlignHCenter
+                        wrapMode: TextEdit.NoWrap
+                        selectByMouse: true
+                        cursorDelegate: Rectangle {
+                            width: 2
+                            color: "white"
+                            SequentialAnimation on opacity {
+                                loops: Animation.Infinite
+                                running: editor.activeFocus
+                                NumberAnimation { to: 1; duration: 0 }
+                                PauseAnimation { duration: 500 }
+                                NumberAnimation { to: 0; duration: 0 }
+                                PauseAnimation { duration: 500 }
+                            }
+                        }
+                        onTextChanged: {
+                            if (!loading && textEditor.clipId !== 0 && textEditor.textLayer)
+                                timeline.setString(textEditor.clipId, textEditor.textLayer.index, "text", text)
+                        }
+                        Keys.onShortcutOverride: (event) => {
+                            // Typing keys stay in the box rather than firing shortcuts.
+                            if (!(event.modifiers & Qt.ControlModifier) || event.key === Qt.Key_A || event.key === Qt.Key_C
+                                    || event.key === Qt.Key_V || event.key === Qt.Key_X)
+                                event.accepted = true
+                        }
+                        Keys.onEscapePressed: textEditor.finish()
+                        Keys.onPressed: (event) => {
+                            // Ctrl+Enter finishes; Enter makes a new line.
+                            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
+                                textEditor.finish()
+                                event.accepted = true
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Motion path: where Position travels, with its keyframes as
+            // handles to drag, as in After Effects.
+            Item {
+                id: motionPath
+                anchors.fill: parent
+                visible: overlay.visible && pathData.points !== undefined
+                property var pathData: ({})
+                readonly property rect frame: view.frameRect
+                readonly property real s: frame.width / Math.max(1, timeline.frameWidth)
+                function refresh() { pathData = overlay.clipId && overlay.wanted ? timeline.motionPath(overlay.clipId) : ({}) }
+                Connections { target: timeline; function onChanged() { motionPath.refresh() } }
+                Connections { target: overlay; function onClipIdChanged() { motionPath.refresh() } function onWantedChanged() { motionPath.refresh() } }
+                onPathDataChanged: pathCanvas.requestPaint()
+                onFrameChanged: pathCanvas.requestPaint()
+                Canvas {
+                    id: pathCanvas
+                    anchors.fill: parent
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        const pts = motionPath.pathData.points
+                        if (!pts || pts.length < 2)
+                            return
+                        ctx.strokeStyle = "rgba(255,255,255,0.75)"
+                        ctx.lineWidth = 1
+                        ctx.setLineDash([3, 3])
+                        ctx.beginPath()
+                        const f = motionPath.frame, sc = motionPath.s
+                        ctx.moveTo(f.x + pts[0].x * sc, f.y + pts[0].y * sc)
+                        for (let i = 1; i < pts.length; ++i)
+                            ctx.lineTo(f.x + pts[i].x * sc, f.y + pts[i].y * sc)
+                        ctx.stroke()
+                        // Dots mark frames, closer together where motion is slow.
+                        ctx.setLineDash([])
+                        ctx.fillStyle = "rgba(255,255,255,0.5)"
+                        for (const p of pts)
+                            ctx.fillRect(f.x + p.x * sc - 1, f.y + p.y * sc - 1, 2, 2)
+                    }
+                }
+                Repeater {
+                    model: motionPath.pathData.keys || []
+                    Rectangle {
+                        id: keyHandle
+                        required property var modelData
+                        x: motionPath.frame.x + modelData.x * motionPath.s - 5
+                        y: motionPath.frame.y + modelData.y * motionPath.s - 5
+                        width: 10; height: 10
+                        color: Math.abs(modelData.frame - program.position) < 0.5 ? Style.accent : "white"
+                        border.color: "#202020"
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -4
+                            cursorShape: Qt.SizeAllCursor
+                            preventStealing: true
+                            property point start
+                            property real startX
+                            property real startY
+                            onPressed: (event) => {
+                                monitor.activate()
+                                start = mapToItem(monitor, event.x, event.y)
+                                startX = keyHandle.modelData.x - timeline.frameWidth / 2
+                                startY = keyHandle.modelData.y - timeline.frameHeight / 2
+                            }
+                            onPositionChanged: (event) => {
+                                const p = mapToItem(monitor, event.x, event.y)
+                                const f = keyHandle.modelData.frame
+                                const index = motionPath.pathData.motionIndex
+                                timeline.moveKey(overlay.clipId, index, "x", f, f, startX + (p.x - start.x) / motionPath.s)
+                                timeline.moveKey(overlay.clipId, index, "y", f, f, startY + (p.y - start.y) / motionPath.s)
+                            }
+                            onDoubleClicked: program.seek(Math.round(keyHandle.modelData.frame))
+                        }
+                    }
+                }
+            }
+
+            // Transform handles for the selected video clip (Motion).
+            Item {
+                id: overlay
+                readonly property bool wanted: !monitor.isSource && Ui.tool === "select" && !program.playing
+                                               && timeline.selection.length > 0 && timeline.selection.length <= 2
+                property int clipId: 0
+                property var bounds: ({})
+                function refresh() {
+                    if (!wanted) {
+                        bounds = ({})
+                        return
+                    }
+                    // clipBounds is empty for audio, so the first video clip wins.
+                    for (const id of timeline.selection) {
+                        const b = timeline.clipBounds(id, program.position, prefs.mediaScaling !== "none")
+                        if (b.valid && program.position >= b.start && program.position < b.end) {
+                            clipId = id
+                            bounds = b
+                            return
+                        }
+                    }
+                    bounds = ({})
+                }
+                onWantedChanged: refresh()
+                Connections { target: timeline; function onChanged() { overlay.refresh() } function onSelectionChanged() { overlay.refresh() } }
+                Connections { target: program; function onPositionChanged() { if (overlay.wanted) overlay.refresh() } }
+                visible: wanted && bounds.valid === true
+                readonly property real s: view.frameRect.width / Math.max(1, timeline.frameWidth)
+                x: view.frameRect.x + ((bounds.cx || 0) - (bounds.w || 0) / 2) * s
+                y: view.frameRect.y + ((bounds.cy || 0) - (bounds.h || 0) / 2) * s
+                width: (bounds.w || 0) * s
+                height: (bounds.h || 0) * s
+                rotation: bounds.rotation || 0
+
+                function set(key, value) { timeline.setParam(overlay.clipId, overlay.bounds.motionIndex, key, value, program.position) }
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: "transparent"
+                    border.color: Style.accent
+                    border.width: 1
+                }
+                Rectangle { anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: "transparent"; border.color: Style.accent }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.SizeAllCursor
+                    property point start
+                    property real startX
+                    property real startY
+                    onPressed: (event) => {
+                        monitor.activate()
+                        start = mapToItem(monitor, event.x, event.y)
+                        startX = overlay.bounds.x
+                        startY = overlay.bounds.y
+                    }
+                    onPositionChanged: (event) => {
+                        const p = mapToItem(monitor, event.x, event.y)
+                        overlay.set("x", startX + (p.x - start.x) / overlay.s)
+                        overlay.set("y", startY + (p.y - start.y) / overlay.s)
+                    }
+                    // Double-click a title's text to type into it, as in Premiere.
+                    onDoubleClicked: (event) => {
+                        const p = mapToItem(textEditor, event.x, event.y)
+                        textEditor.editAt(p.x, p.y)
+                    }
+                }
+                Repeater {
+                    model: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1]]
+                    Rectangle {
+                        required property var modelData
+                        x: modelData[0] * overlay.width - 4
+                        y: modelData[1] * overlay.height - 4
+                        width: 8; height: 8
+                        color: "white"
+                        border.color: Style.accent
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -4
+                            cursorShape: Qt.SizeFDiagCursor
+                            property real startDistance
+                            property real startScale
+                            function distance(p) {
+                                const c = overlay.mapToItem(monitor, overlay.width / 2, overlay.height / 2)
+                                return Math.hypot(p.x - c.x, p.y - c.y)
+                            }
+                            onPressed: (event) => {
+                                startDistance = Math.max(1, distance(mapToItem(monitor, event.x, event.y)))
+                                startScale = overlay.bounds.scale
+                            }
+                            onPositionChanged: (event) => overlay.set("scale", startScale * distance(mapToItem(monitor, event.x, event.y)) / startDistance)
+                        }
+                    }
+                }
+                // Rotation handle above the top edge.
+                Rectangle {
+                    x: overlay.width / 2 - 5
+                    y: -26
+                    width: 10; height: 10; radius: 5
+                    color: Style.accent
+                    Rectangle { x: 4.5; y: 10; width: 1; height: 16; color: Style.accent }
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -5
+                        cursorShape: Qt.CrossCursor
+                        property real startAngle
+                        property real startRotation
+                        function angle(p) {
+                            const c = overlay.mapToItem(monitor, overlay.width / 2, overlay.height / 2)
+                            return Math.atan2(p.y - c.y, p.x - c.x) * 180 / Math.PI
+                        }
+                        onPressed: (event) => {
+                            startAngle = angle(mapToItem(monitor, event.x, event.y))
+                            startRotation = overlay.bounds.rotation
+                        }
+                        onPositionChanged: (event) => {
+                            let r = startRotation + angle(mapToItem(monitor, event.x, event.y)) - startAngle
+                            if (event.modifiers & Qt.ShiftModifier)
+                                r = Math.round(r / 15) * 15
+                            overlay.set("rotation", r)
+                        }
+                    }
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Text {
+                text: monitor.player.timecode(monitor.player.position)
+                color: Style.accent
+                font.family: Style.font
+                font.pixelSize: 15
+                font.features: { "tnum": 1 }
+                renderType: Text.NativeRendering
+            }
+            PComboBox {
+                Layout.preferredWidth: 78
+                model: [qsTr("Fit"), "10%", "25%", "50%", "75%", "100%", "150%", "200%", "400%"]
+                currentIndex: Math.max(0, monitor.zoomLevels.indexOf(view.zoom))
+                onActivated: (index) => { view.zoom = monitor.zoomLevels[index]; view.pan = Qt.point(0, 0) }
+            }
+            Item { Layout.fillWidth: true }
+            PComboBox {
+                visible: !monitor.isSource
+                Layout.preferredWidth: 78
+                model: [qsTr("Full"), qsTr("1/2"), qsTr("1/4")]
+                currentIndex: monitor.player.resolution === 4 ? 2 : monitor.player.resolution === 2 ? 1 : 0
+                onActivated: (index) => monitor.player.resolution = [1, 2, 4][index]
+            }
+            Text {
+                text: {
+                    const from = monitor.markIn >= 0 ? monitor.markIn : 0
+                    const to = monitor.markOut >= 0 ? monitor.markOut : monitor.player.duration
+                    return monitor.player.timecode(Math.max(0, to - from))
+                }
+                color: Style.text
+                font.family: Style.font
+                font.pixelSize: 15
+                font.features: { "tnum": 1 }
+                renderType: Text.NativeRendering
+            }
+        }
+
+        MiniScrubber {
+            Layout.fillWidth: true
+            player: monitor.player
+            inPoint: monitor.markIn
+            outPoint: monitor.markOut
+            markers: monitor.isSource ? [] : timeline.markers
+            onScrubbed: monitor.activate()
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 2
+            Item { Layout.fillWidth: true }
+            IconButton { icon: "markIn"; tip: qsTr("Mark In (I)"); onClicked: { monitor.activate(); Ui.run("markers.in") } }
+            IconButton { icon: "markOut"; tip: qsTr("Mark Out (O)"); onClicked: { monitor.activate(); Ui.run("markers.out") } }
+            Item { width: 8; height: 1 }
+            IconButton { icon: "goIn"; tip: qsTr("Go to In (Shift+I)"); enabled: monitor.markIn >= 0; onClicked: monitor.player.seek(monitor.markIn) }
+            IconButton { icon: "stepBack"; tip: qsTr("Step Back 1 Frame (Left)"); onClicked: monitor.player.step(-1) }
+            IconButton {
+                icon: monitor.player.playing ? "pause" : "play"
+                iconSize: 19
+                tip: qsTr("Play/Stop (Space)")
+                onClicked: { monitor.activate(); monitor.player.togglePlay() }
+            }
+            IconButton { icon: "stepForward"; tip: qsTr("Step Forward 1 Frame (Right)"); onClicked: monitor.player.step(1) }
+            IconButton { icon: "goOut"; tip: qsTr("Go to Out (Shift+O)"); enabled: monitor.markOut >= 0; onClicked: monitor.player.seek(Math.max(0, monitor.markOut - 1)) }
+            Item { width: 8; height: 1 }
+            IconButton { visible: monitor.isSource; icon: "insert"; tip: qsTr("Insert (,)"); enabled: !monitor.empty; onClicked: session.editSource(false) }
+            IconButton { visible: monitor.isSource; icon: "overwrite"; tip: qsTr("Overwrite (.)"); enabled: !monitor.empty; onClicked: session.editSource(true) }
+            IconButton { visible: !monitor.isSource; icon: "lift"; tip: qsTr("Lift (;)"); onClicked: timeline.liftInOut(false) }
+            IconButton { visible: !monitor.isSource; icon: "extract"; tip: qsTr("Extract (')"); onClicked: timeline.liftInOut(true) }
+            IconButton { visible: !monitor.isSource; icon: "camera"; tip: qsTr("Export Frame (Ctrl+Shift+E)"); onClicked: Ui.run("file.exportFrame") }
+            IconButton { icon: "loop"; tip: qsTr("Loop Playback"); checked: monitor.player.loop; onClicked: monitor.player.loop = !monitor.player.loop }
+            IconButton { visible: !monitor.isSource; icon: "safe"; tip: qsTr("Safe Margins"); checked: Ui.safeMargins; onClicked: Ui.safeMargins = !Ui.safeMargins }
+            IconButton { icon: "proxy"; tip: qsTr("Toggle Proxies"); checked: monitor.player.useProxies; onClicked: monitor.player.useProxies = !monitor.player.useProxies }
+            Item { Layout.fillWidth: true }
+        }
+    }
+
+    PMenu {
+        id: monitorMenu
+        PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "multicam.view"; checkable: true; checked: Ui.multicamView }
+        PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "view.comparison"; checkable: true; checked: Ui.comparisonView }
+        PMenu {
+            title: qsTr("Playback Resolution")
+            PMenuItem { text: qsTr("Full"); checkable: true; checked: monitor.player.resolution === 1; onTriggered: monitor.player.resolution = 1 }
+            PMenuItem { text: qsTr("1/2"); checkable: true; checked: monitor.player.resolution === 2; onTriggered: monitor.player.resolution = 2 }
+            PMenuItem { text: qsTr("1/4"); checkable: true; checked: monitor.player.resolution === 4; onTriggered: monitor.player.resolution = 4 }
+        }
+        PMenu {
+            title: qsTr("Zoom")
+            Repeater {
+                model: monitor.zoomLevels
+                PMenuItem {
+                    required property real modelData
+                    text: modelData === 0 ? qsTr("Fit") : Math.round(modelData * 100) + "%"
+                    checkable: true
+                    checked: view.zoom === modelData
+                    onTriggered: { view.zoom = modelData; view.pan = Qt.point(0, 0) }
+                }
+            }
+        }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Loop"); checkable: true; checked: monitor.player.loop; onTriggered: monitor.player.loop = checked }
+        PMenuItem { text: qsTr("Safe Margins"); checkable: true; checked: Ui.safeMargins; onTriggered: Ui.safeMargins = checked; visible: !monitor.isSource }
+        PMenuItem { text: qsTr("Toggle Proxies"); checkable: true; checked: monitor.player.useProxies; onTriggered: monitor.player.useProxies = checked }
+        PMenuSeparator {}
+        PMenuItem { command: "file.exportFrame"; visible: !monitor.isSource }
+        PMenuItem { command: "markers.in" }
+        PMenuItem { command: "markers.out" }
+        PMenuItem { command: "markers.clearInOut" }
+    }
+}
