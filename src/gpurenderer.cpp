@@ -537,6 +537,7 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
         mattes.append(layer.matte ? renderNested(cb, *layer.matte, viewport.size().toSize().expandedTo(QSize(1, 1))) : nullptr);
     }
     const QColor frameColor = frame.transparent ? QColor(Qt::transparent) : QColor(Qt::black);
+    const bool linear = frame.linear;
 
     const QMatrix4x4 projection = projectionFor(m_rhi, targetSize);
     const bool flipRt = m_rhi->isYUpInFramebuffer();
@@ -556,7 +557,7 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
             put(u.model, model);
             const transitions::Packed packed = transitions::pack(layer.transition, QSizeF(frame.width, frame.height), viewport.size());
             std::copy(packed.begin(), packed.end(), u.values);
-            put(u.values + 28, float(viewport.x()), float(viewport.y()), flipRt ? 1 : 0, 0);
+            put(u.values + 28, float(viewport.x()), float(viewport.y()), flipRt ? 1 : 0, linear ? 1 : 0);
             updates->updateDynamicBuffer(draw->uniforms, 0, sizeof(TransitionUniforms), &u);
             const std::array<Texture *, 3> &side = sides[index];
             bind(draw, side[0]->texture, side[1]->texture, side[2] ? side[2]->texture : nullptr);
@@ -580,8 +581,7 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
         }
         put(u.seq, float(viewport.x()), float(viewport.y()), float(viewport.width()), float(viewport.height()));
         Texture *matte = mattes[index];
-        if (layer.matte)
-            put(u.fx8, 1, layer.matteLuma ? 1 : 0, layer.matteInvert ? 1 : 0, 0);
+        put(u.fx8, layer.matte ? 1 : 0, layer.matteLuma ? 1 : 0, layer.matteInvert ? 1 : 0, linear ? 1 : 0);
         updates->updateDynamicBuffer(draw->uniforms, 0, sizeof(Uniforms), &u);
         // A matte that couldn't render still hides the layer, as an empty one would.
         bind(draw, texture ? texture->texture : nullptr, matte ? matte->texture : nullptr);
@@ -599,11 +599,13 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
         bind(draw, nullptr);
         return draw;
     };
-    auto fullDraw = [&](QRhiResourceUpdateBatch *updates, int mode, QRhiTexture *t0, QRhiTexture *t1, int blend) -> Draw * {
+    auto fullDraw = [&](QRhiResourceUpdateBatch *updates, int mode, QRhiTexture *t0, QRhiTexture *t1, int blend,
+                        int toGamma = 0) -> Draw * {
         Draw *draw = nextDraw();
         Uniforms u = baseUniforms(projection, fullQuad(targetSize));
         put(u.misc, mode, flipRt ? 1 : 0, 1, 0);
         put(u.fx4, 0, 0, 0, float(blend));
+        put(u.fx8, 0, 0, 0, toGamma ? 2 : 0);
         updates->updateDynamicBuffer(draw->uniforms, 0, sizeof(Uniforms), &u);
         bind(draw, t0, t1);
         return draw;
@@ -611,7 +613,10 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
     auto drawable = [&](int i) { return frame.layers[i].kind == Layer::Solid || prepared[i]; };
     auto pipelineFor = [&](int i) { return frame.layers[i].kind == Layer::Transition ? kBlendTransition : 0; };
 
-    bool advanced = false;
+    // Composite in Linear Color goes the accumulating way below, in half
+    // floats where there are some: each layer goes in as linear light and
+    // the sum comes back to gamma at the end.
+    bool advanced = linear;
     for (int i = 0; i < frame.layers.size(); ++i)
         advanced |= drawable(i) && frame.layers[i].blend != effects::Normal;
 
@@ -635,9 +640,11 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
 
     // Blend modes need the backdrop: accumulate into a texture; each
     // blended layer renders alone, then a shader pass mixes it in.
-    Texture *accumulate = acquire(targetSize, QRhiTexture::RGBA8, true);
-    Texture *spare = acquire(targetSize, QRhiTexture::RGBA8, true);
-    Texture *single = acquire(targetSize, QRhiTexture::RGBA8, true);
+    const QRhiTexture::Format accumulation = linear && m_rhi->isTextureFormatSupported(QRhiTexture::RGBA16F)
+                                                 ? QRhiTexture::RGBA16F : QRhiTexture::RGBA8;
+    Texture *accumulate = acquire(targetSize, accumulation, true);
+    Texture *spare = acquire(targetSize, accumulation, true);
+    Texture *single = acquire(targetSize, accumulation, true);
     if (!accumulate || !spare || !single)
         return;
     QVector<Pending> run;
@@ -694,7 +701,7 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
 
     QRhiResourceUpdateBatch *updates = m_rhi->nextResourceUpdateBatch();
     QVector<Pending> draws;
-    draws.append({fullDraw(updates, kModeComposite, accumulate->texture, nullptr, 0), kBlendReplace});
+    draws.append({fullDraw(updates, kModeComposite, accumulate->texture, nullptr, 0, linear ? 1 : 0), kBlendReplace});
     for (const Overlay &overlay : overlays)
         draws.append({solidDraw(updates, overlay.rect, overlay.color), 0});
     cb->beginPass(target, background, {1.0f, 0}, updates);

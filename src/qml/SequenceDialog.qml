@@ -33,7 +33,7 @@ PDialog {
     function blank() {
         return { width: 1920, height: 1080, fpsNum: 30, fpsDen: 1, dropFrame: true, videoTracks: 3,
                  settings: { editingMode: "Custom", pixelAspect: 1, fieldOrder: "progressive", workingColorSpace: "rec709", autoToneMap: true, toneMapMethod: "neutral", audioRate: 48000,
-                             previewFormat: "auto", previewWidth: 0, previewHeight: 0, maxBitDepth: false, maxRenderQuality: false,
+                             previewFormat: "auto", previewWidth: 0, previewHeight: 0, maxBitDepth: false, maxRenderQuality: false, compositeLinear: false,
                              audioMix: "stereo", audioChannels: 2, vrProjection: "none", vrLayout: "mono", vrHorizontal: 360, vrVertical: 180 },
                  audioTracks: [{ name: "", kind: "", pan: 0 }, { name: "", kind: "", pan: 0 }, { name: "", kind: "", pan: 0 }],
                  scaleMotion: false }
@@ -82,7 +82,7 @@ PDialog {
         f.fpsDen = p.fpsDen
         const s = Object.assign({}, f.settings)
         for (const key of ["editingMode", "pixelAspect", "fieldOrder", "workingColorSpace", "audioRate", "previewFormat", "previewWidth",
-                           "previewHeight", "maxBitDepth", "maxRenderQuality", "audioMix", "audioChannels", "vrProjection", "vrLayout",
+                           "previewHeight", "maxBitDepth", "maxRenderQuality", "compositeLinear", "audioMix", "audioChannels", "vrProjection", "vrLayout",
                            "vrHorizontal", "vrVertical"])
             if (p[key] !== undefined)
                 s[key] = p[key]
@@ -410,6 +410,13 @@ PDialog {
                     PCheckBox { text: qsTr("Maximum Bit Depth"); checked: dialog.form.settings.maxBitDepth; onToggled: dialog.setS("maxBitDepth", checked) }
                     Label { text: "" }
                     PCheckBox { text: qsTr("Maximum Render Quality"); checked: dialog.form.settings.maxRenderQuality; onToggled: dialog.setS("maxRenderQuality", checked) }
+                    Label { text: "" }
+                    PCheckBox {
+                        objectName: "compositeLinear"
+                        text: qsTr("Composite in Linear Color (requires GPU acceleration or max render quality)")
+                        checked: !!dialog.form.settings.compositeLinear
+                        onToggled: dialog.setS("compositeLinear", checked)
+                    }
                     Text {
                         Layout.columnSpan: 2
                         Layout.fillWidth: true

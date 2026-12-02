@@ -26,6 +26,7 @@ struct SequenceSettings {
     int previewHeight = 0;
     bool maxBitDepth = false;
     bool maxRenderQuality = false;
+    bool compositeLinear = false;       // Composite in Linear Color
     QString audioMix = "stereo";        // stereo, mono, 5.1, multichannel
     int audioChannels = 2;
     QString vrProjection = "none";      // none, equirectangular

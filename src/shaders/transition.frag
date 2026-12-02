@@ -21,7 +21,7 @@ layout(std140, binding = 0) uniform Tr {
     vec4 center;      // x, y as fractions, gradient picture on
     vec4 fill;        // rgba
     vec4 frame;       // width, height in pixels
-    vec4 view;        // viewport x, y in target pixels, pictures upside down
+    vec4 view;        // viewport x, y in target pixels, pictures upside down, composite in linear light
 };
 
 layout(binding = 1) uniform sampler2D t0; // outgoing
@@ -31,18 +31,27 @@ layout(binding = 3) uniform sampler2D t2; // Gradient Wipe's picture
 const float PI = 3.14159265359;
 const float BIG = 100000.0;
 
+// Composite in Linear Color: both sides come in gamma-encoded and mix in
+// linear light (premultiplied, so through straight color).
+vec4 linearized(vec4 c)
+{
+    if (view.w < 0.5 || c.a <= 0.0)
+        return c;
+    return vec4(pow(max(c.rgb / c.a, vec3(0.0)), vec3(2.2)) * c.a, c.a);
+}
+
 vec4 pictureA(vec2 p)
 {
     if (p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0)
         return vec4(0.0);
-    return texture(t0, view.z > 0.5 ? vec2(p.x, 1.0 - p.y) : p);
+    return linearized(texture(t0, view.z > 0.5 ? vec2(p.x, 1.0 - p.y) : p));
 }
 
 vec4 pictureB(vec2 p)
 {
     if (p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0)
         return vec4(0.0);
-    return texture(t1, view.z > 0.5 ? vec2(p.x, 1.0 - p.y) : p);
+    return linearized(texture(t1, view.z > 0.5 ? vec2(p.x, 1.0 - p.y) : p));
 }
 
 float gradientAt(vec2 p) { return dot(texture(t2, p).rgb, vec3(0.2126, 0.7152, 0.0722)); }
@@ -503,7 +512,10 @@ vec4 dissolve(int kind, vec2 p, float t)
         return max(a * wa, b * wb);
     if (kind == 41)
         return min(a * wa + b * wb, vec4(1.0));
-    // Film Dissolve: mixed in linear light, gamma 2.2 undone first.
+    // Film Dissolve: mixed in linear light, gamma 2.2 undone first (already
+    // done when the whole sequence composites in linear light).
+    if (view.w > 0.5)
+        return mix(a, b, t);
     vec3 la = a.a > 0.0 ? pow(a.rgb / a.a, vec3(2.2)) * a.a : vec3(0.0);
     vec3 lb = b.a > 0.0 ? pow(b.rgb / b.a, vec3(2.2)) * b.a : vec3(0.0);
     float alpha = mix(a.a, b.a, t);

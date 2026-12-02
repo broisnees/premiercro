@@ -127,6 +127,9 @@ struct FrameLayers {
     int height = 1080;
     quint64 generation = 0;
     bool transparent = false; // no black under the layers (a track matte)
+    // Composite in Linear Color: the layers mix in linear light (the GPU
+    // renderer; the software one mixes as they are).
+    bool linear = false;
 };
 
 struct RenderOptions {

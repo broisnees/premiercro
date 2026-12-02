@@ -3989,6 +3989,29 @@ private slots:
         QVERIFY(peak[0] > 0.99f);
     }
 
+    void compositeInLinearColor()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Red at 50% opacity over black: half of the gamma-encoded value
+        // normally, half of the light (about 73% encoded) in linear light.
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> ids = state.place(MediaInfo::probe(m_colors), -1, -1, 0, 0, 3, false);
+        state.setParam(ids[0], 1, "opacity", 50, 0);
+        QString renderer;
+        const int gamma = QColor(exported(state, 0, 10, "linear-off.mp4", &renderer).pixel(32, 24)).red();
+        if (renderer != "GPU")
+            QSKIP("Composite in Linear Color needs the GPU renderer");
+        state.settings.compositeLinear = true;
+        const int linear = QColor(exported(state, 0, 10, "linear-on.mp4", &renderer).pixel(32, 24)).red();
+        QVERIFY2(std::abs(gamma - 128) < 20 && std::abs(linear - 186) < 20,
+                 qPrintable(QString("gamma %1 linear %2").arg(gamma).arg(linear)));
+        // Full opacity looks the same either way.
+        state.setParam(ids[0], 1, "opacity", 100, 0);
+        const int full = QColor(exported(state, 0, 10, "linear-full.mp4", &renderer).pixel(32, 24)).red();
+        QVERIFY2(full > 225, qPrintable(QString::number(full)));
+    }
+
     void scopesMeasureFrames()
     {
         // Left half pure red, right half mid grey.

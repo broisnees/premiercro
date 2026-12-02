@@ -1222,6 +1222,8 @@ FrameLayers Compositor::layers(const SequenceSet &set, qint64 frame, double scal
         }
     }
     build(set, set.root, frame, qBound(0.05, scale, 1.0), 0, &result);
+    if (const TimelineState *root = set.find(set.root))
+        result.linear = root->settings.compositeLinear;
     addCaption(result);
     trim(m_tick > 4 ? m_tick - 4 : 0);
     return result;

@@ -34,7 +34,7 @@ layout(std140, binding = 0) uniform Fx {
     vec4 fx5;       // mirror on, mirror center x, y (uv), mirror angle (radians)
     vec4 fx6;       // noise amount, noise in color, noise seed, lens curvature
     vec4 fx7;       // unsharp amount (fraction), radius in source pixels, threshold (0..1)
-    vec4 fx8;       // track matte on, luma, reverse
+    vec4 fx8;       // track matte on, luma, reverse; Composite in Linear Color (1 gamma to linear, 2 linear to gamma)
     vec4 fx9;       // transfer (0 SDR, 1 PQ, 2 HLG), sample scale for 16-bit planes, LUT tetrahedral, HDR graphics white (nits)
     vec4 fx10;      // padding around the layer as a fraction of the texture (x, y), silhouette on, exposure in linear light
     vec4 fx11;      // silhouette color rgb, Field Options (1 keep upper field, 2 keep lower, 3 flicker removal)
@@ -319,7 +319,8 @@ void main()
         uv.y = 1.0 - uv.y;
 
     if (mode == 3) {
-        fragColor = vec4(solid.rgb * solid.a, solid.a) * misc.z;
+        vec3 rgb = fx8.w > 0.5 ? pow(solid.rgb, vec3(2.2)) : solid.rgb;
+        fragColor = vec4(rgb * solid.a, solid.a) * misc.z;
         return;
     }
     if (mode == 4) {
@@ -364,6 +365,8 @@ void main()
                 k = 0.0;
             c *= fx8.z > 0.5 ? 1.0 - k : k;
         }
+        if (fx8.w > 0.5 && c.a > 0.0)
+            c.rgb = pow(max(c.rgb / c.a, vec3(0.0)), vec3(fx8.w > 1.5 ? 1.0 / 2.2 : 2.2)) * c.a;
         fragColor = c * misc.z;
         return;
     }

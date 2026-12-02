@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1210 working, 96 partial, 27 not built, 90 not planned, out of 1423.
+**Count.** 1211 working, 96 partial, 26 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -1719,7 +1719,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Video Previews: Width / Height
 - [x] Maximum Bit Depth
 - [x] Maximum Render Quality
-- [ ] Composite in Linear Color (requires GPU or max render quality)
+- [x] Composite in Linear Color (requires GPU or max render quality; the software renderer mixes in gamma)
 - [x] Save Preset
 
 **Video**

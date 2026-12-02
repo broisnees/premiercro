@@ -33,7 +33,8 @@ QVariantMap SequenceSettings::toMap() const
             {"workingColorSpace", workingColorSpace}, {"autoToneMap", autoToneMap}, {"toneMapMethod", toneMapMethod},
             {"audioRate", audioRate}, {"audioSamples", audioSamples},
             {"previewFormat", previewFormat},   {"previewWidth", previewWidth}, {"previewHeight", previewHeight},
-            {"maxBitDepth", maxBitDepth},       {"maxRenderQuality", maxRenderQuality}, {"audioMix", audioMix},
+            {"maxBitDepth", maxBitDepth},       {"maxRenderQuality", maxRenderQuality},
+            {"compositeLinear", compositeLinear}, {"audioMix", audioMix},
             {"audioChannels", audioChannels},   {"vrProjection", vrProjection}, {"vrLayout", vrLayout},
             {"vrHorizontal", vrHorizontal},     {"vrVertical", vrVertical}};
 }
@@ -67,6 +68,8 @@ SequenceSettings SequenceSettings::fromMap(const QVariantMap &map, const Sequenc
         s.maxBitDepth = map.value("maxBitDepth").toBool();
     if (map.contains("maxRenderQuality"))
         s.maxRenderQuality = map.value("maxRenderQuality").toBool();
+    if (map.contains("compositeLinear"))
+        s.compositeLinear = map.value("compositeLinear").toBool();
     text("audioMix", s.audioMix, {"stereo", "mono", "5.1", "multichannel"});
     if (map.contains("audioChannels"))
         s.audioChannels = qBound(1, map.value("audioChannels").toInt(), 32);
