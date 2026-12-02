@@ -70,7 +70,11 @@ ColumnLayout {
             objectName: "trackStyleBox"
             Layout.fillWidth: true
             model: [qsTr("None")].concat(root.styles.map(s => s.name))
-            currentIndex: root.track ? Math.max(0, root.styles.findIndex(s => s.id === root.track.style) + 1) : 0
+            readonly property int wanted: root.track ? Math.max(0, root.styles.findIndex(s => s.id === root.track.style) + 1) : 0
+            currentIndex: wanted
+            // A new model resets the index, so I put the wanted one back.
+            onWantedChanged: currentIndex = wanted
+            onModelChanged: Qt.callLater(() => currentIndex = wanted)
             onActivated: (index) => timeline.setCaptionTrackStyle(timeline.activeCaptionTrack, index === 0 ? 0 : root.styles[index - 1].id)
         }
         IconButton {
@@ -100,7 +104,11 @@ ColumnLayout {
             objectName: "captionStyleBox"
             Layout.fillWidth: true
             model: [qsTr("Track Style")].concat(root.styles.map(s => s.name))
-            currentIndex: root.picked ? Math.max(0, root.styles.findIndex(s => s.id === root.picked.style) + 1) : 0
+            readonly property int wanted: root.picked ? Math.max(0, root.styles.findIndex(s => s.id === root.picked.style) + 1) : 0
+            currentIndex: wanted
+            // A new model resets the index, so I put the wanted one back.
+            onWantedChanged: currentIndex = wanted
+            onModelChanged: Qt.callLater(() => currentIndex = wanted)
             onActivated: (index) => timeline.setCaptionsStyle([root.picked.id], index === 0 ? 0 : root.styles[index - 1].id)
         }
     }

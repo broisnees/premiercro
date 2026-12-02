@@ -44,6 +44,16 @@ Item {
         const edges = pin.edges.includes(edge) ? pin.edges.replace(edge, "") : pin.edges + edge
         timeline.pinLayer(graphicId, layerIndex, edges ? pin.target : -2, edges, program.position)
     }
+    // Text styles: the picked text layer's linked style, and whether it
+    // still looks like it (graphic is read so this follows every edit).
+    readonly property bool textPicked: currentLayer !== null && currentLayer.type === "text"
+    readonly property int layerStyle: textPicked ? currentLayer.styleId || 0 : 0
+    readonly property bool styleMatches: layerStyle ? (graphic, timeline.textStyleMatches(graphicId, layerIndex)) : true
+    function createStyle() {
+        const index = layerIndex, id = graphicId
+        prompt.ask(qsTr("New Text Style"), qsTr("Text Style %1").arg(timeline.textStyles.length + 1),
+                   (name) => timeline.createTextStyle(id, index, name, program.position))
+    }
     function layerName(e) {
         const string = (key) => (e.strings.find(s => s.key === key) || {}).value || ""
         if (e.type === "text")
@@ -311,7 +321,10 @@ Item {
                     Layout.fillWidth: true
                     boxed: true
                     model: [qsTr("None"), qsTr("Video Frame")].concat(panel.pinTargets.map(l => panel.layerName(l)))
-                    currentIndex: !panel.pin ? 0 : panel.pin.target === -1 ? 1 : 2 + panel.pinTargets.findIndex(l => l.index === panel.pin.target)
+                    readonly property int wanted: !panel.pin ? 0 : panel.pin.target === -1 ? 1 : 2 + panel.pinTargets.findIndex(l => l.index === panel.pin.target)
+                    currentIndex: wanted
+                    onWantedChanged: currentIndex = wanted
+                    onModelChanged: Qt.callLater(() => currentIndex = wanted)
                     onActivated: (index) => panel.pinTo(index === 0 ? -2 : index === 1 ? -1 : panel.pinTargets[index - 2].index)
                 }
                 // Premiere's edge picker: a box with its four edges to click.
@@ -344,6 +357,55 @@ Item {
                             PTip { visible: edgeMouse.containsMouse; text: parent.modelData.tip }
                         }
                     }
+                }
+            }
+            // Styles: a text layer's look as a named style the sequence's
+            // other text can share.
+            Text {
+                visible: panel.textPicked
+                Layout.topMargin: 6
+                text: qsTr("Styles")
+                color: Style.textDim
+                font.pixelSize: Style.small
+                font.weight: Font.DemiBold
+            }
+            RowLayout {
+                visible: panel.textPicked
+                Layout.fillWidth: true
+                spacing: 4
+                PComboBox {
+                    objectName: "textStyle"
+                    Layout.fillWidth: true
+                    boxed: true
+                    readonly property var styles: timeline.textStyles
+                    model: [qsTr("None")].concat(styles.map(s => panel.layerStyle === s.id && !panel.styleMatches ? s.name + qsTr(" (modified)") : s.name))
+                                         .concat([qsTr("Create Style…")])
+                    readonly property int wanted: panel.layerStyle ? 1 + styles.findIndex(s => s.id === panel.layerStyle) : 0
+                    currentIndex: wanted
+                    // A new model resets the index, so I put the wanted one back.
+                    onWantedChanged: currentIndex = wanted
+                    onModelChanged: Qt.callLater(() => currentIndex = wanted)
+                    onActivated: (index) => {
+                        if (index === styles.length + 1)
+                            panel.createStyle()
+                        else
+                            timeline.setLayerTextStyle(panel.graphicId, [panel.layerIndex], index === 0 ? 0 : styles[index - 1].id)
+                        currentIndex = wanted
+                    }
+                }
+                IconButton {
+                    icon: "chevronUp"
+                    iconSize: 10
+                    enabled: panel.layerStyle !== 0 && !panel.styleMatches
+                    tip: qsTr("Push to Style: every text linked to it takes this look")
+                    onClicked: timeline.pushTextStyle(panel.graphicId, panel.layerIndex, program.position)
+                }
+                IconButton {
+                    icon: "chevronDown"
+                    iconSize: 10
+                    enabled: panel.layerStyle !== 0 && !panel.styleMatches
+                    tip: qsTr("Sync from Style: back to the style's look")
+                    onClicked: timeline.syncTextStyle(panel.graphicId, panel.layerIndex)
                 }
             }
             Text {

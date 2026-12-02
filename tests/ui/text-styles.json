@@ -1,0 +1,23 @@
+[
+ { "eval": "Ui.showPanel('graphics'); graphicsPanel.tab = 1; program.seek(0)" },
+ { "eval": "const id = timeline.addTitle(0, 'Styled', 60); timeline.selectIds([id])" },
+ { "wait": 300 },
+ { "eval": "graphicsPanel.pickLayer(timeline.clip(graphicsPanel.graphicId).effects.find(e => e.type === 'text').index, false)" },
+ { "wait": 200 },
+ { "check": "graphicsPanel.textPicked && graphicsPanel.layerStyle === 0", "note": "a text layer starts without a style" },
+ { "eval": "graphicsPanel.createStyle()" },
+ { "wait": 300 },
+ { "check": "prompt.opened", "note": "Create Style asks for a name" },
+ { "key": "Return" },
+ { "wait": 300 },
+ { "check": "timeline.textStyles.length === 1 && graphicsPanel.layerStyle === timeline.textStyles[0].id && graphicsPanel.styleMatches", "note": "the new style links the layer" },
+ { "eval": "timeline.setString(graphicsPanel.graphicId, graphicsPanel.layerIndex, 'color', '#00ff00')" },
+ { "wait": 200 },
+ { "check": "!graphicsPanel.styleMatches", "note": "an edit shows the layer as modified" },
+ { "eval": "timeline.pushTextStyle(graphicsPanel.graphicId, graphicsPanel.layerIndex, program.position)" },
+ { "wait": 200 },
+ { "check": "graphicsPanel.styleMatches && timeline.textStyles[0].color === '#00ff00'", "note": "Push to Style takes the edit into the style" },
+ { "eval": "timeline.setLayerTextStyle(graphicsPanel.graphicId, [graphicsPanel.layerIndex], 0)" },
+ { "wait": 200 },
+ { "check": "graphicsPanel.layerStyle === 0 && timeline.textStyles[0].uses === 0", "note": "None unlinks it" }
+]
