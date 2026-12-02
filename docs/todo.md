@@ -1311,7 +1311,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [ ] Extract
 - [x] Levels
 - [ ] Lighting Effects
-- [ ] ProcAmp. (Auto Color, Auto Contrast, Auto Levels, Convolution Kernel, Shadow/Highlight were in Obsolete by 25.x.)
+- [x] ProcAmp. (Auto Color, Auto Contrast, Auto Levels, Convolution Kernel, Shadow/Highlight were in Obsolete by 25.x.)
 
 **Blur & Sharpen**
 
@@ -1328,13 +1328,13 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Color Correction**
 
-- [ ] ASC CDL
+- [x] ASC CDL
 - [x] Brightness & Contrast
 - [x] Color Balance
 - [x] Lumetri Color
 - [x] Tint
 - [ ] Video Limiter
-- [ ] Broadcast Colors
+- [x] Broadcast Colors
 
 **Distort**
 
@@ -1361,8 +1361,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [x] Black & White
 - [x] Color Balance (RGB)
-- [ ] Color Pass
-- [ ] Color Replace
+- [x] Color Pass
+- [x] Color Replace
 - [x] Gamma Correction
 
 **Immersive Video**
@@ -1427,7 +1427,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [ ] Block Dissolve
 - [ ] Gradient Wipe
 - [ ] Linear Wipe. (Radial Wipe, Venetian Blinds in Obsolete.)
-- [ ] Utility: Cineon Converter
+- [x] Utility: Cineon Converter
 
 **Video**
 
@@ -1437,20 +1437,20 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Obsolete**
 
-- [ ] folder holding the older effects listed in parentheses above plus Change Color
+- [~] folder holding the older effects listed in parentheses above plus Change Color
 - [x] Change to Color
 - [ ] Channel Blur
 - [ ] Channel Mixer
 - [ ] Compound Blur
 - [ ] Fast Blur
-- [ ] Fast Color Corrector
+- [x] Fast Color Corrector
 - [ ] Ghosting
-- [ ] Leave Color
-- [ ] Luma Corrector
-- [ ] Luma Curves
-- [ ] RGB Color Corrector
-- [ ] RGB Curves
-- [ ] Three-Way Color Corrector
+- [x] Leave Color
+- [x] Luma Corrector
+- [x] Luma Curves
+- [x] RGB Color Corrector
+- [x] RGB Curves
+- [x] Three-Way Color Corrector
 - [ ] Equalize
 
 **Fixed (intrinsic) video effects on every clip**

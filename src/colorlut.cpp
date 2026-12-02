@@ -10,6 +10,7 @@
 #include <QHash>
 #include <QMutex>
 #include <QRegularExpression>
+#include <QSet>
 #include <QTextStream>
 #include <algorithm>
 #include <cmath>
@@ -525,11 +526,83 @@ static bool lookOf(const Effect &e, double time, Look &look, QString &key)
 namespace {
 
 struct ColorOp {
-    enum Kind { Lumetri, Levels, Balance, ChangeColor, Posterize } kind = Lumetri;
+    enum Kind { Lumetri, Levels, Balance, ChangeColor, Posterize, ProcAmp, Extract, AscCdl, VideoLimiter, BroadcastColors,
+                ColorPass, ColorReplace, SdrConform, Cineon, ChangeColorHls, ChannelMixer, FastColor, LeaveColor,
+                LumaCorrector, LumaCurve, RgbCurves, RgbCorrector, ThreeWay, Threshold, Solarize } kind = Lumetri;
     Look look;
-    float v[12] = {};
+    float v[24] = {};
+    ToneCurve curves[4];
     void apply(float &r, float &g, float &b) const;
 };
+
+inline float smoothstep(float edge0, float edge1, float x)
+{
+    if (edge1 - edge0 < 1e-6f)
+        return x < edge0 ? 0.0f : 1.0f;
+    const float t = std::clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
+    return t * t * (3 - 2 * t);
+}
+
+// Turns the color around the gray axis by `degrees`, keeping luma.
+void rotateHue(float &r, float &g, float &b, float degrees)
+{
+    if (std::abs(degrees) < 1e-4f)
+        return;
+    const float y = luma(r, g, b);
+    const float u = b - y, v = r - y;
+    const float a = degrees * float(M_PI) / 180, c = std::cos(a), s = std::sin(a);
+    const float nu = u * c - v * s, nv = u * s + v * c;
+    r = y + nv;
+    b = y + nu;
+    g = (y - 0.2126f * r - 0.0722f * b) / 0.7152f;
+}
+
+void saturate(float &r, float &g, float &b, float amount)
+{
+    const float y = luma(r, g, b);
+    r = y + (r - y) * amount;
+    g = y + (g - y) * amount;
+    b = y + (b - y) * amount;
+}
+
+// Input black, gray (gamma) and white, then output black and white, 0..1.
+float levels(float c, float inBlack, float inGray, float inWhite, float outBlack, float outWhite)
+{
+    c = std::clamp((c - inBlack) / std::max(1e-4f, inWhite - inBlack), 0.0f, 1.0f);
+    c = std::pow(c, 1.0f / std::max(0.01f, inGray));
+    return outBlack + c * (outWhite - outBlack);
+}
+
+// Moves luma to `target`, scaling the color so its chroma rides along.
+void setLuma(float &r, float &g, float &b, float target)
+{
+    const float y = luma(r, g, b);
+    if (y > 0.02f) {
+        const float k = target / y;
+        r *= k; g *= k; b *= k;
+    } else {
+        r += target - y; g += target - y; b += target - y;
+    }
+}
+
+// A value past `limit` eased toward it over `knee` instead of cut off.
+float softLimit(float x, float limit, float knee)
+{
+    if (knee <= 1e-4f)
+        return std::min(x, limit);
+    const float start = limit - knee;
+    if (x <= start)
+        return x;
+    return start + knee * (1 - std::exp(-(x - start) / knee));
+}
+
+// Balance as Premiere's correctors take it: an angle on the color wheel and
+// a magnitude, 0..1.
+void wheelPush(float angleDegrees, float magnitude, float out[3])
+{
+    const float a = angleDegrees * float(M_PI) / 180;
+    lumetri::wheelColor(std::cos(a) * magnitude, std::sin(a) * magnitude, out);
+}
 
 void ColorOp::apply(float &r, float &g, float &b) const
 {
@@ -589,6 +662,303 @@ void ColorOp::apply(float &r, float &g, float &b) const
         b = std::round(b * steps) / steps;
         break;
     }
+    case ProcAmp: {
+        // v: brightness (-1..1), contrast (1 is none), hue (degrees), saturation (1 is none).
+        r = (r - 0.5f) * v[1] + 0.5f + v[0];
+        g = (g - 0.5f) * v[1] + 0.5f + v[0];
+        b = (b - 0.5f) * v[1] + 0.5f + v[0];
+        rotateHue(r, g, b, v[2]);
+        saturate(r, g, b, v[3]);
+        break;
+    }
+    case Extract: {
+        // White where luma falls between the black and white inputs, black
+        // elsewhere, with a soft edge: a grayscale matte of the range.
+        const float l = luma(r, g, b), soft = v[2] * 0.5f;
+        float inside = smoothstep(v[0] - soft, v[0] + soft, l) * (1 - smoothstep(v[1] - soft, v[1] + soft, l));
+        if (soft <= 1e-4f)
+            inside = l >= v[0] && l <= v[1] ? 1.0f : 0.0f;
+        if (v[3] > 0.5f)
+            inside = 1 - inside;
+        r = g = b = inside;
+        break;
+    }
+    case AscCdl: {
+        // out = (in * slope + offset) ^ power per channel, then saturation
+        // around Rec.709 luma, as the ASC defines it.
+        float rgb[3] = {r, g, b};
+        for (int c = 0; c < 3; ++c)
+            rgb[c] = std::pow(std::max(0.0f, rgb[c] * v[c * 3] + v[c * 3 + 1]), v[c * 3 + 2]);
+        r = rgb[0]; g = rgb[1]; b = rgb[2];
+        saturate(r, g, b, v[9]);
+        break;
+    }
+    case VideoLimiter: {
+        // v: axis (0 luma, 1 chroma, 2 both, 3 smart), luma min, luma max,
+        // chroma max (fractions), method (0 highlights, 1 shadows, 2 both, 3 all).
+        const int axis = int(v[0]), method = int(v[4]);
+        float y = luma(r, g, b);
+        float cb = (b - y) / 1.8556f, cr = (r - y) / 1.5748f;
+        if (axis != 1) {
+            if (method == 3) {
+                y = v[1] + std::clamp(y, 0.0f, 1.0f) * (v[2] - v[1]);
+            } else {
+                const float knee = 0.08f;
+                y = method == 1 ? std::min(y, v[2]) : softLimit(y, v[2], knee);
+                y = method == 0 ? std::max(y, v[1]) : -softLimit(-y, -v[1], knee);
+            }
+        }
+        if (axis >= 1) {
+            const float limit = 0.5f * v[3], magnitude = std::hypot(cb, cr);
+            if (magnitude > 1e-6f) {
+                const float limited = method == 3 ? magnitude * std::min(1.0f, v[3]) : softLimit(magnitude, limit, 0.05f);
+                cb *= limited / magnitude;
+                cr *= limited / magnitude;
+            }
+        }
+        r = y + 1.5748f * cr;
+        b = y + 1.8556f * cb;
+        g = (y - 0.2126f * r - 0.0722f * b) / 0.7152f;
+        if (axis == 3) {
+            // Smart Limit: also pull chroma in until every channel is legal.
+            const float mx = std::max({r, g, b}), mn = std::min({r, g, b});
+            float k = 1;
+            if (mx > 1 && mx - y > 1e-6f)
+                k = std::min(k, (1 - y) / (mx - y));
+            if (mn < 0 && y - mn > 1e-6f)
+                k = std::min(k, y / (y - mn));
+            k = std::max(0.0f, k);
+            r = y + (r - y) * k; g = y + (g - y) * k; b = y + (b - y) * k;
+        }
+        break;
+    }
+    case BroadcastColors: {
+        // A composite signal peaks at luma plus the chroma subcarrier's
+        // amplitude, in IRE; NTSC sits on a 7.5 IRE setup. v: locale (0
+        // NTSC, 1 PAL), method (0 luminance, 1 saturation), maximum IRE.
+        const float y = luma(r, g, b);
+        const float u = 0.492f * (b - y), w = 0.877f * (r - y);
+        const float chroma = std::hypot(u, w);
+        const float setup = v[0] < 0.5f ? 7.5f : 0.0f, scale = v[0] < 0.5f ? 92.5f : 100.0f;
+        const float peak = setup + (y + chroma) * scale;
+        if (peak > v[2]) {
+            const float excess = (peak - v[2]) / scale;
+            if (v[1] < 0.5f || chroma < 1e-5f) {
+                r -= excess; g -= excess; b -= excess;
+            } else {
+                // Saturation first; luma only once the color is gone.
+                const float k = std::max(0.0f, chroma - excess) / chroma;
+                r = y + (r - y) * k; g = y + (g - y) * k; b = y + (b - y) * k;
+                const float left = excess - chroma;
+                if (left > 0) {
+                    r -= left; g -= left; b -= left;
+                }
+            }
+        }
+        break;
+    }
+    case ColorPass: {
+        // Gray except near the color. v: color rgb, similarity, reverse.
+        const float d = std::sqrt(((r - v[0]) * (r - v[0]) + (g - v[1]) * (g - v[1]) + (b - v[2]) * (b - v[2])) / 3);
+        float keep = 1 - smoothstep(v[3], v[3] + 0.08f, d);
+        if (v[4] > 0.5f)
+            keep = 1 - keep;
+        const float y = luma(r, g, b);
+        r = y + (r - y) * keep; g = y + (g - y) * keep; b = y + (b - y) * keep;
+        break;
+    }
+    case ColorReplace: {
+        // v: target rgb, replacement rgb, similarity, solid.
+        const float d = std::sqrt(((r - v[0]) * (r - v[0]) + (g - v[1]) * (g - v[1]) + (b - v[2]) * (b - v[2])) / 3);
+        const float weight = 1 - smoothstep(v[6] * 0.75f, v[6] + 1e-3f, d);
+        if (weight <= 0)
+            break;
+        float nr = v[3], ng = v[4], nb = v[5];
+        if (v[7] < 0.5f) {
+            // Keep the pixel's own lightness and shading.
+            float h, s, val, th, ts, tv;
+            rgbToHsv(r, g, b, h, s, val);
+            rgbToHsv(v[3], v[4], v[5], th, ts, tv);
+            hsvToRgb(th, ts, val, nr, ng, nb);
+        }
+        r += (nr - r) * weight; g += (ng - g) * weight; b += (nb - b) * weight;
+        break;
+    }
+    case SdrConform: {
+        // v: brightness, contrast (-1..1), soft knee (0..1): bright
+        // highlights roll off into white instead of clipping.
+        float rgb[3] = {r, g, b};
+        for (float &c : rgb) {
+            c = (c - 0.5f) * (1 + v[1]) + 0.5f + v[0] * 0.5f;
+            c = softLimit(c, 1.0f, 0.02f + v[2] * 0.4f);
+        }
+        r = rgb[0]; g = rgb[1]; b = rgb[2];
+        break;
+    }
+    case Cineon: {
+        // Kodak's printing density curve: 0.002 density per code value,
+        // negative gamma 0.6. v: conversion (0 log->lin, 1 lin->log, 2
+        // log->log), 10-bit black, internal black, 10-bit white, internal
+        // white, gamma, highlight rolloff.
+        const float black = v[1], white = std::max(v[1] + 1, v[3]);
+        const float ib = v[2], iw = v[4], gamma = std::max(0.1f, v[5]);
+        const float floor = std::pow(10.0f, (black - white) * 0.002f / 0.6f);
+        float rgb[3] = {r, g, b};
+        for (float &c : rgb) {
+            if (v[0] < 0.5f) {
+                const float code = c * 1023;
+                float lin = (std::pow(10.0f, (code - white) * 0.002f / 0.6f) - floor) / (1 - floor);
+                lin = std::pow(std::max(0.0f, lin), 1.7f / gamma);
+                if (v[6] > 0)
+                    lin = softLimit(lin, 1.0f, v[6] * 0.5f);
+                c = ib + lin * (iw - ib);
+            } else if (v[0] < 1.5f) {
+                const float lin = std::clamp((c - ib) / std::max(1e-4f, iw - ib), 0.0f, 1.0f);
+                const float display = std::pow(lin, gamma / 1.7f);
+                const float code = white + 0.6f / 0.002f * std::log10(std::max(1e-6f, display * (1 - floor) + floor));
+                c = code / 1023;
+            } else {
+                c = (c * 1023 - black) / (white - black) * (685.0f - 95.0f) / 1023 + 95.0f / 1023;
+            }
+        }
+        r = rgb[0]; g = rgb[1]; b = rgb[2];
+        break;
+    }
+    case ChangeColorHls: {
+        // v: color rgb, hue (degrees), lightness, saturation (-1..1),
+        // tolerance, softness, match (0 rgb, 1 hue, 2 chroma), invert.
+        float d;
+        if (v[9] < 0.5f) {
+            d = std::sqrt(((r - v[0]) * (r - v[0]) + (g - v[1]) * (g - v[1]) + (b - v[2]) * (b - v[2])) / 3);
+        } else if (v[9] < 1.5f) {
+            float h, s, val, th, ts, tv;
+            rgbToHsv(r, g, b, h, s, val);
+            rgbToHsv(v[0], v[1], v[2], th, ts, tv);
+            d = std::abs(h - th);
+            d = std::min(d, 1 - d) * 2 * std::clamp(s * 4, 0.0f, 1.0f) + (1 - std::clamp(s * 4, 0.0f, 1.0f));
+        } else {
+            const float y = luma(r, g, b), ty = luma(v[0], v[1], v[2]);
+            d = std::hypot((b - y) - (v[2] - ty), (r - y) - (v[0] - ty));
+        }
+        float mask = 1 - smoothstep(v[6], v[6] + v[7] + 1e-3f, d);
+        if (v[10] > 0.5f)
+            mask = 1 - mask;
+        if (mask <= 0)
+            break;
+        float nr = r, ng = g, nb = b;
+        rotateHue(nr, ng, nb, v[3]);
+        saturate(nr, ng, nb, 1 + v[5]);
+        const float y = luma(nr, ng, nb);
+        setLuma(nr, ng, nb, v[4] >= 0 ? y + (1 - y) * v[4] : y * (1 + v[4]));
+        r += (nr - r) * mask; g += (ng - g) * mask; b += (nb - b) * mask;
+        break;
+    }
+    case ChannelMixer: {
+        // v: three rows of red, green, blue, constant (fractions), monochrome.
+        const float in[3] = {r, g, b};
+        float out[3];
+        for (int c = 0; c < 3; ++c)
+            out[c] = v[c * 4] * in[0] + v[c * 4 + 1] * in[1] + v[c * 4 + 2] * in[2] + v[c * 4 + 3];
+        if (v[12] > 0.5f)
+            out[1] = out[2] = out[0];
+        r = out[0]; g = out[1]; b = out[2];
+        break;
+    }
+    case FastColor: {
+        // v: hue angle, balance angle, magnitude, gain, saturation, then
+        // levels (in black, gray, white, out black, white).
+        rotateHue(r, g, b, v[0]);
+        if (v[2] > 0) {
+            float push[3];
+            wheelPush(v[1], v[2], push);
+            const float k = 0.25f + v[3] * 0.5f;
+            r += push[0] * k; g += push[1] * k; b += push[2] * k;
+        }
+        saturate(r, g, b, v[4]);
+        r = levels(r, v[5], v[6], v[7], v[8], v[9]);
+        g = levels(g, v[5], v[6], v[7], v[8], v[9]);
+        b = levels(b, v[5], v[6], v[7], v[8], v[9]);
+        break;
+    }
+    case LeaveColor: {
+        // v: color rgb, amount, tolerance, softness, match (0 rgb, 1 hue).
+        float d;
+        if (v[6] < 0.5f) {
+            d = std::sqrt(((r - v[0]) * (r - v[0]) + (g - v[1]) * (g - v[1]) + (b - v[2]) * (b - v[2])) / 3);
+        } else {
+            float h, s, val, th, ts, tv;
+            rgbToHsv(r, g, b, h, s, val);
+            rgbToHsv(v[0], v[1], v[2], th, ts, tv);
+            d = std::abs(h - th);
+            d = std::min(d, 1 - d) * 2 + (1 - std::clamp(s * 4, 0.0f, 1.0f));
+        }
+        const float keep = 1 - smoothstep(v[4], v[4] + v[5] + 1e-3f, d);
+        saturate(r, g, b, 1 - v[3] * (1 - keep));
+        break;
+    }
+    case LumaCorrector: {
+        // v: brightness, contrast (-1..1), contrast level (pivot), gamma,
+        // pedestal (-1..1), gain (1 is none).
+        float y = luma(r, g, b);
+        float t = (y - v[2]) * (1 + v[1]) + v[2] + v[0];
+        t = std::pow(std::clamp(t, 0.0f, 1.0f), 1 / std::max(0.01f, v[3]));
+        t = t * v[5] + v[4];
+        setLuma(r, g, b, t);
+        break;
+    }
+    case LumaCurve:
+        setLuma(r, g, b, float(curves[0].at(std::clamp(luma(r, g, b), 0.0f, 1.0f))));
+        break;
+    case RgbCurves:
+        r = float(curves[1].at(curves[0].at(std::clamp(r, 0.0f, 1.0f))));
+        g = float(curves[2].at(curves[0].at(std::clamp(g, 0.0f, 1.0f))));
+        b = float(curves[3].at(curves[0].at(std::clamp(b, 0.0f, 1.0f))));
+        break;
+    case RgbCorrector: {
+        // v: tonal range (0 master, 1 highlights, 2 midtones, 3 shadows),
+        // then gamma, pedestal, gain for all and for red, green, blue.
+        const float l = std::clamp(luma(r, g, b), 0.0f, 1.0f);
+        const float shadow = std::clamp(1 - l * 2, 0.0f, 1.0f), high = std::clamp(l * 2 - 1, 0.0f, 1.0f);
+        const int range = int(v[0]);
+        const float weight = range == 1 ? high : range == 2 ? 1 - shadow - high : range == 3 ? shadow : 1.0f;
+        float rgb[3] = {r, g, b};
+        for (int c = 0; c < 3; ++c) {
+            float x = std::max(0.0f, rgb[c]);
+            x = std::pow(x, 1 / std::max(0.01f, v[1] * v[4 + c * 3]));
+            x = x * v[3] * v[6 + c * 3] + v[2] + v[5 + c * 3];
+            rgb[c] += (x - rgb[c]) * weight;
+        }
+        r = rgb[0]; g = rgb[1]; b = rgb[2];
+        break;
+    }
+    case ThreeWay: {
+        // v: shadow, midtone, highlight balance (angle, magnitude), master
+        // saturation, then levels.
+        const float l = std::clamp(luma(r, g, b), 0.0f, 1.0f);
+        const float shadow = std::clamp(1 - l * 2, 0.0f, 1.0f), high = std::clamp(l * 2 - 1, 0.0f, 1.0f);
+        const float weights[3] = {shadow, 1 - shadow - high, high};
+        for (int i = 0; i < 3; ++i) {
+            if (v[i * 2 + 1] <= 0)
+                continue;
+            float push[3];
+            wheelPush(v[i * 2], v[i * 2 + 1], push);
+            r += push[0] * 0.5f * weights[i]; g += push[1] * 0.5f * weights[i]; b += push[2] * 0.5f * weights[i];
+        }
+        saturate(r, g, b, v[6]);
+        r = levels(r, v[7], v[8], v[9], v[10], v[11]);
+        g = levels(g, v[7], v[8], v[9], v[10], v[11]);
+        b = levels(b, v[7], v[8], v[9], v[10], v[11]);
+        break;
+    }
+    case Threshold:
+        r = g = b = luma(r, g, b) >= v[0] ? 1.0f : 0.0f;
+        break;
+    case Solarize:
+        // Each channel above the threshold turns negative.
+        if (r > v[0]) r = 1 - r;
+        if (g > v[0]) g = 1 - g;
+        if (b > v[0]) b = 1 - b;
+        break;
     }
 }
 
@@ -619,7 +989,209 @@ std::shared_ptr<const ColorLut> bakeOps(const QVector<ColorOp> &ops)
 
 bool lumetri::isColorEffect(const QString &type)
 {
-    return type == "lumetri" || type == "levels" || type == "colorBalance" || type == "changeColor" || type == "posterize";
+    static const QSet<QString> types{"lumetri", "levels", "colorBalance", "changeColor", "posterize", "procAmp", "extract",
+                                     "ascCdl", "videoLimiter", "broadcastColors", "colorPass", "colorReplace", "sdrConform",
+                                     "cineon", "changeColorHls", "channelMixer", "fastColor", "leaveColor", "lumaCorrector",
+                                     "lumaCurve", "rgbCurves", "rgbCorrector", "threeWay", "threshold", "solarize"};
+    return types.contains(type);
+}
+
+// The color effects past the first few: fills `op` from the effect and
+// says whether it changes anything.
+static bool otherOp(const Effect &e, double time, ColorOp &op)
+{
+    const auto p = [&](const char *key) { return float(e.param(key, time)); };
+    const auto color = [&](const char *key, const char *fallback, float *out) {
+        const QColor c(e.strings.value(key, fallback).toString());
+        out[0] = float(c.redF());
+        out[1] = float(c.greenF());
+        out[2] = float(c.blueF());
+    };
+    const QString &t = e.type;
+    if (t == "procAmp") {
+        op.kind = ColorOp::ProcAmp;
+        op.v[0] = p("brightness") / 100;
+        op.v[1] = p("contrast") / 100;
+        op.v[2] = p("hue");
+        op.v[3] = p("saturation") / 100;
+        return op.v[0] != 0 || op.v[1] != 1 || op.v[2] != 0 || op.v[3] != 1;
+    }
+    if (t == "extract") {
+        op.kind = ColorOp::Extract;
+        op.v[0] = p("black") / 255;
+        op.v[1] = p("white") / 255;
+        op.v[2] = p("softness") / 100;
+        op.v[3] = p("invert");
+        return true;
+    }
+    if (t == "ascCdl") {
+        op.kind = ColorOp::AscCdl;
+        const char *keys[] = {"redSlope", "redOffset", "redPower", "greenSlope", "greenOffset", "greenPower",
+                              "blueSlope", "blueOffset", "bluePower", "saturation"};
+        const float identity[] = {1, 0, 1, 1, 0, 1, 1, 0, 1, 1};
+        bool any = false;
+        for (int i = 0; i < 10; ++i) {
+            op.v[i] = p(keys[i]);
+            any |= std::abs(op.v[i] - identity[i]) > 1e-6f;
+        }
+        return any;
+    }
+    if (t == "videoLimiter") {
+        op.kind = ColorOp::VideoLimiter;
+        op.v[0] = p("axis");
+        op.v[1] = p("min") / 100;
+        op.v[2] = p("max") / 100;
+        op.v[3] = p("chroma") / 100;
+        op.v[4] = p("method");
+        return true;
+    }
+    if (t == "broadcastColors") {
+        op.kind = ColorOp::BroadcastColors;
+        op.v[0] = p("locale");
+        op.v[1] = p("method");
+        op.v[2] = p("max");
+        return true;
+    }
+    if (t == "colorPass") {
+        op.kind = ColorOp::ColorPass;
+        color("color", "#d03030", op.v);
+        op.v[3] = p("similarity") / 100;
+        op.v[4] = p("reverse");
+        return true;
+    }
+    if (t == "colorReplace") {
+        op.kind = ColorOp::ColorReplace;
+        color("target", "#d03030", op.v);
+        color("replace", "#3060d0", op.v + 3);
+        op.v[6] = p("similarity") / 100;
+        op.v[7] = p("solid");
+        return op.v[6] > 0;
+    }
+    if (t == "sdrConform") {
+        op.kind = ColorOp::SdrConform;
+        op.v[0] = p("brightness") / 100;
+        op.v[1] = p("contrast") / 100;
+        op.v[2] = p("softKnee") / 100;
+        return true;
+    }
+    if (t == "cineon") {
+        op.kind = ColorOp::Cineon;
+        op.v[0] = p("conversion");
+        op.v[1] = p("black");
+        op.v[2] = p("internalBlack") / 100;
+        op.v[3] = p("white");
+        op.v[4] = p("internalWhite") / 100;
+        op.v[5] = p("gamma");
+        op.v[6] = p("rolloff") / 100;
+        return true;
+    }
+    if (t == "changeColorHls") {
+        op.kind = ColorOp::ChangeColorHls;
+        color("color", "#d03030", op.v);
+        op.v[3] = p("hue");
+        op.v[4] = p("lightness") / 100;
+        op.v[5] = p("saturation") / 100;
+        op.v[6] = p("tolerance") / 100;
+        op.v[7] = p("softness") / 100;
+        op.v[9] = p("match");
+        op.v[10] = p("invert");
+        return op.v[3] != 0 || op.v[4] != 0 || op.v[5] != 0;
+    }
+    if (t == "channelMixer") {
+        op.kind = ColorOp::ChannelMixer;
+        const char *keys[] = {"rr", "rg", "rb", "rc", "gr", "gg", "gb", "gc", "br", "bg", "bb", "bc"};
+        const float identity[] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+        bool any = false;
+        for (int i = 0; i < 12; ++i) {
+            op.v[i] = p(keys[i]) / 100;
+            any |= std::abs(op.v[i] - identity[i]) > 1e-6f;
+        }
+        op.v[12] = p("mono");
+        return any || op.v[12] > 0.5f;
+    }
+    if (t == "fastColor" || t == "threeWay") {
+        const bool fast = t == "fastColor";
+        op.kind = fast ? ColorOp::FastColor : ColorOp::ThreeWay;
+        int i = 0;
+        if (fast) {
+            op.v[i++] = p("hueAngle");
+            op.v[i++] = p("balanceAngle");
+            op.v[i++] = p("balanceMagnitude") / 100;
+            op.v[i++] = p("balanceGain") / 100;
+        } else {
+            for (const char *key : {"shadowAngle", "shadowMagnitude", "midAngle", "midMagnitude", "highAngle", "highMagnitude"})
+                op.v[i++] = QByteArray(key).endsWith("Magnitude") ? p(key) / 100 : p(key);
+        }
+        op.v[i++] = p("saturation") / 100;
+        op.v[i++] = p("inBlack") / 255;
+        op.v[i++] = p("inGray");
+        op.v[i++] = p("inWhite") / 255;
+        op.v[i++] = p("outBlack") / 255;
+        op.v[i++] = p("outWhite") / 255;
+        return true;
+    }
+    if (t == "leaveColor") {
+        op.kind = ColorOp::LeaveColor;
+        color("color", "#d03030", op.v);
+        op.v[3] = p("amount") / 100;
+        op.v[4] = p("tolerance") / 100;
+        op.v[5] = p("softness") / 100;
+        op.v[6] = p("match");
+        return op.v[3] > 0;
+    }
+    if (t == "lumaCorrector") {
+        op.kind = ColorOp::LumaCorrector;
+        op.v[0] = p("brightness") / 100;
+        op.v[1] = p("contrast") / 100;
+        op.v[2] = p("contrastLevel") / 100;
+        op.v[3] = p("gamma");
+        op.v[4] = p("pedestal") / 100;
+        op.v[5] = p("gain") / 100;
+        return op.v[0] != 0 || op.v[1] != 0 || op.v[3] != 1 || op.v[4] != 0 || op.v[5] != 1;
+    }
+    if (t == "lumaCurve") {
+        op.kind = ColorOp::LumaCurve;
+        op.curves[0] = ToneCurve::parse(e.strings.value("curveLuma").toString());
+        return !op.curves[0].isIdentity();
+    }
+    if (t == "rgbCurves") {
+        op.kind = ColorOp::RgbCurves;
+        const char *keys[] = {"curveMaster", "curveRed", "curveGreen", "curveBlue"};
+        bool any = false;
+        for (int i = 0; i < 4; ++i) {
+            op.curves[i] = ToneCurve::parse(e.strings.value(keys[i]).toString());
+            any |= !op.curves[i].isIdentity();
+        }
+        return any;
+    }
+    if (t == "rgbCorrector") {
+        op.kind = ColorOp::RgbCorrector;
+        op.v[0] = p("range");
+        op.v[1] = p("gamma");
+        op.v[2] = p("pedestal") / 100;
+        op.v[3] = p("gain") / 100;
+        const char *channels[] = {"red", "green", "blue"};
+        bool any = op.v[1] != 1 || op.v[2] != 0 || op.v[3] != 1;
+        for (int c = 0; c < 3; ++c) {
+            const QString name = channels[c];
+            op.v[4 + c * 3] = float(e.param(name + "Gamma", time));
+            op.v[5 + c * 3] = float(e.param(name + "Pedestal", time) / 100);
+            op.v[6 + c * 3] = float(e.param(name + "Gain", time) / 100);
+            any |= op.v[4 + c * 3] != 1 || op.v[5 + c * 3] != 0 || op.v[6 + c * 3] != 1;
+        }
+        return any;
+    }
+    if (t == "threshold") {
+        op.kind = ColorOp::Threshold;
+        op.v[0] = p("level") / 255;
+        return true;
+    }
+    if (t == "solarize") {
+        op.kind = ColorOp::Solarize;
+        op.v[0] = p("threshold") / 100;
+        return true;
+    }
+    return false;
 }
 
 std::shared_ptr<const ColorLut> lumetri::bakeStack(const QVector<const Effect *> &effects, double time)
@@ -670,12 +1242,15 @@ std::shared_ptr<const ColorLut> lumetri::bakeStack(const QVector<const Effect *>
         } else if (e->type == "posterize") {
             op.kind = ColorOp::Posterize;
             op.v[0] = float(e->param("levels", time));
-        } else {
+        } else if (!otherOp(*e, time, op)) {
             continue;
         }
-        if (part.isEmpty())
+        if (part.isEmpty()) {
             for (float x : op.v)
                 part += QString::number(x, 'g', 6) + ",";
+            for (const ToneCurve &curve : op.curves)
+                part += curve.toString() + ",";
+        }
         key += QString("%1:%2|").arg(int(op.kind)).arg(part);
         ops.append(op);
     }

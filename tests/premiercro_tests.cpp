@@ -1299,6 +1299,76 @@ private slots:
         QVERIFY(QColor(frame.pixel(32, 24)).red() < 30);
     }
 
+    void pointwiseColorEffects()
+    {
+        // Each one baked alone and read back on a few colors.
+        const auto run = [](const QString &type, const QMap<QString, double> &params, const QVariantMap &strings,
+                            float r, float g, float b) {
+            Effect e = effects::make(type);
+            for (auto it = params.begin(); it != params.end(); ++it)
+                e.params[it.key()] = Param{it.value(), {}};
+            for (auto it = strings.begin(); it != strings.end(); ++it)
+                e.strings[it.key()] = it.value();
+            const auto lut = lumetri::bakeStack({&e}, 0);
+            if (lut)
+                lut->apply(r, g, b);
+            return QVector<float>{r, g, b, lut ? 1.0f : 0.0f};
+        };
+        for (const char *type : {"procAmp", "ascCdl", "channelMixer", "lumaCorrector", "lumaCurve", "rgbCurves", "rgbCorrector", "changeColorHls"})
+            QVERIFY2(!lumetri::bakeStack({new Effect(effects::make(type))}, 0), type); // defaults change nothing
+        QVERIFY(lumetri::isColorEffect("threeWay") && effects::find("threeWay"));
+
+        QVector<float> c = run("procAmp", {{"saturation", 0}}, {}, 1, 0, 0);
+        QVERIFY(std::abs(c[0] - c[1]) < 0.02f && std::abs(c[1] - c[2]) < 0.02f); // gray
+        c = run("procAmp", {{"hue", 120}}, {}, 1, 0, 0);
+        QVERIFY2(c[0] < c[1] || c[0] < c[2], "red turns toward green or blue");
+        c = run("extract", {{"black", 100}, {"white", 200}}, {}, 0.6f, 0.6f, 0.6f);
+        QVERIFY(c[0] > 0.95f);
+        c = run("extract", {{"black", 100}, {"white", 200}}, {}, 0.1f, 0.1f, 0.1f);
+        QVERIFY(c[0] < 0.05f);
+        c = run("ascCdl", {{"redSlope", 0.5}}, {}, 1, 1, 1);
+        QVERIFY(std::abs(c[0] - 0.5f) < 0.03f && c[1] > 0.97f);
+        c = run("videoLimiter", {{"axis", 0}, {"max", 80}, {"method", 0}}, {}, 1, 1, 1);
+        QVERIFY2(c[0] <= 0.81f && c[0] > 0.6f, qPrintable(QString::number(c[0])));
+        c = run("broadcastColors", {}, {}, 1, 1, 0); // saturated yellow peaks past 110 IRE
+        const float y = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
+        QVERIFY(y < 0.93f);
+        c = run("colorPass", {{"similarity", 10}}, {{"color", "#ff0000"}}, 0, 0, 1);
+        QVERIFY(std::abs(c[0] - c[2]) < 0.03f); // blue goes gray
+        c = run("colorPass", {{"similarity", 10}}, {{"color", "#ff0000"}}, 1, 0, 0);
+        QVERIFY(c[0] > 0.95f && c[2] < 0.05f); // red stays
+        c = run("colorReplace", {{"similarity", 20}, {"solid", 1}}, {{"target", "#ff0000"}, {"replace", "#0000ff"}}, 1, 0, 0);
+        QVERIFY(c[2] > 0.95f && c[0] < 0.05f);
+        c = run("channelMixer", {{"rr", 0}, {"rb", 100}}, {}, 0, 0, 1);
+        QVERIFY(c[0] > 0.95f);
+        c = run("lumaCorrector", {{"gain", 50}}, {}, 0.8f, 0.8f, 0.8f);
+        QVERIFY(std::abs(c[0] - 0.4f) < 0.03f);
+        c = run("lumaCurve", {}, {{"curveLuma", "0,0;1,0.5"}}, 1, 1, 1);
+        QVERIFY(std::abs(c[0] - 0.5f) < 0.03f);
+        c = run("rgbCurves", {}, {{"curveRed", "0,0;1,0"}}, 1, 1, 1);
+        QVERIFY(c[0] < 0.03f && c[1] > 0.97f);
+        c = run("rgbCorrector", {{"redGain", 50}}, {}, 1, 1, 1);
+        QVERIFY(std::abs(c[0] - 0.5f) < 0.03f && c[1] > 0.97f);
+        c = run("fastColor", {{"saturation", 0}}, {}, 1, 0, 0);
+        QVERIFY(std::abs(c[0] - c[1]) < 0.02f);
+        c = run("threeWay", {{"highAngle", 0}, {"highMagnitude", 100}}, {}, 0.9f, 0.9f, 0.9f);
+        QVERIFY(std::abs(c[0] - c[2]) > 0.05f); // highlights tinted
+        c = run("leaveColor", {}, {{"color", "#ff0000"}}, 0, 1, 0);
+        QVERIFY(std::abs(c[0] - c[1]) < 0.03f);
+        c = run("changeColorHls", {{"hue", 120}, {"tolerance", 20}}, {{"color", "#ff0000"}}, 1, 0, 0);
+        QVERIFY(c[0] < 0.5f);
+        c = run("threshold", {{"level", 128}}, {}, 0.7f, 0.7f, 0.7f);
+        QVERIFY(c[0] > 0.99f);
+        c = run("solarize", {{"threshold", 50}}, {}, 0.9f, 0.2f, 0.2f);
+        QVERIFY(std::abs(c[0] - 0.1f) < 0.03f && std::abs(c[1] - 0.2f) < 0.03f);
+        c = run("cineon", {}, {}, 685.0f / 1023, 685.0f / 1023, 685.0f / 1023);
+        QVERIFY(c[0] > 0.9f); // reference white is white (within the 33-point table)
+        c = run("cineon", {}, {}, 95.0f / 1023, 95.0f / 1023, 95.0f / 1023);
+        QVERIFY(c[0] < 0.03f); // and black is black
+        c = run("sdrConform", {}, {}, 1, 1, 1);
+        QVERIFY(c[0] <= 1.0f && c[0] > 0.8f);
+    }
+
     void colorEffectsOnBothRenderers()
     {
         if (m_colors.isEmpty())

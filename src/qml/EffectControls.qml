@@ -416,21 +416,23 @@ Item {
             // Text, colors and choices (titles, tints, keys).
             Repeater {
                 id: stringRows
-                // Curves and looks have their own editors in Lumetri Color.
-                readonly property var shown: block.fx.strings ? block.fx.strings.filter(s => s.kind !== "curve" && s.kind !== "look") : []
+                // Lumetri's curves and looks have their own editors in Lumetri
+                // Color; other effects' curves (Luma Curve, RGB Curves) show here.
+                readonly property var shown: block.fx.strings ? block.fx.strings.filter(s => s.kind !== "look" && (s.kind !== "curve" || block.fx.type !== "lumetri")) : []
                 model: shown.length
                 RowLayout {
                     required property int index
                     readonly property var entry: stringRows.shown[index] || ({})
                     width: controls.leftWidth
-                    height: entry.kind === "text" ? 66 : 28
+                    height: entry.kind === "text" ? 66 : entry.kind === "curve" ? 150 : 28
                     spacing: 6
                     Item { Layout.preferredWidth: 44 }
                     Text { Layout.preferredWidth: 110; Layout.alignment: Qt.AlignTop; Layout.topMargin: 6; text: entry.label || ""; color: Style.text; font.pixelSize: Style.body }
                     Loader {
                         Layout.fillWidth: true
                         Layout.rightMargin: 10
-                        sourceComponent: entry.kind === "text" ? textEditor : entry.kind === "color" ? colorEditor : entry.kind === "font" ? fontEditor : choiceEditor
+                        sourceComponent: entry.kind === "text" ? textEditor : entry.kind === "color" ? colorEditor : entry.kind === "font" ? fontEditor
+                                       : entry.kind === "curve" ? curveEditor : choiceEditor
                         onLoaded: { item.entry = Qt.binding(() => parent.entry); item.clipId = block.clipId; item.effectIndex = Qt.binding(() => block.fx.index) }
                     }
                 }
@@ -791,6 +793,24 @@ Item {
             ColorSwatch {
                 value: colorRoot.entry ? colorRoot.entry.value : "#ffffff"
                 onEdited: (v) => timeline.setString(colorRoot.clipId, colorRoot.effectIndex, colorRoot.entry.key, v)
+            }
+        }
+    }
+    Component {
+        id: curveEditor
+        Item {
+            id: curveRoot
+            property var entry
+            property int clipId
+            property int effectIndex
+            height: 140
+            CurveEditor {
+                width: Math.min(140, curveRoot.width)
+                height: width
+                curveKey: curveRoot.entry ? curveRoot.entry.key : ""
+                value: curveRoot.entry ? curveRoot.entry.value || "" : ""
+                lineColor: curveKey === "curveRed" ? "#e5534b" : curveKey === "curveGreen" ? "#57c46a" : curveKey === "curveBlue" ? "#4a8ff0" : "#f0f0f0"
+                onEdited: (v) => timeline.setString(curveRoot.clipId, curveRoot.effectIndex, curveKey, v)
             }
         }
     }
