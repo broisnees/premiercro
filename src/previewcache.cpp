@@ -199,3 +199,230 @@ void PreviewCache::saveIndex() const
     if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
         file.write(QJsonDocument(list).toJson(QJsonDocument::Compact));
 }
+
+void PreviewCache::revalidate()
+{
+    QVector<Segment> valid;
+    for (const Segment &segment : std::as_const(m_all))
+        if (QFileInfo::exists(segment.path) && signature(m_scene, segment.from, segment.to) == segment.signature)
+            valid.append(segment);
+    {
+        QMutexLocker lock(&m_mutex);
+        m_valid = valid;
+        m_validRoot = m_scene.root;
+    }
+
+    // The render bar: cost per interval, then green over valid previews.
+    QVariantList bar;
+    if (const TimelineState *state = m_scene.find(m_scene.root)) {
+        const QVector<qint64> points = boundaries(*state, 0, state->duration());
+        auto push = [&](qint64 from, qint64 to, const QString &kind) {
+            if (to <= from)
+                return;
+            if (!bar.isEmpty()) {
+                QVariantMap last = bar.last().toMap();
+                if (last["state"].toString() == kind && last["to"].toLongLong() == from) {
+                    last["to"] = to;
+                    bar.last() = last;
+                    return;
+                }
+            }
+            bar.append(QVariantMap{{"from", from}, {"to", to}, {"state", kind}});
+        };
+        for (int i = 0; i + 1 < points.size(); ++i) {
+            qint64 from = points[i];
+            const qint64 to = points[i + 1];
+            const int level = cost(m_scene, from);
+            // Previews cut through intervals, so walk them in pieces.
+            while (from < to) {
+                const Segment *covering = nullptr;
+                qint64 next = to;
+                for (const Segment &segment : std::as_const(valid)) {
+                    if (segment.from <= from && segment.to > from)
+                        covering = &segment;
+                    else if (segment.from > from && segment.from < next)
+                        next = segment.from;
+                }
+                if (covering) {
+                    const qint64 end = std::min(to, covering->to);
+                    push(from, end, "rendered");
+                    from = end;
+                } else {
+                    if (level > 0)
+                        push(from, next, level == 2 ? "heavy" : "live");
+                    from = next;
+                }
+            }
+        }
+    }
+    m_bar = bar;
+    emit changed();
+}
+
+QVariantList PreviewCache::renderBar() const
+{
+    return m_bar;
+}
+
+bool PreviewCache::lookup(int root, qint64 frame, QString *path, qint64 *us) const
+{
+    QMutexLocker lock(&m_mutex);
+    if (root != m_validRoot)
+        return false;
+    for (const Segment &segment : m_valid)
+        if (frame >= segment.from && frame < segment.to) {
+            const TimelineState *state = m_scene.find(m_scene.root);
+            if (!state)
+                return false;
+            *path = segment.path;
+            *us = state->framesToUs(frame - segment.from);
+            return true;
+        }
+    return false;
+}
+
+// ---- Rendering -------------------------------------------------------------------------
+
+void PreviewCache::render(qint64 from, qint64 to)
+{
+    if (m_busy)
+        return;
+    const TimelineState *state = m_scene.find(m_scene.root);
+    if (!state)
+        return;
+    from = std::max<qint64>(0, from);
+    to = std::min(to < 0 ? state->duration() : to, state->duration());
+    // Runs of frames that need effects and have no preview yet.
+    struct Run { qint64 from, to; };
+    QVector<Run> runs;
+    {
+        QMutexLocker lock(&m_mutex);
+        const QVector<qint64> points = boundaries(*state, from, to);
+        for (int i = 0; i + 1 < points.size(); ++i) {
+            const qint64 a = points[i], b = points[i + 1];
+            if (cost(m_scene, a) == 0)
+                continue;
+            bool covered = false;
+            for (const Segment &segment : std::as_const(m_valid))
+                covered |= segment.from <= a && segment.to >= b;
+            if (covered)
+                continue;
+            if (!runs.isEmpty() && runs.last().to == a)
+                runs.last().to = b;
+            else
+                runs.append({a, b});
+        }
+    }
+    if (runs.isEmpty()) {
+        emit message(tr("Nothing here needs rendering."));
+        return;
+    }
+    QDir().mkpath(directory());
+    const SequenceSet scene = m_scene;
+    const QString folder = directory();
+    // The GPU encoder first; x264 when it isn't there or refuses (NVENC has
+    // a minimum frame size, for one).
+    QStringList presets;
+    for (const Exporter::Preset &p : Exporter::availablePresets())
+        if (p.id == "h264_nvenc" || p.id == "h264")
+            presets.append(p.id);
+    std::sort(presets.begin(), presets.end(), [](const QString &a, const QString &) { return a == "h264_nvenc"; });
+    if (presets.isEmpty()) {
+        emit message(tr("Rendering previews needs an H.264 encoder in ffmpeg."));
+        return;
+    }
+    qint64 total = 0;
+    for (const Run &run : runs)
+        total += run.to - run.from;
+
+    m_cancel = false;
+    m_busy = true;
+    m_progress = 0;
+    emit busyChanged();
+    emit progressChanged();
+    if (m_thread) {
+        m_thread->wait();
+        delete m_thread;
+    }
+    QPointer<PreviewCache> self(this);
+    m_thread = QThread::create([self, this, scene, runs, folder, presets, total] {
+        Exporter::Settings settings;
+        settings.quality = "best";
+        qint64 done = 0;
+        int rendered = 0;
+        QString error;
+        for (const Run &run : runs) {
+            const QByteArray key = signature(scene, run.from, run.to);
+            const QString path = folder + "/" + QString::fromLatin1(key.left(24)) + ".mp4";
+            auto report = [&](double value) {
+                const double overall = (done + value * (run.to - run.from)) / double(std::max<qint64>(1, total));
+                QMetaObject::invokeMethod(self, [self, overall] {
+                    if (self && std::abs(overall - self->m_progress) > 0.005) {
+                        self->m_progress = overall;
+                        emit self->progressChanged();
+                    }
+                }, Qt::QueuedConnection);
+                return !m_cancel.load();
+            };
+            bool ok = QFileInfo::exists(path);
+            for (const QString &preset : presets) {
+                if (ok || m_cancel)
+                    break;
+                error.clear();
+                ok = Exporter::run(scene, run.from, run.to, path, preset, report, &error, true, {}, nullptr, settings);
+            }
+            if (!ok)
+                break;
+            done += run.to - run.from;
+            ++rendered;
+            QMetaObject::invokeMethod(self, [self, run, key, path] {
+                if (!self)
+                    return;
+                self->m_all.append({run.from, run.to, key, path});
+                self->saveIndex();
+                self->revalidate();
+            }, Qt::QueuedConnection);
+        }
+        QMetaObject::invokeMethod(self, [self, rendered, error] {
+            if (!self)
+                return;
+            self->m_busy = false;
+            emit self->busyChanged();
+            if (!error.isEmpty() && !self->m_cancel)
+                emit self->message(tr("Rendering stopped: %1").arg(error));
+            else if (rendered > 0)
+                emit self->message(tr("Rendered %n preview(s).", "", rendered));
+        }, Qt::QueuedConnection);
+    });
+    m_thread->start();
+}
+
+void PreviewCache::deleteRange(qint64 from, qint64 to)
+{
+    const qsizetype before = m_all.size();
+    m_all.removeIf([&](const Segment &segment) {
+        const bool overlaps = segment.from < to && segment.to > from;
+        if (overlaps) {
+            // Other sequences may share the file only if they match exactly,
+            // so it can go.
+            QFile::remove(segment.path);
+        }
+        return overlaps;
+    });
+    if (m_all.size() != before) {
+        saveIndex();
+        revalidate();
+    }
+}
+
+void PreviewCache::deleteAll()
+{
+    m_cancel = true;
+    for (const Segment &segment : std::as_const(m_all))
+        QFile::remove(segment.path);
+    m_all.clear();
+    QDir(directory()).removeRecursively();
+    saveIndex();
+    revalidate();
+    emit message(tr("Deleted the render files."));
+}
