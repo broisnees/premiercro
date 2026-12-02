@@ -1372,7 +1372,7 @@ bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const 
                 break;
             }
         const QString fallback = codec == "mpeg2video" ? "mxf_xdcam" : codec == "prores" ? "mxf_prores" : codec == "jpeg2000" ? "mxf_jpeg2000"
-                               : codec == "h264" ? "p2" : "mxf_dnxhr";
+                               : "mxf_dnxhr";
         return run(inputScene, from, to, path, fallback, progress, error, preferGpu, options, rendererName, input);
     }
     if (to <= from)

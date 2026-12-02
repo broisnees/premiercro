@@ -6,7 +6,9 @@
 #include <QJsonArray>
 #include <QElapsedTimer>
 #include <QUndoStack>
+#include <atomic>
 #include <functional>
+#include <memory>
 
 class MediaPool;
 
@@ -47,6 +49,10 @@ class Timeline : public QAbstractListModel {
     Q_PROPERTY(QVariantList markers READ markers NOTIFY changed)
     Q_PROPERTY(QVariantList captions READ captions NOTIFY changed)
     Q_PROPERTY(bool showCaptions READ showCaptions WRITE setShowCaptions NOTIFY changed)
+    Q_PROPERTY(bool maskTracking READ maskTracking NOTIFY maskTrackingChanged)
+    Q_PROPERTY(double maskTrackProgress READ maskTrackProgress NOTIFY maskTrackingChanged)
+    // The sequence frame tracking last reached (Mask Path > Preview follows it).
+    Q_PROPERTY(qint64 maskTrackFrame READ maskTrackFrame NOTIFY maskTrackingChanged)
     Q_PROPERTY(qint64 inPoint READ inPoint NOTIFY changed)
     Q_PROPERTY(qint64 outPoint READ outPoint NOTIFY changed)
     Q_PROPERTY(double masterVolume READ masterVolume NOTIFY changed)
@@ -407,6 +413,16 @@ public:
     // `frame` to the look of the reference frame saved at `referencePath`
     // (colormatch.h); with `faces`, skin tones lead.
     Q_INVOKABLE QVariantMap matchColor(int id, qint64 frame, const QString &referencePath, bool faces);
+    // Mask Path tracking on clip `id`'s opacity mask from `frame`: one frame
+    // or on to the clip's edge (`all`), forward (direction 1) or backward
+    // (-1), by method 0 Location, 1 Location and Scale, 2 Location, Scale
+    // and Rotation. Runs in the background and keys the mask's center (and
+    // size and rotation) on every frame in one undo step.
+    Q_INVOKABLE bool trackMask(int id, qint64 frame, int direction, bool all, int method);
+    Q_INVOKABLE void cancelMaskTracking() { *m_maskCancel = true; }
+    bool maskTracking() const { return m_maskTracking; }
+    double maskTrackProgress() const { return m_maskProgress; }
+    qint64 maskTrackFrame() const { return m_maskFrame; }
     Q_INVOKABLE bool setAnimated(int id, int index, const QString &key, bool animated, qint64 frame);
     Q_INVOKABLE bool toggleKey(int id, int index, const QString &key, qint64 frame);
     Q_INVOKABLE bool setString(int id, int index, const QString &key, const QString &value);
@@ -585,6 +601,8 @@ public:
     void setEditPrefs(const EditPrefs &prefs) { m_prefs = prefs; }
 
 signals:
+    void maskTrackingChanged();
+    void maskTracked(int id, int frames);
     // The first clip in an empty sequence differs from its settings (and
     // Preferences asks to be told): QML offers to change the sequence.
     void clipMismatch(const QString &name, int width, int height, int fpsNum, int fpsDen);
@@ -652,4 +670,8 @@ private:
     bool m_videoPatched = true;
     EditPrefs m_prefs;
     bool m_audioPatched = true;
+    bool m_maskTracking = false;
+    qint64 m_maskFrame = -1;
+    double m_maskProgress = 0;
+    std::shared_ptr<std::atomic<bool>> m_maskCancel = std::make_shared<std::atomic<bool>>(false);
 };

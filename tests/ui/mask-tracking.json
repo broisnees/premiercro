@@ -1,0 +1,15 @@
+[
+ { "eval": "const id = timeline.clipAt(timeline.videoTarget, 30); timeline.selectIds([id]); const c = timeline.clip(id); const op = c.effects.find(e => e.type === 'opacity'); timeline.setParams(id, op.index, { maskShape: 1, maskX: 40, maskY: 40, maskWidth: 20, maskHeight: 20, maskOpacity: 60 }, 30); Ui.transitionClipboard = { id: id, index: op.index }; program.seek(30); Ui.showPanel('effectControls')" },
+ { "wait": 400 },
+ { "check": "(() => { const fx = timeline.clip(Ui.transitionClipboard.id).effects[Ui.transitionClipboard.index]; const rows = effectControlsPanel.rowsFor(fx); return rows.some(r => r.kind === 'maskPath') && rows.some(r => r.param && r.param.key === 'maskOpacity') && rows.some(r => r.param && r.param.key === 'maskRotation') })()", "note": "Effect Controls shows Mask Path, Mask Rotation and Mask Opacity" },
+ { "eval": "timeline.trackMask(Ui.transitionClipboard.id, 30, 1, false, 1)" },
+ { "wait": 3000 },
+ { "check": "!timeline.maskTracking && timeline.undoText === 'Track Mask'", "note": "tracking forward one frame keys the mask" },
+ { "check": "(() => { const fx = timeline.clip(Ui.transitionClipboard.id, 31).effects[Ui.transitionClipboard.index]; const p = k => fx.params.find(x => x.key === k); return p('maskX').animated && p('maskWidth').animated && !p('maskRotation').animated })()", "note": "Location and Scale keys the center and size" },
+ { "eval": "prefs.set('maskTrackPreview', true); timeline.undo(); program.seek(30)" },
+ { "wait": 300 },
+ { "eval": "timeline.trackMask(Ui.transitionClipboard.id, 30, 1, false, 0)" },
+ { "wait": 3000 },
+ { "check": "!timeline.maskTracking && timeline.maskTrackFrame === 31 && program.position === 31", "note": "Preview moves the playhead with the tracked mask" },
+ { "eval": "prefs.set('maskTrackPreview', false)" }
+]

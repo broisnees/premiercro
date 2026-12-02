@@ -182,9 +182,14 @@ Item {
             rows.push({ kind: "param", param: byKey.opacity, label: byKey.opacity.label })
             rows.push({ kind: "choice", param: byKey.blend, label: byKey.blend.label })
             if (byKey.maskShape.value >= 1) {
+                rows.push({ kind: "maskPath", param: byKey.maskShape, label: qsTr("Mask Path") })
                 rows.push({ kind: "pair", label: qsTr("Mask Center"), params: [byKey.maskX, byKey.maskY], offset: [0, 0] })
                 rows.push({ kind: "pair", label: qsTr("Mask Size"), params: [byKey.maskWidth, byKey.maskHeight], offset: [0, 0] })
+                if (byKey.maskRotation)
+                    rows.push({ kind: "param", param: byKey.maskRotation, label: byKey.maskRotation.label })
                 rows.push({ kind: "param", param: byKey.maskFeather, label: byKey.maskFeather.label })
+                if (byKey.maskOpacity)
+                    rows.push({ kind: "param", param: byKey.maskOpacity, label: byKey.maskOpacity.label })
                 rows.push({ kind: "param", param: byKey.maskExpansion, label: byKey.maskExpansion.label })
                 rows.push({ kind: "check", param: byKey.maskInvert, label: byKey.maskInvert.label })
             }
@@ -1126,6 +1131,59 @@ Item {
                     onClicked: timeline.setParam(propertyRow.clipId, propertyRow.effectIndex, "maskShape", 0, program.position)
                 }
             }
+            // Mask Path: track the mask back or forward a frame, or on to the
+            // clip's edge, by the tracking method.
+            Row {
+                visible: propertyRow.row.kind === "maskPath"
+                spacing: 2
+                IconButton {
+                    icon: "stepBack"; iconSize: 12; enabled: !timeline.maskTracking
+                    tip: qsTr("Track selected mask backward one frame")
+                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, -1, false, prefs.maskTrackMethod || 0)
+                }
+                IconButton {
+                    icon: "playBack"; iconSize: 12; enabled: !timeline.maskTracking
+                    tip: qsTr("Track selected mask backward")
+                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, -1, true, prefs.maskTrackMethod || 0)
+                }
+                IconButton {
+                    icon: "play"; iconSize: 12; enabled: !timeline.maskTracking
+                    tip: qsTr("Track selected mask forward")
+                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, 1, true, prefs.maskTrackMethod || 0)
+                }
+                IconButton {
+                    icon: "stepForward"; iconSize: 12; enabled: !timeline.maskTracking
+                    tip: qsTr("Track selected mask forward one frame")
+                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, 1, false, prefs.maskTrackMethod || 0)
+                }
+                IconButton {
+                    visible: timeline.maskTracking
+                    icon: "close"; iconSize: 10
+                    tip: qsTr("Stop tracking (%1%)").arg(Math.round(timeline.maskTrackProgress * 100))
+                    onClicked: timeline.cancelMaskTracking()
+                }
+                PComboBox {
+                    objectName: "maskTrackMethod"
+                    width: 150
+                    model: [qsTr("Location"), qsTr("Location and Scale"), qsTr("Location, Scale and Rotation")]
+                    currentIndex: prefs.maskTrackMethod || 0
+                    onActivated: (index) => prefs.set("maskTrackMethod", index)
+                }
+                // Preview: the Program Monitor follows the mask as it tracks.
+                PCheckBox {
+                    objectName: "maskTrackPreview"
+                    text: qsTr("Preview")
+                    checked: !!prefs.maskTrackPreview
+                    onToggled: prefs.set("maskTrackPreview", checked)
+                }
+                Connections {
+                    target: propertyRow.row.kind === "maskPath" ? timeline : null
+                    function onMaskTrackingChanged() {
+                        if (prefs.maskTrackPreview && timeline.maskTrackFrame >= 0 && timeline.maskTrackProgress > 0)
+                            program.seek(timeline.maskTrackFrame)
+                    }
+                }
+            }
             PCheckBox {
                 visible: propertyRow.row.kind === "check"
                 text: ""
@@ -1156,7 +1214,7 @@ Item {
             x: controls.leftWidth - 30
             anchors.verticalCenter: parent.verticalCenter
             width: 26
-            visible: propertyRow.row.kind !== "maskTools" && propertyRow.row.kind !== "heading"
+            visible: propertyRow.row.kind !== "maskTools" && propertyRow.row.kind !== "maskPath" && propertyRow.row.kind !== "heading"
             icon: "resetArrow"
             iconSize: 17
             tint: Style.text

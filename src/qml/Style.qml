@@ -108,6 +108,7 @@ QtObject {
     readonly property var icons: ({
         play: { f: "M7 4.5 L19.5 12 L7 19.5 Z" },
         pause: { f: "M6 5 H10 V19 H6 Z M14 5 H18 V19 H14 Z" },
+        playBack: { f: "M17 4.5 L4.5 12 L17 19.5 Z" },
         stepBack: { f: "M15.5 6 L6.5 12 L15.5 18 Z M17 6 H19.4 V18 H17 Z" },
         stepForward: { f: "M4.6 6 H7 V18 H4.6 Z M8.5 6 L17.5 12 L8.5 18 Z" },
         toStart: { f: "M5 5 H7 V19 H5 Z M19 5 L9 12 L19 19 Z" },

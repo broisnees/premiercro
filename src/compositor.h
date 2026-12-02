@@ -97,6 +97,8 @@ struct Layer {
     double maskFeather = 0;
     double maskExpansion = 0;
     bool maskInvert = false;
+    double maskOpacity = 1;               // how much of the masked area shows
+    double maskRotation = 0;              // degrees, about the mask's center
     double blur = 0;                      // radius in sequence pixels
     double blurAngle = -1;                // degrees for a directional blur; -1 blurs every way
     // Track Matte Key: another track's picture in sequence space (drawn on

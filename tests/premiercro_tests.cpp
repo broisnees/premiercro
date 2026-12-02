@@ -2120,7 +2120,7 @@ private slots:
         const QHash<QString, QString> codecs{
             {"h264", "h264"}, {"hevc", "hevc"}, {"av1", "av1"}, {"vp9", "vp9"}, {"gif", "gif"}, {"prores", "prores"},
             {"prores_lt", "prores"}, {"prores_4444", "prores"}, {"dnxhr", "dnxhd"}, {"cineform", "cfhd"}, {"qt_animation", "qtrle"},
-            {"qt_png", "png"}, {"mxf_xdcam", "mpeg2video"}, {"mxf_dnxhr", "dnxhd"}, {"mxf_prores", "prores"}, {"mxf_jpeg2000", "jpeg2000"},
+            {"qt_png", "png"}, {"mxf_xdcam", "mpeg2video"}, {"mxf_dnxhr", "dnxhd"}, {"mxf_prores", "prores"}, {"mxf_jpeg2000", "jpeg2000"}, {"mxf_rewrap", ""},
             {"h264_bluray", "h264"}, {"mpeg2_bluray", "mpeg2video"}, {"mpeg2_dvd", "mpeg2video"}, {"mpeg2", "mpeg2video"},
             {"mpeg4", "mpeg4"}, {"wmv", "wmv2"}, {"png", "png"}, {"jpeg", "mjpeg"}, {"tiff", "tiff"}, {"targa", "targa"},
             {"bmp", "bmp"}, {"dpx", "dpx"}, {"exr", "exr"}, {"p2", "h264"}, {"wav", "pcm_"}, {"aiff", "pcm_"}, {"mp3", "mp3"}, {"aac", "aac"}};
@@ -2135,7 +2135,7 @@ private slots:
             const QString out = m_media.filePath("every-" + preset.id + "." + preset.extension);
             QString error;
             // DNxHR needs a real frame size, SVT-AV1 at least 64 lines.
-            const bool dnx = preset.id == "dnxhr" || preset.id == "mxf_dnxhr";
+            const bool dnx = preset.id == "dnxhr" || preset.id == "mxf_dnxhr" || preset.id == "mxf_rewrap";
             const QVariantMap map{{"width", dnx ? 1280 : 128}, {"height", dnx ? 720 : 96}};
             QVERIFY2(Exporter::run(single(state), 0, 6, out, preset.id, [](double) { return true; }, &error, false, {}, nullptr,
                                    Exporter::Settings::fromMap(map)),
@@ -4039,6 +4039,34 @@ private slots:
         QVERIFY(peak[0] > 0.99f);
     }
 
+    void maskOpacityAndRotation()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> ids = state.place(MediaInfo::probe(m_colors), -1, -1, 0, 0, 3, false);
+        Clip *clip = state.find(ids.first());
+        Effect *op = clip->effect("opacity");
+        QVERIFY(op);
+        for (const auto &[key, value] : std::initializer_list<std::pair<const char *, double>>{
+                 {"maskShape", 2}, {"maskWidth", 50}, {"maskHeight", 50}, {"maskFeather", 0}, {"maskOpacity", 50}, {"maskRotation", 45}})
+            op->params[key] = Param{value, {}};
+        // Software: the masked area at half strength, turned 45 degrees.
+        Compositor compositor(RenderOptions{false});
+        const QImage cpu = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        QVERIFY2(std::abs(QColor(cpu.pixel(32, 24)).red() - 128) < 25, qPrintable(QColor(cpu.pixel(32, 24)).name()));
+        QVERIFY(QColor(cpu.pixel(17, 13)).red() < 30);  // an unturned corner, outside once turned
+        QVERIFY(QColor(cpu.pixel(2, 2)).red() < 30);
+        // The GPU agrees.
+        QString renderer;
+        const QImage gpu = exported(state, 0, 10, "mask-turned.mp4", &renderer);
+        if (renderer != "GPU")
+            return;
+        for (const QPoint p : {QPoint(32, 24), QPoint(17, 13), QPoint(2, 2), QPoint(44, 24)})
+            QVERIFY2(std::abs(QColor(gpu.pixel(p)).red() - QColor(cpu.pixel(p)).red()) < 40,
+                     qPrintable(QString("(%1, %2) gpu %3 cpu %4").arg(p.x()).arg(p.y()).arg(QColor(gpu.pixel(p)).red()).arg(QColor(cpu.pixel(p)).red())));
+    }
+
     void mxfMatchSourceRewrap()
     {
         if (m_colors.isEmpty())
@@ -4906,6 +4934,52 @@ private slots:
         for (int x = 380; x < 580; ++x)
             marked += offline.pixelColor(x, 270).alpha() > 0;
         QVERIFY(marked > 5);
+    }
+
+    void maskPathTracking()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // A white square drifting right and down across black.
+        const QString moving = m_media.filePath("moving.mp4");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "color=c=black:s=320x180:r=25:d=2", "-f", "lavfi", "-i", "color=c=white:s=40x40:r=25:d=2",
+                        "-filter_complex", "[0][1]overlay=x='40+t*50':y='60+t*10':shortest=1", "-pix_fmt", "yuv420p", moving}));
+        MediaPool pool;
+        pool.load({moving}, {});
+        Timeline timeline(&pool);
+        const int id = timeline.placeMedia(moving, 0).first().toInt();
+        QVERIFY(id);
+        int index = -1;
+        for (int i = 0; i < timeline.state().find(id)->effects.size(); ++i)
+            if (timeline.state().find(id)->effects[i].type == "opacity")
+                index = i;
+        QVERIFY(index >= 0);
+        QVERIFY(timeline.setParams(id, index, {{"maskShape", 1}, {"maskX", 60.0 / 320 * 100}, {"maskY", 80.0 / 180 * 100},
+                                               {"maskWidth", 60.0 / 320 * 100}, {"maskHeight", 60.0 / 180 * 100}}, 0));
+        QSignalSpy done(&timeline, &Timeline::maskTracked);
+        QVERIFY(timeline.trackMask(id, 0, 1, true, 0));
+        QVERIFY(timeline.maskTracking());
+        QVERIFY(done.wait(60000));
+        QVERIFY(!timeline.maskTracking());
+        QVERIFY(done.first().at(1).toInt() > 20);
+        QCOMPARE(timeline.undoText(), QString("Track Mask"));
+        // A second in, the square's center is at (110, 90) of 320 x 180.
+        const Clip *clip = timeline.state().find(id);
+        const Effect &op = clip->effects[index];
+        const double at = clip->sourceAt(double(clip->start) + timeline.state().fps());
+        const double x = op.param("maskX", at) / 100 * 320, y = op.param("maskY", at) / 100 * 180;
+        QString keys;
+        for (const Keyframe &k : op.params.value("maskX").keys.mid(0, 8))
+            keys += QString(" %1:%2").arg(k.time).arg(k.value);
+        QVERIFY2(std::abs(x - 110) < 4 && std::abs(y - 90) < 4, qPrintable(QString("%1, %2 at %3;").arg(x).arg(y).arg(at) + keys));
+        QVERIFY(op.params.value("maskX").animated() && !op.params.value("maskWidth").animated());
+        // One frame back from there moves only that one frame.
+        done.clear();
+        const qint64 second = clip->start + qint64(timeline.state().fps());
+        QVERIFY(timeline.trackMask(id, second, -1, false, 2));
+        QVERIFY(done.wait(20000));
+        QCOMPARE(done.first().at(1).toInt(), 1);
+        QVERIFY(timeline.state().find(id)->effects[index].params.value("maskRotation").animated());
     }
 
     void lumetriApplyMatch()

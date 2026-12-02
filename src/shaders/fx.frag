@@ -29,11 +29,11 @@ layout(std140, binding = 0) uniform Fx {
     vec4 keyColor;  // rgb, dominant channel
     vec4 fx3;       // brightness, gamma, vignette amount, vignette midpoint
     vec4 fx4;       // vignette feather, source texel width and height, blend mode
-    vec4 mask1;     // mask shape, invert, feather and expansion in uv
+    vec4 mask1;     // mask shape, Mask Opacity (negative inverted), feather and expansion in uv
     vec4 mask2;     // mask x, y, width, height in uv
     vec4 fx5;       // mirror on, mirror center x, y (uv), mirror angle (radians)
     vec4 fx6;       // noise amount, noise in color, noise seed, lens curvature
-    vec4 fx7;       // unsharp amount (fraction), radius in source pixels, threshold (0..1)
+    vec4 fx7;       // unsharp amount (fraction), radius in source pixels, threshold (0..1), mask rotation (radians)
     vec4 fx8;       // track matte on, luma, reverse; Composite in Linear Color (1 gamma to linear, 2 linear to gamma)
     vec4 fx9;       // transfer (0 SDR, 1 PQ, 2 HLG), sample scale for 16-bit planes, LUT tetrahedral, HDR graphics white (nits)
     vec4 fx10;      // padding around the layer as a fraction of the texture (x, y), silhouette on, exposure in linear light
@@ -465,11 +465,21 @@ void main()
     if (mask1.x > 0.5) {
         // Opacity mask: distance from the shape's edge, softened by feather.
         vec2 halfSize = max(mask2.zw * 0.5 + vec2(mask1.w), vec2(0.0001));
-        vec2 d = (lv - (mask2.xy + mask2.zw * 0.5)) / halfSize;
+        vec2 offset = lv - (mask2.xy + mask2.zw * 0.5);
+        if (fx7.w != 0.0) {
+            // Mask Rotation, turned in pixels rather than uv.
+            float aspect = fx4.y > 0.0 ? fx4.z / fx4.y : 1.0;
+            vec2 px = vec2(offset.x * aspect, offset.y);
+            float cs = cos(-fx7.w), sn = sin(-fx7.w);
+            px = vec2(cs * px.x - sn * px.y, sn * px.x + cs * px.y);
+            offset = vec2(px.x / aspect, px.y);
+        }
+        vec2 d = offset / halfSize;
         float edge = mask1.x < 1.5 ? length(d) : max(abs(d.x), abs(d.y));
         float soft = max(mask1.z / min(halfSize.x, halfSize.y), 0.0001);
         float inside = 1.0 - smoothstep(1.0 - soft, 1.0 + soft, edge);
-        color.a *= mask1.y > 0.5 ? 1.0 - inside : inside;
+        float shown = abs(mask1.y);
+        color.a *= (mask1.y < 0.0 ? 1.0 - inside : inside) * shown;
     }
     if (fx10.z > 0.5) {
         // A drop shadow's silhouette: the layer's shape in one color.

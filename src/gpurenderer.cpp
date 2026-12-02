@@ -428,7 +428,7 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
     put(u.fx4, c.vignetteFeather, 1.0f / qMax(1, sourceSize.width()), 1.0f / qMax(1, sourceSize.height()), 0);
     put(u.fx5, sp.mirror ? 1 : 0, sp.mirrorX, sp.mirrorY, sp.mirrorAngle);
     put(u.fx6, sp.noise, sp.noiseColor ? 1 : 0, sp.noiseSeed, sp.lens);
-    put(u.fx7, sp.unsharpAmount, sp.unsharpRadius, sp.unsharpThreshold, 0);
+    put(u.fx7, sp.unsharpAmount, sp.unsharpRadius, sp.unsharpThreshold, float(qDegreesToRadians(layer.maskRotation)));
     put(u.fx9, transfer, sampleScale, colorpipe::options().tetrahedral ? 1 : 0, colorpipe::options().hdrWhite);
     // A shadow with stylize passes takes its color after them (gpustylize.cpp).
     const bool tintNow = layer.silhouette && layer.styles.isEmpty();
@@ -438,7 +438,9 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
     if (layer.maskShape > 0) {
         // Feather and expansion are in layer pixels; the shader works in uv.
         const double w = qMax(1.0, layer.size.width()), h = qMax(1.0, layer.size.height());
-        put(u.mask1, layer.maskShape, layer.maskInvert ? 1 : 0, float(layer.maskFeather / qMin(w, h)), float(layer.maskExpansion / qMin(w, h)));
+        // y: Mask Opacity, negative when inverted.
+        const float opacity = float(std::max(layer.maskOpacity, 0.0001));
+        put(u.mask1, layer.maskShape, layer.maskInvert ? -opacity : opacity, float(layer.maskFeather / qMin(w, h)), float(layer.maskExpansion / qMin(w, h)));
         put(u.mask2, layer.maskRect.x(), layer.maskRect.y(), layer.maskRect.width(), layer.maskRect.height());
     }
     updates->updateDynamicBuffer(draw->uniforms, 0, sizeof(Uniforms), &u);

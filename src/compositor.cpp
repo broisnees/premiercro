@@ -1631,6 +1631,8 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     layer.maskFeather = op->param("maskFeather", time);
                     layer.maskExpansion = op->param("maskExpansion", time);
                     layer.maskInvert = op->param("maskInvert", time) >= 0.5;
+                    layer.maskOpacity = std::clamp(op->param("maskOpacity", time) / 100, 0.0, 1.0);
+                    layer.maskRotation = op->param("maskRotation", time);
                 }
             }
             layer.size *= edge.zoom;
@@ -2397,7 +2399,9 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
     auto drawLayer = [&](QPainter &p, const Layer &layer) {
         p.setRenderHint(QPainter::SmoothPixmapTransform);
         p.setRenderHint(QPainter::Antialiasing);
-        p.setOpacity(layer.opacity);
+        // Mask Opacity: the masked area at that much (software masks are
+        // hard-edged, so it's the whole layer's).
+        p.setOpacity(layer.opacity * (layer.maskShape > 0 ? layer.maskOpacity : 1.0));
         if (layer.kind == Layer::Solid) {
             p.scale(sx, sy);
             p.translate(layer.center + layer.anchor);
@@ -2432,6 +2436,9 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
                 maskShape.addEllipse(m);
             else
                 maskShape.addRect(m);
+            if (layer.maskRotation != 0)
+                maskShape = QTransform().translate(m.center().x(), m.center().y()).rotate(layer.maskRotation)
+                                .translate(-m.center().x(), -m.center().y()).map(maskShape);
             if (layer.maskInvert) {
                 QPainterPath all;
                 all.addRect(rect.adjusted(-1, -1, 1, 1));

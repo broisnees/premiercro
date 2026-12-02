@@ -332,7 +332,9 @@ const QVector<EffectDef> &catalog()
                    {"maskY", tr("Mask Center Y"), 50, -100, 200, 0.2, 1, " %"},
                    {"maskWidth", tr("Mask Width"), 50, 0, 300, 0.2, 1, " %"},
                    {"maskHeight", tr("Mask Height"), 50, 0, 300, 0.2, 1, " %"},
+                   {"maskRotation", tr("Mask Rotation"), 0, -36000, 36000, 0.5, 1, "°"},
                    {"maskFeather", tr("Mask Feather"), 10, 0, 1000, 0.5, 1, ""},
+                   {"maskOpacity", tr("Mask Opacity"), 100, 0, 100, 0.5, 1, " %"},
                    {"maskExpansion", tr("Mask Expansion"), 0, -1000, 1000, 0.5, 1, ""},
                    {"maskInvert", tr("Inverted"), 0, 0, 1, 1, 0, "", {}, false}},
                   {}});

@@ -238,6 +238,8 @@ QVariantMap Settings::defaults()
         {"projectMulticamThumbs", "grid"},
         {"captions708Wide", false},
         {"lumetriFaceDetection", true},
+        {"maskTrackMethod", 0},
+        {"maskTrackPreview", false},
         {"programGuidesLocked", false},
         {"programSnapGuides", true},
         // ---- Premiere 25 pages, beyond the keys above ----

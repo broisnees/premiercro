@@ -1,6 +1,10 @@
 #include "timeline.h"
 
 #include "colormatch.h"
+#include "masktracker.h"
+#include <QPointer>
+#include <QThread>
+#include "videodecoder.h"
 
 #include "avidexport.h"
 #include "interchange.h"
@@ -3245,6 +3249,102 @@ QVariantMap Timeline::matchColor(int id, qint64 frame, const QString &referenceP
     const QSize size = QSize(state.width, state.height).scaled(480, 480, Qt::KeepAspectRatio);
     const QImage current = Compositor::flatten(compositor.layers(set, frame, double(size.width()) / std::max(1, state.width)), size);
     return colormatch::wheelsToMatch(current, reference, faces);
+}
+
+bool Timeline::trackMask(int id, qint64 frame, int direction, bool all, int method)
+{
+    const Clip *clip = m_state.find(id);
+    if (m_maskTracking || !clip || clip->kind != "media" || clip->path.isEmpty())
+        return false;
+    int index = -1;
+    for (int i = 0; i < clip->effects.size(); ++i)
+        if (clip->effects[i].type == "opacity")
+            index = i;
+    if (index < 0 || clip->effects[index].param("maskShape", 0) < 1)
+        return false;
+    const Effect &op = clip->effects[index];
+    frame = qBound(clip->start, frame, clip->end() - 1);
+    const double startTime = keyTime(*clip, frame);
+    masktrack::Mask start;
+    start.x = op.param("maskX", startTime) / 100;
+    start.y = op.param("maskY", startTime) / 100;
+    start.width = op.param("maskWidth", startTime) / 100;
+    start.height = op.param("maskHeight", startTime) / 100;
+    start.rotation = op.param("maskRotation", startTime);
+    // The frames to follow it through, up to the clip's edge.
+    const int step = direction < 0 ? -1 : 1;
+    QVector<qint64> frames;
+    for (qint64 f = frame + step; f >= clip->start && f < clip->end() && frames.size() < (all ? 900 : 1); f += step)
+        frames.append(f);
+    if (frames.isEmpty())
+        return false;
+    QVector<double> times;
+    for (const qint64 f : frames)
+        times.append(keyTime(*clip, f));
+    const QString path = clip->path;
+    const double usPerFrame = 1e6 * m_state.fpsDen / m_state.fpsNum * MediaInfo::interpretation(path);
+    m_maskTracking = true;
+    m_maskProgress = 0;
+    m_maskFrame = frame;
+    m_maskCancel = std::make_shared<std::atomic<bool>>(false);
+    emit maskTrackingChanged();
+    QPointer<Timeline> self(this);
+    const auto cancel = m_maskCancel;
+    QThread *worker = QThread::create([self, cancel, id, index, path, usPerFrame, startTime, times, frames, start, method] {
+        VideoDecoder decoder(path, false);
+        const QSize size(480, 480);
+        const QImage first = decoder.isOpen() ? decoder.frameAt(qint64(startTime * usPerFrame), size) : QImage();
+        QVector<masktrack::Mask> found;
+        if (!first.isNull())
+            found = masktrack::track(first, start, [&](int i) { return decoder.frameAt(qint64(times[i] * usPerFrame), size); },
+                                     int(times.size()), method, [self, cancel, frames](double value) {
+                                         const qint64 reached = frames[qBound(0, int(std::lround(value * frames.size())) - 1, int(frames.size()) - 1)];
+                                         QMetaObject::invokeMethod(self, [self, value, reached] {
+                                             if (self) {
+                                                 self->m_maskProgress = value;
+                                                 self->m_maskFrame = reached;
+                                                 emit self->maskTrackingChanged();
+                                             }
+                                         }, Qt::QueuedConnection);
+                                         return !cancel->load();
+                                     });
+        QMetaObject::invokeMethod(self, [self, id, index, startTime, times, start, found, method] {
+            if (!self)
+                return;
+            self->m_maskTracking = false;
+            emit self->maskTrackingChanged();
+            if (found.isEmpty() || !self->m_state.find(id))
+                return;
+            QStringList keys{"maskX", "maskY"};
+            if (method >= masktrack::LocationScale)
+                keys << "maskWidth" << "maskHeight";
+            if (method >= masktrack::LocationScaleRotation)
+                keys << "maskRotation";
+            self->edit(tr("Track Mask"), [&](TimelineState &state) {
+                for (const QString &key : keys) {
+                    state.setAnimated(id, index, key, true, startTime);
+                    const double value = key == "maskX" ? start.x * 100 : key == "maskY" ? start.y * 100 : key == "maskWidth" ? start.width * 100
+                                       : key == "maskHeight" ? start.height * 100 : start.rotation;
+                    state.setParam(id, index, key, value, startTime);
+                }
+                for (int i = 0; i < found.size(); ++i) {
+                    const masktrack::Mask &m = found[i];
+                    state.setParam(id, index, "maskX", m.x * 100, times[i]);
+                    state.setParam(id, index, "maskY", m.y * 100, times[i]);
+                    if (method >= masktrack::LocationScale) {
+                        state.setParam(id, index, "maskWidth", m.width * 100, times[i]);
+                        state.setParam(id, index, "maskHeight", m.height * 100, times[i]);
+                    }
+                    if (method >= masktrack::LocationScaleRotation)
+                        state.setParam(id, index, "maskRotation", m.rotation, times[i]);
+                }
+            });
+            emit self->maskTracked(id, int(found.size()));
+        }, Qt::QueuedConnection);
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->start();
+    return true;
 }
 
 bool Timeline::setAnimated(int id, int index, const QString &key, bool animated, qint64 frame)

@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1228 working, 97 partial, 8 not built, 90 not planned, out of 1423.
+**Count.** 1229 working, 97 partial, 7 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -2088,7 +2088,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Mask controls**
 
-- [ ] Mask Path (track backward/forward one frame, track backward/forward; tracking method Location, Location and Scale, Location Scale and Rotation; Preview toggle), Mask Feather, Mask Opacity, Mask Expansion, Inverted
+- [x] Mask Path (track backward/forward one frame, track backward/forward; tracking method Location, Location and Scale, Location Scale and Rotation; Preview toggle), Mask Feather, Mask Opacity, Mask Expansion, Inverted
 - [x] Keyframe interpolation
 - [x] Linear
 - [x] Bezier
