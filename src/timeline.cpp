@@ -278,18 +278,20 @@ QVariant Timeline::data(const QModelIndex &index, int role) const
         return false;
     case SequenceIdRole: return clip.sequenceId;
     case BandRole: {
-        // The rubber band's level and keys, positioned 0..1 along the clip.
-        const Effect *effect = clip.effect(clip.video ? "opacity" : "volume");
+        // The rubber band's level and keys, positioned 0..1 along the clip:
+        // Opacity, Volume, or with Show Clip Keyframes > Time Remapping the Speed.
+        const BandTarget target = bandTarget(clip);
+        const Effect *effect = clip.effect(target.type);
         if (!effect)
             return {};
-        const Param param = effect->params.value(clip.video ? "opacity" : "level");
+        const Param param = effect->params.value(target.key);
         QVariantList keys;
         for (const Keyframe &key : param.keys)
             keys.append(QVariantMap{{"x", (clip.frameAt(key.time) - clip.start) / qMax<qint64>(1, clip.duration)},
-                                    {"y", bandFromValue(clip.video, key.value)},
+                                    {"y", target.toBand(key.value)},
                                     {"frame", clip.frameAt(key.time)}, {"interpolation", key.interpolation}});
-        return QVariantMap{{"level", bandFromValue(clip.video, param.value)}, {"keys", keys},
-                           {"effect", int(effect - clip.effects.constData())}, {"key", clip.video ? "opacity" : "level"}};
+        return QVariantMap{{"level", target.toBand(param.value)}, {"keys", keys},
+                           {"effect", int(effect - clip.effects.constData())}, {"key", target.key}, {"kind", target.kind}};
     }
     case ThroughRole: return derived(clip.id).through;
     case SyncOffsetRole: return derived(clip.id).syncOffset;
@@ -3034,12 +3036,16 @@ void Timeline::setTrackKeyframes(int track, const QString &mode)
 {
     if (!m_state.validTrack(track))
         return;
-    const QString value = mode == "track" || mode == "none" ? mode : QString();
+    const QString value = mode == "track" || mode == "none" || mode == "timeRemap" ? mode : QString();
     if (m_state.tracks[track].keyframes == value)
         return;
     m_state.tracks[track].keyframes = value;
     if (const int index = entryIndex(m_active); index >= 0)
         m_sequences[index].state.tracks = m_state.tracks;
+    // The bands on the track show something else now.
+    for (int row = 0; row < m_state.clips.size(); ++row)
+        if (m_state.clips[row].track == track)
+            emit dataChanged(index(row), index(row), {BandRole});
     emit tracksChanged();
     emit viewEdited();
 }
@@ -4186,12 +4192,42 @@ double Timeline::valueFromBand(bool video, double band)
     return db <= -59.5 ? -96 : db;
 }
 
+Timeline::BandTarget Timeline::bandTarget(const Clip &clip) const
+{
+    BandTarget t;
+    if (clip.video && m_state.validTrack(clip.track) && m_state.tracks[clip.track].keyframes == "timeRemap") {
+        t = {"timeRemap", "speed", "speed"};
+    } else if (clip.video) {
+        t = {"opacity", "opacity", "opacity"};
+    } else {
+        t = {"volume", "level", "volume"};
+    }
+    return t;
+}
+
+// Speed on the band is logarithmic: 1% at the bottom, 100% two thirds up,
+// 1000% at the top.
+double Timeline::BandTarget::toBand(double value) const
+{
+    if (kind == "speed")
+        return qBound(0.0, std::log10(qMax(1.0, value)) / 3.0, 1.0);
+    return bandFromValue(kind == "opacity", value);
+}
+
+double Timeline::BandTarget::fromBand(double band) const
+{
+    if (kind == "speed")
+        return std::round(std::pow(10.0, qBound(0.0, band, 1.0) * 3.0) * 10) / 10;
+    return valueFromBand(kind == "opacity", band);
+}
+
 bool Timeline::setBand(int id, double value, qint64 frame, bool addKey)
 {
     const Clip *clip = m_state.find(id);
     if (!clip)
         return false;
-    const QString type = clip->video ? "opacity" : "volume", key = clip->video ? "opacity" : "level";
+    const BandTarget target = bandTarget(*clip);
+    const QString type = target.type, key = target.key;
     int index = -1;
     for (int i = 0; i < clip->effects.size(); ++i)
         if (clip->effects[i].type == type)
@@ -4199,9 +4235,9 @@ bool Timeline::setBand(int id, double value, qint64 frame, bool addKey)
     if (index < 0)
         return false;
     const double time = keyTime(*clip, frame);
-    const double v = valueFromBand(clip->video, value);
+    const double v = target.fromBand(value);
     const bool animated = clip->effects[index].params.value(key).animated();
-    return edit(clip->video ? tr("Opacity") : tr("Volume"), [&](TimelineState &state) {
+    return edit(target.kind == "speed" ? tr("Time Remapping") : clip->video ? tr("Opacity") : tr("Volume"), [&](TimelineState &state) {
         if (addKey && !animated)
             state.setAnimated(id, index, key, true, time);
         if (addKey || animated) {
@@ -4218,10 +4254,10 @@ bool Timeline::moveBandKey(int id, double fromFrame, double toFrame, double valu
     const Clip *clip = m_state.find(id);
     if (!clip)
         return false;
-    const QString type = clip->video ? "opacity" : "volume";
+    const BandTarget target = bandTarget(*clip);
     for (int i = 0; i < clip->effects.size(); ++i)
-        if (clip->effects[i].type == type)
-            return moveKey(id, i, clip->video ? "opacity" : "level", fromFrame, toFrame, valueFromBand(clip->video, value));
+        if (clip->effects[i].type == target.type)
+            return moveKey(id, i, target.key, fromFrame, toFrame, target.fromBand(value));
     return false;
 }
 

@@ -1289,6 +1289,53 @@ private slots:
         QCOMPARE(timeline.importSrt(path), 3);
     }
 
+    void timeRemapping()
+    {
+        Clip clip;
+        clip.video = true;
+        clip.start = 100;
+        clip.in = 50;
+        clip.duration = 300;
+        clip.effects = {effects::make("motion"), effects::make("opacity"), effects::make("timeRemap")};
+        QVERIFY(clip.effect("timeRemap"));
+        // New video clips get it fixed, after Opacity.
+        TimelineState state = TimelineState::makeDefault();
+        const int placed = state.place(fakeMedia("/tmp/remap.mp4", 2), -1, -1, 0, 0, 3, false).first();
+        QCOMPARE(state.find(placed)->effects[2].type, QString("timeRemap"));
+        QVERIFY(!clip.remap());                  // 100%: plain time
+        QCOMPARE(clip.sourceAt(110), 60.0);
+        // A steady 50%: half a source frame a frame.
+        Param &speed = clip.effect("timeRemap")->params["speed"];
+        speed.value = 50;
+        QVERIFY(clip.remap());
+        QCOMPARE(clip.sourceAt(110), 55.0);
+        QCOMPARE(clip.frameAt(55), 110.0);
+        // A ramp from 100% at the In to 300% 100 source frames on, then held.
+        speed.setKey(50, 100, 0);
+        speed.setKey(150, 300, 0);
+        double last = -1;
+        for (double f = 100; f < 400; f += 7) {
+            const double s = clip.sourceAt(f);
+            QVERIFY2(s > last, qPrintable(QString("%1 -> %2").arg(f).arg(s)));
+            QVERIFY2(std::abs(clip.frameAt(s) - f) < 1e-6, qPrintable(QString("%1 -> %2 -> %3").arg(f).arg(s).arg(clip.frameAt(s))));
+            last = s;
+        }
+        // The ramp takes 100 ln 3 / 2 frames, about 54.9, then 3 source
+        // frames a frame.
+        QVERIFY(std::abs(clip.frameAt(150) - (100 + 100 * std::log(3.0) / 2)) < 1e-6);
+        QVERIFY(std::abs(clip.sourceAt(clip.frameAt(150) + 10) - 180) < 1e-6);
+        QVERIFY(std::abs(clip.sourceAt(101) - 51) < 0.02); // starts at normal speed
+        // Hold keys step the speed.
+        speed.keys.clear();
+        speed.setKey(50, 100, 1);
+        speed.setKey(60, 25, 1);
+        QCOMPARE(clip.sourceAt(110), 60.0);
+        QCOMPARE(clip.sourceAt(114), 61.0);
+        // Audio and reversed clips don't remap.
+        clip.reverse = true;
+        QVERIFY(!clip.remap());
+    }
+
     void remixMusic()
     {
         if (m_tone.isEmpty())
@@ -4978,7 +5025,7 @@ private slots:
 
         const QVariantList ids = timeline.placeMedia(m_colors, 200);
         QVERIFY(timeline.addEffect({ids[0]}, "blur"));
-        QVERIFY(library.savePreset("Soft", ids[0].toInt(), {2}));
+        QVERIFY(library.savePreset("Soft", ids[0].toInt(), {int(timeline.state().find(ids[0].toInt())->effects.size()) - 1}));
         QCOMPARE(library.presets().size(), 1);
         const QVariantList other = timeline.placeMedia(m_colors, 400);
         QVERIFY(library.applyPreset(library.presets().first().toMap().value("path").toString(), {other[0]}));

@@ -207,6 +207,9 @@ struct Clip {
     // Source time (frames into the media) shown at sequence frame `frame`.
     double sourceAt(double frame) const;
     double frameAt(double sourceTime) const; // inverse of sourceAt
+    // Time Remapping's Speed when it changes anything (keyed, or not 100%),
+    // which sourceAt and frameAt then follow; video only, not reversed.
+    const Param *remap() const;
     // A graphic's Responsive Design - Time: frames into the clip mapped so
     // the intro (item "introFrames") keeps its timing from the start and the
     // outro ("outroFrames") from the end however long the clip is made; the

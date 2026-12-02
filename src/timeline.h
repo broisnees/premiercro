@@ -579,6 +579,14 @@ public:
     // band's height, 0..1.
     Q_INVOKABLE bool setBand(int id, double value, qint64 frame, bool addKey);
     Q_INVOKABLE bool moveBandKey(int id, double fromFrame, double toFrame, double value);
+    // What a clip's rubber band edits: effect type, param key and kind
+    // ("opacity", "volume" or "speed"), with the value <-> 0..1 mapping.
+    struct BandTarget {
+        QString type, key, kind;
+        double toBand(double value) const;
+        double fromBand(double band) const;
+    };
+    BandTarget bandTarget(const Clip &clip) const;
     static double bandFromValue(bool video, double value);
     static double valueFromBand(bool video, double band);
 

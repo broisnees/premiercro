@@ -1,5 +1,7 @@
 #include "timelinestate.h"
 
+#include <limits>
+
 #include <QRegularExpression>
 
 #include "layerfx.h"
@@ -62,6 +64,7 @@ void addDefaultEffects(Clip &clip)
     if (clip.video) {
         clip.effects.append(effects::make("motion"));
         clip.effects.append(effects::make("opacity"));
+        clip.effects.append(effects::make("timeRemap"));
     } else {
         clip.effects.append(effects::make("volume"));
         clip.effects.append(effects::make("channelGain"));
@@ -79,8 +82,90 @@ bool intrinsic(const QString &type)
 
 // ---- Clip -----------------------------------------------------------------------
 
+namespace {
+
+// Time Remapping's speed as segments of source time, each with the speed
+// (a fraction, 1 is normal) at its two ends: linear between keys, held
+// through Hold keys, flat before the first key and after the last.
+struct RemapSegment { double from, to, v0, v1; };
+
+QVector<RemapSegment> remapSegments(const Param &speed, double in)
+{
+    auto fraction = [](double percent) { return std::clamp(percent / 100.0, 0.01, 10.0); };
+    QVector<RemapSegment> out;
+    if (speed.keys.isEmpty()) {
+        out.append({in, std::numeric_limits<double>::infinity(), fraction(speed.value), fraction(speed.value)});
+        return out;
+    }
+    const auto &k = speed.keys;
+    double at = in;
+    if (k.front().time > at)
+        out.append({at, k.front().time, fraction(k.front().value), fraction(k.front().value)}), at = k.front().time;
+    for (int i = 0; i + 1 < k.size(); ++i) {
+        if (k[i + 1].time <= at)
+            continue;
+        const double from = std::max(at, k[i].time), span = k[i + 1].time - k[i].time;
+        auto speedAt = [&](double t) {
+            if (k[i].interpolation == 1 || span <= 0)
+                return fraction(k[i].value);
+            return fraction(k[i].value + (k[i + 1].value - k[i].value) * (t - k[i].time) / span);
+        };
+        out.append({from, k[i + 1].time, speedAt(from), k[i].interpolation == 1 ? fraction(k[i].value) : fraction(k[i + 1].value)});
+        at = k[i + 1].time;
+    }
+    out.append({std::max(at, k.back().time), std::numeric_limits<double>::infinity(), fraction(k.back().value), fraction(k.back().value)});
+    return out;
+}
+
+// Timeline frames to cross a segment's first `length` source frames.
+double remapTime(const RemapSegment &s, double length)
+{
+    const double total = s.to - s.from;
+    if (!std::isfinite(total) || std::abs(s.v1 - s.v0) < 1e-9)
+        return length / s.v0;
+    const double b = (s.v1 - s.v0) / total;
+    const double v = s.v0 + b * length;
+    return std::log(v / s.v0) / b;
+}
+
+// Source frames covered in a segment after `t` timeline frames (the inverse).
+double remapSource(const RemapSegment &s, double t)
+{
+    const double total = s.to - s.from;
+    if (!std::isfinite(total) || std::abs(s.v1 - s.v0) < 1e-9)
+        return t * s.v0;
+    const double b = (s.v1 - s.v0) / total;
+    return s.v0 * (std::exp(b * t) - 1) / b;
+}
+
+}
+
+const Param *Clip::remap() const
+{
+    if (!video || reverse)
+        return nullptr;
+    const Effect *e = effect("timeRemap");
+    if (!e || !e->enabled)
+        return nullptr;
+    auto it = e->params.constFind("speed");
+    if (it == e->params.constEnd() || (!it->animated() && std::abs(it->value - 100) < 1e-9))
+        return nullptr;
+    return &*it;
+}
+
 double Clip::sourceAt(double frame) const
 {
+    if (const Param *speed = remap()) {
+        double t = frame - start;
+        if (t <= 0)
+            return in + t * remapSegments(*speed, in).front().v0;
+        for (const RemapSegment &s : remapSegments(*speed, in)) {
+            const double whole = remapTime(s, s.to - s.from);
+            if (t <= whole || !std::isfinite(s.to))
+                return s.from + remapSource(s, t);
+            t -= whole;
+        }
+    }
     if (reverse)
         return in + std::max(0.0, double(end()) - 1 - frame) * speed;
     return in + (frame - start) * speed;
@@ -106,6 +191,17 @@ double Clip::responsiveFrames(double t) const
 
 double Clip::frameAt(double sourceTime) const
 {
+    if (const Param *speed = remap()) {
+        const QVector<RemapSegment> segments = remapSegments(*speed, in);
+        if (sourceTime <= in)
+            return start + (sourceTime - in) / segments.front().v0;
+        double t = 0;
+        for (const RemapSegment &s : segments) {
+            if (sourceTime <= s.to)
+                return start + t + remapTime(s, sourceTime - s.from);
+            t += remapTime(s, s.to - s.from);
+        }
+    }
     const double offset = (sourceTime - in) / speed;
     return reverse ? double(end()) - 1 - offset : start + offset;
 }
@@ -2250,7 +2346,7 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         track.locked = object.value("locked").toBool();
         track.syncLock = object.value("syncLock").toBool(true);
         const QString keyframes = object.value("keyframes").toString();
-        track.keyframes = keyframes == "track" || keyframes == "none" ? keyframes : QString();
+        track.keyframes = keyframes == "track" || keyframes == "none" || keyframes == "timeRemap" ? keyframes : QString();
         track.volume = object.value("volume").toDouble(0);
         track.pan = object.value("pan").toDouble(0);
         track.name = object.value("name").toString();
@@ -2418,6 +2514,12 @@ void TimelineState::sanitize()
         for (const QString &type : required)
             if (!clip.effect(type))
                 clip.effects.append(effects::make(type));
+        if (clip.video && !clip.effect("timeRemap")) {
+            int at = 0;
+            while (at < clip.effects.size() && clip.effects[at].type != "opacity")
+                ++at;
+            clip.effects.insert(qMin(at + 1, int(clip.effects.size())), effects::make("timeRemap"));
+        }
         // Channel Volume came later: older projects get it after Volume.
         if (!clip.video && !clip.effect("channelGain")) {
             int at = 0;

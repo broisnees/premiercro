@@ -519,7 +519,8 @@ Item {
         height: parent.height - 16
         // Show Video/Audio Keyframes, or a tall track; the header's keyframe
         // button can hide them or show the track's own instead.
-        visible: ((typeof prefs !== "undefined" && (clipItem.isVideo ? prefs.timelineBands : prefs.timelineAudioBands)) || clipItem.height >= 60)
+        visible: ((typeof prefs !== "undefined" && (clipItem.isVideo ? prefs.timelineBands : prefs.timelineAudioBands)) || clipItem.height >= 60
+                  || clipItem.trackInfo.keyframes === "timeRemap")
                  && clipItem.height >= 26 && clipItem.kind !== "adjustment"
                  && clipItem.trackInfo.keyframes !== "none" && clipItem.trackInfo.keyframes !== "track"
         z: 5
@@ -536,6 +537,13 @@ Item {
             return keys[keys.length - 1].y
         }
         function repaint() { if (lineLoader.item) lineLoader.item.requestPaint() }
+        // A band position as the value it stands for.
+        function label(v) {
+            const kind = clipItem.band ? clipItem.band.kind : ""
+            if (kind === "speed")
+                return Math.round(Math.pow(10, Math.max(0, Math.min(1, v)) * 3)) + "%"
+            return clipItem.isVideo ? Math.round(v * 100) + "%" : (v * 75 - 60).toFixed(1) + " dB"
+        }
         // A key as Ui.selectedKeys holds it.
         function entry(k) { return { clipId: clipItem.clipId, index: clipItem.band.effect, key: clipItem.band.key, frame: k.frame, band: true } }
         function picked(k) { return Ui.isKeySelected(clipItem.clipId, clipItem.band.effect, clipItem.band.key, k.frame) }
@@ -612,7 +620,7 @@ Item {
                     return
                 const value = Math.max(0, Math.min(1, startLevel - (event.y - startY) / height))
                 timeline.setBand(clipItem.clipId, value, panel.frameAt(clipItem.x + event.x), false)
-                const shown = clipItem.isVideo ? Math.round(value * 100) + "%" : (value * 75 - 60).toFixed(1) + " dB"
+                const shown = rubber.label(value)
                 panel.showHint(shown, rubber, event.x, event.y)
             }
             onExited: onLine = false
@@ -698,7 +706,7 @@ Item {
                             rubber.grouping = true
                             const level = Math.max(0, Math.min(1, dot.modelData.y + rubber.groupDy))
                             panel.showHint(panel.signedTimecode(rubber.groupShift) + "  "
-                                           + (clipItem.isVideo ? Math.round(level * 100) + "%" : (level * 75 - 60).toFixed(1) + " dB"), rubber, p.x, p.y)
+                                           + rubber.label(level), rubber, p.x, p.y)
                         }
                     }
                     onReleased: {

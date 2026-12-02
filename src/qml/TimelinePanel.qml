@@ -1281,6 +1281,14 @@ Item {
                 onTriggered: timeline.setTrackKeyframes(timeline.clip(tl.menuClip).track, "")
             }
             PMenuItem {
+                objectName: "showTimeRemapping"
+                visible: timeline.clipIsVideo(tl.menuClip)
+                text: qsTr("Time Remapping > Speed")
+                checkable: true
+                checked: { const t = tl.tracks.find(t => t.index === timeline.clip(tl.menuClip).track); return t !== undefined && t.keyframes === "timeRemap" }
+                onTriggered: timeline.setTrackKeyframes(timeline.clip(tl.menuClip).track, "timeRemap")
+            }
+            PMenuItem {
                 text: qsTr("None")
                 checkable: true
                 checked: { const t = tl.tracks.find(t => t.index === timeline.clip(tl.menuClip).track); return t !== undefined && t.keyframes === "none" }

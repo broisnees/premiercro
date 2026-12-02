@@ -339,6 +339,10 @@ const QVector<EffectDef> &catalog()
                    {"maskInvert", tr("Inverted"), 0, 0, 1, 1, 0, "", {}, false}},
                   // A polygon's or path's points, relative to the mask's box.
                   {{"maskPoints", tr("Mask Points"), "", "hidden"}}});
+        // Time Remapping: the picture's speed, keyframed for ramps, freezes
+        // aside (Frame Hold does those). Video only; linked audio plays on.
+        d.append({"timeRemap", tr("Time Remapping"), "", true, true,
+                  {{"speed", tr("Speed"), 100, 1, 1000, 1, 1, " %"}}});
         // Graphic layers share a transform and Premiere's Appearance
         // (fill, stroke, shadow), all keyframable.
         const QVector<ParamDef> transform{

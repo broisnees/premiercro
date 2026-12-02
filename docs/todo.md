@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1270 working, 63 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1271 working, 62 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -982,7 +982,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Also**
 
-- [~] Rate Stretch tool (R), Time Remapping (speed keyframes in Effect Controls and the clip rubber band), Frame Hold options
+- [x] Rate Stretch tool (R), Time Remapping (speed keyframes in Effect Controls and the clip rubber band), Frame Hold options
 
 #### 4.11 Multi-camera basics
 

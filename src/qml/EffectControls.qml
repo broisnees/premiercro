@@ -639,25 +639,6 @@ Item {
                     model: controls.videoId ? (controls.videoClip.effects || []).length : 0
                     EffectBlock { required property int index; clipId: controls.videoId; fx: controls.videoClip.effects[index] }
                 }
-                // Time Remapping: the clip's speed.
-                Column {
-                    visible: controls.videoId !== 0 && controls.videoClip.kind !== "title"
-                    width: parent.width
-                    BlockHeader { title: qsTr("Time Remapping"); fxEnabled: true; canToggle: false; blockKey: "time" }
-                    Row {
-                        visible: !controls.collapsed[controls.videoId + ":time"]
-                        height: 26
-                        Item { width: 46; height: 1 }
-                        Text { width: 110; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Speed"); color: Style.text; font.pixelSize: Style.body }
-                        HotNumber {
-                            anchors.verticalCenter: parent.verticalCenter
-                            value: (controls.videoClip.speed || 1) * 100
-                            from: 1; to: 10000; step: 1; decimals: 2; suffix: "%"
-                            onEdited: (v) => timeline.setSpeed([controls.videoId], v / 100, controls.videoClip.reverse === true, false)
-                        }
-                    }
-                }
-
                 SectionHeader { visible: controls.audioId !== 0; text: qsTr("Audio") }
                 Repeater {
                     model: controls.audioId ? (controls.audioClip.effects || []).length : 0

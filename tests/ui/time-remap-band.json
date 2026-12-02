@@ -1,0 +1,42 @@
+[
+ {
+  "eval": "const v = timeline.tracks.filter(t => t.video).map(t => timeline.clipAt(t.index, 10)).find(id => id > 0); Ui.transitionClipboard = { id: v, track: timeline.clip(v).track }; timeline.setTrackKeyframes(timeline.clip(v).track, 'timeRemap')"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "timeline.tracks.find(t => t.index === Ui.transitionClipboard.track).keyframes === 'timeRemap'",
+  "note": "Show Clip Keyframes > Time Remapping"
+ },
+ {
+  "eval": "timeline.setBand(Ui.transitionClipboard.id, 2 / 3, 30, true); timeline.setBand(Ui.transitionClipboard.id, Math.log10(200) / 3, 60, true)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "(() => { const m = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'timeRemap'); const s = m.params.find(p => p.key === 'speed'); return s.keys.length === 2 && Math.abs(s.keys[0].value - 100) < 0.5 && Math.abs(s.keys[1].value - 200) < 0.5 })()",
+  "note": "band keys set Speed at 100% and 200%"
+ },
+ {
+  "check": "(() => { let n = 0; (function f(o) { if (!o) return; if (o.objectName === 'bandKey' && o.visible) n++; for (const c of Array.from(o.children || [])) f(c) })(timelinePanel); return n === 2 })()",
+  "note": "drawn on the clip's band"
+ },
+ {
+  "eval": "Ui.showPanel('effectControls'); timeline.selectSingle(Ui.transitionClipboard.id, false)"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "(() => { let n = 0; (function f(o) { if (!o) return; if (o.text === 'Time Remapping' && o.visible) n++; for (const c of Array.from(o.children || [])) f(c) })(effectControlsPanel); return n === 1 })()",
+  "note": "Effect Controls lists Time Remapping once"
+ },
+ {
+  "shot": "time-remap.png"
+ },
+ {
+  "eval": "timeline.setTrackKeyframes(Ui.transitionClipboard.track, '')"
+ }
+]
