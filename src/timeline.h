@@ -298,6 +298,19 @@ public:
     Q_INVOKABLE bool toggleKeyLinear(int id, int index, const QVariantList &keys, double frame);
     // Remove Effects: every effect that isn't intrinsic, from each clip.
     Q_INVOKABLE bool removeAllEffects(const QVariantList &ids);
+    // Graphics text styles: create one from a text layer (linking it), link
+    // layers to one (0 unlinks), push a layer's look to its style and every
+    // layer linked to it, or sync a layer back to its style.
+    Q_PROPERTY(QVariantList textStyles READ textStyles NOTIFY changed)
+    QVariantList textStyles() const;
+    Q_INVOKABLE int createTextStyle(int id, int index, const QString &name, qint64 frame = -1);
+    Q_INVOKABLE bool setLayerTextStyle(int id, const QVariantList &indexes, int styleId);
+    Q_INVOKABLE bool pushTextStyle(int id, int index, qint64 frame = -1);
+    Q_INVOKABLE bool syncTextStyle(int id, int index);
+    Q_INVOKABLE bool renameTextStyle(int styleId, const QString &name);
+    Q_INVOKABLE bool deleteTextStyle(int styleId);
+    // Whether a linked layer still looks like its style.
+    Q_INVOKABLE bool textStyleMatches(int id, int index) const;
     // Responsive Design - Position: pin a graphic's layer to the video frame
     // (target -1), another layer (its index) or nothing (-2), by the given
     // edges ("l", "t", "r", "b").

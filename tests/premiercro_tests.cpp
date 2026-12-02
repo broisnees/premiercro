@@ -2469,6 +2469,55 @@ private slots:
         QVERIFY(timeline.state().find(id)->effects[text].strings.value("pinTo").toString().isEmpty());
     }
 
+    void graphicsTextStyles()
+    {
+        Timeline timeline;
+        const int a = timeline.addTitle(0, "First", 60);
+        const int b = timeline.addTitle(100, "Second", 60);
+        const auto textOf = [&](int id) {
+            const auto &list = timeline.state().find(id)->effects;
+            for (int i = 0; i < list.size(); ++i)
+                if (list[i].type == "text")
+                    return i;
+            return -1;
+        };
+        const int ta = textOf(a), tb = textOf(b);
+        timeline.setString(a, ta, "color", "#ff0000");
+        timeline.setParam(a, ta, "size", 120, 0);
+        timeline.setParam(a, ta, "x", 300, 0);
+        const int style = timeline.createTextStyle(a, ta, "Red Title");
+        QVERIFY(style > 0);
+        QCOMPARE(timeline.textStyles().size(), 1);
+        QVERIFY(timeline.textStyleMatches(a, ta));
+        // Applying it to another graphic's text gives the look, not the place or words.
+        QVERIFY(timeline.setLayerTextStyle(b, {tb}, style));
+        const Effect *eb = &timeline.state().find(b)->effects[tb];
+        QCOMPARE(eb->strings.value("color").toString(), QString("#ff0000"));
+        QCOMPARE(eb->param("size", 0), 120.0);
+        QCOMPARE(eb->param("x", 0), 0.0);
+        QCOMPARE(eb->strings.value("text").toString(), QString("Second"));
+        QCOMPARE(timeline.textStyles().first().toMap().value("uses").toInt(), 2);
+        // An edit unlinks the look until it's pushed or synced.
+        timeline.setString(a, ta, "font", "Noto Serif");
+        QVERIFY(!timeline.textStyleMatches(a, ta));
+        QVERIFY(timeline.pushTextStyle(a, ta));
+        QVERIFY(timeline.textStyleMatches(a, ta));
+        QCOMPARE(timeline.state().find(b)->effects[tb].strings.value("font").toString(), QString("Noto Serif"));
+        timeline.setParam(b, tb, "size", 40, 100);
+        QVERIFY(!timeline.textStyleMatches(b, tb));
+        QVERIFY(timeline.syncTextStyle(b, tb));
+        QCOMPARE(timeline.state().find(b)->effects[tb].param("size", 0), 120.0);
+        // Styles save with the sequence.
+        const TimelineState loaded = TimelineState::fromJson(timeline.state().toJson());
+        QCOMPARE(loaded.textStyles.size(), 1);
+        QCOMPARE(loaded.textStyles.first().name, QString("Red Title"));
+        // Deleting the style leaves the layers as they look, unlinked.
+        QVERIFY(timeline.deleteTextStyle(style));
+        QVERIFY(timeline.textStyles().isEmpty());
+        QVERIFY(!timeline.state().find(b)->effects[tb].strings.contains("styleId"));
+        QCOMPARE(timeline.state().find(b)->effects[tb].strings.value("font").toString(), QString("Noto Serif"));
+    }
+
     void effectPresetTypes()
     {
         QTemporaryDir data;

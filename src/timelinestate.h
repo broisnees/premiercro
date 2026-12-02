@@ -171,6 +171,16 @@ struct TimelineState {
     QVector<CaptionTrack> captionTracks; // empty until captions exist: one "Subtitle"
     int activeCaptionTrack = 0;
     QVector<CaptionStyle> captionStyles;
+    // Graphics text styles (Premiere's Master Styles): a text layer's look,
+    // without its words or its place. Layers linked to one carry its id in
+    // their "styleId" string.
+    struct TextStyle {
+        int id = 0;
+        QString name;
+        Effect look;
+        bool operator==(const TextStyle &) const = default;
+    };
+    QVector<TextStyle> textStyles;
     // The style a caption burns in with: its own, its track's, or the default.
     CaptionStyle captionStyleFor(const Caption &caption) const;
     const CaptionStyle *findCaptionStyle(int id) const;

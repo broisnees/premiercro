@@ -1664,6 +1664,12 @@ QJsonObject TimelineState::toJson() const
                        {"captionTracks", captionTracksToJson(*this)},
                        {"activeCaptionTrack", activeCaptionTrack},
                        {"captionStyles", captionStylesToJson(*this)},
+                       {"textStyles", [this] {
+                            QJsonArray list;
+                            for (const TextStyle &s : textStyles)
+                                list.append(QJsonObject{{"id", s.id}, {"name", s.name}, {"look", effectToJson(s.look)}});
+                            return list;
+                        }()},
                        {"nextId", nextId},
                        {"nextLink", nextLink},
                        {"in", double(inPoint)},
@@ -1701,6 +1707,12 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
             state.captions.append(c);
     }
     captionsFromJson(state, json);
+    for (const QJsonValue value : json.value("textStyles").toArray()) {
+        const QJsonObject o = value.toObject();
+        TimelineState::TextStyle style{o.value("id").toInt(), o.value("name").toString(), effectFromJson(o.value("look").toObject())};
+        if (style.id > 0 && style.look.type == "text")
+            state.textStyles.append(style);
+    }
     std::sort(state.captions.begin(), state.captions.end(), [](const Caption &a, const Caption &b) { return a.start < b.start; });
     state.nextId = json.value("nextId").toInt(1);
     state.nextLink = json.value("nextLink").toInt(1);

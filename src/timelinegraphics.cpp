@@ -197,6 +197,186 @@ bool Timeline::pinLayer(int id, int index, int target, const QString &edges, qin
     });
 }
 
+namespace {
+// What a text style holds: everything but the words, the place and the
+// layer's own bookkeeping.
+bool styleParam(const QString &key)
+{
+    static const QStringList place{"x", "y", "scale", "rotation", "opacity"};
+    return !place.contains(key);
+}
+
+bool styleString(const QString &key)
+{
+    static const QStringList own{"text", "uid", "pinTo", "pinEdges", "pinRef", "styleId"};
+    return !own.contains(key);
+}
+
+Effect lookOf(const Effect &layer, double time)
+{
+    Effect look;
+    look.type = layer.type;
+    if (const EffectDef *def = effects::find(layer.type)) {
+        for (const ParamDef &p : def->params)
+            if (styleParam(p.key))
+                look.params.insert(p.key, Param{layer.param(p.key, time), {}});
+        for (const StringDef &s : def->strings)
+            if (styleString(s.key))
+                look.strings.insert(s.key, layer.strings.value(s.key, s.defaultValue));
+    }
+    return look;
+}
+
+void wearLook(Effect &layer, const Effect &look, int styleId)
+{
+    for (auto it = look.params.begin(); it != look.params.end(); ++it)
+        layer.params.insert(it.key(), it.value());
+    for (auto it = look.strings.begin(); it != look.strings.end(); ++it)
+        layer.strings.insert(it.key(), it.value());
+    layer.strings.insert("styleId", QString::number(styleId));
+}
+
+TimelineState::TextStyle *findTextStyle(TimelineState &state, int id)
+{
+    for (TimelineState::TextStyle &s : state.textStyles)
+        if (s.id == id)
+            return &s;
+    return nullptr;
+}
+}
+
+QVariantList Timeline::textStyles() const
+{
+    QVariantList list;
+    for (const TimelineState::TextStyle &s : m_state.textStyles) {
+        int uses = 0;
+        for (const Clip &clip : m_state.clips)
+            for (const Effect &e : clip.effects)
+                uses += e.type == "text" && e.strings.value("styleId").toInt() == s.id;
+        list.append(QVariantMap{{"id", s.id}, {"name", s.name}, {"uses", uses},
+                                {"font", s.look.strings.value("font").toString()},
+                                {"size", s.look.param("size", 0)},
+                                {"color", s.look.strings.value("color").toString()}});
+    }
+    return list;
+}
+
+int Timeline::createTextStyle(int id, int index, const QString &name, qint64 frame)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || index < 0 || index >= clip->effects.size() || clip->effects[index].type != "text" || name.trimmed().isEmpty())
+        return 0;
+    const Effect look = lookOf(clip->effects[index], keyTime(*clip, frame < 0 ? clip->start : frame));
+    int styleId = 1;
+    for (const TimelineState::TextStyle &s : m_state.textStyles)
+        styleId = std::max(styleId, s.id + 1);
+    const bool ok = editWith(tr("Create Style"), [&](TimelineState &state) {
+        state.textStyles.append({styleId, name.trimmed(), look});
+        state.find(id)->effects[index].strings.insert("styleId", QString::number(styleId));
+    });
+    return ok ? styleId : 0;
+}
+
+bool Timeline::setLayerTextStyle(int id, const QVariantList &indexes, int styleId)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || (styleId != 0 && !std::any_of(m_state.textStyles.begin(), m_state.textStyles.end(),
+                                               [styleId](const TimelineState::TextStyle &s) { return s.id == styleId; })))
+        return false;
+    return editWith(styleId ? tr("Apply Style") : tr("Unlink Style"), [&](TimelineState &state) {
+        Clip *c = state.find(id);
+        if (!state.editable(c->track))
+            return;
+        const TimelineState::TextStyle *style = findTextStyle(state, styleId);
+        for (const QVariant &v : indexes) {
+            const int i = v.toInt();
+            if (i < 0 || i >= c->effects.size() || c->effects[i].type != "text")
+                continue;
+            if (style)
+                wearLook(c->effects[i], style->look, styleId);
+            else
+                c->effects[i].strings.remove("styleId");
+        }
+    });
+}
+
+bool Timeline::pushTextStyle(int id, int index, qint64 frame)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || index < 0 || index >= clip->effects.size())
+        return false;
+    const int styleId = clip->effects[index].strings.value("styleId").toInt();
+    if (!styleId)
+        return false;
+    const Effect look = lookOf(clip->effects[index], keyTime(*clip, frame < 0 ? clip->start : frame));
+    return editWith(tr("Push to Style"), [&](TimelineState &state) {
+        TimelineState::TextStyle *style = findTextStyle(state, styleId);
+        if (!style)
+            return;
+        style->look = look;
+        // Every layer linked to it, in every graphic of the sequence.
+        for (Clip &c : state.clips) {
+            if (!state.editable(c.track))
+                continue;
+            for (Effect &e : c.effects)
+                if (e.type == "text" && e.strings.value("styleId").toInt() == styleId)
+                    wearLook(e, look, styleId);
+        }
+    });
+}
+
+bool Timeline::syncTextStyle(int id, int index)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || index < 0 || index >= clip->effects.size())
+        return false;
+    const int styleId = clip->effects[index].strings.value("styleId").toInt();
+    return styleId && setLayerTextStyle(id, {index}, styleId);
+}
+
+bool Timeline::renameTextStyle(int styleId, const QString &name)
+{
+    if (name.trimmed().isEmpty())
+        return false;
+    return editWith(tr("Rename Style"), [&](TimelineState &state) {
+        if (TimelineState::TextStyle *style = findTextStyle(state, styleId))
+            style->name = name.trimmed();
+    });
+}
+
+bool Timeline::deleteTextStyle(int styleId)
+{
+    return editWith(tr("Delete Style"), [&](TimelineState &state) {
+        state.textStyles.removeIf([styleId](const TimelineState::TextStyle &s) { return s.id == styleId; });
+        // The layers keep their look, unlinked.
+        for (Clip &c : state.clips)
+            for (Effect &e : c.effects)
+                if (e.strings.value("styleId").toInt() == styleId)
+                    e.strings.remove("styleId");
+    });
+}
+
+bool Timeline::textStyleMatches(int id, int index) const
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || index < 0 || index >= clip->effects.size())
+        return false;
+    const Effect &layer = clip->effects[index];
+    const int styleId = layer.strings.value("styleId").toInt();
+    for (const TimelineState::TextStyle &s : m_state.textStyles)
+        if (s.id == styleId) {
+            const Effect look = lookOf(layer, keyTime(*clip, clip->start));
+            for (auto it = s.look.params.begin(); it != s.look.params.end(); ++it)
+                if (std::abs(look.param(it.key(), 0) - it->value) > 1e-6)
+                    return false;
+            for (auto it = s.look.strings.begin(); it != s.look.strings.end(); ++it)
+                if (look.strings.value(it.key()) != it.value())
+                    return false;
+            return true;
+        }
+    return false;
+}
+
 QStringList Timeline::fontsInUse() const
 {
     QStringList fonts;
