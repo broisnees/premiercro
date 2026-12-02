@@ -958,3 +958,291 @@ void Compositor::mixAudio(const SequenceSet &set, qint64 startSample, int frames
         out[i] = std::clamp(out[i], -1.0f, 1.0f);
     trim(m_tick > 4 ? m_tick - 4 : 0);
 }
+
+void Compositor::readClipAudio(const SequenceSet &set, int sequenceId, const TimelineState &state, const Clip &clip,
+                               double sourceSample, int frames, float *out, int depth)
+{
+    std::fill(out, out + size_t(frames) * 2, 0.0f);
+    if (clip.kind == "sequence") {
+        if (clip.sequenceId != sequenceId)
+            mix(set, clip.sequenceId, std::llround(sourceSample), frames, out, nullptr, depth + 1);
+        return;
+    }
+    if (clip.kind == "leader") {
+        // The 2-pop: one frame of 1 kHz exactly two seconds before the end.
+        const double rate = TimelineState::sampleRate;
+        const double popStart = 6 * rate, popEnd = popStart + rate * state.fpsDen / state.fpsNum;
+        for (int i = 0; i < frames; ++i) {
+            const double at = sourceSample + i;
+            if (at >= popStart && at < popEnd) {
+                const float v = float(0.5 * std::sin(2 * M_PI * 1000 * at / rate));
+                out[i * 2] = out[i * 2 + 1] = v;
+            }
+        }
+        return;
+    }
+    if (clip.kind == "bars") {
+        // 1 kHz reference tone.
+        for (int i = 0; i < frames; ++i) {
+            const float v = float(std::sin(2 * M_PI * 1000 * (sourceSample + i) / TimelineState::sampleRate));
+            out[i * 2] = out[i * 2 + 1] = v;
+        }
+        return;
+    }
+    if (clip.kind != "media" || forcedOffline(clip.path))
+        return;
+    AudioDecoder *decoder = audio(decoderKey(sequenceId, clip.id), clip.path);
+    if (decoder->isOpen())
+    {
+        // Interpreted footage plays its sound at the same new speed.
+        const double ratio = MediaInfo::interpretation(clip.path);
+        if (std::abs(ratio - 1) < 1e-6) {
+            decoder->read(std::llround(sourceSample), frames, out);
+        } else {
+            const int need = int(std::ceil(frames * ratio)) + 2;
+            std::vector<float> raw(size_t(need) * 2);
+            decoder->read(std::llround(sourceSample * ratio), need, raw.data());
+            for (int i = 0; i < frames; ++i) {
+                const double at = i * ratio;
+                const int a = std::min(int(at), need - 1), b = std::min(a + 1, need - 1);
+                const float f = float(at - a);
+                out[i * 2] = raw[size_t(a) * 2] * (1 - f) + raw[size_t(b) * 2] * f;
+                out[i * 2 + 1] = raw[size_t(a) * 2 + 1] * (1 - f) + raw[size_t(b) * 2 + 1] * f;
+            }
+        }
+    }
+    Q_UNUSED(state)
+}
+
+void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample, int frames, float *out,
+                     QVector<float> *trackPeaks, int depth)
+{
+    std::fill(out, out + size_t(frames) * 2, 0.0f);
+    const TimelineState *state = set.find(sequenceId);
+    if (!state || frames <= 0 || depth > 6)
+        return;
+    if (trackPeaks)
+        trackPeaks->fill(0.0f, state->tracks.size());
+
+    bool anySolo = false;
+    for (const Track &track : state->tracks)
+        anySolo |= !track.video && track.solo;
+
+    std::vector<float> source;
+    std::vector<float> scratch(size_t(frames) * 2);
+    std::vector<std::vector<float>> buses(state->tracks.size());
+    const double samplesPerFrame = double(TimelineState::sampleRate) * state->fpsDen / state->fpsNum;
+    const qint64 endSample = startSample + frames;
+
+    for (const Clip &clip : state->clips) {
+        const Track &track = state->tracks[clip.track];
+        if (track.video || track.muted || (anySolo && !track.solo) || !clip.enabled)
+            continue;
+        const ClipSpan span = clipSpan(*state, clip);
+        const qint64 from = qMax(startSample, state->framesToSamples(span.from));
+        const qint64 to = qMin(endSample, state->framesToSamples(span.to));
+        if (to <= from)
+            continue;
+        const int count = int(to - from);
+
+        // Where the clip's audio starts, in source samples, and how fast it runs.
+        const double firstFrame = from / samplesPerFrame;
+        const double sourceStart = clip.reverse ? (clip.in + (clip.end() - firstFrame) * clip.speed) * samplesPerFrame
+                                                : clip.sourceAt(firstFrame) * samplesPerFrame;
+        if (std::abs(clip.speed - 1) < 1e-9 && !clip.reverse) {
+            readClipAudio(set, sequenceId, *state, clip, sourceStart, count, scratch.data(), depth);
+        } else if (clip.maintainPitch && !clip.reverse) {
+            // Maintain Audio Pitch: overlap-add of Hann-windowed grains.
+            // Grains sit on a fixed grid of the clip's own timeline samples,
+            // each reading the source where the clip is at that moment, so
+            // the sound keeps its pitch, and chunks join seamlessly because
+            // every call agrees on the grid.
+            constexpr int kGrain = 2048, kHop = kGrain / 2;
+            std::fill(scratch.begin(), scratch.begin() + size_t(count) * 2, 0.0f);
+            const qint64 origin = state->framesToSamples(clip.start);
+            const qint64 relFrom = from - origin, relTo = to - origin;
+            auto floorDiv = [](qint64 a, qint64 b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
+            source.resize(size_t(kGrain) * 2);
+            for (qint64 k = floorDiv(relFrom - kGrain + 1, kHop); k * kHop < relTo; ++k) {
+                const qint64 grainStart = k * kHop;
+                const qint64 a = std::max(grainStart, relFrom), b = std::min(grainStart + kGrain, relTo);
+                if (b <= a)
+                    continue;
+                const double sourceAtGrain = clip.sourceAt(clip.start + double(grainStart) / samplesPerFrame) * samplesPerFrame;
+                const int length = int(b - a);
+                readClipAudio(set, sequenceId, *state, clip, sourceAtGrain + double(a - grainStart), length, source.data(), depth);
+                for (int i = 0; i < length; ++i) {
+                    const double phase = double(a - grainStart + i) / kGrain;
+                    const float window = float(0.5 - 0.5 * std::cos(2 * M_PI * phase));
+                    const size_t at = size_t(a - relFrom + i) * 2;
+                    scratch[at] += source[size_t(i) * 2] * window;
+                    scratch[at + 1] += source[size_t(i) * 2 + 1] * window;
+                }
+            }
+        } else {
+            // Varispeed: read the span the clip covers in the source and
+            // resample it linearly (pitch follows speed, as in Premiere
+            // without Maintain Audio Pitch).
+            const int need = int(std::ceil(count * clip.speed)) + 2;
+            source.resize(size_t(need) * 2);
+            const double readFrom = clip.reverse ? sourceStart - need + 1 : sourceStart;
+            readClipAudio(set, sequenceId, *state, clip, readFrom, need, source.data(), depth);
+            for (int i = 0; i < count; ++i) {
+                const double position = clip.reverse ? (need - 1) - i * clip.speed : i * clip.speed;
+                const int a = qBound(0, int(position), need - 1);
+                const int b = qMin(a + 1, need - 1);
+                const float f = float(position - a);
+                scratch[i * 2] = source[a * 2] * (1 - f) + source[b * 2] * f;
+                scratch[i * 2 + 1] = source[a * 2 + 1] * (1 - f) + source[b * 2 + 1] * f;
+            }
+        }
+
+        // Channel mapping: which source channel feeds which side.
+        if (clip.channels != 0)
+            for (int i = 0; i < count; ++i) {
+                const float l = scratch[i * 2], r = scratch[i * 2 + 1];
+                switch (clip.channels) {
+                case 1: scratch[i * 2 + 1] = l; break;
+                case 2: scratch[i * 2] = r; break;
+                case 3: scratch[i * 2] = scratch[i * 2 + 1] = (l + r) * 0.5f; break;
+                case 4: scratch[i * 2] = r; scratch[i * 2 + 1] = l; break;
+                }
+            }
+
+        // Stateful effects (EQ, dynamics, delay) run on the clip's own
+        // audio before its volume and pan, as Premiere's clip effects do.
+        bool hasFx = false;
+        for (const Effect &effect : clip.effects)
+            hasFx |= effect.enabled && effect.type != "volume" && effect.type != "panner" && effect.type != "gain";
+        if (hasFx) {
+            FxEntry &entry = m_audioFx[decoderKey(sequenceId, clip.id)];
+            if (!entry.fx)
+                entry.fx = std::make_unique<AudioFx>();
+            if (entry.nextSample != from)
+                entry.fx->reset();
+            entry.fx->process(clip.effects, clip.sourceAt(from / samplesPerFrame), scratch.data(), count, TimelineState::sampleRate);
+            entry.nextSample = to;
+        }
+
+        // Into the track's bus; the track's own effects, volume and pan
+        // come after every clip on it is in.
+        std::vector<float> &bus = buses[clip.track];
+        if (bus.empty())
+            bus.assign(size_t(frames) * 2, 0.0f);
+        float *target = bus.data() + (from - startSample) * 2;
+        for (int i = 0; i < count; i += 64) {
+            const double frame = (from + i) / samplesPerFrame;
+            const double time = clip.sourceAt(frame);
+            const bool bypass = clip.param("volume", "bypass", time, 0) >= 0.5;
+            double gain = (bypass ? 1.0 : dbToGain(clip.param("volume", "level", time, 0)))
+                          * edgeState(*state, clip, frame, true).opacity;
+            for (const Effect &effect : clip.effects)
+                if (effect.enabled && effect.type == "gain")
+                    gain *= dbToGain(effect.param("gain", time));
+            const double pan = qBound(-1.0, clip.param("panner", "pan", time, 0) / 100.0, 1.0);
+            const float left = float(gain * (pan > 0 ? 1 - pan : 1.0));
+            const float right = float(gain * (pan < 0 ? 1 + pan : 1.0));
+            const int end = qMin(count, i + 64);
+            for (int j = i; j < end; ++j) {
+                target[j * 2] += scratch[j * 2] * left;
+                target[j * 2 + 1] += scratch[j * 2 + 1] * right;
+            }
+        }
+    }
+
+    // The buses: insert effects (they keep ringing after the last clip, so a
+    // track with effects runs even when silent), then automated volume and
+    // pan, then into the mix.
+    const double master = dbToGain(state->masterVolume);
+    // Submix buses fill from tracks' outputs and sends, then mix in last.
+    const int submixCount = int(state->submixes.size());
+    std::vector<std::vector<float>> submixBuses(submixCount, std::vector<float>(size_t(frames) * 2, 0.0f));
+    std::vector<bool> submixFed(submixCount, false);
+    if (trackPeaks && trackPeaks->size() < state->tracks.size() + submixCount)
+        trackPeaks->resize(state->tracks.size() + submixCount);
+    auto runBus = [&](const Track &track, int busId, std::vector<float> &bus, float *destination, int peakIndex,
+                      const QVector<Send> &sends) {
+        bool hasFx = false;
+        for (const Effect &effect : track.effects)
+            hasFx |= effect.enabled;
+        const bool tapped = depth == 0 && AudioTap::instance()->track() == busId;
+        std::vector<float> before;
+        if (tapped)
+            before = bus;
+        std::array<float, 4> reduction{};
+        if (hasFx) {
+            FxEntry &entry = m_audioFx[(qint64(sequenceId) << 32) | 0x7fff0000 | busId];
+            if (!entry.fx)
+                entry.fx = std::make_unique<AudioFx>();
+            if (entry.nextSample != startSample)
+                entry.fx->reset();
+            entry.fx->process(track.effects, startSample / samplesPerFrame, bus.data(), frames, TimelineState::sampleRate);
+            entry.nextSample = endSample;
+            reduction = entry.fx->bandReduction;
+        }
+        if (tapped)
+            AudioTap::instance()->push(busId, before.data(), bus.data(), frames, reduction);
+        // Pre-fader sends take the sound before the track's volume and pan.
+        for (const Send &send : sends)
+            if (send.preFader && send.target >= 0 && send.target < submixCount) {
+                const float g = float(dbToGain(send.level));
+                std::vector<float> &into = submixBuses[send.target];
+                for (int j = 0; j < frames * 2; ++j)
+                    into[j] += bus[size_t(j)] * g;
+                submixFed[send.target] = true;
+            }
+        float peak = 0;
+        for (int i = 0; i < frames; i += 64) {
+            const double frame = (startSample + i) / samplesPerFrame;
+            const double gain = dbToGain(track.volumeAt(frame)) * (destination == out ? master : 1.0);
+            const double pan = qBound(-1.0, track.panAt(frame) / 100.0, 1.0);
+            const float left = float(gain * (pan > 0 ? 1 - pan : 1.0));
+            const float right = float(gain * (pan < 0 ? 1 + pan : 1.0));
+            const int end = qMin(frames, i + 64);
+            for (int j = i; j < end; ++j) {
+                const float l = bus[size_t(j) * 2] * left, r = bus[size_t(j) * 2 + 1] * right;
+                bus[size_t(j) * 2] = l;
+                bus[size_t(j) * 2 + 1] = r;
+                destination[j * 2] += l;
+                destination[j * 2 + 1] += r;
+                peak = qMax(peak, qMax(std::abs(l), std::abs(r)));
+            }
+        }
+        for (const Send &send : sends)
+            if (!send.preFader && send.target >= 0 && send.target < submixCount) {
+                const float g = float(dbToGain(send.level));
+                std::vector<float> &into = submixBuses[send.target];
+                for (int j = 0; j < frames * 2; ++j)
+                    into[j] += bus[size_t(j)] * g;
+                submixFed[send.target] = true;
+            }
+        if (trackPeaks && peakIndex < trackPeaks->size())
+            (*trackPeaks)[peakIndex] = qMax((*trackPeaks)[peakIndex], peak);
+    };
+    for (int t = 0; t < state->tracks.size(); ++t) {
+        const Track &track = state->tracks[t];
+        if (track.video || track.muted || (anySolo && !track.solo))
+            continue;
+        bool hasFx = false;
+        for (const Effect &effect : track.effects)
+            hasFx |= effect.enabled;
+        std::vector<float> &bus = buses[t];
+        if (bus.empty() && !hasFx)
+            continue;
+        if (bus.empty())
+            bus.assign(size_t(frames) * 2, 0.0f);
+        const bool toSubmix = track.output >= 0 && track.output < submixCount;
+        if (toSubmix)
+            submixFed[track.output] = true;
+        runBus(track, t, bus, toSubmix ? submixBuses[track.output].data() : out, t, track.sends);
+    }
+    for (int i = 0; i < submixCount; ++i) {
+        const Track &submix = state->submixes[i];
+        bool hasFx = false;
+        for (const Effect &effect : submix.effects)
+            hasFx |= effect.enabled;
+        if (submix.muted || (!submixFed[i] && !hasFx))
+            continue;
+        runBus(submix, TimelineState::kSubmixBase + i, submixBuses[i], out, int(state->tracks.size()) + i, {});
+    }
+}
