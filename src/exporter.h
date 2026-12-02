@@ -166,6 +166,9 @@ public:
     // (size, scaling, crop, overlays, LUT, limiter), rendered off the
     // interface thread; previewReady brings its file URL.
     Q_INVOKABLE void renderPreview(qint64 frame, const QVariantMap &settings);
+    // Export Frame: sequence frame `frame` as one still in an image
+    // sequence's format (png, jpeg, tiff, targa, bmp, dpx, exr) at `path`.
+    Q_INVOKABLE bool exportFrame(qint64 frame, const QString &path, const QString &presetId);
     Q_INVOKABLE QString extensionFor(const QString &presetId) const;
     Q_INVOKABLE QString defaultPreset() const;
     // The frames to export: the whole sequence, In to Out, or the custom

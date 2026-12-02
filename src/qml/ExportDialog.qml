@@ -44,6 +44,11 @@ PDialog {
     property int previewFrame: 0
     property string previewUrl: ""
     property string presetName: ""
+    // General > Import into project brings the finished file in.
+    Connections {
+        target: exporter
+        function onImportRequested(path) { mediaPool.importFiles([path], Ui.projectBin) }
+    }
 
     readonly property var rates: [
         { label: qsTr("Sequence (%1 fps)").arg(Math.round(timeline.fps * 1000) / 1000), num: 0, den: 1 },

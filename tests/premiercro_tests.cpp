@@ -1384,6 +1384,64 @@ private slots:
         QVERIFY(QRegularExpression("\n00:00:00:00\t6101[0-9A-F]{2}9669").match(QString::fromLatin1(mcc)).hasMatch());
     }
 
+    void exportEveryFormat()
+    {
+        if (m_colors.isEmpty() || QStandardPaths::findExecutable("ffprobe").isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Every format the Format menu offers writes what it says (ffprobe's codec name).
+        const QHash<QString, QString> codecs{
+            {"h264", "h264"}, {"hevc", "hevc"}, {"av1", "av1"}, {"vp9", "vp9"}, {"gif", "gif"}, {"prores", "prores"},
+            {"prores_lt", "prores"}, {"prores_4444", "prores"}, {"dnxhr", "dnxhd"}, {"cineform", "cfhd"}, {"qt_animation", "qtrle"},
+            {"qt_png", "png"}, {"mxf_xdcam", "mpeg2video"}, {"mxf_dnxhr", "dnxhd"}, {"mxf_prores", "prores"}, {"mxf_jpeg2000", "jpeg2000"},
+            {"h264_bluray", "h264"}, {"mpeg2_bluray", "mpeg2video"}, {"mpeg2_dvd", "mpeg2video"}, {"mpeg2", "mpeg2video"},
+            {"mpeg4", "mpeg4"}, {"wmv", "wmv2"}, {"png", "png"}, {"jpeg", "mjpeg"}, {"tiff", "tiff"}, {"targa", "targa"},
+            {"bmp", "bmp"}, {"dpx", "dpx"}, {"exr", "exr"}, {"wav", "pcm_"}, {"aiff", "pcm_"}, {"mp3", "mp3"}, {"aac", "aac"}};
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        state.place(info, -1, -1, 0, 0, 3, false);
+        int tried = 0;
+        for (const Exporter::Preset &preset : Exporter::availablePresets()) {
+            if (preset.hardware)
+                continue;
+            QVERIFY2(codecs.contains(preset.id), qPrintable(preset.id));
+            const QString out = m_media.filePath("every-" + preset.id + "." + preset.extension);
+            QString error;
+            // DNxHR needs a real frame size, SVT-AV1 at least 64 lines.
+            const bool dnx = preset.id == "dnxhr" || preset.id == "mxf_dnxhr";
+            const QVariantMap map{{"width", dnx ? 1280 : 128}, {"height", dnx ? 720 : 96}};
+            QVERIFY2(Exporter::run(single(state), 0, 6, out, preset.id, [](double) { return true; }, &error, false, {}, nullptr,
+                                   Exporter::Settings::fromMap(map)),
+                     qPrintable(preset.id + ": " + error));
+            QString file = out;
+            if (preset.kind == "image") {
+                const QString folder = m_media.filePath("every-" + preset.id);
+                QCOMPARE(QDir(folder).entryList(QDir::Files).size(), 6);
+                file = QDir(folder).filePath(QDir(folder).entryList(QDir::Files).first());
+            }
+            QProcess probe;
+            probe.start("ffprobe", {"-v", "error", "-select_streams", preset.kind == "audio" ? "a:0" : "v:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", file});
+            probe.waitForFinished(30'000);
+            const QStringList names = QString::fromUtf8(probe.readAllStandardOutput()).split('\n', Qt::SkipEmptyParts);
+            QVERIFY2(!names.isEmpty() && names.first().trimmed().startsWith(codecs.value(preset.id)),
+                     qPrintable(preset.id + ": " + names.join(',')));
+            ++tried;
+        }
+        QVERIFY(tried >= 30);
+
+        // Export Frame writes one still in each still format.
+        Exporter exporter;
+        exporter.setScene(single(state));
+        for (const QString &id : QStringList{"bmp", "dpx", "jpeg", "exr", "png", "targa", "tiff"}) {
+            const QString out = m_media.filePath("still-" + id + "." + exporter.extensionFor(id));
+            QVERIFY2(exporter.exportFrame(3, out, id), qPrintable(id));
+            QProcess probe;
+            probe.start("ffprobe", {"-v", "error", "-show_entries", "stream=codec_name,width", "-of", "csv=p=0", out});
+            probe.waitForFinished(30'000);
+            QCOMPARE(QString::fromUtf8(probe.readAllStandardOutput()).trimmed(), codecs.value(id) + "," + QString::number(info.width));
+        }
+        QVERIFY(!exporter.exportFrame(3, m_media.filePath("x.mp4"), "h264"));
+    }
+
     void avidLogExchange()
     {
         // One row per source with its tracks and the part the sequence plays.

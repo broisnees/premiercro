@@ -537,7 +537,7 @@ QStringList videoArguments(const Exporter::Preset &preset, const Exporter::Setti
         // XDCAM HD 422: 50 Mbps constant, 4:2:2 long GOP.
         a += QStringList{"-c:v", "mpeg2video", "-b:v", "50000k", "-minrate", "50000k", "-maxrate", "50000k",
                          "-bufsize", "17825792", "-rc_init_occupancy", "17825792", "-intra_vlc", "1",
-                         "-non_linear_quant", "1", "-qmin", "1", "-dc", "10", "-bf", "2", "-profile:v", "0", "-level:v", "2"};
+                         "-non_linear_quant", "1", "-qmin", "1", "-qmax", "12", "-dc", "10", "-bf", "2", "-profile:v", "0", "-level:v", "2"};
         if (s.keyframeDistance <= 0)
             a += QStringList{"-g", "12"};
     } else if (isMpeg2(id)) {
@@ -2060,4 +2060,30 @@ void Exporter::renderPreview(qint64 frame, const QVariantMap &map)
                 emit self->previewReady(QUrl::fromLocalFile(file).toString());
         }, Qt::QueuedConnection);
     });
+}
+
+bool Exporter::exportFrame(qint64 frame, const QString &path, const QString &presetId)
+{
+    const TimelineState *state = m_scene.find(m_scene.root);
+    const Preset preset = presetById(presetId);
+    if (!state || state->duration() <= 0 || preset.kind != "image")
+        return false;
+    frame = qBound<qint64>(0, frame, state->duration() - 1);
+    // A one-frame image sequence, then its only file moves into place.
+    QTemporaryDir folder;
+    QString error;
+    Settings s;
+    s.quality = "best";
+    s.captions = "keep";
+    s.metadata = "none";
+    if (!folder.isValid()
+        || !run(m_scene, frame, frame + 1, folder.filePath("frame." + preset.extension), presetId, [](double) { return true; }, &error,
+                false, m_options, nullptr, s)) {
+        m_status = error;
+        emit progressChanged();
+        return false;
+    }
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile::remove(path);
+    return QFile::copy(folder.filePath("frame/frame_00001." + preset.extension), path);
 }

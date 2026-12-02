@@ -89,6 +89,8 @@ ApplicationWindow {
             exportDialog.outputPath = paths[0]
         else if (purpose.startsWith("export:"))
             exportDialog.picked(purpose.slice(7), paths)
+        else if (purpose.startsWith("frame:"))
+            exportFrameDialog.picked(paths)
         else if (purpose.startsWith("sequence:"))
             sequenceDialog.picked(purpose.slice(9), paths)
         else if (purpose === "relink")
@@ -380,7 +382,7 @@ ApplicationWindow {
             { id: "file.importFolder", label: qsTr("Import Folder…"), category: qsTr("File"), keys: ["Ctrl+Alt+I"], run: () => win.openFolder("importFolder", qsTr("Import a folder as a bin")) },
             { id: "file.export", label: qsTr("Export Media…"), category: qsTr("File"), keys: ["Ctrl+M"], run: () => exportDialog.open() },
             { id: "file.exportFrame", label: qsTr("Export Frame…"), category: qsTr("File"), keys: ["Ctrl+Shift+E"], enabled: () => timeline.duration > 0,
-              run: () => win.saveFile("frame", qsTr("Export Frame"), timeline.activeName + " " + timeline.timecode(program.position).replace(/:/g, "-") + ".png", qsTr("PNG image"), ["*.png"]) },
+              run: () => exportFrameDialog.openAt(program.position) },
             { id: "file.close", label: qsTr("Close"), category: qsTr("File"), keys: ["Ctrl+W"], run: () => win.closeActive() },
             { id: "file.closeAll", label: qsTr("Close All Projects"), category: qsTr("File"), keys: [],
               run: () => win.guardUnsaved(() => { project.newProject(); session.loadSource(""); win.showHome = true }) },
@@ -1637,6 +1639,7 @@ ApplicationWindow {
     }
 
     ExportDialog { id: exportDialog }
+    ExportFrameDialog { id: exportFrameDialog }
     PreferencesDialog { id: preferencesDialog }
     KeyboardDialog { id: keyboardDialog }
     ResetDialog { id: resetDialog }
