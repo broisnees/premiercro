@@ -450,3 +450,227 @@ void Timeline::closeSequence(int id)
         switchTo(m_open.value(qMin(position, int(m_open.size()) - 1)));
     emit sequencesChanged();
 }
+
+bool Timeline::renameSequence(int id, const QString &name)
+{
+    const int index = entryIndex(id);
+    if (index < 0 || name.trimmed().isEmpty() || m_sequences[index].name == name.trimmed())
+        return false;
+    QVector<SequenceEntry> next = library();
+    next[index].name = name.trimmed().left(80);
+    return editLibrary(tr("Rename Sequence"), next, m_active);
+}
+
+bool Timeline::deleteSequence(int id)
+{
+    const int index = entryIndex(id);
+    if (index < 0 || m_sequences.size() <= 1)
+        return false;
+    for (const SequenceEntry &entry : library())
+        for (const Clip &clip : entry.state.clips)
+            if (clip.kind == "sequence" && clip.sequenceId == id && entry.id != id) {
+                emit message(tr("%1 is nested in %2; remove it there first.").arg(m_sequences[index].name, entry.name));
+                return false;
+            }
+    QVector<SequenceEntry> next = library();
+    next.removeAt(index);
+    m_open.removeAll(id);
+    const int active = id == m_active ? next.first().id : m_active;
+    return editLibrary(tr("Delete Sequence"), next, active);
+}
+
+int Timeline::duplicateSequence(int id)
+{
+    const int index = entryIndex(id);
+    if (index < 0)
+        return 0;
+    QVector<SequenceEntry> next = library();
+    SequenceEntry copy = next[index];
+    copy.id = m_nextSequence++;
+    copy.name = tr("%1 Copy").arg(copy.name);
+    next.append(copy);
+    editLibrary(tr("Duplicate Sequence"), next, m_active);
+    return copy.id;
+}
+
+bool Timeline::setSequenceFormat(int width, int height, int fpsNum, int fpsDen)
+{
+    return edit(tr("Sequence Settings"), [&](TimelineState &state) { state.setFormat(width, height, fpsNum, fpsDen); });
+}
+
+bool Timeline::remapMedia(const QHash<QString, QString> &moves, bool undoable)
+{
+    QVector<SequenceEntry> next = library();
+    bool changed = false;
+    for (SequenceEntry &entry : next)
+        for (Clip &clip : entry.state.clips)
+            if (clip.kind == "media" && moves.contains(clip.path)) {
+                clip.path = moves.value(clip.path);
+                changed = true;
+            }
+    if (!changed)
+        return false;
+    if (undoable)
+        return editLibrary(tr("Link Media"), next, m_active);
+    applyLibrary(next, m_active);
+    return true;
+}
+
+int Timeline::nestSelection()
+{
+    if (m_selection.isEmpty()) {
+        emit message(tr("Select clips to nest."));
+        return 0;
+    }
+    qint64 first = std::numeric_limits<qint64>::max(), last = 0;
+    int videoTrack = -1, audioTrack = -1;
+    for (const Clip &clip : m_state.clips)
+        if (m_selection.contains(clip.id)) {
+            first = qMin(first, clip.start);
+            last = qMax(last, clip.end());
+            int &track = clip.video ? videoTrack : audioTrack;
+            track = track < 0 ? clip.track : qMin(track, clip.track);
+        }
+    SequenceEntry nested;
+    nested.id = m_nextSequence++;
+    nested.name = tr("Nested Sequence %1").arg(nested.id, 2, 10, QChar('0'));
+    nested.state = TimelineState::makeDefault(0, 0);
+    nested.state.tracks = m_state.tracks;
+    for (Track &track : nested.state.tracks)
+        track = Track{track.video};
+    nested.state.setFormat(m_state.width, m_state.height, m_state.fpsNum, m_state.fpsDen);
+    nested.state.nextId = m_state.nextId;
+    nested.state.nextLink = m_state.nextLink;
+    for (const Clip &clip : m_state.clips)
+        if (m_selection.contains(clip.id)) {
+            Clip copy = clip;
+            copy.start -= first;
+            nested.state.clips.append(copy);
+        }
+
+    TimelineState current = m_state;
+    current.remove(QList<int>(m_selection.begin(), m_selection.end()), false);
+    const MediaInfo info = sequenceMedia(nested);
+    const QList<int> ids = current.place(info, -1, -1, first, videoTrack >= 0 ? videoTrack : m_videoTarget,
+                                         audioTrack >= 0 ? audioTrack : m_audioTarget, false, videoTrack >= 0,
+                                         audioTrack >= 0);
+    QVector<SequenceEntry> next = library();
+    next[entryIndex(m_active)].state = current;
+    next.append(nested);
+    editLibrary(tr("Nest"), next, m_active);
+    setSelection(QSet<int>(ids.begin(), ids.end()));
+    return nested.id;
+}
+
+// ---- Properties ---------------------------------------------------------------------
+
+QString Timeline::formatText() const
+{
+    const double rate = m_state.fps();
+    return QString("%1 × %2 · %3 fps")
+        .arg(m_state.width)
+        .arg(m_state.height)
+        .arg(rate, 0, 'f', std::abs(rate - std::round(rate)) < 0.001 ? 0 : 2);
+}
+
+QVariantList Timeline::tracks() const
+{
+    QVariantList list;
+    for (const int track : m_state.displayOrder()) {
+        const Track &t = m_state.tracks[track];
+        list.append(QVariantMap{{"index", track}, {"name", m_state.trackName(track)}, {"label", m_state.trackLabel(track)},
+                                {"video", t.video}, {"hidden", t.hidden}, {"muted", t.muted}, {"solo", t.solo},
+                                {"locked", t.locked}, {"volume", t.volume}, {"pan", t.pan}, {"height", t.height},
+                                {"automation", t.automation}, {"output", t.output}, {"effectCount", int(t.effects.size())},
+                                {"effectNames", [&t] {
+                                     QStringList names;
+                                     for (const Effect &e : t.effects)
+                                         names.append(effects::find(e.type) ? effects::find(e.type)->name : e.type);
+                                     return names;
+                                 }()}});
+    }
+    return list;
+}
+
+QVariantList Timeline::captions() const
+{
+    QVariantList list;
+    for (const Caption &c : m_state.captions)
+        list.append(QVariantMap{{"id", c.id}, {"start", c.start}, {"duration", c.duration}, {"text", c.text},
+                                {"timecode", m_state.timecode(c.start)}, {"endTimecode", m_state.timecode(c.end())}});
+    return list;
+}
+
+void Timeline::setShowCaptions(bool on)
+{
+    if (on != m_state.showCaptions)
+        edit(on ? tr("Show Captions") : tr("Hide Captions"), [&](TimelineState &state) { state.showCaptions = on; });
+}
+
+int Timeline::addCaption(qint64 start, qint64 duration, const QString &text)
+{
+    int id = 0;
+    edit(tr("Add Caption"), [&](TimelineState &state) { id = state.addCaption(start, duration, text); });
+    return id;
+}
+
+bool Timeline::setCaption(int id, qint64 start, qint64 duration, const QString &text)
+{
+    return edit(tr("Edit Caption"), [&](TimelineState &state) { state.setCaption(id, start, duration, text); },
+                QString("caption:%1").arg(id));
+}
+
+bool Timeline::removeCaption(int id)
+{
+    return edit(tr("Delete Caption"), [&](TimelineState &state) { state.removeCaption(id); });
+}
+
+int Timeline::importSrt(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        emit message(tr("Couldn't read %1.").arg(QFileInfo(path).fileName()));
+        return 0;
+    }
+    const QString text = QString::fromUtf8(file.readAll());
+    int count = 0;
+    edit(tr("Import Captions"), [&](TimelineState &state) { count = state.addSrt(text); });
+    emit message(count ? tr("Imported %n caption(s).", "", count) : tr("%1 has no SubRip captions.").arg(QFileInfo(path).fileName()));
+    return count;
+}
+
+bool Timeline::exportSrt(const QString &path) const
+{
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    file.write(m_state.toSrt().toUtf8());
+    return file.commit();
+}
+
+QVariantList Timeline::markers() const
+{
+    QVariantList list;
+    for (const Marker &marker : m_state.markers)
+        list.append(QVariantMap{{"frame", marker.frame}, {"duration", marker.duration}, {"name", marker.name},
+                                {"comment", marker.comment}, {"color", marker.color},
+                                {"timecode", m_state.timecode(marker.frame)}});
+    return list;
+}
+
+QVariantList Timeline::selection() const
+{
+    QVariantList list;
+    for (const Clip &clip : m_state.clips)
+        if (m_selection.contains(clip.id))
+            list.append(clip.id);
+    return list;
+}
+
+void Timeline::setLinkedSelection(bool on)
+{
+    if (m_linkedSelection == on)
+        return;
+    m_linkedSelection = on;
+    emit selectionChanged();
+}
