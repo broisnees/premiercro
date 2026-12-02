@@ -292,3 +292,160 @@ Item {
             }
         }
     }
+
+    Rectangle {
+        visible: controls.keyMarquee.width > 0 || controls.keyMarquee.height > 0
+        x: controls.keyMarquee.x
+        y: controls.keyMarquee.y
+        width: controls.keyMarquee.width
+        height: controls.keyMarquee.height
+        color: Qt.alpha(Style.accent, 0.12)
+        border.color: Style.accent
+        z: 20
+    }
+    Rectangle {
+        visible: controls.keyHint !== ""
+        x: controls.keyHintAt.x
+        y: controls.keyHintAt.y
+        width: keyHintText.implicitWidth + 14
+        height: keyHintText.implicitHeight + 8
+        radius: Math.min(4, theme.radius)
+        color: "#e6111111"
+        border.color: "#444"
+        z: 21
+        Text {
+            id: keyHintText
+            anchors.centerIn: parent
+            text: controls.keyHint
+            color: "white"
+            font.pixelSize: Style.small
+            font.features: { "tnum": 1 }
+        }
+    }
+
+    component SectionHeader: Rectangle {
+        property alias text: label.text
+        width: parent ? parent.width : 0
+        height: 22
+        color: Style.header
+        Text { id: label; x: 8; anchors.verticalCenter: parent.verticalCenter; color: "white"; font.pixelSize: Style.body; font.weight: Font.DemiBold }
+    }
+
+    component BlockHeader: Rectangle {
+        id: blockHeader
+        property string title
+        property bool fxEnabled: true
+        property bool canToggle: true
+        property bool removable: false
+        property string blockKey
+        property int clipId: controls.videoId
+        signal toggled()
+        signal reset()
+        signal removed()
+        width: parent ? parent.width : 0
+        height: 22
+        color: Style.raised
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
+        Row {
+            anchors.verticalCenter: parent.verticalCenter
+            x: 2
+            spacing: 0
+            IconButton {
+                width: 20
+                icon: controls.collapsed[blockHeader.clipId + ":" + blockHeader.blockKey] ? "chevronRight" : "chevronDown"
+                iconSize: 10
+                onClicked: {
+                    const next = Object.assign({}, controls.collapsed)
+                    const key = blockHeader.clipId + ":" + blockHeader.blockKey
+                    next[key] = !next[key]
+                    controls.collapsed = next
+                }
+            }
+            IconButton {
+                width: 24
+                icon: "fx"
+                iconSize: 13
+                enabled: blockHeader.canToggle
+                checked: blockHeader.fxEnabled
+                tint: Style.textFaint
+                tip: qsTr("Toggle the effect on or off")
+                onClicked: blockHeader.toggled()
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: blockHeader.title
+                color: blockHeader.fxEnabled ? "white" : Style.textFaint
+                font.pixelSize: Style.body
+                font.weight: Font.DemiBold
+            }
+        }
+        Row {
+            x: controls.leftWidth - width - 4
+            anchors.verticalCenter: parent.verticalCenter
+            IconButton { visible: blockHeader.canToggle; icon: "star"; iconSize: 11; tip: qsTr("Save Preset…"); onClicked: Ui.run("internal.savePreset:" + blockHeader.clipId + ":" + blockHeader.blockKey) }
+            IconButton { visible: blockHeader.canToggle; icon: "undo"; iconSize: 12; tip: qsTr("Reset Effect"); onClicked: blockHeader.reset() }
+            IconButton { visible: blockHeader.removable; icon: "trash"; iconSize: 12; tip: qsTr("Remove Effect"); onClicked: blockHeader.removed() }
+        }
+    }
+
+    component EffectBlock: Column {
+        id: block
+        property int clipId
+        property var fx: ({ params: [], strings: [], index: 0, type: "" })
+        readonly property var rows: fx && fx.params ? controls.rowsFor(fx) : []
+        readonly property bool open: !controls.collapsed[clipId + ":" + fx.index]
+        readonly property var clipData: clipId === controls.videoId ? controls.videoClip : controls.audioClip
+        width: parent ? parent.width : 0
+
+        BlockHeader {
+            title: block.fx.name || ""
+            fxEnabled: block.fx.enabled === true
+            removable: !block.fx.intrinsic
+            blockKey: String(block.fx.index)
+            clipId: block.clipId
+            onToggled: timeline.setEffectEnabled(block.clipId, block.fx.index, !block.fx.enabled)
+            onReset: timeline.resetEffect(block.clipId, block.fx.index)
+            onRemoved: timeline.removeEffect(block.clipId, block.fx.index)
+        }
+        Column {
+            visible: block.open
+            width: parent.width
+            topPadding: 2
+            bottomPadding: 4
+
+            // Text, colors and choices (titles, tints, keys).
+            Repeater {
+                id: stringRows
+                // Curves and looks have their own editors in Lumetri Color.
+                readonly property var shown: block.fx.strings ? block.fx.strings.filter(s => s.kind !== "curve" && s.kind !== "look") : []
+                model: shown.length
+                RowLayout {
+                    required property int index
+                    readonly property var entry: stringRows.shown[index] || ({})
+                    width: controls.leftWidth
+                    height: entry.kind === "text" ? 66 : 28
+                    spacing: 6
+                    Item { Layout.preferredWidth: 44 }
+                    Text { Layout.preferredWidth: 110; Layout.alignment: Qt.AlignTop; Layout.topMargin: 6; text: entry.label || ""; color: Style.text; font.pixelSize: Style.body }
+                    Loader {
+                        Layout.fillWidth: true
+                        Layout.rightMargin: 10
+                        sourceComponent: entry.kind === "text" ? textEditor : entry.kind === "color" ? colorEditor : entry.kind === "font" ? fontEditor : choiceEditor
+                        onLoaded: { item.entry = Qt.binding(() => parent.entry); item.clipId = block.clipId; item.effectIndex = Qt.binding(() => block.fx.index) }
+                    }
+                }
+            }
+
+            Repeater {
+                model: block.rows.length
+                PropertyRow {
+                    required property int index
+                    row: block.rows[index]
+                    clipId: block.clipId
+                    effectIndex: block.fx.index
+                    effectType: block.fx.type
+                    locked: block.clipData.locked === true
+                }
+            }
+        }
+    }
