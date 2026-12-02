@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1211 working, 96 partial, 26 not built, 90 not planned, out of 1423.
+**Count.** 1214 working, 96 partial, 23 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -302,7 +302,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Render Effects In to Out (Enter)
 - [x] Render In to Out
 - [x] Render Selection
-- [ ] Render Audio
+- [x] Render Audio
 - [x] Delete Render Files
 - [x] Delete Render Files In to Out
 - [x] Match Frame (F)
@@ -2112,11 +2112,11 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Snap
 - [x] Show Audio Time Units
 - [x] Loop
-- [ ] Audio Playback
+- [x] Audio Playback
 - [x] Effect Enabled
 - [x] Remove Effects
 - [x] Save Preset
-- [ ] Undock
+- [x] Undock
 - [x] Close
 
 **Effect presets**

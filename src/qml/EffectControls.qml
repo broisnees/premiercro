@@ -16,7 +16,7 @@ Item {
     // Play Audio: the selected clip's audio alone, from the playhead when
     // it's over the clip, else from its start; again stops it.
     function playAudio() {
-        if (!audioId)
+        if (!audioId || prefs.ecAudioPlayback === false)
             return false
         if (program.playing && program.auditioning() === audioId) {
             program.pause()
@@ -695,6 +695,7 @@ Item {
                 // Play only this clip's audio, and loop it (Ctrl+L here).
                 IconButton {
                     objectName: "ecPlayAudio"
+                    visible: prefs.ecAudioPlayback !== false
                     icon: "speaker"
                     iconSize: 12
                     enabled: controls.audioId > 0
@@ -703,6 +704,7 @@ Item {
                     onClicked: controls.playAudio()
                 }
                 IconButton {
+                    visible: prefs.ecAudioPlayback !== false
                     icon: "loop"
                     iconSize: 12
                     checked: prefs.ecLoopAudio === true

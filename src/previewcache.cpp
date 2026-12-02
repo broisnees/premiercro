@@ -442,6 +442,62 @@ void PreviewCache::render(qint64 from, qint64 to, int minCost)
     m_thread->start();
 }
 
+int PreviewCache::audioPreviewCount() const
+{
+    return AudioPreviews::instance()->validCount();
+}
+
+void PreviewCache::renderAudio(qint64 from, qint64 to)
+{
+    if (m_busy)
+        return;
+    const TimelineState *state = m_scene.find(m_scene.root);
+    if (!state)
+        return;
+    from = std::max<qint64>(0, from);
+    to = std::min(to < 0 ? state->duration() : to, state->duration());
+    if (to <= from) {
+        emit message(tr("Nothing here needs rendering."));
+        return;
+    }
+    const SequenceSet scene = m_scene;
+    const QString audioFolder = audioDirectory();
+    QDir().mkpath(audioFolder);
+    m_cancel = false;
+    m_busy = true;
+    m_progress = 0;
+    emit busyChanged();
+    emit progressChanged();
+    if (m_thread) {
+        m_thread->wait();
+        delete m_thread;
+    }
+    QPointer<PreviewCache> self(this);
+    m_thread = QThread::create([self, this, scene, from, to, audioFolder] {
+        const bool ok = AudioPreviews::instance()->render(scene, from, to, audioFolder, [self, this](double value) {
+            QMetaObject::invokeMethod(self, [self, value] {
+                if (self && std::abs(value - self->m_progress) > 0.005) {
+                    self->m_progress = value;
+                    emit self->progressChanged();
+                }
+            }, Qt::QueuedConnection);
+            return !m_cancel.load();
+        });
+        QMetaObject::invokeMethod(self, [self, ok] {
+            if (!self)
+                return;
+            self->m_busy = false;
+            emit self->busyChanged();
+            emit self->changed();
+            if (ok)
+                emit self->message(tr("Rendered the audio."));
+            else if (!self->m_cancel)
+                emit self->message(tr("Couldn't render the audio."));
+        }, Qt::QueuedConnection);
+    });
+    m_thread->start();
+}
+
 void PreviewCache::deleteRange(qint64 from, qint64 to)
 {
     AudioPreviews::instance()->remove(from, to);

@@ -763,6 +763,9 @@ ApplicationWindow {
             { id: "sequence.renderInOut", label: qsTr("Render In to Out"), category: qsTr("Sequence"), keys: [],
               enabled: () => !previews.busy && timeline.duration > 0,
               run: () => { const r = timelinePanel.renderRange(); timelinePanel.render(r[0], r[1], 1) } },
+            { id: "sequence.renderAudio", label: qsTr("Render Audio"), category: qsTr("Sequence"), keys: [],
+              enabled: () => !previews.busy && timeline.duration > 0,
+              run: () => { const r = timelinePanel.renderRange(); previews.renderAudio(r[0], r[1]) } },
             { id: "sequence.cancelRender", label: qsTr("Stop Rendering"), category: qsTr("Sequence"), keys: [], enabled: () => previews.busy, run: () => previews.cancel() },
             { id: "sequence.deleteRenderInOut", label: qsTr("Delete Render Files In to Out"), category: qsTr("Sequence"), keys: [],
               run: () => { const r = timelinePanel.renderRange(); previews.deleteRange(r[0], r[1]) } },
@@ -949,9 +952,16 @@ ApplicationWindow {
               run: () => effectControlsPanel.toggleSelectedEffect() },
             { id: "effectControls.removeEffects", label: qsTr("Remove Effects"), category: qsTr("Effect Controls"), keys: [], enabled: () => timeline.selection.length > 0,
               run: () => timeline.removeAllEffects(timeline.selection) },
-            { id: "effectControls.pinToClip", label: qsTr("Pin to Clip"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.pinned = !effectControlsPanel.pinned },
-            { id: "effectControls.snap", label: qsTr("Snap"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.snapKeys = !effectControlsPanel.snapKeys },
-            { id: "effectControls.audioUnits", label: qsTr("Show Audio Time Units"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.audioUnits = !effectControlsPanel.audioUnits },
+            { id: "effectControls.pinToClip", label: qsTr("Pin to Clip"), category: qsTr("Effect Controls"), keys: [], checked: () => effectControlsPanel.pinned,
+              run: () => effectControlsPanel.pinned = !effectControlsPanel.pinned },
+            { id: "effectControls.snap", label: qsTr("Snap"), category: qsTr("Effect Controls"), keys: [], checked: () => effectControlsPanel.snapKeys,
+              run: () => effectControlsPanel.snapKeys = !effectControlsPanel.snapKeys },
+            { id: "effectControls.audioUnits", label: qsTr("Show Audio Time Units"), category: qsTr("Effect Controls"), keys: [], checked: () => effectControlsPanel.audioUnits,
+              run: () => effectControlsPanel.audioUnits = !effectControlsPanel.audioUnits },
+            // Audio Playback: the panel's play button plays the clip's audio;
+            // off, it's hidden and Ctrl+L does nothing here.
+            { id: "effectControls.audioPlayback", label: qsTr("Audio Playback"), category: qsTr("Effect Controls"), keys: [], checked: () => prefs.ecAudioPlayback !== false,
+              run: () => prefs.set("ecAudioPlayback", prefs.ecAudioPlayback === false) },
             { id: "effectControls.savePreset", label: qsTr("Save Preset…"), category: qsTr("Effect Controls"), keys: [], enabled: () => effectControlsPanel.selectedFx !== null,
               run: () => savePresetDialog.openDialog(effectControlsPanel.selectedEffect.clipId, [effectControlsPanel.selectedFx.index]) },
             { id: "effectControls.timelineView", label: qsTr("Show/Hide Timeline View"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.timelineView = !effectControlsPanel.timelineView },
@@ -1067,7 +1077,7 @@ ApplicationWindow {
             // Effect Controls: play only the selected clip's audio, looped
             // when Loop During Audio-Only Playback is on (Ctrl+L in the panel).
             { id: "effectControls.playAudio", label: qsTr("Play Only the Audio for This Clip"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.playAudio() },
-            { id: "effectControls.loopAudio", label: qsTr("Loop During Audio-Only Playback"), category: qsTr("Effect Controls"), keys: [], run: () => prefs.set("ecLoopAudio", !prefs.ecLoopAudio) },
+            { id: "effectControls.loopAudio", label: qsTr("Loop During Audio-Only Playback"), category: qsTr("Effect Controls"), keys: [], checked: () => prefs.ecLoopAudio === true, run: () => prefs.set("ecLoopAudio", !prefs.ecLoopAudio) },
             { id: "mixer.loop", label: qsTr("Loop"), category: qsTr("Audio Track Mixer"), keys: [], run: () => program.loop = !program.loop },
             { id: "mixer.meterInputs", label: qsTr("Meter Input(s) Only"), category: qsTr("Audio Track Mixer"), keys: [],
               run: () => prefs.set("audioMeterInputs", !prefs.audioMeterInputs) },
@@ -1686,6 +1696,7 @@ ApplicationWindow {
             Cmd { command: "sequence.renderEffectsInOut" }
             Cmd { command: "sequence.renderInOut" }
             Cmd { command: "sequence.renderSelection" }
+            Cmd { command: "sequence.renderAudio" }
             Cmd { command: "sequence.cancelRender" }
             Cmd { command: "sequence.deleteRenderInOut" }
             Cmd { command: "sequence.deleteRenderFiles" }

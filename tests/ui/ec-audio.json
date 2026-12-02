@@ -13,5 +13,10 @@
  { "eval": "prefs.set('ecLoopAudio', false); const c = Ui.transitionClipboard.c; program.seek(c.start + c.length - 3); effectControlsPanel.playAudio()" },
  { "wait": 600 },
  { "check": "!program.playing && program.position === Ui.transitionClipboard.c.start + Ui.transitionClipboard.c.length - 1", "note": "without loop it stops at the clip's end" },
+ { "check": "Ui.commandChecked('effectControls.audioPlayback') === true && Ui.commandChecked('effectControls.loopAudio') === false", "note": "the panel menu shows Audio Playback and Loop as toggles" },
+ { "run": "effectControls.audioPlayback" },
+ { "check": "prefs.ecAudioPlayback === false && effectControlsPanel.playAudio() === false && !program.playing", "note": "Audio Playback off: the panel doesn't play the clip's audio" },
+ { "run": "effectControls.audioPlayback" },
+ { "check": "prefs.ecAudioPlayback === true", "note": "and back on" },
  { "quit": 0 }
 ]

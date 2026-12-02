@@ -36,6 +36,10 @@ public:
     // parts not already covered and not plain media get rendered. minCost 2
     // renders red stretches only (Render Effects In to Out).
     Q_INVOKABLE void render(qint64 from, qint64 to, int minCost = 1);
+    // Sequence > Render Audio: the mix of [from, to) alone, to an audio
+    // preview the program monitor plays instead of mixing live.
+    Q_INVOKABLE void renderAudio(qint64 from, qint64 to);
+    Q_INVOKABLE int audioPreviewCount() const;
     Q_INVOKABLE void cancel() { m_cancel = true; }
     Q_INVOKABLE void deleteAll();
     Q_INVOKABLE void deleteRange(qint64 from, qint64 to);

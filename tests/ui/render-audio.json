@@ -1,0 +1,10 @@
+[
+ { "eval": "previews.deleteAll(); timeline.setInPoint(0); timeline.setOutPoint(45)" },
+ { "check": "previews.audioPreviewCount() === 0", "note": "no audio previews to start with" },
+ { "run": "sequence.renderAudio" },
+ { "wait": 4000 },
+ { "check": "!previews.busy && previews.audioPreviewCount() === 1", "note": "Render Audio mixes In to Out to an audio preview" },
+ { "eval": "const id = timeline.clipAt(timeline.audioTarget, 10); timeline.setParam(id, 0, 'level', -6, 0)" },
+ { "wait": 300 },
+ { "check": "previews.audioPreviewCount() === 0", "note": "an audio edit inside the stretch puts it out of date" }
+]

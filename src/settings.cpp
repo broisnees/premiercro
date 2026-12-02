@@ -163,6 +163,7 @@ QVariantMap Settings::defaults()
         {"timelineStereoMedia", "file"},
         {"markersRipple", false},
         {"ecLoopAudio", false},
+        {"ecAudioPlayback", true},
         {"captionsMaxChars", 42},
         {"captionsMinSeconds", 0},
         {"captionsGapFrames", 0},
