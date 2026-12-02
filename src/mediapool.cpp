@@ -245,3 +245,246 @@ void MediaPool::importFiles(const QVariantList &pathsOrUrls, int bin)
     if (!paths.isEmpty())
         emit pendingChanged();
 }
+
+bool MediaPool::addNow(const QString &path, int bin)
+{
+    const MediaInfo info = MediaInfo::probe(path);
+    if (!info.valid) {
+        emit message(info.error);
+        return false;
+    }
+    add(info);
+    if (bin)
+        moveToBin({info.path}, bin);
+    emit edited();
+    emit imported({info.path});
+    return true;
+}
+
+void MediaPool::remove(const QString &path)
+{
+    const int row = rowOf(path);
+    if (row < 0)
+        return;
+    beginRemoveRows({}, row, row);
+    m_items.removeAt(row);
+    endRemoveRows();
+    m_binOf.remove(path);
+    m_labelOf.remove(path);
+    emit countChanged();
+    emit edited();
+    bump();
+}
+
+QVariantMap MediaPool::get(const QString &path) const
+{
+    const int row = rowOf(path);
+    if (row < 0)
+        return {};
+    QVariantMap map;
+    const auto roles = roleNames();
+    for (auto it = roles.begin(); it != roles.end(); ++it)
+        map.insert(QString::fromUtf8(it.value()), data(index(row), it.key()));
+    return map;
+}
+
+QStringList MediaPool::offlinePaths() const
+{
+    QStringList list;
+    for (const Item &item : m_items)
+        if (!item.info.valid || m_forcedOffline.contains(item.info.path))
+            list.append(item.info.path);
+    return list;
+}
+
+bool MediaPool::relink(const QString &from, const QString &to)
+{
+    const int row = rowOf(from);
+    if (row < 0)
+        return false;
+    const MediaInfo info = MediaInfo::probe(to);
+    if (!info.valid)
+        return false;
+    m_items[row].info = info;
+    if (m_forcedOffline.remove(from) || m_forcedOffline.remove(info.path))
+        publishOffline();
+    if (from != info.path) {
+        if (m_binOf.contains(from))
+            m_binOf.insert(info.path, m_binOf.take(from));
+        if (m_labelOf.contains(from))
+            m_labelOf.insert(info.path, m_labelOf.take(from));
+    }
+    emit dataChanged(index(row), index(row));
+    emit edited();
+    bump();
+    return true;
+}
+
+void MediaPool::setMarks(const QString &path, qint64 inUs, qint64 outUs)
+{
+    const int row = rowOf(path);
+    if (row < 0)
+        return;
+    Item &item = m_items[row];
+    if (inUs >= 0 && outUs >= 0 && outUs <= inUs)
+        outUs = -1;
+    if (item.inUs == inUs && item.outUs == outUs)
+        return;
+    item.inUs = inUs;
+    item.outUs = outUs;
+    emit dataChanged(index(row), index(row), {InUsRole, OutUsRole});
+    emit edited();
+    bump();
+}
+
+void MediaPool::bump()
+{
+    ++m_revision;
+    emit revisionChanged();
+}
+
+QVariantList MediaPool::items() const
+{
+    QVariantList list;
+    for (const Item &item : m_items)
+        list.append(get(item.info.path));
+    return list;
+}
+
+QVariantList MediaPool::bins() const
+{
+    QVariantList list;
+    for (const Bin &bin : m_bins)
+        list.append(QVariantMap{{"id", bin.id}, {"name", bin.name}, {"parent", bin.parent}});
+    return list;
+}
+
+QString MediaPool::binName(int id) const
+{
+    for (const Bin &bin : m_bins)
+        if (bin.id == id)
+            return bin.name;
+    return {};
+}
+
+int MediaPool::binParent(int id) const
+{
+    for (const Bin &bin : m_bins)
+        if (bin.id == id)
+            return bin.parent;
+    return 0;
+}
+
+bool MediaPool::isInside(int bin, int ancestor) const
+{
+    // Walks up; the guard stops a corrupt file with a cycle from hanging.
+    for (int guard = 0; bin != 0 && guard < 1000; ++guard) {
+        if (bin == ancestor)
+            return true;
+        bin = binParent(bin);
+    }
+    return ancestor == 0;
+}
+
+int MediaPool::newBin(const QString &name, int parent)
+{
+    int id = 1;
+    for (const Bin &bin : m_bins)
+        id = qMax(id, bin.id + 1);
+    if (parent && binName(parent).isNull())
+        parent = 0;
+    // Premiere numbers new bins: Bin, Bin 01, Bin 02...
+    QString unique = name.trimmed().isEmpty() ? tr("Bin") : name.trimmed();
+    QSet<QString> taken;
+    for (const Bin &bin : m_bins)
+        if (bin.parent == parent)
+            taken.insert(bin.name);
+    for (int n = 1; taken.contains(unique); ++n)
+        unique = QString("%1 %2").arg(name.trimmed().isEmpty() ? tr("Bin") : name.trimmed()).arg(n, 2, 10, QChar('0'));
+    m_bins.append(Bin{id, unique, parent});
+    emit organizationChanged();
+    emit edited();
+    bump();
+    return id;
+}
+
+bool MediaPool::renameBin(int id, const QString &name)
+{
+    for (Bin &bin : m_bins)
+        if (bin.id == id && !name.trimmed().isEmpty() && bin.name != name.trimmed()) {
+            bin.name = name.trimmed();
+            emit organizationChanged();
+            emit edited();
+            bump();
+            return true;
+        }
+    return false;
+}
+
+bool MediaPool::deleteBin(int id)
+{
+    const int index = [&] {
+        for (int i = 0; i < m_bins.size(); ++i)
+            if (m_bins[i].id == id)
+                return i;
+        return -1;
+    }();
+    if (index < 0)
+        return false;
+    const int parent = m_bins[index].parent;
+    for (Bin &bin : m_bins)
+        if (bin.parent == id)
+            bin.parent = parent;
+    for (auto it = m_binOf.begin(); it != m_binOf.end(); ++it)
+        if (it.value() == id)
+            it.value() = parent;
+    m_bins.removeAt(index);
+    emit organizationChanged();
+    emit edited();
+    bump();
+    return true;
+}
+
+bool MediaPool::moveToBin(const QStringList &keys, int bin)
+{
+    if (bin && binName(bin).isNull())
+        return false;
+    bool changed = false;
+    for (const QString &key : keys) {
+        if (key.startsWith("bin:")) {
+            changed |= moveBin(key.mid(4).toInt(), bin);
+            continue;
+        }
+        if (m_binOf.value(key, 0) == bin)
+            continue;
+        if (bin)
+            m_binOf.insert(key, bin);
+        else
+            m_binOf.remove(key);
+        if (const int row = rowOf(key); row >= 0)
+            emit dataChanged(index(row), index(row), {BinRole});
+        changed = true;
+    }
+    if (changed) {
+        emit organizationChanged();
+        emit edited();
+        bump();
+    }
+    return changed;
+}
+
+bool MediaPool::moveBin(int id, int parent)
+{
+    // A bin can't go inside itself or its own children.
+    if (id == parent || (parent && isInside(parent, id)))
+        return false;
+    for (Bin &bin : m_bins)
+        if (bin.id == id && bin.parent != parent) {
+            bin.parent = parent;
+            emit organizationChanged();
+            emit edited();
+            bump();
+            return true;
+        }
+    return false;
+}
