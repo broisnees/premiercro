@@ -2148,7 +2148,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [~] 24.x Essential Graphics: Browse tab (My Templates, Adobe Stock, local MOGRT folders, search, install) and Edit tab
 - [~] Layer list (text, shape, clip layers, groups), new layer button, show/hide, reorder, responsive design
-- [ ] Responsive Design - Position (pin to video frame or another layer, edges)
+- [x] Responsive Design - Position (pin to video frame or another layer, edges)
 - [x] Align and Transform: align buttons (left/center/right/top/middle/bottom, distribute), Position, Anchor Point, Scale (lock), Rotation, Opacity
 
 **Styles**
