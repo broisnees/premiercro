@@ -9,7 +9,8 @@ MenuItem {
     property string command
     property string shortcut: command ? keymapText : ""
     readonly property string keymapText: { keymap.bindings; return command ? keymap.shortcutText(command) : "" }
-    text: command ? Ui.commandLabel(command) : ""
+    // A submenu row follows its menu's title, which may arrive after the row exists.
+    text: command ? Ui.commandLabel(command) : subMenu ? subMenu.title : ""
     enabled: command ? Ui.commandEnabled(command) : true
     onTriggered: if (command) Ui.run(command)
     implicitHeight: 24

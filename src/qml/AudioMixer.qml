@@ -561,10 +561,13 @@ Item {
                         onObjectRemoved: (index, object) => slotMenu.removeMenu(object)
                         delegate: PMenu {
                             id: categoryMenu
-                            required property string modelData
-                            title: modelData
+                            // Instantiator hands delegates the model through
+                            // context properties; a required property stays
+                            // empty, and so did every submenu title.
+                            readonly property string category: modelData
+                            title: category
                             Repeater {
-                                model: mixer.catalog.filter(e => e.category === categoryMenu.modelData)
+                                model: mixer.catalog.filter(e => e.category === categoryMenu.category)
                                 PMenuItem {
                                     required property var modelData
                                     text: modelData.name
