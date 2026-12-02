@@ -370,3 +370,156 @@ Item {
             }
         }
     }
+
+    // ---- Pieces ------------------------------------------------------------------
+
+    // A collapsible Lumetri section with its own reset.
+    component Section: Column {
+        id: section
+        property string key
+        property string title
+        property var resetKeys: []
+        default property alias content: inner.data
+        width: parent ? parent.width : 0
+        Rectangle {
+            width: parent.width
+            height: 28
+            color: sectionMouse.containsMouse ? Style.hover : Style.panelAlt
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
+            Icon {
+                x: 8
+                anchors.verticalCenter: parent.verticalCenter
+                name: panel.collapsed[section.key] ? "chevronRight" : "chevronDown"
+                size: 9
+                color: Style.textDim
+            }
+            Text {
+                x: 24
+                anchors.verticalCenter: parent.verticalCenter
+                text: section.title
+                color: Style.text
+                font.pixelSize: Style.body
+                font.weight: Font.DemiBold
+            }
+            MouseArea {
+                id: sectionMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                onClicked: {
+                    const next = Object.assign({}, panel.collapsed)
+                    next[section.key] = !next[section.key]
+                    panel.collapsed = next
+                }
+            }
+            IconButton {
+                anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                icon: "undo"
+                iconSize: 11
+                tip: qsTr("Reset %1").arg(section.title)
+                enabled: panel.effect !== null
+                onClicked: panel.resetKeys(section.resetKeys)
+            }
+        }
+        Column {
+            id: inner
+            visible: !panel.collapsed[section.key]
+            width: parent.width
+            spacing: 2
+            topPadding: 6
+            bottomPadding: 10
+        }
+    }
+
+    component Sub: Text {
+        x: 12
+        topPadding: 6
+        bottomPadding: 2
+        color: Style.textDim
+        font.pixelSize: Style.small
+        font.weight: Font.DemiBold
+    }
+
+    // Label, slider, value. Double-click the label or track to reset.
+    component LumSlider: Item {
+        id: row
+        property string key
+        property string label
+        property real from: -100
+        property real to: 100
+        property real fallback: 0
+        property int decimals: 1
+        property var colors: []
+        readonly property real current: panel.value(key, fallback)
+        width: parent ? parent.width : 0
+        height: 24
+        Text {
+            id: rowLabel
+            x: 12
+            width: 96
+            anchors.verticalCenter: parent.verticalCenter
+            text: row.label
+            color: Math.abs(row.current - row.fallback) > 1e-6 ? Style.text : Style.textDim
+            font.pixelSize: Style.body
+            elide: Text.ElideRight
+            MouseArea { anchors.fill: parent; onDoubleClicked: panel.set(row.key, row.fallback) }
+        }
+        Slider {
+            id: track
+            anchors { left: rowLabel.right; leftMargin: 6; right: number.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+            from: row.from
+            to: row.to
+            value: row.current
+            focusPolicy: Qt.NoFocus
+            onMoved: panel.set(row.key, Math.round(value * Math.pow(10, row.decimals)) / Math.pow(10, row.decimals))
+            background: Rectangle {
+                x: track.leftPadding
+                y: track.topPadding + track.availableHeight / 2 - height / 2
+                width: track.availableWidth
+                height: row.colors.length > 0 ? 4 : 2
+                radius: 2
+                color: "#3a3a3a"
+                gradient: row.colors.length > 0 ? trackGradient : null
+                Gradient {
+                    id: trackGradient
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: row.colors[0] || "#3a3a3a" }
+                    GradientStop { position: 0.5; color: row.colors.length > 2 ? row.colors[1] : (row.colors[0] || "#3a3a3a") }
+                    GradientStop { position: 1; color: row.colors[row.colors.length - 1] || "#3a3a3a" }
+                }
+                // The default value, as a tick.
+                Rectangle {
+                    x: (row.fallback - row.from) / (row.to - row.from) * parent.width - 0.5
+                    y: -3
+                    width: 1
+                    height: parent.height + 6
+                    color: Style.textFaint
+                }
+            }
+            handle: Rectangle {
+                x: track.leftPadding + track.visualPosition * (track.availableWidth - width)
+                y: track.topPadding + track.availableHeight / 2 - height / 2
+                width: 10
+                height: 10
+                radius: 5
+                color: track.pressed ? "white" : "#d8d8d8"
+                border.color: "#202020"
+            }
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.NoButton
+                onDoubleClicked: panel.set(row.key, row.fallback)
+            }
+            TapHandler { onDoubleTapped: panel.set(row.key, row.fallback) }
+        }
+        HotNumber {
+            id: number
+            anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+            width: 44
+            value: row.current
+            from: row.from
+            to: row.to
+            decimals: row.decimals
+            step: (row.to - row.from) / 400
+            onEdited: (v) => panel.set(row.key, v)
+        }
+    }
