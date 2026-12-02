@@ -1,0 +1,63 @@
+[
+ {
+  "eval": "Ui.projectSelection = mediaPool.paths().slice(0, 2)"
+ },
+ {
+  "run": "clip.createMulticam"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "multicamDialog.visible",
+  "note": "the dialog opens for two picked clips"
+ },
+ {
+  "eval": "multicamDialog.byAudio = false"
+ },
+ {
+  "key": "Escape"
+ },
+ {
+  "eval": "timeline.createMulticam(mediaPool.paths().slice(0, 2), 'Two cams', false)"
+ },
+ {
+  "eval": "(function(){ const s = timeline.sequences.find(s => s.multicam); timeline.placeMedia(s.path, 0, timeline.trackAtRow(1), false); return s.id })()"
+ },
+ {
+  "eval": "program.seek(30)"
+ },
+ {
+  "key": "Shift+0"
+ },
+ {
+  "wait": 500
+ },
+ {
+  "check": "Ui.multicamView && programPanel.visible",
+  "note": "Shift+0 shows the multicam view"
+ },
+ {
+  "key": "2"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.clip(timeline.multicamClipAt(30)).angle === 1",
+  "note": "2 cuts to camera 2 at the playhead"
+ },
+ {
+  "wait": 500
+ },
+ {
+  "shot": "/tmp/claude-1000/-home-nees--t3-projects-premiercro/ca72ab31-7850-4bb7-8142-6400af9b29a8/scratchpad/multicam.png"
+ },
+ {
+  "key": "Shift+0"
+ },
+ {
+  "check": "!Ui.multicamView",
+  "note": "and again hides it"
+ }
+]
