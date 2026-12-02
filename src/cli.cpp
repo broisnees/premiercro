@@ -98,7 +98,10 @@ int usage(const Output &out)
                   "       premiercro frame PROJECT.pcro FRAME OUT.png [--json]\n"
                   "       premiercro presets [--json]\n"
                   "       premiercro export PROJECT.pcro OUT [--preset ID] [--in-out] [--size WxH] [--fps RATE]\n"
-                  "                [--quality draft|good|high|best] [--bitrate MBPS] [--audio-bitrate KBPS] [--cpu] [--json]\n"
+                  "                [--quality draft|good|high|best] [--bitrate MBPS] [--max-bitrate MBPS]\n"
+                  "                [--bitrate-mode quality|cbr|vbr1|vbr2] [--profile P] [--level L] [--keyframes N]\n"
+                  "                [--range IN-OUT] [--settings FILE.json] [--set KEY=VALUE]... [--cpu] [--json]\n"
+                  "                (--set takes any Export Settings key, e.g. colorSpace=rec2100pq, captions=sidecar)\n"
                   "       premiercro edl PROJECT.pcro OUT.edl [--json]\n"
                   "       premiercro xml PROJECT.pcro OUT.xml [--json]\n"
                   "       premiercro markers PROJECT.pcro OUT.csv|OUT.html [--json]\n"
@@ -269,10 +272,50 @@ int run(int argc, char *argv[])
             args.removeAt(at);
             return true;
         };
-        QString size, fps, quality, bitrate, audioBitrate;
+        QString size, fps, quality, bitrate, audioBitrate, maxBitrate, mode, profile, level, keyframes, rangeText, settingsFile;
         if (!takeValue("--size", &size) || !takeValue("--fps", &fps) || !takeValue("--quality", &quality)
-            || !takeValue("--bitrate", &bitrate) || !takeValue("--audio-bitrate", &audioBitrate))
+            || !takeValue("--bitrate", &bitrate) || !takeValue("--audio-bitrate", &audioBitrate)
+            || !takeValue("--max-bitrate", &maxBitrate) || !takeValue("--bitrate-mode", &mode) || !takeValue("--profile", &profile)
+            || !takeValue("--level", &level) || !takeValue("--keyframes", &keyframes) || !takeValue("--range", &rangeText)
+            || !takeValue("--settings", &settingsFile))
             return out.fail("an export option is missing its value");
+        // Every Export Settings key, from a saved preset or settings file
+        // first, then --set on top.
+        if (!settingsFile.isEmpty()) {
+            QFile file(settingsFile);
+            if (!file.open(QIODevice::ReadOnly))
+                return out.fail("couldn't read " + settingsFile);
+            const QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
+            // A saved preset wraps its settings and names its format.
+            const QJsonObject settings = json.contains("settings") ? json.value("settings").toObject() : json;
+            overrides = settings.toVariantMap();
+            if (preset.isEmpty() && json.contains("format"))
+                preset = json.value("format").toString();
+        }
+        for (QString value; ; ) {
+            value.clear();
+            if (!args.contains("--set"))
+                break;
+            if (!takeValue("--set", &value) || !value.contains('='))
+                return out.fail("--set takes KEY=VALUE");
+            const QString key = value.section('=', 0, 0), text = value.section('=', 1);
+            bool number = false;
+            const double asNumber = text.toDouble(&number);
+            overrides[key] = text == "true" ? QVariant(true) : text == "false" ? QVariant(false) : number ? QVariant(asNumber) : QVariant(text);
+        }
+        if (!maxBitrate.isEmpty())
+            overrides["maxKbps"] = int(maxBitrate.toDouble() * 1000);
+        if (!mode.isEmpty()) {
+            if (!QStringList{"quality", "cbr", "vbr1", "vbr2"}.contains(mode))
+                return out.fail("--bitrate-mode is quality, cbr, vbr1 or vbr2");
+            overrides["bitrateMode"] = mode;
+        }
+        if (!profile.isEmpty())
+            overrides["profile"] = profile;
+        if (!level.isEmpty())
+            overrides["level"] = level;
+        if (!keyframes.isEmpty())
+            overrides["keyframeDistance"] = keyframes.toInt();
         if (!size.isEmpty()) {
             const QStringList wh = size.toLower().split('x');
             if (wh.size() != 2 || wh[0].toInt() < 16 || wh[1].toInt() < 16)
@@ -311,13 +354,18 @@ int run(int argc, char *argv[])
         QString error;
         if (!load(args[0], &scene, &state, &media, &error))
             return out.fail(error);
-        qint64 from = 0, to = state.duration();
-        if (inOut) {
-            if (state.inPoint >= 0)
-                from = state.inPoint;
-            if (state.outPoint >= 0)
-                to = qMin(to, state.outPoint);
+        if (!rangeText.isEmpty()) {
+            const QStringList ends = rangeText.split('-');
+            bool okIn = false, okOut = false;
+            const qint64 in = ends.size() == 2 ? parseFrame(state, ends[0], &okIn) : 0;
+            const qint64 outFrame = ends.size() == 2 ? parseFrame(state, ends[1], &okOut) : 0;
+            if (!okIn || !okOut || outFrame <= in)
+                return out.fail("--range takes IN-OUT as frames or HH:MM:SS:FF");
+            overrides["rangeIn"] = in;
+            overrides["rangeOut"] = outFrame;
         }
+        qint64 from = 0, to = 0;
+        Exporter::range(state, inOut, overrides, &from, &to);
         int lastPercent = -1;
         QString renderer;
         const bool ok = Exporter::run(scene, from, to, QFileInfo(args[1]).absoluteFilePath(), preset,
