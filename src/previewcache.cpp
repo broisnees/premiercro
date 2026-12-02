@@ -94,6 +94,10 @@ QByteArray PreviewCache::signature(const SequenceSet &scene, qint64 from, qint64
         return {};
     QJsonArray parts;
     parts.append(QJsonArray{state->width, state->height, state->fpsNum, state->fpsDen, double(from), double(to)});
+    // Sequence Settings > Video Previews shape the files too.
+    const SequenceSettings &look = state->settings;
+    if (look.previewFormat != "auto" || look.previewWidth > 0 || look.maxBitDepth || look.maxRenderQuality)
+        parts.append(QJsonArray{look.previewFormat, look.previewWidth, look.previewHeight, look.maxBitDepth, look.maxRenderQuality});
     QJsonArray tracks;
     for (const Track &track : state->tracks)
         tracks.append(track.video && !track.hidden);
@@ -322,10 +326,17 @@ void PreviewCache::render(qint64 from, qint64 to)
     const QString folder = directory();
     // The GPU encoder first; x264 when it isn't there or refuses (NVENC has
     // a minimum frame size, for one).
+    // Sequence Settings > Video Previews picks ProRes or DNxHR instead.
+    const SequenceSettings look = state->settings;
     QStringList presets;
+    const QString wanted = look.previewFormat == "prores" ? "prores" : look.previewFormat == "dnxhr" ? "dnxhr" : QString();
     for (const Exporter::Preset &p : Exporter::availablePresets())
-        if (p.id == "h264_nvenc" || p.id == "h264")
+        if (wanted.isEmpty() ? (p.id == "h264_nvenc" || p.id == "h264") : p.id == wanted)
             presets.append(p.id);
+    if (presets.isEmpty() && !wanted.isEmpty())
+        for (const Exporter::Preset &p : Exporter::availablePresets())
+            if (p.id == "h264")
+                presets.append(p.id);
     std::sort(presets.begin(), presets.end(), [](const QString &a, const QString &) { return a == "h264_nvenc"; });
     if (presets.isEmpty()) {
         emit message(tr("Rendering previews needs an H.264 encoder in ffmpeg."));
@@ -345,15 +356,21 @@ void PreviewCache::render(qint64 from, qint64 to)
         delete m_thread;
     }
     QPointer<PreviewCache> self(this);
-    m_thread = QThread::create([self, this, scene, runs, folder, presets, total] {
+    m_thread = QThread::create([self, this, scene, runs, folder, presets, total, look] {
         Exporter::Settings settings;
         settings.quality = "best";
+        settings.width = look.previewWidth;
+        settings.height = look.previewHeight;
+        settings.maxDepth = look.maxBitDepth;
+        settings.maxQuality = look.maxRenderQuality;
+        settings.captions = "keep";
+        settings.metadata = "none";
         qint64 done = 0;
         int rendered = 0;
         QString error;
         for (const Run &run : runs) {
             const QByteArray key = signature(scene, run.from, run.to);
-            const QString path = folder + "/" + QString::fromLatin1(key.left(24)) + ".mp4";
+            const QString path = folder + "/" + QString::fromLatin1(key.left(24)) + "." + Exporter::presetById(presets.first()).extension;
             auto report = [&](double value) {
                 const double overall = (done + value * (run.to - run.from)) / double(std::max<qint64>(1, total));
                 QMetaObject::invokeMethod(self, [self, overall] {

@@ -89,6 +89,8 @@ ApplicationWindow {
             exportDialog.outputPath = paths[0]
         else if (purpose.startsWith("export:"))
             exportDialog.picked(purpose.slice(7), paths)
+        else if (purpose.startsWith("sequence:"))
+            sequenceDialog.picked(purpose.slice(9), paths)
         else if (purpose === "relink")
             project.relinkFromFolder(paths[0])
         else if (purpose === "locate")

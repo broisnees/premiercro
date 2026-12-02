@@ -120,6 +120,8 @@ PDialog {
         const seq = timeline.sequenceSettings || {}
         const s = exporter.defaultSettings()
         if (seq.fieldOrder) s.fieldOrder = seq.fieldOrder
+        if (seq.workingColorSpace && seq.workingColorSpace !== "rec709") s.colorSpace = seq.workingColorSpace
+        if (seq.pixelAspect && Math.abs(seq.pixelAspect - 1) > 0.001) s.pixelAspect = seq.pixelAspect
         if (seq.audioRate) s.sampleRate = seq.audioRate
         if (seq.audioMix === "mono") s.channels = 1
         s.maxDepth = !!seq.maxBitDepth
