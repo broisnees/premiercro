@@ -1689,6 +1689,32 @@ ApplicationWindow {
         }
     }
 
+    // Undocked panels, one window per floating slot. The windows are made
+    // again when the set of slots changes, so first their panels go back
+    // to the pool rather than being destroyed with them.
+    property var floatSlots: []
+    function syncFloating() {
+        const slots = Ui.floatingSlots
+        if (JSON.stringify(slots) === JSON.stringify(floatSlots))
+            return
+        for (const id of Object.keys(Ui.panelItems)) {
+            const item = Ui.panelItems[id]
+            const holderFrame = item.parent ? item.parent.parent : null
+            if (holderFrame && holderFrame.floating === true)
+                item.parent = panelPool
+        }
+        floatSlots = slots
+    }
+    Connections { target: Ui; function onFloatingSlotsChanged() { win.syncFloating() } }
+    Instantiator {
+        model: win.floatSlots
+        delegate: FloatingPanel {
+            required property string modelData
+            slot: modelData
+            transientParent: win
+        }
+    }
+
     function switchWorkspace(id) {
         Ui.applyWorkspace(id)
         applySizes()
@@ -1798,7 +1824,7 @@ ApplicationWindow {
                 anchors.fill: parent
                 anchors.margins: 4
                 slot: "max"
-                showSlot: Ui.maximizedPanel !== "" && Ui.maximizedPanel !== "timeline" ? Ui.frameOf(Ui.maximizedPanel) : ""
+                showSlot: Ui.maximizedPanel !== "" && Ui.maximizedPanel !== "timeline" && !Ui.isFloating(Ui.frameOf(Ui.maximizedPanel)) ? Ui.frameOf(Ui.maximizedPanel) : ""
                 visible: showSlot !== ""
             }
             Loader {

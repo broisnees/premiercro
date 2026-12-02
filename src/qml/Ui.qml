@@ -229,13 +229,65 @@ QtObject {
         return ["program", "reference"].includes(id) ? "B" : ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "timecode"].includes(id) ? "A" : "D"
     }
     function frameOf(id) {
-        for (const slot of ["A", "B", "C", "D"])
+        for (const slot of Object.keys(layout.frames || {}))
             if ((layout.frames[slot] || []).includes(id))
                 return slot
         return ""
     }
-    // Each change makes a new object so bindings see it, then saves.
+    // ---- Floating panels --------------------------------------------------------------
+    // Undocked panels live in their own windows, one per "F…" slot of the
+    // layout, with the window's place and size in layout.floating.
+    function isFloating(slot) { return String(slot).startsWith("F") }
+    readonly property var floatingSlots: Object.keys(layout.frames || {}).filter(isFloating)
+    function floatPanels(ids, geometry) {
+        const list = ids.filter(id => id !== "")
+        if (list.length === 0)
+            return ""
+        const slot = "F" + Date.now() + Math.floor(Math.random() * 1000)
+        const next = copyLayout()
+        for (const key of Object.keys(next.frames))
+            next.frames[key] = next.frames[key].filter(p => !list.includes(p))
+        next.frames[slot] = list
+        next.current = next.current || {}
+        next.current[slot] = list[0]
+        next.floating = next.floating || {}
+        next.floating[slot] = geometry || { x: -1, y: -1, width: 480, height: 360 }
+        if (list.includes(maximizedPanel))
+            maximizedPanel = ""
+        commit(next)
+        return slot
+    }
+    function undockPanel(id, geometry) { return floatPanels([id], geometry) }
+    function undockGroup(slot, geometry) { return floatPanels((layout.frames[slot] || []).slice(), geometry) }
+    // Docks a floating panel back in the frame it normally lives in.
+    function dockPanel(id) { movePanel(id, defaultSlot(id), -1) }
+    function setFloatingGeometry(slot, geometry) {
+        const old = (layout.floating || {})[slot]
+        if (!layout.frames[slot] || (old && old.x === geometry.x && old.y === geometry.y && old.width === geometry.width && old.height === geometry.height))
+            return
+        const next = copyLayout()
+        next.floating = next.floating || {}
+        next.floating[slot] = geometry
+        commit(next)
+    }
+    // Closing a floating window closes its panels, as in Premiere.
+    function closeFloating(slot) {
+        if (!layout.frames[slot])
+            return
+        const next = copyLayout()
+        delete next.frames[slot]
+        commit(next)
+    }
+    // Each change makes a new object so bindings see it, then saves. Empty
+    // floating windows go away.
     function commit(next) {
+        for (const key of Object.keys(next.frames || {}))
+            if (isFloating(key) && next.frames[key].length === 0)
+                delete next.frames[key]
+        if (next.floating)
+            for (const key of Object.keys(next.floating))
+                if (!next.frames[key])
+                    delete next.floating[key]
         layout = next
         if (typeof prefs === "undefined")
             return

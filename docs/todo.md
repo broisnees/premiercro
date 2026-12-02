@@ -142,7 +142,7 @@ section is roughly the order I'm building it in.
 - [x] Maximize frame under cursor (`), status bar tool hints
 - [x] Rearrangeable panels: drag a tab to another frame, Move Panel To, Close Panel, reopen from Window; each panel exists once and moves (monitors keep their GPU view)
 - [x] Workspaces: Editing, Assembly, Color, Effects, Audio, Graphics (Alt+Shift+1-6), changes kept per workspace, Reset to Saved Layout, Save as New Workspace, Delete Workspace
-- [ ] Free docking: split a frame by dropping on its edge, floating panels
+- [~] Free docking: split a frame by dropping on its edge, floating panels
 - [x] Panel menus (≡): close, maximize, move, plus each panel's own commands
 - [x] Markers panel
 - [x] Info, Metadata, Events and Progress panels
@@ -1966,7 +1966,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 **Panel menu adds**
 
 - [x] Close Panel
-- [ ] Undock
+- [x] Undock
 - [x] View > List/Icon/Freeform
 - [x] Thumbnails
 - [x] Hover Scrub
