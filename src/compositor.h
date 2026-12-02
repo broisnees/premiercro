@@ -1,0 +1,201 @@
+#pragma once
+
+#include "colorlut.h"
+#include "timelinestate.h"
+#include "videodecoder.h"
+
+#include <QColor>
+#include <QImage>
+#include <QMarginsF>
+#include <QPointF>
+#include <QSizeF>
+#include <QVector>
+#include <memory>
+#include <unordered_map>
+
+class AudioDecoder;
+class AudioFx;
+struct FrameLayers;
+
+// Lumetri Color, Black & White, Tint and Invert, folded into one set of
+// numbers that the GPU shader and the CPU fallback apply the same way.
+struct ColorParams {
+    bool active = false;
+    float exposure = 0, contrast = 0, highlights = 0, shadows = 0;
+    float whites = 0, blacks = 0, temperature = 0, tint = 0;
+    float saturation = 100, vibrance = 0, bw = 0, invert = 0;
+    float tintAmount = 0;
+    QColor tintBlack = Qt::black, tintWhite = Qt::white;
+    float brightness = 0, gamma = 1, vignette = 0, vignetteMid = 0.5f, vignetteFeather = 0.5f;
+    // Lumetri's Creative, Curves, Wheels and HSL Secondary, applied after
+    // the numbers above.
+    std::shared_ptr<const ColorLut> lut;
+};
+
+// Per-pixel work on a layer's source besides color: sharpening, mosaic,
+// flips and chroma keying.
+struct SourceParams {
+    float sharpen = 0;
+    float mosaicX = 0, mosaicY = 0;
+    bool flipH = false, flipV = false;
+    bool key = false;
+    QColor keyColor = QColor(0, 177, 64);
+    float keyTolerance = 0.3f, keySoftness = 0.12f, keySpill = 0.5f;
+    bool mirror = false;
+    float mirrorX = 0.5f, mirrorY = 0.5f, mirrorAngle = 0; // uv and radians
+    float noise = 0;        // 0..1
+    bool noiseColor = false;
+    float noiseSeed = 0;
+    float lens = 0;         // curvature, -1..1
+    bool active() const { return sharpen > 0 || mosaicX > 0 || flipH || flipV || key || mirror || noise > 0 || lens != 0; }
+};
+
+// One picture on screen, in sequence space (pixels of the sequence frame,
+// origin top-left), plus what to do to it on the way.
+struct Layer {
+    enum Kind { Frame, Image, Solid, Nested };
+    Kind kind = Image;
+    VideoFramePtr frame;                  // Frame: decoded planes
+    QImage image;                         // Image: titles, offline slates (premultiplied)
+    QColor solid;                         // Solid: dips to black or white
+    std::shared_ptr<FrameLayers> nested;  // Nested: a sequence inside this one
+    QSizeF size;                          // shown size
+    QPointF center;
+    QPointF anchor;                       // offset of the rotation point from the center
+    double rotation = 0;
+    double opacity = 1;
+    int blend = 0;                        // effects::Blend
+    ColorParams color;
+    SourceParams source;
+    QMarginsF crop;                       // fractions of each side, 0..1
+    // Opacity mask in the layer's own space: shape 1 ellipse, 2 rectangle;
+    // center and size as fractions of the layer; feather and expansion in
+    // layer pixels.
+    int maskShape = 0;
+    QRectF maskRect;
+    double maskFeather = 0;
+    double maskExpansion = 0;
+    bool maskInvert = false;
+    double blur = 0;                      // radius in sequence pixels
+    double blurAngle = -1;                // degrees for a directional blur; -1 blurs every way
+    // Transition mask: 0 none, 1 wipe left to right, 2 barn doors,
+    // 3 iris round, 4 iris box, 5 clock, 6 wipe up, 7 wipe down,
+    // 8 wipe right to left; revealed up to `maskProgress`.
+    int mask = 0;
+    double maskProgress = 1;
+};
+
+struct FrameLayers {
+    QVector<Layer> layers;
+    qint64 frame = -1;
+    int width = 1920;
+    int height = 1080;
+    quint64 generation = 0;
+};
+
+struct RenderOptions {
+    bool hardwareDecode = true;
+    bool useProxies = false;
+    bool fitToFrame = true;
+    int maxDecoders = 10;
+    bool usePreviews = false; // play rendered previews where they're current
+};
+
+// Turns sequences into layer lists and mixed sound. Holds decoders keyed by
+// clip, so each clip reads its media sequentially. Not thread safe: every
+// thread that renders owns its own Compositor.
+class Compositor {
+public:
+    explicit Compositor(RenderOptions options = {});
+    ~Compositor();
+
+    // `scale` is output pixels per sequence pixel (1 for export, less for a
+    // small monitor); titles and fallbacks are drawn at that size.
+    FrameLayers layers(const SequenceSet &set, qint64 frame, double scale);
+    FrameLayers layers(const TimelineState &state, qint64 frame, double scale);
+
+    // Mixes `frames` stereo frames from `startSample`. `trackPeaks`, if given,
+    // gets each audio track's peak (by track index) for the mixer's meters.
+    void mixAudio(const SequenceSet &set, qint64 startSample, int frames, float *out,
+                  QVector<float> *trackPeaks = nullptr);
+    void mixAudio(const TimelineState &state, qint64 startSample, int frames, float *out);
+
+    static QImage offlineImage(const QString &name, QSize size);
+    static QImage barsImage(QSize size);
+    // Universal Counting Leader: 8 down to 2, a second each, with the
+    // sweep; the "2" shows for one frame with the 2-pop, then black.
+    static QImage leaderImage(QSize size, double seconds, double fps);
+    // A caption as Premiere burns it in: white text on a dark box, centered
+    // near the bottom.
+    static QImage captionImage(const QString &text, QSize size);
+    static QImage renderTitle(const Effect &text, double time, double scale, QSizeF *size);
+    // A graphic's layers (text and shapes, back to front) drawn into one
+    // frame-sized image at `scale`.
+    static QImage renderGraphic(const QVector<Effect> &effects, double time, double scale, QSize frame);
+    // A graphic layer's box in its own space, centered on its position:
+    // the text's lines or the shape, before the layer's scale and rotation.
+    static QRectF layerBox(const Effect &layer, double time);
+    // Where Roll/Crawl puts a graphic at `frame` (sequence frames into the
+    // clip): an offset in sequence pixels.
+    static QPointF rollOffset(const Clip &clip, double framesIn, double time, QSizeF frame);
+
+    // Software rendering of a layer list, for machines without a usable GPU
+    // and for thumbnails of nested sequences.
+    static QImage flatten(const FrameLayers &frame, QSize size);
+    static void grade(QImage &image, const ColorParams &color);
+
+    void setOptions(const RenderOptions &options) { m_options = options; }
+    static QString proxyPathFor(const QString &path);
+    static void setCacheDirectory(const QString &directory);
+    static QString cacheDirectoryPath();
+    // Media made offline in the project: drawn as offline, silent.
+    static void setForcedOffline(const QSet<QString> &paths);
+    static bool forcedOffline(const QString &path);
+
+private:
+    void build(const SequenceSet &set, int sequenceId, qint64 frame, double scale, int depth, FrameLayers *out,
+               int onlyTrack = -1);
+    void mix(const SequenceSet &set, int sequenceId, qint64 startSample, int frames, float *out,
+             QVector<float> *trackPeaks, int depth);
+    void readClipAudio(const SequenceSet &set, int sequenceId, const TimelineState &state, const Clip &clip,
+                       double sourceSample, int frames, float *out, int depth);
+    VideoDecoder *video(qint64 key, const QString &path);
+    AudioDecoder *audio(qint64 key, const QString &path);
+    void trim(quint64 keepAfter);
+
+    struct VideoEntry { std::unique_ptr<VideoDecoder> decoder; QString path; quint64 used = 0; };
+    struct AudioEntry { std::unique_ptr<AudioDecoder> decoder; QString path; quint64 used = 0; };
+    std::unordered_map<qint64, VideoEntry> m_video;
+    std::unordered_map<qint64, AudioEntry> m_audio;
+    struct FxEntry { std::unique_ptr<AudioFx> fx; qint64 nextSample = -1; };
+    std::unordered_map<qint64, FxEntry> m_audioFx;
+    RenderOptions m_options;
+    quint64 m_tick = 0;
+    struct TitleCache { QString key; QImage image; QSizeF size; };
+    std::unordered_map<qint64, TitleCache> m_titles;
+    QString m_captionKey;
+    QImage m_captionImage;
+};
+
+// Where a clip is visible or audible once transitions extend it, and how it
+// looks at a given (fractional) sequence frame.
+struct ClipSpan {
+    qint64 from = 0;
+    qint64 to = 0;
+    bool active(double frame) const { return frame >= from && frame < to; }
+};
+ClipSpan clipSpan(const TimelineState &state, const Clip &clip);
+
+struct EdgeState {
+    double opacity = 1;   // multiplies the clip
+    int mask = 0;         // see Layer::mask
+    double maskProgress = 1;
+    double dip = 0;       // alpha of the dip color drawn over the clip
+    QColor dipColor = Qt::black;
+    double shift = 0;     // horizontal offset in frame widths (push, slide)
+    int blend = -1;       // overrides the blend mode (additive dissolve)
+    double zoom = 1;      // scales the clip (cross zoom)
+};
+EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, bool audio);
+double clipStrength(const TimelineState &state, const Clip &clip, double frame, bool audio);
+inline double dbToGain(double db) { return db <= -95.9 ? 0.0 : std::pow(10.0, db / 20.0); }
