@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QStringList>
 #include <QVariantList>
+#include <QJsonObject>
 
 // Keyboard shortcuts, remappable like Premiere's Keyboard Shortcuts dialog.
 // QML defines each command with its default keys at startup; changes are
@@ -11,6 +12,10 @@ class Keymap : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList bindings READ bindings NOTIFY changed)
     Q_PROPERTY(QVariantList commands READ commands NOTIFY changed)
+    // Keyboard layout presets: the built-in default first, then the ones I
+    // saved, and the one in use ("" once I've changed a key since loading one).
+    Q_PROPERTY(QStringList presets READ presets NOTIFY presetsChanged)
+    Q_PROPERTY(QString currentPreset READ currentPreset NOTIFY changed)
 
 public:
     explicit Keymap(const QString &file = {}, QObject *parent = nullptr);
@@ -33,8 +38,24 @@ public:
     Q_INVOKABLE static QString sequenceFor(int key, int modifiers);
     Q_INVOKABLE static QString nativeText(const QString &sequence);
 
+    QStringList presets() const;
+    QString currentPreset() const { return m_preset; }
+    static QString defaultPresetName();
+    // Saves the keys in use under a name (Save As), replacing one of that name.
+    Q_INVOKABLE bool savePreset(const QString &name);
+    Q_INVOKABLE bool loadPreset(const QString &name);
+    Q_INVOKABLE bool deletePreset(const QString &name);
+    // A preset file: {"premiercroKeyboard": 1, "name", "keys": {id: [keys]}}
+    // with every command's keys, so it reads the same on any version.
+    Q_INVOKABLE bool exportTo(const QString &path, const QString &name = {}) const;
+    // Applies a preset file (or a bare {id: [keys]} object), keeps it as a
+    // named preset, and returns its name, or "" when the file isn't one.
+    Q_INVOKABLE QString importFrom(const QString &path);
+    QJsonObject snapshot() const; // every command's keys
+
 signals:
     void changed();
+    void presetsChanged();
 
 private:
     struct Command {
@@ -46,9 +67,13 @@ private:
     };
     void load();
     void save();
+    void apply(const QJsonObject &keys);
+    QString presetDirectory() const;
+    QString presetFile(const QString &name) const;
     int indexOf(const QString &id) const;
 
     QString m_file;
     QList<Command> m_commands;
     QHash<QString, QStringList> m_overrides;
+    QString m_preset;
 };

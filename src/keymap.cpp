@@ -9,6 +9,7 @@
 #include <QKeySequence>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QRegularExpression>
 
 Keymap::Keymap(const QString &file, QObject *parent)
     : QObject(parent),
@@ -26,11 +27,16 @@ static QString normalize(const QString &sequence)
 
 void Keymap::load()
 {
+    m_preset = defaultPresetName();
     QFile file(m_file);
     if (!file.open(QIODevice::ReadOnly))
         return;
     const QJsonObject object = QJsonDocument::fromJson(file.readAll()).object();
+    m_preset = object.contains("__preset") ? object.value("__preset").toString()
+                                           : object.isEmpty() ? defaultPresetName() : QString();
     for (auto it = object.begin(); it != object.end(); ++it) {
+        if (it.key().startsWith("__"))
+            continue;
         QStringList keys;
         for (const QJsonValue value : it.value().toArray())
             keys.append(normalize(value.toString()));
@@ -44,6 +50,8 @@ void Keymap::save()
     for (const Command &command : m_commands)
         if (command.keys != command.defaults)
             object.insert(command.id, QJsonArray::fromStringList(command.keys));
+    if (!m_preset.isEmpty())
+        object.insert("__preset", m_preset);
     QDir().mkpath(QFileInfo(m_file).absolutePath());
     QSaveFile file(m_file);
     if (file.open(QIODevice::WriteOnly)) {
@@ -135,6 +143,7 @@ void Keymap::setKeys(const QString &id, const QStringList &keys)
         if (!key.isEmpty() && !normalized.contains(normalize(key)))
             normalized.append(normalize(key));
     m_commands[index].keys = normalized;
+    m_preset.clear();
     save();
     emit changed();
 }
@@ -148,6 +157,7 @@ void Keymap::addKey(const QString &id, const QString &sequence)
     for (Command &command : m_commands)
         command.keys.removeAll(key);
     m_commands[indexOf(id)].keys.append(key);
+    m_preset.clear();
     save();
     emit changed();
 }
@@ -158,6 +168,7 @@ void Keymap::removeKey(const QString &id, const QString &sequence)
     if (index < 0)
         return;
     m_commands[index].keys.removeAll(normalize(sequence));
+    m_preset.clear();
     save();
     emit changed();
 }
@@ -168,6 +179,7 @@ void Keymap::resetCommand(const QString &id)
     if (index < 0)
         return;
     m_commands[index].keys = m_commands[index].defaults;
+    m_preset.clear();
     save();
     emit changed();
 }
@@ -176,6 +188,7 @@ void Keymap::resetAll()
 {
     for (Command &command : m_commands)
         command.keys = command.defaults;
+    m_preset = defaultPresetName();
     save();
     emit changed();
 }
@@ -196,4 +209,154 @@ QString Keymap::sequenceFor(int key, int modifiers)
 QString Keymap::nativeText(const QString &sequence)
 {
     return QKeySequence::fromString(sequence, QKeySequence::PortableText).toString(QKeySequence::NativeText);
+}
+
+QString Keymap::defaultPresetName()
+{
+    return tr("Premiere Pro Default");
+}
+
+QString Keymap::presetDirectory() const
+{
+    return QFileInfo(m_file).absolutePath() + "/keyboard-presets";
+}
+
+// Names become file names; anything a file system could trip on goes.
+QString Keymap::presetFile(const QString &name) const
+{
+    QString safe = name.trimmed();
+    safe.replace(QRegularExpression(R"([/\\:*?"<>|])"), "_");
+    return presetDirectory() + "/" + safe + ".json";
+}
+
+QStringList Keymap::presets() const
+{
+    QStringList list{defaultPresetName()};
+    QDir dir(presetDirectory());
+    for (const QFileInfo &info : dir.entryInfoList({"*.json"}, QDir::Files, QDir::Name)) {
+        QFile file(info.absoluteFilePath());
+        if (!file.open(QIODevice::ReadOnly))
+            continue;
+        const QString name = QJsonDocument::fromJson(file.readAll()).object().value("name").toString(info.completeBaseName());
+        if (!list.contains(name))
+            list.append(name);
+    }
+    return list;
+}
+
+QJsonObject Keymap::snapshot() const
+{
+    QJsonObject keys;
+    for (const Command &command : m_commands)
+        keys.insert(command.id, QJsonArray::fromStringList(command.keys));
+    return keys;
+}
+
+bool Keymap::exportTo(const QString &path, const QString &name) const
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    const QString title = name.isEmpty() ? (m_preset.isEmpty() ? tr("Custom") : m_preset) : name;
+    file.write(QJsonDocument(QJsonObject{{"premiercroKeyboard", 1}, {"name", title}, {"keys", snapshot()}}).toJson());
+    return file.commit();
+}
+
+bool Keymap::savePreset(const QString &name)
+{
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty() || trimmed == defaultPresetName())
+        return false;
+    if (!exportTo(presetFile(trimmed), trimmed))
+        return false;
+    m_preset = trimmed;
+    save();
+    emit presetsChanged();
+    emit changed();
+    return true;
+}
+
+// Commands the file names take its keys; the rest keep their defaults, as a
+// preset describes a whole keyboard. A key claimed twice goes to the last.
+void Keymap::apply(const QJsonObject &keys)
+{
+    for (Command &command : m_commands)
+        command.keys = command.defaults;
+    for (auto it = keys.begin(); it != keys.end(); ++it) {
+        const int index = indexOf(it.key());
+        if (index < 0 || !it.value().isArray())
+            continue;
+        QStringList list;
+        for (const QJsonValue value : it.value().toArray()) {
+            const QString key = normalize(value.toString());
+            if (!key.isEmpty() && !list.contains(key))
+                list.append(key);
+        }
+        for (Command &other : m_commands)
+            if (other.id != it.key())
+                for (const QString &key : list)
+                    other.keys.removeAll(key);
+        m_commands[index].keys = list;
+    }
+}
+
+bool Keymap::loadPreset(const QString &name)
+{
+    if (name == defaultPresetName()) {
+        resetAll();
+        return true;
+    }
+    QFile file(presetFile(name));
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+    const QJsonObject object = QJsonDocument::fromJson(file.readAll()).object();
+    if (!object.value("keys").isObject())
+        return false;
+    apply(object.value("keys").toObject());
+    m_preset = name;
+    save();
+    emit changed();
+    return true;
+}
+
+bool Keymap::deletePreset(const QString &name)
+{
+    if (name == defaultPresetName() || !QFile::remove(presetFile(name)))
+        return false;
+    if (m_preset == name)
+        m_preset.clear();
+    save();
+    emit presetsChanged();
+    emit changed();
+    return true;
+}
+
+QString Keymap::importFrom(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    QJsonParseError error;
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject())
+        return {};
+    const QJsonObject object = document.object();
+    // My own export, or the bare overrides keyboard.json holds.
+    QJsonObject keys = object.value("keys").isObject() ? object.value("keys").toObject() : object;
+    bool known = false;
+    for (auto it = keys.begin(); it != keys.end(); ++it)
+        known |= indexOf(it.key()) >= 0 && it.value().isArray();
+    if (!known)
+        return {};
+    QString name = object.value("name").toString(QFileInfo(path).completeBaseName()).trimmed();
+    if (name.isEmpty() || name == defaultPresetName())
+        name = QFileInfo(path).completeBaseName();
+    apply(keys);
+    exportTo(presetFile(name), name);
+    m_preset = name;
+    save();
+    emit presetsChanged();
+    emit changed();
+    return name;
 }
