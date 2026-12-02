@@ -1,0 +1,72 @@
+[
+ {
+  "run": "workspace.editing"
+ },
+ {
+  "run": "workspace.reset"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "click": [
+   200,
+   630
+  ]
+ },
+ {
+  "key": "C"
+ },
+ {
+  "check": "Ui.tool === 'select'",
+  "note": "typing in the bin search stays in the field"
+ },
+ {
+  "click": [
+   1300,
+   700
+  ]
+ },
+ {
+  "key": "C"
+ },
+ {
+  "check": "Ui.tool === 'razor'",
+  "note": "clicking the timeline hands shortcuts back from the search field"
+ },
+ {
+  "key": "V"
+ },
+ {
+  "eval": "Ui.pxPerFrame = 2"
+ },
+ {
+  "eval": "timeline.selectIds([timeline.clipAt(0, 240)])"
+ },
+ {
+  "eval": "timeline.deleteSelection(false)"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "click": [
+   1131,
+   771
+  ]
+ },
+ {
+  "check": "Ui.selectedGap !== null && Ui.selectedGap.start === 180",
+  "note": "clicking between two clips picks the gap"
+ },
+ {
+  "key": "Delete"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "Ui.selectedGap === null && timeline.clipAt(0, 200) > 0",
+  "note": "Delete ripple-deletes the picked gap"
+ }
+]

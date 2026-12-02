@@ -1,0 +1,21 @@
+[
+ { "eval": "timeline.selectIds([timeline.clipAt(0, 10), timeline.clipAt(0, 185)])" },
+ { "eval": "timeline.linkedSelection = false" },
+ { "eval": "timeline.selectIds([timeline.clipAt(0, 10), timeline.clipAt(0, 185)])" },
+ { "check": "timeline.selection.length === 2", "note": "two video clips, links off" },
+ { "key": "Ctrl+G" },
+ { "wait": 100 },
+ { "key": "Escape" },
+ { "eval": "timeline.select(timeline.clipAt(0, 10), false)" },
+ { "check": "timeline.selection.length === 2", "note": "Ctrl+G groups: one click selects both" },
+ { "key": "Ctrl+Shift+G" },
+ { "wait": 100 },
+ { "eval": "timeline.select(timeline.clipAt(0, 10), false)" },
+ { "check": "timeline.selection.length === 1", "note": "Ctrl+Shift+G ungroups" },
+ { "eval": "timeline.linkedSelection = true" },
+ { "key": "Shift+A" },
+ { "check": "Ui.tool === 'trackBackward'", "note": "Shift+A picks Track Select Backward" },
+ { "key": "V" },
+ { "run": "sequence.closeGap" },
+ { "check": "timeline.duration > 0", "note": "Close Gap on a gapless sequence leaves it alone" }
+]
