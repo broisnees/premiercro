@@ -246,3 +246,49 @@ QtObject {
         try { customWorkspaces = JSON.parse(prefs.workspaceCustom || "[]") } catch (e) { customWorkspaces = [] }
         applyWorkspace(prefs.workspaceName || "editing")
     }
+
+    // Events panel: what the app has told me, newest first.
+    property var events: []
+    function logEvent(text) {
+        events = [{ time: new Date().toLocaleTimeString(Qt.locale(), "HH:mm:ss"), text: text }].concat(events).slice(0, 500)
+    }
+
+    signal toast(string text)
+    signal sourceTabRequested()
+    signal effectControlsRequested()
+    signal markerEditRequested(real frame)
+    signal newBinRequested()
+    signal lookImported(string path)
+    signal projectViewRequested(bool list)
+    function editMarker(frame) { markerEditRequested(frame) }
+    function markerNames() {
+        return [qsTr("Green"), qsTr("Red"), qsTr("Purple"), qsTr("Orange"), qsTr("Yellow"), qsTr("White"), qsTr("Blue"), qsTr("Cyan")]
+    }
+
+    function player() { return activeMonitor === "source" ? source : program }
+    function run(id) { if (registry) registry.run(id) }
+    function commandLabel(id) { return registry ? registry.label(id) : id }
+    function commandEnabled(id) { return registry ? registry.enabled(id) : true }
+    function showSourceTab() { sourceTabRequested() }
+
+    function placeDragProxy(item, x, y) {
+        if (!dragProxy || dragProxy.Drag.active)
+            return
+        const p = item.mapToItem(dragProxy.parent, x, y)
+        dragProxy.x = p.x - dragProxy.width / 2
+        dragProxy.y = p.y - dragProxy.height / 2
+    }
+    function beginMediaDrag(item, keys) {
+        dragMedia = item
+        dragProxy.label = item.name
+        dragProxy.Drag.keys = keys || ["premiercro/media"]
+        dragProxy.Drag.active = true
+    }
+    function endMediaDrag() {
+        if (dragProxy && dragProxy.Drag.active)
+            dragProxy.Drag.drop()
+        if (dragProxy)
+            dragProxy.Drag.active = false
+        dragMedia = null
+    }
+}
