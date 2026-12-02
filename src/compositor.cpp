@@ -1320,3 +1320,238 @@ QImage sourceImage(const Layer &layer, QSize pixels)
 }
 
 }
+
+// Sharpen, mosaic, flips and keying for the software path.
+static void processSource(QImage &image, const SourceParams &p)
+{
+    image = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    // Lens distortion and mirror move pixels: read each output pixel from
+    // where the shader would.
+    if (p.lens != 0 || p.mirror) {
+        const QImage source = image;
+        const int w = image.width(), h = image.height();
+        const float nx = std::cos(p.mirrorAngle), ny = std::sin(p.mirrorAngle);
+        for (int y = 0; y < h; ++y) {
+            uchar *out = image.scanLine(y);
+            for (int x = 0; x < w; ++x) {
+                float u = (x + 0.5f) / w, v = (y + 0.5f) / h;
+                if (p.lens != 0) {
+                    const float dx = u - 0.5f, dy = v - 0.5f;
+                    const float k = 1 + p.lens * (dx * dx + dy * dy) * 1.6f;
+                    u = 0.5f + dx * k;
+                    v = 0.5f + dy * k;
+                }
+                if (p.mirror) {
+                    const float side = (u - p.mirrorX) * nx + (v - p.mirrorY) * ny;
+                    if (side > 0) {
+                        u -= 2 * side * nx;
+                        v -= 2 * side * ny;
+                    }
+                }
+                uchar *px = out + x * 4;
+                if (u < 0 || v < 0 || u >= 1 || v >= 1) {
+                    px[0] = px[1] = px[2] = px[3] = 0;
+                    continue;
+                }
+                const uchar *from = source.constScanLine(std::min(h - 1, int(v * h))) + std::min(w - 1, int(u * w)) * 4;
+                std::memcpy(px, from, 4);
+            }
+        }
+    }
+    if (p.noise > 0) {
+        quint32 state = quint32(p.noiseSeed * 2654435761u) | 1u;
+        auto next = [&state] {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            return float(state & 0xffff) / 65535.0f - 0.5f;
+        };
+        for (int y = 0; y < image.height(); ++y) {
+            uchar *px = image.scanLine(y);
+            for (int x = 0; x < image.width(); ++x, px += 4) {
+                const float grey = next();
+                for (int c = 0; c < 3; ++c) {
+                    const float n = p.noiseColor ? next() : grey;
+                    px[c] = uchar(std::clamp(px[c] + n * p.noise * px[3], 0.0f, float(px[3])));
+                }
+            }
+        }
+    }
+    if (p.flipH || p.flipV)
+        image = image.flipped((p.flipH ? Qt::Horizontal : Qt::Orientations()) | (p.flipV ? Qt::Vertical : Qt::Orientations()));
+    if (p.mosaicX > 0 && p.mosaicY > 0) {
+        const QSize small(qMax(1, int(p.mosaicX)), qMax(1, int(p.mosaicY)));
+        image = image.scaled(small, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).scaled(image.size());
+    }
+    if (p.sharpen > 0) {
+        const QImage source = image;
+        for (int y = 1; y < image.height() - 1; ++y) {
+            uchar *out = image.scanLine(y);
+            const uchar *up = source.constScanLine(y - 1), *mid = source.constScanLine(y), *down = source.constScanLine(y + 1);
+            for (int x = 1; x < image.width() - 1; ++x)
+                for (int ch = 0; ch < 3; ++ch) {
+                    const float v = mid[x * 4 + ch] * (1 + 4 * p.sharpen)
+                                    - p.sharpen * (mid[(x - 1) * 4 + ch] + mid[(x + 1) * 4 + ch] + up[x * 4 + ch] + down[x * 4 + ch]);
+                    out[x * 4 + ch] = uchar(std::clamp(v, 0.0f, float(mid[x * 4 + 3])));
+                }
+        }
+    }
+    if (p.key) {
+        const float kr = p.keyColor.redF(), kg = p.keyColor.greenF(), kb = p.keyColor.blueF();
+        const float kcb = -0.1146f * kr - 0.3854f * kg + 0.5f * kb, kcr = 0.5f * kr - 0.4542f * kg - 0.0458f * kb;
+        for (int y = 0; y < image.height(); ++y) {
+            uchar *px = image.scanLine(y);
+            for (int x = 0; x < image.width(); ++x, px += 4) {
+                const float a = px[3] / 255.0f;
+                if (a <= 0)
+                    continue;
+                const float r = px[0] / 255.0f / a, g = px[1] / 255.0f / a, b = px[2] / 255.0f / a;
+                const float cb = -0.1146f * r - 0.3854f * g + 0.5f * b, cr = 0.5f * r - 0.4542f * g - 0.0458f * b;
+                const float d = std::hypot(cb - kcb, cr - kcr) * 2;
+                const float keep = smooth(p.keyTolerance, p.keyTolerance + std::max(0.001f, p.keySoftness), d);
+                const float na = a * keep;
+                // Spill: pull the key's strongest channel down toward the others.
+                float rgb[3] = {r, g, b};
+                const int dominant = kg >= kr && kg >= kb ? 1 : kb >= kr ? 2 : 0;
+                const float limit = std::max(rgb[(dominant + 1) % 3], rgb[(dominant + 2) % 3]);
+                rgb[dominant] -= std::max(0.0f, rgb[dominant] - limit) * p.keySpill;
+                px[0] = uchar(std::clamp(rgb[0] * na, 0.0f, 1.0f) * 255);
+                px[1] = uchar(std::clamp(rgb[1] * na, 0.0f, 1.0f) * 255);
+                px[2] = uchar(std::clamp(rgb[2] * na, 0.0f, 1.0f) * 255);
+                px[3] = uchar(na * 255);
+            }
+        }
+    }
+}
+
+void Compositor::grade(QImage &image, const ColorParams &color)
+{
+    const bool premultiplied = image.format() == QImage::Format_RGBA8888_Premultiplied;
+    if (image.format() != QImage::Format_RGBA8888 && !premultiplied)
+        image = image.convertToFormat(QImage::Format_RGBA8888);
+    for (int y = 0; y < image.height(); ++y) {
+        uchar *p = image.scanLine(y);
+        for (int x = 0; x < image.width(); ++x, p += 4) {
+            const float a = p[3] / 255.0f;
+            if (a <= 0)
+                continue;
+            const float unpremultiply = premultiplied ? 1.0f / a : 1.0f;
+            float r = p[0] / 255.0f * unpremultiply, g = p[1] / 255.0f * unpremultiply, b = p[2] / 255.0f * unpremultiply;
+            gradePixel(r, g, b, color);
+            if (color.lut)
+                color.lut->apply(r, g, b);
+            const float v = vignetteFactor((x + 0.5f) / image.width(), (y + 0.5f) / image.height(), color);
+            r = std::clamp(r * v, 0.0f, 1.0f); g = std::clamp(g * v, 0.0f, 1.0f); b = std::clamp(b * v, 0.0f, 1.0f);
+            const float scale = premultiplied ? a : 1.0f;
+            p[0] = uchar(std::lround(r * scale * 255));
+            p[1] = uchar(std::lround(g * scale * 255));
+            p[2] = uchar(std::lround(b * scale * 255));
+        }
+    }
+}
+
+QImage Compositor::flatten(const FrameLayers &frame, QSize size)
+{
+    QImage image(size, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::black);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const double sx = double(size.width()) / qMax(1, frame.width);
+    const double sy = double(size.height()) / qMax(1, frame.height);
+    for (const Layer &layer : frame.layers) {
+        painter.save();
+        painter.setOpacity(layer.opacity);
+        // QPainter has the separable modes; the rest draw Normal here and
+        // exactly on the GPU.
+        static const QHash<int, QPainter::CompositionMode> modes{
+            {effects::Darken, QPainter::CompositionMode_Darken}, {effects::Multiply, QPainter::CompositionMode_Multiply},
+            {effects::ColorBurn, QPainter::CompositionMode_ColorBurn}, {effects::Lighten, QPainter::CompositionMode_Lighten},
+            {effects::Screen, QPainter::CompositionMode_Screen}, {effects::ColorDodge, QPainter::CompositionMode_ColorDodge},
+            {effects::LinearDodge, QPainter::CompositionMode_Plus}, {effects::Overlay, QPainter::CompositionMode_Overlay},
+            {effects::SoftLight, QPainter::CompositionMode_SoftLight}, {effects::HardLight, QPainter::CompositionMode_HardLight},
+            {effects::Difference, QPainter::CompositionMode_Difference}, {effects::Exclusion, QPainter::CompositionMode_Exclusion}};
+        painter.setCompositionMode(modes.value(layer.blend, QPainter::CompositionMode_SourceOver));
+        if (layer.kind == Layer::Solid) {
+            painter.scale(sx, sy);
+            painter.translate(layer.center + layer.anchor);
+            painter.rotate(layer.rotation);
+            painter.translate(-layer.anchor);
+            painter.fillRect(QRectF(-layer.size.width() / 2, -layer.size.height() / 2, layer.size.width(), layer.size.height()), layer.solid);
+            painter.restore();
+            continue;
+        }
+        if (layer.mask > 0) {
+            const double t = layer.maskProgress, w = size.width(), h = size.height();
+            QPainterPath reveal;
+            if (layer.mask == 1)
+                reveal.addRect(0, 0, w * t, h);
+            else if (layer.mask == 2)
+                reveal.addRect(w / 2 * (1 - t), 0, w * t, h);
+            else if (layer.mask == 3) {
+                const double r = t * std::hypot(w, h) / 2;
+                reveal.addEllipse(QPointF(w / 2, h / 2), r, r);
+            } else if (layer.mask == 4)
+                reveal.addRect(w / 2 * (1 - t), h / 2 * (1 - t), w * t, h * t);
+            else if (layer.mask == 5) {
+                reveal.moveTo(w / 2, h / 2);
+                reveal.arcTo(QRectF(-w, -h, 3 * w, 3 * h), 90, -360 * t);
+                reveal.closeSubpath();
+            } else if (layer.mask == 6)
+                reveal.addRect(0, h * (1 - t), w, h * t);
+            else if (layer.mask == 7)
+                reveal.addRect(0, 0, w, h * t);
+            else
+                reveal.addRect(w * (1 - t), 0, w * t, h);
+            painter.setClipPath(reveal);
+        }
+        const QSize pixels = QSizeF(layer.size.width() * sx, layer.size.height() * sy).toSize().expandedTo(QSize(1, 1));
+        QImage source = sourceImage(layer, pixels);
+        if (source.isNull()) {
+            painter.restore();
+            continue;
+        }
+        if (layer.source.active())
+            processSource(source, layer.source);
+        if (layer.color.active)
+            grade(source, layer.color);
+        if (layer.blur > 0.5) {
+            // A box downscale and smooth upscale is close enough to a
+            // Gaussian for the software path.
+            const double factor = qMax(1.0, layer.blur * sx / 2);
+            const QSize small = (QSizeF(source.size()) / factor).toSize().expandedTo(QSize(1, 1));
+            source = source.scaled(small, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                         .scaled(source.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        }
+        painter.scale(sx, sy);
+        painter.translate(layer.center + layer.anchor);
+        painter.rotate(layer.rotation);
+        painter.translate(-layer.anchor);
+        const QRectF rect(-layer.size.width() / 2, -layer.size.height() / 2, layer.size.width(), layer.size.height());
+        if (!layer.crop.isNull())
+            painter.setClipRect(rect.adjusted(rect.width() * layer.crop.left(), rect.height() * layer.crop.top(),
+                                              -rect.width() * layer.crop.right(), -rect.height() * layer.crop.bottom()),
+                                Qt::IntersectClip);
+        if (layer.maskShape > 0) {
+            // Software masks are hard-edged; the GPU feathers them.
+            const QRectF m(rect.x() + layer.maskRect.x() * rect.width() - layer.maskExpansion,
+                           rect.y() + layer.maskRect.y() * rect.height() - layer.maskExpansion,
+                           layer.maskRect.width() * rect.width() + 2 * layer.maskExpansion,
+                           layer.maskRect.height() * rect.height() + 2 * layer.maskExpansion);
+            QPainterPath shape;
+            if (layer.maskShape == 1)
+                shape.addEllipse(m);
+            else
+                shape.addRect(m);
+            if (layer.maskInvert) {
+                QPainterPath all;
+                all.addRect(rect.adjusted(-1, -1, 1, 1));
+                shape = all.subtracted(shape);
+            }
+            painter.setClipPath(shape, Qt::IntersectClip);
+        }
+        painter.drawImage(rect, source);
+        painter.restore();
+    }
+    return image;
+}
