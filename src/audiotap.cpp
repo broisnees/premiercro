@@ -1,0 +1,111 @@
+#include "audiotap.h"
+
+#include "timelinestate.h"
+
+#include <QCoreApplication>
+#include <algorithm>
+#include <cmath>
+
+namespace {
+constexpr size_t kKeep = 4096;
+}
+
+AudioTap *AudioTap::instance()
+{
+    static AudioTap *tap = [] {
+        auto *created = new AudioTap;
+        if (QCoreApplication::instance())
+            created->moveToThread(QCoreApplication::instance()->thread());
+        return created;
+    }();
+    return tap;
+}
+
+void AudioTap::setTrack(int track)
+{
+    if (m_track.exchange(track) != track) {
+        QMutexLocker lock(&m_mutex);
+        m_before.clear();
+        m_after.clear();
+        m_reduction = {};
+        emit trackChanged();
+    }
+}
+
+void AudioTap::push(int track, const float *before, const float *after, int frames, const std::array<float, 4> &reduction)
+{
+    if (track != m_track.load() || frames <= 0)
+        return;
+    QMutexLocker lock(&m_mutex);
+    auto keep = [frames](std::vector<float> &into, const float *from) {
+        into.insert(into.end(), from, from + size_t(frames) * 2);
+        if (into.size() > kKeep * 2)
+            into.erase(into.begin(), into.end() - kKeep * 2);
+    };
+    keep(m_before, before);
+    keep(m_after, after);
+    m_reduction = reduction;
+}
+
+QVariantList AudioTap::spectrum(bool input, int bands) const
+{
+    std::vector<float> mono;
+    {
+        QMutexLocker lock(&m_mutex);
+        const std::vector<float> &from = input ? m_before : m_after;
+        const size_t n = std::min<size_t>(2048, from.size() / 2);
+        mono.resize(n);
+        const size_t start = from.size() / 2 - n;
+        for (size_t i = 0; i < n; ++i)
+            mono[i] = (from[(start + i) * 2] + from[(start + i) * 2 + 1]) / 2;
+    }
+    QVariantList out;
+    const int n = int(mono.size());
+    if (n < 256) {
+        for (int b = 0; b < bands; ++b)
+            out.append(-90.0);
+        return out;
+    }
+    // A windowed DFT at each band's center frequency (Goertzel), so the
+    // log-spaced bands each get an exact bin.
+    const double rate = TimelineState::sampleRate;
+    double windowSum = 0;
+    std::vector<double> windowed(n);
+    for (int i = 0; i < n; ++i) {
+        const double w = 0.5 - 0.5 * std::cos(2 * M_PI * i / (n - 1));
+        windowed[i] = mono[i] * w;
+        windowSum += w;
+    }
+    for (int b = 0; b < bands; ++b) {
+        const double frequency = 20.0 * std::pow(1000.0, (b + 0.5) / bands);
+        const double coefficient = 2 * std::cos(2 * M_PI * frequency / rate);
+        double s1 = 0, s2 = 0;
+        for (int i = 0; i < n; ++i) {
+            const double s = windowed[i] + coefficient * s1 - s2;
+            s2 = s1;
+            s1 = s;
+        }
+        const double power = s1 * s1 + s2 * s2 - coefficient * s1 * s2;
+        const double magnitude = 2 * std::sqrt(std::max(0.0, power)) / windowSum;
+        out.append(std::max(-90.0, 20 * std::log10(std::max(magnitude, 1e-9))));
+    }
+    return out;
+}
+
+QVariantList AudioTap::reduction() const
+{
+    QMutexLocker lock(&m_mutex);
+    return {m_reduction[0], m_reduction[1], m_reduction[2], m_reduction[3]};
+}
+
+QVariantList AudioTap::levels(bool input) const
+{
+    QMutexLocker lock(&m_mutex);
+    const std::vector<float> &from = input ? m_before : m_after;
+    float peak[2] = {0, 0};
+    const size_t n = std::min<size_t>(1024, from.size() / 2);
+    for (size_t i = from.size() / 2 - n; i < from.size() / 2; ++i)
+        for (int c = 0; c < 2; ++c)
+            peak[c] = std::max(peak[c], std::abs(from[i * 2 + c]));
+    return {std::max(-90.0, 20.0 * std::log10(double(std::max(1e-9f, peak[0])))), std::max(-90.0, 20.0 * std::log10(double(std::max(1e-9f, peak[1]))))};
+}
