@@ -160,3 +160,548 @@ Item {
                 lanes.contentX = Math.max(0, x - (program.playing ? 30 : lanes.width / 2))
         }
     }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // Timecode and timeline toggles
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 40
+            color: Style.panel
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 8
+                spacing: 4
+                TextInput {
+                    id: timecodeInput
+                    Layout.preferredWidth: tl.headerWidth - 70
+                    text: timeline.timecode(program.position)
+                    color: Style.accent
+                    font.pixelSize: 19
+                    font.features: { "tnum": 1 }
+                    selectByMouse: true
+                    onAccepted: {
+                        program.seek(timeline.parseTimecode(text, program.position))
+                        text = Qt.binding(() => timeline.timecode(program.position))
+                        tl.forceActiveFocus()
+                    }
+                    onActiveFocusChanged: if (!activeFocus) text = Qt.binding(() => timeline.timecode(program.position))
+                    Keys.onEscapePressed: tl.forceActiveFocus()
+                }
+                IconButton { icon: "magnet"; tip: qsTr("Snap in Timeline (S)"); checked: Ui.snapping; onClicked: Ui.snapping = !Ui.snapping }
+                IconButton { icon: "link"; tip: qsTr("Linked Selection"); checked: timeline.linkedSelection; onClicked: timeline.linkedSelection = !timeline.linkedSelection }
+                IconButton { icon: "marker"; tip: qsTr("Add Marker (M)"); tint: Style.marker; onClicked: Ui.run("markers.add") }
+                IconButton { icon: "settings"; tip: qsTr("Timeline Display Settings"); onClicked: displayMenu.popup(this, 0, height) }
+                Item { Layout.fillWidth: true }
+                Text {
+                    text: timeline.formatText
+                    color: Style.textFaint
+                    font.pixelSize: Style.small
+                }
+                Item { width: 10; height: 1 }
+                IconButton { text: "−"; tip: qsTr("Zoom Out (-)"); onClicked: tl.zoomBy(1 / 1.5) }
+                PSlider {
+                    Layout.preferredWidth: 120
+                    from: Math.log(0.01)
+                    to: Math.log(80)
+                    value: Math.log(Ui.pxPerFrame)
+                    onMoved: tl.zoomBy(Math.exp(value) / Ui.pxPerFrame)
+                }
+                IconButton { text: "+"; tip: qsTr("Zoom In (=)"); onClicked: tl.zoomBy(1.5) }
+                IconButton { text: qsTr("Fit"); tip: qsTr("Zoom to Sequence (\\)"); onClicked: tl.zoomToFit() }
+            }
+        }
+
+        // Ruler
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: false
+            Layout.preferredHeight: 28
+            spacing: 0
+            Rectangle {
+                Layout.preferredWidth: tl.headerWidth
+                Layout.fillHeight: true
+                color: Style.panelAlt
+                Row {
+                    anchors { left: parent.left; leftMargin: 6; verticalCenter: parent.verticalCenter }
+                    spacing: 2
+                    IconButton { icon: "plus"; iconSize: 12; text: "V"; tip: qsTr("Add Video Track"); onClicked: timeline.addTrack(true) }
+                    IconButton { icon: "plus"; iconSize: 12; text: "A"; tip: qsTr("Add Audio Track"); onClicked: timeline.addTrack(false) }
+                }
+                Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Style.border }
+            }
+            TimeRuler {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                ppf: tl.ppf
+                offset: lanes.contentX
+                fps: timeline.fps
+                inPoint: timeline.inPoint
+                outPoint: timeline.outPoint
+                markers: timeline.markers
+                position: program.position
+                duration: timeline.duration
+                onScrub: (frame) => {
+                    program.pause()
+                    program.scrub(Ui.snapping ? timeline.snap(frame, Math.max(1, Math.round(6 / tl.ppf)), [], -1) : frame)
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 0
+
+            Item {
+                Layout.preferredWidth: tl.headerWidth
+                Layout.fillHeight: true
+                clip: true
+                Item {
+                    y: -lanes.contentY
+                    width: parent.width
+                    height: tl.lanesHeight
+                    // Caption track header.
+                    Rectangle {
+                        visible: tl.captionHeight > 0
+                        width: tl.headerWidth - 1
+                        height: tl.captionHeight
+                        color: Style.panelAlt
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
+                        Text {
+                            x: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("C1  Subtitles")
+                            color: Style.textDim
+                            font.pixelSize: Style.small
+                        }
+                        IconButton {
+                            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                            icon: timeline.showCaptions ? "eye" : "eyeOff"
+                            iconSize: 12
+                            tip: qsTr("Show captions in the Program Monitor and exports")
+                            onClicked: timeline.showCaptions = !timeline.showCaptions
+                        }
+                    }
+                    Repeater {
+                        model: tl.tracks
+                        TrackHeader {
+                            required property var modelData
+                            required property int index
+                            y: tl.rowY(index)
+                            width: tl.headerWidth - 1
+                            height: tl.heightOf(index)
+                            baseHeight: tl.trackHeight
+                            panel: tl
+                            row: index
+                            track: modelData
+                        }
+                    }
+                    Rectangle {
+                        y: tl.dividerY
+                        width: parent.width
+                        height: tl.dividerHeight
+                        color: Style.window
+                    }
+                }
+                Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Style.border }
+            }
+
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
+                Flickable {
+                    id: lanes
+                    anchors.fill: parent
+                    clip: true
+                    interactive: false
+                    boundsBehavior: Flickable.StopAtBounds
+                    contentWidth: Math.max(width, (timeline.duration + Math.max(300, timeline.fps * 60)) * tl.ppf)
+                    contentHeight: Math.max(height, tl.lanesHeight + 24)
+
+                    ScrollBar.vertical: ScrollBar {}
+
+                    // The caption track: a block per caption; click to pick,
+                    // drag to move, drag an edge to trim, double-click to edit.
+                    Rectangle {
+                        visible: tl.captionHeight > 0
+                        width: lanes.contentWidth
+                        height: tl.captionHeight
+                        color: "#1c1c1c"
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#181818" }
+                        Repeater {
+                            model: timeline.captions
+                            Rectangle {
+                                id: captionBlock
+                                required property var modelData
+                                property real moveFrames: 0
+                                property real headFrames: 0
+                                property real tailFrames: 0
+                                readonly property bool picked: Ui.selectedCaption === modelData.id
+                                x: (modelData.start + moveFrames + headFrames) * tl.ppf
+                                y: 2
+                                width: Math.max(3, (modelData.duration - headFrames + tailFrames) * tl.ppf)
+                                height: tl.captionHeight - 4
+                                radius: 2
+                                color: picked ? "#b8c8de" : "#8fa0b8"
+                                border.color: picked ? "white" : "#5d6b7e"
+                                clip: true
+                                Text {
+                                    x: 4
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - 8
+                                    text: captionBlock.modelData.text.replace(/\n/g, " ")
+                                    color: "#14181e"
+                                    font.pixelSize: Style.small
+                                    elide: Text.ElideRight
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    preventStealing: true
+                                    hoverEnabled: true
+                                    property real pressX
+                                    property string mode: ""
+                                    cursorShape: mode === "head" || mode === "tail" ? Qt.SizeHorCursor
+                                               : containsMouse && (mouseX < 6 || mouseX > width - 6) ? Qt.SizeHorCursor : Qt.ArrowCursor
+                                    onPressed: (event) => {
+                                        Ui.activePanel = "timeline"
+                                        Ui.selectedCaption = captionBlock.modelData.id
+                                        pressX = mapToItem(lanes.contentItem, event.x, 0).x
+                                        mode = event.x < 6 ? "head" : event.x > width - 6 ? "tail" : "move"
+                                    }
+                                    onPositionChanged: (event) => {
+                                        if (!pressed)
+                                            return
+                                        const d = Math.round((mapToItem(lanes.contentItem, event.x, 0).x - pressX) / tl.ppf)
+                                        const c = captionBlock.modelData
+                                        if (mode === "move")
+                                            captionBlock.moveFrames = Math.max(-c.start, d)
+                                        else if (mode === "head")
+                                            captionBlock.headFrames = Math.max(-c.start, Math.min(c.duration - 1, d))
+                                        else
+                                            captionBlock.tailFrames = Math.max(1 - c.duration, d)
+                                    }
+                                    onReleased: {
+                                        const c = captionBlock.modelData
+                                        const start = c.start + captionBlock.moveFrames + captionBlock.headFrames
+                                        const duration = c.duration - captionBlock.headFrames + captionBlock.tailFrames
+                                        if (start !== c.start || duration !== c.duration)
+                                            timeline.setCaption(c.id, start, duration, c.text)
+                                        else if (mode === "move")
+                                            program.seek(c.start)
+                                        captionBlock.moveFrames = captionBlock.headFrames = captionBlock.tailFrames = 0
+                                        mode = ""
+                                    }
+                                    onDoubleClicked: {
+                                        Ui.showPanel("text")
+                                        Ui.captionEditRequested(captionBlock.modelData.id)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Repeater {
+                        model: tl.tracks
+                        Rectangle {
+                            required property var modelData
+                            required property int index
+                            y: tl.rowY(index)
+                            width: lanes.contentWidth
+                            height: tl.heightOf(index)
+                            color: index % 2 ? "#1f1f1f" : "#212121"
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#181818" }
+                            Rectangle {
+                                visible: modelData.locked
+                                anchors.fill: parent
+                                color: "#08ffffff"
+                            }
+                        }
+                    }
+                    Rectangle {
+                        y: tl.dividerY
+                        width: lanes.contentWidth
+                        height: tl.dividerHeight
+                        color: Style.window
+                    }
+                    Rectangle {
+                        visible: timeline.inPoint >= 0 || timeline.outPoint >= 0
+                        x: Math.max(0, timeline.inPoint) * tl.ppf
+                        width: Math.max(1, (timeline.outPoint >= 0 ? timeline.outPoint : timeline.duration) * tl.ppf - x)
+                        height: tl.lanesHeight
+                        color: Qt.alpha(Style.accent, 0.04)
+                    }
+                    Repeater {
+                        model: timeline.markers
+                        Rectangle {
+                            required property var modelData
+                            x: modelData.frame * tl.ppf
+                            width: 1
+                            height: tl.lanesHeight
+                            color: Qt.alpha(Style.markerColor(modelData.color), 0.45)
+                        }
+                    }
+
+                    // Empty lane: deselect, Track Select Forward, Hand.
+                    MouseArea {
+                        width: lanes.contentWidth
+                        height: lanes.contentHeight
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        hoverEnabled: Ui.tool === "razor"
+                        cursorShape: Ui.tool === "hand" ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.ArrowCursor
+                        property real pressGlobalX
+                        property real pressGlobalY
+                        property real startX
+                        property real startY
+                        onPressed: (event) => {
+                            Ui.activePanel = "timeline"
+                            Ui.activeMonitor = "program"
+                            Ui.selectedTransition = null
+                            const g = mapToGlobal(event.x, event.y)
+                            pressGlobalX = g.x
+                            pressGlobalY = g.y
+                            startX = lanes.contentX
+                            startY = lanes.contentY
+                            if (event.button === Qt.RightButton) {
+                                tl.menuFrame = tl.frameAt(event.x)
+                                tl.menuTrack = timeline.trackAtRow(tl.rowAt(event.y))
+                                laneMenu.popup()
+                                return
+                            }
+                            if (Ui.tool === "trackForward" || Ui.tool === "trackBackward") {
+                                const track = timeline.trackAtRow(tl.rowAt(event.y))
+                                const only = (event.modifiers & Qt.ShiftModifier) ? track : -1
+                                if (Ui.tool === "trackForward")
+                                    timeline.selectForward(tl.frameAt(event.x), only)
+                                else
+                                    timeline.selectBackward(tl.frameAt(event.x), only)
+                            } else if (Ui.tool !== "hand") {
+                                if (!(event.modifiers & Qt.ShiftModifier))
+                                    timeline.clearSelection()
+                                // A plain click between two clips picks the gap.
+                                Ui.selectedGap = null
+                                if (!(event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) && event.y < tl.lanesHeight) {
+                                    const row = tl.rowAt(event.y)
+                                    const track = timeline.trackAtRow(row)
+                                    const gap = timeline.gapAt(track, tl.frameAt(event.x))
+                                    if (gap.end !== undefined)
+                                        Ui.selectedGap = { track: track, row: row, start: gap.start, end: gap.end }
+                                }
+                                marqueeStart = Qt.point(event.x, event.y)
+                                tl.marquee = Qt.rect(event.x, event.y, 0, 0)
+                            }
+                        }
+                        property point marqueeStart
+                        onReleased: (event) => {
+                            if (tl.marquee.width > 3 || tl.marquee.height > 3) {
+                                const m = tl.marquee
+                                timeline.selectRange(tl.frameAt(m.x), tl.frameAt(m.x + m.width), tl.rowAt(m.y), tl.rowAt(m.y + m.height),
+                                                     (event.modifiers & Qt.ShiftModifier) !== 0)
+                            }
+                            tl.marquee = Qt.rect(0, 0, 0, 0)
+                        }
+                        onPositionChanged: (event) => {
+                            if (Ui.tool === "razor")
+                                tl.razorX = -1
+                            if (pressed && Ui.tool !== "hand" && Ui.tool !== "trackForward" && Ui.tool !== "trackBackward") {
+                                if (Math.abs(event.x - marqueeStart.x) > 3 || Math.abs(event.y - marqueeStart.y) > 3)
+                                    Ui.selectedGap = null
+                                tl.marquee = Qt.rect(Math.min(marqueeStart.x, event.x), Math.min(marqueeStart.y, event.y),
+                                                     Math.abs(event.x - marqueeStart.x), Math.abs(event.y - marqueeStart.y))
+                                return
+                            }
+                            if (!pressed || Ui.tool !== "hand")
+                                return
+                            const g = mapToGlobal(event.x, event.y)
+                            lanes.contentX = Math.max(0, Math.min(lanes.contentWidth - lanes.width, startX - (g.x - pressGlobalX)))
+                            lanes.contentY = Math.max(0, Math.min(lanes.contentHeight - lanes.height, startY - (g.y - pressGlobalY)))
+                        }
+                    }
+
+                    DropArea {
+                        width: lanes.contentWidth
+                        height: lanes.contentHeight
+                        keys: ["premiercro/media"]
+                        onEntered: (drag) => tl.updateDrop(drag.x, drag.y)
+                        onPositionChanged: (drag) => tl.updateDrop(drag.x, drag.y)
+                        onExited: tl.dropping = false
+                        onDropped: (drop) => {
+                            const media = Ui.dragMedia
+                            const row = tl.rowAt(drop.y)
+                            tl.dropping = false
+                            if (!media)
+                                return
+                            Ui.activePanel = "timeline"
+                            if (media.transition !== undefined)
+                                return
+                            timeline.placeMedia(media.mediaPath || media.path, tl.dropFrame, timeline.trackAtRow(row),
+                                                (drop.modifiers & Qt.ControlModifier) !== 0, media.inUs, media.outUs)
+                            drop.accept()
+                        }
+                    }
+
+                    Repeater {
+                        model: timeline
+                        delegate: TimelineClip { panel: tl }
+                    }
+
+                    Repeater {
+                        model: tl.dropping ? tl.dropRows : []
+                        Rectangle {
+                            required property int modelData
+                            x: tl.dropFrame * tl.ppf
+                            y: tl.rowY(modelData) + 1
+                            width: Math.max(2, tl.dropLength * tl.ppf)
+                            height: tl.heightOf(modelData) - 2
+                            radius: Math.min(3, theme.radius)
+                            color: Qt.alpha(tl.tracks[modelData].video ? Style.videoClip : Style.audioClip, 0.55)
+                            border.color: "white"
+                            z: 30
+                        }
+                    }
+
+                    // The picked gap.
+                    Rectangle {
+                        readonly property var gap: Ui.selectedGap
+                        visible: gap !== null && gap.row < tl.tracks.length
+                        x: gap ? gap.start * tl.ppf : 0
+                        y: gap ? tl.rowY(gap.row) + 1 : 0
+                        width: gap ? (gap.end - gap.start) * tl.ppf : 0
+                        height: gap ? tl.heightOf(gap.row) - 2 : 0
+                        color: "#33ffffff"
+                        border.color: "#80ffffff"
+                        z: 20
+                    }
+                    Rectangle {
+                        visible: tl.marquee.width > 0 || tl.marquee.height > 0
+                        x: tl.marquee.x
+                        y: tl.marquee.y
+                        width: tl.marquee.width
+                        height: tl.marquee.height
+                        color: Qt.alpha(Style.accent, 0.12)
+                        border.color: Style.accent
+                        z: 45
+                    }
+                    Rectangle {
+                        visible: Ui.tool === "razor" && tl.razorX >= 0
+                        x: tl.razorX
+                        width: 1
+                        height: tl.lanesHeight
+                        color: "white"
+                        z: 40
+                    }
+                    Rectangle {
+                        x: program.position * tl.ppf
+                        width: 1
+                        height: lanes.contentHeight
+                        color: Style.accent
+                        z: 50
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.NoButton
+                    onWheel: (wheel) => {
+                        if (wheel.modifiers & (Qt.AltModifier | Qt.ControlModifier)) {
+                            tl.zoomBy(wheel.angleDelta.y > 0 ? 1.25 : 0.8, wheel.x)
+                        } else if (wheel.modifiers & Qt.ShiftModifier) {
+                            lanes.contentY = Math.max(0, Math.min(lanes.contentHeight - lanes.height, lanes.contentY - wheel.angleDelta.y))
+                        } else {
+                            const delta = wheel.angleDelta.x !== 0 ? wheel.angleDelta.x : wheel.angleDelta.y
+                            lanes.contentX = Math.max(0, Math.min(lanes.contentWidth - lanes.width, lanes.contentX - delta))
+                        }
+                    }
+                }
+            }
+        }
+    
+        // Premiere's zoom scroll bar: drag the bar to scroll, its round ends
+        // to zoom.
+        Item {
+            id: zoomBar
+            Layout.fillWidth: true
+            Layout.preferredHeight: 16
+            Layout.leftMargin: tl.headerWidth
+            readonly property real total: Math.max(1, lanes.contentWidth)
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: "#2c2c2c" }
+            Rectangle {
+                id: thumb
+                x: lanes.contentX / zoomBar.total * zoomBar.width
+                width: Math.max(24, lanes.width / zoomBar.total * zoomBar.width)
+                anchors.verticalCenter: parent.verticalCenter
+                height: 8
+                radius: 4
+                color: thumbMouse.pressed ? "#7a7a7a" : "#5a5a5a"
+                MouseArea {
+                    id: thumbMouse
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    property real pressX
+                    property real startContent
+                    onPressed: (event) => { pressX = mapToItem(zoomBar, event.x, 0).x; startContent = lanes.contentX }
+                    onPositionChanged: (event) => {
+                        const dx = mapToItem(zoomBar, event.x, 0).x - pressX
+                        lanes.contentX = Math.max(0, Math.min(lanes.contentWidth - lanes.width, startContent + dx / zoomBar.width * zoomBar.total))
+                    }
+                }
+                Repeater {
+                    model: [0, 1]
+                    Rectangle {
+                        required property int modelData
+                        x: modelData === 0 ? -5 : thumb.width - 9
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 14; height: 14; radius: 7
+                        color: Style.panel
+                        border.color: handleMouse.pressed ? "white" : "#9a9a9a"
+                        border.width: 2
+                        MouseArea {
+                            id: handleMouse
+                            anchors.fill: parent
+                            anchors.margins: -3
+                            cursorShape: Qt.SizeHorCursor
+                            preventStealing: true
+                            property real pressX
+                            property real startWidth
+                            property real startPpf
+                            onPressed: (event) => {
+                                pressX = mapToItem(zoomBar, event.x, 0).x
+                                startWidth = thumb.width
+                                startPpf = tl.ppf
+                            }
+                            onPositionChanged: (event) => {
+                                const dx = mapToItem(zoomBar, event.x, 0).x - pressX
+                                const width = Math.max(24, startWidth + (modelData === 1 ? dx : -dx))
+                                // A narrower bar shows less of the sequence: zoom in.
+                                tl.zoomBy(startPpf * startWidth / width / tl.ppf, modelData === 1 ? 0 : lanes.width)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+}
+
+    Rectangle {
+        visible: tl.hint !== ""
+        x: tl.hintAt.x
+        y: tl.hintAt.y
+        width: hintText.implicitWidth + 14
+        height: hintText.implicitHeight + 8
+        radius: Math.min(4, theme.radius)
+        color: "#e6111111"
+        border.color: "#444"
+        z: 100
+        Text {
+            id: hintText
+            anchors.centerIn: parent
+            text: tl.hint
+            color: "white"
+            font.pixelSize: Style.small
+            font.features: { "tnum": 1 }
+        }
+    }
