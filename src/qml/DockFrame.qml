@@ -210,10 +210,11 @@ Rectangle {
         // The panel's own commands, as Premiere's panel menus offer.
         Repeater {
             model: ({
-                project: ["project.newBin", "file.import", "project.listView", "project.iconView", "file.linkMedia"],
+                project: ["project.newBin", "file.import", "project.listView", "project.iconView", "project.freeformView",
+                          "project.alignToGrid", "project.resetToGrid", "file.linkMedia"],
                 markers: ["markers.add", "markers.clearAll"],
-                program: ["view.safeMargins", "file.exportFrame"],
-                source: ["view.safeMargins"],
+                program: ["view.safeMargins", "file.exportFrame", "view.rulers", "view.guides", "view.addGuide", "monitor.buttonEditor"],
+                source: ["view.safeMargins", "monitor.buttonEditor"],
                 effects: ["effects.importPremiere"],
                 lumetri: ["lumetri.browseLook"],
                 history: ["edit.undo", "edit.redo"]

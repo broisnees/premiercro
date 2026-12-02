@@ -29,11 +29,13 @@ QtObject {
                         wipeLeft: qsTr("Wipe Left"), wipeUp: qsTr("Wipe Up"), wipeDown: qsTr("Wipe Down"),
                         barnDoors: qsTr("Barn Doors"), clockWipe: qsTr("Clock Wipe"), irisRound: qsTr("Iris Round"),
                         irisBox: qsTr("Iris Box"), push: qsTr("Push"), slide: qsTr("Slide"), crossZoom: qsTr("Cross Zoom"),
-                        crossfade: qsTr("Constant Gain"), constantPower: qsTr("Constant Power"), exponential: qsTr("Exponential Fade") }
+                        crossfade: qsTr("Constant Gain"), constantPower: qsTr("Constant Power"), exponential: qsTr("Exponential Fade"),
+                        pagePeel: qsTr("Page Peel"), morphCut: qsTr("Morph Cut") }
         return names[type] || type
     }
     readonly property var videoTransitions: ["dissolve", "additive", "film", "dipBlack", "dipWhite", "wipe", "wipeLeft", "wipeUp",
-                                             "wipeDown", "barnDoors", "clockWipe", "irisRound", "irisBox", "push", "slide", "crossZoom"]
+                                             "wipeDown", "barnDoors", "clockWipe", "irisRound", "irisBox", "push", "slide", "crossZoom",
+                                             "pagePeel", "morphCut"]
     readonly property var audioTransitions: ["crossfade", "constantPower", "exponential"]
     property var registry: null
 
@@ -260,6 +262,13 @@ QtObject {
     signal newBinRequested()
     signal lookImported(string path)
     signal projectViewRequested(bool list)
+    // "list", "icon" or "freeform"; and Freeform's "align" or "reset" to grid.
+    signal projectViewModeRequested(string mode)
+    signal freeformArrangeRequested(string how)
+    // Button Editor for a monitor ("source" or "program").
+    signal buttonEditorRequested(string monitor)
+    // View > Add Guide… on the Program Monitor.
+    signal addGuideRequested()
     function editMarker(frame) { markerEditRequested(frame) }
     function markerNames() {
         return [qsTr("Green"), qsTr("Red"), qsTr("Purple"), qsTr("Orange"), qsTr("Yellow"), qsTr("White"), qsTr("Blue"), qsTr("Cyan")]

@@ -22,6 +22,7 @@ ApplicationWindow {
                                       || resetDialog.visible || sequenceDialog.visible || speedDialog.visible || audioGainDialog.visible
                                       || linkDialog.visible
                                       || prompt.visible || confirm.visible || markerDialog.visible || interpretDialog.visible
+                                      || buttonEditor.visible || addGuideDialog.visible
     property bool showHome: prefs.generalStartup === "home" && !startedWithFile
     property bool startedWithFile: false
 
@@ -94,6 +95,12 @@ ApplicationWindow {
             if (look !== "")
                 Ui.lookImported(look)
         }
+        else if (purpose === "keyboardImport") {
+            const name = keymap.importFrom(paths[0])
+            toast.show(name !== "" ? qsTr("Imported keyboard shortcuts “%1”").arg(name) : qsTr("That file isn't a keyboard shortcuts preset."))
+        }
+        else if (purpose === "keyboardExport")
+            keymap.exportTo(paths[0]) ? toast.show(qsTr("Saved %1").arg(paths[0].split("/").pop())) : toast.show(qsTr("Couldn't save the keyboard shortcuts."))
         else if (purpose === "frame")
             program.saveFrame(paths[0]) ? toast.show(qsTr("Saved %1").arg(paths[0].split("/").pop())) : toast.show(qsTr("Couldn't save the frame."))
     }
@@ -527,7 +534,17 @@ ApplicationWindow {
             { id: "project.newBin", label: qsTr("New Bin"), category: qsTr("Project"), keys: ["Ctrl+/"], run: () => { Ui.showPanel("project"); Ui.newBinRequested() } },
             { id: "project.listView", label: qsTr("List View"), category: qsTr("Project"), keys: ["Ctrl+PgUp"], run: () => Ui.projectViewRequested(true) },
             { id: "project.iconView", label: qsTr("Icon View"), category: qsTr("Project"), keys: ["Ctrl+PgDown"], run: () => Ui.projectViewRequested(false) },
-            { id: "project.removeItem", label: qsTr("Clear Project Item"), category: qsTr("Project"), keys: [], run: () => win.removeProjectItem() }
+            { id: "project.removeItem", label: qsTr("Clear Project Item"), category: qsTr("Project"), keys: [], run: () => win.removeProjectItem() },
+            { id: "project.freeformView", label: qsTr("Freeform View"), category: qsTr("Project"), keys: [], run: () => { Ui.showPanel("project"); Ui.projectViewModeRequested("freeform") } },
+            { id: "project.alignToGrid", label: qsTr("Align to Grid"), category: qsTr("Project"), keys: [], run: () => Ui.freeformArrangeRequested("align") },
+            { id: "project.resetToGrid", label: qsTr("Reset to Grid"), category: qsTr("Project"), keys: [], run: () => Ui.freeformArrangeRequested("reset") },
+            { id: "monitor.buttonEditor", label: qsTr("Button Editor…"), category: qsTr("View"), keys: [], run: () => Ui.buttonEditorRequested(Ui.activeMonitor) },
+            { id: "view.rulers", label: qsTr("Show Rulers"), category: qsTr("View"), keys: [], run: () => prefs.set("programRulers", !prefs.programRulers) },
+            { id: "view.guides", label: qsTr("Show Guides"), category: qsTr("View"), keys: ["Ctrl+;"], run: () => prefs.set("programGuides", !prefs.programGuides) },
+            { id: "view.addGuide", label: qsTr("Add Guide…"), category: qsTr("View"), keys: [], run: () => Ui.addGuideRequested() },
+            { id: "view.lockGuides", label: qsTr("Lock Guides"), category: qsTr("View"), keys: ["Ctrl+Alt+Shift+R"], run: () => prefs.set("programGuidesLocked", !prefs.programGuidesLocked) },
+            { id: "view.clearGuides", label: qsTr("Clear Guides"), category: qsTr("View"), keys: [], run: () => programPanel.guides.clearGuides() },
+            { id: "view.snapGuides", label: qsTr("Snap in Program Monitor"), category: qsTr("View"), keys: [], run: () => prefs.set("programSnapGuides", !prefs.programSnapGuides) }
         ]
         readonly property var byId: {
             const map = {}
@@ -647,6 +664,7 @@ ApplicationWindow {
     Connections { target: library; function onMessage(text) { toast.show(text) } }
     Connections { target: previews; function onMessage(text) { toast.show(text) } }
     Connections { target: voiceOver; function onMessage(text) { toast.show(text) } }
+    Connections { target: mediaJobs; function onMessage(text) { toast.show(text) } }
     Connections { target: program; function onPlayingChanged() { if (!program.playing && voiceOver.recording) voiceOver.stop() } }
     Connections {
         target: timeline
@@ -828,7 +846,7 @@ ApplicationWindow {
                 AppMenu {
                     title: qsTr("Time Interpolation")
                     Repeater {
-                        model: [qsTr("Frame Sampling"), qsTr("Frame Blending")]
+                        model: [qsTr("Frame Sampling"), qsTr("Frame Blending"), qsTr("Optical Flow")]
                         PMenuItem {
                             required property string modelData
                             required property int index
@@ -934,6 +952,15 @@ ApplicationWindow {
             PMenuSeparator {}
             Cmd { command: "view.safeMargins"; checkable: true; checked: Ui.safeMargins }
             Cmd { command: "view.proxies"; checkable: true; checked: program.useProxies }
+            PMenuSeparator {}
+            Cmd { command: "view.rulers"; checkable: true; checked: prefs.programRulers === true }
+            Cmd { command: "view.guides"; checkable: true; checked: prefs.programGuides === true }
+            Cmd { command: "view.addGuide" }
+            Cmd { command: "view.lockGuides"; checkable: true; checked: prefs.programGuidesLocked === true }
+            Cmd { command: "view.clearGuides" }
+            Cmd { command: "view.snapGuides"; checkable: true; checked: prefs.programSnapGuides === true }
+            PMenuSeparator {}
+            Cmd { command: "monitor.buttonEditor" }
         }
         AppMenu {
             title: qsTr("&Window")
@@ -1302,6 +1329,13 @@ ApplicationWindow {
     PromptDialog { id: prompt }
     MarkerDialog { id: markerDialog }
     InterpretDialog { id: interpretDialog }
+    ButtonEditor { id: buttonEditor }
+    AddGuideDialog { id: addGuideDialog }
+    Connections {
+        target: Ui
+        function onButtonEditorRequested(monitor) { buttonEditor.openFor(monitor === "source" ? "source" : "program") }
+        function onAddGuideRequested() { Ui.showPanel("program"); addGuideDialog.openFor(programPanel.guides) }
+    }
     MulticamDialog { id: multicamDialog }
     TrackFxEditor { id: trackFxEditor; transientParent: win }
     Connections { target: Ui; function onTrackFxRequested(track, slot) { trackFxEditor.show(track, slot) } }

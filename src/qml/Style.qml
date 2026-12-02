@@ -139,6 +139,22 @@ QtObject {
         rectangle: { s: "M4 6 H20 V18 H4 Z", w: 1.8 },
         star: { f: "M12 3 L14.6 9 L21 9.6 L16.2 13.8 L17.6 20.2 L12 16.8 L6.4 20.2 L7.8 13.8 L3 9.6 L9.4 9 Z" },
         mic: { s: "M12 3 A3 3 0 0 1 15 6 V11 A3 3 0 0 1 9 11 V6 A3 3 0 0 1 12 3 Z M6 11 A6 6 0 0 0 18 11 M12 17 V21", w: 1.7 },
+        freeform: { f: "M3 4 H10 V9 H3 Z M13 7 H21 V12 H13 Z M5 14 H12 V19 H5 Z" },
+        ruler: { s: "M3 8 H21 V16 H3 Z M7 8 V11 M11 8 V12 M15 8 V11 M19 8 V12", w: 1.6 },
+        keyboard: { s: "M2.5 6 H21.5 V18 H2.5 Z M6 10 H6.01 M10 10 H10.01 M14 10 H14.01 M18 10 H18.01 M7 14.5 H17", w: 1.8 },
+        addMarker: { f: "M6 3 H18 V14 L12 21 L6 14 Z" },
+        clearIn: { s: "M15 4 H9 V20 H15 M14 10 L20 16 M20 10 L14 16", w: 2 },
+        clearOut: { s: "M9 4 H15 V20 H9 M4 10 L10 16 M10 10 L4 16", w: 2 },
+        markClip: { s: "M8 4 H4 V20 H8 M16 4 H20 V20 H16", f: "M9 9 H15 V15 H9 Z", w: 2 },
+        prevMarker: { f: "M16 4 H22 V11 L19 14 L16 11 Z M13 6 L4 12 L13 18 Z" },
+        nextMarker: { f: "M2 4 H8 V11 L5 14 L2 11 Z M11 6 L20 12 L11 18 Z" },
+        playAround: { s: "M3 7 V17 M21 7 V17", f: "M8 6 L17 12 L8 18 Z", w: 2 },
+        shuttleLeft: { f: "M12 6 L4 12 L12 18 Z M20 6 L12 12 L20 18 Z" },
+        shuttleRight: { f: "M4 6 L12 12 L4 18 Z M12 6 L20 12 L12 18 Z" },
+        compare: { s: "M3 5 H21 V19 H3 Z M12 5 V19", w: 1.8 },
+        multicam: { s: "M3 4 H11 V11 H3 Z M13 4 H21 V11 H13 Z M3 13 H11 V20 H3 Z M13 13 H21 V20 H13 Z", w: 1.6 },
+        trim: { s: "M12 3 V21 M5 8 V16 M19 8 V16", f: "M6 12 L10 9 V15 Z M18 12 L14 9 V15 Z", w: 1.8 },
+        spacer: { s: "M4 12 H20 M4 9 V15 M20 9 V15", w: 1.6 },
         syncLock: { s: "M4 8 H20 V18 H4 Z M8 5 V8 M16 5 V8", w: 1.7 }
     })
 }
