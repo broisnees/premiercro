@@ -170,6 +170,24 @@ int main(int argc, char *argv[])
         }
         project.setAutosaveProject(prefs.get("autosaveSaveProject").toBool());
         session.setUseMediaTimecode(prefs.get("mediaTimecode").toString() == "source");
+        effects::GraphicsOptions graphics;
+        auto join = [&](const char *key) { const QString v = prefs.get(key).toString(); return v == "miter" ? 0 : v == "bevel" ? 2 : 1; };
+        auto cap = [&](const char *key) { const QString v = prefs.get(key).toString(); return v == "butt" ? 0 : v == "square" ? 2 : 1; };
+        graphics.ligatures = prefs.get("graphicsLigatures").toBool();
+        graphics.hindiDigits = prefs.get("graphicsHindiDigits").toBool();
+        graphics.smartQuotes = prefs.get("graphicsSmartQuotes").toBool();
+        graphics.rightToLeft = prefs.get("graphicsDirection").toString() == "rtl";
+        graphics.textJoin = join("graphicsTextJoin");
+        graphics.miterLimit = qBound(1.0, prefs.get("graphicsMiterLimit").toDouble(), 100.0);
+        graphics.textCap = cap("graphicsTextCap");
+        graphics.backgroundPerLine = prefs.get("graphicsBackgroundFill").toString() == "perLine";
+        graphics.shapeJoin = join("graphicsShapeJoin");
+        graphics.shapeCap = cap("graphicsShapeCap");
+        graphics.defaultFont = prefs.get("graphicsDefaultFont").toString();
+        graphics.missingFont = prefs.get("graphicsMissingFont").toString();
+        graphics.emojiFont = prefs.get("graphicsEmojiFont").toString();
+        graphics.captionFont = prefs.get("graphicsCaptionFont").toString();
+        effects::graphicsOptions() = graphics;
     };
     applyEditPrefs();
     QObject::connect(&prefs, &Settings::changed, &app, applyEditPrefs);

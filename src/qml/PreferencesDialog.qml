@@ -69,6 +69,15 @@ PDialog {
         currentIndex: Math.max(0, values.indexOf(prefs[key]))
         onActivated: (index) => prefs.set(key, values[index])
     }
+    // A font family from those installed.
+    component FontChoice: PComboBox {
+        property string key
+        readonly property var families: Qt.fontFamilies()
+        Layout.preferredWidth: 220
+        model: families
+        currentIndex: Math.max(0, families.indexOf(prefs[key]))
+        onActivated: (index) => prefs.set(key, families[index])
+    }
     component Heading: Text {
         Layout.topMargin: 8
         color: "white"
@@ -203,6 +212,27 @@ PDialog {
                             onActivated: (index) => prefs.set("graphicsDefaultPreset", presets[index].id)
                         }
                     }
+                    Heading { text: qsTr("Text") }
+                    Row2 { label: ""; Check { key: "graphicsLigatures"; text: qsTr("Ligatures") } }
+                    Row2 { label: ""; Check { key: "graphicsHindiDigits"; text: qsTr("Hindi digits (Arabic-Indic numerals)") } }
+                    Row2 { label: ""; Check { key: "graphicsSmartQuotes"; text: qsTr("Smart quotes") } }
+                    Row2 { label: qsTr("Default paragraph direction:"); Choice { key: "graphicsDirection"; values: ["ltr", "rtl"]; labels: [qsTr("Left to right"), qsTr("Right to left")] } }
+                    Row2 {
+                        label: qsTr("Stroke line join:")
+                        Choice { key: "graphicsTextJoin"; values: ["miter", "round", "bevel"]; labels: [qsTr("Miter"), qsTr("Round"), qsTr("Bevel")]; Layout.preferredWidth: 120 }
+                        Text { text: qsTr("Miter limit:"); color: Style.textDim; visible: prefs.graphicsTextJoin === "miter"; renderType: Text.NativeRendering }
+                        NumberField { key: "graphicsMiterLimit"; from: 1; to: 100; decimals: 1; visible: prefs.graphicsTextJoin === "miter" }
+                    }
+                    Row2 { label: qsTr("Stroke line cap:"); Choice { key: "graphicsTextCap"; values: ["butt", "round", "square"]; labels: [qsTr("Butt"), qsTr("Round"), qsTr("Square")] } }
+                    Row2 { label: qsTr("Background fill:"); Choice { key: "graphicsBackgroundFill"; values: ["all", "perLine"]; labels: [qsTr("All lines"), qsTr("Per-line")] } }
+                    Row2 { label: qsTr("Default text font:"); FontChoice { key: "graphicsDefaultFont" } }
+                    Row2 { label: qsTr("Missing font replacement:"); FontChoice { key: "graphicsMissingFont" } }
+                    Row2 { label: qsTr("Default emoji font:"); FontChoice { key: "graphicsEmojiFont" } }
+                    Heading { text: qsTr("Shapes") }
+                    Row2 { label: qsTr("Stroke line join:"); Choice { key: "graphicsShapeJoin"; values: ["miter", "round", "bevel"]; labels: [qsTr("Miter"), qsTr("Round"), qsTr("Bevel")] } }
+                    Row2 { label: qsTr("Stroke line cap:"); Choice { key: "graphicsShapeCap"; values: ["butt", "round", "square"]; labels: [qsTr("Butt"), qsTr("Round"), qsTr("Square")] } }
+                    Heading { text: qsTr("Closed Captions") }
+                    Row2 { label: qsTr("Default caption font:"); FontChoice { key: "graphicsCaptionFont" } }
                 }
                 ColumnLayout { // Labels
                     spacing: 6

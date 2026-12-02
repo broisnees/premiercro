@@ -136,7 +136,21 @@ QVariantMap Settings::defaults()
         {"generalOpenProject", "dialog"},
         {"timelineFitClip", ""},
         {"transitionVideoDefault", "dissolve"},
-        {"mediaTimecode", "source"}, // "source" uses the file's start timecode, "generate" counts from zero
+        {"mediaTimecode", "source"},
+        {"graphicsLigatures", true},
+        {"graphicsHindiDigits", false},
+        {"graphicsSmartQuotes", false},
+        {"graphicsDirection", "ltr"},
+        {"graphicsTextJoin", "round"},
+        {"graphicsMiterLimit", 4},
+        {"graphicsTextCap", "round"},
+        {"graphicsBackgroundFill", "all"},
+        {"graphicsShapeJoin", "miter"},
+        {"graphicsShapeCap", "butt"},
+        {"graphicsDefaultFont", "Noto Sans"},
+        {"graphicsMissingFont", "Noto Sans"},
+        {"graphicsEmojiFont", "Noto Color Emoji"},
+        {"graphicsCaptionFont", "Noto Sans"}, // "source" uses the file's start timecode, "generate" counts from zero
         {"transitionAudioDefault", "crossfade"}, // the Fit Clip answer to always use, "" asks
         {"generalLoadErrors", true},
         {"appearanceContrast", "normal"},

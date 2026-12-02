@@ -2149,6 +2149,42 @@ private slots:
             QCOMPARE(info.startTimecode, QString("01:00:10:05"));
             QVERIFY(MediaInfo::probe(m_colors).startTimecode.isEmpty());
         }
+    }
+
+    void graphicsPreferences()
+    {
+        effects::GraphicsOptions &options = effects::graphicsOptions();
+        const effects::GraphicsOptions saved = options;
+        options.smartQuotes = true;
+        options.hindiDigits = true;
+        QCOMPARE(effects::shapeText("\"Hi\" it's 42"), QString::fromUtf8("“Hi” it’s ٤٢"));
+        options.smartQuotes = options.hindiDigits = false;
+        QCOMPARE(effects::shapeText("\"7\""), QString("\"7\""));
+        options.defaultFont = "DejaVu Sans";
+        QCOMPARE(effects::make("text").strings.value("font").toString(), QString("DejaVu Sans"));
+
+        // Per-line backgrounds leave the corner beside a short line empty.
+        Effect text = effects::make("text");
+        text.strings["text"] = "WWWWWWWW\nW";
+        text.params["bgOpacity"].value = 100;
+        auto corner = [&] {
+            const QImage image = Compositor::renderGraphic({text}, 0, 0.25, QSize(1920, 1080));
+            // Just inside the block's bottom-left corner.
+            const QRect box = [&] {
+                QRect r;
+                for (int y = 0; y < image.height(); ++y)
+                    for (int x = 0; x < image.width(); ++x)
+                        if (qAlpha(image.pixel(x, y)) > 200)
+                            r = r.united(QRect(x, y, 1, 1));
+                return r;
+            }();
+            return qAlpha(image.pixel(box.left() + 1, box.bottom() - 1));
+        };
+        options.backgroundPerLine = false;
+        QVERIFY(corner() > 200);
+        options.backgroundPerLine = true;
+        QCOMPARE(corner(), 0);
+        options = saved;
         QVERIFY(!Exporter::Settings::fromMap({}).usePreviews);
     }
 

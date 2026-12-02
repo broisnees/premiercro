@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFont>
+#include <QFontDatabase>
 #include <QFontMetricsF>
 #include <QMutex>
 #include <QPainter>
@@ -242,7 +243,9 @@ QImage Compositor::captionImage(const QString &text, QSize size)
     image.fill(Qt::transparent);
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
-    QFont font("Noto Sans");
+    // Graphics > Closed Captions: the default caption font.
+    const QString captionFamily = effects::graphicsOptions().captionFont;
+    QFont font(QFontDatabase::hasFamily(captionFamily) ? captionFamily : QStringLiteral("Noto Sans"));
     font.setPixelSize(std::max(8, int(image.height() * 0.045)));
     font.setWeight(QFont::Medium);
     painter.setFont(font);
@@ -426,8 +429,36 @@ void gaussianBlur(QImage &image, double sigma)
     pass(false);
 }
 
+// A text layer's font as Preferences > Graphics has it: missing families
+// replaced, the emoji font behind it, ligatures on or off.
+QFont graphicsFont(const QString &family)
+{
+    const effects::GraphicsOptions &o = effects::graphicsOptions();
+    const QString wanted = family.isEmpty() ? o.defaultFont : family;
+    QFont font(QFontDatabase::hasFamily(wanted) || o.missingFont.isEmpty() ? wanted : o.missingFont);
+    if (!o.emojiFont.isEmpty())
+        font.setFamilies({font.family(), o.emojiFont});
+    if (!o.ligatures) {
+        font.setFeature(QFont::Tag("liga"), 0);
+        font.setFeature(QFont::Tag("clig"), 0);
+    }
+    return font;
+}
+
+QPen graphicsPen(const QColor &color, double width, bool text)
+{
+    const effects::GraphicsOptions &o = effects::graphicsOptions();
+    QPen pen(color, width);
+    const int join = text ? o.textJoin : o.shapeJoin, cap = text ? o.textCap : o.shapeCap;
+    pen.setJoinStyle(join == 0 ? Qt::MiterJoin : join == 2 ? Qt::BevelJoin : Qt::RoundJoin);
+    pen.setMiterLimit(o.miterLimit);
+    pen.setCapStyle(cap == 0 ? Qt::FlatCap : cap == 2 ? Qt::SquareCap : Qt::RoundCap);
+    return pen;
+}
+
 // The outline of one layer in its own coordinates (centered on 0,0).
-QPainterPath layerPath(const Effect &e, double time, QRectF *background)
+// `lines` gets each text line's box, for per-line backgrounds.
+QPainterPath layerPath(const Effect &e, double time, QRectF *background, QVector<QRectF> *lineBoxes = nullptr)
 {
     QPainterPath path;
     if (e.type == "shape") {
@@ -441,11 +472,11 @@ QPainterPath layerPath(const Effect &e, double time, QRectF *background)
         }
         return path;
     }
-    QString content = e.strings.value("text").toString();
+    QString content = effects::shapeText(e.strings.value("text").toString());
     if (e.strings.value("caps").toString() == "All Caps")
         content = content.toUpper();
     const double pixels = qMax(1.0, e.param("size", time));
-    QFont font(e.strings.value("font", "Noto Sans").toString());
+    QFont font = graphicsFont(e.strings.value("font").toString());
     font.setPixelSize(qMax(1, int(std::lround(pixels))));
     const QString weight = e.strings.value("weight", "Bold").toString();
     font.setWeight(weight == "Black" ? QFont::Black : weight == "Bold" ? QFont::Bold : weight == "Medium" ? QFont::Medium : QFont::Normal);
@@ -459,15 +490,18 @@ QPainterPath layerPath(const Effect &e, double time, QRectF *background)
     const double lineHeight = metrics.lineSpacing() + e.param("leading", time);
     const double height = lineHeight * lines.size();
     const QString align = e.strings.value("align", "Center").toString();
+    const bool rtl = effects::graphicsOptions().rightToLeft;
+    const double pad = pixels * 0.3;
     for (int i = 0; i < lines.size(); ++i) {
         const double lineWidth = metrics.horizontalAdvance(lines[i]);
         const double x = -width / 2 + (align == "Left" ? 0 : align == "Right" ? width - lineWidth : (width - lineWidth) / 2);
-        path.addText(x, -height / 2 + i * lineHeight + metrics.ascent(), font, lines[i]);
+        // A right-to-left mark sets the paragraph direction for the bidi run.
+        path.addText(x, -height / 2 + i * lineHeight + metrics.ascent(), font, rtl ? QChar(0x200F) + lines[i] : lines[i]);
+        if (lineBoxes && !lines[i].isEmpty())
+            lineBoxes->append(QRectF(x - pad, -height / 2 + i * lineHeight - pad * 0.3, lineWidth + 2 * pad, lineHeight + pad * 0.6));
     }
-    if (background) {
-        const double pad = pixels * 0.3;
+    if (background)
         *background = QRectF(-width / 2 - pad, -height / 2 - pad * 0.6, width + 2 * pad, height + 1.2 * pad);
-    }
     return path;
 }
 
@@ -548,7 +582,8 @@ QImage Compositor::renderGraphic(const QVector<Effect> &effectList, double time,
         if (opacity <= 0.001)
             continue;
         QRectF background;
-        const QPainterPath path = layerPath(e, time, &background);
+        QVector<QRectF> lineBoxes;
+        const QPainterPath path = layerPath(e, time, &background, &lineBoxes);
         QTransform transform;
         transform.scale(scale, scale);
         transform.translate(frame.width() / 2.0 + e.param("x", time), frame.height() / 2.0 + e.param("y", time));
@@ -571,7 +606,10 @@ QImage Compositor::renderGraphic(const QVector<Effect> &effectList, double time,
             if (stroke) {
                 QPainterPathStroker stroker;
                 stroker.setWidth(strokeWidth * 2);
-                stroker.setJoinStyle(Qt::RoundJoin);
+                const QPen pen = graphicsPen(Qt::black, strokeWidth * 2, e.type == "text");
+                stroker.setJoinStyle(pen.joinStyle());
+                stroker.setCapStyle(pen.capStyle());
+                stroker.setMiterLimit(pen.miterLimit());
                 silhouette = silhouette.united(stroker.createStroke(path));
             }
             const QPainterPath device = transform.map(silhouette);
@@ -599,13 +637,16 @@ QImage Compositor::renderGraphic(const QVector<Effect> &effectList, double time,
         if (e.type == "text" && e.param("bgOpacity", time) > 0) {
             QColor bg(e.strings.value("bgColor", "#000000").toString());
             bg.setAlphaF(qBound(0.0, e.param("bgOpacity", time) / 100.0, 1.0));
-            painter.fillRect(background, bg);
+            // Graphics > Background fill: one box, or a box per line.
+            if (effects::graphicsOptions().backgroundPerLine)
+                for (const QRectF &box : std::as_const(lineBoxes))
+                    painter.fillRect(box, bg);
+            else
+                painter.fillRect(background, bg);
         }
         if (stroke) {
             // Strokes sit outside the shape, as Premiere's default.
-            QPen pen(strokeColor, strokeWidth * 2);
-            pen.setJoinStyle(Qt::RoundJoin);
-            painter.strokePath(path, pen);
+            painter.strokePath(path, graphicsPen(strokeColor, strokeWidth * 2, e.type == "text"));
         }
         if (e.param("fillOn", time) >= 0.5)
             painter.fillPath(path, fill);
@@ -618,9 +659,9 @@ QImage Compositor::renderGraphic(const QVector<Effect> &effectList, double time,
 
 QImage Compositor::renderTitle(const Effect &text, double time, double scale, QSizeF *size)
 {
-    const QString content = text.strings.value("text").toString();
+    const QString content = effects::shapeText(text.strings.value("text").toString());
     const double pixels = qMax(1.0, text.param("size", time) * scale);
-    QFont font(text.strings.value("font", "Noto Sans").toString());
+    QFont font = graphicsFont(text.strings.value("font").toString());
     font.setPixelSize(qMax(1, int(std::lround(pixels))));
     const QString weight = text.strings.value("weight", "Bold").toString();
     font.setWeight(weight == "Black" ? QFont::Black : weight == "Bold" ? QFont::Bold : weight == "Medium" ? QFont::Medium : QFont::Normal);
@@ -654,9 +695,7 @@ QImage Compositor::renderTitle(const Effect &text, double time, double scale, QS
         path.addText(x, pad + i * lineHeight + metrics.ascent(), font, lines[i]);
     }
     if (stroke > 0) {
-        QPen pen(QColor(text.strings.value("outlineColor", "#000000").toString()), stroke * 2);
-        pen.setJoinStyle(Qt::RoundJoin);
-        painter.strokePath(path, pen);
+        painter.strokePath(path, graphicsPen(QColor(text.strings.value("outlineColor", "#000000").toString()), stroke * 2, true));
     }
     painter.fillPath(path, QColor(text.strings.value("color", "#ffffff").toString()));
     painter.end();
