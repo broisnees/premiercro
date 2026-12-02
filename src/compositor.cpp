@@ -24,6 +24,7 @@
 #include <QStandardPaths>
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace {
 
@@ -617,7 +618,7 @@ QPointF Compositor::rollOffset(const Clip &clip, double framesIn, double time, Q
         return {};
     // The graphic's extent in the frame: every layer's box, transformed.
     QRectF content;
-    for (const Effect &e : clip.effects) {
+    for (const Effect &e : pinLayers(clip.effects, time, frame)) {
         if (!e.enabled || !effects::isLayer(e.type))
             continue;
         QTransform t;
@@ -660,6 +661,89 @@ QPointF Compositor::rollOffset(const Clip &clip, double framesIn, double time, Q
     return mode == 0 ? QPointF(0, offset) : QPointF(offset, 0);
 }
 
+QRectF Compositor::layerFrameRect(const Effect &layer, double time)
+{
+    QTransform t;
+    t.translate(layer.param("x", time), layer.param("y", time));
+    t.rotate(layer.param("rotation", time));
+    t.scale(layer.param("scale", time) / 100.0, layer.param("scale", time) / 100.0);
+    return t.mapRect(layerBox(layer, time));
+}
+
+QVector<Effect> Compositor::pinLayers(const QVector<Effect> &layers, double time, QSizeF frame)
+{
+    QVector<Effect> out = layers;
+    // 0 not looked at, 1 being resolved (a loop: stays put), 2 done.
+    QVector<int> state(layers.size(), 0);
+    const auto still = [time](Effect &e, const QString &key, double value) {
+        Param p = e.params.value(key);
+        p.keys.clear();
+        p.value = value;
+        e.params.insert(key, p);
+    };
+    std::function<void(int)> resolve = [&](int i) {
+        if (state[i] != 0)
+            return;
+        state[i] = 1;
+        Effect &e = out[i];
+        const QString to = e.strings.value("pinTo").toString();
+        const QString edges = e.strings.value("pinEdges").toString();
+        const QStringList ref = e.strings.value("pinRef").toString().split(',');
+        if (!effects::isLayer(e.type) || to.isEmpty() || edges.isEmpty() || ref.size() != 4) {
+            state[i] = 2;
+            return;
+        }
+        QRectF parent;
+        if (to == "frame") {
+            parent = QRectF(-frame.width() / 2, -frame.height() / 2, frame.width(), frame.height());
+        } else {
+            int p = -1;
+            for (int j = 0; j < out.size(); ++j)
+                if (j != i && effects::isLayer(out[j].type) && out[j].strings.value("uid").toString() == to)
+                    p = j;
+            if (p < 0 || state[p] == 1) {
+                state[i] = 2;
+                return;
+            }
+            resolve(p);
+            if (!out[p].enabled) {
+                state[i] = 2;
+                return;
+            }
+            parent = layerFrameRect(out[p], time);
+        }
+        const QRectF was(QPointF(ref[0].toDouble(), ref[1].toDouble()), QPointF(ref[2].toDouble(), ref[3].toDouble()));
+        const double dl = parent.left() - was.left(), dr = parent.right() - was.right();
+        const double dt = parent.top() - was.top(), db = parent.bottom() - was.bottom();
+        const bool l = edges.contains('l'), r = edges.contains('r'), t = edges.contains('t'), b = edges.contains('b');
+        // Both edges pinned: a shape stretches between them, anything else
+        // keeps its size and stays centred between the two.
+        const bool stretch = e.type == "shape";
+        const double scale = std::max(0.01, e.param("scale", time) / 100.0);
+        double x = e.param("x", time), y = e.param("y", time);
+        if (l && r) {
+            x += (dl + dr) / 2;
+            if (stretch)
+                still(e, "width", std::max(1.0, e.param("width", time) + (dr - dl) / scale));
+        } else if (l || r) {
+            x += l ? dl : dr;
+        }
+        if (t && b) {
+            y += (dt + db) / 2;
+            if (stretch)
+                still(e, "height", std::max(1.0, e.param("height", time) + (db - dt) / scale));
+        } else if (t || b) {
+            y += t ? dt : db;
+        }
+        still(e, "x", x);
+        still(e, "y", y);
+        state[i] = 2;
+    };
+    for (int i = 0; i < out.size(); ++i)
+        resolve(i);
+    return out;
+}
+
 QRectF Compositor::layerBox(const Effect &layer, double time)
 {
     QRectF background;
@@ -671,8 +755,9 @@ QRectF Compositor::layerBox(const Effect &layer, double time)
     return background.adjusted(pad, pad * 0.6, -pad, -pad * 0.6);
 }
 
-QImage Compositor::renderGraphic(const QVector<Effect> &effectList, double time, double scale, QSize frame)
+QImage Compositor::renderGraphic(const QVector<Effect> &unpinned, double time, double scale, QSize frame)
 {
+    const QVector<Effect> effectList = pinLayers(unpinned, time, QSizeF(frame));
     QImage image((QSizeF(frame) * scale).toSize().expandedTo(QSize(1, 1)), QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     QPainter painter(&image);

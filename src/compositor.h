@@ -165,6 +165,14 @@ public:
     // A graphic layer's box in its own space, centered on its position:
     // the text's lines or the shape, before the layer's scale and rotation.
     static QRectF layerBox(const Effect &layer, double time);
+    // A layer's box in the frame, centred on the frame's middle, before the
+    // clip's Motion.
+    static QRectF layerFrameRect(const Effect &layer, double time);
+    // Responsive Design - Position: the layers as they stand at time with
+    // each pinned layer moved (and a pinned shape stretched) to keep its
+    // pinned edges where they were from its parent, the video frame or
+    // another layer. Values come back as still ones for that time.
+    static QVector<Effect> pinLayers(const QVector<Effect> &layers, double time, QSizeF frame);
     // Where Roll/Crawl puts a graphic at `frame` (sequence frames into the
     // clip): an offset in sequence pixels.
     static QPointF rollOffset(const Clip &clip, double framesIn, double time, QSizeF frame);

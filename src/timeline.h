@@ -298,6 +298,10 @@ public:
     Q_INVOKABLE bool toggleKeyLinear(int id, int index, const QVariantList &keys, double frame);
     // Remove Effects: every effect that isn't intrinsic, from each clip.
     Q_INVOKABLE bool removeAllEffects(const QVariantList &ids);
+    // Responsive Design - Position: pin a graphic's layer to the video frame
+    // (target -1), another layer (its index) or nothing (-2), by the given
+    // edges ("l", "t", "r", "b").
+    Q_INVOKABLE bool pinLayer(int id, int index, int target, const QString &edges, qint64 frame);
     // How much key time the clip covers, for effect presets.
     Q_INVOKABLE double keySpan(int id) const;
     // Graphics and Titles (timelinegraphics.cpp), on a graphic's layers by

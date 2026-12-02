@@ -2420,6 +2420,55 @@ private slots:
         QVERIFY(std::abs(opacity.keys[0].outSpeed - 1.5) < 1e-6);
     }
 
+    void responsiveDesignPosition()
+    {
+        Timeline timeline;
+        const int id = timeline.addTitle(0, "Pinned", 60);
+        QVERIFY(timeline.addLayer(id, "shape"));
+        const auto indexOf = [&](const QString &type) {
+            const auto &list = timeline.state().find(id)->effects;
+            for (int i = 0; i < list.size(); ++i)
+                if (list[i].type == type)
+                    return i;
+            return -1;
+        };
+        const int text = indexOf("text"), shape = indexOf("shape");
+        const auto shown = [&](int index) {
+            const QVector<Effect> pinned = Compositor::pinLayers(timeline.state().find(id)->effects, 0, QSizeF(1920, 1080));
+            return Compositor::layerFrameRect(pinned[index], 0);
+        };
+        // The shape as a box behind the text, pinned by every edge.
+        const QRectF before = shown(shape);
+        const QRectF textBefore = shown(text);
+        QVERIFY(timeline.pinLayer(id, shape, text, "ltrb", 0));
+        QVERIFY(!timeline.pinLayer(id, text, shape, "l", 0)); // no loops
+        QCOMPARE(shown(shape), before);
+        timeline.setString(id, text, "text", timeline.state().find(id)->effects[text].strings.value("text").toString() + " and much more text");
+        const QRectF textAfter = shown(text);
+        QVERIFY(textAfter.width() > textBefore.width() + 50);
+        const QRectF after = shown(shape);
+        QVERIFY(std::abs(after.width() - (before.width() + textAfter.width() - textBefore.width())) < 1);
+        QVERIFY(std::abs(after.left() - before.left() - (textAfter.left() - textBefore.left())) < 1);
+        // The renderer and the monitor's layer list see the same box.
+        const QVariantMap listed = timeline.graphicLayers(id, 0).at(1).toMap();
+        QCOMPARE(listed.value("index").toInt(), shape);
+        QVERIFY(std::abs(listed.value("w").toDouble() - after.width()) < 1);
+        // Re-pinning keeps it where it shows.
+        QVERIFY(timeline.pinLayer(id, shape, -2, "", 0));
+        QVERIFY(std::abs(shown(shape).width() - after.width()) < 1);
+        QVERIFY(!timeline.state().find(id)->effects[shape].strings.contains("pinTo"));
+        // Pinned to the frame's right edge, it keeps its margin when the frame widens.
+        QVERIFY(timeline.pinLayer(id, text, -1, "r", 0));
+        const double margin = 960 - shown(text).right();
+        timeline.setSequenceFormat(2400, 1080, 30, 1);
+        const QVector<Effect> wide = Compositor::pinLayers(timeline.state().find(id)->effects, 0, QSizeF(2400, 1080));
+        QVERIFY(std::abs(1200 - Compositor::layerFrameRect(wide[text], 0).right() - margin) < 1e-6);
+        // Undo takes the pin away again.
+        timeline.undo();
+        timeline.undo();
+        QVERIFY(timeline.state().find(id)->effects[text].strings.value("pinTo").toString().isEmpty());
+    }
+
     void effectPresetTypes()
     {
         QTemporaryDir data;

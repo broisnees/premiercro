@@ -28,6 +28,31 @@ Item {
             picked = [index]
         layerIndex = picked.length ? picked[picked.length - 1] : -1
     }
+    // Responsive Design - Position for the picked layer: what it's pinned to
+    // (-1 the video frame, else a layer's index) and by which edges.
+    readonly property var currentLayer: layerIndex >= 0 ? (graphic.effects || []).find(e => e.index === layerIndex) || null : null
+    readonly property var pin: currentLayer && currentLayer.pin && currentLayer.pin.edges ? currentLayer.pin : null
+    readonly property var pinTargets: layers.filter(l => l.index !== layerIndex)
+    function pinTo(target) {
+        // A new pin holds by every edge until edges are picked.
+        const edges = target === -2 ? "" : pin ? pin.edges : "ltrb"
+        timeline.pinLayer(graphicId, layerIndex, target, edges, program.position)
+    }
+    function togglePinEdge(edge) {
+        if (!pin)
+            return
+        const edges = pin.edges.includes(edge) ? pin.edges.replace(edge, "") : pin.edges + edge
+        timeline.pinLayer(graphicId, layerIndex, edges ? pin.target : -2, edges, program.position)
+    }
+    function layerName(e) {
+        const string = (key) => (e.strings.find(s => s.key === key) || {}).value || ""
+        if (e.type === "text")
+            return string("text") || qsTr("Text")
+        if (e.type === "image")
+            return string("path").split("/").pop() || qsTr("Image")
+        const kind = string("shape")
+        return kind === "Ellipse" ? qsTr("Ellipse") : kind === "Polygon" ? qsTr("Polygon") : qsTr("Rectangle")
+    }
     // The layers the Graphics and Titles commands act on: the picked ones,
     // else every layer of the selected graphic.
     function targetLayers() {
@@ -224,10 +249,7 @@ Item {
                             Icon { name: modelData.type === "text" ? "type" : modelData.type === "image" ? "film" : parent.shapeKind === "Ellipse" ? "ellipse" : "rectangle"; size: 12; color: Style.textDim }
                             Text {
                                 Layout.fillWidth: true
-                                text: modelData.type === "text"
-                                      ? (modelData.strings.find(s => s.key === "text") || {}).value || qsTr("Text")
-                                      : modelData.type === "image" ? ((modelData.strings.find(s => s.key === "path") || {}).value || "").split("/").pop() || qsTr("Image")
-                                      : parent.shapeKind === "Ellipse" ? qsTr("Ellipse") : parent.shapeKind === "Polygon" ? qsTr("Polygon") : qsTr("Rectangle")
+                                text: panel.layerName(modelData)
                                 color: Style.text
                                 font.pixelSize: Style.body
                                 elide: Text.ElideRight
@@ -267,6 +289,62 @@ Item {
                 Item { width: 8; height: 1 }
                 IconButton { icon: "chevronUp"; iconSize: 10; enabled: panel.layerIndex >= 0; tip: qsTr("Bring Forward"); onClicked: panel.arrange("forward") }
                 IconButton { icon: "chevronDown"; iconSize: 10; enabled: panel.layerIndex >= 0; tip: qsTr("Send Backward"); onClicked: panel.arrange("backward") }
+            }
+            // Responsive Design: Position. A pinned layer keeps its pinned
+            // edges where they were from the frame or its parent layer, so a
+            // box pinned to a title grows with the text.
+            Text {
+                visible: panel.currentLayer !== null
+                Layout.topMargin: 6
+                text: qsTr("Responsive Design: Position")
+                color: Style.textDim
+                font.pixelSize: Style.small
+                font.weight: Font.DemiBold
+            }
+            RowLayout {
+                visible: panel.currentLayer !== null
+                Layout.fillWidth: true
+                spacing: 8
+                Text { text: qsTr("Pin To"); color: Style.text; font.pixelSize: Style.body }
+                PComboBox {
+                    objectName: "pinTo"
+                    Layout.fillWidth: true
+                    boxed: true
+                    model: [qsTr("None"), qsTr("Video Frame")].concat(panel.pinTargets.map(l => panel.layerName(l)))
+                    currentIndex: !panel.pin ? 0 : panel.pin.target === -1 ? 1 : 2 + panel.pinTargets.findIndex(l => l.index === panel.pin.target)
+                    onActivated: (index) => panel.pinTo(index === 0 ? -2 : index === 1 ? -1 : panel.pinTargets[index - 2].index)
+                }
+                // Premiere's edge picker: a box with its four edges to click.
+                Item {
+                    width: 34
+                    height: 28
+                    opacity: panel.pin ? 1 : 0.4
+                    Rectangle { anchors.centerIn: parent; width: 16; height: 12; color: "transparent"; border.color: Style.textFaint }
+                    Repeater {
+                        model: [{ edge: "l", x: 1, y: 4, w: 4, h: 20, tip: qsTr("Pin Left Edge") },
+                                { edge: "r", x: 29, y: 4, w: 4, h: 20, tip: qsTr("Pin Right Edge") },
+                                { edge: "t", x: 7, y: 0, w: 20, h: 4, tip: qsTr("Pin Top Edge") },
+                                { edge: "b", x: 7, y: 24, w: 20, h: 4, tip: qsTr("Pin Bottom Edge") }]
+                        Rectangle {
+                            required property var modelData
+                            x: modelData.x
+                            y: modelData.y
+                            width: modelData.w
+                            height: modelData.h
+                            radius: 1
+                            color: panel.pin && panel.pin.edges.includes(modelData.edge) ? Style.accent : edgeMouse.containsMouse ? "#8a8a8a" : "#555"
+                            MouseArea {
+                                id: edgeMouse
+                                anchors.fill: parent
+                                anchors.margins: -2
+                                hoverEnabled: true
+                                enabled: panel.pin !== null
+                                onClicked: panel.togglePinEdge(parent.modelData.edge)
+                            }
+                            PTip { visible: edgeMouse.containsMouse; text: parent.modelData.tip }
+                        }
+                    }
+                }
             }
             Text {
                 visible: panel.graphicId !== 0

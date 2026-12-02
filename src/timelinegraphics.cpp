@@ -22,11 +22,7 @@ QList<int> layerSlots(const Clip &clip)
 // Where a layer sits in the sequence frame, before the clip's Motion.
 QRectF layerRect(const Effect &e, double time, QSizeF frame)
 {
-    QTransform t;
-    t.translate(frame.width() / 2 + e.param("x", time), frame.height() / 2 + e.param("y", time));
-    t.rotate(e.param("rotation", time));
-    t.scale(e.param("scale", time) / 100.0, e.param("scale", time) / 100.0);
-    return t.mapRect(Compositor::layerBox(e, time));
+    return Compositor::layerFrameRect(e, time).translated(frame.width() / 2, frame.height() / 2);
 }
 }
 
@@ -70,11 +66,13 @@ bool Timeline::alignLayers(int id, const QVariantList &indexes, const QString &h
     const QSizeF size(m_state.width, m_state.height);
     struct Item { int index; QRectF box; };
     QVector<Item> items;
+    // Pinned layers line up where they show; the shift goes on their own values.
+    const QVector<Effect> pinned = Compositor::pinLayers(clip->effects, time, size);
     for (const QVariant &v : indexes) {
         const int i = v.toInt();
         if (i >= 0 && i < clip->effects.size() && effects::isLayer(clip->effects[i].type)
             && !std::any_of(items.begin(), items.end(), [i](const Item &it) { return it.index == i; }))
-            items.append({i, layerRect(clip->effects[i], time, size)});
+            items.append({i, layerRect(pinned[i], time, size)});
     }
     if (items.isEmpty())
         return false;
@@ -128,6 +126,74 @@ bool Timeline::alignLayers(int id, const QVariantList &indexes, const QString &h
             if (std::abs(it->y()) > 1e-6)
                 state.setParam(id, it.key(), "y", e.param("y", time) + std::round(it->y() * 10) / 10, time);
         }
+    });
+}
+
+bool Timeline::pinLayer(int id, int index, int target, const QString &edges, qint64 frame)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || clip->kind != "title" || index < 0 || index >= clip->effects.size() || !effects::isLayer(clip->effects[index].type))
+        return false;
+    if (target >= 0 && (target == index || target >= clip->effects.size() || !effects::isLayer(clip->effects[target].type)))
+        return false;
+    const double time = keyTime(*clip, frame);
+    const QSizeF size(m_state.width, m_state.height);
+    const QVector<Effect> pinned = Compositor::pinLayers(clip->effects, time, size);
+    // A layer can't pin to one that's pinned to it, however far down.
+    if (target >= 0) {
+        QString uid = clip->effects[index].strings.value("uid").toString();
+        for (int at = target, steps = 0; !uid.isEmpty() && at >= 0 && steps < clip->effects.size(); ++steps) {
+            const QString up = clip->effects[at].strings.value("pinTo").toString();
+            if (up == uid)
+                return false;
+            at = -1;
+            for (int j = 0; j < clip->effects.size(); ++j)
+                if (!up.isEmpty() && clip->effects[j].strings.value("uid").toString() == up)
+                    at = j;
+        }
+    }
+    QString keep;
+    for (const QChar c : edges)
+        if (QStringLiteral("ltrb").contains(c) && !keep.contains(c))
+            keep += c;
+    return editWith(tr("Responsive Design"), [&](TimelineState &state) {
+        Clip *c = state.find(id);
+        Effect &layer = c->effects[index];
+        // Where it shows now becomes its own value, so re-pinning doesn't jump.
+        const Effect &shown = pinned[index];
+        for (const QString key : {"x", "y", "width", "height"})
+            if (layer.params.contains(key) && std::abs(shown.param(key, time) - layer.param(key, time)) > 1e-6)
+                state.setParam(id, index, key, shown.param(key, time), time);
+        if (target == -2 || keep.isEmpty()) {
+            layer.strings.remove("pinTo");
+            layer.strings.remove("pinEdges");
+            layer.strings.remove("pinRef");
+            return;
+        }
+        QRectF parent(-size.width() / 2, -size.height() / 2, size.width(), size.height());
+        QString to = "frame";
+        if (target >= 0) {
+            Effect &host = c->effects[target];
+            to = host.strings.value("uid").toString();
+            if (to.isEmpty()) {
+                int next = 1;
+                for (const Effect &e : c->effects)
+                    next = std::max(next, e.strings.value("uid").toString().mid(1).toInt() + 1);
+                to = QString("L%1").arg(next);
+                host.strings.insert("uid", to);
+            }
+            parent = Compositor::layerFrameRect(pinned[target], time);
+        }
+        if (layer.strings.value("uid").toString().isEmpty()) {
+            int next = 1;
+            for (const Effect &e : c->effects)
+                next = std::max(next, e.strings.value("uid").toString().mid(1).toInt() + 1);
+            layer.strings.insert("uid", QString("L%1").arg(next));
+        }
+        layer.strings.insert("pinTo", to);
+        layer.strings.insert("pinEdges", keep);
+        const auto exact = [](double v) { return QString::number(v, 'g', 17); };
+        layer.strings.insert("pinRef", QStringList{exact(parent.left()), exact(parent.top()), exact(parent.right()), exact(parent.bottom())}.join(","));
     });
 }
 

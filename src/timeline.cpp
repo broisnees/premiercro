@@ -2420,8 +2420,9 @@ QVariantList Timeline::graphicLayers(int id, qint64 frame) const
     motion.rotate(clipRotation);
     motion.scale(clipScale, clipScale);
     motion.translate(-W / 2, -H / 2);
-    for (int i = 0; i < clip->effects.size(); ++i) {
-        const Effect &e = clip->effects[i];
+    const QVector<Effect> pinned = Compositor::pinLayers(clip->effects, time, QSizeF(W, H));
+    for (int i = 0; i < pinned.size(); ++i) {
+        const Effect &e = pinned[i];
         if (!e.enabled || !effects::isLayer(e.type))
             continue;
         const QRectF box = Compositor::layerBox(e, time);
@@ -3021,9 +3022,20 @@ QVariantMap Timeline::clip(int id, qint64 frame) const
         for (const StringDef &s : def->strings)
             strings.append(QVariantMap{{"key", s.key}, {"label", s.label}, {"kind", s.kind}, {"choices", s.choices},
                                        {"value", effect.strings.value(s.key, s.defaultValue)}});
+        // A layer's Responsive Design pin: target -1 the frame, else a layer's index.
+        QVariantMap pin;
+        const QString pinTo = effect.strings.value("pinTo").toString();
+        if (def->layer && !pinTo.isEmpty()) {
+            int target = pinTo == "frame" ? -1 : -2;
+            for (int j = 0; j < clip->effects.size() && target == -2; ++j)
+                if (j != i && clip->effects[j].strings.value("uid").toString() == pinTo)
+                    target = j;
+            if (target != -2)
+                pin = {{"target", target}, {"edges", effect.strings.value("pinEdges").toString()}};
+        }
         effectList.append(QVariantMap{{"index", i}, {"type", effect.type}, {"name", def->name},
                                       {"enabled", effect.enabled}, {"intrinsic", def->intrinsic},
-                                      {"params", params}, {"strings", strings}});
+                                      {"params", params}, {"strings", strings}, {"pin", pin}});
     }
     return {{"clipId", clip->id},          {"name", clip->name},
             {"kind", clip->kind},          {"path", clip->path},
