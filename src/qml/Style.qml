@@ -9,6 +9,10 @@ QtObject {
     // ramp over: panels go pale and text dark.
     readonly property string themeName: typeof prefs !== "undefined" ? prefs.appearanceTheme || "dark" : "dark"
     readonly property bool light: themeName === "light"
+    // The system draws dialog windows' title bars (and macOS its menus) in
+    // the theme's own brightness, not the desktop's.
+    onLightChanged: Qt.styleHints.colorScheme = light ? Qt.Light : Qt.Dark
+    Component.onCompleted: Qt.styleHints.colorScheme = light ? Qt.Light : Qt.Dark
     readonly property real lift: themeName === "darkest" ? -0.045 : (typeof prefs !== "undefined" ? prefs.appearanceBrightness : 0) * 0.035
     function gray(v) {
         const x = light ? 0.97 - v * 0.62 : Math.max(0, Math.min(1, v + lift))

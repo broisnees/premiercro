@@ -10,8 +10,8 @@ import QtQuick.Layouts
 PDialog {
     id: dialog
     title: qsTr("Export Settings")
-    width: Math.min(1060, (parent ? parent.width : 1200) - 60)
-    bodyHeight: Math.min(640, (parent ? parent.height : 800) - 170)
+    width: Math.min(1060, (transientParent ? transientParent.width : 1200) - 60)
+    bodyHeight: Math.min(640, (transientParent ? transientParent.height : 800) - 170)
     closePolicy: exporter.running ? Popup.NoAutoClose : Popup.CloseOnEscape
     property string outputPath
     property string presetId: prefs.graphicsDefaultPreset !== "" ? prefs.graphicsDefaultPreset : exporter.defaultPreset()

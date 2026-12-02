@@ -10,7 +10,7 @@ PDialog {
     width: 640
     property var offline: []
     function refresh() { offline = mediaPool.offlinePaths() }
-    onOpened: refresh()
+    onAboutToShow: refresh()
     Connections { target: mediaPool; function onDataChanged() { if (dialog.visible) dialog.refresh() } }
 
     ColumnLayout {

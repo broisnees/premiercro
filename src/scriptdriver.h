@@ -22,6 +22,7 @@ public:
 
 private:
     void next();
+    QWindow *keyWindow() const;
     void mouse(QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons,
                Qt::KeyboardModifiers modifiers = Qt::NoModifier);
 

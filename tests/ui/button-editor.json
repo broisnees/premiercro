@@ -12,14 +12,14 @@
  { "run": "monitor.buttonEditor" },
  { "wait": 300 },
  { "eval": "buttonEditor.insert('addMarker', 0); buttonEditor.remove(buttonEditor.draft.indexOf('safe'))" },
- { "click": [1168, 652] },
+ { "click": [1168, 569] },
  { "wait": 200 },
  { "check": "!buttonEditor.visible && prefs.monitorProgramButtons[0] === 'addMarker' && prefs.monitorProgramButtons.indexOf('safe') < 0", "note": "OK saves the row in Preferences" },
  { "check": "programPanel.transport.layout[0] === 'addMarker'", "note": "the monitor follows" },
  { "run": "monitor.buttonEditor" },
  { "wait": 300 },
- { "click": [521, 652] },
- { "click": [1168, 652] },
+ { "click": [521, 569] },
+ { "click": [1168, 569] },
  { "wait": 200 },
  { "check": "JSON.stringify(prefs.monitorProgramButtons) === JSON.stringify(prefs.defaultValue('monitorProgramButtons'))", "note": "Reset Layout brings back the default" }
 ]

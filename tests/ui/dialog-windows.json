@@ -1,0 +1,17 @@
+[
+ { "run": "edit.preferences" },
+ { "wait": 300 },
+ { "check": "preferencesDialog.visible && preferencesDialog.opened && preferencesDialog.transientParent === win", "note": "Preferences opens in a window of its own over the app's" },
+ { "check": "preferencesDialog.modality === Qt.ApplicationModal && preferencesDialog.active", "note": "it blocks the app and has the keyboard" },
+ { "check": "Math.abs(preferencesDialog.x + preferencesDialog.width / 2 - (win.x + win.width / 2)) <= 1", "note": "centred over the app" },
+ { "check": "preferencesDialog.minimumHeight < preferencesDialog.height", "note": "a dialog with a fixed body can be resized" },
+ { "key": "Escape" },
+ { "wait": 150 },
+ { "check": "!preferencesDialog.visible && win.active", "note": "Escape closes it and the app gets the keyboard back" },
+ { "run": "markers.add" },
+ { "run": "markers.add" },
+ { "wait": 300 },
+ { "check": "markerDialog.visible && markerDialog.minimumHeight === markerDialog.maximumHeight", "note": "a dialog sized to its content keeps that height" },
+ { "eval": "markerDialog.close()" },
+ { "check": "!markerDialog.visible", "note": "close() hides it" }
+]

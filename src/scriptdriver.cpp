@@ -30,8 +30,24 @@ void ScriptDriver::start()
 void ScriptDriver::mouse(QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons,
                          Qt::KeyboardModifiers modifiers)
 {
-    QMouseEvent event(type, at, at, m_window->mapToGlobal(at), button, buttons, modifiers);
-    QCoreApplication::sendEvent(m_window, &event);
+    // Points are in the main window's coordinates; one over an open dialog
+    // window goes to the dialog, as the pointer would.
+    const QPointF global = m_window->mapToGlobal(at);
+    QWindow *target = m_window;
+    if (QWindow *modal = QGuiApplication::modalWindow(); modal && modal != m_window
+        && modal->geometry().contains(global.toPoint()))
+        target = modal;
+    const QPointF local = target->mapFromGlobal(global);
+    QMouseEvent event(type, local, local, global, button, buttons, modifiers);
+    QCoreApplication::sendEvent(target, &event);
+}
+
+// Keys go where the keyboard is: an open dialog window, else the main one.
+QWindow *ScriptDriver::keyWindow() const
+{
+    if (QWindow *modal = QGuiApplication::modalWindow(); modal && modal->isVisible())
+        return modal;
+    return m_window;
 }
 
 void ScriptDriver::next()
@@ -105,6 +121,11 @@ void ScriptDriver::next()
             // Through the window system interface, as a keyboard would, so
             // shortcuts are matched exactly as for real key presses.
             const QKeyCombination combo = sequence[0];
+            // The window the keys go to has the keyboard, as a real one would.
+            if (QWindow *target = keyWindow(); QGuiApplication::focusWindow() != target) {
+                target->requestActivate();
+                QCoreApplication::processEvents();
+            }
             // Only printable keys carry text; "Esc" or "Del" would otherwise
             // be typed into a focused field.
             const QString name = QKeySequence(combo.key()).toString();
@@ -113,9 +134,9 @@ void ScriptDriver::next()
             if (combo.key() == Qt::Key_Space && !(combo.keyboardModifiers() & ~Qt::ShiftModifier))
                 text = QStringLiteral(" ");
             QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
-                m_window, QEvent::KeyPress, combo.key(), combo.keyboardModifiers(), text);
+                keyWindow(), QEvent::KeyPress, combo.key(), combo.keyboardModifiers(), text);
             QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
-                m_window, QEvent::KeyRelease, combo.key(), combo.keyboardModifiers(), text);
+                keyWindow(), QEvent::KeyRelease, combo.key(), combo.keyboardModifiers(), text);
         }
     } else if (step.contains("wait")) {
         delay = step.value("wait").toInt();
