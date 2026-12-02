@@ -335,12 +335,16 @@ void Player::setViewSize(QSizeF pixels)
     requestRender();
 }
 
-void Player::setResolution(int divisor)
+namespace {
+// Premiere's steps: Full, 1/2, 1/4, 1/8 and 1/16.
+int resolutionStep(int divisor)
 {
-    divisor = divisor >= 4 ? 4 : divisor >= 2 ? 2 : 1;
-    if (divisor == m_resolution)
-        return;
-    m_resolution = divisor;
+    return divisor >= 16 ? 16 : divisor >= 8 ? 8 : divisor >= 4 ? 4 : divisor >= 2 ? 2 : 1;
+}
+}
+
+void Player::refreshScale()
+{
     {
         std::lock_guard lock(m_mutex);
         ++m_generation;
@@ -348,6 +352,32 @@ void Player::setResolution(int divisor)
     }
     emit resolutionChanged();
     requestRender();
+}
+
+void Player::setResolution(int divisor)
+{
+    divisor = resolutionStep(divisor);
+    if (divisor == m_resolution)
+        return;
+    m_resolution = divisor;
+    refreshScale();
+}
+
+void Player::setPausedResolution(int divisor)
+{
+    divisor = resolutionStep(divisor);
+    if (divisor == m_pausedResolution)
+        return;
+    m_pausedResolution = divisor;
+    refreshScale();
+}
+
+void Player::setHighQuality(bool on)
+{
+    if (on == m_highQuality)
+        return;
+    m_highQuality = on;
+    refreshScale();
 }
 
 void Player::setLoop(bool loop)
@@ -366,8 +396,8 @@ FrameLayers Player::frame() const
 
 double Player::previewScale() const
 {
-    const double fit = qMin(m_viewSize.width() / m_state.width, m_viewSize.height() / m_state.height);
-    return qBound(0.05, fit, 1.0) / m_resolution;
+    const double fit = m_highQuality ? 1.0 : qMin(m_viewSize.width() / m_state.width, m_viewSize.height() / m_state.height);
+    return qBound(0.05, fit, 1.0) / (m_playing ? m_resolution : m_pausedResolution);
 }
 
 qint64 Player::lastFrame() const
@@ -509,6 +539,15 @@ void Player::pause()
     m_trackLevels.fill(0.0f);
     emit levelsChanged();
     emit playingChanged();
+    // The still frame comes back at the paused resolution.
+    if (m_pausedResolution != m_resolution) {
+        {
+            std::lock_guard lock(m_mutex);
+            ++m_generation;
+            m_ahead.clear();
+        }
+        requestRender();
+    }
 }
 
 void Player::togglePlay()
@@ -563,6 +602,11 @@ void Player::startPlayback()
     const bool was = m_playing;
     m_playing = true;
     m_playFrom = m_position;
+    if (!was && m_pausedResolution != m_resolution) {
+        std::lock_guard lock(m_mutex);
+        ++m_generation;
+        m_ahead.clear();
+    }
     stopAudio();
     if (m_rate == 1)
         startAudio();

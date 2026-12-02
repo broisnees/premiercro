@@ -384,12 +384,12 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 1.7 View
 
-- [ ] Playback Resolution > Full / 1/2 / 1/4 / 1/8 / 1/16
-- [ ] Paused Resolution > Full / 1/2 / 1/4 / 1/8 / 1/16
-- [ ] High Quality Playback
-- [ ] Display Mode > Composite Video / Alpha / All Scopes / Vectorscope / YC Waveform / YCbCr Parade / RGB Parade / Vect/YC Wave/YCbCr Parade / Vect/YC Wave/RGB Parade
-- [ ] Magnification > Fit / 10% / 25% / 50% / 75% / 100% / 150% / 200% / 400%
-- [ ] Show Transparency Grid
+- [x] Playback Resolution > Full / 1/2 / 1/4 / 1/8 / 1/16
+- [x] Paused Resolution > Full / 1/2 / 1/4 / 1/8 / 1/16
+- [x] High Quality Playback
+- [x] Display Mode > Composite Video / Alpha / All Scopes / Vectorscope / YC Waveform / YCbCr Parade / RGB Parade / Vect/YC Wave/YCbCr Parade / Vect/YC Wave/RGB Parade
+- [x] Magnification > Fit / 10% / 25% / 50% / 75% / 100% / 150% / 200% / 400%
+- [x] Show Transparency Grid
 - [x] Safe Margins
 - [x] Show Rulers
 - [x] Show Guides

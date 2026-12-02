@@ -354,6 +354,8 @@ ApplicationWindow {
             Ui.effectControlsRequested()
     }
 
+    EditorOps { id: ops; confirm: confirm; prompt: prompt }
+
     // ---- Command registry ---------------------------------------------------------
     // Every command the app can run: menus show its key, the keymap lets the
     // user remap it, and Keyboard Shortcuts lists it.
@@ -414,6 +416,36 @@ ApplicationWindow {
             { id: "edit.selectAll", label: qsTr("Select All"), category: qsTr("Edit"), keys: ["Ctrl+A"], run: () => timeline.selectAll() },
             { id: "edit.selectMatching", label: qsTr("Select All Matching"), category: qsTr("Edit"), keys: [], enabled: () => timeline.selection.length > 0, run: () => timeline.selectAllMatching() },
             { id: "edit.deselectAll", label: qsTr("Deselect All"), category: qsTr("Edit"), keys: ["Ctrl+Shift+A"], run: () => timeline.clearSelection() },
+            // ---- Menus, project panel and workspaces (see EditorOps.qml) ----
+            // View: each acts on the active monitor, as Premiere's View menu does.
+            { id: "view.resolutionEighth", label: qsTr("Playback Resolution: 1/8"), category: qsTr("View"), keys: [], run: () => Ui.player().resolution = 8 },
+            { id: "view.resolutionSixteenth", label: qsTr("Playback Resolution: 1/16"), category: qsTr("View"), keys: [], run: () => Ui.player().resolution = 16 },
+            { id: "view.pausedFull", label: qsTr("Paused Resolution: Full"), category: qsTr("View"), keys: [], run: () => Ui.player().pausedResolution = 1 },
+            { id: "view.pausedHalf", label: qsTr("Paused Resolution: 1/2"), category: qsTr("View"), keys: [], run: () => Ui.player().pausedResolution = 2 },
+            { id: "view.pausedQuarter", label: qsTr("Paused Resolution: 1/4"), category: qsTr("View"), keys: [], run: () => Ui.player().pausedResolution = 4 },
+            { id: "view.pausedEighth", label: qsTr("Paused Resolution: 1/8"), category: qsTr("View"), keys: [], run: () => Ui.player().pausedResolution = 8 },
+            { id: "view.pausedSixteenth", label: qsTr("Paused Resolution: 1/16"), category: qsTr("View"), keys: [], run: () => Ui.player().pausedResolution = 16 },
+            { id: "view.highQuality", label: qsTr("High Quality Playback"), category: qsTr("View"), keys: [], run: () => Ui.player().highQuality = !Ui.player().highQuality },
+            { id: "view.transparencyGrid", label: qsTr("Show Transparency Grid"), category: qsTr("View"), keys: [], run: () => ops.monitor().transparencyGrid = !ops.monitor().transparencyGrid },
+            { id: "view.displayComposite", label: qsTr("Display Mode: Composite Video"), category: qsTr("View"), keys: [], run: () => ops.monitor().displayMode = "composite" },
+            { id: "view.displayAlpha", label: qsTr("Display Mode: Alpha"), category: qsTr("View"), keys: [], run: () => ops.monitor().displayMode = "alpha" },
+            { id: "view.displayAllScopes", label: qsTr("Display Mode: All Scopes"), category: qsTr("View"), keys: [], run: () => ops.programDisplay("allScopes") },
+            { id: "view.displayVectorscope", label: qsTr("Display Mode: Vectorscope"), category: qsTr("View"), keys: [], run: () => ops.programDisplay("vectorscope") },
+            { id: "view.displayWaveform", label: qsTr("Display Mode: YC Waveform"), category: qsTr("View"), keys: [], run: () => ops.programDisplay("ycWaveform") },
+            { id: "view.displayYcbcrParade", label: qsTr("Display Mode: YCbCr Parade"), category: qsTr("View"), keys: [], run: () => ops.programDisplay("ycbcrParade") },
+            { id: "view.displayRgbParade", label: qsTr("Display Mode: RGB Parade"), category: qsTr("View"), keys: [], run: () => ops.programDisplay("rgbParade") },
+            { id: "view.displayVectWaveYcbcr", label: qsTr("Display Mode: Vect/YC Wave/YCbCr Parade"), category: qsTr("View"), keys: [], run: () => ops.programDisplay("vectWaveYcbcr") },
+            { id: "view.displayVectWaveRgb", label: qsTr("Display Mode: Vect/YC Wave/RGB Parade"), category: qsTr("View"), keys: [], run: () => ops.programDisplay("vectWaveRgb") },
+            { id: "view.magnifyFit", label: qsTr("Magnification: Fit"), category: qsTr("View"), keys: [], run: () => ops.monitor().setZoom(0) },
+            { id: "view.magnify10", label: qsTr("Magnification: 10%"), category: qsTr("View"), keys: [], run: () => ops.monitor().setZoom(0.1) },
+            { id: "view.magnify25", label: qsTr("Magnification: 25%"), category: qsTr("View"), keys: [], run: () => ops.monitor().setZoom(0.25) },
+            { id: "view.magnify50", label: qsTr("Magnification: 50%"), category: qsTr("View"), keys: [], run: () => ops.monitor().setZoom(0.5) },
+            { id: "view.magnify75", label: qsTr("Magnification: 75%"), category: qsTr("View"), keys: [], run: () => ops.monitor().setZoom(0.75) },
+            { id: "view.magnify100", label: qsTr("Magnification: 100%"), category: qsTr("View"), keys: [], run: () => ops.monitor().setZoom(1) },
+            { id: "view.magnify150", label: qsTr("Magnification: 150%"), category: qsTr("View"), keys: [], run: () => ops.monitor().setZoom(1.5) },
+            { id: "view.magnify200", label: qsTr("Magnification: 200%"), category: qsTr("View"), keys: [], run: () => ops.monitor().setZoom(2) },
+            { id: "view.magnify400", label: qsTr("Magnification: 400%"), category: qsTr("View"), keys: [], run: () => ops.monitor().setZoom(4) },
+            // ---- end of menus, project panel and workspaces ----
             { id: "edit.removeAttributes", label: qsTr("Remove Attributes…"), category: qsTr("Edit"), keys: [], enabled: () => timeline.selection.length > 0,
               run: () => removeAttributesDialog.openFor(timeline.selection) },
             { id: "edit.find", label: qsTr("Find…"), category: qsTr("Edit"), keys: ["Ctrl+F"], run: () => { Ui.showPanel("project"); Ui.findRequested() } },
@@ -651,9 +683,9 @@ ApplicationWindow {
             // View
             { id: "view.safeMargins", label: qsTr("Safe Margins"), category: qsTr("View"), keys: [], run: () => Ui.safeMargins = !Ui.safeMargins },
             { id: "view.proxies", label: qsTr("Toggle Proxies"), category: qsTr("View"), keys: [], run: () => program.useProxies = !program.useProxies },
-            { id: "view.resolutionFull", label: qsTr("Playback Resolution: Full"), category: qsTr("View"), keys: [], run: () => program.resolution = 1 },
-            { id: "view.resolutionHalf", label: qsTr("Playback Resolution: 1/2"), category: qsTr("View"), keys: [], run: () => program.resolution = 2 },
-            { id: "view.resolutionQuarter", label: qsTr("Playback Resolution: 1/4"), category: qsTr("View"), keys: [], run: () => program.resolution = 4 },
+            { id: "view.resolutionFull", label: qsTr("Playback Resolution: Full"), category: qsTr("View"), keys: [], run: () => Ui.player().resolution = 1 },
+            { id: "view.resolutionHalf", label: qsTr("Playback Resolution: 1/2"), category: qsTr("View"), keys: [], run: () => Ui.player().resolution = 2 },
+            { id: "view.resolutionQuarter", label: qsTr("Playback Resolution: 1/4"), category: qsTr("View"), keys: [], run: () => Ui.player().resolution = 4 },
             // Window
             { id: "window.maximize", label: qsTr("Maximize or Restore Frame Under Cursor"), category: qsTr("Window"), keys: ["`"],
               run: () => Ui.maximizedPanel = Ui.maximizedPanel !== "" ? "" : (Ui.hoveredPanel || Ui.activePanel) },
@@ -1271,9 +1303,51 @@ ApplicationWindow {
         }
         AppMenu {
             title: qsTr("&View")
-            Cmd { command: "view.resolutionFull"; checkable: true; checked: program.resolution === 1 }
-            Cmd { command: "view.resolutionHalf"; checkable: true; checked: program.resolution === 2 }
-            Cmd { command: "view.resolutionQuarter"; checkable: true; checked: program.resolution === 4 }
+            AppMenu {
+                title: qsTr("Playback Resolution")
+                Cmd { command: "view.resolutionFull"; text: qsTr("Full"); checkable: true; checked: Ui.player().resolution === 1 }
+                Cmd { command: "view.resolutionHalf"; text: "1/2"; checkable: true; checked: Ui.player().resolution === 2 }
+                Cmd { command: "view.resolutionQuarter"; text: "1/4"; checkable: true; checked: Ui.player().resolution === 4 }
+                Cmd { command: "view.resolutionEighth"; text: "1/8"; checkable: true; checked: Ui.player().resolution === 8 }
+                Cmd { command: "view.resolutionSixteenth"; text: "1/16"; checkable: true; checked: Ui.player().resolution === 16 }
+            }
+            AppMenu {
+                title: qsTr("Paused Resolution")
+                Cmd { command: "view.pausedFull"; text: qsTr("Full"); checkable: true; checked: Ui.player().pausedResolution === 1 }
+                Cmd { command: "view.pausedHalf"; text: "1/2"; checkable: true; checked: Ui.player().pausedResolution === 2 }
+                Cmd { command: "view.pausedQuarter"; text: "1/4"; checkable: true; checked: Ui.player().pausedResolution === 4 }
+                Cmd { command: "view.pausedEighth"; text: "1/8"; checkable: true; checked: Ui.player().pausedResolution === 8 }
+                Cmd { command: "view.pausedSixteenth"; text: "1/16"; checkable: true; checked: Ui.player().pausedResolution === 16 }
+            }
+            Cmd { command: "view.highQuality"; checkable: true; checked: Ui.player().highQuality }
+            AppMenu {
+                title: qsTr("Display Mode")
+                Cmd { command: "view.displayComposite"; text: qsTr("Composite Video"); checkable: true; checked: ops.monitor() ? ops.monitor().displayMode === "composite" : true }
+                Cmd { command: "view.displayAlpha"; text: qsTr("Alpha"); checkable: true; checked: ops.monitor() ? ops.monitor().displayMode === "alpha" : false }
+                PMenuSeparator {}
+                Cmd { command: "view.displayAllScopes"; text: qsTr("All Scopes"); checkable: true; checked: programPanel.displayMode === "allScopes" }
+                Cmd { command: "view.displayVectorscope"; text: qsTr("Vectorscope"); checkable: true; checked: programPanel.displayMode === "vectorscope" }
+                Cmd { command: "view.displayWaveform"; text: qsTr("YC Waveform"); checkable: true; checked: programPanel.displayMode === "ycWaveform" }
+                Cmd { command: "view.displayYcbcrParade"; text: qsTr("YCbCr Parade"); checkable: true; checked: programPanel.displayMode === "ycbcrParade" }
+                Cmd { command: "view.displayRgbParade"; text: qsTr("RGB Parade"); checkable: true; checked: programPanel.displayMode === "rgbParade" }
+                Cmd { command: "view.displayVectWaveYcbcr"; text: qsTr("Vect/YC Wave/YCbCr Parade"); checkable: true; checked: programPanel.displayMode === "vectWaveYcbcr" }
+                Cmd { command: "view.displayVectWaveRgb"; text: qsTr("Vect/YC Wave/RGB Parade"); checkable: true; checked: programPanel.displayMode === "vectWaveRgb" }
+            }
+            AppMenu {
+                title: qsTr("Magnification")
+                Repeater {
+                    model: [["view.magnifyFit", 0], ["view.magnify10", 0.1], ["view.magnify25", 0.25], ["view.magnify50", 0.5], ["view.magnify75", 0.75],
+                            ["view.magnify100", 1], ["view.magnify150", 1.5], ["view.magnify200", 2], ["view.magnify400", 4]]
+                    Cmd {
+                        required property var modelData
+                        command: modelData[0]
+                        text: modelData[1] === 0 ? qsTr("Fit") : Math.round(modelData[1] * 100) + "%"
+                        checkable: true
+                        checked: ops.monitor() ? ops.monitor().zoom === modelData[1] : false
+                    }
+                }
+            }
+            Cmd { command: "view.transparencyGrid"; checkable: true; checked: ops.monitor() ? ops.monitor().transparencyGrid : false }
             PMenuSeparator {}
             Cmd { command: "view.safeMargins"; checkable: true; checked: Ui.safeMargins }
             Cmd { command: "view.proxies"; checkable: true; checked: program.useProxies }

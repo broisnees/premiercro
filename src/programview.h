@@ -18,6 +18,12 @@ class ProgramView : public QQuickRhiItem {
     Q_PROPERTY(QPointF pan READ pan WRITE setPan NOTIFY frameRectChanged)
     // The Program monitor feeds Lumetri Scopes with what it shows.
     Q_PROPERTY(bool feedsScopes MEMBER m_feedsScopes NOTIFY feedsScopesChanged)
+    // View > Show Transparency Grid: a checkerboard where nothing covers
+    // the frame, instead of black.
+    Q_PROPERTY(bool transparencyGrid MEMBER m_transparencyGrid NOTIFY displayChanged)
+    // View > Display Mode: "composite" or "alpha" (the picture's alpha as
+    // white on black). The scope modes are drawn over this by the monitor.
+    Q_PROPERTY(QString displayMode MEMBER m_displayMode NOTIFY displayChanged)
 
 public:
     explicit ProgramView(QQuickItem *parent = nullptr);
@@ -34,12 +40,17 @@ public:
 
     // Read by the renderer during synchronize.
     FrameLayers m_frame;
+    // The frame as the display options show it: in "alpha" every layer is
+    // its shape in white over black; with the grid, a checkerboard of
+    // `gridSize` pixels goes under everything instead of black.
+    static FrameLayers forDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize);
 
 signals:
     void playerChanged();
     void frameRectChanged();
     void showSafeMarginsChanged();
     void feedsScopesChanged();
+    void displayChanged();
 
 protected:
     QQuickRhiItemRenderer *createRenderer() override;
@@ -57,4 +68,6 @@ private:
     QPointF m_pan;
 public:
     bool m_feedsScopes = false;
+    bool m_transparencyGrid = false;
+    QString m_displayMode = "composite";
 };

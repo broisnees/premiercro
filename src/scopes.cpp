@@ -76,7 +76,7 @@ QImage ScopeItem::waveform(const QImage &frame, bool rgb, double brightness)
     return plot;
 }
 
-QImage ScopeItem::parade(const QImage &frame, double brightness)
+QImage ScopeItem::parade(const QImage &frame, double brightness, bool ycbcr)
 {
     if (frame.isNull())
         return {};
@@ -84,9 +84,18 @@ QImage ScopeItem::parade(const QImage &frame, double brightness)
     std::vector<int> counts(size_t(3) * w * 256, 0);
     for (int y = 0; y < h; ++y) {
         const uchar *line = frame.constScanLine(y);
-        for (int x = 0; x < w; ++x)
+        for (int x = 0; x < w; ++x) {
+            const uchar *px = line + x * 4;
+            int values[3] = {px[0], px[1], px[2]};
+            if (ycbcr) {
+                const float r = px[0], g = px[1], b = px[2];
+                values[0] = lumaOf(px);
+                values[1] = std::clamp(int(128 - 0.1146f * r - 0.3854f * g + 0.5f * b), 0, 255);
+                values[2] = std::clamp(int(128 + 0.5f * r - 0.4542f * g - 0.0458f * b), 0, 255);
+            }
             for (int c = 0; c < 3; ++c)
-                ++counts[(size_t(c) * 256 + (255 - line[x * 4 + c])) * w + x];
+                ++counts[(size_t(c) * 256 + (255 - values[c])) * w + x];
+        }
     }
     // Three columns side by side: red, green, blue.
     QImage plot(w * 3, 256, QImage::Format_RGB32);
@@ -97,7 +106,11 @@ QImage ScopeItem::parade(const QImage &frame, double brightness)
             for (int x = 0; x < w; ++x) {
                 const float v = glow(counts[(size_t(c) * 256 + y) * w + x], scale);
                 const int bright = int(v * 255), soft = int(v * 90);
-                out[c * w + x] = c == 0 ? qRgb(bright, soft, soft) : c == 1 ? qRgb(soft, bright, soft) : qRgb(soft, soft + 40 * v, bright);
+                if (ycbcr)
+                    out[c * w + x] = c == 0 ? qRgb(int(v * 210), int(v * 230), int(v * 210)) : c == 1 ? qRgb(soft, soft + 30 * v, bright)
+                                                                                                    : qRgb(bright, soft, soft + 30 * v);
+                else
+                    out[c * w + x] = c == 0 ? qRgb(bright, soft, soft) : c == 1 ? qRgb(soft, bright, soft) : qRgb(soft, soft + 40 * v, bright);
             }
     }
     return plot;
@@ -202,8 +215,8 @@ void ScopeItem::rebuild()
         for (int c = 0; c < 4; ++c)
             m_hist[c] = histogram(frame, c);
         m_plot = frame.isNull() ? QImage() : QImage(1, 1, QImage::Format_RGB32);
-    } else if (m_mode == "parade") {
-        m_plot = parade(frame, m_brightness);
+    } else if (m_mode == "parade" || m_mode == "paradeYuv") {
+        m_plot = parade(frame, m_brightness, m_mode == "paradeYuv");
     } else if (m_mode == "vectorscope") {
         m_plot = vectorscope(frame, m_brightness);
     } else {
@@ -315,7 +328,7 @@ void ScopeItem::paint(QPainter *painter)
     }
     painter->drawImage(area, m_plot);
     paintGraticule(painter, area);
-    if (m_mode == "parade") {
+    if (m_mode == "parade" || m_mode == "paradeYuv") {
         painter->setPen(QPen(QColor(255, 255, 255, 50), 1));
         for (int i = 1; i < 3; ++i) {
             const double x = area.left() + area.width() * i / 3;

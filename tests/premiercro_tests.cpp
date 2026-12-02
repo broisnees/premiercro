@@ -10,6 +10,7 @@
 #include "audiofx.h"
 #include "colorlut.h"
 #include "previewcache.h"
+#include "programview.h"
 #include "proxymanager.h"
 #include "scopes.h"
 #include "compositor.h"
@@ -1984,6 +1985,51 @@ private slots:
         QVERIFY(p.moveKey(10, 12, 80));
         QCOMPARE(p.keys[1].time, 12.0);
         QCOMPARE(p.keys[1].value, 80.0);
+    }
+
+    // ---- Menus, project panel and workspaces ----
+    void monitorDisplayModes()
+    {
+        FrameLayers frame;
+        Layer picture;
+        picture.kind = Layer::Image;
+        picture.blend = effects::Multiply;
+        picture.opacity = 0.5;
+        Layer dip;
+        dip.kind = Layer::Solid;
+        dip.solid = QColor(0, 0, 0, 128);
+        frame.layers = {picture, dip};
+        // Composite without the grid leaves the frame alone.
+        QCOMPARE(ProgramView::forDisplay(frame, "composite", false, QSize(64, 36)).layers.size(), 2);
+        // Alpha: every layer's shape in white, normal blending, over black.
+        const FrameLayers alpha = ProgramView::forDisplay(frame, "alpha", false, QSize(64, 36));
+        QVERIFY(alpha.layers[0].silhouette);
+        QCOMPARE(alpha.layers[0].silhouetteColor, QColor(Qt::white));
+        QCOMPARE(alpha.layers[0].blend, 0);
+        QCOMPARE(alpha.layers[0].opacity, 0.5);
+        QCOMPARE(alpha.layers[1].solid, QColor(255, 255, 255, 128));
+        QVERIFY(!alpha.transparent);
+        // The grid goes under everything, and the black base goes.
+        const FrameLayers grid = ProgramView::forDisplay(frame, "composite", true, QSize(64, 36));
+        QCOMPARE(grid.layers.size(), 3);
+        QCOMPARE(grid.layers[0].kind, Layer::Image);
+        QCOMPARE(grid.layers[0].size, QSizeF(frame.width, frame.height));
+        QVERIFY(grid.transparent);
+        const QImage board = grid.layers[0].image;
+        QCOMPARE(board.size(), QSize(64, 36));
+        QVERIFY(board.pixelColor(0, 0) != board.pixelColor(8, 0));
+        QCOMPARE(board.pixelColor(0, 0), board.pixelColor(8, 8));
+
+        // The YCbCr parade: a gray picture has neutral chroma, so Cb and Cr
+        // trace at the middle while Y traces at the gray's level.
+        QImage gray(16, 8, QImage::Format_RGBA8888);
+        gray.fill(QColor(200, 200, 200));
+        const QImage plot = ScopeItem::parade(gray, 1, true);
+        QCOMPARE(plot.size(), QSize(48, 256));
+        auto lit = [&](int x, int y) { return qGray(plot.pixel(x, y)) > 0; };
+        QVERIFY(lit(4, 255 - 200));
+        QVERIFY(lit(16 + 4, 255 - 128) && !lit(16 + 4, 255 - 200));
+        QVERIFY(lit(32 + 4, 255 - 128));
     }
 
     void mediaLinksSurviveMovesAndCollect()
