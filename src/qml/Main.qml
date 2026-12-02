@@ -713,7 +713,15 @@ ApplicationWindow {
     component AppMenu: PMenu {}
     component Cmd: PMenuItem {}
 
-    menuBar: MenuBar {
+    menuBar: Rectangle {
+        implicitHeight: 26
+        color: Style.header
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
+        MenuBar {
+        id: appMenuBar
+        anchors.left: parent.left
+        anchors.top: parent.top
+        width: implicitWidth
         font.family: Style.font
         font.pixelSize: Style.body
         background: Rectangle { color: Style.header; implicitHeight: 26 }
@@ -1020,6 +1028,27 @@ ApplicationWindow {
             title: qsTr("&Help")
             Cmd { command: "help.shortcuts" }
         }
+        }
+        // Project name in the middle, history, preferences and export on
+        // the right: the row the old top bar used to take for itself.
+        Text {
+            anchors.centerIn: parent
+            text: project.title + (project.dirty ? qsTr(" · Edited") : "")
+            color: Style.textDim
+            font.pixelSize: Style.small
+            visible: x > appMenuBar.width + 12
+        }
+        Row {
+            anchors.right: parent.right
+            anchors.rightMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+            IconButton { icon: "undo"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Undo"); enabled: timeline.canUndo; onClicked: timeline.undo() }
+            IconButton { icon: "redo"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Redo"); enabled: timeline.canRedo; onClicked: timeline.redo() }
+            IconButton { icon: "settings"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Preferences"); onClicked: preferencesDialog.open(0) }
+            IconButton { icon: "help"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Keyboard Shortcuts"); onClicked: keyboardDialog.open() }
+            IconButton { icon: "exportArrow"; implicitHeight: 20; iconSize: 11; text: qsTr("Export"); flat: false; tip: qsTr("Export Media (Ctrl+M)"); onClicked: exportDialog.open() }
+        }
     }
 
     // ---- Layout -------------------------------------------------------------------
@@ -1118,46 +1147,6 @@ ApplicationWindow {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 34
-            color: Style.header
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                spacing: 18
-                Image { source: "qrc:/icon.svg"; sourceSize: Qt.size(20, 20) }
-                Repeater {
-                    model: [[qsTr("Home"), "window.home"], [qsTr("Edit"), ""], [qsTr("Export"), "file.export"]]
-                    Text {
-                        required property var modelData
-                        readonly property bool current: modelData[1] === "" && !win.showHome || modelData[1] === "window.home" && win.showHome
-                        text: modelData[0]
-                        color: current ? "white" : tabMouse.containsMouse ? Style.text : Style.textDim
-                        font.pixelSize: Style.title
-                        font.weight: current ? Font.DemiBold : Font.Normal
-                        Rectangle { visible: parent.current; anchors.top: parent.bottom; anchors.topMargin: 5; width: parent.width; height: 2; color: Style.accent }
-                        MouseArea {
-                            id: tabMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: modelData[1] === "" ? win.showHome = false : commands.run(modelData[1])
-                        }
-                    }
-                }
-                Item { Layout.fillWidth: true }
-                Text { text: project.title + (project.dirty ? qsTr(" · Edited") : ""); color: Style.textDim; font.pixelSize: Style.body }
-                Item { Layout.fillWidth: true }
-                IconButton { icon: "undo"; tip: qsTr("Undo"); enabled: timeline.canUndo; onClicked: timeline.undo() }
-                IconButton { icon: "redo"; tip: qsTr("Redo"); enabled: timeline.canRedo; onClicked: timeline.redo() }
-                IconButton { icon: "settings"; tip: qsTr("Preferences"); onClicked: preferencesDialog.open(0) }
-                IconButton { icon: "help"; tip: qsTr("Keyboard Shortcuts"); onClicked: keyboardDialog.open() }
-                IconButton { icon: "exportArrow"; text: qsTr("Export"); flat: false; tip: qsTr("Export Media (Ctrl+M)"); onClicked: exportDialog.open() }
-            }
-        }
 
         Item {
             Layout.fillWidth: true

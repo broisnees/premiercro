@@ -3,7 +3,7 @@
  { "run": "view.rulers" },
  { "wait": 300 },
  { "check": "prefs.programRulers === true", "note": "View > Show Rulers" },
- { "drag": [1100, 102, 1100, 300] },
+ { "drag": [1100, 68, 1100, 266] },
  { "wait": 200 },
  { "check": "programPanel.guides.guides.length === 1 && programPanel.guides.guides[0].o === 'h'", "note": "dragging out of the top ruler makes a horizontal guide" },
  { "check": "mediaPool.viewState('guides:' + timeline.activeSequence).length === 1 && project.dirty", "note": "guides are saved with the sequence in the project" },
