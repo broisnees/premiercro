@@ -570,7 +570,9 @@ Item {
                 Section {
                     key: "hsl"
                     title: qsTr("HSL Secondary")
-                    resetKeys: ["hslOn", "hslHue", "hslRange", "hslSoftness", "hslSatMin", "hslLumMin", "hslLumMax", "hslHueShift", "hslSaturation", "hslLuminance"]
+                    resetKeys: ["hslOn", "hslHue", "hslRange", "hslSoftness", "hslSatMin", "hslLumMin", "hslLumMax", "hslHueShift", "hslSaturation", "hslLuminance",
+                                "hslInvert", "hslPreview", "hslWheels", "hslMidX", "hslMidY", "hslLowX", "hslLowY", "hslHighX", "hslHighY",
+                                "hslTemperature", "hslTint", "hslContrast"]
                     PCheckBox {
                         x: 12
                         text: qsTr("Key on a color range")
@@ -611,6 +613,7 @@ Item {
                     // The selected hue band over a hue strip.
                     Item {
                         x: 12
+                        clip: true
                         width: parent.width - 24
                         height: 16
                         Rectangle {
@@ -656,7 +659,55 @@ Item {
                     LumSlider { key: "hslLumMin"; label: qsTr("Min Lightness"); from: 0; to: 100 }
                     LumSlider { key: "hslLumMax"; label: qsTr("Max Lightness"); from: 0; to: 100; fallback: 100 }
                     LumSlider { key: "hslSoftness"; label: qsTr("Softness"); from: 0; to: 100; fallback: 30 }
+                    // Show the key in the Program monitor, and turn it inside out.
+                    RowLayout {
+                        x: 12
+                        width: parent.width - 24
+                        spacing: 8
+                        PComboBox {
+                            objectName: "hslPreview"
+                            Layout.preferredWidth: 130
+                            boxed: true
+                            model: [qsTr("Preview Off"), qsTr("Color/Gray"), qsTr("Color/Black"), qsTr("White/Black")]
+                            currentIndex: Math.round(panel.value("hslPreview", 0))
+                            onActivated: (index) => panel.set("hslPreview", index)
+                        }
+                        PCheckBox {
+                            objectName: "hslInvert"
+                            text: qsTr("Invert Mask")
+                            checked: panel.value("hslInvert", 0) >= 0.5
+                            onToggled: panel.set("hslInvert", checked ? 1 : 0)
+                        }
+                    }
                     Sub { text: qsTr("Correction") }
+                    RowLayout {
+                        x: 12
+                        width: parent.width - 24
+                        spacing: 8
+                        Text { text: qsTr("Wheels"); color: Style.textDim; font.pixelSize: Style.body }
+                        PComboBox {
+                            objectName: "hslWheels"
+                            Layout.preferredWidth: 130
+                            boxed: true
+                            model: [qsTr("Single"), qsTr("Three-Way")]
+                            currentIndex: Math.round(panel.value("hslWheels", 0))
+                            onActivated: (index) => panel.set("hslWheels", index)
+                        }
+                    }
+                    Flow {
+                        id: hslWheelRow
+                        x: 12
+                        width: parent.width - 24
+                        spacing: 14
+                        topPadding: 4
+                        readonly property bool threeWay: panel.value("hslWheels", 0) >= 0.5
+                        ColorWheel { visible: hslWheelRow.threeWay; label: qsTr("Shadows"); keyX: "hslLowX"; keyY: "hslLowY"; keyL: ""; diameter: 96 }
+                        ColorWheel { label: hslWheelRow.threeWay ? qsTr("Midtones") : qsTr("Correction"); keyX: "hslMidX"; keyY: "hslMidY"; keyL: ""; diameter: 96 }
+                        ColorWheel { visible: hslWheelRow.threeWay; label: qsTr("Highlights"); keyX: "hslHighX"; keyY: "hslHighY"; keyL: ""; diameter: 96 }
+                    }
+                    LumSlider { key: "hslTemperature"; label: qsTr("Temperature"); from: -100; to: 100; colors: ["#4a8ff0", "#f0b040"] }
+                    LumSlider { key: "hslTint"; label: qsTr("Tint"); from: -100; to: 100; colors: ["#57c46a", "#d060d0"] }
+                    LumSlider { key: "hslContrast"; label: qsTr("Contrast"); from: -100; to: 100 }
                     LumSlider { key: "hslHueShift"; label: qsTr("Hue Shift"); from: -180; to: 180 }
                     LumSlider { key: "hslSaturation"; label: qsTr("Saturation"); from: 0; to: 200; fallback: 100 }
                     LumSlider { key: "hslLuminance"; label: qsTr("Lightness"); from: -100; to: 100 }

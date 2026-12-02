@@ -261,6 +261,13 @@ struct Look {
     bool hsl = false;
     float hslHue = 0, hslRange = 30, hslSoftness = 0.3f, hslSatMin = 0.1f, hslLumMin = 0, hslLumMax = 1;
     float hslShift = 0, hslSaturation = 1, hslLuminance = 0;
+    // Its Correction: temperature, tint and contrast inside the key, a
+    // color wheel (one, or three by lightness), the key turned inside out,
+    // and the key previews (Color/Gray, Color/Black, White/Black).
+    float hslTemperature = 0, hslTint = 0, hslContrast = 0;
+    float hslLow[3] = {0, 0, 0}, hslMid[3] = {0, 0, 0}, hslHigh[3] = {0, 0, 0};
+    bool hslInvert = false;
+    int hslPreview = 0;
 
     void apply(float &r, float &g, float &b) const;
 };
@@ -368,12 +375,38 @@ void Look::apply(float &r, float &g, float &b) const
         key *= std::clamp((s - hslSatMin) / 0.1f + 0.5f, 0.0f, 1.0f);
         const float lum = luma(r, g, b);
         key *= std::clamp((lum - hslLumMin) / 0.05f + 0.5f, 0.0f, 1.0f) * std::clamp((hslLumMax - lum) / 0.05f + 0.5f, 0.0f, 1.0f);
+        if (hslInvert)
+            key = 1 - key;
         if (key > 0) {
             float nr, ng, nb;
             hsvToRgb(h + hslShift / 360, std::clamp(s * hslSaturation, 0.0f, 1.0f), std::clamp(v + hslLuminance, 0.0f, 1.0f), nr, ng, nb);
-            r += (nr - r) * key;
-            g += (ng - g) * key;
-            b += (nb - b) * key;
+            float n[3] = {nr, ng, nb};
+            const float t = hslTemperature * 0.003f, ti = hslTint * 0.003f;
+            n[0] += t + ti / 2;
+            n[1] -= ti;
+            n[2] += ti / 2 - t;
+            const float l = std::clamp(luma(n[0], n[1], n[2]), 0.0f, 1.0f);
+            const float low = (1 - l) * (1 - l), high = l * l, mid = std::max(0.0f, 1 - low - high);
+            for (int c = 0; c < 3; ++c) {
+                n[c] += hslLow[c] * low + hslMid[c] * mid + hslHigh[c] * high;
+                if (hslContrast != 0)
+                    n[c] = (n[c] - 0.5f) * (1 + hslContrast / 100) + 0.5f;
+            }
+            r += (n[0] - r) * key;
+            g += (n[1] - g) * key;
+            b += (n[2] - b) * key;
+        }
+        if (hslPreview == 1) { // Color/Gray: what's outside the key goes gray
+            const float gray = luma(r, g, b);
+            r = gray + (r - gray) * key;
+            g = gray + (g - gray) * key;
+            b = gray + (b - gray) * key;
+        } else if (hslPreview == 2) { // Color/Black
+            r *= key;
+            g *= key;
+            b *= key;
+        } else if (hslPreview == 3) { // White/Black: the key itself
+            r = g = b = key;
         }
     }
     r = std::clamp(r, 0.0f, 1.0f);
@@ -590,7 +623,32 @@ static bool lookOf(const Effect &e, double time, Look &look, QString &key)
         look.hslShift = float(e.param("hslHueShift", time));
         look.hslSaturation = float(e.param("hslSaturation", time) / 100);
         look.hslLuminance = float(e.param("hslLuminance", time) / 100);
-        any |= look.hslShift != 0 || std::abs(look.hslSaturation - 1) > 1e-4f || look.hslLuminance != 0;
+        look.hslTemperature = float(e.param("hslTemperature", time));
+        look.hslTint = float(e.param("hslTint", time));
+        look.hslContrast = float(e.param("hslContrast", time));
+        look.hslInvert = e.param("hslInvert", time) >= 0.5;
+        look.hslPreview = int(std::lround(e.param("hslPreview", time)));
+        const bool threeWay = e.param("hslWheels", time) >= 0.5;
+        float color[3];
+        lumetri::wheelColor(e.param("hslMidX", time), e.param("hslMidY", time), color);
+        for (int c = 0; c < 3; ++c) {
+            // One wheel moves every lightness; three split it.
+            look.hslMid[c] = color[c] * 0.3f;
+            if (!threeWay)
+                look.hslLow[c] = look.hslHigh[c] = look.hslMid[c];
+        }
+        if (threeWay) {
+            lumetri::wheelColor(e.param("hslLowX", time), e.param("hslLowY", time), color);
+            for (int c = 0; c < 3; ++c)
+                look.hslLow[c] = color[c] * 0.3f;
+            lumetri::wheelColor(e.param("hslHighX", time), e.param("hslHighY", time), color);
+            for (int c = 0; c < 3; ++c)
+                look.hslHigh[c] = color[c] * 0.3f;
+        }
+        any |= look.hslShift != 0 || std::abs(look.hslSaturation - 1) > 1e-4f || look.hslLuminance != 0 || look.hslTemperature != 0
+               || look.hslTint != 0 || look.hslContrast != 0 || look.hslPreview != 0;
+        for (int c = 0; c < 3; ++c)
+            any |= look.hslLow[c] != 0 || look.hslMid[c] != 0 || look.hslHigh[c] != 0;
     }
     if (!any)
         return false;
@@ -606,7 +664,11 @@ static bool lookOf(const Effect &e, double time, Look &look, QString &key)
               << look.blue.toString() << '|' << look.hueSat.toString() << '|' << look.hueHue.toString() << '|'
               << look.hueLuma.toString() << '|' << look.lumaSat.toString() << '|' << look.satSat.toString() << '|' << look.hsl << '|' << look.hslHue << '|'
               << look.hslRange << '|' << look.hslSoftness << '|' << look.hslSatMin << '|' << look.hslLumMin << '|'
-              << look.hslLumMax << '|' << look.hslShift << '|' << look.hslSaturation << '|' << look.hslLuminance;
+              << look.hslLumMax << '|' << look.hslShift << '|' << look.hslSaturation << '|' << look.hslLuminance
+              << '|' << look.hslTemperature << '|' << look.hslTint << '|' << look.hslContrast << '|' << look.hslInvert << '|'
+              << look.hslPreview;
+    for (int c = 0; c < 3; ++c)
+        keyStream << '|' << look.hslLow[c] << '|' << look.hslMid[c] << '|' << look.hslHigh[c];
     keyStream.flush();
     return true;
 }

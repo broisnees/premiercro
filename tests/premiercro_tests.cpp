@@ -6,6 +6,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <QVector3D>
 
 #include "audioautotag.h"
 #include "audiopreview.h"
@@ -4298,6 +4299,50 @@ private slots:
             for (int x = 2; x < 62; x += 4)
                 differ += lit(gpu, x, y) != lit(smooth, x, y);
         QVERIFY2(differ <= 6, qPrintable(QString::number(differ)));
+    }
+
+    void hslSecondaryCorrection()
+    {
+        Effect e = effects::make("lumetri");
+        e.params["hslOn"] = Param{1, {}};
+        e.params["hslHue"] = Param{0, {}};
+        e.params["hslRange"] = Param{40, {}};
+        e.params["hslPreview"] = Param{3, {}};
+        auto run = [&](float r, float g, float b) {
+            const auto lut = lumetri::bake(e, 0);
+            if (lut)
+                lut->apply(r, g, b);
+            return QVector3D(r, g, b);
+        };
+        // White/Black shows the key: red is in it, blue isn't.
+        QVERIFY(run(0.9f, 0.1f, 0.1f).x() > 0.9f);
+        QVERIFY(run(0.1f, 0.1f, 0.9f).x() < 0.1f);
+        e.params["hslInvert"] = Param{1, {}};
+        QVERIFY(run(0.9f, 0.1f, 0.1f).x() < 0.1f);
+        QVERIFY(run(0.1f, 0.1f, 0.9f).x() > 0.9f);
+        e.params["hslInvert"] = Param{0, {}};
+        // Color/Gray keeps red and grays blue.
+        e.params["hslPreview"] = Param{1, {}};
+        const QVector3D grayBlue = run(0.1f, 0.1f, 0.9f);
+        QVERIFY(std::abs(grayBlue.x() - grayBlue.z()) < 0.03f);
+        QVERIFY(run(0.9f, 0.1f, 0.1f).x() > 0.8f);
+        // Correction only inside the key: cooler red, blue untouched.
+        e.params["hslPreview"] = Param{0, {}};
+        e.params["hslTemperature"] = Param{-100, {}};
+        const QVector3D red = run(0.8f, 0.2f, 0.2f);
+        QVERIFY2(red.z() > 0.35f && red.x() < 0.65f, qPrintable(QString("%1 %2 %3").arg(red.x()).arg(red.y()).arg(red.z())));
+        const QVector3D blue = run(0.2f, 0.2f, 0.8f);
+        QVERIFY(std::abs(blue.z() - 0.8f) < 0.02f && std::abs(blue.x() - 0.2f) < 0.02f);
+        // Three-way: the shadow wheel moves a dark red more than a bright one.
+        e.params["hslTemperature"] = Param{0, {}};
+        e.params["hslWheels"] = Param{1, {}};
+        e.params["hslLowX"] = Param{0, {}};
+        e.params["hslLowY"] = Param{-0.8, {}};
+        e.params["hslLumMin"] = Param{0, {}};
+        e.params["hslSatMin"] = Param{0, {}};
+        const QVector3D dark = run(0.3f, 0.05f, 0.05f), bright = run(1.0f, 0.75f, 0.75f);
+        QVERIFY(std::abs(dark.y() - 0.05f) + std::abs(dark.z() - 0.05f) + std::abs(dark.x() - 0.3f)
+                > std::abs(bright.y() - 0.75f) + std::abs(bright.z() - 0.75f) + std::abs(bright.x() - 1.0f));
     }
 
     void lumetriSectionSwitches()
