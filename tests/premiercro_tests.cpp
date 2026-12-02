@@ -201,3 +201,203 @@ private slots:
         QCOMPARE(state.duration(), 95);
     }
 
+    void rollMovesTheCut()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        state.place(fakeMedia("a", 4), 0, 2'000'000, 0, 0, 3, false);
+        const QList<int> b = state.place(fakeMedia("b", 4), 1'000'000, 3'000'000, 60, 0, 3, false);
+        QVERIFY(state.roll(b[0], true, -10));
+        QCOMPARE(onTrack(state, 0, 0)->duration, 50);
+        QCOMPARE(state.find(b[0])->start, 50);
+        QCOMPARE(state.find(b[0])->in, 20);
+        QCOMPARE(state.duration(), 120);
+    }
+
+    void slipStaysInsideTheSource()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> a = state.place(fakeMedia("a", 3), 1'000'000, 2'000'000, 0, 0, 3, false);
+        QVERIFY(state.slip({a[0]}, 100));
+        QCOMPARE(state.find(a[0])->in, 60);
+        QCOMPARE(state.find(a[1])->in, 60);
+        QCOMPARE(state.find(a[0])->start, 0);
+    }
+
+    void splitKeepsHalvesLinked()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> a = state.place(fakeMedia("a", 3), -1, -1, 0, 0, 3, false);
+        const QList<int> made = state.split(a, 40);
+        QCOMPARE(made.size(), 2);
+        QCOMPARE(state.find(made[0])->link, state.find(made[1])->link);
+        QVERIFY(state.find(made[0])->link != state.find(a[0])->link);
+        QCOMPARE(state.find(made[0])->in, 40);
+        QCOMPARE(state.find(a[0])->duration, 40);
+    }
+
+    void rippleDeleteClosesTheGap()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> a = state.place(fakeMedia("a", 1), -1, -1, 0, 0, 3, false);
+        const QList<int> b = state.place(fakeMedia("b", 1), -1, -1, 30, 0, 3, false);
+        QVERIFY(state.remove(a, true));
+        QCOMPARE(state.find(b[0])->start, 0);
+        QCOMPARE(state.find(b[1])->start, 0);
+    }
+
+    void liftAndExtract()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        state.place(fakeMedia("a", 3), -1, -1, 0, 0, 3, false);
+        TimelineState lifted = state;
+        QVERIFY(lifted.lift(30, 60, false));
+        QCOMPARE(lifted.duration(), 90);
+        QVERIFY(!lifted.clipAt(0, 45));
+        QVERIFY(state.lift(30, 60, true));
+        QCOMPARE(state.duration(), 60);
+        QCOMPARE(onTrack(state, 0, 45)->in, 60);
+    }
+
+    void transitionsBlendAcrossTheCut()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> a = state.place(fakeMedia("a", 4), 0, 2'000'000, 0, 0, 3, false);
+        const QList<int> b = state.place(fakeMedia("b", 4), 1'000'000, 3'000'000, 60, 0, 3, false);
+        QVERIFY(state.setTransition(b[0], true, 20));
+        QCOMPARE(state.find(a[0])->transOut, 20);
+        const ClipSpan spanA = clipSpan(state, *state.find(a[0]));
+        const ClipSpan spanB = clipSpan(state, *state.find(b[0]));
+        QCOMPARE(spanA.to, 70);
+        QCOMPARE(spanB.from, 50);
+        QVERIFY(clipStrength(state, *state.find(b[0]), 50, false) < 0.1);
+        QVERIFY(clipStrength(state, *state.find(b[0]), 69, false) > 0.9);
+        QCOMPARE(clipStrength(state, *state.find(a[0]), 65, false), 1.0); // outgoing picture stays solid
+        // A lone edge fades to black inside the clip.
+        QVERIFY(state.setTransition(b[0], false, 30));
+        QVERIFY(clipStrength(state, *state.find(b[0]), 119, false) < 0.05);
+    }
+
+    void snapFindsNearbyEdges()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        state.place(fakeMedia("a", 1), -1, -1, 0, 0, 3, false);
+        bool snapped = false;
+        QCOMPARE(state.snap(33, 5, {}, -1, &snapped), 30);
+        QVERIFY(snapped);
+        QCOMPARE(state.snap(40, 5, {}, -1), 40);
+        QCOMPARE(state.snap(52, 5, {}, 50), 50);
+    }
+
+    void jsonRoundTrips()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        state.place(fakeMedia("a", 3), -1, -1, 0, 0, 3, false);
+        const QList<int> b = state.place(fakeMedia("b", 1), -1, -1, 90, 1, 4, false);
+        state.setParam(b[0], 1, "opacity", 50, 0);
+        state.setAnimated(b[0], 0, "rotation", true, 0);
+        state.setParam(b[0], 0, "rotation", 12.5, 20);
+        state.addEffect(b[0], "lumetri");
+        state.toggleMarker(42);
+        state.setInOut(10, 80);
+        const TimelineState loaded = TimelineState::fromJson(QJsonDocument::fromJson(QJsonDocument(state.toJson()).toJson()).object());
+        for (int i = 0; i < state.clips.size(); ++i) {
+            const Clip &a = state.clips[i], &b = loaded.clips[i];
+            QCOMPARE(a.effects.size(), b.effects.size());
+            for (int e = 0; e < a.effects.size(); ++e) {
+                QCOMPARE(a.effects[e].type, b.effects[e].type);
+                QCOMPARE(a.effects[e].params.keys(), b.effects[e].params.keys());
+                QCOMPARE(a.effects[e].strings, b.effects[e].strings);
+                QVERIFY2(a.effects[e].params == b.effects[e].params, qPrintable(a.effects[e].type));
+            }
+            QVERIFY2(a == b, qPrintable(QString::number(i)));
+        }
+        QCOMPARE(loaded, state);
+    }
+
+    void sanitizeDropsBrokenClips()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        state.place(fakeMedia("a", 3), -1, -1, 0, 0, 3, false);
+        QJsonObject json = state.toJson();
+        QJsonArray clips = json.value("clips").toArray();
+        QJsonObject bad = clips.at(0).toObject();
+        bad["track"] = 99;
+        clips.append(bad);
+        QJsonObject wrongKind = clips.at(0).toObject();
+        wrongKind["track"] = 4; // a video clip on an audio track
+        wrongKind["id"] = 77;
+        clips.append(wrongKind);
+        json["clips"] = clips;
+        json["fps"] = QJsonArray{0, 0};
+        const TimelineState loaded = TimelineState::fromJson(json);
+        QCOMPARE(loaded.clips.size(), 2);
+        QCOMPARE(loaded.fpsNum, 30);
+    }
+
+    void timelineUndoesAndRedoes()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        QSignalSpy rows(&timeline, &QAbstractItemModel::rowsInserted);
+        const QVariantList ids = timeline.placeMedia(m_colors, 0);
+        QCOMPARE(ids.size(), 2);
+        QCOMPARE(timeline.rowCount(), 2);
+        QCOMPARE(timeline.selection().size(), 2);
+        QVERIFY(timeline.moveClips(timeline.dragGroup(ids[0].toInt()), 15, 0));
+        QCOMPARE(timeline.clip(ids[1].toInt()).value("start").toLongLong(), 15);
+        timeline.undo();
+        QCOMPARE(timeline.clip(ids[0].toInt()).value("start").toLongLong(), 0);
+        timeline.undo();
+        QCOMPARE(timeline.rowCount(), 0);
+        timeline.redo();
+        QCOMPARE(timeline.rowCount(), 2);
+        QCOMPARE(timeline.history().size(), 3);
+    }
+
+    void timelineMergesSliderEdits()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        const int id = timeline.placeMedia(m_colors, 0).first().toInt();
+        for (double v = 90; v > 40; v -= 10)
+            timeline.setParam(id, 1, "opacity", v, 0);
+        QCOMPARE(timeline.undoStack()->count(), 2);
+        timeline.undo();
+        QCOMPARE(timeline.state().find(id)->param("opacity", "opacity", 0, -1), 100.0);
+    }
+
+    void parsesTimecodes()
+    {
+        Timeline timeline;
+        QCOMPARE(timeline.parseTimecode("00:00:01:15", -1), 45);
+        QCOMPARE(timeline.parseTimecode("115", -1), 45);
+        QCOMPARE(timeline.parseTimecode("1:00:00:00", -1), 108000);
+        QCOMPARE(timeline.parseTimecode("nope", -1), -1);
+    }
+
+    // ---- Media ------------------------------------------------------------------
+
+    void probesMedia()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        QVERIFY2(info.valid, qPrintable(info.error));
+        QVERIFY(info.hasVideo && info.hasAudio);
+        QCOMPARE(info.width, 64);
+        QCOMPARE(info.fps(), 10.0);
+        QVERIFY(qAbs(info.durationUs - 3'000'000) < 100'000);
+        QVERIFY(!MediaInfo::probe(m_media.filePath("missing.mp4")).valid);
+        QFile junk(m_media.filePath("junk.mp4"));
+        QVERIFY(junk.open(QIODevice::WriteOnly));
+        junk.write(QByteArray(4096, 'x'));
+        junk.close();
+        QVERIFY(!MediaInfo::probe(junk.fileName()).valid);
+    }
+
