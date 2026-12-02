@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1124 working, 109 partial, 94 not built, 96 not planned, out of 1423.
+**Count.** 1146 working, 110 partial, 77 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -206,7 +206,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Link Media
 - [x] Make Offline
 - [x] Edit Offline
-- [ ] Project Settings > General / Scratch Disks / Ingest Settings
+- [x] Project Settings > General / Scratch Disks / Ingest Settings
 - [-] Production Settings >
 - [x] Project Manager
 - [x] Import from Media Browser (Ctrl+Alt+I)
@@ -593,7 +593,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Other timeline mouse behaviors**
 
-- [ ] Ctrl while dragging a clip enters Insert mode
+- [x] Ctrl while dragging a clip enters Insert mode
 - [ ] Shift-drag the playhead snaps to edits and markers
 - [ ] Shift-click Eye or Mute affects all tracks of that type
 - [ ] Shift-click Sync Lock toggles all tracks of that type
@@ -1039,13 +1039,13 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] At Startup (Show Home / Open Most Recent)
 - [x] When Opening a Project (Show Open dialog / Show Home)
 - [x] Bins: Double-click
-- [ ] Bins: + Ctrl
-- [ ] Bins: + Alt
-- [ ] Projects: Double-click / + Alt
+- [x] Bins: + Ctrl
+- [x] Bins: + Alt
+- [x] Projects: Double-click / + Alt
 - [x] Show Event Indicator
 - [x] Show Tool Tips
 - [x] Show Project Load Error dialog
-- [ ] Show Workspace Reset Warning dialog on double click
+- [x] Show Workspace Reset Warning dialog on double click
 - [-] GPU accelerated UI rendering (restart required) (Qt Quick always draws through the GPU (QRhi); a software UI would also lose the GPU monitors)
 - [-] Display Color Management (requires GPU acceleration) (needs per-display ICC/OS color management (macOS/Windows only))
 - [-] Extended Dynamic Range Monitoring (needs OS EDR/HDR display support (macOS/Windows only))
@@ -1127,7 +1127,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [-] Display Color Management (needs per-display ICC/OS color management (macOS/Windows only))
 - [-] Extended Dynamic Range Monitoring (needs OS EDR/HDR display support (macOS/Windows only))
-- [ ] 25.2+ color management defaults (input LUT, log auto-detect, tone mapping)
+- [~] 25.2+ color management defaults (input LUT, log auto-detect, tone mapping)
 
 #### 5.9 Control Surface
 
@@ -1167,15 +1167,15 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 5.13 Media
 
-- [ ] Indeterminate Media Timebase
+- [x] Indeterminate Media Timebase
 - [x] Timecode (Use Media Source / Generate)
-- [ ] Frame Count (Start at 0 / Start at 1 / Timecode Conversion)
+- [x] Frame Count (Start at 0 / Start at 1 / Timecode Conversion)
 - [x] Default Media Scaling (None / Scale to frame size / Set to frame size / Fit to frame)
-- [ ] Write XMP ID to files on import
-- [ ] Write clip markers to XMP
-- [ ] Enable clip and XMP metadata linking
-- [ ] Show iXML metadata in audio clip headers and Source Monitor
-- [ ] Include captions on import
+- [x] Write XMP ID to files on import
+- [x] Write clip markers to XMP
+- [x] Enable clip and XMP metadata linking
+- [~] Show iXML metadata in audio clip headers and Source Monitor
+- [x] Include captions on import
 - [x] Enable proxies
 - [ ] Allow duplicate media during project import
 - [ ] Create folder for imported projects
@@ -1189,16 +1189,16 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 #### 5.14 Media Cache
 
 - [x] Media Cache Files location
-- [ ] Media Cache Database location
+- [x] Media Cache Database location
 - [x] Remove Media Cache Files: Delete
-- [ ] Save .cfa and .pek files next to originals when possible
+- [x] Save .cfa and .pek files next to originals when possible
 - [x] Media Cache Management: Do not automatically delete cache files
 - [x] Automatically delete cache files older than N days
 - [x] Automatically delete oldest cache files when cache exceeds N GB
 
 **Cache contents**
 
-- [ ] peak files (.pek), conformed audio (.cfa)
+- [~] peak files (.pek), conformed audio (.cfa)
 
 #### 5.15 Memory
 
@@ -1266,20 +1266,20 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 5.20 Transcription (Media Analysis and Transcription in 25.x+)
 
-- [-] Cache analysis results for re-use (sidecar next to media / in Media Cache / do not cache) (no speech/vision engine (whisper, vosk) on this system)
+- [x] Cache analysis results for re-use (sidecar next to media / in Media Cache / do not cache) on this system)
 - [-] Analyze all imported media to visually search your projects (no vision model available)
-- [-] Automatically transcribe clips (no speech-to-text engine (whisper, vosk) installed)
-- [-] Transcription preferences (Auto-transcribe all imported clips / only clips in sequence) (no speech-to-text engine installed)
-- [-] Speaker Labeling (Yes, separate speakers / No) (no speech-to-text engine installed)
-- [-] Enable language auto-detection (no speech-to-text engine installed)
-- [-] Default language (no speech-to-text engine installed)
+- [x] Automatically transcribe clips installed)
+- [x] Transcription preferences (Auto-transcribe all imported clips / only clips in sequence)
+- [x] Speaker Labeling (Yes, separate speakers / No)
+- [x] Enable language auto-detection
+- [x] Default language
 
 #### 5.22 Reset options dialog (launch-time)
 
 - [x] Shown when holding a modifier during launch
 - [x] Items (checkboxes)
 - [x] Reset app preferences (keeps custom keyboard shortcut sets)
-- [~] Clear media cache
+- [x] Clear media cache
 - [-] Reset plugin loading cache
 - [-] Disable third-party plugins (one time only)
 - [~] Alt+Shift preselects both preferences and plugin cache
@@ -1708,7 +1708,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Video: Frame Size H x V
 - [~] Video: Pixel Aspect Ratio (exports and Export Settings follow it; the monitors show square pixels)
 - [~] Video: Fields (exports interlace in this field order; playback shows whole frames)
-- [~] Video: Display Format
+- [x] Video: Display Format
 - [~] Video: Working Color Space (exports default to it, Rec. 2100 PQ/HLG included; compositing stays Rec. 709)
 - [ ] Video: Auto Tone Map Media
 - [x] Scale motion effects proportionally when changing frame size
