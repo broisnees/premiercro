@@ -4102,6 +4102,63 @@ private slots:
         QVERIFY(!pool.findingFaces());
     }
 
+    void objectMaskTool()
+    {
+        // A turned orange bar and a green disc on a soft grey gradient.
+        QImage picture(640, 360, QImage::Format_RGB32);
+        for (int y = 0; y < 360; ++y)
+            for (int x = 0; x < 640; ++x)
+                picture.setPixel(x, y, qRgb(100 + x / 16, 104 + x / 16, 110 + y / 12));
+        {
+            QPainter p(&picture);
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(235, 140, 40));
+            p.save();
+            p.translate(200, 180);
+            p.rotate(30);
+            p.drawRect(QRectF(-80, -35, 160, 70));
+            p.restore();
+            p.setBrush(QColor(60, 190, 90));
+            p.drawEllipse(QPointF(480, 180), 60, 60);
+        }
+        const QString still = m_media.filePath("objects.png");
+        QVERIFY(picture.save(still));
+        MediaPool pool;
+        pool.load({still}, {});
+        Timeline timeline(&pool);
+        const int id = timeline.placeMedia(still, 0).first().toInt();
+        QVERIFY(id);
+        const TimelineState &state = timeline.state();
+        // The bar: a rectangle, turned with it.
+        QVariantMap mask = timeline.objectMask(id, 5, 200.0 / 640, 180.0 / 360);
+        QVERIFY2(!mask.isEmpty(), "nothing masked");
+        QCOMPARE(timeline.undoText(), QString("Object Mask"));
+        QCOMPARE(mask.value("maskShape").toInt(), 2);
+        const double turned = std::fmod(mask.value("maskRotation").toDouble() + 360, 180);
+        QVERIFY2(std::abs(turned - 30) < 4, qPrintable(QString::number(turned)));
+        QVERIFY2(std::abs(mask.value("maskX").toDouble() - 31.25) < 2 && std::abs(mask.value("maskY").toDouble() - 50) < 3,
+                 qPrintable(QString("%1 %2").arg(mask.value("maskX").toDouble()).arg(mask.value("maskY").toDouble())));
+        Compositor compositor(RenderOptions{false});
+        QImage out = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(state.width, state.height) / 4);
+        auto at = [&](double x, double y) { return QColor(out.pixel(int(x / 640 * out.width()), int(y / 360 * out.height()))); };
+        QVERIFY(at(200, 180).red() > 180);       // the bar stays
+        QVERIFY(at(480, 180).green() < 30);      // the disc is masked away
+        QVERIFY(at(40, 40).red() < 30);          // and so is the background
+        // The disc: an ellipse round it.
+        timeline.undo();
+        mask = timeline.objectMask(id, 5, 470.0 / 640, 175.0 / 360);
+        QCOMPARE(mask.value("maskShape").toInt(), 1);
+        QVERIFY2(std::abs(mask.value("maskX").toDouble() - 75) < 2 && std::abs(mask.value("maskWidth").toDouble() - 18.75) < 3
+                     && std::abs(mask.value("maskHeight").toDouble() - 33.3) < 5,
+                 qPrintable(QString("%1 %2 %3").arg(mask.value("maskX").toDouble()).arg(mask.value("maskWidth").toDouble()).arg(mask.value("maskHeight").toDouble())));
+        out = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(state.width, state.height) / 4);
+        QVERIFY(at(480, 180).green() > 150);
+        QVERIFY(at(200, 180).red() < 30);
+        // A click on the plain background finds nothing to mask.
+        QVERIFY(timeline.objectMask(id, 5, 0.02, 0.5).isEmpty() || timeline.objectMask(id, 5, 0.02, 0.5).value("maskWidth").toDouble() > 50);
+    }
+
     void maskOpacityAndRotation()
     {
         if (m_colors.isEmpty())

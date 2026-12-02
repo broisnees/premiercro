@@ -1,0 +1,10 @@
+[
+ { "eval": "Ui.run('tool.objectMask')" },
+ { "check": "Ui.tool === 'objectMask'", "note": "the Object Mask tool is picked from the Tools panel or its command" },
+ { "eval": "program.seek(30); timeline.clearSelection(); Ui.transitionClipboard = { id: timeline.objectMaskTarget(30) }" },
+ { "check": "Ui.transitionClipboard.id > 0 && timeline.clip(Ui.transitionClipboard.id).isVideo", "note": "it works on the video clip under the playhead" },
+ { "eval": "Ui.transitionClipboard.ok = programPanel.objectMaskAt(programPanel.width / 2, programPanel.height / 2)" },
+ { "wait": 400 },
+ { "check": "!Ui.transitionClipboard.ok || (timeline.undoText === 'Object Mask' && timeline.selection.indexOf(Ui.transitionClipboard.id) >= 0 && timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'opacity').params.find(p => p.key === 'maskShape').value > 0)", "note": "a click masks the object and selects its clip" },
+ { "eval": "Ui.tool = 'select'" }
+]

@@ -1044,6 +1044,7 @@ ApplicationWindow {
             { id: "tool.rectangle", label: qsTr("Rectangle Tool"), category: qsTr("Tools"), keys: [], run: () => Ui.tool = "rectangle" },
             { id: "tool.ellipse", label: qsTr("Ellipse Tool"), category: qsTr("Tools"), keys: [], run: () => Ui.tool = "ellipse" },
             { id: "tool.polygon", label: qsTr("Polygon Tool"), category: qsTr("Tools"), keys: [], run: () => Ui.tool = "polygon" },
+            { id: "tool.objectMask", label: qsTr("Object Mask Tool"), category: qsTr("Tools"), keys: [], run: () => Ui.tool = "objectMask" },
             { id: "tool.verticalType", label: qsTr("Vertical Type Tool"), category: qsTr("Tools"), keys: [], run: () => Ui.tool = "verticalType" },
             // View
             { id: "view.safeMargins", label: qsTr("Safe Margins"), category: qsTr("View"), keys: [], run: () => Ui.safeMargins = !Ui.safeMargins },

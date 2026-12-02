@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1234 working, 98 partial, 1 not built, 90 not planned, out of 1423.
+**Count.** 1234 working, 99 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -475,7 +475,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Zoom (Z)
 - [x] Type (Text) (T)
 - [x] Vertical Type
-- [ ] Object Mask (Selection Mask)
+- [~] Object Mask (Selection Mask)
 - [-] Generative Extend
 
 **Tool behaviors**

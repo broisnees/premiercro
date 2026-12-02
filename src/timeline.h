@@ -413,6 +413,14 @@ public:
     // Opacity, Volume, Panner, and graphic layers' own), each over the clips
     // that have it, with its value or `mixed` where they differ, as
     // [{type, name, clips, params:[...]}].
+    // The Object Mask tool: masks the object under (fx, fy) (fractions of
+    // the sequence frame) in clip `id`'s Opacity, with an ellipse or a
+    // rectangle fitted to it and turned to match, as one undo step. Returns
+    // the mask set ({maskShape, maskX, ...}), empty when nothing stood out.
+    Q_INVOKABLE QVariantMap objectMask(int id, qint64 frame, double fx, double fy);
+    // The clip the tool works on at `frame`: a selected video clip there,
+    // else the topmost one. 0 if none.
+    Q_INVOKABLE int objectMaskTarget(qint64 frame) const;
     Q_INVOKABLE QVariantList sharedProperties(const QVariantList &ids, qint64 frame) const;
     // Sets one of them on every clip in `ids`, as one undo step.
     Q_INVOKABLE bool setSharedProperty(const QVariantList &ids, const QString &type, const QString &key, double value, qint64 frame);

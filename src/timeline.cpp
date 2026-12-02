@@ -1,6 +1,7 @@
 #include "timeline.h"
 
 #include "colormatch.h"
+#include "objectmask.h"
 #include "masktracker.h"
 #include <QPointer>
 #include <QThread>
@@ -3324,6 +3325,115 @@ bool Timeline::setSharedProperty(const QVariantList &ids, const QString &type, c
                         state.setParam(id, index, key, value, keyTime(*clip, qBound(clip->start, frame, clip->end() - 1)));
                     }
                 });
+}
+
+int Timeline::objectMaskTarget(qint64 frame) const
+{
+    int best = 0, bestTrack = -1;
+    for (const Clip &clip : m_state.clips) {
+        if (clip.start > frame || clip.end() <= frame || !m_state.tracks.value(clip.track).video || clip.kind == "transition")
+            continue;
+        if (m_selection.contains(clip.id))
+            return clip.id;
+        if (clip.track > bestTrack && firstEffect(clip, "opacity") >= 0) {
+            best = clip.id;
+            bestTrack = clip.track;
+        }
+    }
+    return best;
+}
+
+QVariantMap Timeline::objectMask(int id, qint64 frame, double fx, double fy)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || !m_state.tracks.value(clip->track).video || frame < clip->start || frame >= clip->end())
+        return {};
+    const int index = firstEffect(*clip, "opacity");
+    if (index < 0)
+        return {};
+    // The clip alone, unmasked, at full opacity: what the click landed on.
+    SequenceSet set = scene();
+    TimelineState &state = set.sequences[set.root];
+    state.clips.removeIf([id](const Clip &c) { return c.id != id; });
+    if (Clip *copy = state.find(id))
+        if (Effect *op = copy->effect("opacity")) {
+            op->params["maskShape"] = Param{0, {}};
+            op->params["opacity"] = Param{100, {}};
+        }
+    Compositor compositor(RenderOptions{false});
+    const double scale = 480.0 / std::max(1, std::max(state.width, state.height));
+    const FrameLayers layers = compositor.layers(set, frame, scale);
+    const Layer *layer = nullptr;
+    for (const Layer &l : layers.layers)
+        if (l.kind == Layer::Frame || l.kind == Layer::Image || l.kind == Layer::Nested)
+            layer = &l;
+    if (!layer || layer->size.isEmpty())
+        return {};
+    const QSize size(std::max(1, layers.width), std::max(1, layers.height));
+    const QImage picture = Compositor::flatten(layers, size);
+    const objectmask::Selection selection = objectmask::select(picture, QPoint(int(fx * size.width()), int(fy * size.height())));
+    const int total = selection.width * selection.height;
+    if (selection.area < std::max(12, total / 2000) || selection.area > total * 0.9) {
+        emit message(tr("Object Mask: nothing there stands apart from its surroundings."));
+        return {};
+    }
+    // The selection in the layer's own space (unturned, centered on 0).
+    const double px = double(size.width()) / selection.width, py = double(size.height()) / selection.height;
+    const double turn = -layer->rotation * M_PI / 180, c = std::cos(turn), sn = std::sin(turn);
+    std::vector<QPointF> points;
+    points.reserve(size_t(selection.area));
+    for (int y = 0; y < selection.height; ++y)
+        for (int x = 0; x < selection.width; ++x)
+            if (selection.inside[size_t(y) * selection.width + x]) {
+                const QPointF d = QPointF((x + 0.5) * px, (y + 0.5) * py) - layer->center - layer->anchor;
+                points.emplace_back(c * d.x() - sn * d.y() + layer->anchor.x(), sn * d.x() + c * d.y() + layer->anchor.y());
+            }
+    double mx = 0, my = 0;
+    for (const QPointF &p : points) {
+        mx += p.x();
+        my += p.y();
+    }
+    mx /= points.size();
+    my /= points.size();
+    double cxx = 0, cyy = 0, cxy = 0;
+    for (const QPointF &p : points) {
+        cxx += (p.x() - mx) * (p.x() - mx);
+        cyy += (p.y() - my) * (p.y() - my);
+        cxy += (p.x() - mx) * (p.y() - my);
+    }
+    cxx /= points.size();
+    cyy /= points.size();
+    cxy /= points.size();
+    // Its main axis, and its extent along that axis and across.
+    const double angle = 0.5 * std::atan2(2 * cxy, cxx - cyy);
+    const double ca = std::cos(angle), sa = std::sin(angle);
+    double u0 = 1e18, u1 = -1e18, v0 = 1e18, v1 = -1e18;
+    for (const QPointF &p : points) {
+        const double u = (p.x() - mx) * ca + (p.y() - my) * sa, v = -(p.x() - mx) * sa + (p.y() - my) * ca;
+        u0 = std::min(u0, u);
+        u1 = std::max(u1, u);
+        v0 = std::min(v0, v);
+        v1 = std::max(v1, v);
+    }
+    const double boxW = u1 - u0 + px, boxH = v1 - v0 + py;
+    const double fill = points.size() * px * py / std::max(1e-9, boxW * boxH);
+    // Boxy things get a rectangle, round ones an ellipse a little larger
+    // than their spread so the edge isn't cut.
+    const bool rectangle = fill > 0.88;
+    const double lambda1 = (cxx + cyy) / 2 + std::sqrt(std::pow((cxx - cyy) / 2, 2) + cxy * cxy);
+    const double lambda2 = std::max(0.0, (cxx + cyy) / 2 - std::sqrt(std::pow((cxx - cyy) / 2, 2) + cxy * cxy));
+    const double width = rectangle ? boxW : 4 * std::sqrt(lambda1) * 1.05, height = rectangle ? boxH : 4 * std::sqrt(lambda2) * 1.05;
+    const double centerU = rectangle ? (u0 + u1) / 2 : 0, centerV = rectangle ? (v0 + v1) / 2 : 0;
+    const double cx = mx + centerU * ca - centerV * sa, cy = my + centerU * sa + centerV * ca;
+    QVariantMap values{{"maskShape", rectangle ? 2 : 1},
+                       {"maskX", std::round((cx / layer->size.width() + 0.5) * 1000) / 10},
+                       {"maskY", std::round((cy / layer->size.height() + 0.5) * 1000) / 10},
+                       {"maskWidth", std::round(width / layer->size.width() * 1000) / 10},
+                       {"maskHeight", std::round(height / layer->size.height() * 1000) / 10},
+                       {"maskRotation", std::round(angle * 180 / M_PI * 10) / 10}};
+    if (!setParams(id, index, values, frame, tr("Object Mask")))
+        return {};
+    return values;
 }
 
 QVariantMap Timeline::matchColor(int id, qint64 frame, const QString &referencePath, bool faces)

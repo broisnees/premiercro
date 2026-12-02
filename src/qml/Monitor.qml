@@ -41,6 +41,24 @@ Item {
         }
         return graphicsPanel.newLayer(type, strings, extra)
     }
+    // Object Mask tool: masks what was clicked in the clip under it (the
+    // selected one, else the topmost), then shows its Opacity, ready for
+    // Mask Path tracking. Stays on the tool for the next click.
+    function objectMaskAt(x, y) {
+        const r = view.frameRect
+        const fx = (x - r.x) / r.width, fy = (y - r.y) / r.height
+        if (fx < 0 || fy < 0 || fx > 1 || fy > 1)
+            return false
+        const id = timeline.objectMaskTarget(program.position)
+        if (!id)
+            return false
+        const mask = timeline.objectMask(id, program.position, fx, fy)
+        if (!mask.maskShape)
+            return false
+        timeline.selectIds([id])
+        Ui.showPanel("effectControls")
+        return true
+    }
     readonly property string role: isSource ? "source" : "program"
     readonly property real markIn: isSource ? session.sourceIn : timeline.inPoint
     readonly property real markOut: isSource ? session.sourceOut : timeline.outPoint
@@ -205,7 +223,7 @@ Item {
                 // middle-button drag, under a hand cursor.
                 readonly property bool panning: pressed && view.zoom > 0 && (Ui.tool === "hand" || pressedButtons & Qt.MiddleButton)
                 cursorShape: panning ? Qt.ClosedHandCursor : Ui.tool === "hand" ? Qt.OpenHandCursor : (Ui.tool === "type" || Ui.tool === "verticalType") && !monitor.isSource ? Qt.IBeamCursor
-                             : (Ui.tool === "rectangle" || Ui.tool === "ellipse" || Ui.tool === "polygon") && !monitor.isSource ? Qt.CrossCursor : Qt.ArrowCursor
+                             : (Ui.tool === "rectangle" || Ui.tool === "ellipse" || Ui.tool === "polygon" || Ui.tool === "objectMask") && !monitor.isSource ? Qt.CrossCursor : Qt.ArrowCursor
                 property point pressAt
                 property point startPan
                 property real stepCarry: 0
@@ -228,6 +246,10 @@ Item {
                         return
                     if ((Ui.tool === "rectangle" || Ui.tool === "ellipse" || Ui.tool === "polygon") && !monitor.isSource) {
                         shapeDraw = Qt.rect(event.x, event.y, 0, 0)
+                        return
+                    }
+                    if (Ui.tool === "objectMask" && !monitor.isSource) {
+                        monitor.objectMaskAt(event.x, event.y)
                         return
                     }
                     if (Ui.tool === "verticalType" && !monitor.isSource) {

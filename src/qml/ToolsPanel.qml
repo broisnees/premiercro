@@ -29,11 +29,12 @@ Rectangle {
         verticalType: { icon: "verticalType", tip: qsTr("Vertical Type Tool: click in the Program Monitor"), key: "" },
         rectangle: { icon: "rectangle", tip: qsTr("Rectangle Tool: drag in the Program Monitor"), key: "" },
         ellipse: { icon: "ellipse", tip: qsTr("Ellipse Tool: drag in the Program Monitor"), key: "" },
-        polygon: { icon: "polygon", tip: qsTr("Polygon Tool: drag in the Program Monitor"), key: "" }
+        polygon: { icon: "polygon", tip: qsTr("Polygon Tool: drag in the Program Monitor"), key: "" },
+        objectMask: { icon: "objectMask", tip: qsTr("Object Mask Tool: click an object in the Program Monitor to mask it"), key: "" }
     })
     readonly property var groups: [
         ["select"], ["trackForward", "trackBackward"], ["ripple", "roll", "rateStretch"],
-        ["razor"], ["slip", "slide"], ["pen", "rectangle", "ellipse", "polygon"], ["hand", "zoom"], ["type", "verticalType"]
+        ["razor"], ["slip", "slide"], ["pen", "rectangle", "ellipse", "polygon"], ["objectMask"], ["hand", "zoom"], ["type", "verticalType"]
     ]
     // The tool each grouped slot shows: the last one picked from it.
     property var shown: ({})
