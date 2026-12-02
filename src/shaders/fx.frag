@@ -37,7 +37,7 @@ layout(std140, binding = 0) uniform Fx {
     vec4 fx8;       // track matte on, luma, reverse
     vec4 fx9;       // transfer (0 SDR, 1 PQ, 2 HLG), sample scale for 16-bit planes, LUT tetrahedral, HDR graphics white (nits)
     vec4 fx10;      // padding around the layer as a fraction of the texture (x, y), silhouette on, exposure in linear light
-    vec4 fx11;      // silhouette color rgb
+    vec4 fx11;      // silhouette color rgb, Field Options (1 keep upper field, 2 keep lower, 3 flicker removal)
 };
 
 layout(binding = 1) uniform sampler2D t0;
@@ -205,7 +205,7 @@ vec3 toSdr(vec3 e, int transfer)
     return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.4));
 }
 
-vec4 sampleSource(int mode, vec2 uv)
+vec4 sampleRaw(int mode, vec2 uv)
 {
     if (mode == 1 || mode == 2) {
         vec3 s = mode == 1 ? vec3(texture(t0, uv).r, texture(t1, uv).r, texture(t2, uv).r)
@@ -222,6 +222,21 @@ vec4 sampleSource(int mode, vec2 uv)
     if (wipe.w > 0.5 && c.a > 0.0)
         c.rgb /= c.a;
     return c;
+}
+
+// Field Options on the way in: a dropped field's lines are the mean of the
+// lines around them; flicker removal filters every line [1 2 1].
+vec4 sampleSource(int mode, vec2 uv)
+{
+    int fields = int(fx11.w + 0.5);
+    if (fields == 0 || fx4.z <= 0.0)
+        return sampleRaw(mode, uv);
+    vec2 dy = vec2(0.0, fx4.z);
+    if (fields == 3)
+        return 0.25 * sampleRaw(mode, uv - dy) + 0.5 * sampleRaw(mode, uv) + 0.25 * sampleRaw(mode, uv + dy);
+    float row = floor(uv.y / fx4.z);
+    bool dropped = mod(row, 2.0) == (fields == 1 ? 1.0 : 0.0);
+    return dropped ? 0.5 * (sampleRaw(mode, uv - dy) + sampleRaw(mode, uv + dy)) : sampleRaw(mode, uv);
 }
 
 // Blend modes, after the W3C Compositing and Blending spec.

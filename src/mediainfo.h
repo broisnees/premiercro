@@ -35,6 +35,8 @@ struct MediaInfo {
     // Display sizes of everything probed so far; proxies borrow them so a
     // smaller proxy still fills the frame like its original.
     static QSize knownDisplaySize(const QString &path);
+    // The field order of a probed file (upper, lower, none), or empty.
+    static QString knownFieldOrder(const QString &path);
     // Interpret Footage: play a file as if shot at another frame rate.
     // num 0 clears it. Probes after this report the assumed rate and the
     // longer or shorter duration it gives.

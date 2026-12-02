@@ -129,6 +129,10 @@ struct Clip {
     QString soundType;          // Essential Sound: dialogue, music, sfx, ambience, or empty
     int channels = 0;           // 0 stereo, 1 left only, 2 right only, 3 mono mix, 4 swapped
     int interpolation = 0;      // Time Interpolation for speed changes: 0 frame sampling, 1 frame blending, 2 optical flow
+    // Field Options: 0 none, 1 always deinterlace, 2 flicker removal; with
+    // reverseFields the other field leads.
+    int fieldMode = 0;
+    bool reverseFields = false;
     // A nested multicam sequence: which camera shows. Multi-Camera > Enable
     // off stores -1 - angle, and the nest then shows all its tracks.
     int angle = 0;

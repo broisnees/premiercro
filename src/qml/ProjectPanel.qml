@@ -1958,6 +1958,7 @@ Item {
             title: qsTr("Modify")
             PMenuItem { enabled: bin.menuItem && !bin.menuItem.isSubclip; text: qsTr("Interpret Footage…"); onTriggered: Ui.run("clip.interpret") }
         }
+        PMenuItem { enabled: bin.menuItem && !bin.menuItem.isSubclip && bin.menuItem.hasVideo; text: qsTr("Source Settings…"); onTriggered: sourceSettingsDialog.openFor(bin.selected) }
         PMenuItem {
             enabled: bin.menuItem && !bin.menuItem.isSubclip && !bin.menuItem.offline
             text: qsTr("Make Offline")

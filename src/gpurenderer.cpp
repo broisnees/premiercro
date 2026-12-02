@@ -433,7 +433,7 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
     // A shadow with stylize passes takes its color after them (gpustylize.cpp).
     const bool tintNow = layer.silhouette && layer.styles.isEmpty();
     put(u.fx10, float(padFraction.width()), float(padFraction.height()), tintNow ? 1 : 0, colorpipe::options().linearEffects ? 1 : 0);
-    put(u.fx11, layer.silhouetteColor.redF(), layer.silhouetteColor.greenF(), layer.silhouetteColor.blueF(), 1);
+    put(u.fx11, layer.silhouetteColor.redF(), layer.silhouetteColor.greenF(), layer.silhouetteColor.blueF(), sp.fields);
     if (layer.maskShape > 0) {
         // Feather and expansion are in layer pixels; the shader works in uv.
         const double w = qMax(1.0, layer.size.width()), h = qMax(1.0, layer.size.height());

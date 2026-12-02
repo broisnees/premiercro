@@ -422,6 +422,11 @@ int main(int argc, char *argv[])
     };
     QObject::connect(&timeline, &Timeline::stateChanged, &program, syncSequence);
     syncSequence();
+    // Source Settings changed how a file decodes: draw everything again.
+    QObject::connect(&pool, &MediaPool::sourceSettingsChanged, &app, [&] {
+        Compositor::flushFrames();
+        syncSequence();
+    });
     // Project Settings reach the engine: display format (with Preferences >
     // Media > Frame Count), the color pipeline, and where previews go.
     auto applyProjectSettings = [&] {

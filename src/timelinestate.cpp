@@ -1836,6 +1836,16 @@ bool TimelineState::setClipValue(int id, const QString &key, const QVariant &val
         clip->channels = std::clamp(value.toInt(), 0, 4);
     else if (key == "interpolation")
         clip->interpolation = std::clamp(value.toInt(), 0, 2);
+    else if (key == "fieldMode")
+        clip->fieldMode = clip->video ? std::clamp(value.toInt(), 0, 2) : 0;
+    else if (key == "reverseFields")
+        clip->reverseFields = clip->video && value.toBool();
+    else if (key == "fieldOptions") {
+        // Both Field Options settings at once: {mode, reverse}.
+        const QVariantMap map = value.toMap();
+        clip->fieldMode = clip->video ? std::clamp(map.value("mode").toInt(), 0, 2) : 0;
+        clip->reverseFields = clip->video && map.value("reverse").toBool();
+    }
     else if (key == "holdAt")
         clip->holdAt = clip->video && value.toDouble() >= 0 ? value.toDouble() : -1;
     else if (key == "holdFilters")
@@ -2034,7 +2044,7 @@ QJsonObject TimelineState::toJson() const
             {"id", clip.id}, {"kind", clip.kind}, {"path", clip.path}, {"sequenceId", clip.sequenceId},
             {"name", clip.name}, {"track", clip.track}, {"start", double(clip.start)},
             {"duration", double(clip.duration)}, {"in", double(clip.in)}, {"sourceUs", double(clip.sourceUs)},
-            {"speed", clip.speed}, {"reverse", clip.reverse}, {"maintainPitch", clip.maintainPitch}, {"soundType", clip.soundType}, {"channels", clip.channels}, {"interpolation", clip.interpolation}, {"angle", clip.angle}, {"video", clip.video},
+            {"speed", clip.speed}, {"reverse", clip.reverse}, {"maintainPitch", clip.maintainPitch}, {"soundType", clip.soundType}, {"channels", clip.channels}, {"interpolation", clip.interpolation}, {"fieldMode", clip.fieldMode}, {"reverseFields", clip.reverseFields}, {"angle", clip.angle}, {"video", clip.video},
             {"holdAt", clip.holdAt}, {"holdFilters", clip.holdFilters}, {"fit", clip.fit}, {"link", clip.link}, {"group", clip.group},
             {"label", clip.label}, {"enabled", clip.enabled}, {"effects", effectArray},
             {"transIn", double(clip.transIn)}, {"transOut", double(clip.transOut)},
@@ -2196,6 +2206,8 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         clip.soundType = object.value("soundType").toString();
         clip.channels = std::clamp(object.value("channels").toInt(), 0, 4);
         clip.interpolation = std::clamp(object.value("interpolation").toInt(), 0, 2);
+        clip.fieldMode = std::clamp(object.value("fieldMode").toInt(), 0, 2);
+        clip.reverseFields = object.value("reverseFields").toBool();
         clip.angle = std::max(-64, object.value("angle").toInt()); // below 0: Multi-Camera off, -(angle + 1)
         clip.holdAt = object.value("holdAt").toDouble(-1);
         clip.holdFilters = object.value("holdFilters").toBool();

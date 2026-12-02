@@ -1,0 +1,18 @@
+[
+ { "wait": 800 },
+ { "eval": "mediaPool.addNow('$SCRIPT_DIR/fixtures/slog3-grey.mp4'); timeline.selectAll(); timeline.deleteSelection(false); timeline.placeMedia('$SCRIPT_DIR/fixtures/slog3-grey.mp4', 0, 0, false).length" },
+ { "eval": "project.setSettings({ colorManageLogRaw: false }); ScopeSource.watch(true); program.seek(5)" },
+ { "wait": 800 },
+ { "eval": "Ui.transitionClipboard = { raw: ScopeSource.colorAt(0.5, 0.5).r }; Ui.transitionClipboard.raw" },
+ { "eval": "mediaPool.setColorOverride(['$SCRIPT_DIR/fixtures/slog3-grey.mp4'], 3); program.seek(6)" },
+ { "wait": 800 },
+ { "check": "Math.abs(ScopeSource.colorAt(0.5, 0.5).r - 0.49) < 0.04", "note": "an S-Log3 override converts the file with Color Manage Log off" },
+ { "eval": "project.setSettings({ colorManageLogRaw: true }); mediaPool.setColorOverride(['$SCRIPT_DIR/fixtures/slog3-grey.mp4'], 0); program.seek(7)" },
+ { "wait": 800 },
+ { "check": "Math.abs(ScopeSource.colorAt(0.5, 0.5).r - Ui.transitionClipboard.raw) < 0.03", "note": "a Rec. 709 override leaves detected log footage unconverted" },
+ { "check": "mediaPool.detectedLog('$SCRIPT_DIR/fixtures/slog3-grey.mp4') === 3 && mediaPool.colorOverride('$SCRIPT_DIR/fixtures/slog3-grey.mp4') === 0", "note": "the dialog sees what was detected and what was chosen" },
+ { "eval": "timeline.selectAll(); Ui.activePanel = 'timeline'; commands.run('clip.sourceSettings'); sourceSettingsDialog.visible" },
+ { "check": "sourceSettingsDialog.visible && sourceSettingsDialog.paths.length === 1", "note": "Clip > Source Settings opens for the selected clip's file" },
+ { "eval": "sourceSettingsDialog.close(); mediaPool.setColorOverride(['$SCRIPT_DIR/fixtures/slog3-grey.mp4'], -1); project.setSettings({ colorManageLogRaw: false }); ScopeSource.watch(false)" },
+ { "quit": 0 }
+]

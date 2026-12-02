@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1185 working, 101 partial, 47 not built, 90 not planned, out of 1423.
+**Count.** 1188 working, 100 partial, 45 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -261,14 +261,14 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Make Subclip (Ctrl+U)
 - [x] Edit Subclip
 - [x] Edit Offline
-- [ ] Source Settings
+- [x] Source Settings
 - [x] Modify > Audio Channels (Shift+G)
 - [x] Modify > Interpret Footage
 - [x] Modify > Timecode
 - [x] Video Options > Frame Hold Options
 - [x] Video Options > Add Frame Hold
 - [x] Video Options > Insert Frame Hold Segment
-- [ ] Video Options > Field Options
+- [x] Video Options > Field Options
 - [x] Video Options > Time Interpolation > Frame Sampling / Frame Blending / Optical Flow
 - [x] Video Options > Scale to Frame Size
 - [x] Video Options > Set to Frame Size
@@ -289,7 +289,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Link / Unlink (Ctrl+L)
 - [x] Group (Ctrl+G)
 - [x] Ungroup (Ctrl+Shift+G)
-- [~] Synchronize (Clip Start, Clip End, Timecode and Audio; Clip Marker waits for clip markers)
+- [x] Synchronize (Clip Start, Clip End, Timecode, Clip Marker and Audio)
 - [x] Merge Clips
 - [x] Nest
 - [x] Create Multi-Camera Source Sequence

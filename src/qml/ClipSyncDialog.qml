@@ -13,7 +13,20 @@ PDialog {
     width: 420
     readonly property var points: merging
         ? [["in", qsTr("In Point")], ["out", qsTr("Out Point")], ["audio", qsTr("Audio")]]
-        : [["start", qsTr("Clip Start")], ["end", qsTr("Clip End")], ["timecode", qsTr("Timecode")], ["audio", qsTr("Audio")]]
+        : [["start", qsTr("Clip Start")], ["end", qsTr("Clip End")], ["timecode", qsTr("Timecode")], ["marker", qsTr("Clip Marker")], ["audio", qsTr("Audio")]]
+    // Clip Marker: the names the selected clips' markers share (clips with
+    // no markers, such as the sound linked to a picture, follow along).
+    readonly property var markerNames: {
+        if (merging || ids.length === 0) return []
+        let names = null
+        for (const id of ids) {
+            const own = (timeline.clip(id).markers || []).map(m => m.name || "")
+            if (own.length === 0)
+                continue
+            names = names === null ? own.filter((n, i) => own.indexOf(n) === i) : names.filter(n => own.includes(n))
+        }
+        return names || []
+    }
 
     function openSync(selection) {
         if (selection.length < 2) {
@@ -55,6 +68,8 @@ PDialog {
                 if (stamps[path] !== undefined)
                     codes[path] = stamps[path]
             }
+            if (point === "marker" && markerBox.currentIndex >= 0 && markerNames.length > 0)
+                codes.marker = markerNames[markerBox.currentIndex]
             clipOps.synchronize(ids, point, codes)
         }
         close()
@@ -73,6 +88,14 @@ PDialog {
             objectName: "syncPoint"
             Layout.fillWidth: true
             model: dialog.points.map(p => p[1])
+        }
+        Text { visible: markerBox.visible; text: qsTr("Clip Marker:"); color: Style.text; font.pixelSize: Style.body }
+        PComboBox {
+            id: markerBox
+            objectName: "syncMarker"
+            visible: !dialog.merging && dialog.points[pointBox.currentIndex] && dialog.points[pointBox.currentIndex][0] === "marker"
+            Layout.fillWidth: true
+            model: dialog.markerNames.map(n => n || qsTr("(unnamed)"))
         }
         PCheckBox { id: removeBox; visible: dialog.merging; text: qsTr("Remove Audio from AV Clip"); Layout.columnSpan: 2 }
         Text {

@@ -366,11 +366,21 @@ VideoFramePtr VideoDecoder::normalize()
         result->colorspace = 2020;
     // Project Settings > Color Manage Auto Detected Log: camera log footage
     // is converted to the Rec. 709 sequence like HDR is.
-    if (result->transfer == VideoFrame::Sdr && colorpipe::options().manageLog) {
-        if (m_logTransfer < 0)
-            m_logTransfer = colorpipe::logTransferFor(m_path);
-        if (m_logTransfer > 0)
-            result->transfer = m_logTransfer;
+    // Source Settings can say otherwise, for this file only.
+    if (result->transfer == VideoFrame::Sdr) {
+        if (const int generation = colorpipe::logGeneration(); generation != m_logGeneration) {
+            m_logGeneration = generation;
+            m_logOverride = colorpipe::logOverride(m_path);
+        }
+        if (m_logOverride >= 0) {
+            if (m_logOverride > 0)
+                result->transfer = m_logOverride;
+        } else if (colorpipe::options().manageLog) {
+            if (m_logTransfer < 0)
+                m_logTransfer = colorpipe::logTransferFor(m_path);
+            if (m_logTransfer > 0)
+                result->transfer = m_logTransfer;
+        }
     }
 
     auto shared = [](AVFrame *frame) { return std::shared_ptr<AVFrame>(frame, [](AVFrame *f) { av_frame_free(&f); }); };

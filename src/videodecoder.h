@@ -86,6 +86,8 @@ private:
 
     QString m_path;
     int m_logTransfer = -1; // the file's camera log encoding, once looked up
+    int m_logOverride = -1; // Source Settings' choice, -1 for none
+    int m_logGeneration = -1;
     QString m_error;
     AVFormatContext *m_format = nullptr;
     AVCodecContext *m_codec = nullptr;

@@ -1073,6 +1073,11 @@ ApplicationWindow {
               run: () => prefs.set("audioMeterInputs", !prefs.audioMeterInputs) },
             { id: "clip.frameHoldOptions", label: qsTr("Frame Hold Options…"), category: qsTr("Clip"), keys: [],
               enabled: () => timeline.selection.some(id => timeline.clipIsVideo(id)), run: () => frameHoldDialog.openFor(timeline.selection) },
+            { id: "clip.sourceSettings", label: qsTr("Source Settings…"), category: qsTr("Clip"), keys: [],
+              run: () => sourceSettingsDialog.openFor(Ui.activePanel === "project" ? Ui.projectSelection.slice()
+                                                      : timeline.selection.map(id => timeline.clip(id).path)) },
+            { id: "clip.fieldOptions", label: qsTr("Field Options…"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => timeline.clipIsVideo(id)), run: () => fieldOptionsDialog.openFor(timeline.selection) },
             { id: "clip.addFrameHold", label: qsTr("Add Frame Hold"), category: qsTr("Clip"), keys: [], run: () => timeline.addFrameHold(program.position) },
             { id: "clip.insertFrameHold", label: qsTr("Insert Frame Hold Segment"), category: qsTr("Clip"), keys: [], run: () => timeline.insertFrameHold(program.position, -1) },
             { id: "clip.scaleToFrame", label: qsTr("Scale to Frame Size"), category: qsTr("Clip"), keys: [],
@@ -1619,6 +1624,7 @@ ApplicationWindow {
                     }
                 }
             }
+            Cmd { command: "clip.sourceSettings" }
             AppMenu {
                 title: qsTr("Modify")
                 Cmd { command: "clip.interpret" }
@@ -1627,6 +1633,7 @@ ApplicationWindow {
             AppMenu {
                 title: qsTr("Video Options")
                 Cmd { command: "clip.frameHoldOptions" }
+                Cmd { command: "clip.fieldOptions" }
                 Cmd { command: "clip.addFrameHold" }
                 Cmd { command: "clip.insertFrameHold" }
                 PMenuSeparator {}
@@ -2282,6 +2289,8 @@ ApplicationWindow {
     SequenceDialog { id: sequenceDialog }
     SpeedDialog { id: speedDialog }
     FrameHoldDialog { id: frameHoldDialog }
+    FieldOptionsDialog { id: fieldOptionsDialog }
+    SourceSettingsDialog { id: sourceSettingsDialog }
     ReplaceFontsDialog { id: replaceFontsDialog }
     SavePresetDialog { id: savePresetDialog }
     RemoveAttributesDialog { id: removeAttributesDialog }

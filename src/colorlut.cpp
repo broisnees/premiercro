@@ -1452,6 +1452,31 @@ int logTransferFor(const QString &path)
     return found;
 }
 
+static QMutex overrideMutex;
+static QHash<QString, int> overrides;
+static std::atomic<int> overrideGeneration{0};
+
+void setLogOverride(const QString &path, int transfer)
+{
+    QMutexLocker lock(&overrideMutex);
+    if (transfer < 0)
+        overrides.remove(path);
+    else
+        overrides.insert(path, transfer);
+    ++overrideGeneration;
+}
+
+int logOverride(const QString &path)
+{
+    QMutexLocker lock(&overrideMutex);
+    return overrides.value(path, -1);
+}
+
+int logGeneration()
+{
+    return overrideGeneration.load();
+}
+
 QString logTransferName(int transfer)
 {
     switch (transfer) {

@@ -58,9 +58,12 @@ struct SourceParams {
     // Unsharp Mask: amount as a fraction (0.5 is 50%), radius in source
     // pixels, threshold as a fraction of full scale.
     float unsharpAmount = 0, unsharpRadius = 1, unsharpThreshold = 0;
+    // Field Options: 1 deinterlace keeping the upper field, 2 keeping the
+    // lower one, 3 flicker removal (a vertical [1 2 1] filter).
+    int fields = 0;
     bool active() const
     {
-        return sharpen > 0 || mosaicX > 0 || flipH || flipV || key || mirror || noise > 0 || lens != 0 || unsharpAmount > 0;
+        return sharpen > 0 || mosaicX > 0 || flipH || flipV || key || mirror || noise > 0 || lens != 0 || unsharpAmount > 0 || fields > 0;
     }
 };
 

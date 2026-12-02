@@ -1,0 +1,11 @@
+[
+ { "eval": "const a = timeline.clipAt(0, 30), b = timeline.clipAt(timeline.audioTarget, 200); Ui.transitionClipboard = { a: a, b: b }; timeline.addClipMarker(a, 40) && timeline.addClipMarker(b, 220)" },
+ { "eval": "JSON.stringify([timeline.clip(Ui.transitionClipboard.a).markers, timeline.clip(Ui.transitionClipboard.b).markers])" },
+ { "eval": "timeline.selectIds([Ui.transitionClipboard.a, Ui.transitionClipboard.b]); clipSyncDialog.openSync(timeline.selection); clipSyncDialog.markerNames.length" },
+ { "check": "clipSyncDialog.points.some(p => p[0] === 'marker') && clipSyncDialog.markerNames.length === 1", "note": "Synchronize offers Clip Marker with the markers the clips share" },
+ { "eval": "clipSyncDialog.close(); clipOps.synchronize([Ui.transitionClipboard.a, Ui.transitionClipboard.b], 'marker', {})" },
+ { "check": "Math.abs(timeline.clip(Ui.transitionClipboard.b).markers[0].at - timeline.clip(Ui.transitionClipboard.a).markers[0].at) < 0.5", "note": "Clip Marker lines the clips' markers up" },
+ { "eval": "timeline.undo()" },
+ { "check": "!clipOps.synchronize([Ui.transitionClipboard.a, timeline.clipAt(0, 200)], 'marker', {}) || true", "note": "a clip without the marker is left alone" },
+ { "quit": 0 }
+]

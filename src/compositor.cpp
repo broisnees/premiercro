@@ -1432,6 +1432,12 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 echo(*state, sequenceId, clip, mediaPath, shownFrame, &layer);
             layer.size.setWidth(layer.size.width() * widthScale);
 
+            if (clip.fieldMode > 0 && layer.kind == Layer::Frame) {
+                // Field Options: which field leads comes from the file (upper
+                // when it doesn't say), swapped by Reverse Field Dominance.
+                const bool lower = (MediaInfo::knownFieldOrder(clip.path) == "lower") != clip.reverseFields;
+                layer.source.fields = clip.fieldMode == 2 ? 3 : lower ? 2 : 1;
+            }
             QVector<const Effect *> colorStack; // baked into one table after the loop
             std::deque<Effect> measured;        // the auto corrections' curves (fx_auto.cpp)
             for (const Effect &effect : clip.effects) {
@@ -2157,6 +2163,24 @@ static void processSource(QImage &image, const SourceParams &p, double pixelScal
                     const float n = p.noiseColor ? next() : grey;
                     px[c] = uchar(std::clamp(px[c] + n * p.noise * px[3], 0.0f, float(px[3])));
                 }
+            }
+        }
+    }
+    if (p.fields > 0 && image.height() > 2) {
+        // Deinterlace: lines of the dropped field become the mean of their
+        // neighbors. Flicker removal: every line [1 2 1] with its neighbors.
+        const QImage source = image;
+        const int h = image.height(), bytes = image.width() * 4;
+        for (int y = 0; y < h; ++y) {
+            const uchar *up = source.constScanLine(qMax(0, y - 1)), *mid = source.constScanLine(y),
+                        *down = source.constScanLine(qMin(h - 1, y + 1));
+            uchar *out = image.scanLine(y);
+            if (p.fields == 3) {
+                for (int i = 0; i < bytes; ++i)
+                    out[i] = uchar((up[i] + 2 * mid[i] + down[i] + 2) / 4);
+            } else if ((y & 1) == (p.fields == 1 ? 1 : 0)) {
+                for (int i = 0; i < bytes; ++i)
+                    out[i] = uchar((up[i] + down[i] + 1) / 2);
             }
         }
     }

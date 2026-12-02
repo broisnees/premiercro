@@ -1206,6 +1206,7 @@ Item {
         PMenuItem { command: "clip.audioGain" }
         PMenuSeparator {}
         PMenuItem { command: "clip.frameHoldOptions" }
+        PMenuItem { command: "clip.fieldOptions" }
         PMenuItem { command: "clip.addFrameHold" }
         PMenuItem { command: "clip.insertFrameHold" }
         PMenu {

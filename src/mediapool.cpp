@@ -2,6 +2,7 @@
 
 #include <QJSValue>
 
+#include "colorlut.h"
 #include "compositor.h"
 
 #include <QDir>
@@ -153,6 +154,9 @@ void MediaPool::clear()
     m_subclips.clear();
     m_forcedOffline.clear();
     m_hidden.clear();
+    for (auto it = m_colorOverrides.begin(); it != m_colorOverrides.end(); ++it)
+        colorpipe::setLogOverride(it.key(), -1);
+    m_colorOverrides.clear();
     m_offlineFiles.clear();
     publishOffline();
     clearInterpretations();
@@ -599,6 +603,37 @@ void MediaPool::setHidden(const QStringList &keys, bool hidden)
     }
 }
 
+void MediaPool::setColorOverride(const QStringList &paths, int transfer)
+{
+    bool changed = false;
+    for (const QString &path : paths) {
+        if (rowOf(path) < 0 || colorOverride(path) == transfer)
+            continue;
+        if (transfer < 0)
+            m_colorOverrides.remove(path);
+        else
+            m_colorOverrides.insert(path, transfer);
+        colorpipe::setLogOverride(path, transfer);
+        changed = true;
+    }
+    if (changed) {
+        emit organizationChanged();
+        emit edited();
+        emit sourceSettingsChanged();
+        bump();
+    }
+}
+
+int MediaPool::detectedLog(const QString &path) const
+{
+    return colorpipe::logTransferFor(path);
+}
+
+QString MediaPool::logName(int transfer) const
+{
+    return transfer == 0 ? tr("Rec. 709") : colorpipe::logTransferName(transfer);
+}
+
 QVariantList MediaPool::subclips() const
 {
     QVariantList list;
@@ -890,6 +925,9 @@ QJsonObject MediaPool::organization() const
     QJsonArray hidden;
     for (const QString &key : m_hidden)
         hidden.append(key);
+    QJsonObject colorOverrides;
+    for (auto it = m_colorOverrides.begin(); it != m_colorOverrides.end(); ++it)
+        colorOverrides.insert(it.key(), it.value());
     QJsonObject interpret;
     for (auto it = m_interpreted.begin(); it != m_interpreted.end(); ++it)
         interpret.insert(it.key(), QJsonArray{it->first, it->second});
@@ -901,7 +939,7 @@ QJsonObject MediaPool::organization() const
     QJsonObject positions;
     for (auto it = m_freeform.begin(); it != m_freeform.end(); ++it)
         positions.insert(it.key(), QJsonArray{it->x(), it->y()});
-    return QJsonObject{{"bins", binArray}, {"placement", placement}, {"labels", labels}, {"hidden", hidden},
+    return QJsonObject{{"bins", binArray}, {"placement", placement}, {"labels", labels}, {"hidden", hidden}, {"colorOverride", colorOverrides},
                        {"subclips", subclipArray}, {"offline", offline}, {"interpret", interpret},
                        {"pixelAspect", aspects}, {"fieldOrder", fields},
                        {"freeform", QJsonObject{{"positions", positions}, {"tileSize", m_freeformTileSize}}},
@@ -956,6 +994,15 @@ void MediaPool::setOrganization(const QJsonObject &json)
     m_hidden.clear();
     for (const QJsonValue value : json.value("hidden").toArray())
         m_hidden.insert(value.toString());
+    for (auto it = m_colorOverrides.begin(); it != m_colorOverrides.end(); ++it)
+        colorpipe::setLogOverride(it.key(), -1);
+    m_colorOverrides.clear();
+    const QJsonObject colorOverrides = json.value("colorOverride").toObject();
+    for (auto it = colorOverrides.begin(); it != colorOverrides.end(); ++it) {
+        m_colorOverrides.insert(it.key(), it.value().toInt());
+        colorpipe::setLogOverride(it.key(), it.value().toInt());
+    }
+    emit sourceSettingsChanged();
     publishOffline();
     QSet<QString> reprobe;
     for (auto it = m_aspects.begin(); it != m_aspects.end(); ++it)

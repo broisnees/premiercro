@@ -1,0 +1,20 @@
+[
+ { "wait": 800 },
+ { "eval": "mediaPool.addNow('$SCRIPT_DIR/fixtures/stripes-interlaced.mp4'); timeline.selectAll(); timeline.deleteSelection(false); const ids = timeline.placeMedia('$SCRIPT_DIR/fixtures/stripes-interlaced.mp4', 0, 0, false); Ui.transitionClipboard = { id: ids[0] }; ids.length" },
+ { "eval": "ScopeSource.watch(true); program.seek(5)" },
+ { "wait": 800 },
+ { "eval": "Ui.transitionClipboard.rows = [0.5, 0.5 + 1/240, 0.5 + 2/240, 0.5 + 3/240].map(v => ScopeSource.colorAt(0.5, v).r.toFixed(3)).join(' '); Ui.transitionClipboard.rows" },
+ { "eval": "timeline.setClipValue([Ui.transitionClipboard.id], 'fieldOptions', { mode: 1, reverse: false }); program.seek(6)" },
+ { "wait": 800 },
+ { "eval": "Ui.transitionClipboard.de = [0.5, 0.5 + 1/240, 0.5 + 2/240, 0.5 + 3/240].map(v => ScopeSource.colorAt(0.5, v).r); Ui.transitionClipboard.de.map(x => x.toFixed(3)).join(' ')" },
+ { "check": "Math.max.apply(null, Ui.transitionClipboard.de) - Math.min.apply(null, Ui.transitionClipboard.de) < 0.05 && Ui.transitionClipboard.de[0] < 0.1", "note": "Always Deinterlace keeps the upper (dark) field everywhere" },
+ { "eval": "timeline.setClipValue([Ui.transitionClipboard.id], 'fieldOptions', { mode: 1, reverse: true }); program.seek(7)" },
+ { "wait": 800 },
+ { "check": "[0.5, 0.5 + 1/240].every(v => ScopeSource.colorAt(0.5, v).r > 0.9)", "note": "Reverse Field Dominance keeps the other (light) field" },
+ { "eval": "timeline.setClipValue([Ui.transitionClipboard.id], 'fieldOptions', { mode: 2, reverse: false }); program.seek(8)" },
+ { "wait": 800 },
+ { "check": "[0.5, 0.5 + 1/240].every(v => Math.abs(ScopeSource.colorAt(0.5, v).r - 0.5) < 0.1)", "note": "Flicker Removal blends neighboring lines" },
+ { "check": "timeline.clip(Ui.transitionClipboard.id).fieldMode === 2 && fieldOptionsDialog !== null", "note": "the clip keeps its field options" },
+ { "eval": "ScopeSource.watch(false)" },
+ { "quit": 0 }
+]

@@ -88,6 +88,12 @@ public:
     Q_INVOKABLE bool isHidden(const QString &key) const { return m_hidden.contains(key); }
     Q_INVOKABLE void setHidden(const QStringList &keys, bool hidden);
     Q_INVOKABLE int hiddenCount() const { return int(m_hidden.size()); }
+    // Source Settings: the color space a file is taken to be (-1 detect,
+    // 0 Rec. 709, 3.. a camera log), and what detection finds.
+    Q_INVOKABLE void setColorOverride(const QStringList &paths, int transfer);
+    Q_INVOKABLE int colorOverride(const QString &path) const { return m_colorOverrides.value(path, -1); }
+    Q_INVOKABLE int detectedLog(const QString &path) const;
+    Q_INVOKABLE QString logName(int transfer) const;
     QVariantList subclips() const; // [{key, id, name, path, inUs, outUs}]
     Q_INVOKABLE QString makeSubclip(const QString &path, const QString &name, qint64 inUs, qint64 outUs, int bin = 0);
     Q_INVOKABLE bool removeSubclip(const QString &key);
@@ -152,6 +158,7 @@ signals:
     void organizationChanged();
     void revisionChanged();
     void grown(const QString &path, qint64 durationUs);
+    void sourceSettingsChanged(); // pictures need decoding again
 
 private:
     struct Item {
@@ -176,6 +183,7 @@ private:
     QVector<Subclip> m_subclips;
     QSet<QString> m_forcedOffline;
     QSet<QString> m_hidden;
+    QHash<QString, int> m_colorOverrides;
     QHash<QString, QPair<int, int>> m_interpreted;
     QHash<QString, double> m_aspects;      // Interpret Footage pixel aspect
     QHash<QString, QString> m_fieldOrders; // Interpret Footage field order

@@ -32,6 +32,13 @@ enum LogTransfer { SLog3 = 3, VLog = 4, LogC3 = 5, FLog = 6, AppleLog = 7 };
 // XML some put inside), 0 for none. Read once per file and remembered.
 int logTransferFor(const QString &path);
 QString logTransferName(int transfer);
+// Source Settings > Color Space Override: what a file is taken to be,
+// whatever its metadata says: 0 Rec. 709, a LogTransfer, or -1 to go back
+// to detection. Overrides apply with or without Color Manage Log.
+void setLogOverride(const QString &path, int transfer);
+int logOverride(const QString &path);
+// Bumps on every override change, so decoders look again.
+int logGeneration();
 // Software path of the conversion, the same math as the shader's.
 void logToSdr(float rgb[3], int transfer);
 }

@@ -188,6 +188,16 @@ bool ClipOps::synchronize(const QVariantList &ids, const QString &mode, const QV
         *ok = true;
         if (mode == "end")
             return double(clip->end());
+        if (mode == "marker") {
+            // Clip Marker: the clip's marker with the chosen name (its first
+            // marker when no name is given), where it falls in the sequence.
+            const QString name = timecodes.value("marker").toString();
+            for (const Marker &marker : clip->markers)
+                if (name.isEmpty() || marker.name == name)
+                    return clip->frameAt(double(marker.frame));
+            *ok = false;
+            return 0;
+        }
         if (mode == "timecode") {
             // The frame where the source's timecode reads the reference's
             // first frame: sources share a clock on a multi-camera shoot.

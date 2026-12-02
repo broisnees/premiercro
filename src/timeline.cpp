@@ -1882,7 +1882,7 @@ bool Timeline::setClipValue(const QVariantList &ids, const QString &key, const Q
     const QList<int> list = idList(ids);
     const QString label = key == "name" ? tr("Rename") : key == "label" ? tr("Label")
                         : key == "maintainPitch" ? tr("Maintain Audio Pitch") : key == "soundType" ? tr("Audio Type")
-                        : key == "channels" ? tr("Audio Channels") : key == "interpolation" ? tr("Time Interpolation")
+                        : key == "channels" ? tr("Audio Channels") : key == "interpolation" ? tr("Time Interpolation") : key == "fieldMode" || key == "reverseFields" || key == "fieldOptions" ? tr("Field Options")
                         : key == "fit" ? tr("Scale to Frame Size") : key == "holdAt" || key == "holdFilters" ? tr("Frame Hold Options")
                         : tr("Enable");
     return edit(label, [&](TimelineState &state) {
@@ -3959,8 +3959,14 @@ QVariantMap Timeline::clip(int id, qint64 frame) const
             {"inPoint", clip->in},         {"isVideo", clip->video},
             {"link", clip->link}, {"group", clip->group}, {"speed", clip->speed},
             {"reverse", clip->reverse},    {"label", clip->label}, {"maintainPitch", clip->maintainPitch},
-            {"soundType", clip->soundType}, {"channels", clip->channels}, {"interpolation", clip->interpolation}, {"angle", clip->angle},
+            {"soundType", clip->soundType}, {"channels", clip->channels}, {"interpolation", clip->interpolation}, {"fieldMode", clip->fieldMode}, {"reverseFields", clip->reverseFields}, {"angle", clip->angle},
             {"holdAt", clip->holdAt}, {"holdFilters", clip->holdFilters}, {"fit", clip->fit},
+            {"markers", [clip] {
+                 QVariantList list;
+                 for (const Marker &marker : clip->markers)
+                     list.append(QVariantMap{{"frame", marker.frame}, {"name", marker.name}, {"at", clip->frameAt(double(marker.frame))}});
+                 return list;
+             }()},
             {"enabled", clip->enabled},    {"transIn", clip->transIn},
             {"transOut", clip->transOut},  {"transInType", clip->transInType},
             {"transOutType", clip->transOutType}, {"sourceUs", clip->sourceUs},
