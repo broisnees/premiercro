@@ -1,4 +1,5 @@
 #include "player.h"
+#include <QGuiApplication>
 #include <QFileInfo>
 #include <QDir>
 
@@ -582,7 +583,7 @@ void Player::tick()
 {
     double elapsed = m_clock.nsecsElapsed() / 1e9;
     if (m_sink && m_rate == 1)
-        elapsed -= m_latency;
+        elapsed -= m_latency + m_audioOffset;
     elapsed = qMax(0.0, elapsed);
     qint64 frame = m_playFrom + qint64(std::floor(elapsed * m_state.fps() * m_rate));
 
@@ -604,7 +605,8 @@ void Player::tick()
     if (frame != m_position) {
         m_position = frame;
         emit positionChanged();
-        requestRender();
+        if (m_backgroundVideo || QGuiApplication::applicationState() == Qt::ApplicationActive)
+            requestRender();
     }
 
     if (m_feed) {

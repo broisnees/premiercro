@@ -132,6 +132,16 @@ QVariantMap Settings::defaults()
         // Labels: names and colors over Premiere's sixteen ([] keeps them),
         // and defaults for the kinds the four above don't cover.
         {"labelNames", QStringList()},
+        // General, Appearance, Auto Save, Media Cache, Memory and Playback.
+        {"generalOpenProject", "dialog"},
+        {"generalLoadErrors", true},
+        {"appearanceContrast", "normal"},
+        {"autosaveSaveProject", false},
+        {"mediaCacheManage", "size"},
+        {"mediaCacheMaxDays", 90},
+        {"memoryOptimize", "performance"},
+        {"playbackAudioOffsetMs", 0},
+        {"playbackBackgroundVideo", true},
         {"labelColors", QStringList()},
         {"labelBin", -1},
         {"labelMovie", -1},
@@ -271,6 +281,41 @@ bool Settings::clearCache(bool includeProxies)
             ok &= directory.removeRecursively();
     }
     return ok;
+}
+
+int Settings::pruneCache()
+{
+    const QString mode = value("mediaCacheManage").toString();
+    if (mode == "never")
+        return 0;
+    QFileInfoList files;
+    for (const QString &sub : {QStringLiteral("waveforms"), QStringLiteral("thumbnails")}) {
+        QDirIterator it(cacheDirectory() + "/" + sub, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext())
+            files.append(it.nextFileInfo());
+    }
+    std::sort(files.begin(), files.end(), [](const QFileInfo &a, const QFileInfo &b) { return a.lastModified() < b.lastModified(); });
+    int removed = 0;
+    if (mode == "age") {
+        const QDateTime cutoff = QDateTime::currentDateTime().addDays(-qMax(1, value("mediaCacheMaxDays").toInt()));
+        for (const QFileInfo &file : std::as_const(files))
+            if (file.lastModified() < cutoff && QFile::remove(file.absoluteFilePath()))
+                ++removed;
+        return removed;
+    }
+    // Over the size limit: the oldest go first. The limit counts the
+    // whole cache folder, proxies and previews too, but only these go.
+    const qint64 limit = qint64(qMax(1.0, value("mediaCacheMaxGb").toDouble()) * 1e9);
+    qint64 total = cacheSize();
+    for (const QFileInfo &file : std::as_const(files)) {
+        if (total <= limit)
+            break;
+        if (QFile::remove(file.absoluteFilePath())) {
+            total -= file.size();
+            ++removed;
+        }
+    }
+    return removed;
 }
 
 QVariantList Settings::audioOutputs() const

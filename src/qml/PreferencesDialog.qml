@@ -141,9 +141,11 @@ PDialog {
                         }
                     }
                     Row2 { label: qsTr("At startup:"); Choice { key: "generalStartup"; values: ["home", "recent", "new"]; labels: [qsTr("Show Home"), qsTr("Open Most Recent"), qsTr("New Project")] } }
+                    Row2 { label: qsTr("When opening a project:"); Choice { key: "generalOpenProject"; values: ["dialog", "home"]; labels: [qsTr("Show Open Dialog"), qsTr("Show Home")] } }
                     Row2 { label: qsTr("Bins, double-click:"); Choice { key: "generalBinDoubleClick"; values: ["source", "timeline"]; labels: [qsTr("Open in Source Monitor"), qsTr("Add to Timeline")] } }
                     Row2 { label: ""; Check { key: "generalTooltips"; text: qsTr("Show Tool Tips") } }
                     Row2 { label: ""; Check { key: "generalEventMessages"; text: qsTr("Show Event Indicator (status messages)") } }
+                    Row2 { label: ""; Check { key: "generalLoadErrors"; text: qsTr("Show Project Load Error dialog") } }
                 }
                 ColumnLayout { // Appearance
                     spacing: 10
@@ -153,6 +155,7 @@ PDialog {
                         Text { text: [qsTr("Darkest"), qsTr("Default"), qsTr("Lighter"), qsTr("Lightest")][prefs.appearanceBrightness + 1]; color: Style.textDim; renderType: Text.NativeRendering }
                     }
                     Row2 { label: qsTr("Interactive controls:"); Choice { key: "appearanceHighlight"; values: ["blue", "accent"]; labels: [qsTr("Premiere Blue"), qsTr("Omarchy Accent")] } }
+                    Row2 { label: qsTr("Contrast:"); Choice { key: "appearanceContrast"; values: ["low", "normal", "high"]; labels: [qsTr("Low Contrast"), qsTr("Normal"), qsTr("High Contrast")] } }
                     Row2 { label: qsTr("Interface font size:"); NumberField { key: "appearanceFontSize"; from: 10; to: 18; suffix: qsTr("px") } }
                 }
                 ColumnLayout { // Audio
@@ -182,6 +185,7 @@ PDialog {
                     Row2 { label: qsTr("Automatically save every:"); NumberField { key: "autosaveMinutes"; from: 1; to: 240; suffix: qsTr("minutes") } }
                     Row2 { label: qsTr("Maximum project versions:"); NumberField { key: "autosaveMaxVersions"; from: 1; to: 500 } }
                     Note { text: qsTr("Versions go to a “Premiercro Auto-Save” folder next to the project.") }
+                    Row2 { label: ""; Check { key: "autosaveSaveProject"; text: qsTr("Auto Save also saves the current project") } }
                     Row2 { label: qsTr("Crash recovery snapshot every:"); NumberField { key: "autosaveRecoverySeconds"; from: 10; to: 600; suffix: qsTr("seconds") } }
                 }
                 ColumnLayout { // Graphics
@@ -291,7 +295,10 @@ PDialog {
                         label: qsTr("Media cache location:")
                         PTextField { Layout.fillWidth: true; text: prefs.mediaCacheLocation; onEditingFinished: prefs.set("mediaCacheLocation", text) }
                     }
-                    Row2 { label: qsTr("Cache size limit:"); NumberField { key: "mediaCacheMaxGb"; from: 1; to: 2000; suffix: "GB" } }
+                    Row2 { label: qsTr("Media cache management:"); Choice { key: "mediaCacheManage"; values: ["never", "age", "size"]; labels: [qsTr("Do not automatically delete cache files"), qsTr("Delete cache files older than…"), qsTr("Delete oldest files over the size limit")]; Layout.preferredWidth: 300 } }
+                    Row2 { label: qsTr("Delete files older than:"); enabled: prefs.mediaCacheManage === "age"; NumberField { key: "mediaCacheMaxDays"; from: 1; to: 3650; suffix: qsTr("days") } }
+                    Row2 { label: qsTr("Cache size limit:"); enabled: prefs.mediaCacheManage === "size"; NumberField { key: "mediaCacheMaxGb"; from: 1; to: 2000; suffix: "GB" } }
+                    Note { text: qsTr("Waveform and thumbnail files are what gets deleted; proxies and render previews stay until you delete them below.") }
                     Row2 {
                         label: qsTr("In use:")
                         Text { id: used; text: (prefs.cacheSize() / 1e9).toFixed(2) + " GB"; color: Style.text; renderType: Text.NativeRendering }
@@ -317,6 +324,8 @@ PDialog {
                     Note { text: qsTr("Each open decoder holds frame buffers (and GPU surfaces with hardware decoding). More keeps cutting between many clips quick; fewer uses less RAM.") }
                     Row2 { label: qsTr("Frames rendered ahead during playback:"); NumberField { key: "memoryPrefetchFrames"; from: 0; to: 60 } }
                     Row2 { label: qsTr("Thumbnails kept in memory:"); NumberField { key: "memoryThumbnailCache"; from: 50; to: 5000 } }
+                    Row2 { label: qsTr("Optimize rendering for:"); Choice { key: "memoryOptimize"; values: ["performance", "memory"]; labels: [qsTr("Performance"), qsTr("Memory")] } }
+                    Note { text: qsTr("Memory caps open decoders at four and read-ahead at two frames, whatever the numbers above say.") }
                 }
                 ColumnLayout { // Playback
                     spacing: 10
@@ -325,6 +334,9 @@ PDialog {
                     Row2 { label: qsTr("Step forward/back many:"); NumberField { key: "playbackStepLarge"; from: 2; to: 100; suffix: qsTr("frames") } }
                     Row2 { label: qsTr("Default playback resolution:"); Choice { key: "playbackResolution"; values: [1, 2, 4]; labels: [qsTr("Full"), qsTr("1/2"), qsTr("1/4")] } }
                     Row2 { label: ""; Check { key: "playbackLoop"; text: qsTr("Loop playback") } }
+                    Row2 { label: qsTr("Audio offset:"); NumberField { key: "playbackAudioOffsetMs"; from: -1000; to: 1000; suffix: qsTr("ms") } }
+                    Note { text: qsTr("How late your speakers or headphones play sound (Bluetooth often 150–250 ms); the picture waits that long to stay in sync.") }
+                    Row2 { label: ""; PCheckBox { checked: prefs.playbackBackgroundVideo === false; onToggled: prefs.set("playbackBackgroundVideo", !checked); text: qsTr("Disable video output when in the background") } }
                 }
                 ColumnLayout { // Timeline
                     spacing: 8

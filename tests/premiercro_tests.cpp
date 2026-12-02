@@ -2052,6 +2052,45 @@ private slots:
         QCOMPARE(TimelineState::fromJson(state.toJson()).clips[0].markers.value(0).color, 3);
     }
 
+    void mediaCacheManagementAndLabelPresets()
+    {
+        QTemporaryDir dir;
+        Settings prefs(dir.path() + "/preferences.json");
+        prefs.set("mediaCacheLocation", dir.path() + "/cache");
+        QDir().mkpath(dir.path() + "/cache/waveforms");
+        QDir().mkpath(dir.path() + "/cache/proxies");
+        auto write = [&](const QString &name, int daysOld) {
+            QFile file(dir.path() + "/cache/" + name);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QByteArray(1000, 'x'));
+            file.flush();
+            file.setFileTime(QDateTime::currentDateTime().addDays(-daysOld), QFileDevice::FileModificationTime);
+        };
+        write("waveforms/old.pk", 40);
+        write("waveforms/new.pk", 1);
+        write("proxies/old.mp4", 400);
+        prefs.set("mediaCacheManage", "never");
+        QCOMPARE(prefs.pruneCache(), 0);
+        prefs.set("mediaCacheManage", "age");
+        prefs.set("mediaCacheMaxDays", 30);
+        QCOMPARE(prefs.pruneCache(), 1);
+        QVERIFY(QFile::exists(dir.path() + "/cache/waveforms/new.pk"));
+        QVERIFY(QFile::exists(dir.path() + "/cache/proxies/old.mp4"));
+        prefs.set("mediaCacheManage", "size");
+        QCOMPARE(prefs.pruneCache(), 0); // 2 KB is under the 20 GB default
+
+        prefs.set("labelNames", QStringList{"Iris", "Plum"});
+        prefs.set("labelBin", 4);
+        QVERIFY(prefs.saveLabelPreset("Mine/Two"));
+        QCOMPARE(prefs.labelPresets(), QStringList{"Mine-Two"});
+        prefs.resetKeys({"labelNames", "labelBin"});
+        QCOMPARE(prefs.get("labelBin").toInt(), -1);
+        QVERIFY(prefs.loadLabelPreset("Mine-Two"));
+        QCOMPARE(prefs.get("labelNames").toStringList().value(1), QString("Plum"));
+        QCOMPARE(prefs.get("labelBin").toInt(), 4);
+        QVERIFY(!prefs.loadLabelPreset(dir.path() + "/preferences.json"));
+    }
+
     void groupsAndCloseGap()
     {
         TimelineState state = TimelineState::makeDefault();

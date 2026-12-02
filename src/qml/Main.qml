@@ -366,7 +366,10 @@ ApplicationWindow {
             // File
             { id: "file.newProject", label: qsTr("New Project"), category: qsTr("File"), keys: ["Ctrl+Alt+N"], run: () => win.guardUnsaved(() => { project.newProject(); session.loadSource(""); win.showHome = false }) },
             { id: "file.newSequence", label: qsTr("New Sequence…"), category: qsTr("File"), keys: ["Ctrl+N"], run: () => sequenceDialog.openNew() },
-            { id: "file.open", label: qsTr("Open Project…"), category: qsTr("File"), keys: ["Ctrl+O"], run: () => win.guardUnsaved(() => win.openFiles("open", qsTr("Open Project"), false, qsTr("Premiercro project"), ["*.pcro"])) },
+            // General > When Opening a Project: the Open dialog, or Home first.
+            { id: "file.open", label: qsTr("Open Project…"), category: qsTr("File"), keys: ["Ctrl+O"],
+              run: () => win.guardUnsaved(() => { if (prefs.generalOpenProject === "home" && !win.showHome) win.showHome = true
+                                                  else win.openFiles("open", qsTr("Open Project"), false, qsTr("Premiercro project"), ["*.pcro"]) }) },
             { id: "file.closeProject", label: qsTr("Close Project"), category: qsTr("File"), keys: ["Ctrl+Shift+W"], run: () => win.guardUnsaved(() => { project.newProject(); session.loadSource(""); win.showHome = true }) },
             { id: "file.save", label: qsTr("Save"), category: qsTr("File"), keys: ["Ctrl+S"], run: () => win.saveProject(false) },
             { id: "file.saveAs", label: qsTr("Save As…"), category: qsTr("File"), keys: ["Ctrl+Shift+S"], run: () => win.saveProject(true) },
@@ -915,6 +918,17 @@ ApplicationWindow {
     Connections { target: mediaPool; function onMessage(text) { toast.show(text) } }
     Connections { target: timeline; function onMessage(text) { toast.show(text) } }
     Connections { target: project; function onMessage(text) { toast.show(text) } }
+    // General > Show Project Load Error dialog.
+    Connections {
+        target: project
+        function onLoadProblems(heading, details, offline) {
+            if (!prefs.generalLoadErrors)
+                return
+            const list = details.slice(0, 8).join("\n") + (details.length > 8 ? "\n" + qsTr("…and %n more", "", details.length - 8) : "")
+            confirm.ask(qsTr("Project Load Error"), heading + "\n\n" + list, offline ? qsTr("Link Media…") : qsTr("OK"),
+                        offline ? () => commands.run("file.linkMedia") : null)
+        }
+    }
     Connections { target: session; function onMessage(text) { toast.show(text) } }
     Connections { target: proxies; function onMessage(text) { toast.show(text) } }
     Connections { target: library; function onMessage(text) { toast.show(text) } }

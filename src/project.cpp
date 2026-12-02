@@ -313,6 +313,7 @@ bool Project::open(const QString &path)
     QString error;
     if (!readFile(path, &doc, &error)) {
         emit message(tr("Couldn't open %1: %2").arg(QFileInfo(path).fileName(), error));
+        emit loadProblems(tr("Couldn't open %1").arg(QFileInfo(path).fileName()), {error}, false);
         return false;
     }
     const QStringList media = doc.media;
@@ -328,12 +329,14 @@ bool Project::open(const QString &path)
         emit dirtyChanged();
         emit message(tr("Relinked %n file(s) found next to the project.", "", int(doc.relocated.size())));
     }
-    int offline = 0;
+    QStringList offline;
     for (const QString &file : media)
         if (const MediaInfo *info = m_pool->info(file); !info || !info->valid)
-            ++offline;
-    if (offline)
-        emit message(tr("%n media file(s) are offline.", "", offline));
+            offline.append(file);
+    if (!offline.isEmpty()) {
+        emit message(tr("%n media file(s) are offline.", "", int(offline.size())));
+        emit loadProblems(tr("%n media file(s) in this project are offline.", "", int(offline.size())), offline, true);
+    }
     return true;
 }
 
@@ -444,6 +447,8 @@ void Project::saveVersion()
     QFileInfoList versions = folder.entryInfoList({info.completeBaseName() + "-*.pcro"}, QDir::Files, QDir::Time);
     for (int i = m_keepVersions; i < versions.size(); ++i)
         QFile::remove(versions[i].absoluteFilePath());
+    if (m_autosaveProject)
+        save();
 }
 
 int Project::relinkFromFolder(const QString &folder)

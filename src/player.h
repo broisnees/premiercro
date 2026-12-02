@@ -38,6 +38,11 @@ class Player : public QObject {
 public:
     // Timeline preference: Play at the end starts over from the beginning.
     void setReturnToStart(bool on) { m_returnToStart = on; }
+    // Playback preferences: how late the sound device is (the picture
+    // waits that long), and whether to stop drawing frames while
+    // Premiercro is in the background.
+    void setAudioOffset(int ms) { m_audioOffset = qBound(-1000, ms, 1000) / 1000.0; }
+    void setBackgroundVideo(bool on) { m_backgroundVideo = on; }
     explicit Player(QObject *parent = nullptr);
     ~Player() override;
 
@@ -110,6 +115,8 @@ private:
     double previewScale() const;
     qint64 lastFrame() const;
     bool m_returnToStart = true;
+    double m_audioOffset = 0;
+    bool m_backgroundVideo = true;
 
     // Shared with the render thread, under m_mutex.
     mutable std::mutex m_mutex;

@@ -28,6 +28,10 @@ public:
     Q_INVOKABLE void removeRecent(const QString &path);
     Q_INVOKABLE qint64 cacheSize() const;
     Q_INVOKABLE bool clearCache(bool includeProxies);
+    // Media Cache management: drops waveform and thumbnail files older
+    // than the day limit, or the oldest past the size limit, as
+    // Preferences says. Returns how many files went.
+    Q_INVOKABLE int pruneCache();
     Q_INVOKABLE QVariantList audioOutputs() const;
     Q_INVOKABLE static bool fileExists(const QString &path);
     // Size, dates and folder of a file, for the Metadata panel.

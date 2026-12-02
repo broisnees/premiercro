@@ -117,7 +117,10 @@ int main(int argc, char *argv[])
         RenderOptions options;
         options.hardwareDecode = prefs.get("graphicsHardwareDecode").toBool();
         options.fitToFrame = prefs.get("mediaScaling").toString() != "none";
-        options.maxDecoders = qBound(2, prefs.get("memoryMaxDecoders").toInt(), 64);
+        // Memory > Optimize rendering for Memory: fewer open decoders and
+        // less read-ahead than the numbers below ask for.
+        const bool lean = prefs.get("memoryOptimize").toString() == "memory";
+        options.maxDecoders = qBound(2, prefs.get("memoryMaxDecoders").toInt(), lean ? 4 : 64);
         options.useProxies = program.useProxies();
         RenderOptions programOptions = options;
         programOptions.usePreviews = true;
@@ -131,7 +134,7 @@ int main(int argc, char *argv[])
         exporter.setPreferGpu(prefs.get("graphicsExportGpu").toBool());
         program.setAudioOutput(prefs.get("audioDevice").toByteArray(), prefs.get("audioBufferMs").toInt());
         source.setAudioOutput(prefs.get("audioDevice").toByteArray(), prefs.get("audioBufferMs").toInt());
-        program.setPrefetch(prefs.get("memoryPrefetchFrames").toInt());
+        program.setPrefetch(lean ? qMin(2, prefs.get("memoryPrefetchFrames").toInt()) : prefs.get("memoryPrefetchFrames").toInt());
         program.setScrubAudio(prefs.get("audioScrub").toBool());
         source.setScrubAudio(prefs.get("audioScrub").toBool());
         project.setAutosaveInterval(prefs.get("autosaveRecoverySeconds").toInt());
@@ -159,9 +162,26 @@ int main(int argc, char *argv[])
         timelinePrefs.stereoAsMono = prefs.get("timelineStereoMedia").toString() == "mono";
         timeline.setEditPrefs(timelinePrefs);
         program.setReturnToStart(prefs.get("timelineReturnToStart").toBool());
+        for (Player *player : {&program, &source}) {
+            player->setAudioOffset(prefs.get("playbackAudioOffsetMs").toInt());
+            player->setBackgroundVideo(prefs.get("playbackBackgroundVideo").toBool());
+        }
+        project.setAutosaveProject(prefs.get("autosaveSaveProject").toBool());
     };
     applyEditPrefs();
     QObject::connect(&prefs, &Settings::changed, &app, applyEditPrefs);
+    // Media Cache management runs at start, when its settings change and
+    // every hour after.
+    auto pruneCache = [&] { prefs.pruneCache(); };
+    QTimer::singleShot(5000, &app, pruneCache);
+    QTimer cacheTimer;
+    cacheTimer.setInterval(3'600'000);
+    QObject::connect(&cacheTimer, &QTimer::timeout, &app, pruneCache);
+    cacheTimer.start();
+    QObject::connect(&prefs, &Settings::changed, &app, [&](const QString &key) {
+        if (key.startsWith("mediaCache"))
+            pruneCache();
+    });
     QObject::connect(&program, &Player::optionsChanged, &app, [&] {
         if (program.renderOptions().useProxies != program.useProxies())
             applyPrefs();

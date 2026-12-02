@@ -7,6 +7,11 @@ import QtQuick
 QtObject {
     readonly property real lift: (typeof prefs !== "undefined" ? prefs.appearanceBrightness : 0) * 0.035
     function gray(v) { const x = Math.max(0, Math.min(1, v + lift)); return Qt.rgba(x, x, x, 1) }
+    // Appearance > Contrast: lines, field borders and dim text pushed away
+    // from the panels (high) or toward them (low).
+    readonly property real contrast: typeof prefs === "undefined" ? 0 : prefs.appearanceContrast === "high" ? 1 : prefs.appearanceContrast === "low" ? -1 : 0
+    function edge(v) { return gray(v + contrast * 0.09) }
+    function ink(v) { const x = Math.max(0, Math.min(1, v + contrast * (v > 0.8 ? 0.06 : 0.14))); return Qt.rgba(x, x, x, 1) }
 
     readonly property color window: gray(0.071)
     readonly property color panel: gray(0.137)
@@ -14,15 +19,15 @@ QtObject {
     readonly property color header: gray(0.118)
     readonly property color raised: gray(0.196)
     readonly property color field: gray(0.090)
-    readonly property color fieldBorder: gray(0.267)
-    readonly property color border: gray(0.035)
-    readonly property color line: gray(0.220)
+    readonly property color fieldBorder: edge(0.267)
+    readonly property color border: contrast > 0 ? gray(0.0) : gray(0.035)
+    readonly property color line: edge(0.220)
     readonly property color hover: gray(0.235)
     readonly property color pressed: gray(0.290)
     readonly property color menu: gray(0.165)
-    readonly property color text: "#ececec"
-    readonly property color textDim: "#a9a9a9"
-    readonly property color textFaint: "#6e6e6e"
+    readonly property color text: ink(0.925)
+    readonly property color textDim: ink(0.663)
+    readonly property color textFaint: ink(0.431)
     readonly property color accent: (typeof prefs !== "undefined" && prefs.appearanceHighlight === "accent") ? theme.accent : "#2d8ceb"
     readonly property color accentText: (typeof prefs !== "undefined" && prefs.appearanceHighlight === "accent") ? theme.accentForeground : "white"
     readonly property color selection: Qt.alpha(accent, 0.32)
