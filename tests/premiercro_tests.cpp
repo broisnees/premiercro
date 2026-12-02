@@ -1589,6 +1589,32 @@ private slots:
         QVERIFY2(meanDifference(bumped, gpu) < 8, qPrintable(QString::number(meanDifference(bumped, gpu))));
     }
 
+    void rollingShutterMeasuresMotion()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // A pan: the picture slides left 4 pixels a frame across 160.
+        const QString pan = m_media.filePath("pan.mp4");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "testsrc2=s=400x180:r=30:d=1,trim=end_frame=1,loop=loop=30:size=1,crop=w=160:h=90:x='n*4':y=40", "-c:v", "libx264",
+                        "-qp", "0", "-pix_fmt", "yuv444p", pan}));
+        double vx = 0, vy = 0;
+        QVERIFY(layerfx::rollingMotion(pan, 30, 10, &vx, &vy, false));
+        QVERIFY2(std::abs(vx + 4.0 / 160) < 0.004 && std::abs(vy) < 0.004, qPrintable(QString("%1 %2").arg(vx).arg(vy)));
+        // The repair moves the top and bottom lines opposite ways, so the
+        // frame differs from the plain one; a rate of 0 leaves it alone.
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(MediaInfo::probe(pan), -1, -1, 0, 0, 3, false, true, false).first();
+        Compositor compositor(RenderOptions{false});
+        const QImage plain = Compositor::flatten(compositor.layers(state, 10, 1.0), QSize(160, 90));
+        QVERIFY(state.addEffect(id, "rollingShutter"));
+        Effect *repair = &state.find(id)->effects.last();
+        repair->params["rate"] = Param{100, {}};
+        const QImage repaired = Compositor::flatten(compositor.layers(state, 10, 1.0), QSize(160, 90));
+        QVERIFY2(meanDifference(plain, repaired) > 1, qPrintable(QString::number(meanDifference(plain, repaired))));
+        repair->params["rate"] = Param{0, {}};
+        QVERIFY(meanDifference(plain, Compositor::flatten(compositor.layers(state, 10, 1.0), QSize(160, 90))) < 0.5);
+    }
+
     void layerFxOnBothRenderers()
     {
         if (m_colors.isEmpty())
