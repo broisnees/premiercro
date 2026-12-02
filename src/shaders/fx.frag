@@ -20,7 +20,7 @@ layout(std140, binding = 0) uniform Fx {
     vec4 tintBlack; // rgb, amount
     vec4 tintWhite; // rgb, size of the Lumetri look table in t3 (0 for none)
     vec4 misc;      // mode, flip y, opacity, grade on
-    vec4 wipe;      // on, progress, sequence width, premultiplied source
+    vec4 wipe;      // unused, unused, unused, premultiplied source
     vec4 solid;     // rgba
     vec4 blur;      // step x, step y, radius in texels
     vec4 seq;       // viewport x, y, width, height in target pixels
@@ -207,49 +207,6 @@ vec3 blendColor(int m, vec3 b, vec3 s)
     return s;
 }
 
-// Page Peel: the outgoing picture folds back from the top-left corner along
-// a line square to the diagonal that sweeps to the bottom-right. The incoming
-// clip draws what the fold uncovers (1) and the back of the folded flap (2),
-// a paper grey that darkens away from the fold, since this layer can't see
-// the outgoing picture. A flat fold, not Premiere's curl. Keep in step with
-// the software path in Compositor::flatten.
-int peel(vec2 p, out float shade)
-{
-    float aspect = seq.z / max(seq.w, 1.0);
-    vec2 P = vec2(p.x * aspect, p.y);
-    vec2 n = normalize(vec2(aspect, 1.0));
-    float reach = wipe.y * length(vec2(aspect, 1.0));
-    float d = dot(P, n) - reach;
-    shade = 0.0;
-    if (d < 0.0)
-        return 1;
-    vec2 q = P - 2.0 * d * n;
-    if (q.x >= 0.0 && q.y >= 0.0 && q.x <= aspect && q.y <= 1.0) {
-        shade = mix(0.93, 0.68, clamp(d / max(reach, 0.0001), 0.0, 1.0));
-        return 2;
-    }
-    return 0;
-}
-
-bool revealed(vec2 p)
-{
-    int kind = int(wipe.x + 0.5);
-    float t = wipe.y;
-    float aspect = seq.z / max(seq.w, 1.0);
-    if (kind == 1) return p.x <= t;
-    if (kind == 2) return abs(p.x - 0.5) <= t * 0.5;
-    if (kind == 3) return length((p - 0.5) * vec2(aspect, 1.0)) <= t * length(vec2(aspect, 1.0)) * 0.5;
-    if (kind == 4) return abs(p.x - 0.5) <= t * 0.5 && abs(p.y - 0.5) <= t * 0.5;
-    if (kind == 5) {
-        float angle = atan(p.x - 0.5, 0.5 - p.y) / 6.28318530718;
-        return fract(angle + 1.0) <= t;
-    }
-    if (kind == 6) return p.y >= 1.0 - t;
-    if (kind == 7) return p.y <= t;
-    if (kind == 8) return p.x >= 1.0 - t;
-    return true;
-}
-
 void main()
 {
     int mode = int(misc.x + 0.5);
@@ -293,17 +250,6 @@ void main()
     if (mode == 5) {
         vec2 sp = (vPos - seq.xy) / max(seq.zw, vec2(1.0));
         vec4 c = texture(t0, uv);
-        if (wipe.x > 8.5) {
-            float shade;
-            int part = peel(sp, shade);
-            if (part == 0)
-                c = vec4(0.0);
-            else if (part == 2)
-                c = vec4(vec3(shade), 1.0);
-        } else if (wipe.x > 0.5 && !revealed(sp)) {
-            fragColor = vec4(0.0);
-            return;
-        }
         if (fx8.x > 0.5) {
             // Track Matte Key: the matte track's picture, rendered to a
             // sequence-sized texture, sets how much of this layer shows.

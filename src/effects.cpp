@@ -1,5 +1,7 @@
 #include "effects.h"
 
+#include "transitions.h"
+
 #include <QCoreApplication>
 #include <algorithm>
 #include <cmath>
@@ -957,56 +959,33 @@ QVariantList catalogForQml()
     for (const EffectDef &def : catalog())
         if (!def.intrinsic && !def.layer)
             list.append(defForQml(def.type));
-    for (const bool video : {true, false})
-        for (const QString &type : transitionTypes(video))
-            list.append(QVariantMap{{"type", type}, {"name", transitionName(type)}, {"video", video},
-                                    {"transition", true},
-                                    {"category", transitionCategory(type)}});
+    for (const transitions::Info &info : transitions::all())
+        if (info.listed)
+            list.append(QVariantMap{{"type", info.type}, {"name", transitionName(info.type)}, {"video", info.video},
+                                    {"transition", true}, {"category", transitionCategory(info.type)},
+                                    {"settings", transitions::settingsFor(info.type)}});
     return list;
 }
 
 QStringList transitionTypes(bool video)
 {
-    return video ? QStringList{"dissolve", "additive", "film", "dipBlack", "dipWhite", "wipe", "wipeLeft", "wipeUp",
-                               "wipeDown", "barnDoors", "clockWipe", "irisRound", "irisBox", "push", "slide", "crossZoom",
-                               "pagePeel", "morphCut"}
-                 : QStringList{"crossfade", "constantPower", "exponential"};
+    QStringList types;
+    for (const transitions::Info &info : transitions::all())
+        if (info.video == video)
+            types.append(info.type);
+    return types;
 }
 
 QString transitionCategory(const QString &type)
 {
-    if (type.startsWith("wipe") || type == "barnDoors" || type == "clockWipe") return QStringLiteral("Video Transitions/Wipe");
-    if (type == "crossZoom") return QStringLiteral("Video Transitions/Zoom");
-    if (type == "pagePeel") return QStringLiteral("Video Transitions/Page Peel");
-    if (type == "irisRound" || type == "irisBox") return QStringLiteral("Video Transitions/Iris");
-    if (type == "push" || type == "slide") return QStringLiteral("Video Transitions/Slide");
-    if (type == "crossfade" || type == "constantPower" || type == "exponential") return QStringLiteral("Audio Transitions/Crossfade");
-    return QStringLiteral("Video Transitions/Dissolve");
+    const transitions::Info *info = transitions::find(type);
+    return info ? QString::fromLatin1(info->category) : QStringLiteral("Video Transitions/Dissolve");
 }
 
 QString transitionName(const QString &type)
 {
-    if (type == "dipBlack") return tr("Dip to Black");
-    if (type == "dipWhite") return tr("Dip to White");
-    if (type == "wipe") return tr("Wipe");
-    if (type == "additive") return tr("Additive Dissolve");
-    if (type == "film") return tr("Film Dissolve");
-    if (type == "barnDoors") return tr("Barn Doors");
-    if (type == "irisRound") return tr("Iris Round");
-    if (type == "irisBox") return tr("Iris Box");
-    if (type == "push") return tr("Push");
-    if (type == "slide") return tr("Slide");
-    if (type == "constantPower") return tr("Constant Power");
-    if (type == "exponential") return tr("Exponential Fade");
-    if (type == "wipeLeft") return tr("Wipe Left");
-    if (type == "wipeUp") return tr("Wipe Up");
-    if (type == "wipeDown") return tr("Wipe Down");
-    if (type == "clockWipe") return tr("Clock Wipe");
-    if (type == "crossZoom") return tr("Cross Zoom");
-    if (type == "crossfade") return tr("Constant Gain");
-    if (type == "pagePeel") return tr("Page Peel");
-    if (type == "morphCut") return tr("Morph Cut");
-    return tr("Cross Dissolve");
+    const transitions::Info *info = transitions::find(type);
+    return info ? tr(info->name) : tr("Cross Dissolve");
 }
 
 }

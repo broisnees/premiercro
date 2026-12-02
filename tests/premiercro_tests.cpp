@@ -1835,6 +1835,298 @@ private slots:
         QVERIFY2(luma.red() > 100 && luma.green() < 150, qPrintable(luma.name()));
     }
 
+    // Every two-sided transition drawn by both renderers from the same two
+    // pictures: the software path checked against what it must show, the
+    // GPU (when this machine has one) against the software path.
+    void videoTransitionsOnBothRenderers()
+    {
+        // Two busy pictures, so a move or a turn shows in the pixels.
+        auto pattern = [](QColor base, QColor stripe) {
+            QImage image(192, 108, QImage::Format_ARGB32_Premultiplied);
+            for (int y = 0; y < 108; ++y)
+                for (int x = 0; x < 192; ++x)
+                    image.setPixelColor(x, y, y >= 50 && y < 56 ? stripe.darker() : x % 24 < 8 ? stripe : base);
+            return image;
+        };
+        const QImage red = pattern(QColor(220, 40, 30), QColor(250, 200, 40));
+        const QImage blue = pattern(QColor(30, 60, 220), QColor(40, 220, 230));
+        auto side = [](const QImage &image) {
+            auto frame = std::make_shared<FrameLayers>();
+            frame->width = 192;
+            frame->height = 108;
+            frame->transparent = true;
+            Layer layer;
+            layer.kind = Layer::Image;
+            layer.image = image;
+            layer.size = QSizeF(192, 108);
+            layer.center = QPointF(96, 54);
+            frame->layers.append(layer);
+            return frame;
+        };
+        auto frameFor = [&](const QString &type, double t, const QVariantMap &settings = {}) {
+            FrameLayers frame;
+            frame.width = 192;
+            frame.height = 108;
+            Layer layer;
+            layer.kind = Layer::Transition;
+            layer.size = QSizeF(192, 108);
+            layer.center = QPointF(96, 54);
+            layer.from = side(red);
+            layer.to = side(blue);
+            layer.transition = transitions::paramsFor(type, settings, t);
+            frame.layers.append(layer);
+            return frame;
+        };
+        const QSize size(192, 108);
+        // The share of pixels further than `tolerance` apart in any channel.
+        auto differing = [](const QImage &a, const QImage &b, int tolerance) {
+            int count = 0;
+            for (int y = 0; y < a.height(); ++y)
+                for (int x = 0; x < a.width(); ++x) {
+                    const QRgb p = a.pixel(x, y), q = b.pixel(x, y);
+                    if (std::abs(qRed(p) - qRed(q)) > tolerance || std::abs(qGreen(p) - qGreen(q)) > tolerance
+                        || std::abs(qBlue(p) - qBlue(q)) > tolerance)
+                        ++count;
+                }
+            return double(count) / (a.width() * a.height());
+        };
+
+        // The GPU, offscreen, when there is one: Vulkan under a window
+        // system (the offscreen platform has none, so only the CPU is checked).
+        std::unique_ptr<QVulkanInstance> vulkan;
+        std::unique_ptr<QRhi> rhi;
+        std::unique_ptr<GpuRenderer> gpu;
+#if QT_CONFIG(vulkan)
+        if (QGuiApplication::platformName() != "offscreen") {
+            vulkan = std::make_unique<QVulkanInstance>();
+            vulkan->setExtensions(QRhiVulkanInitParams::preferredInstanceExtensions());
+            if (vulkan->create()) {
+                QRhiVulkanInitParams params;
+                params.inst = vulkan.get();
+                rhi.reset(QRhi::create(QRhi::Vulkan, &params));
+            }
+        }
+#endif
+        if (rhi)
+            gpu = std::make_unique<GpuRenderer>(rhi.get());
+        std::unique_ptr<QRhiTexture> texture;
+        std::unique_ptr<QRhiTextureRenderTarget> target;
+        std::unique_ptr<QRhiRenderPassDescriptor> pass;
+        if (gpu && gpu->isValid()) {
+            texture.reset(rhi->newTexture(QRhiTexture::RGBA8, size, 1, QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
+            texture->create();
+            target.reset(rhi->newTextureRenderTarget({QRhiColorAttachment(texture.get())}));
+            pass.reset(target->newCompatibleRenderPassDescriptor());
+            target->setRenderPassDescriptor(pass.get());
+            target->create();
+        }
+        auto onGpu = [&](const FrameLayers &frame) {
+            QRhiCommandBuffer *cb = nullptr;
+            if (!target || rhi->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess)
+                return QImage();
+            gpu->render(cb, target.get(), frame, QRectF(QPointF(0, 0), QSizeF(size)), Qt::black);
+            QRhiReadbackResult result;
+            QRhiResourceUpdateBatch *readback = rhi->nextResourceUpdateBatch();
+            readback->readBackTexture({texture.get()}, &result);
+            cb->resourceUpdate(readback);
+            rhi->endOffscreenFrame();
+            QImage image(reinterpret_cast<const uchar *>(result.data.constData()), size.width(), size.height(),
+                         QImage::Format_RGBA8888_Premultiplied);
+            image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+            return rhi->isYUpInFramebuffer() ? image.flipped(Qt::Vertical) : image;
+        };
+
+        const QString dump = qEnvironmentVariable("PREMIERCRO_DUMP");
+        int checked = 0;
+        for (const transitions::Info &info : transitions::all()) {
+            if (!info.video || !info.listed || info.kind == 0)
+                continue;
+            ++checked;
+            // The software path starts on the outgoing picture, ends on the
+            // incoming one and is somewhere between half way.
+            const QImage start = Compositor::flatten(frameFor(info.type, 0.0), size);
+            const QImage end = Compositor::flatten(frameFor(info.type, 1.0), size);
+            const QImage middle = Compositor::flatten(frameFor(info.type, 0.5), size);
+            if (!dump.isEmpty())
+                middle.save(dump + "/" + info.type + "-cpu.png");
+            QVERIFY2(differing(start, red, 24) < 0.02, qPrintable(info.type + " start " + QString::number(differing(start, red, 24))));
+            QVERIFY2(differing(end, blue, 24) < 0.02, qPrintable(info.type + " end " + QString::number(differing(end, blue, 24))));
+            QVERIFY2(differing(middle, red, 24) > 0.1 && differing(middle, blue, 24) > 0.1, qPrintable(info.type + " middle"));
+            if (!target)
+                continue;
+            for (const double t : {0.3, 0.5, 0.8}) {
+                const FrameLayers frame = frameFor(info.type, t, {{"border", 6}, {"borderColor", "#ffffff"}});
+                const QImage cpu = Compositor::flatten(frame, size), onCard = onGpu(frame);
+                QVERIFY2(!onCard.isNull(), qPrintable(info.type));
+                if (!dump.isEmpty() && t == 0.5)
+                    onCard.save(dump + "/" + info.type + "-gpu.png");
+                const double share = differing(cpu, onCard, 40);
+                QVERIFY2(share < 0.03, qPrintable(QString("%1 at %2: %3 of the pixels differ").arg(info.type).arg(t).arg(share)));
+            }
+        }
+        QCOMPARE(checked, 42);
+        target.reset();
+        pass.reset();
+        texture.reset();
+        gpu.reset();
+        rhi.reset();
+    }
+
+    // The dissolves' promises, from two solid pictures: Non-Additive never
+    // brightens past the brighter side, Additive adds and clips, Film mixes
+    // in linear light.
+    void dissolveSemantics()
+    {
+        auto solid = [](QColor color) {
+            QImage image(8, 8, QImage::Format_ARGB32_Premultiplied);
+            image.fill(color);
+            return image;
+        };
+        const QImage a = solid(QColor(200, 40, 120)), b = solid(QColor(60, 180, 120));
+        auto at = [&](const QString &type, double t, const QImage &from, const QImage &to) {
+            return QColor(transitions::render(from, to, transitions::paramsFor(type, {}, t), QSizeF(8, 8)).pixel(4, 4));
+        };
+        for (const double t : {0.1, 0.3, 0.5, 0.7, 0.9}) {
+            const QColor c = at("nonAdditive", t, a, b);
+            QVERIFY2(c.red() <= 200 && c.green() <= 180 && c.blue() <= 120, qPrintable(c.name()));
+        }
+        // Start and End: a transition can begin part done and end early.
+        QCOMPARE(transitions::shapedProgress({{"start", 40}}, 0), 0.4);
+        QCOMPARE(transitions::shapedProgress({{"start", 40}, {"end", 60}}, 0.5), 0.5);
+        QCOMPARE(transitions::paramsFor("wipe", {{"end", 50}}, 1).progress, 0.5);
+        // The previews draw the per-clip dissolves too.
+        const QColor mixed(transitions::preview("dissolve", {}, 0.5, solid(Qt::black), solid(Qt::white)).pixel(4, 4));
+        QVERIFY(std::abs(mixed.red() - 128) <= 2);
+        const QColor dipped(transitions::preview("dipWhite", {}, 0.5, a, b).pixel(4, 4));
+        QCOMPARE(dipped, QColor(Qt::white));
+        // Half way both sides are at full strength: the brighter of each.
+        QCOMPARE(at("nonAdditive", 0.5, a, b), QColor(200, 180, 120));
+        QCOMPARE(at("additive", 0.5, a, b), QColor(255, 220, 240));
+        const QColor quarter = at("additive", 0.25, a, b); // all of A, half of B
+        QVERIFY(std::abs(quarter.red() - 230) <= 1 && std::abs(quarter.green() - 130) <= 1);
+        // Film Dissolve: black to white half way is 0.5 in linear light,
+        // which is lighter than the 128 a gamma-space mix gives.
+        const QColor film = at("film", 0.5, solid(Qt::black), solid(Qt::white));
+        QVERIFY2(std::abs(film.red() - 186) <= 2, qPrintable(film.name()));
+    }
+
+    // Two-sided transitions on the timeline: the clips either side fold into
+    // one layer, the settings steer it, a free end runs into what's below,
+    // and the settings survive saving.
+    void transitionsOnTheTimeline()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const int red = state.placeSynthetic("matte", 0, 0, -1, 10).first();
+        const int blue = state.placeSynthetic("matte", 10, 0, -1, 10).first();
+        state.find(red)->effect("matte")->strings["color"] = "#ff0000";
+        state.find(blue)->effect("matte")->strings["color"] = "#0000ff";
+        QVERIFY(state.setTransition(blue, true, 6, "push"));
+        QCOMPARE(state.find(red)->transOutType, QString("push"));
+        Compositor compositor(RenderOptions{false});
+        FrameLayers layers = compositor.layers(state, 10, 1.0);
+        QCOMPARE(layers.layers.size(), 1);
+        QCOMPARE(int(layers.layers[0].kind), int(Layer::Transition));
+        QCOMPARE(layers.layers[0].from->layers.size(), 1);
+        QCOMPARE(layers.layers[0].to->layers.size(), 1);
+        // Frame 10 of a push from the right centered on the cut: 58% done.
+        auto colorAt = [&](int x) { return QColor(Compositor::flatten(compositor.layers(state, 10, 1.0), QSize(64, 48)).pixel(x, 24)); };
+        QVERIFY(colorAt(5).red() > 200 && colorAt(60).blue() > 200);
+        QVERIFY(state.setTransitionSetting(blue, true, "direction", 1)); // from the left
+        QCOMPARE(state.find(red)->transOutSettings.value("direction").toInt(), 1);
+        QVERIFY(colorAt(5).blue() > 200 && colorAt(60).red() > 200);
+        QVERIFY(state.setTransitionSetting(blue, true, "reverse", true)); // back to the right
+        QVERIFY(colorAt(5).red() > 200 && colorAt(60).blue() > 200);
+        // Outside the transition each clip draws as itself.
+        QCOMPARE(int(compositor.layers(state, 2, 1.0).layers[0].kind), int(Layer::Solid));
+
+        // Alignment: centered the push starts 3 frames before the cut; at
+        // Start at Cut it starts on the cut, at End at Cut it ends there.
+        QCOMPARE(clipSpan(state, *state.find(blue)).from, qint64(7));
+        QVERIFY(state.setTransitionSetting(blue, true, "alignment", 1));
+        QCOMPARE(clipSpan(state, *state.find(blue)).from, qint64(10));
+        QCOMPARE(clipSpan(state, *state.find(red)).to, qint64(16));
+        QCOMPARE(int(compositor.layers(state, 9, 1.0).layers[0].kind), int(Layer::Solid));
+        QCOMPARE(int(compositor.layers(state, 15, 1.0).layers[0].kind), int(Layer::Transition));
+        QVERIFY(state.setTransitionSetting(blue, true, "alignment", 2));
+        QCOMPARE(clipSpan(state, *state.find(blue)).from, qint64(4));
+        QCOMPARE(int(compositor.layers(state, 10, 1.0).layers[0].kind), int(Layer::Solid));
+        QVERIFY(state.setTransitionSetting(blue, true, "alignment", 3));
+        QVERIFY(state.setTransitionSetting(blue, true, "lead", 2));
+        QCOMPARE(transitionLead(*state.find(red), false), qint64(2));
+        QCOMPARE(clipSpan(state, *state.find(blue)).from, qint64(8));
+
+        // Saved and opened again with its settings.
+        const TimelineState reopened = TimelineState::fromJson(state.toJson());
+        QCOMPARE(reopened.find(blue)->transInSettings.value("direction").toInt(), 1);
+        QCOMPARE(reopened.find(blue)->transInSettings.value("reverse").toBool(), true);
+        // Another transition starts from its defaults, on the same alignment.
+        QVERIFY(state.setTransition(blue, true, 6, "irisRound"));
+        QCOMPARE(state.find(blue)->transInSettings.keys(), QStringList({"alignment", "lead"}));
+        QCOMPARE(state.find(red)->transOutSettings.keys(), QStringList({"alignment", "lead"}));
+        QCOMPARE(QColor(Compositor::flatten(compositor.layers(state, 10, 1.0), QSize(64, 48)).pixel(32, 24)).blue(), 255);
+
+        // A free end on V2 runs into V1 below: an iris closing on the
+        // white matte shows the red underneath at the edges.
+        QVERIFY(state.setTransition(blue, true, 0));
+        const int top = state.placeSynthetic("matte", 0, 1, -1, 10).first();
+        state.find(top)->effect("matte")->strings["color"] = "#ffffff";
+        QVERIFY(state.setTransition(top, false, 6, "irisRound"));
+        QVERIFY(state.setTransitionSetting(top, false, "reverse", true));
+        const QImage closing = Compositor::flatten(compositor.layers(state, 7, 1.0), QSize(64, 48));
+        QCOMPARE(QColor(closing.pixel(32, 24)), QColor(Qt::white));
+        QVERIFY(QColor(closing.pixel(1, 1)).red() == 255 && QColor(closing.pixel(1, 1)).green() == 0);
+
+        // Dip to Black on an upper track darkens the tracks below too.
+        TimelineState dip = TimelineState::makeDefault();
+        const int under = dip.placeSynthetic("matte", 0, 0, -1, 20).first();
+        dip.find(under)->effect("matte")->strings["color"] = "#ffffff";
+        const int over = dip.placeSynthetic("matte", 10, 1, -1, 10).first();
+        QVERIFY(dip.setTransition(over, true, 6, "dipBlack"));
+        const QColor dark(Compositor::flatten(compositor.layers(dip, 11, 1.0), QSize(64, 48)).pixel(32, 24));
+        QVERIFY2(dark.value() < 120, qPrintable(dark.name()));
+    }
+
+    void morphCutRendersInBetweens()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString previous = Compositor::cacheDirectoryPath();
+        Compositor::setCacheDirectory(m_media.filePath("morphcache"));
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        state.width = 64;
+        state.height = 48;
+        state.place(info, 0, 500'000, 0, 0, 3, false, true, false);
+        const int blue = state.place(info, 2'500'000, 3'000'000, 5, 0, 3, false, true, false).first();
+        QVERIFY(state.setTransition(blue, true, 6, "morphCut"));
+        // Not made yet: the held frames cross-fade, and the job is listed
+        // for export.
+        QVector<MediaJob> missing = Compositor::missingJobs(single(state), 0, state.duration());
+        QCOMPARE(missing.size(), 1);
+        QCOMPARE(missing[0].kind, MediaJob::MorphCut);
+        QCOMPARE(missing[0].frames, 5);
+        QCOMPARE(missing[0].width, 64);
+        Compositor compositor(RenderOptions{false});
+        QVERIFY(compositor.layers(state, 5, 1.0).layers[1].opacity < 0.9);
+        QString error;
+        QVERIFY2(MediaJobs::runNow(missing[0], [](double) { return true; }, &error), qPrintable(error));
+        QVERIFY(Compositor::missingJobs(single(state), 0, state.duration()).isEmpty());
+        // Six pictures (the clip is five frames long, so the transition is too), red to blue.
+        VideoDecoder render(missing[0].output, false);
+        const QColor first(render.frameAt(25'000).pixel(32, 24)), last(render.frameAt(1'000'000 + 25'000).pixel(32, 24));
+        QVERIFY2(first.red() > 180 && first.blue() < 80, qPrintable(first.name()));
+        QVERIFY2(last.blue() > 180 && last.red() < 80, qPrintable(last.name()));
+        // Now the incoming side shows them at full strength over the
+        // outgoing one: red-ish early on, blue by the end.
+        const FrameLayers early = compositor.layers(state, 3, 1.0);
+        QCOMPARE(early.layers.size(), 2);
+        QCOMPARE(early.layers[1].opacity, 1.0);
+        const QColor a(Compositor::flatten(early, QSize(64, 48)).pixel(32, 24));
+        const QColor b(Compositor::flatten(compositor.layers(state, 7, 1.0), QSize(64, 48)).pixel(32, 24));
+        QVERIFY2(a.red() > b.red() && b.blue() > a.blue() && b.blue() > 150, qPrintable(a.name() + " " + b.name()));
+        Compositor::setCacheDirectory(previous);
+    }
+
     void pagePeelAndMorphCut()
     {
         if (m_colors.isEmpty())
@@ -1850,12 +2142,13 @@ private slots:
         const int blue = state.place(info, 2'500'000, 3'000'000, 5, 0, 3, false, true, false).first();
         QVERIFY(state.setTransition(blue, true, 6, "pagePeel"));
         Compositor compositor(RenderOptions{false});
-        // Frame 5 of a 6-frame peel centered on the cut: the corner it
-        // started from shows blue, the top-right is still red and the
-        // bottom-right is the back of the folded page (sampled a few pixels
-        // in from its edge, where 4:2:0 chroma doesn't bleed red into it).
+        // Frame 5 of a peel centered on the cut (five frames long, as long
+        // as the clip): the corner it started from shows blue, the
+        // top-right is still red and past the middle of the diagonal lies
+        // the back of the curled page (sampled well inside it, where 4:2:0
+        // chroma doesn't bleed red into it).
         auto check = [](const QImage &image, const QString &what) {
-            const QColor uncovered(image.pixel(1, 1)), still(image.pixel(62, 1)), flap(image.pixel(58, 44));
+            const QColor uncovered(image.pixel(1, 1)), still(image.pixel(62, 1)), flap(image.pixel(46, 34));
             const QString detail = what + " " + uncovered.name() + " " + still.name() + " " + flap.name();
             QVERIFY2(uncovered.blue() > 180 && uncovered.red() < 80, qPrintable(detail));
             QVERIFY2(still.red() > 180 && still.blue() < 80, qPrintable(detail));

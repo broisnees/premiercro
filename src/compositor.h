@@ -3,6 +3,7 @@
 #include "colorlut.h"
 #include "layerfx.h"
 #include "timelinestate.h"
+#include "transitions.h"
 #include "videodecoder.h"
 
 #include <QColor>
@@ -60,7 +61,7 @@ struct SourceParams {
 // One picture on screen, in sequence space (pixels of the sequence frame,
 // origin top-left), plus what to do to it on the way.
 struct Layer {
-    enum Kind { Frame, Image, Solid, Nested };
+    enum Kind { Frame, Image, Solid, Nested, Transition };
     Kind kind = Image;
     VideoFramePtr frame;                  // Frame: decoded planes
     QImage image;                         // Image: titles, offline slates (premultiplied)
@@ -85,12 +86,6 @@ struct Layer {
     bool maskInvert = false;
     double blur = 0;                      // radius in sequence pixels
     double blurAngle = -1;                // degrees for a directional blur; -1 blurs every way
-    // Transition mask: 0 none, 1 wipe left to right, 2 barn doors,
-    // 3 iris round, 4 iris box, 5 clock, 6 wipe up, 7 wipe down,
-    // 8 wipe right to left; revealed up to `maskProgress`.
-    // 9 is Page Peel (the incoming side).
-    int mask = 0;
-    double maskProgress = 1;
     // Track Matte Key: another track's picture in sequence space (drawn on
     // transparency); its alpha or luma sets how much of this layer shows.
     std::shared_ptr<FrameLayers> matte;
@@ -105,6 +100,10 @@ struct Layer {
     // Distortions, generators, keys and lights over the finished layer
     // picture, in the clip's effect order (layerfx.h).
     QVector<layerfx::Pass> fx;
+    // Transition: the outgoing and incoming clips, each drawn alone on
+    // transparency the size of the frame, mixed as `transition` says.
+    std::shared_ptr<FrameLayers> from, to;
+    transitions::Params transition;
 };
 
 struct FrameLayers {
@@ -234,15 +233,16 @@ ClipSpan clipSpan(const TimelineState &state, const Clip &clip);
 
 struct EdgeState {
     double opacity = 1;   // multiplies the clip
-    int mask = 0;         // see Layer::mask
-    double maskProgress = 1;
     double dip = 0;       // alpha of the dip color drawn over the clip
     QColor dipColor = Qt::black;
-    double shift = 0;     // horizontal offset in frame widths (push, slide)
-    int blend = -1;       // overrides the blend mode (additive dissolve)
     double zoom = 1;      // scales the clip (cross zoom)
     double hold = -1;     // sequence frame whose picture holds still (morph cut)
+    double morph = -1;    // how far through its Morph Cut the incoming clip is, 0-1
 };
 EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, bool audio);
+// The render of the in-between pictures for the Morph Cut at the head of
+// `clip`, from the last frame of the clip before it. False when either side
+// isn't a media file.
+bool morphCutJob(const TimelineState &state, const Clip &clip, MediaJob *job);
 double clipStrength(const TimelineState &state, const Clip &clip, double frame, bool audio);
 inline double dbToGain(double db) { return db <= -95.9 ? 0.0 : std::pow(10.0, db / 20.0); }

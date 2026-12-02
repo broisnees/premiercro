@@ -43,9 +43,9 @@ ClipSpan clipSpan(const TimelineState &state, const Clip &clip)
     const qint64 in = qMin(clip.transIn, clip.duration);
     const qint64 out = qMin(clip.transOut, clip.duration);
     if (in > 0 && state.adjacentBefore(clip))
-        span.from = qMax<qint64>(0, clip.start - in / 2);
+        span.from = qMax<qint64>(0, clip.start - transitionLead(clip, true));
     if (out > 0 && state.adjacentAfter(clip))
-        span.to = clip.end() + (out - out / 2);
+        span.to = clip.end() + (out - transitionLead(clip, false));
     return span;
 }
 
@@ -54,21 +54,21 @@ EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, 
     EdgeState s;
     const qint64 inLength = qMin(clip.transIn, clip.duration);
     const qint64 outLength = qMin(clip.transOut, clip.duration);
-    auto maskFor = [](const QString &type) {
-        return type == "wipe" ? 1 : type == "barnDoors" ? 2 : type == "irisRound" ? 3 : type == "irisBox" ? 4
-             : type == "clockWipe" ? 5 : type == "wipeUp" ? 6 : type == "wipeDown" ? 7 : type == "wipeLeft" ? 8 : 0;
-    };
     auto dip = [&](const QString &type) { return type == "dipBlack" || type == "dipWhite"; };
 
     // The incoming side: the clip appears.
     if (inLength > 0) {
         const bool neighbor = state.adjacentBefore(clip);
-        const double from = neighbor ? double(clip.start - inLength / 2) : double(clip.start);
+        const double from = neighbor ? double(clip.start - transitionLead(clip, true)) : double(clip.start);
         if (frame >= from && frame < from + inLength) {
-            const double t = qBound(0.0, (frame - from + 0.5) / inLength, 1.0);
             const QString &type = clip.transInType;
+            double t = qBound(0.0, (frame - from + 0.5) / inLength, 1.0);
+            if (!audio)
+                t = transitions::shapedProgress(clip.transInSettings, t);
             if (audio) {
                 s.opacity *= type == "constantPower" ? std::sin(t * M_PI / 2) : type == "exponential" ? t * t : t;
+            } else if (transitions::twoSided(type)) {
+                // Drawn from both pictures by transitions::pairLayers().
             } else if (dip(type)) {
                 s.dipColor = type == "dipWhite" ? Qt::white : Qt::black;
                 if (neighbor) {
@@ -79,43 +79,37 @@ EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, 
                 } else {
                     s.dip = qMax(s.dip, 1 - t);
                 }
-            } else if (maskFor(type)) {
-                s.mask = maskFor(type);
-                s.maskProgress = t;
-            } else if (type == "push" || type == "slide") {
-                s.shift = 1 - t;
             } else if (type == "crossZoom") {
                 // Zooms out from close-up while the cut happens mid-way.
                 s.zoom = 1 + 3 * (1 - t);
                 s.opacity *= qBound(0.0, (t - 0.4) / 0.2, 1.0);
-            } else if (type == "film") {
-                s.opacity *= t * t * (3 - 2 * t);
-            } else if (type == "pagePeel") {
-                s.mask = 9;
-                s.maskProgress = t;
             } else if (type == "morphCut" && neighbor) {
-                // Morph Cut, honestly: no face tracking or optical flow
-                // here. Both sides hold their frame at the cut (the last
-                // outgoing one, the first incoming one) and cross-fade with
-                // an ease while both push in slightly and back out, which
-                // hides the jump of a jump cut well enough on talking heads.
+                // Morph Cut: once its background render is ready, the
+                // build shows motion-compensated in-betweens of the frames
+                // either side of the cut (no face tracking). Until then
+                // both sides hold their frame at the cut (the last outgoing
+                // one, the first incoming one) and cross-fade with an ease
+                // while both push in slightly and back out.
                 s.hold = double(clip.start);
                 s.opacity *= t * t * (3 - 2 * t);
                 s.zoom = 1 + 0.04 * std::sin(t * M_PI);
+                // Once its render is in the cache, the build shows that
+                // instead (see morphCutJob()).
+                s.morph = t;
             } else {
                 s.opacity *= t;
-                if (type == "additive" && neighbor)
-                    s.blend = effects::LinearDodge;
             }
         }
     }
     // The outgoing side: the clip leaves.
     if (outLength > 0) {
         const bool neighbor = state.adjacentAfter(clip);
-        const double from = neighbor ? double(clip.end() - outLength / 2) : double(clip.end() - outLength);
+        const double from = neighbor ? double(clip.end() - transitionLead(clip, false)) : double(clip.end() - outLength);
         if (frame >= from && frame < from + outLength) {
-            const double t = qBound(0.0, (frame - from + 0.5) / outLength, 1.0);
             const QString &type = clip.transOutType;
+            double t = qBound(0.0, (frame - from + 0.5) / outLength, 1.0);
+            if (!audio)
+                t = transitions::shapedProgress(clip.transOutSettings, t);
             if (audio) {
                 s.opacity *= type == "constantPower" ? std::cos(t * M_PI / 2) : type == "exponential" ? (1 - t) * (1 - t) : 1 - t;
             } else if (dip(type)) {
@@ -128,14 +122,12 @@ EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, 
                 } else {
                     s.dip = qMax(s.dip, t);
                 }
+            } else if (transitions::twoSided(type)) {
+                // Drawn from both pictures by transitions::pairLayers().
             } else if (!neighbor) {
-                s.opacity *= 1 - t; // a free edge fades out whatever the type
-            } else if (type == "push") {
-                s.shift = -t;
+                s.opacity *= 1 - t; // a free edge fades out
             } else if (type == "crossZoom") {
                 s.zoom = 1 + 3 * t;
-            } else if (type == "additive") {
-                s.opacity *= 1 - t;
             } else if (type == "morphCut") {
                 s.hold = double(clip.end() - 1);
                 s.zoom = 1 + 0.04 * std::sin(t * M_PI);
@@ -144,6 +136,23 @@ EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, 
         }
     }
     return s;
+}
+
+bool morphCutJob(const TimelineState &state, const Clip &clip, MediaJob *job)
+{
+    const Clip *before = state.adjacentBefore(clip);
+    if (!before || clip.transInType != "morphCut" || clip.kind != "media" || before->kind != "media" || clip.sourceUs < 0
+        || before->sourceUs < 0 || clip.path.isEmpty() || before->path.isEmpty())
+        return false;
+    const double frameSeconds = double(state.fpsDen) / qMax(1, state.fpsNum);
+    auto seconds = [&](const Clip &c, double frame) {
+        const double source = qBound(0.0, c.sourceAt(frame), double(state.sourceFrames(c) - 1));
+        return source * frameSeconds * MediaInfo::interpretation(c.path);
+    };
+    *job = MediaJob::morphCut(before->path, seconds(*before, double(before->end() - 1)), clip.path,
+                              seconds(clip, double(clip.start)), int(qMax<qint64>(1, qMin(clip.transIn, clip.duration))),
+                              state.width, state.height);
+    return true;
 }
 
 double clipStrength(const TimelineState &state, const Clip &clip, double frame, bool audio)
@@ -711,6 +720,8 @@ QVector<MediaJob> Compositor::missingJobs(const SequenceSet &scene, qint64 from,
                 continue;
             QVector<MediaJob> wanted;
             mediaSource(state, clip, &wanted);
+            if (MediaJob morph; morphCutJob(state, clip, &morph) && !QFileInfo::exists(morph.output))
+                wanted.append(morph);
             for (const MediaJob &job : wanted) {
                 const bool seen = std::any_of(jobs.begin(), jobs.end(), [&](const MediaJob &j) { return j.output == job.output; });
                 if (!seen)
@@ -844,11 +855,30 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
         if (!t.video || (t.hidden && !(matteSource && track == onlyTrack)) || (onlyTrack >= 0 && track != onlyTrack)
             || matteTracks.contains(track))
             continue;
+        // Where each clip's layers start, for transitions::pairLayers().
+        QVector<QPair<int, int>> starts;
         for (const int index : state->clipsOnTrack(track)) {
             const Clip &clip = state->clips[index];
+            starts.append({index, int(out->layers.size())});
             if (!clip.enabled || !clipSpan(*state, clip).active(frame))
                 continue;
-            const EdgeState edge = edgeState(*state, clip, frame, false);
+            EdgeState edge = edgeState(*state, clip, frame, false);
+            // Morph Cut: the motion-compensated in-betweens, once rendered,
+            // replace both held pictures; until then they cross-fade.
+            QString morphPath, morphWaiting;
+            if (edge.morph >= 0) {
+                MediaJob job;
+                if (!forcedOffline(clip.path) && morphCutJob(*state, clip, &job)) {
+                    if (QFileInfo::exists(job.output)) {
+                        morphPath = job.output;
+                        edge.opacity = 1;
+                        edge.zoom = 1;
+                    } else if (m_options.backgroundJobs) {
+                        MediaJobs::instance()->request(job);
+                        morphWaiting = job.output;
+                    }
+                }
+            }
             double time = clip.sourceAt(edge.hold >= 0 ? edge.hold : double(frame));
             if (clip.sourceUs >= 0)
                 time = qBound(0.0, time, double(state->sourceFrames(clip) - 1));
@@ -971,6 +1001,16 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 }
                 VideoDecoder *decoder = forcedOffline(clip.path) ? nullptr : video(decoderKey(sequenceId, clip.id), path);
                 double us = pictureTime * 1e6 * state->fpsDen / state->fpsNum * MediaInfo::interpretation(clip.path);
+                if (!morphPath.isEmpty()) {
+                    // Its k-th of N + 1 pictures sits at k / N seconds and
+                    // fills the frame.
+                    const int steps = int(qMax<qint64>(1, qMin(clip.transIn, clip.duration)));
+                    decoder = video(decoderKey(sequenceId, clip.id) | (qint64(1) << 60), morphPath);
+                    us = (std::round(qBound(0.0, edge.morph, 1.0) * steps) + 0.25) * 1e6 / steps;
+                    native = QSize(state->width, state->height);
+                    flowFactor = 0;
+                    mediaPath = morphPath;
+                }
                 // An Optical Flow file runs at the sequence rate with the speed
                 // change baked in; aim half a frame late so the nearest of its
                 // frames is the one shown.
@@ -1126,12 +1166,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     layer.maskInvert = op->param("maskInvert", time) >= 0.5;
                 }
             }
-            layer.mask = edge.mask;
-            layer.maskProgress = edge.maskProgress;
-            layer.center.rx() += edge.shift * W;
             layer.size *= edge.zoom;
-            if (edge.blend >= 0)
-                layer.blend = edge.blend;
             if (const int matteTrack = matteTrackOf(clip, time); matteTrack >= 0) {
                 const Effect *key = clip.effect("trackMatte");
                 auto matte = std::make_shared<FrameLayers>();
@@ -1184,6 +1219,14 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     }
                 }
             }
+            if (!morphWaiting.isEmpty() && stabilizing.isEmpty()) {
+                Layer note;
+                note.kind = Layer::Image;
+                note.image = banner(QObject::tr("Analyzing in background"), (QSizeF(W, H) * scale).toSize());
+                note.size = QSizeF(W, H);
+                note.center = QPointF(W / 2, H / 2);
+                out->layers.append(note);
+            }
             if (!stabilizing.isEmpty() && m_options.backgroundJobs) {
                 // Premiere's banner over a clip Warp Stabilizer is still working on.
                 const int step = MediaJobs::instance()->state(stabilizing);
@@ -1206,6 +1249,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 out->layers.append(dip);
             }
         }
+        transitions::pairLayers(*state, double(frame), starts, out);
     }
 }
 
@@ -1583,6 +1627,7 @@ QImage sourceImage(const Layer &layer, QSize pixels)
     case Layer::Nested:
         return layer.nested ? Compositor::flatten(*layer.nested, pixels).convertToFormat(QImage::Format_RGBA8888_Premultiplied) : QImage();
     case Layer::Solid:
+    case Layer::Transition:
         break;
     }
     return {};
@@ -1774,37 +1819,6 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
         {effects::SoftLight, QPainter::CompositionMode_SoftLight}, {effects::HardLight, QPainter::CompositionMode_HardLight},
         {effects::Difference, QPainter::CompositionMode_Difference}, {effects::Exclusion, QPainter::CompositionMode_Exclusion}};
 
-    // Page Peel in output pixels: the fold line square to the diagonal from
-    // the top-left corner, `reach` along it. What it uncovers and the
-    // folded flap, as the shader's peel().
-    auto peelShapes = [&](double t, QPainterPath *uncovered, QPainterPath *flap, QLinearGradient *shade) {
-        const double w = size.width(), h = size.height(), length = std::hypot(w, h);
-        const QPointF n(w / length, h / length);
-        const double reach = t * length;
-        const QPointF foot = n * reach;
-        // The frame's part on the near side of the line, a convex polygon.
-        const QPolygonF corners{QPointF(0, 0), QPointF(w, 0), QPointF(w, h), QPointF(0, h)};
-        QPolygonF near;
-        for (int i = 0; i < 4; ++i) {
-            const QPointF a = corners[i], b = corners[(i + 1) % 4];
-            const double da = a.x() * n.x() + a.y() * n.y() - reach, db = b.x() * n.x() + b.y() * n.y() - reach;
-            if (da < 0)
-                near << a;
-            if ((da < 0) != (db < 0))
-                near << a + (b - a) * (da / (da - db));
-        }
-        uncovered->addPolygon(near);
-        QPolygonF mirrored;
-        for (const QPointF &p : near) {
-            const double d = p.x() * n.x() + p.y() * n.y() - reach;
-            mirrored << p - 2 * d * n;
-        }
-        flap->addPolygon(mirrored);
-        *shade = QLinearGradient(foot, foot + n * std::max(reach, 0.001));
-        shade->setColorAt(0, QColor::fromRgbF(0.93f, 0.93f, 0.93f));
-        shade->setColorAt(1, QColor::fromRgbF(0.68f, 0.68f, 0.68f));
-    };
-
     // Draws one layer with `p`, which is set to the layer's opacity; the
     // caller has picked the blend mode.
     auto drawLayer = [&](QPainter &p, const Layer &layer) {
@@ -1818,36 +1832,6 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
             p.translate(-layer.anchor);
             p.fillRect(QRectF(-layer.size.width() / 2, -layer.size.height() / 2, layer.size.width(), layer.size.height()), layer.solid);
             return;
-        }
-        QPainterPath flap;
-        QLinearGradient flapShade;
-        if (layer.mask == 9) {
-            QPainterPath uncovered;
-            peelShapes(layer.maskProgress, &uncovered, &flap, &flapShade);
-            p.setClipPath(uncovered);
-        } else if (layer.mask > 0) {
-            const double t = layer.maskProgress, w = size.width(), h = size.height();
-            QPainterPath reveal;
-            if (layer.mask == 1)
-                reveal.addRect(0, 0, w * t, h);
-            else if (layer.mask == 2)
-                reveal.addRect(w / 2 * (1 - t), 0, w * t, h);
-            else if (layer.mask == 3) {
-                const double r = t * std::hypot(w, h) / 2;
-                reveal.addEllipse(QPointF(w / 2, h / 2), r, r);
-            } else if (layer.mask == 4)
-                reveal.addRect(w / 2 * (1 - t), h / 2 * (1 - t), w * t, h * t);
-            else if (layer.mask == 5) {
-                reveal.moveTo(w / 2, h / 2);
-                reveal.arcTo(QRectF(-w, -h, 3 * w, 3 * h), 90, -360 * t);
-                reveal.closeSubpath();
-            } else if (layer.mask == 6)
-                reveal.addRect(0, h * (1 - t), w, h * t);
-            else if (layer.mask == 7)
-                reveal.addRect(0, 0, w, h * t);
-            else
-                reveal.addRect(w * (1 - t), 0, w * t, h);
-            p.setClipPath(reveal);
         }
         const QSize pixels = QSizeF(layer.size.width() * sx, layer.size.height() * sy).toSize().expandedTo(QSize(1, 1));
         QImage source = sourceImage(layer, pixels);
@@ -1967,21 +1951,21 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
         }
         p.drawImage(drawRect, source);
         p.restore();
-        if (layer.mask == 9) {
-            // The back of the folded flap, over this layer's own area.
-            p.setClipping(false);
-            QPainterPath area;
-            QTransform t;
-            t.scale(sx, sy);
-            t.translate(layer.center.x() + layer.anchor.x(), layer.center.y() + layer.anchor.y());
-            t.rotate(layer.rotation);
-            t.translate(-layer.anchor.x(), -layer.anchor.y());
-            area.addPolygon(t.map(QPolygonF(rect)));
-            p.fillPath(flap.intersected(area), flapShade);
-        }
     };
 
     for (const Layer &layer : frame.layers) {
+        if (layer.kind == Layer::Transition) {
+            // Both sides drawn alone, then mixed pixel by pixel.
+            const QImage from = layer.from ? flatten(*layer.from, size) : QImage();
+            const QImage to = layer.to ? flatten(*layer.to, size) : QImage();
+            if (!from.isNull() && !to.isNull()) {
+                painter.save();
+                painter.setOpacity(layer.opacity);
+                painter.drawImage(0, 0, transitions::render(from, to, layer.transition, QSizeF(frame.width, frame.height)));
+                painter.restore();
+            }
+            continue;
+        }
         if (!layer.matte) {
             painter.save();
             painter.setCompositionMode(modes.value(layer.blend, QPainter::CompositionMode_SourceOver));

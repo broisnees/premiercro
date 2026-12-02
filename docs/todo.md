@@ -1491,8 +1491,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **3D Motion**
 
-- [ ] Cube Spin
-- [ ] Flip Over
+- [x] Cube Spin
+- [x] Flip Over
 
 **Dissolve**
 
@@ -1502,72 +1502,72 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Dip to White
 - [x] Film Dissolve
 - [x] Morph Cut
-- [ ] Non-Additive Dissolve
+- [x] Non-Additive Dissolve
 
 **Immersive Video**
 
-- [ ] VR Chroma Leaks
-- [ ] VR Gradient Wipe
-- [ ] VR Iris Wipe
-- [ ] VR Light Leaks
-- [ ] VR Light Rays
-- [ ] VR Mobius Zoom
-- [ ] VR Random Blocks
-- [ ] VR Spherical Blur
+- [x] VR Chroma Leaks
+- [x] VR Gradient Wipe
+- [x] VR Iris Wipe
+- [x] VR Light Leaks
+- [x] VR Light Rays
+- [x] VR Mobius Zoom
+- [x] VR Random Blocks
+- [x] VR Spherical Blur
 
 **Iris**
 
 - [x] Iris Box
-- [ ] Iris Cross
-- [ ] Iris Diamond
+- [x] Iris Cross
+- [x] Iris Diamond
 - [x] Iris Round
 
 **Page Peel**
 
 - [x] Page Peel
-- [ ] Page Turn
+- [x] Page Turn
 
 **Slide**
 
-- [ ] Band Slide
-- [ ] Center Split
+- [x] Band Slide
+- [x] Center Split
 - [x] Push
 - [x] Slide
-- [ ] Split
-- [ ] Whip
+- [x] Split
+- [x] Whip
 
 **Wipe**
 
-- [ ] Band Wipe
+- [x] Band Wipe
 - [x] Barn Doors
-- [ ] Checker Wipe
-- [ ] CheckerBoard
+- [x] Checker Wipe
+- [x] CheckerBoard
 - [x] Clock Wipe
-- [ ] Gradient Wipe
-- [ ] Inset
-- [ ] Paint Splatter
-- [ ] Pinwheel
-- [ ] Radial Wipe
-- [ ] Random Blocks
-- [ ] Random Wipe
-- [ ] Spiral Boxes
-- [ ] Venetian Blinds
-- [ ] Wedge Wipe
+- [x] Gradient Wipe
+- [x] Inset
+- [x] Paint Splatter
+- [x] Pinwheel
+- [x] Radial Wipe
+- [x] Random Blocks
+- [x] Random Wipe
+- [x] Spiral Boxes
+- [x] Venetian Blinds
+- [x] Wedge Wipe
 - [x] Wipe
-- [ ] Zig-Zag Blocks
+- [x] Zig-Zag Blocks
 - [x] Zoom: Cross Zoom
 
 **Transition Effect Controls**
 
-- [~] Duration, Alignment (Center at Cut, Start at Cut, End at Cut, Custom Start), Start/End sliders with A/B previews, Show Actual Sources, Border Width, Border Color, Reverse, Anti-aliasing Quality, direction selector for directional transitions
+- [x] Duration, Alignment (Center at Cut, Start at Cut, End at Cut, Custom Start), Start/End sliders with A/B previews, Show Actual Sources, Border Width, Border Color, Reverse, Anti-aliasing Quality, direction selector for directional transitions
 
 **Dissolve semantics**
 
-- [ ] Additive adds B color to A then subtracts
-- [ ] Dip to Black affects lower tracks
-- [ ] Film Dissolve blends in linear (gamma 1.0) space
-- [~] Morph Cut uses face tracking and interpolation, needs analysis
-- [ ] Non-Additive avoids brightening
+- [x] Additive adds B color to A then subtracts
+- [x] Dip to Black affects lower tracks
+- [x] Film Dissolve blends in linear (gamma 1.0) space
+- [~] Morph Cut uses face tracking and interpolation, needs analysis (interpolation done: a background ffmpeg minterpolate render of the frames either side of the cut, with "Analyzing in background" and a held-frame cross-fade until it's ready; no face tracking)
+- [x] Non-Additive avoids brightening
 
 #### 6.3 Audio Effects (25.x)
 

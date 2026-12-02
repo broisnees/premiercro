@@ -149,56 +149,236 @@ Item {
         return rows
     }
 
-    // A picked transition: its type and duration, as Premiere shows it.
+    // A picked transition: its type, duration and custom settings, as
+    // Premiere shows them.
     Rectangle {
+        id: transitionPanel
         visible: controls.transitionPick !== null
         anchors.fill: parent
         color: Style.panel
         z: 10
-        Connections { target: timeline; function onChanged() { if (controls.transitionPick) controls.transitionClip = timeline.clip(controls.transitionPick.clipId) } }
+        Connections {
+            target: timeline
+            function onChanged() {
+                if (controls.transitionPick) {
+                    controls.transitionClip = timeline.clip(controls.transitionPick.clipId)
+                    transitionPanel.revision++
+                }
+            }
+        }
+        // Bumped on every edit, so the A and B previews redraw.
+        property int revision: 0
+        property bool actualSources: false
+        function preview(at) {
+            return controls.transitionPick && revision >= 0 && controls.transitionClip.isVideo
+                   ? timeline.transitionPreview(controls.transitionPick.clipId, head, at, actualSources) : ""
+        }
+        Connections {
+            target: Ui
+            function onTransitionGradientPicked(path) {
+                if (controls.transitionPick)
+                    timeline.setClipTransitionSetting(controls.transitionPick.clipId, transitionPanel.head, "gradient", path)
+            }
+        }
         readonly property bool head: controls.transitionPick ? controls.transitionPick.head : true
         readonly property string type: head ? (controls.transitionClip.transInType || "") : (controls.transitionClip.transOutType || "")
         readonly property real frames: head ? (controls.transitionClip.transIn || 0) : (controls.transitionClip.transOut || 0)
-        Column {
+        readonly property var settings: type !== "" ? timeline.transitionSettings(type) : []
+        readonly property var values: (head ? controls.transitionClip.transInSettings : controls.transitionClip.transOutSettings) || ({})
+        function valueOf(entry) { return values[entry.key] !== undefined ? values[entry.key] : entry.defaultValue }
+        function set(key, value) { timeline.setClipTransitionSetting(controls.transitionPick.clipId, head, key, value) }
+        Flickable {
             anchors.fill: parent
             anchors.margins: 12
-            spacing: 10
-            Text { text: Ui.transitionName(parent.parent.type); color: "white"; font.pixelSize: Style.title; font.weight: Font.DemiBold }
-            Text {
-                text: qsTr("On %1, at its %2").arg(controls.transitionClip.name || "").arg(parent.parent.head ? qsTr("start") : qsTr("end"))
-                color: Style.textDim
-                font.pixelSize: Style.small
-            }
-            Row {
-                spacing: 10
-                Text { width: 90; text: qsTr("Duration"); color: Style.text; font.pixelSize: Style.body; anchors.verticalCenter: parent.verticalCenter }
-                HotNumber {
-                    anchors.verticalCenter: parent.verticalCenter
-                    value: parent.parent.parent.frames
-                    from: 1; to: 100000; step: 0.25; decimals: 0; suffix: qsTr(" frames")
-                    onEdited: (v) => timeline.setClipTransition(controls.transitionPick.clipId, parent.parent.parent.head, Math.round(v), parent.parent.parent.type)
-                }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: timeline.timecode(parent.parent.parent.frames); color: Style.textDim; font.pixelSize: Style.small }
-            }
-            Row {
-                spacing: 10
-                Text { width: 90; text: qsTr("Transition"); color: Style.text; font.pixelSize: Style.body; anchors.verticalCenter: parent.verticalCenter }
-                PComboBox {
-                    width: 180
-                    readonly property var types: controls.transitionClip.isVideo === false ? Ui.audioTransitions : Ui.videoTransitions
-                    model: types.map(t => Ui.transitionName(t))
-                    currentIndex: Math.max(0, types.indexOf(parent.parent.parent.type))
-                    onActivated: (index) => timeline.setClipTransition(controls.transitionPick.clipId, parent.parent.parent.head, parent.parent.parent.frames, types[index])
-                }
-            }
-            Text {
+            contentHeight: transitionColumn.height
+            clip: true
+            Column {
+                id: transitionColumn
                 width: parent.width
-                text: qsTr("Alignment: centered on the cut when the clips touch; otherwise a fade from or to black (or silence) inside the clip.")
-                color: Style.textFaint
-                font.pixelSize: Style.small
-                wrapMode: Text.Wrap
+                spacing: 10
+                Text { text: Ui.transitionName(transitionPanel.type); color: "white"; font.pixelSize: Style.title; font.weight: Font.DemiBold }
+                Text {
+                    text: qsTr("On %1, at its %2").arg(controls.transitionClip.name || "").arg(transitionPanel.head ? qsTr("start") : qsTr("end"))
+                    color: Style.textDim
+                    font.pixelSize: Style.small
+                }
+                Row {
+                    spacing: 10
+                    Text { width: 130; text: qsTr("Duration"); color: Style.text; font.pixelSize: Style.body; anchors.verticalCenter: parent.verticalCenter }
+                    HotNumber {
+                        anchors.verticalCenter: parent.verticalCenter
+                        value: transitionPanel.frames
+                        from: 1; to: 100000; step: 0.25; decimals: 0; suffix: qsTr(" frames")
+                        onEdited: (v) => timeline.setClipTransition(controls.transitionPick.clipId, transitionPanel.head, Math.round(v), transitionPanel.type)
+                    }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: timeline.timecode(transitionPanel.frames); color: Style.textDim; font.pixelSize: Style.small }
+                }
+                Row {
+                    spacing: 10
+                    Text { width: 130; text: qsTr("Transition"); color: Style.text; font.pixelSize: Style.body; anchors.verticalCenter: parent.verticalCenter }
+                    PComboBox {
+                        width: 180
+                        readonly property var types: controls.transitionClip.isVideo === false ? Ui.audioTransitions : Ui.videoTransitions
+                        model: types.map(t => Ui.transitionName(t))
+                        currentIndex: Math.max(0, types.indexOf(transitionPanel.type))
+                        onActivated: (index) => timeline.setClipTransition(controls.transitionPick.clipId, transitionPanel.head, transitionPanel.frames, types[index])
+                    }
+                }
+                // Alignment, for a transition between two clips.
+                Row {
+                    id: alignmentRow
+                    visible: controls.transitionClip.isVideo !== undefined && (transitionPanel.head ? controls.transitionClip.hasPrev : controls.transitionClip.hasNext) === true
+                    spacing: 10
+                    Text { width: 130; text: qsTr("Alignment"); color: Style.text; font.pixelSize: Style.body; anchors.verticalCenter: parent.verticalCenter }
+                    PComboBox {
+                        width: 180
+                        model: [qsTr("Center at Cut"), qsTr("Start at Cut"), qsTr("End at Cut"), qsTr("Custom Start")]
+                        currentIndex: Number(transitionPanel.values.alignment || 0)
+                        onActivated: (index) => {
+                            if (index === 3)
+                                transitionPanel.set("lead", timeline.transitionLead(controls.transitionPick.clipId, transitionPanel.head))
+                            transitionPanel.set("alignment", index)
+                        }
+                    }
+                }
+                Row {
+                    visible: alignmentRow.visible && Number(transitionPanel.values.alignment || 0) === 3
+                    spacing: 10
+                    Text { width: 130; text: qsTr("Start Before Cut"); color: Style.text; font.pixelSize: Style.body; anchors.verticalCenter: parent.verticalCenter }
+                    HotNumber {
+                        anchors.verticalCenter: parent.verticalCenter
+                        value: Number(transitionPanel.values.lead || 0)
+                        from: 0; to: transitionPanel.frames; step: 0.25; decimals: 0; suffix: qsTr(" frames")
+                        onEdited: (v) => transitionPanel.set("lead", Math.round(v))
+                    }
+                }
+                // The A and B previews at the Start and End sliders, which
+                // set how far along the transition begins and ends.
+                Row {
+                    visible: controls.transitionClip.isVideo === true
+                    spacing: 16
+                    Repeater {
+                        model: [{ key: "start", label: qsTr("Start"), fallback: 0 }, { key: "end", label: qsTr("End"), fallback: 100 }]
+                        delegate: Column {
+                            id: previewColumn
+                            required property var modelData
+                            required property int index
+                            readonly property real percent: transitionPanel.values[modelData.key] !== undefined
+                                                            ? Number(transitionPanel.values[modelData.key]) : modelData.fallback
+                            spacing: 4
+                            Rectangle {
+                                width: 160
+                                height: 90
+                                color: "black"
+                                border.color: Style.border
+                                Image {
+                                    objectName: "transitionPreview" + previewColumn.index
+                                    anchors.fill: parent
+                                    anchors.margins: 1
+                                    fillMode: Image.PreserveAspectFit
+                                    cache: false
+                                    source: transitionPanel.visible ? transitionPanel.preview(previewColumn.index) : ""
+                                }
+                            }
+                            Row {
+                                spacing: 6
+                                Text { text: previewColumn.modelData.label; color: Style.text; font.pixelSize: Style.small }
+                                Text { text: Math.round(previewSlider.value) + "%"; color: Style.accent; font.pixelSize: Style.small }
+                            }
+                            PSlider {
+                                id: previewSlider
+                                width: 160
+                                from: 0
+                                to: 100
+                                value: previewColumn.percent
+                                onPressedChanged: if (!pressed && Math.round(value) !== previewColumn.percent) transitionPanel.set(previewColumn.modelData.key, Math.round(value))
+                            }
+                        }
+                    }
+                }
+                PCheckBox {
+                    visible: controls.transitionClip.isVideo === true
+                    text: qsTr("Show Actual Sources")
+                    checked: transitionPanel.actualSources
+                    onToggled: transitionPanel.actualSources = checked
+                }
+                // The transition's own settings: direction, border, reverse,
+                // anti-aliasing, center and whatever else it has.
+                Repeater {
+                    model: transitionPanel.settings
+                    delegate: Row {
+                        id: settingRow
+                        required property var modelData
+                        readonly property var current: transitionPanel.valueOf(modelData)
+                        spacing: 10
+                        height: 22
+                        Text { width: 130; text: settingRow.modelData.label; color: Style.text; font.pixelSize: Style.body; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter }
+                        HotNumber {
+                            visible: settingRow.modelData.kind === "number"
+                            anchors.verticalCenter: parent.verticalCenter
+                            value: visible ? Number(settingRow.current) : 0
+                            from: settingRow.modelData.min !== undefined ? settingRow.modelData.min : 0
+                            to: settingRow.modelData.max !== undefined ? settingRow.modelData.max : 100
+                            step: settingRow.modelData.step || 1
+                            decimals: settingRow.modelData.decimals || 0
+                            suffix: settingRow.modelData.suffix || ""
+                            onEdited: (v) => transitionPanel.set(settingRow.modelData.key, v)
+                        }
+                        PComboBox {
+                            visible: settingRow.modelData.kind === "choice"
+                            width: 180
+                            model: visible ? settingRow.modelData.choices : []
+                            currentIndex: visible ? Number(settingRow.current) : 0
+                            onActivated: (index) => transitionPanel.set(settingRow.modelData.key, index)
+                        }
+                        PCheckBox {
+                            visible: settingRow.modelData.kind === "bool"
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: ""
+                            checked: settingRow.current === true || settingRow.current === "true"
+                            onToggled: transitionPanel.set(settingRow.modelData.key, checked)
+                        }
+                        ColorSwatch {
+                            visible: settingRow.modelData.kind === "color"
+                            anchors.verticalCenter: parent.verticalCenter
+                            value: visible ? String(settingRow.current) : "#000000"
+                            onEdited: (v) => transitionPanel.set(settingRow.modelData.key, v)
+                        }
+                        Row {
+                            visible: settingRow.modelData.kind === "file"
+                            spacing: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            Text {
+                                width: 110
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: settingRow.current ? String(settingRow.current).split("/").pop() : qsTr("(built-in ramp)")
+                                color: Style.textDim
+                                font.pixelSize: Style.small
+                                elide: Text.ElideMiddle
+                            }
+                            PButton { text: qsTr("Select Image…"); onClicked: win.openFiles("transitionGradient", qsTr("Select Gradient Image"), false, qsTr("Images"), ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.tif", "*.tiff"]) }
+                            PButton { visible: !!settingRow.current; text: qsTr("Clear"); onClicked: transitionPanel.set(settingRow.modelData.key, undefined) }
+                        }
+                    }
+                }
+                Text {
+                    visible: !alignmentRow.visible
+                    width: parent.width
+                    text: qsTr("At a free end the transition runs inside the clip, from or to whatever is below (or silence).")
+                    color: Style.textFaint
+                    font.pixelSize: Style.small
+                    wrapMode: Text.Wrap
+                }
+                Row {
+                    spacing: 8
+                    PButton {
+                        visible: transitionPanel.settings.length > 0
+                        text: qsTr("Reset Settings")
+                        onClicked: { for (const entry of transitionPanel.settings) if (transitionPanel.values[entry.key] !== undefined) transitionPanel.set(entry.key, undefined) }
+                    }
+                    PButton { text: qsTr("Clear Transition"); onClicked: { timeline.setClipTransition(controls.transitionPick.clipId, transitionPanel.head, 0, ""); Ui.selectedTransition = null } }
+                }
             }
-            PButton { text: qsTr("Clear Transition"); onClicked: { timeline.setClipTransition(controls.transitionPick.clipId, parent.parent.head, 0, ""); Ui.selectedTransition = null } }
         }
     }
 

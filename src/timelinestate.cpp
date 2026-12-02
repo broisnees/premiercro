@@ -1003,12 +1003,52 @@ bool TimelineState::setTransition(int id, bool head, qint64 frames, const QStrin
         kind = head ? clip->transInType : clip->transOutType;
     if (!effects::transitionTypes(clip->video).contains(kind))
         kind = clip->video ? "dissolve" : "crossfade";
+    // A different transition starts from its own defaults.
+    QVariantMap &settings = head ? clip->transInSettings : clip->transOutSettings;
+    if (kind != (head ? clip->transInType : clip->transOutType)) {
+        // Alignment belongs to the cut, not the transition.
+        const QVariantMap kept{{"alignment", settings.value("alignment")}, {"lead", settings.value("lead")}};
+        settings.clear();
+        for (auto it = kept.begin(); it != kept.end(); ++it)
+            if (it.value().isValid())
+                settings.insert(it.key(), it.value());
+    }
     (head ? clip->transIn : clip->transOut) = frames;
     (head ? clip->transInType : clip->transOutType) = kind;
     if (Clip *other = neighborId ? find(neighborId) : nullptr) {
         (head ? other->transOut : other->transIn) = qMin(frames, other->duration);
         (head ? other->transOutType : other->transInType) = kind;
+        (head ? other->transOutSettings : other->transInSettings) = head ? find(id)->transInSettings : find(id)->transOutSettings;
     }
+    return true;
+}
+
+qint64 transitionLead(const Clip &clip, bool head)
+{
+    const qint64 length = qMin(head ? clip.transIn : clip.transOut, clip.duration);
+    const QVariantMap &settings = head ? clip.transInSettings : clip.transOutSettings;
+    switch (settings.value("alignment").toInt()) {
+    case 1: return 0;
+    case 2: return length;
+    case 3: return qBound<qint64>(0, settings.value("lead").toLongLong(), length);
+    default: return length / 2;
+    }
+}
+
+bool TimelineState::setTransitionSetting(int id, bool head, const QString &key, const QVariant &value)
+{
+    Clip *clip = find(id);
+    if (!clip || !editable(clip->track) || key.isEmpty())
+        return false;
+    QVariantMap &settings = head ? clip->transInSettings : clip->transOutSettings;
+    if (value.isValid())
+        settings.insert(key, value);
+    else
+        settings.remove(key);
+    // The clip across the cut shares the transition.
+    const Clip *neighbor = head ? adjacentBefore(*clip) : adjacentAfter(*clip);
+    if (Clip *other = neighbor ? find(neighbor->id) : nullptr)
+        (head ? other->transOutSettings : other->transInSettings) = settings;
     return true;
 }
 
@@ -1640,7 +1680,9 @@ QJsonObject TimelineState::toJson() const
             {"holdAt", clip.holdAt}, {"holdFilters", clip.holdFilters}, {"fit", clip.fit}, {"link", clip.link}, {"group", clip.group},
             {"label", clip.label}, {"enabled", clip.enabled}, {"effects", effectArray},
             {"transIn", double(clip.transIn)}, {"transOut", double(clip.transOut)},
-            {"transInType", clip.transInType}, {"transOutType", clip.transOutType}});
+            {"transInType", clip.transInType}, {"transOutType", clip.transOutType},
+            {"transInSettings", QJsonObject::fromVariantMap(clip.transInSettings)},
+            {"transOutSettings", QJsonObject::fromVariantMap(clip.transOutSettings)}});
     }
     QJsonArray markerArray;
     for (const Marker &marker : markers)
@@ -1794,6 +1836,8 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         clip.transOut = qint64(object.value("transOut").toDouble());
         clip.transInType = object.value("transInType").toString("dissolve");
         clip.transOutType = object.value("transOutType").toString("dissolve");
+        clip.transInSettings = object.value("transInSettings").toObject().toVariantMap();
+        clip.transOutSettings = object.value("transOutSettings").toObject().toVariantMap();
         if (object.contains("effects")) {
             for (const QJsonValue effect : object.value("effects").toArray())
                 clip.effects.append(effectFromJson(effect.toObject()));
