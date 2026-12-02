@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1188 working, 100 partial, 45 not built, 90 not planned, out of 1423.
+**Count.** 1195 working, 98 partial, 40 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -1903,10 +1903,10 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Alt-drag snap edges
 - [x] Align to Grid
 - [x] Clip Size (Small/Medium default/Large/...)
-- [ ] stacks
+- [x] stacks
 - [x] hover scrub
-- [ ] save/restore/delete layouts
-- [ ] metadata display customization
+- [x] save/restore/delete layouts
+- [x] metadata display customization
 
 **Bottom bar**
 
@@ -1931,7 +1931,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [x] Sequence
 - [-] Shared Project
-- [ ] Offline File
+- [x] Offline File
 
 **Adjustment Layer... (Video Settings dialog**
 
@@ -1940,7 +1940,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [~] Timebase
 - [~] Pixel Aspect Ratio)
 - [~] Bars and Tone... (dialog: Width, Height, Timebase, PAR, Audio sample rate; default tone 1 kHz at -12 dB referenced to 0 dBFS)
-- [ ] HD Bars and Tone
+- [x] HD Bars and Tone
 - [x] Black Video
 
 **Captions... (format**
@@ -1957,7 +1957,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 8.4 Bins and organization
 
-- [~] New Bin (Ctrl+B), Bin from selection, Search Bin (saved query), Project Shortcut, open bin in place/new tab/new window (per General prefs), label colors, Find, Remove Unused, Consolidate Duplicates, Automate to Sequence dialog (Ordering: Sort Order / Selection Order; Placement: Sequentially / At Unnumbered Markers; Method: Insert Edit / Overwrite Edit; Clip Overlap N frames; Still Clip Duration: Use In/Out range or N frames per still; Apply Default Audio/Video Transition; Ignore Audio; Ignore Video)
+- [x] New Bin (Ctrl+B), Bin from selection, Search Bin (saved query), Project Shortcut, open bin in place/new tab/new window (per General prefs), label colors, Find, Remove Unused, Consolidate Duplicates, Automate to Sequence dialog (Ordering: Sort Order / Selection Order; Placement: Sequentially / At Unnumbered Markers; Method: Insert Edit / Overwrite Edit; Clip Overlap N frames; Still Clip Duration: Use In/Out range or N frames per still; Apply Default Audio/Video Transition; Ignore Audio; Ignore Video)
 
 #### 8.5 Project panel context and panel menu
 
@@ -2072,7 +2072,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [~] Header: sequence name, clip name (Master/clip toggle for master clip effects)
 - [x] Show/Hide Timeline View button; mini timeline zoomed to clip In/Out when Pin to Clip is on
-- [~] Current time display, Filter Properties (show only keyframed/edited properties), Play only the audio for this clip, Toggle looping audio playback
+- [x] Current time display, Filter Properties (show only keyframed/edited properties), Play only the audio for this clip, Toggle looping audio playback
 - [~] Each effect: twirl, fx bypass toggle, Reset Effect, masks (Create ellipse mask, Create 4-point polygon mask, Free draw bezier)
 
 **Each property**

@@ -756,6 +756,61 @@ Item {
     function resetToGrid() {
         mediaPool.resetFreeformToGrid(rows.map(r => r.item.path), canvas.columns, canvas.cellW, canvas.cellH)
     }
+    // Freeform layouts: Save as New Layout keeps where every tile sits and
+    // the clip size; Restore puts them back; Delete forgets one.
+    property int layoutRevision: 0
+    readonly property var freeformLayouts: { mediaPool.revision; layoutRevision; return mediaPool.viewState("freeformLayouts") || ({}) }
+    readonly property var freeformLayoutNames: Object.keys(freeformLayouts).sort()
+    function saveFreeformLayout(name) {
+        if (!name)
+            return
+        canvas.pinAll()
+        const all = Object.assign({}, freeformLayouts)
+        all[name] = { positions: mediaPool.freeformPositions(), tile: mediaPool.freeformTileSize }
+        mediaPool.setViewState("freeformLayouts", all)
+        ++layoutRevision
+    }
+    function restoreFreeformLayout(name) {
+        const layout = freeformLayouts[name]
+        if (!layout)
+            return
+        mediaPool.clearFreeformPositions(Object.keys(mediaPool.freeformPositions()))
+        mediaPool.setFreeformPositions(layout.positions || {})
+        if (layout.tile > 0)
+            mediaPool.freeformTileSize = layout.tile
+    }
+    function deleteFreeformLayout(name) {
+        const all = Object.assign({}, freeformLayouts)
+        delete all[name]
+        mediaPool.setViewState("freeformLayouts", all)
+        ++layoutRevision
+    }
+    // Stack: the selected tiles pile up on the first one, each a little
+    // down and to the right; Unstack spreads a pile back onto free cells.
+    function stackSelected() {
+        const keys = selected.filter(k => canvas.placed[k])
+        if (keys.length < 2)
+            return
+        canvas.pinAll()
+        const base = canvas.placed[keys[0]]
+        const next = {}
+        keys.forEach((k, i) => next[k] = { x: base.x + i * 0.06, y: base.y + i * 0.06 })
+        mediaPool.setFreeformPositions(next)
+    }
+    function unstackSelected() {
+        const keys = selected.filter(k => canvas.placed[k])
+        if (keys.length === 0)
+            return
+        canvas.pinAll()
+        mediaPool.clearFreeformPositions(keys)
+        canvas.pinAll()
+    }
+    // Freeform clip metadata: one column's value under each tile's name.
+    readonly property string freeformInfo: { mediaPool.revision; layoutRevision; return mediaPool.viewState("freeformInfo") || "" }
+    function setFreeformInfo(id) {
+        mediaPool.setViewState("freeformInfo", id)
+        ++layoutRevision
+    }
     function finishRename(item, text) {
         renamingKey = ""
         if (text.trim() === "" || text === item.name || !editable())
@@ -1408,7 +1463,7 @@ Item {
             readonly property bool chosen: bin.selected.includes(item.path)
             readonly property string proxyState: { proxies.revision; return item.isSequence || item.isBin || item.isSubclip ? "none" : proxies.status(item.path) }
             width: tileSize
-            height: tileSize * 9 / 16 + 28
+            height: tileSize * 9 / 16 + 28 + (freeform && bin.freeformInfo !== "" ? 14 : 0)
 
             Rectangle {
                 id: thumb
@@ -1548,6 +1603,15 @@ Item {
                 color: cell.item.offline ? Style.danger : Style.text
                 font.pixelSize: Math.round(Style.small * bin.fontScale)
                 elide: Text.ElideMiddle
+            }
+            Text {
+                visible: cell.freeform && bin.freeformInfo !== ""
+                objectName: "freeformInfo"
+                anchors { top: thumb.bottom; topMargin: 20; left: parent.left; leftMargin: 14; right: parent.right }
+                text: visible ? bin.cellValue(cell.item, bin.freeformInfo) : ""
+                color: Style.textDim
+                font.pixelSize: Math.round((Style.small - 1) * bin.fontScale)
+                elide: Text.ElideRight
             }
             ItemMouse { anchors.fill: parent; item: cell.item; freeform: cell.freeform; tile: true }
             DropArea {
@@ -1753,7 +1817,7 @@ Item {
         // Positions are kept in tile widths; a cell is one tile plus its gap.
         readonly property real tile: mediaPool.freeformTileSize
         readonly property real cellW: 1 + 12 / tile
-        readonly property real cellH: (tile * 9 / 16 + 28 + 12) / tile
+        readonly property real cellH: (tile * 9 / 16 + 28 + (bin.freeformInfo !== "" ? 14 : 0) + 12) / tile
         readonly property int columns: Math.max(1, Math.floor((width + 12) / (cellW * tile)))
         property point dragOffset: Qt.point(0, 0)
         property bool moving: false
@@ -1974,6 +2038,8 @@ Item {
         PMenuItem { text: qsTr("Reveal in File Manager"); onTriggered: Qt.openUrlExternally("file://" + bin.menuItem.path.substring(0, bin.menuItem.path.lastIndexOf("/"))) }
         LabelMenu {}
         PMenuItem { text: qsTr("New Bin from Selection"); onTriggered: { const keys = bin.selected; const id = mediaPool.newBin("", bin.currentBin); mediaPool.moveToBin(keys, id); bin.setSelection(["bin:" + id]); bin.renamingKey = "bin:" + id } }
+        PMenuItem { visible: bin.freeformMode; height: visible ? implicitHeight : 0; enabled: bin.selected.length > 1; text: qsTr("Stack"); onTriggered: bin.stackSelected() }
+        PMenuItem { visible: bin.freeformMode; height: visible ? implicitHeight : 0; text: qsTr("Unstack"); onTriggered: bin.unstackSelected() }
         PMenuItem { command: "project.automate" }
         PMenuSeparator {}
         PMenuItem { command: "project.setPosterFrame" }
@@ -2077,6 +2143,27 @@ Item {
         PMenuSeparator { visible: bin.freeformMode; height: visible ? implicitHeight : 0 }
         PMenuItem { visible: bin.freeformMode; height: visible ? implicitHeight : 0; command: "project.alignToGrid" }
         PMenuItem { visible: bin.freeformMode; height: visible ? implicitHeight : 0; command: "project.resetToGrid" }
+        PMenuItem { visible: bin.freeformMode; height: visible ? implicitHeight : 0; text: qsTr("Save as New Layout…")
+                    onTriggered: prompt.ask(qsTr("Save as New Layout"), qsTr("Layout %1").arg(bin.freeformLayoutNames.length + 1), (name) => bin.saveFreeformLayout(name)) }
+        PMenu {
+            title: qsTr("Restore Layout")
+            enabled: bin.freeformMode && bin.freeformLayoutNames.length > 0
+            Repeater { model: bin.freeformLayoutNames; PMenuItem { required property string modelData; text: modelData; onTriggered: bin.restoreFreeformLayout(modelData) } }
+        }
+        PMenu {
+            title: qsTr("Delete Layout")
+            enabled: bin.freeformMode && bin.freeformLayoutNames.length > 0
+            Repeater { model: bin.freeformLayoutNames; PMenuItem { required property string modelData; text: modelData; onTriggered: bin.deleteFreeformLayout(modelData) } }
+        }
+        PMenu {
+            title: qsTr("Clip Metadata Display")
+            enabled: bin.freeformMode
+            Repeater {
+                model: [["", qsTr("Name Only")], ["duration", qsTr("Media Duration")], ["fps", qsTr("Frame Rate")], ["mediaStart", qsTr("Media Start")],
+                        ["video", qsTr("Video Info")], ["audio", qsTr("Audio Info")], ["label", qsTr("Label")], ["videoUsage", qsTr("Video Usage")]]
+                PMenuItem { required property var modelData; text: modelData[1]; checkable: true; checked: bin.freeformInfo === modelData[0]; onTriggered: bin.setFreeformInfo(modelData[0]) }
+            }
+        }
     }
     PMenu {
         id: newItemMenu

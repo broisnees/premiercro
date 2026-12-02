@@ -1,0 +1,18 @@
+[
+ { "wait": 800 },
+ { "eval": "Ui.showPanel('project'); projectPanel.viewMode = 'freeform'; true" },
+ { "wait": 500 },
+ { "eval": "const keys = projectPanel.rows.map(r => r.item.path); Ui.transitionClipboard = { keys: keys }; projectPanel.setSelection(keys.slice(0, 2)); projectPanel.stackSelected(); JSON.stringify(mediaPool.freeformPositions())" },
+ { "check": "(() => { const p = mediaPool.freeformPositions(), k = Ui.transitionClipboard.keys; return Math.abs(p[k[1]].x - p[k[0]].x - 0.06) < 0.001 && Math.abs(p[k[1]].y - p[k[0]].y - 0.06) < 0.001 })()", "note": "Stack piles the selected tiles on the first one" },
+ { "eval": "projectPanel.saveFreeformLayout('Piled'); projectPanel.unstackSelected(); JSON.stringify(mediaPool.freeformPositions())" },
+ { "check": "(() => { const p = mediaPool.freeformPositions(), k = Ui.transitionClipboard.keys; return Math.abs(p[k[1]].x - p[k[0]].x) > 0.5 || Math.abs(p[k[1]].y - p[k[0]].y) > 0.5 })()", "note": "Unstack spreads them onto free cells" },
+ { "eval": "projectPanel.restoreFreeformLayout('Piled'); true" },
+ { "check": "(() => { const p = mediaPool.freeformPositions(), k = Ui.transitionClipboard.keys; return Math.abs(p[k[1]].x - p[k[0]].x - 0.06) < 0.001 })() && projectPanel.freeformLayoutNames.indexOf('Piled') >= 0", "note": "Restore Layout puts a saved layout back" },
+ { "eval": "projectPanel.deleteFreeformLayout('Piled'); projectPanel.setFreeformInfo('duration')" },
+ { "wait": 300 },
+ { "check": "projectPanel.freeformLayoutNames.length === 0 && projectPanel.freeformInfo === 'duration'", "note": "Delete Layout forgets it; Clip Metadata Display picks a field" },
+ { "eval": "(() => { const out = []; const walk = (it) => { if (it.objectName === 'freeformInfo' && it.visible) out.push(it.text); for (const c of it.children) walk(c) }; walk(win.contentItem); return out.join('|') })()" },
+ { "check": "(() => { const out = []; const walk = (it) => { if (it.objectName === 'freeformInfo' && it.visible && it.text !== '') out.push(it.text); for (const c of it.children) walk(c) }; walk(win.contentItem); return out.length > 0 })()", "note": "tiles show the field under their names" },
+ { "eval": "projectPanel.setFreeformInfo(''); mediaPool.clearFreeformPositions(Ui.transitionClipboard.keys); projectPanel.viewMode = 'list'" },
+ { "quit": 0 }
+]
