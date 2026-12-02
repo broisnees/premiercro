@@ -3443,6 +3443,9 @@ qint64 Timeline::parseTimecode(const QString &text, qint64 fallback) const
         ok = delta >= 0;
         return ok ? qMax<qint64>(0, fallback + (digits.startsWith('-') ? -delta : delta)) : fallback;
     }
+    // .N: an absolute frame number, as Premiere's timecode fields take it.
+    if (digits.startsWith('.') && QRegularExpression("^\\.\\d{1,9}$").match(digits).hasMatch())
+        return digits.mid(1).toLongLong();
     QStringList parts = digits.split(QRegularExpression("[:;.,]"), Qt::SkipEmptyParts);
     if (parts.size() == 1) {
         const QString run = parts.first();

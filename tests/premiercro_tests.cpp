@@ -2129,6 +2129,17 @@ private slots:
         QCOMPARE(state.find(1)->transInType, QString("dissolve"));
         TimelineState::editOptions() = saved;
         QVERIFY(Exporter::Settings::fromMap({{"usePreviews", true}}).usePreviews);
+
+        // The playhead field's shorthand.
+        Timeline timeline;
+        QCOMPARE(timeline.parseTimecode("1:2", -1), 32);          // omitted leading zeros
+        QCOMPARE(timeline.parseTimecode("10000", -1), 1800);      // omitted separators: 1:00:00
+        QCOMPARE(timeline.parseTimecode("00:00:00:45", -1), 45);  // overflowing frames
+        QCOMPARE(timeline.parseTimecode("90:00", -1), 2700);      // overflowing seconds
+        QCOMPARE(timeline.parseTimecode("+15", 100), 115);        // relative
+        QCOMPARE(timeline.parseTimecode("-100", 100), 70);
+        QCOMPARE(timeline.parseTimecode(".150", 7), 150);         // absolute frame
+        QCOMPARE(timeline.parseTimecode(".x", 7), 7);
         QVERIFY(!Exporter::Settings::fromMap({}).usePreviews);
     }
 
