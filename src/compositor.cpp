@@ -935,7 +935,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     const qint64 innerFrame = inner->usToFrames(state->framesToUs(qint64(std::floor(pictureTime))));
                     // A multicam source shows only the clip's angle: its Nth video track.
                     int onlyTrack = -1;
-                    if (inner->multicam) {
+                    if (inner->multicam && clip.angle >= 0) {
                         int seen = 0;
                         for (int t = 0; t < inner->tracks.size(); ++t)
                             if (inner->tracks[t].video && seen++ == clip.angle)

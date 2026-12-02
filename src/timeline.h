@@ -223,6 +223,14 @@ public:
     // Cut to `angle` at `frame`: splits the multicam clip there (unless at
     // its start) and switches the part from `frame` on.
     Q_INVOKABLE bool switchAngle(int id, qint64 frame, int angle);
+    // Clip > Multi-Camera > Enable: off, a multicam nest shows every camera
+    // composited like any nest; on again, the angle it had.
+    Q_INVOKABLE bool setMulticamEnabled(const QVariantList &ids, bool on);
+    Q_INVOKABLE bool multicamEnabled(int id) const;
+    Q_INVOKABLE bool isMulticamClip(int id) const;
+    // Flatten: each multicam clip becomes the clips of its showing camera
+    // (and the sound it plays), so the edit no longer needs the source.
+    Q_INVOKABLE int flattenMulticam(const QVariantList &ids);
     Q_INVOKABLE int multicamClipAt(qint64 frame) const; // on the video target, else the topmost
     // Submix tracks: buses addressed as 1000 + index in the calls above.
     Q_PROPERTY(QVariantList submixes READ submixes NOTIFY tracksChanged)

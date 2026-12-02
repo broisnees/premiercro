@@ -462,6 +462,13 @@ ApplicationWindow {
               run: () => timeline.setClipValue(timeline.selection, "enabled", !timeline.clip(timeline.selection[0]).enabled) },
             { id: "clip.group", label: qsTr("Group"), category: qsTr("Clip"), keys: ["Ctrl+G"], enabled: () => timeline.selection.length > 1, run: () => timeline.groupSelection(true) },
             { id: "clip.ungroup", label: qsTr("Ungroup"), category: qsTr("Clip"), keys: ["Ctrl+Shift+G"], enabled: () => timeline.selectionGrouped(), run: () => timeline.groupSelection(false) },
+            { id: "clip.multicamEnable", label: qsTr("Enable"), category: qsTr("Multi-Camera"), keys: [],
+              enabled: () => timeline.selection.some(id => timeline.isMulticamClip(id)),
+              run: () => { const ids = timeline.selection.filter(id => timeline.isMulticamClip(id))
+                           timeline.setMulticamEnabled(ids, !ids.every(id => timeline.multicamEnabled(id))) } },
+            { id: "clip.multicamFlatten", label: qsTr("Flatten"), category: qsTr("Multi-Camera"), keys: [],
+              enabled: () => timeline.selection.some(id => timeline.isMulticamClip(id)),
+              run: () => timeline.flattenMulticam(timeline.selection) },
             // Timeline panel: rendering, the work area, tracks, headers and patching.
             // Render commands cover the work area while its bar shows.
             { id: "sequence.renderEffectsInOut", label: qsTr("Render Effects In to Out"), category: qsTr("Sequence"), keys: ["Return"],
@@ -1164,6 +1171,9 @@ ApplicationWindow {
             Cmd { command: "clip.createMulticam" }
             AppMenu {
                 title: qsTr("Multi-Camera")
+                Cmd { command: "clip.multicamEnable"; checkable: true; checked: timeline.selection.some(id => timeline.multicamEnabled(id)) }
+                Cmd { command: "clip.multicamFlatten" }
+                PMenuSeparator {}
                 Cmd { command: "multicam.view"; checkable: true; checked: Ui.multicamView }
                 PMenuSeparator {}
                 Cmd { command: "multicam.angle1" }

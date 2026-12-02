@@ -1,0 +1,18 @@
+[
+ { "wait": 800 },
+ { "eval": "const v1 = timeline.tracks.find(t => t.name === 'V1').index; const id = timeline.createMulticam([timeline.clip(timeline.clipAt(v1, 30)).path, timeline.clip(timeline.clipAt(v1, 200)).path], 'Cams', false); timeline.placeMedia('sequence://' + id, 600, v1, false).length" },
+ { "check": "timeline.isMulticamClip(timeline.clipAt(timeline.tracks.find(t => t.name === 'V1').index, 610)) && timeline.multicamEnabled(timeline.clipAt(timeline.tracks.find(t => t.name === 'V1').index, 610))", "note": "a multicam nest starts enabled" },
+ { "eval": "timeline.switchAngle(timeline.clipAt(timeline.tracks.find(t => t.name === 'V1').index, 610), 600, 1)" },
+ { "eval": "timeline.selectIds([timeline.clipAt(timeline.tracks.find(t => t.name === 'V1').index, 610)])" },
+ { "run": "clip.multicamEnable" },
+ { "check": "!timeline.multicamEnabled(timeline.clipAt(timeline.tracks.find(t => t.name === 'V1').index, 610)) && timeline.clip(timeline.clipAt(timeline.tracks.find(t => t.name === 'V1').index, 610)).angle === -2", "note": "Enable off keeps the angle aside" },
+ { "run": "clip.multicamEnable" },
+ { "check": "timeline.clip(timeline.clipAt(timeline.tracks.find(t => t.name === 'V1').index, 610)).angle === 1", "note": "and on again restores it" },
+ { "eval": "timeline.selectIds([timeline.clipAt(timeline.tracks.find(t => t.name === 'V1').index, 610)])" },
+ { "run": "clip.multicamFlatten" },
+ { "check": "timeline.clip(timeline.clipAt(timeline.tracks.find(t => t.name === 'V1').index, 610)).kind === 'media' && timeline.clip(timeline.clipAt(timeline.tracks.find(t => t.name === 'V1').index, 610)).path === timeline.clip(timeline.clipAt(timeline.tracks.find(t => t.name === 'V1').index, 200)).path", "note": "Flatten puts camera 2's clip in place of the nest" },
+ { "check": "timeline.clip(timeline.clipAt(timeline.tracks.find(t => t.name === 'V1').index, 610)).start === 600", "note": "at the same place" },
+ { "check": "timeline.clip(timeline.clipAt(timeline.tracks.find(t => t.name === 'A1').index, 610)).kind === 'media'", "note": "its sound flattens too" },
+ { "eval": "timeline.undo()" },
+ { "check": "timeline.isMulticamClip(timeline.clipAt(timeline.tracks.find(t => t.name === 'V1').index, 610))", "note": "one undo brings the nest back" }
+]

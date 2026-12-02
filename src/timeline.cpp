@@ -1979,6 +1979,107 @@ bool Timeline::switchAngle(int id, qint64 frame, int angle)
     });
 }
 
+bool Timeline::isMulticamClip(int id) const
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || clip->kind != "sequence")
+        return false;
+    const int index = entryIndex(clip->sequenceId);
+    return index >= 0 && m_sequences[index].state.multicam;
+}
+
+bool Timeline::multicamEnabled(int id) const
+{
+    const Clip *clip = m_state.find(id);
+    return isMulticamClip(id) && clip->angle >= 0;
+}
+
+bool Timeline::setMulticamEnabled(const QVariantList &ids, bool on)
+{
+    QList<int> list;
+    for (const int id : expand(idList(ids)))
+        if (isMulticamClip(id) && multicamEnabled(id) != on)
+            list.append(id);
+    if (list.isEmpty())
+        return false;
+    return edit(on ? tr("Enable Multi-Camera") : tr("Disable Multi-Camera"), [&](TimelineState &state) {
+        for (const int id : list)
+            if (Clip *clip = state.find(id))
+                clip->angle = -1 - clip->angle;
+    });
+}
+
+int Timeline::flattenMulticam(const QVariantList &ids)
+{
+    QList<int> list;
+    for (const int id : expand(idList(ids)))
+        if (isMulticamClip(id))
+            list.append(id);
+    if (list.isEmpty())
+        return 0;
+    int made = 0;
+    edit(tr("Flatten Multi-Camera"), [&](TimelineState &state) {
+        QHash<int, int> newLinks; // the nest's link → the link its pieces share
+        for (const int id : std::as_const(list)) {
+            const Clip *found = state.find(id);
+            if (!found)
+                continue;
+            const Clip nest = *found;
+            const TimelineState &inner = m_sequences[entryIndex(nest.sequenceId)].state;
+            // Inner frames per outer frame, for sequences at different rates.
+            const double rate = inner.fps() / state.fps();
+            // Video shows the angle's camera track; sound comes from the
+            // inner audio tracks that play (camera 1's, unless changed).
+            QVector<int> sources;
+            int seen = 0;
+            const int angle = nest.angle >= 0 ? nest.angle : -1 - nest.angle;
+            for (int t = 0; t < inner.tracks.size(); ++t) {
+                const Track &track = inner.tracks[t];
+                if (nest.video && track.video && seen++ == angle)
+                    sources.append(t);
+                if (!nest.video && !track.video && !track.muted && sources.isEmpty())
+                    sources.append(t);
+            }
+            const double from = nest.sourceAt(double(nest.start)) * rate;
+            const double to = from + double(nest.duration) * nest.speed * rate;
+            QVector<Clip> pieces;
+            for (const Clip &c : inner.clips) {
+                if (!sources.contains(c.track) || c.end() <= from || c.start >= to)
+                    continue;
+                const double a = qMax(double(c.start), from), b = qMin(double(c.end()), to);
+                Clip piece = c;
+                piece.track = nest.track;
+                piece.start = nest.start + std::llround((a - from) / rate / nest.speed);
+                piece.duration = qMax<qint64>(1, std::llround((b - a) / rate / nest.speed));
+                piece.in = std::llround((double(c.in) + (a - c.start) * c.speed) / rate);
+                piece.speed = c.speed * nest.speed;
+                piece.label = nest.label;
+                piece.group = nest.group;
+                piece.transIn = a == double(c.start) ? c.transIn : 0;
+                piece.transOut = b == double(c.end()) ? c.transOut : 0;
+                // The nest's own effects (Motion, Opacity, color) carry on.
+                if (!nest.effects.isEmpty())
+                    piece.effects = nest.effects;
+                piece.markers.clear();
+                pieces.append(piece);
+            }
+            state.clips.removeIf([&](const Clip &c) { return c.id == id; });
+            for (Clip &piece : pieces) {
+                piece.id = state.nextId++;
+                piece.link = 0;
+                if (nest.link) {
+                    if (!newLinks.contains(nest.link))
+                        newLinks.insert(nest.link, state.nextLink++);
+                    piece.link = newLinks.value(nest.link);
+                }
+                state.clips.append(piece);
+                ++made;
+            }
+        }
+    });
+    return made;
+}
+
 bool Timeline::breakoutToMono(int id)
 {
     const Clip *clip = m_state.find(id);
