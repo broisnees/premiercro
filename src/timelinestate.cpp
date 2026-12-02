@@ -1463,3 +1463,197 @@ bool TimelineState::setClipValue(int id, const QString &key, const QVariant &val
         return false;
     return true;
 }
+
+// ---- Navigation -----------------------------------------------------------------
+
+qint64 TimelineState::snap(qint64 frame, qint64 threshold, const QSet<int> &exclude, qint64 playhead, bool *snapped) const
+{
+    qint64 best = frame, bestDistance = threshold + 1;
+    auto consider = [&](qint64 candidate) {
+        const qint64 distance = std::abs(candidate - frame);
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            best = candidate;
+        }
+    };
+    consider(0);
+    if (playhead >= 0)
+        consider(playhead);
+    for (const Marker &marker : markers) {
+        consider(marker.frame);
+        if (marker.duration > 0)
+            consider(marker.frame + marker.duration);
+    }
+    if (inPoint >= 0)
+        consider(inPoint);
+    if (outPoint >= 0)
+        consider(outPoint);
+    for (const Clip &clip : clips)
+        if (!exclude.contains(clip.id)) {
+            consider(clip.start);
+            consider(clip.end());
+        }
+    if (snapped)
+        *snapped = bestDistance <= threshold;
+    return bestDistance <= threshold ? best : frame;
+}
+
+qint64 TimelineState::nextEdit(qint64 frame) const
+{
+    qint64 best = kHuge;
+    for (const Clip &clip : clips) {
+        if (clip.start > frame)
+            best = qMin(best, clip.start);
+        if (clip.end() > frame)
+            best = qMin(best, clip.end());
+    }
+    return best == kHuge ? frame : best;
+}
+
+qint64 TimelineState::previousEdit(qint64 frame) const
+{
+    qint64 best = -1;
+    for (const Clip &clip : clips) {
+        if (clip.start < frame)
+            best = qMax(best, clip.start);
+        if (clip.end() < frame)
+            best = qMax(best, clip.end());
+    }
+    return best < 0 ? 0 : best;
+}
+
+// ---- Files ----------------------------------------------------------------------
+
+static QJsonObject paramToJson(const Param &param)
+{
+    QJsonArray keys;
+    for (const Keyframe &key : param.keys)
+        keys.append(QJsonArray{key.time, key.value, key.interpolation});
+    return {{"value", param.value}, {"keys", keys}};
+}
+
+static Param paramFromJson(const QJsonValue &json)
+{
+    Param param;
+    const QJsonObject object = json.toObject();
+    param.value = object.value("value").toDouble();
+    for (const QJsonValue key : object.value("keys").toArray()) {
+        const QJsonArray k = key.toArray();
+        if (std::isfinite(k.at(0).toDouble()) && std::isfinite(k.at(1).toDouble()))
+            param.keys.append({k.at(0).toDouble(), k.at(1).toDouble(), qBound(0, k.at(2).toInt(), 5)});
+    }
+    std::sort(param.keys.begin(), param.keys.end(), [](const Keyframe &a, const Keyframe &b) { return a.time < b.time; });
+    return param;
+}
+
+QJsonObject effectToJson(const Effect &effect)
+{
+    QJsonObject params;
+    for (auto it = effect.params.begin(); it != effect.params.end(); ++it) {
+        if (it->keys.isEmpty()) {
+            params.insert(it.key(), it->value);
+            continue;
+        }
+        QJsonArray keys;
+        for (const Keyframe &key : it->keys)
+            keys.append(QJsonArray{key.time, key.value, key.interpolation});
+        params.insert(it.key(), QJsonObject{{"value", it->value}, {"keys", keys}});
+    }
+    return {{"type", effect.type}, {"enabled", effect.enabled}, {"params", params},
+            {"strings", QJsonObject::fromVariantMap(effect.strings)}};
+}
+
+Effect effectFromJson(const QJsonObject &json)
+{
+    Effect effect = effects::make(json.value("type").toString());
+    effect.enabled = json.value("enabled").toBool(true);
+    const QJsonObject params = json.value("params").toObject();
+    for (auto it = params.begin(); it != params.end(); ++it) {
+        Param param;
+        if (it.value().isObject()) {
+            const QJsonObject object = it.value().toObject();
+            param.value = object.value("value").toDouble();
+            for (const QJsonValue key : object.value("keys").toArray()) {
+                const QJsonArray k = key.toArray();
+                if (std::isfinite(k.at(0).toDouble()) && std::isfinite(k.at(1).toDouble()))
+                    param.keys.append({k.at(0).toDouble(), k.at(1).toDouble(), qBound(0, k.at(2).toInt(), 5)});
+            }
+            std::sort(param.keys.begin(), param.keys.end(), [](const Keyframe &a, const Keyframe &b) { return a.time < b.time; });
+        } else {
+            param.value = it.value().toDouble();
+        }
+        if (std::isfinite(param.value))
+            effect.params.insert(it.key(), param);
+    }
+    const QVariantMap strings = json.value("strings").toObject().toVariantMap();
+    for (auto it = strings.begin(); it != strings.end(); ++it)
+        effect.strings.insert(it.key(), it.value().toString());
+    return effect;
+}
+
+QJsonObject TimelineState::toJson() const
+{
+    auto trackJson = [](const Track &track) {
+        return QJsonObject{{"video", track.video}, {"hidden", track.hidden}, {"muted", track.muted},
+                                      {"solo", track.solo}, {"locked", track.locked}, {"volume", track.volume},
+                                      {"pan", track.pan}, {"name", track.name}, {"height", track.height},
+                                      {"automation", track.automation}, {"output", track.output},
+                                      {"sends", [&track] {
+                                           QJsonArray list;
+                                           for (const Send &send : track.sends)
+                                               list.append(QJsonObject{{"target", send.target}, {"level", send.level}, {"pre", send.preFader}});
+                                           return list;
+                                       }()},
+                                      {"volumeAuto", paramToJson(track.volumeAuto)}, {"panAuto", paramToJson(track.panAuto)},
+                                      {"effects", [&track] {
+                                           QJsonArray list;
+                                           for (const Effect &e : track.effects)
+                                               list.append(effectToJson(e));
+                                           return list;
+                                       }()}};
+    };
+    QJsonArray trackArray, submixArray;
+    for (const Track &track : tracks)
+        trackArray.append(trackJson(track));
+    for (const Track &track : submixes)
+        submixArray.append(trackJson(track));
+    QJsonArray clipArray;
+    for (const Clip &clip : clips) {
+        QJsonArray effectArray;
+        for (const Effect &effect : clip.effects)
+            effectArray.append(effectToJson(effect));
+        clipArray.append(QJsonObject{
+            {"id", clip.id}, {"kind", clip.kind}, {"path", clip.path}, {"sequenceId", clip.sequenceId},
+            {"name", clip.name}, {"track", clip.track}, {"start", double(clip.start)},
+            {"duration", double(clip.duration)}, {"in", double(clip.in)}, {"sourceUs", double(clip.sourceUs)},
+            {"speed", clip.speed}, {"reverse", clip.reverse}, {"maintainPitch", clip.maintainPitch}, {"soundType", clip.soundType}, {"channels", clip.channels}, {"interpolation", clip.interpolation}, {"angle", clip.angle}, {"video", clip.video}, {"link", clip.link}, {"group", clip.group},
+            {"label", clip.label}, {"enabled", clip.enabled}, {"effects", effectArray},
+            {"transIn", double(clip.transIn)}, {"transOut", double(clip.transOut)},
+            {"transInType", clip.transInType}, {"transOutType", clip.transOutType}});
+    }
+    QJsonArray markerArray;
+    for (const Marker &marker : markers)
+        markerArray.append(QJsonObject{{"frame", double(marker.frame)}, {"duration", double(marker.duration)},
+                                       {"name", marker.name}, {"comment", marker.comment}, {"color", marker.color}});
+    return QJsonObject{{"fps", QJsonArray{fpsNum, fpsDen}},
+                       {"size", QJsonArray{width, height}},
+                       {"formatSet", formatSet},
+                       {"dropFrame", dropFrame},
+                       {"multicam", multicam},
+                       {"showCaptions", showCaptions},
+                       {"captions", [this] {
+                            QJsonArray list;
+                            for (const Caption &c : captions)
+                                list.append(QJsonObject{{"id", c.id}, {"start", double(c.start)}, {"duration", double(c.duration)}, {"text", c.text}});
+                            return list;
+                        }()},
+                       {"nextId", nextId},
+                       {"nextLink", nextLink},
+                       {"in", double(inPoint)},
+                       {"out", double(outPoint)},
+                       {"masterVolume", masterVolume},
+                       {"markers", markerArray},
+                       {"tracks", trackArray},
+                       {"submixes", submixArray},
+                       {"clips", clipArray}};
+}
