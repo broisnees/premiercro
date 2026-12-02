@@ -50,7 +50,10 @@ float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 // Keep in step with gradePixel() in compositor.cpp, the software path.
 vec3 grade(vec3 c)
 {
-    c *= exp2(c1.x);
+    if (fx10.w > 0.5)   // color space aware: exposure scales light, not the encoded signal
+        c = pow(pow(max(c, vec3(0.0)), vec3(2.4)) * exp2(c1.x), vec3(1.0 / 2.4));
+    else
+        c *= exp2(c1.x);
     float l = luma(c);
     c += c1.z * 0.005 * smoothstep(0.4, 1.0, l);
     c += c1.w * 0.005 * (1.0 - smoothstep(0.0, 0.6, l));
@@ -130,8 +133,55 @@ float hlgToScene(float e)
     e = clamp(e, 0.0, 1.0);
     return e <= 0.5 ? e * e / 3.0 : (exp((e - 0.55991073) / 0.17883277) + 0.28466892) / 12.0;
 }
+// Camera log to scene light. Keep in step with colorpipe::logToSdr() in
+// colorlut.cpp.
+float logToLinear(float decoded, int t)
+{
+    float x = (decoded * 876.0 + 64.0) / 1023.0; // back to code values over 1023
+    if (t == 3) {
+        float cv = x * 1023.0;
+        return cv >= 171.2102946929 ? pow(10.0, (cv - 420.0) / 261.5) * 0.19 - 0.01
+                                    : (cv - 95.0) * 0.01125 / (171.2102946929 - 95.0);
+    }
+    if (t == 4)
+        return x < 0.181 ? (x - 0.125) / 5.6 : pow(10.0, (x - 0.598206) / 0.241514) - 0.00873;
+    if (t == 5)
+        return x > 5.367655 * 0.010591 + 0.092809 ? (pow(10.0, (x - 0.385537) / 0.247190) - 0.052272) / 5.555556
+                                                  : (x - 0.092809) / 5.367655;
+    if (t == 6)
+        return x >= 0.100537775 ? (pow(10.0, (x - 0.790453) / 0.344676) - 0.009468) / 0.555556
+                                : (x - 0.092864) / 8.735631;
+    const float r0 = -0.05641088, c = 47.28711236, g = 0.08550479, be = 0.69336945;
+    float pt = c * (0.01 - r0) * (0.01 - r0);
+    return x >= pt ? exp2((x - be) / g) - 0.00964052 : (x >= 0.0 ? sqrt(x / c) + r0 : r0);
+}
+vec3 logToSdr(vec3 e, int t)
+{
+    vec3 l = vec3(logToLinear(e.r, t), logToLinear(e.g, t), logToLinear(e.b, t));
+    mat3 m; // rows, camera gamut to Rec. 709
+    if (t == 3)
+        m = mat3(1.6269474, -0.5401385, -0.0868089, -0.1785155, 1.4179409, -0.2394254, -0.0444361, -0.1959199, 1.2403560);
+    else if (t == 4)
+        m = mat3(1.806576, -0.695697, -0.110879, -0.170090, 1.305955, -0.135865, -0.025206, -0.154468, 1.179674);
+    else if (t == 5)
+        m = mat3(1.617523, -0.537287, -0.080237, -0.070573, 1.334613, -0.264040, -0.021102, -0.226954, 1.248056);
+    else
+        m = mat3(1.6605, -0.5876, -0.0728, -0.1246, 1.1329, -0.0083, -0.0182, -0.1006, 1.1187);
+    vec3 c = l * m; // row vector times the transposed columns = matrix rows applied
+    const float knee = 0.8, white = 8.0;
+    float mx = max(c.r, max(c.g, c.b));
+    if (mx > knee) {
+        float u = (mx - knee) / (1.0 - knee);
+        float mapped = knee + (1.0 - knee) * u * (1.0 + u / (white * white)) / (1.0 + u);
+        c *= mapped / mx;
+    }
+    return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.4));
+}
+
 vec3 toSdr(vec3 e, int transfer)
 {
+    if (transfer >= 3)
+        return logToSdr(e, transfer);
     float refWhite = fx9.w > 0.0 ? fx9.w : 203.0;
     vec3 l;
     if (transfer == 1) {

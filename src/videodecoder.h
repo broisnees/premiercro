@@ -15,7 +15,7 @@
 // shared with libav, so passing a frame around never copies it.
 struct VideoFrame {
     enum Format { RGBA, YUV420P, NV12, YUV420P16, P010 };
-    enum Transfer { Sdr = 0, Pq = 1, Hlg = 2 };
+    enum Transfer { Sdr = 0, Pq = 1, Hlg = 2 }; // 3 and up: camera log (colorpipe::LogTransfer)
     Format format = YUV420P;
     int width = 0;
     int height = 0;
@@ -85,6 +85,7 @@ private:
     VideoFramePtr normalize();
 
     QString m_path;
+    int m_logTransfer = -1; // the file's camera log encoding, once looked up
     QString m_error;
     AVFormatContext *m_format = nullptr;
     AVCodecContext *m_codec = nullptr;

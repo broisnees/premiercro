@@ -1,0 +1,17 @@
+[
+ { "wait": 800 },
+ { "check": "mediaMeta.logProfile('$SCRIPT_DIR/fixtures/slog3-grey.mp4').indexOf('S-Log3') === 0", "note": "S-Log3 is found in the camera's metadata" },
+ { "check": "mediaMeta.logProfile(timeline.clip(timeline.clipAt(0, 30)).path) === ''", "note": "ordinary footage has no log profile" },
+ { "eval": "mediaPool.addNow('$SCRIPT_DIR/fixtures/slog3-grey.mp4'); timeline.selectAll(); timeline.deleteSelection(false); timeline.placeMedia('$SCRIPT_DIR/fixtures/slog3-grey.mp4', 0, 0, false).length" },
+ { "eval": "ScopeSource.watch(true); program.seek(5)" },
+ { "wait": 800 },
+ { "eval": "Ui.transitionClipboard = { raw: ScopeSource.colorAt(0.5, 0.5).r }" },
+ { "check": "Math.abs(Ui.transitionClipboard.raw - 0.41) < 0.04", "note": "unmanaged, log footage shows its flat encoded grey" },
+ { "eval": "project.setSettings({ colorManageLogRaw: true }); program.seek(6)" },
+ { "wait": 800 },
+ { "check": "Math.abs(ScopeSource.colorAt(0.5, 0.5).r - 0.49) < 0.04", "note": "Color Manage Log: S-Log3 middle grey becomes Rec. 709 middle grey" },
+ { "eval": "project.setSettings({ colorSpaceAwareEffects: true }); program.seek(7)" },
+ { "wait": 500 },
+ { "check": "Math.abs(ScopeSource.colorAt(0.5, 0.5).r - 0.49) < 0.04", "note": "color space aware effects leave an ungraded picture alone" },
+ { "eval": "project.setSettings({ colorManageLogRaw: false, colorSpaceAwareEffects: false }); ScopeSource.watch(false)" }
+]

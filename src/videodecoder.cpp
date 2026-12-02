@@ -364,6 +364,14 @@ VideoFramePtr VideoDecoder::normalize()
     // HDR without a matrix tag is Rec. 2020 in practice.
     if (result->transfer != VideoFrame::Sdr && src->colorspace == AVCOL_SPC_UNSPECIFIED)
         result->colorspace = 2020;
+    // Project Settings > Color Manage Auto Detected Log: camera log footage
+    // is converted to the Rec. 709 sequence like HDR is.
+    if (result->transfer == VideoFrame::Sdr && colorpipe::options().manageLog) {
+        if (m_logTransfer < 0)
+            m_logTransfer = colorpipe::logTransferFor(m_path);
+        if (m_logTransfer > 0)
+            result->transfer = m_logTransfer;
+    }
 
     auto shared = [](AVFrame *frame) { return std::shared_ptr<AVFrame>(frame, [](AVFrame *f) { av_frame_free(&f); }); };
     if (format == AV_PIX_FMT_YUV420P || format == AV_PIX_FMT_YUVJ420P || format == AV_PIX_FMT_NV12) {
@@ -446,6 +454,10 @@ float hlgToScene(float e)
 
 void toSdr(float rgb[3], int transfer)
 {
+    if (transfer >= colorpipe::SLog3) {
+        colorpipe::logToSdr(rgb, transfer);
+        return;
+    }
     // Project Settings > HDR Graphics White: the nits sequence white is.
     const float kReferenceWhite = std::clamp(colorpipe::options().hdrWhite.load(), 50.0f, 1000.0f);
     float l[3];

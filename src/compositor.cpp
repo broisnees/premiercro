@@ -2034,7 +2034,13 @@ inline float smooth(float a, float b, float x)
 void gradePixel(float &r, float &g, float &b, const ColorParams &c)
 {
     const float exposure = std::exp2(c.exposure);
-    r *= exposure; g *= exposure; b *= exposure;
+    if (colorpipe::options().linearEffects && c.exposure != 0) {
+        // Color space aware: exposure scales light, not the encoded signal.
+        auto lin = [&](float &v) { v = std::pow(std::pow(std::max(v, 0.0f), 2.4f) * exposure, 1.0f / 2.4f); };
+        lin(r); lin(g); lin(b);
+    } else {
+        r *= exposure; g *= exposure; b *= exposure;
+    }
     float l = luma(r, g, b);
     const float highlights = c.highlights * 0.005f * smooth(0.4f, 1.0f, l);
     const float shadows = c.shadows * 0.005f * (1 - smooth(0.0f, 0.6f, l));
