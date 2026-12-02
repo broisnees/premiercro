@@ -1,0 +1,46 @@
+#pragma once
+
+#include <QObject>
+#include <QVariantList>
+
+class MediaPool;
+class Player;
+class Timeline;
+
+// Glue between the panels: what the Source monitor shows, its In and Out
+// marks, and the three-point edits that send it to the sequence.
+class Session : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString sourcePath READ sourcePath NOTIFY sourceChanged)
+    Q_PROPERTY(QString sourceName READ sourceName NOTIFY sourceChanged)
+    Q_PROPERTY(qint64 sourceIn READ sourceIn NOTIFY sourceMarksChanged)
+    Q_PROPERTY(qint64 sourceOut READ sourceOut NOTIFY sourceMarksChanged)
+
+public:
+    Session(MediaPool *pool, Timeline *timeline, Player *program, Player *source, QObject *parent = nullptr);
+
+    QString sourcePath() const { return m_sourcePath; }
+    QString sourceName() const;
+    qint64 sourceIn() const;
+    qint64 sourceOut() const;
+
+    Q_INVOKABLE void loadSource(const QString &path);
+    // Media Browser: show a file in the Source monitor before importing it.
+    Q_INVOKABLE bool previewFile(const QString &path);
+    Q_INVOKABLE void markSourceIn();
+    Q_INVOKABLE void markSourceOut();
+    Q_INVOKABLE void clearSourceMarks();
+    Q_INVOKABLE bool editSource(bool overwrite);
+
+signals:
+    void sourceChanged();
+    void sourceMarksChanged();
+    void message(const QString &text);
+
+private:
+    MediaPool *m_pool;
+    Timeline *m_timeline;
+    Player *m_program;
+    Player *m_source;
+    QString m_sourcePath;
+};
