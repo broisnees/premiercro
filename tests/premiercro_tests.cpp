@@ -1634,6 +1634,11 @@ private slots:
             QVERIFY(!gpu.isNull());
             QVERIFY2(QColor(gpu.pixel(10, 24)).value() > 180 && QColor(gpu.pixel(32, 5)).value() < 40, qPrintable(renderer));
         }
+        // Paint Bucket from the middle fills the white box and nothing else.
+        image = render("paintBucket", {});
+        QVERIFY(QColor(image.pixel(32, 24)).red() > 200 && QColor(image.pixel(32, 24)).green() < 60);
+        QVERIFY(QColor(image.pixel(5, 40)).blue() > 60);
+        QVERIFY(QColor(render("paintBucket", {{"invert", 1}}).pixel(32, 24)).green() > 200);
         // Camera View turned to the side narrows the picture into its frame.
         image = render("cameraView", {{"longitude", 60}});
         QVERIFY(QColor(image.pixel(1, 24)).value() < 10 && QColor(image.pixel(32, 24)).value() > 200);

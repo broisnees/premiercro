@@ -1123,6 +1123,11 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                         colorStack.append(&measured.back());
                         c.active = true;
                     }
+                } else if (effect.type == "paintBucket") {
+                    // A flood fill of this picture (fx_auto.cpp), painted on
+                    // as a stylize pass.
+                    if (StyleOp fill; autofx::paintBucket(effect, time, layer, layer.size / qMax(1e-6, motionScale), &fill))
+                        layer.styles.append(fill);
                 } else if (effect.type == "autoReframe") {
                     // Fill the frame and follow the action (fx_reframe.cpp).
                     reframe::apply(effect, time, state->fps(), clip.kind == "media" ? mediaPath : QString(), QSizeF(W, H),

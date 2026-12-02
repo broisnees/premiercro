@@ -3,10 +3,12 @@
 #include "colorlut.h"
 #include "compositor.h"
 #include "effects.h"
+#include "fx_stylize.h"
 
 #include <QCoreApplication>
 #include <algorithm>
 #include <cmath>
+#include <queue>
 
 static QString tr(const char *text) { return QCoreApplication::translate("Effects", text); }
 
@@ -122,6 +124,15 @@ void appendCatalog(QVector<EffectDef> &d)
     d.append({"equalize", tr("Equalize"), obsolete, true, false,
               {{"mode", tr("Equalize"), 0, 0, 2, 1, 0, "", {tr("RGB"), tr("Brightness"), tr("Photoshop Style")}, false},
                {"amount", tr("Amount to Equalize"), 100, 0, 100, 0.5, 1, " %"}}, {}});
+    d.append({"paintBucket", tr("Paint Bucket"), obsolete, true, false,
+              {{"x", tr("Fill Point X"), 0, -8000, 8000, 1, 1, ""},
+               {"y", tr("Fill Point Y"), 0, -8000, 8000, 1, 1, ""},
+               {"selector", tr("Fill Selector"), 0, 0, 1, 1, 0, "", {tr("Color & Alpha"), tr("Straight Color")}, false},
+               {"tolerance", tr("Tolerance"), 10, 0, 100, 0.5, 1, ""},
+               {"invert", tr("Invert Fill"), 0, 0, 1, 1, 0, "", {}, false},
+               {"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"},
+               {"style", tr("Paint Style"), 0, 0, 1, 1, 0, "", {tr("On Original Image"), tr("On Transparent")}, false}},
+              {{"color", tr("Color"), "#ff0000", "color"}}});
     d.append({"shadowHighlight", tr("Shadow/Highlight"), obsolete, true, false,
               {{"auto", tr("Auto Amounts"), 1, 0, 1, 1, 0, "", {}, false},
                {"shadow", tr("Shadow Amount"), 50, 0, 100, 0.5, 1, ""},
@@ -214,6 +225,67 @@ bool curves(const Effect &e, double time, const Layer &layer, Effect *out)
             points[i].setY(qMax(points[i].y(), points[i - 1].y() + 0.001));
         out->strings["curveMaster"] = curve(points, blend);
     }
+    return true;
+}
+
+}
+
+namespace autofx {
+
+bool paintBucket(const Effect &e, double time, const Layer &layer, QSizeF size, StyleOp *out)
+{
+    // Filled on a copy no bigger than 480 pixels across, then stretched.
+    QImage image;
+    if (layer.kind == Layer::Frame && layer.frame)
+        image = layer.frame->toImage(QSize(480, 480));
+    else if (layer.kind == Layer::Image && !layer.image.isNull())
+        image = layer.image.scaled(480, 480, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    if (image.isNull() || size.isEmpty())
+        return false;
+    image = image.convertToFormat(QImage::Format_RGBA8888);
+    const int w = image.width(), h = image.height();
+    const int sx = qBound(0, int((0.5 + e.param("x", time) / size.width()) * w), w - 1);
+    const int sy = qBound(0, int((0.5 + e.param("y", time) / size.height()) * h), h - 1);
+    const double tolerance = e.param("tolerance", time) / 100 * 255 * 1.5;
+    const bool withAlpha = e.param("selector", time) < 0.5;
+    auto at = [&](int x, int y) { return image.constScanLine(y) + x * 4; };
+    const uchar *seed = at(sx, sy);
+    const int sr = seed[0], sg = seed[1], sb = seed[2], sa = seed[3];
+    QVector<uchar> filled(w * h, 0);
+    std::queue<QPoint> todo;
+    todo.push(QPoint(sx, sy));
+    filled[sy * w + sx] = 1;
+    while (!todo.empty()) {
+        const QPoint p = todo.front();
+        todo.pop();
+        const QPoint next[4] = {{p.x() + 1, p.y()}, {p.x() - 1, p.y()}, {p.x(), p.y() + 1}, {p.x(), p.y() - 1}};
+        for (const QPoint &n : next) {
+            if (n.x() < 0 || n.y() < 0 || n.x() >= w || n.y() >= h || filled[n.y() * w + n.x()])
+                continue;
+            const uchar *c = at(n.x(), n.y());
+            double d = std::abs(c[0] - sr) + std::abs(c[1] - sg) + std::abs(c[2] - sb);
+            if (withAlpha)
+                d += std::abs(c[3] - sa);
+            if (d > tolerance)
+                continue;
+            filled[n.y() * w + n.x()] = 1;
+            todo.push(n);
+        }
+    }
+    QColor color(e.strings.value("color", "#ff0000").toString());
+    color.setAlphaF(qBound(0.0, e.param("opacity", time) / 100, 1.0));
+    const QRgb fill = qPremultiply(color.rgba());
+    const bool invert = e.param("invert", time) >= 0.5;
+    QImage paint(w, h, QImage::Format_ARGB32_Premultiplied);
+    for (int y = 0; y < h; ++y) {
+        QRgb *line = reinterpret_cast<QRgb *>(paint.scanLine(y));
+        for (int x = 0; x < w; ++x)
+            line[x] = (filled[y * w + x] != 0) != invert ? fill : 0;
+    }
+    *out = StyleOp();
+    out->kind = StyleOp::WriteOn;
+    out->p[0] = e.param("style", time) >= 0.5 ? 1 : 0;
+    out->map = stylize::imageMap(paint, size);
     return true;
 }
 

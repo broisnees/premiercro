@@ -45,6 +45,9 @@ bool handles(const QString &type);
 // the bottom, 1-based) or 0.
 QVector<StyleOp> make(const Effect &effect, double time, double frame, double fps, QSizeF layer, int *mapTrack);
 
+// A map holding just `image`, stretched over a layer `size` big.
+std::shared_ptr<FrameLayers> imageMap(const QImage &image, QSizeF size);
+
 // The software path: every pass over a premultiplied RGBA8888 picture.
 void apply(QImage &image, const QVector<StyleOp> &ops);
 

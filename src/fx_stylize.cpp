@@ -1100,6 +1100,11 @@ void appendCatalog(QVector<EffectDef> &d)
               {{"matte", tr("Matte Type"), 0, 0, 1, 1, 0, "", {tr("Black"), tr("White")}, false}}, {}});
 }
 
+std::shared_ptr<FrameLayers> imageMap(const QImage &image, QSizeF size)
+{
+    return ::imageMap(image, float(size.width()), float(size.height()));
+}
+
 bool handles(const QString &type)
 {
     static const QSet<QString> types{"alphaGlow", "brushStrokes", "colorEmboss", "findEdges", "replicate", "roughenEdges",
@@ -1415,7 +1420,7 @@ QVector<StyleOp> make(const Effect &e, double time, double frame, double fps, QS
     } else if (t == "writeOn") {
         op.kind = StyleOp::WriteOn;
         p[0] = P("style");
-        op.map = imageMap(writeOnStrokes(e, time, fps, QSizeF(lw, lh)), lw, lh);
+        op.map = ::imageMap(writeOnStrokes(e, time, fps, QSizeF(lw, lh)), lw, lh);
     } else if (t == "arithmetic") {
         op.kind = StyleOp::Arithmetic;
         p[0] = P("operator");
@@ -1477,7 +1482,7 @@ QVector<StyleOp> make(const Effect &e, double time, double frame, double fps, QS
             return {};
         p[0] = P("composite");
         p[1] = P("reverse");
-        op.map = imageMap(matte, lw, lh);
+        op.map = ::imageMap(matte, lw, lh);
     } else if (t == "removeMatte") {
         op.kind = StyleOp::RemoveMatte;
         p[0] = P("matte");
