@@ -1970,6 +1970,46 @@ private slots:
         QCOMPARE(state.withGroups({a[0]}).size(), 1);
     }
 
+    void keyframeBezierHandles()
+    {
+        // Eased keys are a smoothstep; dragging a handle bends the curve.
+        Param p;
+        p.keys = {{0, 0, 2}, {30, 100, 2}};
+        QVERIFY(std::abs(p.at(15) - 50) < 1e-6);
+        QVERIFY(std::abs(p.velocityAt(0.5)) < 1);
+        QCOMPARE(p.outHandle(0).speed, 0.0);
+        QVERIFY(p.setHandles(0, 0, 0.33, 10, 0.5));
+        QVERIFY(p.at(5) > 30);                 // leaves fast now
+        QCOMPARE(p.at(30), 100.0);             // ends stay put
+        QVERIFY(std::abs(p.velocityAt(0.2) - 10) < 0.5);
+        // Auto Bezier becomes Continuous when its handles move.
+        Param a;
+        a.keys = {{0, 0, 5}, {10, 50, 5}, {20, 0, 5}};
+        QVERIFY(a.setHandles(10, 2, 0.4, 2, 0.4));
+        QCOMPARE(a.keys[1].interpolation, 6);
+        // Picking an interpolation drops the dragged handles.
+        QVERIFY(a.setInterpolation(10, 0));
+        QCOMPARE(a.keys[1].outInfluence, 0.0);
+        QVERIFY(a.setInterpolation(0, 0));
+        QCOMPARE(a.at(5), 25.0);
+        // A curved spatial path passes through the keys but bows between them.
+        Param x;
+        x.keys = {{0, 0, 0}, {10, 100, 0}, {20, 100, 0}};
+        const double straight = x.at(15);
+        for (Keyframe &k : x.keys)
+            k.spatial = 1;
+        QCOMPARE(x.at(10), 100.0);
+        QVERIFY(x.at(15) != straight);
+        // Handles and spatial survive JSON; old three-number keys still read.
+        Keyframe back;
+        QVERIFY(keyframeFromJson(keyframeToJson(p.keys[0]), back));
+        QCOMPARE(back, p.keys[0]);
+        QCOMPARE(keyframeToJson(Keyframe{5, 1, 0}).size(), 3);
+        QVERIFY(keyframeFromJson(QJsonArray{4, 2, 3}, back));
+        QCOMPARE(back.interpolation, 3);
+        QCOMPARE(back.outInfluence, 0.0);
+    }
+
     void keyframeInterpolation()
     {
         Param p;

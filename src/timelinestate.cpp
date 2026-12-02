@@ -459,8 +459,12 @@ void TimelineState::setFormat(int w, int h, int num, int den)
         clip.transOut = qMin(scale(clip.transOut), clip.duration);
         for (Effect &effect : clip.effects)
             for (Param &param : effect.params)
-                for (Keyframe &key : param.keys)
+                for (Keyframe &key : param.keys) {
                     key.time *= factor;
+                    // Handle speeds are per frame, so they slow as frames shorten.
+                    key.inSpeed /= factor;
+                    key.outSpeed /= factor;
+                }
     }
     for (Marker &marker : markers) {
         marker.frame = scale(marker.frame);
@@ -1534,7 +1538,7 @@ static QJsonObject paramToJson(const Param &param)
 {
     QJsonArray keys;
     for (const Keyframe &key : param.keys)
-        keys.append(QJsonArray{key.time, key.value, key.interpolation});
+        keys.append(keyframeToJson(key));
     return {{"value", param.value}, {"keys", keys}};
 }
 
@@ -1544,9 +1548,9 @@ static Param paramFromJson(const QJsonValue &json)
     const QJsonObject object = json.toObject();
     param.value = object.value("value").toDouble();
     for (const QJsonValue key : object.value("keys").toArray()) {
-        const QJsonArray k = key.toArray();
-        if (std::isfinite(k.at(0).toDouble()) && std::isfinite(k.at(1).toDouble()))
-            param.keys.append({k.at(0).toDouble(), k.at(1).toDouble(), qBound(0, k.at(2).toInt(), 5)});
+        Keyframe k;
+        if (keyframeFromJson(key.toArray(), k))
+            param.keys.append(k);
     }
     std::sort(param.keys.begin(), param.keys.end(), [](const Keyframe &a, const Keyframe &b) { return a.time < b.time; });
     return param;
@@ -1562,7 +1566,7 @@ QJsonObject effectToJson(const Effect &effect)
         }
         QJsonArray keys;
         for (const Keyframe &key : it->keys)
-            keys.append(QJsonArray{key.time, key.value, key.interpolation});
+            keys.append(keyframeToJson(key));
         params.insert(it.key(), QJsonObject{{"value", it->value}, {"keys", keys}});
     }
     return {{"type", effect.type}, {"enabled", effect.enabled}, {"params", params},
@@ -1580,9 +1584,9 @@ Effect effectFromJson(const QJsonObject &json)
             const QJsonObject object = it.value().toObject();
             param.value = object.value("value").toDouble();
             for (const QJsonValue key : object.value("keys").toArray()) {
-                const QJsonArray k = key.toArray();
-                if (std::isfinite(k.at(0).toDouble()) && std::isfinite(k.at(1).toDouble()))
-                    param.keys.append({k.at(0).toDouble(), k.at(1).toDouble(), qBound(0, k.at(2).toInt(), 5)});
+                Keyframe k;
+                if (keyframeFromJson(key.toArray(), k))
+                    param.keys.append(k);
             }
             std::sort(param.keys.begin(), param.keys.end(), [](const Keyframe &a, const Keyframe &b) { return a.time < b.time; });
         } else {
