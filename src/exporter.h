@@ -161,6 +161,11 @@ public:
     // What the dialog shows under the settings: size, rate, codec, estimate.
     Q_INVOKABLE QString summary(const QString &presetId, const QVariantMap &settings, double seconds) const;
     Q_INVOKABLE void cancel() { m_cancel = true; }
+    Q_INVOKABLE QVariantMap defaultSettings() const { return Settings().toMap(); }
+    // The output frame at sequence frame `frame` as these settings make it
+    // (size, scaling, crop, overlays, LUT, limiter), rendered off the
+    // interface thread; previewReady brings its file URL.
+    Q_INVOKABLE void renderPreview(qint64 frame, const QVariantMap &settings);
     Q_INVOKABLE QString extensionFor(const QString &presetId) const;
     Q_INVOKABLE QString defaultPreset() const;
     // The frames to export: the whole sequence, In to Out, or the custom
@@ -209,6 +214,7 @@ signals:
     void finished(bool ok, const QString &path, const QString &message);
     // An export asked to land in the Project panel when done.
     void importRequested(const QString &path);
+    void previewReady(const QString &url);
 
 private:
     void runJob(int index);
@@ -224,4 +230,5 @@ private:
     QList<Job> m_queue;
     bool m_queueRunning = false;
     int m_current = -1;
+    int m_previewSerial = 0;
 };

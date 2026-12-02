@@ -1445,6 +1445,9 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             const float right = float(gain * (pan < 0 ? 1 + pan : 1.0));
             const int end = qMin(frames, i + 64);
             for (int j = i; j < end; ++j) {
+                // A Mono track type sums its channels before the pan.
+                if (track.kind == QLatin1String("mono"))
+                    bus[size_t(j) * 2] = bus[size_t(j) * 2 + 1] = 0.5f * (bus[size_t(j) * 2] + bus[size_t(j) * 2 + 1]);
                 const float l = bus[size_t(j) * 2] * left, r = bus[size_t(j) * 2 + 1] * right;
                 bus[size_t(j) * 2] = l;
                 bus[size_t(j) * 2 + 1] = r;

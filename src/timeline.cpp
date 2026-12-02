@@ -502,6 +502,76 @@ bool Timeline::setSequenceFormat(int width, int height, int fpsNum, int fpsDen)
     return edit(tr("Sequence Settings"), [&](TimelineState &state) { state.setFormat(width, height, fpsNum, fpsDen); });
 }
 
+bool Timeline::applySequenceSettings(int width, int height, int fpsNum, int fpsDen, const QVariantMap &settings, bool scaleMotion)
+{
+    const bool changed = edit(tr("Sequence Settings"), [&](TimelineState &state) {
+        const int oldWidth = state.width, oldHeight = state.height;
+        state.setFormat(width, height, fpsNum, fpsDen);
+        state.settings = SequenceSettings::fromMap(settings, state.settings);
+        if (!scaleMotion || (oldWidth == state.width && oldHeight == state.height))
+            return;
+        // Premiere's "Scale motion effects proportionally": positions follow
+        // the frame's width and height, scale the smaller change.
+        const double fx = double(state.width) / qMax(1, oldWidth), fy = double(state.height) / qMax(1, oldHeight);
+        const double fs = std::min(fx, fy);
+        auto scaleParam = [](Param &param, double factor) {
+            param.value *= factor;
+            for (Keyframe &key : param.keys)
+                key.value *= factor;
+        };
+        for (Clip &clip : state.clips) {
+            if (!clip.video)
+                continue;
+            if (!clip.effect("motion"))
+                state.addEffect(clip.id, "motion");
+            Effect *motion = clip.effect("motion");
+            if (!motion)
+                continue;
+            for (const auto &[key, factor] : {std::pair<QString, double>{"x", fx}, {"y", fy}, {"anchorX", fx}, {"anchorY", fy}})
+                if (motion->params.contains(key))
+                    scaleParam(motion->params[key], factor);
+            if (motion->params.contains("scale"))
+                scaleParam(motion->params["scale"], fs);
+            else
+                motion->params["scale"].value = 100 * fs;
+        }
+    });
+    emit formatChanged();
+    return changed;
+}
+
+int Timeline::newSequenceFrom(const QVariantMap &spec)
+{
+    const QVariantList audio = spec.value("audioTracks").toList();
+    const int videoTracks = qBound(1, spec.value("videoTracks", 3).toInt(), 32);
+    const int audioCount = qBound(1, audio.isEmpty() ? spec.value("audioTrackCount", 3).toInt() : int(audio.size()), 32);
+    SequenceEntry entry;
+    entry.id = m_nextSequence++;
+    const QString name = spec.value("name").toString().trimmed();
+    entry.name = name.isEmpty() ? tr("Sequence %1").arg(entry.id, 2, 10, QChar('0')) : name.left(80);
+    entry.state = TimelineState::makeDefault(videoTracks, audioCount);
+    entry.state.setFormat(spec.value("width", 1920).toInt(), spec.value("height", 1080).toInt(), spec.value("fpsNum", 30).toInt(),
+                          qMax(1, spec.value("fpsDen", 1).toInt()));
+    entry.state.settings = SequenceSettings::fromMap(spec.value("settings").toMap());
+    if (spec.contains("dropFrame"))
+        entry.state.dropFrame = spec.value("dropFrame").toBool();
+    int audioIndex = 0;
+    for (Track &track : entry.state.tracks) {
+        if (track.video || audioIndex >= audio.size())
+            continue;
+        const QVariantMap t = audio[audioIndex++].toMap();
+        track.name = t.value("name").toString().left(80);
+        track.pan = qBound(-100.0, t.value("pan").toDouble(), 100.0);
+        const QString kind = t.value("kind").toString();
+        track.kind = QStringList{"mono", "adaptive", "5.1"}.contains(kind) ? kind : QString();
+    }
+    QVector<SequenceEntry> next = library();
+    next.append(entry);
+    m_open.append(entry.id);
+    editLibrary(tr("New Sequence"), next, entry.id);
+    return entry.id;
+}
+
 bool Timeline::remapMedia(const QHash<QString, QString> &moves, bool undoable)
 {
     QVector<SequenceEntry> next = library();

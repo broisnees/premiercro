@@ -87,6 +87,8 @@ ApplicationWindow {
             timeline.exportSrt(paths[0]) ? toast.show(qsTr("Saved %1").arg(paths[0].split("/").pop())) : toast.show(qsTr("Couldn't save the captions."))
         else if (purpose === "export")
             exportDialog.outputPath = paths[0]
+        else if (purpose.startsWith("export:"))
+            exportDialog.picked(purpose.slice(7), paths)
         else if (purpose === "relink")
             project.relinkFromFolder(paths[0])
         else if (purpose === "locate")
@@ -737,6 +739,8 @@ ApplicationWindow {
               run: () => win.openFiles("srt", qsTr("Import Captions"), false, qsTr("SubRip captions"), ["*.srt", "*.SRT"]) },
             { id: "captions.export", label: qsTr("Export Captions (SRT)…"), category: qsTr("Captions"), keys: [], enabled: () => timeline.captions.length > 0,
               run: () => win.saveFile("srtExport", qsTr("Export Captions"), timeline.activeName + ".srt", qsTr("SubRip captions"), ["*.srt"]) },
+            { id: "file.sendToEncoder", label: qsTr("Send to Media Encoder"), category: qsTr("File"), keys: ["Alt+Shift+M"], enabled: () => timeline.duration > 0,
+              run: () => { if (!exportDialog.visible) exportDialog.open(); exportDialog.sendToQueue(); toast.show(qsTr("Queued %1").arg(exportDialog.outputPath.split("/").pop())) } },
             { id: "file.exportEdl", label: qsTr("EDL…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
               run: () => win.saveFile("edl", qsTr("Export EDL"), timeline.activeName + ".edl", qsTr("CMX 3600 EDL"), ["*.edl"]) },
             { id: "file.exportXml", label: qsTr("Final Cut Pro XML…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
@@ -1035,6 +1039,7 @@ ApplicationWindow {
             AppMenu {
                 title: qsTr("Export")
                 Cmd { command: "file.export" }
+                Cmd { command: "file.sendToEncoder" }
                 Cmd { command: "file.exportFrame" }
                 PMenuSeparator {}
                 Cmd { command: "captions.export"; text: qsTr("Captions…") }

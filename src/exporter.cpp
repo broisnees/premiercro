@@ -31,6 +31,8 @@
 #include <QPainterPath>
 #include <QSaveFile>
 #include <QThread>
+#include <QThreadPool>
+#include <QUrl>
 #include <QXmlStreamWriter>
 #include <cmath>
 
@@ -2015,4 +2017,47 @@ bool Exporter::exportPreset(const QString &name, const QString &path) const
         return false;
     QFile::remove(path);
     return QFile::copy(source, path);
+}
+
+void Exporter::renderPreview(qint64 frame, const QVariantMap &map)
+{
+    const SequenceSet scene = m_scene;
+    const TimelineState *state = scene.find(scene.root);
+    if (!state || state->duration() <= 0)
+        return;
+    frame = qBound<qint64>(0, frame, state->duration() - 1);
+    // Only what shapes the picture; a preview needs no sound or sidecars.
+    Settings s = Settings::fromMap(map);
+    s.captions = "keep";
+    s.metadata = "none";
+    s.loudness = false;
+    s.tuneSeconds = 0;
+    s.maxQuality = false;
+    s.fieldOrder = "progressive";
+    s.fpsNum = 0;
+    const int w = s.width > 0 ? s.width : state->width, h = s.height > 0 ? s.height : state->height;
+    if (w > 960) {
+        s.width = 960;
+        s.height = qMax(2, int(std::lround(h * 960.0 / w)) / 2 * 2);
+        s.imageOffsetX = s.imageOffsetX * 960 / w;
+        s.imageOffsetY = s.imageOffsetY * 960 / w;
+    }
+    const int serial = ++m_previewSerial;
+    const RenderOptions options = m_options;
+    QPointer<Exporter> self(this);
+    QThreadPool::globalInstance()->start([self, scene, frame, s, serial, options] {
+        const QString folder = QDir::tempPath() + "/premiercro-preview";
+        QDir().mkpath(folder);
+        const QString name = QString("preview-%1").arg(serial);
+        QDir(folder + QString("/preview-%1").arg(serial - 4)).removeRecursively();
+        QString error;
+        if (!run(scene, frame, frame + 1, folder + "/" + name + ".png", "png", [](double) { return true; }, &error, false, options,
+                 nullptr, s))
+            return;
+        const QString file = folder + "/" + name + "/" + name + "_00001.png";
+        QMetaObject::invokeMethod(self, [self, file, serial] {
+            if (self && serial == self->m_previewSerial)
+                emit self->previewReady(QUrl::fromLocalFile(file).toString());
+        }, Qt::QueuedConnection);
+    });
 }

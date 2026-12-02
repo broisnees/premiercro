@@ -122,6 +122,16 @@ public:
     Q_INVOKABLE bool deleteSequence(int id);
     Q_INVOKABLE int duplicateSequence(int id);
     Q_INVOKABLE bool setSequenceFormat(int width, int height, int fpsNum, int fpsDen);
+    // New Sequence > Settings beyond size and rate (SequenceSettings) as a
+    // map, and Sequence Settings changing them with the format in one undo
+    // step; `scaleMotion` scales Motion's position and scale with the frame.
+    Q_PROPERTY(QVariantMap sequenceSettings READ sequenceSettings NOTIFY formatChanged)
+    QVariantMap sequenceSettings() const { return m_state.settings.toMap(); }
+    Q_INVOKABLE bool applySequenceSettings(int width, int height, int fpsNum, int fpsDen, const QVariantMap &settings,
+                                           bool scaleMotion = false);
+    // A sequence from the New Sequence dialog: name, width, height, fpsNum,
+    // fpsDen, settings, videoTracks, and audioTracks as [{name, kind, pan}].
+    Q_INVOKABLE int newSequenceFrom(const QVariantMap &spec);
     Q_INVOKABLE int nestSelection();
     // Make Subsequence (Shift+U): the selected clips copied into a new
     // sequence; the open one doesn't change.

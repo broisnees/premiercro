@@ -39,6 +39,7 @@ struct Track {
     Param volumeAuto;
     Param panAuto;
     QString automation = "read"; // off, read, latch, touch, write
+    QString kind;                // audio track type: "" standard, mono, adaptive, 5.1
     int output = -1;             // -1 the Mix, else a submix index
     QVector<Send> sends;         // up to five
     double volumeAt(double frame) const { return automation != "off" && volumeAuto.animated() ? volumeAuto.at(frame) : volume; }
