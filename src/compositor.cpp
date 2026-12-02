@@ -1246,3 +1246,77 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         runBus(submix, TimelineState::kSubmixBase + i, submixBuses[i], out, int(state->tracks.size()) + i, {});
     }
 }
+
+// ---- Software rendering --------------------------------------------------------------
+
+namespace {
+
+inline float luma(float r, float g, float b) { return 0.2126f * r + 0.7152f * g + 0.0722f * b; }
+inline float smooth(float a, float b, float x)
+{
+    const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+    return t * t * (3 - 2 * t);
+}
+
+// The same math as shaders/fx.frag's grade().
+void gradePixel(float &r, float &g, float &b, const ColorParams &c)
+{
+    const float exposure = std::exp2(c.exposure);
+    r *= exposure; g *= exposure; b *= exposure;
+    float l = luma(r, g, b);
+    const float highlights = c.highlights * 0.005f * smooth(0.4f, 1.0f, l);
+    const float shadows = c.shadows * 0.005f * (1 - smooth(0.0f, 0.6f, l));
+    r += highlights + shadows; g += highlights + shadows; b += highlights + shadows;
+    const float contrast = 1 + c.contrast * 0.01f;
+    r = (r - 0.5f) * contrast + 0.5f; g = (g - 0.5f) * contrast + 0.5f; b = (b - 0.5f) * contrast + 0.5f;
+    const float whites = 1 + c.whites * 0.005f, blacks = c.blacks * 0.005f;
+    r = r * whites + blacks; g = g * whites + blacks; b = b * whites + blacks;
+    r += c.temperature * 0.003f; b -= c.temperature * 0.003f; g -= c.tint * 0.003f;
+    l = luma(r, g, b);
+    const float saturation = c.saturation * 0.01f;
+    r = l + (r - l) * saturation; g = l + (g - l) * saturation; b = l + (b - l) * saturation;
+    const float mx = std::max({r, g, b}), mn = std::min({r, g, b});
+    const float vibrance = 1 + c.vibrance * 0.01f * (1 - std::clamp(mx - mn, 0.0f, 1.0f));
+    r = l + (r - l) * vibrance; g = l + (g - l) * vibrance; b = l + (b - l) * vibrance;
+    r += (l - r) * c.bw; g += (l - g) * c.bw; b += (l - b) * c.bw;
+    r += (1 - 2 * r) * c.invert; g += (1 - 2 * g) * c.invert; b += (1 - 2 * b) * c.invert;
+    if (c.tintAmount > 0) {
+        const float t = std::clamp(l, 0.0f, 1.0f);
+        const float tr = float(c.tintBlack.redF() + (c.tintWhite.redF() - c.tintBlack.redF()) * t);
+        const float tg = float(c.tintBlack.greenF() + (c.tintWhite.greenF() - c.tintBlack.greenF()) * t);
+        const float tb = float(c.tintBlack.blueF() + (c.tintWhite.blueF() - c.tintBlack.blueF()) * t);
+        r += (tr - r) * c.tintAmount; g += (tg - g) * c.tintAmount; b += (tb - b) * c.tintAmount;
+    }
+    r += c.brightness; g += c.brightness; b += c.brightness;
+    if (std::abs(c.gamma - 1) > 1e-4) {
+        const float inverse = 1.0f / std::max(0.01f, c.gamma);
+        r = std::pow(std::max(r, 0.0f), inverse); g = std::pow(std::max(g, 0.0f), inverse); b = std::pow(std::max(b, 0.0f), inverse);
+    }
+    r = std::clamp(r, 0.0f, 1.0f); g = std::clamp(g, 0.0f, 1.0f); b = std::clamp(b, 0.0f, 1.0f);
+}
+
+float vignetteFactor(float u, float v, const ColorParams &c)
+{
+    if (c.vignette == 0)
+        return 1;
+    const float d = std::hypot(u - 0.5f, v - 0.5f) * 1.4142f;
+    const float edge = smooth(c.vignetteMid, c.vignetteMid + std::max(0.02f, c.vignetteFeather), d);
+    return c.vignette < 0 ? 1 + c.vignette * edge : 1 + c.vignette * edge; // positive brightens the edge
+}
+
+QImage sourceImage(const Layer &layer, QSize pixels)
+{
+    switch (layer.kind) {
+    case Layer::Frame:
+        return layer.frame ? layer.frame->toImage(pixels).convertToFormat(QImage::Format_RGBA8888) : QImage();
+    case Layer::Image:
+        return layer.image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    case Layer::Nested:
+        return layer.nested ? Compositor::flatten(*layer.nested, pixels).convertToFormat(QImage::Format_RGBA8888_Premultiplied) : QImage();
+    case Layer::Solid:
+        break;
+    }
+    return {};
+}
+
+}
