@@ -1,5 +1,6 @@
-// Reverbs: Surround Reverb (a feedback delay network) and Convolution Reverb
-// (uniformly partitioned FFT convolution with built-in impulses).
+// Space: Surround Reverb (a feedback delay network), Convolution Reverb
+// (uniformly partitioned FFT convolution with built-in impulses), and the
+// binaural Panner - Ambisonics and Binauralizer - Ambisonics.
 #include "audiorack.h"
 
 using namespace Qt::StringLiterals;
@@ -306,6 +307,135 @@ private:
     Smoothed m_mix, m_width, m_gain;
 };
 
+// ---- Panner - Ambisonics and Binauralizer - Ambisonics ---------------------------------
+// Sequences mix to stereo, so there is no four-channel ambisonic track to
+// pan into or decode. Both place the clip's two channels as sources around
+// the listener and render them for headphones with a spherical head
+// (Brown and Duda): a delay for the time between the ears, a one-pole
+// head shadow, and a pinna notch and back-of-head shelf per source.
+// Panner sets where the pair sits; Binauralizer turns the whole field
+// (two speakers at ±30°) by Pan, Tilt and Roll.
+
+class BinauralNode : public AudioNode {
+public:
+    explicit BinauralNode(bool rotate) : m_rotate(rotate) {}
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        if (m_rate != rate) {
+            m_line.resize(size_t(rate * 0.002) + 8);
+            m_rate = rate;
+        }
+        if (m_rotate) {
+            m_a.set(e.param(u"pan"_s, time));
+            m_b.set(e.param(u"tilt"_s, time));
+            m_c.set(e.param(u"roll"_s, time));
+        } else {
+            m_a.set(e.param(u"pan"_s, time));
+            m_b.set(e.param(u"elevation"_s, time));
+            m_c.set(e.param(u"spread"_s, time));
+        }
+        const double glide = SmoothFilter::glide(32, rate);
+        for (int start = 0; start < frames; start += 32) {
+            place(m_a.next(glide), m_b.next(glide), m_c.next(glide), rate);
+            const int end = std::min(frames, start + 32);
+            for (int i = start; i < end; ++i) {
+                float source[2] = {samples[i * 2], samples[i * 2 + 1]};
+                for (int s = 0; s < 2; ++s)
+                    for (SmoothFilter &f : m_pinna[s])
+                        source[s] = f.filter.run(source[s], 0);
+                m_line.write(source[0], source[1]);
+                double ear[2] = {0, 0};
+                for (int s = 0; s < 2; ++s)
+                    for (int side = 0; side < 2; ++side) {
+                        const double delayed = m_line.read(s, m_delay[s][side].next(m_delayGlide));
+                        ear[side] += m_shadow[s][side].run(float(delayed), 0);
+                    }
+                m_line.advance();
+                samples[i * 2] = float(ear[0] * 0.7071);
+                samples[i * 2 + 1] = float(ear[1] * 0.7071);
+            }
+        }
+    }
+    void reset() override
+    {
+        m_line.clear();
+        for (int s = 0; s < 2; ++s) {
+            for (SmoothFilter &f : m_pinna[s])
+                f.reset();
+            for (int side = 0; side < 2; ++side) {
+                m_shadow[s][side].clear();
+                m_delay[s][side].reset();
+            }
+        }
+        m_a.reset(); m_b.reset(); m_c.reset();
+    }
+
+private:
+    // Works out each source's direction, then its filters and delays.
+    void place(double a, double b, double c, int rate)
+    {
+        double dir[2][3];
+        if (m_rotate) {
+            // Speakers at ±30°, turned by roll (x), tilt (y), then pan (z).
+            const double roll = c * M_PI / 180, tilt = b * M_PI / 180, pan = a * M_PI / 180;
+            for (int s = 0; s < 2; ++s) {
+                const double az = (s == 0 ? 30 : -30) * M_PI / 180;
+                double x = std::cos(az), y = std::sin(az), z = 0;
+                double y1 = y * std::cos(roll) - z * std::sin(roll), z1 = y * std::sin(roll) + z * std::cos(roll);
+                double x2 = x * std::cos(tilt) - z1 * std::sin(tilt), z2 = x * std::sin(tilt) + z1 * std::cos(tilt);
+                dir[s][0] = x2 * std::cos(pan) - y1 * std::sin(pan);
+                dir[s][1] = x2 * std::sin(pan) + y1 * std::cos(pan);
+                dir[s][2] = z2;
+            }
+        } else {
+            const double el = std::clamp(b, -90.0, 90.0) * M_PI / 180;
+            for (int s = 0; s < 2; ++s) {
+                const double az = (a + (s == 0 ? c / 2 : -c / 2)) * M_PI / 180;
+                dir[s][0] = std::cos(el) * std::cos(az);
+                dir[s][1] = std::cos(el) * std::sin(az);
+                dir[s][2] = std::sin(el);
+            }
+        }
+        constexpr double radius = 0.0875, sound = 343;
+        const double w0 = sound / radius;
+        m_delayGlide = std::exp(-1.0 / (0.005 * rate));
+        for (int s = 0; s < 2; ++s) {
+            for (int side = 0; side < 2; ++side) {
+                // Angle from this ear's axis (left ear +y, right ear -y).
+                const double cosine = std::clamp(side == 0 ? dir[s][1] : -dir[s][1], -1.0, 1.0);
+                const double angle = std::acos(cosine);
+                const double tau = angle < M_PI / 2 ? -radius / sound * cosine : radius / sound * (angle - M_PI / 2);
+                m_delay[s][side].set((tau + radius / sound) * rate + 1);
+                // Brown-Duda head shadow, through the bilinear transform.
+                const double alpha = 1.05 + 0.95 * std::cos(std::min(angle * 180 / M_PI / 150, 1.0) * M_PI);
+                const double k = 2.0 * rate / (2 * w0);
+                Biquad &f = m_shadow[s][side];
+                const double a0 = 1 + k;
+                f.b0 = (1 + alpha * k) / a0;
+                f.b1 = (1 - alpha * k) / a0;
+                f.b2 = 0;
+                f.a1 = (1 - k) / a0;
+                f.a2 = 0;
+            }
+            // Pinna: a notch that climbs with elevation, and highs that
+            // fall away behind the head.
+            const double elevation = std::asin(std::clamp(dir[s][2], -1.0, 1.0)) * 180 / M_PI;
+            m_pinna[s][0].set(Peak, 8000 + elevation * 40, -8 * (1 - std::abs(elevation) / 180), 2.5);
+            m_pinna[s][1].set(HighShelf, 4000, dir[s][0] < 0 ? 5 * dir[s][0] : 0, 0.707);
+            for (SmoothFilter &f : m_pinna[s])
+                f.step(0.5, rate);
+        }
+    }
+
+    bool m_rotate;
+    int m_rate = 0;
+    DelayLine m_line;
+    Smoothed m_a, m_b, m_c, m_delay[2][2];
+    double m_delayGlide = 0.99;
+    Biquad m_shadow[2][2];
+    SmoothFilter m_pinna[2][2];
+};
+
 }
 
 std::unique_ptr<AudioNode> makeSpaceNode(const QString &type)
@@ -314,5 +444,9 @@ std::unique_ptr<AudioNode> makeSpaceNode(const QString &type)
         return std::make_unique<SurroundReverbNode>();
     if (type == "convolutionReverb")
         return std::make_unique<ConvolutionNode>();
+    if (type == "pannerAmbisonics")
+        return std::make_unique<BinauralNode>(false);
+    if (type == "binauralizer")
+        return std::make_unique<BinauralNode>(true);
     return nullptr;
 }

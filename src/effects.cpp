@@ -828,6 +828,14 @@ const QVector<EffectDef> &catalog()
                    {"output", tr("Output Gain"), 0, -20, 20, 0.1, 1, " dB"}}, {}});
         d.append({"vocalEnhancer", tr("Vocal Enhancer"), "Audio Effects/Special", false, false,
                   {{"mode", tr("Mode"), 0, 0, 2, 1, 0, "", {tr("Low Tone"), tr("High Tone"), tr("Music")}, false}}, {}});
+        d.append({"pannerAmbisonics", tr("Panner - Ambisonics"), "Audio Effects/Special", false, false,
+                  {{"pan", tr("Pan"), 0, -180, 180, 1, 0, " °"},
+                   {"elevation", tr("Elevation"), 0, -90, 90, 1, 0, " °"},
+                   {"spread", tr("Spread"), 60, 0, 180, 1, 0, " °"}}, {}});
+        d.append({"binauralizer", tr("Binauralizer - Ambisonics"), "Audio Effects/Special", false, false,
+                  {{"pan", tr("Pan"), 0, -180, 180, 1, 0, " °"},
+                   {"tilt", tr("Tilt"), 0, -90, 90, 1, 0, " °"},
+                   {"roll", tr("Roll"), 0, -180, 180, 1, 0, " °"}}, {}});
         d.append({"gain", tr("Amplify"), "Audio Effects/Amplitude and Compression", false, false,
                   {{"gain", tr("Gain"), 6, -96, 30, 0.1, 1, " dB"}}, {}});
         d.append({"compressor", tr("Dynamics Processing"), "Audio Effects/Amplitude and Compression", false, false,

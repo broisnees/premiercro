@@ -1482,6 +1482,32 @@ private slots:
         QVERIFY2(after < before * 0.2, qPrintable(QString("%1 %2").arg(after).arg(before)));
     }
 
+    void binauralPlacesSources()
+    {
+        // Panned hard left, the left ear hears a high tone louder and sooner.
+        auto ears = [](const Effect &effect, double hz) {
+            AudioFx fx;
+            QVector<Effect> chain{effect};
+            const int frames = 24000;
+            std::vector<float> buffer(size_t(frames) * 2);
+            for (int i = 0; i < frames; ++i)
+                buffer[size_t(i) * 2] = buffer[size_t(i) * 2 + 1] = float(0.25 * std::sin(2 * M_PI * hz * i / 48000));
+            fx.process(chain, 0, buffer.data(), frames, 48000);
+            double left = 0, right = 0;
+            for (int i = frames / 2; i < frames; ++i) {
+                left += buffer[size_t(i) * 2] * buffer[size_t(i) * 2];
+                right += buffer[size_t(i) * 2 + 1] * buffer[size_t(i) * 2 + 1];
+            }
+            return 10 * std::log10(left / right);
+        };
+        const double panned = ears(rackEffect("pannerAmbisonics", {{"pan", 90}, {"spread", 0}}), 4000);
+        QVERIFY2(panned > 6, qPrintable(QString::number(panned)));
+        QVERIFY(ears(rackEffect("pannerAmbisonics", {{"pan", -90}, {"spread", 0}}), 4000) < -6);
+        QVERIFY(std::abs(ears(rackEffect("pannerAmbisonics", {{"pan", 0}, {"spread", 0}}), 4000)) < 0.5);
+        // Binauralizer turned a quarter left puts the field on the left ear.
+        QVERIFY(ears(rackEffect("binauralizer", {{"pan", 90}}), 4000) > 4);
+    }
+
     void loudnessMeasuresToTheStandard()
     {
         // EBU Tech 3341: a 1 kHz stereo sine at -23 dBFS reads -23 LUFS.

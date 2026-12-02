@@ -1574,42 +1574,42 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 **Amplitude and Compression**
 
 - [x] Amplify
-- [ ] Channel Mixer
-- [ ] Channel Volume
+- [x] Channel Mixer
+- [x] Channel Volume
 - [x] DeEsser
-- [~] Dynamics
+- [x] Dynamics
 - [x] Dynamics Processing
 - [x] Hard Limiter
 - [x] Multiband Compressor
-- [ ] Single-band Compressor
-- [ ] Tube-modeled Compressor
+- [x] Single-band Compressor
+- [x] Tube-modeled Compressor
 
 **Delay and Echo**
 
-- [ ] Analog Delay
+- [x] Analog Delay
 - [x] Delay
-- [ ] Multitap Delay
+- [x] Multitap Delay
 
 **Filter and EQ**
 
-- [ ] Bandpass
-- [ ] Bass
-- [ ] FFT Filter
-- [ ] Graphic Equalizer (10, 20, 30 bands)
+- [x] Bandpass
+- [x] Bass
+- [x] FFT Filter
+- [x] Graphic Equalizer (10, 20, 30 bands)
 - [x] Highpass
 - [x] Lowpass
-- [ ] Notch Filter
-- [ ] Parametric Equalizer
-- [ ] Scientific Filter
+- [x] Notch Filter
+- [x] Parametric Equalizer
+- [x] Scientific Filter
 - [x] Simple Parametric EQ
-- [ ] Simple Notch Filter
-- [ ] Treble
+- [x] Simple Notch Filter
+- [x] Treble
 
 **Modulation**
 
 - [x] Chorus/Flanger
-- [~] Flanger
-- [ ] Phaser
+- [x] Flanger
+- [x] Phaser
 
 **Noise Reduction/Restoration**
 
@@ -1617,28 +1617,28 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] DeHummer
 - [x] DeNoise
 - [x] DeReverb
-- [ ] Adaptive Noise Reduction
+- [x] Adaptive Noise Reduction
 
 **Reverb**
 
-- [ ] Convolution Reverb
+- [~] Convolution Reverb (built-in impulses only; loading an impulse file isn't there yet)
 - [x] Studio Reverb
-- [ ] Surround Reverb
+- [~] Surround Reverb (stereo in and out: sequences mix to stereo, so there are no 5.1 inputs)
 
 **Special**
 
 - [x] Distortion
-- [ ] Fill Left with Right
-- [ ] Fill Right with Left
-- [ ] Guitar Suite
-- [ ] Invert
-- [ ] Loudness Radar
-- [ ] Mastering
+- [x] Fill Left with Right
+- [x] Fill Right with Left
+- [x] Guitar Suite
+- [x] Invert
+- [x] Loudness Radar
+- [x] Mastering
 - [x] Swap Channels
-- [ ] Vocal Enhancer
-- [ ] Binauralizer - Ambisonics
-- [ ] Panner - Ambisonics
-- [ ] Loudness Meter
+- [x] Vocal Enhancer
+- [~] Binauralizer - Ambisonics (renders the clip's stereo pair binaurally and turns it by Pan, Tilt and Roll; there are no 4-channel ambisonic tracks to decode)
+- [~] Panner - Ambisonics (places the stereo pair around the head and renders it binaurally; there are no 4-channel ambisonic tracks to pan into)
+- [x] Loudness Meter
 
 **Stereo Imagery**
 
@@ -1658,7 +1658,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Volume (Bypass, Level)
 - [~] Channel Volume
 - [x] Panner (Balance/Pan)
-- [~] Each audio effect has a Custom Setup UI (opens editor) and Individual Parameters, plus built-in presets
+- [x] Each audio effect has a Custom Setup UI (opens editor) and Individual Parameters, plus built-in presets
 
 #### 6.4 Audio Transitions
 
