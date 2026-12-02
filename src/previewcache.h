@@ -48,6 +48,12 @@ public:
     // 2 heavy, 1 live effects, 0 plain media, for one frame of the root.
     static int cost(const SequenceSet &scene, qint64 frame);
 
+    // Scratch Disks > Video Previews and Audio Previews: empty keeps them
+    // in the media cache's previews folder. Previews already rendered
+    // elsewhere stay there and are found again if the folder comes back.
+    void setFolders(const QString &video, const QString &audio);
+    QString audioDirectory() const;
+
 signals:
     void changed();
     void busyChanged();
@@ -67,6 +73,8 @@ private:
     void loadIndex();
     void saveIndex() const;
     bool m_indexLoaded = false;
+    QString m_videoFolder;
+    QString m_audioFolder;
 
     SequenceSet m_scene;
     QVector<Segment> m_all;            // every preview on disk (main thread)

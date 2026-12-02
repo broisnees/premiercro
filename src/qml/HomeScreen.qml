@@ -7,7 +7,7 @@ Rectangle {
     color: Style.window
     signal newProject()
     signal openProject()
-    signal openRecent(string path)
+    signal openRecent(string path, int modifiers)
 
     RowLayout {
         anchors.fill: parent
@@ -31,6 +31,7 @@ Rectangle {
             Text { text: qsTr("Recent"); color: "white"; font.pixelSize: 18; font.weight: Font.DemiBold; renderType: Text.NativeRendering }
             Rectangle { Layout.fillWidth: true; height: 1; color: Style.line }
             ListView {
+                WheelScroller {}
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
@@ -47,7 +48,7 @@ Rectangle {
                         Text { text: modelData.split("/").pop(); color: prefs.fileExists(modelData) ? "white" : Style.textFaint; font.pixelSize: Style.title; renderType: Text.NativeRendering }
                         Text { text: modelData; color: Style.textDim; font.pixelSize: Style.small; renderType: Text.NativeRendering }
                     }
-                    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; onClicked: home.openRecent(modelData) }
+                    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; onClicked: (event) => home.openRecent(modelData, event.modifiers) }
                 }
                 Text {
                     visible: parent.count === 0

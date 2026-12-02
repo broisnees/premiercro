@@ -39,6 +39,8 @@ struct MediaInfo {
     // num 0 clears it. Probes after this report the assumed rate and the
     // longer or shorter duration it gives.
     static void setInterpretedRate(const QString &path, int num, int den);
+    // Preferences > Media > Indeterminate Media Timebase.
+    static void setIndeterminateRate(int num, int den);
     // Assumed rate over the file's own: below 1 plays slower.
     static double interpretation(const QString &path);
     int nativeFpsNum = 0;

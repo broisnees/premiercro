@@ -8,6 +8,10 @@
 #include "sequencesettings.h"
 #include "focusguard.h"
 #include "fx_reframe.h"
+#include "colorlut.h"
+#include "ingest.h"
+#include "mediameta.h"
+#include "transcriber.h"
 
 #include <QThreadPool>
 #include "ffmpeg.h"
@@ -130,6 +134,10 @@ int main(int argc, char *argv[])
         audio.bufferMs = prefs.get("audioBufferMs").toInt();
         audio.extendBuffer = prefs.get("audioExtendBuffer").toBool();
         audio.sampleRate = prefs.get("audioSampleRate").toInt();
+        // Attempt to force hardware to document sample rate: the active
+        // sequence's audio rate rather than the one picked above.
+        if (prefs.get("audioForceDocumentRate").toBool() && timeline.state().settings.audioRate > 0)
+            audio.sampleRate = timeline.state().settings.audioRate;
         audio.channels = prefs.get("audioOutputChannels").toInt();
         audio.mapLeft = prefs.get("audioMapLeft").toInt();
         audio.mapRight = prefs.get("audioMapRight").toInt();
@@ -149,7 +157,10 @@ int main(int argc, char *argv[])
         // Memory > Optimize rendering for Memory: fewer open decoders and
         // less read-ahead than the numbers below ask for.
         const bool lean = prefs.get("memoryOptimize").toString() == "memory";
-        options.maxDecoders = qBound(2, prefs.get("memoryMaxDecoders").toInt(), lean ? 4 : 64);
+        // RAM left after Preferences > Memory reserves some for other
+        // programs bounds the decoders kept open (about 0.4 GB each at 4K).
+        const double ramGb = prefs.availableRamGb();
+        options.maxDecoders = qBound(2, prefs.get("memoryMaxDecoders").toInt(), lean ? 4 : qMax(2, int(ramGb / 0.4)));
         options.useProxies = program.useProxies();
         RenderOptions programOptions = options;
         programOptions.usePreviews = true;
@@ -176,11 +187,22 @@ int main(int argc, char *argv[])
         project.setAutosaveInterval(prefs.get("autosaveRecoverySeconds").toInt());
         project.setVersions(prefs.get("autosaveEnabled").toBool(), prefs.get("autosaveMinutes").toInt(),
                             prefs.get("autosaveMaxVersions").toInt());
-        pool.setProperty("stillSeconds", prefs.get("timelineStillSeconds").toDouble());
         pool.setProperty("importFolders", prefs.get("mediaImportFolders").toBool());
         proxies.setHeight(prefs.get("mediaProxyHeight").toInt());
         proxies.setCodec(prefs.get("mediaProxyCodec").toString());
         Compositor::setCacheDirectory(prefs.cacheDirectory());
+        // Thumbnails kept: the Memory number, within what RAM allows (about
+        // 40 KB each).
+        ThumbnailProvider::setCacheLimit(qMin(prefs.get("memoryThumbnailCache").toInt(), int(ramGb * 4000)));
+        // Waveforms: threads, and where their .pek files go (Media Cache).
+        const QString database = prefs.get("mediaCacheDatabase").toString();
+        WaveformStore::instance()->setOptions(prefs.get("audioMultithreadWaveforms").toBool(), prefs.get("mediaCacheNextToMedia").toBool(),
+                                              database.isEmpty() ? prefs.cacheDirectory() : database);
+        // Still images: Timeline > Still Image Default Duration, in seconds or frames.
+        const double still = prefs.get("timelineStillSeconds").toDouble();
+        pool.setProperty("stillSeconds", prefs.get("timelineStillUnit").toString() == "frames" ? still / qMax(1.0, timeline.fps()) : still);
+        MediaInfo::setIndeterminateRate(std::llround(prefs.get("mediaIndeterminateFps").toDouble() * 1000), 1000);
+        project.setBackupFolder(prefs.get("autosaveBackup").toBool() ? prefs.get("autosaveBackupFolder").toString() : QString());
     };
     applyPrefs();
     QObject::connect(&prefs, &Settings::changed, &app, applyPrefs);
@@ -199,13 +221,21 @@ int main(int argc, char *argv[])
         timelinePrefs.mismatchWarning = prefs.get("timelineMismatchWarning").toBool();
         timelinePrefs.autoTracks = prefs.get("timelineAutoTracks").toBool();
         timelinePrefs.stereoAsMono = prefs.get("timelineStereoMedia").toString() == "mono";
+        timelinePrefs.surroundAsMono = prefs.get("timeline51Media").toString() == "mono";
+        timelinePrefs.multiAsMono = prefs.get("timelineMultiMonoMedia").toString() == "mono";
         timeline.setEditPrefs(timelinePrefs);
         program.setReturnToStart(prefs.get("timelineReturnToStart").toBool());
+        // Playback > Transmit offset: the external display's own delay, added
+        // to the Program picture's wait while Transmit is on (the monitor
+        // and the display share one picture).
+        const bool transmitting = prefs.get("playbackTransmit").toBool() && prefs.get("transmitVideo").toBool();
         for (Player *player : {&program, &source}) {
-            player->setAudioOffset(prefs.get("playbackAudioOffsetMs").toInt());
+            player->setAudioOffset(prefs.get("playbackAudioOffsetMs").toInt()
+                                   + (transmitting && player == &program ? prefs.get("transmitOffsetMs").toInt() : 0));
             player->setBackgroundVideo(prefs.get("playbackBackgroundVideo").toBool());
         }
         project.setAutosaveProject(prefs.get("autosaveSaveProject").toBool());
+        ff::setProresHardware(prefs.get("mediaProresHardware").toBool());
         session.setUseMediaTimecode(prefs.get("mediaTimecode").toString() == "source");
         pool.setGrowingRefresh(prefs.get("mediaGrowingRefresh").toBool(), prefs.get("mediaGrowingSeconds").toInt());
         effects::GraphicsOptions graphics;
@@ -229,6 +259,123 @@ int main(int argc, char *argv[])
     };
     applyEditPrefs();
     QObject::connect(&prefs, &Settings::changed, &app, applyEditPrefs);
+    // Ingest Settings: copy or transcode each import into the destination
+    // and relink to it; proxies through the ProxyManager.
+    Ingest ingest;
+    QObject::connect(&ingest, &Ingest::message, &project, &Project::message);
+    QObject::connect(&ingest, &Ingest::ingested, &app, [&](const QString &from, const QString &to) {
+        if (from != to)
+            project.relinkFile(from, to);
+        if (project.settings().value("ingestMode").toString() == "copyProxy" && project.settings().value("ingestEnabled").toBool())
+            proxies.create({to});
+    });
+    // Media: XMP IDs and the captions files bring, on import; clip markers
+    // to XMP sidecars as they change; captions under placed clips.
+    MediaMetaService mediaMeta;
+    QObject::connect(&pool, &MediaPool::imported, &mediaMeta, [&](const QStringList &paths) {
+        mediaMeta.imported(paths, prefs.get("mediaWriteXmpId").toBool(), prefs.get("mediaIncludeCaptions").toBool());
+    });
+    QObject::connect(&mediaMeta, &MediaMetaService::captionsFound, &project, [&](const QString &path, int count) {
+        emit project.message(QObject::tr("%1 has %n caption(s); they come along when it's edited into a sequence.", "", count)
+                                 .arg(QFileInfo(path).fileName()));
+    });
+    Timeline::captionSource() = [&](const QString &path) {
+        return prefs.get("mediaIncludeCaptions").toBool() ? mediaMeta.captions(path) : QString();
+    };
+    QTimer markerSync;
+    markerSync.setSingleShot(true);
+    markerSync.setInterval(1500);
+    QObject::connect(&markerSync, &QTimer::timeout, &mediaMeta, [&] {
+        if (!prefs.get("mediaWriteMarkersXmp").toBool())
+            return;
+        const TimelineState &state = timeline.state();
+        const double fps = qMax(1.0, state.fps());
+        QHash<QString, QVector<mediameta::XmpMarker>> byFile;
+        for (const Clip &clip : state.clips) {
+            if (clip.markers.isEmpty() || clip.path.isEmpty() || clip.path.contains("://"))
+                continue;
+            auto &list = byFile[clip.path];
+            for (const Marker &m : clip.markers) {
+                const mediameta::XmpMarker x{m.frame / fps, m.duration / fps, m.name, m.comment};
+                if (std::none_of(list.begin(), list.end(), [&](const mediameta::XmpMarker &o) { return qAbs(o.startSeconds - x.startSeconds) < 0.001 && o.name == x.name; }))
+                    list.append(x);
+            }
+            std::sort(list.begin(), list.end(), [](const auto &a, const auto &b) { return a.startSeconds < b.startSeconds; });
+        }
+        mediaMeta.syncMarkers(byFile);
+    });
+    QObject::connect(&timeline, &Timeline::stateChanged, &markerSync, [&] { markerSync.start(); });
+
+    // Media Analysis & Transcription: whisper on this computer.
+    Transcriber transcriber(&timeline);
+    QObject::connect(&transcriber, &Transcriber::message, &project, &Project::message);
+    auto applyTranscription = [&] {
+        Transcriber::Options o;
+        o.command = prefs.get("transcribeCommand").toString();
+        o.model = prefs.get("transcribeModel").toString();
+        o.language = prefs.get("transcribeLanguage").toString();
+        o.autoLanguage = prefs.get("transcribeAutoLanguage").toBool();
+        o.speakers = prefs.get("transcribeSpeakers").toString() == "auto";
+        o.cache = prefs.get("analysisCache").toString();
+        o.cacheFolder = Compositor::cacheDirectoryPath();
+        transcriber.setOptions(o);
+    };
+    applyTranscription();
+    QObject::connect(&prefs, &Settings::changed, &transcriber, [&](const QString &key) {
+        if (key.startsWith("transcribe") || key == "analysisCache" || key == "mediaCacheLocation")
+            applyTranscription();
+    });
+    // Automatically transcribe: every import, or what the sequence uses.
+    QObject::connect(&pool, &MediaPool::imported, &transcriber, [&](const QStringList &paths) {
+        if (prefs.get("transcribeAuto").toBool() && prefs.get("transcribeScope").toString() == "all" && !transcriber.engine().isEmpty())
+            transcriber.transcribe(paths);
+    });
+    QTimer transcribeSync;
+    transcribeSync.setSingleShot(true);
+    transcribeSync.setInterval(2000);
+    QObject::connect(&transcribeSync, &QTimer::timeout, &transcriber, [&] {
+        if (prefs.get("transcribeAuto").toBool() && prefs.get("transcribeScope").toString() == "sequence" && !transcriber.engine().isEmpty())
+            transcriber.transcribeSequence();
+    });
+    QObject::connect(&timeline, &Timeline::stateChanged, &transcribeSync, [&] { transcribeSync.start(); });
+
+    QObject::connect(&pool, &MediaPool::imported, &app, [&](const QStringList &paths) {
+        const QVariantMap ps = project.settings();
+        if (!ps.value("ingestEnabled").toBool())
+            return;
+        const QString mode = ps.value("ingestMode").toString();
+        if (mode == "proxy") {
+            proxies.create(paths);
+            return;
+        }
+        ingest.add(paths, mode == "transcode" ? "transcode" : "copy", project.scratchFolder("ingest"), ps.value("ingestPreset").toString());
+    });
+
+    // Playback: queued exports wait while the monitors play.
+    auto pauseQueue = [&] {
+        exporter.setQueuePaused(prefs.get("playbackPauseQueue").toBool() && (program.playing() || source.playing()));
+    };
+    QObject::connect(&program, &Player::playingChanged, &app, pauseQueue);
+    QObject::connect(&source, &Player::playingChanged, &app, pauseQueue);
+
+    // Media > Enable proxies is the monitors' Toggle Proxies, both ways.
+    auto applyProxies = [&] {
+        const bool on = prefs.get("mediaEnableProxies").toBool();
+        if (program.useProxies() != on)
+            program.setUseProxies(on);
+        if (source.useProxies() != on)
+            source.setUseProxies(on);
+    };
+    applyProxies();
+    QObject::connect(&prefs, &Settings::changed, &app, [&](const QString &key) {
+        if (key == "mediaEnableProxies")
+            applyProxies();
+    });
+    QObject::connect(&program, &Player::optionsChanged, &app, [&] {
+        if (program.useProxies() != prefs.get("mediaEnableProxies").toBool())
+            prefs.set("mediaEnableProxies", program.useProxies());
+    });
+
     // Media Cache management runs at start, when its settings change and
     // every hour after.
     auto pruneCache = [&] { prefs.pruneCache(); };
@@ -269,6 +416,43 @@ int main(int argc, char *argv[])
     };
     QObject::connect(&timeline, &Timeline::stateChanged, &program, syncSequence);
     syncSequence();
+    // Project Settings reach the engine: display format (with Preferences >
+    // Media > Frame Count), the color pipeline, and where previews go.
+    auto applyProjectSettings = [&] {
+        const QVariantMap ps = project.settings();
+        const QString count = prefs.get("mediaFrameCount").toString();
+        timeline.setDisplayOptions(ps.value("videoDisplayFormat").toString(), count == "timecode" ? -1 : count == "1" ? 1 : 0,
+                                   ps.value("audioDisplayFormat").toString());
+        colorpipe::Options &color = colorpipe::options();
+        const bool tetrahedral = ps.value("lutInterpolation").toString() != "trilinear";
+        const float white = float(qBound(50.0, ps.value("hdrGraphicsWhite").toDouble(), 1000.0));
+        const bool manageLog = ps.value("colorManageLogRaw").toBool();
+        const bool linearEffects = ps.value("colorSpaceAwareEffects").toBool();
+        const bool colorChanged = color.tetrahedral != tetrahedral || std::abs(color.hdrWhite - white) > 0.01f
+                                  || color.manageLog != manageLog || color.linearEffects != linearEffects;
+        color.tetrahedral = tetrahedral;
+        color.hdrWhite = white;
+        color.manageLog = manageLog;
+        color.linearEffects = linearEffects;
+        if (colorChanged)
+            Compositor::flushFrames();
+        PreviewCache::instance()->setFolders(project.scratchFolder("videoPreviews"), project.scratchFolder("audioPreviews"));
+        if (colorChanged)
+            syncSequence();
+    };
+    QObject::connect(&project, &Project::settingsChanged, &app, applyProjectSettings);
+    QObject::connect(&prefs, &Settings::changed, &app, [&](const QString &key) {
+        if (key == "mediaFrameCount")
+            applyProjectSettings();
+        if (key == "audioForceDocumentRate")
+            applyAudio();
+    });
+    QObject::connect(&timeline, &Timeline::stateChanged, &app, [&] {
+        if (prefs.get("audioForceDocumentRate").toBool())
+            applyAudio();
+    });
+
+    applyProjectSettings();
     // A finished stabilize or Optical Flow render replaces what the monitors
     // drew; re-rendering the same scene picks it up.
     QObject::connect(MediaJobs::instance(), &MediaJobs::finished, &program, syncSequence);
@@ -305,11 +489,16 @@ int main(int argc, char *argv[])
     context->setContextProperty("prefs", &prefs);
     context->setContextProperty("keymap", &keymap);
     context->setContextProperty("proxies", &proxies);
+    context->setContextProperty("ingest", &ingest);
+    context->setContextProperty("mediaMeta", &mediaMeta);
+    context->setContextProperty("transcriber", &transcriber);
     context->setContextProperty("mediaJobs", MediaJobs::instance());
     context->setContextProperty("library", &library);
     context->setContextProperty("clipOps", &clipOps);
     context->setContextProperty("platformName", QGuiApplication::platformName());
     context->setContextProperty("qtVersion", QString::fromLatin1(qVersion()));
+    // A scripted run (UI tests) skips the startup dialogs a person would answer.
+    context->setContextProperty("scripted", !qEnvironmentVariableIsEmpty("PREMIERCRO_SCRIPT"));
     // PREMIERCRO_RUN="edit.selectAll,window.effectControls" runs registered
     // commands once the window is up, for scripted checks and demos.
     context->setContextProperty("startupCommands", qEnvironmentVariable("PREMIERCRO_RUN").split(',', Qt::SkipEmptyParts));
@@ -346,7 +535,11 @@ int main(int argc, char *argv[])
         // with no steps.
         QFile file(script);
         QJsonParseError error{};
-        const QJsonDocument steps = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll(), &error) : QJsonDocument();
+        // $SCRIPT_DIR in a step is the script's folder, for fixtures beside it.
+        const QByteArray text = file.open(QIODevice::ReadOnly)
+                                    ? file.readAll().replace("$SCRIPT_DIR", QFileInfo(script).absolutePath().toUtf8())
+                                    : QByteArray();
+        const QJsonDocument steps = file.isOpen() ? QJsonDocument::fromJson(text, &error) : QJsonDocument();
         if (!steps.isArray()) {
             qCritical("script: can't read %s (%s at %d)", qPrintable(script),
                       qPrintable(file.isOpen() ? error.errorString() : file.errorString()), int(error.offset));

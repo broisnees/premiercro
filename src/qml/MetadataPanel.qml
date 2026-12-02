@@ -26,7 +26,33 @@ Item {
                            [qsTr("Bin"), media.bin ? mediaPool.binName(media.bin) : qsTr("(root)")],
                            [qsTr("Media In"), media.inUs >= 0 ? mediaPool.formatDuration(media.inUs, media.fps) : ""],
                            [qsTr("Media Out"), media.outUs >= 0 ? mediaPool.formatDuration(media.outUs, media.fps) : ""]]]
-    ] : []
+    ].concat(extraRows) : []
+    // Preferences > Media: the XMP sidecar (with metadata linking), iXML
+    // channel names and Content Credentials, when they're turned on.
+    readonly property var xmp: { mediaPool.revision; mediaMeta.revision; return path !== "" && prefs.mediaXmpLinking ? mediaMeta.xmp(path) : ({}) }
+    readonly property var channelNames: { mediaMeta.revision; return path !== "" && prefs.mediaShowIxml ? mediaMeta.channelNames(path) : [] }
+    readonly property var credentials: { mediaMeta.revision; return path !== "" && prefs.mediaContentCredentials ? mediaMeta.credentials(path) : ({}) }
+    readonly property var extraRows: {
+        const rows = []
+        if (xmp.sidecar)
+            rows.push([qsTr("XMP"), [[qsTr("Title"), xmp.title], [qsTr("Description"), xmp.description], [qsTr("Log Comment"), xmp.logComment],
+                                     [qsTr("Keywords"), (xmp.keywords || []).join(", ")], [qsTr("Rating"), xmp.rating > 0 ? "★".repeat(xmp.rating) : ""],
+                                     [qsTr("Markers"), (xmp.markers || []).length > 0 ? String(xmp.markers.length) : ""],
+                                     [qsTr("Instance ID"), xmp.instanceId], [qsTr("Sidecar"), xmp.sidecar.split("/").pop()]]])
+        if (channelNames.length > 0)
+            rows.push([qsTr("iXML Channels"), channelNames.map((n, i) => [qsTr("Channel %1").arg(i + 1), n])])
+        if (credentials.present === true)
+            rows.push([qsTr("Content Credentials"), [[qsTr("Status"), credentials.valid === false ? qsTr("Present, but it doesn't validate") : qsTr("Present")],
+                                                     [qsTr("Signed by"), credentials.signer || ""], [qsTr("Made with"), credentials.generator || ""],
+                                                     [qsTr("Signed"), credentials.signed || ""], [qsTr("Actions"), credentials.detail || ""]]])
+        const log = path !== "" ? mediaMeta.logProfile(path) : ""
+        if (log !== "")
+            rows.push([qsTr("Color"), [[qsTr("Camera Log"), log],
+                                       [qsTr("Managed"), project.settings.colorManageLogRaw ? qsTr("Converted to Rec. 709") : qsTr("Off (Project Settings > Color)")]]])
+        if (prefs.mediaIncludeCaptions && mediaMeta.hasCaptions(path))
+            rows.push([qsTr("Captions"), [[qsTr("Included"), qsTr("Added under the clip when it's edited into a sequence")]]])
+        return rows
+    }
 
     Text {
         anchors.centerIn: parent
@@ -83,6 +109,7 @@ Item {
         }
     }
     Flickable {
+        WheelScroller {}
         anchors.fill: parent
         anchors.margins: 8
         anchors.bottomMargin: transport.visible ? transport.height + 4 : 8

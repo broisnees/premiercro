@@ -43,6 +43,29 @@ Item {
     property real dragFrames: 0
     property int dragRows: 0
     property bool dragVideo: true
+    // Alt-drag copies the clips, Ctrl-drag inserts them (Premiere's
+    // modifiers); the originals stay put and an outline shows where.
+    property bool dragCopy: false
+    property bool dragInsert: false
+    // Where each dragged clip will land, as outlines in lane coordinates.
+    readonly property var dragGhosts: {
+        if (dragMode !== "move" || !(dragCopy || dragInsert))
+            return []
+        const out = []
+        for (const id of dragIds) {
+            const c = timeline.clip(id)
+            if (!c || c.track === undefined)
+                continue
+            const row = tracks.findIndex(t => t.index === c.track)
+            if (row < 0)
+                continue
+            const target = c.video === dragVideo
+                ? (c.video ? Math.max(0, Math.min(videoRows - 1, row + dragRows)) : Math.max(videoRows, Math.min(tracks.length - 1, row + dragRows)))
+                : row
+            out.push({ x: (c.start + dragFrames) * ppf, y: rowY(target) + 1, w: Math.max(2, c.length * ppf), h: heightOf(target) - 2 })
+        }
+        return out
+    }
     property int trimId: 0
     property bool trimHead: false
     property int trimLink: 0
@@ -103,10 +126,14 @@ Item {
         dragMode = ""
         dragFrames = 0
         dragRows = 0
+        dragCopy = false
+        dragInsert = false
         trimId = 0
         trimLink = 0
         hint = ""
+        Ui.statusHint = ""
     }
+    // The time readout follows the pointer, just below it, as Premiere's does.
     function showHint(text, item, x, y) {
         const p = item.mapToItem(tl, x, y)
         hintAt = Qt.point(Math.max(4, Math.min(tl.width - 260, p.x - 20)), Math.min(tl.height - 30, p.y + 26))
@@ -464,7 +491,8 @@ Item {
                 duration: timeline.duration
                 onScrub: (frame) => {
                     program.pause()
-                    program.scrub(Ui.snapping ? timeline.snap(frame, Math.max(1, Math.round(6 / tl.ppf)), [], -1) : frame)
+                    // Preferences > Timeline > Snap playhead in Timeline when Snap is enabled.
+                    program.scrub(Ui.snapping && prefs.timelineSnapPlayhead ? timeline.snap(frame, Math.max(1, Math.round(6 / tl.ppf)), [], -1) : frame)
                 }
             }
         }
@@ -719,7 +747,16 @@ Item {
                             if (event.button === Qt.RightButton) {
                                 tl.menuFrame = tl.frameAt(event.x)
                                 tl.menuTrack = timeline.trackAtRow(tl.rowAt(event.y))
-                                laneMenu.popup()
+                                // Right-click in a gap between clips picks it and
+                                // offers Ripple Delete alone, as Premiere does.
+                                const gap = event.y < tl.lanesHeight ? timeline.gapAt(tl.menuTrack, tl.menuFrame) : ({})
+                                if (gap.end !== undefined && gap.start < tl.menuFrame) {
+                                    timeline.clearSelection()
+                                    Ui.selectedGap = { track: tl.menuTrack, row: tl.rowAt(event.y), start: gap.start, end: gap.end }
+                                    gapMenu.popup()
+                                } else {
+                                    laneMenu.popup()
+                                }
                                 return
                             }
                             if (Ui.tool === "trackForward" || Ui.tool === "trackBackward") {
@@ -814,7 +851,8 @@ Item {
                         }
                     }
 
-                    // The picked gap.
+                    // The picked gap: light gray, as Premiere shows it, ready
+                    // for Delete or the right-click Ripple Delete.
                     Rectangle {
                         readonly property var gap: Ui.selectedGap
                         visible: gap !== null && gap.row < tl.tracks.length
@@ -822,9 +860,43 @@ Item {
                         y: gap ? tl.rowY(gap.row) + 1 : 0
                         width: gap ? (gap.end - gap.start) * tl.ppf : 0
                         height: gap ? tl.heightOf(gap.row) - 2 : 0
-                        color: "#33ffffff"
-                        border.color: "#80ffffff"
+                        color: Style.light ? "#9a9a9a" : "#c4c4c4"
+                        radius: 2
                         z: 20
+                    }
+                    // Alt- and Ctrl-drags: where the copies or inserted clips land.
+                    Repeater {
+                        model: tl.dragGhosts
+                        Rectangle {
+                            required property var modelData
+                            x: modelData.x
+                            y: modelData.y
+                            width: modelData.w
+                            height: modelData.h
+                            radius: 2
+                            color: Qt.rgba(1, 1, 1, 0.12)
+                            border.color: "white"
+                            border.width: 1
+                            z: 40
+                        }
+                    }
+                    // Insert point: a line through the tracks with Premiere's
+                    // triangles at the top and bottom.
+                    Item {
+                        visible: tl.dragInsert && tl.dragGhosts.length > 0
+                        x: tl.dragGhosts.length > 0 ? Math.min(...tl.dragGhosts.map(g => g.x)) : 0
+                        width: 1
+                        height: tl.lanesHeight
+                        z: 41
+                        Rectangle { width: 1; height: parent.height; color: "white" }
+                        Canvas {
+                            x: -6; y: 0; width: 13; height: 8
+                            onPaint: { const c = getContext("2d"); c.reset(); c.fillStyle = "white"; c.beginPath(); c.moveTo(0, 0); c.lineTo(13, 0); c.lineTo(6.5, 8); c.closePath(); c.fill() }
+                        }
+                        Canvas {
+                            x: -6; y: parent.height - 8; width: 13; height: 8
+                            onPaint: { const c = getContext("2d"); c.reset(); c.fillStyle = "white"; c.beginPath(); c.moveTo(0, 8); c.lineTo(13, 8); c.lineTo(6.5, 0); c.closePath(); c.fill() }
+                        }
                     }
                     Rectangle {
                         visible: tl.marquee.width > 0 || tl.marquee.height > 0
@@ -1058,6 +1130,7 @@ Item {
         PMenuItem { command: "edit.rippleDelete" }
         PMenuSeparator {}
         PMenuItem { command: "edit.editOriginal" }
+        PMenuItem { command: "clip.editInAudioEditor"; visible: tl.menuClip > 0 && !timeline.clipIsVideo(tl.menuClip) }
         PMenuItem { command: "sequence.renderSelection" }
         PMenuItem { command: "sequence.joinThroughEdits"; visible: timeline.throughEditCount(timeline.selection) > 0 }
         PMenuSeparator {}
@@ -1164,6 +1237,19 @@ Item {
         PMenuItem { command: "window.effectControls" }
     }
 
+    PMenu {
+        id: gapMenu
+        PMenuItem {
+            objectName: "gapRippleDelete"
+            text: qsTr("Ripple Delete")
+            onTriggered: {
+                const gap = Ui.selectedGap
+                if (gap)
+                    timeline.rippleDeleteGap(gap.track, gap.start)
+                Ui.selectedGap = null
+            }
+        }
+    }
     PMenu {
         id: laneMenu
         PMenuItem {

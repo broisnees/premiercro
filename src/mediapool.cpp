@@ -355,6 +355,23 @@ int MediaPool::refreshGrowing()
     return grew;
 }
 
+bool MediaPool::reprobe(const QString &path)
+{
+    const int row = rowOf(path);
+    if (row < 0)
+        return false;
+    const MediaInfo info = MediaInfo::probe(path);
+    if (!info.valid)
+        return false;
+    const qint64 before = m_items[row].info.durationUs;
+    m_items[row].info = info;
+    emit dataChanged(index(row), index(row));
+    if (info.durationUs != before)
+        emit grown(path, info.durationUs);
+    bump();
+    return true;
+}
+
 bool MediaPool::relink(const QString &from, const QString &to)
 {
     const int row = rowOf(from);

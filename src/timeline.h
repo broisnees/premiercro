@@ -28,11 +28,17 @@ struct EditPrefs {
     bool mismatchWarning = true; // ask about a first clip unlike the sequence
     bool autoTracks = true;     // add the partner track an edit needs
     bool stereoAsMono = false;  // Default Audio Tracks: stereo media as two mono clips
+    bool surroundAsMono = false;  // 5.1 media as six mono clips
+    bool multiAsMono = false;     // other multichannel media as a mono clip per channel
 };
 
 class Timeline : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(double fps READ fps NOTIFY formatChanged)
+    // Project Settings > Display Format, for bindings that show times:
+    // "timecode", "frames", "feet16" or "feet35"; and audio units.
+    Q_PROPERTY(QString displayFormat READ displayFormat NOTIFY displayFormatChanged)
+    Q_PROPERTY(QString audioDisplayFormat READ audioDisplayFormat NOTIFY displayFormatChanged)
     Q_PROPERTY(int frameWidth READ frameWidth NOTIFY formatChanged)
     Q_PROPERTY(int frameHeight READ frameHeight NOTIFY formatChanged)
     Q_PROPERTY(QString formatText READ formatText NOTIFY formatChanged)
@@ -100,6 +106,9 @@ public:
     bool editAllWith(const QString &label, const std::function<void(QVector<SequenceEntry> &)> &apply);
 
     double fps() const { return m_state.fps(); }
+    // The sequence is the same but its media changed on disk: players draw and
+    // mix it again.
+    void touch() { emit stateChanged(); }
     int frameWidth() const { return m_state.width; }
     int frameHeight() const { return m_state.height; }
     QString formatText() const;
@@ -113,6 +122,12 @@ public:
     Q_INVOKABLE bool setCaption(int id, qint64 start, qint64 duration, const QString &text);
     Q_INVOKABLE bool removeCaption(int id);
     Q_INVOKABLE int importSrt(const QString &path);
+    // Media > Include captions on import: where a placed file's own captions
+    // come from (SubRip text, or empty). Set by main.
+    static std::function<QString(const QString &)> &captionSource();
+    // Adds `srt` (times in the clip's source) under clip `id`, as far as it
+    // reaches; returns how many.
+    Q_INVOKABLE int addClipCaptions(int id, const QString &srt);
     Q_INVOKABLE bool exportSrt(const QString &path) const;
     // File > Export > EDL ("edl"), Final Cut Pro XML ("xml") or Markers
     // ("markers", CSV or HTML by the file's extension) for the open sequence.
@@ -192,6 +207,11 @@ public:
     Q_INVOKABLE bool setAudioLevel(const QVariantList &ids, double db, bool relative);
     Q_INVOKABLE double peakDb(int id) const;
     Q_INVOKABLE bool moveClips(const QVariantList &ids, qint64 frames, int rows);
+    // Alt-drag: copies of the clips, moved by `frames` and `rows`.
+    Q_INVOKABLE bool duplicateClips(const QVariantList &ids, qint64 frames, int rows);
+    // Ctrl-drag: an insert edit at the drop point, pushing later clips on
+    // the receiving tracks right; with `copy` the originals stay.
+    Q_INVOKABLE bool insertMoveClips(const QVariantList &ids, qint64 frames, int rows, bool copy);
     Q_INVOKABLE bool nudgeSelection(qint64 frames);
     Q_INVOKABLE bool trimClip(int id, bool head, qint64 delta, bool ripple = false);
     Q_INVOKABLE bool rollEdit(int id, bool head, qint64 delta);
@@ -503,7 +523,12 @@ public:
     Q_INVOKABLE qint64 previousEdit(qint64 frame) const { return m_state.previousEdit(frame); }
     Q_INVOKABLE qint64 nextMarker(qint64 frame) const;
     Q_INVOKABLE qint64 previousMarker(qint64 frame) const;
-    Q_INVOKABLE QString timecode(qint64 frame) const { return m_state.timecode(frame); }
+    Q_INVOKABLE QString timecode(qint64 frame) const { return m_state.displayTime(frame); }
+    // Real SMPTE timecode whatever the Display Format, for file names and interchange.
+    QString displayFormat() const { return TimelineState::displayOptions().video; }
+    QString audioDisplayFormat() const { return TimelineState::displayOptions().audio; }
+    void setDisplayOptions(const QString &video, int frameStart, const QString &audio);
+    Q_INVOKABLE QString smpteTimecode(qint64 frame) const { return m_state.timecode(frame); }
     // Drop-frame display for 29.97/59.94 sequences (Sequence Settings).
     Q_PROPERTY(bool dropFrame READ dropFrame WRITE setDropFrame NOTIFY formatChanged)
     Q_PROPERTY(bool dropFrameRate READ dropFrameRate NOTIFY formatChanged)
@@ -536,6 +561,7 @@ signals:
     void clipMismatch(const QString &name, int width, int height, int fpsNum, int fpsDen);
     void changed();
     void stateChanged();
+    void displayFormatChanged();
     void formatChanged();
     void tracksChanged();
     void selectionChanged();

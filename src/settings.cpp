@@ -1,5 +1,7 @@
 #include "settings.h"
 
+#include <QCoreApplication>
+
 #include <QJSValue>
 #include <QDateTime>
 
@@ -14,6 +16,13 @@
 #include <QSaveFile>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QStorageInfo>
+#include <QProcess>
+#include <QCryptographicHash>
+#include <QSet>
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
 
 Settings::Settings(const QString &file, QObject *parent)
     : QQmlPropertyMap(this, parent),
@@ -94,10 +103,10 @@ QVariantMap Settings::defaults()
         // Labels
         // Label defaults per kind of item: a label index, or -1 for the
         // kind's own color.
-        {"labelVideo", -1},
-        {"labelAudio", -1},
+        {"labelVideo", 0},
+        {"labelAudio", 2},
         {"labelTitle", -1},
-        {"labelSequence", -1},
+        {"labelSequence", 5},
         // Media
         {"mediaScaling", "fit"},
         {"mediaCreateProxies", false},
@@ -121,7 +130,7 @@ QVariantMap Settings::defaults()
         {"timelineVideoTransitionFrames", 30},
         {"timelineStillSeconds", 5},
         {"timelineTrackHeight", 44},
-        {"timelineThumbnails", "none"},
+        {"timelineThumbnails", "head"},
         {"timelineWaveforms", true},
         {"timelineScroll", "page"},
         {"timelineSnapPlayhead", true},
@@ -192,9 +201,9 @@ QVariantMap Settings::defaults()
         {"playbackAudioOffsetMs", 0},
         {"playbackBackgroundVideo", true},
         {"labelColors", QStringList()},
-        {"labelBin", -1},
-        {"labelMovie", -1},
-        {"labelStill", -1},
+        {"labelBin", 7},
+        {"labelMovie", 1},
+        {"labelStill", 3},
         {"labelAdjustment", -1},
         // Workspaces: the one in use, each one's rearranged panels and frame
         // sizes as JSON, and the ones I've saved myself.
@@ -219,6 +228,90 @@ QVariantMap Settings::defaults()
         {"programGuides", true},
         {"programGuidesLocked", false},
         {"programSnapGuides", true},
+        // ---- Premiere 25 pages, beyond the keys above ----
+        // General: double-clicking a bin (plain, with Ctrl, with Alt) opens
+        // it in place, in a new tab or in a new window; a project file
+        // opens here or in a new window.
+        {"generalBinOpen", "place"},
+        {"generalBinOpenCtrl", "tab"},
+        {"generalBinOpenAlt", "window"},
+        {"generalProjectOpen", "here"},
+        {"generalProjectOpenAlt", "window"},
+        {"generalRichTooltips", true},
+        {"generalWorkspaceResetWarning", true},
+        {"generalCompatibilityCheck", true},
+        {"generalProjectTabLabels", true},
+        {"generalMaskTrackerPreview", true},
+        // Appearance: darkest, dark or light.
+        {"appearanceTheme", "dark"},
+        // Audio
+        {"audioMultithreadWaveforms", false},
+        {"audioEditorRenderTo", "original"}, // Render Edit in Audio Editor files to: "scratch" or "original"
+        {"audioEditorCommand", ""},          // the audio editor to open, empty for the system's default
+        // Audio Hardware
+        {"audioForceDocumentRate", false},
+        // Auto Save: a backup copy in a second folder (a synced drive) with each version.
+        {"autosaveBackup", false},
+        {"autosaveBackupFolder", ""},
+        // Color
+        {"colorDisplayManagement", false},
+        {"colorExtendedRange", false},
+        {"colorWheelSensitivity", 1.0},      // Color Control Options
+        {"colorDoubleClickReset", true},
+        {"colorWheelNumbers", false},
+        {"colorHud", true},                  // Heads-up Display Options
+        {"colorHudPosition", "topLeft"},
+        {"colorHudOpacity", 0.85},
+        {"colorHudSeconds", 1.5},
+        {"colorHudPixel", true},
+        // Labels
+        {"labelCaptions", 7},
+        // Media
+        {"mediaIndeterminateFps", 29.97},
+        {"mediaFrameCount", "0"},            // "0", "1" or "timecode"
+        {"mediaWriteXmpId", false},
+        {"mediaContentCredentials", true},
+        {"mediaWriteMarkersXmp", false},
+        {"mediaXmpLinking", false},
+        {"mediaShowIxml", false},
+        {"mediaIncludeCaptions", true},
+        {"mediaEnableProxies", false},
+        {"mediaAllowDuplicates", false},
+        {"mediaProjectFolder", false},
+        {"mediaHideDependent", false},
+        {"mediaProresHardware", true},
+        // Media Analysis & Transcription
+        {"analysisCache", "mediaCache"},      // mediaCache, nextToMedia, none
+        {"analysisOnImport", true},
+        {"transcribeAuto", false},
+        {"transcribeScope", "sequence"},      // sequence, all
+        {"transcribeSpeakers", "none"},       // none, auto
+        {"transcribeAutoLanguage", false},
+        {"transcribeLanguage", "en"},
+        {"transcribeCommand", ""},            // a whisper CLI, found on PATH when empty
+        {"transcribeModel", ""},              // whisper.cpp model file (or Whisper model name); found when empty
+        // Media Cache
+        {"mediaCacheDatabase", ""},           // empty keeps the index with the cache files
+        {"mediaCacheNextToMedia", false},
+        // Memory: RAM left to other programs; the rest bounds Premiercro's caches.
+        {"memoryReservedGb", 4},
+        // Playback
+        {"playbackPauseQueue", true},
+        {"playbackTransmit", false},
+        {"transmitVideo", true},
+        {"transmitOffsetMs", 0},
+        {"transmitScreen", ""},
+        {"transmitFullScreen", true},
+        // Timeline: the units the default durations are typed in, and how
+        // each kind of audio file lands on tracks.
+        {"timelineVideoTransitionUnit", "frames"},
+        {"audioTransitionUnit", "frames"},
+        {"timelineStillUnit", "seconds"},
+        {"timelineMonoMedia", "file"},
+        {"timeline51Media", "file"},
+        {"timelineMultiMonoMedia", "file"},
+        // Trim
+        {"trimAudioLargeOffset", 100},
         // State
         {"recentProjects", QStringList()},
         {"recentImports", QStringList()},     // File > Import Recent File, newest first
@@ -428,7 +521,7 @@ QVariantMap Settings::fileDetails(const QString &path)
 }
 
 static const QStringList kLabelKeys{"labelNames", "labelColors", "labelBin", "labelSequence", "labelVideo", "labelAudio",
-                                    "labelMovie", "labelStill", "labelTitle", "labelAdjustment"};
+                                    "labelMovie", "labelStill", "labelTitle", "labelAdjustment", "labelCaptions"};
 
 QString Settings::labelPresetFolder() const
 {
@@ -480,4 +573,136 @@ bool Settings::loadLabelPreset(const QString &pathOrName)
 bool Settings::fileExists(const QString &path)
 {
     return QFileInfo::exists(path);
+}
+
+bool Settings::deleteLabelPreset(const QString &name)
+{
+    return !name.isEmpty() && QFile::remove(labelPresetFolder() + "/" + name + ".json");
+}
+
+double Settings::installedRamGb()
+{
+#if defined(Q_OS_LINUX)
+    QFile meminfo("/proc/meminfo");
+    if (meminfo.open(QIODevice::ReadOnly)) {
+        const QString text = QString::fromLatin1(meminfo.readAll());
+        const QRegularExpressionMatch m = QRegularExpression(R"(MemTotal:\s+(\d+)\s+kB)").match(text);
+        if (m.hasMatch())
+            return m.captured(1).toDouble() / (1024.0 * 1024.0);
+    }
+#elif defined(Q_OS_UNIX)
+    const long pages = sysconf(_SC_PHYS_PAGES), size = sysconf(_SC_PAGE_SIZE);
+    if (pages > 0 && size > 0)
+        return double(pages) * double(size) / (1024.0 * 1024.0 * 1024.0);
+#endif
+    return 8;
+}
+
+double Settings::usedRamGb()
+{
+#if defined(Q_OS_LINUX)
+    QFile statm("/proc/self/statm");
+    if (statm.open(QIODevice::ReadOnly)) {
+        const QList<QByteArray> fields = statm.readAll().split(' ');
+        if (fields.size() > 1)
+            return fields[1].toDouble() * double(sysconf(_SC_PAGE_SIZE)) / (1024.0 * 1024.0 * 1024.0);
+    }
+#endif
+    return 0;
+}
+
+double Settings::freeSystemRamGb()
+{
+#if defined(Q_OS_LINUX)
+    QFile meminfo("/proc/meminfo");
+    if (meminfo.open(QIODevice::ReadOnly)) {
+        const QString text = QString::fromLatin1(meminfo.readAll());
+        const QRegularExpressionMatch m = QRegularExpression(R"(MemAvailable:\s+(\d+)\s+kB)").match(text);
+        if (m.hasMatch())
+            return m.captured(1).toDouble() / (1024.0 * 1024.0);
+    }
+#endif
+    return installedRamGb();
+}
+
+double Settings::availableRamGb() const
+{
+    return qMax(1.0, installedRamGb() - value("memoryReservedGb").toDouble());
+}
+
+QString Settings::findProgram(const QStringList &names)
+{
+    for (const QString &name : names) {
+        const QString found = QStandardPaths::findExecutable(name);
+        if (!found.isEmpty())
+            return found;
+    }
+    return {};
+}
+
+QVariantList Settings::compatibilityIssues()
+{
+    QVariantList issues;
+    if (findProgram({"ffmpeg"}).isEmpty())
+        issues.append(QVariantMap{{"title", tr("ffmpeg isn't installed")},
+                                  {"detail", tr("Proxies, ingest transcodes, render previews and some exports run the ffmpeg program. Install it from your package manager.")}});
+    if (findProgram({"ffprobe"}).isEmpty() && !findProgram({"ffmpeg"}).isEmpty())
+        issues.append(QVariantMap{{"title", tr("ffprobe isn't installed")}, {"detail", tr("Some media details are read with ffprobe.")}});
+    const double ram = installedRamGb();
+    if (ram < 8)
+        issues.append(QVariantMap{{"title", tr("Low memory: %1 GB").arg(ram, 0, 'f', 1)},
+                                  {"detail", tr("8 GB or more is recommended for HD editing; 16 GB for 4K. Lower Memory > RAM reserved for other applications, or use proxies.")}});
+    if (QAudioDevice output = QMediaDevices::defaultAudioOutput(); output.isNull())
+        issues.append(QVariantMap{{"title", tr("No audio output device")}, {"detail", tr("Playback will be silent. Check Preferences > Audio Hardware.")}});
+    const QStorageInfo cacheDisk(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation));
+    if (cacheDisk.isValid() && cacheDisk.bytesAvailable() < qint64(5) * 1024 * 1024 * 1024)
+        issues.append(QVariantMap{{"title", tr("Little free disk space for the media cache")},
+                                  {"detail", tr("%1 GB free on %2. Previews and proxies need room; choose another Media Cache location.")
+                                                 .arg(cacheDisk.bytesAvailable() / 1e9, 0, 'f', 1).arg(cacheDisk.rootPath())}});
+    return issues;
+}
+
+bool Settings::openSoundSettings()
+{
+    // The desktop's own mixer first, then the common standalone ones.
+    const QList<QStringList> candidates{{"pavucontrol"}, {"pwvucontrol"}, {"helvum"},
+                                        {"gnome-control-center", "sound"}, {"systemsettings", "kcm_pulseaudio"},
+                                        {"xfce4-pulseaudio-plugin"}};
+    for (const QStringList &command : candidates)
+        if (!findProgram({command.first()}).isEmpty() && QProcess::startDetached(command.first(), command.mid(1)))
+            return true;
+    return false;
+}
+
+int Settings::deleteCacheFiles(bool unusedOnly, const QStringList &keep)
+{
+    if (!unusedOnly) {
+        int count = 0;
+        for (const QString &sub : {QStringLiteral("waveforms"), QStringLiteral("thumbnails"), QStringLiteral("analysis")}) {
+            QDirIterator it(cacheDirectory() + "/" + sub, QDir::Files, QDirIterator::Subdirectories);
+            while (it.hasNext())
+                if (QFile::remove(it.next()))
+                    ++count;
+        }
+        return count;
+    }
+    // Waveform files are named by the media path's hash; keep those still used.
+    QSet<QString> used;
+    for (const QString &path : keep)
+        used.insert(QString::fromLatin1(QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha1).toHex().left(24)));
+    int count = 0;
+    for (const QString &sub : {QStringLiteral("waveforms"), QStringLiteral("analysis")}) {
+        QDirIterator it(cacheDirectory() + "/" + sub, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QFileInfo file = it.nextFileInfo();
+            if (!used.contains(file.completeBaseName()) && QFile::remove(file.absoluteFilePath()))
+                ++count;
+        }
+    }
+    return count;
+}
+
+bool Settings::openInNewWindow(const QString &path)
+{
+    return QProcess::startDetached(QCoreApplication::applicationFilePath(), {path});
 }

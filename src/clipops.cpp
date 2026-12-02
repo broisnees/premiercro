@@ -1,4 +1,9 @@
 #include "clipops.h"
+#include "mediaviews.h"
+#include <QUrl>
+#include <QStandardPaths>
+#include <QDesktopServices>
+#include "ffmpeg.h"
 
 #include "audiodecoder.h"
 #include "compositor.h"
@@ -451,7 +456,7 @@ bool ClipOps::renderAndReplace(const QVariantList &ids, const QString &folder)
         QStringList args{"-hide_banner", "-loglevel", "error", "-y", "-ss", QString::number(firstUs / 1e6, 'f', 6), "-i", clip->path,
                          "-t", QString::number((lastUs - firstUs) / 1e6, 'f', 6)};
         if (clip->video)
-            args += {"-map", "0:v:0", "-an", "-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le"};
+            args += QStringList{"-map", "0:v:0", "-an"} + ff::proresArguments("hq", "yuv422p10le");
         else
             args += {"-map", "0:a:0", "-vn", "-c:a", "pcm_s24le"};
         args.append(output);
@@ -482,6 +487,102 @@ bool ClipOps::renderAndReplace(const QVariantList &ids, const QString &folder)
     if (queued == 0)
         emit message(tr("Select media clips to render and replace."));
     return queued > 0;
+}
+
+QString ClipOps::audioEditor(const QString &command)
+{
+    if (!command.isEmpty())
+        return QStandardPaths::findExecutable(command).isEmpty() && !QFileInfo(command).isExecutable() ? QString() : command;
+    for (const QString &name : {"audacity", "tenacity", "ocenaudio", "audition", "sox"})
+        if (name != QLatin1String("sox") && !QStandardPaths::findExecutable(name).isEmpty())
+            return name;
+    return {};
+}
+
+bool ClipOps::editInAudioEditor(int id, const QString &folder, const QString &command)
+{
+    const TimelineState &state = m_timeline->state();
+    const Clip *clip = state.find(id);
+    if (!clip || clip->video || clip->kind != "media" || clip->sourceUs < 0 || !state.editable(clip->track)) {
+        emit message(tr("Select an audio clip to edit in an audio editor."));
+        return false;
+    }
+    const MediaInfo *media = m_pool->info(clip->path);
+    if (!media || !media->valid || !media->hasAudio)
+        return false;
+    // Already an edit file: open it again as it is.
+    const QVariantMap edits = m_pool->viewState("audioEdits").toMap();
+    QString editor = audioEditor(command);
+    auto open = [this, editor](const QString &file) {
+        bool started = !editor.isEmpty() && QProcess::startDetached(editor, {file});
+        if (!started)
+            started = QDesktopServices::openUrl(QUrl::fromLocalFile(file));
+        if (!started)
+            emit message(tr("No audio editor was found to open %1. Set one in Preferences > Audio.").arg(QFileInfo(file).fileName()));
+        if (!m_watcher) {
+            m_watcher = new QFileSystemWatcher(this);
+            m_editedTimer = new QTimer(this);
+            m_editedTimer->setSingleShot(true);
+            m_editedTimer->setInterval(800);
+            // An editor saves by rewriting or replacing the file; once it
+            // settles, the clip hears the new sound.
+            connect(m_watcher, &QFileSystemWatcher::fileChanged, this, [this](const QString &path) {
+                m_edited.insert(path);
+                if (!m_watcher->files().contains(path) && QFileInfo::exists(path))
+                    m_watcher->addPath(path);
+                m_editedTimer->start();
+            });
+            connect(m_editedTimer, &QTimer::timeout, this, [this] {
+                for (const QString &path : std::as_const(m_edited)) {
+                    if (!QFileInfo::exists(path))
+                        continue;
+                    if (!m_watcher->files().contains(path))
+                        m_watcher->addPath(path);
+                    Compositor::fileChanged(path);
+                    WaveformStore::instance()->forget(path);
+                    m_pool->reprobe(path);
+                    emit message(tr("Updated %1 from the audio editor.").arg(QFileInfo(path).fileName()));
+                }
+                m_edited.clear();
+                m_timeline->touch();
+            });
+        }
+        if (!m_watcher->files().contains(file))
+            m_watcher->addPath(file);
+    };
+    if (edits.contains(clip->path)) {
+        open(clip->path);
+        return true;
+    }
+    QDir().mkpath(folder);
+    const qint64 handle = 1'000'000;
+    const qint64 firstUs = qMax<qint64>(0, state.framesToUs(clip->in) - handle);
+    const qint64 lastUs = qMin(media->durationUs, state.framesToUs(clip->in + qint64(std::ceil(clip->duration * clip->speed))) + handle);
+    const QString output = uniquePath(folder, QFileInfo(clip->path).completeBaseName() + tr(" Audio Edit"), "wav");
+    const QStringList args{"-hide_banner", "-loglevel", "error", "-y", "-ss", QString::number(firstUs / 1e6, 'f', 6), "-i", clip->path,
+                           "-t", QString::number((lastUs - firstUs) / 1e6, 'f', 6), "-map", "0:a:0", "-vn", "-c:a", "pcm_s24le", output};
+    const QString original = clip->path;
+    enqueue(tr("Edit in Audio Editor"), {"ffmpeg", args, output, [this, id, original, firstUs, open](bool ok, const QString &out, const QByteArray &log) {
+        if (!ok || !m_pool->addNow(out, m_pool->binOf(original))) {
+            emit message(tr("Couldn't render %1 for editing: %2").arg(QFileInfo(original).fileName(), QString::fromUtf8(log).trimmed().left(200)));
+            return;
+        }
+        QVariantMap edits = m_pool->viewState("audioEdits").toMap();
+        edits.insert(out, QVariantMap{{"path", original}, {"offsetUs", firstUs}});
+        m_pool->setViewState("audioEdits", edits);
+        const MediaInfo *made = m_pool->info(out);
+        m_timeline->editWith(tr("Edit in Audio Editor"), [&](TimelineState &next) {
+            Clip *c = next.find(id);
+            if (!c || c->path != original)
+                return;
+            c->path = out;
+            c->name = made ? made->name : QFileInfo(out).fileName();
+            c->in = qMax<qint64>(0, c->in - next.usToFrames(firstUs));
+            c->sourceUs = made ? made->durationUs : c->sourceUs;
+        });
+        open(out);
+    }});
+    return true;
 }
 
 int ClipOps::restoreUnrendered(const QVariantList &ids)

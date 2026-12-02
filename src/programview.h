@@ -24,6 +24,13 @@ class ProgramView : public QQuickRhiItem {
     // View > Display Mode: "composite" or "alpha" (the picture's alpha as
     // white on black). The scope modes are drawn over this by the monitor.
     Q_PROPERTY(QString displayMode MEMBER m_displayMode NOTIFY displayChanged)
+    // Project Settings > Action and Title Safe Areas, in percent of the
+    // frame (horizontal, vertical).
+    Q_PROPERTY(QSizeF titleSafe MEMBER m_titleSafe NOTIFY displayChanged)
+    Q_PROPERTY(QSizeF actionSafe MEMBER m_actionSafe NOTIFY displayChanged)
+    // Display Color Management: what the monitor raises its picture to
+    // (Viewer Gamma / 2.2); 1 leaves it as the signal is.
+    Q_PROPERTY(double displayGamma MEMBER m_displayGamma NOTIFY displayChanged)
 
 public:
     explicit ProgramView(QQuickItem *parent = nullptr);
@@ -43,7 +50,8 @@ public:
     // The frame as the display options show it: in "alpha" every layer is
     // its shape in white over black; with the grid, a checkerboard of
     // `gridSize` pixels goes under everything instead of black.
-    static FrameLayers forDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize);
+    static FrameLayers forDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize, float gamma = 1.0f);
+    static FrameLayers layersForDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize);
 
 signals:
     void playerChanged();
@@ -70,4 +78,7 @@ public:
     bool m_feedsScopes = false;
     bool m_transparencyGrid = false;
     QString m_displayMode = "composite";
+    QSizeF m_titleSafe{20, 20};
+    QSizeF m_actionSafe{10, 10};
+    double m_displayGamma = 1.0;
 };

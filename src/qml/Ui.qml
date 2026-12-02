@@ -13,6 +13,19 @@ QtObject {
     // the targeted tracks are picked as it moves.
     property bool selectionFollowsPlayhead: false
     property bool safeMargins: false
+    // The status bar's message while something is hovered or dragged;
+    // empty shows what the current tool does.
+    property string statusHint: ""
+    // Lumetri heads-up display: the last color change and when it happened.
+    property string colorHud: ""
+    property real colorHudStamp: 0
+    // Default transition length in frames (Preferences > Audio/Timeline),
+    // whose unit may be seconds.
+    function transitionFrames(video) {
+        const value = Number(video ? prefs.timelineVideoTransitionFrames : prefs.audioTransitionFrames)
+        const unit = video ? prefs.timelineVideoTransitionUnit : prefs.audioTransitionUnit
+        return Math.max(1, Math.round(unit === "seconds" ? value * timeline.fps : value))
+    }
     property string activeMonitor: "program"
     property string activePanel: "timeline"
     property string hoveredPanel: ""
@@ -201,6 +214,19 @@ QtObject {
     property string trimFrame: ""
     // A cut or copied transition: { video, type, frames }.
     property var transitionClipboard: null
+    // Trim Forward/Backward Many: Preferences > Trim > Large Trim Offset,
+    // or for an edit between audio clips the Audio Large Trim Offset (audio
+    // samples or milliseconds, per Project Settings > Audio Display Format),
+    // rounded up to whole frames since clips sit on frame boundaries.
+    function largeTrimFrames() {
+        const point = timeline.editPointAt(program.position)
+        const ids = [point.outgoing, point.incoming].filter(id => id > 0)
+        const audioOnly = ids.length > 0 && ids.every(id => !timeline.clipIsVideo(id))
+        if (!audioOnly)
+            return Math.max(1, prefs.trimLargeOffset)
+        const seconds = timeline.audioDisplayFormat === "ms" ? prefs.trimAudioLargeOffset / 1000 : prefs.trimAudioLargeOffset / 48000
+        return Math.max(1, Math.ceil(seconds * timeline.fps - 1e-6))
+    }
     function trimNudge(delta) {
         const point = timeline.editPointAt(program.position)
         if (!point.frame && point.frame !== 0)
@@ -225,6 +251,11 @@ QtObject {
         return JSON.parse(JSON.stringify(found))
     }
     function panelTitle(id) {
+        if (String(id).startsWith("bin:")) {
+            mediaPool.bins
+            const name = mediaPool.binName(Number(id.slice(4)))
+            return prefs.generalProjectTabLabels ? qsTr("Bin: %1").arg(name) : name
+        }
         switch (id) {
         case "source": return session.sourceName ? qsTr("Source: %1").arg(session.sourceName) : qsTr("Source: (no clips)")
         case "effectControls": return qsTr("Effect Controls")
@@ -233,7 +264,7 @@ QtObject {
         case "lumetri": return qsTr("Lumetri Color")
         case "scopes": return qsTr("Lumetri Scopes")
         case "program": return qsTr("Program: %1").arg(timeline.activeName)
-        case "project": return qsTr("Project: %1").arg(project.title)
+        case "project": return prefs.generalProjectTabLabels ? qsTr("Project: %1").arg(project.title) : project.title
         case "effects": return qsTr("Effects")
         case "graphics": return qsTr("Essential Graphics")
         case "markers": return qsTr("Markers")
@@ -249,6 +280,27 @@ QtObject {
         case "timecode": return qsTr("Timecode")
         }
         return id
+    }
+    // Bins opened in a tab or window of their own (Preferences > General >
+    // Bins): a Project panel for that bin, made by Main on request.
+    property var binPanelFactory: null
+    function ensureBinPanel(binId) {
+        const id = "bin:" + binId
+        if (!panelItems[id] && binPanelFactory) {
+            const next = Object.assign({}, panelItems)
+            next[id] = binPanelFactory(binId)
+            panelItems = next
+        }
+        return id
+    }
+    function openBinPanel(binId, inWindow) {
+        const id = ensureBinPanel(binId)
+        if (frameOf(id) !== "")
+            showPanel(id)
+        else if (inWindow)
+            undockPanel(id, { x: -1, y: -1, width: 520, height: 420 })
+        else
+            movePanel(id, frameOf("project") || "D", -1)
     }
     function defaultSlot(id) {
         return ["program", "reference"].includes(id) ? "B" : ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "timecode"].includes(id) ? "A" : "D"

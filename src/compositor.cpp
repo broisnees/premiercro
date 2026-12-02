@@ -1,4 +1,7 @@
 #include "compositor.h"
+#include "colorlut.h"
+#include <atomic>
+#include <QHash>
 
 #include "audiopreview.h"
 #include "audiotap.h"
@@ -212,11 +215,42 @@ QString Compositor::proxyPathFor(const QString &path)
     return cacheDirectory() + "/proxies/" + QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex().left(20) + ".mp4";
 }
 
+namespace {
+std::atomic<quint64> g_fileEpoch{1};
+QMutex g_changedMutex;
+QHash<QString, quint64> g_changedAt;
+quint64 g_allChangedAt = 0; // every file, e.g. a color pipeline change
+}
+
+void Compositor::flushFrames()
+{
+    QMutexLocker lock(&g_changedMutex);
+    g_allChangedAt = ++g_fileEpoch;
+}
+
+void Compositor::fileChanged(const QString &path)
+{
+    QMutexLocker lock(&g_changedMutex);
+    g_changedAt.insert(path, ++g_fileEpoch);
+}
+
+bool Compositor::stale(const QString &path, quint64 *epoch)
+{
+    // The common case costs one atomic read: nothing changed since.
+    const quint64 now = g_fileEpoch.load(std::memory_order_relaxed);
+    if (*epoch == now)
+        return false;
+    QMutexLocker lock(&g_changedMutex);
+    const bool changed = g_allChangedAt > *epoch || g_changedAt.value(path, 0) > *epoch;
+    *epoch = now;
+    return changed;
+}
+
 VideoDecoder *Compositor::video(qint64 key, const QString &path)
 {
     auto it = m_video.find(key);
-    if (it == m_video.end() || it->second.path != path) {
-        VideoEntry entry{std::make_unique<VideoDecoder>(path, m_options.hardwareDecode), path, 0};
+    if (it == m_video.end() || it->second.path != path || stale(path, &it->second.epoch)) {
+        VideoEntry entry{std::make_unique<VideoDecoder>(path, m_options.hardwareDecode), path, 0, g_fileEpoch.load()};
         it = m_video.insert_or_assign(key, std::move(entry)).first;
     }
     it->second.used = m_tick;
@@ -226,8 +260,8 @@ VideoDecoder *Compositor::video(qint64 key, const QString &path)
 AudioDecoder *Compositor::audio(qint64 key, const QString &path)
 {
     auto it = m_audio.find(key);
-    if (it == m_audio.end() || it->second.path != path) {
-        AudioEntry entry{std::make_unique<AudioDecoder>(path, TimelineState::sampleRate), path, 0};
+    if (it == m_audio.end() || it->second.path != path || stale(path, &it->second.epoch)) {
+        AudioEntry entry{std::make_unique<AudioDecoder>(path, TimelineState::sampleRate), path, 0, g_fileEpoch.load()};
         it = m_audio.insert_or_assign(key, std::move(entry)).first;
     }
     it->second.used = m_tick;

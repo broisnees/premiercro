@@ -1,5 +1,7 @@
 #pragma once
 
+#include <limits>
+
 #include "effects.h"
 #include "sequencesettings.h"
 
@@ -213,7 +215,11 @@ struct TimelineState {
     const Caption *captionAt(qint64 frame) const;
     // SubRip: "1\n00:00:01,000 --> 00:00:03,500\nText\n\n".
     QString toSrt() const;
-    int addSrt(const QString &srt); // returns how many captions it read
+    // Returns how many captions it read. With a window, only captions inside
+    // [from, to) (clipped to it) are added, moved by `shift` frames: a
+    // clip's own captions placed where the clip sits.
+    int addSrt(const QString &srt, qint64 shift = 0, qint64 from = std::numeric_limits<qint64>::min(),
+               qint64 to = std::numeric_limits<qint64>::max());
     qint64 inPoint = -1;
     qint64 outPoint = -1;
     // The work area bar: what render commands cover while it shows; -1

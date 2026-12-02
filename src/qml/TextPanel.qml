@@ -13,6 +13,7 @@ Item {
     Connections {
         target: Ui
         function onCaptionEditRequested(id) {
+            panel.tab = 1
             panel.editing = id
             const index = timeline.captions.findIndex(c => c.id === id)
             if (index >= 0)
@@ -20,8 +21,98 @@ Item {
         }
     }
 
+    // Premiere's Text panel tabs: Transcript, then Captions.
+    property int tab: 1
+    SettingsTabs {
+        id: tabs
+        x: 8
+        y: 4
+        labels: [qsTr("Transcript"), qsTr("Captions")]
+        current: panel.tab
+        onPicked: (index) => panel.tab = index
+    }
+
+    // ---- Transcript: the sequence's speech, from Transcribe Sequence ----
     ColumnLayout {
-        anchors.fill: parent
+        anchors { fill: parent; topMargin: tabs.height + 8 }
+        visible: panel.tab === 0
+        spacing: 0
+        // Recomputed when a transcript arrives or the sequence changes.
+        property int stamp: 0
+        Connections { target: timeline; function onChanged() { transcriptView.stamp++ } }
+        id: transcriptView
+        readonly property var lines: { transcriptView.stamp; transcriber.revision; return panel.tab === 0 ? transcriber.sequenceTranscript() : [] }
+        readonly property var shown: search.text === "" ? lines : lines.filter(l => l.text.toLowerCase().includes(search.text.toLowerCase()))
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.margins: 6
+            spacing: 6
+            PTextField { id: search; Layout.fillWidth: true; placeholderText: qsTr("Search the transcript") }
+            PButton {
+                objectName: "transcribeSequence"
+                text: transcriber.busy ? qsTr("Transcribing %1%").arg(Math.round(transcriber.progress * 100)) : qsTr("Transcribe")
+                enabled: !transcriber.busy
+                onClicked: Ui.run("captions.transcribe")
+            }
+            PButton { text: qsTr("Create Captions"); enabled: transcriptView.lines.length > 0; onClicked: { Ui.run("captions.fromTranscript"); panel.tab = 1 } }
+        }
+        ListView {
+            WheelScroller {}
+            id: transcriptList
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            model: transcriptView.shown
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            delegate: Rectangle {
+                id: line
+                required property var modelData
+                required property int index
+                readonly property bool live: program.position >= modelData.start && program.position < modelData.end
+                width: ListView.view.width
+                height: words.contentHeight + 30
+                color: live ? Qt.alpha(Style.accent, 0.14) : "transparent"
+                Text {
+                    x: 10
+                    y: 6
+                    text: qsTr("Speaker %1").arg(line.modelData.speaker || 1) + "   " + timeline.timecode(line.modelData.start)
+                    color: Style.textDim
+                    font.pixelSize: Style.small
+                    font.features: { "tnum": 1 }
+                }
+                Text {
+                    id: words
+                    x: 10
+                    y: 22
+                    width: parent.width - 20
+                    text: line.modelData.text
+                    wrapMode: Text.Wrap
+                    color: line.live ? Style.strong : Style.text
+                    font.family: Style.font
+                    font.pixelSize: Style.body + 1
+                }
+                MouseArea { anchors.fill: parent; onClicked: program.seek(line.modelData.start) }
+            }
+            Text {
+                anchors.centerIn: parent
+                visible: transcriptList.count === 0
+                width: parent.width - 40
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: transcriber.busy ? qsTr("Transcribing %1…").arg(transcriber.current.split("/").pop())
+                    : transcriber.engine === "" ? qsTr("Transcription runs on this computer with whisper. Install whisper.cpp (whisper-cli) or OpenAI Whisper, then press Transcribe.")
+                    : search.text !== "" ? qsTr("Nothing matches.")
+                    : qsTr("No transcript yet. Transcribe makes one from the sequence's audio.")
+                color: Style.textFaint
+                font.pixelSize: Style.body
+            }
+        }
+    }
+
+    ColumnLayout {
+        anchors { fill: parent; topMargin: tabs.height + 8 }
+        visible: panel.tab === 1
         spacing: 0
         RowLayout {
             Layout.fillWidth: true
@@ -44,6 +135,7 @@ Item {
         }
         CaptionStylePanel { id: styleEditor; Layout.fillWidth: true; Layout.bottomMargin: 4 }
         ListView {
+            WheelScroller {}
             id: list
             Layout.fillWidth: true
             Layout.fillHeight: true

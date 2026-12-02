@@ -198,6 +198,11 @@ public:
     // Media made offline in the project: drawn as offline, silent.
     static void setForcedOffline(const QSet<QString> &paths);
     static bool forcedOffline(const QString &path);
+    // A file was rewritten in place (Edit in Audio Editor saved it): every
+    // compositor opens it again on its next use.
+    static void fileChanged(const QString &path);
+    // Every open decoder reopens: frames already decoded used old settings.
+    static void flushFrames();
 
     // Where a media clip's picture comes from: a finished Warp Stabilizer or
     // Optical Flow render when it has one, else its own file. `missing` gets
@@ -238,8 +243,10 @@ private:
     std::unordered_map<qint64, std::map<qint64, VideoFramePtr>> m_echoFrames;
     void trim(quint64 keepAfter);
 
-    struct VideoEntry { std::unique_ptr<VideoDecoder> decoder; QString path; quint64 used = 0; };
-    struct AudioEntry { std::unique_ptr<AudioDecoder> decoder; QString path; quint64 used = 0; };
+    struct VideoEntry { std::unique_ptr<VideoDecoder> decoder; QString path; quint64 used = 0; quint64 epoch = 0; };
+    struct AudioEntry { std::unique_ptr<AudioDecoder> decoder; QString path; quint64 used = 0; quint64 epoch = 0; };
+    // True when `path` was rewritten after a decoder opened at `epoch`.
+    static bool stale(const QString &path, quint64 *epoch);
     std::unordered_map<qint64, VideoEntry> m_video;
     std::unordered_map<qint64, AudioEntry> m_audio;
     struct FxEntry { std::unique_ptr<AudioFx> fx; qint64 nextSample = -1; };

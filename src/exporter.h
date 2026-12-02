@@ -179,6 +179,8 @@ public:
     Q_INVOKABLE void enqueue(const QString &path, const QString &presetId, bool useInOut, const QVariantMap &settings,
                              const QString &name);
     Q_INVOKABLE void startQueue();
+    // Holds queued exports between frames (playback is running).
+    void setQueuePaused(bool paused) { m_queuePaused = paused; }
     Q_INVOKABLE void removeFromQueue(int index);
     Q_INVOKABLE void clearFinished();
 
@@ -227,11 +229,12 @@ private:
     bool m_preferGpu = true;
     QThread *m_thread = nullptr;
     std::atomic<bool> m_cancel{false};
+    std::atomic<bool> m_queuePaused{false};
     bool m_running = false;
     double m_progress = 0;
     QString m_status;
     QList<Job> m_queue;
-    bool m_queueRunning = false;
+    std::atomic<bool> m_queueRunning{false};
     int m_current = -1;
     int m_previewSerial = 0;
 };

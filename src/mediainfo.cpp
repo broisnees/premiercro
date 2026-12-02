@@ -1,5 +1,7 @@
 #include "mediainfo.h"
 
+#include <atomic>
+
 #include "ffmpeg.h"
 
 #include <QCoreApplication>
@@ -18,6 +20,17 @@ QSize MediaInfo::knownDisplaySize(const QString &path)
 }
 
 static QHash<QString, QPair<int, int>> interpreted; // path -> assumed rate
+// Preferences > Media > Indeterminate Media Timebase: the rate for stills,
+// image sequences and streams that don't say.
+static std::atomic<int> indeterminateNum{30000}, indeterminateDen{1001};
+
+void MediaInfo::setIndeterminateRate(int num, int den)
+{
+    if (num > 0 && den > 0) {
+        indeterminateNum = num;
+        indeterminateDen = den;
+    }
+}
 static QHash<QString, double> ratios;               // path -> assumed / native
 
 void MediaInfo::setInterpretedRate(const QString &path, int num, int den)
@@ -168,6 +181,9 @@ MediaInfo MediaInfo::probe(const QString &path)
         if (!info.isStill && rate.num > 0 && rate.den > 0 && av_q2d(rate) <= 240) {
             info.fpsNum = rate.num;
             info.fpsDen = rate.den;
+        } else {
+            info.fpsNum = indeterminateNum;
+            info.fpsDen = indeterminateDen;
         }
         if (info.durationUs <= 0 && stream->duration != AV_NOPTS_VALUE)
             info.durationUs = av_rescale_q(stream->duration, stream->time_base, AV_TIME_BASE_Q);

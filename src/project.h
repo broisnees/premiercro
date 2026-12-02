@@ -20,6 +20,9 @@ class Project : public QObject {
     Q_PROPERTY(bool dirty READ dirty NOTIFY dirtyChanged)
     Q_PROPERTY(bool recoveryAvailable READ recoveryAvailable NOTIFY recoveryChanged)
     Q_PROPERTY(QString recoveryTime READ recoveryTime NOTIFY recoveryChanged)
+    // Project Settings (General, Color, Scratch Disks, Ingest Settings),
+    // saved in the project file; defaultSettings() fills what a file lacks.
+    Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
 
 public:
     Project(MediaPool *pool, Timeline *timeline, const QString &stateDirectory = {}, QObject *parent = nullptr);
@@ -50,6 +53,22 @@ public:
     // in the Music folder before the project is saved.
     Q_INVOKABLE QString recordingsFolder() const;
 
+    QVariantMap settings() const { return m_settings; }
+    Q_INVOKABLE static QVariantMap defaultSettings();
+    // Changes some settings at once (the dialog's OK); one undo-free edit
+    // that marks the project changed.
+    Q_INVOKABLE void setSettings(const QVariantMap &values);
+    // Scratch Disks: where a kind of file goes. `kind` is capturedVideo,
+    // capturedAudio, videoPreviews, audioPreviews, autoSave or templates;
+    // the setting is "project" (a folder beside the project), "documents",
+    // "cache" (the media cache) or a folder path. Before the first save,
+    // "project" falls back to the media cache.
+    Q_INVOKABLE QString scratchFolder(const QString &kind) const;
+    // Free space on the disk holding `folder`, in bytes (-1 unknown).
+    Q_INVOKABLE static double freeSpace(const QString &folder);
+    // Where Auto Save puts versions (Scratch Disks > Project Auto Save).
+    QString versionsFolder() const;
+
     struct Document {
         QStringList media;
         QHash<QString, QPair<qint64, qint64>> marks;
@@ -58,6 +77,7 @@ public:
         QList<int> open;
         QHash<QString, QString> relocated; // absolute paths found again next to the project
         QJsonObject organization;          // bins, bin placement and labels (MediaPool)
+        QJsonObject settings;              // Project Settings
         // The active sequence, for callers that only care about one.
         TimelineState state() const;
     };
@@ -70,6 +90,9 @@ public:
     void setVersions(bool enabled, int minutes, int keep);
     // Auto Save preference: each version also saves the project itself.
     void setAutosaveProject(bool on) { m_autosaveProject = on; }
+    // Auto Save > Save a backup copy: each version also goes to `folder`
+    // (a synced drive, say); empty turns it off.
+    void setBackupFolder(const QString &folder) { m_backupFolder = folder; }
     QStringList recentProjects() const;
 
     // Convenience for single-sequence callers (the command line, tests).
@@ -86,6 +109,7 @@ signals:
     // Opening hit trouble: the file didn't read, or media is offline.
     // QML shows the Project Load Error dialog when Preferences asks for it.
     void loadProblems(const QString &heading, const QStringList &details, bool offline);
+    void settingsChanged();
 
 private:
     void autosave();
@@ -103,5 +127,8 @@ private:
     QTimer m_versionTimer;
     int m_keepVersions = 20;
     bool m_autosaveProject = false;
+    QString m_backupFolder;
     void saveVersion();
+    void applySettings(const QJsonObject &saved);
+    QVariantMap m_settings = defaultSettings();
 };

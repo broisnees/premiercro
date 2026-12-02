@@ -3,6 +3,8 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QMutex>
+#include <QProcess>
+#include <atomic>
 #include <cmath>
 
 namespace ff {
@@ -73,6 +75,45 @@ QList<AVHWDeviceType> preferredHardware()
         return {AV_HWDEVICE_TYPE_CUDA};
     return {AV_HWDEVICE_TYPE_VAAPI};
 #endif
+}
+
+}
+
+namespace ff {
+
+namespace {
+std::atomic<bool> g_proresHardware{true};
+}
+
+void setProresHardware(bool on) { g_proresHardware = on; }
+
+bool cliHasEncoder(const QString &encoder)
+{
+    static QMutex mutex;
+    static QString list;
+    static bool read = false;
+    QMutexLocker lock(&mutex);
+    if (!read) {
+        read = true;
+        QProcess process;
+        process.start("ffmpeg", {"-hide_banner", "-encoders"});
+        if (process.waitForFinished(5000))
+            list = QString::fromLocal8Bit(process.readAllStandardOutput());
+    }
+    return list.contains(" " + encoder + " ");
+}
+
+bool proresHardwareActive() { return g_proresHardware && cliHasEncoder("prores_videotoolbox"); }
+
+QStringList proresArguments(const QString &profile, const QString &pixelFormat)
+{
+    static const QHash<QString, QString> numbers{{"proxy", "0"}, {"lt", "1"}, {"standard", "2"}, {"hq", "3"}, {"4444", "4"}, {"4444xq", "5"}};
+    if (proresHardwareActive()) {
+        static const QHash<QString, QString> names{{"proxy", "proxy"}, {"lt", "lt"}, {"standard", "standard"}, {"hq", "hq"}, {"4444", "4444"}, {"4444xq", "xq"}};
+        const bool full = profile.startsWith("4444");
+        return {"-c:v", "prores_videotoolbox", "-profile:v", names.value(profile, "hq"), "-pix_fmt", full ? "ayuv64le" : "p210le"};
+    }
+    return {"-c:v", "prores_ks", "-profile:v", numbers.value(profile, "3"), "-vendor", "apl0", "-pix_fmt", pixelFormat};
 }
 
 }

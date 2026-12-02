@@ -36,4 +36,17 @@ AVBufferRef *sharedHardwareDevice(AVHWDeviceType type);
 // out on NVIDIA, where the VA driver can hang instead of failing.
 QList<AVHWDeviceType> preferredHardware();
 
+// Preferences > Media > Enable hardware accelerated ProRes encoding: when
+// on and the ffmpeg program offers VideoToolbox's ProRes encoder (Apple
+// silicon), ProRes is encoded there instead of in software (prores_ks).
+void setProresHardware(bool on);
+// Whether the ffmpeg command-line program has `encoder` (checked once).
+bool cliHasEncoder(const QString &encoder);
+// True when ProRes will be encoded in hardware.
+bool proresHardwareActive();
+// The ProRes encoder arguments for `profile` (proxy, lt, standard, hq,
+// 4444, 4444xq), hardware when allowed and available. `pixelFormat` is
+// the software encoder's input format; the hardware one swaps it for its own.
+QStringList proresArguments(const QString &profile, const QString &pixelFormat);
+
 }

@@ -4183,7 +4183,7 @@ private slots:
         QVERIFY(prefs.saveLabelPreset("Mine/Two"));
         QCOMPARE(prefs.labelPresets(), QStringList{"Mine-Two"});
         prefs.resetKeys({"labelNames", "labelBin"});
-        QCOMPARE(prefs.get("labelBin").toInt(), -1);
+        QCOMPARE(prefs.get("labelBin").toInt(), 7); // Premiere: bins are Mango
         QVERIFY(prefs.loadLabelPreset("Mine-Two"));
         QCOMPARE(prefs.get("labelNames").toStringList().value(1), QString("Plum"));
         QCOMPARE(prefs.get("labelBin").toInt(), 4);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 #include <QImage>
 #include <QPointF>
 #include <QString>
@@ -8,6 +10,31 @@
 #include <memory>
 
 struct Effect;
+
+// Color choices from Project Settings > Color and Preferences > Color that
+// the renderers (GPU and software) read while drawing.
+namespace colorpipe {
+// Set on the GUI thread, read by the render and decode threads: atomics,
+// so a change mid-frame is never a torn read.
+struct Options {
+    std::atomic<bool> tetrahedral{true};    // 3D LUT Interpolation: tetrahedral, or trilinear
+    std::atomic<float> hdrWhite{203.0f};    // HDR Graphics White: the nits that sequence white stands for
+    std::atomic<bool> manageLog{false};     // Color Manage Auto Detected Log and Raw Media
+    std::atomic<bool> linearEffects{false}; // Enable Color Space Aware Effects: exposure in linear light
+};
+Options &options();
+
+// Camera log encodings, as frame transfers after Sdr/Pq/Hlg (1, 2):
+// each is decoded to scene light, its gamut taken to Rec. 709 and the
+// highlights rolled off into the Rec. 709 sequence.
+enum LogTransfer { SLog3 = 3, VLog = 4, LogC3 = 5, FLog = 6, AppleLog = 7 };
+// The log encoding a file says it was shot in (its metadata, or the camera
+// XML some put inside), 0 for none. Read once per file and remembered.
+int logTransferFor(const QString &path);
+QString logTransferName(int transfer);
+// Software path of the conversion, the same math as the shader's.
+void logToSdr(float rgb[3], int transfer);
+}
 
 // A 3D color lookup table stored as a 2D image, so every GPU backend and
 // GLSL version can sample it: N slices of N x N side by side, blue picks the
@@ -19,6 +46,7 @@ struct ColorLut {
 
     bool isNull() const { return size < 2 || image.isNull(); }
     void apply(float &r, float &g, float &b) const;
+    void applyTetrahedral(float &r, float &g, float &b) const;
 };
 
 // A tone curve through control points in 0..1, monotone cubic between them

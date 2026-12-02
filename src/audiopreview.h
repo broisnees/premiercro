@@ -20,6 +20,8 @@ public:
     static AudioPreviews *instance();
 
     void setEnabled(bool on) { m_enabled = on; }
+    // Where the index and rendered mixes live (Scratch Disks > Audio Previews).
+    void setFolder(const QString &folder);
     bool enabled() const { return m_enabled; }
     // The current scene, from the main thread on every edit.
     void setScene(const SequenceSet &scene);
@@ -53,6 +55,7 @@ private:
 
     std::atomic<bool> m_enabled{false};
     QString m_folder;
+    QString m_base;
     QVector<Segment> m_all;   // main thread
     SequenceSet m_scene;      // main thread
     mutable QMutex m_mutex;

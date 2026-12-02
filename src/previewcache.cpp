@@ -45,7 +45,25 @@ PreviewCache::~PreviewCache()
 
 QString PreviewCache::directory() const
 {
-    return Compositor::cacheDirectoryPath() + "/previews";
+    return m_videoFolder.isEmpty() ? Compositor::cacheDirectoryPath() + "/previews" : m_videoFolder;
+}
+
+QString PreviewCache::audioDirectory() const
+{
+    return m_audioFolder.isEmpty() ? Compositor::cacheDirectoryPath() + "/previews" : m_audioFolder;
+}
+
+void PreviewCache::setFolders(const QString &video, const QString &audio)
+{
+    AudioPreviews::instance()->setFolder(audio.isEmpty() ? Compositor::cacheDirectoryPath() + "/previews" : audio);
+    if (video == m_videoFolder && audio == m_audioFolder)
+        return;
+    m_videoFolder = video;
+    m_audioFolder = audio;
+    m_all.clear();
+    loadIndex();
+    revalidate();
+    AudioPreviews::instance()->setScene(m_scene);
 }
 
 // ---- What a stretch of the sequence depends on -------------------------------------
@@ -328,6 +346,8 @@ void PreviewCache::render(qint64 from, qint64 to, int minCost)
     QDir().mkpath(directory());
     const SequenceSet scene = m_scene;
     const QString folder = directory();
+    const QString audioFolder = audioDirectory();
+    QDir().mkpath(audioFolder);
     // The GPU encoder first; x264 when it isn't there or refuses (NVENC has
     // a minimum frame size, for one).
     // Sequence Settings > Video Previews picks ProRes or DNxHR instead.
@@ -360,7 +380,7 @@ void PreviewCache::render(qint64 from, qint64 to, int minCost)
         delete m_thread;
     }
     QPointer<PreviewCache> self(this);
-    m_thread = QThread::create([self, this, scene, runs, folder, presets, total, look] {
+    m_thread = QThread::create([self, this, scene, runs, folder, audioFolder, presets, total, look] {
         Exporter::Settings settings;
         settings.quality = "best";
         settings.width = look.previewWidth;
@@ -396,7 +416,7 @@ void PreviewCache::render(qint64 from, qint64 to, int minCost)
                 break;
             // Render audio when rendering video: the stretch's mix as well.
             if (AudioPreviews::instance()->enabled()
-                && !AudioPreviews::instance()->render(scene, run.from, run.to, folder, [this](double) { return !m_cancel.load(); }))
+                && !AudioPreviews::instance()->render(scene, run.from, run.to, audioFolder, [this](double) { return !m_cancel.load(); }))
                 break;
             done += run.to - run.from;
             ++rendered;

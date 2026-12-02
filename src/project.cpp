@@ -15,6 +15,7 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
+#include <QStorageInfo>
 #include <QUrl>
 
 namespace {
@@ -120,6 +121,7 @@ Project::Document Project::document() const
     document.active = m_timeline->activeSequence();
     document.open = m_timeline->openIds();
     document.organization = m_pool->organization();
+    document.settings = QJsonObject::fromVariantMap(m_settings);
     return document;
 }
 
@@ -158,7 +160,8 @@ bool Project::writeFile(const QString &path, const Document &document, QString *
                            {"sequences", sequenceArray},
                            {"activeSequence", document.active},
                            {"openSequences", openArray},
-                           {"organization", document.organization}};
+                           {"organization", document.organization},
+                           {"settings", document.settings}};
 
     // QSaveFile writes beside the target and renames over it, so a crash
     // mid-save never leaves half a project.
@@ -262,14 +265,120 @@ bool Project::readFile(const QString &path, Document *document, QString *error)
                 document->media.append(clip.path);
         }
     document->organization = MediaPool::remapOrganization(root.value("organization").toObject(), document->relocated);
+    document->settings = root.value("settings").toObject();
     return true;
 }
 
 QString Project::recordingsFolder() const
 {
-    if (!m_path.isEmpty())
-        return QFileInfo(m_path).absoluteDir().filePath("Audio Recordings");
-    return QStandardPaths::writableLocation(QStandardPaths::MusicLocation) + "/Premiercro Recordings";
+    // Scratch Disks > Captured Audio.
+    const QString choice = m_settings.value("scratchCapturedAudio").toString();
+    if (choice == "project" && m_path.isEmpty())
+        return QStandardPaths::writableLocation(QStandardPaths::MusicLocation) + "/Premiercro Recordings";
+    return scratchFolder("capturedAudio");
+}
+
+QVariantMap Project::defaultSettings()
+{
+    return {
+        // General
+        {"videoDisplayFormat", "timecode"}, // timecode, frames, feet16, feet35
+        {"audioDisplayFormat", "samples"},  // samples, ms
+        {"titleSafeH", 20.0}, {"titleSafeV", 20.0},
+        {"actionSafeH", 10.0}, {"actionSafeV", 10.0},
+        {"previewCache", "none"},           // none, or "memory": rendered frames kept while playing
+        // Color
+        {"hdrGraphicsWhite", 203},          // nits: 100, 203 or 300
+        {"lutInterpolation", "tetrahedral"}, // tetrahedral or trilinear
+        {"viewerGamma", 2.4},               // 2.4 broadcast, 2.2 web, 1.96 QuickTime
+        {"colorManageLogRaw", false},
+        {"colorSpaceAwareEffects", false},
+        // Scratch Disks: "project", "documents", "cache" or a folder
+        {"scratchCapturedVideo", "project"},
+        {"scratchCapturedAudio", "project"},
+        {"scratchVideoPreviews", "cache"},
+        {"scratchAudioPreviews", "cache"},
+        {"scratchAutoSave", "project"},
+        {"scratchTemplates", "documents"},
+        // Ingest Settings
+        {"ingestEnabled", false},
+        {"ingestMode", "copy"},             // copy, transcode, proxy, copyProxy
+        {"ingestDestination", "project"},   // "project", "documents" or a folder
+        {"ingestPreset", "prores422"},      // for Transcode: prores422, proresLt, dnxhr, h264
+    };
+}
+
+void Project::applySettings(const QJsonObject &saved)
+{
+    QVariantMap next = defaultSettings();
+    for (auto it = saved.begin(); it != saved.end(); ++it)
+        if (next.contains(it.key()))
+            next.insert(it.key(), it.value().toVariant());
+    if (next == m_settings)
+        return;
+    m_settings = next;
+    emit settingsChanged();
+}
+
+void Project::setSettings(const QVariantMap &values)
+{
+    QVariantMap next = m_settings;
+    for (auto it = values.begin(); it != values.end(); ++it)
+        if (next.contains(it.key()))
+            next.insert(it.key(), it.value());
+    if (next == m_settings)
+        return;
+    m_settings = next;
+    emit settingsChanged();
+    const bool was = dirty();
+    m_mediaDirty = true;
+    if (!was)
+        emit dirtyChanged();
+}
+
+QString Project::scratchFolder(const QString &kind) const
+{
+    static const QHash<QString, QString> keys{{"capturedVideo", "scratchCapturedVideo"}, {"capturedAudio", "scratchCapturedAudio"},
+                                              {"videoPreviews", "scratchVideoPreviews"}, {"audioPreviews", "scratchAudioPreviews"},
+                                              {"autoSave", "scratchAutoSave"}, {"templates", "scratchTemplates"},
+                                              {"ingest", "ingestDestination"}};
+    static const QHash<QString, QString> names{{"capturedVideo", "Captured Video"}, {"capturedAudio", "Audio Recordings"},
+                                               {"videoPreviews", "Premiercro Video Previews"}, {"audioPreviews", "Premiercro Audio Previews"},
+                                               {"autoSave", "Premiercro Auto-Save"}, {"templates", "Motion Graphics Template Media"},
+                                               {"ingest", "Ingested Media"}};
+    const QString choice = m_settings.value(keys.value(kind)).toString();
+    const QString name = names.value(kind, kind);
+    const QString cache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/premiercro";
+    if (choice == "documents")
+        return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/Premiercro/" + name;
+    if (choice == "cache" || choice.isEmpty() || (choice == "project" && m_path.isEmpty())) {
+        // The media cache folder (Preferences) holds previews by default,
+        // as it always has: previews/ for both.
+        if (kind == "videoPreviews" || kind == "audioPreviews")
+            return QString();
+        return cache + "/" + name;
+    }
+    if (choice == "project")
+        return QFileInfo(m_path).absoluteDir().filePath(name);
+    return QDir(choice).filePath(name);
+}
+
+double Project::freeSpace(const QString &folder)
+{
+    QString probe = folder;
+    while (!probe.isEmpty() && !QFileInfo::exists(probe))
+        probe = QFileInfo(probe).absolutePath() == probe ? QString() : QFileInfo(probe).absolutePath();
+    if (probe.isEmpty())
+        return -1;
+    const QStorageInfo storage(probe);
+    return storage.isValid() ? double(storage.bytesAvailable()) : -1;
+}
+
+QString Project::versionsFolder() const
+{
+    if (m_settings.value("scratchAutoSave").toString() == "project" && !m_path.isEmpty())
+        return QFileInfo(m_path).dir().filePath("Premiercro Auto-Save");
+    return scratchFolder("autoSave");
 }
 
 bool Project::save(const QString &path)
@@ -321,6 +430,7 @@ bool Project::open(const QString &path)
     m_pool->setOrganization(doc.organization);
     m_timeline->reset(doc.sequences, doc.active, doc.open);
     m_path = QFileInfo(path).absoluteFilePath();
+    applySettings(doc.settings);
     emit pathChanged();
     markClean();
     emit opened(m_path);
@@ -345,6 +455,7 @@ void Project::newProject()
     m_pool->clear();
     m_timeline->reset(TimelineState::makeDefault());
     m_path.clear();
+    applySettings({});
     emit pathChanged();
     markClean();
 }
@@ -362,6 +473,7 @@ bool Project::restoreRecovery()
         m_pool->setOrganization(doc.organization);
         m_timeline->reset(doc.sequences, doc.active, doc.open);
         m_path.clear();
+        applySettings(doc.settings);
         emit pathChanged();
         m_mediaDirty = true;
         emit dirtyChanged();
@@ -437,7 +549,7 @@ void Project::saveVersion()
     if (!dirty() || m_path.isEmpty())
         return;
     const QFileInfo info(m_path);
-    QDir folder(info.dir().filePath("Premiercro Auto-Save"));
+    QDir folder(versionsFolder());
     folder.mkpath(".");
     const QString name = QString("%1-%2.pcro").arg(info.completeBaseName(),
                                                    QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss"));
@@ -447,6 +559,13 @@ void Project::saveVersion()
     QFileInfoList versions = folder.entryInfoList({info.completeBaseName() + "-*.pcro"}, QDir::Files, QDir::Time);
     for (int i = m_keepVersions; i < versions.size(); ++i)
         QFile::remove(versions[i].absoluteFilePath());
+    if (!m_backupFolder.isEmpty() && QDir().mkpath(m_backupFolder)) {
+        QDir backups(m_backupFolder);
+        writeFile(backups.filePath(name), document(), &error);
+        const QFileInfoList old = backups.entryInfoList({info.completeBaseName() + "-*.pcro"}, QDir::Files, QDir::Time);
+        for (int i = m_keepVersions; i < old.size(); ++i)
+            QFile::remove(old[i].absoluteFilePath());
+    }
     if (m_autosaveProject)
         save();
 }

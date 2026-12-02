@@ -11,18 +11,36 @@ Window {
     title: qsTr("Video Output: %1").arg(timeline.activeName)
     // Visible full screen while it's shown, gone otherwise.
     property bool shown: false
-    visibility: shown ? Window.FullScreen : Window.Hidden
-    onClosing: shown = false
+    // Preferences > Playback > Transmit: the Program picture kept on another
+    // display (the chosen screen, or the next one), full screen or in a window.
+    readonly property bool transmitting: prefs.playbackTransmit === true && prefs.transmitVideo === true
+    readonly property var transmitScreen: {
+        const screens = Qt.application.screens
+        const named = screens.find(s => s.name === prefs.transmitScreen)
+        if (named)
+            return named
+        return screens.length > 1 ? screens[1] : screens[0]
+    }
+    screen: transmitting ? transmitScreen : Qt.application.screens[0]
+    visibility: shown ? Window.FullScreen : transmitting ? (prefs.transmitFullScreen ? Window.FullScreen : Window.Windowed) : Window.Hidden
+    onClosing: dismiss()
+    // Escape, a double-click or closing: back to the monitor, and Transmit
+    // off if it was what showed the window.
+    function dismiss() {
+        shown = false
+        if (transmitting)
+            prefs.set("playbackTransmit", false)
+    }
 
     ProgramView {
         id: view
         anchors.fill: parent
-        player: output.shown ? program : null
+        player: output.shown || output.transmitting ? program : null
         focus: true
         Keys.onShortcutOverride: (event) => event.accepted = event.key === Qt.Key_Escape
         Keys.onPressed: (event) => {
             if (event.key === Qt.Key_Escape) {
-                output.shown = false
+                output.dismiss()
                 event.accepted = true
             }
         }
@@ -31,7 +49,7 @@ Window {
             hoverEnabled: true
             cursorShape: hideCursor.running || !containsMouse ? Qt.ArrowCursor : Qt.BlankCursor
             onPositionChanged: hideCursor.restart()
-            onDoubleClicked: output.shown = false
+            onDoubleClicked: output.dismiss()
         }
         // The pointer hides itself after a moment still.
         Timer { id: hideCursor; interval: 1500 }

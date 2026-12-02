@@ -1,0 +1,35 @@
+[
+ { "wait": 800 },
+ { "eval": "Ui.transitionClipboard = { t0: timeline.clipAt(0, 30), n0: (timeline.selectAll(), timeline.selection.length) }" },
+ { "check": "timeline.duplicateClips([Ui.transitionClipboard.t0], 600, 0)", "note": "Alt-drag duplicates" },
+ { "check": "timeline.selection.indexOf(timeline.clipAt(0, 610)) >= 0 && timeline.selection.indexOf(Ui.transitionClipboard.t0) < 0", "note": "and the copies are selected" },
+ { "check": "(timeline.selectAll(), timeline.selection.length) === Ui.transitionClipboard.n0 + 2 && timeline.clipAt(0, 30) === Ui.transitionClipboard.t0 && timeline.clipAt(0, 610) > 0 && timeline.clipAt(0, 610) !== Ui.transitionClipboard.t0", "note": "the original stays; a copy with its linked audio lands 600 frames on" },
+ { "eval": "timeline.undo()" },
+ { "check": "(timeline.selectAll(), timeline.selection.length) === Ui.transitionClipboard.n0", "note": "one undo takes the duplicate back" },
+
+ { "eval": "Ui.transitionClipboard = Object.assign({}, Ui.transitionClipboard, { thirdStart: timeline.clip(timeline.clipAt(0, 310)).start })" },
+ { "check": "timeline.insertMoveClips([Ui.transitionClipboard.t0], 300, 0, false)", "note": "Ctrl-drag inserts" },
+ { "check": "timeline.clipAt(0, 30) <= 0 && timeline.clipAt(0, 310) > 0 && timeline.clip(timeline.clipAt(0, 310)).name === 'a.mp4'", "note": "the clip leaves a gap and lands at the insert point" },
+ { "check": "timeline.clipAt(0, Ui.transitionClipboard.thirdStart + 180 + 10) > 0", "note": "what was there moves along by the clip's length" },
+ { "check": "timeline.gapAt(0, 30).start === 0 && timeline.gapAt(0, 30).end > 0", "note": "the gap it left can be selected" },
+ { "eval": "Ui.selectedGap = { track: 0, row: 0, start: timeline.gapAt(0, 30).start, end: timeline.gapAt(0, 30).end }" },
+ { "check": "timeline.rippleDeleteGap(0, 30) && timeline.clipAt(0, 10) > 0", "note": "Ripple Delete closes it" },
+ { "eval": "Ui.selectedGap = null; timeline.undo(); timeline.undo()" },
+ { "check": "timeline.clipAt(0, 30) === Ui.transitionClipboard.t0 && (timeline.selectAll(), timeline.selection.length) === Ui.transitionClipboard.n0", "note": "undo restores the sequence" },
+ { "check": "timeline.insertMoveClips([Ui.transitionClipboard.t0], 600, 0, true) && timeline.clipAt(0, 30) === Ui.transitionClipboard.t0 && (timeline.selectAll(), timeline.selection.length) === Ui.transitionClipboard.n0 + 2", "note": "Ctrl+Alt-drag inserts a copy" },
+ { "eval": "timeline.undo(); Ui.transitionClipboard = null" },
+
+ { "eval": "prefs.set('timelineVideoTransitionUnit', 'seconds'); prefs.set('timelineVideoTransitionFrames', 2)" },
+ { "check": "Ui.transitionFrames(true) === Math.round(2 * timeline.fps)", "note": "transition durations in seconds become frames" },
+ { "eval": "prefs.set('timelineVideoTransitionUnit', 'frames'); prefs.set('timelineVideoTransitionFrames', 30)" },
+
+ { "eval": "prefs.set('colorWheelNumbers', true); Ui.colorHud = 'Exposure  1.00'; Ui.colorHudStamp = Date.now()" },
+ { "wait": 100 },
+ { "check": "Ui.colorHud === 'Exposure  1.00'", "note": "the Lumetri HUD takes the last change" },
+ { "eval": "prefs.set('playbackTransmit', true)" },
+ { "wait": 300 },
+ { "check": "videoOutput.transmitting && videoOutput.visible", "note": "Transmit shows the Program picture on the display" },
+ { "eval": "videoOutput.dismiss()" },
+ { "wait": 200 },
+ { "check": "!prefs.playbackTransmit && !videoOutput.visible", "note": "closing it turns Transmit off" }
+]

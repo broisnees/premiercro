@@ -1,5 +1,9 @@
 #pragma once
 
+#include <QFileSystemWatcher>
+#include <QSet>
+#include <QTimer>
+
 #include "timelinestate.h"
 
 #include <QObject>
@@ -60,6 +64,13 @@ public:
     Q_INVOKABLE bool renderAndReplace(const QVariantList &ids, const QString &folder);
     Q_INVOKABLE int restoreUnrendered(const QVariantList &ids);
     Q_INVOKABLE bool isRendered(int id) const;
+    // Edit in Audio Editor: renders the audio clip's stretch of its file
+    // (with a second of handles) to a WAV in `folder`, swaps the clip onto
+    // it and opens it in `command` (or the first editor found, else the
+    // desktop's choice for WAV). Saving in the editor updates the clip.
+    Q_INVOKABLE bool editInAudioEditor(int id, const QString &folder, const QString &command);
+    // The editor that would open, for the menu: a program name, or "".
+    Q_INVOKABLE static QString audioEditor(const QString &command);
 
     // Audio Options > Extract Audio: each file's sound as a WAV beside it
     // (or in `fallbackFolder` when that folder can't be written), imported
@@ -145,6 +156,9 @@ private:
     Timeline *m_timeline;
     MediaPool *m_pool;
     QProcess *m_process = nullptr;
+    QFileSystemWatcher *m_watcher = nullptr; // files out for editing
+    QTimer *m_editedTimer = nullptr;
+    QSet<QString> m_edited;
     QList<Job> m_queue;
     Job m_current;
     QString m_task;

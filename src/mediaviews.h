@@ -6,6 +6,7 @@
 #include <QQuickAsyncImageProvider>
 #include <QQuickPaintedItem>
 #include <QSet>
+#include <QThreadPool>
 #include <QVector>
 
 // image://thumb/<microseconds>/<percent-encoded path>: one frame of a file,
@@ -14,6 +15,8 @@ class ThumbnailProvider : public QQuickAsyncImageProvider {
 public:
     QQuickImageResponse *requestImageResponse(const QString &id, const QSize &requestedSize) override;
     static QImage render(const QString &path, qint64 us, QSize size);
+    // Thumbnails kept in memory (Preferences > Memory).
+    static void setCacheLimit(int count);
 };
 
 // Peak envelopes for audio, 100 buckets a second, computed once per file in
@@ -26,6 +29,13 @@ public:
     QVector<float> peaks(const QString &path);
     static QVector<float> compute(const QString &path);
     static constexpr int kBucketsPerSecond = 100;
+    // Preferences: compute several files at once (Audio > multithreading),
+    // and keep each file's peaks on disk, in `cacheFolder`/waveforms or as
+    // a .pek file beside the media (Media Cache).
+    void setOptions(bool multithreaded, bool nextToMedia, const QString &cacheFolder);
+    // The .pek file for `path` under the current options.
+    QString cacheFileFor(const QString &path) const;
+    Q_INVOKABLE void forget(const QString &path);
 
 signals:
     void ready(const QString &path);
@@ -34,6 +44,9 @@ private:
     QMutex m_mutex;
     QHash<QString, QVector<float>> m_peaks;
     QSet<QString> m_running;
+    QThreadPool *m_pool = nullptr;
+    bool m_nextToMedia = false;
+    QString m_cacheFolder;
 };
 
 class WaveformItem : public QQuickPaintedItem {

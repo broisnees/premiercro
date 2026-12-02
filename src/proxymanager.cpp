@@ -1,4 +1,5 @@
 #include "proxymanager.h"
+#include "ffmpeg.h"
 
 #include "compositor.h"
 #include "mediainfo.h"
@@ -106,8 +107,7 @@ void ProxyManager::next()
                                "-i", m_current, "-map", "0:v:0", "-map", "0:a?",
                                "-vf", QString("scale=-2:%1").arg(m_height)}
                               + (m_codec == "prores"
-                                     ? QStringList{"-c:v", "prores_ks", "-profile:v", "0", "-pix_fmt", "yuv422p10le",
-                                                   "-c:a", "pcm_s16le", "-f", "mov", m_partial}
+                                     ? ff::proresArguments("proxy", "yuv422p10le") + QStringList{"-c:a", "pcm_s16le", "-f", "mov", m_partial}
                                      : QStringList{"-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-g", "12",
                                                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
                                                    "-movflags", "+faststart", m_partial}));

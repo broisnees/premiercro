@@ -224,7 +224,7 @@ QString TimelineState::toSrt() const
     return out;
 }
 
-int TimelineState::addSrt(const QString &srt)
+int TimelineState::addSrt(const QString &srt, qint64 shift, qint64 windowFrom, qint64 windowTo)
 {
     static const QRegularExpression timing(
         "(\\d+):(\\d+):(\\d+)[,.](\\d+)\\s*-->\\s*(\\d+):(\\d+):(\\d+)[,.](\\d+)");
@@ -242,10 +242,10 @@ int TimelineState::addSrt(const QString &srt)
             const QRegularExpressionMatch m = timing.match(lines[i]);
             if (!m.hasMatch())
                 continue;
-            const qint64 from = frames(m, 1), to = frames(m, 5);
+            const qint64 from = qMax(frames(m, 1), windowFrom), to = qMin(frames(m, 5), windowTo);
             const QString body = lines.mid(i + 1).join('\n').trimmed();
             if (to > from && !body.isEmpty()) {
-                addCaption(from, to - from, body);
+                addCaption(from + shift, to - from, body);
                 ++count;
             }
             break;

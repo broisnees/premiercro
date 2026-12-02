@@ -60,6 +60,63 @@ Item {
                 feedsScopes: !monitor.isSource
                 transparencyGrid: monitor.transparencyGrid
                 displayMode: monitor.displayMode === "alpha" ? "alpha" : "composite"
+                // Project Settings > General safe areas, and > Color Viewer
+                // Gamma while Display Color Management is on: a picture
+                // graded for a 2.4 display looks here as it will there.
+                titleSafe: Qt.size(Number(project.settings.titleSafeH), Number(project.settings.titleSafeV))
+                actionSafe: Qt.size(Number(project.settings.actionSafeH), Number(project.settings.actionSafeV))
+                displayGamma: prefs.colorDisplayManagement ? Number(project.settings.viewerGamma || 2.2) / 2.2 : 1
+            }
+            HoverHandler { id: hudHover; enabled: !monitor.isSource && prefs.colorHud }
+            // Lumetri heads-up display (Preferences > Color > Heads-up Display
+            // Options): the control being changed, in a corner, for a moment.
+            Rectangle {
+                id: colorHud
+                objectName: "colorHud"
+                z: 6
+                visible: !monitor.isSource && prefs.colorHud && Ui.colorHud !== "" && hudTimer.running
+                readonly property string corner: prefs.colorHudPosition || "topLeft"
+                x: corner.endsWith("Left") ? view.x + 12 : view.x + view.width - width - 12
+                y: corner.startsWith("top") ? 12 : view.height - height - 12
+                width: hudText.implicitWidth + 20
+                height: hudText.implicitHeight + 12
+                radius: 4
+                color: Qt.rgba(0.08, 0.08, 0.08, prefs.colorHudOpacity)
+                border.color: Qt.rgba(1, 1, 1, 0.12)
+                // With "Show the RGB values under the pointer", the color of
+                // the Program picture where the pointer rests is added.
+                readonly property bool pixel: prefs.colorHudPixel === true && visible && hudHover.hovered
+                property string pixelText: ""
+                onPixelChanged: ScopeSource.watch(pixel)
+                Component.onDestruction: if (pixel) ScopeSource.watch(false)
+                function samplePixel() {
+                    const r = view.frameRect
+                    const p = hudHover.point.position
+                    const x = (p.x - view.x - r.x) / Math.max(1, r.width), y = (p.y - view.y - r.y) / Math.max(1, r.height)
+                    if (x < 0 || y < 0 || x > 1 || y > 1) {
+                        pixelText = ""
+                        return
+                    }
+                    const c = ScopeSource.colorAt(x, y)
+                    pixelText = "R " + Math.round(c.r * 255) + "  G " + Math.round(c.g * 255) + "  B " + Math.round(c.b * 255)
+                }
+                Timer { interval: 120; repeat: true; running: colorHud.pixel; onTriggered: colorHud.samplePixel() }
+                Text {
+                    id: hudText
+                    anchors.centerIn: parent
+                    text: Ui.colorHud + (colorHud.pixel && colorHud.pixelText !== "" ? "\n" + colorHud.pixelText : "")
+                    color: "white"
+                    font.pixelSize: Style.body + 1
+                    font.features: { "tnum": 1 }
+                }
+                Timer {
+                    id: hudTimer
+                    interval: Math.max(200, prefs.colorHudSeconds * 1000)
+                }
+                Connections {
+                    target: Ui
+                    function onColorHudStampChanged() { hudTimer.restart() }
+                }
             }
             MonitorScopes {
                 anchors.fill: view

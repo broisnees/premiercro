@@ -1,5 +1,7 @@
 #include "videodecoder.h"
 
+#include "colorlut.h"
+
 #include <QThread>
 #include <QTransform>
 #include <algorithm>
@@ -444,6 +446,8 @@ float hlgToScene(float e)
 
 void toSdr(float rgb[3], int transfer)
 {
+    // Project Settings > HDR Graphics White: the nits sequence white is.
+    const float kReferenceWhite = std::clamp(colorpipe::options().hdrWhite.load(), 50.0f, 1000.0f);
     float l[3];
     if (transfer == VideoFrame::Pq) {
         for (int i = 0; i < 3; ++i)
@@ -465,7 +469,7 @@ void toSdr(float rgb[3], int transfer)
     // Highlights roll off on the brightest channel, so hues hold: linear up
     // to the knee, then an extended Reinhard curve that reaches 1 at the peak.
     constexpr float knee = 0.8f;
-    constexpr float white = (kPeak / kReferenceWhite - knee) / (1.0f - knee);
+    const float white = std::max(1.01f, (kPeak / kReferenceWhite - knee) / (1.0f - knee));
     const float m = std::max({c[0], c[1], c[2]});
     if (m > knee) {
         const float u = (m - knee) / (1.0f - knee);

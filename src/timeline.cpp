@@ -320,7 +320,7 @@ QVariantMap Timeline::sequenceInfo(int id) const
             {"fpsDen", state.fpsDen},
             {"durationFrames", state.duration()},
             {"durationUs", state.framesToUs(state.duration())},
-            {"durationText", state.timecode(state.duration())},
+            {"durationText", state.displayTime(state.duration())},
             {"multicam", state.multicam},
             {"summary", QString("%1 × %2 · %3 fps").arg(state.width).arg(state.height)
                             .arg(rate, 0, 'f', std::abs(rate - std::round(rate)) < 0.001 ? 0 : 2)}};
@@ -958,7 +958,7 @@ QVariantList Timeline::captions() const
     for (const Caption &c : m_state.captions)
         if (c.track == m_state.activeCaptionTrack)
             list.append(QVariantMap{{"id", c.id}, {"start", c.start}, {"duration", c.duration}, {"text", c.text},
-                                    {"timecode", m_state.timecode(c.start)}, {"endTimecode", m_state.timecode(c.end())},
+                                    {"timecode", m_state.displayTime(c.start)}, {"endTimecode", m_state.displayTime(c.end())},
                                     {"style", c.style}});
     return list;
 }
@@ -985,6 +985,23 @@ bool Timeline::setCaption(int id, qint64 start, qint64 duration, const QString &
 bool Timeline::removeCaption(int id)
 {
     return edit(tr("Delete Caption"), [&](TimelineState &state) { state.removeCaption(id); });
+}
+
+std::function<QString(const QString &)> &Timeline::captionSource()
+{
+    static std::function<QString(const QString &)> source;
+    return source;
+}
+
+int Timeline::addClipCaptions(int id, const QString &srt)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || srt.isEmpty() || clip->speed != 1 || clip->reverse)
+        return 0;
+    const qint64 shift = clip->start - clip->in, from = clip->in, to = clip->in + clip->duration;
+    int count = 0;
+    edit(tr("Include Captions"), [&](TimelineState &state) { count = state.addSrt(srt, shift, from, to); });
+    return count;
 }
 
 int Timeline::importSrt(const QString &path)
@@ -1047,7 +1064,7 @@ QVariantList Timeline::markers() const
                                 {"comment", marker.comment}, {"color", marker.color},
                                 {"type", marker.type.isEmpty() ? QStringLiteral("Comment") : marker.type},
                                 {"url", marker.url}, {"target", marker.target},
-                                {"timecode", m_state.timecode(marker.frame)}});
+                                {"timecode", m_state.displayTime(marker.frame)}});
     return list;
 }
 
@@ -1227,11 +1244,25 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
         && (info.width != m_state.width || info.height != m_state.height
             || (info.fpsNum > 0 && qint64(info.fpsNum) * m_state.fpsDen != qint64(m_state.fpsNum) * info.fpsDen)))
         emit clipMismatch(info.name, info.width, info.height, info.fpsNum, info.fpsDen);
-    // Default Audio Tracks: stereo media as two mono clips on two tracks.
-    if (m_prefs.stereoAsMono && info.channels == 2)
+    // Default Audio Tracks: stereo, 5.1 or other multichannel media as a
+    // mono clip per channel, each on its own track.
+    const bool breakout = info.channels == 2 ? m_prefs.stereoAsMono
+                        : info.channels == 6 ? m_prefs.surroundAsMono
+                        : info.channels > 2 && m_prefs.multiAsMono;
+    if (breakout)
         for (const int id : std::as_const(ids))
             if (!clipIsVideo(id))
                 breakoutToMono(id);
+    // The file's own captions (read on import) come along under the clip.
+    if (captionSource() && !path.startsWith("sequence://")) {
+        const QString srt = captionSource()(path);
+        if (!srt.isEmpty())
+            for (const int id : std::as_const(ids))
+                if (clipIsVideo(id) || !info.hasVideo) {
+                    addClipCaptions(id, srt);
+                    break;
+                }
+    }
     setSelection(QSet<int>(ids.begin(), ids.end()));
     QVariantList result;
     for (const int id : ids)
@@ -1322,6 +1353,89 @@ bool Timeline::moveClips(const QVariantList &ids, qint64 frames, int rows)
 {
     const QList<int> list = idList(ids);
     return edit(tr("Move"), [&](TimelineState &state) { state.move(list, frames, rows); });
+}
+
+bool Timeline::duplicateClips(const QVariantList &ids, qint64 frames, int rows)
+{
+    const QList<int> list = expand(idList(ids)); // with links and groups, as a drag takes them
+    if (list.isEmpty() || (frames == 0 && rows == 0))
+        return false;
+    QList<int> copies;
+    const bool ok = edit(tr("Duplicate"), [&](TimelineState &state) {
+        // Copies keep their links among themselves, under new link ids,
+        // then move as the drag says, overwriting what's there.
+        QHash<int, int> links;
+        QVector<Clip> made;
+        for (const int id : list) {
+            const Clip *clip = state.find(id);
+            if (!clip)
+                continue;
+            Clip copy = *clip;
+            copy.id = state.nextId++;
+            if (copy.link) {
+                auto it = links.find(copy.link);
+                if (it == links.end())
+                    it = links.insert(copy.link, state.nextLink++);
+                copy.link = it.value();
+            }
+            made.append(copy);
+            copies.append(copy.id);
+        }
+        state.clips += made;
+        state.move(copies, frames, rows);
+    });
+    if (ok) {
+        m_selection = QSet<int>(copies.begin(), copies.end());
+        emit selectionChanged();
+    }
+    return ok;
+}
+
+bool Timeline::insertMoveClips(const QVariantList &ids, qint64 frames, int rows, bool copy)
+{
+    const QList<int> list = expand(idList(ids));
+    if (list.isEmpty())
+        return false;
+    QList<int> placed;
+    const bool ok = edit(copy ? tr("Duplicate and Insert") : tr("Insert Move"), [&](TimelineState &state) {
+        const Clip *primary = state.find(list.first());
+        if (!primary)
+            return;
+        const bool kind = primary->video;
+        const QVector<int> order = state.displayOrder();
+        QVector<int> kindRows;
+        for (int row = 0; row < order.size(); ++row)
+            if (state.tracks[order[row]].video == kind)
+                kindRows.append(row);
+        qint64 earliest = std::numeric_limits<qint64>::max();
+        QVector<Clip> source;
+        for (const int id : list)
+            if (const Clip *clip = state.find(id)) {
+                earliest = qMin(earliest, clip->start);
+                source.append(*clip);
+            }
+        if (source.isEmpty())
+            return;
+        const qint64 at = qMax<qint64>(0, earliest + frames);
+        for (Clip &clip : source) {
+            if (clip.video == kind && rows != 0 && !kindRows.isEmpty()) {
+                const int row = order.indexOf(clip.track);
+                const int target = qBound(kindRows.first(), row + rows, kindRows.last());
+                clip.track = order[target];
+            }
+            clip.start -= earliest;
+        }
+        // The originals leave a gap where they were (a plain move); the
+        // insert point opens up on the tracks they land on.
+        if (!copy)
+            state.clips.removeIf([&](const Clip &clip) { return list.contains(clip.id); });
+        placed = state.paste(source, at, true);
+    });
+    if (ok && !placed.isEmpty()) {
+        m_selection = QSet<int>(placed.begin(), placed.end());
+        emit selectionChanged();
+    }
+    return ok;
 }
 
 bool Timeline::nudgeSelection(qint64 frames)
@@ -3663,9 +3777,9 @@ QVariantMap Timeline::clip(int id, qint64 frame) const
             {"transOutType", clip->transOutType}, {"sourceUs", clip->sourceUs},
             {"transInSettings", clip->transInSettings}, {"transOutSettings", clip->transOutSettings},
             {"hasPrev", m_state.adjacentBefore(*clip) != nullptr}, {"hasNext", m_state.adjacentAfter(*clip) != nullptr},
-            {"startTimecode", m_state.timecode(clip->start)},
-            {"endTimecode", m_state.timecode(clip->end())},
-            {"durationTimecode", m_state.timecode(clip->duration)},
+            {"startTimecode", m_state.displayTime(clip->start)},
+            {"endTimecode", m_state.displayTime(clip->end())},
+            {"durationTimecode", m_state.displayTime(clip->duration)},
             {"locked", m_state.validTrack(clip->track) && m_state.tracks[clip->track].locked},
             {"effects", effectList}};
 }
@@ -3701,9 +3815,19 @@ qint64 Timeline::parseTimecode(const QString &text, qint64 fallback) const
     QString digits = text.trimmed();
     if (digits.isEmpty())
         return fallback;
+    // Frames or Feet + Frames (Project Settings > Display Format) read as
+    // shown; timecode, relative and .N forms below still work too.
+    if (!digits.startsWith('+') && !digits.startsWith('-') && !digits.startsWith('.')) {
+        const qint64 shown = m_state.parseDisplay(digits);
+        if (shown >= 0)
+            return shown;
+        if (shown == -1 && TimelineState::displayOptions().video == "frames")
+            return fallback;
+    }
     if (digits.startsWith('+') || digits.startsWith('-')) {
         bool ok = false;
-        const qint64 delta = parseTimecode(digits.mid(1), -1);
+        const qint64 delta = TimelineState::displayOptions().video == "frames" ? digits.mid(1).toLongLong(&ok)
+                                                                               : parseTimecode(digits.mid(1), -1);
         ok = delta >= 0;
         return ok ? qMax<qint64>(0, fallback + (digits.startsWith('-') ? -delta : delta)) : fallback;
     }
@@ -3730,6 +3854,21 @@ qint64 Timeline::parseTimecode(const QString &text, qint64 fallback) const
         fields[4 - parts.size() + i] = value;
     }
     return m_state.framesFromTimecode(fields[0], fields[1], fields[2], fields[3]);
+}
+
+void Timeline::setDisplayOptions(const QString &video, int frameStart, const QString &audio)
+{
+    TimelineState::DisplayOptions &options = TimelineState::displayOptions();
+    const QString format = video == "frames" || video == "feet16" || video == "feet35" ? video : QStringLiteral("timecode");
+    const QString units = audio == "ms" ? QStringLiteral("ms") : QStringLiteral("samples");
+    const int start = frameStart < 0 ? -1 : qBound(0, frameStart, 1);
+    if (options.video == format && options.frameStart == start && options.audio == units)
+        return;
+    options.video = format;
+    options.frameStart = start;
+    options.audio = units;
+    emit displayFormatChanged();
+    emit stateChanged(); // lists and labels made from the state show times
 }
 
 void Timeline::setDropFrame(bool on)

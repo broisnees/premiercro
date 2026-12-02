@@ -70,8 +70,21 @@ Item {
     function text(key, fallback) { return strings[key] !== undefined && strings[key] !== "" ? strings[key] : fallback }
     function set(key, v) {
         const index = ensure()
-        if (index >= 0)
+        if (index >= 0) {
             timeline.setParam(targetId, index, key, v, program.position)
+            // Preferences > Color > Heads-up Display: what changed, shown
+            // over the Program Monitor for a moment.
+            if (prefs.colorHud) {
+                const name = key.replace(/([A-Z])/g, " $1").replace(/^./, c => c.toUpperCase())
+                Ui.colorHud = name + "  " + (typeof v === "number" ? (Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(1)) : String(v))
+                Ui.colorHudStamp = Date.now()
+            }
+        }
+    }
+    // Color Control Options: double-click resets unless turned off.
+    function reset(key, value) {
+        if (prefs.colorDoubleClickReset)
+            set(key, value)
     }
     function setText(key, v) {
         const index = ensure()
@@ -266,6 +279,7 @@ Item {
         }
 
         Flickable {
+            WheelScroller {}
             id: scroller
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -730,7 +744,7 @@ Item {
             color: Math.abs(row.current - row.fallback) > 1e-6 ? Style.text : Style.textDim
             font.pixelSize: Style.body
             elide: Text.ElideRight
-            MouseArea { anchors.fill: parent; onDoubleClicked: panel.set(row.key, row.fallback) }
+            MouseArea { anchors.fill: parent; onDoubleClicked: panel.reset(row.key, row.fallback) }
         }
         Slider {
             id: track
@@ -776,9 +790,9 @@ Item {
             MouseArea {
                 anchors.fill: parent
                 acceptedButtons: Qt.NoButton
-                onDoubleClicked: panel.set(row.key, row.fallback)
+                onDoubleClicked: panel.reset(row.key, row.fallback)
             }
-            TapHandler { onDoubleTapped: panel.set(row.key, row.fallback) }
+            TapHandler { onDoubleTapped: panel.reset(row.key, row.fallback) }
         }
         HotNumber {
             id: number
@@ -844,7 +858,7 @@ Item {
                     color: level.pressed ? "white" : "#d8d8d8"
                     border.color: "#202020"
                 }
-                TapHandler { onDoubleTapped: panel.set(wheel.keyL, 0) }
+                TapHandler { onDoubleTapped: panel.reset(wheel.keyL, 0) }
             }
             Item {
                 width: wheel.diameter
@@ -918,7 +932,10 @@ Item {
                     anchors.fill: parent
                     preventStealing: true
                     cursorShape: Qt.CrossCursor
-                    // Shift moves the puck ten times finer.
+                    // Shift moves the puck ten times finer. Away from 100%
+                    // sensitivity (Color Control Options) the puck moves by
+                    // drag, scaled, instead of jumping to the pointer.
+                    readonly property real sensitivity: Number(prefs.colorWheelSensitivity) || 1
                     property real startX
                     property real startY
                     property real originX
@@ -929,6 +946,9 @@ Item {
                         if (e.modifiers & Qt.ShiftModifier) {
                             x = originX + (e.x - startX) / r / 10
                             y = originY - (e.y - startY) / r / 10
+                        } else if (Math.abs(sensitivity - 1) > 0.01) {
+                            x = originX + (e.x - startX) / r * sensitivity
+                            y = originY - (e.y - startY) / r * sensitivity
                         } else {
                             x = (e.x - wheel.diameter / 2) / r
                             y = -(e.y - wheel.diameter / 2) / r
@@ -946,13 +966,22 @@ Item {
                         startY = e.y
                         originX = wheel.vx
                         originY = wheel.vy
-                        if (!(e.modifiers & Qt.ShiftModifier))
+                        if (!(e.modifiers & Qt.ShiftModifier) && Math.abs(sensitivity - 1) <= 0.01)
                             place(e)
                     }
                     onPositionChanged: (e) => { if (pressed) place(e) }
-                    onDoubleClicked: { panel.set(wheel.keyX, 0); panel.set(wheel.keyY, 0) }
+                    onDoubleClicked: { if (prefs.colorDoubleClickReset) { panel.set(wheel.keyX, 0); panel.set(wheel.keyY, 0) } }
                 }
             }
+        }
+        // Color Control Options > numeric values under the wheels.
+        Text {
+            visible: prefs.colorWheelNumbers === true
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: "x " + wheel.vx.toFixed(2) + "   y " + wheel.vy.toFixed(2) + (wheel.keyL ? "   L " + Math.round(panel.value(wheel.keyL, 0)) : "")
+            color: Style.textDim
+            font.pixelSize: Style.small
+            font.features: { "tnum": 1 }
         }
     }
 }

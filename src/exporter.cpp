@@ -2,6 +2,7 @@
 #include "captionexport.h"
 #include "p2export.h"
 #include "mediajobs.h"
+#include "ffmpeg.h"
 
 #include "compositor.h"
 #include "gpurenderer.h"
@@ -188,7 +189,7 @@ QString profileOf(const Exporter::Preset &preset, const Exporter::Settings &s)
 bool hdrSpace(const Exporter::Settings &s) { return s.colorSpace == "rec2100pq" || s.colorSpace == "rec2100hlg"; }
 bool wideSpace(const Exporter::Settings &s) { return s.colorSpace != "rec709" && !s.colorSpace.isEmpty(); }
 
-bool yuvFormat(const QString &pix) { return pix.startsWith("yuv") || pix.startsWith("p010") || pix.startsWith("nv12"); }
+bool yuvFormat(const QString &pix) { return pix.startsWith("yuv") || pix.startsWith("p010") || pix.startsWith("p210") || pix.startsWith("ayuv") || pix.startsWith("nv12"); }
 
 // Rate control as the user asked, falling back to quality when no bitrate is set.
 QString modeOf(const Exporter::Settings &s)
@@ -352,6 +353,8 @@ QString Exporter::pixelFormat(const Preset &preset, const Settings &s)
         return profile == "main10" || deep ? "p010le" : "yuv420p";
     if (id == "vp9")
         return s.alpha ? "yuva420p" : profile == "2" || hdrSpace(s) ? "yuv420p10le" : "yuv420p";
+    if (isProres(id) && ff::proresHardwareActive())
+        return profile.startsWith("4444") ? "ayuv64le" : "p210le"; // VideoToolbox's input formats
     if (isProres(id))
         return profile.startsWith("4444") ? (s.alpha && !s.alphaOnly ? "yuva444p10le" : "yuv444p10le") : "yuv422p10le";
     if (isDnx(id))
@@ -534,9 +537,9 @@ QStringList videoArguments(const Exporter::Preset &preset, const Exporter::Setti
         if (s.alpha)
             a += QStringList{"-auto-alt-ref", "0"};
     } else if (isProres(id)) {
-        static const QHash<QString, QString> profiles{{"proxy", "0"}, {"lt", "1"}, {"standard", "2"}, {"hq", "3"}, {"4444", "4"}, {"4444xq", "5"}};
-        a += QStringList{"-c:v", "prores_ks", "-profile:v", profiles.value(profile, "3"), "-vendor", "apl0"};
-        if (profile.startsWith("4444") && s.alpha)
+        const QStringList prores = ff::proresArguments(profile, Exporter::pixelFormat(preset, s));
+        a += prores.mid(0, prores.indexOf("-pix_fmt")); // the pixel format is set with the others
+        if (prores.contains("prores_ks") && profile.startsWith("4444") && s.alpha)
             a += QStringList{"-alpha_bits", "16"};
     } else if (isDnx(id)) {
         a += QStringList{"-c:v", "dnxhd", "-profile:v", "dnxhr_" + profile};
@@ -1921,6 +1924,10 @@ void Exporter::runJob(int index)
                     emit self->progressChanged();
                 }, Qt::QueuedConnection);
             }
+            // Preferences > Playback > Pause Media Encoder queue during
+            // playback: queued exports wait here while the monitors play.
+            while (m_queuePaused.load() && m_queueRunning && !m_cancel.load())
+                QThread::msleep(50);
             return !m_cancel.load();
         }, &error, copy.preferGpu, copy.options, &renderer, copy.settings);
         QMetaObject::invokeMethod(self, [self, ok, copy, error, renderer] {

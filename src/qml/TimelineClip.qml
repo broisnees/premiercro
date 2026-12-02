@@ -43,7 +43,7 @@ Item {
 
     readonly property var trackInfo: panel.tracks[row] || ({})
     readonly property bool inGroup: panel.dragIds.indexOf(clipId) >= 0
-    readonly property bool moving: inGroup && panel.dragMode === "move"
+    readonly property bool moving: inGroup && panel.dragMode === "move" && !panel.dragCopy && !panel.dragInsert
     readonly property bool trimming: (panel.dragMode === "trim" || panel.dragMode === "ripple" || panel.dragMode === "roll" || panel.dragMode === "stretch")
                                      && (panel.trimId === clipId
                                          || (panel.trimLink !== 0 && link === panel.trimLink && timeline.linkedSelection))
@@ -187,22 +187,15 @@ Item {
             gain: typeof prefs === "undefined" || prefs.timelineDynamicWaveforms ? Math.pow(10, clipItem.volume / 20) : 1
             rectified: typeof prefs === "undefined" || prefs.timelineRectified
             logarithmic: typeof prefs === "undefined" || prefs.timelineLogWaveforms
-            color: clipItem.selected ? Style.waveformSelected : Style.waveform
+            // On a labeled clip the waveform is a light tint of the label.
+            color: clipItem.shownLabel >= 0 ? Qt.lighter(clipItem.baseColor, clipItem.selected ? 2.6 : 2.2)
+                 : clipItem.selected ? Style.waveformSelected : Style.waveform
         }
         Row {
             x: clipItem.visLeft + 5
             y: 1
             spacing: 4
-            Rectangle {
-                visible: clipItem.modified
-                anchors.verticalCenter: parent.verticalCenter
-                width: 14
-                height: 11
-                radius: 2
-                color: clipItem.isVideo ? "#e3c249" : "#a687d8"
-                border.color: clipItem.keyframed ? "white" : "transparent"
-                Text { anchors.centerIn: parent; text: "fx"; font.pixelSize: 8; font.italic: true; font.bold: true; color: "#1c1c1c" }
-            }
+            Item { width: 1; height: 1 }
             // Out of sync: frames this side has slipped from its linked partner.
             Rectangle {
                 visible: clipItem.syncOffset !== 0 && (typeof prefs === "undefined" || prefs.timelineOutOfSync)
@@ -223,15 +216,38 @@ Item {
             }
             Text {
                 text: (typeof prefs !== "undefined" && prefs.timelineSourceNames ? clipItem.sourceName : clipItem.name)
-                      + (clipItem.kind === "media" ? (clipItem.isVideo ? " [V]" : "") : "")
+                      + (clipItem.kind === "media" && clipItem.link !== 0 ? (clipItem.isVideo ? " [V]" : " [A]") : "")
                       + (Math.abs(clipItem.speed - 1) > 1e-6 || clipItem.reverse
                          ? " [" + (clipItem.reverse ? "-" : "") + Math.round(clipItem.speed * 100) + "%]" : "")
-                color: clipItem.isVideo || clipItem.kind !== "media" ? "#f4f7fb" : "#dfe6ef"
-                font.pixelSize: Style.small
+                color: "#f2f4f7"
+                font.pixelSize: Style.body
                 font.weight: Font.Medium
-                width: Math.max(0, clipItem.visRight - clipItem.visLeft - 14 - (clipItem.modified ? 18 : 0) - (clipItem.syncOffset !== 0 ? 40 : 0))
+                width: Math.max(0, clipItem.visRight - clipItem.visLeft - 30 - (clipItem.syncOffset !== 0 ? 40 : 0))
                 visible: typeof prefs === "undefined" || prefs.timelineShowNames
                 elide: Text.ElideRight
+            }
+        }
+
+        // The fx badge, at the clip's top right as Premiere 25 draws it: a
+        // dim "fx" until an effect is applied, then lit (yellow on video,
+        // purple on audio), outlined while something is keyframed.
+        Rectangle {
+            id: fxBadge
+            visible: clipItem.visRight - clipItem.visLeft > 34
+            x: clipItem.visRight - width - 5
+            y: 2
+            width: 15
+            height: 11
+            radius: 2
+            color: clipItem.modified ? (clipItem.isVideo ? "#e3c249" : "#a687d8") : "transparent"
+            border.color: clipItem.keyframed ? "white" : "transparent"
+            Text {
+                anchors.centerIn: parent
+                text: "fx"
+                font.pixelSize: 10
+                font.italic: true
+                font.bold: true
+                color: clipItem.modified ? "#1c1c1c" : Qt.rgba(1, 1, 1, 0.55)
             }
         }
 
@@ -395,8 +411,17 @@ Item {
             f = Math.max(f, -clipItem.start)
             panel.dragMode = "move"
             panel.dragFrames = f
+            // Premiere's modifiers while dragging: Alt duplicates, Ctrl
+            // inserts, Shift pins the clips to their tracks.
+            panel.dragCopy = (event.modifiers & Qt.AltModifier) !== 0
+            panel.dragInsert = (event.modifiers & Qt.ControlModifier) !== 0
+            const pinned = (event.modifiers & Qt.ShiftModifier) !== 0
             // Rows can differ in height, so find the row under the clip's middle.
-            panel.dragRows = panel.rowAt(panel.rowY(clipItem.row) + panel.heightOf(clipItem.row) / 2 + dy) - clipItem.row
+            panel.dragRows = pinned ? 0 : panel.rowAt(panel.rowY(clipItem.row) + panel.heightOf(clipItem.row) / 2 + dy) - clipItem.row
+            Ui.statusHint = panel.dragCopy && panel.dragInsert ? qsTr("Duplicate and insert clip. Use Shift to pin to a track.")
+                          : panel.dragCopy ? qsTr("Duplicate clip. Use Shift to pin to a track.")
+                          : panel.dragInsert ? qsTr("Insert clip, shifting clips after it. Use Shift to pin to a track, Alt to duplicate.")
+                          : qsTr("Use Shift, Alt, and Ctrl for other options.")
             panel.showHint(panel.signedTimecode(f), clipItem, event.x, event.y)
         }
         onReleased: (event) => {
@@ -404,8 +429,13 @@ Item {
                 return
             if (dragging) {
                 const mode = panel.dragMode, ids = panel.dragIds, frames = panel.dragFrames, rows = panel.dragRows
+                const copy = panel.dragCopy, insert = panel.dragInsert
                 panel.resetDrag()
-                if (mode === "move" && (frames !== 0 || rows !== 0))
+                if (mode === "move" && insert)
+                    timeline.insertMoveClips(ids, frames, rows, copy)
+                else if (mode === "move" && copy && (frames !== 0 || rows !== 0))
+                    timeline.duplicateClips(ids, frames, rows)
+                else if (mode === "move" && (frames !== 0 || rows !== 0))
                     timeline.moveClips(ids, frames, rows)
                 else if (mode === "slip" && frames !== 0)
                     timeline.slipClips(ids, frames)
@@ -419,7 +449,13 @@ Item {
             dragging = false
         }
         onCanceled: { panel.resetDrag(); dragging = false }
-        onExited: if (Ui.tool === "razor") panel.razorX = -1
+        onExited: {
+            if (Ui.tool === "razor")
+                panel.razorX = -1
+            if (!pressed)
+                Ui.statusHint = ""
+        }
+        onEntered: if (Ui.tool === "select") Ui.statusHint = qsTr("Click to select, or drag to move clip. Use Shift, Alt, and Ctrl for other options.")
         onDoubleClicked: {
             session.loadSource(clipItem.path)
             Ui.activeMonitor = "source"
@@ -589,7 +625,7 @@ Item {
             if (effect.transition) {
                 const frame = clipItem.start + (drop.x < clipItem.width / 2 ? 0 : clipItem.length)
                 timeline.applyTransitionToClip(clipItem.clipId, frame, effect.type,
-                                               effect.video ? prefs.timelineVideoTransitionFrames : prefs.audioTransitionFrames)
+                                               Ui.transitionFrames(effect.video))
             } else if (effect.look) {
                 library.applyLook(effect.path, [clipItem.clipId])
                 timeline.selectIds([clipItem.clipId])
@@ -616,6 +652,8 @@ Item {
         preventStealing: true
         cursorShape: Qt.SizeHorCursor
         property real pressX
+        onEntered: Ui.statusHint = Ui.tool === "select" ? qsTr("To trim, drag edge. Use Ctrl to ripple trim, Alt to trim one side of a linked clip.") : ""
+        onExited: if (!pressed) Ui.statusHint = ""
 
         onPressed: (event) => {
             Ui.activePanel = "timeline"
@@ -655,9 +693,11 @@ Item {
                          : Math.max(1 - clipItem.length, Math.min(clipItem.sourceFrames - clipItem.inPoint - clipItem.length, d))
             panel.dragFrames = d
             panel.trimPreview(clipItem, head, d)
-            const label = panel.dragMode === "ripple" ? qsTr("Ripple") : panel.dragMode === "roll" ? qsTr("Roll")
-                        : panel.dragMode === "stretch" ? qsTr("Rate Stretch %1%").arg(Math.round(clipItem.speed * clipItem.length / Math.max(1, clipItem.length + (head ? -d : d)) * 100)) : qsTr("Trim")
-            panel.showHint(label + " " + panel.signedTimecode(d) + " · " + timeline.timecode(clipItem.length + (head ? -d : d)), clipItem, edge.x + event.x, event.y)
+            const label = panel.dragMode === "ripple" ? qsTr("Ripple") + " " : panel.dragMode === "roll" ? qsTr("Roll") + " "
+                        : panel.dragMode === "stretch" ? qsTr("Rate Stretch %1%").arg(Math.round(clipItem.speed * clipItem.length / Math.max(1, clipItem.length + (head ? -d : d)) * 100)) + " " : ""
+            // Premiere's readout: the change, then the clip's new duration.
+            panel.showHint(label + panel.signedTimecode(d) + "  " + qsTr("Duration: %1").arg(timeline.timecode(clipItem.length + (head ? -d : d))),
+                           clipItem, edge.x + event.x, event.y)
         }
         onReleased: {
             const d = panel.dragFrames, mode = panel.dragMode

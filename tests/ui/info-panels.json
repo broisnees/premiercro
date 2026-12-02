@@ -13,5 +13,6 @@
  { "check": "Ui.events.length > 0 && Ui.events[0].text === 'Hello from the test'", "note": "Events keeps every message" },
  { "run": "window.progress" },
  { "check": "progressPanel.visible && progressPanel.running.length === 0", "note": "Progress is empty when idle" },
+ { "eval": "prefs.set('generalWorkspaceResetWarning', false)" },
  { "run": "workspace.reset" }
 ]

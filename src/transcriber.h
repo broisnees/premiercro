@@ -1,0 +1,106 @@
+#pragma once
+
+#include <QElapsedTimer>
+#include <QHash>
+#include <QObject>
+#include <QProcess>
+#include <QSet>
+#include <QStringList>
+#include <QTemporaryDir>
+#include <QVariantList>
+#include <memory>
+
+class Timeline;
+
+// Preferences > Media Analysis & Transcription: speech to text on this
+// computer with whisper (whisper.cpp's whisper-cli, or OpenAI Whisper /
+// faster-whisper), one file at a time in the background. Each file's
+// transcript is kept as JSON in the media cache, next to the media or only
+// in memory, as the Analysis cache preference says; the Text panel shows
+// the active sequence's transcript and makes captions from it.
+class Transcriber : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(double progress READ progress NOTIFY changed)
+    Q_PROPERTY(QString current READ current NOTIFY changed)
+    Q_PROPERTY(int queued READ queued NOTIFY changed)
+    Q_PROPERTY(int revision READ revision NOTIFY changed)
+    Q_PROPERTY(QString engine READ engine NOTIFY changed)
+    Q_PROPERTY(QString model READ model NOTIFY changed)
+    Q_PROPERTY(QString lastError READ lastError NOTIFY changed)
+
+public:
+    struct Options {
+        QString command;      // the engine, or empty to look on PATH
+        QString model;        // a ggml model file, or a model name for Whisper
+        QString language = "en";
+        bool autoLanguage = false;
+        bool speakers = false;
+        QString cache = "mediaCache"; // mediaCache, nextToMedia, none
+        QString cacheFolder;
+    };
+    explicit Transcriber(Timeline *timeline, QObject *parent = nullptr);
+    ~Transcriber() override;
+
+    void setOptions(const Options &options);
+    bool busy() const { return !m_current.isEmpty(); }
+    double progress() const { return m_progress; }
+    QString current() const { return m_current; }
+    int queued() const { return int(m_queue.size()); }
+    int revision() const { return m_revision; }
+    // The engine program found, or empty.
+    QString engine() const;
+    // The model it will use (a file for whisper.cpp), or empty when one is
+    // needed and none was found.
+    QString model() const;
+    QString lastError() const { return m_lastError; }
+
+    Q_INVOKABLE void transcribe(const QStringList &paths);
+    // Every file under the active sequence's audio that has no transcript.
+    Q_INVOKABLE int transcribeSequence();
+    Q_INVOKABLE void cancelAll();
+    Q_INVOKABLE bool hasTranscript(const QString &path) const;
+    // [{start, end (seconds), text, speaker}] in the file's own time.
+    Q_INVOKABLE QVariantList transcriptOf(const QString &path) const;
+    Q_INVOKABLE bool clearTranscript(const QString &path);
+    // The active sequence's transcript: each audio clip's segments placed
+    // where the clip sits, in order: [{start, end (frames), text, speaker,
+    // clipId, path}].
+    Q_INVOKABLE QVariantList sequenceTranscript() const;
+    // Captions from the sequence transcript, one edit; long segments are
+    // split to at most `maxChars` per caption. Returns how many.
+    Q_INVOKABLE int createCaptions(int maxChars = 42, bool replaceExisting = false);
+    // The paths under the sequence's audio clips with nothing transcribed.
+    QStringList sequencePathsWithout() const;
+
+    // For tests and the CLI: parses an engine's JSON output.
+    static QVariantList parseWhisperCpp(const QByteArray &json);
+    static QVariantList parseWhisper(const QByteArray &json);
+
+signals:
+    void changed();
+    void message(const QString &text);
+    void transcribed(const QString &path);
+
+private:
+    void next();
+    void startEngine();
+    void finish(bool ok, const QString &error);
+    QString storePath(const QString &path) const;
+    bool isCpp() const;
+    void bump();
+
+    Timeline *m_timeline;
+    Options m_options;
+    QStringList m_queue;
+    QString m_current;
+    double m_progress = 0;
+    int m_revision = 0;
+    QString m_lastError;
+    qint64 m_durationUs = 0;
+    QProcess m_process;
+    int m_step = 0; // 1 extracting audio, 2 transcribing
+    std::unique_ptr<QTemporaryDir> m_work;
+    QHash<QString, QVariantList> m_memory;   // transcripts, by media path
+    QSet<QString> m_failed;
+};

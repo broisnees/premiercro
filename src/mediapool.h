@@ -135,6 +135,8 @@ public:
     // does one pass and returns how many grew.
     void setGrowingRefresh(bool on, int seconds);
     Q_INVOKABLE int refreshGrowing();
+    // A file changed on disk (an audio editor saved it): read it again.
+    Q_INVOKABLE bool reprobe(const QString &path);
 
 signals:
     void countChanged();

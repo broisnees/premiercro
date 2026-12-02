@@ -19,10 +19,20 @@
 
 // ---- ColorLut ------------------------------------------------------------------
 
+colorpipe::Options &colorpipe::options()
+{
+    static Options options;
+    return options;
+}
+
 void ColorLut::apply(float &r, float &g, float &b) const
 {
     if (isNull())
         return;
+    if (colorpipe::options().tetrahedral) {
+        applyTetrahedral(r, g, b);
+        return;
+    }
     const int n = size;
     const float scale = float(n - 1);
     const float fr = std::clamp(r, 0.0f, 1.0f) * scale, fg = std::clamp(g, 0.0f, 1.0f) * scale,
@@ -41,6 +51,45 @@ void ColorLut::apply(float &r, float &g, float &b) const
         const float c11 = texel(r0, g1, b1, c) * (1 - dr) + texel(r1, g1, b1, c) * dr;
         const float lower = c00 * (1 - dg) + c10 * dg, upper = c01 * (1 - dg) + c11 * dg;
         out[c] = lower * (1 - db) + upper * db;
+    }
+    r = out[0];
+    g = out[1];
+    b = out[2];
+}
+
+// Tetrahedral: the cube between the eight neighbors is cut into six
+// tetrahedra along its gray diagonal, and the one holding the color mixes
+// four corners. Smoother than trilinear on steep looks, and exact on gray.
+// Keep in step with applyLutTetra() in shaders/fx.frag.
+void ColorLut::applyTetrahedral(float &r, float &g, float &b) const
+{
+    const int n = size;
+    const float scale = float(n - 1);
+    const float fr = std::clamp(r, 0.0f, 1.0f) * scale, fg = std::clamp(g, 0.0f, 1.0f) * scale,
+                fb = std::clamp(b, 0.0f, 1.0f) * scale;
+    const int r0 = std::min(int(fr), n - 2), g0 = std::min(int(fg), n - 2), b0 = std::min(int(fb), n - 2);
+    const float x = fr - r0, y = fg - g0, z = fb - b0;
+    auto at = [&](int dr, int dg, int db, int channel) {
+        return image.constScanLine(g0 + dg)[((b0 + db) * n + r0 + dr) * 4 + channel] / 255.0f;
+    };
+    float out[3];
+    for (int c = 0; c < 3; ++c) {
+        const float c000 = at(0, 0, 0, c), c111 = at(1, 1, 1, c);
+        if (x > y) {
+            if (y > z)
+                out[c] = (1 - x) * c000 + (x - y) * at(1, 0, 0, c) + (y - z) * at(1, 1, 0, c) + z * c111;
+            else if (x > z)
+                out[c] = (1 - x) * c000 + (x - z) * at(1, 0, 0, c) + (z - y) * at(1, 0, 1, c) + y * c111;
+            else
+                out[c] = (1 - z) * c000 + (z - x) * at(0, 0, 1, c) + (x - y) * at(1, 0, 1, c) + y * c111;
+        } else {
+            if (z > y)
+                out[c] = (1 - z) * c000 + (z - y) * at(0, 0, 1, c) + (y - x) * at(0, 1, 1, c) + x * c111;
+            else if (z > x)
+                out[c] = (1 - y) * c000 + (y - z) * at(0, 1, 0, c) + (z - x) * at(0, 1, 1, c) + x * c111;
+            else
+                out[c] = (1 - y) * c000 + (y - x) * at(0, 1, 0, c) + (x - z) * at(1, 1, 0, c) + z * c111;
+        }
     }
     r = out[0];
     g = out[1];
@@ -1358,3 +1407,121 @@ bool lumetri::writeCube(const QString &path, const QVector<const Effect *> &effe
     }
     return true;
 }
+
+namespace colorpipe {
+
+int logTransferFor(const QString &path)
+{
+    static QMutex mutex;
+    static QHash<QString, int> cache;
+    {
+        QMutexLocker lock(&mutex);
+        if (auto it = cache.constFind(path); it != cache.constEnd())
+            return *it;
+    }
+    // Cameras write it in different places: Sony's NRT XML
+    // (CaptureGammaEquation "s-log3-cine"), Panasonic's and Fujifilm's
+    // metadata, ARRI's and Apple's color tags. Their text sits near the start
+    // or the end of the file, so look in both.
+    int found = 0;
+    QFile file(path);
+    if (file.open(QIODevice::ReadOnly)) {
+        const qint64 window = 4 << 20;
+        QByteArray bytes = file.read(window);
+        if (file.size() > window) {
+            file.seek(qMax(window, file.size() - window));
+            bytes += file.read(window);
+        }
+        const QByteArray lower = bytes.toLower();
+        struct Mark { const char *text; int transfer; };
+        static const Mark marks[] = {
+            {"s-log3", SLog3}, {"slog3", SLog3}, {"s_log3", SLog3},
+            {"v-log", VLog}, {"vlog", VLog}, {"v_log", VLog},
+            {"logc3", LogC3}, {"log-c", LogC3}, {"logc", LogC3}, {"arri log c", LogC3},
+            {"f-log", FLog}, {"flog", FLog},
+            {"apple log", AppleLog}, {"applelog", AppleLog}, {"com.apple.log", AppleLog},
+        };
+        for (const Mark &m : marks)
+            if (lower.contains(m.text)) {
+                found = m.transfer;
+                break;
+            }
+    }
+    QMutexLocker lock(&mutex);
+    cache.insert(path, found);
+    return found;
+}
+
+QString logTransferName(int transfer)
+{
+    switch (transfer) {
+    case SLog3: return QStringLiteral("S-Log3 / S-Gamut3.Cine");
+    case VLog: return QStringLiteral("V-Log / V-Gamut");
+    case LogC3: return QStringLiteral("ARRI LogC3 / Wide Gamut 3");
+    case FLog: return QStringLiteral("F-Log / F-Gamut");
+    case AppleLog: return QStringLiteral("Apple Log");
+    }
+    return {};
+}
+
+namespace {
+
+float logToLinear(float decoded, int transfer)
+{
+    // The curves are written on 10-bit code values over 1023; the decoder
+    // has already expanded the legal range (64-940), so put it back.
+    const float x = (decoded * 876.0f + 64.0f) / 1023.0f;
+    switch (transfer) {
+    case SLog3: {
+        const float cv = x * 1023.0f;
+        return cv >= 171.2102946929f ? std::pow(10.0f, (cv - 420.0f) / 261.5f) * 0.19f - 0.01f
+                                     : (cv - 95.0f) * 0.01125f / (171.2102946929f - 95.0f);
+    }
+    case VLog:
+        return x < 0.181f ? (x - 0.125f) / 5.6f : std::pow(10.0f, (x - 0.598206f) / 0.241514f) - 0.00873f;
+    case LogC3:
+        return x > 5.367655f * 0.010591f + 0.092809f ? (std::pow(10.0f, (x - 0.385537f) / 0.247190f) - 0.052272f) / 5.555556f
+                                                     : (x - 0.092809f) / 5.367655f;
+    case FLog:
+        return x >= 0.100537775f ? (std::pow(10.0f, (x - 0.790453f) / 0.344676f) - 0.009468f) / 0.555556f
+                                 : (x - 0.092864f) / 8.735631f;
+    case AppleLog: {
+        const float r0 = -0.05641088f, rt = 0.01f, c = 47.28711236f, b = 0.00964052f, g = 0.08550479f, be = 0.69336945f;
+        const float pt = c * (rt - r0) * (rt - r0);
+        return x >= pt ? std::pow(2.0f, (x - be) / g) - b : x >= 0 ? std::sqrt(x / c) + r0 : r0;
+    }
+    }
+    return x;
+}
+
+} // namespace
+
+void logToSdr(float rgb[3], int transfer)
+{
+    float l[3];
+    for (int i = 0; i < 3; ++i)
+        l[i] = logToLinear(std::clamp(rgb[i], 0.0f, 1.0f), transfer);
+    // Camera gamut to Rec. 709 primaries, in linear light.
+    static const float sgamut3cine[9] = {1.6269474f, -0.5401385f, -0.0868089f, -0.1785155f, 1.4179409f, -0.2394254f, -0.0444361f, -0.1959199f, 1.2403560f};
+    static const float vgamut[9] = {1.806576f, -0.695697f, -0.110879f, -0.170090f, 1.305955f, -0.135865f, -0.025206f, -0.154468f, 1.179674f};
+    static const float awg3[9] = {1.617523f, -0.537287f, -0.080237f, -0.070573f, 1.334613f, -0.264040f, -0.021102f, -0.226954f, 1.248056f};
+    static const float rec2020[9] = {1.6605f, -0.5876f, -0.0728f, -0.1246f, 1.1329f, -0.0083f, -0.0182f, -0.1006f, 1.1187f};
+    const float *m = transfer == SLog3 ? sgamut3cine : transfer == VLog ? vgamut : transfer == LogC3 ? awg3 : rec2020;
+    float c[3];
+    for (int i = 0; i < 3; ++i)
+        c[i] = m[i * 3] * l[0] + m[i * 3 + 1] * l[1] + m[i * 3 + 2] * l[2];
+    // Scene light up to about eight times diffuse white rolls off into
+    // display white, as the HDR path does.
+    constexpr float knee = 0.8f, white = 8.0f;
+    const float mx = std::max({c[0], c[1], c[2]});
+    if (mx > knee) {
+        const float u = (mx - knee) / (1.0f - knee);
+        const float mapped = knee + (1.0f - knee) * u * (1.0f + u / (white * white)) / (1.0f + u);
+        for (float &v : c)
+            v *= mapped / mx;
+    }
+    for (int i = 0; i < 3; ++i)
+        rgb[i] = std::pow(std::clamp(c[i], 0.0f, 1.0f), 1.0f / 2.4f);
+}
+
+} // namespace colorpipe

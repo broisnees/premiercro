@@ -35,8 +35,8 @@ layout(std140, binding = 0) uniform Fx {
     vec4 fx6;       // noise amount, noise in color, noise seed, lens curvature
     vec4 fx7;       // unsharp amount (fraction), radius in source pixels, threshold (0..1)
     vec4 fx8;       // track matte on, luma, reverse
-    vec4 fx9;       // transfer (0 SDR, 1 PQ, 2 HLG), sample scale for 16-bit planes
-    vec4 fx10;      // padding around the layer as a fraction of the texture (x, y), silhouette on
+    vec4 fx9;       // transfer (0 SDR, 1 PQ, 2 HLG), sample scale for 16-bit planes, LUT tetrahedral, HDR graphics white (nits)
+    vec4 fx10;      // padding around the layer as a fraction of the texture (x, y), silhouette on, exposure in linear light
     vec4 fx11;      // silhouette color rgb
 };
 
@@ -90,6 +90,34 @@ vec3 applyLut(vec3 c, float n)
     return mix(a, b, f);
 }
 
+// Project Settings > 3D LUT Interpolation: Tetrahedral. Each corner is read
+// at its texel's center, so the bilinear sampler returns it exactly. Keep in
+// step with ColorLut::applyTetrahedral() in colorlut.cpp.
+vec3 lutAt(vec3 i, float n)
+{
+    return texture(t3, vec2((i.b * n + i.r + 0.5) / (n * n), (i.g + 0.5) / n)).rgb;
+}
+vec3 applyLutTetra(vec3 c, float n)
+{
+    c = clamp(c, 0.0, 1.0) * (n - 1.0);
+    vec3 b = min(floor(c), vec3(n - 2.0));
+    vec3 f = c - b;
+    vec3 c000 = lutAt(b, n);
+    vec3 c111 = lutAt(b + vec3(1.0), n);
+    if (f.r > f.g) {
+        if (f.g > f.b)
+            return (1.0 - f.r) * c000 + (f.r - f.g) * lutAt(b + vec3(1, 0, 0), n) + (f.g - f.b) * lutAt(b + vec3(1, 1, 0), n) + f.b * c111;
+        if (f.r > f.b)
+            return (1.0 - f.r) * c000 + (f.r - f.b) * lutAt(b + vec3(1, 0, 0), n) + (f.b - f.g) * lutAt(b + vec3(1, 0, 1), n) + f.g * c111;
+        return (1.0 - f.b) * c000 + (f.b - f.r) * lutAt(b + vec3(0, 0, 1), n) + (f.r - f.g) * lutAt(b + vec3(1, 0, 1), n) + f.g * c111;
+    }
+    if (f.b > f.g)
+        return (1.0 - f.b) * c000 + (f.b - f.g) * lutAt(b + vec3(0, 0, 1), n) + (f.g - f.r) * lutAt(b + vec3(0, 1, 1), n) + f.r * c111;
+    if (f.b > f.r)
+        return (1.0 - f.g) * c000 + (f.g - f.b) * lutAt(b + vec3(0, 1, 0), n) + (f.b - f.r) * lutAt(b + vec3(0, 1, 1), n) + f.r * c111;
+    return (1.0 - f.g) * c000 + (f.g - f.r) * lutAt(b + vec3(0, 1, 0), n) + (f.r - f.b) * lutAt(b + vec3(1, 1, 0), n) + f.b * c111;
+}
+
 // HDR to the Rec. 709 sequence. Keep in step with hdr::toSdr() in
 // videodecoder.cpp, the software path.
 float pqToNits(float e)
@@ -104,19 +132,20 @@ float hlgToScene(float e)
 }
 vec3 toSdr(vec3 e, int transfer)
 {
+    float refWhite = fx9.w > 0.0 ? fx9.w : 203.0;
     vec3 l;
     if (transfer == 1) {
-        l = vec3(pqToNits(e.r), pqToNits(e.g), pqToNits(e.b)) / 203.0;
+        l = vec3(pqToNits(e.r), pqToNits(e.g), pqToNits(e.b)) / refWhite;
     } else {
         l = vec3(hlgToScene(e.r), hlgToScene(e.g), hlgToScene(e.b));
         float y = dot(l, vec3(0.2627, 0.6780, 0.0593));
-        l *= 1000.0 * pow(max(y, 1e-6), 0.2) / 203.0;
+        l *= 1000.0 * pow(max(y, 1e-6), 0.2) / refWhite;
     }
     vec3 c = vec3(dot(l, vec3(1.6605, -0.5876, -0.0728)),
                   dot(l, vec3(-0.1246, 1.1329, -0.0083)),
                   dot(l, vec3(-0.0182, -0.1006, 1.1187)));
     const float knee = 0.8;
-    const float white = (1000.0 / 203.0 - knee) / (1.0 - knee);
+    float white = max(1.01, (1000.0 / refWhite - knee) / (1.0 - knee));
     float m = max(c.r, max(c.g, c.b));
     if (m > knee) {
         float u = (m - knee) / (1.0 - knee);
@@ -372,7 +401,7 @@ void main()
     if (misc.w > 0.5) {
         color.rgb = grade(color.rgb);
         if (tintWhite.a > 1.5)
-            color.rgb = applyLut(color.rgb, tintWhite.a);
+            color.rgb = fx9.z > 0.5 ? applyLutTetra(color.rgb, tintWhite.a) : applyLut(color.rgb, tintWhite.a);
         if (fx3.z != 0.0) {
             float d = length(lv - 0.5) * 1.4142;
             float edge = smoothstep(fx3.w, fx3.w + max(fx4.x, 0.02), d);

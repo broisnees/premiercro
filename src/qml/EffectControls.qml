@@ -124,8 +124,11 @@ Item {
     function timeText(frame) {
         if (!audioUnits)
             return timeline.timecode(frame)
-        const samples = Math.round(frame / timeline.fps * 48000)
-        return timeline.timecode(Math.floor(frame)).replace(/[:;]\d+$/, "") + ":" + String(samples % 48000).padStart(5, "0")
+        const seconds = frame / timeline.fps
+        const head = timeline.smpteTimecode(Math.floor(frame)).replace(/[:;]\d+$/, "")
+        if (timeline.audioDisplayFormat === "ms")
+            return head + "." + String(Math.round(seconds * 1000) % 1000).padStart(3, "0")
+        return head + ":" + String(Math.round(seconds * 48000) % 48000).padStart(5, "0")
     }
 
     // The rows an effect shows. Motion groups Position and Anchor Point

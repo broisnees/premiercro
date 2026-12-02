@@ -6,6 +6,7 @@
 #include <QElapsedTimer>
 #include <QPointer>
 #include <QQuickWindow>
+#include <cmath>
 
 namespace {
 
@@ -27,12 +28,16 @@ public:
         const QRectF rect = view->frameRect();
         m_viewport = QRectF(rect.x() * dpr, rect.y() * dpr, rect.width() * dpr, rect.height() * dpr);
         m_frame = ProgramView::forDisplay(view->m_frame, view->m_displayMode, view->m_transparencyGrid,
-                                          m_viewport.size().toSize().boundedTo(QSize(2048, 2048)));
+                                          m_viewport.size().toSize().boundedTo(QSize(2048, 2048)), float(view->m_displayGamma));
+        m_displayGamma = view->m_displayMode == "alpha" ? 1.0f : float(view->m_displayGamma);
         m_overlays.clear();
         if (view->showSafeMargins()) {
-            for (const double inset : {0.05, 0.1}) {
-                const QRectF r = m_viewport.adjusted(m_viewport.width() * inset, m_viewport.height() * inset,
-                                                     -m_viewport.width() * inset, -m_viewport.height() * inset);
+            // Project Settings > Action and Title Safe Areas: the percent of
+            // the frame each margin takes, split between the two sides.
+            for (const QSizeF percent : {view->m_actionSafe, view->m_titleSafe}) {
+                const double ix = qBound(0.0, percent.width(), 90.0) / 200.0, iy = qBound(0.0, percent.height(), 90.0) / 200.0;
+                const QRectF r = m_viewport.adjusted(m_viewport.width() * ix, m_viewport.height() * iy,
+                                                     -m_viewport.width() * ix, -m_viewport.height() * iy);
                 const QColor color(255, 255, 255, 120);
                 m_overlays.append({QRectF(r.left(), r.top(), r.width(), dpr), color});
                 m_overlays.append({QRectF(r.left(), r.bottom(), r.width(), dpr), color});
@@ -53,11 +58,29 @@ public:
             auto *result = new QRhiReadbackResult;
             const QRect viewport = m_viewport.toAlignedRect().intersected(QRect(QPoint(), colorTexture()->pixelSize()));
             const bool flip = rhi()->isYUpInFramebuffer();
-            result->completed = [result, viewport, flip] {
+            const float gamma = m_displayGamma;
+            result->completed = [result, viewport, flip, gamma] {
                 QImage image(reinterpret_cast<const uchar *>(result->data.constData()), result->pixelSize.width(),
                              result->pixelSize.height(), QImage::Format_RGBA8888);
                 if (flip)
                     image = image.flipped(Qt::Vertical);
+                // Scopes measure the signal, not the display: undo the
+                // monitor's Viewer Gamma first.
+                if (std::abs(gamma - 1.0f) > 0.001f && !viewport.isEmpty()) {
+                    image = image.copy(viewport);
+                    uchar table[256];
+                    for (int i = 0; i < 256; ++i)
+                        table[i] = uchar(std::lround(255.0 * std::pow(i / 255.0, 1.0 / gamma)));
+                    for (int y = 0; y < image.height(); ++y) {
+                        uchar *line = image.scanLine(y);
+                        for (int x = 0; x < image.width(); ++x)
+                            for (int c = 0; c < 3; ++c)
+                                line[4 * x + c] = table[line[4 * x + c]];
+                    }
+                    ScopeSource::instance()->deliver(image);
+                    delete result;
+                    return;
+                }
                 if (!viewport.isEmpty())
                     ScopeSource::instance()->deliver(image.copy(viewport));
                 delete result;
@@ -75,12 +98,39 @@ private:
     QRectF m_viewport;
     QVector<GpuRenderer::Overlay> m_overlays;
     bool m_feedScopes = false;
+    float m_displayGamma = 1.0f;
     QElapsedTimer m_scopeClock;
 };
 
 }
 
-FrameLayers ProgramView::forDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize)
+// Display Color Management with Viewer Gamma: the finished frame goes
+// through a gamma, as a nested layer, so a 2.4 broadcast picture looks on
+// this (about 2.2) display as it will on a broadcast monitor. The alpha view
+// is a mask, not a picture, and stays as it is.
+FrameLayers ProgramView::forDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize, float gamma)
+{
+    FrameLayers out = layersForDisplay(frame, mode, grid, gridSize);
+    if (mode == "alpha" || std::abs(gamma - 1.0f) < 0.001f || out.layers.isEmpty())
+        return out;
+    Layer whole;
+    whole.kind = Layer::Nested;
+    whole.nested = std::make_shared<FrameLayers>(out);
+    whole.size = QSizeF(out.width, out.height);
+    whole.center = QPointF(out.width / 2.0, out.height / 2.0);
+    whole.color.active = true;
+    whole.color.gamma = 1.0f / gamma; // the grade raises to 1 / gamma
+    FrameLayers wrapped;
+    wrapped.layers = {whole};
+    wrapped.frame = out.frame;
+    wrapped.width = out.width;
+    wrapped.height = out.height;
+    wrapped.generation = out.generation;
+    wrapped.transparent = out.transparent;
+    return wrapped;
+}
+
+FrameLayers ProgramView::layersForDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize)
 {
     const bool alpha = mode == "alpha";
     if (!alpha && !grid)

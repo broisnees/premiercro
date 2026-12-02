@@ -1,5 +1,7 @@
 #include "gpurenderer.h"
 
+#include "colorlut.h"
+
 #include <QFile>
 #include <QTransform>
 #include <cmath>
@@ -427,7 +429,7 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
     put(u.fx5, sp.mirror ? 1 : 0, sp.mirrorX, sp.mirrorY, sp.mirrorAngle);
     put(u.fx6, sp.noise, sp.noiseColor ? 1 : 0, sp.noiseSeed, sp.lens);
     put(u.fx7, sp.unsharpAmount, sp.unsharpRadius, sp.unsharpThreshold, 0);
-    put(u.fx9, transfer, sampleScale, 0, 0);
+    put(u.fx9, transfer, sampleScale, colorpipe::options().tetrahedral ? 1 : 0, colorpipe::options().hdrWhite);
     // A shadow with stylize passes takes its color after them (gpustylize.cpp).
     const bool tintNow = layer.silhouette && layer.styles.isEmpty();
     put(u.fx10, float(padFraction.width()), float(padFraction.height()), tintNow ? 1 : 0, 0);

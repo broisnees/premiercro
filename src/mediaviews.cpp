@@ -7,6 +7,12 @@
 #include <QPainter>
 #include <QPointer>
 #include <QThreadPool>
+#include <QCryptographicHash>
+#include <QDataStream>
+#include <QDir>
+#include <QFileInfo>
+#include <QSaveFile>
+#include <QThread>
 #include <QUrl>
 #include <cmath>
 
@@ -16,6 +22,35 @@ QCache<QString, QImage> &thumbnailCache()
 {
     static QCache<QString, QImage> cache(400);
     return cache;
+}
+
+// .pek: "PCPK", version, the media's size and modification time (so a
+// changed file is analyzed again), then the peaks.
+QVector<float> readPeaks(const QString &file, const QFileInfo &media)
+{
+    QFile in(file);
+    if (!in.open(QIODevice::ReadOnly))
+        return {};
+    QDataStream stream(&in);
+    quint32 magic = 0, version = 0;
+    qint64 size = 0, modified = 0;
+    QVector<float> peaks;
+    stream >> magic >> version >> size >> modified >> peaks;
+    if (stream.status() != QDataStream::Ok || magic != 0x5043504b || version != 1 || size != media.size()
+        || modified != media.lastModified().toMSecsSinceEpoch())
+        return {};
+    return peaks;
+}
+
+void writePeaks(const QString &file, const QFileInfo &media, const QVector<float> &peaks)
+{
+    QDir().mkpath(QFileInfo(file).absolutePath());
+    QSaveFile out(file);
+    if (!out.open(QIODevice::WriteOnly))
+        return;
+    QDataStream stream(&out);
+    stream << quint32(0x5043504b) << quint32(1) << qint64(media.size()) << qint64(media.lastModified().toMSecsSinceEpoch()) << peaks;
+    out.commit();
 }
 QMutex thumbnailMutex;
 
@@ -85,6 +120,37 @@ WaveformStore *WaveformStore::instance()
     return &store;
 }
 
+void ThumbnailProvider::setCacheLimit(int count)
+{
+    QMutexLocker lock(&thumbnailMutex);
+    thumbnailCache().setMaxCost(qBound(20, count, 20000));
+}
+
+void WaveformStore::setOptions(bool multithreaded, bool nextToMedia, const QString &cacheFolder)
+{
+    QMutexLocker lock(&m_mutex);
+    if (!m_pool)
+        m_pool = new QThreadPool(this);
+    m_pool->setMaxThreadCount(multithreaded ? qMax(2, QThread::idealThreadCount() / 2) : 1);
+    m_nextToMedia = nextToMedia;
+    m_cacheFolder = cacheFolder;
+}
+
+QString WaveformStore::cacheFileFor(const QString &path) const
+{
+    if (m_nextToMedia && QFileInfo(QFileInfo(path).absolutePath()).isWritable())
+        return path + ".pek";
+    if (m_cacheFolder.isEmpty())
+        return {};
+    return m_cacheFolder + "/waveforms/" + QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha1).toHex().left(24) + ".pek";
+}
+
+void WaveformStore::forget(const QString &path)
+{
+    QMutexLocker lock(&m_mutex);
+    m_peaks.remove(path);
+}
+
 QVector<float> WaveformStore::compute(const QString &path)
 {
     constexpr int kRate = 12000;
@@ -120,8 +186,20 @@ QVector<float> WaveformStore::peaks(const QString &path)
         return m_peaks.value(path);
     if (!m_running.contains(path)) {
         m_running.insert(path);
-        QThreadPool::globalInstance()->start([this, path] {
-            const QVector<float> peaks = compute(path);
+        if (!m_pool) {
+            m_pool = new QThreadPool(this);
+            m_pool->setMaxThreadCount(1);
+        }
+        const QString file = cacheFileFor(path);
+        m_pool->start([this, path, file] {
+            // From the media cache when the file is unchanged since.
+            const QFileInfo media(path);
+            QVector<float> peaks = file.isEmpty() ? QVector<float>() : readPeaks(file, media);
+            if (peaks.isEmpty()) {
+                peaks = compute(path);
+                if (!file.isEmpty() && !peaks.isEmpty())
+                    writePeaks(file, media, peaks);
+            }
             {
                 QMutexLocker lock(&m_mutex);
                 m_peaks.insert(path, peaks);

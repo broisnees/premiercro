@@ -18,7 +18,7 @@ ApplicationWindow {
     font.pixelSize: Style.body
 
     property bool quitting: false
-    readonly property bool modalOpen: exportDialog.visible || preferencesDialog.visible || keyboardDialog.visible
+    readonly property bool modalOpen: exportDialog.visible || preferencesDialog.visible || projectSettingsDialog.visible || keyboardDialog.visible
                                       || resetDialog.visible || sequenceDialog.visible || speedDialog.visible || audioGainDialog.visible
                                       || linkDialog.visible
                                       || prompt.visible || confirm.visible || markerDialog.visible || interpretDialog.visible
@@ -37,6 +37,13 @@ ApplicationWindow {
         pendingPurpose = purpose
         folderDialog.title = heading
         folderDialog.open()
+    }
+    // A folder for whoever asks, handed to `done(path)` (Preferences and
+    // Project Settings fields with a Browse… button).
+    property var pendingFolderCallback: null
+    function chooseFolder(heading, done) {
+        pendingFolderCallback = done
+        openFolder("folderCallback", heading)
     }
     FolderDialog {
         id: folderDialog
@@ -65,7 +72,12 @@ ApplicationWindow {
         nativeSave.open()
     }
     function picked(purpose, paths) {
-        if (purpose.startsWith("ops:")) {
+        if (purpose === "folderCallback") {
+            const done = win.pendingFolderCallback
+            win.pendingFolderCallback = null
+            if (done && paths.length > 0)
+                done(paths[0])
+        } else if (purpose.startsWith("ops:")) {
             ops.picked(purpose, paths)
         } else if (purpose === "import" || purpose === "importFolder") {
             mediaPool.importFiles(paths, Ui.projectBin)
@@ -127,6 +139,8 @@ ApplicationWindow {
             const name = keymap.importFrom(paths[0])
             toast.show(name !== "" ? qsTr("Imported keyboard shortcuts “%1”").arg(name) : qsTr("That file isn't a keyboard shortcuts preset."))
         }
+        else if (purpose === "transcribeModel")
+            prefs.set("transcribeModel", paths[0])
         else if (purpose === "labelPreset")
             toast.show(prefs.loadLabelPreset(paths[0]) ? qsTr("Label colors imported.") : qsTr("That file isn't a label color preset."))
         else if (purpose === "keyboardExport")
@@ -219,7 +233,14 @@ ApplicationWindow {
         Ui.closePanel(Ui.activePanel)
         Ui.activePanel = "timeline"
     }
-    function openPath(path) {
+    function openPath(path, modifiers) {
+        // General > Projects > Open (+ Alt): with a project already in this
+        // window, "Open in new window" starts a second Premiercro for it.
+        const how = ((modifiers || 0) & Qt.AltModifier) ? prefs.generalProjectOpenAlt : prefs.generalProjectOpen
+        if (how === "window" && (project.path !== "" || project.dirty) && path !== project.path && !scripted) {
+            if (prefs.openInNewWindow(path))
+                return
+        }
         if (project.open(path))
             showHome = false
     }
@@ -515,6 +536,16 @@ ApplicationWindow {
               run: () => ops.replaceFromSource(true) },
             { id: "clip.replaceFromBin", label: qsTr("From Bin"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0 && ops.pickedMedia().length > 0,
               run: () => ops.replaceFromBin() },
+            { id: "clip.editInAudioEditor", label: qsTr("Edit in Audio Editor"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id) && timeline.clip(id).kind === "media"),
+              run: () => {
+                  const id = timeline.selection.find(i => !timeline.clipIsVideo(i) && timeline.clip(i).kind === "media")
+                  if (!id) return
+                  // Preferences > Audio > Render files to: beside the original, or the Captured Audio scratch disk.
+                  const path = timeline.clip(id).path
+                  const folder = prefs.audioEditorRenderTo === "scratch" ? project.scratchFolder("capturedAudio") : path.substring(0, path.lastIndexOf("/"))
+                  clipOps.editInAudioEditor(id, folder, prefs.audioEditorCommand)
+              } },
             { id: "clip.renderReplace", label: qsTr("Render and Replace…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.some(id => timeline.clip(id).kind === "media"),
               run: () => clipOps.renderAndReplace(timeline.selection, ops.renderFolder()) },
             { id: "clip.audioRenderReplace", label: qsTr("Render and Replace"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id) && timeline.clip(id).kind === "media"),
@@ -651,6 +682,12 @@ ApplicationWindow {
                   if (path) Qt.openUrlExternally("file://" + path)
               } },
             { id: "edit.keyboard", label: qsTr("Keyboard Shortcuts…"), category: qsTr("Edit"), keys: ["Ctrl+Alt+K"], run: () => keyboardDialog.open() },
+            { id: "captions.transcribe", label: qsTr("Transcribe Sequence"), category: qsTr("Captions"), keys: [],
+              run: () => { const n = transcriber.transcribeSequence(); toast.show(transcriber.engine === "" ? qsTr("Install whisper.cpp or OpenAI Whisper to transcribe (Preferences > Media Analysis & Transcription).")
+                                                                         : n > 0 ? qsTr("Transcribing %n file(s)…", "", n) : qsTr("Everything in the sequence is transcribed.")) } },
+            { id: "captions.fromTranscript", label: qsTr("Create Captions from Transcript"), category: qsTr("Captions"), keys: [],
+              run: () => { const n = transcriber.createCaptions(42, false); toast.show(n > 0 ? qsTr("Created %n caption(s).", "", n) : qsTr("The sequence has no transcript yet: Transcribe Sequence first.")) } },
+            { id: "file.projectSettings", label: qsTr("Project Settings…"), category: qsTr("File"), keys: [], run: () => projectSettingsDialog.open(0) },
             { id: "edit.preferences", label: qsTr("Preferences…"), category: qsTr("Edit"), keys: ["Ctrl+,"], run: () => preferencesDialog.open(0) },
             { id: "edit.reset", label: qsTr("Reset Options…"), category: qsTr("Edit"), keys: [], run: () => resetDialog.open() },
             // Clip
@@ -716,8 +753,8 @@ ApplicationWindow {
               run: () => { Ui.trimMode = !Ui.trimMode; if (Ui.trimMode) { Ui.showPanel("program"); const p = timeline.editPointAt(program.position); if (p.frame !== undefined) program.seek(p.frame) } } },
             { id: "trim.backward", label: qsTr("Trim Backward"), category: qsTr("Sequence"), keys: ["Ctrl+Left"], run: () => Ui.trimNudge(-1) },
             { id: "trim.forward", label: qsTr("Trim Forward"), category: qsTr("Sequence"), keys: ["Ctrl+Right"], run: () => Ui.trimNudge(1) },
-            { id: "trim.backwardMany", label: qsTr("Trim Backward Many"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+Left"], run: () => Ui.trimNudge(-5) },
-            { id: "trim.forwardMany", label: qsTr("Trim Forward Many"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+Right"], run: () => Ui.trimNudge(5) },
+            { id: "trim.backwardMany", label: qsTr("Trim Backward Many"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+Left"], run: () => Ui.trimNudge(-Ui.largeTrimFrames()) },
+            { id: "trim.forwardMany", label: qsTr("Trim Forward Many"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+Right"], run: () => Ui.trimNudge(Ui.largeTrimFrames()) },
             { id: "sequence.closeGap", label: qsTr("Close Gap"), category: qsTr("Sequence"), keys: [], run: () => timeline.closeGaps() },
             { id: "sequence.nextGap", label: qsTr("Go to Next Gap"), category: qsTr("Sequence"), keys: ["Shift+;"], run: () => program.seek(timeline.nextGap(program.position)) },
             { id: "sequence.previousGap", label: qsTr("Go to Previous Gap"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+;"], run: () => program.seek(timeline.previousGap(program.position)) },
@@ -754,9 +791,9 @@ ApplicationWindow {
                   const head = Math.abs(program.position - clip.start) < Math.abs(program.position - (clip.start + clip.length))
                   timeline.trimClip(clip.clipId, head, head ? program.position - clip.start : program.position - clip.start - clip.length, false)
               } },
-            { id: "sequence.videoTransition", label: qsTr("Apply Video Transition"), category: qsTr("Sequence"), keys: ["Ctrl+D"], run: () => timeline.addTransition(program.position, true, false, prefs.transitionVideoDefault, prefs.timelineVideoTransitionFrames) },
-            { id: "sequence.audioTransition", label: qsTr("Apply Audio Transition"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+D"], run: () => timeline.addTransition(program.position, false, true, prefs.transitionAudioDefault, prefs.audioTransitionFrames) },
-            { id: "sequence.defaultTransitions", label: qsTr("Apply Default Transitions to Selection"), category: qsTr("Sequence"), keys: ["Shift+D"], run: () => timeline.addTransition(program.position, true, true, "", prefs.timelineVideoTransitionFrames) },
+            { id: "sequence.videoTransition", label: qsTr("Apply Video Transition"), category: qsTr("Sequence"), keys: ["Ctrl+D"], run: () => timeline.addTransition(program.position, true, false, prefs.transitionVideoDefault, Ui.transitionFrames(true)) },
+            { id: "sequence.audioTransition", label: qsTr("Apply Audio Transition"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+D"], run: () => timeline.addTransition(program.position, false, true, prefs.transitionAudioDefault, Ui.transitionFrames(false)) },
+            { id: "sequence.defaultTransitions", label: qsTr("Apply Default Transitions to Selection"), category: qsTr("Sequence"), keys: ["Shift+D"], run: () => timeline.addTransition(program.position, true, true, "", Ui.transitionFrames(true)) },
             { id: "sequence.lift", label: qsTr("Lift"), category: qsTr("Sequence"), keys: [";"], run: () => timeline.liftInOut(false) },
             { id: "sequence.extract", label: qsTr("Extract"), category: qsTr("Sequence"), keys: ["'"], run: () => timeline.liftInOut(true) },
             { id: "sequence.zoomIn", label: qsTr("Zoom In"), category: qsTr("Sequence"), keys: ["=", "+"], run: () => timelinePanel.zoomBy(1.5) },
@@ -971,7 +1008,16 @@ ApplicationWindow {
             { id: "workspace.effects", label: qsTr("Effects Workspace"), category: qsTr("Workspaces"), keys: [], run: () => win.switchWorkspace("effects") },
             { id: "workspace.audio", label: qsTr("Audio Workspace"), category: qsTr("Workspaces"), keys: [], run: () => win.switchWorkspace("audio") },
             { id: "workspace.graphics", label: qsTr("Graphics Workspace"), category: qsTr("Workspaces"), keys: [], run: () => win.switchWorkspace("graphics") },
-            { id: "workspace.reset", label: qsTr("Reset to Saved Layout"), category: qsTr("Workspaces"), keys: ["Alt+Shift+0"], run: () => { Ui.resetWorkspace(); win.applySizes() } },
+            { id: "workspace.reset", label: qsTr("Reset to Saved Layout"), category: qsTr("Workspaces"), keys: ["Alt+Shift+0"], run: () => {
+                  // General > Show warning dialog on workspace reset.
+                  if (!prefs.generalWorkspaceResetWarning) {
+                      Ui.resetWorkspace(); win.applySizes()
+                      return
+                  }
+                  confirm.ask(qsTr("Reset Workspace"), qsTr("Reset the current workspace to its saved layout? Panels you have moved go back."),
+                              qsTr("Yes"), () => { Ui.resetWorkspace(); win.applySizes() },
+                              qsTr("Yes, Don't Ask Again"), () => { prefs.set("generalWorkspaceResetWarning", false); Ui.resetWorkspace(); win.applySizes() })
+              } },
             { id: "workspace.saveAs", label: qsTr("Save as New Workspace…"), category: qsTr("Workspaces"), keys: [],
               run: () => prompt.ask(qsTr("New Workspace"), qsTr("My Workspace"), (name) => { if (name.trim() !== "") Ui.saveWorkspaceAs(name.trim(), win.currentSizes()) }) },
             { id: "window.clipMixer", label: qsTr("Audio Clip Mixer"), category: qsTr("Window"), keys: ["Shift+9"], run: () => Ui.showPanel("clipMixer") },
@@ -1278,6 +1324,16 @@ ApplicationWindow {
                         qsTr("Discard"), () => project.discardRecovery())
         else if (prefs.generalStartup === "recent" && prefs.recentProjects.length > 0 && !startedWithFile)
             win.openPath(prefs.recentProjects[0])
+        // General > Show system compatibility issues: what this machine
+        // lacks, once at startup.
+        if (prefs.generalCompatibilityCheck && !scripted && !project.recoveryAvailable) {
+            const issues = prefs.compatibilityIssues()
+            if (issues.length > 0)
+                confirm.ask(qsTr("System Compatibility Report"),
+                            issues.map(i => "• " + i.title + (i.detail ? "\n   " + i.detail : "")).join("\n\n"),
+                            qsTr("OK"), () => {},
+                            qsTr("Don't Show Again"), () => prefs.set("generalCompatibilityCheck", false))
+        }
     }
 
     // ---- Menu bar -------------------------------------------------------------------
@@ -1367,6 +1423,13 @@ ApplicationWindow {
             Cmd { command: "file.editOffline" }
             Cmd { command: "file.projectManager" }
             AppMenu {
+                title: qsTr("Project Settings")
+                Repeater {
+                    model: [qsTr("General…"), qsTr("Color…"), qsTr("Scratch Disks…"), qsTr("Ingest Settings…")]
+                    PMenuItem { required property string modelData; required property int index; text: modelData; onTriggered: projectSettingsDialog.open(index) }
+                }
+            }
+            AppMenu {
                 title: qsTr("Get Properties for")
                 Cmd { command: "file.propertiesFile"; text: qsTr("File…") }
                 Cmd { command: "file.propertiesSelection"; text: qsTr("Selection") }
@@ -1434,8 +1497,8 @@ ApplicationWindow {
                 title: qsTr("Preferences")
                 Repeater {
                     model: [qsTr("General…"), qsTr("Appearance…"), qsTr("Audio…"), qsTr("Audio Hardware…"), qsTr("Auto Save…"),
-                            qsTr("Graphics…"), qsTr("Labels…"), qsTr("Media…"), qsTr("Media Cache…"), qsTr("Memory…"),
-                            qsTr("Playback…"), qsTr("Timeline…"), qsTr("Trim…")]
+                            qsTr("Color…"), qsTr("Graphics…"), qsTr("Labels…"), qsTr("Media…"), qsTr("Media Analysis & Transcription…"),
+                            qsTr("Media Cache…"), qsTr("Memory…"), qsTr("Playback…"), qsTr("Timeline…"), qsTr("Trim…")]
                     PMenuItem { required property string modelData; required property int index; text: modelData; onTriggered: preferencesDialog.open(index) }
                 }
             }
@@ -1469,6 +1532,7 @@ ApplicationWindow {
                 Cmd { command: "clip.replaceFromBin" }
             }
             Cmd { command: "clip.renderReplace" }
+            Cmd { command: "clip.editInAudioEditor" }
             Cmd { command: "clip.restoreUnrendered" }
             PMenuSeparator {}
             Cmd { command: "clip.enable" }
@@ -1560,6 +1624,9 @@ ApplicationWindow {
                 Cmd { command: "sequence.previousCaption" }
                 Cmd { command: "captions.import" }
                 Cmd { command: "captions.export" }
+                PMenuSeparator {}
+                Cmd { command: "captions.transcribe" }
+                Cmd { command: "captions.fromTranscript" }
                 PMenuSeparator {}
                 Cmd { command: "captions.toggle"; checkable: true; checked: timeline.showCaptions }
             }
@@ -1903,13 +1970,20 @@ ApplicationWindow {
         MediaBrowser { id: browserPanel }
         ReferenceMonitor { id: referencePanel }
         TimecodePanel { id: timecodePanel }
+        Component {
+            id: binPanelComponent
+            ProjectPanel {}
+        }
         Component.onCompleted: {
+            Ui.binPanelFactory = (binId) => binPanelComponent.createObject(panelPool, { rootBin: binId })
             Ui.panelPool = panelPool
             Ui.panelItems = { source: sourcePanel, effectControls: effectControlsPanel, mixer: mixerPanel, clipMixer: clipMixerPanel, lumetri: lumetriPanel,
                               scopes: scopesPanel, program: programPanel, project: projectPanel, effects: effectsPanel,
                               graphics: graphicsPanel, markers: markersPanel, history: historyPanel, text: textPanel, sound: soundPanel,
                               info: infoPanel, metadata: metadataPanel, events: eventsPanel, progress: progressPanel, browser: browserPanel, reference: referencePanel,
                               timecode: timecodePanel }
+            // Bin tabs and windows saved in the layout come back with it.
+            win.restoreBinPanels()
         }
     }
 
@@ -1939,6 +2013,13 @@ ApplicationWindow {
         }
     }
 
+    function restoreBinPanels() {
+        for (const slot of Object.keys(Ui.layout.frames || {}))
+            for (const id of Ui.layout.frames[slot] || [])
+                if (String(id).startsWith("bin:"))
+                    Ui.ensureBinPanel(Number(id.slice(4)))
+    }
+    Connections { target: Ui; function onLayoutChanged() { win.restoreBinPanels() } }
     function switchWorkspace(id) {
         Ui.applyWorkspace(id)
         applySizes()
@@ -2064,7 +2145,7 @@ ApplicationWindow {
                 visible: win.showHome
                 onNewProject: { commands.run("file.newProject"); win.showHome = false }
                 onOpenProject: commands.run("file.open")
-                onOpenRecent: (path) => win.openPath(path)
+                onOpenRecent: (path, modifiers) => win.openPath(path, modifiers)
             }
         }
     }
@@ -2090,7 +2171,7 @@ ApplicationWindow {
             anchors.verticalCenter: parent.verticalCenter
             x: 10
             width: parent.width - 220
-            text: win.toolHints[Ui.tool] || ""
+            text: Ui.statusHint !== "" ? Ui.statusHint : win.toolHints[Ui.tool] || ""
             color: Style.textDim
             font.pixelSize: Style.small
             elide: Text.ElideRight
@@ -2147,6 +2228,7 @@ ApplicationWindow {
     ExportFrameDialog { id: exportFrameDialog }
     QuickExportDialog { id: quickExportDialog }
     PreferencesDialog { id: preferencesDialog }
+    ProjectSettingsDialog { id: projectSettingsDialog }
     MixerTracksDialog { id: mixerTracksDialog; objectName: "mixerTracksDialog" }
     KeyboardDialog { id: keyboardDialog }
     ResetDialog { id: resetDialog }

@@ -138,7 +138,7 @@ Item {
         }
         if (item.transition)
             timeline.addTransition(program.position, item.video, !item.video, item.type,
-                                   item.video ? prefs.timelineVideoTransitionFrames : prefs.audioTransitionFrames)
+                                   Ui.transitionFrames(item.video))
         else if (timeline.selection.length > 0) {
             timeline.addEffect(timeline.selection, item.type)
             Ui.effectControlsRequested()
@@ -161,6 +161,8 @@ Item {
             IconButton { icon: "plus"; tip: qsTr("New Custom Bin (Ctrl+/)"); onClicked: panel.newCustomBin() }
         }
         ListView {
+            objectName: "effectsList"
+            WheelScroller {}
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true

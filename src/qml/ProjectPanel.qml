@@ -18,7 +18,11 @@ Item {
     property var menuItem: null
     // The bin being shown (0 is the project's root), and which bins are
     // expanded in the list view.
-    property int currentBin: 0
+    property int currentBin: rootBin
+    // A bin opened in its own tab or window shows that bin ("bin:<id>"
+    // panel); 0 is the Project panel itself.
+    property int rootBin: 0
+    readonly property string panelId: rootBin > 0 ? "bin:" + rootBin : "project"
     property var expanded: ({})
     property var selected: []
     property string anchorKey: ""
@@ -204,7 +208,7 @@ Item {
     }
     // The command a key press means here, or "".
     function keyCommand(event) {
-        if (Ui.activePanel !== "project" || renamingKey !== "" || editCell !== null)
+        if (Ui.activePanel !== bin.panelId || renamingKey !== "" || editCell !== null)
             return ""
         const sequence = sequenceOf(event)
         if (scrubItem !== null) {
@@ -606,9 +610,9 @@ Item {
     }
     // Double-click: opens the item; one I was hover-scrubbing opens in the
     // Source monitor at the frame under the mouse.
-    function openScrubbed(item) {
+    function openScrubbed(item, modifiers) {
         const at = scrubKey === item.path ? scrubUs : -1
-        openItem(item)
+        openItem(item, modifiers)
         if (at >= 0 && session.sourcePath === (item.mediaPath || item.path))
             source.seek(Math.round(at / 1e6 * (item.fps > 0 ? item.fps : 30)))
     }
@@ -626,12 +630,21 @@ Item {
     }
 
     function activate() {
-        Ui.activePanel = "project"
+        Ui.activePanel = bin.panelId
         if (!searchField.activeFocus)
             bin.forceActiveFocus()
     }
-    function openItem(item) {
+    function openItem(item, modifiers) {
         if (item.isBin) {
+            // Preferences > General > Bins: double-click, with Ctrl or with
+            // Alt opens in place, in a new tab or in a new window.
+            const mods = modifiers || 0
+            const how = (mods & Qt.ControlModifier) ? prefs.generalBinOpenCtrl
+                      : (mods & Qt.AltModifier) ? prefs.generalBinOpenAlt : prefs.generalBinOpen
+            if (how === "tab" || how === "window") {
+                Ui.openBinPanel(item.binId, how === "window")
+                return
+            }
             currentBin = item.binId
             searchBin = 0
             selected = []
@@ -1222,7 +1235,7 @@ Item {
             else
                 Ui.endMediaDrag()
         }
-        onDoubleClicked: bin.openScrubbed(item)
+        onDoubleClicked: (event) => bin.openScrubbed(item, event.modifiers)
     }
 
     // The Preview Area: the picked item's frame (hover to scrub, the camera

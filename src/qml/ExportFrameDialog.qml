@@ -24,7 +24,7 @@ PDialog {
 
     function openAt(position) {
         frame = position
-        name = timeline.activeName + " " + timeline.timecode(position).replace(/[:;]/g, "-")
+        name = timeline.activeName + " " + timeline.smpteTimecode(position).replace(/[:;]/g, "-")
         folder = prefs.exportFrameFolder !== "" ? prefs.exportFrameFolder
                  : decodeURIComponent(StandardPaths.writableLocation(StandardPaths.PicturesLocation).toString().replace(/^file:\/\//, ""))
         formatIndex = Math.max(0, formats.findIndex(f => f.id === prefs.exportFrameFormat))

@@ -134,10 +134,16 @@ void AudioPreviews::saveIndex() const
     }
 }
 
+void AudioPreviews::setFolder(const QString &folder)
+{
+    QMutexLocker lock(&m_mutex);
+    m_base = folder;
+}
+
 void AudioPreviews::setScene(const SequenceSet &scene)
 {
     QMutexLocker lock(&m_mutex);
-    loadIndex(Compositor::cacheDirectoryPath() + "/previews");
+    loadIndex(m_base.isEmpty() ? Compositor::cacheDirectoryPath() + "/previews" : m_base);
     m_scene = scene;
     revalidate();
 }
@@ -247,7 +253,7 @@ bool AudioPreviews::read(int root, qint64 sample, int frames, float *out, QVecto
 void AudioPreviews::remove(qint64 from, qint64 to)
 {
     QMutexLocker lock(&m_mutex);
-    loadIndex(Compositor::cacheDirectoryPath() + "/previews");
+    loadIndex(m_base.isEmpty() ? Compositor::cacheDirectoryPath() + "/previews" : m_base);
     m_all.removeIf([&](const Segment &s) {
         const bool overlaps = s.from < to && s.to > from;
         if (overlaps)
