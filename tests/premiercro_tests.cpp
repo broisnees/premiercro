@@ -604,3 +604,199 @@ private slots:
         QVERIFY(red);
     }
 
+    void copyPasteAndInsert()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        const QVariantList ids = timeline.placeMedia(m_colors, 0);
+        QVERIFY(timeline.addEffect(ids, "bw"));
+        QVERIFY(timeline.copySelection());
+        QVERIFY(timeline.paste(30, false));
+        QCOMPARE(timeline.rowCount(), 4);
+        QCOMPARE(timeline.duration(), 60);
+        QVERIFY(timeline.paste(0, true));
+        QCOMPARE(timeline.duration(), 90);
+    }
+
+    void multipleSequencesUndoAcrossTabs()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        timeline.placeMedia(m_colors, 0);
+        const int second = timeline.newSequence("B", 1280, 720, 25, 1);
+        QCOMPARE(timeline.activeSequence(), second);
+        QCOMPARE(timeline.frameWidth(), 1280);
+        QVERIFY(timeline.placeMedia(QString("sequence://%1").arg(second), 0).isEmpty()); // not inside itself
+        QCOMPARE(timeline.placeMedia("sequence://1", 0).size(), 2);
+        timeline.openSequence(1);
+        QCOMPARE(timeline.rowCount(), 2);
+        timeline.undo(); // the nest happened in B: undo shows B again
+        QCOMPARE(timeline.activeSequence(), second);
+        QCOMPARE(timeline.rowCount(), 0);
+        QCOMPARE(timeline.scene().sequences.size(), 2);
+    }
+
+    void exportRendersEffectsOnGpuOrCpu()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> ids = state.place(info, -1, -1, 0, 0, 3, false);
+        state.addEffect(ids[0], "bw");
+        const QString out = m_media.filePath("fx.mp4");
+        for (const bool gpu : {true, false}) {
+            QString error, renderer;
+            QVERIFY2(Exporter::run(single(state), 0, 10, out, "h264", [](double) { return true; }, &error, gpu, {}, &renderer),
+                     qPrintable(error));
+            VideoDecoder decoder(out, false);
+            const QColor c(decoder.frameAt(300'000).pixel(32, 24));
+            // Black & White turns pure red into a dark grey on either renderer.
+            QVERIFY2(qAbs(c.red() - c.green()) < 25 && c.red() > 20 && c.red() < 120, qPrintable(c.name() + " " + renderer));
+        }
+    }
+
+    void captionsBurnInAndSrt()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        // SubRip in, with Windows line ends and a comma for milliseconds.
+        const QString srt = "1\r\n00:00:00,500 --> 00:00:01,500\r\nHello there\r\n\r\n"
+                            "2\r\n00:00:02,000 --> 00:00:03,000\r\nTwo lines\r\nof text\r\n";
+        QCOMPARE(state.addSrt(srt), 2);
+        QCOMPARE(state.captions.size(), 2);
+        QCOMPARE(state.captions[0].start, state.usToFrames(500'000));
+        QCOMPARE(state.captions[1].text, QString("Two lines\nof text"));
+        QVERIFY(state.captionAt(state.usToFrames(1'000'000)));
+        QVERIFY(!state.captionAt(state.usToFrames(1'800'000)));
+        // And out again, then back in, unchanged.
+        TimelineState again = TimelineState::makeDefault();
+        QCOMPARE(again.addSrt(state.toSrt()), 2);
+        QCOMPARE(again.captions[1].text, state.captions[1].text);
+        QCOMPARE(TimelineState::fromJson(state.toJson()).captions, state.captions);
+
+        // Burned in: the bottom of a black frame gets the caption's box
+        // and white text.
+        const int at = int(state.usToFrames(1'000'000));
+        Compositor compositor;
+        const QImage frame = Compositor::flatten(compositor.layers(state, at, 1.0), QSize(320, 180));
+        int bright = 0;
+        for (int y = 120; y < 180; ++y)
+            for (int x = 0; x < 320; ++x)
+                bright += QColor(frame.pixel(x, y)).value() > 200;
+        QVERIFY2(bright > 20, qPrintable(QString::number(bright)));
+        state.showCaptions = false;
+        const QImage hidden = Compositor::flatten(compositor.layers(state, at, 1.0), QSize(320, 180));
+        QCOMPARE(QColor(hidden.pixel(160, 165)).value(), 0);
+    }
+
+    void countingLeader()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> ids = state.placeSynthetic("leader", 0, 0, state.tracks.size() - 1, 8 * 30);
+        QCOMPARE(ids.size(), 2); // picture and the 2-pop
+        // Counting: grey with the sweep; after the 2, black.
+        const QImage counting = Compositor::leaderImage(QSize(320, 180), 0.5, 30);
+        QVERIFY(QColor(counting.pixel(5, 5)).value() > 50);
+        QVERIFY(QColor(Compositor::leaderImage(QSize(320, 180), 7, 30).pixel(160, 90)).value() < 5);
+        // The pop sounds at six seconds, for one frame, and nowhere else.
+        Compositor compositor;
+        std::vector<float> audio(4800 * 2);
+        compositor.mixAudio(state, 6 * 48000, 1600, audio.data());
+        float peak = 0;
+        for (int i = 0; i < 1600 * 2; ++i)
+            peak = std::max(peak, std::abs(audio[i]));
+        QVERIFY(peak > 0.2f);
+        compositor.mixAudio(state, 3 * 48000, 4800, audio.data());
+        peak = 0;
+        for (float v : audio)
+            peak = std::max(peak, std::abs(v));
+        QCOMPARE(peak, 0.0f);
+    }
+
+    void rollingTitles()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.placeTitle(0, 0, 100, "Credits");
+        QVERIFY(id);
+        Clip *clip = state.find(id);
+        clip->effects.append(effects::make("roll"));
+        const QSizeF frame(state.width, state.height);
+        // Roll, starting and ending off screen: below the frame at the
+        // start, above it at the end, halfway through at the middle.
+        const QPointF first = Compositor::rollOffset(*clip, 0, 0, frame);
+        const QPointF last = Compositor::rollOffset(*clip, 100, 0, frame);
+        QVERIFY2(first.y() > state.height / 2.0, qPrintable(QString("%1 %2 %3").arg(first.y()).arg(clip->effects.size()).arg(clip->effects.first().type)));
+        QVERIFY(last.y() < -state.height / 2.0 + 200);
+        QCOMPARE(first.x(), 0.0);
+        const QPointF middle = Compositor::rollOffset(*clip, 50, 0, frame);
+        QVERIFY(std::abs(middle.y() - (first.y() + last.y()) / 2) < 1);
+        // Crawl left moves sideways.
+        clip->effect("roll")->params["mode"] = Param{1, {}};
+        QVERIFY(Compositor::rollOffset(*clip, 0, 0, frame).x() > Compositor::rollOffset(*clip, 100, 0, frame).x());
+    }
+
+    void dropFrameTimecode()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        state.setFormat(1920, 1080, 30000, 1001);
+        QVERIFY(state.usesDropFrame());
+        // The first minute skips ;00 and ;01; every tenth minute doesn't.
+        QCOMPARE(state.timecode(1799), QString("00:00:59;29"));
+        QCOMPARE(state.timecode(1800), QString("00:01:00;02"));
+        QCOMPARE(state.timecode(17982), QString("00:10:00;00"));
+        QCOMPARE(state.framesFromTimecode(0, 1, 0, 2), qint64(1800));
+        QCOMPARE(state.framesFromTimecode(0, 10, 0, 0), qint64(17982));
+        // An hour of 29.97 drop-frame is 107892 frames, exactly an hour.
+        QCOMPARE(state.framesFromTimecode(1, 0, 0, 0), qint64(107892));
+        state.dropFrame = false;
+        QCOMPARE(state.timecode(1800), QString("00:01:00:00"));
+        state.setFormat(1920, 1080, 25, 1);
+        QVERIFY(!state.usesDropFrame());
+    }
+
+    void multicamSyncAndAngles()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Camera 2: the same shot with its sound half a second later.
+        const QString late = m_media.filePath("late.mp4");
+        QVERIFY(ffmpeg({"-i", m_colors, "-af", "adelay=500|500", "-c:v", "copy", "-c:a", "aac", late}));
+        MediaPool pool;
+        pool.load({m_colors, late}, {});
+        Timeline timeline(&pool);
+        const int id = timeline.createMulticam({m_colors, late}, "Interview", true);
+        QVERIFY(id > 0);
+        const TimelineState &cams = timeline.scene().sequences.value(id);
+        QVERIFY(cams.multicam);
+        // Lined up by sound: camera 1 starts half a second after camera 2.
+        qint64 start1 = -1, start2 = -1;
+        for (const Clip &c : cams.clips)
+            if (c.video)
+                (c.path == m_colors ? start1 : start2) = c.start;
+        QVERIFY2(std::abs((start1 - start2) - cams.usToFrames(500'000)) <= 1,
+                 qPrintable(QString("%1 %2").arg(start1).arg(start2)));
+        // Nested, it shows one angle; switching cuts to the other.
+        const QVariantList placed = timeline.placeMedia(QString("sequence://%1").arg(id), 0);
+        QVERIFY(!placed.isEmpty());
+        const int clip = timeline.multicamClipAt(8);
+        QVERIFY(clip);
+        QCOMPARE(timeline.multicamAngles(clip, 8).size(), 2);
+        QVERIFY(timeline.switchAngle(clip, 8, 1));
+        int angles = 0;
+        for (const Clip &c : timeline.state().clips)
+            if (c.kind == "sequence" && c.video)
+                angles += c.angle;
+        QCOMPARE(angles, 1); // split at 8: the first part on camera 1, the rest on camera 2
+        // Rendering a nested multicam draws a single camera.
+        Compositor compositor(RenderOptions{false});
+        const FrameLayers layers = compositor.layers(timeline.scene(), 9, 1.0);
+        QCOMPARE(layers.layers.size(), 1);
+        QCOMPARE(layers.layers[0].nested->layers.size(), 1);
+    }
+
