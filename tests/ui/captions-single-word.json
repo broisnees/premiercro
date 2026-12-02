@@ -1,0 +1,52 @@
+[
+ {
+  "wait": 800
+ },
+ {
+  "eval": "prefs.set('transcribeCommand', '$SCRIPT_DIR/fixtures/fake-whisper-cli'); prefs.set('transcribeModel', '$SCRIPT_DIR/fixtures/ggml-test.bin')"
+ },
+ {
+  "eval": "transcriber.transcribeSequence()"
+ },
+ {
+  "wait": 12000
+ },
+ {
+  "check": "!transcriber.busy && transcriber.sequenceTranscript().length >= 2",
+  "note": "the transcript is ready"
+ },
+ {
+  "eval": "Ui.transitionClipboard = { words: transcriber.sequenceTranscript().map(l => l.text.split(' ').filter(w => w).length).reduce((a, b) => a + b, 0) }; Ui.transitionClipboard.words"
+ },
+ {
+  "eval": "transcriber.createCaptionsWith({ singleWord: true, replace: true })"
+ },
+ {
+  "check": "Ui.transitionClipboard.words > 3 && timeline.captions.length === Ui.transitionClipboard.words && timeline.captions.every(c => c.text.indexOf(' ') < 0 && c.text.indexOf('\\n') < 0)",
+  "note": "Single word makes a caption per word"
+ },
+ {
+  "eval": "transcriber.createCaptionsWith({ maxChars: 16, lines: 1, gapFrames: 2, replace: true })"
+ },
+ {
+  "check": "timeline.captions.every(c => c.text.indexOf('\\n') < 0) && timeline.captions.length >= 3",
+  "note": "Single lines never break"
+ },
+ {
+  "check": "(() => { const c = timeline.captions; for (let i = 1; i < c.length; ++i) if (c[i].start < c[i - 1].start + c[i - 1].duration) return false; return c.slice(0, -1).some((x, i) => c[i + 1].start - (x.start + x.duration) >= 2) })()",
+  "note": "the gap shows between captions"
+ },
+ {
+  "eval": "createCaptionsDialog.openNew(); createCaptionsDialog.visible"
+ },
+ {
+  "check": "createCaptionsDialog.visible",
+  "note": "Create Captions from Transcript asks for the options"
+ },
+ {
+  "eval": "createCaptionsDialog.close()"
+ },
+ {
+  "quit": 0
+ }
+]

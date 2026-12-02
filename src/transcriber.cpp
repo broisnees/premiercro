@@ -407,10 +407,24 @@ QVariantList Transcriber::sequenceTranscript() const
 
 int Transcriber::createCaptions(int maxChars, bool replaceExisting)
 {
+    return createCaptionsWith(QVariantMap{{"maxChars", maxChars}, {"replace", replaceExisting}});
+}
+
+int Transcriber::createCaptionsWith(const QVariantMap &options)
+{
     const QVariantList lines = sequenceTranscript();
     if (lines.isEmpty())
         return 0;
-    maxChars = qMax(16, maxChars);
+    // Create Captions: Maximum length in characters, Lines (single or
+    // double), Minimum duration, Gap between captions, and Single word
+    // (one word per caption, as social video uses).
+    const bool singleWord = options.value("singleWord").toBool();
+    const int maxChars = qMax(singleWord ? 1 : 16, options.value("maxChars", 42).toInt());
+    const int linesPer = options.value("lines", 2).toInt() == 1 ? 1 : 2;
+    const bool replaceExisting = options.value("replace").toBool();
+    const TimelineState &now = m_timeline->state();
+    const qint64 minFrames = std::llround(qMax(0.0, options.value("minSeconds", 0).toDouble()) * now.fps());
+    const qint64 gap = qMax<qint64>(0, options.value("gapFrames", 0).toLongLong());
     int count = 0;
     m_timeline->editWith(tr("Create Captions"), [&](TimelineState &state) {
         if (replaceExisting)
@@ -419,42 +433,49 @@ int Transcriber::createCaptions(int maxChars, bool replaceExisting)
         qint64 lastEnd = 0;
         for (const QVariant &v : lines) {
             const QVariantMap line = v.toMap();
-            qint64 start = qMax(line.value("start").toLongLong(), lastEnd);
+            const qint64 start = qMax(line.value("start").toLongLong(), lastEnd);
             const qint64 end = line.value("end").toLongLong();
             if (end <= start)
                 continue;
-            // Words into pieces of up to maxChars (two lines' worth at most),
-            // each given time by its share of the characters.
+            // Words into pieces of up to maxChars a line, each given time by
+            // its share of the characters.
             const QStringList words = line.value("text").toString().split(' ', Qt::SkipEmptyParts);
             QStringList pieces;
-            QString piece;
-            for (const QString &word : words) {
-                if (!piece.isEmpty() && piece.size() + 1 + word.size() > maxChars * 2) {
-                    pieces.append(piece);
-                    piece.clear();
+            if (singleWord) {
+                pieces = words;
+            } else {
+                QString piece;
+                for (const QString &word : words) {
+                    if (!piece.isEmpty() && piece.size() + 1 + word.size() > maxChars * linesPer) {
+                        pieces.append(piece);
+                        piece.clear();
+                    }
+                    piece += (piece.isEmpty() ? "" : " ") + word;
                 }
-                piece += (piece.isEmpty() ? "" : " ") + word;
+                if (!piece.isEmpty())
+                    pieces.append(piece);
             }
-            if (!piece.isEmpty())
-                pieces.append(piece);
             qint64 total = 0;
             for (const QString &p : pieces)
                 total += p.size();
             qint64 at = start;
-            for (int i = 0; i < pieces.size(); ++i) {
+            for (int i = 0; i < pieces.size() && at < end; ++i) {
                 QString text = pieces[i];
-                // Break into two lines near the middle.
-                if (text.size() > maxChars) {
+                // Double lines: break near the middle.
+                if (linesPer == 2 && !singleWord && text.size() > maxChars) {
                     int cut = text.lastIndexOf(' ', text.size() / 2 + 4);
                     if (cut <= 0)
                         cut = text.indexOf(' ', text.size() / 2);
                     if (cut > 0)
                         text[cut] = '\n';
                 }
-                const qint64 length = i == pieces.size() - 1 ? end - at : qMax<qint64>(1, (end - start) * pieces[i].size() / qMax<qint64>(1, total));
-                if (length <= 0)
+                qint64 length = i == pieces.size() - 1 ? end - at : qMax<qint64>(1, (end - start) * pieces[i].size() / qMax<qint64>(1, total));
+                length = qMin(qMax(length, minFrames), end - at);
+                // The gap comes out of this caption's tail, never below a frame.
+                const qint64 shown = i < pieces.size() - 1 ? qMax<qint64>(1, length - gap) : length;
+                if (shown <= 0)
                     break;
-                state.addCaption(at, length, text);
+                state.addCaption(at, shown, text);
                 at += length;
                 ++count;
             }

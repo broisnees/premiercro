@@ -70,6 +70,8 @@ public:
     // Captions from the sequence transcript, one edit; long segments are
     // split to at most `maxChars` per caption. Returns how many.
     Q_INVOKABLE int createCaptions(int maxChars = 42, bool replaceExisting = false);
+    // {maxChars, lines (1 or 2), minSeconds, gapFrames, singleWord, replace}
+    Q_INVOKABLE int createCaptionsWith(const QVariantMap &options);
     // The paths under the sequence's audio clips with nothing transcribed.
     QStringList sequencePathsWithout() const;
 

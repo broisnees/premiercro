@@ -706,8 +706,8 @@ ApplicationWindow {
             { id: "captions.transcribe", label: qsTr("Transcribe Sequence"), category: qsTr("Captions"), keys: [],
               run: () => { const n = transcriber.transcribeSequence(); toast.show(transcriber.engine === "" ? qsTr("Install whisper.cpp or OpenAI Whisper to transcribe (Preferences > Media Analysis & Transcription).")
                                                                          : n > 0 ? qsTr("Transcribing %n file(s)…", "", n) : qsTr("Everything in the sequence is transcribed.")) } },
-            { id: "captions.fromTranscript", label: qsTr("Create Captions from Transcript"), category: qsTr("Captions"), keys: [],
-              run: () => { const n = transcriber.createCaptions(42, false); toast.show(n > 0 ? qsTr("Created %n caption(s).", "", n) : qsTr("The sequence has no transcript yet: Transcribe Sequence first.")) } },
+            { id: "captions.fromTranscript", label: qsTr("Create Captions from Transcript…"), category: qsTr("Captions"), keys: [],
+              run: () => createCaptionsDialog.openNew() },
             { id: "file.projectSettings", label: qsTr("Project Settings…"), category: qsTr("File"), keys: [], run: () => projectSettingsDialog.open(0) },
             { id: "edit.preferences", label: qsTr("Preferences…"), category: qsTr("Edit"), keys: ["Ctrl+,"], run: () => preferencesDialog.open(0) },
             { id: "edit.reset", label: qsTr("Reset Options…"), category: qsTr("Edit"), keys: [], run: () => resetDialog.open() },
@@ -2291,6 +2291,7 @@ ApplicationWindow {
     FrameHoldDialog { id: frameHoldDialog }
     FieldOptionsDialog { id: fieldOptionsDialog }
     SourceSettingsDialog { id: sourceSettingsDialog }
+    CreateCaptionsDialog { id: createCaptionsDialog }
     ReplaceFontsDialog { id: replaceFontsDialog }
     SavePresetDialog { id: savePresetDialog }
     RemoveAttributesDialog { id: removeAttributesDialog }
