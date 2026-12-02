@@ -50,7 +50,7 @@ QtObject {
     // workspace until it is reset, as in Premiere.
     readonly property var allPanels: ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "program",
                                       "project", "effects", "graphics", "markers", "history", "text", "sound",
-                                      "info", "metadata", "events", "progress", "browser", "reference"]
+                                      "info", "metadata", "events", "progress", "browser", "reference", "timecode"]
     readonly property var builtInWorkspaces: [
         { id: "editing", name: qsTr("Editing"),
           frames: { A: ["source", "effectControls", "mixer", "lumetri", "scopes"], B: ["program"], C: [],
@@ -75,8 +75,90 @@ QtObject {
         { id: "graphics", name: qsTr("Graphics"),
           frames: { A: ["source", "effectControls", "mixer"], B: ["program"], C: ["graphics", "text", "effects"],
                     D: ["project", "markers", "history", "lumetri", "scopes"] },
-          sizes: { a: 0.3, c: 0.24, d: 0.24, top: 0.55 } }
+          sizes: { a: 0.3, c: 0.24, d: 0.24, top: 0.55 } },
+        // The rest of Premiere 25's list, after the six the old shortcuts knew.
+        { id: "essentials", name: qsTr("Essentials"),
+          frames: { A: ["source", "effectControls", "mixer", "metadata"], B: ["program"], C: [],
+                    D: ["project", "browser", "effects", "markers", "history", "info"] },
+          sizes: { a: 0.4, c: 0, d: 0.28, top: 0.52 } },
+        { id: "vertical", name: qsTr("Vertical"),
+          frames: { A: ["project", "source", "effectControls"], B: ["program"], C: ["graphics", "text", "effects"],
+                    D: ["browser", "markers", "history"] },
+          sizes: { a: 0.3, c: 0.3, d: 0.22, top: 0.62 } },
+        { id: "learning", name: qsTr("Learning"),
+          frames: { A: ["source", "effectControls", "info"], B: ["program"], C: [],
+                    D: ["project", "effects", "history"] },
+          sizes: { a: 0.38, c: 0, d: 0.26, top: 0.52 } },
+        { id: "captions", name: qsTr("Captions and Graphics"),
+          frames: { A: ["text", "source", "effectControls"], B: ["program"], C: ["graphics"],
+                    D: ["project", "effects", "markers", "history"] },
+          sizes: { a: 0.3, c: 0.24, d: 0.24, top: 0.56 } },
+        { id: "textEditing", name: qsTr("Text-Based Editing"),
+          frames: { A: ["text", "source"], B: ["program"], C: [],
+                    D: ["project", "effects", "markers", "history"] },
+          sizes: { a: 0.4, c: 0, d: 0.26, top: 0.58 } },
+        { id: "review", name: qsTr("Review"),
+          frames: { A: ["source"], B: ["program"], C: ["markers"],
+                    D: ["project", "metadata", "history"] },
+          sizes: { a: 0.3, c: 0.24, d: 0.26, top: 0.6 } },
+        { id: "metalogging", name: qsTr("Metalogging"),
+          frames: { A: ["project"], B: ["source"], C: ["metadata"],
+                    D: ["browser", "info", "markers"] },
+          sizes: { a: 0.44, c: 0.26, d: 0.3, top: 0.6 } },
+        { id: "allPanels", name: qsTr("All Panels"),
+          frames: { A: ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "metadata", "timecode"],
+                    B: ["program", "reference"], C: ["graphics", "sound", "text", "effects"],
+                    D: ["project", "browser", "markers", "history", "info", "events", "progress"] },
+          sizes: { a: 0.34, c: 0.22, d: 0.28, top: 0.52 } }
     ]
+    // Edit Workspaces: the menu's order and the ones it leaves out, as ids.
+    property var workspaceOrder: []
+    property var hiddenWorkspaces: []
+    readonly property var orderedWorkspaces: {
+        const all = builtInWorkspaces.concat(customWorkspaces)
+        const rank = (w) => { const i = workspaceOrder.indexOf(w.id); return i < 0 ? workspaceOrder.length + all.indexOf(w) : i }
+        return all.slice().sort((a, b) => rank(a) - rank(b))
+    }
+    readonly property var menuWorkspaces: orderedWorkspaces.filter(w => !hiddenWorkspaces.includes(w.id))
+    // Saves an arrangement from the dialog; custom ones left out of `keep` go.
+    function arrangeWorkspaces(order, hidden, keep) {
+        const kept = customWorkspaces.filter(w => keep.includes(w.id))
+        if (kept.length !== customWorkspaces.length) {
+            customWorkspaces = kept
+            prefs.set("workspaceCustom", JSON.stringify(customWorkspaces))
+        }
+        workspaceOrder = order.filter(id => builtInWorkspaces.some(w => w.id === id) || kept.some(w => w.id === id))
+        hiddenWorkspaces = hidden.filter(id => workspaceOrder.includes(id))
+        prefs.set("workspaceOrder", JSON.stringify(workspaceOrder))
+        prefs.set("workspaceHidden", JSON.stringify(hiddenWorkspaces))
+        if (!workspaceOrder.includes(workspace))
+            applyWorkspace("editing")
+    }
+    // Import Workspace from Projects: a project remembers the workspace it
+    // was saved with, and opening it brings that back when this is on.
+    function projectWorkspace() {
+        const w = copyLayout()
+        const named = builtInWorkspaces.concat(customWorkspaces).find(o => o.id === workspace)
+        return { id: workspace, name: named ? named.name : workspace, layout: w }
+    }
+    function adoptProjectWorkspace(saved) {
+        if (!saved || !saved.layout || !saved.layout.frames)
+            return false
+        if (!builtInWorkspaces.concat(customWorkspaces).some(w => w.id === saved.id)) {
+            const entry = JSON.parse(JSON.stringify(saved.layout))
+            entry.id = saved.id
+            entry.name = saved.name
+            customWorkspaces = customWorkspaces.concat([entry])
+            prefs.set("workspaceCustom", JSON.stringify(customWorkspaces))
+        }
+        applyWorkspace(saved.id)
+        const next = JSON.parse(JSON.stringify(saved.layout))
+        next.id = saved.id
+        next.name = saved.name
+        commit(next)
+        layoutApplied()
+        return true
+    }
     property string workspace: "editing"
     property var layout: workspaceById("editing")
     property var customWorkspaces: []
@@ -139,11 +221,12 @@ QtObject {
         case "progress": return qsTr("Progress")
         case "browser": return qsTr("Media Browser")
         case "reference": return qsTr("Reference: %1").arg(timeline.activeName)
+        case "timecode": return qsTr("Timecode")
         }
         return id
     }
     function defaultSlot(id) {
-        return ["program", "reference"].includes(id) ? "B" : ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes"].includes(id) ? "A" : "D"
+        return ["program", "reference"].includes(id) ? "B" : ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "timecode"].includes(id) ? "A" : "D"
     }
     function frameOf(id) {
         for (const slot of ["A", "B", "C", "D"])
@@ -259,6 +342,8 @@ QtObject {
     }
     function restoreWorkspaces() {
         try { customWorkspaces = JSON.parse(prefs.workspaceCustom || "[]") } catch (e) { customWorkspaces = [] }
+        try { workspaceOrder = JSON.parse(prefs.workspaceOrder || "[]") } catch (e) { workspaceOrder = [] }
+        try { hiddenWorkspaces = JSON.parse(prefs.workspaceHidden || "[]") } catch (e) { hiddenWorkspaces = [] }
         applyWorkspace(prefs.workspaceName || "editing")
     }
 

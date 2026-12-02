@@ -101,6 +101,10 @@ QVariantMap Settings::defaults()
         {"workspaceName", "editing"},
         {"workspaceLayouts", "{}"},
         {"workspaceCustom", "[]"},
+        {"workspaceOrder", "[]"},       // Edit Workspaces: menu order and hidden ones
+        {"workspaceHidden", "[]"},
+        {"workspaceFromProjects", false}, // Import Workspace from Projects
+        {"timecodePanel", ""},          // the Timecode panel's layers, as JSON
         // Trim
         {"trimLargeOffset", 5},
         // Language: a catalog code, or empty to follow Omarchy and the system.

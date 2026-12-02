@@ -403,8 +403,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Workspaces > (built-in list, see 3.0) (Alt+Shift+1..9 select the first nine in menu order)
 - [x] Workspaces > Reset to Saved Layout (Alt+Shift+0)
 - [x] Workspaces > Save as New Workspace
-- [ ] Workspaces > Edit Workspaces
-- [ ] Workspaces > Import Workspace from Projects
+- [x] Workspaces > Edit Workspaces
+- [x] Workspaces > Import Workspace from Projects
 - [-] Find Extensions on Exchange
 - [-] Extensions >
 - [x] Maximize Frame (` (backtick); Shift+` for active frame)
@@ -439,7 +439,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Reference Monitor
 - [x] Source Monitor > (clip list) (Shift+2)
 - [x] Text
-- [ ] Timecode
+- [x] Timecode
 - [x] Timelines > (one per open sequence) (Shift+3)
 - [x] Tools
 - [x] Workspaces (panel)
@@ -742,7 +742,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Progress
 - [-] Production
 - [x] Reference Monitor
-- [ ] Timecode
+- [x] Timecode
 - [~] Audio Track Effect Editor / Audio Clip Effect Editor
 - [-] Learn
 - [-] Comments / Frame.io

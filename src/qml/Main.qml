@@ -75,6 +75,7 @@ ApplicationWindow {
         else if (purpose === "open")
             win.openPath(paths[0])
         else if (purpose === "save") {
+            mediaPool.setViewState("workspace", Ui.projectWorkspace())
             if (project.save(paths[0]) && win.quitting)
                 Qt.quit()
         } else if (purpose === "saveCopy")
@@ -191,8 +192,10 @@ ApplicationWindow {
             toast.show(qsTr("The project is read-only. Use Save As to keep your changes in a new file."))
             return false
         }
-        if (!as && project.path !== "")
+        if (!as && project.path !== "") {
+            mediaPool.setViewState("workspace", Ui.projectWorkspace())
             return project.save()
+        }
         saveFile("save", qsTr("Save Project"), project.title + ".pcro", qsTr("Premiercro project"), ["*.pcro"])
         return false
     }
@@ -272,7 +275,7 @@ ApplicationWindow {
         timeline.setAudioLevel(ids, db, true)
     }
     function workspaceSlot(index) {
-        const all = Ui.builtInWorkspaces.concat(Ui.customWorkspaces)
+        const all = Ui.menuWorkspaces
         if (index < all.length)
             win.switchWorkspace(all[index].id)
     }
@@ -563,6 +566,17 @@ ApplicationWindow {
             ops.panelCommand("browser", qsTr("Media Browser Panel"), "openInSource", qsTr("Open in Source Monitor"), ["Shift+O"]),
             ops.panelCommand("metadata", qsTr("Metadata Panel"), "play", qsTr("Play"), ["Space"]),
             ops.panelCommand("metadata", qsTr("Metadata Panel"), "loop", qsTr("Loop"), ["Ctrl+L"]),
+            { id: "window.timecode", label: qsTr("Timecode"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("timecode") },
+            // Alt+Shift+1..6 pick by place in the menu, like 7..9, so Edit Workspaces' order counts.
+            { id: "workspace.slot1", label: qsTr("Workspace 1"), category: qsTr("Workspaces"), keys: ["Alt+Shift+1"], run: () => win.workspaceSlot(0) },
+            { id: "workspace.slot2", label: qsTr("Workspace 2"), category: qsTr("Workspaces"), keys: ["Alt+Shift+2"], run: () => win.workspaceSlot(1) },
+            { id: "workspace.slot3", label: qsTr("Workspace 3"), category: qsTr("Workspaces"), keys: ["Alt+Shift+3"], run: () => win.workspaceSlot(2) },
+            { id: "workspace.slot4", label: qsTr("Workspace 4"), category: qsTr("Workspaces"), keys: ["Alt+Shift+4"], run: () => win.workspaceSlot(3) },
+            { id: "workspace.slot5", label: qsTr("Workspace 5"), category: qsTr("Workspaces"), keys: ["Alt+Shift+5"], run: () => win.workspaceSlot(4) },
+            { id: "workspace.slot6", label: qsTr("Workspace 6"), category: qsTr("Workspaces"), keys: ["Alt+Shift+6"], run: () => win.workspaceSlot(5) },
+            { id: "workspace.edit", label: qsTr("Edit Workspaces…"), category: qsTr("Workspaces"), keys: [], run: () => editWorkspacesDialog.openNow() },
+            { id: "workspace.fromProjects", label: qsTr("Import Workspace from Projects"), category: qsTr("Workspaces"), keys: [],
+              checked: () => prefs.workspaceFromProjects === true, run: () => prefs.set("workspaceFromProjects", prefs.workspaceFromProjects !== true) },
             // ---- end of menus, project panel and workspaces ----
             { id: "edit.removeAttributes", label: qsTr("Remove Attributes…"), category: qsTr("Edit"), keys: [], enabled: () => timeline.selection.length > 0,
               run: () => removeAttributesDialog.openFor(timeline.selection) },
@@ -818,12 +832,12 @@ ApplicationWindow {
             { id: "window.effects", label: qsTr("Effects"), category: qsTr("Window"), keys: ["Shift+7"], run: () => Ui.showPanel("effects") },
             { id: "window.essentialGraphics", label: qsTr("Essential Graphics"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("graphics") },
             { id: "window.history", label: qsTr("History"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("history") },
-            { id: "workspace.editing", label: qsTr("Editing Workspace"), category: qsTr("Workspaces"), keys: ["Alt+Shift+1"], run: () => win.switchWorkspace("editing") },
-            { id: "workspace.assembly", label: qsTr("Assembly Workspace"), category: qsTr("Workspaces"), keys: ["Alt+Shift+2"], run: () => win.switchWorkspace("assembly") },
-            { id: "workspace.color", label: qsTr("Color Workspace"), category: qsTr("Workspaces"), keys: ["Alt+Shift+3"], run: () => win.switchWorkspace("color") },
-            { id: "workspace.effects", label: qsTr("Effects Workspace"), category: qsTr("Workspaces"), keys: ["Alt+Shift+4"], run: () => win.switchWorkspace("effects") },
-            { id: "workspace.audio", label: qsTr("Audio Workspace"), category: qsTr("Workspaces"), keys: ["Alt+Shift+5"], run: () => win.switchWorkspace("audio") },
-            { id: "workspace.graphics", label: qsTr("Graphics Workspace"), category: qsTr("Workspaces"), keys: ["Alt+Shift+6"], run: () => win.switchWorkspace("graphics") },
+            { id: "workspace.editing", label: qsTr("Editing Workspace"), category: qsTr("Workspaces"), keys: [], run: () => win.switchWorkspace("editing") },
+            { id: "workspace.assembly", label: qsTr("Assembly Workspace"), category: qsTr("Workspaces"), keys: [], run: () => win.switchWorkspace("assembly") },
+            { id: "workspace.color", label: qsTr("Color Workspace"), category: qsTr("Workspaces"), keys: [], run: () => win.switchWorkspace("color") },
+            { id: "workspace.effects", label: qsTr("Effects Workspace"), category: qsTr("Workspaces"), keys: [], run: () => win.switchWorkspace("effects") },
+            { id: "workspace.audio", label: qsTr("Audio Workspace"), category: qsTr("Workspaces"), keys: [], run: () => win.switchWorkspace("audio") },
+            { id: "workspace.graphics", label: qsTr("Graphics Workspace"), category: qsTr("Workspaces"), keys: [], run: () => win.switchWorkspace("graphics") },
             { id: "workspace.reset", label: qsTr("Reset to Saved Layout"), category: qsTr("Workspaces"), keys: ["Alt+Shift+0"], run: () => { Ui.resetWorkspace(); win.applySizes() } },
             { id: "workspace.saveAs", label: qsTr("Save as New Workspace…"), category: qsTr("Workspaces"), keys: [],
               run: () => prompt.ask(qsTr("New Workspace"), qsTr("My Workspace"), (name) => { if (name.trim() !== "") Ui.saveWorkspaceAs(name.trim(), win.currentSizes()) }) },
@@ -1543,7 +1557,7 @@ ApplicationWindow {
             AppMenu {
                 title: qsTr("Workspaces")
                 Repeater {
-                    model: Ui.builtInWorkspaces.concat(Ui.customWorkspaces)
+                    model: Ui.menuWorkspaces
                     PMenuItem {
                         required property var modelData
                         text: modelData.name
@@ -1555,6 +1569,8 @@ ApplicationWindow {
                 PMenuSeparator {}
                 Cmd { command: "workspace.reset" }
                 Cmd { command: "workspace.saveAs" }
+                Cmd { command: "workspace.edit" }
+                Cmd { command: "workspace.fromProjects"; checkable: true; checked: prefs.workspaceFromProjects === true }
                 AppMenu {
                     title: qsTr("Delete Workspace")
                     enabled: Ui.customWorkspaces.length > 0
@@ -1582,6 +1598,7 @@ ApplicationWindow {
             Cmd { command: "window.reference" }
             Cmd { command: "window.info" }
             Cmd { command: "window.metadata" }
+            Cmd { command: "window.timecode" }
             Cmd { command: "window.events" }
             Cmd { command: "window.progress" }
             Cmd { command: "window.lumetri" }
@@ -1661,12 +1678,14 @@ ApplicationWindow {
         ProgressPanel { id: progressPanel }
         MediaBrowser { id: browserPanel }
         ReferenceMonitor { id: referencePanel }
+        TimecodePanel { id: timecodePanel }
         Component.onCompleted: {
             Ui.panelPool = panelPool
             Ui.panelItems = { source: sourcePanel, effectControls: effectControlsPanel, mixer: mixerPanel, clipMixer: clipMixerPanel, lumetri: lumetriPanel,
                               scopes: scopesPanel, program: programPanel, project: projectPanel, effects: effectsPanel,
                               graphics: graphicsPanel, markers: markersPanel, history: historyPanel, text: textPanel, sound: soundPanel,
-                              info: infoPanel, metadata: metadataPanel, events: eventsPanel, progress: progressPanel, browser: browserPanel, reference: referencePanel }
+                              info: infoPanel, metadata: metadataPanel, events: eventsPanel, progress: progressPanel, browser: browserPanel, reference: referencePanel,
+                              timecode: timecodePanel }
         }
     }
 
@@ -1889,7 +1908,13 @@ ApplicationWindow {
     Connections {
         target: project
         // Opening a project with missing files asks to link them, as Premiere does.
-        function onOpened(path) { if (mediaPool.offlinePaths().length > 0) linkDialog.open() }
+        function onOpened(path) {
+            // Import Workspace from Projects: the layout it was saved with comes along.
+            if (prefs.workspaceFromProjects === true && Ui.adoptProjectWorkspace(mediaPool.viewState("workspace")))
+                win.applySizes()
+            if (mediaPool.offlinePaths().length > 0)
+                linkDialog.open()
+        }
     }
     PromptDialog { id: prompt }
     MarkerDialog { id: markerDialog }
@@ -1910,6 +1935,7 @@ ApplicationWindow {
     AutomateDialog { id: automateDialog }
     DeleteOptionsDialog { id: deleteOptionsDialog }
     MetadataDisplayDialog { id: metadataDisplayDialog }
+    EditWorkspacesDialog { id: editWorkspacesDialog }
     TrackFxEditor { id: trackFxEditor; transientParent: win }
     Connections { target: Ui; function onTrackFxRequested(track, slot) { trackFxEditor.show(track, slot) } }
     Connections { target: Ui; function onMarkerEditRequested(frame) { markerDialog.openFor(frame) } }
