@@ -1986,11 +1986,11 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 **Basic Correction**
 
 - [~] Input LUT (dropdown, Browse) (moved to Settings/Color Management in 25.2+)
-- [ ] HDR White (when HDR)
+- [-] HDR White (when HDR) (needs an HDR sequence working space; sequences here are Rec.709)
 
 **White Balance**
 
-- [ ] WB Selector eyedropper
+- [x] WB Selector eyedropper
 - [x] Temperature
 - [x] Tint
 
@@ -2002,8 +2002,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Shadows
 - [x] Whites
 - [x] Blacks
-- [ ] HDR Specular
-- [~] Auto, Reset buttons
+- [-] HDR Specular (needs an HDR sequence working space)
+- [x] Auto, Reset buttons
 - [x] Saturation
 
 **Creative**
@@ -2025,17 +2025,17 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] master (white) plus Red
 - [x] Green
 - [x] Blue channel buttons; click to add points
-- [~] Ctrl-click delete
-- [ ] HDR Range slider
+- [x] Ctrl-click delete
+- [-] HDR Range slider (needs an HDR sequence working space)
 
 **Hue Saturation Curves**
 
-- [~] Hue vs Saturation
-- [ ] Hue vs Hue
-- [ ] Hue vs Luma
-- [ ] Luma vs Saturation
-- [ ] Saturation vs Saturation
-- [~] each with eyedropper and reset
+- [x] Hue vs Saturation
+- [x] Hue vs Hue
+- [x] Hue vs Luma
+- [x] Luma vs Saturation
+- [x] Saturation vs Saturation
+- [x] each with eyedropper and reset
 
 **Color Wheels & Match**
 
@@ -2060,12 +2060,12 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Export**
 
-- [ ] Save .cube / .look from the Lumetri panel menu
+- [~] Save .cube / .look from the Lumetri panel menu (.cube; .look is an Adobe SpeedGrade format)
 
 #### 9.2 Lumetri Scopes
 
-- [~] Vectorscope YUV (saturation radial, hue angular, color target boxes), Histogram (per channel, min/max values), Parade (RGB, plus YUV variants via Parade Type), Waveform (RGB, Luma IRE -20 to 120, YC, YC No Chroma)
-- [ ] Vectorscope HLS, presets menu, colorspace (Automatic, Rec. 601, Rec. 709, Rec. 2100), 8-bit / Float / HDR scale, brightness slider, Clamp Signal, multiple scopes at once
+- [x] Vectorscope YUV (saturation radial, hue angular, color target boxes), Histogram (per channel, min/max values), Parade (RGB, plus YUV variants via Parade Type), Waveform (RGB, Luma IRE -20 to 120, YC, YC No Chroma)
+- [x] Vectorscope HLS, presets menu, colorspace (Automatic, Rec. 601, Rec. 709, Rec. 2100), 8-bit / Float / HDR scale, brightness slider, Clamp Signal, multiple scopes at once
 - [ ] Program Monitor Display Mode also shows legacy scopes (YC Waveform, Vectorscope, YCbCr Parade, RGB Parade)
 
 #### 9.3 Effect Controls panel features

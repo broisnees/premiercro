@@ -1970,6 +1970,168 @@ private slots:
         QCOMPARE(state.withGroups({a[0]}).size(), 1);
     }
 
+    void lumetriHueSaturationCurves()
+    {
+        const auto run = [](const QVariantMap &strings, float r, float g, float b) {
+            Effect e = effects::make("lumetri");
+            for (auto it = strings.begin(); it != strings.end(); ++it)
+                e.strings[it.key()] = it.value();
+            const auto lut = lumetri::bake(e, 0);
+            if (lut)
+                lut->apply(r, g, b);
+            return QVector<float>{r, g, b, lut ? 1.0f : 0.0f};
+        };
+        // Missing (an older project), empty or flat at 0.5: no curve.
+        Effect old = effects::make("lumetri");
+        for (const char *key : {"curveHueHue", "curveHueLuma", "curveLumaSat", "curveSatSat"}) {
+            QVERIFY(old.strings.contains(key));
+            old.strings.remove(key);
+        }
+        QVERIFY(!lumetri::bake(old, 0));
+        for (const char *key : {"curveHueSat", "curveHueHue", "curveHueLuma", "curveLumaSat", "curveSatSat"})
+            QVERIFY2(run({{key, "0.2,0.5;0.6,0.5"}}, 1, 0, 0)[3] == 0, key);
+        QCOMPARE(ToneCurve().atFlat(0.3), 0.5);
+        QCOMPARE(ToneCurve::parse("0,0.2;1,0.2").atFlat(0.7), 0.2);
+
+        // Hue vs Hue: red pulled a third of a turn becomes green; blue,
+        // away from the points, stays.
+        const QString redToGreen = "0,0.8333;0.1,0.5;0.9,0.5";
+        QVector<float> c = run({{"curveHueHue", redToGreen}}, 1, 0, 0);
+        QVERIFY2(c[1] > 0.9f && c[0] < 0.1f, qPrintable(QString("%1 %2 %3").arg(c[0]).arg(c[1]).arg(c[2])));
+        c = run({{"curveHueHue", redToGreen}}, 0, 0, 1);
+        QVERIFY(c[2] > 0.95f && c[0] < 0.05f && c[1] < 0.05f);
+        c = run({{"curveHueHue", redToGreen}}, 0.5f, 0.5f, 0.5f);
+        QVERIFY(std::abs(c[0] - 0.5f) < 0.01f && std::abs(c[1] - 0.5f) < 0.01f); // gray has no hue
+
+        // Hue vs Luma: blue brightens, gray doesn't.
+        const QString brightBlue = "0.567,0.5;0.667,1;0.767,0.5";
+        c = run({{"curveHueLuma", brightBlue}}, 0, 0, 0.8f);
+        QVERIFY(0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2] > 0.0722f * 0.8f + 0.2f);
+        c = run({{"curveHueLuma", brightBlue}}, 0.4f, 0.4f, 0.4f);
+        QVERIFY(std::abs(c[0] - 0.4f) < 0.01f && std::abs(c[2] - 0.4f) < 0.01f);
+
+        // Luma vs Saturation: highlights lose their color, shadows keep it.
+        const QString paleHighlights = "0,0.5;0.5,0.5;1,0";
+        c = run({{"curveLumaSat", paleHighlights}}, 1, 1, 0.1f); // yellow, luma 0.93
+        QVERIFY2(c[2] > 0.6f, qPrintable(QString::number(c[2])));
+        c = run({{"curveLumaSat", paleHighlights}}, 0.4f, 0, 0); // dark red, luma 0.09
+        QVERIFY(c[0] > 0.38f && c[1] < 0.02f);
+
+        // Saturation vs Saturation: full color drops, muted color stays.
+        const QString tameVivid = "0,0.5;0.5,0.5;1,0.1";
+        c = run({{"curveSatSat", tameVivid}}, 1, 0, 0);
+        QVERIFY(c[1] > 0.6f);
+        c = run({{"curveSatSat", tameVivid}}, 0.6f, 0.5f, 0.5f);
+        QVERIFY(std::abs(c[0] - 0.6f) < 0.01f && std::abs(c[1] - 0.5f) < 0.01f);
+
+        // Hue vs Saturation still works as it did.
+        c = run({{"curveHueSat", "0,0;0.1,0.5;0.9,0.5"}}, 1, 0, 0);
+        QVERIFY(std::abs(c[0] - c[1]) < 0.05f);
+    }
+
+    void lumetriSavesCube()
+    {
+        // The grade written out reads back as a look that does the same.
+        Effect e = effects::make("lumetri");
+        e.strings["curveHueHue"] = "0,0.8333;0.1,0.5;0.9,0.5";
+        e.strings["curveRed"] = "0,0;0.5,0.6;1,1";
+        const QString path = m_media.filePath("grade.cube");
+        QString error;
+        QVERIFY2(lumetri::writeCube(path, {&e}, 0, {}, 17, "grade", &error), qPrintable(error));
+        const auto cube = lumetri::loadCube(path, &error);
+        QVERIFY2(cube && cube->size == 17, qPrintable(error));
+        const auto baked = lumetri::bake(e, 0);
+        QVERIFY(baked);
+        for (const QVector<float> &color : {QVector<float>{1, 0, 0}, QVector<float>{0.3f, 0.6f, 0.2f}, QVector<float>{0.5f, 0.5f, 0.5f}}) {
+            float r1 = color[0], g1 = color[1], b1 = color[2], r2 = r1, g2 = g1, b2 = b1;
+            cube->apply(r1, g1, b1);
+            baked->apply(r2, g2, b2);
+            QVERIFY2(std::abs(r1 - r2) < 0.04f && std::abs(g1 - g2) < 0.04f && std::abs(b1 - b2) < 0.04f,
+                     qPrintable(QString("%1 %2 %3 / %4 %5 %6").arg(r1).arg(g1).arg(b1).arg(r2).arg(g2).arg(b2)));
+        }
+        // Basic Correction goes first: one stop of exposure doubles a gray.
+        ColorParams basic;
+        basic.exposure = 1;
+        const QString exposed = m_media.filePath("exposed.cube");
+        QVERIFY(lumetri::writeCube(exposed, {}, 0, [&](float &r, float &g, float &b) { gradeColor(r, g, b, basic); }, 33, {}, &error));
+        const auto bright = lumetri::loadCube(exposed, &error);
+        QVERIFY(bright);
+        float r = 0.25f, g = 0.25f, b = 0.25f;
+        bright->apply(r, g, b);
+        QVERIFY2(std::abs(r - 0.5f) < 0.02f, qPrintable(QString::number(r)));
+        QVERIFY(!lumetri::writeCube("/nonexistent-dir/x.cube", {&e}, 0, {}, 33, {}, &error));
+    }
+
+    void scopeVariantsAndEyedropper()
+    {
+        // Left half pure red, right half mid grey.
+        QImage frame(64, 32, QImage::Format_RGBA8888);
+        frame.fill(QColor(128, 128, 128));
+        for (int y = 0; y < 32; ++y)
+            for (int x = 0; x < 32; ++x)
+                frame.setPixelColor(x, y, Qt::red);
+        ScopeItem::Options options;
+        // Rec. 601 weighs red more than Rec. 709: 76 against 54.
+        options.colorspace = "rec601";
+        QCOMPARE(ScopeItem::histogram(frame, 3, "rec601")[76], 32 * 32);
+        QCOMPARE(ScopeItem::histogram(frame, 3, "rec709")[54], 32 * 32);
+        QImage wave = ScopeItem::waveform(frame, "luma", options);
+        QVERIFY(qGreen(wave.pixel(10, 255 - 76)) > 100);
+        // Unclamped, the plot runs -20 to 120 IRE over 358 rows.
+        options.colorspace = "rec709";
+        options.clamp = false;
+        wave = ScopeItem::waveform(frame, "luma", options);
+        QCOMPARE(wave.height(), 358);
+        const auto row = [](double level) { return int(std::lround((1.2 - level) / 1.4 * 357)); };
+        QVERIFY(qGreen(wave.pixel(50, row(128 / 255.0))) > 100);
+        // YC: red's chroma swings its composite well above and below its
+        // luma; grey has none.
+        wave = ScopeItem::waveform(frame, "yc", options);
+        const double redLuma = 0.2126, swing = std::hypot(0.492 * -redLuma, 0.877 * (1 - redLuma));
+        QVERIFY(qBlue(wave.pixel(10, row(redLuma + swing))) > 100);
+        QVERIFY(qBlue(wave.pixel(10, row(std::max(-0.2, redLuma - swing)))) > 100); // past -20 IRE, on the edge
+        QVERIFY(qBlue(wave.pixel(50, row(redLuma + swing))) == 0);
+        options.clamp = true;
+        wave = ScopeItem::waveform(frame, "yc", options);
+        QVERIFY(qBlue(wave.pixel(10, 255)) > 100); // cut off at 0 IRE
+        // YUV parade: grey's Cb and Cr sit in the middle; red's Cr is at the top.
+        options.paradeType = "yuv";
+        const QImage parade = ScopeItem::parade(frame, options);
+        QCOMPARE(parade.width(), 64 * 3);
+        QVERIFY(qBlue(parade.pixel(64 + 50, 128)) > 100);
+        QVERIFY(qRed(parade.pixel(128 + 10, 0)) > 100);
+        // HLS vectorscope: red at the edge where the YUV scope's R target is.
+        const QImage hls = ScopeItem::vectorscope(frame, true, options);
+        QVERIFY(qGreen(hls.pixel(128, 128)) > 100);
+        const double angle = std::atan2(0.5, -0.2126 / (2 * (1 - 0.0722)));
+        const int hx = std::clamp(int(128 + std::cos(angle) * 0.5 * 254), 0, 255), hy = std::clamp(int(128 - std::sin(angle) * 0.5 * 254), 0, 255);
+        QVERIFY(qGreen(hls.pixel(hx, hy)) > 100);
+
+        // The eyedropper averages a small square; Auto reads the levels.
+        QCOMPARE(ScopeSource::sample(frame, 0.1, 0.5, 2), QColor(Qt::red));
+        QCOMPARE(ScopeSource::sample(frame, 0.9, 0.5, 2), QColor(128, 128, 128));
+        QVERIFY(!ScopeSource::sample(QImage(), 0.5, 0.5, 2).isValid());
+        const QVariantMap levels = ScopeSource::levelsOf(frame);
+        QVERIFY(std::abs(levels.value("low").toDouble() - 54 / 255.0) < 0.01);
+        QVERIFY(std::abs(levels.value("high").toDouble() - 128 / 255.0) < 0.01);
+        QVERIFY(ScopeSource::levelsOf(QImage()).isEmpty());
+        // Picking waits for a frame, then answers once.
+        ScopeSource *source = ScopeSource::instance();
+        QSignalSpy picked(source, &ScopeSource::picked);
+        source->startPick("wb");
+        QVERIFY(source->picking() && source->wanted());
+        source->cancelPick();
+        QVERIFY(!source->picking() && !source->wanted());
+        source->startPick("wb");
+        source->deliver(frame);
+        QTRY_VERIFY(source->hasFrame());
+        source->pick(0.1, 0.5);
+        QCOMPARE(picked.size(), 1);
+        QCOMPARE(picked[0][0].toString(), QString("wb"));
+        QCOMPARE(picked[0][1].value<QColor>(), QColor(Qt::red));
+        QVERIFY(!source->picking() && !source->wanted());
+    }
+
     void keyframeBezierHandles()
     {
         // Eased keys are a smoothstep; dragging a handle bends the curve.

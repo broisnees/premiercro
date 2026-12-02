@@ -285,12 +285,10 @@ void Look::apply(float &r, float &g, float &b) const
             // Up to half the way to white or black, weighed by how much
             // color there is, so grays (which have no hue) stay put.
             const float amount = (float(hueLuma.atPeriodic(h)) - 0.5f) * s;
-            const float from = luma(r, g, b), to = amount >= 0 ? from + (1 - from) * amount : from * (1 + amount);
-            if (from > 0.02f) {
-                const float k = to / from;
-                r *= k; g *= k; b *= k;
+            if (amount >= 0) {
+                r += (1 - r) * amount; g += (1 - g) * amount; b += (1 - b) * amount;
             } else {
-                r += to - from; g += to - from; b += to - from;
+                r *= 1 + amount; g *= 1 + amount; b *= 1 + amount;
             }
         }
     }
