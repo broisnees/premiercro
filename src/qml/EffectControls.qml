@@ -413,6 +413,23 @@ Item {
             topPadding: 2
             bottomPadding: 4
 
+            // Audio effects open their editor from Custom Setup, as in Premiere.
+            RowLayout {
+                visible: block.clipId === controls.audioId && block.fx.intrinsic === false
+                width: controls.leftWidth
+                height: 26
+                spacing: 6
+                Item { Layout.preferredWidth: 40 }
+                Text { Layout.preferredWidth: 108; text: qsTr("Custom Setup"); color: Style.text; font.pixelSize: Style.body }
+                PButton {
+                    objectName: "customSetup"
+                    implicitHeight: 20
+                    text: qsTr("Edit…")
+                    onClicked: Ui.openClipFx(block.clipId, block.fx.index)
+                }
+                Item { Layout.fillWidth: true }
+            }
+
             // Text, colors and choices (titles, tints, keys).
             Repeater {
                 id: stringRows

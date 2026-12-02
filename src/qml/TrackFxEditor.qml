@@ -6,11 +6,21 @@ import QtQuick.Window
 // Premiere's Track Fx Editor: one effect in one insert slot, in its own
 // window. DeNoise and the Multiband Compressor get their full panels over a
 // live spectrum of the track; every other effect gets its controls in rows.
+// The EQs and loudness meters have their own panels (EqEditorPanel,
+// LoudnessPanel). It also opens on a clip's effect (Custom Setup in Effect
+// Controls), where edits go through the clip's keyframes.
 Window {
     id: editor
     property int track: -1
     property int slot: 0
+    property int clipId: 0        // a clip's effect instead of a track's
+    property int effectIndex: -1
     property var fx: null
+    property var loudness: ({})
+    readonly property string meterKey: clipId ? "c" + clipId + ":" + effectIndex : "t" + track + ":" + slot
+    readonly property bool eqType: ["parametricEq", "graphicEq10", "graphicEq20", "graphicEq30", "fftFilter"].includes(type)
+    readonly property bool meterType: type === "loudnessRadar" || type === "loudnessMeter"
+    property string clipName
     readonly property string type: fx ? fx.type : ""
     readonly property string trackName: { const t = timeline.tracks.find(t => t.index === track); return t ? t.name : "" }
     property var spectrum: []
@@ -18,13 +28,19 @@ Window {
     property var outputLevels: [-90, -90]
     property var reduction: [0, 0, 0, 0]
 
-    title: fx ? qsTr("Track Fx Editor - %1: %2, Slot %3").arg(fx.name).arg(trackName).arg(slot + 1) : qsTr("Track Fx Editor")
+    title: !fx ? qsTr("Track Fx Editor")
+             : clipId ? qsTr("Clip Fx Editor - %1: %2").arg(fx.name).arg(clipName)
+             : qsTr("Track Fx Editor - %1: %2, Slot %3").arg(fx.name).arg(trackName).arg(slot + 1)
     flags: Qt.Tool
     color: Style.panel
-    width: type === "multiband" ? 560 : type === "denoise" ? 640 : 460
-    height: type === "multiband" ? 620 : type === "denoise" ? 400 : Math.min(560, 120 + (fx ? fx.params.length : 0) * 30)
+    width: type === "multiband" ? 560 : type === "denoise" ? 640 : type === "parametricEq" ? 780 : type === "graphicEq30" ? 980
+         : type === "graphicEq20" ? 760 : eqType ? 600 : meterType ? 520 : 460
+    height: type === "multiband" ? 620 : type === "denoise" ? 400 : type === "parametricEq" ? 540 : eqType ? 480
+          : type === "loudnessRadar" ? 600 : meterType ? 420 : Math.min(560, 120 + (fx ? fx.params.length : 0) * 30)
 
     function show(trackIndex, slotIndex) {
+        clipId = 0
+        effectIndex = -1
         track = trackIndex
         slot = slotIndex
         refresh()
@@ -33,9 +49,30 @@ Window {
         raise()
         requestActivate()
     }
+    function showClip(id, index) {
+        const c = timeline.clip(id)
+        if (!c.clipId)
+            return
+        clipId = id
+        effectIndex = index
+        track = c.track
+        slot = index
+        refresh()
+        audioTap.track = c.track
+        visible = true
+        raise()
+        requestActivate()
+    }
     function refresh() {
-        const list = timeline.trackEffects(track)
-        fx = list[slot] || null
+        if (clipId) {
+            const c = timeline.clip(clipId, program.position)
+            const list = c.effects || []
+            fx = list.find(e => e.index === effectIndex) || null
+            clipName = c.name || ""
+        } else {
+            const list = timeline.trackEffects(track)
+            fx = list[slot] || null
+        }
         if (!fx && visible)
             close()
     }
@@ -44,9 +81,22 @@ Window {
         return p ? p.value : 0
     }
     function param(key) { return fx ? fx.params.find(p => p.key === key) : null }
-    function set(key, v) { timeline.setTrackEffectParam(track, slot, key, v) }
+    function set(key, v) {
+        if (clipId)
+            timeline.setParam(clipId, effectIndex, key, v, program.position)
+        else
+            timeline.setTrackEffectParam(track, slot, key, v)
+    }
+    function toggleEnabled() {
+        if (clipId)
+            timeline.setEffectEnabled(clipId, effectIndex, !fx.enabled)
+        else
+            timeline.setTrackEffectEnabled(track, slot, !fx.enabled)
+    }
     onClosing: audioTap.track = -1
     Connections { target: timeline; function onChanged() { if (editor.visible) editor.refresh() } }
+    // A clip's keyframed values follow the playhead.
+    Connections { target: program; function onPositionChanged() { if (editor.visible && editor.clipId) editor.refresh() } }
     Timer {
         interval: 66
         repeat: true
@@ -57,6 +107,12 @@ Window {
             editor.inputLevels = audioTap.levels(true)
             editor.outputLevels = audioTap.levels(false)
             editor.reduction = audioTap.reduction()
+            if (editor.meterType) {
+                // Nothing measured yet (or not playing): keep the last reading.
+                const reading = audioTap.loudness(editor.meterKey)
+                if (reading.seconds !== undefined)
+                    editor.loudness = reading
+            }
         }
     }
 
@@ -80,7 +136,43 @@ Window {
                  { name: qsTr("Plate"), values: { roomSize: 60, damping: 10, width: 100, mix: 25 } }],
         chorus: [{ name: qsTr("Classic Chorus"), values: { mode: 0, rate: 0.8, depth: 50, feedback: 10, mix: 50 } },
                  { name: qsTr("Jet Flanger"), values: { mode: 1, rate: 0.2, depth: 80, feedback: 70, mix: 50 } }],
-        compressor: [{ name: qsTr("Voice Leveler"), values: { threshold: -24, ratio: 4, attack: 5, release: 120, makeup: 6 } }]
+        compressor: [{ name: qsTr("Voice Leveler"), values: { threshold: -24, ratio: 4, attack: 5, release: 120, makeup: 6 } }],
+        parametricEq: [{ name: qsTr("Vocal Presence"), values: { hpOn: 1, hpFrequency: 80, gain1: -2, frequency1: 250, gain4: 3, frequency4: 4000, q4: 1.2 } },
+                       { name: qsTr("Loudness Contour"), values: { lowGain: 6, lowFrequency: 90, highGain: 4, highFrequency: 9000, gain3: -2, frequency3: 1000, q3: 0.8 } },
+                       { name: qsTr("Telephone"), values: { hpOn: 1, hpFrequency: 400, hpSlope: 3, lpOn: 1, lpFrequency: 3400, lpSlope: 3, gain3: 4, frequency3: 1500 } },
+                       { name: qsTr("Remove Rumble"), values: { hpOn: 1, hpFrequency: 60, hpSlope: 5 } }],
+        graphicEq10: [{ name: qsTr("Smiley"), values: { band1: 6, band2: 4, band3: 2, band5: -2, band6: -2, band8: 2, band9: 4, band10: 6 } },
+                      { name: qsTr("Mid Scoop"), values: { band5: -4, band6: -6, band7: -4 } }],
+        notch: [{ name: qsTr("50 Hz Hum and Harmonics"), values: { notch1: 1, frequency1: 50, notch2: 1, frequency2: 100, notch3: 1, frequency3: 150, notch4: 1, frequency4: 200 } },
+                { name: qsTr("60 Hz Hum and Harmonics"), values: { notch1: 1, frequency1: 60, notch2: 1, frequency2: 120, notch3: 1, frequency3: 180, notch4: 1, frequency4: 240 } }],
+        singleBand: [{ name: qsTr("Voice Leveler"), values: { threshold: -24, ratio: 4, attack: 5, release: 120, output: 6 } },
+                     { name: qsTr("Gentle Glue"), values: { threshold: -18, ratio: 2, attack: 30, release: 200, output: 2 } }],
+        tubeCompressor: [{ name: qsTr("Warm Vocal"), values: { input: 3, threshold: -22, ratio: 3, attack: 8, release: 150, output: 2 } }],
+        dynamics: [{ name: qsTr("Noise Gate"), values: { gateOn: 1, gateThreshold: -45, compOn: 0 } },
+                   { name: qsTr("Voice Compressor"), values: { compOn: 1, compThreshold: -24, compRatio: 4, compAuto: 1, limOn: 1, limThreshold: -1 } }],
+        phaser: [{ name: qsTr("Slow Sweep"), values: { stages: 8, rate: 0.15, depth: 80, feedback: 40 } },
+                 { name: qsTr("Fast Wobble"), values: { stages: 4, rate: 4, depth: 50, feedback: 20 } }],
+        flanger: [{ name: qsTr("Jet"), values: { initial: 0.3, final: 6, feedback: 80, rate: 0.12 } },
+                  { name: qsTr("Through Zero"), values: { initial: 0.1, final: 2, feedback: 0, inverted: 1, rate: 0.3 } }],
+        analogDelay: [{ name: qsTr("Slapback"), values: { mode: 0, delay: 110, feedback: 10, wet: 45 } },
+                      { name: qsTr("Dub Echo"), values: { mode: 1, delay: 375, feedback: 75, trash: 30, wet: 60 } }],
+        multitapDelay: [{ name: qsTr("Even Steps"), values: { delay1: 0.25, delay2: 0.5, delay3: 0.75, delay4: 1, mix: 40 } }],
+        surroundReverb: [{ name: qsTr("Small Room"), values: { decay: 600, roomSize: 20, preDelay: 8, wet: 25 } },
+                         { name: qsTr("Concert Hall"), values: { decay: 2600, roomSize: 85, preDelay: 30, wet: 35 } }],
+        convolutionReverb: [{ name: qsTr("Bright Plate"), values: { impulse: 5, dampHigh: 0, mix: 30 } },
+                            { name: qsTr("Big Cathedral"), values: { impulse: 4, roomSize: 140, mix: 45 } }],
+        mastering: [{ name: qsTr("Loud and Clear"), values: { highGain: 2, exciter: 20, widener: 60, maximizer: 60 } },
+                    { name: qsTr("Warm Master"), values: { lowGain: 2, highGain: -1, exciterMode: 2, exciter: 15, maximizer: 40 } }],
+        guitarSuite: [{ name: qsTr("Clean Combo"), values: { compressor: 40, distortion: 0, amp: 1 } },
+                      { name: qsTr("Heavy Stack"), values: { compressor: 60, distortion: 85, distortionType: 0, amp: 2 } }],
+        adaptiveNoise: [{ name: qsTr("Light Hiss"), values: { reduce: 6, noisiness: 20 } },
+                        { name: qsTr("Heavy Noise"), values: { reduce: 24, noisiness: 60, decay: 250 } }],
+        loudnessRadar: [{ name: qsTr("EBU R128"), values: { target: -23, peakMax: -1 } },
+                        { name: qsTr("ATSC A/85"), values: { target: -24, peakMax: -2 } },
+                        { name: qsTr("Streaming (-14 LUFS)"), values: { target: -14, peakMax: -1 } }],
+        loudnessMeter: [{ name: qsTr("EBU R128"), values: { target: -23, peakMax: -1 } },
+                        { name: qsTr("ATSC A/85"), values: { target: -24, peakMax: -2 } },
+                        { name: qsTr("Streaming (-14 LUFS)"), values: { target: -14, peakMax: -1 } }]
     })
     function applyPreset(values) {
         for (const p of fx.params)
@@ -98,7 +190,7 @@ Window {
                 icon: "power"
                 checked: editor.fx ? editor.fx.enabled : false
                 tip: qsTr("Turn the effect on or off")
-                onClicked: timeline.setTrackEffectEnabled(editor.track, editor.slot, !editor.fx.enabled)
+                onClicked: editor.toggleEnabled()
             }
             Text { text: qsTr("Presets:"); color: Style.textDim; font.pixelSize: Style.body }
             PComboBox {
@@ -115,7 +207,8 @@ Window {
             Layout.fillHeight: true
             Layout.leftMargin: 10
             Layout.rightMargin: 10
-            sourceComponent: editor.type === "denoise" ? denoisePanel : editor.type === "multiband" ? multibandPanel : genericPanel
+            sourceComponent: editor.type === "denoise" ? denoisePanel : editor.type === "multiband" ? multibandPanel
+                           : editor.eqType ? eqPanel : editor.meterType ? loudnessPanel : genericPanel
         }
         Text {
             Layout.margins: 8
@@ -608,6 +701,9 @@ Window {
             }
         }
     }
+
+    Component { id: eqPanel; EqEditorPanel { host: editor } }
+    Component { id: loudnessPanel; LoudnessPanel { host: editor } }
 
     // ---- Every other effect: its controls in rows -------------------------------------
     Component {

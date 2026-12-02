@@ -1669,6 +1669,7 @@ ApplicationWindow {
     MulticamDialog { id: multicamDialog }
     TrackFxEditor { id: trackFxEditor; transientParent: win }
     Connections { target: Ui; function onTrackFxRequested(track, slot) { trackFxEditor.show(track, slot) } }
+    Connections { target: Ui; function onClipFxRequested(clipId, index) { trackFxEditor.showClip(clipId, index) } }
     Connections { target: Ui; function onMarkerEditRequested(frame) { markerDialog.openFor(frame) } }
     ConfirmDialog { id: confirm }
 }
