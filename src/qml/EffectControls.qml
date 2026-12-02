@@ -168,7 +168,11 @@ Item {
             section(qsTr("Vignette"), ["vignetteAmount", "vignetteMidpoint", "vignetteFeather"])
             return rows.filter(r => r.kind === "heading" || (r.param !== undefined ? !!r.param : r.params.every(x => !!x)))
         }
+        // A shape shows Roundness only as a rectangle and Sides only as a polygon.
+        const shapeKind = fx.type === "shape" ? ((fx.strings.find(s => s.key === "shape") || {}).value || "Rectangle") : ""
         for (const p of fx.params) {
+            if ((p.key === "corner" && shapeKind !== "" && shapeKind !== "Rectangle") || (p.key === "sides" && shapeKind !== "" && shapeKind !== "Polygon"))
+                continue
             if (p.choices.length > 0)
                 rows.push({ kind: "choice", param: p, label: p.label })
             else if (!p.animatable && p.min === 0 && p.max === 1)

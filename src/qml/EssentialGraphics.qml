@@ -39,6 +39,8 @@ Item {
     // New Layer > Text, Vertical Text, Rectangle, Ellipse, Polygon: into the
     // selected graphic, or a new graphic at the playhead.
     function newLayer(type, strings) {
+        // Ellipses and polygons start as round as they are wide.
+        const params = type === "shape" && (strings.shape === "Ellipse" || strings.shape === "Polygon") ? { width: 300, height: 300 } : {}
         if (graphicId) {
             if (!timeline.addLayer(graphicId, type))
                 return
@@ -49,9 +51,11 @@ Item {
                     index = e.index
             for (const key in strings)
                 timeline.setString(graphicId, index, key, strings[key])
+            for (const key in params)
+                timeline.setParam(graphicId, index, key, params[key], program.position)
             pickLayer(index, false)
         } else {
-            const id = timeline.addGraphic([{ type: type, enabled: true, params: {}, strings: strings }], program.position,
+            const id = timeline.addGraphic([{ type: type, enabled: true, params: params, strings: strings }], program.position,
                                            Math.round(prefs.timelineStillSeconds * timeline.fps), type === "text" ? qsTr("Graphic") : qsTr("Shape"))
             if (!id)
                 return
