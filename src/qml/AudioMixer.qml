@@ -684,3 +684,117 @@ Item {
             }
         }
     }
+
+    // ---- Layout ----------------------------------------------------------------------
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 0
+            // The gutter: show or hide the effect inserts.
+            Rectangle {
+                Layout.preferredWidth: 18
+                Layout.fillHeight: true
+                color: Style.panelAlt
+                visible: !mixer.clipMixer
+                IconButton {
+                    y: 6
+                    width: 18
+                    icon: mixer.showEffects ? "chevronDown" : "chevronRight"
+                    iconSize: 9
+                    tip: qsTr("Show/Hide Effects")
+                    onClicked: mixer.showEffects = !mixer.showEffects
+                }
+                Text { y: 32; x: 5; text: "fx"; color: Style.textDim; font.pixelSize: 10; font.italic: true }
+            }
+            Flickable {
+                id: stripView
+                MouseArea {
+                    width: Math.max(stripView.width, stripView.contentWidth)
+                    height: stripView.height
+                    z: -1
+                    acceptedButtons: Qt.RightButton
+                    onClicked: mixerMenu.popup()
+                }
+                PMenu {
+                    id: mixerMenu
+                    PMenuItem { command: "sequence.addSubmix" }
+                    PMenuItem { text: mixer.showEffects ? qsTr("Hide Effects and Sends") : qsTr("Show Effects and Sends"); onTriggered: mixer.showEffects = !mixer.showEffects }
+                }
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentWidth: strips.implicitWidth + 8
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.horizontal: ScrollBar {}
+                Row {
+                    id: strips
+                    x: 4
+                    y: 4
+                    height: stripView.height - 12
+                    spacing: 3
+                    Repeater {
+                        model: mixer.audioTracks
+                        Strip {
+                            required property var modelData
+                            height: strips.height
+                            trackInfo: modelData
+                            trackIndex: modelData.index
+                            clip: mixer.clipMixer ? (mixer.clipsHere[modelData.index] || null) : null
+                            enabled: !mixer.clipMixer || clip !== null
+                            opacity: enabled ? 1 : 0.45
+                        }
+                    }
+                    Repeater {
+                        model: mixer.clipMixer ? [] : timeline.submixes
+                        Strip {
+                            required property var modelData
+                            height: strips.height
+                            trackInfo: modelData
+                            trackIndex: modelData.index
+                            color: "#1d2430"
+                            MouseArea {
+                                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                                height: 24
+                                acceptedButtons: Qt.RightButton
+                                onClicked: submixMenu.popup()
+                            }
+                            PMenu {
+                                id: submixMenu
+                                PMenuItem { text: qsTr("Rename…"); onTriggered: Ui.run("internal.renameSubmix:" + modelData.submix) }
+                                PMenuItem { text: qsTr("Delete Submix Track"); onTriggered: timeline.removeSubmix(modelData.submix) }
+                            }
+                        }
+                    }
+                    Strip {
+                        visible: !mixer.clipMixer
+                        height: strips.height
+                        master: true
+                    }
+                }
+            }
+        }
+        // Transport, as at the foot of Premiere's mixer.
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 26
+            color: Style.header
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                Text { text: timeline.timecode(program.position); color: Style.accent; font.pixelSize: Style.body; font.features: { "tnum": 1 } }
+                Item { Layout.fillWidth: true }
+                IconButton { icon: "goIn"; tip: qsTr("Go to In"); onClicked: Ui.run("markers.goIn") }
+                IconButton { icon: "goOut"; tip: qsTr("Go to Out"); onClicked: Ui.run("markers.goOut") }
+                IconButton { icon: program.playing ? "pause" : "play"; tip: qsTr("Play/Stop"); onClicked: program.togglePlay() }
+                IconButton { icon: "playInOut"; tip: qsTr("Play In to Out"); onClicked: Ui.run("play.inToOut") }
+                IconButton { icon: "loop"; checked: program.loop; tip: qsTr("Loop"); onClicked: program.loop = !program.loop }
+                Item { Layout.fillWidth: true }
+                Text { text: timeline.timecode(timeline.duration); color: Style.textDim; font.pixelSize: Style.body; font.features: { "tnum": 1 } }
+            }
+        }
+    }
+}
