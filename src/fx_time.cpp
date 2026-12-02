@@ -154,9 +154,11 @@ QImage textBox(const QString &text, double height, double boxOpacity, const QCol
     QFont font("Noto Sans Mono");
     font.setStyleHint(QFont::Monospace);
     font.setPixelSize(qMax(4, int(std::lround(height * 0.72))));
-    const QFontMetricsF metrics(font);
+    // Measured on an image like the one it's drawn on, so the box fits.
+    QImage probe(1, 1, QImage::Format_ARGB32_Premultiplied);
+    const QFontMetricsF metrics(font, &probe);
     const double pad = height * 0.18;
-    const double textWidth = metrics.horizontalAdvance(text);
+    const double textWidth = metrics.boundingRect(text).width() * 1.04 + 2;
     const QSize size(qMax(1, int(std::ceil(qMax(width, textWidth + 2 * pad)))), qMax(1, int(std::ceil(height))));
     QImage image(size, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
