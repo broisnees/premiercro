@@ -580,6 +580,11 @@ ApplicationWindow {
             { id: "workspace.edit", label: qsTr("Edit Workspaces…"), category: qsTr("Workspaces"), keys: [], run: () => editWorkspacesDialog.openNow() },
             { id: "workspace.fromProjects", label: qsTr("Import Workspace from Projects"), category: qsTr("Workspaces"), keys: [],
               checked: () => prefs.workspaceFromProjects === true, run: () => prefs.set("workspaceFromProjects", prefs.workspaceFromProjects !== true) },
+            { id: "new.offlineFile", label: qsTr("Offline File…"), category: qsTr("File"), keys: [], run: () => offlineFileDialog.openNew() },
+            { id: "file.editOffline", label: qsTr("Edit Offline…"), category: qsTr("File"), keys: [],
+              enabled: () => Ui.projectSelection.length === 1 && mediaPool.offlinePaths().includes(Ui.projectSelection[0]),
+              run: () => offlineFileDialog.openEdit(Ui.projectSelection[0]) },
+            { id: "new.hdBars", label: qsTr("HD Bars and Tone"), category: qsTr("File"), keys: [], run: () => win.addItem("hdBars") },
             { id: "window.videoOutput", label: qsTr("Maximize Video Output"), category: qsTr("Window"), keys: [], checked: () => videoOutput.shown,
               run: () => videoOutput.shown = !videoOutput.shown },
             // ---- end of menus, project panel and workspaces ----
@@ -1158,6 +1163,8 @@ ApplicationWindow {
                 Cmd { command: "graphics.newTitle" }
                 Cmd { command: "new.adjustment" }
                 Cmd { command: "new.bars" }
+                Cmd { command: "new.hdBars" }
+                Cmd { command: "new.offlineFile" }
             Cmd { command: "new.leader" }
                 Cmd { command: "new.blackVideo" }
                 Cmd { command: "new.colorMatte" }
@@ -1199,6 +1206,7 @@ ApplicationWindow {
             Cmd { command: "effects.importPremiere" }
             PMenuSeparator {}
             Cmd { command: "file.linkMedia" }
+            Cmd { command: "file.editOffline" }
             Cmd { command: "file.projectManager" }
             AppMenu {
                 title: qsTr("Get Properties for")
@@ -1276,6 +1284,7 @@ ApplicationWindow {
             Cmd { command: "clip.rename" }
             Cmd { command: "clip.makeSubclip" }
             Cmd { command: "clip.editSubclip" }
+            Cmd { command: "file.editOffline" }
             Cmd { command: "clip.speed" }
             Cmd { command: "clip.audioGain" }
             AppMenu {
@@ -1970,6 +1979,7 @@ ApplicationWindow {
     DeleteOptionsDialog { id: deleteOptionsDialog }
     MetadataDisplayDialog { id: metadataDisplayDialog }
     EditWorkspacesDialog { id: editWorkspacesDialog }
+    OfflineFileDialog { id: offlineFileDialog }
     VideoOutputWindow { id: videoOutput; monitor: programPanel }
     TrackFxEditor { id: trackFxEditor; transientParent: win }
     Connections { target: Ui; function onTrackFxRequested(track, slot) { trackFxEditor.show(track, slot) } }

@@ -147,6 +147,8 @@ public:
 
     static QImage offlineImage(const QString &name, QSize size);
     static QImage barsImage(QSize size);
+    // HD Bars and Tone: the ARIB / SMPTE RP 219 pattern.
+    static QImage hdBarsImage(QSize size);
     // Universal Counting Leader: 8 down to 2, a second each, with the
     // sweep; the "2" shows for one frame with the 2-pop, then black.
     static QImage leaderImage(QSize size, double seconds, double fps);

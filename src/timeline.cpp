@@ -2460,7 +2460,7 @@ QVariantMap Timeline::clipBounds(int id, qint64 frame, bool fitToFrame) const
         return {};
     const double time = keyTime(*clip, frame);
     QSizeF native;
-    if (clip->kind == "title" || clip->kind == "matte" || clip->kind == "black" || clip->kind == "bars" || clip->kind == "leader"
+    if (clip->kind == "title" || clip->kind == "matte" || clip->kind == "black" || clip->kind == "bars" || clip->kind == "hdBars" || clip->kind == "leader"
         || clip->kind == "adjustment") {
         // Graphics and generated items fill the frame; Motion moves the lot.
         native = QSizeF(m_state.width, m_state.height);

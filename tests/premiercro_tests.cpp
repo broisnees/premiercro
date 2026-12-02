@@ -2142,6 +2142,31 @@ private slots:
         QCOMPARE(timeline.state().clips.size(), 2);
     }
 
+    void hdBarsAndTone()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> ids = state.placeSynthetic("hdBars", 0, 0, state.tracks.size() - 1, 60);
+        QCOMPARE(ids.size(), 2); // the pattern and its tone
+        QCOMPARE(state.find(ids[0])->name, QStringLiteral("HD Bars and Tone"));
+        QCOMPARE(state.find(ids[1])->effect("volume")->params["level"].value, -20.0);
+        // 40% gray sides, 75% bars, the white patch and ramp below.
+        const QImage bars = Compositor::hdBarsImage(QSize(1920, 1080));
+        QCOMPARE(QColor(bars.pixel(100, 100)), QColor(104, 104, 104));
+        QCOMPARE(QColor(bars.pixel(240 + 30, 100)), QColor(180, 180, 180));
+        QCOMPARE(QColor(bars.pixel(1920 - 240 - 30, 100)), QColor(16, 16, 180));
+        QCOMPARE(QColor(bars.pixel(100, 680)), QColor(16, 235, 235));
+        QVERIFY(QColor(bars.pixel(300, 770)).value() < QColor(bars.pixel(1600, 770)).value());
+        QCOMPARE(QColor(bars.pixel(240 + 411 + 100, 1000)), QColor(235, 235, 235));
+        // The tone plays at 1 kHz under it.
+        Compositor compositor;
+        std::vector<float> audio(4800 * 2);
+        compositor.mixAudio(state, 0, 4800, audio.data());
+        float peak = 0;
+        for (float v : audio)
+            peak = std::max(peak, std::abs(v));
+        QVERIFY(peak > 0.05f && peak < 0.2f);
+    }
+
     void mediaLinksSurviveMovesAndCollect()
     {
         if (m_colors.isEmpty())

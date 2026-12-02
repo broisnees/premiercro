@@ -152,6 +152,7 @@ void MediaPool::clear()
     m_items.clear();
     m_subclips.clear();
     m_forcedOffline.clear();
+    m_offlineFiles.clear();
     publishOffline();
     clearInterpretations();
     m_freeform.clear();
@@ -325,6 +326,7 @@ bool MediaPool::relink(const QString &from, const QString &to)
     if (!info.valid)
         return false;
     m_items[row].info = info;
+    m_offlineFiles.remove(from);
     if (m_forcedOffline.remove(from) || m_forcedOffline.remove(info.path))
         publishOffline();
     if (from != info.path) {
@@ -832,7 +834,7 @@ QJsonObject MediaPool::organization() const
                        {"subclips", subclipArray}, {"offline", offline}, {"interpret", interpret},
                        {"pixelAspect", aspects}, {"fieldOrder", fields},
                        {"freeform", QJsonObject{{"positions", positions}, {"tileSize", m_freeformTileSize}}},
-                       {"viewState", m_viewState}};
+                       {"viewState", m_viewState}, {"offlineFiles", offlineFilesJson()}};
 }
 
 void MediaPool::setOrganization(const QJsonObject &json)
@@ -925,6 +927,7 @@ void MediaPool::setOrganization(const QJsonObject &json)
     }
     m_freeformTileSize = std::clamp(freeform.value("tileSize").toDouble(150), 60.0, 400.0);
     m_viewState = json.value("viewState").toObject();
+    restoreOfflineFiles(json.value("offlineFiles").toObject());
     if (!m_items.isEmpty())
         emit dataChanged(index(0), index(m_items.size() - 1), {BinRole, LabelRole, OfflineRole});
     emit organizationChanged();
@@ -957,7 +960,7 @@ QJsonObject MediaPool::remapOrganization(const QJsonObject &json, const QHash<QS
     for (auto it = old.begin(); it != old.end(); ++it)
         interpret.insert(paths.value(it.key(), it.key()), it.value());
     result.insert("interpret", interpret);
-    for (const char *section : {"pixelAspect", "fieldOrder"}) {
+    for (const char *section : {"pixelAspect", "fieldOrder", "offlineFiles"}) {
         QJsonObject remapped;
         const QJsonObject object = json.value(section).toObject();
         for (auto it = object.begin(); it != object.end(); ++it)
@@ -972,4 +975,118 @@ QJsonObject MediaPool::remapOrganization(const QJsonObject &json, const QHash<QS
     freeform.insert("positions", positions);
     result.insert("freeform", freeform);
     return result;
+}
+
+// ---- Offline files ----------------------------------------------------------------
+
+MediaInfo MediaPool::offlineInfo(const QString &path, const QJsonObject &spec)
+{
+    MediaInfo info;
+    info.path = path;
+    info.name = QFileInfo(path).fileName();
+    info.valid = true; // a placeholder the timeline can cut with; m_forcedOffline keeps it offline
+    info.hasVideo = spec.value("hasVideo").toBool(true);
+    info.hasAudio = spec.value("hasAudio").toBool(true);
+    if (!info.hasVideo && !info.hasAudio)
+        info.hasVideo = true;
+    info.width = std::clamp(spec.value("width").toInt(1920), 16, 16384);
+    info.height = std::clamp(spec.value("height").toInt(1080), 16, 16384);
+    info.fpsNum = std::max(1, spec.value("fpsNum").toInt(30));
+    info.fpsDen = std::max(1, spec.value("fpsDen").toInt(1));
+    info.nativeFpsNum = info.fpsNum;
+    info.nativeFpsDen = info.fpsDen;
+    info.durationUs = std::max<qint64>(1000, qint64(spec.value("durationUs").toDouble(10e6)));
+    info.sampleRate = info.hasAudio ? std::max(8000, spec.value("sampleRate").toInt(48000)) : 0;
+    info.channels = info.hasAudio ? std::clamp(spec.value("channels").toInt(2), 1, 32) : 0;
+    return info;
+}
+
+QString MediaPool::addOfflineFile(const QVariantMap &spec, int bin)
+{
+    QString name = spec.value("name").toString().trimmed();
+    name.replace('/', '_');
+    if (name.isEmpty())
+        name = tr("Offline File");
+    QString folder = spec.value("folder").toString();
+    if (folder.isEmpty() || !QFileInfo(folder).isDir())
+        folder = QDir::homePath();
+    // Each needs a path of its own: Link Media matches by it.
+    QString path = QDir(folder).filePath(name);
+    for (int n = 2; rowOf(path) >= 0 || QFileInfo::exists(path); ++n)
+        path = QDir(folder).filePath(QStringLiteral("%1 %2").arg(name).arg(n));
+    QJsonObject json = QJsonObject::fromVariantMap(spec);
+    json.remove("name");
+    json.remove("folder");
+    m_offlineFiles.insert(path, json);
+    add(offlineInfo(path, json));
+    m_forcedOffline.insert(path);
+    publishOffline();
+    if (bin > 0)
+        m_binOf.insert(path, bin);
+    emit dataChanged(index(rowOf(path)), index(rowOf(path)), {OfflineRole, BinRole});
+    emit organizationChanged();
+    emit edited();
+    return path;
+}
+
+QVariantMap MediaPool::offlineSpec(const QString &path) const
+{
+    const int row = rowOf(path);
+    if (row < 0)
+        return {};
+    QVariantMap spec = m_offlineFiles.value(path).toVariantMap();
+    const MediaInfo &info = m_items[row].info;
+    // Missing media without a spec of its own shows what the last probe knew.
+    if (spec.isEmpty() && info.valid)
+        spec = QVariantMap{{"width", info.width}, {"height", info.height}, {"fpsNum", info.fpsNum}, {"fpsDen", info.fpsDen},
+                           {"durationUs", double(info.durationUs)}, {"hasVideo", info.hasVideo}, {"hasAudio", info.hasAudio},
+                           {"sampleRate", info.sampleRate}, {"channels", info.channels}};
+    spec.insert("name", info.name.isEmpty() ? QFileInfo(path).fileName() : info.name);
+    spec.insert("path", path);
+    spec.insert("offlineFile", m_offlineFiles.contains(path));
+    return spec;
+}
+
+bool MediaPool::editOfflineFile(const QString &path, const QVariantMap &spec)
+{
+    const int row = rowOf(path);
+    if (row < 0 || !offlinePaths().contains(path))
+        return false;
+    QJsonObject json = QJsonObject::fromVariantMap(spec);
+    for (const char *key : {"name", "folder", "path", "offlineFile"})
+        json.remove(key);
+    m_offlineFiles.insert(path, json);
+    m_items[row].info = offlineInfo(path, json);
+    m_forcedOffline.insert(path);
+    publishOffline();
+    emit dataChanged(index(row), index(row));
+    emit organizationChanged();
+    emit edited();
+    bump();
+    return true;
+}
+
+QJsonObject MediaPool::offlineFilesJson() const
+{
+    QJsonObject json;
+    for (auto it = m_offlineFiles.begin(); it != m_offlineFiles.end(); ++it)
+        json.insert(it.key(), it.value());
+    return json;
+}
+
+void MediaPool::restoreOfflineFiles(const QJsonObject &json)
+{
+    m_offlineFiles.clear();
+    for (auto it = json.begin(); it != json.end(); ++it) {
+        const int row = rowOf(it.key());
+        if (row < 0)
+            continue;
+        m_offlineFiles.insert(it.key(), it.value().toObject());
+        // Still offline: the placeholder's format stands in for the file's.
+        if (m_forcedOffline.contains(it.key()) || !m_items[row].info.valid) {
+            m_items[row].info = offlineInfo(it.key(), it.value().toObject());
+            m_forcedOffline.insert(it.key());
+        }
+    }
+    publishOffline();
 }

@@ -1987,6 +1987,8 @@ Item {
             title: qsTr("New Item")
             PMenuItem { command: "new.adjustment" }
             PMenuItem { command: "new.bars" }
+            PMenuItem { command: "new.hdBars" }
+            PMenuItem { command: "new.offlineFile" }
             PMenuItem { command: "new.leader" }
             PMenuItem { command: "new.blackVideo" }
             PMenuItem { command: "new.colorMatte" }
@@ -2006,6 +2008,8 @@ Item {
         PMenuSeparator {}
         PMenuItem { command: "new.adjustment" }
         PMenuItem { command: "new.bars" }
+        PMenuItem { command: "new.hdBars" }
+        PMenuItem { command: "new.offlineFile" }
         PMenuItem { command: "new.leader" }
         PMenuItem { command: "new.blackVideo" }
         PMenuItem { command: "new.colorMatte" }

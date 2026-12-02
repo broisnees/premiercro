@@ -319,6 +319,49 @@ QImage Compositor::barsImage(QSize size)
     return image;
 }
 
+QImage Compositor::hdBarsImage(QSize size)
+{
+    // ARIB STD-B28 / SMPTE RP 219: 40% gray sides around seven 75% bars,
+    // then a 100% cyan / 75% white / blue row, a yellow / ramp / red row,
+    // and the bottom row with 100% white and the PLUGE steps.
+    QImage image(size.expandedTo(QSize(64, 36)), QImage::Format_ARGB32_Premultiplied);
+    QPainter painter(&image);
+    const double W = image.width(), H = image.height();
+    const double d = W / 8, c = W * 3 / 28; // side width, bar width
+    const QColor gray40(104, 104, 104), gray15(41, 41, 41), black(16, 16, 16);
+    // Row 1, 7/12 of the height.
+    const double h1 = H * 7 / 12, h2 = H / 12, h3 = H / 12;
+    painter.fillRect(QRectF(0, 0, d + 1, h1), gray40);
+    const QColor bars[] = {QColor(180, 180, 180), QColor(180, 180, 16), QColor(16, 180, 180), QColor(16, 180, 16),
+                           QColor(180, 16, 180), QColor(180, 16, 16), QColor(16, 16, 180)};
+    for (int i = 0; i < 7; ++i)
+        painter.fillRect(QRectF(d + i * c, 0, c + 1, h1), bars[i]);
+    painter.fillRect(QRectF(W - d, 0, d + 1, h1), gray40);
+    // Row 2: 100% cyan, 75% white, 100% blue.
+    painter.fillRect(QRectF(0, h1, d + 1, h2), QColor(16, 235, 235));
+    painter.fillRect(QRectF(d, h1, 7 * c + 1, h2), QColor(180, 180, 180));
+    painter.fillRect(QRectF(W - d, h1, d + 1, h2), QColor(16, 16, 235));
+    // Row 3: 100% yellow, a black-to-white ramp, 100% red.
+    painter.fillRect(QRectF(0, h1 + h2, d + 1, h3), QColor(235, 235, 16));
+    QLinearGradient ramp(d, 0, d + 7 * c, 0);
+    ramp.setColorAt(0, black);
+    ramp.setColorAt(1, QColor(235, 235, 235));
+    painter.fillRect(QRectF(d, h1 + h2, 7 * c + 1, h3), ramp);
+    painter.fillRect(QRectF(W - d, h1 + h2, d + 1, h3), QColor(235, 16, 16));
+    // Row 4: 15% gray, black, 100% white, black, PLUGE (-2%, 0, +2%, 0, +4%), black, 15% gray.
+    const double y4 = h1 + h2 + h3, h4 = H - y4;
+    struct Step { double width; QColor color; };
+    const Step steps[] = {{d, gray15}, {c * 1.5, black}, {c * 2, QColor(235, 235, 235)}, {c * 5 / 6, black},
+                          {c / 3, QColor(12, 12, 12)}, {c / 3, black}, {c / 3, QColor(20, 20, 20)}, {c / 3, black},
+                          {c / 3, QColor(25, 25, 25)}, {c, black}, {d, gray15}};
+    double x = 0;
+    for (const Step &step : steps) {
+        painter.fillRect(QRectF(x, y4, step.width + 1, h4), step.color);
+        x += step.width;
+    }
+    return image;
+}
+
 QImage Compositor::offlineImage(const QString &name, QSize size)
 {
     QImage image(size.expandedTo(QSize(64, 36)), QImage::Format_ARGB32_Premultiplied);
@@ -883,9 +926,9 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 layer.kind = Layer::Solid;
                 layer.solid = clip.kind == "black" ? QColor(Qt::black) : QColor(clip.effect("matte") ? clip.effect("matte")->strings.value("color").toString() : "#3a6ea5");
                 layer.size = QSizeF(W, H) * motionScale;
-            } else if (clip.kind == "bars") {
+            } else if (clip.kind == "bars" || clip.kind == "hdBars") {
                 layer.kind = Layer::Image;
-                layer.image = barsImage((QSizeF(W, H) * scale).toSize());
+                layer.image = clip.kind == "hdBars" ? hdBarsImage((QSizeF(W, H) * scale).toSize()) : barsImage((QSizeF(W, H) * scale).toSize());
                 layer.size = QSizeF(W, H) * motionScale;
             } else if (clip.kind == "leader") {
                 layer.kind = Layer::Image;
@@ -1226,7 +1269,7 @@ void Compositor::readClipAudio(const SequenceSet &set, int sequenceId, const Tim
         }
         return;
     }
-    if (clip.kind == "bars") {
+    if (clip.kind == "bars" || clip.kind == "hdBars") {
         // 1 kHz reference tone.
         for (int i = 0; i < frames; ++i) {
             const float v = float(std::sin(2 * M_PI * 1000 * (sourceSample + i) / TimelineState::sampleRate));

@@ -98,6 +98,15 @@ public:
     // Interpret Footage > Pixel Aspect Ratio (0 uses the file's) and Field
     // Order ("" uses the file's; "none", "upper" or "lower" otherwise).
     Q_INVOKABLE void interpretFormat(const QStringList &paths, double pixelAspect, const QString &fieldOrder);
+    // New > Offline File: a placeholder for media I don't have yet, with the
+    // format and length I give it ({name, folder, width, height, fpsNum, fpsDen,
+    // durationUs, hasVideo, hasAudio, sampleRate, channels}). It stays
+    // offline until Link Media finds the real file; returns its path.
+    Q_INVOKABLE QString addOfflineFile(const QVariantMap &spec, int bin = 0);
+    // Edit Offline: new settings for an offline item (an Offline File, or
+    // media that went missing), and what they are now.
+    Q_INVOKABLE bool editOfflineFile(const QString &path, const QVariantMap &spec);
+    Q_INVOKABLE QVariantMap offlineSpec(const QString &path) const;
 
     // ---- Freeform view ----
     // Where each item sits on a bin's freeform canvas, in tile widths, so a
@@ -159,6 +168,10 @@ private:
     QHash<QString, QPointF> m_freeform;
     double m_freeformTileSize = 150;
     QJsonObject m_viewState;
+    QHash<QString, QJsonObject> m_offlineFiles; // New > Offline File: path -> spec
+    static MediaInfo offlineInfo(const QString &path, const QJsonObject &spec);
+    QJsonObject offlineFilesJson() const;
+    void restoreOfflineFiles(const QJsonObject &json);
     void publishOffline();
     bool m_importFolders = true;
     QHash<QString, int> m_arrivingBin; // files on their way in, and the bin they go to

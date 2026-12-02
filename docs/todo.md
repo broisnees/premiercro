@@ -177,10 +177,10 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] New > Search Bin
 - [ ] New > Project Shortcut
 - [-] New > Linked Team Project / Team Project
-- [ ] New > Offline File
+- [x] New > Offline File
 - [x] New > Adjustment Layer
 - [x] New > Bars and Tone
-- [ ] New > HD Bars and Tone
+- [x] New > HD Bars and Tone
 - [x] New > Black Video
 - [~] New > Captions
 - [x] New > Color Matte
@@ -205,7 +205,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [-] Batch Capture (F6)
 - [x] Link Media
 - [x] Make Offline
-- [ ] Edit Offline
+- [x] Edit Offline
 - [ ] Project Settings > General / Scratch Disks / Ingest Settings
 - [-] Production Settings >
 - [x] Project Manager
@@ -260,7 +260,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Rename
 - [x] Make Subclip (Ctrl+U)
 - [x] Edit Subclip
-- [ ] Edit Offline
+- [x] Edit Offline
 - [ ] Source Settings
 - [x] Modify > Audio Channels (Shift+G)
 - [x] Modify > Interpret Footage

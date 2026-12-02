@@ -600,12 +600,12 @@ int TimelineState::placeTitle(qint64 at, int track, qint64 length, const QString
 QList<int> TimelineState::placeSynthetic(const QString &kind, qint64 at, int videoTrack, int audioTrack, qint64 length)
 {
     QList<int> ids;
-    static const QStringList kinds{"matte", "black", "transparent", "bars", "adjustment", "leader"};
+    static const QStringList kinds{"matte", "black", "transparent", "bars", "hdBars", "adjustment", "leader"};
     if (!kinds.contains(kind) || !editable(videoTrack) || !tracks[videoTrack].video)
         return ids;
     at = qMax<qint64>(0, at);
     length = qMax<qint64>(1, length);
-    const bool tone = (kind == "bars" || kind == "leader") && editable(audioTrack) && !tracks[audioTrack].video;
+    const bool tone = (kind == "bars" || kind == "hdBars" || kind == "leader") && editable(audioTrack) && !tracks[audioTrack].video;
     const int link = tone ? nextLink++ : 0;
     auto add = [&](bool video, int track) {
         clearRange(track, at, at + length);
@@ -613,7 +613,7 @@ QList<int> TimelineState::placeSynthetic(const QString &kind, qint64 at, int vid
         clip.id = nextId++;
         clip.kind = kind;
         clip.name = kind == "matte" ? QStringLiteral("Color Matte") : kind == "black" ? QStringLiteral("Black Video")
-                  : kind == "transparent" ? QStringLiteral("Transparent Video") : kind == "bars" ? QStringLiteral("Bars and Tone")
+                  : kind == "transparent" ? QStringLiteral("Transparent Video") : kind == "bars" ? QStringLiteral("Bars and Tone") : kind == "hdBars" ? QStringLiteral("HD Bars and Tone")
                   : kind == "leader" ? QStringLiteral("Universal Counting Leader") : QStringLiteral("Adjustment Layer");
         clip.track = track;
         clip.start = at;
@@ -623,7 +623,7 @@ QList<int> TimelineState::placeSynthetic(const QString &kind, qint64 at, int vid
         addDefaultEffects(clip);
         if (kind == "matte")
             clip.effects.prepend(effects::make("matte"));
-        if (!video && kind == "bars")
+        if (!video && (kind == "bars" || kind == "hdBars"))
             clip.effect("volume")->params["level"].value = -20; // tone at -20 dB, as Premiere's
         clips.append(clip);
         ids.append(clip.id);
@@ -1848,7 +1848,7 @@ void TimelineState::sanitize()
     int maxId = 0, maxLink = 0;
     for (int i = clips.size() - 1; i >= 0; --i) {
         Clip &clip = clips[i];
-        static const QStringList synthetic{"title", "matte", "black", "transparent", "bars", "adjustment", "leader"};
+        static const QStringList synthetic{"title", "matte", "black", "transparent", "bars", "hdBars", "adjustment", "leader"};
         const bool hasSource = synthetic.contains(clip.kind) || (clip.kind == "sequence" && clip.sequenceId > 0)
                                || (clip.kind == "media" && !clip.path.isEmpty());
         if (!validTrack(clip.track) || tracks[clip.track].video != clip.video || clip.duration <= 0 || clip.start < 0

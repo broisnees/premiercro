@@ -205,7 +205,8 @@ struct TimelineState {
                      bool insert, bool wantVideo = true, bool wantAudio = true, double stillSeconds = 5);
     int placeTitle(qint64 at, int track, qint64 length, const QString &text);
     // Color Matte ("matte"), Black Video ("black"), Transparent Video
-    // ("transparent"), Bars and Tone ("bars"), Adjustment Layer ("adjustment").
+    // ("transparent"), Bars and Tone ("bars"), HD Bars and Tone ("hdBars"),
+    // Adjustment Layer ("adjustment").
     QList<int> placeSynthetic(const QString &kind, qint64 at, int videoTrack, int audioTrack, qint64 length);
     bool slide(int id, qint64 delta);
     bool rateStretch(int id, bool head, qint64 delta);
