@@ -335,6 +335,36 @@ const QVector<EffectDef> &catalog()
                    {"scale", tr("Scale"), 100, 0, 2000, 1, 1, " %"},
                    {"rotation", tr("Rotation"), 0, -36000, 36000, 1, 1, "°"},
                    {"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"}}, {}});
+        d.append({"unsharpMask", tr("Unsharp Mask"), "Video Effects/Blur & Sharpen", true, false,
+                  {{"amount", tr("Amount"), 50, 0, 500, 1, 0, " %"},
+                   {"radius", tr("Radius"), 1, 0.1, 250, 0.1, 1, ""},
+                   {"threshold", tr("Threshold"), 0, 0, 255, 1, 0, ""}}, {}});
+        d.append({"dropShadow", tr("Drop Shadow"), "Video Effects/Perspective", true, false,
+                  {{"opacity", tr("Opacity"), 50, 0, 100, 0.5, 1, " %"},
+                   {"direction", tr("Direction"), 135, -36000, 36000, 1, 1, "°"},
+                   {"distance", tr("Distance"), 5, 0, 4000, 0.5, 1, ""},
+                   {"softness", tr("Softness"), 0, 0, 1000, 0.5, 1, ""},
+                   {"shadowOnly", tr("Shadow Only"), 0, 0, 1, 1, 0, "", {}, false}},
+                  {{"color", tr("Shadow Color"), "#000000", "color"}}});
+        // Track Matte Key: another video track's picture decides where this
+        // clip shows. Matte counts video tracks from the bottom, 0 is none.
+        d.append({"trackMatte", tr("Track Matte Key"), "Video Effects/Keying", true, false,
+                  {{"matte", tr("Matte"), 0, 0, 12, 1, 0, "",
+                    {tr("None"), tr("Video 1"), tr("Video 2"), tr("Video 3"), tr("Video 4"), tr("Video 5"), tr("Video 6"),
+                     tr("Video 7"), tr("Video 8"), tr("Video 9"), tr("Video 10"), tr("Video 11"), tr("Video 12")}, false},
+                   {"composite", tr("Composite Using"), 0, 0, 1, 1, 0, "", {tr("Matte Alpha"), tr("Matte Luma")}, false},
+                   {"reverse", tr("Reverse"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+        // Warp Stabilizer runs ffmpeg's vid.stab in the background (analysis,
+        // then the stabilized render) and plays the result once it is ready.
+        // I offer three of Premiere's four framings: vid.stab has no way to
+        // crop without scaling back up, so "Stabilize, Crop" has no honest
+        // equivalent here.
+        d.append({"warpStabilizer", tr("Warp Stabilizer"), "Video Effects/Distort", true, false,
+                  {{"result", tr("Result"), 0, 0, 1, 1, 0, "", {tr("Smooth Motion"), tr("No Motion")}, false},
+                   {"smoothness", tr("Smoothness"), 50, 0, 1000, 1, 0, " %", {}, false},
+                   {"framing", tr("Framing"), 1, 0, 2, 1, 0, "",
+                    {tr("Stabilize Only"), tr("Stabilize, Crop, Auto-scale"), tr("Stabilize, Synthesize Edges")}, false},
+                   {"scale", tr("Additional Scale"), 100, 50, 200, 1, 0, " %", {}, false}}, {}});
         d.append({"volume", tr("Volume"), "", false, true,
                   {{"bypass", tr("Bypass"), 0, 0, 1, 1, 0, "", {}, false},
                    {"level", tr("Level"), 0, -96, 15, 0.1, 1, " dB"}}, {}});
@@ -513,7 +543,8 @@ QVariantList catalogForQml()
 QStringList transitionTypes(bool video)
 {
     return video ? QStringList{"dissolve", "additive", "film", "dipBlack", "dipWhite", "wipe", "wipeLeft", "wipeUp",
-                               "wipeDown", "barnDoors", "clockWipe", "irisRound", "irisBox", "push", "slide", "crossZoom"}
+                               "wipeDown", "barnDoors", "clockWipe", "irisRound", "irisBox", "push", "slide", "crossZoom",
+                               "pagePeel", "morphCut"}
                  : QStringList{"crossfade", "constantPower", "exponential"};
 }
 
@@ -521,6 +552,7 @@ QString transitionCategory(const QString &type)
 {
     if (type.startsWith("wipe") || type == "barnDoors" || type == "clockWipe") return QStringLiteral("Video Transitions/Wipe");
     if (type == "crossZoom") return QStringLiteral("Video Transitions/Zoom");
+    if (type == "pagePeel") return QStringLiteral("Video Transitions/Page Peel");
     if (type == "irisRound" || type == "irisBox") return QStringLiteral("Video Transitions/Iris");
     if (type == "push" || type == "slide") return QStringLiteral("Video Transitions/Slide");
     if (type == "crossfade" || type == "constantPower" || type == "exponential") return QStringLiteral("Audio Transitions/Crossfade");
@@ -547,6 +579,8 @@ QString transitionName(const QString &type)
     if (type == "clockWipe") return tr("Clock Wipe");
     if (type == "crossZoom") return tr("Cross Zoom");
     if (type == "crossfade") return tr("Constant Gain");
+    if (type == "pagePeel") return tr("Page Peel");
+    if (type == "morphCut") return tr("Morph Cut");
     return tr("Cross Dissolve");
 }
 

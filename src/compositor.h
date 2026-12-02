@@ -47,7 +47,13 @@ struct SourceParams {
     bool noiseColor = false;
     float noiseSeed = 0;
     float lens = 0;         // curvature, -1..1
-    bool active() const { return sharpen > 0 || mosaicX > 0 || flipH || flipV || key || mirror || noise > 0 || lens != 0; }
+    // Unsharp Mask: amount as a fraction (0.5 is 50%), radius in source
+    // pixels, threshold as a fraction of full scale.
+    float unsharpAmount = 0, unsharpRadius = 1, unsharpThreshold = 0;
+    bool active() const
+    {
+        return sharpen > 0 || mosaicX > 0 || flipH || flipV || key || mirror || noise > 0 || lens != 0 || unsharpAmount > 0;
+    }
 };
 
 // One picture on screen, in sequence space (pixels of the sequence frame,
@@ -81,8 +87,20 @@ struct Layer {
     // Transition mask: 0 none, 1 wipe left to right, 2 barn doors,
     // 3 iris round, 4 iris box, 5 clock, 6 wipe up, 7 wipe down,
     // 8 wipe right to left; revealed up to `maskProgress`.
+    // 9 is Page Peel (the incoming side).
     int mask = 0;
     double maskProgress = 1;
+    // Track Matte Key: another track's picture in sequence space (drawn on
+    // transparency); its alpha or luma sets how much of this layer shows.
+    std::shared_ptr<FrameLayers> matte;
+    bool matteLuma = false;
+    bool matteInvert = false;
+    // Room around the layer in layer pixels, so a blur can spread past its
+    // edges (a drop shadow's softness).
+    double pad = 0;
+    // Drawn as its shape in one color: a drop shadow.
+    bool silhouette = false;
+    QColor silhouetteColor = Qt::black;
 };
 
 struct FrameLayers {
@@ -91,6 +109,7 @@ struct FrameLayers {
     int width = 1920;
     int height = 1080;
     quint64 generation = 0;
+    bool transparent = false; // no black under the layers (a track matte)
 };
 
 struct RenderOptions {
@@ -99,7 +118,13 @@ struct RenderOptions {
     bool fitToFrame = true;
     int maxDecoders = 10;
     bool usePreviews = false; // play rendered previews where they're current
+    // Queue Warp Stabilizer and Optical Flow renders that are missing and
+    // banner clips still being analyzed (the monitors). Export runs them
+    // first instead.
+    bool backgroundJobs = false;
 };
+
+struct MediaJob;
 
 // Turns sequences into layer lists and mixed sound. Holds decoders keyed by
 // clip, so each clip reads its media sequentially. Not thread safe: every
@@ -152,9 +177,24 @@ public:
     static void setForcedOffline(const QSet<QString> &paths);
     static bool forcedOffline(const QString &path);
 
+    // Where a media clip's picture comes from: a finished Warp Stabilizer or
+    // Optical Flow render when it has one, else its own file. `missing` gets
+    // the renders it still needs, in the order they have to run.
+    struct MediaSource {
+        QString path;
+        double flowFactor = 0;  // an Optical Flow render: source seconds per second of the file
+        QString stabilizing;    // the stabilized file still being made, if any
+    };
+    static MediaSource mediaSource(const TimelineState &state, const Clip &clip, QVector<MediaJob> *missing = nullptr);
+    // The renders a range of `scene` needs that aren't in the cache yet.
+    static QVector<MediaJob> missingJobs(const SequenceSet &scene, qint64 from, qint64 to);
+
 private:
+    // `matteSource` builds a track only to serve as a track matte: it draws
+    // even when its output is off, as Premiere's matte tracks do.
     void build(const SequenceSet &set, int sequenceId, qint64 frame, double scale, int depth, FrameLayers *out,
-               int onlyTrack = -1);
+               int onlyTrack = -1, bool matteSource = false);
+    QImage banner(const QString &text, QSize size);
     void mix(const SequenceSet &set, int sequenceId, qint64 startSample, int frames, float *out,
              QVector<float> *trackPeaks, int depth);
     void readClipAudio(const SequenceSet &set, int sequenceId, const TimelineState &state, const Clip &clip,
@@ -175,6 +215,8 @@ private:
     std::unordered_map<qint64, TitleCache> m_titles;
     QString m_captionKey;
     QImage m_captionImage;
+    QString m_bannerKey;
+    QImage m_bannerImage;
 };
 
 // Where a clip is visible or audible once transitions extend it, and how it
@@ -195,6 +237,7 @@ struct EdgeState {
     double shift = 0;     // horizontal offset in frame widths (push, slide)
     int blend = -1;       // overrides the blend mode (additive dissolve)
     double zoom = 1;      // scales the clip (cross zoom)
+    double hold = -1;     // sequence frame whose picture holds still (morph cut)
 };
 EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, bool audio);
 double clipStrength(const TimelineState &state, const Clip &clip, double frame, bool audio);

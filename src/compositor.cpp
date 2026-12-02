@@ -6,6 +6,7 @@
 #include "audiodecoder.h"
 #include "audiofx.h"
 #include "mediainfo.h"
+#include "mediajobs.h"
 
 #include <QCryptographicHash>
 #include <QJsonDocument>
@@ -89,6 +90,18 @@ EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, 
                 s.opacity *= qBound(0.0, (t - 0.4) / 0.2, 1.0);
             } else if (type == "film") {
                 s.opacity *= t * t * (3 - 2 * t);
+            } else if (type == "pagePeel") {
+                s.mask = 9;
+                s.maskProgress = t;
+            } else if (type == "morphCut" && neighbor) {
+                // Morph Cut, honestly: no face tracking or optical flow
+                // here. Both sides hold their frame at the cut (the last
+                // outgoing one, the first incoming one) and cross-fade with
+                // an ease while both push in slightly and back out, which
+                // hides the jump of a jump cut well enough on talking heads.
+                s.hold = double(clip.start);
+                s.opacity *= t * t * (3 - 2 * t);
+                s.zoom = 1 + 0.04 * std::sin(t * M_PI);
             } else {
                 s.opacity *= t;
                 if (type == "additive" && neighbor)
@@ -123,6 +136,9 @@ EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, 
                 s.zoom = 1 + 3 * t;
             } else if (type == "additive") {
                 s.opacity *= 1 - t;
+            } else if (type == "morphCut") {
+                s.hold = double(clip.end() - 1);
+                s.zoom = 1 + 0.04 * std::sin(t * M_PI);
             }
             // Other types: the incoming clip draws over this one, which stays.
         }
@@ -598,6 +614,88 @@ QImage Compositor::renderTitle(const Effect &text, double time, double scale, QS
     return image;
 }
 
+Compositor::MediaSource Compositor::mediaSource(const TimelineState &state, const Clip &clip, QVector<MediaJob> *missing)
+{
+    MediaSource source{clip.path};
+    if (clip.kind != "media" || clip.sourceUs < 0 || clip.path.isEmpty() || forcedOffline(clip.path))
+        return source;
+    const Effect *warp = clip.effect("warpStabilizer");
+    if (warp && warp->enabled) {
+        const MediaJob job = MediaJob::stabilize(clip.path, *warp);
+        if (!QFileInfo::exists(job.output)) {
+            // Optical Flow waits for the stabilized file it would read.
+            source.stabilizing = job.output;
+            if (missing)
+                missing->append(job);
+            return source;
+        }
+        source.path = job.output;
+    }
+    if (clip.interpolation == 2 && std::abs(clip.speed - 1) > 1e-6) {
+        const double factor = clip.speed * MediaInfo::interpretation(clip.path);
+        const MediaJob job = MediaJob::opticalFlow(source.path, factor, state.fpsNum, state.fpsDen);
+        if (QFileInfo::exists(job.output)) {
+            source.path = job.output;
+            source.flowFactor = factor;
+        } else if (missing) {
+            missing->append(job);
+        }
+    }
+    return source;
+}
+
+QVector<MediaJob> Compositor::missingJobs(const SequenceSet &scene, qint64 from, qint64 to)
+{
+    QVector<MediaJob> jobs;
+    for (auto it = scene.sequences.begin(); it != scene.sequences.end(); ++it) {
+        const TimelineState &state = it.value();
+        for (const Clip &clip : state.clips) {
+            if (!clip.enabled || !state.validTrack(clip.track) || !state.tracks[clip.track].video)
+                continue;
+            // Nested sequences may show any of their clips; the root only
+            // what the range covers.
+            const ClipSpan span = clipSpan(state, clip);
+            if (it.key() == scene.root && (span.to <= from || span.from >= to))
+                continue;
+            QVector<MediaJob> wanted;
+            mediaSource(state, clip, &wanted);
+            for (const MediaJob &job : wanted) {
+                const bool seen = std::any_of(jobs.begin(), jobs.end(), [&](const MediaJob &j) { return j.output == job.output; });
+                if (!seen)
+                    jobs.append(job);
+            }
+        }
+    }
+    // An Optical Flow render of a stabilized clip is named after the
+    // stabilized file, so it shows up here only once that exists: callers
+    // ask again after running these.
+    return jobs;
+}
+
+QImage Compositor::banner(const QString &text, QSize size)
+{
+    const QString key = text + QString::number(size.width()) + "x" + QString::number(size.height());
+    if (key == m_bannerKey)
+        return m_bannerImage;
+    // Premiere's blue strip across the middle of the clip in the monitor.
+    QImage image(size.expandedTo(QSize(64, 36)), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const double band = std::max(14.0, image.height() * 0.09);
+    const QRectF strip(0, (image.height() - band) / 2, image.width(), band);
+    painter.fillRect(strip, QColor(35, 110, 200, 220));
+    QFont font("Noto Sans");
+    font.setPixelSize(std::max(8, int(band * 0.42)));
+    painter.setFont(font);
+    painter.setPen(Qt::white);
+    painter.drawText(strip, Qt::AlignCenter, text);
+    painter.end();
+    m_bannerKey = key;
+    m_bannerImage = image;
+    return image;
+}
+
 FrameLayers Compositor::layers(const TimelineState &state, qint64 frame, double scale)
 {
     SequenceSet set;
@@ -660,7 +758,7 @@ FrameLayers Compositor::layers(const SequenceSet &set, qint64 frame, double scal
 }
 
 void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, double scale, int depth, FrameLayers *out,
-                       int onlyTrack)
+                       int onlyTrack, bool matteSource)
 {
     const TimelineState *state = set.find(sequenceId);
     if (!state || depth > 6)
@@ -670,16 +768,36 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
     out->frame = frame;
     const double W = state->width, H = state->height;
 
+    // Track Matte Key: "Video N" counted from the bottom, -1 when there's none.
+    auto matteTrackOf = [&](const Clip &clip, double time) {
+        const Effect *key = clip.effect("trackMatte");
+        const int number = key && key->enabled ? int(key->param("matte", time)) : 0;
+        for (int i = 0, seen = 0; number > 0 && i < state->tracks.size(); ++i)
+            if (state->tracks[i].video && ++seen == number)
+                return i == clip.track ? -1 : i;
+        return -1;
+    };
+    // A track serving as a matte at this frame doesn't show itself, as in
+    // Premiere since 2022.
+    QSet<int> matteTracks;
+    if (onlyTrack < 0)
+        for (const Clip &clip : state->clips)
+            if (clip.enabled && state->validTrack(clip.track) && state->tracks[clip.track].video
+                && clipSpan(*state, clip).active(frame))
+                if (const int matte = matteTrackOf(clip, clip.sourceAt(frame)); matte >= 0)
+                    matteTracks.insert(matte);
+
     for (int track = 0; track < state->tracks.size(); ++track) {
         const Track &t = state->tracks[track];
-        if (!t.video || t.hidden || (onlyTrack >= 0 && track != onlyTrack))
+        if (!t.video || (t.hidden && !(matteSource && track == onlyTrack)) || (onlyTrack >= 0 && track != onlyTrack)
+            || matteTracks.contains(track))
             continue;
         for (const int index : state->clipsOnTrack(track)) {
             const Clip &clip = state->clips[index];
             if (!clip.enabled || !clipSpan(*state, clip).active(frame))
                 continue;
             const EdgeState edge = edgeState(*state, clip, frame, false);
-            double time = clip.sourceAt(frame);
+            double time = clip.sourceAt(edge.hold >= 0 ? edge.hold : double(frame));
             if (clip.sourceUs >= 0)
                 time = qBound(0.0, time, double(state->sourceFrames(clip) - 1));
             const double opacity = clip.param("opacity", "opacity", time, 100) / 100.0 * edge.opacity;
@@ -697,6 +815,8 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             layer.anchor = QPointF(clip.param("motion", "anchorX", time, 0), clip.param("motion", "anchorY", time, 0));
 
             bool ok = true;
+            QString stabilizing, mediaPath = clip.path;
+            double flowFactor = 0;
             if (clip.kind == "transparent") {
                 continue;
             } else if (clip.kind == "matte" || clip.kind == "black") {
@@ -770,17 +890,33 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     layer.size = QSizeF(inner->width, inner->height) * fit * motionScale;
                 }
             } else {
-                QString path = clip.path;
-                QSize native;
-                if (m_options.useProxies) {
+                // Warp Stabilizer and Optical Flow renders stand in for the
+                // media once they're in the cache.
+                QVector<MediaJob> missing;
+                const MediaSource resolved = mediaSource(*state, clip, m_options.backgroundJobs ? &missing : nullptr);
+                for (const MediaJob &job : missing)
+                    MediaJobs::instance()->request(job);
+                stabilizing = resolved.stabilizing;
+                QString path = resolved.path;
+                mediaPath = path;
+                flowFactor = resolved.flowFactor;
+                // The display size I know from probing (after pixel aspect and
+                // rotation) wins over the decoded picture's, so interpreted
+                // pixel aspect and proxies both fit like the original.
+                QSize native = MediaInfo::knownDisplaySize(clip.path);
+                if (m_options.useProxies && path == clip.path) {
                     const QString proxy = proxyPathFor(clip.path);
-                    if (QFileInfo::exists(proxy)) {
+                    if (QFileInfo::exists(proxy))
                         path = proxy;
-                        native = MediaInfo::knownDisplaySize(clip.path);
-                    }
                 }
                 VideoDecoder *decoder = forcedOffline(clip.path) ? nullptr : video(decoderKey(sequenceId, clip.id), path);
-                const VideoFramePtr picture = decoder && decoder->isOpen() ? decoder->frame(std::llround(time * 1e6 * state->fpsDen / state->fpsNum * MediaInfo::interpretation(clip.path))) : nullptr;
+                double us = time * 1e6 * state->fpsDen / state->fpsNum * MediaInfo::interpretation(clip.path);
+                // An Optical Flow file runs at the sequence rate with the speed
+                // change baked in; aim half a frame late so the nearest of its
+                // frames is the one shown.
+                if (flowFactor > 0)
+                    us = us / flowFactor + 0.5e6 * state->fpsDen / state->fpsNum;
+                const VideoFramePtr picture = decoder && decoder->isOpen() ? decoder->frame(std::llround(us)) : nullptr;
                 if (!picture) {
                     layer.kind = Layer::Image;
                     layer.size = QSizeF(W, H) * motionScale;
@@ -887,6 +1023,10 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     src.noiseSeed = float(frame % 997);
                 } else if (effect.type == "lensDistortion") {
                     src.lens = float(effect.param("curvature", time) / 100);
+                } else if (effect.type == "unsharpMask") {
+                    src.unsharpAmount = float(effect.param("amount", time) / 100);
+                    src.unsharpRadius = float(effect.param("radius", time));
+                    src.unsharpThreshold = float(effect.param("threshold", time) / 255);
                 }
             }
             if (auto lut = lumetri::bakeStack(colorStack, time))
@@ -907,15 +1047,47 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             layer.size *= edge.zoom;
             if (edge.blend >= 0)
                 layer.blend = edge.blend;
-            if (layer.opacity > 0.001) {
+            if (const int matteTrack = matteTrackOf(clip, time); matteTrack >= 0) {
+                const Effect *key = clip.effect("trackMatte");
+                auto matte = std::make_shared<FrameLayers>();
+                matte->transparent = true;
+                build(set, sequenceId, frame, scale, depth + 1, matte.get(), matteTrack, true);
+                layer.matte = matte;
+                layer.matteLuma = key->param("composite", time) >= 0.5;
+                layer.matteInvert = key->param("reverse", time) >= 0.5;
+            }
+            bool shadowOnly = false;
+            if (const Effect *shadow = clip.effect("dropShadow"); shadow && shadow->enabled && layer.opacity > 0.001
+                && layer.kind != Layer::Solid) {
+                // Drop Shadow: the layer's shape in the shadow color, moved
+                // along the direction (0 is up, clockwise) and softened, under
+                // the layer. Distance and softness scale with Motion's Scale.
+                Layer silhouette = layer;
+                const double angle = qDegreesToRadians(shadow->param("direction", time));
+                const double distance = shadow->param("distance", time) * motionScale;
+                const double softness = shadow->param("softness", time) * motionScale;
+                silhouette.silhouette = true;
+                silhouette.silhouetteColor = QColor(shadow->strings.value("color", "#000000").toString());
+                silhouette.opacity = layer.opacity * shadow->param("opacity", time) / 100;
+                silhouette.center += QPointF(std::sin(angle), -std::cos(angle)) * distance;
+                silhouette.blur = layer.blur + softness;
+                silhouette.blurAngle = -1;
+                silhouette.pad = silhouette.blur;
+                silhouette.color = ColorParams();
+                if (silhouette.opacity > 0.001)
+                    out->layers.append(silhouette);
+                shadowOnly = shadow->param("shadowOnly", time) >= 0.5;
+            }
+            if (layer.opacity > 0.001 && !shadowOnly) {
                 out->layers.append(layer);
                 // Frame Blending: a speed change lands between source
                 // frames; lay the next one over at the fraction it's due.
-                if (clip.interpolation == 1 && clip.kind == "media" && layer.kind == Layer::Frame && layer.frame
-                    && std::abs(clip.speed - 1) > 1e-6) {
+                // Optical Flow blends too until its render is ready.
+                if (clip.interpolation >= 1 && flowFactor <= 0 && clip.kind == "media" && layer.kind == Layer::Frame
+                    && layer.frame && std::abs(clip.speed - 1) > 1e-6) {
                     const double whole = std::floor(time), fraction = time - whole;
                     if (fraction > 0.02 && fraction < 0.98) {
-                        VideoDecoder *second = video(decoderKey(sequenceId, clip.id) | (qint64(1) << 61), clip.path);
+                        VideoDecoder *second = video(decoderKey(sequenceId, clip.id) | (qint64(1) << 61), mediaPath);
                         const double next = clip.reverse ? whole : whole + 1;
                         const qint64 us = std::llround(next * 1e6 * state->fpsDen / state->fpsNum * MediaInfo::interpretation(clip.path));
                         if (const VideoFramePtr picture = second->isOpen() ? second->frame(us) : nullptr) {
@@ -926,6 +1098,18 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                         }
                     }
                 }
+            }
+            if (!stabilizing.isEmpty() && m_options.backgroundJobs) {
+                // Premiere's banner over a clip Warp Stabilizer is still working on.
+                const int step = MediaJobs::instance()->state(stabilizing);
+                Layer note;
+                note.kind = Layer::Image;
+                note.image = banner(step >= 2 ? QObject::tr("Stabilizing (step 2 of 2)")
+                                              : QObject::tr("Analyzing in background (step 1 of 2)"),
+                                    (QSizeF(W, H) * scale).toSize());
+                note.size = QSizeF(W, H);
+                note.center = QPointF(W / 2, H / 2);
+                out->layers.append(note);
             }
             if (edge.dip > 0.001) {
                 Layer dip;
@@ -1321,8 +1505,9 @@ QImage sourceImage(const Layer &layer, QSize pixels)
 
 }
 
-// Sharpen, mosaic, flips and keying for the software path.
-static void processSource(QImage &image, const SourceParams &p)
+// Sharpen, mosaic, flips and keying for the software path. `pixelScale` is
+// image pixels per source pixel, for effects sized in source pixels.
+static void processSource(QImage &image, const SourceParams &p, double pixelScale)
 {
     image = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     // Lens distortion and mirror move pixels: read each output pixel from
@@ -1396,6 +1581,43 @@ static void processSource(QImage &image, const SourceParams &p)
                 }
         }
     }
+    if (p.unsharpAmount > 0) {
+        // The shader's 7 x 7 taps, 0.75 sigma apart, read bilinearly.
+        const QImage source = image;
+        const int w = image.width(), h = image.height();
+        const float sigma = std::max(0.1f, p.unsharpRadius) * float(pixelScale);
+        auto fetch = [&](float x, float y, int ch) {
+            x = std::clamp(x - 0.5f, 0.0f, float(w - 1));
+            y = std::clamp(y - 0.5f, 0.0f, float(h - 1));
+            const int x0 = int(x), y0 = int(y), x1 = std::min(x0 + 1, w - 1), y1 = std::min(y0 + 1, h - 1);
+            const float fx = x - x0, fy = y - y0;
+            auto at = [&](int xx, int yy) { return float(source.constScanLine(yy)[xx * 4 + ch]); };
+            return (at(x0, y0) * (1 - fx) + at(x1, y0) * fx) * (1 - fy) + (at(x0, y1) * (1 - fx) + at(x1, y1) * fx) * fy;
+        };
+        float weights[7][7], total = 0;
+        for (int j = -3; j <= 3; ++j)
+            for (int i = -3; i <= 3; ++i)
+                total += weights[j + 3][i + 3] = std::exp(-0.5f * 0.5625f * float(i * i + j * j));
+        for (int y = 0; y < h; ++y) {
+            uchar *out = image.scanLine(y);
+            for (int x = 0; x < w; ++x) {
+                float blurred[3] = {0, 0, 0};
+                for (int j = -3; j <= 3; ++j)
+                    for (int i = -3; i <= 3; ++i)
+                        for (int ch = 0; ch < 3; ++ch)
+                            blurred[ch] += weights[j + 3][i + 3]
+                                           * fetch(x + 0.5f + i * 0.75f * sigma, y + 0.5f + j * 0.75f * sigma, ch);
+                const uchar *mid = source.constScanLine(y) + x * 4;
+                float diff[3];
+                for (int ch = 0; ch < 3; ++ch)
+                    diff[ch] = (mid[ch] - blurred[ch] / total) / 255.0f;
+                if (std::abs(luma(diff[0], diff[1], diff[2])) <= p.unsharpThreshold)
+                    continue;
+                for (int ch = 0; ch < 3; ++ch)
+                    out[x * 4 + ch] = uchar(std::clamp(mid[ch] + diff[ch] * 255.0f * p.unsharpAmount, 0.0f, float(mid[3])));
+            }
+        }
+    }
     if (p.key) {
         const float kr = p.keyColor.redF(), kg = p.keyColor.greenF(), kb = p.keyColor.blueF();
         const float kcb = -0.1146f * kr - 0.3854f * kg + 0.5f * kb, kcr = 0.5f * kr - 0.4542f * kg - 0.0458f * kb;
@@ -1453,35 +1675,72 @@ void Compositor::grade(QImage &image, const ColorParams &color)
 QImage Compositor::flatten(const FrameLayers &frame, QSize size)
 {
     QImage image(size, QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::black);
+    image.fill(frame.transparent ? Qt::transparent : Qt::black);
     QPainter painter(&image);
-    painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    painter.setRenderHint(QPainter::Antialiasing);
     const double sx = double(size.width()) / qMax(1, frame.width);
     const double sy = double(size.height()) / qMax(1, frame.height);
-    for (const Layer &layer : frame.layers) {
-        painter.save();
-        painter.setOpacity(layer.opacity);
-        // QPainter has the separable modes; the rest draw Normal here and
-        // exactly on the GPU.
-        static const QHash<int, QPainter::CompositionMode> modes{
-            {effects::Darken, QPainter::CompositionMode_Darken}, {effects::Multiply, QPainter::CompositionMode_Multiply},
-            {effects::ColorBurn, QPainter::CompositionMode_ColorBurn}, {effects::Lighten, QPainter::CompositionMode_Lighten},
-            {effects::Screen, QPainter::CompositionMode_Screen}, {effects::ColorDodge, QPainter::CompositionMode_ColorDodge},
-            {effects::LinearDodge, QPainter::CompositionMode_Plus}, {effects::Overlay, QPainter::CompositionMode_Overlay},
-            {effects::SoftLight, QPainter::CompositionMode_SoftLight}, {effects::HardLight, QPainter::CompositionMode_HardLight},
-            {effects::Difference, QPainter::CompositionMode_Difference}, {effects::Exclusion, QPainter::CompositionMode_Exclusion}};
-        painter.setCompositionMode(modes.value(layer.blend, QPainter::CompositionMode_SourceOver));
-        if (layer.kind == Layer::Solid) {
-            painter.scale(sx, sy);
-            painter.translate(layer.center + layer.anchor);
-            painter.rotate(layer.rotation);
-            painter.translate(-layer.anchor);
-            painter.fillRect(QRectF(-layer.size.width() / 2, -layer.size.height() / 2, layer.size.width(), layer.size.height()), layer.solid);
-            painter.restore();
-            continue;
+    // QPainter has the separable modes; the rest draw Normal here and
+    // exactly on the GPU.
+    static const QHash<int, QPainter::CompositionMode> modes{
+        {effects::Darken, QPainter::CompositionMode_Darken}, {effects::Multiply, QPainter::CompositionMode_Multiply},
+        {effects::ColorBurn, QPainter::CompositionMode_ColorBurn}, {effects::Lighten, QPainter::CompositionMode_Lighten},
+        {effects::Screen, QPainter::CompositionMode_Screen}, {effects::ColorDodge, QPainter::CompositionMode_ColorDodge},
+        {effects::LinearDodge, QPainter::CompositionMode_Plus}, {effects::Overlay, QPainter::CompositionMode_Overlay},
+        {effects::SoftLight, QPainter::CompositionMode_SoftLight}, {effects::HardLight, QPainter::CompositionMode_HardLight},
+        {effects::Difference, QPainter::CompositionMode_Difference}, {effects::Exclusion, QPainter::CompositionMode_Exclusion}};
+
+    // Page Peel in output pixels: the fold line square to the diagonal from
+    // the top-left corner, `reach` along it. What it uncovers and the
+    // folded flap, as the shader's peel().
+    auto peelShapes = [&](double t, QPainterPath *uncovered, QPainterPath *flap, QLinearGradient *shade) {
+        const double w = size.width(), h = size.height(), length = std::hypot(w, h);
+        const QPointF n(w / length, h / length);
+        const double reach = t * length;
+        const QPointF foot = n * reach;
+        // The frame's part on the near side of the line, a convex polygon.
+        const QPolygonF corners{QPointF(0, 0), QPointF(w, 0), QPointF(w, h), QPointF(0, h)};
+        QPolygonF near;
+        for (int i = 0; i < 4; ++i) {
+            const QPointF a = corners[i], b = corners[(i + 1) % 4];
+            const double da = a.x() * n.x() + a.y() * n.y() - reach, db = b.x() * n.x() + b.y() * n.y() - reach;
+            if (da < 0)
+                near << a;
+            if ((da < 0) != (db < 0))
+                near << a + (b - a) * (da / (da - db));
         }
-        if (layer.mask > 0) {
+        uncovered->addPolygon(near);
+        QPolygonF mirrored;
+        for (const QPointF &p : near) {
+            const double d = p.x() * n.x() + p.y() * n.y() - reach;
+            mirrored << p - 2 * d * n;
+        }
+        flap->addPolygon(mirrored);
+        *shade = QLinearGradient(foot, foot + n * std::max(reach, 0.001));
+        shade->setColorAt(0, QColor::fromRgbF(0.93f, 0.93f, 0.93f));
+        shade->setColorAt(1, QColor::fromRgbF(0.68f, 0.68f, 0.68f));
+    };
+
+    // Draws one layer with `p`, which is set to the layer's opacity; the
+    // caller has picked the blend mode.
+    auto drawLayer = [&](QPainter &p, const Layer &layer) {
+        p.setRenderHint(QPainter::SmoothPixmapTransform);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setOpacity(layer.opacity);
+        if (layer.kind == Layer::Solid) {
+            p.scale(sx, sy);
+            p.translate(layer.center + layer.anchor);
+            p.rotate(layer.rotation);
+            p.translate(-layer.anchor);
+            p.fillRect(QRectF(-layer.size.width() / 2, -layer.size.height() / 2, layer.size.width(), layer.size.height()), layer.solid);
+            return;
+        }
+        QPainterPath flap;
+        QLinearGradient flapShade;
+        if (layer.mask == 9) {
+            QPainterPath uncovered;
+            peelShapes(layer.maskProgress, &uncovered, &flap, &flapShade);
+            p.setClipPath(uncovered);
+        } else if (layer.mask > 0) {
             const double t = layer.maskProgress, w = size.width(), h = size.height();
             QPainterPath reveal;
             if (layer.mask == 1)
@@ -1503,18 +1762,78 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
                 reveal.addRect(0, 0, w, h * t);
             else
                 reveal.addRect(w * (1 - t), 0, w * t, h);
-            painter.setClipPath(reveal);
+            p.setClipPath(reveal);
         }
         const QSize pixels = QSizeF(layer.size.width() * sx, layer.size.height() * sy).toSize().expandedTo(QSize(1, 1));
         QImage source = sourceImage(layer, pixels);
-        if (source.isNull()) {
-            painter.restore();
-            continue;
+        if (source.isNull())
+            return;
+        if (layer.source.active()) {
+            const double native = layer.kind == Layer::Frame && layer.frame ? double(layer.frame->display.width()) : double(source.width());
+            processSource(source, layer.source, source.width() / std::max(1.0, native));
         }
-        if (layer.source.active())
-            processSource(source, layer.source);
-        if (layer.color.active)
+        if (layer.color.active && !layer.silhouette)
             grade(source, layer.color);
+        const QRectF rect(-layer.size.width() / 2, -layer.size.height() / 2, layer.size.width(), layer.size.height());
+        // The opacity mask in layer coordinates; software masks are
+        // hard-edged, the GPU feathers them.
+        QPainterPath maskShape;
+        if (layer.maskShape > 0) {
+            const QRectF m(rect.x() + layer.maskRect.x() * rect.width() - layer.maskExpansion,
+                           rect.y() + layer.maskRect.y() * rect.height() - layer.maskExpansion,
+                           layer.maskRect.width() * rect.width() + 2 * layer.maskExpansion,
+                           layer.maskRect.height() * rect.height() + 2 * layer.maskExpansion);
+            if (layer.maskShape == 1)
+                maskShape.addEllipse(m);
+            else
+                maskShape.addRect(m);
+            if (layer.maskInvert) {
+                QPainterPath all;
+                all.addRect(rect.adjusted(-1, -1, 1, 1));
+                maskShape = all.subtracted(maskShape);
+            }
+        }
+        QRectF drawRect = rect;
+        if (layer.silhouette || layer.pad > 0) {
+            // Crop and mask go into the picture itself here, before the
+            // blur spreads it into the padding, as the GPU's source pass does.
+            source = source.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+            if (!layer.crop.isNull() || layer.maskShape > 0) {
+                QImage keep(source.size(), QImage::Format_ARGB32_Premultiplied);
+                keep.fill(Qt::transparent);
+                QPainter kp(&keep);
+                kp.setRenderHint(QPainter::Antialiasing);
+                kp.scale(source.width() / rect.width(), source.height() / rect.height());
+                kp.translate(-rect.topLeft());
+                QPainterPath area;
+                area.addRect(rect.adjusted(rect.width() * layer.crop.left(), rect.height() * layer.crop.top(),
+                                           -rect.width() * layer.crop.right(), -rect.height() * layer.crop.bottom()));
+                if (layer.maskShape > 0)
+                    area = area.intersected(maskShape);
+                kp.fillPath(area, Qt::white);
+                kp.end();
+                QPainter sp(&source);
+                sp.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+                sp.drawImage(0, 0, keep);
+            }
+            if (layer.silhouette) {
+                QPainter sp(&source);
+                sp.setCompositionMode(QPainter::CompositionMode_SourceIn);
+                sp.fillRect(source.rect(), layer.silhouetteColor);
+            }
+            if (layer.pad > 0) {
+                const int px = int(std::ceil(layer.pad * source.width() / std::max(1.0, rect.width())));
+                const int py = int(std::ceil(layer.pad * source.height() / std::max(1.0, rect.height())));
+                QImage padded(source.width() + 2 * px, source.height() + 2 * py, QImage::Format_ARGB32_Premultiplied);
+                padded.fill(Qt::transparent);
+                QPainter pp(&padded);
+                pp.drawImage(px, py, source);
+                pp.end();
+                drawRect = rect.adjusted(-px * rect.width() / source.width(), -py * rect.height() / source.height(),
+                                         px * rect.width() / source.width(), py * rect.height() / source.height());
+                source = padded;
+            }
+        }
         if (layer.blur > 0.5) {
             // A box downscale and smooth upscale is close enough to a
             // Gaussian for the software path.
@@ -1523,34 +1842,66 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
             source = source.scaled(small, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
                          .scaled(source.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
         }
-        painter.scale(sx, sy);
-        painter.translate(layer.center + layer.anchor);
-        painter.rotate(layer.rotation);
-        painter.translate(-layer.anchor);
-        const QRectF rect(-layer.size.width() / 2, -layer.size.height() / 2, layer.size.width(), layer.size.height());
-        if (!layer.crop.isNull())
-            painter.setClipRect(rect.adjusted(rect.width() * layer.crop.left(), rect.height() * layer.crop.top(),
-                                              -rect.width() * layer.crop.right(), -rect.height() * layer.crop.bottom()),
-                                Qt::IntersectClip);
-        if (layer.maskShape > 0) {
-            // Software masks are hard-edged; the GPU feathers them.
-            const QRectF m(rect.x() + layer.maskRect.x() * rect.width() - layer.maskExpansion,
-                           rect.y() + layer.maskRect.y() * rect.height() - layer.maskExpansion,
-                           layer.maskRect.width() * rect.width() + 2 * layer.maskExpansion,
-                           layer.maskRect.height() * rect.height() + 2 * layer.maskExpansion);
-            QPainterPath shape;
-            if (layer.maskShape == 1)
-                shape.addEllipse(m);
-            else
-                shape.addRect(m);
-            if (layer.maskInvert) {
-                QPainterPath all;
-                all.addRect(rect.adjusted(-1, -1, 1, 1));
-                shape = all.subtracted(shape);
-            }
-            painter.setClipPath(shape, Qt::IntersectClip);
+        p.save();
+        p.scale(sx, sy);
+        p.translate(layer.center + layer.anchor);
+        p.rotate(layer.rotation);
+        p.translate(-layer.anchor);
+        if (!(layer.silhouette || layer.pad > 0)) {
+            if (!layer.crop.isNull())
+                p.setClipRect(rect.adjusted(rect.width() * layer.crop.left(), rect.height() * layer.crop.top(),
+                                            -rect.width() * layer.crop.right(), -rect.height() * layer.crop.bottom()),
+                              Qt::IntersectClip);
+            if (layer.maskShape > 0)
+                p.setClipPath(maskShape, Qt::IntersectClip);
         }
-        painter.drawImage(rect, source);
+        p.drawImage(drawRect, source);
+        p.restore();
+        if (layer.mask == 9) {
+            // The back of the folded flap, over this layer's own area.
+            p.setClipping(false);
+            QPainterPath area;
+            QTransform t;
+            t.scale(sx, sy);
+            t.translate(layer.center.x() + layer.anchor.x(), layer.center.y() + layer.anchor.y());
+            t.rotate(layer.rotation);
+            t.translate(-layer.anchor.x(), -layer.anchor.y());
+            area.addPolygon(t.map(QPolygonF(rect)));
+            p.fillPath(flap.intersected(area), flapShade);
+        }
+    };
+
+    for (const Layer &layer : frame.layers) {
+        if (!layer.matte) {
+            painter.save();
+            painter.setCompositionMode(modes.value(layer.blend, QPainter::CompositionMode_SourceOver));
+            drawLayer(painter, layer);
+            painter.restore();
+            continue;
+        }
+        // Track Matte Key: the layer alone, cut by the matte's alpha or
+        // luma, then blended in.
+        QImage alone(size, QImage::Format_ARGB32_Premultiplied);
+        alone.fill(Qt::transparent);
+        {
+            QPainter p(&alone);
+            drawLayer(p, layer);
+        }
+        const QImage matte = flatten(*layer.matte, size).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        for (int y = 0; y < size.height(); ++y) {
+            QRgb *px = reinterpret_cast<QRgb *>(alone.scanLine(y));
+            const QRgb *m = reinterpret_cast<const QRgb *>(matte.constScanLine(y));
+            for (int x = 0; x < size.width(); ++x) {
+                float k = layer.matteLuma ? luma(qRed(m[x]), qGreen(m[x]), qBlue(m[x])) / 255.0f : qAlpha(m[x]) / 255.0f;
+                if (layer.matteInvert)
+                    k = 1 - k;
+                const QRgb c = px[x];
+                px[x] = qRgba(int(qRed(c) * k + 0.5f), int(qGreen(c) * k + 0.5f), int(qBlue(c) * k + 0.5f), int(qAlpha(c) * k + 0.5f));
+            }
+        }
+        painter.save();
+        painter.setCompositionMode(modes.value(layer.blend, QPainter::CompositionMode_SourceOver));
+        painter.drawImage(0, 0, alone);
         painter.restore();
     }
     return image;
