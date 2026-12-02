@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audiorack.h"
 #include "effects.h"
 
 #include <array>
@@ -15,6 +16,8 @@ public:
     // sample rate.
     void process(const QVector<Effect> &effects, double time, float *samples, int frames, int rate);
     void reset();
+    // Names this chain's meters for their editors ("c<clip id>", "t<bus>").
+    void setTag(const QString &tag) { m_rack.tag = tag; }
 
 private:
     struct Biquad {
@@ -25,6 +28,7 @@ private:
     enum Shape { LowShelf, Peak, HighShelf, HighPass, LowPass };
     static void design(Biquad &filter, Shape shape, double frequency, double gainDb, double q, int rate);
 
+    AudioRack m_rack; // the newer effects, one node each
     std::vector<Biquad> m_filters;
     std::vector<double> m_designed; // parameters each filter was designed with
     double m_envelope = 0;

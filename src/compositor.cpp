@@ -1366,8 +1366,11 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             hasFx |= effect.enabled && effect.type != "volume" && effect.type != "panner" && effect.type != "gain";
         if (hasFx) {
             FxEntry &entry = m_audioFx[decoderKey(sequenceId, clip.id)];
-            if (!entry.fx)
+            if (!entry.fx) {
                 entry.fx = std::make_unique<AudioFx>();
+                if (depth == 0)
+                    entry.fx->setTag(QStringLiteral("c%1").arg(clip.id));
+            }
             if (entry.nextSample != from)
                 entry.fx->reset();
             entry.fx->process(clip.effects, clip.sourceAt(from / samplesPerFrame), scratch.data(), count, TimelineState::sampleRate);
@@ -1422,8 +1425,11 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         std::array<float, 4> reduction{};
         if (hasFx) {
             FxEntry &entry = m_audioFx[(qint64(sequenceId) << 32) | 0x7fff0000 | busId];
-            if (!entry.fx)
+            if (!entry.fx) {
                 entry.fx = std::make_unique<AudioFx>();
+                if (depth == 0)
+                    entry.fx->setTag(QStringLiteral("t%1").arg(busId));
+            }
             if (entry.nextSample != startSample)
                 entry.fx->reset();
             entry.fx->process(track.effects, startSample / samplesPerFrame, bus.data(), frames, TimelineState::sampleRate);

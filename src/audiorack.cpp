@@ -1,0 +1,127 @@
+#include "audiorack.h"
+
+#include "audiotap.h"
+#include "timelinestate.h"
+
+bool AudioRack::process(int slot, const Effect &e, double time, float *samples, int frames, int rate)
+{
+    if (slot >= int(m_nodes.size())) {
+        m_nodes.resize(slot + 1);
+        m_types.resize(slot + 1);
+    }
+    if (m_types[slot] != e.type) {
+        // A new effect in this slot (the chain changed): make its node once.
+        m_types[slot] = e.type;
+        m_nodes[slot] = audiorack::make(e.type);
+        if (m_nodes[slot] && !tag.isEmpty())
+            m_nodes[slot]->key = tag + ':' + QString::number(slot);
+    }
+    AudioNode *node = m_nodes[slot].get();
+    if (!node)
+        return false;
+    node->process(e, time, samples, frames, rate);
+    return true;
+}
+
+void AudioRack::reset()
+{
+    for (auto &node : m_nodes)
+        if (node)
+            node->reset();
+}
+
+namespace audiorack {
+
+std::unique_ptr<AudioNode> make(const QString &type)
+{
+    if (auto node = makeEqNode(type))
+        return node;
+    if (auto node = makeDynamicsNode(type))
+        return node;
+    if (auto node = makeModulationNode(type))
+        return node;
+    if (auto node = makeSpaceNode(type))
+        return node;
+    return makeSpecialNode(type);
+}
+
+QVariantList response(const QString &type, const QVariantMap &values, const QVariantList &hz)
+{
+    Effect e = effects::make(type);
+    for (auto it = values.begin(); it != values.end(); ++it)
+        e.params[it.key()] = Param{it.value().toDouble(), {}};
+    QVariantList out;
+    for (const QVariant &f : hz) {
+        const double db = eqResponseDb(e, f.toDouble(), TimelineState::sampleRate);
+        if (std::isnan(db))
+            return {};
+        out.append(db);
+    }
+    return out;
+}
+
+}
+
+LoudnessBoard &LoudnessBoard::instance()
+{
+    static LoudnessBoard board;
+    return board;
+}
+
+void LoudnessBoard::publish(const QString &key, const dsp::LoudnessMeter &meter)
+{
+    // The mixing thread never waits on the UI: a busy board skips a block.
+    if (key.isEmpty() || !m_mutex.tryLock())
+        return;
+    Reading &r = m_readings[key];
+    r.momentary = meter.momentary();
+    r.shortTerm = meter.shortTerm();
+    r.integrated = meter.integrated();
+    r.range = meter.range();
+    r.truePeak = meter.truePeakDb();
+    r.maxMomentary = meter.maxMomentary();
+    r.maxShortTerm = meter.maxShortTerm();
+    r.seconds = meter.seconds();
+    m_mutex.unlock();
+}
+
+bool LoudnessBoard::takeReset(const QString &key)
+{
+    if (key.isEmpty() || !m_mutex.tryLock())
+        return false;
+    bool asked = false;
+    const auto it = m_readings.find(key);
+    if (it != m_readings.end() && it->resetAsked) {
+        it->resetAsked = false;
+        asked = true;
+    }
+    m_mutex.unlock();
+    return asked;
+}
+
+QVariantMap LoudnessBoard::reading(const QString &key) const
+{
+    QMutexLocker lock(&m_mutex);
+    const auto it = m_readings.find(key);
+    if (it == m_readings.end())
+        return {};
+    return {{"momentary", it->momentary}, {"shortTerm", it->shortTerm}, {"integrated", it->integrated},
+            {"range", it->range}, {"truePeak", it->truePeak}, {"maxMomentary", it->maxMomentary},
+            {"maxShortTerm", it->maxShortTerm}, {"seconds", it->seconds}};
+}
+
+void LoudnessBoard::askReset(const QString &key)
+{
+    QMutexLocker lock(&m_mutex);
+    Reading &r = m_readings[key];
+    r = Reading{};
+    r.resetAsked = true;
+}
+
+// AudioTap's doors to the rack, for the editors.
+QVariantMap AudioTap::loudness(const QString &key) const { return LoudnessBoard::instance().reading(key); }
+void AudioTap::resetLoudness(const QString &key) { LoudnessBoard::instance().askReset(key); }
+QVariantList AudioTap::response(const QString &type, const QVariantMap &values, const QVariantList &hz) const
+{
+    return audiorack::response(type, values, hz);
+}

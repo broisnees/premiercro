@@ -48,6 +48,7 @@ void AudioFx::design(Biquad &f, Shape shape, double frequency, double gainDb, do
 
 void AudioFx::reset()
 {
+    m_rack.reset();
     for (Biquad &f : m_filters)
         f.z1 = f.z2 = {};
     m_envelope = 0;
@@ -102,8 +103,9 @@ void AudioFx::process(const QVector<Effect> &effects, double time, float *sample
         }
     };
 
-    for (const Effect &e : effects) {
-        if (!e.enabled)
+    for (int slot = 0; slot < effects.size(); ++slot) {
+        const Effect &e = effects[slot];
+        if (!e.enabled || m_rack.process(slot, e, time, samples, frames, rate))
             continue;
         if (e.type == "eq") {
             runFilter(nextFilter(LowShelf, e.param("lowFrequency", time), e.param("low", time), 0.707));

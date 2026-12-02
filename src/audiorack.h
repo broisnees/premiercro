@@ -1,0 +1,70 @@
+#pragma once
+
+#include "audiodsp.h"
+#include "effects.h"
+
+#include <QHash>
+#include <QMutex>
+#include <QVariantMap>
+#include <memory>
+#include <vector>
+
+// The newer audio effects, each a node with its own state, so two of the
+// same effect in one chain don't share filters or delay lines. AudioFx runs
+// a rack of them next to its older effects.
+class AudioNode {
+public:
+    virtual ~AudioNode() = default;
+    virtual void process(const Effect &e, double time, float *samples, int frames, int rate) = 0;
+    virtual void reset() = 0;
+    QString key; // where a meter publishes its readings, "" for nowhere
+};
+
+class AudioRack {
+public:
+    // Runs `e` if it is one of the rack's effects; false otherwise.
+    bool process(int slot, const Effect &e, double time, float *samples, int frames, int rate);
+    void reset();
+    QString tag; // "c<clip id>" or "t<bus>", for meter readings
+
+private:
+    std::vector<std::unique_ptr<AudioNode>> m_nodes;
+    std::vector<QString> m_types;
+};
+
+namespace audiorack {
+// nullptr when the type isn't a rack effect.
+std::unique_ptr<AudioNode> make(const QString &type);
+// The gain in dB at each of `hz` for an EQ or filter effect with these
+// parameter values (missing ones take their defaults); empty if the effect
+// isn't one.
+QVariantList response(const QString &type, const QVariantMap &values, const QVariantList &hz);
+}
+
+// Loudness readings from meters in the mix, read by their editors.
+class LoudnessBoard {
+public:
+    struct Reading {
+        double momentary = -120, shortTerm = -120, integrated = -120, range = 0, truePeak = -120;
+        double maxMomentary = -120, maxShortTerm = -120, seconds = 0;
+        bool resetAsked = false;
+    };
+    static LoudnessBoard &instance();
+    void publish(const QString &key, const dsp::LoudnessMeter &meter);
+    bool takeReset(const QString &key);
+    QVariantMap reading(const QString &key) const;
+    void askReset(const QString &key);
+
+private:
+    mutable QMutex m_mutex;
+    QHash<QString, Reading> m_readings;
+};
+
+// The node makers, one per source file.
+std::unique_ptr<AudioNode> makeEqNode(const QString &type);
+std::unique_ptr<AudioNode> makeDynamicsNode(const QString &type);
+std::unique_ptr<AudioNode> makeModulationNode(const QString &type);
+std::unique_ptr<AudioNode> makeSpaceNode(const QString &type);
+std::unique_ptr<AudioNode> makeSpecialNode(const QString &type);
+// Gain in dB at `hz` for EQ types, NaN for anything else.
+double eqResponseDb(const Effect &e, double hz, double rate);
