@@ -897,3 +897,232 @@ bool Timeline::trimClip(int id, bool head, qint64 delta, bool ripple)
             clip->link = link;
     });
 }
+
+bool Timeline::rollEdit(int id, bool head, qint64 delta)
+{
+    return edit(tr("Rolling Edit"), [&](TimelineState &state) { state.roll(id, head, delta); });
+}
+
+bool Timeline::slipClips(const QVariantList &ids, qint64 delta)
+{
+    const QList<int> list = idList(ids);
+    return edit(tr("Slip"), [&](TimelineState &state) { state.slip(list, delta); });
+}
+
+bool Timeline::splitClip(int id, qint64 frame)
+{
+    const QList<int> group = expand({id});
+    return edit(tr("Razor"), [&](TimelineState &state) { state.split(group, frame); });
+}
+
+bool Timeline::splitAt(qint64 frame)
+{
+    QList<int> ids;
+    if (!m_selection.isEmpty())
+        ids = QList<int>(m_selection.begin(), m_selection.end());
+    else
+        for (const Clip &clip : m_state.clips)
+            ids.append(clip.id);
+    return edit(tr("Add Edit"), [&](TimelineState &state) { state.split(ids, frame); });
+}
+
+bool Timeline::deleteSelection(bool ripple)
+{
+    if (m_selection.isEmpty())
+        return false;
+    const QList<int> ids(m_selection.begin(), m_selection.end());
+    return edit(ripple ? tr("Ripple Delete") : tr("Clear"), [&](TimelineState &state) { state.remove(ids, ripple); });
+}
+
+bool Timeline::rippleDeleteGap(int track, qint64 frame)
+{
+    if (!m_state.editable(track) || m_state.clipAt(track, frame))
+        return false;
+    qint64 from = 0, to = -1;
+    for (const Clip &clip : m_state.clips) {
+        if (clip.track != track)
+            continue;
+        if (clip.end() <= frame)
+            from = qMax(from, clip.end());
+        if (clip.start > frame)
+            to = to < 0 ? clip.start : qMin(to, clip.start);
+    }
+    if (to <= from)
+        return false;
+    for (const Clip &clip : m_state.clips)
+        if (m_state.editable(clip.track) && clip.start < to && clip.end() > from) {
+            emit message(tr("The gap can't close: another track has clips in it."));
+            return false;
+        }
+    return edit(tr("Ripple Delete"), [&](TimelineState &state) {
+        for (Clip &clip : state.clips)
+            if (state.editable(clip.track) && clip.start >= to)
+                clip.start -= to - from;
+    });
+}
+
+QVariantMap Timeline::gapAt(int track, qint64 frame) const
+{
+    if (track < 0 || m_state.clipAt(track, frame))
+        return {};
+    qint64 from = 0, to = -1;
+    for (const Clip &clip : m_state.clips) {
+        if (clip.track != track)
+            continue;
+        if (clip.end() <= frame)
+            from = qMax(from, clip.end());
+        if (clip.start > frame)
+            to = to < 0 ? clip.start : qMin(to, clip.start);
+    }
+    if (to <= from)
+        return {};
+    return {{"start", from}, {"end", to}};
+}
+
+bool Timeline::liftInOut(bool extract)
+{
+    if (m_state.inPoint < 0 && m_state.outPoint < 0) {
+        emit message(tr("Mark an In or Out point first."));
+        return false;
+    }
+    const qint64 in = qMax<qint64>(0, m_state.inPoint);
+    const qint64 end = m_state.outPoint >= 0 ? m_state.outPoint : m_state.duration();
+    return edit(extract ? tr("Extract") : tr("Lift"), [&](TimelineState &state) { state.lift(in, end, extract); });
+}
+
+bool Timeline::addTransition(qint64 frame, bool video, bool audio, const QString &type, qint64 frames)
+{
+    const qint64 length = frames > 0 ? frames : qMax<qint64>(2, std::llround(m_state.fps()));
+    QList<int> candidates;
+    if (!m_selection.isEmpty()) {
+        candidates = QList<int>(m_selection.begin(), m_selection.end());
+    } else {
+        for (const int track : {video ? m_videoTarget : -1, audio ? m_audioTarget : -1}) {
+            int best = 0;
+            qint64 bestDistance = std::numeric_limits<qint64>::max();
+            for (const Clip &clip : m_state.clips) {
+                if (clip.track != track)
+                    continue;
+                const qint64 distance = qMin(std::abs(clip.start - frame), std::abs(clip.end() - frame));
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = clip.id;
+                }
+            }
+            if (best)
+                candidates.append(best);
+        }
+    }
+    const bool done = edit(tr("Add Transition"), [&](TimelineState &state) {
+        for (const int id : candidates) {
+            const Clip *clip = state.find(id);
+            if (!clip || (clip->video ? !video : !audio))
+                continue;
+            const bool head = std::abs(clip->start - frame) <= std::abs(clip->end() - frame);
+            state.setTransition(id, head, length, type);
+        }
+    });
+    if (!done)
+        emit message(tr("No edit to put a transition on. Select a clip or move the playhead to a cut."));
+    return done;
+}
+
+bool Timeline::applyTransitionToClip(int id, qint64 frame, const QString &type, qint64 frames)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip)
+        return false;
+    const qint64 length = frames > 0 ? frames : qMax<qint64>(2, std::llround(m_state.fps()));
+    const bool head = std::abs(clip->start - frame) <= std::abs(clip->end() - frame);
+    return edit(tr("Apply %1").arg(effects::transitionName(type)),
+                [&](TimelineState &state) { state.setTransition(id, head, length, type); });
+}
+
+bool Timeline::setClipTransition(int id, bool head, qint64 frames, const QString &type)
+{
+    return edit(frames > 0 ? tr("Transition Duration") : tr("Clear Transition"),
+                [&](TimelineState &state) { state.setTransition(id, head, frames, type); },
+                frames > 0 ? QString("trans:%1:%2").arg(id).arg(head) : QString());
+}
+
+bool Timeline::removeTransitions()
+{
+    const QList<int> ids(m_selection.begin(), m_selection.end());
+    return edit(tr("Remove Transitions"), [&](TimelineState &state) {
+        for (const int id : ids) {
+            state.setTransition(id, true, 0);
+            state.setTransition(id, false, 0);
+        }
+    });
+}
+
+bool Timeline::setSpeed(const QVariantList &ids, double speed, bool reverse, bool ripple)
+{
+    const QList<int> list = expand(idList(ids));
+    const bool done = edit(tr("Speed/Duration"), [&](TimelineState &state) { state.setSpeed(list, speed, reverse, ripple); });
+    if (!done && !list.isEmpty())
+        emit message(tr("The speed didn't change: titles have no speed, and a clip can't run past its media."));
+    return done;
+}
+
+bool Timeline::setClipValue(const QVariantList &ids, const QString &key, const QVariant &value)
+{
+    const QList<int> list = idList(ids);
+    const QString label = key == "name" ? tr("Rename") : key == "label" ? tr("Label")
+                        : key == "maintainPitch" ? tr("Maintain Audio Pitch") : key == "soundType" ? tr("Audio Type")
+                        : key == "channels" ? tr("Audio Channels") : tr("Enable");
+    return edit(label, [&](TimelineState &state) {
+        for (const int id : list)
+            state.setClipValue(id, key, value);
+    });
+}
+
+bool Timeline::setLinked(bool linked)
+{
+    const QList<int> ids(m_selection.begin(), m_selection.end());
+    return edit(linked ? tr("Link") : tr("Unlink"), [&](TimelineState &state) { state.link(ids, linked); });
+}
+
+bool Timeline::setTrackFlag(int track, const QString &flag, const QVariant &value)
+{
+    const bool continuous = flag == "volume" || flag == "pan";
+    return edit(continuous ? tr("Track %1").arg(flag == "pan" ? tr("Pan") : tr("Volume")) : tr("Track Setting"),
+                [&](TimelineState &state) { state.setTrackFlag(track, flag, value); },
+                continuous ? QString("track:%1:%2").arg(track).arg(flag) : QString());
+}
+
+void Timeline::setTrackHeight(int track, int height)
+{
+    if (track < 0 || track >= m_state.tracks.size())
+        return;
+    height = height <= 0 ? 0 : std::clamp(height, 22, 400);
+    if (m_state.tracks[track].height == height)
+        return;
+    m_state.tracks[track].height = height;
+    if (const int index = entryIndex(m_active); index >= 0)
+        m_sequences[index].state.tracks = m_state.tracks;
+    emit tracksChanged();
+    emit viewEdited();
+}
+
+QVariantList Timeline::trackEffects(int track) const
+{
+    QVariantList list;
+    if (!m_state.bus(track))
+        return list;
+    const QVector<Effect> &fx = m_state.bus(track)->effects;
+    for (int i = 0; i < fx.size(); ++i) {
+        const EffectDef *def = effects::find(fx[i].type);
+        if (!def)
+            continue;
+        QVariantList params;
+        for (const ParamDef &p : def->params)
+            params.append(QVariantMap{{"key", p.key}, {"label", p.label}, {"value", fx[i].param(p.key, 0)},
+                                      {"defaultValue", p.defaultValue}, {"min", p.min}, {"max", p.max}, {"step", p.step},
+                                      {"decimals", p.decimals}, {"suffix", p.suffix}, {"choices", p.choices},
+                                      {"animatable", p.animatable}});
+        list.append(QVariantMap{{"slot", i}, {"type", fx[i].type}, {"name", def->name}, {"enabled", fx[i].enabled},
+                                {"params", params}});
+    }
+    return list;
+}
