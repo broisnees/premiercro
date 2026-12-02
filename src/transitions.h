@@ -60,6 +60,17 @@ struct Params {
 };
 Params paramsFor(const QString &type, const QVariantMap &settings, double progress);
 
+// Effect Controls' Start and End sliders: how far along the transition is
+// at `t` of its duration, every video transition.
+double shapedProgress(const QVariantMap &settings, double t);
+
+// Effect Controls' A and B previews: `type` at `progress` from `from` to
+// `to` (same size), including the per-clip dissolves, dips and zooms.
+QImage preview(const QString &type, const QVariantMap &settings, double progress, const QImage &from, const QImage &to);
+// The stand-in pictures when the clips' own aren't shown: a letter on a
+// colored ground, as Premiere's A and B.
+QImage letterPicture(const QString &letter, const QColor &ground, QSize size);
+
 // The numbers both renderers read, as the shader's vec4s after mvp and
 // model: lengths turned into output pixels for a frame of `output` pixels
 // showing a sequence of `sequence` pixels.

@@ -1751,6 +1751,15 @@ private slots:
             const QColor c = at("nonAdditive", t, a, b);
             QVERIFY2(c.red() <= 200 && c.green() <= 180 && c.blue() <= 120, qPrintable(c.name()));
         }
+        // Start and End: a transition can begin part done and end early.
+        QCOMPARE(transitions::shapedProgress({{"start", 40}}, 0), 0.4);
+        QCOMPARE(transitions::shapedProgress({{"start", 40}, {"end", 60}}, 0.5), 0.5);
+        QCOMPARE(transitions::paramsFor("wipe", {{"end", 50}}, 1).progress, 0.5);
+        // The previews draw the per-clip dissolves too.
+        const QColor mixed(transitions::preview("dissolve", {}, 0.5, solid(Qt::black), solid(Qt::white)).pixel(4, 4));
+        QVERIFY(std::abs(mixed.red() - 128) <= 2);
+        const QColor dipped(transitions::preview("dipWhite", {}, 0.5, a, b).pixel(4, 4));
+        QCOMPARE(dipped, QColor(Qt::white));
         // Half way both sides are at full strength: the brighter of each.
         QCOMPARE(at("nonAdditive", 0.5, a, b), QColor(200, 180, 120));
         QCOMPARE(at("additive", 0.5, a, b), QColor(255, 220, 240));

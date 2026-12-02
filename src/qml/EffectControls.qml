@@ -146,7 +146,22 @@ Item {
         anchors.fill: parent
         color: Style.panel
         z: 10
-        Connections { target: timeline; function onChanged() { if (controls.transitionPick) controls.transitionClip = timeline.clip(controls.transitionPick.clipId) } }
+        Connections {
+            target: timeline
+            function onChanged() {
+                if (controls.transitionPick) {
+                    controls.transitionClip = timeline.clip(controls.transitionPick.clipId)
+                    transitionPanel.revision++
+                }
+            }
+        }
+        // Bumped on every edit, so the A and B previews redraw.
+        property int revision: 0
+        property bool actualSources: false
+        function preview(at) {
+            return controls.transitionPick && revision >= 0 && controls.transitionClip.isVideo
+                   ? timeline.transitionPreview(controls.transitionPick.clipId, head, at, actualSources) : ""
+        }
         Connections {
             target: Ui
             function onTransitionGradientPicked(path) {
@@ -225,6 +240,56 @@ Item {
                         from: 0; to: transitionPanel.frames; step: 0.25; decimals: 0; suffix: qsTr(" frames")
                         onEdited: (v) => transitionPanel.set("lead", Math.round(v))
                     }
+                }
+                // The A and B previews at the Start and End sliders, which
+                // set how far along the transition begins and ends.
+                Row {
+                    visible: controls.transitionClip.isVideo === true
+                    spacing: 16
+                    Repeater {
+                        model: [{ key: "start", label: qsTr("Start"), fallback: 0 }, { key: "end", label: qsTr("End"), fallback: 100 }]
+                        delegate: Column {
+                            id: previewColumn
+                            required property var modelData
+                            required property int index
+                            readonly property real percent: transitionPanel.values[modelData.key] !== undefined
+                                                            ? Number(transitionPanel.values[modelData.key]) : modelData.fallback
+                            spacing: 4
+                            Rectangle {
+                                width: 160
+                                height: 90
+                                color: "black"
+                                border.color: Style.border
+                                Image {
+                                    objectName: "transitionPreview" + previewColumn.index
+                                    anchors.fill: parent
+                                    anchors.margins: 1
+                                    fillMode: Image.PreserveAspectFit
+                                    cache: false
+                                    source: transitionPanel.visible ? transitionPanel.preview(previewColumn.index) : ""
+                                }
+                            }
+                            Row {
+                                spacing: 6
+                                Text { text: previewColumn.modelData.label; color: Style.text; font.pixelSize: Style.small }
+                                Text { text: Math.round(previewSlider.value) + "%"; color: Style.accent; font.pixelSize: Style.small }
+                            }
+                            PSlider {
+                                id: previewSlider
+                                width: 160
+                                from: 0
+                                to: 100
+                                value: previewColumn.percent
+                                onPressedChanged: if (!pressed && Math.round(value) !== previewColumn.percent) transitionPanel.set(previewColumn.modelData.key, Math.round(value))
+                            }
+                        }
+                    }
+                }
+                PCheckBox {
+                    visible: controls.transitionClip.isVideo === true
+                    text: qsTr("Show Actual Sources")
+                    checked: transitionPanel.actualSources
+                    onToggled: transitionPanel.actualSources = checked
                 }
                 // The transition's own settings: direction, border, reverse,
                 // anti-aliasing, center and whatever else it has.

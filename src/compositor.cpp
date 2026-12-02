@@ -61,8 +61,10 @@ EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, 
         const bool neighbor = state.adjacentBefore(clip);
         const double from = neighbor ? double(clip.start - transitionLead(clip, true)) : double(clip.start);
         if (frame >= from && frame < from + inLength) {
-            const double t = qBound(0.0, (frame - from + 0.5) / inLength, 1.0);
             const QString &type = clip.transInType;
+            double t = qBound(0.0, (frame - from + 0.5) / inLength, 1.0);
+            if (!audio)
+                t = transitions::shapedProgress(clip.transInSettings, t);
             if (audio) {
                 s.opacity *= type == "constantPower" ? std::sin(t * M_PI / 2) : type == "exponential" ? t * t : t;
             } else if (transitions::twoSided(type)) {
@@ -100,8 +102,10 @@ EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, 
         const bool neighbor = state.adjacentAfter(clip);
         const double from = neighbor ? double(clip.end() - transitionLead(clip, false)) : double(clip.end() - outLength);
         if (frame >= from && frame < from + outLength) {
-            const double t = qBound(0.0, (frame - from + 0.5) / outLength, 1.0);
             const QString &type = clip.transOutType;
+            double t = qBound(0.0, (frame - from + 0.5) / outLength, 1.0);
+            if (!audio)
+                t = transitions::shapedProgress(clip.transOutSettings, t);
             if (audio) {
                 s.opacity *= type == "constantPower" ? std::cos(t * M_PI / 2) : type == "exponential" ? (1 - t) * (1 - t) : 1 - t;
             } else if (dip(type)) {

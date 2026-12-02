@@ -1559,7 +1559,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Transition Effect Controls**
 
-- [~] Duration, Alignment (Center at Cut, Start at Cut, End at Cut, Custom Start), Start/End sliders with A/B previews, Show Actual Sources, Border Width, Border Color, Reverse, Anti-aliasing Quality, direction selector for directional transitions
+- [x] Duration, Alignment (Center at Cut, Start at Cut, End at Cut, Custom Start), Start/End sliders with A/B previews, Show Actual Sources, Border Width, Border Color, Reverse, Anti-aliasing Quality, direction selector for directional transitions
 
 **Dissolve semantics**
 

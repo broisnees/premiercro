@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QHash>
 #include <QMutex>
+#include <QPainter>
 #include <QtConcurrent/QtConcurrentMap>
 #include <algorithm>
 #include <cmath>
@@ -254,12 +255,19 @@ QImage gradientImage(const QString &path)
 
 }
 
+double shapedProgress(const QVariantMap &settings, double t)
+{
+    const double start = qBound(0.0, settings.value("start", 0.0).toDouble() / 100, 1.0);
+    const double end = qBound(0.0, settings.value("end", 100.0).toDouble() / 100, 1.0);
+    return start + (end - start) * qBound(0.0, t, 1.0);
+}
+
 Params paramsFor(const QString &type, const QVariantMap &settings, double progress)
 {
     Params p;
     const Info *info = find(type);
     p.kind = info ? info->kind : 0;
-    p.progress = qBound(0.0, progress, 1.0);
+    p.progress = shapedProgress(settings, progress);
     auto value = [&](const char *key) { return settingValue(type, settings, key); };
     p.reverse = value("reverse").toBool();
     // Anti-aliasing Quality: Off, Low, Medium, High soften the edge over
@@ -968,6 +976,61 @@ QImage render(const QImage &from, const QImage &to, const Params &params, QSizeF
             line[x] = qRgba(channel(c.x), channel(c.y), channel(c.z), int(std::lround(alpha * 255)));
         }
     });
+    return out;
+}
+
+QImage letterPicture(const QString &letter, const QColor &ground, QSize size)
+{
+    QImage image(size, QImage::Format_ARGB32_Premultiplied);
+    image.fill(ground);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    QFont font;
+    font.setBold(true);
+    font.setPixelSize(qMax(8, size.height() * 2 / 3));
+    p.setFont(font);
+    p.setPen(QColor(255, 255, 255, 230));
+    p.drawText(image.rect(), Qt::AlignCenter, letter);
+    return image;
+}
+
+QImage preview(const QString &type, const QVariantMap &settings, double progress, const QImage &from, const QImage &to)
+{
+    const double t = shapedProgress(settings, progress);
+    const QImage a = from.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    const QImage b = to.convertToFormat(QImage::Format_ARGB32_Premultiplied).scaled(a.size());
+    if (twoSided(type))
+        return render(a, b, paramsFor(type, settings, progress), QSizeF(a.size()));
+    // The per-clip ones, as edgeState() draws them between two clips.
+    QImage out(a.size(), QImage::Format_ARGB32_Premultiplied);
+    out.fill(Qt::black);
+    QPainter p(&out);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    auto zoomed = [&](const QImage &image, double zoom, double opacity) {
+        p.save();
+        p.setOpacity(opacity);
+        p.translate(a.width() / 2.0, a.height() / 2.0);
+        p.scale(zoom, zoom);
+        p.drawImage(QPointF(-a.width() / 2.0, -a.height() / 2.0), image);
+        p.restore();
+    };
+    if (type == "dipBlack" || type == "dipWhite") {
+        const QColor dip = type == "dipWhite" ? Qt::white : Qt::black;
+        p.drawImage(0, 0, t < 0.5 ? a : b);
+        p.setOpacity(t < 0.5 ? 2 * t : 2 * (1 - t));
+        p.fillRect(out.rect(), dip);
+    } else if (type == "crossZoom") {
+        zoomed(a, 1 + 3 * t, 1);
+        zoomed(b, 1 + 3 * (1 - t), qBound(0.0, (t - 0.4) / 0.2, 1.0));
+    } else if (type == "morphCut") {
+        const double eased = t * t * (3 - 2 * t), push = 1 + 0.04 * std::sin(t * M_PI);
+        zoomed(a, push, 1);
+        zoomed(b, push, eased);
+    } else {
+        p.drawImage(0, 0, a);
+        p.setOpacity(t);
+        p.drawImage(0, 0, b);
+    }
     return out;
 }
 

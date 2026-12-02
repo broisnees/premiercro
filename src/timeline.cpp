@@ -12,6 +12,7 @@
 #include "compositor.h"
 #include "mediapool.h"
 
+#include <QBuffer>
 #include <QJSValue>
 #include <QRegularExpression>
 #include <cmath>
@@ -1258,6 +1259,50 @@ bool Timeline::setClipTransitionSetting(int id, bool head, const QString &key, c
 QVariantList Timeline::transitionSettings(const QString &type) const
 {
     return transitions::settingsFor(type);
+}
+
+QString Timeline::transitionPreview(int id, bool head, double at, bool actual) const
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || !clip->video)
+        return {};
+    const QString type = head ? clip->transInType : clip->transOutType;
+    const QVariantMap settings = head ? clip->transInSettings : clip->transOutSettings;
+    const QSize size(160, qMax(1, int(std::lround(160.0 * m_state.height / qMax(1, m_state.width)))));
+    QImage from, to;
+    if (actual) {
+        // The clips' own pictures: the transition made a two-sided one for
+        // the moment, so the compositor hands both sides over separately.
+        SequenceSet scene = this->scene();
+        TimelineState &state = scene.sequences[scene.root];
+        if (Clip *copy = state.find(id)) {
+            (head ? copy->transInType : copy->transOutType) = "nonAdditive";
+            const Clip *neighbor = head ? state.adjacentBefore(*copy) : state.adjacentAfter(*copy);
+            if (Clip *other = neighbor ? state.find(neighbor->id) : nullptr)
+                (head ? other->transOutType : other->transInType) = "nonAdditive";
+            const qint64 length = qMax<qint64>(1, head ? copy->transIn : copy->transOut);
+            const qint64 lead = neighbor ? ::transitionLead(*copy, head) : head ? 0 : length;
+            const qint64 start = head ? copy->start - lead : copy->end() - lead;
+            const qint64 frame = start + qBound<qint64>(0, std::llround(at * (length - 1)), length - 1);
+            Compositor compositor(RenderOptions{false});
+            const FrameLayers layers = compositor.layers(scene, frame, double(size.width()) / qMax(1, state.width));
+            for (const Layer &layer : layers.layers)
+                if (layer.kind == Layer::Transition && layer.from && layer.to) {
+                    from = Compositor::flatten(*layer.from, size);
+                    to = Compositor::flatten(*layer.to, size);
+                }
+        }
+    }
+    if (from.isNull() || to.isNull()) {
+        from = transitions::letterPicture("A", QColor(52, 96, 160), size);
+        to = transitions::letterPicture("B", QColor(170, 70, 60), size);
+    }
+    const QImage image = transitions::preview(type, settings, at, from, to);
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64());
 }
 
 qint64 Timeline::transitionLead(int id, bool head) const

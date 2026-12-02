@@ -27,6 +27,10 @@
  { "check": "timeline.setClipTransitionSetting(timeline.clipAt(0, 200), true, 'alignment', 2) && timeline.transitionLead(timeline.clipAt(0, 100), false) === 30", "note": "End at Cut puts it all before" },
  { "eval": "timeline.setClipTransitionSetting(timeline.clipAt(0, 200), true, 'alignment', 0)" },
  { "check": "timeline.transitionLead(timeline.clipAt(0, 200), true) === 15", "note": "Center at Cut splits it" },
+ { "check": "timeline.transitionPreview(timeline.clipAt(0, 200), true, 0.5, false).startsWith('data:image/png;base64,')", "note": "the A and B previews are drawn" },
+ { "check": "timeline.transitionPreview(timeline.clipAt(0, 200), true, 0.5, true) !== timeline.transitionPreview(timeline.clipAt(0, 200), true, 0.5, false)", "note": "Show Actual Sources draws the clips themselves" },
+ { "check": "timeline.setClipTransitionSetting(timeline.clipAt(0, 200), true, 'start', 40)", "note": "Start moves where the transition begins" },
+ { "check": "timeline.clip(timeline.clipAt(0, 100)).transOutSettings.start === 40", "note": "shared across the cut" },
  { "eval": "program.seek(185)" },
  { "wait": 500 }
 ]
