@@ -34,7 +34,7 @@ PDialog {
             clip: true
             contentHeight: boxes.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: PScrollBar {}
             Column {
                 id: boxes
                 width: parent.width

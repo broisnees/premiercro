@@ -165,7 +165,7 @@ Item {
                 clip: true
                 model: files
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar {}
+                ScrollBar.vertical: PScrollBar {}
                 delegate: Rectangle {
                     id: row
                     required property string fileName

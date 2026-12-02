@@ -14,7 +14,10 @@ ComboBox {
     font.family: Style.font
     font.pixelSize: Style.body
     focusPolicy: Qt.TabFocus
-    contentItem: Text {
+    // Elided text normally; a TextInput when `editable` (Enter commits
+    // through onAccepted, the list stays a click on the chevron away).
+    contentItem: editable ? editItem : labelItem
+    readonly property Item labelItem: Text {
         leftPadding: 8
         rightPadding: 24
         text: box.displayText
@@ -22,6 +25,20 @@ ComboBox {
         color: box.enabled ? Style.text : Style.textFaint
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
+    }
+    readonly property Item editItem: TextInput {
+        leftPadding: 8
+        rightPadding: 24
+        text: box.editText
+        font: box.font
+        color: box.enabled ? Style.text : Style.textFaint
+        selectionColor: Style.accent
+        selectedTextColor: "white"
+        verticalAlignment: Text.AlignVCenter
+        clip: true
+        selectByMouse: true
+        validator: box.validator
+        inputMethodHints: box.inputMethodHints
     }
     indicator: Icon {
         x: box.width - width - 6

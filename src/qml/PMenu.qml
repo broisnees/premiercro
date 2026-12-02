@@ -12,6 +12,12 @@ Menu {
     font.family: Style.font
     font.pixelSize: Style.body + 1
     delegate: PMenuItem {}
+    // While it is open the menu has the keyboard: Escape closes it rather
+    // than reaching the app's Escape (deselect), arrows move in it.
+    property bool counted: false
+    onAboutToShow: if (!counted) { counted = true; Ui.openMenus += 1 }
+    onAboutToHide: if (counted) { counted = false; Ui.openMenus = Math.max(0, Ui.openMenus - 1) }
+    Component.onDestruction: if (counted) Ui.openMenus = Math.max(0, Ui.openMenus - 1)
     // Opens at once, as a native menu does; only the close fades.
     exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 60 } }
     background: Item {

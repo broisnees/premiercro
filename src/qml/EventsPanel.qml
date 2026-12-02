@@ -21,7 +21,7 @@ Item {
             clip: true
             model: Ui.events
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: PScrollBar {}
             delegate: Rectangle {
                 required property var modelData
                 required property int index

@@ -83,10 +83,21 @@ Item {
             // Click, pan, Type tool and the context menu.
             MouseArea {
                 anchors.fill: parent
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                cursorShape: Ui.tool === "hand" ? Qt.OpenHandCursor : Ui.tool === "type" && !monitor.isSource ? Qt.IBeamCursor : Qt.ArrowCursor
+                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                // Zoomed in, the picture pans with the Hand tool or a
+                // middle-button drag, under a hand cursor.
+                readonly property bool panning: pressed && view.zoom > 0 && (Ui.tool === "hand" || pressedButtons & Qt.MiddleButton)
+                cursorShape: panning ? Qt.ClosedHandCursor : Ui.tool === "hand" ? Qt.OpenHandCursor : Ui.tool === "type" && !monitor.isSource ? Qt.IBeamCursor : Qt.ArrowCursor
                 property point pressAt
                 property point startPan
+                property real stepCarry: 0
+                // Pinch on a trackpad or touch screen zooms about the picture.
+                PinchHandler {
+                    target: null
+                    property real startZoom: 1
+                    onActiveChanged: if (active) startZoom = view.zoom > 0 ? view.zoom : view.frameRect.width / Math.max(1, timeline.frameWidth)
+                    onActiveScaleChanged: if (active) view.zoom = Math.max(0.05, Math.min(8, startZoom * activeScale))
+                }
                 onPressed: (event) => {
                     monitor.activate()
                     pressAt = Qt.point(event.x, event.y)
@@ -95,6 +106,8 @@ Item {
                         monitorMenu.popup()
                         return
                     }
+                    if (event.button === Qt.MiddleButton)
+                        return
                     if (Ui.tool === "type" && !monitor.isSource) {
                         if (textEditor.editAt(event.x, event.y))
                             return
@@ -115,7 +128,7 @@ Item {
                     }
                 }
                 onPositionChanged: (event) => {
-                    if (pressed && Ui.tool === "hand" && view.zoom > 0)
+                    if (panning)
                         view.pan = Qt.point(startPan.x + event.x - pressAt.x, startPan.y + event.y - pressAt.y)
                 }
                 onDoubleClicked: (event) => {
@@ -126,6 +139,17 @@ Item {
                     if (wheel.modifiers & (Qt.ControlModifier | Qt.AltModifier)) {
                         const current = view.zoom > 0 ? view.zoom : view.frameRect.width / timeline.frameWidth
                         view.zoom = Math.max(0.05, Math.min(8, current * (wheel.angleDelta.y > 0 ? 1.2 : 1 / 1.2)))
+                    } else if (view.zoom > 0 && (wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0)) {
+                        // A trackpad swipe pans the zoomed picture.
+                        view.pan = Qt.point(view.pan.x + wheel.pixelDelta.x, view.pan.y + wheel.pixelDelta.y)
+                    } else if (wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0) {
+                        // A trackpad steps a frame every 24 pixels, not one per event.
+                        stepCarry += wheel.pixelDelta.y
+                        const steps = Math.trunc(stepCarry / 24)
+                        if (steps !== 0) {
+                            stepCarry -= steps * 24
+                            monitor.player.step(-steps)
+                        }
                     } else {
                         monitor.player.step(wheel.angleDelta.y > 0 ? -1 : 1)
                     }
@@ -821,16 +845,57 @@ Item {
                 font.features: { "tnum": 1 }
                 renderType: Text.NativeRendering
             }
+            // Zoom: pick a level, type any percentage, or drag sideways on
+            // the number to zoom smoothly, as in Premiere.
             PComboBox {
-                Layout.preferredWidth: 78
+                id: zoomBox
+                objectName: monitor.isSource ? "sourceZoom" : "programZoom"
+                Layout.preferredWidth: 84
+                editable: true
                 model: [qsTr("Fit"), "10%", "25%", "50%", "75%", "100%", "150%", "200%", "400%"]
-                currentIndex: Math.max(0, monitor.zoomLevels.indexOf(view.zoom))
-                onActivated: (index) => monitor.setZoom(monitor.zoomLevels[index])
+                currentIndex: monitor.zoomLevels.indexOf(view.zoom)
+                editText: view.zoom > 0 ? Math.round(view.zoom * 100) + "%" : qsTr("Fit")
+                validator: RegularExpressionValidator { regularExpression: /^\s*(\d{1,4}(\.\d*)?\s*%?|[Ff][Ii][Tt])\s*$/ }
+                onActivated: (index) => { monitor.setZoom(monitor.zoomLevels[index]); monitor.activate() }
+                onAccepted: {
+                    const t = editText.trim().toLowerCase()
+                    const v = parseFloat(t)
+                    monitor.setZoom(t === "fit" || !(v > 0) ? 0 : Math.max(0.05, Math.min(8, v / 100)))
+                    editText = Qt.binding(() => view.zoom > 0 ? Math.round(view.zoom * 100) + "%" : qsTr("Fit"))
+                    monitor.activate()
+                }
+                MouseArea {
+                    anchors { fill: parent; rightMargin: 24 }
+                    z: 2 // over the text field, which takes clicks only while editing
+                    enabled: !zoomBox.editItem.activeFocus
+                    cursorShape: Qt.SizeHorCursor
+                    preventStealing: true
+                    property real startX
+                    property real startZoom
+                    property bool dragged
+                    onPressed: (event) => {
+                        startX = event.x
+                        startZoom = view.zoom > 0 ? view.zoom : view.frameRect.width / Math.max(1, timeline.frameWidth)
+                        dragged = false
+                    }
+                    onPositionChanged: (event) => {
+                        if (!pressed)
+                            return
+                        if (Math.abs(event.x - startX) > 3)
+                            dragged = true
+                        if (dragged) {
+                            const z = Math.max(0.05, Math.min(8, startZoom * Math.pow(1.012, event.x - startX)))
+                            view.zoom = Math.round(z * 100) / 100
+                        }
+                    }
+                    onReleased: if (!dragged) zoomBox.popup.open()
+                    onDoubleClicked: { zoomBox.editItem.forceActiveFocus(); zoomBox.editItem.selectAll() }
+                }
             }
             Item { Layout.fillWidth: true }
             PComboBox {
                 visible: !monitor.isSource
-                Layout.preferredWidth: 78
+                Layout.preferredWidth: 84
                 model: monitor.resolutions.map(r => monitor.resolutionName(r))
                 currentIndex: Math.max(0, monitor.resolutions.indexOf(monitor.player.resolution))
                 onActivated: (index) => monitor.player.resolution = monitor.resolutions[index]

@@ -9,7 +9,7 @@ import Premiercro
 Item {
     id: tl
     readonly property real ppf: Ui.pxPerFrame
-    readonly property int headerWidth: 176
+    readonly property int headerWidth: 208
     readonly property int trackHeight: typeof prefs === "undefined" ? 52 : prefs.timelineTrackHeight
     readonly property int dividerHeight: 6
     readonly property var tracks: timeline.tracks
@@ -109,7 +109,7 @@ Item {
     }
     function showHint(text, item, x, y) {
         const p = item.mapToItem(tl, x, y)
-        hintAt = Qt.point(Math.min(tl.width - 200, p.x + 16), Math.max(0, p.y - 34))
+        hintAt = Qt.point(Math.max(4, Math.min(tl.width - 260, p.x - 20)), Math.min(tl.height - 30, p.y + 26))
         hint = text
     }
     property int menuClip: 0
@@ -309,16 +309,17 @@ Item {
         // Timecode and timeline toggles
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 40
+            Layout.preferredHeight: 72
             color: Style.panel
-            RowLayout {
+            ColumnLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 10
                 anchors.rightMargin: 8
+                anchors.topMargin: 4
+                anchors.bottomMargin: 6
                 spacing: 4
                 TextInput {
                     id: timecodeInput
-                    Layout.preferredWidth: tl.headerWidth - 70
                     text: timeline.timecode(program.position)
                     color: Style.accent
                     font.pixelSize: 19
@@ -332,10 +333,12 @@ Item {
                     onActiveFocusChanged: if (!activeFocus) text = Qt.binding(() => timeline.timecode(program.position))
                     Keys.onEscapePressed: tl.forceActiveFocus()
                 }
-                IconButton { icon: "magnet"; tip: qsTr("Snap in Timeline (S)"); checked: Ui.snapping; onClicked: Ui.snapping = !Ui.snapping }
-                IconButton { icon: "link"; tip: qsTr("Linked Selection"); checked: timeline.linkedSelection; onClicked: timeline.linkedSelection = !timeline.linkedSelection }
-                IconButton { icon: "marker"; tip: qsTr("Add Marker (M)"); tint: Style.marker; onClicked: Ui.run("markers.add") }
-                IconButton { icon: "settings"; tip: qsTr("Timeline Display Settings"); onClicked: displayMenu.popup(this, 0, height) }
+                RowLayout {
+                spacing: 8
+                IconButton { chip: true; icon: "magnet"; iconSize: 18; tip: qsTr("Snap in Timeline"); shortcut: "S"; checked: Ui.snapping; onClicked: Ui.snapping = !Ui.snapping }
+                IconButton { chip: true; icon: "link"; iconSize: 18; tip: qsTr("Linked Selection"); checked: timeline.linkedSelection; onClicked: timeline.linkedSelection = !timeline.linkedSelection }
+                IconButton { icon: "addMarker"; iconSize: 16; tip: qsTr("Add Marker"); shortcut: "M"; onClicked: Ui.run("markers.add") }
+                IconButton { icon: "wrench"; iconSize: 17; tip: qsTr("Timeline Display Settings"); onClicked: displayMenu.popup(this, 0, height) }
                 Item { Layout.fillWidth: true }
                 Text {
                     text: timeline.formatText
@@ -353,6 +356,7 @@ Item {
                 }
                 IconButton { text: "+"; tip: qsTr("Zoom In (=)"); onClicked: tl.zoomBy(1.5) }
                 IconButton { text: qsTr("Fit"); tip: qsTr("Zoom to Sequence (\\)"); onClicked: tl.zoomToFit() }
+                }
             }
         }
 
@@ -557,14 +561,13 @@ Item {
 
                 Flickable {
                     id: lanes
-                    anchors.fill: parent
+                    anchors { fill: parent; rightMargin: vZoomBar.width }
                     clip: true
                     interactive: false
                     boundsBehavior: Flickable.StopAtBounds
                     contentWidth: Math.max(width, (timeline.duration + Math.max(300, timeline.fps * 60)) * tl.ppf)
                     contentHeight: Math.max(height, tl.lanesHeight + 24)
 
-                    ScrollBar.vertical: ScrollBar {}
 
                     // The caption track: a block per caption; click to pick,
                     // drag to move, drag an edge to trim, double-click to edit.
@@ -850,12 +853,26 @@ Item {
                     }
                 }
 
+                // Pinch on a trackpad or touch screen zooms the time ruler
+                // about the fingers.
+                PinchHandler {
+                    target: null
+                    property real startPpf: 1
+                    onActiveChanged: if (active) startPpf = tl.ppf
+                    onActiveScaleChanged: if (active) tl.zoomBy(startPpf * activeScale / tl.ppf, Math.max(0, Math.min(lanes.width, centroid.position.x)))
+                }
                 MouseArea {
-                    anchors.fill: parent
+                    anchors.fill: lanes
                     acceptedButtons: Qt.NoButton
                     onWheel: (wheel) => {
+                        const pixel = wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0
                         if (wheel.modifiers & (Qt.AltModifier | Qt.ControlModifier)) {
-                            tl.zoomBy(wheel.angleDelta.y > 0 ? 1.25 : 0.8, wheel.x)
+                            // A trackpad zooms in proportion to the swipe; a wheel a step a notch.
+                            tl.zoomBy(pixel ? Math.exp(wheel.pixelDelta.y * 0.01) : wheel.angleDelta.y > 0 ? 1.25 : 0.8, wheel.x)
+                        } else if (pixel) {
+                            // A trackpad scrolls both ways at once, one to one, as native views do.
+                            lanes.contentX = Math.max(0, Math.min(lanes.contentWidth - lanes.width, lanes.contentX - wheel.pixelDelta.x))
+                            lanes.contentY = Math.max(0, Math.min(lanes.contentHeight - lanes.height, lanes.contentY - wheel.pixelDelta.y))
                         } else if (wheel.angleDelta.x === 0 && ((wheel.modifiers & Qt.ShiftModifier) !== 0) === (prefs.timelineMouseScroll !== "vertical")) {
                             // Timeline Mouse Scrolling: the plain wheel goes
                             // across (Shift: up and down), or the other way round.
@@ -863,6 +880,74 @@ Item {
                         } else {
                             const delta = wheel.angleDelta.x !== 0 ? wheel.angleDelta.x : wheel.angleDelta.y
                             lanes.contentX = Math.max(0, Math.min(lanes.contentWidth - lanes.width, lanes.contentX - delta))
+                        }
+                    }
+                }
+
+                // The vertical zoom scroll bar: drag the bar to scroll the
+                // tracks, its round ends to make every track taller or shorter.
+                Item {
+                    id: vZoomBar
+                    anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+                    width: 16
+                    readonly property real total: Math.max(1, lanes.contentHeight)
+                    readonly property real knob: 13
+                    readonly property real room: height - knob
+                    Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 6; height: parent.height; radius: 3; color: Style.gray(0.15) }
+                    Rectangle {
+                        id: vThumb
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: lanes.contentY / vZoomBar.total * vZoomBar.room
+                        height: Math.max(vZoomBar.knob * 2, Math.min(1, lanes.height / vZoomBar.total) * vZoomBar.room + vZoomBar.knob)
+                        width: 12
+                        radius: 6
+                        color: vThumbMouse.pressed || vThumbMouse.containsMouse ? Style.gray(0.50) : Style.gray(0.42)
+                        MouseArea {
+                            id: vThumbMouse
+                            anchors { fill: parent; topMargin: vZoomBar.knob; bottomMargin: vZoomBar.knob }
+                            hoverEnabled: true
+                            preventStealing: true
+                            property real pressY
+                            property real startContent
+                            onPressed: (event) => { pressY = mapToItem(vZoomBar, 0, event.y).y; startContent = lanes.contentY }
+                            onPositionChanged: (event) => {
+                                if (!pressed)
+                                    return
+                                const dy = mapToItem(vZoomBar, 0, event.y).y - pressY
+                                lanes.contentY = Math.max(0, Math.min(lanes.contentHeight - lanes.height, startContent + dy / vZoomBar.room * vZoomBar.total))
+                            }
+                        }
+                        Repeater {
+                            model: [0, 1]
+                            Rectangle {
+                                required property int modelData
+                                objectName: "trackZoomKnob" + modelData
+                                y: modelData === 0 ? 0 : vThumb.height - height
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: vZoomBar.knob; height: vZoomBar.knob; radius: width / 2
+                                color: Style.gray(0.13)
+                                border.width: 2
+                                border.color: vKnobMouse.pressed || vKnobMouse.containsMouse ? Style.strong : Style.text
+                                MouseArea {
+                                    id: vKnobMouse
+                                    anchors { fill: parent; margins: -3 }
+                                    hoverEnabled: true
+                                    preventStealing: true
+                                    cursorShape: Qt.SizeVerCursor
+                                    property real pressY
+                                    property real startHeight
+                                    onPressed: (event) => { pressY = mapToItem(vZoomBar, 0, event.y).y; startHeight = prefs.timelineTrackHeight }
+                                    onPositionChanged: (event) => {
+                                        if (!pressed)
+                                            return
+                                        const dy = mapToItem(vZoomBar, 0, event.y).y - pressY
+                                        // A shorter bar shows fewer, taller tracks.
+                                        const h = Math.round(startHeight * Math.pow(1.01, modelData === 1 ? -dy : dy))
+                                        prefs.set("timelineTrackHeight", Math.max(24, Math.min(160, h)))
+                                    }
+                                    onDoubleClicked: prefs.set("timelineTrackHeight", 44)
+                                }
+                            }
                         }
                     }
                 }
@@ -877,17 +962,18 @@ Item {
             Layout.preferredHeight: 16
             Layout.leftMargin: tl.headerWidth
             readonly property real total: Math.max(1, lanes.contentWidth)
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: "#2c2c2c" }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 6; radius: 3; color: Style.gray(0.15) }
             Rectangle {
                 id: thumb
                 x: lanes.contentX / zoomBar.total * zoomBar.width
                 width: Math.max(24, lanes.width / zoomBar.total * zoomBar.width)
                 anchors.verticalCenter: parent.verticalCenter
-                height: 8
-                radius: 4
-                color: thumbMouse.pressed ? "#7a7a7a" : "#5a5a5a"
+                height: 12
+                radius: 6
+                color: thumbMouse.pressed || thumbMouse.containsMouse ? Style.gray(0.50) : Style.gray(0.42)
                 MouseArea {
                     id: thumbMouse
+                    hoverEnabled: true
                     anchors.fill: parent
                     anchors.leftMargin: 8
                     anchors.rightMargin: 8
@@ -905,12 +991,13 @@ Item {
                         required property int modelData
                         x: modelData === 0 ? -5 : thumb.width - 9
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 14; height: 14; radius: 7
-                        color: Style.panel
-                        border.color: handleMouse.pressed ? "white" : "#9a9a9a"
+                        width: 13; height: 13; radius: 6.5
+                        color: Style.gray(0.13)
+                        border.color: handleMouse.pressed || handleMouse.containsMouse ? Style.strong : Style.text
                         border.width: 2
                         MouseArea {
                             id: handleMouse
+                            hoverEnabled: true
                             anchors.fill: parent
                             anchors.margins: -3
                             cursorShape: Qt.SizeHorCursor
@@ -940,18 +1027,18 @@ Item {
         visible: tl.hint !== ""
         x: tl.hintAt.x
         y: tl.hintAt.y
-        width: hintText.implicitWidth + 14
+        width: hintText.implicitWidth + 16
         height: hintText.implicitHeight + 8
-        radius: Math.min(4, theme.radius)
-        color: "#e6111111"
-        border.color: "#444"
+        radius: 2
+        color: Style.light ? "#f2f2f2" : "#4b4b4b"
+        border.color: Style.light ? "#a0a0a0" : "#5a5a5a"
         z: 100
         Text {
             id: hintText
             anchors.centerIn: parent
             text: tl.hint
-            color: "white"
-            font.pixelSize: Style.small
+            color: Style.light ? "#111111" : "#ececec"
+            font.pixelSize: Style.body
             font.features: { "tnum": 1 }
         }
     }

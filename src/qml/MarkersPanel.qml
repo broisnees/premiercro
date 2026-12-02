@@ -71,7 +71,7 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             model: panel.rows
             readonly property real nameWidth: Math.max(90, Math.min(220, width * 0.28))
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: PScrollBar {}
             Keys.onDeletePressed: if (panel.selectedFrame >= 0) timeline.removeMarker(panel.selectedFrame)
             Keys.onReturnPressed: if (panel.selectedFrame >= 0) Ui.editMarker(panel.selectedFrame)
 

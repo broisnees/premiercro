@@ -228,7 +228,7 @@ PDialog {
                     clip: true
                     model: dialog.rows
                     boundsBehavior: Flickable.StopAtBounds
-                    ScrollBar.vertical: ScrollBar {}
+                    ScrollBar.vertical: PScrollBar {}
                     section.property: "category"
                     section.delegate: Rectangle {
                         required property string section

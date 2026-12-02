@@ -53,7 +53,7 @@ PDialog {
                 anchors.margins: 4
                 clip: true
                 model: dialog.rows
-                ScrollBar.vertical: ScrollBar {}
+                ScrollBar.vertical: PScrollBar {}
                 delegate: PCheckBox {
                     required property var modelData
                     height: 24

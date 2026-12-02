@@ -51,7 +51,7 @@ PDialog {
                 anchors.margins: 1
                 clip: true
                 model: manager.catalog
-                ScrollBar.vertical: ScrollBar {}
+                ScrollBar.vertical: PScrollBar {}
                 delegate: Column {
                     required property var modelData
                     required property int index

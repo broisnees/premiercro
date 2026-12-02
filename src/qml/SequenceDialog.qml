@@ -174,7 +174,7 @@ PDialog {
                             anchors.margins: 1
                             clip: true
                             model: dialog.rows
-                            ScrollBar.vertical: ScrollBar {}
+                            ScrollBar.vertical: PScrollBar {}
                             delegate: Rectangle {
                                 required property var modelData
                                 readonly property bool isSelected: !modelData.header && dialog.selected && dialog.selected.name === modelData.preset.name

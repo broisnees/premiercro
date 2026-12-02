@@ -140,7 +140,7 @@ Item {
         clip: true
         contentHeight: column.implicitHeight + 20
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: PScrollBar {}
 
         Column {
             id: column

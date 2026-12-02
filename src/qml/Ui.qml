@@ -6,6 +6,8 @@ import QtQuick
 // dragged out of the bin.
 QtObject {
     property string tool: "select"
+    // Menus open now (PMenu counts itself): the app's shortcuts wait.
+    property int openMenus: 0
     property bool snapping: true
     // Sequence > Selection Follows Playhead: the clips under the playhead on
     // the targeted tracks are picked as it moves.

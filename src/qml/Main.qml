@@ -1202,8 +1202,9 @@ ApplicationWindow {
             required property var modelData
             sequence: modelData.sequence
             context: Qt.ApplicationShortcut
-            // Dialogs own the keyboard while they're open.
-            enabled: !win.modalOpen
+            // Dialogs own the keyboard while they're open, and an open menu
+            // takes its arrows, Enter and Escape, as a native one does.
+            enabled: !win.modalOpen && Ui.openMenus === 0
             onActivated: commands.runKey(modelData.id)
         }
     }

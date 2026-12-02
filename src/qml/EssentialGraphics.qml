@@ -161,7 +161,7 @@ Item {
             cellWidth: Math.max(150, width / Math.max(1, Math.floor(width / 170)))
             cellHeight: 118
             model: library.templates
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: PScrollBar {}
             delegate: Item {
                 required property var modelData
                 width: GridView.view.cellWidth

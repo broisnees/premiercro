@@ -81,7 +81,20 @@ Item {
     property point keyHintAt
     // Marquee over the lanes, in controls coordinates.
     property rect keyMarquee: Qt.rect(0, 0, 0, 0)
-    signal keyMarqueeCommitted(rect area, var picks)
+    signal keyMarqueeCommitted(rect area)
+    // The keyframes a marquee covers, gathered here: an array handed through
+    // a signal arrives as a copy, so the rows add to this one instead.
+    property var marqueePicks: []
+    // Every keyframe of a clip's effects, as selection entries (Select All).
+    function allKeyEntries(clipId) {
+        const list = []
+        const clip = timeline.clip(clipId)
+        for (const fx of clip.effects || [])
+            for (const p of fx.params || [])
+                for (const k of p.keys || [])
+                    list.push({ clipId: clipId, index: fx.index, type: fx.type, key: p.key, frame: k.frame, value: k.value, interpolation: k.interpolation })
+        return list
+    }
 
     // Lands on the playhead when within 5 px of it.
     function snapKeyFrame(frame) {
@@ -554,13 +567,22 @@ Item {
         }
 
         Flickable {
+            id: propertyFlick
             WheelScroller {}
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+            // Drags draw marquees; the wheel and trackpad scroll.
+            interactive: false
+            MarqueeArea {
+                x: controls.leftWidth
+                width: controls.laneWidth
+                height: Math.max(column.implicitHeight, propertyFlick.height)
+                z: -1
+            }
             contentHeight: column.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: PScrollBar {}
 
             Column {
                 id: column
@@ -676,6 +698,44 @@ Item {
             font.pixelSize: Style.small
             font.features: { "tnum": 1 }
         }
+    }
+
+    // The keyframe marquee: on an empty lane, a header row or the space
+    // below, a click drops the keyframe selection and a drag picks every
+    // keyframe it covers, across rows; Shift or Ctrl adds to the selection.
+    component MarqueeArea: MouseArea {
+        preventStealing: true
+        property point start
+        property bool additive
+        onPressed: (event) => {
+            Ui.activePanel = "effectControls"
+            additive = (event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
+            if (!additive)
+                Ui.selectedKeys = []
+            start = mapToItem(controls, event.x, event.y)
+            controls.keyMarquee = Qt.rect(start.x, start.y, 0, 0)
+        }
+        onPositionChanged: (event) => {
+            const p = mapToItem(controls, event.x, event.y)
+            controls.keyMarquee = Qt.rect(Math.min(start.x, p.x), Math.min(start.y, p.y), Math.abs(p.x - start.x), Math.abs(p.y - start.y))
+        }
+        onReleased: {
+            // A copy: a rect read from a property is a live reference in
+            // Qt 6, and would read back as the cleared marquee below.
+            const m = controls.keyMarquee
+            const area = Qt.rect(m.x, m.y, m.width, m.height)
+            controls.keyMarquee = Qt.rect(0, 0, 0, 0)
+            if (area.width < 3 && area.height < 3)
+                return
+            controls.marqueePicks = []
+            controls.keyMarqueeCommitted(area)
+            const picks = controls.marqueePicks
+            controls.marqueePicks = []
+            const seen = additive ? Ui.selectedKeys : []
+            Ui.selectedKeys = seen.concat(picks.filter(e => !seen.some(k => k.clipId === e.clipId && k.index === e.index
+                                                                       && k.key === e.key && Math.abs(k.frame - e.frame) < 0.5)))
+        }
+        onCanceled: controls.keyMarquee = Qt.rect(0, 0, 0, 0)
     }
 
     component SectionHeader: Rectangle {
@@ -1064,36 +1124,7 @@ Item {
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 1; color: Style.line; visible: propertyRow.animated }
             // Empty lane: click deselects keyframes, drag draws a marquee
             // that can span rows; Shift or Ctrl adds to the selection.
-            MouseArea {
-                anchors.fill: parent
-                preventStealing: true
-                property point start
-                property bool additive
-                onPressed: (event) => {
-                    Ui.activePanel = "effectControls"
-                    additive = (event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
-                    if (!additive)
-                        Ui.selectedKeys = []
-                    start = mapToItem(controls, event.x, event.y)
-                    controls.keyMarquee = Qt.rect(start.x, start.y, 0, 0)
-                }
-                onPositionChanged: (event) => {
-                    const p = mapToItem(controls, event.x, event.y)
-                    controls.keyMarquee = Qt.rect(Math.min(start.x, p.x), Math.min(start.y, p.y), Math.abs(p.x - start.x), Math.abs(p.y - start.y))
-                }
-                onReleased: {
-                    const area = controls.keyMarquee
-                    controls.keyMarquee = Qt.rect(0, 0, 0, 0)
-                    if (area.width < 3 && area.height < 3)
-                        return
-                    const picks = []
-                    controls.keyMarqueeCommitted(area, picks)
-                    const seen = additive ? Ui.selectedKeys : []
-                    Ui.selectedKeys = seen.concat(picks.filter(e => !seen.some(k => k.clipId === e.clipId && k.index === e.index
-                                                                               && k.key === e.key && Math.abs(k.frame - e.frame) < 0.5)))
-                }
-                onCanceled: controls.keyMarquee = Qt.rect(0, 0, 0, 0)
-            }
+            MarqueeArea { anchors.fill: parent }
             Rectangle {
                 visible: program.position >= controls.clipStart && program.position < controls.clipStart + controls.clipLength
                 x: controls.laneX(program.position)
@@ -1104,6 +1135,7 @@ Item {
                 model: propertyRow.keyFrames
                 Item {
                     id: keyItem
+                    objectName: "ecKey"
                     required property var modelData
                     readonly property bool current: Math.abs(modelData.frame - program.position) < 0.5
                     readonly property bool picked: { Ui.selectedKeys; return propertyRow.params.some(p => p && Ui.isKeySelected(propertyRow.clipId, propertyRow.effectIndex, p.key, modelData.frame)) }
@@ -1125,23 +1157,27 @@ Item {
                     z: picked ? 2 : 1
                     Connections {
                         target: controls
-                        function onKeyMarqueeCommitted(area, picks) {
+                        function onKeyMarqueeCommitted(area) {
                             const c = keyItem.mapToItem(controls, keyItem.width / 2, keyItem.height / 2)
                             if (c.x >= area.x && c.x <= area.x + area.width && c.y >= area.y && c.y <= area.y + area.height)
-                                for (const e of keyItem.entries())
-                                    picks.push(e)
+                                controls.marqueePicks = controls.marqueePicks.concat(keyItem.entries())
                         }
                     }
-                    Rectangle {
+                    // Premiere's shapes: a diamond for Linear, an hourglass for
+                    // Bezier, Continuous Bezier and the eases, a circle for Auto
+                    // Bezier, a half diamond and block for Hold. Blue when picked.
+                    readonly property string shape: ["kfLinear", "kfHold", "kfBezier", "kfBezier", "kfBezier", "kfAuto", "kfBezier"][keyItem.modelData.interpolation] || "kfLinear"
+                    Icon {
                         anchors.centerIn: parent
-                        width: keyMouse.containsMouse || keyMouse.pressed ? 11 : 10
-                        height: width
-                        rotation: keyItem.modelData.interpolation === 1 ? 0 : 45
-                        radius: keyItem.modelData.interpolation === 2 || keyItem.modelData.interpolation >= 5 ? width / 2 : 0
-                        antialiasing: true
-                        color: keyItem.picked ? Style.accent : keyMouse.containsMouse ? "white" : keyItem.current ? "#9cc8f5" : "#cfcfcf"
-                        border.color: keyItem.picked ? "white" : "#141414"
-                        border.width: 1
+                        name: keyItem.shape + "Edge"
+                        size: keyMouse.containsMouse || keyMouse.pressed ? 15 : 14
+                        color: Style.light ? "#5a5a5a" : "#111111"
+                    }
+                    Icon {
+                        anchors.centerIn: parent
+                        name: keyItem.shape
+                        size: keyMouse.containsMouse || keyMouse.pressed ? 15 : 14
+                        color: keyItem.picked ? Style.accent : keyMouse.containsMouse ? Style.strong : keyItem.current ? "#9cc8f5" : Style.gray(0.82)
                     }
                     MouseArea {
                         id: keyMouse
@@ -1200,9 +1236,13 @@ Item {
             PMenu {
                 id: keyMenu
                 property real frame
+                // Premiere's keyframe menu acts on every selected keyframe
+                // (the clicked one is always among them).
+                readonly property var targets: Ui.selectedKeys.length > 0 ? Ui.selectedKeys
+                    : propertyRow.params.map(p => ({ clipId: propertyRow.clipId, index: propertyRow.effectIndex, key: p.key, frame: keyMenu.frame }))
                 function set(kind) {
-                    for (const p of propertyRow.params)
-                        timeline.setKeyInterpolation(propertyRow.clipId, propertyRow.effectIndex, p.key, frame, kind)
+                    for (const k of targets)
+                        timeline.setKeyInterpolation(k.clipId, k.index, k.key, k.frame, kind)
                 }
                 readonly property var current: {
                     const p = propertyRow.params[0]
@@ -1210,17 +1250,30 @@ Item {
                     return k || ({ interpolation: -1, spatial: -1 })
                 }
                 function setSpatial(kind) {
-                    for (const p of propertyRow.params)
-                        timeline.setKeySpatial(propertyRow.clipId, propertyRow.effectIndex, p.key, frame, kind)
+                    for (const k of targets)
+                        timeline.setKeySpatial(k.clipId, k.index, k.key, k.frame, kind)
                 }
+                PMenuItem { command: "edit.undo" }
+                PMenuSeparator {}
+                PMenuItem { text: qsTr("Cut"); shortcut: keymap.shortcutText("edit.cut"); onTriggered: { Ui.activePanel = "effectControls"; Ui.run("edit.copy"); Ui.run("edit.clear") } }
+                PMenuItem { text: qsTr("Copy"); shortcut: keymap.shortcutText("edit.copy"); onTriggered: { Ui.activePanel = "effectControls"; Ui.run("edit.copy") } }
+                PMenuItem { text: qsTr("Paste"); shortcut: keymap.shortcutText("edit.paste"); enabled: Ui.keyClipboard.length > 0; onTriggered: { Ui.activePanel = "effectControls"; Ui.run("edit.paste") } }
+                PMenuItem { text: qsTr("Clear"); shortcut: keymap.shortcutText("edit.clear"); onTriggered: { Ui.activePanel = "effectControls"; Ui.run("edit.clear") } }
+                PMenuSeparator {}
+                PMenuItem { text: qsTr("Select All"); shortcut: keymap.shortcutText("edit.selectAll"); onTriggered: Ui.selectedKeys = controls.allKeyEntries(propertyRow.clipId) }
+                PMenuSeparator {}
                 // Temporal interpolation: how the value changes in time.
-                PMenuItem { text: qsTr("Linear"); checkable: true; checked: keyMenu.current.interpolation === 0; onTriggered: keyMenu.set(0) }
-                PMenuItem { text: qsTr("Bezier"); checkable: true; checked: keyMenu.current.interpolation === 2; onTriggered: keyMenu.set(2) }
-                PMenuItem { text: qsTr("Auto Bezier"); checkable: true; checked: keyMenu.current.interpolation === 5; onTriggered: keyMenu.set(5) }
-                PMenuItem { text: qsTr("Continuous Bezier"); checkable: true; checked: keyMenu.current.interpolation === 6; onTriggered: keyMenu.set(6) }
-                PMenuItem { text: qsTr("Hold"); checkable: true; checked: keyMenu.current.interpolation === 1; onTriggered: keyMenu.set(1) }
-                PMenuItem { text: qsTr("Ease In"); checkable: true; checked: keyMenu.current.interpolation === 3; onTriggered: keyMenu.set(3) }
-                PMenuItem { text: qsTr("Ease Out"); checkable: true; checked: keyMenu.current.interpolation === 4; onTriggered: keyMenu.set(4) }
+                PMenu {
+                    title: qsTr("Temporal Interpolation")
+                    PMenuItem { text: qsTr("Linear"); checkable: true; checked: keyMenu.current.interpolation === 0; onTriggered: keyMenu.set(0) }
+                    PMenuItem { text: qsTr("Bezier"); checkable: true; checked: keyMenu.current.interpolation === 2; onTriggered: keyMenu.set(2) }
+                    PMenuItem { text: qsTr("Auto Bezier"); checkable: true; checked: keyMenu.current.interpolation === 5; onTriggered: keyMenu.set(5) }
+                    PMenuItem { text: qsTr("Continuous Bezier"); checkable: true; checked: keyMenu.current.interpolation === 6; onTriggered: keyMenu.set(6) }
+                    PMenuItem { text: qsTr("Hold"); checkable: true; checked: keyMenu.current.interpolation === 1; onTriggered: keyMenu.set(1) }
+                    PMenuSeparator {}
+                    PMenuItem { text: qsTr("Ease In"); checkable: true; checked: keyMenu.current.interpolation === 3; onTriggered: keyMenu.set(3) }
+                    PMenuItem { text: qsTr("Ease Out"); checkable: true; checked: keyMenu.current.interpolation === 4; onTriggered: keyMenu.set(4) }
+                }
                 // Spatial interpolation: the shape of the motion path, for
                 // Position-like pairs.
                 PMenu {
@@ -1228,15 +1281,6 @@ Item {
                     enabled: propertyRow.row.kind === "pair"
                     PMenuItem { text: qsTr("Linear"); checkable: true; checked: keyMenu.current.spatial === 0; onTriggered: keyMenu.setSpatial(0) }
                     PMenuItem { text: qsTr("Auto Bezier"); checkable: true; checked: keyMenu.current.spatial === 1; onTriggered: keyMenu.setSpatial(1) }
-                }
-                PMenuSeparator {}
-                PMenuItem {
-                    text: qsTr("Clear")
-                    onTriggered: {
-                        for (const p of propertyRow.params)
-                            if (p.keys.some(k => Math.abs(k.frame - keyMenu.frame) < 0.5))
-                                timeline.toggleKey(propertyRow.clipId, propertyRow.effectIndex, p.key, Math.round(keyMenu.frame))
-                    }
                 }
             }
         }

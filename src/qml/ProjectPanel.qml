@@ -985,6 +985,7 @@ Item {
             }
 
             Flickable {
+                WheelScroller {}
                 id: list
                 visible: !bin.freeformMode
                 anchors.fill: parent
@@ -993,8 +994,8 @@ Item {
                 contentHeight: content.implicitHeight
                 contentWidth: bin.listMode ? Math.max(width, nameWidth + bin.columnsWidth + 6) : width
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar {}
-                ScrollBar.horizontal: ScrollBar { visible: bin.listMode && list.contentWidth > list.width }
+                ScrollBar.vertical: PScrollBar {}
+                ScrollBar.horizontal: PScrollBar { visible: bin.listMode && list.contentWidth > list.width }
                 readonly property real nameWidth: Math.max(160 * bin.fontScale, width - bin.columnsWidth - 6)
                 Flow {
                     id: content
@@ -1023,25 +1024,32 @@ Item {
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 32
+            Layout.preferredHeight: 38
             color: Style.header
+            // Premiere's bin bar: the write lock (a green pencil while the
+            // project can be edited), the three views as a set, the size
+            // slider, then sort, automate, new bin, new item and clear.
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 4
+                anchors.leftMargin: 6
                 anchors.rightMargin: 6
-                spacing: 2
+                spacing: 4
                 IconButton {
                     objectName: "projectLock"
-                    icon: bin.readOnly ? "lock" : "unlock"
+                    icon: bin.readOnly ? "lock" : "pencil"
+                    iconSize: 17
+                    tint: bin.readOnly ? Style.danger : "#5ec27a"
                     tip: bin.readOnly ? qsTr("The project is read-only; click to make it writable") : qsTr("The project is writable; click to make it read-only")
-                    checked: bin.readOnly
                     onClicked: bin.command("readOnly")
                 }
-                IconButton { icon: "list"; tip: qsTr("List View (Ctrl+Page Up)"); checked: bin.listMode; onClicked: bin.viewMode = "list" }
-                IconButton { icon: "grid"; tip: qsTr("Icon View (Ctrl+Page Down)"); checked: bin.viewMode === "icon"; onClicked: bin.viewMode = "icon" }
-                IconButton { objectName: "freeformButton"; icon: "freeform"; tip: qsTr("Freeform View"); checked: bin.freeformMode; onClicked: bin.viewMode = "freeform" }
+                Item { width: 4; height: 1 }
+                IconButton { segment: true; icon: "listView"; iconSize: 18; tip: qsTr("List View"); shortcut: "Ctrl+Page Up"; checked: bin.listMode; onClicked: bin.viewMode = "list" }
+                IconButton { segment: true; icon: "iconView"; iconSize: 18; tip: qsTr("Icon View"); shortcut: "Ctrl+Page Down"; checked: bin.viewMode === "icon"; onClicked: bin.viewMode = "icon" }
+                IconButton { segment: true; objectName: "freeformButton"; icon: "freeform"; iconSize: 18; tip: qsTr("Freeform View"); checked: bin.freeformMode; onClicked: bin.viewMode = "freeform" }
+                Item { width: 4; height: 1 }
                 PSlider {
-                    Layout.preferredWidth: 90
+                    filled: false
+                    Layout.preferredWidth: 110
                     visible: !bin.listMode
                     from: bin.freeformMode ? 60 : 100
                     to: bin.freeformMode ? 400 : 280
@@ -1057,16 +1065,17 @@ Item {
                 }
                 IconButton {
                     visible: bin.viewMode === "icon"
-                    icon: "chevronDown"
+                    icon: "sortIcon"
+                    iconSize: 17
                     tip: qsTr("Sort Icons")
                     onClicked: sortIconsMenu.popup(this, 0, -sortIconsMenu.implicitHeight)
                 }
                 Item { Layout.fillWidth: true }
-                IconButton { icon: "sequence"; tip: qsTr("Automate to Sequence"); enabled: Ui.commandEnabled("project.automate"); onClicked: Ui.run("project.automate") }
-                IconButton { icon: "folder"; tip: qsTr("New Bin (Ctrl+/)"); onClicked: bin.newBin() }
-                IconButton { icon: "import"; tip: qsTr("Import (Ctrl+I)"); onClicked: Ui.run("file.import") }
-                IconButton { icon: "plus"; tip: qsTr("New Item"); onClicked: newItemMenu.popup(this, 0, -newItemMenu.implicitHeight) }
-                IconButton { icon: "trash"; tip: qsTr("Clear (Delete)"); enabled: bin.selected.length > 0; onClicked: Ui.run("project.removeItem") }
+                IconButton { icon: "automate"; iconSize: 17; tip: qsTr("Automate to Sequence"); enabled: Ui.commandEnabled("project.automate"); onClicked: Ui.run("project.automate") }
+                IconButton { icon: "newBin"; iconSize: 17; tip: qsTr("New Bin"); shortcut: "Ctrl+/"; onClicked: bin.newBin() }
+                IconButton { icon: "import"; iconSize: 17; tip: qsTr("Import"); shortcut: "Ctrl+I"; onClicked: Ui.run("file.import") }
+                IconButton { icon: "newItem"; iconSize: 16; tip: qsTr("New Item"); onClicked: newItemMenu.popup(this, 0, -newItemMenu.implicitHeight) }
+                IconButton { icon: "trashOutline"; iconSize: 17; tip: qsTr("Clear"); shortcut: "Delete"; enabled: bin.selected.length > 0; onClicked: Ui.run("project.removeItem") }
             }
         }
     }
@@ -1678,11 +1687,12 @@ Item {
     }
 
     component FreeformCanvas: Flickable {
+        WheelScroller {}
         id: area
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar {}
-        ScrollBar.horizontal: ScrollBar {}
+        ScrollBar.vertical: PScrollBar {}
+        ScrollBar.horizontal: PScrollBar {}
         // Positions are kept in tile widths; a cell is one tile plus its gap.
         readonly property real tile: mediaPool.freeformTileSize
         readonly property real cellW: 1 + 12 / tile

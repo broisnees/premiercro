@@ -15,6 +15,9 @@ Item {
     property color tint: Style.text
     property bool flat: true
     property bool chip: false
+    // One of a set (list, icon, freeform view): flat while off, the light
+    // chip while on.
+    property bool segment: false
     property bool selected: false // filled blue, as the active tool
     property int clickModifiers: 0 // the keys held for the last click, for Shift-click
     readonly property bool hovered: mouse.containsMouse
@@ -28,14 +31,15 @@ Item {
     opacity: enabled ? 1 : 0.35
 
     readonly property color ink: selected ? Style.accentText
-                               : chip && checked ? (Style.light ? "white" : "#1e1e1e")
+                               : (chip || segment) && checked ? (Style.light ? "white" : "#1e1e1e")
                                : checked ? Style.accent
                                : mouse.containsMouse ? Style.strong : tint
 
     Rectangle {
         anchors.fill: parent
-        radius: button.chip || button.selected ? 6 : Math.max(3, Style.radius)
+        radius: button.chip || button.selected || button.segment ? 6 : Math.max(3, Style.radius)
         color: button.selected ? (mouse.pressed ? Qt.darker(Style.accent, 1.15) : mouse.containsMouse ? Qt.lighter(Style.accent, 1.12) : Style.accent)
+               : button.segment && button.checked ? (mouse.pressed ? Style.gray(0.70) : mouse.containsMouse ? Style.gray(0.90) : Style.gray(0.82))
                : button.chip
                ? (button.checked ? (mouse.pressed ? Style.gray(0.70) : mouse.containsMouse ? Style.gray(0.90) : Style.gray(0.82))
                                  : (mouse.pressed ? Style.pressed : mouse.containsMouse ? Style.gray(0.30) : Style.gray(0.235)))

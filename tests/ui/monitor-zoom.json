@@ -1,0 +1,17 @@
+[
+ {"wait": 1200},
+ {"eval": "Ui.dragMedia = (() => { const find = (item) => { if (item.objectName === 'programZoom') return item; for (const c of item.children) { const f = find(c); if (f) return f } return null }; return find(win.contentItem) })()"},
+ {"check": "programPanel.zoom === 0 && Ui.dragMedia.editText === 'Fit'", "note": "the Program Monitor starts at Fit"},
+ {"eval": "Ui.dragMedia.editText = '150%'; Ui.dragMedia.accepted()"},
+ {"check": "Math.abs(programPanel.zoom - 1.5) < 0.001 && Ui.dragMedia.editText === '150%'", "note": "typing a percentage zooms to it"},
+ {"eval": "Ui.dragMedia.editText = '37'; Ui.dragMedia.accepted()"},
+ {"check": "Math.abs(programPanel.zoom - 0.37) < 0.001 && Ui.dragMedia.currentIndex === -1", "note": "any value works, with no preset checked"},
+ {"eval": "Ui.dragMedia.activated(5)"},
+ {"check": "programPanel.zoom === 1 && Ui.dragMedia.editText === '100%'", "note": "picking a preset zooms to it"},
+ {"drag": [840, 435, 900, 435]},
+ {"check": "programPanel.zoom > 1.6 && programPanel.zoom < 2.5", "note": "dragging sideways on the zoom number zooms in smoothly"},
+ {"wheel": [1200, 250, -40, -30, "pixel"]},
+ {"check": "(() => { const find = (item) => { if (item.toString().indexOf('ProgramView') === 0 && item.zoom > 0) return item; for (const c of item.children) { const f = find(c); if (f) return f } return null }; const v = find(win.contentItem); return v && v.pan.x === -30 && v.pan.y === -40 })()", "note": "a trackpad swipe pans the zoomed picture"},
+ {"eval": "Ui.dragMedia.editText = 'fit'; Ui.dragMedia.accepted()"},
+ {"check": "programPanel.zoom === 0 && Ui.dragMedia.editText === 'Fit'", "note": "typing Fit fits the picture again"}
+]

@@ -7,7 +7,7 @@ ListView {
     clip: true
     model: timeline.history
     boundsBehavior: Flickable.StopAtBounds
-    ScrollBar.vertical: ScrollBar {}
+    ScrollBar.vertical: PScrollBar {}
     onCountChanged: positionViewAtEnd()
 
     // Left and Right step through the states, Backspace deletes the

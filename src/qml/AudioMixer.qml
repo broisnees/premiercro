@@ -802,7 +802,7 @@ Item {
                 contentWidth: strips.implicitWidth + 8
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.horizontal: ScrollBar {}
+                ScrollBar.horizontal: PScrollBar {}
                 Row {
                     id: strips
                     x: 4

@@ -216,6 +216,14 @@ QtObject {
         cornerTriangle: { f: "M23 9 V23 H9 Z" },
         cornerDown: { f: "M5 8 H19 L12 16 Z" },
         cornerUp: { f: "M5 16 H19 L12 8 Z" },
+        kfLinear: { f: "M12 4.5 L19.5 12 L12 19.5 L4.5 12 Z" },
+        kfLinearEdge: { f: "M12 2.6 L21.4 12 L12 21.4 L2.6 12 Z" },
+        kfBezier: { f: "M6.5 5 H17.5 L13 12 L17.5 19 H6.5 L11 12 Z" },
+        kfBezierEdge: { f: "M4.6 3.6 H19.4 L14.7 12 L19.4 20.4 H4.6 L9.3 12 Z" },
+        kfAuto: { f: "M12 5.5 A6.5 6.5 0 1 1 11.99 5.5 Z" },
+        kfAutoEdge: { f: "M12 3.6 A8.4 8.4 0 1 1 11.99 3.6 Z" },
+        kfHold: { f: "M12 4.5 L4.5 12 L12 19.5 Z M12 6 H18.5 V18 H12 Z" },
+        kfHoldEdge: { f: "M13 2.6 L2.6 12 L13 21.4 V19.8 H20.2 V4.2 H13 Z" },
         sends: { s: "M4 20 L13 11 M13 11 A4 4 0 1 1 18 6 M9 12 L12 15", f: "M15 4 A3 3 0 1 1 14.99 4 Z", w: 1.8 }
     })
 }
