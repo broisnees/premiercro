@@ -29,6 +29,12 @@ public:
     Q_INVOKABLE qint64 cacheSize() const;
     Q_INVOKABLE bool clearCache(bool includeProxies);
     Q_INVOKABLE QVariantList audioOutputs() const;
+    Q_INVOKABLE QVariantList audioInputs() const;
+    // An output's channel count and sample rate range, for Audio Hardware.
+    Q_INVOKABLE QVariantMap audioOutputInfo(const QString &id) const;
+    // The sound server Qt Multimedia talks to: "PulseAudio" or "PipeWire
+    // (PulseAudio)" on Linux, and the platform's own elsewhere.
+    Q_INVOKABLE static QString audioDeviceClass();
     Q_INVOKABLE static bool fileExists(const QString &path);
     // Size, dates and folder of a file, for the Metadata panel.
     Q_INVOKABLE static QVariantMap fileDetails(const QString &path);

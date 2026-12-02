@@ -200,6 +200,11 @@ public:
     Q_INVOKABLE bool setTrackAutomation(int track, const QString &mode);
     // Writes a volume ("volume", dB) or pan ("pan") automation point at `frame`.
     Q_INVOKABLE bool writeTrackAutomation(int track, const QString &key, double value, qint64 frame);
+    // Preferences > Audio > Automation Keyframe Optimization: drop points
+    // that sit on the line between their neighbors, and points closer than
+    // `minIntervalMs` to the one before (0 is off).
+    void setAutomationThinning(bool linear, int minIntervalMs) { m_thinLinear = linear; m_thinIntervalMs = minIntervalMs; }
+    static void writeThinned(Param &param, double frame, double value, bool linear, double tolerance, double minFrames);
     Q_INVOKABLE bool clearTrackAutomation(int track);
     Q_INVOKABLE QVariantList trackValues(qint64 frame) const; // [{index, volume, pan, automated}]
     Q_INVOKABLE QVariantList audioEffectCatalog() const;
@@ -406,4 +411,6 @@ private:
     int m_videoTarget = 0;
     int m_audioTarget = 0;
     bool m_linkedSelection = true;
+    bool m_thinLinear = true;
+    int m_thinIntervalMs = 0;
 };

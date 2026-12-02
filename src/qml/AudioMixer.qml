@@ -11,7 +11,14 @@ Item {
     id: mixer
     property bool clipMixer: false
     property bool showEffects: true
-    readonly property var audioTracks: timeline.tracks.filter(t => !t.video)
+    // Show/Hide Tracks hides strips (not sound) in the track mixer.
+    readonly property var hiddenKeys: clipMixer ? [] : Array.from(prefs.audioMixerHidden || [])
+    function shown(label) { return !hiddenKeys.includes(timeline.activeSequence + ":" + label) }
+    readonly property var audioTracks: timeline.tracks.filter(t => !t.video && shown(t.name))
+    readonly property var submixStrips: clipMixer ? [] : timeline.submixes.filter(s => shown(s.label))
+    // Meter Input(s) Only: the track meters show the recording input.
+    readonly property bool meterInputs: !clipMixer && prefs.audioMeterInputs === true
+    Binding { target: voiceOver; property: "metering"; value: mixer.meterInputs && mixer.visible; when: !mixer.clipMixer }
 
     // ---- Values that follow the playhead ------------------------------------------
     property var values: ({})     // track index -> {volume, pan, automated}
@@ -50,7 +57,8 @@ Item {
     Timer { id: refreshTimer; interval: program.playing ? 60 : 30; onTriggered: mixer.refresh() }
 
     // The audio effects, grouped by Premiere's categories, for the slot menus.
-    readonly property var catalog: timeline.audioEffectCatalog()
+    // Less the ones turned off in the Audio Plug-in Manager.
+    readonly property var catalog: { const off = Array.from(prefs.audioDisabledEffects || []); return timeline.audioEffectCatalog().filter(e => !off.includes(e.type)) }
     readonly property var categories: {
         const order = ["Amplitude and Compression", "Delay and Echo", "Filter and EQ", "Modulation",
                        "Noise Reduction/Restoration", "Reverb", "Special", "Stereo Imagery", "Time and Pitch"]
@@ -330,7 +338,8 @@ Item {
         readonly property real pan: mixer.clipMixer && !master ? mixer.paramOf(clip, "panner", "pan", 0) : v.pan
         readonly property string mode: trackInfo.automation || "read"
         readonly property bool submix: trackIndex >= 1000
-        readonly property real level: program.trackLevels[submix ? timeline.tracks.length + trackIndex - 1000 : trackIndex] || 0
+        readonly property real level: mixer.meterInputs && !submix && !master ? voiceOver.level
+                                    : program.trackLevels[submix ? timeline.tracks.length + trackIndex - 1000 : trackIndex] || 0
         property var sends: []
         function refreshSends() { if (!master && !submix && trackIndex >= 0) sends = timeline.trackSends(trackIndex) }
         Component.onCompleted: refreshSends()
@@ -380,6 +389,34 @@ Item {
             running: !strip.master && !mixer.clipMixer && program.playing && !strip.touching
                      && (strip.mode === "write" || (strip.mode === "latch" && strip.latched))
             onTriggered: timeline.writeTrackAutomation(strip.trackIndex, "volume", strip.heldValue, program.position)
+        }
+        // Touch: on letting go, the fader glides back to what was recorded
+        // over Preferences > Audio > Automatch Time, writing as it goes.
+        property real releasedAt: 0
+        property real releasedValue: 0
+        onTouchingChanged: {
+            if (!touching && mode === "touch" && program.playing && !master && !mixer.clipMixer && prefs.audioAutomatchSeconds > 0) {
+                releasedAt = Date.now()
+                releasedValue = heldValue
+                automatch.start()
+            } else if (touching) {
+                automatch.stop()
+            }
+        }
+        Timer {
+            id: automatch
+            interval: 66
+            repeat: true
+            onTriggered: {
+                const t = (Date.now() - strip.releasedAt) / (prefs.audioAutomatchSeconds * 1000)
+                if (t >= 1 || !program.playing) {
+                    stop()
+                    return
+                }
+                const recorded = timeline.trackValues(program.position + 1).find(v => v.index === strip.trackIndex)
+                const target = recorded ? recorded.volume : strip.releasedValue
+                timeline.writeTrackAutomation(strip.trackIndex, "volume", strip.releasedValue + (target - strip.releasedValue) * t, program.position)
+            }
         }
         Connections {
             target: program
@@ -725,6 +762,18 @@ Item {
                     id: mixerMenu
                     PMenuItem { command: "sequence.addSubmix" }
                     PMenuItem { text: mixer.showEffects ? qsTr("Hide Effects and Sends") : qsTr("Show Effects and Sends"); onTriggered: mixer.showEffects = !mixer.showEffects }
+                    PMenuSeparator { visible: !mixer.clipMixer }
+                    PMenuItem { visible: !mixer.clipMixer; command: "mixer.showHideTracks" }
+                    PMenuItem { visible: !mixer.clipMixer; text: qsTr("Loop"); shortcut: "Ctrl+L"; checkable: true; checked: program.loop
+                                 onTriggered: { Ui.run("mixer.loop"); checked = Qt.binding(() => program.loop) } }
+                    PMenuItem {
+                        visible: !mixer.clipMixer
+                        text: qsTr("Meter Input(s) Only")
+                        shortcut: "Ctrl+Shift+I"
+                        checkable: true
+                        checked: mixer.meterInputs
+                        onTriggered: { Ui.run("mixer.meterInputs"); checked = Qt.binding(() => mixer.meterInputs) }
+                    }
                 }
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -751,7 +800,7 @@ Item {
                         }
                     }
                     Repeater {
-                        model: mixer.clipMixer ? [] : timeline.submixes
+                        model: mixer.submixStrips
                         Strip {
                             required property var modelData
                             height: strips.height
@@ -789,6 +838,7 @@ Item {
                 anchors.leftMargin: 8
                 anchors.rightMargin: 8
                 Text { text: timeline.timecode(program.position); color: Style.accent; font.pixelSize: Style.body; font.features: { "tnum": 1 } }
+                Text { visible: mixer.meterInputs; text: qsTr("Metering inputs"); color: "#e8c341"; font.pixelSize: Style.small }
                 Item { Layout.fillWidth: true }
                 IconButton { icon: "goIn"; tip: qsTr("Go to In"); onClicked: Ui.run("markers.goIn") }
                 IconButton { icon: "goOut"; tip: qsTr("Go to Out"); onClicked: Ui.run("markers.goOut") }

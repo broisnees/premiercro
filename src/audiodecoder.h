@@ -24,6 +24,15 @@ public:
     // counted from the start of the media at sampleRate().
     void read(qint64 sample, int frames, float *out);
 
+    // Preferences > Audio > 5.1 Mixdown Type: "front", "frontRear",
+    // "frontLfe" or "all". Media with more than two channels folds to stereo
+    // with it; decoders already open pick it up on their next frame.
+    static void setMixdown(const QString &type);
+    static QString mixdown();
+    // The stereo fold for `layout` under a mixdown type: 2 rows (left, right)
+    // of layout.nb_channels gains each. Mono and stereo get none (empty).
+    static std::vector<double> mixdownMatrix(const AVChannelLayout &layout, const QString &type);
+
 private:
     void seek(qint64 sample);
     bool decodeMore();
@@ -40,6 +49,7 @@ private:
     SwrContext *m_swr = nullptr;
     int m_swrFormat = -1;
     int m_swrRate = 0;
+    int m_swrMixdown = -1; // the mixdown generation m_swr was built with
     AVChannelLayout m_swrLayout{};
 
     int m_stream = -1;

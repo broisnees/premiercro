@@ -53,6 +53,30 @@ QVariantMap Settings::defaults()
         // Audio hardware
         {"audioDevice", ""},
         {"audioBufferMs", 80},
+        // The rest of Premiere's Audio and Audio Hardware pages. Mixdown is
+        // how 5.1 folds to stereo: front, front + rear, front + LFE, or all.
+        {"audioAutomatchSeconds", 1.0},
+        {"audioMixdown", "all"},
+        {"audioSourceMono", false},
+        {"audioShuttlePitch", true},
+        {"audioMuteInputRecording", true},
+        {"audioRenderWithVideo", false},
+        {"audioExtendBuffer", false},
+        {"audioAutoTag", false},
+        {"audioOverrideTags", false},
+        {"audioThinLinear", true},
+        {"audioThinInterval", false},
+        {"audioThinIntervalMs", 20},
+        {"audioWaveformsOnImport", true},
+        {"audioDisabledEffects", QStringList()},
+        {"audioInputDevice", ""},
+        {"audioSampleRate", 48000},
+        {"audioClock", "system"},
+        {"audioOutputChannels", 2},
+        {"audioMapLeft", 0},
+        {"audioMapRight", 1},
+        {"audioMixerHidden", QStringList()}, // Show/Hide Tracks: hidden track names
+        {"audioMeterInputs", false},
         // Auto save
         {"autosaveEnabled", true},
         {"autosaveMinutes", 5},
@@ -238,6 +262,44 @@ QVariantList Settings::audioOutputs() const
     for (const QAudioDevice &device : QMediaDevices::audioOutputs())
         list.append(QVariantMap{{"id", QString::fromUtf8(device.id())}, {"name", device.description()}});
     return list;
+}
+
+QVariantList Settings::audioInputs() const
+{
+    QVariantList list{QVariantMap{{"id", ""}, {"name", tr("System Default")}}};
+    for (const QAudioDevice &device : QMediaDevices::audioInputs())
+        list.append(QVariantMap{{"id", QString::fromUtf8(device.id())}, {"name", device.description()}});
+    return list;
+}
+
+QVariantMap Settings::audioOutputInfo(const QString &id) const
+{
+    QAudioDevice device = QMediaDevices::defaultAudioOutput();
+    for (const QAudioDevice &candidate : QMediaDevices::audioOutputs())
+        if (!id.isEmpty() && candidate.id() == id.toUtf8())
+            device = candidate;
+    if (device.isNull())
+        return {{"channels", 2}, {"minRate", 48000}, {"maxRate", 48000}, {"name", tr("No output")}};
+    return {{"channels", qMax(2, device.maximumChannelCount())}, {"minRate", device.minimumSampleRate()},
+            {"maxRate", device.maximumSampleRate()}, {"name", device.description()}};
+}
+
+QString Settings::audioDeviceClass()
+{
+#if defined(Q_OS_LINUX)
+    // Qt 6.9 reaches the sound server through PulseAudio's API; on most
+    // current desktops that is PipeWire's pulse server underneath.
+    const QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (!runtime.isEmpty() && QFileInfo::exists(runtime + "/pipewire-0"))
+        return tr("PipeWire (through PulseAudio)");
+    return tr("PulseAudio");
+#elif defined(Q_OS_MACOS)
+    return tr("CoreAudio");
+#elif defined(Q_OS_WIN)
+    return tr("Windows Audio (WASAPI)");
+#else
+    return tr("System Audio");
+#endif
 }
 
 QVariantMap Settings::fileDetails(const QString &path)

@@ -648,9 +648,9 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 2.8 Audio Track Mixer panel
 
-- [ ] Show/Hide Tracks (Ctrl+Alt+T)
-- [ ] Loop (Ctrl+L)
-- [ ] Meter Input(s) Only (Ctrl+Shift+I)
+- [x] Show/Hide Tracks (Ctrl+Alt+T)
+- [x] Loop (Ctrl+L)
+- [x] Meter Input(s) Only (Ctrl+Shift+I)
 
 #### 2.9 History panel
 
@@ -1059,33 +1059,33 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 5.3 Audio
 
-- [ ] Automatch Time
-- [ ] 5.1 Mixdown Type
-- [ ] Sum multichannel outputs to mono in Source Monitor
+- [x] Automatch Time
+- [x] 5.1 Mixdown Type
+- [x] Sum multichannel outputs to mono in Source Monitor
 - [x] Play audio while scrubbing in Source and Program Monitors
-- [ ] Maintain pitch while shuttling
-- [ ] Mute input during timeline recording
-- [~] Generate waveforms automatically during import
-- [ ] Render audio when rendering video
-- [ ] Extend buffer for audio playback (fixes dropouts)
-- [ ] Auto-tag audio types in the timeline
-- [ ] Always override audio tags
-- [ ] Automation Keyframe Optimization: Linear keyframe thinning
-- [ ] Automation Keyframe Optimization: Minimum time interval thinning
-- [ ] Large Volume Adjustment
+- [x] Maintain pitch while shuttling
+- [~] Mute input during timeline recording
+- [x] Generate waveforms automatically during import
+- [x] Render audio when rendering video
+- [x] Extend buffer for audio playback (fixes dropouts)
+- [x] Auto-tag audio types in the timeline
+- [x] Always override audio tags
+- [x] Automation Keyframe Optimization: Linear keyframe thinning
+- [x] Automation Keyframe Optimization: Minimum time interval thinning
+- [x] Large Volume Adjustment
 - [-] Render Edit in Audition files to
-- [ ] Manage Audio Plug-ins
+- [~] Manage Audio Plug-ins
 
 #### 5.4 Audio Hardware
 
 - [~] Device Class (Windows: MME, ASIO; macOS: CoreAudio)
-- [ ] Default Input
+- [x] Default Input
 - [x] Default Output
-- [ ] Clock
+- [x] Clock
 - [x] Latency (Windows)
-- [ ] Sample Rate
+- [x] Sample Rate
 - [x] Settings
-- [ ] Output Mapping: Map Output for (Adobe Desktop Audio / DV / devices), channel to speaker mapping
+- [x] Output Mapping: Map Output for (Adobe Desktop Audio / DV / devices), channel to speaker mapping
 - [-] I/O Buffer Size (macOS)
 - [-] Clock Source (macOS)
 - [-] Attempt to force hardware to document sample rate (macOS)
