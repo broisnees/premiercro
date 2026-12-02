@@ -178,7 +178,7 @@ PDialog {
         function onImportRequested(path) { mediaPool.importFiles([path], Ui.projectBin) }
     }
 
-    onOpened: {
+    onAboutToShow: {
         rangeMode = timeline.inPoint >= 0 || timeline.outPoint >= 0 ? "inout" : "entire"
         customIn = Math.max(0, timeline.inPoint)
         customOut = timeline.outPoint >= 0 ? timeline.outPoint : timeline.duration

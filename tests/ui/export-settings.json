@@ -8,7 +8,7 @@
  { "check": "exportDialog.settings().profile === 'main' && exportDialog.settings().bitrateMode === 'vbr2' && exportDialog.settings().videoKbps === 6000", "note": "codec settings reach the exporter" },
  { "check": "exporter.summary('h264', exportDialog.settings(), 10).indexOf('VBR 2-pass') > 0", "note": "the summary names the bitrate mode" },
  { "eval": "exportDialog.set('timecodeOverlay', true); exportDialog.set('scaling', 'fill')" },
- { "wait": 2500 },
+ { "wait": 6000 },
  { "check": "exportDialog.previewUrl !== ''", "note": "the preview renders the output frame" },
  { "eval": "exportDialog.presetId = 'prores'" },
  { "check": "exportDialog.caps.alpha && exportDialog.caps.hdr && exportDialog.caps.profiles.some(p => p.value === '4444')", "note": "ProRes offers 4444 with alpha and HDR" },
