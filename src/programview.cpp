@@ -22,11 +22,12 @@ public:
     void synchronize(QQuickRhiItem *item) override
     {
         auto *view = static_cast<ProgramView *>(item);
-        m_frame = view->m_frame;
         m_feedScopes = view->m_feedsScopes && ScopeSource::instance()->wanted();
         const qreal dpr = view->window() ? view->window()->effectiveDevicePixelRatio() : 1.0;
         const QRectF rect = view->frameRect();
         m_viewport = QRectF(rect.x() * dpr, rect.y() * dpr, rect.width() * dpr, rect.height() * dpr);
+        m_frame = ProgramView::forDisplay(view->m_frame, view->m_displayMode, view->m_transparencyGrid,
+                                          m_viewport.size().toSize().boundedTo(QSize(2048, 2048)));
         m_overlays.clear();
         if (view->showSafeMargins()) {
             for (const double inset : {0.05, 0.1}) {
@@ -79,10 +80,57 @@ private:
 
 }
 
+FrameLayers ProgramView::forDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize)
+{
+    const bool alpha = mode == "alpha";
+    if (!alpha && !grid)
+        return frame;
+    FrameLayers out = frame;
+    if (alpha) {
+        // Each layer's coverage in white; opacity and masks still count,
+        // blend modes don't, so what shows is the frame's alpha.
+        for (Layer &layer : out.layers) {
+            layer.blend = 0;
+            if (layer.kind == Layer::Solid)
+                layer.solid = QColor(255, 255, 255, layer.solid.alpha());
+            else {
+                layer.silhouette = true;
+                layer.silhouetteColor = Qt::white;
+            }
+        }
+        out.transparent = false;
+        return out;
+    }
+    // The grid is drawn once per size, 8 px squares as in Premiere, and
+    // sits under the layers in place of the black.
+    thread_local QImage checker;
+    const QSize size = gridSize.expandedTo(QSize(16, 16));
+    if (checker.size() != size) {
+        checker = QImage(size, QImage::Format_RGBA8888_Premultiplied);
+        for (int y = 0; y < size.height(); ++y) {
+            uchar *line = checker.scanLine(y);
+            for (int x = 0; x < size.width(); ++x) {
+                const uchar v = ((x / 8) + (y / 8)) % 2 == 0 ? 0xcc : 0x99;
+                line[4 * x] = line[4 * x + 1] = line[4 * x + 2] = v;
+                line[4 * x + 3] = 0xff;
+            }
+        }
+    }
+    Layer board;
+    board.kind = Layer::Image;
+    board.image = checker;
+    board.size = QSizeF(frame.width, frame.height);
+    board.center = QPointF(frame.width / 2.0, frame.height / 2.0);
+    out.layers.prepend(board);
+    out.transparent = true;
+    return out;
+}
+
 ProgramView::ProgramView(QQuickItem *parent)
     : QQuickRhiItem(parent)
 {
     setAlphaBlending(false);
+    connect(this, &ProgramView::displayChanged, this, [this] { update(); });
     // While a panel is being resized, the GPU scales the frame it has; the
     // player decodes at the new size once the drag settles.
     m_resize.setSingleShot(true);

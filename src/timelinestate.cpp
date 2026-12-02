@@ -301,6 +301,73 @@ QString TimelineState::timecode(qint64 frame) const
         .arg(frame % nominal, 2, 10, QChar('0'));
 }
 
+TimelineState::DisplayOptions &TimelineState::displayOptions()
+{
+    static DisplayOptions options;
+    return options;
+}
+
+qint64 TimelineState::timecodeNumber(qint64 frame) const
+{
+    if (!usesDropFrame() || frame < 0)
+        return frame;
+    const qint64 nominal = qMax<qint64>(1, std::llround(fps()));
+    const qint64 drop = nominal / 15;
+    const qint64 perMinute = nominal * 60 - drop;
+    const qint64 perTenMinutes = perMinute * 10 + drop;
+    const qint64 tens = frame / perTenMinutes, rest = frame % perTenMinutes;
+    return frame + 9 * drop * tens + (rest < drop ? 0 : drop * ((rest - drop) / perMinute));
+}
+
+namespace {
+// Film counts 16 frames to the foot in 35 mm and 40 in 16 mm.
+int framesPerFoot(const QString &format) { return format == "feet16" ? 40 : 16; }
+}
+
+QString TimelineState::displayTime(qint64 frame, qint64 timecodeStart) const
+{
+    const DisplayOptions &options = displayOptions();
+    if (options.video == "frames") {
+        // Start at 0, Start at 1, or Timecode Conversion: the number the
+        // timecode label carries, from the media's own start.
+        const qint64 number = options.frameStart < 0 ? timecodeNumber(frame + timecodeStart) : frame + options.frameStart;
+        return QString::number(number);
+    }
+    if (options.video == "feet16" || options.video == "feet35") {
+        const int perFoot = framesPerFoot(options.video);
+        const bool negative = frame < 0;
+        const qint64 count = std::abs(frame);
+        return QString("%1%2+%3").arg(negative ? "-" : "").arg(count / perFoot, 4, 10, QChar('0')).arg(count % perFoot, 2, 10, QChar('0'));
+    }
+    return timecode(frame + timecodeStart);
+}
+
+qint64 TimelineState::parseDisplay(const QString &input, qint64 timecodeStart) const
+{
+    const DisplayOptions &options = displayOptions();
+    const QString text = input.trimmed();
+    if (options.video == "frames") {
+        bool ok = false;
+        const qint64 number = text.toLongLong(&ok);
+        if (!ok)
+            return -1;
+        if (options.frameStart >= 0)
+            return number - options.frameStart;
+        // Back from a timecode-numbered frame: the frame whose label it is.
+        const qint64 nominal = qMax<qint64>(1, std::llround(fps()));
+        const qint64 seconds = number / nominal;
+        return framesFromTimecode(seconds / 3600, seconds / 60 % 60, seconds % 60, number % nominal) - timecodeStart;
+    }
+    if (options.video == "feet16" || options.video == "feet35") {
+        static const QRegularExpression feet("^(\\d{1,7})\\+(\\d{1,2})$");
+        const QRegularExpressionMatch match = feet.match(text);
+        if (!match.hasMatch())
+            return -1;
+        return match.captured(1).toLongLong() * framesPerFoot(options.video) + match.captured(2).toLongLong();
+    }
+    return -2; // timecode: the caller reads it
+}
+
 // ---- Lookup ---------------------------------------------------------------------
 
 int TimelineState::indexOf(int id) const
@@ -763,12 +830,12 @@ int TimelineState::placeTitle(qint64 at, int track, qint64 length, const QString
 QList<int> TimelineState::placeSynthetic(const QString &kind, qint64 at, int videoTrack, int audioTrack, qint64 length)
 {
     QList<int> ids;
-    static const QStringList kinds{"matte", "black", "transparent", "bars", "adjustment", "leader"};
+    static const QStringList kinds{"matte", "black", "transparent", "bars", "hdBars", "adjustment", "leader"};
     if (!kinds.contains(kind) || !editable(videoTrack) || !tracks[videoTrack].video)
         return ids;
     at = qMax<qint64>(0, at);
     length = qMax<qint64>(1, length);
-    const bool tone = (kind == "bars" || kind == "leader") && editable(audioTrack) && !tracks[audioTrack].video;
+    const bool tone = (kind == "bars" || kind == "hdBars" || kind == "leader") && editable(audioTrack) && !tracks[audioTrack].video;
     const int link = tone ? nextLink++ : 0;
     auto add = [&](bool video, int track) {
         clearRange(track, at, at + length);
@@ -776,7 +843,7 @@ QList<int> TimelineState::placeSynthetic(const QString &kind, qint64 at, int vid
         clip.id = nextId++;
         clip.kind = kind;
         clip.name = kind == "matte" ? QStringLiteral("Color Matte") : kind == "black" ? QStringLiteral("Black Video")
-                  : kind == "transparent" ? QStringLiteral("Transparent Video") : kind == "bars" ? QStringLiteral("Bars and Tone")
+                  : kind == "transparent" ? QStringLiteral("Transparent Video") : kind == "bars" ? QStringLiteral("Bars and Tone") : kind == "hdBars" ? QStringLiteral("HD Bars and Tone")
                   : kind == "leader" ? QStringLiteral("Universal Counting Leader") : QStringLiteral("Adjustment Layer");
         clip.track = track;
         clip.start = at;
@@ -786,7 +853,7 @@ QList<int> TimelineState::placeSynthetic(const QString &kind, qint64 at, int vid
         addDefaultEffects(clip);
         if (kind == "matte")
             clip.effects.prepend(effects::make("matte"));
-        if (!video && kind == "bars")
+        if (!video && (kind == "bars" || kind == "hdBars"))
             clip.effect("volume")->params["level"].value = -20; // tone at -20 dB, as Premiere's
         clips.append(clip);
         ids.append(clip.id);
@@ -2129,7 +2196,7 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         clip.soundType = object.value("soundType").toString();
         clip.channels = std::clamp(object.value("channels").toInt(), 0, 4);
         clip.interpolation = std::clamp(object.value("interpolation").toInt(), 0, 2);
-        clip.angle = std::max(-64, object.value("angle").toInt());
+        clip.angle = std::max(-64, object.value("angle").toInt()); // below 0: Multi-Camera off, -(angle + 1)
         clip.holdAt = object.value("holdAt").toDouble(-1);
         clip.holdFilters = object.value("holdFilters").toBool();
         clip.fit = std::clamp(object.value("fit").toInt(-1), -1, 1);
@@ -2205,7 +2272,7 @@ void TimelineState::sanitize()
     int maxId = 0, maxLink = 0;
     for (int i = clips.size() - 1; i >= 0; --i) {
         Clip &clip = clips[i];
-        static const QStringList synthetic{"title", "matte", "black", "transparent", "bars", "adjustment", "leader"};
+        static const QStringList synthetic{"title", "matte", "black", "transparent", "bars", "hdBars", "adjustment", "leader"};
         const bool hasSource = synthetic.contains(clip.kind) || (clip.kind == "sequence" && clip.sequenceId > 0)
                                || (clip.kind == "media" && !clip.path.isEmpty());
         if (!validTrack(clip.track) || tracks[clip.track].video != clip.video || clip.duration <= 0 || clip.start < 0

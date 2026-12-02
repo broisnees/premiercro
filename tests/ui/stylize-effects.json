@@ -12,7 +12,7 @@
  {"wait": 700},
  {"click": [375, 396]},
  {"wait": 300},
- {"eval": "win.picked('effectFile', ['/somewhere/matte.png'])"},
+ {"eval": "const id = timeline.clipAt(0, 60); win.picked('effectFile:' + id + ':' + timeline.clip(id).effects.findIndex(e => e.type === 'imageMatteKey') + ':image', ['/somewhere/matte.png'])"},
  {"wait": 300},
  {"check": "timeline.clip(timeline.clipAt(0, 60)).effects.find(e => e.type === 'imageMatteKey').strings.find(s => s.key === 'image').value === '/somewhere/matte.png'", "note": "Image Matte Key's Browse sets its matte"},
  {"eval": "timeline.addEffect([timeline.clipAt(0, 60)], 'findEdges')"},

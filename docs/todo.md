@@ -142,7 +142,7 @@ section is roughly the order I'm building it in.
 - [x] Maximize frame under cursor (`), status bar tool hints
 - [x] Rearrangeable panels: drag a tab to another frame, Move Panel To, Close Panel, reopen from Window; each panel exists once and moves (monitors keep their GPU view)
 - [x] Workspaces: Editing, Assembly, Color, Effects, Audio, Graphics (Alt+Shift+1-6), changes kept per workspace, Reset to Saved Layout, Save as New Workspace, Delete Workspace
-- [ ] Free docking: split a frame by dropping on its edge, floating panels
+- [~] Free docking: split a frame by dropping on its edge, floating panels
 - [x] Panel menus (≡): close, maximize, move, plus each panel's own commands
 - [x] Markers panel
 - [x] Info, Metadata, Events and Progress panels
@@ -174,13 +174,13 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] New > Sequence From Clip
 - [x] New > Bin (Ctrl+/)
 - [x] New > Bin From Selection
-- [ ] New > Search Bin
+- [x] New > Search Bin
 - [ ] New > Project Shortcut
 - [-] New > Linked Team Project / Team Project
-- [ ] New > Offline File
+- [x] New > Offline File
 - [x] New > Adjustment Layer
 - [x] New > Bars and Tone
-- [ ] New > HD Bars and Tone
+- [x] New > HD Bars and Tone
 - [x] New > Black Video
 - [~] New > Captions
 - [x] New > Color Matte
@@ -205,11 +205,11 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [-] Batch Capture (F6)
 - [x] Link Media
 - [x] Make Offline
-- [ ] Edit Offline
+- [x] Edit Offline
 - [ ] Project Settings > General / Scratch Disks / Ingest Settings
 - [-] Production Settings >
 - [x] Project Manager
-- [ ] Import from Media Browser (Ctrl+Alt+I)
+- [x] Import from Media Browser (Ctrl+Alt+I)
 - [x] Import (Ctrl+I)
 - [x] Import Recent File
 - [x] Export > Media (Ctrl+M)
@@ -259,12 +259,12 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [x] Rename
 - [x] Make Subclip (Ctrl+U)
-- [ ] Edit Subclip
-- [ ] Edit Offline
+- [x] Edit Subclip
+- [x] Edit Offline
 - [ ] Source Settings
 - [x] Modify > Audio Channels (Shift+G)
 - [x] Modify > Interpret Footage
-- [ ] Modify > Timecode
+- [x] Modify > Timecode
 - [x] Video Options > Frame Hold Options
 - [x] Video Options > Add Frame Hold
 - [x] Video Options > Insert Frame Hold Segment
@@ -274,26 +274,26 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Video Options > Set to Frame Size
 - [x] Audio Options > Audio Gain (G)
 - [x] Audio Options > Breakout to Mono
-- [ ] Audio Options > Render and Replace
-- [ ] Audio Options > Extract Audio
+- [x] Audio Options > Render and Replace
+- [x] Audio Options > Extract Audio
 - [x] Speed/Duration (Ctrl+R)
-- [ ] Scene Edit Detection
+- [x] Scene Edit Detection
 - [-] Capture Settings > Set / Clear Capture Settings
 - [x] Insert (,)
 - [x] Overwrite
-- [ ] Replace Footage
-- [ ] Replace With Clip > From Source Monitor / From Source Monitor, Match Frame / From Bin
-- [ ] Render and Replace
-- [ ] Restore Unrendered
+- [x] Replace Footage
+- [x] Replace With Clip > From Source Monitor / From Source Monitor, Match Frame / From Bin
+- [~] Render and Replace (transcodes the media the clip uses, with handles, to ProRes; its effects stay live rather than baked in)
+- [x] Restore Unrendered
 - [x] Enable (Shift+E)
 - [x] Link / Unlink (Ctrl+L)
 - [x] Group (Ctrl+G)
 - [x] Ungroup (Ctrl+Shift+G)
-- [ ] Synchronize
-- [ ] Merge Clips
+- [~] Synchronize (Clip Start, Clip End, Timecode and Audio; Clip Marker waits for clip markers)
+- [x] Merge Clips
 - [x] Nest
 - [x] Create Multi-Camera Source Sequence
-- [ ] Multi-Camera > Enable / Flatten / Camera 1..n
+- [x] Multi-Camera > Enable / Flatten / Camera 1..n
 - [x] Label > (colors)
 
 #### 1.4 Sequence
@@ -326,11 +326,11 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Linked Selection
 - [x] Selection Follows Playhead
 - [ ] Show Through Edits
-- [ ] Normalize Master Track
+- [x] Normalize Master Track
 - [x] Make Subsequence (Shift+U)
-- [ ] Auto Reframe Sequence
-- [ ] Simplify Sequence
-- [ ] Scene Edit Detection
+- [~] Auto Reframe Sequence (a copy at the new aspect with every clip scaled to fill, centered; no subject tracking)
+- [x] Simplify Sequence
+- [x] Scene Edit Detection
 - [ ] Add Tracks
 - [ ] Delete Tracks
 - [~] Captions > Add New Caption Track (Ctrl+Alt+A)
@@ -344,10 +344,10 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Mark Out (O)
 - [x] Mark Clip (X)
 - [x] Mark Selection (/)
-- [ ] Mark Split > Video In / Video Out / Audio In / Audio Out
+- [x] Mark Split > Video In / Video Out / Audio In / Audio Out
 - [x] Go to In (Shift+I)
 - [x] Go to Out (Shift+O)
-- [ ] Go to Split > (same four)
+- [x] Go to Split > (same four)
 - [x] Clear In (Ctrl+Shift+I)
 - [x] Clear Out (Ctrl+Shift+O)
 - [x] Clear In and Out (Ctrl+Shift+X)
@@ -360,7 +360,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Add Chapter Marker
 - [x] Add Flash Cue Marker
 - [ ] Ripple Sequence Markers
-- [ ] Copy Paste including Sequence Markers
+- [x] Copy Paste including Sequence Markers
 
 #### 1.6 Graphics and Titles (24.x/25.x)
 
@@ -384,12 +384,12 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 1.7 View
 
-- [ ] Playback Resolution > Full / 1/2 / 1/4 / 1/8 / 1/16
-- [ ] Paused Resolution > Full / 1/2 / 1/4 / 1/8 / 1/16
-- [ ] High Quality Playback
-- [ ] Display Mode > Composite Video / Alpha / All Scopes / Vectorscope / YC Waveform / YCbCr Parade / RGB Parade / Vect/YC Wave/YCbCr Parade / Vect/YC Wave/RGB Parade
-- [ ] Magnification > Fit / 10% / 25% / 50% / 75% / 100% / 150% / 200% / 400%
-- [ ] Show Transparency Grid
+- [x] Playback Resolution > Full / 1/2 / 1/4 / 1/8 / 1/16
+- [x] Paused Resolution > Full / 1/2 / 1/4 / 1/8 / 1/16
+- [x] High Quality Playback
+- [x] Display Mode > Composite Video / Alpha / All Scopes / Vectorscope / YC Waveform / YCbCr Parade / RGB Parade / Vect/YC Wave/YCbCr Parade / Vect/YC Wave/RGB Parade
+- [x] Magnification > Fit / 10% / 25% / 50% / 75% / 100% / 150% / 200% / 400%
+- [x] Show Transparency Grid
 - [x] Safe Margins
 - [x] Show Rulers
 - [x] Show Guides
@@ -403,8 +403,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Workspaces > (built-in list, see 3.0) (Alt+Shift+1..9 select the first nine in menu order)
 - [x] Workspaces > Reset to Saved Layout (Alt+Shift+0)
 - [x] Workspaces > Save as New Workspace
-- [ ] Workspaces > Edit Workspaces
-- [ ] Workspaces > Import Workspace from Projects
+- [x] Workspaces > Edit Workspaces
+- [x] Workspaces > Import Workspace from Projects
 - [-] Find Extensions on Exchange
 - [-] Extensions >
 - [x] Maximize Frame (` (backtick); Shift+` for active frame)
@@ -439,7 +439,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Reference Monitor
 - [x] Source Monitor > (clip list) (Shift+2)
 - [x] Text
-- [ ] Timecode
+- [x] Timecode
 - [x] Timelines > (one per open sequence) (Shift+3)
 - [x] Tools
 - [x] Workspaces (panel)
@@ -539,8 +539,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Select Previous Clip (Ctrl+Up)
 - [x] Select Next Panel (Ctrl+Shift+)
 - [x] Select Previous Panel (Ctrl+Shift+,)
-- [ ] Set Poster Frame (Shift+P)
-- [ ] Clear Poster Frame (Ctrl+Shift+P (proj-icon doc))
+- [x] Set Poster Frame (Shift+P)
+- [x] Clear Poster Frame (Ctrl+Shift+P (proj-icon doc))
 - [ ] Toggle All Audio Targets (Ctrl+9)
 - [ ] Toggle All Video Targets (Ctrl+0)
 - [ ] Toggle All Source Audio (Ctrl+Alt+9)
@@ -615,26 +615,26 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [x] New Bin (Ctrl+B)
 - [x] Delete (Backspace)
-- [ ] Delete Selection with Options (Ctrl+Delete)
+- [x] Delete Selection with Options (Ctrl+Delete)
 - [x] List view (Ctrl+Page Up)
 - [x] Icon view (Ctrl+Page Down)
-- [ ] Toggle View (Shift+\)
-- [ ] Hover Scrub (Shift+H)
+- [x] Toggle View (Shift+\)
+- [x] Hover Scrub (Shift+H)
 - [x] Open in Source Monitor (Shift+O)
-- [ ] Move Selection Up/Down/Left/Right (Arrow keys)
-- [ ] Extend Selection (Shift+Arrow)
-- [ ] Move Selection Home / End (Home / End)
-- [ ] Move Selection Page Up / Page Down (Page Up / Page Down)
-- [ ] Next / Previous Column Field (Tab / Shift+Tab)
-- [ ] Next / Previous Row Field (Enter / Shift+Enter)
-- [ ] Thumbnail Size Next / Previous (Shift+] / Shift+[)
-- [~] Zoom In / Zoom Out (= / -)
+- [x] Move Selection Up/Down/Left/Right (Arrow keys)
+- [x] Extend Selection (Shift+Arrow)
+- [x] Move Selection Home / End (Home / End)
+- [x] Move Selection Page Up / Page Down (Page Up / Page Down)
+- [x] Next / Previous Column Field (Tab / Shift+Tab)
+- [x] Next / Previous Row Field (Enter / Shift+Enter)
+- [x] Thumbnail Size Next / Previous (Shift+] / Shift+[)
+- [x] Zoom In / Zoom Out (= / -)
 
 **During hover scrub**
 
-- [ ] I and O set In/Out
-- [ ] J/K/L shuttle
-- [ ] double-click loads the clip at the hovered frame
+- [x] I and O set In/Out
+- [x] J/K/L shuttle
+- [x] double-click loads the clip at the hovered frame
 
 #### 2.6 Effect Controls panel
 
@@ -654,20 +654,20 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 2.9 History panel
 
-- [ ] Step Backward (Left)
-- [ ] Step Forward (Right)
-- [ ] Delete (Backspace)
+- [x] Step Backward (Left)
+- [x] Step Forward (Right)
+- [x] Delete (Backspace)
 
 #### 2.10 Media Browser panel
 
-- [~] Open in Source Monitor (Shift+O)
-- [ ] Select Directory List (Shift+Left)
-- [ ] Select Media List (Shift+Right)
+- [x] Open in Source Monitor (Shift+O)
+- [x] Select Directory List (Shift+Left)
+- [x] Select Media List (Shift+Right)
 
 #### 2.11 Metadata panel
 
-- [ ] Loop (Ctrl+L)
-- [ ] Play (Space)
+- [x] Loop (Ctrl+L)
+- [x] Play (Space)
 
 #### 2.12 Captions / Text panel
 
@@ -684,15 +684,15 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [x] visual keyboard layout
 - [x] purple keys = application shortcuts, green = panel shortcuts, both = panel shortcut overrides an application shortcut
-- [~] Command list filter by Application / Panels / Tools
+- [x] Command list filter by Application / Panels / Tools
 - [x] Search field
 - [x] Multiple shortcuts per command (editable chips with x to delete)
 - [~] Drag a command onto a key, hold modifiers during drop to bind with modifiers
-- [ ] Conflict warning at the bottom with Undo and Clear
-- [ ] clicking the conflicting command selects it
+- [x] Conflict warning at the bottom with Undo and Clear
+- [x] clicking the conflicting command selects it
 - [~] Presets dropdown (Adobe Premiere Pro Default, Avid Media Composer, Final Cut Pro 7, Custom), Save As, Delete
-- [ ] Ctrl+Shift while opening the dialog adds a Clipboard button that copies the list as text
-- [ ] Numpad + and - are reserved for relative timecode entry
+- [x] Ctrl+Shift while opening the dialog adds a Clipboard button that copies the list as text
+- [x] Numpad + and - are reserved for relative timecode entry
 - [~] Shortcut file format .kys, stored in Documents/Adobe/Premiere Pro/<version>/Profile-<user>/Win/
 
 ### 3. Panels
@@ -706,7 +706,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] project name
 - [x] Workspaces menu
 - [x] Quick Export button
-- [ ] Maximize video output button
+- [x] Maximize video output button
 - [~] Built-in workspaces in 24.x/25.x (15 per the Oct 2024 doc; 16 in the 2026 doc): Essentials, Starter (24.x only), Vertical, Learning, Assembly, Editing, Color, Effects, Audio, Captions and Graphics, Text-Based Editing, Review, Production, Libraries, Metalogging, All Panels
 
 **Workspace features**
@@ -742,7 +742,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Progress
 - [-] Production
 - [x] Reference Monitor
-- [ ] Timecode
+- [x] Timecode
 - [~] Audio Track Effect Editor / Audio Clip Effect Editor
 - [-] Learn
 - [-] Comments / Frame.io
@@ -1882,19 +1882,19 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **List View**
 
-- [~] sortable columns
-- [ ] editable fields
-- [~] Name column cannot be removed. Icon/label colors
+- [x] sortable columns
+- [x] editable fields
+- [x] Name column cannot be removed. Icon/label colors
 - [x] nested bin twirl-downs
 
 **Icon View**
 
-- [ ] thumbnails with hover scrub (Shift+H toggles, Shift held to enable temporarily)
-- [ ] poster frame (Shift+P, clear Ctrl+Shift+P)
-- [ ] usage badge with context menu to jump to sequence uses
-- [ ] drag to reorder
-- [ ] J/K/L and I/O on the thumbnail slider
-- [ ] Sort Icons menu (User Order, List View Sort, Metadata Sort ascending/descending)
+- [x] thumbnails with hover scrub (Shift+H toggles, Shift held to enable temporarily)
+- [x] poster frame (Shift+P, clear Ctrl+Shift+P)
+- [x] usage badge with context menu to jump to sequence uses
+- [x] drag to reorder
+- [x] J/K/L and I/O on the thumbnail slider
+- [x] Sort Icons menu (User Order, List View Sort, Metadata Sort ascending/descending)
 
 **Freeform View**
 
@@ -1904,19 +1904,19 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Align to Grid
 - [x] Clip Size (Small/Medium default/Large/...)
 - [ ] stacks
-- [ ] hover scrub
+- [x] hover scrub
 - [ ] save/restore/delete layouts
 - [ ] metadata display customization
 
 **Bottom bar**
 
-- [ ] Project writable/read-only lock
+- [~] Project writable/read-only lock (blocks Project panel changes and Save; timeline edits stay open)
 - [x] List
 - [x] Icon
 - [x] Freeform
 - [x] zoom slider
-- [ ] Sort Icons (icon view)
-- [ ] Automate to Sequence
+- [x] Sort Icons (icon view)
+- [x] Automate to Sequence
 - [x] Find (search bin)
 - [x] New Bin
 - [x] New Item
@@ -1925,7 +1925,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 #### 8.2 List View columns
 
 - [~] Name, Label, Frame Rate, Media Start, Media End, Media Duration, Video In Point, Video Out Point, Video Duration, Audio In Point, Audio Out Point, Audio Duration, Video Info, Video Usage, Audio Usage, Tape Name, Description, Comment, Log Note, Capture Settings, Status, Offline Properties, Scene, Shot, Client, Good, Media File Path, Media Type, Captured, Audio Info, Proxy, Proxy Media File Path, Color Space? (unsure), Subclip start/end
-- [ ] Column chooser: panel menu > Metadata Display
+- [x] Column chooser: panel menu > Metadata Display
 
 #### 8.3 New Item menu
 
@@ -1966,14 +1966,14 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 **Panel menu adds**
 
 - [x] Close Panel
-- [ ] Undock
+- [x] Undock
 - [x] View > List/Icon/Freeform
-- [ ] Thumbnails
-- [ ] Hover Scrub
-- [ ] Refresh Sort
-- [ ] Metadata Display
-- [~] Font Size
-- [ ] Preview Area
+- [x] Thumbnails
+- [x] Hover Scrub
+- [x] Refresh Sort
+- [x] Metadata Display
+- [x] Font Size
+- [x] Preview Area
 
 ### 9. Color, graphics, effect controls
 

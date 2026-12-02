@@ -38,9 +38,54 @@ Item {
         wrapMode: Text.WordWrap
         horizontalAlignment: Text.AlignHCenter
     }
+    // Play (Space) and Loop (Ctrl+L) while the panel has the keyboard: the
+    // clip plays in the Source monitor (panel.metadata.*).
+    function command(name) {
+        if (name === "loop") {
+            source.loop = !source.loop
+            return
+        }
+        if (name === "play" && path !== "") {
+            if (session.sourcePath !== path)
+                session.loadSource(path)
+            Ui.activeMonitor = "source"
+            source.togglePlay()
+        }
+    }
+    PanelKeys { id: keys; panel: "metadata" }
+    Keys.onShortcutOverride: (event) => keys.override(event)
+    Keys.onPressed: (event) => keys.press(event)
+    MouseArea {
+        anchors.fill: parent
+        z: 10
+        onPressed: (event) => { Ui.activePanel = "metadata"; panel.forceActiveFocus(); event.accepted = false }
+    }
+    Rectangle {
+        id: transport
+        visible: panel.media !== null
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        height: 30
+        color: Style.header
+        Row {
+            anchors.centerIn: parent
+            spacing: 4
+            IconButton {
+                icon: source.playing && session.sourcePath === panel.path ? "pause" : "play"
+                tip: qsTr("Play (Space)")
+                onClicked: { Ui.activePanel = "metadata"; panel.command("play") }
+            }
+            IconButton {
+                icon: "loop"
+                tip: qsTr("Loop (Ctrl+L)")
+                checked: source.loop
+                onClicked: panel.command("loop")
+            }
+        }
+    }
     Flickable {
         anchors.fill: parent
         anchors.margins: 8
+        anchors.bottomMargin: transport.visible ? transport.height + 4 : 8
         clip: true
         contentHeight: column.implicitHeight
         boundsBehavior: Flickable.StopAtBounds

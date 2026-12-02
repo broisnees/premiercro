@@ -215,10 +215,12 @@ QImage ScopeItem::waveform(const QImage &frame, const QString &type, const Optio
     return plot;
 }
 
-QImage ScopeItem::parade(const QImage &frame, double brightness)
+QImage ScopeItem::parade(const QImage &frame, double brightness, bool ycbcr)
 {
     Options options;
     options.brightness = brightness;
+    if (ycbcr)
+        options.paradeType = "yuv";
     return parade(frame, options);
 }
 
@@ -464,7 +466,10 @@ void ScopeItem::rebuild()
         for (int c = 0; c < 4; ++c)
             m_hist[c] = histogram(frame, c, options.colorspace);
         m_plot = frame.isNull() ? QImage() : QImage(1, 1, QImage::Format_RGB32);
-    } else if (m_mode == "parade") {
+    } else if (m_mode == "parade" || m_mode == "paradeYuv") {
+        // The monitors' Display Mode asks for YCbCr Parade by name.
+        if (m_mode == "paradeYuv" && !options.paradeType.startsWith("yuv"))
+            options.paradeType = "yuv";
         m_plot = parade(frame, options);
     } else if (m_mode == "vectorscope" || m_mode == "vectorscopeHls") {
         m_plot = vectorscope(frame, m_mode == "vectorscopeHls", options);
@@ -628,7 +633,7 @@ void ScopeItem::paint(QPainter *painter)
     const QRectF area = bounds.adjusted(30, 10, -34, -10);
     painter->drawImage(area, m_plot);
     paintGraticule(painter, area);
-    if (m_mode == "parade") {
+    if (m_mode == "parade" || m_mode == "paradeYuv") {
         painter->setPen(QPen(QColor(255, 255, 255, 50), 1));
         for (int i = 1; i < 3; ++i) {
             const double x = area.left() + area.width() * i / 3;

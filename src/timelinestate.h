@@ -250,6 +250,16 @@ struct TimelineState {
     };
     static EditOptions &editOptions();
 
+    // How times are shown in the interface (Project Settings > General >
+    // Display Format, Preferences > Media > Frame Count). Interchange files,
+    // burn-ins and exports keep real timecode from timecode().
+    struct DisplayOptions {
+        QString video = "timecode"; // "timecode", "frames", "feet16" or "feet35"
+        int frameStart = 0;         // Frames: count from 0 or 1; -1 converts the timecode
+        QString audio = "samples";  // Show Audio Time Units: "samples" or "ms"
+    };
+    static DisplayOptions &displayOptions();
+
     // Time
     double fps() const { return double(fpsNum) / fpsDen; }
     qint64 framesToUs(qint64 frames) const;
@@ -262,6 +272,14 @@ struct TimelineState {
     qint64 roomAfter(const Clip &clip) const;  // frames a tail trim can grow
     qint64 duration() const;
     QString timecode(qint64 frame) const;
+    // `frame` as the Display Format shows it. `timecodeStart` is the
+    // media's own start, counted in by timecode and Timecode Conversion.
+    QString displayTime(qint64 frame, qint64 timecodeStart = 0) const;
+    // The frame number a timecode label carries: `frame` itself unless
+    // drop-frame skips numbers.
+    qint64 timecodeNumber(qint64 frame) const;
+    // Typed text in the Display Format back to a frame; -1 when it doesn't read.
+    qint64 parseDisplay(const QString &text, qint64 timecodeStart = 0) const;
 
     // Lookup
     int indexOf(int id) const;
@@ -308,7 +326,8 @@ struct TimelineState {
                      bool insert, bool wantVideo = true, bool wantAudio = true, double stillSeconds = 5);
     int placeTitle(qint64 at, int track, qint64 length, const QString &text);
     // Color Matte ("matte"), Black Video ("black"), Transparent Video
-    // ("transparent"), Bars and Tone ("bars"), Adjustment Layer ("adjustment").
+    // ("transparent"), Bars and Tone ("bars"), HD Bars and Tone ("hdBars"),
+    // Adjustment Layer ("adjustment").
     QList<int> placeSynthetic(const QString &kind, qint64 at, int videoTrack, int audioTrack, qint64 length);
     bool slide(int id, qint64 delta);
     bool rateStretch(int id, bool head, qint64 delta);

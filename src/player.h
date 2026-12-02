@@ -28,6 +28,12 @@ class Player : public QObject {
     Q_PROPERTY(int frameWidth READ frameWidth NOTIFY durationChanged)
     Q_PROPERTY(int frameHeight READ frameHeight NOTIFY durationChanged)
     Q_PROPERTY(int resolution READ resolution WRITE setResolution NOTIFY resolutionChanged)
+    // View > Paused Resolution: the divisor for a still frame (Full, 1/2 up
+    // to 1/16), apart from the one used while playing.
+    Q_PROPERTY(int pausedResolution READ pausedResolution WRITE setPausedResolution NOTIFY resolutionChanged)
+    // View > High Quality Playback: frames at the sequence's own size,
+    // however small the monitor, at the cost of smoothness.
+    Q_PROPERTY(bool highQuality READ highQuality WRITE setHighQuality NOTIFY resolutionChanged)
     Q_PROPERTY(double levelLeft READ levelLeft NOTIFY levelsChanged)
     Q_PROPERTY(double levelRight READ levelRight NOTIFY levelsChanged)
     Q_PROPERTY(QString audioError READ audioError NOTIFY audioErrorChanged)
@@ -71,6 +77,10 @@ public:
     int frameHeight() const { return m_state.height; }
     int resolution() const { return m_resolution; }
     void setResolution(int divisor);
+    int pausedResolution() const { return m_pausedResolution; }
+    void setPausedResolution(int divisor);
+    bool highQuality() const { return m_highQuality; }
+    void setHighQuality(bool on);
     double levelLeft() const { return m_levels[0]; }
     double levelRight() const { return m_levels[1]; }
     QString audioError() const { return m_audioError; }
@@ -156,6 +166,9 @@ private:
     qint64 m_stopAt = -1;
     bool m_loop = false;
     int m_resolution = 1;
+    int m_pausedResolution = 1;
+    bool m_highQuality = false;
+    void refreshScale();
     QSizeF m_viewSize{960, 540};
     QTimer m_timer;
     QTimer m_scrubIdle;

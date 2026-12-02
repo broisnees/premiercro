@@ -110,7 +110,9 @@ public:
     // 256 x 256 for the vectorscope) image of hit counts turned to light;
     // unclamped waveforms and parades are 358 high, -20 to 120 IRE.
     static QImage waveform(const QImage &frame, bool rgb, double brightness);
-    static QImage parade(const QImage &frame, double brightness);
+    // RGB, or with `ycbcr` the YCbCr parade (Y, Cb, Cr) the Program
+    // Monitor's Display Mode offers.
+    static QImage parade(const QImage &frame, double brightness, bool ycbcr = false);
     static QImage vectorscope(const QImage &frame, double brightness);
     static QVector<int> histogram(const QImage &frame, int channel); // 0 r, 1 g, 2 b, 3 luma
     // type: luma, rgb, yc, ycNoChroma

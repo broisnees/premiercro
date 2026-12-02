@@ -12,7 +12,7 @@ static QString tr(const char *text) { return QCoreApplication::translate("Effect
 namespace {
 bool easesOut(int interpolation) { return interpolation == 2 || interpolation == 4; }
 bool easesIn(int interpolation) { return interpolation == 2 || interpolation == 3; }
-bool autoBezier(int interpolation) { return interpolation == 5 || interpolation == 6; }
+bool autoBezier(int interpolation) { return interpolation == 5; }
 constexpr double third = 1.0 / 3.0;
 
 // Progress along a segment from 0 to 1 by the keys' easing alone, so x and
@@ -52,6 +52,18 @@ double bezierAt(double t, double y0, double x1, double y1, double x2, double y2,
 }
 }
 
+// Continuous Bezier's speed through key `i`: one smooth tangent from the
+// slopes either side (their harmonic mean), flat where the motion turns and
+// at the ends, so the curve never overshoots its keys.
+static double continuousSpeed(const QVector<Keyframe> &keys, int i)
+{
+    if (i <= 0 || i + 1 >= keys.size())
+        return 0;
+    const double before = (keys[i].value - keys[i - 1].value) / std::max(1e-9, keys[i].time - keys[i - 1].time);
+    const double after = (keys[i + 1].value - keys[i].value) / std::max(1e-9, keys[i + 1].time - keys[i].time);
+    return before * after <= 0 ? 0.0 : 2.0 / (1.0 / before + 1.0 / after);
+}
+
 Param::Handle Param::outHandle(int i) const
 {
     if (i < 0 || i >= keys.size())
@@ -65,6 +77,8 @@ Param::Handle Param::outHandle(int i) const
     const double dt = std::max(1e-9, next.time - k.time);
     if (easesOut(k.interpolation) || k.interpolation == 1)
         return {0, third};
+    if (k.interpolation == 6)
+        return {continuousSpeed(keys, i), third};
     if (autoBezier(k.interpolation)) {
         // A Catmull-Rom tangent: the slope between the neighbors, so speed
         // carries smoothly through the key. The first key leans half way.
@@ -88,6 +102,8 @@ Param::Handle Param::inHandle(int i) const
     const double dt = std::max(1e-9, k.time - prev.time);
     if (easesIn(k.interpolation))
         return {0, third};
+    if (k.interpolation == 6)
+        return {continuousSpeed(keys, i), third};
     if (autoBezier(k.interpolation)) {
         if (i + 1 >= keys.size())
             return {(k.value - prev.value) / dt / 2, third};
@@ -123,7 +139,8 @@ double Param::at(double time) const
         }
         // Everything else is one cubic Bezier per segment from the two
         // keys' handles: linear handles make a straight line, eased ones a
-        // smoothstep, auto Bezier a Catmull-Rom curve.
+        // smoothstep, auto Bezier a Catmull-Rom curve, continuous Bezier a curve
+        // that doesn't overshoot.
         const Handle out = outHandle(i), in = inHandle(i + 1);
         return bezierAt(t, a.value, out.influence, a.value + out.speed * out.influence * dt, 1 - in.influence,
                         b.value - in.speed * in.influence * dt, b.value);

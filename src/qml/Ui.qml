@@ -66,7 +66,7 @@ QtObject {
     // workspace until it is reset, as in Premiere.
     readonly property var allPanels: ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "program",
                                       "project", "effects", "graphics", "markers", "history", "text", "sound",
-                                      "info", "metadata", "events", "progress", "browser", "reference"]
+                                      "info", "metadata", "events", "progress", "browser", "reference", "timecode"]
     readonly property var builtInWorkspaces: [
         { id: "editing", name: qsTr("Editing"),
           frames: { A: ["source", "effectControls", "mixer", "lumetri", "scopes"], B: ["program"], C: [],
@@ -91,8 +91,90 @@ QtObject {
         { id: "graphics", name: qsTr("Graphics"),
           frames: { A: ["source", "effectControls", "mixer"], B: ["program"], C: ["graphics", "text", "effects"],
                     D: ["project", "markers", "history", "lumetri", "scopes"] },
-          sizes: { a: 0.3, c: 0.24, d: 0.24, top: 0.55 } }
+          sizes: { a: 0.3, c: 0.24, d: 0.24, top: 0.55 } },
+        // The rest of Premiere 25's list, after the six the old shortcuts knew.
+        { id: "essentials", name: qsTr("Essentials"),
+          frames: { A: ["source", "effectControls", "mixer", "metadata"], B: ["program"], C: [],
+                    D: ["project", "browser", "effects", "markers", "history", "info"] },
+          sizes: { a: 0.4, c: 0, d: 0.28, top: 0.52 } },
+        { id: "vertical", name: qsTr("Vertical"),
+          frames: { A: ["project", "source", "effectControls"], B: ["program"], C: ["graphics", "text", "effects"],
+                    D: ["browser", "markers", "history"] },
+          sizes: { a: 0.3, c: 0.3, d: 0.22, top: 0.62 } },
+        { id: "learning", name: qsTr("Learning"),
+          frames: { A: ["source", "effectControls", "info"], B: ["program"], C: [],
+                    D: ["project", "effects", "history"] },
+          sizes: { a: 0.38, c: 0, d: 0.26, top: 0.52 } },
+        { id: "captions", name: qsTr("Captions and Graphics"),
+          frames: { A: ["text", "source", "effectControls"], B: ["program"], C: ["graphics"],
+                    D: ["project", "effects", "markers", "history"] },
+          sizes: { a: 0.3, c: 0.24, d: 0.24, top: 0.56 } },
+        { id: "textEditing", name: qsTr("Text-Based Editing"),
+          frames: { A: ["text", "source"], B: ["program"], C: [],
+                    D: ["project", "effects", "markers", "history"] },
+          sizes: { a: 0.4, c: 0, d: 0.26, top: 0.58 } },
+        { id: "review", name: qsTr("Review"),
+          frames: { A: ["source"], B: ["program"], C: ["markers"],
+                    D: ["project", "metadata", "history"] },
+          sizes: { a: 0.3, c: 0.24, d: 0.26, top: 0.6 } },
+        { id: "metalogging", name: qsTr("Metalogging"),
+          frames: { A: ["project"], B: ["source"], C: ["metadata"],
+                    D: ["browser", "info", "markers"] },
+          sizes: { a: 0.44, c: 0.26, d: 0.3, top: 0.6 } },
+        { id: "allPanels", name: qsTr("All Panels"),
+          frames: { A: ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "metadata", "timecode"],
+                    B: ["program", "reference"], C: ["graphics", "sound", "text", "effects"],
+                    D: ["project", "browser", "markers", "history", "info", "events", "progress"] },
+          sizes: { a: 0.34, c: 0.22, d: 0.28, top: 0.52 } }
     ]
+    // Edit Workspaces: the menu's order and the ones it leaves out, as ids.
+    property var workspaceOrder: []
+    property var hiddenWorkspaces: []
+    readonly property var orderedWorkspaces: {
+        const all = builtInWorkspaces.concat(customWorkspaces)
+        const rank = (w) => { const i = workspaceOrder.indexOf(w.id); return i < 0 ? workspaceOrder.length + all.indexOf(w) : i }
+        return all.slice().sort((a, b) => rank(a) - rank(b))
+    }
+    readonly property var menuWorkspaces: orderedWorkspaces.filter(w => !hiddenWorkspaces.includes(w.id))
+    // Saves an arrangement from the dialog; custom ones left out of `keep` go.
+    function arrangeWorkspaces(order, hidden, keep) {
+        const kept = customWorkspaces.filter(w => keep.includes(w.id))
+        if (kept.length !== customWorkspaces.length) {
+            customWorkspaces = kept
+            prefs.set("workspaceCustom", JSON.stringify(customWorkspaces))
+        }
+        workspaceOrder = order.filter(id => builtInWorkspaces.some(w => w.id === id) || kept.some(w => w.id === id))
+        hiddenWorkspaces = hidden.filter(id => workspaceOrder.includes(id))
+        prefs.set("workspaceOrder", JSON.stringify(workspaceOrder))
+        prefs.set("workspaceHidden", JSON.stringify(hiddenWorkspaces))
+        if (!workspaceOrder.includes(workspace))
+            applyWorkspace("editing")
+    }
+    // Import Workspace from Projects: a project remembers the workspace it
+    // was saved with, and opening it brings that back when this is on.
+    function projectWorkspace() {
+        const w = copyLayout()
+        const named = builtInWorkspaces.concat(customWorkspaces).find(o => o.id === workspace)
+        return { id: workspace, name: named ? named.name : workspace, layout: w }
+    }
+    function adoptProjectWorkspace(saved) {
+        if (!saved || !saved.layout || !saved.layout.frames)
+            return false
+        if (!builtInWorkspaces.concat(customWorkspaces).some(w => w.id === saved.id)) {
+            const entry = JSON.parse(JSON.stringify(saved.layout))
+            entry.id = saved.id
+            entry.name = saved.name
+            customWorkspaces = customWorkspaces.concat([entry])
+            prefs.set("workspaceCustom", JSON.stringify(customWorkspaces))
+        }
+        applyWorkspace(saved.id)
+        const next = JSON.parse(JSON.stringify(saved.layout))
+        next.id = saved.id
+        next.name = saved.name
+        commit(next)
+        layoutApplied()
+        return true
+    }
     property string workspace: "editing"
     property var layout: workspaceById("editing")
     property var customWorkspaces: []
@@ -162,20 +244,73 @@ QtObject {
         case "progress": return qsTr("Progress")
         case "browser": return qsTr("Media Browser")
         case "reference": return qsTr("Reference: %1").arg(timeline.activeName)
+        case "timecode": return qsTr("Timecode")
         }
         return id
     }
     function defaultSlot(id) {
-        return ["program", "reference"].includes(id) ? "B" : ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes"].includes(id) ? "A" : "D"
+        return ["program", "reference"].includes(id) ? "B" : ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "timecode"].includes(id) ? "A" : "D"
     }
     function frameOf(id) {
-        for (const slot of ["A", "B", "C", "D"])
+        for (const slot of Object.keys(layout.frames || {}))
             if ((layout.frames[slot] || []).includes(id))
                 return slot
         return ""
     }
-    // Each change makes a new object so bindings see it, then saves.
+    // ---- Floating panels --------------------------------------------------------------
+    // Undocked panels live in their own windows, one per "F…" slot of the
+    // layout, with the window's place and size in layout.floating.
+    function isFloating(slot) { return String(slot).startsWith("F") }
+    readonly property var floatingSlots: Object.keys(layout.frames || {}).filter(isFloating)
+    function floatPanels(ids, geometry) {
+        const list = ids.filter(id => id !== "")
+        if (list.length === 0)
+            return ""
+        const slot = "F" + Date.now() + Math.floor(Math.random() * 1000)
+        const next = copyLayout()
+        for (const key of Object.keys(next.frames))
+            next.frames[key] = next.frames[key].filter(p => !list.includes(p))
+        next.frames[slot] = list
+        next.current = next.current || {}
+        next.current[slot] = list[0]
+        next.floating = next.floating || {}
+        next.floating[slot] = geometry || { x: -1, y: -1, width: 480, height: 360 }
+        if (list.includes(maximizedPanel))
+            maximizedPanel = ""
+        commit(next)
+        return slot
+    }
+    function undockPanel(id, geometry) { return floatPanels([id], geometry) }
+    function undockGroup(slot, geometry) { return floatPanels((layout.frames[slot] || []).slice(), geometry) }
+    // Docks a floating panel back in the frame it normally lives in.
+    function dockPanel(id) { movePanel(id, defaultSlot(id), -1) }
+    function setFloatingGeometry(slot, geometry) {
+        const old = (layout.floating || {})[slot]
+        if (!layout.frames[slot] || (old && old.x === geometry.x && old.y === geometry.y && old.width === geometry.width && old.height === geometry.height))
+            return
+        const next = copyLayout()
+        next.floating = next.floating || {}
+        next.floating[slot] = geometry
+        commit(next)
+    }
+    // Closing a floating window closes its panels, as in Premiere.
+    function closeFloating(slot) {
+        if (!layout.frames[slot])
+            return
+        const next = copyLayout()
+        delete next.frames[slot]
+        commit(next)
+    }
+    // Each change makes a new object so bindings see it, then saves. Empty
+    // floating windows go away.
     function commit(next) {
+        for (const key of Object.keys(next.frames || {}))
+            if (isFloating(key) && next.frames[key].length === 0)
+                delete next.frames[key]
+        if (next.floating)
+            for (const key of Object.keys(next.floating))
+                if (!next.frames[key])
+                    delete next.floating[key]
         layout = next
         if (typeof prefs === "undefined")
             return
@@ -282,6 +417,8 @@ QtObject {
     }
     function restoreWorkspaces() {
         try { customWorkspaces = JSON.parse(prefs.workspaceCustom || "[]") } catch (e) { customWorkspaces = [] }
+        try { workspaceOrder = JSON.parse(prefs.workspaceOrder || "[]") } catch (e) { workspaceOrder = [] }
+        try { hiddenWorkspaces = JSON.parse(prefs.workspaceHidden || "[]") } catch (e) { hiddenWorkspaces = [] }
         applyWorkspace(prefs.workspaceName || "editing")
     }
 
@@ -318,6 +455,8 @@ QtObject {
     function run(id) { if (registry) registry.run(id) }
     function commandLabel(id) { return registry ? registry.label(id) : id }
     function commandEnabled(id) { return registry ? registry.enabled(id) : true }
+    // A toggle command's state for its menu tick, or undefined for a plain one.
+    function commandChecked(id) { const c = registry ? registry.byId[id] : null; return c && c.checked ? c.checked() : undefined }
     function showSourceTab() { sourceTabRequested() }
 
     function placeDragProxy(item, x, y) {

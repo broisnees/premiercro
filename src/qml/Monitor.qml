@@ -22,6 +22,24 @@ Item {
         Ui.activePanel = role
     }
     readonly property var zoomLevels: [0, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4]
+    // View menu state per monitor: Display Mode ("composite", "alpha", or
+    // one of the scope layouts on the Program Monitor), the transparency
+    // grid, and magnification (0 fits).
+    property string displayMode: "composite"
+    property bool transparencyGrid: false
+    property alias zoom: view.zoom
+    function setZoom(level) {
+        view.zoom = level
+        view.pan = Qt.point(0, 0)
+    }
+    readonly property var resolutions: [1, 2, 4, 8, 16]
+    function resolutionName(divisor) { return divisor === 1 ? qsTr("Full") : "1/" + divisor }
+    readonly property var displayModes: monitor.isSource
+        ? [["composite", qsTr("Composite Video")], ["alpha", qsTr("Alpha")]]
+        : [["composite", qsTr("Composite Video")], ["alpha", qsTr("Alpha")], ["allScopes", qsTr("All Scopes")],
+           ["vectorscope", qsTr("Vectorscope")], ["ycWaveform", qsTr("YC Waveform")], ["ycbcrParade", qsTr("YCbCr Parade")],
+           ["rgbParade", qsTr("RGB Parade")], ["vectWaveYcbcr", qsTr("Vect/YC Wave/YCbCr Parade")],
+           ["vectWaveRgb", qsTr("Vect/YC Wave/RGB Parade")]]
 
     ColumnLayout {
         anchors.fill: parent
@@ -40,6 +58,13 @@ Item {
                 player: monitor.player
                 showSafeMargins: Ui.safeMargins && !monitor.isSource
                 feedsScopes: !monitor.isSource
+                transparencyGrid: monitor.transparencyGrid
+                displayMode: monitor.displayMode === "alpha" ? "alpha" : "composite"
+            }
+            MonitorScopes {
+                anchors.fill: view
+                z: 4
+                mode: monitor.isSource ? "composite" : monitor.displayMode
             }
 
             Text {
@@ -800,15 +825,15 @@ Item {
                 Layout.preferredWidth: 78
                 model: [qsTr("Fit"), "10%", "25%", "50%", "75%", "100%", "150%", "200%", "400%"]
                 currentIndex: Math.max(0, monitor.zoomLevels.indexOf(view.zoom))
-                onActivated: (index) => { view.zoom = monitor.zoomLevels[index]; view.pan = Qt.point(0, 0) }
+                onActivated: (index) => monitor.setZoom(monitor.zoomLevels[index])
             }
             Item { Layout.fillWidth: true }
             PComboBox {
                 visible: !monitor.isSource
                 Layout.preferredWidth: 78
-                model: [qsTr("Full"), qsTr("1/2"), qsTr("1/4")]
-                currentIndex: monitor.player.resolution === 4 ? 2 : monitor.player.resolution === 2 ? 1 : 0
-                onActivated: (index) => monitor.player.resolution = [1, 2, 4][index]
+                model: monitor.resolutions.map(r => monitor.resolutionName(r))
+                currentIndex: Math.max(0, monitor.resolutions.indexOf(monitor.player.resolution))
+                onActivated: (index) => monitor.player.resolution = monitor.resolutions[index]
             }
             Text {
                 text: {
@@ -841,13 +866,47 @@ Item {
         PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "multicam.view"; checkable: true; checked: Ui.multicamView }
         PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "view.comparison"; checkable: true; checked: Ui.comparisonView }
         PMenu {
-            title: qsTr("Playback Resolution")
-            PMenuItem { text: qsTr("Full"); checkable: true; checked: monitor.player.resolution === 1; onTriggered: monitor.player.resolution = 1 }
-            PMenuItem { text: qsTr("1/2"); checkable: true; checked: monitor.player.resolution === 2; onTriggered: monitor.player.resolution = 2 }
-            PMenuItem { text: qsTr("1/4"); checkable: true; checked: monitor.player.resolution === 4; onTriggered: monitor.player.resolution = 4 }
+            title: qsTr("Display Mode")
+            Repeater {
+                model: monitor.displayModes
+                PMenuItem {
+                    required property var modelData
+                    text: modelData[1]
+                    checkable: true
+                    checked: monitor.displayMode === modelData[0]
+                    onTriggered: monitor.displayMode = modelData[0]
+                }
+            }
         }
         PMenu {
-            title: qsTr("Zoom")
+            title: qsTr("Playback Resolution")
+            Repeater {
+                model: monitor.resolutions
+                PMenuItem {
+                    required property int modelData
+                    text: monitor.resolutionName(modelData)
+                    checkable: true
+                    checked: monitor.player.resolution === modelData
+                    onTriggered: monitor.player.resolution = modelData
+                }
+            }
+        }
+        PMenu {
+            title: qsTr("Paused Resolution")
+            Repeater {
+                model: monitor.resolutions
+                PMenuItem {
+                    required property int modelData
+                    text: monitor.resolutionName(modelData)
+                    checkable: true
+                    checked: monitor.player.pausedResolution === modelData
+                    onTriggered: monitor.player.pausedResolution = modelData
+                }
+            }
+        }
+        PMenuItem { text: qsTr("High Quality Playback"); checkable: true; checked: monitor.player.highQuality; onTriggered: monitor.player.highQuality = checked }
+        PMenu {
+            title: qsTr("Magnification")
             Repeater {
                 model: monitor.zoomLevels
                 PMenuItem {
@@ -855,10 +914,11 @@ Item {
                     text: modelData === 0 ? qsTr("Fit") : Math.round(modelData * 100) + "%"
                     checkable: true
                     checked: view.zoom === modelData
-                    onTriggered: { view.zoom = modelData; view.pan = Qt.point(0, 0) }
+                    onTriggered: monitor.setZoom(modelData)
                 }
             }
         }
+        PMenuItem { text: qsTr("Show Transparency Grid"); checkable: true; checked: monitor.transparencyGrid; onTriggered: monitor.transparencyGrid = checked }
         PMenuSeparator {}
         PMenuItem { text: qsTr("Loop"); checkable: true; checked: monitor.player.loop; onTriggered: monitor.player.loop = checked }
         PMenuItem { text: qsTr("Safe Margins"); checkable: true; checked: Ui.safeMargins; onTriggered: Ui.safeMargins = checked; visible: !monitor.isSource }

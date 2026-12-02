@@ -9,6 +9,26 @@ ListView {
     ScrollBar.vertical: ScrollBar {}
     onCountChanged: positionViewAtEnd()
 
+    // Left and Right step through the states, Backspace deletes the
+    // current one with everything after it (panel.history.*).
+    function step(delta) {
+        const next = Math.max(0, Math.min(count - 1, timeline.historyIndex + delta))
+        if (next !== timeline.historyIndex)
+            timeline.jumpToHistory(next)
+        positionViewAtIndex(next, ListView.Contain)
+    }
+    function command(name) {
+        if (name === "stepBackward")
+            step(-1)
+        else if (name === "stepForward")
+            step(1)
+        else if (name === "delete" && timeline.historyIndex > 0)
+            clipOps.deleteHistory(timeline.historyIndex)
+    }
+    PanelKeys { id: keys; panel: "history" }
+    Keys.onShortcutOverride: (event) => keys.override(event)
+    Keys.onPressed: (event) => keys.press(event)
+
     delegate: Rectangle {
         required property int index
         required property string modelData
@@ -25,7 +45,11 @@ ListView {
             id: mouse
             anchors.fill: parent
             hoverEnabled: true
-            onClicked: timeline.jumpToHistory(index)
+            onClicked: {
+                Ui.activePanel = "history"
+                list.forceActiveFocus()
+                timeline.jumpToHistory(index)
+            }
         }
     }
 }

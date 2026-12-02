@@ -1,0 +1,11 @@
+[
+ { "run": "window.videoOutput" },
+ { "wait": 600 },
+ { "check": "videoOutput.shown && videoOutput.visibility === 5", "note": "Maximize Video Output shows the program full screen" },
+ { "eval": "program.seek(60); true" },
+ { "wait": 300 },
+ { "check": "program.position === 60 && videoOutput.shown", "note": "the program keeps playing into it" },
+ { "run": "window.videoOutput" },
+ { "wait": 400 },
+ { "check": "!videoOutput.shown && !videoOutput.visible && programPanel.zoom === 0", "note": "pressing it again comes back, the monitor still fitting" }
+]

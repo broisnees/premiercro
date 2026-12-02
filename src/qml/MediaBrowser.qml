@@ -27,6 +27,68 @@ Item {
             mediaPool.importFiles(paths, Ui.projectBin)
     }
 
+    // The keyboard (panel.browser.*): Shift+Left and Shift+Right pick the
+    // directory list or the media list, Up and Down move in it, Enter
+    // opens a folder or imports a file, Shift+O shows it in the Source monitor.
+    property string focusList: "media"
+    property int cursor: -1
+    onFolderChanged: cursor = -1
+    function activate() {
+        Ui.activePanel = "browser"
+        browser.forceActiveFocus()
+    }
+    function pick(index) {
+        if (index < 0 || index >= files.count)
+            return
+        cursor = index
+        const path = pathOf(files.get(index, "fileUrl"))
+        picked = [path]
+        if (!files.get(index, "fileIsDir") && !path.endsWith(".pcro"))
+            session.previewFile(path)
+        list.positionViewAtIndex(index, ListView.Contain)
+    }
+    function command(name) {
+        const placeIndex = places.findIndex(p => pathOf(p.url) === folderPath)
+        switch (name) {
+        case "directoryList": focusList = "directory"; break
+        case "mediaList":
+            focusList = "media"
+            if (cursor < 0)
+                pick(0)
+            break
+        case "up": case "down": {
+            const step = name === "down" ? 1 : -1
+            if (focusList === "directory")
+                folder = places[Math.max(0, Math.min(places.length - 1, placeIndex < 0 ? 0 : placeIndex + step))].url
+            else
+                pick(Math.max(0, Math.min(files.count - 1, cursor < 0 ? 0 : cursor + step)))
+            break
+        }
+        case "open":
+            if (focusList === "media" && cursor >= 0) {
+                const path = pathOf(files.get(cursor, "fileUrl"))
+                if (files.get(cursor, "fileIsDir"))
+                    folder = files.get(cursor, "fileUrl")
+                else if (path.endsWith(".pcro"))
+                    Ui.run("internal.openPath:" + path)
+                else
+                    mediaPool.importFiles([path], Ui.projectBin)
+            }
+            break
+        case "import": importPicked(); break
+        case "openInSource":
+            if (picked.length > 0 && !picked[0].endsWith(".pcro")) {
+                session.previewFile(picked[0])
+                Ui.activeMonitor = "source"
+                Ui.showSourceTab()
+            }
+            break
+        }
+    }
+    PanelKeys { id: keys; panel: "browser" }
+    Keys.onShortcutOverride: (event) => keys.override(event)
+    Keys.onPressed: (event) => keys.press(event)
+
     FolderListModel {
         id: files
         folder: browser.folder
@@ -48,6 +110,15 @@ Item {
             Layout.preferredWidth: 130
             Layout.fillHeight: true
             color: Style.panelAlt
+            // Which list the keyboard is in.
+            Rectangle {
+                anchors.right: parent.right
+                width: 2
+                height: parent.height
+                color: Style.accent
+                visible: Ui.activePanel === "browser"
+                opacity: browser.focusList === "directory" ? 1 : 0.25
+            }
             Column {
                 anchors.fill: parent
                 anchors.topMargin: 6
@@ -60,7 +131,7 @@ Item {
                         color: browser.pathOf(modelData.url) === browser.folderPath ? Style.selection : placeMouse.containsMouse ? Style.hover : "transparent"
                         Icon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: "folder"; size: 12; color: "#b9a46a" }
                         Text { x: 26; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 30; text: modelData.name; color: Style.text; font.pixelSize: Style.body; elide: Text.ElideRight }
-                        MouseArea { id: placeMouse; anchors.fill: parent; hoverEnabled: true; onClicked: browser.folder = modelData.url }
+                        MouseArea { id: placeMouse; anchors.fill: parent; hoverEnabled: true; onClicked: { browser.activate(); browser.focusList = "directory"; browser.folder = modelData.url } }
                     }
                 }
             }
@@ -119,6 +190,9 @@ Item {
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onClicked: (event) => {
+                            browser.activate()
+                            browser.focusList = "media"
+                            browser.cursor = row.index
                             if (event.modifiers & Qt.ControlModifier)
                                 browser.picked = row.chosen ? browser.picked.filter(p => p !== row.path) : browser.picked.concat([row.path])
                             else

@@ -489,6 +489,25 @@ bool Timeline::editWith(const QString &label, const std::function<void(TimelineS
     return edit(label, apply, mergeKey);
 }
 
+bool Timeline::editAllWith(const QString &label, const std::function<void(QVector<SequenceEntry> &)> &apply)
+{
+    const QVector<SequenceEntry> before = library();
+    QVector<SequenceEntry> next = before;
+    apply(next);
+    bool changed = false;
+    for (int i = 0; i < next.size() && !changed; ++i)
+        changed = !(next[i].state == before[i].state);
+    return changed && editLibrary(label, next, m_active);
+}
+
+const TimelineState *Timeline::sequenceState(int id) const
+{
+    if (id == m_active)
+        return &m_state;
+    const int index = entryIndex(id);
+    return index < 0 ? nullptr : &m_sequences[index].state;
+}
+
 bool Timeline::editLibrary(const QString &label, const QVector<SequenceEntry> &next, int active)
 {
     m_undo.push(new LibraryCommand(this, library(), m_active, next, active, label));
@@ -2146,7 +2165,7 @@ int Timeline::multicamClipAt(qint64 frame) const
 {
     const Clip *best = nullptr;
     for (const Clip &clip : m_state.clips) {
-        if (!clip.video || clip.kind != "sequence" || clip.start > frame || clip.end() <= frame)
+        if (!clip.video || clip.kind != "sequence" || clip.angle < 0 || clip.start > frame || clip.end() <= frame)
             continue;
         const int index = entryIndex(clip.sequenceId);
         if (index < 0 || !m_sequences[index].state.multicam)
@@ -3043,7 +3062,7 @@ QVariantMap Timeline::clipBounds(int id, qint64 frame, bool fitToFrame) const
         return {};
     const double time = keyTime(*clip, frame);
     QSizeF native;
-    if (clip->kind == "title" || clip->kind == "matte" || clip->kind == "black" || clip->kind == "bars" || clip->kind == "leader"
+    if (clip->kind == "title" || clip->kind == "matte" || clip->kind == "black" || clip->kind == "bars" || clip->kind == "hdBars" || clip->kind == "leader"
         || clip->kind == "adjustment") {
         // Graphics and generated items fill the frame; Motion moves the lot.
         native = QSizeF(m_state.width, m_state.height);

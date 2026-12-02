@@ -15,6 +15,14 @@ Rectangle {
     readonly property var panels: (Ui.layout.frames || {})[showSlot] || []
     readonly property string currentId: { Ui.layout; return Ui.currentOf(showSlot) }
     readonly property string panelId: currentId
+    // A floating window's frame: its tabs don't drag (the drag proxy lives
+    // in the main window), the menu docks them back instead.
+    readonly property bool floating: Ui.isFloating(showSlot)
+    // Where a panel undocked from here opens: over the frame, in screen terms.
+    function undockGeometry(offsetX, offsetY) {
+        const p = frame.mapToGlobal(offsetX || 0, offsetY || 0)
+        return { x: Math.round(p.x), y: Math.round(p.y), width: Math.max(320, Math.round(frame.width)), height: Math.max(240, Math.round(frame.height)) }
+    }
 
     color: Style.panel
     radius: Style.radius
@@ -94,7 +102,7 @@ Rectangle {
                         anchors.fill: parent
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        drag.target: Ui.dragProxy
+                        drag.target: frame.floating ? null : Ui.dragProxy
                         drag.threshold: 10
                         onPositionChanged: (event) => { if (!pressed) Ui.placeDragProxy(this, event.x, event.y) }
                         onPressed: (event) => {
@@ -112,6 +120,14 @@ Rectangle {
                                 Ui.dragProxy.label = Ui.panelTitle(tab.modelData)
                                 Ui.dragProxy.Drag.keys = ["premiercro/panel"]
                                 Ui.dragProxy.Drag.active = true
+                            } else if (keymap.keyboardModifiers() & Qt.ControlModifier) {
+                                // Ctrl-drag: the panel floats where I let go.
+                                Ui.dragProxy.Drag.cancel()
+                                Ui.dragProxy.Drag.active = false
+                                Ui.dragPanel = ""
+                                const p = Ui.dragProxy.mapToGlobal(0, 0)
+                                Ui.undockPanel(tab.modelData, { x: Math.round(p.x), y: Math.round(p.y),
+                                                                width: Math.max(320, Math.round(frame.width)), height: Math.max(240, Math.round(frame.height)) })
                             } else {
                                 if (Ui.dragProxy.Drag.active)
                                     Ui.dragProxy.Drag.drop()
@@ -119,7 +135,7 @@ Rectangle {
                                 Ui.dragPanel = ""
                             }
                         }
-                        onDoubleClicked: Ui.maximizedPanel = Ui.maximizedPanel === tab.modelData ? "" : tab.modelData
+                        onDoubleClicked: if (!frame.floating) Ui.maximizedPanel = Ui.maximizedPanel === tab.modelData ? "" : tab.modelData
                     }
                 }
             }
@@ -189,8 +205,17 @@ Rectangle {
     PMenu {
         id: panelMenu
         PMenuItem { text: qsTr("Close Panel"); onTriggered: Ui.closePanel(frame.menuPanel) }
+        PMenuItem { text: qsTr("Undock Panel"); enabled: !frame.floating || frame.panels.length > 1; onTriggered: Ui.undockPanel(frame.menuPanel, frame.undockGeometry(24, 24)) }
+        PMenuItem { text: qsTr("Undock Panel Group"); enabled: !frame.floating && frame.panels.length > 0; onTriggered: Ui.undockGroup(frame.showSlot, frame.undockGeometry(24, 24)) }
+        PMenuItem { text: qsTr("Dock Panel"); visible: frame.floating; height: visible ? implicitHeight : 0; onTriggered: Ui.dockPanel(frame.menuPanel) }
+        PMenuItem {
+            text: qsTr("Close Panel Group")
+            enabled: frame.panels.length > 0
+            onTriggered: { if (frame.floating) Ui.closeFloating(frame.showSlot); else for (const id of frame.panels.slice()) Ui.closePanel(id) }
+        }
         PMenuItem {
             text: Ui.maximizedPanel !== "" ? qsTr("Restore Frame Size") : qsTr("Maximize Frame")
+            enabled: !frame.floating
             onTriggered: Ui.maximizedPanel = Ui.maximizedPanel !== "" ? "" : frame.menuPanel
         }
         PMenu {
@@ -211,7 +236,11 @@ Rectangle {
         Repeater {
             model: ({
                 project: ["project.newBin", "file.import", "project.listView", "project.iconView", "project.freeformView",
-                          "project.alignToGrid", "project.resetToGrid", "file.linkMedia"],
+                          "project.alignToGrid", "project.resetToGrid", "file.linkMedia", "project.newSearchBin",
+                          "panel.project.toggleView", "panel.project.thumbnails", "panel.project.hoverScrub",
+                          "panel.project.previewArea", "panel.project.refreshSort", "panel.project.metadataDisplay",
+                          "panel.project.fontSmall", "panel.project.fontMedium", "panel.project.fontLarge",
+                          "panel.project.fontExtraLarge", "project.automate", "project.readOnly"],
                 markers: ["markers.add", "markers.clearAll"],
                 program: ["view.safeMargins", "file.exportFrame", "view.rulers", "view.guides", "view.addGuide", "monitor.buttonEditor"],
                 source: ["view.safeMargins", "monitor.buttonEditor"],
@@ -225,6 +254,10 @@ Rectangle {
             PMenuItem {
                 required property string modelData
                 command: modelData
+                // Toggles (Thumbnails, Hover Scrub...) show their tick.
+                readonly property var tick: Ui.commandChecked(modelData)
+                checkable: tick !== undefined
+                checked: tick === true
             }
         }
     }
