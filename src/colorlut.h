@@ -1,0 +1,55 @@
+#pragma once
+
+#include <QImage>
+#include <QPointF>
+#include <QString>
+#include <QVector>
+#include <memory>
+
+struct Effect;
+
+// A 3D color lookup table stored as a 2D image, so every GPU backend and
+// GLSL version can sample it: N slices of N x N side by side, blue picks the
+// slice, red runs across a slice and green down it. The shader and the CPU
+// path both read it with trilinear filtering.
+struct ColorLut {
+    int size = 0;
+    QImage image; // (size * size) x size, Format_RGBA8888
+
+    bool isNull() const { return size < 2 || image.isNull(); }
+    void apply(float &r, float &g, float &b) const;
+};
+
+// A tone curve through control points in 0..1, monotone cubic between them
+// so it never overshoots. Stored in effects as "x,y;x,y;...".
+struct ToneCurve {
+    QVector<QPointF> points;
+    static ToneCurve parse(const QString &text);
+    QString toString() const;
+    bool isIdentity() const;
+    double at(double x) const;
+    // Hue curves wrap around: the last point continues into the first.
+    double atPeriodic(double x) const;
+};
+
+namespace lumetri {
+
+// Everything past Basic Correction (Creative, Curves, Color Wheels, HSL
+// Secondary and a look file) baked into one table at `time`. Returns null
+// when none of it is set, so plain clips cost nothing. Results are cached,
+// so an unchanged grade is baked once.
+std::shared_ptr<const ColorLut> bake(const Effect &lumetri, double time);
+// Every color-only effect on a clip (Lumetri's look, Levels, Color Balance,
+// Change to Color, Posterize), in order, baked into one table.
+std::shared_ptr<const ColorLut> bakeStack(const QVector<const Effect *> &effects, double time);
+bool isColorEffect(const QString &type);
+
+// Reads an Adobe/Resolve .cube 3D LUT; empty on failure. Cached by path and
+// modification time.
+std::shared_ptr<const ColorLut> loadCube(const QString &path, QString *error = nullptr);
+
+// The color a wheel at (x, y), radius 1, pushes toward: zero luma, so the
+// wheel shifts hue without brightening.
+void wheelColor(double x, double y, float rgb[3]);
+
+}
