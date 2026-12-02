@@ -488,3 +488,247 @@ bool MediaPool::moveBin(int id, int parent)
         }
     return false;
 }
+
+void MediaPool::setLabel(const QStringList &keys, int label)
+{
+    bool changed = false;
+    for (const QString &key : keys) {
+        if (m_labelOf.value(key, -1) == label)
+            continue;
+        if (label < 0)
+            m_labelOf.remove(key);
+        else
+            m_labelOf.insert(key, label);
+        if (const int row = rowOf(key); row >= 0)
+            emit dataChanged(index(row), index(row), {LabelRole});
+        changed = true;
+    }
+    if (changed) {
+        emit organizationChanged();
+        emit edited();
+        bump();
+    }
+}
+
+QVariantList MediaPool::subclips() const
+{
+    QVariantList list;
+    for (const Subclip &sub : m_subclips)
+        list.append(QVariantMap{{"key", QString("subclip://%1").arg(sub.id)}, {"id", sub.id}, {"name", sub.name},
+                                {"path", sub.path}, {"inUs", sub.inUs}, {"outUs", sub.outUs}});
+    return list;
+}
+
+QString MediaPool::makeSubclip(const QString &path, const QString &name, qint64 inUs, qint64 outUs, int bin)
+{
+    const int row = rowOf(path);
+    if (row < 0)
+        return {};
+    const MediaInfo &info = m_items[row].info;
+    inUs = std::max<qint64>(0, inUs);
+    if (outUs <= inUs)
+        outUs = info.durationUs > 0 ? info.durationUs : inUs + 5'000'000;
+    int id = 1;
+    for (const Subclip &sub : m_subclips)
+        id = std::max(id, sub.id + 1);
+    m_subclips.append({id, name.trimmed().isEmpty() ? info.name + tr(".Subclip") : name.trimmed(), path, inUs, outUs});
+    const QString key = QString("subclip://%1").arg(id);
+    if (bin)
+        m_binOf.insert(key, bin);
+    emit organizationChanged();
+    emit edited();
+    bump();
+    return key;
+}
+
+bool MediaPool::removeSubclip(const QString &key)
+{
+    const int id = key.mid(QStringLiteral("subclip://").size()).toInt();
+    const qsizetype before = m_subclips.size();
+    m_subclips.removeIf([id](const Subclip &sub) { return sub.id == id; });
+    if (m_subclips.size() == before)
+        return false;
+    m_binOf.remove(key);
+    m_labelOf.remove(key);
+    emit organizationChanged();
+    emit edited();
+    bump();
+    return true;
+}
+
+bool MediaPool::renameSubclip(const QString &key, const QString &name)
+{
+    const int id = key.mid(QStringLiteral("subclip://").size()).toInt();
+    for (Subclip &sub : m_subclips)
+        if (sub.id == id && !name.trimmed().isEmpty()) {
+            sub.name = name.trimmed();
+            emit organizationChanged();
+            emit edited();
+            bump();
+            return true;
+        }
+    return false;
+}
+
+void MediaPool::makeOffline(const QStringList &paths)
+{
+    for (const QString &path : paths)
+        if (rowOf(path) >= 0)
+            m_forcedOffline.insert(path);
+    publishOffline();
+    if (!m_items.isEmpty())
+        emit dataChanged(index(0), index(m_items.size() - 1), {OfflineRole});
+    emit organizationChanged();
+    emit edited();
+    bump();
+}
+
+void MediaPool::interpret(const QStringList &paths, int num, int den)
+{
+    for (const QString &path : paths) {
+        const int row = rowOf(path);
+        if (row < 0)
+            continue;
+        if (num > 0 && den > 0)
+            m_interpreted.insert(path, {num, den});
+        else
+            m_interpreted.remove(path);
+        MediaInfo::setInterpretedRate(path, num, den);
+        add(MediaInfo::probe(path));
+    }
+    emit organizationChanged();
+    emit edited();
+    bump();
+}
+
+QVariantMap MediaPool::interpretation(const QString &path) const
+{
+    const int row = rowOf(path);
+    if (row < 0)
+        return {};
+    const MediaInfo &info = m_items[row].info;
+    const auto rate = m_interpreted.value(path, {0, 1});
+    return {{"num", rate.first}, {"den", rate.second}, {"nativeNum", info.nativeFpsNum}, {"nativeDen", info.nativeFpsDen}};
+}
+
+void MediaPool::publishOffline()
+{
+    Compositor::setForcedOffline(m_forcedOffline);
+}
+
+QJsonObject MediaPool::organization() const
+{
+    QJsonArray binArray;
+    for (const Bin &bin : m_bins)
+        binArray.append(QJsonObject{{"id", bin.id}, {"name", bin.name}, {"parent", bin.parent}});
+    QJsonObject placement, labels;
+    for (auto it = m_binOf.begin(); it != m_binOf.end(); ++it)
+        placement.insert(it.key(), it.value());
+    for (auto it = m_labelOf.begin(); it != m_labelOf.end(); ++it)
+        labels.insert(it.key(), it.value());
+    QJsonArray subclipArray;
+    for (const Subclip &sub : m_subclips)
+        subclipArray.append(QJsonObject{{"id", sub.id}, {"name", sub.name}, {"path", sub.path},
+                                        {"in", double(sub.inUs)}, {"out", double(sub.outUs)}});
+    QJsonArray offline;
+    for (const QString &path : m_forcedOffline)
+        offline.append(path);
+    QJsonObject interpret;
+    for (auto it = m_interpreted.begin(); it != m_interpreted.end(); ++it)
+        interpret.insert(it.key(), QJsonArray{it->first, it->second});
+    return QJsonObject{{"bins", binArray}, {"placement", placement}, {"labels", labels},
+                       {"subclips", subclipArray}, {"offline", offline}, {"interpret", interpret}};
+}
+
+void MediaPool::setOrganization(const QJsonObject &json)
+{
+    m_bins.clear();
+    m_binOf.clear();
+    m_labelOf.clear();
+    QSet<int> ids;
+    for (const QJsonValue value : json.value("bins").toArray()) {
+        const QJsonObject object = value.toObject();
+        const int id = object.value("id").toInt();
+        if (id <= 0 || ids.contains(id))
+            continue;
+        ids.insert(id);
+        m_bins.append(Bin{id, object.value("name").toString(tr("Bin")), object.value("parent").toInt()});
+    }
+    // Parents that don't exist, or that loop back, fall to the root.
+    for (Bin &bin : m_bins) {
+        if (!ids.contains(bin.parent))
+            bin.parent = 0;
+        int walk = bin.parent;
+        for (int guard = 0; walk && guard <= m_bins.size(); ++guard) {
+            if (walk == bin.id) {
+                bin.parent = 0;
+                break;
+            }
+            walk = binParent(walk);
+        }
+    }
+    const QJsonObject placement = json.value("placement").toObject();
+    for (auto it = placement.begin(); it != placement.end(); ++it)
+        if (ids.contains(it.value().toInt()))
+            m_binOf.insert(it.key(), it.value().toInt());
+    const QJsonObject labels = json.value("labels").toObject();
+    for (auto it = labels.begin(); it != labels.end(); ++it)
+        if (it.value().toInt(-1) >= 0)
+            m_labelOf.insert(it.key(), it.value().toInt());
+    m_subclips.clear();
+    for (const QJsonValue value : json.value("subclips").toArray()) {
+        const QJsonObject o = value.toObject();
+        if (o.value("id").toInt() > 0 && !o.value("path").toString().isEmpty())
+            m_subclips.append({o.value("id").toInt(), o.value("name").toString(), o.value("path").toString(),
+                               qint64(o.value("in").toDouble()), qint64(o.value("out").toDouble())});
+    }
+    m_forcedOffline.clear();
+    for (const QJsonValue value : json.value("offline").toArray())
+        m_forcedOffline.insert(value.toString());
+    publishOffline();
+    for (auto it = m_interpreted.begin(); it != m_interpreted.end(); ++it)
+        MediaInfo::setInterpretedRate(it.key(), 0, 1);
+    m_interpreted.clear();
+    const QJsonObject interpret = json.value("interpret").toObject();
+    for (auto it = interpret.begin(); it != interpret.end(); ++it) {
+        const QJsonArray rate = it.value().toArray();
+        if (rate.at(0).toInt() > 0 && rate.at(1).toInt() > 0 && rowOf(it.key()) >= 0) {
+            m_interpreted.insert(it.key(), {rate.at(0).toInt(), rate.at(1).toInt()});
+            MediaInfo::setInterpretedRate(it.key(), rate.at(0).toInt(), rate.at(1).toInt());
+            add(MediaInfo::probe(it.key()));
+        }
+    }
+    if (!m_items.isEmpty())
+        emit dataChanged(index(0), index(m_items.size() - 1), {BinRole, LabelRole, OfflineRole});
+    emit organizationChanged();
+    bump();
+}
+
+QJsonObject MediaPool::remapOrganization(const QJsonObject &json, const QHash<QString, QString> &paths)
+{
+    QJsonObject result = json;
+    for (const char *section : {"placement", "labels"}) {
+        QJsonObject remapped;
+        const QJsonObject object = json.value(section).toObject();
+        for (auto it = object.begin(); it != object.end(); ++it)
+            remapped.insert(paths.value(it.key(), it.key()), it.value());
+        result.insert(section, remapped);
+    }
+    QJsonArray subclips;
+    for (const QJsonValue value : json.value("subclips").toArray()) {
+        QJsonObject o = value.toObject();
+        o.insert("path", paths.value(o.value("path").toString(), o.value("path").toString()));
+        subclips.append(o);
+    }
+    result.insert("subclips", subclips);
+    QJsonArray offline;
+    for (const QJsonValue value : json.value("offline").toArray())
+        offline.append(paths.value(value.toString(), value.toString()));
+    result.insert("offline", offline);
+    QJsonObject interpret;
+    const QJsonObject old = json.value("interpret").toObject();
+    for (auto it = old.begin(); it != old.end(); ++it)
+        interpret.insert(paths.value(it.key(), it.key()), it.value());
+    result.insert("interpret", interpret);
+    return result;
+}
