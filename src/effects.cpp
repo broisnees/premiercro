@@ -451,3 +451,103 @@ const QVector<EffectDef> &catalog()
     }();
     return list;
 }
+
+bool isLayer(const QString &type)
+{
+    const EffectDef *def = find(type);
+    return def && def->layer;
+}
+
+const EffectDef *find(const QString &type)
+{
+    for (const EffectDef &def : catalog())
+        if (def.type == type)
+            return &def;
+    return nullptr;
+}
+
+Effect make(const QString &type)
+{
+    Effect effect;
+    effect.type = type;
+    if (const EffectDef *def = find(type)) {
+        for (const ParamDef &p : def->params)
+            effect.params.insert(p.key, Param{p.defaultValue, {}});
+        for (const StringDef &s : def->strings)
+            effect.strings.insert(s.key, s.defaultValue);
+    }
+    return effect;
+}
+
+QVariantMap defForQml(const QString &type)
+{
+    const EffectDef *def = find(type);
+    if (!def)
+        return {};
+    QVariantList params, strings;
+    for (const ParamDef &p : def->params)
+        params.append(QVariantMap{{"key", p.key}, {"label", p.label}, {"defaultValue", p.defaultValue}, {"min", p.min},
+                                  {"max", p.max}, {"step", p.step}, {"decimals", p.decimals}, {"suffix", p.suffix},
+                                  {"choices", p.choices}, {"animatable", p.animatable}});
+    for (const StringDef &s : def->strings)
+        strings.append(QVariantMap{{"key", s.key}, {"label", s.label}, {"defaultValue", s.defaultValue},
+                                   {"kind", s.kind}, {"choices", s.choices}});
+    return {{"type", def->type}, {"name", def->name}, {"category", def->category}, {"video", def->video},
+            {"intrinsic", def->intrinsic}, {"layer", def->layer}, {"params", params}, {"strings", strings}};
+}
+
+QVariantList catalogForQml()
+{
+    QVariantList list;
+    for (const EffectDef &def : catalog())
+        if (!def.intrinsic && !def.layer)
+            list.append(defForQml(def.type));
+    for (const bool video : {true, false})
+        for (const QString &type : transitionTypes(video))
+            list.append(QVariantMap{{"type", type}, {"name", transitionName(type)}, {"video", video},
+                                    {"transition", true},
+                                    {"category", transitionCategory(type)}});
+    return list;
+}
+
+QStringList transitionTypes(bool video)
+{
+    return video ? QStringList{"dissolve", "additive", "film", "dipBlack", "dipWhite", "wipe", "wipeLeft", "wipeUp",
+                               "wipeDown", "barnDoors", "clockWipe", "irisRound", "irisBox", "push", "slide", "crossZoom"}
+                 : QStringList{"crossfade", "constantPower", "exponential"};
+}
+
+QString transitionCategory(const QString &type)
+{
+    if (type.startsWith("wipe") || type == "barnDoors" || type == "clockWipe") return QStringLiteral("Video Transitions/Wipe");
+    if (type == "crossZoom") return QStringLiteral("Video Transitions/Zoom");
+    if (type == "irisRound" || type == "irisBox") return QStringLiteral("Video Transitions/Iris");
+    if (type == "push" || type == "slide") return QStringLiteral("Video Transitions/Slide");
+    if (type == "crossfade" || type == "constantPower" || type == "exponential") return QStringLiteral("Audio Transitions/Crossfade");
+    return QStringLiteral("Video Transitions/Dissolve");
+}
+
+QString transitionName(const QString &type)
+{
+    if (type == "dipBlack") return tr("Dip to Black");
+    if (type == "dipWhite") return tr("Dip to White");
+    if (type == "wipe") return tr("Wipe");
+    if (type == "additive") return tr("Additive Dissolve");
+    if (type == "film") return tr("Film Dissolve");
+    if (type == "barnDoors") return tr("Barn Doors");
+    if (type == "irisRound") return tr("Iris Round");
+    if (type == "irisBox") return tr("Iris Box");
+    if (type == "push") return tr("Push");
+    if (type == "slide") return tr("Slide");
+    if (type == "constantPower") return tr("Constant Power");
+    if (type == "exponential") return tr("Exponential Fade");
+    if (type == "wipeLeft") return tr("Wipe Left");
+    if (type == "wipeUp") return tr("Wipe Up");
+    if (type == "wipeDown") return tr("Wipe Down");
+    if (type == "clockWipe") return tr("Clock Wipe");
+    if (type == "crossZoom") return tr("Cross Zoom");
+    if (type == "crossfade") return tr("Constant Gain");
+    return tr("Cross Dissolve");
+}
+
+}
