@@ -254,3 +254,356 @@ static QMatrix4x4 fullQuad(QSize size)
     model.scale(size.width(), size.height());
     return model;
 }
+
+GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &layer, double scale)
+{
+    if (layer.kind == Layer::Solid)
+        return nullptr;
+    const bool flipRt = m_rhi->isYUpInFramebuffer();
+    QRhiResourceUpdateBatch *updates = m_rhi->nextResourceUpdateBatch();
+    const QSizeF shown = layer.size * scale;
+
+    QSize size;
+    int mode = kModeRgba;
+    bool flip = false;
+    bool premultiplied = false;
+    QMatrix4x4 yuv;
+    QRhiTexture *t0 = nullptr, *t1 = nullptr, *t2 = nullptr;
+
+    if (layer.kind == Layer::Frame && layer.frame) {
+        const VideoFrame &frame = *layer.frame;
+        const bool turned = frame.rotation == 90 || frame.rotation == 270;
+        const QSizeF unrotatedShown = turned ? shown.transposed() : shown;
+        const QSizeF unrotatedDisplay = turned ? QSizeF(frame.display).transposed() : QSizeF(frame.display);
+        size = boundedSize(unrotatedShown, unrotatedDisplay);
+        const QSize full(frame.width, frame.height), half((frame.width + 1) / 2, (frame.height + 1) / 2);
+        auto upload = [&](QSize planeSize, QRhiTexture::Format format, int plane, int bytesPerPixel) {
+            Texture *texture = acquire(planeSize, format, false);
+            if (!texture)
+                return static_cast<QRhiTexture *>(nullptr);
+            QRhiTextureSubresourceUploadDescription description(frame.data(plane), quint32(frame.stride(plane) * planeSize.height()));
+            description.setDataStride(quint32(frame.stride(plane)));
+            description.setSourceSize(planeSize);
+            Q_UNUSED(bytesPerPixel)
+            updates->uploadTexture(texture->texture, QRhiTextureUploadDescription({0, 0, description}));
+            return texture->texture;
+        };
+        if (frame.format == VideoFrame::YUV420P) {
+            mode = kModeYuv;
+            t0 = upload(full, QRhiTexture::R8, 0, 1);
+            t1 = upload(half, QRhiTexture::R8, 1, 1);
+            t2 = upload(half, QRhiTexture::R8, 2, 1);
+        } else if (frame.format == VideoFrame::NV12) {
+            mode = kModeNv12;
+            t0 = upload(full, QRhiTexture::R8, 0, 1);
+            t1 = upload(half, QRhiTexture::RG8, 1, 2);
+        } else {
+            t0 = upload(full, QRhiTexture::RGBA8, 0, 4);
+        }
+        yuv = yuvMatrix(frame.colorspace, frame.fullRange);
+        if (!t0) {
+            updates->release();
+            return nullptr;
+        }
+    } else if (layer.kind == Layer::Image && !layer.image.isNull()) {
+        const QImage image = layer.image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+        size = boundedSize(shown, image.size());
+        Texture *texture = acquire(image.size(), QRhiTexture::RGBA8, false);
+        if (!texture) {
+            updates->release();
+            return nullptr;
+        }
+        updates->uploadTexture(texture->texture, image);
+        t0 = texture->texture;
+        premultiplied = true;
+    } else if (layer.kind == Layer::Nested && layer.nested) {
+        const QSize nestedSize = boundedSize(shown, QSizeF(layer.nested->width, layer.nested->height));
+        updates->release();
+        Texture *nested = renderNested(cb, *layer.nested, nestedSize);
+        if (!nested)
+            return nullptr;
+        updates = m_rhi->nextResourceUpdateBatch();
+        size = nestedSize;
+        t0 = nested->texture;
+        flip = flipRt;
+        premultiplied = true;
+    } else {
+        updates->release();
+        return nullptr;
+    }
+
+    Texture *target = acquire(size, QRhiTexture::RGBA8, true);
+    if (!target) {
+        updates->release();
+        return nullptr;
+    }
+    Draw *draw = nextDraw();
+    Uniforms u = baseUniforms(projectionFor(m_rhi, size), fullQuad(size));
+    put(u.yuv, yuv);
+    put(u.crop, layer.crop.left(), layer.crop.top(), layer.crop.right(), layer.crop.bottom());
+    const ColorParams &c = layer.color;
+    put(u.c1, c.exposure, c.contrast, c.highlights, c.shadows);
+    put(u.c2, c.whites, c.blacks, c.temperature, c.tint);
+    put(u.c3, c.saturation, c.vibrance, c.bw, c.invert);
+    put(u.tintBlack, c.tintBlack.redF(), c.tintBlack.greenF(), c.tintBlack.blueF(), c.tintAmount);
+    QRhiTexture *lutTexture = nullptr;
+    if (c.lut && !c.lut->isNull()) {
+        if (Texture *texture = acquire(c.lut->image.size(), QRhiTexture::RGBA8, false)) {
+            updates->uploadTexture(texture->texture, c.lut->image);
+            lutTexture = texture->texture;
+        }
+    }
+    put(u.tintWhite, c.tintWhite.redF(), c.tintWhite.greenF(), c.tintWhite.blueF(), lutTexture ? c.lut->size : 0);
+    put(u.misc, mode, flip ? 1 : 0, 1, c.active ? 1 : 0);
+    put(u.wipe, 0, 0, 0, premultiplied ? 1 : 0);
+    const SourceParams &sp = layer.source;
+    put(u.fx1, sp.mosaicX, sp.mosaicY, (sp.flipH ? 1 : 0) + (sp.flipV ? 2 : 0), sp.sharpen);
+    put(u.fx2, sp.key ? 1 : 0, sp.keyTolerance, sp.keySoftness, sp.keySpill);
+    const QColor &k = sp.keyColor;
+    put(u.keyColor, k.redF(), k.greenF(), k.blueF(), k.greenF() >= k.redF() && k.greenF() >= k.blueF() ? 1 : k.blueF() >= k.redF() ? 2 : 0);
+    put(u.fx3, c.brightness, c.gamma, c.vignette, c.vignetteMid);
+    const QSize sourceSize = layer.kind == Layer::Frame && layer.frame ? QSize(layer.frame->width, layer.frame->height)
+                           : layer.kind == Layer::Image ? layer.image.size() : size;
+    put(u.fx4, c.vignetteFeather, 1.0f / qMax(1, sourceSize.width()), 1.0f / qMax(1, sourceSize.height()), 0);
+    put(u.fx5, sp.mirror ? 1 : 0, sp.mirrorX, sp.mirrorY, sp.mirrorAngle);
+    put(u.fx6, sp.noise, sp.noiseColor ? 1 : 0, sp.noiseSeed, sp.lens);
+    if (layer.maskShape > 0) {
+        // Feather and expansion are in layer pixels; the shader works in uv.
+        const double w = qMax(1.0, layer.size.width()), h = qMax(1.0, layer.size.height());
+        put(u.mask1, layer.maskShape, layer.maskInvert ? 1 : 0, float(layer.maskFeather / qMin(w, h)), float(layer.maskExpansion / qMin(w, h)));
+        put(u.mask2, layer.maskRect.x(), layer.maskRect.y(), layer.maskRect.width(), layer.maskRect.height());
+    }
+    updates->updateDynamicBuffer(draw->uniforms, 0, sizeof(Uniforms), &u);
+    bind(draw, t0, t1, t2, lutTexture);
+    cb->beginPass(target->target, Qt::transparent, {1.0f, 0}, updates);
+    drawQuad(cb, target->pass, kBlendReplace, draw, size);
+    cb->endPass();
+
+    if (layer.blur > 0.5) {
+        // Separable Gaussian: across into a scratch texture, then down back.
+        const float radius = float(layer.blur * size.width() / qMax(1.0, layer.size.width()));
+        Texture *scratch = acquire(size, QRhiTexture::RGBA8, true);
+        if (scratch) {
+            for (int direction = 0; direction < 2; ++direction) {
+                Texture *from = direction == 0 ? target : scratch;
+                Texture *to = direction == 0 ? scratch : target;
+                QRhiResourceUpdateBatch *blurUpdates = m_rhi->nextResourceUpdateBatch();
+                Draw *blurDraw = nextDraw();
+                Uniforms b = baseUniforms(projectionFor(m_rhi, size), fullQuad(size));
+                put(b.misc, kModeBlur, flipRt ? 1 : 0, 1, 0);
+                if (layer.blurAngle >= 0) {
+                    // Directional: both passes along the angle, each half as long.
+                    const double a = qDegreesToRadians(layer.blurAngle);
+                    put(b.blur, float(std::cos(a) / size.width()), float(std::sin(a) / size.height()), radius * 0.7f, 0);
+                } else {
+                    put(b.blur, direction == 0 ? 1.0f / size.width() : 0, direction == 1 ? 1.0f / size.height() : 0, radius, 0);
+                }
+                blurUpdates->updateDynamicBuffer(blurDraw->uniforms, 0, sizeof(Uniforms), &b);
+                bind(blurDraw, from->texture);
+                cb->beginPass(to->target, Qt::transparent, {1.0f, 0}, blurUpdates);
+                drawQuad(cb, to->pass, kBlendReplace, blurDraw, size);
+                cb->endPass();
+            }
+            scratch->used = true;
+        }
+    }
+    return target;
+}
+
+GpuRenderer::Texture *GpuRenderer::renderNested(QRhiCommandBuffer *cb, const FrameLayers &frame, QSize size)
+{
+    Texture *target = acquire(size, QRhiTexture::RGBA8, true);
+    if (!target)
+        return nullptr;
+    composite(cb, target->target, target->pass, frame, QRectF(QPointF(0, 0), QSizeF(size)), Qt::black, true, {}, size);
+    return target;
+}
+
+void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRhiRenderPassDescriptor *pass,
+                            const FrameLayers &frame, const QRectF &viewport, const QColor &background, bool clearAll,
+                            const QVector<Overlay> &overlays, QSize targetSize)
+{
+    Q_UNUSED(clearAll)
+    const double scale = viewport.width() / qMax(1, frame.width);
+    QVector<Texture *> prepared;
+    prepared.reserve(frame.layers.size());
+    for (const Layer &layer : frame.layers)
+        prepared.append(prepare(cb, layer, scale));
+
+    const QMatrix4x4 projection = projectionFor(m_rhi, targetSize);
+    const bool flipRt = m_rhi->isYUpInFramebuffer();
+    struct Pending { Draw *draw; int blend; };
+
+    // Draws for one layer composited normally into a target of targetSize.
+    auto layerDraw = [&](QRhiResourceUpdateBatch *updates, const Layer &layer, Texture *texture) -> Draw * {
+        Draw *draw = nextDraw();
+        const int turn = layer.kind == Layer::Frame && layer.frame ? layer.frame->rotation : 0;
+        const QSizeF unrotated = (turn == 90 || turn == 270) ? layer.size.transposed() : layer.size;
+        QMatrix4x4 model;
+        const QPointF pivot = viewport.topLeft() + (layer.center + layer.anchor) * scale;
+        model.translate(float(pivot.x()), float(pivot.y()));
+        model.rotate(float(layer.rotation + (layer.kind == Layer::Solid ? 0 : turn)), 0, 0, 1);
+        model.translate(float(-layer.anchor.x() * scale), float(-layer.anchor.y() * scale));
+        model.scale(float(unrotated.width() * scale), float(unrotated.height() * scale));
+        Uniforms u = baseUniforms(projection, model);
+        if (layer.kind == Layer::Solid) {
+            put(u.misc, kModeSolid, 0, float(layer.opacity), 0);
+            put(u.solid, layer.solid.redF(), layer.solid.greenF(), layer.solid.blueF(), layer.solid.alphaF());
+        } else {
+            put(u.misc, kModeComposite, flipRt ? 1 : 0, float(layer.opacity), 0);
+        }
+        put(u.wipe, layer.mask, float(layer.maskProgress), float(viewport.width()), 0);
+        put(u.seq, float(viewport.x()), float(viewport.y()), float(viewport.width()), float(viewport.height()));
+        updates->updateDynamicBuffer(draw->uniforms, 0, sizeof(Uniforms), &u);
+        bind(draw, texture ? texture->texture : nullptr);
+        return draw;
+    };
+    auto solidDraw = [&](QRhiResourceUpdateBatch *updates, const QRectF &rect, const QColor &color) -> Draw * {
+        Draw *draw = nextDraw();
+        QMatrix4x4 model;
+        model.translate(float(rect.center().x()), float(rect.center().y()));
+        model.scale(float(rect.width()), float(rect.height()));
+        Uniforms u = baseUniforms(projection, model);
+        put(u.misc, kModeSolid, 0, 1, 0);
+        put(u.solid, color.redF(), color.greenF(), color.blueF(), color.alphaF());
+        updates->updateDynamicBuffer(draw->uniforms, 0, sizeof(Uniforms), &u);
+        bind(draw, nullptr);
+        return draw;
+    };
+    auto fullDraw = [&](QRhiResourceUpdateBatch *updates, int mode, QRhiTexture *t0, QRhiTexture *t1, int blend) -> Draw * {
+        Draw *draw = nextDraw();
+        Uniforms u = baseUniforms(projection, fullQuad(targetSize));
+        put(u.misc, mode, flipRt ? 1 : 0, 1, 0);
+        put(u.fx4, 0, 0, 0, float(blend));
+        updates->updateDynamicBuffer(draw->uniforms, 0, sizeof(Uniforms), &u);
+        bind(draw, t0, t1);
+        return draw;
+    };
+    auto drawable = [&](int i) { return frame.layers[i].kind == Layer::Solid || prepared[i]; };
+
+    bool advanced = false;
+    for (int i = 0; i < frame.layers.size(); ++i)
+        advanced |= drawable(i) && frame.layers[i].blend != effects::Normal;
+
+    if (!advanced) {
+        // Everything is Normal: one pass straight into the target.
+        QRhiResourceUpdateBatch *updates = m_rhi->nextResourceUpdateBatch();
+        QVector<Pending> draws;
+        draws.append({solidDraw(updates, viewport, Qt::black), kBlendReplace});
+        for (int i = 0; i < frame.layers.size(); ++i)
+            if (drawable(i))
+                draws.append({layerDraw(updates, frame.layers[i], prepared[i]), 0});
+        for (const Overlay &overlay : overlays)
+            draws.append({solidDraw(updates, overlay.rect, overlay.color), 0});
+        cb->beginPass(target, background, {1.0f, 0}, updates);
+        for (const Pending &p : draws)
+            drawQuad(cb, pass, p.blend, p.draw, targetSize);
+        cb->endPass();
+        return;
+    }
+
+    // Blend modes need the backdrop: accumulate into a texture; each
+    // blended layer renders alone, then a shader pass mixes it in.
+    Texture *accumulate = acquire(targetSize, QRhiTexture::RGBA8, true);
+    Texture *spare = acquire(targetSize, QRhiTexture::RGBA8, true);
+    Texture *single = acquire(targetSize, QRhiTexture::RGBA8, true);
+    if (!accumulate || !spare || !single)
+        return;
+    QVector<Pending> run;
+    QRhiResourceUpdateBatch *runUpdates = m_rhi->nextResourceUpdateBatch();
+    bool first = true;
+    auto flushRun = [&] {
+        if (run.isEmpty() && !first)
+            return;
+        // The first pass clears; later ones redraw the accumulated image
+        // as their base, since a pass starts from a cleared target.
+        Texture *into = first ? accumulate : spare;
+        QVector<Pending> draws;
+        if (first) {
+            draws.append({solidDraw(runUpdates, QRectF(QPointF(0, 0), QSizeF(targetSize)), background), kBlendReplace});
+            draws.append({solidDraw(runUpdates, viewport, Qt::black), kBlendReplace});
+        } else {
+            draws.append({fullDraw(runUpdates, kModeComposite, accumulate->texture, nullptr, 0), kBlendReplace});
+        }
+        draws += run;
+        cb->beginPass(into->target, Qt::transparent, {1.0f, 0}, runUpdates);
+        for (const Pending &p : draws)
+            drawQuad(cb, into->pass, p.blend, p.draw, targetSize);
+        cb->endPass();
+        if (!first)
+            std::swap(accumulate, spare);
+        first = false;
+        run.clear();
+        runUpdates = m_rhi->nextResourceUpdateBatch();
+    };
+    for (int i = 0; i < frame.layers.size(); ++i) {
+        if (!drawable(i))
+            continue;
+        const Layer &layer = frame.layers[i];
+        if (layer.blend == effects::Normal) {
+            run.append({layerDraw(runUpdates, layer, prepared[i]), 0});
+            continue;
+        }
+        flushRun();
+        // The layer alone, then blended onto the backdrop.
+        QRhiResourceUpdateBatch *u1 = m_rhi->nextResourceUpdateBatch();
+        Draw *alone = layerDraw(u1, layer, prepared[i]);
+        cb->beginPass(single->target, Qt::transparent, {1.0f, 0}, u1);
+        drawQuad(cb, single->pass, 0, alone, targetSize);
+        cb->endPass();
+        QRhiResourceUpdateBatch *u2 = m_rhi->nextResourceUpdateBatch();
+        Draw *mix = fullDraw(u2, 6, accumulate->texture, single->texture, layer.blend);
+        cb->beginPass(spare->target, Qt::transparent, {1.0f, 0}, u2);
+        drawQuad(cb, spare->pass, kBlendReplace, mix, targetSize);
+        cb->endPass();
+        std::swap(accumulate, spare);
+    }
+    flushRun();
+    runUpdates->release();
+
+    QRhiResourceUpdateBatch *updates = m_rhi->nextResourceUpdateBatch();
+    QVector<Pending> draws;
+    draws.append({fullDraw(updates, kModeComposite, accumulate->texture, nullptr, 0), kBlendReplace});
+    for (const Overlay &overlay : overlays)
+        draws.append({solidDraw(updates, overlay.rect, overlay.color), 0});
+    cb->beginPass(target, background, {1.0f, 0}, updates);
+    for (const Pending &p : draws)
+        drawQuad(cb, pass, p.blend, p.draw, targetSize);
+    cb->endPass();
+}
+
+void GpuRenderer::render(QRhiCommandBuffer *cb, QRhiRenderTarget *target, const FrameLayers &frame,
+                         const QRectF &viewport, const QColor &background, const QVector<Overlay> &overlays)
+{
+    if (!m_valid || !cb || !target)
+        return;
+    QRhiResourceUpdateBatch *base = m_rhi->nextResourceUpdateBatch();
+    if (!ensureBase(base)) {
+        base->release();
+        return;
+    }
+    cb->resourceUpdate(base);
+
+    m_drawIndex = 0;
+    for (Texture *texture : m_textures)
+        texture->used = false;
+
+    composite(cb, target, target->renderPassDescriptor(), frame, viewport, background, true, overlays,
+              target->pixelSize());
+
+    // Textures left over from bigger frames or more layers are freed once
+    // they have sat unused for a while; the rest are reused next frame.
+    if (m_textures.size() > 48) {
+        for (auto it = m_textures.begin(); it != m_textures.end();) {
+            if (!(*it)->used) {
+                delete (*it)->target;
+                delete (*it)->pass;
+                delete (*it)->texture;
+                delete *it;
+                it = m_textures.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+}
