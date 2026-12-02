@@ -57,3 +57,194 @@ Item {
             }
         }
     }
+
+    Rectangle {
+        visible: ruler.inPoint >= 0 || ruler.outPoint >= 0
+        x: Math.max(0, ruler.inPoint) * ruler.ppf - ruler.offset
+        width: Math.max(2, (ruler.outPoint >= 0 ? ruler.outPoint : ruler.duration) * ruler.ppf - ruler.offset - x)
+        anchors.bottom: parent.bottom
+        height: 5
+        color: Qt.alpha(Style.accent, 0.5)
+    }
+    // The render bar, as Premiere's: green where a render preview plays,
+    // yellow where effects run live, red where frames may drop until the
+    // stretch is rendered (Enter renders In to Out).
+    Repeater {
+        model: previews.renderBar
+        Rectangle {
+            required property var modelData
+            x: modelData.from * ruler.ppf - ruler.offset
+            anchors.bottom: parent.bottom
+            width: Math.max(1, (modelData.to - modelData.from) * ruler.ppf)
+            height: 3
+            color: modelData.state === "rendered" ? "#3fbf5f" : modelData.state === "heavy" ? "#d9443b" : "#e6d24a"
+            z: 4
+            // Over the bar: double-click renders this stretch; right-click
+            // for render and delete.
+            MouseArea {
+                id: barMouse
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                height: 7
+                hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onPressed: (event) => {
+                    if (event.button === Qt.RightButton)
+                        barMenu.popup()
+                    else
+                        event.accepted = false
+                }
+                onDoubleClicked: if (modelData.state !== "rendered") previews.render(modelData.from, modelData.to)
+                PTip {
+                    visible: barMouse.containsMouse
+                    text: modelData.state === "rendered" ? qsTr("Rendered preview: plays from the render file")
+                        : modelData.state === "heavy" ? qsTr("Needs rendering for smooth playback; double-click to render")
+                        : qsTr("Plays in real time; double-click to render anyway")
+                }
+            }
+            PMenu {
+                id: barMenu
+                PMenuItem { enabled: modelData.state !== "rendered" && !previews.busy; text: qsTr("Render This Section"); onTriggered: previews.render(modelData.from, modelData.to) }
+                PMenuItem { enabled: modelData.state === "rendered"; text: qsTr("Delete Render Files Here"); onTriggered: previews.deleteRange(modelData.from, modelData.to) }
+                PMenuSeparator {}
+                PMenuItem { command: "sequence.renderInOut" }
+                PMenuItem { command: "sequence.deleteRenderFiles" }
+            }
+        }
+    }
+    Rectangle {
+        visible: previews.busy
+        x: -ruler.offset
+        anchors.bottom: parent.bottom
+        width: Math.max(0, ruler.duration * ruler.ppf) * previews.progress
+        height: 1
+        color: "white"
+        opacity: 0.6
+    }
+    Item {
+        z: 3
+        x: ruler.position * ruler.ppf - ruler.offset
+        height: parent.height
+        Rectangle {
+            x: -6
+            y: parent.height - 16
+            width: 12
+            height: 8
+            radius: 2
+            color: Style.accent
+        }
+        Rectangle {
+            x: -4.2
+            y: parent.height - 12
+            width: 8.5
+            height: 8.5
+            rotation: 45
+            color: Style.accent
+        }
+        Rectangle { x: 0; width: 1; height: parent.height; color: Style.accent }
+    }
+    MouseArea {
+        anchors.fill: parent
+        preventStealing: true
+        function scrubTo(x) { ruler.scrub(Math.max(0, Math.round((x + ruler.offset) / ruler.ppf))) }
+        onPressed: (event) => { Ui.activePanel = "timeline"; Ui.activeMonitor = "program"; scrubTo(event.x) }
+        onPositionChanged: (event) => { if (pressed) scrubTo(event.x) }
+    }
+    // Markers: a colored tag per marker, a band for its duration and its
+    // name beside it when there's room. Click jumps to it, drag moves it,
+    // double-click opens the Marker dialog, right-click offers the rest.
+    Repeater {
+        model: ruler.markers
+        Item {
+            id: tag
+            required property var modelData
+            required property int index
+            readonly property var next: ruler.markers[index + 1]
+            property real dragFrames: 0
+            readonly property real frame: modelData.frame + dragFrames
+            readonly property color tint: Style.markerColor(modelData.color)
+            z: 2
+            x: Math.round(frame * ruler.ppf - ruler.offset)
+            y: ruler.height - 15
+            height: 12
+            Rectangle {
+                visible: tag.modelData.duration > 0
+                x: 0
+                y: 2
+                width: Math.max(2, tag.modelData.duration * ruler.ppf)
+                height: 6
+                color: Qt.alpha(tag.tint, 0.45)
+            }
+            Rectangle { x: -4.5; width: 9; height: 7; color: tag.tint }
+            Rectangle { x: -3.2; y: 3.6; width: 6.4; height: 6.4; rotation: 45; color: tag.tint }
+            Text {
+                readonly property real room: (tag.next ? tag.next.frame * ruler.ppf - ruler.offset : ruler.width) - tag.x - 10
+                visible: tag.modelData.name.length > 0 && room > 24
+                x: 7
+                y: -1
+                width: room
+                elide: Text.ElideRight
+                text: tag.modelData.name
+                color: Style.text
+                style: Text.Outline
+                styleColor: "#000000"
+                font.pixelSize: 9
+                renderType: Text.NativeRendering
+            }
+            MouseArea {
+                id: grip
+                x: -6
+                width: 12
+                height: 12
+                hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                preventStealing: true
+                cursorShape: pressed ? Qt.SizeHorCursor : Qt.PointingHandCursor
+                property real pressX
+                property bool moved: false
+                onPressed: (event) => {
+                    pressX = mapToItem(ruler, event.x, 0).x
+                    moved = false
+                    Ui.activePanel = "timeline"
+                    if (event.button === Qt.RightButton)
+                        markerMenu.popup()
+                }
+                onPositionChanged: (event) => {
+                    if (!pressed || pressedButtons !== Qt.LeftButton)
+                        return
+                    const dx = mapToItem(ruler, event.x, 0).x - pressX
+                    if (!moved && Math.abs(dx) < 3)
+                        return
+                    moved = true
+                    let to = Math.max(0, Math.round(tag.modelData.frame + dx / ruler.ppf))
+                    if (Ui.snapping)
+                        to = timeline.snap(to, Math.max(1, Math.round(6 / ruler.ppf)), [], -1)
+                    tag.dragFrames = to - tag.modelData.frame
+                }
+                onReleased: (event) => {
+                    if (event.button !== Qt.LeftButton)
+                        return
+                    const m = tag.modelData
+                    if (moved && tag.dragFrames !== 0)
+                        timeline.editMarker(m.frame, m.frame + tag.dragFrames, m.duration, m.name, m.comment, m.color)
+                    else if (!moved)
+                        ruler.scrub(m.frame)
+                    tag.dragFrames = 0
+                }
+                onDoubleClicked: Ui.editMarker(tag.modelData.frame)
+                PTip {
+                    visible: grip.containsMouse && !grip.pressed
+                    text: (tag.modelData.name || qsTr("Marker")) + "  " + timeline.timecode(tag.modelData.frame)
+                          + (tag.modelData.comment ? "\n" + tag.modelData.comment : "")
+                }
+            }
+            PMenu {
+                id: markerMenu
+                PMenuItem { text: qsTr("Edit Marker…"); onTriggered: Ui.editMarker(tag.modelData.frame) }
+                PMenuItem { text: qsTr("Go to Marker"); onTriggered: ruler.scrub(tag.modelData.frame) }
+                PMenuSeparator {}
+                PMenuItem { text: qsTr("Clear Selected Marker"); onTriggered: timeline.removeMarker(tag.modelData.frame) }
+                PMenuItem { text: qsTr("Clear All Markers"); onTriggered: timeline.clearMarkers() }
+            }
+        }
+    }
+}
