@@ -35,6 +35,13 @@ public:
     Q_INVOKABLE bool saveTemplate(const QString &name, int clipId);
     Q_INVOKABLE int insertTemplate(const QString &path, qint64 frame);
     Q_INVOKABLE bool deleteTemplate(const QString &path);
+    // Export As Motion Graphics Template: a graphic in Premiercro's own
+    // template format (.pgt, JSON: layers with keyframes in seconds, the
+    // fonts it needs), and Install Motion Graphics Template, which checks
+    // one and copies it in among the templates. Adobe's .mogrt holds After
+    // Effects projects, which I can't play.
+    Q_INVOKABLE bool exportTemplate(const QString &path, int clipId);
+    Q_INVOKABLE QString installTemplate(const QString &path);
     // Imports every preset in a Premiere .prfpst file; returns a short report.
     Q_INVOKABLE QString importPremierePresets(const QString &path);
 

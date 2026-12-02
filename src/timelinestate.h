@@ -68,8 +68,38 @@ struct Caption {
     qint64 start = 0;
     qint64 duration = 0;
     QString text;
+    int track = 0; // which caption track
+    int style = 0; // a caption style of its own, or 0 for its track's
     qint64 end() const { return start + duration; }
     bool operator==(const Caption &) const = default;
+};
+
+// A caption style, Premiere's Track Style: how captions burn in. Sizes and
+// margins are in percent of the frame height so they hold at any size.
+struct CaptionStyle {
+    int id = 0;
+    QString name;
+    QString font = "Noto Sans";
+    double size = 4.5;
+    bool bold = false;
+    bool italic = false;
+    QString color = "#ffffff";
+    QString background = "#000000";
+    double backgroundOpacity = 75; // percent; 0 for none
+    QString outlineColor = "#000000";
+    double outline = 0;            // percent of the text size
+    QString align = "Center";      // Left, Center, Right
+    QString position = "Bottom";   // Bottom, Top
+    double margin = 7;
+    bool operator==(const CaptionStyle &) const = default;
+};
+
+// A caption track (Subtitle, or one per language). Only the active one
+// shows in the Program monitor and burns in, as in Premiere.
+struct CaptionTrack {
+    QString name;
+    int style = 0; // its Track Style, 0 for the default look
+    bool operator==(const CaptionTrack &) const = default;
 };
 
 struct Clip {
@@ -138,6 +168,13 @@ struct TimelineState {
     Track *bus(int id);
     const Track *bus(int id) const;
     bool showCaptions = true;    // burn them into the picture and exports
+    QVector<CaptionTrack> captionTracks; // empty until captions exist: one "Subtitle"
+    int activeCaptionTrack = 0;
+    QVector<CaptionStyle> captionStyles;
+    // The style a caption burns in with: its own, its track's, or the default.
+    CaptionStyle captionStyleFor(const Caption &caption) const;
+    const CaptionStyle *findCaptionStyle(int id) const;
+    void ensureCaptionTrack();
     int addCaption(qint64 start, qint64 duration, const QString &text);
     bool setCaption(int id, qint64 start, qint64 duration, const QString &text);
     bool removeCaption(int id);
@@ -276,4 +313,11 @@ struct SequenceSet {
 };
 
 QJsonObject effectToJson(const Effect &effect);
+// Caption tracks and styles in the sequence's JSON (captions.cpp).
+QJsonObject captionToJson(const Caption &caption);
+QJsonObject captionStyleToJson(const CaptionStyle &style);
+CaptionStyle captionStyleFromJson(const QJsonObject &json);
+QJsonArray captionTracksToJson(const TimelineState &state);
+QJsonArray captionStylesToJson(const TimelineState &state);
+void captionsFromJson(TimelineState &state, const QJsonObject &json);
 Effect effectFromJson(const QJsonObject &json);

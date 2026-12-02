@@ -169,13 +169,14 @@ int TimelineState::addCaption(qint64 start, qint64 duration, const QString &text
     int id = 1;
     for (const Caption &c : captions)
         id = qMax(id, c.id + 1);
-    Caption caption{id, qMax<qint64>(0, start), qMax<qint64>(1, duration), text.left(2000)};
-    // A new caption takes its time from any it overlaps.
+    ensureCaptionTrack();
+    Caption caption{id, qMax<qint64>(0, start), qMax<qint64>(1, duration), text.left(2000), activeCaptionTrack};
+    // A new caption takes its time from any it overlaps on its track.
     for (Caption &other : captions) {
-        if (other.start < caption.start && other.end() > caption.start)
+        if (other.track == caption.track && other.start < caption.start && other.end() > caption.start)
             other.duration = caption.start - other.start;
     }
-    captions.removeIf([&](const Caption &c) { return c.start >= caption.start && c.start < caption.end(); });
+    captions.removeIf([&](const Caption &c) { return c.track == caption.track && c.start >= caption.start && c.start < caption.end(); });
     captions.append(caption);
     std::sort(captions.begin(), captions.end(), [](const Caption &a, const Caption &b) { return a.start < b.start; });
     return id;
@@ -202,7 +203,7 @@ bool TimelineState::removeCaption(int id)
 const Caption *TimelineState::captionAt(qint64 frame) const
 {
     for (const Caption &c : captions)
-        if (frame >= c.start && frame < c.end())
+        if (c.track == activeCaptionTrack && frame >= c.start && frame < c.end())
             return &c;
     return nullptr;
 }
@@ -217,7 +218,8 @@ QString TimelineState::toSrt() const
     QString out;
     int index = 1;
     for (const Caption &c : captions)
-        out += QString("%1\n%2 --> %3\n%4\n\n").arg(index++).arg(stamp(c.start), stamp(c.end()), c.text.trimmed());
+        if (c.track == activeCaptionTrack)
+            out += QString("%1\n%2 --> %3\n%4\n\n").arg(index++).arg(stamp(c.start), stamp(c.end()), c.text.trimmed());
     return out;
 }
 
@@ -1656,9 +1658,12 @@ QJsonObject TimelineState::toJson() const
                        {"captions", [this] {
                             QJsonArray list;
                             for (const Caption &c : captions)
-                                list.append(QJsonObject{{"id", c.id}, {"start", double(c.start)}, {"duration", double(c.duration)}, {"text", c.text}});
+                                list.append(captionToJson(c));
                             return list;
                         }()},
+                       {"captionTracks", captionTracksToJson(*this)},
+                       {"activeCaptionTrack", activeCaptionTrack},
+                       {"captionStyles", captionStylesToJson(*this)},
                        {"nextId", nextId},
                        {"nextLink", nextLink},
                        {"in", double(inPoint)},
@@ -1691,10 +1696,11 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
     for (const QJsonValue value : json.value("captions").toArray()) {
         const QJsonObject o = value.toObject();
         Caption c{o.value("id").toInt(), qint64(o.value("start").toDouble()), qint64(o.value("duration").toDouble()),
-                  o.value("text").toString()};
+                  o.value("text").toString(), qMax(0, o.value("track").toInt()), qMax(0, o.value("style").toInt())};
         if (c.id > 0 && c.duration > 0 && c.start >= 0)
             state.captions.append(c);
     }
+    captionsFromJson(state, json);
     std::sort(state.captions.begin(), state.captions.end(), [](const Caption &a, const Caption &b) { return a.start < b.start; });
     state.nextId = json.value("nextId").toInt(1);
     state.nextLink = json.value("nextLink").toInt(1);

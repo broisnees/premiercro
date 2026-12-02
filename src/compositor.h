@@ -157,6 +157,7 @@ public:
     // A caption as Premiere burns it in: white text on a dark box, centered
     // near the bottom.
     static QImage captionImage(const QString &text, QSize size);
+    static QImage captionImage(const QString &text, QSize size, const CaptionStyle &style);
     static QImage renderTitle(const Effect &text, double time, double scale, QSizeF *size);
     // A graphic's layers (text and shapes, back to front) drawn into one
     // frame-sized image at `scale`.

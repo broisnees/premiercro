@@ -10,6 +10,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -219,35 +220,20 @@ bool PresetLibrary::saveTemplate(const QString &name, int clipId)
     return true;
 }
 
+namespace {
+QJsonArray scaleKeyTimes(QJsonArray layers, double factor);
+}
+
 int PresetLibrary::insertTemplate(const QString &path, qint64 frame)
 {
     const QJsonObject json = readJson(path);
     const double fps = m_timeline->fps();
     const qint64 frames = std::llround(json.value("seconds").toDouble(5) * fps);
     QJsonArray layers = json.value("layers").toArray();
-    if (json.value("keySeconds").toBool()) {
-        // Built-in templates time their keyframes in seconds so they play the
-        // same at any frame rate.
-        for (int i = 0; i < layers.size(); ++i) {
-            QJsonObject layer = layers[i].toObject();
-            QJsonObject params = layer.value("params").toObject();
-            for (auto it = params.begin(); it != params.end(); ++it) {
-                if (!it.value().isObject())
-                    continue;
-                QJsonObject param = it.value().toObject();
-                QJsonArray keys = param.value("keys").toArray();
-                for (int k = 0; k < keys.size(); ++k) {
-                    QJsonArray key = keys[k].toArray();
-                    key[0] = key[0].toDouble() * fps;
-                    keys[k] = key;
-                }
-                param["keys"] = keys;
-                it.value() = param;
-            }
-            layer["params"] = params;
-            layers[i] = layer;
-        }
-    }
+    // Built-in and exported templates time their keyframes in seconds so
+    // they play the same at any frame rate.
+    if (json.value("keySeconds").toBool())
+        layers = scaleKeyTimes(layers, fps);
     return m_timeline->addGraphic(layers, frame, frames, json.value("name").toString());
 }
 
@@ -256,6 +242,105 @@ bool PresetLibrary::deleteTemplate(const QString &path)
     const bool ok = !path.startsWith(":") && QFile::remove(path);
     emit changed();
     return ok;
+}
+
+namespace {
+// Keyframe times in a template's layers, scaled (frames to seconds or back).
+QJsonArray scaleKeyTimes(QJsonArray layers, double factor)
+{
+    for (int i = 0; i < layers.size(); ++i) {
+        QJsonObject layer = layers[i].toObject();
+        QJsonObject params = layer.value("params").toObject();
+        for (auto it = params.begin(); it != params.end(); ++it) {
+            if (!it.value().isObject())
+                continue;
+            QJsonObject param = it.value().toObject();
+            QJsonArray keys = param.value("keys").toArray();
+            for (int k = 0; k < keys.size(); ++k) {
+                QJsonArray key = keys[k].toArray();
+                key[0] = key[0].toDouble() * factor;
+                // Handle speeds are per frame, so they scale the other way.
+                if (key.size() >= 8) {
+                    key[3] = key[3].toDouble() / factor;
+                    key[5] = key[5].toDouble() / factor;
+                }
+                keys[k] = key;
+            }
+            param["keys"] = keys;
+            it.value() = param;
+        }
+        layer["params"] = params;
+        layers[i] = layer;
+    }
+    return layers;
+}
+}
+
+bool PresetLibrary::exportTemplate(const QString &path, int clipId)
+{
+    const QVariantMap clip = m_timeline->clip(clipId);
+    if (clip.value("kind").toString() != "title") {
+        emit message(tr("Select a graphic to export it as a template."));
+        return false;
+    }
+    const double fps = qMax(1.0, m_timeline->fps());
+    const QJsonArray layers = m_timeline->effectsJson(clipId, {});
+    QJsonArray fonts;
+    for (const QJsonValue layer : layers) {
+        const QJsonObject o = layer.toObject();
+        if (o.value("type").toString() == "text") {
+            const QString font = o.value("strings").toObject().value("font").toString("Noto Sans");
+            if (!fonts.contains(font))
+                fonts.append(font);
+        }
+    }
+    const QJsonObject json{{"name", QFileInfo(path).completeBaseName()}, {"kind", "graphic"},
+                           {"format", "premiercro-graphics-template"}, {"version", 1},
+                           {"description", clip.value("name").toString()},
+                           {"seconds", clip.value("length").toDouble() / fps}, {"keySeconds", true},
+                           {"fonts", fonts}, {"layers", scaleKeyTimes(layers, 1.0 / fps)}};
+    if (!writeJson(path, json)) {
+        emit message(tr("Couldn't write %1").arg(QFileInfo(path).fileName()));
+        return false;
+    }
+    emit message(tr("Exported %1").arg(QFileInfo(path).fileName()));
+    return true;
+}
+
+QString PresetLibrary::installTemplate(const QString &path)
+{
+    if (path.endsWith(".mogrt", Qt::CaseInsensitive)) {
+        emit message(tr("Adobe .mogrt templates hold After Effects projects, which Premiercro can't play."));
+        return {};
+    }
+    QJsonObject json = readJson(path);
+    const QJsonArray layers = json.value("layers").toArray();
+    bool anyLayer = false;
+    for (const QJsonValue layer : layers)
+        anyLayer |= effects::isLayer(layer.toObject().value("type").toString());
+    if (!anyLayer) {
+        emit message(tr("%1 isn't a graphics template.").arg(QFileInfo(path).fileName()));
+        return {};
+    }
+    const QString name = json.value("name").toString(QFileInfo(path).completeBaseName());
+    json["name"] = name;
+    json["kind"] = "graphic";
+    const QString target = fileNameFor(templateDir(), name);
+    if (!writeJson(target, json)) {
+        emit message(tr("Couldn't install %1").arg(name));
+        return {};
+    }
+    // Fonts the template asks for that this system lacks fall back quietly
+    // when drawn; say so now.
+    QStringList missing;
+    const QStringList families = QFontDatabase::families();
+    for (const QJsonValue font : json.value("fonts").toArray())
+        if (!families.contains(font.toString()))
+            missing.append(font.toString());
+    emit changed();
+    emit message(missing.isEmpty() ? tr("Installed template %1").arg(name)
+                                   : tr("Installed template %1 (missing fonts: %2)").arg(name, missing.join(", ")));
+    return target;
 }
 
 // ---- Premiere .prfpst -------------------------------------------------------------

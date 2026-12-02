@@ -238,23 +238,53 @@ void Compositor::trim(quint64 keepAfter)
 
 QImage Compositor::captionImage(const QString &text, QSize size)
 {
+    return captionImage(text, size, CaptionStyle());
+}
+
+QImage Compositor::captionImage(const QString &text, QSize size, const CaptionStyle &style)
+{
     QImage image(size.expandedTo(QSize(16, 9)), QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
-    QFont font("Noto Sans");
-    font.setPixelSize(std::max(8, int(image.height() * 0.045)));
-    font.setWeight(QFont::Medium);
+    QFont font(style.font);
+    font.setPixelSize(std::max(6, int(image.height() * style.size / 100.0)));
+    font.setWeight(style.bold ? QFont::Bold : QFont::Medium);
+    font.setItalic(style.italic);
     painter.setFont(font);
     const QFontMetricsF metrics(font);
-    const double margin = image.height() * 0.07;
-    const QRectF area(image.width() * 0.1, 0, image.width() * 0.8, image.height() - margin);
-    QRectF box = metrics.boundingRect(area, Qt::AlignHCenter | Qt::AlignBottom | Qt::TextWordWrap, text);
+    const double margin = image.height() * style.margin / 100.0;
+    const bool top = style.position == "Top";
+    const int halign = style.align == "Left" ? Qt::AlignLeft : style.align == "Right" ? Qt::AlignRight : Qt::AlignHCenter;
+    const int flags = halign | (top ? Qt::AlignTop : Qt::AlignBottom) | Qt::TextWordWrap;
+    const QRectF textArea(image.width() * 0.1, top ? margin : 0, image.width() * 0.8, image.height() - margin);
+    QRectF box = metrics.boundingRect(textArea, flags, text);
     const double pad = font.pixelSize() * 0.3;
-    box.adjust(-pad, -pad * 0.5, pad, pad * 0.5);
-    painter.fillRect(box, QColor(0, 0, 0, 190));
-    painter.setPen(Qt::white);
-    painter.drawText(area, Qt::AlignHCenter | Qt::AlignBottom | Qt::TextWordWrap, text);
+    if (style.backgroundOpacity > 0) {
+        QColor bg(style.background);
+        bg.setAlphaF(std::clamp(style.backgroundOpacity / 100.0, 0.0, 1.0));
+        painter.fillRect(box.adjusted(-pad, -pad * 0.5, pad, pad * 0.5), bg);
+    }
+    if (style.outline > 0) {
+        // Outlined text: the lines as paths, stroked under the fill.
+        QPainterPath path;
+        const QStringList lines = text.split('\n');
+        const double lineHeight = metrics.lineSpacing();
+        double y = box.top() + metrics.ascent();
+        for (const QString &line : lines) {
+            const double w = metrics.horizontalAdvance(line);
+            const double x = halign == Qt::AlignLeft ? box.left() : halign == Qt::AlignRight ? box.right() - w : box.center().x() - w / 2;
+            path.addText(x, y, font, line);
+            y += lineHeight;
+        }
+        QPen pen(QColor(style.outlineColor), font.pixelSize() * style.outline / 100.0 * 2);
+        pen.setJoinStyle(Qt::RoundJoin);
+        painter.strokePath(path, pen);
+        painter.fillPath(path, QColor(style.color));
+        return image;
+    }
+    painter.setPen(QColor(style.color));
+    painter.drawText(textArea, flags, text);
     return image;
 }
 
@@ -433,8 +463,19 @@ QPainterPath layerPath(const Effect &e, double time, QRectF *background)
     if (e.type == "shape") {
         const double w = e.param("width", time), h = e.param("height", time);
         const QRectF box(-w / 2, -h / 2, w, h);
-        if (e.strings.value("shape").toString() == "Ellipse") {
+        const QString kind = e.strings.value("shape").toString();
+        if (kind == "Ellipse") {
             path.addEllipse(box);
+        } else if (kind == "Polygon") {
+            // A regular polygon inscribed in the box, a point at the top.
+            const int sides = std::clamp(int(std::lround(e.param("sides", time))), 3, 64);
+            QPolygonF polygon;
+            for (int i = 0; i < sides; ++i) {
+                const double angle = -M_PI / 2 + 2 * M_PI * i / sides;
+                polygon << QPointF(std::cos(angle) * w / 2, std::sin(angle) * h / 2);
+            }
+            path.addPolygon(polygon);
+            path.closeSubpath();
         } else {
             const double r = e.param("corner", time) / 100.0 * qMin(w, h) / 2;
             path.addRoundedRect(box, r, r);
@@ -442,28 +483,94 @@ QPainterPath layerPath(const Effect &e, double time, QRectF *background)
         return path;
     }
     QString content = e.strings.value("text").toString();
-    if (e.strings.value("caps").toString() == "All Caps")
+    const QString caps = e.strings.value("caps").toString();
+    if (caps == "All Caps")
         content = content.toUpper();
     const double pixels = qMax(1.0, e.param("size", time));
     QFont font(e.strings.value("font", "Noto Sans").toString());
-    font.setPixelSize(qMax(1, int(std::lround(pixels))));
     const QString weight = e.strings.value("weight", "Bold").toString();
     font.setWeight(weight == "Black" ? QFont::Black : weight == "Bold" ? QFont::Bold : weight == "Medium" ? QFont::Medium : QFont::Normal);
     font.setItalic(e.strings.value("style").toString() == "Italic");
-    font.setLetterSpacing(QFont::AbsoluteSpacing, e.param("tracking", time) * pixels / 1000.0);
+    if (caps == "Small Caps")
+        font.setCapitalization(QFont::SmallCaps);
+    font.setKerning(e.strings.value("kerning", "Metrics").toString() != "None");
+    // Superscript and subscript: smaller, raised or lowered.
+    const QString script = e.strings.value("script", "Normal").toString();
+    const double scriptScale = script == "Normal" ? 1.0 : 0.6;
+    const double glyphPixels = pixels * scriptScale;
+    font.setPixelSize(qMax(1, int(std::lround(glyphPixels))));
+    // Tracking in thousandths of an em; Tsume takes space from around each
+    // character, up to a tenth of an em at 100%.
+    const double spacing = e.param("tracking", time) * pixels / 1000.0 - e.param("tsume", time) / 100.0 * pixels * 0.1;
+    font.setLetterSpacing(QFont::AbsoluteSpacing, spacing);
     const QFontMetricsF metrics(font);
+    // Lines keep the full size's spacing so a superscript sits in it.
+    QFont full = font;
+    full.setPixelSize(qMax(1, int(std::lround(pixels))));
+    const QFontMetricsF fullMetrics(full);
+    const double shift = -e.param("baselineShift", time) + (script == "Superscript" ? -pixels * 0.33 : script == "Subscript" ? pixels * 0.14 : 0);
     const QStringList lines = content.split('\n');
-    double width = 1;
-    for (const QString &line : lines)
-        width = qMax(width, metrics.horizontalAdvance(line));
-    const double lineHeight = metrics.lineSpacing() + e.param("leading", time);
-    const double height = lineHeight * lines.size();
+    const double lineHeight = fullMetrics.lineSpacing() + e.param("leading", time);
     const QString align = e.strings.value("align", "Center").toString();
-    for (int i = 0; i < lines.size(); ++i) {
-        const double lineWidth = metrics.horizontalAdvance(lines[i]);
-        const double x = -width / 2 + (align == "Left" ? 0 : align == "Right" ? width - lineWidth : (width - lineWidth) / 2);
-        path.addText(x, -height / 2 + i * lineHeight + metrics.ascent(), font, lines[i]);
+    const bool vertical = e.strings.value("orientation").toString() == "Vertical";
+    double width = 1, height = 1;
+    if (vertical) {
+        // Vertical text: a column per line, characters stacked, the first
+        // column on the right.
+        const double columnWidth = lineHeight;
+        const double charHeight = fullMetrics.height() + spacing;
+        int longest = 1;
+        for (const QString &line : lines)
+            longest = qMax(longest, int(line.size()));
+        width = columnWidth * lines.size();
+        height = charHeight * longest;
+        for (int c = 0; c < lines.size(); ++c) {
+            const double cx = width / 2 - columnWidth * (c + 0.5);
+            const double top = -height / 2 + (align == "Left" ? 0 : align == "Right" ? height - charHeight * lines[c].size()
+                                                                                     : (height - charHeight * lines[c].size()) / 2);
+            for (int i = 0; i < lines[c].size(); ++i) {
+                const QString glyph = lines[c].mid(i, 1);
+                path.addText(cx - metrics.horizontalAdvance(glyph) / 2, top + i * charHeight + fullMetrics.ascent(), font, glyph);
+            }
+        }
+    } else {
+        for (const QString &line : lines)
+            width = qMax(width, metrics.horizontalAdvance(line));
+        height = lineHeight * lines.size();
+        const bool justify = align.startsWith("Justify");
+        for (int i = 0; i < lines.size(); ++i) {
+            const QString &line = lines[i];
+            const double lineWidth = metrics.horizontalAdvance(line);
+            const double baseline = -height / 2 + i * lineHeight + fullMetrics.ascent() + shift;
+            const bool lastLine = i == lines.size() - 1;
+            const QStringList words = line.split(' ');
+            // Justified lines spread their words to the block's width; the
+            // last line follows its own alignment unless Justify All.
+            if (justify && words.size() > 1 && (!lastLine || align == "Justify All")) {
+                double wordsWidth = 0;
+                for (const QString &word : words)
+                    wordsWidth += metrics.horizontalAdvance(word);
+                const double gap = (width - wordsWidth) / (words.size() - 1);
+                double x = -width / 2;
+                for (const QString &word : words) {
+                    path.addText(x, baseline, font, word);
+                    x += metrics.horizontalAdvance(word) + gap;
+                }
+            } else {
+                const QString lastAlign = align == "Justify Center" ? "Center" : align == "Justify Right" ? "Right"
+                                        : align == "Justify Left" || align == "Justify All" ? "Left" : align;
+                const double x = -width / 2 + (lastAlign == "Left" ? 0 : lastAlign == "Right" ? width - lineWidth : (width - lineWidth) / 2);
+                path.addText(x, baseline, font, line);
+                if (e.param("underline", time) >= 0.5 && lineWidth > 0)
+                    path.addRect(x, baseline + metrics.underlinePos(), lineWidth, qMax(1.0, metrics.lineWidth()));
+            }
+            if (justify && e.param("underline", time) >= 0.5 && words.size() > 1 && (!lastLine || align == "Justify All"))
+                path.addRect(-width / 2, baseline + metrics.underlinePos(), width, qMax(1.0, metrics.lineWidth()));
+        }
     }
+    // Faux Italic slants upright letters about the block's middle.
+    if (e.param("fauxItalic", time) >= 0.5)
+        path = QTransform().shear(-0.21, 0).map(path);
     if (background) {
         const double pad = pixels * 0.3;
         *background = QRectF(-width / 2 - pad, -height / 2 - pad * 0.6, width + 2 * pad, height + 1.2 * pad);
@@ -601,16 +708,40 @@ QImage Compositor::renderGraphic(const QVector<Effect> &effectList, double time,
             bg.setAlphaF(qBound(0.0, e.param("bgOpacity", time) / 100.0, 1.0));
             painter.fillRect(background, bg);
         }
-        if (stroke) {
-            // Strokes sit outside the shape, as Premiere's default.
-            QPen pen(strokeColor, strokeWidth * 2);
-            pen.setJoinStyle(Qt::RoundJoin);
-            painter.strokePath(path, pen);
+        // Mask with Text: the text cuts its shape out of the layers under
+        // it (or, inverted, keeps only that shape), showing the video below.
+        if (e.type == "text" && e.param("maskWithText", time) >= 0.5) {
+            painter.setCompositionMode(e.param("maskInvert", time) >= 0.5 ? QPainter::CompositionMode_DestinationIn
+                                                                           : QPainter::CompositionMode_DestinationOut);
+            painter.fillPath(path, Qt::black);
+            painter.restore();
+            continue;
         }
-        if (e.param("fillOn", time) >= 0.5)
+        // Stroke position: Outer (Premiere's default) under the fill,
+        // Center on the outline, Inner clipped inside it.
+        const int strokePosition = int(e.param("strokePosition", time));
+        const bool fillOn = e.param("fillOn", time) >= 0.5;
+        QPen pen(strokeColor, strokeWidth * (strokePosition == 1 ? 1 : 2));
+        pen.setJoinStyle(Qt::RoundJoin);
+        if (stroke && strokePosition == 0)
+            painter.strokePath(path, pen);
+        if (fillOn) {
             painter.fillPath(path, fill);
-        else if (stroke)
-            painter.fillPath(path, Qt::transparent);
+            // Faux Bold thickens the letters with a stroke of their own color.
+            if (e.type == "text" && e.param("fauxBold", time) >= 0.5) {
+                QPen bold(fill, qMax(0.5, e.param("size", time) * 0.035));
+                bold.setJoinStyle(Qt::RoundJoin);
+                painter.strokePath(path, bold);
+            }
+        }
+        if (stroke && strokePosition == 1) {
+            painter.strokePath(path, pen);
+        } else if (stroke && strokePosition == 2) {
+            painter.save();
+            painter.setClipPath(path);
+            painter.strokePath(path, pen);
+            painter.restore();
+        }
         painter.restore();
     }
     return image;
@@ -768,9 +899,11 @@ FrameLayers Compositor::layers(const SequenceSet &set, qint64 frame, double scal
             return;
         if (const Caption *caption = state->captionAt(frame)) {
             const QSize pixels = (QSizeF(state->width, state->height) * qBound(0.05, scale, 1.0)).toSize();
-            const QString key = caption->text + QString::number(pixels.width());
+            const CaptionStyle style = state->captionStyleFor(*caption);
+            const QString key = caption->text + QString::number(pixels.width())
+                                + QJsonDocument(captionStyleToJson(style)).toJson(QJsonDocument::Compact);
             if (m_captionKey != key) {
-                m_captionImage = captionImage(caption->text, pixels);
+                m_captionImage = captionImage(caption->text, pixels, style);
                 m_captionKey = key;
             }
             Layer layer;

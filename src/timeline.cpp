@@ -413,6 +413,12 @@ bool Timeline::edit(const QString &label, Edit &&apply, const QString &mergeKey)
     return true;
 }
 
+// For Timeline code kept in other files, where the template isn't seen.
+bool Timeline::editWith(const QString &label, const std::function<void(TimelineState &)> &apply, const QString &mergeKey)
+{
+    return edit(label, apply, mergeKey);
+}
+
 bool Timeline::editLibrary(const QString &label, const QVector<SequenceEntry> &next, int active)
 {
     m_undo.push(new LibraryCommand(this, library(), m_active, next, active, label));
@@ -771,8 +777,10 @@ QVariantList Timeline::captions() const
 {
     QVariantList list;
     for (const Caption &c : m_state.captions)
-        list.append(QVariantMap{{"id", c.id}, {"start", c.start}, {"duration", c.duration}, {"text", c.text},
-                                {"timecode", m_state.timecode(c.start)}, {"endTimecode", m_state.timecode(c.end())}});
+        if (c.track == m_state.activeCaptionTrack)
+            list.append(QVariantMap{{"id", c.id}, {"start", c.start}, {"duration", c.duration}, {"text", c.text},
+                                    {"timecode", m_state.timecode(c.start)}, {"endTimecode", m_state.timecode(c.end())},
+                                    {"style", c.style}});
     return list;
 }
 
@@ -2994,7 +3002,7 @@ QVariantMap Timeline::clip(int id, qint64 frame) const
             const Param param = effect.params.value(p.key, Param{p.defaultValue, {}});
             QVariantList keys;
             for (const Keyframe &key : param.keys)
-                keys.append(QVariantMap{{"frame", keyFrame(key.time)}, {"value", key.value}, {"interpolation", key.interpolation}});
+                keys.append(QVariantMap{{"frame", keyFrame(key.time)}, {"value", key.value}, {"interpolation", key.interpolation}, {"spatial", key.spatial}});
             params.append(QVariantMap{{"key", p.key}, {"label", p.label}, {"value", param.at(time)},
                                       {"defaultValue", p.defaultValue}, {"min", p.min}, {"max", p.max},
                                       {"step", p.step}, {"decimals", p.decimals}, {"suffix", p.suffix},

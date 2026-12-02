@@ -216,7 +216,10 @@ Rectangle {
                 program: ["view.safeMargins", "file.exportFrame", "view.rulers", "view.guides", "view.addGuide", "monitor.buttonEditor"],
                 source: ["view.safeMargins", "monitor.buttonEditor"],
                 effects: ["effects.importPremiere"],
-                lumetri: ["lumetri.browseLook"],
+                lumetri: ["lumetri.browseLook", "lumetri.saveCube"],
+                effectControls: ["effectControls.pinToClip", "effectControls.snap", "effectControls.audioUnits",
+                                 "effectControls.filterKeyframed", "effectControls.effectEnabled", "effectControls.removeEffects",
+                                 "effectControls.removeSelectedEffect"],
                 history: ["edit.undo", "edit.redo"]
             })[frame.menuPanel] || []
             PMenuItem {

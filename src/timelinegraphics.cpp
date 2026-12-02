@@ -1,0 +1,175 @@
+#include "compositor.h"
+#include "timeline.h"
+
+#include <QTransform>
+#include <algorithm>
+#include <cmath>
+
+// Graphics and Titles: arranging and aligning a graphic's layers, and the
+// fonts the project uses. A layer is an effect on the title clip; the last
+// one in the list draws on top.
+
+namespace {
+QList<int> layerSlots(const Clip &clip)
+{
+    QList<int> places;
+    for (int i = 0; i < clip.effects.size(); ++i)
+        if (effects::isLayer(clip.effects[i].type))
+            places.append(i);
+    return places;
+}
+
+// Where a layer sits in the sequence frame, before the clip's Motion.
+QRectF layerRect(const Effect &e, double time, QSizeF frame)
+{
+    QTransform t;
+    t.translate(frame.width() / 2 + e.param("x", time), frame.height() / 2 + e.param("y", time));
+    t.rotate(e.param("rotation", time));
+    t.scale(e.param("scale", time) / 100.0, e.param("scale", time) / 100.0);
+    return t.mapRect(Compositor::layerBox(e, time));
+}
+}
+
+int Timeline::arrangeLayer(int id, int index, const QString &how)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || clip->kind != "title")
+        return -1;
+    const QList<int> places = layerSlots(*clip);
+    const int at = places.indexOf(index);
+    if (at < 0)
+        return -1;
+    int to = how == "front" ? int(places.size()) - 1 : how == "back" ? 0 : how == "forward" ? at + 1 : how == "backward" ? at - 1 : at;
+    to = std::clamp(to, 0, int(places.size()) - 1);
+    if (to == at)
+        return index;
+    const QString label = how == "front" ? tr("Bring to Front") : how == "back" ? tr("Send to Back")
+                        : how == "forward" ? tr("Bring Forward") : tr("Send Backward");
+    const bool done = editWith(label, [&](TimelineState &state) {
+        Clip *target = state.find(id);
+        if (!target || !state.editable(target->track))
+            return;
+        // Reorder the layers among themselves; other effects keep their places.
+        QVector<Effect> layers;
+        for (const int slot : places)
+            layers.append(target->effects[slot]);
+        const Effect moved = layers.takeAt(at);
+        layers.insert(to, moved);
+        for (int i = 0; i < places.size(); ++i)
+            target->effects[places[i]] = layers[i];
+    });
+    return done ? places[to] : -1;
+}
+
+bool Timeline::alignLayers(int id, const QVariantList &indexes, const QString &how, qint64 frame)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || clip->kind != "title")
+        return false;
+    const double time = keyTime(*clip, frame);
+    const QSizeF size(m_state.width, m_state.height);
+    struct Item { int index; QRectF box; };
+    QVector<Item> items;
+    for (const QVariant &v : indexes) {
+        const int i = v.toInt();
+        if (i >= 0 && i < clip->effects.size() && effects::isLayer(clip->effects[i].type)
+            && !std::any_of(items.begin(), items.end(), [i](const Item &it) { return it.index == i; }))
+            items.append({i, layerRect(clip->effects[i], time, size)});
+    }
+    if (items.isEmpty())
+        return false;
+    const bool distribute = how.startsWith("distribute");
+    if (distribute && items.size() < 3)
+        return false;
+    // One layer aligns to the video frame, several to the box around them.
+    QRectF area(QPointF(0, 0), size);
+    if (items.size() > 1) {
+        area = items.first().box;
+        for (const Item &it : items)
+            area = area.united(it.box);
+    }
+    QHash<int, QPointF> shifts;
+    if (distribute) {
+        const bool horizontal = how == "distributeH";
+        std::sort(items.begin(), items.end(), [horizontal](const Item &a, const Item &b) {
+            return horizontal ? a.box.center().x() < b.box.center().x() : a.box.center().y() < b.box.center().y();
+        });
+        // Even gaps between the boxes, the outer two staying put.
+        double total = 0;
+        for (const Item &it : items)
+            total += horizontal ? it.box.width() : it.box.height();
+        const double span = horizontal ? items.last().box.right() - items.first().box.left()
+                                       : items.last().box.bottom() - items.first().box.top();
+        const double gap = (span - total) / (items.size() - 1);
+        double cursor = horizontal ? items.first().box.left() : items.first().box.top();
+        for (const Item &it : items) {
+            const double delta = cursor - (horizontal ? it.box.left() : it.box.top());
+            shifts[it.index] = horizontal ? QPointF(delta, 0) : QPointF(0, delta);
+            cursor += (horizontal ? it.box.width() : it.box.height()) + gap;
+        }
+    } else {
+        for (const Item &it : items) {
+            QPointF d;
+            if (how == "left") d.setX(area.left() - it.box.left());
+            else if (how == "hcenter") d.setX(area.center().x() - it.box.center().x());
+            else if (how == "right") d.setX(area.right() - it.box.right());
+            else if (how == "top") d.setY(area.top() - it.box.top());
+            else if (how == "vcenter") d.setY(area.center().y() - it.box.center().y());
+            else if (how == "bottom") d.setY(area.bottom() - it.box.bottom());
+            else return false;
+            shifts[it.index] = d;
+        }
+    }
+    return editWith(distribute ? tr("Distribute Layers") : tr("Align Layers"), [&](TimelineState &state) {
+        for (auto it = shifts.begin(); it != shifts.end(); ++it) {
+            const Effect &e = state.find(id)->effects[it.key()];
+            if (std::abs(it->x()) > 1e-6)
+                state.setParam(id, it.key(), "x", e.param("x", time) + std::round(it->x() * 10) / 10, time);
+            if (std::abs(it->y()) > 1e-6)
+                state.setParam(id, it.key(), "y", e.param("y", time) + std::round(it->y() * 10) / 10, time);
+        }
+    });
+}
+
+QStringList Timeline::fontsInUse() const
+{
+    QStringList fonts;
+    for (const SequenceEntry &entry : library()) {
+        for (const Clip &clip : entry.state.clips)
+            for (const Effect &e : clip.effects)
+                if (e.type == "text") {
+                    const QString font = e.strings.value("font", "Noto Sans").toString();
+                    if (!fonts.contains(font))
+                        fonts.append(font);
+                }
+        for (const CaptionStyle &style : entry.state.captionStyles)
+            if (!fonts.contains(style.font))
+                fonts.append(style.font);
+    }
+    std::sort(fonts.begin(), fonts.end(), [](const QString &a, const QString &b) { return a.compare(b, Qt::CaseInsensitive) < 0; });
+    return fonts;
+}
+
+int Timeline::replaceFont(const QString &from, const QString &to)
+{
+    if (from.isEmpty() || to.isEmpty() || from == to)
+        return 0;
+    QVector<SequenceEntry> next = library();
+    int count = 0;
+    for (SequenceEntry &entry : next) {
+        for (Clip &clip : entry.state.clips)
+            for (Effect &e : clip.effects)
+                if (e.type == "text" && e.strings.value("font", "Noto Sans").toString() == from) {
+                    e.strings["font"] = to;
+                    ++count;
+                }
+        for (CaptionStyle &style : entry.state.captionStyles)
+            if (style.font == from) {
+                style.font = to;
+                ++count;
+            }
+    }
+    if (count > 0)
+        editLibrary(tr("Replace Fonts"), next, m_active);
+    return count;
+}

@@ -17,8 +17,69 @@ Item {
     }
     property var graphic: ({})
     property int layerIndex: -1
+    // Layers picked for Align and Distribute: Ctrl-click adds one.
+    property var picked: []
     function refresh() { graphic = graphicId ? timeline.clip(graphicId, program.position) : ({}) }
-    onGraphicIdChanged: { refresh(); layerIndex = -1 }
+    onGraphicIdChanged: { refresh(); layerIndex = -1; picked = [] }
+    function pickLayer(index, additive) {
+        if (additive)
+            picked = picked.includes(index) ? picked.filter(i => i !== index) : picked.concat([index])
+        else
+            picked = [index]
+        layerIndex = picked.length ? picked[picked.length - 1] : -1
+    }
+    // The layers the Graphics and Titles commands act on: the picked ones,
+    // else every layer of the selected graphic.
+    function targetLayers() {
+        const all = layers.map(l => l.index)
+        const chosen = picked.filter(i => all.includes(i))
+        return chosen.length ? chosen : (layerIndex >= 0 && all.includes(layerIndex) ? [layerIndex] : all)
+    }
+
+    // New Layer > Text, Vertical Text, Rectangle, Ellipse, Polygon: into the
+    // selected graphic, or a new graphic at the playhead.
+    function newLayer(type, strings) {
+        if (graphicId) {
+            if (!timeline.addLayer(graphicId, type))
+                return
+            const effects = timeline.clip(graphicId).effects
+            let index = -1
+            for (const e of effects)
+                if (e.type === type)
+                    index = e.index
+            for (const key in strings)
+                timeline.setString(graphicId, index, key, strings[key])
+            pickLayer(index, false)
+        } else {
+            const id = timeline.addGraphic([{ type: type, enabled: true, params: {}, strings: strings }], program.position,
+                                           Math.round(prefs.timelineStillSeconds * timeline.fps), type === "text" ? qsTr("Graphic") : qsTr("Shape"))
+            if (!id)
+                return
+            const first = timeline.clip(id).effects.find(e => e.type === type)
+            if (first)
+                pickLayer(first.index, false)
+        }
+        Ui.effectControlsRequested()
+    }
+    function arrange(how) {
+        if (!graphicId || layerIndex < 0)
+            return
+        const index = timeline.arrangeLayer(graphicId, layerIndex, how)
+        if (index >= 0)
+            pickLayer(index, false)
+    }
+    function align(how) {
+        if (graphicId)
+            timeline.alignLayers(graphicId, targetLayers(), how, program.position)
+    }
+    // Select Next Layer goes up the stack (toward the front), wrapping.
+    function selectLayer(step) {
+        if (!graphicId || layers.length === 0)
+            return
+        const order = layers.map(l => l.index).reverse() // back to front
+        const at = order.indexOf(layerIndex)
+        pickLayer(order[at < 0 ? (step > 0 ? 0 : order.length - 1) : (at + step + order.length) % order.length], false)
+    }
     Connections { target: timeline; function onChanged() { panel.refresh() } }
     readonly property var layers: (graphic.effects || []).filter(e => e.type === "text" || e.type === "shape").reverse()
 
@@ -114,8 +175,9 @@ Item {
                 visible: panel.graphicId !== 0
                 Layout.fillWidth: true
                 Text { Layout.fillWidth: true; text: panel.graphic.name || ""; color: "white"; font.pixelSize: Style.body; font.weight: Font.DemiBold; elide: Text.ElideRight }
-                IconButton { icon: "type"; tip: qsTr("New Text Layer"); onClicked: timeline.addLayer(panel.graphicId, "text") }
-                IconButton { icon: "rectangle"; tip: qsTr("New Rectangle"); onClicked: timeline.addLayer(panel.graphicId, "shape") }
+                IconButton { icon: "type"; tip: qsTr("New Text Layer"); onClicked: panel.newLayer("text", {}) }
+                IconButton { icon: "rectangle"; tip: qsTr("New Rectangle"); onClicked: panel.newLayer("shape", {}) }
+                IconButton { icon: "ellipse"; tip: qsTr("New Ellipse"); onClicked: panel.newLayer("shape", { shape: "Ellipse" }) }
                 IconButton { icon: "folder"; tip: qsTr("Save as Template"); onClicked: Ui.run("internal.saveTemplate") }
             }
             Rectangle {
@@ -133,7 +195,7 @@ Item {
                         required property var modelData
                         width: ListView.view.width
                         height: 24
-                        color: panel.layerIndex === modelData.index ? Style.selection : row.containsMouse ? Style.hover : "transparent"
+                        color: panel.picked.includes(modelData.index) || panel.layerIndex === modelData.index ? Style.selection : row.containsMouse ? Style.hover : "transparent"
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 6
@@ -144,17 +206,18 @@ Item {
                                 iconSize: 12
                                 onClicked: timeline.setEffectEnabled(panel.graphicId, modelData.index, !modelData.enabled)
                             }
-                            Icon { name: modelData.type === "text" ? "type" : "rectangle"; size: 12; color: Style.textDim }
+                            readonly property string shapeKind: modelData.type === "shape" ? ((modelData.strings.find(s => s.key === "shape") || {}).value || "Rectangle") : ""
+                            Icon { name: modelData.type === "text" ? "type" : parent.shapeKind === "Ellipse" ? "ellipse" : "rectangle"; size: 12; color: Style.textDim }
                             Text {
                                 Layout.fillWidth: true
                                 text: modelData.type === "text"
                                       ? (modelData.strings.find(s => s.key === "text") || {}).value || qsTr("Text")
-                                      : qsTr("Shape")
+                                      : parent.shapeKind === "Ellipse" ? qsTr("Ellipse") : parent.shapeKind === "Polygon" ? qsTr("Polygon") : qsTr("Rectangle")
                                 color: Style.text
                                 font.pixelSize: Style.body
                                 elide: Text.ElideRight
                             }
-                            IconButton { width: 20; icon: "chevronDown"; iconSize: 9; tip: qsTr("Send Backward"); onClicked: timeline.moveEffect(panel.graphicId, modelData.index, modelData.index - 1) }
+                            IconButton { width: 20; icon: "chevronDown"; iconSize: 9; tip: qsTr("Send Backward"); onClicked: timeline.arrangeLayer(panel.graphicId, modelData.index, "backward") }
                             IconButton { width: 20; icon: "trash"; iconSize: 11; tip: qsTr("Delete Layer"); onClicked: timeline.removeEffect(panel.graphicId, modelData.index) }
                         }
                         MouseArea {
@@ -162,10 +225,33 @@ Item {
                             anchors.fill: parent
                             z: -1
                             hoverEnabled: true
-                            onClicked: panel.layerIndex = modelData.index
+                            onClicked: (event) => panel.pickLayer(modelData.index, (event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) !== 0)
                         }
                     }
                 }
+            }
+            // Align and Transform: to the video frame for one layer, to each
+            // other for several; Distribute needs three.
+            Flow {
+                visible: panel.graphicId !== 0
+                Layout.fillWidth: true
+                spacing: 2
+                Repeater {
+                    model: [{ how: "left", tip: qsTr("Align Left") }, { how: "hcenter", tip: qsTr("Align Center Horizontally") },
+                            { how: "right", tip: qsTr("Align Right") }, { how: "top", tip: qsTr("Align Top") },
+                            { how: "vcenter", tip: qsTr("Align Center Vertically") }, { how: "bottom", tip: qsTr("Align Bottom") },
+                            { how: "distributeH", tip: qsTr("Distribute Horizontally") }, { how: "distributeV", tip: qsTr("Distribute Vertically") }]
+                    AlignButton {
+                        required property var modelData
+                        how: modelData.how
+                        tip: modelData.tip
+                        enabled: !modelData.how.startsWith("distribute") || panel.targetLayers().length >= 3
+                        onClicked: panel.align(modelData.how)
+                    }
+                }
+                Item { width: 8; height: 1 }
+                IconButton { icon: "chevronUp"; iconSize: 10; enabled: panel.layerIndex >= 0; tip: qsTr("Bring Forward"); onClicked: panel.arrange("forward") }
+                IconButton { icon: "chevronDown"; iconSize: 10; enabled: panel.layerIndex >= 0; tip: qsTr("Send Backward"); onClicked: panel.arrange("backward") }
             }
             Text {
                 visible: panel.graphicId !== 0
@@ -229,6 +315,40 @@ Item {
                 }
             }
             Item { Layout.fillHeight: true }
+        }
+    }
+
+    // An align button drawn as Premiere's: the edge line and two bars.
+    component AlignButton: IconButton {
+        id: alignButton
+        property string how
+        width: 24
+        height: 22
+        Canvas {
+            anchors.centerIn: parent
+            width: 14
+            height: 14
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.reset()
+                ctx.fillStyle = alignButton.enabled ? "#d0d0d0" : "#666"
+                const h = alignButton.how
+                const horizontal = ["left", "hcenter", "right", "distributeH"].includes(h)
+                if (h.startsWith("distribute")) {
+                    for (let i = 0; i < 3; ++i)
+                        horizontal ? ctx.fillRect(i * 5.5, 2, 3, 10) : ctx.fillRect(2, i * 5.5, 10, 3)
+                    return
+                }
+                // The line the bars line up on.
+                const at = h === "left" || h === "top" ? 0.5 : h === "right" || h === "bottom" ? 12.5 : 6.5
+                horizontal ? ctx.fillRect(at, 0, 1, 14) : ctx.fillRect(0, at, 14, 1)
+                const bars = [[10, 2], [6, 8]]
+                for (const [length, offset] of bars) {
+                    const start = h === "left" || h === "top" ? 1.5 : h === "right" || h === "bottom" ? 12.5 - length : 7 - length / 2
+                    horizontal ? ctx.fillRect(start, offset + 1, length, 3) : ctx.fillRect(offset + 1, start, 3, length)
+                }
+            }
+            Connections { target: alignButton; function onEnabledChanged() { parent.requestPaint() } }
         }
     }
 }
