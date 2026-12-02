@@ -156,19 +156,2020 @@ section is roughly the order I'm building it in.
 - [~] CMake build for Windows (MSVC) and macOS bundles; windeployqt / macdeployqt packaging scripts (CMake builds and passes the tests on Linux; Windows and macOS untested until CI runs)
 - [~] CI builds on all three (.github/workflows/build.yml written, not yet run)
 
-## Gaps against docs/premiere-features.md
+## Premiere parity checklist
 
-Commands and features in the inventory with no trace in the code yet.
+Every feature in docs/premiere-features.md, item by item, in the same section order. I checked each one against the code on 2026-12-02.
 
-- [ ] Frame hold: Add Frame Hold, Insert Frame Hold Segment, Frame Hold Options
-- [ ] Clip menu: Remove Attributes, Merge Clips, Make Subsequence, Edit Subclip, Field Options, Set to Frame Size, Audio Channels dialog, Extract Audio, Edit Original
-- [ ] Render menu: Render Selection, Render Audio, Render and Replace, Restore Unrendered
-- [ ] Project cleanup: Replace Footage, Consolidate Duplicates, Remove Unused, Save All, Revert
-- [ ] Timeline: Show Through Edits, Selection Follows Playhead, Reverse Match Frame, Show Clip Keyframes per track
-- [ ] Graphics: Bring Forward, Send Backward, Bring to Front, Send to Back for layers
-- [ ] Monitors: Show Transparency Grid, High Quality Playback toggle
-- [ ] Audio: Normalize Master Track, Remix (retime music to a length)
-- [ ] Captions: caption tracks with styles, Upgrade Caption to Graphic, Speech to Text transcription
-- [ ] Color: Auto Color and Color Match in Lumetri
-- [ ] Sequence: Scene Edit Detection, Auto Reframe Sequence, Simplify Sequence
-- [ ] Interchange: export EDL, Final Cut Pro XML, AAF and OMF; Send to Media Encoder as a render queue
+**Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
+
+**Count.** 551 working, 125 partial, 684 not built, 63 not planned, out of 1423.
+
+### 1. Menus
+
+#### 1.1 File
+
+- [x] New > Project (Ctrl+Alt+N)
+- [-] New > Production
+- [x] New > Sequence (Ctrl+N)
+- [x] New > Sequence From Clip
+- [x] New > Bin (Ctrl+/)
+- [ ] New > Bin From Selection
+- [ ] New > Search Bin
+- [ ] New > Project Shortcut
+- [-] New > Linked Team Project / Team Project
+- [ ] New > Offline File
+- [x] New > Adjustment Layer
+- [x] New > Bars and Tone
+- [ ] New > HD Bars and Tone
+- [x] New > Black Video
+- [~] New > Captions
+- [x] New > Color Matte
+- [x] New > Universal Counting Leader
+- [x] New > Transparent Video
+- [x] Open Project (Ctrl+O)
+- [-] Open Production
+- [-] Open Team Project
+- [x] Open Recent
+- [~] Close (Ctrl+W)
+- [x] Close Project (Ctrl+Shift+W)
+- [-] Close Production
+- [ ] Close All Projects
+- [ ] Close All Other Projects
+- [ ] Refresh All Projects
+- [x] Save (Ctrl+S)
+- [x] Save As (Ctrl+Shift+S)
+- [x] Save a Copy (Ctrl+Alt+S)
+- [ ] Save All
+- [ ] Revert
+- [-] Capture (F5)
+- [-] Batch Capture (F6)
+- [x] Link Media
+- [x] Make Offline
+- [ ] Edit Offline
+- [ ] Project Settings > General / Scratch Disks / Ingest Settings
+- [-] Production Settings >
+- [x] Project Manager
+- [ ] Import from Media Browser (Ctrl+Alt+I)
+- [x] Import (Ctrl+I)
+- [ ] Import Recent File
+- [x] Export > Media (Ctrl+M)
+- [ ] Export > Send to Media Encoder (Alt+Shift+M)
+- [ ] Export > Motion Graphics Template
+- [-] Export > Tape (DV/HDV)... / Tape (Serial Device)
+- [ ] Export > EDL
+- [ ] Export > OMF
+- [ ] Export > Markers
+- [ ] Export > Selection as Premiere Project
+- [ ] Export > AAF
+- [ ] Export > Avid Log Exchange
+- [ ] Export > Final Cut Pro XML
+- [x] Export > Captions
+- [ ] Get Properties for > File... / Selection (Ctrl+Shift+H (Selection))
+- [x] Exit (Ctrl+Q)
+
+#### 1.2 Edit
+
+- [x] Undo (Ctrl+Z)
+- [x] Redo (Ctrl+Shift+Z)
+- [x] Cut (Ctrl+X)
+- [x] Copy (Ctrl+C)
+- [x] Paste (Ctrl+V)
+- [x] Paste Insert (Ctrl+Shift+V)
+- [x] Paste Attributes (Ctrl+Alt+V)
+- [ ] Remove Attributes
+- [x] Clear (Delete)
+- [x] Ripple Delete (Shift+Delete)
+- [x] Duplicate (Ctrl+Shift+/)
+- [x] Select All (Ctrl+A)
+- [x] Select All Matching
+- [x] Deselect All (Ctrl+Shift+A)
+- [ ] Find (Ctrl+F)
+- [ ] Find Faces
+- [ ] Label > Select Label Group, plus one entry per label color
+- [ ] Remove Unused
+- [ ] Consolidate Duplicates
+- [-] Generate Media Intelligence
+- [ ] Edit Original (Ctrl+E)
+- [-] Edit in Adobe Audition > Clip / Sequence
+- [-] Edit in Adobe Photoshop
+- [x] Keyboard Shortcuts (Ctrl+Alt+K)
+- [x] Preferences > (one entry per category, see section 5)
+
+#### 1.3 Clip
+
+- [x] Rename
+- [x] Make Subclip (Ctrl+U)
+- [ ] Edit Subclip
+- [ ] Edit Offline
+- [ ] Source Settings
+- [x] Modify > Audio Channels (Shift+G)
+- [x] Modify > Interpret Footage
+- [ ] Modify > Timecode
+- [ ] Video Options > Frame Hold Options
+- [ ] Video Options > Add Frame Hold
+- [ ] Video Options > Insert Frame Hold Segment
+- [ ] Video Options > Field Options
+- [x] Video Options > Time Interpolation > Frame Sampling / Frame Blending / Optical Flow
+- [~] Video Options > Scale to Frame Size
+- [ ] Video Options > Set to Frame Size
+- [x] Audio Options > Audio Gain (G)
+- [x] Audio Options > Breakout to Mono
+- [ ] Audio Options > Render and Replace
+- [ ] Audio Options > Extract Audio
+- [x] Speed/Duration (Ctrl+R)
+- [ ] Scene Edit Detection
+- [-] Capture Settings > Set / Clear Capture Settings
+- [x] Insert (,)
+- [x] Overwrite
+- [ ] Replace Footage
+- [ ] Replace With Clip > From Source Monitor / From Source Monitor, Match Frame / From Bin
+- [ ] Render and Replace
+- [ ] Restore Unrendered
+- [x] Enable (Shift+E)
+- [x] Link / Unlink (Ctrl+L)
+- [x] Group (Ctrl+G)
+- [x] Ungroup (Ctrl+Shift+G)
+- [ ] Synchronize
+- [ ] Merge Clips
+- [x] Nest
+- [x] Create Multi-Camera Source Sequence
+- [ ] Multi-Camera > Enable / Flatten / Camera 1..n
+- [x] Label > (colors)
+
+#### 1.4 Sequence
+
+- [x] Sequence Settings
+- [ ] Render Effects In to Out (Enter)
+- [x] Render In to Out
+- [ ] Render Selection
+- [ ] Render Audio
+- [x] Delete Render Files
+- [x] Delete Render Files In to Out
+- [x] Match Frame (F)
+- [ ] Reverse Match Frame (Shift+R)
+- [x] Add Edit (Ctrl+K)
+- [x] Add Edit to All Tracks (Ctrl+Shift+K)
+- [x] Trim Edit (Shift+T)
+- [x] Extend Selected Edit to Playhead (E)
+- [x] Apply Video Transition (Ctrl+D)
+- [x] Apply Audio Transition (Ctrl+Shift+D)
+- [x] Apply Default Transitions to Selection (Shift+D)
+- [x] Lift (;)
+- [x] Extract (')
+- [x] Zoom In (=)
+- [x] Zoom Out (-)
+- [x] Close Gap
+- [x] Go to Gap > Next in Sequence (Shift+;)
+- [x] Go to Gap > Previous in Sequence (Ctrl+Shift+;)
+- [ ] Go to Gap > Next in Track / Previous in Track
+- [x] Snap in Timeline (S)
+- [x] Linked Selection
+- [ ] Selection Follows Playhead
+- [ ] Show Through Edits
+- [ ] Normalize Master Track
+- [ ] Make Subsequence (Shift+U)
+- [ ] Auto Reframe Sequence
+- [ ] Simplify Sequence
+- [ ] Scene Edit Detection
+- [ ] Add Tracks
+- [ ] Delete Tracks
+- [~] Captions > Add New Caption Track (Ctrl+Alt+A)
+- [x] Captions > Add Caption at Playhead (Ctrl+Alt+C)
+- [ ] Captions > Go to Next Caption Segment (Ctrl+Alt+Down)
+- [ ] Captions > Go to Previous Caption Segment (Ctrl+Alt+Up)
+
+#### 1.5 Markers
+
+- [x] Mark In (I)
+- [x] Mark Out (O)
+- [x] Mark Clip (X)
+- [ ] Mark Selection (/)
+- [ ] Mark Split > Video In / Video Out / Audio In / Audio Out
+- [x] Go to In (Shift+I)
+- [x] Go to Out (Shift+O)
+- [ ] Go to Split > (same four)
+- [x] Clear In (Ctrl+Shift+I)
+- [x] Clear Out (Ctrl+Shift+O)
+- [x] Clear In and Out (Ctrl+Shift+X)
+- [x] Add Marker (M)
+- [x] Go to Next Marker (Shift+M)
+- [x] Go to Previous Marker (Ctrl+Shift+M)
+- [x] Clear Selected Marker (Ctrl+Alt+M)
+- [x] Clear All Markers (Ctrl+Alt+Shift+M)
+- [x] Edit Marker
+- [ ] Add Chapter Marker
+- [ ] Add Flash Cue Marker
+- [ ] Ripple Sequence Markers
+- [ ] Copy Paste including Sequence Markers
+
+#### 1.6 Graphics and Titles (24.x/25.x)
+
+- [ ] Install Motion Graphics Template
+- [x] New Layer > Text (Ctrl+T)
+- [ ] New Layer > Vertical Text
+- [x] New Layer > Rectangle (Ctrl+Alt+R)
+- [x] New Layer > Ellipse (Ctrl+Alt+E)
+- [ ] New Layer > Polygon
+- [ ] New Layer > From File
+- [ ] Align > Left / Center horizontal / Right / Top / Center vertical / Bottom
+- [ ] Arrange > Bring to Front (Ctrl+Shift+])
+- [ ] Arrange > Bring Forward (Ctrl+])
+- [ ] Arrange > Send Backward (Ctrl+[)
+- [ ] Arrange > Send to Back (Ctrl+Shift+[)
+- [ ] Select > Select Next Layer (Ctrl+Alt+])
+- [ ] Select > Select Previous Layer (Ctrl+Alt+[)
+- [ ] Upgrade Caption to Graphic
+- [ ] Export As Motion Graphics Template
+- [ ] Replace Fonts in Projects
+
+#### 1.7 View
+
+- [ ] Playback Resolution > Full / 1/2 / 1/4 / 1/8 / 1/16
+- [ ] Paused Resolution > Full / 1/2 / 1/4 / 1/8 / 1/16
+- [ ] High Quality Playback
+- [ ] Display Mode > Composite Video / Alpha / All Scopes / Vectorscope / YC Waveform / YCbCr Parade / RGB Parade / Vect/YC Wave/YCbCr Parade / Vect/YC Wave/RGB Parade
+- [ ] Magnification > Fit / 10% / 25% / 50% / 75% / 100% / 150% / 200% / 400%
+- [ ] Show Transparency Grid
+- [x] Safe Margins
+- [x] Show Rulers
+- [x] Show Guides
+- [x] Lock Guides
+- [x] Add Guide
+- [x] Snap in Program Monitor
+- [ ] Guide Templates > Edit Guides / Import / Export / presets
+
+#### 1.8 Window
+
+- [x] Workspaces > (built-in list, see 3.0) (Alt+Shift+1..9 select the first nine in menu order)
+- [x] Workspaces > Reset to Saved Layout (Alt+Shift+0)
+- [x] Workspaces > Save as New Workspace
+- [ ] Workspaces > Edit Workspaces
+- [ ] Workspaces > Import Workspace from Projects
+- [-] Find Extensions on Exchange
+- [-] Extensions >
+- [x] Maximize Frame (` (backtick); Shift+` for active frame)
+- [ ] Audio Clip Effect Editor
+- [x] Audio Clip Mixer (Shift+9)
+- [~] Audio Meters
+- [x] Audio Track Effect Editor
+- [x] Audio Track Mixer (Shift+6)
+- [-] Capture
+- [-] Comments ((Frame.io))
+- [x] Effect Controls (Shift+5)
+- [x] Effects (Shift+7)
+- [x] Essential Graphics
+- [x] Essential Sound
+- [x] Events
+- [-] Frame.io (, 25.x)
+- [ ] Graphics Templates (, 25.0+)
+- [x] History
+- [x] Info
+- [-] Learn
+- [-] Libraries
+- [x] Lumetri Color
+- [x] Lumetri Scopes
+- [x] Markers
+- [x] Media Browser (Shift+8)
+- [x] Metadata
+- [-] Production
+- [x] Program Monitor > (one per open sequence) (Shift+4)
+- [x] Progress
+- [~] Projects > (one per open project/bin) (Shift+1)
+- [ ] Properties (25.0+)
+- [x] Reference Monitor
+- [x] Source Monitor > (clip list) (Shift+2)
+- [x] Text
+- [ ] Timecode
+- [x] Timelines > (one per open sequence) (Shift+3)
+- [x] Tools
+- [x] Workspaces (panel)
+
+#### 1.9 Help
+
+- [ ] Premiere Pro Help (F1)
+- [-] Premiere Pro Learn / Tutorials
+- [x] Keyboard
+- [-] What's New / Release Notes
+- [-] System Compatibility Report
+- [-] Updates
+- [-] Manage My Account... / Sign Out
+- [-] Provide Feedback
+- [ ] About Premiere Pro
+
+### 2. Keyboard shortcuts not in menus
+
+#### 2.1 Tools (Core)
+
+- [x] Selection (V)
+- [x] Track Select Forward (A)
+- [x] Track Select Backward (Shift+A)
+- [x] Ripple Edit (B)
+- [x] Rolling Edit (N)
+- [x] Rate Stretch (R)
+- [x] Razor (C)
+- [x] Slip (Y)
+- [x] Slide (U)
+- [x] Pen (P)
+- [~] Rectangle / Ellipse / Polygon (shape group)
+- [x] Hand (H)
+- [x] Zoom (Z)
+- [x] Type (Text) (T)
+- [ ] Vertical Type
+- [ ] Object Mask (Selection Mask)
+- [-] Generative Extend
+
+**Tool behaviors**
+
+- [x] Track Select picks the clicked clip and all to its right in that track
+- [ ] Shift-click selects across all tracks
+- [ ] Razor Shift-click cuts all tracks
+- [ ] Pen Ctrl-click on a rubber band adds a keyframe
+- [ ] Zoom tool: click or marquee to zoom in, Alt-click to zoom out
+- [~] Tool groups in 24.x Tools panel: Selection
+- [x] Track Select (forward/backward)
+- [~] Ripple Edit (Ripple, Rolling, Rate Stretch)
+- [x] Razor
+- [x] Slip (Slip, Slide)
+- [~] Pen (Pen, Rectangle, Ellipse, Polygon)
+- [~] Hand (Hand, Zoom)
+- [~] Type (Type, Vertical Type)
+
+#### 2.2 Application (global, panel focus independent)
+
+- [x] Play-Stop Toggle (Space)
+- [x] Shuttle Left (J)
+- [x] Shuttle Stop (K)
+- [x] Shuttle Right (L)
+- [ ] Shuttle Slow Left (Shift+J)
+- [ ] Shuttle Slow Right (Shift+L)
+- [x] Play Around (Shift+K)
+- [x] Play In to Out (Ctrl+Shift+Space)
+- [ ] Play In to Out with Preroll/Postroll (Shift+Space)
+- [ ] Play from Playhead to Out Point (Ctrl+Space)
+- [x] Step Back (Left)
+- [x] Step Forward (Right)
+- [x] Step Back Five Frames (Units) (Shift+Left)
+- [x] Step Forward Five Frames (Units) (Shift+Right)
+- [x] Go to Next Edit Point (Down)
+- [x] Go to Previous Edit Point (Up)
+- [ ] Go to Next Edit Point on Any Track (Shift+Down)
+- [ ] Go to Previous Edit Point on Any Track (Shift+Up)
+- [ ] Go to Selected Clip Start (Shift+Home)
+- [ ] Go to Selected Clip End (Shift+End)
+- [x] Go to Sequence-Clip Start (Home)
+- [x] Go to Sequence-Clip End (End)
+- [ ] Increase Clip Volume (])
+- [ ] Increase Clip Volume Many (Shift+])
+- [ ] Decrease Clip Volume / Many ([ and Shift+[)
+- [x] Maximize or Restore Frame Under Cursor (`)
+- [x] Maximize or Restore Active Frame (Shift+`)
+- [ ] Toggle Full Screen (Ctrl+`)
+- [x] Minimize All Tracks (Shift+-)
+- [x] Expand All Tracks (Shift+=)
+- [ ] Reveal Nested Sequence (Ctrl+Shift+F)
+- [x] Ripple Trim Previous Edit to Playhead (Q)
+- [x] Ripple Trim Next Edit to Playhead (W)
+- [ ] Trim Previous Edit to Playhead (Ctrl+Alt+Q)
+- [ ] Trim Next Edit to Playhead (Ctrl+Alt+W)
+- [x] Select Camera 1..9 (1..9)
+- [x] Toggle Multi-Camera View (Shift+0)
+- [ ] Select Find Box (Shift+F)
+- [ ] Select Clip at Playhead (D)
+- [ ] Select Next Clip (Ctrl+Down)
+- [ ] Select Previous Clip (Ctrl+Up)
+- [ ] Select Next Panel (Ctrl+Shift+)
+- [ ] Select Previous Panel (Ctrl+Shift+,)
+- [ ] Set Poster Frame (Shift+P)
+- [ ] Clear Poster Frame (Ctrl+Shift+P (proj-icon doc))
+- [ ] Toggle All Audio Targets (Ctrl+9)
+- [ ] Toggle All Video Targets (Ctrl+0)
+- [ ] Toggle All Source Audio (Ctrl+Alt+9)
+- [ ] Toggle All Source Video (Ctrl+Alt+0)
+- [ ] Toggle Audio During Scrubbing (Shift+S)
+- [-] Toggle Control Surface Clip Mixer Mode
+- [x] Toggle Trim Type (Shift+T)
+- [x] Trim Backward (Ctrl+Left)
+- [x] Trim Backward Many (Ctrl+Shift+Left)
+- [x] Trim Forward (Ctrl+Right)
+- [x] Trim Forward Many (Ctrl+Shift+Right)
+- [ ] Workspaces 1..9 (Alt+Shift+1..9)
+- [x] Reset to Saved Layout (Alt+Shift+0)
+- [x] "Many" step counts come from Playback preference "Step forward/back many" (default 10 frames, although the Shift+arrow command names say Five Frames)
+- [x] Trim "Many" uses Trim preference "Large Trim Offset"
+
+#### 2.3 Timeline panel (Core)
+
+- [x] Clear Selection (Backspace)
+- [x] Ripple Delete (Alt+Backspace)
+- [x] Nudge Clip Selection Left One Frame (Alt+Left)
+- [x] Nudge Clip Selection Right One Frame (Alt+Right)
+- [x] Nudge Clip Selection Left Five Frames (Alt+Shift+Left)
+- [x] Nudge Clip Selection Right Five Frames (Alt+Shift+Right)
+- [ ] Slide Clip Selection Left One Frame (Alt+,)
+- [ ] Slide Clip Selection Right One Frame (Alt+)
+- [ ] Slide Clip Selection Left Five Frames (Alt+Shift+,)
+- [ ] Slide Clip Selection Right Five Frames (Alt+Shift+)
+- [ ] Slip Clip Selection Left One Frame (Ctrl+Alt+Left)
+- [ ] Slip Clip Selection Right One Frame (Ctrl+Alt+Right)
+- [ ] Slip Clip Selection Left Five Frames (Ctrl+Alt+Shift+Left)
+- [ ] Slip Clip Selection Right Five Frames (Ctrl+Alt+Shift+Right)
+- [ ] Increase Video Tracks Height (Ctrl+=)
+- [ ] Decrease Video Tracks Height (Ctrl+-)
+- [ ] Increase Audio Tracks Height (Alt+=)
+- [ ] Decrease Audio Tracks Height (Alt+-)
+- [ ] Set Work Area Bar In Point (Alt+[)
+- [ ] Set Work Area Bar Out Point (Alt+])
+- [ ] Show Next Screen (Page Down)
+- [ ] Show Previous Screen (Page Up)
+- [x] Zoom to sequence (toggle) (\ (doc says Roman and Russian keyboards))
+- [x] Click: Toggle selected state (patching), Toggle selected state (targeting)
+- [ ] Ctrl+Drag: Toggle on/off while dragging, based on first track (patching), Same (targeting)
+- [ ] Drag: Swap tracks (patching), n/a (targeting)
+- [ ] Shift+Drag: Move whole set of tracks up or down (patching), n/a (targeting)
+- [~] Shift+Scroll: Change all video or all audio track heights (patching), Same (targeting)
+- [ ] Alt+Click: Toggle "Gap" (patching), n/a (targeting)
+- [~] Alt+Scroll: Change height of single track (patching), Same (targeting)
+- [ ] Ctrl+Alt+Drag: Toggle "Gap" (patching), n/a (targeting)
+
+**Other timeline mouse behaviors**
+
+- [ ] Ctrl while dragging a clip enters Insert mode
+- [ ] Shift-drag the playhead snaps to edits and markers
+- [ ] Shift-click Eye or Mute affects all tracks of that type
+- [ ] Shift-click Sync Lock toggles all tracks of that type
+- [~] Alt+wheel scrolls horizontally on Windows
+- [~] mouse wheel default is horizontal on Windows (Ctrl switches to vertical)
+
+#### 2.4 Program Monitor panel
+
+- [x] Show Rulers (Ctrl+R)
+- [x] Show Guides (Ctrl+;)
+- [x] Snap in Program Monitor (Ctrl+Shift+;)
+- [x] Lock Guides (Ctrl+Alt+Shift+R)
+- [ ] Nudge Selected Object Up/Down/Left/Right by one (Ctrl+Up / Ctrl+Down / Ctrl+Left / Ctrl+Right)
+- [ ] Nudge Selected Object by five (Ctrl+Shift+Arrow)
+- [ ] Nudge applies to graphic layers when a layer is selected and the Program Monitor (or Essential Graphics) has focus
+- [x] Source Monitor uses the application transport keys plus I/O, , and
+
+#### 2.5 Project panel
+
+- [x] New Bin (Ctrl+B)
+- [x] Delete (Backspace)
+- [ ] Delete Selection with Options (Ctrl+Delete)
+- [x] List view (Ctrl+Page Up)
+- [x] Icon view (Ctrl+Page Down)
+- [ ] Toggle View (Shift+\)
+- [ ] Hover Scrub (Shift+H)
+- [x] Open in Source Monitor (Shift+O)
+- [ ] Move Selection Up/Down/Left/Right (Arrow keys)
+- [ ] Extend Selection (Shift+Arrow)
+- [ ] Move Selection Home / End (Home / End)
+- [ ] Move Selection Page Up / Page Down (Page Up / Page Down)
+- [ ] Next / Previous Column Field (Tab / Shift+Tab)
+- [ ] Next / Previous Row Field (Enter / Shift+Enter)
+- [ ] Thumbnail Size Next / Previous (Shift+] / Shift+[)
+- [~] Zoom In / Zoom Out (= / -)
+
+**During hover scrub**
+
+- [ ] I and O set In/Out
+- [ ] J/K/L shuttle
+- [ ] double-click loads the clip at the hovered frame
+
+#### 2.6 Effect Controls panel
+
+- [ ] Remove Selected Effect (Backspace)
+- [ ] Loop During Audio-Only Playback (Ctrl+L)
+
+#### 2.7 Effects panel
+
+- [ ] New Custom Bin (Ctrl+/)
+- [ ] Delete Custom Item (Backspace)
+
+#### 2.8 Audio Track Mixer panel
+
+- [ ] Show/Hide Tracks (Ctrl+Alt+T)
+- [ ] Loop (Ctrl+L)
+- [ ] Meter Input(s) Only (Ctrl+Shift+I)
+
+#### 2.9 History panel
+
+- [ ] Step Backward (Left)
+- [ ] Step Forward (Right)
+- [ ] Delete (Backspace)
+
+#### 2.10 Media Browser panel
+
+- [~] Open in Source Monitor (Shift+O)
+- [ ] Select Directory List (Shift+Left)
+- [ ] Select Media List (Shift+Right)
+
+#### 2.11 Metadata panel
+
+- [ ] Loop (Ctrl+L)
+- [ ] Play (Space)
+
+#### 2.12 Captions / Text panel
+
+- [ ] Move between caption segments
+- [ ] Navigate menu or feedback items
+- [ ] Open menu items, Caption Translation dialog, feedback dialog
+- [ ] Activate next / previous caption track
+
+#### 2.13 Essential Graphics / graphics layers
+
+- [~] Uses Graphics and Titles menu shortcuts (Ctrl+T, Ctrl+Alt+R, Ctrl+Alt+E, arrange and select-layer keys) and Program Monitor nudge keys
+
+#### 2.14 Keyboard Shortcuts dialog (feature to clone)
+
+- [x] visual keyboard layout
+- [x] purple keys = application shortcuts, green = panel shortcuts, both = panel shortcut overrides an application shortcut
+- [~] Command list filter by Application / Panels / Tools
+- [x] Search field
+- [x] Multiple shortcuts per command (editable chips with x to delete)
+- [~] Drag a command onto a key, hold modifiers during drop to bind with modifiers
+- [ ] Conflict warning at the bottom with Undo and Clear
+- [ ] clicking the conflicting command selects it
+- [~] Presets dropdown (Adobe Premiere Pro Default, Avid Media Composer, Final Cut Pro 7, Custom), Save As, Delete
+- [ ] Ctrl+Shift while opening the dialog adds a Clipboard button that copies the list as text
+- [ ] Numpad + and - are reserved for relative timecode entry
+- [~] Shortcut file format .kys, stored in Documents/Adobe/Premiere Pro/<version>/Profile-<user>/Win/
+
+### 3. Panels
+
+#### 3.0 Workspaces
+
+**Header bar**
+
+- [x] Home button
+- [~] Import / Edit / Export mode tabs
+- [x] project name
+- [x] Workspaces menu
+- [x] Quick Export button
+- [ ] Maximize video output button
+- [~] Built-in workspaces in 24.x/25.x (15 per the Oct 2024 doc; 16 in the 2026 doc): Essentials, Starter (24.x only), Vertical, Learning, Assembly, Editing, Color, Effects, Audio, Captions and Graphics, Text-Based Editing, Review, Production, Libraries, Metalogging, All Panels
+
+**Workspace features**
+
+- [~] docking zones and grouping zones, Ctrl-drag to float, Undock Panel / Undock Panel Group, Panel Group Settings (stacked vs tabbed), resize dividers, maximize panel under cursor (`), Save as New Workspace, Edit Workspaces dialog (reorder, hide, delete custom), Reset to Saved Layout, Import Workspace from Projects
+
+#### 3.1 Panel list
+
+- [x] Project
+- [x] Source Monitor
+- [x] Program Monitor
+- [x] Timeline (Timelines)
+- [x] Tools
+- [x] Effect Controls
+- [x] Effects
+- [x] Audio Track Mixer
+- [x] Audio Clip Mixer
+- [~] Audio Meters
+- [x] History
+- [x] Info
+- [x] Markers
+- [x] Media Browser
+- [x] Metadata
+- [x] Essential Graphics
+- [ ] Properties (25.0+)
+- [x] Text
+- [x] Essential Sound
+- [x] Lumetri Color
+- [x] Lumetri Scopes
+- [-] Libraries
+- [-] Capture
+- [x] Events
+- [x] Progress
+- [-] Production
+- [x] Reference Monitor
+- [ ] Timecode
+- [~] Audio Track Effect Editor / Audio Clip Effect Editor
+- [-] Learn
+- [-] Comments / Frame.io
+- [ ] Graphics Templates (25.0+)
+- [x] Workspaces
+- [-] Search / Media Intelligence (25.x beta, 26)
+- [-] Color Management (27.0)
+
+#### 3.2 Monitor details
+
+**Source and Program Monitor (both)**
+
+- [~] time ruler, zoom scroll bar, playhead, timecode (Ctrl-click toggles timecode vs frame count), Set In, Set Out, Add Marker, Go to In/Out, Step Back/Forward, Play-Stop, button editor (drag buttons in, up to two rows, spacers), safe margins, overlays (configurable metadata overlays with import/export settings), dropped frame indicator, high quality playback, playback resolution, transparency grid, display modes (composite, alpha, scopes), magnification, interlaced display options, gang Source and Program, guides (add, lock, snap, templates), rulers, units of measurement
+
+**Source-only**
+
+- [~] Insert, Overwrite, Drag Video Only, Drag Audio Only, Show audio waveform view for audio clips, Source clip menu (recent clips, Close, Close All)
+
+**Program-only**
+
+- [x] Lift
+- [x] Extract
+- [x] Export Frame (camera button)
+- [x] Compare View
+- [x] Comparison (shot or frame)
+- [~] trim mode with Large Trim Offset buttons
+
+### 4. Timeline features
+
+#### 4.1 Timeline panel controls
+
+- [~] Sequence tabs with panel menu (three lines next to name): Work Area Bar toggle, Show/hide time ruler numbers, Close, Close Others in Panel Group, panel group settings
+
+**Playhead position timecode field**
+
+- [~] typed entry supports omitted leading zeros
+- [~] omitted separators
+- [~] overflow values
+- [~] +N / -N relative
+- [~] .N absolute frame number
+- [~] Buttons, left to right: Insert and overwrite sequences as nests or individual clips, Snap in Timeline (S), Linked Selection, Add Marker, Timeline Display Settings (wrench), Caption track options
+- [x] Time ruler
+- [ ] work area bar (optional)
+- [x] playhead (blue)
+- [x] zoom scroll bar
+- [x] vertical scroll bar
+- [x] Render bar above the ruler (4.8)
+
+#### 4.2 Track headers
+
+- [x] Source patch indicator (V1 etc. on the far left)
+- [x] Track target toggle (track name label, e.g. V1)
+- [x] Toggle Sync Lock
+- [x] Toggle Track Lock
+- [x] Toggle Track Output (eye)
+- [x] Track name (editable when expanded)
+- [ ] Customize Video Header options: Track Keyframes, Go to Previous/Next Keyframe, Add-Remove Keyframe, Track Name, Toggle Track Output, Sync Lock, Track Lock. A proxy toggle button may also exist (unsure)
+- [x] Source patch
+- [x] target toggle
+- [x] Sync Lock
+- [x] Track Lock
+- [x] Mute (M)
+- [x] Solo (S)
+- [x] Voice-over record (microphone)
+- [~] Track meter
+- [ ] volume knob
+- [ ] pan knob in expanded header
+
+**Customize Audio Header options**
+
+- [ ] Track Meter
+- [ ] Track Volume
+- [ ] Left/Right Balance
+- [ ] Track Keyframes
+- [x] Mute
+- [x] Solo
+- [x] Voice-over Record
+- [x] Track Name
+- [ ] Keyframe navigation
+- [~] Mix / Master track at the bottom with its own keyframes and volume
+
+**Track header context menu**
+
+- [x] Rename
+- [x] Add Track
+- [ ] Add Tracks
+- [x] Delete Track
+- [ ] Delete Tracks
+- [ ] Delete Empty Tracks
+- [ ] Customize
+- [~] Add Audio Submix Track
+
+**Track resizing**
+
+- [x] drag between tracks
+- [x] header width draggable (about 2x minimum max)
+- [x] Shift+wheel all tracks
+- [~] Alt+wheel single track
+- [ ] Ctrl/Alt +/- keyboard
+
+**Add Tracks dialog**
+
+- [ ] number of video tracks and placement (Before first, After last, etc.), number of audio tracks with placement and track type (Standard, 5.1, Adaptive, Mono), number of audio submix tracks with type
+
+#### 4.3 Targeting, patching, locking
+
+- [x] Source patching: decides which tracks receive Source Monitor clips on Insert/Overwrite. Drag indicator to another track. Alt-click to set a "gap" (insert empty space instead of that channel)
+
+**Track targeting**
+
+- [x] decides tracks used by Paste/Paste Insert (lowest targeted track)
+- [x] Match Frame (highest targeted)
+- [~] Up/Down edit navigation
+- [x] Add Edit
+
+**Sync Lock**
+
+- [~] tracks with it on shift during insert
+- [x] ripple delete
+- [ ] ripple trim even when not part of the edit
+- [x] Track Lock: no edits possible; hatched display
+- [x] Track Output / Mute: excluded from previews and export
+- [ ] Keyboard: Ctrl+0 / Ctrl+9 toggle all video / audio targets; Ctrl+Alt+0 / Ctrl+Alt+9 toggle all source video / audio
+
+#### 4.4 Linked selection, snapping, groups
+
+- [~] Linked Selection toggle: when on, clicking a linked A/V clip selects both; Alt-click overrides temporarily. Link/Unlink Ctrl+L
+- [ ] Out-of-sync indicators (red frame offset badges) when unlinked A/V drift; can be hidden via Timeline preference
+- [x] Snapping (S): clip edges snap to clip edges, markers, playhead; vertical snap line shows. Preference "Snap playhead in Timeline when Snap is enabled"
+- [x] Group / Ungroup (Ctrl+G / Ctrl+Shift+G)
+
+#### 4.5 Timeline Display Settings (wrench)
+
+- [x] Show Video Thumbnails
+- [ ] Show Video Keyframes
+- [x] Show Video Names
+- [x] Show Audio Waveform
+- [ ] Show Audio Keyframes
+- [x] Show Audio Names
+- [ ] Show Duplicate Frame Markers
+- [ ] Show Through Edits
+- [ ] Show Clip Markers
+- [x] Show Effect Badges (fx badges colored when effects applied)
+- [ ] Show Source Clip Name and Label [unsure]
+- [-] Show Comment Markers (Frame.io) [unsure]
+- [ ] Rectified Audio Waveforms
+- [ ] Logarithmic Waveform Scaling
+- [ ] Dynamic Waveforms (24.x live update with volume)
+- [ ] Composite Preview During Trim
+- [ ] Animate Track Height Changes
+- [x] Minimize All Tracks / Expand All Tracks
+- [ ] Save Preset... / Manage Presets... / preset list
+- [ ] Customize Video Header... / Customize Audio Header
+
+#### 4.6 Clip context menu (Timeline, 24.x/25.x)
+
+- [~] Cut, Copy, Paste Attributes..., Remove Attributes..., Clear, Ripple Delete, Edit Original, Edit Clip in Adobe Audition, Replace With After Effects Composition, Replace With Clip >, Render and Replace..., Restore Unrendered, Restore Captions from Graphic, Enable, Unlink / Link, Group, Ungroup, Synchronize, Merge Clips..., Nest..., Make Subsequence, Multi-Camera >, Label >, Speed/Duration..., Scene Edit Detection..., Audio Gain..., Audio Channels..., Remix > (music clips), Frame Hold Options..., Add Frame Hold, Insert Frame Hold Segment, Field Options..., Time Interpolation >, Scale to Frame Size, Set to Frame Size, Adjustment Layer (toggle), Link Media..., Make Offline..., Rename..., Make Subclip..., Reveal in Project, Reveal in Explorer..., Properties..., Show Clip Keyframes > (Motion, Opacity, Time Remapping, effects), Generative Extend
+
+**Gap context menu**
+
+- [x] Ripple Delete, Close Gap
+
+**Transition context menu**
+
+- [ ] Set Selected as Default Transition
+- [ ] Set Duration
+- [x] Clear
+- [ ] Cut
+- [ ] Copy
+
+**Keyframe context menu**
+
+- [x] Linear
+- [x] Bezier
+- [x] Auto Bezier
+- [ ] Continuous Bezier
+- [x] Hold
+- [x] Ease In
+- [x] Ease Out
+- [x] Delete
+- [x] Copy
+- [x] Paste
+- [ ] spatial vs temporal interpolation submenus in Effect Controls
+
+#### 4.7 Rubber bands and keyframes in the timeline
+
+- [x] Each clip shows one property line (default Opacity for video, Volume for audio) selectable via Show Clip Keyframes or the fx badge context
+- [~] Drag the line vertically to change the whole value; Ctrl-click or Pen tool adds a keyframe; Shift-click selects multiple; marquee with Pen selects contiguous
+- [ ] Ctrl-click a keyframe toggles Linear and Auto Bezier
+- [ ] Track keyframes (track volume, pan, mute) shown when header keyframe mode set to Track Keyframes
+- [~] Audio track mixer automation writes track keyframes
+
+#### 4.8 Rendering, render bar, work area
+
+**Red**
+
+- [x] unrendered
+- [x] likely will not play in real time
+
+**Yellow**
+
+- [x] unrendered
+- [x] may play in real time
+- [x] Green: rendered preview file exists
+- [x] No bar: plays from original media
+
+**Commands**
+
+- [~] Render Effects In to Out (Enter, red only), Render In to Out (red and yellow), Render Audio, Render Selection, Delete Render Files, Delete Render Files In to Out
+- [x] Preview files move with edits and get trimmed when a segment changes
+- [ ] "Play after rendering previews" preference
+- [ ] Export can "Use Previews"
+
+**Work area bar**
+
+- [ ] off by default since 2015
+- [ ] enable from the sequence panel menu
+- [ ] Alt+[ and Alt+] set its In/Out
+- [ ] hover tooltip shows start
+- [ ] end
+- [ ] duration
+- [ ] When enabled, render commands operate on work area instead of In/Out
+
+#### 4.9 Nesting, subsequences, adjustment layers
+
+- [~] Nest (Clip menu) replaces selection with a nested sequence clip; double-click to open; "Insert and overwrite sequences as nests or individual clips" button controls drop behavior. Reveal Nested Sequence Ctrl+Shift+F. Ctrl-double-click a nest opens it in Source Monitor
+- [ ] Make Subsequence (Shift+U)
+- [x] Adjustment layer: File > New > Adjustment Layer, Video Settings dialog (width, height, timebase, PAR), place above clips; effects apply to all tracks below
+
+#### 4.10 Speed and time
+
+**Clip Speed/Duration dialog**
+
+- [x] Speed %, Duration (linked to Speed via chain icon), Reverse Speed, Maintain Audio Pitch (25.x label; 26.x doc says "Lock pitch and speed"), Ripple Edit Shifting Trailing Clips, Time Interpolation (Frame Sampling, Frame Blending, Optical Flow)
+- [ ] 26.x adds audio stretching quality (Rendered Medium, Rendered High, Legacy) and algorithm (Monophonic, Polyphonic)
+
+**Also**
+
+- [~] Rate Stretch tool (R), Time Remapping (speed keyframes in Effect Controls and the clip rubber band), Frame Hold options
+
+#### 4.11 Multi-camera basics
+
+- [x] Create Multi-Camera Source Sequence: name, synchronize point (In Points, Out Points, Timecode, Clip Marker, Audio), sequence preset, audio settings (camera 1, all cameras, switch audio), offset, camera names, processed clips bin, create in bin
+- [x] Program Monitor Toggle Multi-Camera View (Shift+0) shows camera grid; press 1-9 during playback to cut
+- [ ] Clip > Multi-Camera > Enable
+- [ ] Flatten
+- [x] Camera N
+- [ ] Project panel multi-camera thumbnail options
+
+#### 4.12 Trimming
+
+- [~] Selection tool trims edges; Ctrl changes to ripple (or always with Trim preference "Allow Selection tool to choose Roll and Ripple trims without modifier key")
+- [x] Ripple Edit (B)
+- [x] Rolling Edit (N)
+- [x] Slip (Y)
+- [x] Slide (U)
+- [x] Rate Stretch (R)
+
+**Trim mode in Program Monitor**
+
+- [x] Shift+T opens/toggles trim type
+- [x] Ctrl+Left/Right trims by one
+- [x] Ctrl+Shift by Large Trim Offset
+- [ ] loop playback around edit
+- [~] Q/W ripple trim to playhead, Ctrl+Alt+Q/W trim to playhead without ripple, E extend edit
+- [x] Trimming actions are logged in History
+
+#### 4.13 Markers
+
+**Marker types**
+
+- [x] Comment
+- [ ] Chapter
+- [ ] Segmentation
+- [ ] Web Link
+- [ ] Flash Cue
+
+**Marker dialog fields**
+
+- [x] Name
+- [x] Duration
+- [x] Comments
+- [x] Color (8 colors)
+- [ ] type
+- [ ] URL/Frame target
+- [ ] Clip markers vs sequence markers
+- [ ] Ripple Sequence Markers option
+- [x] Markers panel lists them
+
+### 5. Preferences
+
+#### 5.1 General
+
+- [x] At Startup (Show Home / Open Most Recent)
+- [ ] When Opening a Project (Show Open dialog / Show Home)
+- [x] Bins: Double-click
+- [ ] Bins: + Ctrl
+- [ ] Bins: + Alt
+- [ ] Projects: Double-click / + Alt
+- [x] Show Event Indicator
+- [x] Show Tool Tips
+- [ ] Show Project Load Error dialog
+- [ ] Show Workspace Reset Warning dialog on double click
+- [ ] GPU accelerated UI rendering (restart required)
+- [ ] Display Color Management (requires GPU acceleration)
+- [ ] Extended Dynamic Range Monitoring
+
+#### 5.2 Appearance
+
+- [~] Theme: Darkest / Dark / Light
+- [ ] High contrast / Low contrast mode
+- [x] Brightness (pre-24.x)
+- [x] Interactive Controls / Focus Indicators (pre-24.x)
+
+#### 5.3 Audio
+
+- [ ] Automatch Time
+- [ ] 5.1 Mixdown Type
+- [ ] Sum multichannel outputs to mono in Source Monitor
+- [x] Play audio while scrubbing in Source and Program Monitors
+- [ ] Maintain pitch while shuttling
+- [ ] Mute input during timeline recording
+- [~] Generate waveforms automatically during import
+- [ ] Render audio when rendering video
+- [ ] Extend buffer for audio playback (fixes dropouts)
+- [ ] Auto-tag audio types in the timeline
+- [ ] Always override audio tags
+- [ ] Automation Keyframe Optimization: Linear keyframe thinning
+- [ ] Automation Keyframe Optimization: Minimum time interval thinning
+- [ ] Large Volume Adjustment
+- [-] Render Edit in Audition files to
+- [ ] Manage Audio Plug-ins
+
+#### 5.4 Audio Hardware
+
+- [~] Device Class (Windows: MME, ASIO; macOS: CoreAudio)
+- [ ] Default Input
+- [x] Default Output
+- [ ] Clock
+- [x] Latency (Windows)
+- [ ] Sample Rate
+- [x] Settings
+- [ ] Output Mapping: Map Output for (Adobe Desktop Audio / DV / devices), channel to speaker mapping
+- [-] I/O Buffer Size (macOS)
+- [-] Clock Source (macOS)
+- [-] Attempt to force hardware to document sample rate (macOS)
+- [~] For a Linux build, map Device Class to PipeWire/PulseAudio/ALSA/JACK
+
+#### 5.5 Auto Save
+
+- [x] Automatically save projects
+- [x] Automatically Save Every
+- [x] Maximum Project Versions
+- [-] Save backup project to Creative Cloud
+- [ ] Auto Save also saves the current project(s)
+- [-] Team Projects auto-save Location
+
+**Behavior**
+
+- [x] auto save triggers only when project changed
+- [x] runs regardless of manual saves
+- [ ] forced after idle beyond interval
+- [~] Versions named `ProjectName-yyyy-mm-dd_hh-mm-ss.prproj` in an Auto-Save folder
+- [x] One emergency backup file per project
+- [x] no suffix
+- [x] overwritten each interval
+
+#### 5.6 Capture
+
+**Tape capture prefs**
+
+- [-] Abort capture on dropped frames (CB, off), Report dropped frames (CB, on), Generate batch log file only on unsuccessful completion (CB, on), Use device control timecode (CB, on)
+
+#### 5.7 Collaboration
+
+- [-] Unshared Team Project Changes: Share reminder every N hours
+- [-] Warn when closing the Team Project
+- [-] Enable project locking
+- [-] User Name
+
+#### 5.8 Color (24.x/25.x, newer builds)
+
+- [ ] Display Color Management
+- [ ] Extended Dynamic Range Monitoring
+- [ ] 25.2+ color management defaults (input LUT, log auto-detect, tone mapping)
+
+#### 5.9 Control Surface
+
+- [ ] Device Class list
+- [ ] Add (EUCON, Mackie)
+- [ ] Edit (MIDI Input Device, MIDI Output Device)
+- [ ] Remove
+
+#### 5.10 Device Control
+
+- [-] Devices (None, DV/HDV Device Control)
+- [-] Options
+- [-] Preroll (NUM s)
+- [-] Timecode Offset (NUM quarter frames)
+
+#### 5.11 Graphics
+
+- [ ] Text: Ligatures
+- [ ] Text: Hindi digits
+- [ ] Text: Smart quotes
+- [ ] Text: Default paragraph direction (Left to right / Right to left)
+- [ ] Text: Stroke line join (Miter + Miter limit / Round / Bevel)
+- [ ] Text: Stroke line cap (Butt / Round / Square)
+- [ ] Text: Background fill (All lines / Per-line)
+- [ ] Default Subtitle and text font
+- [ ] Missing font replacement
+- [ ] Default emoji font
+- [ ] Shapes: Stroke line join / Stroke line cap
+- [ ] Closed Captions: Default closed caption font
+- [ ] Always import embedded CEA-708 closed captions with wide aspect
+
+#### 5.12 Labels
+
+- [~] Label Colors: 16 named swatches (editable name + color)
+- [~] Label Defaults: Bin, Sequence, Video, Audio, Movie, Still, Dynamic Link, and other item types
+- [ ] Label color preset: Save / Import / folder
+
+#### 5.13 Media
+
+- [ ] Indeterminate Media Timebase
+- [ ] Timecode (Use Media Source / Generate)
+- [ ] Frame Count (Start at 0 / Start at 1 / Timecode Conversion)
+- [x] Default Media Scaling (None / Scale to frame size / Set to frame size / Fit to frame)
+- [ ] Write XMP ID to files on import
+- [ ] Write clip markers to XMP
+- [ ] Enable clip and XMP metadata linking
+- [ ] Show iXML metadata in audio clip headers and Source Monitor
+- [ ] Include captions on import
+- [x] Enable proxies
+- [ ] Allow duplicate media during project import
+- [ ] Create folder for imported projects
+- [ ] Automatically Hide Dependent Clips
+- [ ] Growing Files: Automatically refresh growing files
+- [ ] Growing Files: Refresh growing files every N seconds
+- [ ] Growing Files: Automatically resume playback for growing files in Source monitor
+- [x] Enable hardware accelerated decoding (requires restart)
+- [ ] Enable ProRes hardware accelerated encoding, if available
+
+#### 5.14 Media Cache
+
+- [x] Media Cache Files location
+- [ ] Media Cache Database location
+- [x] Remove Media Cache Files: Delete
+- [ ] Save .cfa and .pek files next to originals when possible
+- [ ] Media Cache Management: Do not automatically delete cache files
+- [ ] Automatically delete cache files older than N days
+- [x] Automatically delete oldest cache files when cache exceeds N GB
+
+**Cache contents**
+
+- [ ] peak files (.pek), conformed audio (.cfa)
+
+#### 5.15 Memory
+
+- [-] Installed RAM
+- [-] RAM reserved for other applications
+- [-] RAM available for Premiere Pro
+- [ ] Optimize rendering for (Performance / Memory)
+
+#### 5.16 Playback
+
+- [-] Player (Adobe Player / third-party)
+- [x] Preroll
+- [x] Postroll
+- [x] Step forward/back many
+- [-] Pause Media Encoder queue during playback
+- [-] Enable Mercury Transmit
+- [~] Audio Device / Primary Audio Device
+- [ ] Audio offset
+- [-] Video Device list: Device Name, Video Stream on/off, Video Offset, Audio Stream on/off, Setup
+- [ ] Disable video output when in the background
+
+#### 5.17 Sync Settings
+
+- [ ] Sync Settings Now button, Use Settings From a Different Account..., Clear Settings..., checkboxes for what to sync (Preferences/Settings, Workspace Layouts, Keyboard Shortcuts), When syncing (Ask my preference / Always upload / Always download), Automatically clear settings on app quit
+
+#### 5.18 Timeline
+
+- [x] Video Transition Default Duration
+- [x] Audio Transition Default Duration
+- [x] Still Image Default Duration
+- [x] Timeline Playback Auto-Scrolling (No Scroll / Page Scroll / Smooth Scroll)
+- [ ] Timeline Mouse Scrolling (Vertical / Horizontal)
+- [ ] Default Audio Tracks: Mono Media
+- [ ] Default Audio Tracks: Stereo Media
+- [ ] Default Audio Tracks: 5.1 Media
+- [ ] Default Audio Tracks: Multichannel Mono Media
+- [ ] Set focus on the Timeline when performing Insert/Overwrite edits
+- [x] Snap playhead in Timeline when Snap is enabled
+- [ ] At playback end, return to beginning when restarting playback
+- [ ] Display out of sync indicators for unlinked clips
+- [ ] Play after rendering previews
+- [ ] Show Clip Mismatch Warning dialog
+- [ ] Match frame sets in point
+- [ ] Restore open sequences when opening projects
+- [ ] Add tracks automatically when editing source clips onto the Timeline
+- [ ] Reset Fit Clip dialog
+
+**Track compatibility rules**
+
+- [ ] mono and stereo tracks hold mono and stereo clips
+- [ ] 5.1 tracks hold only 5.1 clips
+- [ ] adaptive tracks hold mono
+- [ ] stereo
+- [ ] adaptive (not 5.1)
+- [ ] Adaptive max N = 32 channels
+- [ ] Per-format mapping rules are in the Adobe Timeline preferences page (Use File keeps source layout; Mono splits stereo into two mono; Stereo pairs channels; 5.1 pads with silent channels)
+
+#### 5.19 Trim
+
+- [x] Large Trim Offset
+- [ ] Allow Selection tool to choose Roll and Ripple trims without modifier key
+- [ ] Shift clips that overlap trim point during ripple trimming
+- [ ] Ripple trim adds edits to keep both sides of trim in sync
+- [ ] Playhead position determines trim monitor loop playback
+
+#### 5.20 Transcription (Media Analysis and Transcription in 25.x+)
+
+- [ ] Cache analysis results for re-use (sidecar next to media / in Media Cache / do not cache)
+- [ ] Analyze all imported media to visually search your projects
+- [ ] Automatically transcribe clips
+- [ ] Transcription preferences (Auto-transcribe all imported clips / only clips in sequence)
+- [ ] Speaker Labeling (Yes, separate speakers / No)
+- [ ] Enable language auto-detection
+- [ ] Default language
+
+#### 5.22 Reset options dialog (launch-time)
+
+- [~] Shown when holding a modifier during launch
+- [ ] Items (checkboxes)
+- [x] Reset app preferences (keeps custom keyboard shortcut sets)
+- [~] Clear media cache
+- [-] Reset plugin loading cache
+- [-] Disable third-party plugins (one time only)
+- [ ] Alt+Shift preselects both preferences and plugin cache
+- [ ] Buttons: Continue (apply and launch), Cancel/Quit
+
+### 6. Effects and transitions (Effects panel, 24.x/25.x)
+
+**Top-level folders**
+
+- [x] Presets
+- [~] Lumetri Presets
+- [x] Audio Effects
+- [x] Audio Transitions
+- [x] Video Effects
+- [x] Video Transitions
+
+**Lumetri Presets subfolders**
+
+- [ ] Cinematic
+- [~] Creative
+- [ ] Filmstocks
+- [ ] SpeedLooks
+- [ ] Technical
+
+#### 6.1 Video Effects (25.x categories)
+
+**Adjust**
+
+- [ ] Extract
+- [x] Levels
+- [ ] Lighting Effects
+- [ ] ProcAmp. (Auto Color, Auto Contrast, Auto Levels, Convolution Kernel, Shadow/Highlight were in Obsolete by 25.x.)
+
+**Blur & Sharpen**
+
+- [ ] Camera Blur (Windows only)
+- [x] Directional Blur
+- [x] Gaussian Blur
+- [ ] Reduce Interlace Flicker
+- [x] Sharpen
+- [x] Unsharp Mask
+
+**Channel**
+
+- [x] Invert. (Arithmetic, Blend, Calculations, Compound Arithmetic, Set Matte, Solid Composite in Obsolete.)
+
+**Color Correction**
+
+- [ ] ASC CDL
+- [x] Brightness & Contrast
+- [x] Color Balance
+- [x] Lumetri Color
+- [x] Tint
+- [ ] Video Limiter
+- [ ] Broadcast Colors
+
+**Distort**
+
+- [ ] Corner Pin
+- [x] Lens Distortion
+- [ ] Magnify
+- [x] Mirror
+- [ ] Offset
+- [ ] Spherize
+- [ ] Turbulent Displace
+- [ ] Twirl
+- [ ] Wave Warp
+- [ ] Rolling Shutter Repair
+- [x] Warp Stabilizer
+
+**Generate**
+
+- [ ] 4-Color Gradient
+- [ ] Lens Flare
+- [ ] Lightning
+- [ ] Ramp. (Cell Pattern, Checkerboard, Circle, Ellipse, Eyedropper Fill, Grid, Paint Bucket, Write-on in Obsolete.)
+
+**Image Control**
+
+- [x] Black & White
+- [x] Color Balance (RGB)
+- [ ] Color Pass
+- [ ] Color Replace
+- [x] Gamma Correction
+
+**Immersive Video**
+
+- [ ] VR Blur
+- [ ] VR Chromatic Aberrations
+- [ ] VR Color Gradients
+- [ ] VR De-Noise
+- [ ] VR Digital Glitch
+- [ ] VR Fractal Noise
+- [ ] VR Glow
+- [ ] VR Plane to Sphere
+- [ ] VR Projection
+- [ ] VR Rotate Sphere
+- [ ] VR Sharpen
+
+**Keying**
+
+- [ ] Alpha Adjust
+- [ ] Color Key
+- [ ] Luma Key
+- [x] Track Matte Key
+- [x] Ultra Key. (Difference Matte, Image Matte Key, Non Red Key, Remove Matte in Obsolete.)
+
+**Noise & Grain**
+
+- [x] Noise. (Dust & Scratches, Median, Noise Alpha, Noise HLS, Noise HLS Auto in Obsolete.)
+
+**Perspective**
+
+- [ ] Basic 3D
+- [x] Drop Shadow. (Bevel Alpha, Bevel Edges, Radial Shadow in Obsolete.)
+
+**Stylize**
+
+- [ ] Alpha Glow
+- [ ] Brush Strokes
+- [ ] Color Emboss
+- [ ] Find Edges
+- [x] Mosaic
+- [x] Posterize
+- [ ] Replicate
+- [ ] Roughen Edges
+- [ ] Strobe Light. (Emboss, Solarize, Texturize, Threshold in Obsolete.)
+
+**Time**
+
+- [ ] Echo
+- [ ] Posterize Time
+
+**Transform**
+
+- [ ] Auto Reframe
+- [x] Crop
+- [ ] Edge Feather
+- [x] Horizontal Flip
+- [x] Transform
+- [x] Vertical Flip. (Camera View, Horizontal Hold, Vertical Hold in Obsolete.)
+
+**Transition**
+
+- [ ] Block Dissolve
+- [ ] Gradient Wipe
+- [ ] Linear Wipe. (Radial Wipe, Venetian Blinds in Obsolete.)
+- [ ] Utility: Cineon Converter
+
+**Video**
+
+- [ ] Metadata & Timecode Burn-in
+- [ ] SDR Conform
+- [ ] Simple Text. (Clip Name, Timecode in Obsolete.)
+
+**Obsolete**
+
+- [ ] folder holding the older effects listed in parentheses above plus Change Color
+- [x] Change to Color
+- [ ] Channel Blur
+- [ ] Channel Mixer
+- [ ] Compound Blur
+- [ ] Fast Blur
+- [ ] Fast Color Corrector
+- [ ] Ghosting
+- [ ] Leave Color
+- [ ] Luma Corrector
+- [ ] Luma Curves
+- [ ] RGB Color Corrector
+- [ ] RGB Curves
+- [ ] Three-Way Color Corrector
+- [ ] Equalize
+
+**Fixed (intrinsic) video effects on every clip**
+
+- [x] Motion (Position, Scale, Scale Width, Uniform Scale, Rotation, Anchor Point, Anti-flicker Filter), Opacity (Opacity, Blend Mode, masks), Time Remapping (Speed)
+
+**Blend modes**
+
+- [x] Normal
+- [x] Dissolve
+- [x] Darken
+- [x] Multiply
+- [x] Color Burn
+- [x] Linear Burn
+- [x] Darker Color
+- [x] Lighten
+- [x] Screen
+- [x] Color Dodge
+- [x] Linear Dodge (Add)
+- [x] Lighter Color
+- [x] Overlay
+- [x] Soft Light
+- [x] Hard Light
+- [x] Vivid Light
+- [x] Linear Light
+- [x] Pin Light
+- [x] Hard Mix
+- [x] Difference
+- [x] Exclusion
+- [x] Subtract
+- [x] Divide
+- [x] Hue
+- [x] Saturation
+- [x] Color
+- [x] Luminosity
+
+#### 6.2 Video Transitions (25.x)
+
+**3D Motion**
+
+- [ ] Cube Spin
+- [ ] Flip Over
+
+**Dissolve**
+
+- [x] Additive Dissolve
+- [x] Cross Dissolve (default transition)
+- [x] Dip to Black
+- [x] Dip to White
+- [x] Film Dissolve
+- [x] Morph Cut
+- [ ] Non-Additive Dissolve
+
+**Immersive Video**
+
+- [ ] VR Chroma Leaks
+- [ ] VR Gradient Wipe
+- [ ] VR Iris Wipe
+- [ ] VR Light Leaks
+- [ ] VR Light Rays
+- [ ] VR Mobius Zoom
+- [ ] VR Random Blocks
+- [ ] VR Spherical Blur
+
+**Iris**
+
+- [x] Iris Box
+- [ ] Iris Cross
+- [ ] Iris Diamond
+- [x] Iris Round
+
+**Page Peel**
+
+- [x] Page Peel
+- [ ] Page Turn
+
+**Slide**
+
+- [ ] Band Slide
+- [ ] Center Split
+- [x] Push
+- [x] Slide
+- [ ] Split
+- [ ] Whip
+
+**Wipe**
+
+- [ ] Band Wipe
+- [x] Barn Doors
+- [ ] Checker Wipe
+- [ ] CheckerBoard
+- [x] Clock Wipe
+- [ ] Gradient Wipe
+- [ ] Inset
+- [ ] Paint Splatter
+- [ ] Pinwheel
+- [ ] Radial Wipe
+- [ ] Random Blocks
+- [ ] Random Wipe
+- [ ] Spiral Boxes
+- [ ] Venetian Blinds
+- [ ] Wedge Wipe
+- [x] Wipe
+- [ ] Zig-Zag Blocks
+- [x] Zoom: Cross Zoom
+
+**Transition Effect Controls**
+
+- [~] Duration, Alignment (Center at Cut, Start at Cut, End at Cut, Custom Start), Start/End sliders with A/B previews, Show Actual Sources, Border Width, Border Color, Reverse, Anti-aliasing Quality, direction selector for directional transitions
+
+**Dissolve semantics**
+
+- [ ] Additive adds B color to A then subtracts
+- [ ] Dip to Black affects lower tracks
+- [ ] Film Dissolve blends in linear (gamma 1.0) space
+- [~] Morph Cut uses face tracking and interpolation, needs analysis
+- [ ] Non-Additive avoids brightening
+
+#### 6.3 Audio Effects (25.x)
+
+**Amplitude and Compression**
+
+- [x] Amplify
+- [ ] Channel Mixer
+- [ ] Channel Volume
+- [x] DeEsser
+- [~] Dynamics
+- [x] Dynamics Processing
+- [x] Hard Limiter
+- [x] Multiband Compressor
+- [ ] Single-band Compressor
+- [ ] Tube-modeled Compressor
+
+**Delay and Echo**
+
+- [ ] Analog Delay
+- [x] Delay
+- [ ] Multitap Delay
+
+**Filter and EQ**
+
+- [ ] Bandpass
+- [ ] Bass
+- [ ] FFT Filter
+- [ ] Graphic Equalizer (10, 20, 30 bands)
+- [x] Highpass
+- [x] Lowpass
+- [ ] Notch Filter
+- [ ] Parametric Equalizer
+- [ ] Scientific Filter
+- [x] Simple Parametric EQ
+- [ ] Simple Notch Filter
+- [ ] Treble
+
+**Modulation**
+
+- [x] Chorus/Flanger
+- [~] Flanger
+- [ ] Phaser
+
+**Noise Reduction/Restoration**
+
+- [x] Automatic Click Remover
+- [x] DeHummer
+- [x] DeNoise
+- [x] DeReverb
+- [ ] Adaptive Noise Reduction
+
+**Reverb**
+
+- [ ] Convolution Reverb
+- [x] Studio Reverb
+- [ ] Surround Reverb
+
+**Special**
+
+- [x] Distortion
+- [ ] Fill Left with Right
+- [ ] Fill Right with Left
+- [ ] Guitar Suite
+- [ ] Invert
+- [ ] Loudness Radar
+- [ ] Mastering
+- [x] Swap Channels
+- [ ] Vocal Enhancer
+- [ ] Binauralizer - Ambisonics
+- [ ] Panner - Ambisonics
+- [ ] Loudness Meter
+
+**Stereo Imagery**
+
+- [x] Stereo Expander
+- [x] Balance
+- [x] Time and Pitch: Pitch Shifter
+
+**Uncategorized at top level**
+
+- [x] Balance
+- [x] Mute
+- [x] Volume
+- [ ] Obsolete Audio Effects: prompt to replace when opening projects
+
+**Fixed audio effects on every clip**
+
+- [x] Volume (Bypass, Level)
+- [~] Channel Volume
+- [x] Panner (Balance/Pan)
+- [~] Each audio effect has a Custom Setup UI (opens editor) and Individual Parameters, plus built-in presets
+
+#### 6.4 Audio Transitions
+
+**Crossfade**
+
+- [x] Constant Gain
+- [x] Constant Power (default)
+- [x] Exponential Fade
+
+### 7. Sequence settings and export
+
+#### 7.1 New Sequence dialog
+
+**Tabs**
+
+- [~] Sequence Presets, Settings (labeled "General" in some docs), Tracks, VR Video
+
+**tree of preset groups**
+
+- [ ] ARRI
+- [ ] AVC-Intra
+- [ ] AVCHD
+- [ ] Canon XF
+- [ ] Digital SLR
+- [ ] DNxHD/DNxHR
+- [ ] DV-24p
+- [ ] DV-NTSC
+- [ ] DV-PAL
+- [ ] DVCPRO50
+- [ ] DVCPROHD
+- [ ] HDV
+- [ ] Mobile and devices
+- [ ] RED
+- [ ] Social Media
+- [ ] XDCAM EX
+- [ ] XDCAM HD422
+- [ ] XDCAM HD
+- [ ] Custom folder for saved presets
+- [ ] description box on the right
+- [ ] Delete Preset, Import presets
+- [ ] Sequence name field at bottom
+
+**Settings tab**
+
+- [ ] Editing Mode
+- [x] Timebase
+- [x] Video: Frame Size H x V
+- [ ] Video: Pixel Aspect Ratio
+- [ ] Video: Fields
+- [~] Video: Display Format
+- [ ] Video: Working Color Space
+- [ ] Video: Auto Tone Map Media
+- [ ] Scale motion effects proportionally when changing frame size
+- [~] Audio: Sample Rate
+- [ ] Audio: Display Format
+- [ ] Video Previews: Preview File Format
+- [ ] Video Previews: Codec
+- [ ] Video Previews: Width / Height
+- [ ] Maximum Bit Depth
+- [ ] Maximum Render Quality
+- [ ] Composite in Linear Color (requires GPU or max render quality)
+- [ ] Save Preset
+
+**Video**
+
+- [ ] number of tracks (default 3)
+
+**Audio**
+
+- [ ] Mix (Stereo, 5.1, Multichannel, Mono)
+- [ ] number of channels for multichannel
+- [ ] audio track table (Track Name, Track Type: Standard / Mono / Adaptive / 5.1, Pan/Balance)
+- [ ] Add, Delete
+- [ ] default 3 Standard audio tracks
+- [x] Save Preset
+
+**VR Video tab**
+
+- [ ] Projection (None / Equirectangular), Layout (Monoscopic / Stereoscopic Over/Under / Stereoscopic Side by Side), Captured View horizontal and vertical degrees
+
+#### 7.2 Export mode (File > Export > Media, Ctrl+M)
+
+- [ ] Layout (22.x+)
+- [~] Left column: Destinations list with toggles (Media File, plus social: YouTube, Vimeo, X, TikTok, Facebook, Behance, FTP, Frame.io); Quick Export from header bar
+- [x] Settings: File Name, Location, Preset (with Preset Manager, More presets, Save preset), Format
+
+**Collapsible sections**
+
+- [x] Video
+- [x] Audio
+- [ ] Multiplexer
+- [x] Captions
+- [ ] Effects
+- [x] Metadata
+- [~] General
+- [~] Right: Preview player with Range dropdown (Entire Source, Source In/Out, Work Area, Custom), Scaling dropdown (Scale To Fit, Scale To Fill, Stretch To Fill), Estimated file size
+- [ ] Buttons: Send to Media Encoder, Export
+
+**Video section**
+
+- [x] Match Source
+- [x] Frame Size
+- [x] Frame Rate
+- [ ] Field Order
+- [ ] Aspect
+- [ ] Render at Maximum Depth
+- [ ] Transparency (GIF)
+- [ ] Performance (H.264/HEVC)
+- [ ] Profile
+- [ ] Level
+- [ ] Export Color Space
+- [ ] HDR Graphics White (Nits)
+- [ ] Include HDR10 Metadata
+- [ ] Bitrate Encoding
+- [x] Target Bitrate [Mbps] / Maximum Bitrate
+- [ ] Key Frame Distance
+- [ ] Use Maximum Render Quality
+- [ ] Render Alpha Channel Only
+- [x] Time Interpolation
+- [ ] VR: Video Is VR, Frame Layout, Horizontal/Vertical Field of View
+
+**Audio Format (for H.264/HEVC/MPEG**
+
+- [~] AAC, Dolby Digital, MPEG), Audio Codec, Sample Rate, Channels (Mono, Stereo, 5.1; downmix only for 5.1 to stereo and stereo to mono), Audio Quality, Bitrate [kbps], Precedence (Bitrate / Sample Rate)
+
+**Multiplexer**
+
+- [ ] Multiplexer (MP4, None for separate streams, MPEG standards), Stream Compatibility (Standard default)
+
+**Captions**
+
+- [~] Export Options (None, Create Sidecar File, Burn Captions Into Video, Embed In Output File), File Format for sidecar (.scc, .mcc, .xml Timed Text, .stl EBU N19, .srt), Frame Rate
+
+**Effects**
+
+- [ ] Lumetri Look/LUT
+- [ ] SDR Conform
+- [ ] Image Overlay
+- [ ] Name Overlay
+- [ ] Timecode Overlay
+- [ ] Time Tuner
+- [ ] Video Limiter
+- [ ] Loudness Normalization
+- [ ] Export Tone Mapping (three methods)
+- [ ] master on/off switch on section header
+
+**Metadata**
+
+- [ ] Export Options (Create Sidecar File, Embed in Output File, Embed and Create Sidecar, Minimum required, None), Export Template (New, Edit), Include markers, Set Start Timecode, Metadata dialog button
+
+**General**
+
+- [ ] Import into Project
+- [ ] Use Previews
+- [ ] Use Proxies (default off)
+- [-] Export Content Credentials (25.x+)
+
+**Formats**
+
+- [x] AAC Audio
+- [ ] AIFF
+- [x] Animated GIF
+- [ ] Apple ProRes MXF OP1a
+- [ ] AS-10
+- [ ] AS-11
+- [x] AV1 [unsure, recent builds]
+- [ ] BMP (Windows)
+- [~] DNxHR/DNxHD MXF OP1a
+- [ ] DPX
+- [x] GIF
+- [x] H.264
+- [ ] H.264 Blu-ray
+- [x] HEVC (H.265)
+- [x] JPEG
+- [ ] JPEG 2000 MXF OP1a
+- [x] MP3
+- [ ] MPEG2
+- [ ] MPEG2 Blu-ray
+- [ ] MPEG2-DVD
+- [ ] MPEG4
+- [ ] MXF OP1a
+- [ ] OpenEXR
+- [ ] P2 Movie
+- [x] PNG
+- [~] QuickTime
+- [ ] Targa
+- [ ] TIFF
+- [x] Waveform Audio
+- [ ] Windows Media
+- [ ] Wraptor DCP
+
+**Direct export (not via AME)**
+
+- [ ] AAF
+- [ ] BMP
+- [ ] DPX
+- [ ] EDL
+- [x] JPEG
+- [ ] OMF
+- [x] PNG
+- [x] ProRes
+- [ ] TGA
+- [ ] TIFF
+- [ ] Final Cut Pro XML
+
+**Presets**
+
+- [~] Match Source - Adaptive High/Medium/Low Bitrate (H.264)
+- [ ] Match Source (Rewrap) for MXF OP1a
+- [x] QuickTime
+- [x] DNxHR
+- [~] Format-specific presets per destination
+
+**Still frame export (camera button in Program/Source Monitor)**
+
+- [~] name, format (BMP, DPX, JPEG, OpenEXR, PNG, Targa, TIFF), path, Import into Project
+
+### 8. Project panel
+
+#### 8.1 Views
+
+**List View**
+
+- [~] sortable columns
+- [ ] editable fields
+- [~] Name column cannot be removed. Icon/label colors
+- [x] nested bin twirl-downs
+
+**Icon View**
+
+- [ ] thumbnails with hover scrub (Shift+H toggles, Shift held to enable temporarily)
+- [ ] poster frame (Shift+P, clear Ctrl+Shift+P)
+- [ ] usage badge with context menu to jump to sequence uses
+- [ ] drag to reorder
+- [ ] J/K/L and I/O on the thumbnail slider
+- [ ] Sort Icons menu (User Order, List View Sort, Metadata Sort ascending/descending)
+
+**Freeform View**
+
+- [x] (2023+): free placement
+- [x] Alt+wheel or +/- zoom
+- [x] Alt-drag snap edges
+- [x] Align to Grid
+- [x] Clip Size (Small/Medium default/Large/...)
+- [ ] stacks
+- [ ] hover scrub
+- [ ] save/restore/delete layouts
+- [ ] metadata display customization
+
+**Bottom bar**
+
+- [ ] Project writable/read-only lock
+- [x] List
+- [x] Icon
+- [x] Freeform
+- [x] zoom slider
+- [ ] Sort Icons (icon view)
+- [ ] Automate to Sequence
+- [x] Find (search bin)
+- [x] New Bin
+- [x] New Item
+- [x] Clear
+
+#### 8.2 List View columns
+
+- [~] Name, Label, Frame Rate, Media Start, Media End, Media Duration, Video In Point, Video Out Point, Video Duration, Audio In Point, Audio Out Point, Audio Duration, Video Info, Video Usage, Audio Usage, Tape Name, Description, Comment, Log Note, Capture Settings, Status, Offline Properties, Scene, Shot, Client, Good, Media File Path, Media Type, Captured, Audio Info, Proxy, Proxy Media File Path, Color Space? (unsure), Subclip start/end
+- [ ] Column chooser: panel menu > Metadata Display
+
+#### 8.3 New Item menu
+
+- [x] Sequence
+- [-] Shared Project
+- [ ] Offline File
+
+**Adjustment Layer... (Video Settings dialog**
+
+- [~] Width
+- [~] Height
+- [~] Timebase
+- [~] Pixel Aspect Ratio)
+- [~] Bars and Tone... (dialog: Width, Height, Timebase, PAR, Audio sample rate; default tone 1 kHz at -12 dB referenced to 0 dBFS)
+- [ ] HD Bars and Tone
+- [x] Black Video
+
+**Captions... (format**
+
+- [ ] CEA-608
+- [ ] CEA-708
+- [ ] Teletext
+- [ ] Open Subtitling
+- [ ] Australian OP-47
+- [~] Subtitle)
+- [x] Color Matte... (size/timebase/PAR, then Color Picker, then name)
+- [~] Universal Counting Leader... (size/timebase/PAR/sample rate, then setup: Wipe Color, Background Color, Line Color, Target Color, Numeral Color, Cue Blip on Out, Cue Blip on 2, Cue Blip at all Second Starts; 11 seconds long; double-click to re-edit)
+- [x] Transparent Video
+
+#### 8.4 Bins and organization
+
+- [~] New Bin (Ctrl+B), Bin from selection, Search Bin (saved query), Project Shortcut, open bin in place/new tab/new window (per General prefs), label colors, Find, Remove Unused, Consolidate Duplicates, Automate to Sequence dialog (Ordering: Sort Order / Selection Order; Placement: Sequentially / At Unnumbered Markers; Method: Insert Edit / Overwrite Edit; Clip Overlap N frames; Still Clip Duration: Use In/Out range or N frames per still; Apply Default Audio/Video Transition; Ignore Audio; Ignore Video)
+
+#### 8.5 Project panel context and panel menu
+
+- [~] New Bin, New Search Bin, New Item >, Import..., Find..., Rename, Make Subclip, Edit Subclip, Edit Offline, Label >, Speed/Duration, Audio Gain, Modify > (Audio Channels, Interpret Footage, Timecode), Proxy > (Create Proxies, Attach Proxies, Reconnect Full Resolution Media), Make Offline, Link Media, Replace Footage, Merge Clips, Create Multi-Camera Source Sequence, Disable Masterclip Effects, Reveal in Explorer, Properties, New Sequence From Clip, Sequence Settings (on sequences), Duplicate, Set Poster Frame, Clear Poster Frame
+
+**Panel menu adds**
+
+- [x] Close Panel
+- [ ] Undock
+- [x] View > List/Icon/Freeform
+- [ ] Thumbnails
+- [ ] Hover Scrub
+- [ ] Refresh Sort
+- [ ] Metadata Display
+- [~] Font Size
+- [ ] Preview Area
+
+### 9. Color, graphics, effect controls
+
+#### 9.1 Lumetri Color panel (24.x/25.x)
+
+**Header**
+
+- [~] target clip name, Lumetri effect instance dropdown (multiple Lumetri effects per clip, rename, add new), on/off checkbox per section
+
+**Basic Correction**
+
+- [~] Input LUT (dropdown, Browse) (moved to Settings/Color Management in 25.2+)
+- [ ] HDR White (when HDR)
+
+**White Balance**
+
+- [ ] WB Selector eyedropper
+- [x] Temperature
+- [x] Tint
+
+**Tone**
+
+- [x] Exposure
+- [x] Contrast
+- [x] Highlights
+- [x] Shadows
+- [x] Whites
+- [x] Blacks
+- [ ] HDR Specular
+- [~] Auto, Reset buttons
+- [x] Saturation
+
+**Creative**
+
+- [x] Look (dropdown, Browse, thumbnail preview with arrows), Intensity
+
+**Adjustments**
+
+- [x] Faded Film
+- [x] Sharpen
+- [x] Vibrance
+- [x] Saturation
+- [x] Shadow Tint wheel
+- [x] Highlight Tint wheel
+- [x] Tint Balance
+
+**RGB Curves**
+
+- [x] master (white) plus Red
+- [x] Green
+- [x] Blue channel buttons; click to add points
+- [~] Ctrl-click delete
+- [ ] HDR Range slider
+
+**Hue Saturation Curves**
+
+- [~] Hue vs Saturation
+- [ ] Hue vs Hue
+- [ ] Hue vs Luma
+- [ ] Luma vs Saturation
+- [ ] Saturation vs Saturation
+- [~] each with eyedropper and reset
+
+**Color Wheels & Match**
+
+- [x] Comparison View toggle
+- [ ] Apply Match
+- [ ] Face Detection checkbox
+- [~] Shadows, Midtones, Highlights wheels each with brightness slider; HDR Range
+
+**HSL Secondary**
+
+- [~] Key: Set color eyedropper, add color, remove color; H, S, L range sliders with feather; Color/Gray toggle (preview mode: Color/Gray, Color/Black, White/Black); Invert Mask; Reset
+- [~] Refine: Denoise, Blur
+- [~] Correction: single wheel or three-way (Shadows/Midtones/Highlights) toggle, Temperature, Tint, Contrast, Sharpen, Saturation
+
+**Vignette**
+
+- [x] Amount
+- [x] Midpoint
+- [x] Roundness
+- [x] Feather
+- [~] Masks on the Lumetri effect via Effect Controls (ellipse, 4-point polygon, pen) with tracking
+
+**Export**
+
+- [ ] Save .cube / .look from the Lumetri panel menu
+
+#### 9.2 Lumetri Scopes
+
+- [~] Vectorscope YUV (saturation radial, hue angular, color target boxes), Histogram (per channel, min/max values), Parade (RGB, plus YUV variants via Parade Type), Waveform (RGB, Luma IRE -20 to 120, YC, YC No Chroma)
+- [ ] Vectorscope HLS, presets menu, colorspace (Automatic, Rec. 601, Rec. 709, Rec. 2100), 8-bit / Float / HDR scale, brightness slider, Clamp Signal, multiple scopes at once
+- [ ] Program Monitor Display Mode also shows legacy scopes (YC Waveform, Vectorscope, YCbCr Parade, RGB Parade)
+
+#### 9.3 Effect Controls panel features
+
+- [~] Header: sequence name, clip name (Master/clip toggle for master clip effects)
+- [~] Show/Hide Timeline View button; mini timeline zoomed to clip In/Out when Pin to Clip is on
+- [ ] Current time display, Filter Properties (show only keyframed/edited properties), Play only the audio for this clip, Toggle looping audio playback
+- [~] Each effect: twirl, fx bypass toggle, Reset Effect, masks (Create ellipse mask, Create 4-point polygon mask, Free draw bezier)
+
+**Each property**
+
+- [x] stopwatch (Toggle Animation)
+- [x] value hot-text (drag or type)
+- [x] Add/Remove Keyframe
+- [x] Go to Previous/Next Keyframe
+- [x] Reset Parameter
+- [ ] Expand property to see Value graph and Velocity graph; drag Bezier handles
+- [~] Summary keyframes on collapsed effect headings
+- [ ] Markers in Effect Controls time ruler
+
+**Mask controls**
+
+- [ ] Mask Path (track backward/forward one frame, track backward/forward; tracking method Location, Location and Scale, Location Scale and Rotation; Preview toggle), Mask Feather, Mask Opacity, Mask Expansion, Inverted
+- [x] Keyframe interpolation
+- [x] Linear
+- [x] Bezier
+- [x] Auto Bezier
+- [ ] Continuous Bezier
+- [x] Hold
+- [x] Ease In
+- [x] Ease Out
+- [ ] Temporal vs spatial interpolation are set separately
+- [~] spatial applies to Position-like properties with a motion path in the Program Monitor
+- [ ] Ctrl-click a keyframe toggles Linear and Auto Bezier
+- [x] Copy/paste keyframes
+- [x] delete
+- [x] select (Shift, marquee)
+- [x] move playhead to keyframe
+- [x] snap keyframes to playhead
+
+**Panel menu**
+
+- [ ] Pin to Clip
+- [ ] Snap
+- [ ] Show Audio Time Units
+- [x] Loop
+- [ ] Audio Playback
+- [ ] Effect Enabled
+- [ ] Remove Effects
+- [x] Save Preset
+- [ ] Undock
+- [x] Close
+
+**Effect presets**
+
+- [ ] Save Preset dialog with type Scale / Anchor to In Point / Anchor to Out Point
+- [x] presets appear in Presets bin
+
+#### 9.4 Essential Sound panel
+
+- [~] Assign type: Dialogue, Music, SFX, Ambience; Clear Audio Type; preset dropdown; Save preset
+- [~] Dialogue: Loudness (Auto-Match), Repair (Reduce Noise, Reduce Rumble, DeHum 50/60 Hz, DeEss, Reduce Reverb), Clarity (Dynamics, EQ preset + amount, Enhance Speech male/female tone; 24.x AI Enhance Speech), Creative (Reverb preset + amount), Clip Volume (Level, Mute)
+- [~] Music: Loudness, Duration (Remix: target duration, Stretch), Ducking (duck against Dialogue/Music/SFX/Ambience/Unknown, Sensitivity, Reduce by, Fades, Generate Keyframes), Clip Volume
+
+**SFX**
+
+- [x] Loudness
+- [x] Creative (Reverb)
+- [x] Pan
+- [x] Clip Volume
+
+**Ambience**
+
+- [x] Loudness
+- [x] Creative (Reverb, Stereo Width)
+- [x] Ducking
+- [x] Clip Volume
+
+#### 9.5 Essential Graphics (24.x) and Properties text controls (25.x)
+
+- [~] 24.x Essential Graphics: Browse tab (My Templates, Adobe Stock, local MOGRT folders, search, install) and Edit tab
+- [~] Layer list (text, shape, clip layers, groups), new layer button, show/hide, reorder, responsive design
+- [ ] Responsive Design - Position (pin to video frame or another layer, edges)
+- [~] Align and Transform: align buttons (left/center/right/top/middle/bottom, distribute), Position, Anchor Point, Scale (lock), Rotation, Opacity
+
+**Styles**
+
+- [ ] Track Style / Linked Style / Master Style dropdown
+- [ ] create
+- [x] push
+- [ ] sync
+- [~] Text: Font family, Font style, Size, alignment (left/center/right, justify last line left/center/right/all), Tracking, Kerning, Leading, Baseline Shift, Tsume, Tab widths, Faux Bold, Faux Italic, All Caps, Small Caps, Superscript, Subscript, Underline
+- [~] Appearance: Fill (solid, gradient linear/radial in 24.x), Stroke (multiple, Outer/Inner/Center, width), Background (opacity, size, corner radius), Shadow (multiple; color, opacity, angle, distance, size, blur), Mask with Text
+- [~] Responsive Design - Time: Intro Duration, Outro Duration, Roll (Start off screen, End off screen, Preroll, Postroll, Ease In, Ease Out)
+
+**Graphics preferences that seed new layers**
+
+- [ ] 25.x: editing moved to Properties panel (multi-select edits shared properties, dashes for mixed values), template browsing moved to Graphics Templates panel
+
+**Captions styling**
+
+- [~] caption tracks
+- [ ] styles for captions
+- [ ] single-word captions
+- [ ] translate captions
+- [~] import .srt/.scc etc
+- [ ] upgrade caption to graphic
