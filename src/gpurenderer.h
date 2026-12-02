@@ -101,6 +101,12 @@ private:
     // Produces the texture a layer composites from, recording its passes.
     Texture *prepare(QRhiCommandBuffer *cb, const Layer &layer, double scale);
     Texture *renderNested(QRhiCommandBuffer *cb, const FrameLayers &frame, QSize size);
+    // The layer's stylize passes (fx_stylize.h) over its prepared texture,
+    // in gpustylize.cpp. Returns the texture holding the result.
+    Texture *stylize(QRhiCommandBuffer *cb, Texture *layerTexture, const Layer &layer);
+    QShader m_styleVertex;
+    QShader m_styleFragment;
+    QHash<QByteArray, QRhiGraphicsPipeline *> m_stylePipelines;
     bool m_deepTextures = false; // R16 and RG16 sample on this backend
     void composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRhiRenderPassDescriptor *pass,
                    const FrameLayers &frame, const QRectF &viewport, const QColor &background, bool clearAll,

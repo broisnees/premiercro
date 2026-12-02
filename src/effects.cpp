@@ -1,5 +1,7 @@
 #include "effects.h"
 
+#include "fx_stylize.h"
+
 #include <QCoreApplication>
 #include <algorithm>
 #include <cmath>
@@ -260,6 +262,8 @@ const QVector<EffectDef> &catalog()
                    {"right", tr("Right"), 0, 0, 100, 0.2, 1, " %"},
                    {"bottom", tr("Bottom"), 0, 0, 100, 0.2, 1, " %"}},
                   {}});
+        // Stylize, Time, Transition, Video and the older effects (fx_stylize.cpp).
+        stylize::appendCatalog(d);
         d.append({"blur", tr("Gaussian Blur"), "Video Effects/Blur & Sharpen", true, false,
                   {{"blurriness", tr("Blurriness"), 20, 0, 500, 0.5, 1, ""}}, {}});
         d.append({"brightness", tr("Brightness & Contrast"), "Video Effects/Color Correction", true, false,

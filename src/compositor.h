@@ -1,6 +1,7 @@
 #pragma once
 
 #include "colorlut.h"
+#include "fx_stylize.h"
 #include "timelinestate.h"
 #include "videodecoder.h"
 
@@ -101,6 +102,8 @@ struct Layer {
     // Drawn as its shape in one color: a drop shadow.
     bool silhouette = false;
     QColor silhouetteColor = Qt::black;
+    // Stylize passes over the picture after its grade (fx_stylize.h).
+    QVector<StyleOp> styles;
 };
 
 struct FrameLayers {

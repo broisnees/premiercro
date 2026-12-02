@@ -63,6 +63,7 @@ GpuRenderer::~GpuRenderer()
         delete draw.uniforms;
     }
     qDeleteAll(m_pipelines);
+    qDeleteAll(m_stylePipelines);
     delete m_layout;
     delete m_layoutBuffer;
     delete m_dummy;
@@ -428,6 +429,9 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
     cb->beginPass(target->target, Qt::transparent, {1.0f, 0}, updates);
     drawQuad(cb, target->pass, kBlendReplace, draw, size);
     cb->endPass();
+
+    if (!layer.styles.isEmpty() && !layer.silhouette)
+        target = stylize(cb, target, layer);
 
     if (layer.blur > 0.5) {
         // Separable Gaussian: across into a scratch texture, then down back.

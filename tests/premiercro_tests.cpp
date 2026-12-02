@@ -1491,6 +1491,130 @@ private slots:
         QVERIFY2(QColor(soft.pixel(55, 41)).red() > 15, qPrintable(QColor(soft.pixel(55, 41)).name()));
     }
 
+    // ---- Stylize, Transition and older effects (fx_stylize.cpp) ----------------
+
+    // A test card: a red-to-blue ramp with a white box, so edges, blurs and
+    // wipes all have something to show.
+    QString stylizeCard()
+    {
+        const QString card = m_media.filePath("card.mp4");
+        if (!QFileInfo::exists(card))
+            ffmpeg({"-f", "lavfi", "-i", "gradients=s=64x48:r=10:d=1:c0=red:c1=blue:speed=0.0001:x0=0:y0=0:x1=63:y1=47,drawbox=x=20:y=14:w=24:h=20:color=white:t=fill",
+                    "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", card});
+        return card;
+    }
+
+    static double meanDifference(const QImage &a, const QImage &b)
+    {
+        const QImage x = a.convertToFormat(QImage::Format_RGB32), y = b.convertToFormat(QImage::Format_RGB32).scaled(x.size());
+        double sum = 0;
+        for (int j = 0; j < x.height(); ++j)
+            for (int i = 0; i < x.width(); ++i) {
+                const QRgb p = x.pixel(i, j), q = y.pixel(i, j);
+                sum += std::abs(qRed(p) - qRed(q)) + std::abs(qGreen(p) - qGreen(q)) + std::abs(qBlue(p) - qBlue(q));
+            }
+        return sum / (3.0 * x.width() * x.height());
+    }
+
+    // A 64 x 48 sequence with the card on V1 and `type` on it.
+    TimelineState stylizeState(const char *type, const QMap<QString, double> &params)
+    {
+        TimelineState state = TimelineState::makeDefault();
+        state.width = 64;
+        state.height = 48;
+        const int id = state.place(MediaInfo::probe(stylizeCard()), -1, -1, 0, 0, 3, false, true, false).first();
+        state.addEffect(id, type);
+        if (Effect *e = state.find(id)->effect(type))
+            for (auto it = params.begin(); it != params.end(); ++it)
+                e->params[it.key()] = Param{it.value(), {}};
+        return state;
+    }
+
+    void stylizeEffectsOnBothRenderers()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        QVERIFY(QFileInfo::exists(stylizeCard()));
+        struct Case { const char *type; QMap<QString, double> params; };
+        const QVector<Case> cases{
+            {"findEdges", {}}, {"emboss", {{"relief", 2}}}, {"colorEmboss", {{"relief", 2}}}, {"replicate", {{"count", 3}}},
+            {"strobeLight", {{"duration", 5}, {"operator", 4}}}, {"brushStrokes", {{"length", 3}}},
+            {"roughenEdges", {{"border", 10}}}, {"blockDissolve", {{"completion", 50}, {"width", 8}, {"height", 8}}},
+            {"gradientWipe", {{"completion", 40}, {"softness", 20}}}, {"linearWipe", {{"completion", 50}, {"feather", 6}}},
+            {"radialWipe", {{"completion", 30}}}, {"venetianBlinds", {{"completion", 40}, {"width", 10}}},
+            {"edgeFeather", {{"amount", 10}}}, {"channelBlur", {{"red", 8}, {"blue", 3}}},
+            {"convolutionKernel", {{"m11", -1}, {"m22", 3}, {"m33", -1}}}, {"median", {{"radius", 2}}},
+            {"dustScratches", {{"radius", 2}, {"threshold", 10}}}, {"noiseHls", {{"hue", 30}, {"lightness", 20}, {"grain", 4}}},
+            {"horizontalHold", {{"offset", 25}}}, {"bevelEdges", {}}, {"checkerboard", {{"width", 8}, {"height", 8}, {"opacity", 70}}},
+            {"circle", {{"radius", 12}, {"feather", 4}}}, {"ellipse", {{"width", 40}, {"height", 30}, {"thickness", 4}}},
+            {"grid", {{"width", 10}, {"height", 10}}}, {"cellPattern", {{"size", 12}}}, {"nonRedKey", {}},
+            {"removeMatte", {{"matte", 1}}}, {"alphaGlow", {}}, {"bevelAlpha", {}}, {"fastBlur", {{"blurriness", 6}}}};
+        Compositor compositor(RenderOptions{false});
+        for (const Case &c : cases) {
+            const TimelineState state = stylizeState(c.type, c.params);
+            QVERIFY2(state.clips.first().effect(c.type), c.type);
+            const QImage cpu = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+            QString renderer;
+            const QImage gpu = exported(state, 0, 10, QString("stylize-%1.mp4").arg(c.type), &renderer);
+            QVERIFY2(!gpu.isNull(), c.type);
+            const double difference = meanDifference(cpu, gpu);
+            QVERIFY2(difference < 10, qPrintable(QString("%1 differs by %2 on %3").arg(c.type).arg(difference).arg(renderer)));
+        }
+    }
+
+    void stylizeEffectsLook()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        Compositor compositor(RenderOptions{false});
+        auto render = [&](const char *type, const QMap<QString, double> &params, qint64 frame = 5) {
+            return Compositor::flatten(compositor.layers(stylizeState(type, params), frame, 1.0), QSize(64, 48));
+        };
+        // Find Edges: flat areas go white, the box's outline dark.
+        QImage image = render("findEdges", {});
+        QVERIFY(QColor(image.pixel(30, 24)).value() > 230);
+        QVERIFY(QColor(image.pixel(20, 24)).value() < 200);
+        // Replicate 2: the box shows up in each quarter.
+        image = render("replicate", {{"count", 2}});
+        QVERIFY(QColor(image.pixel(16, 12)).value() > 230 && QColor(image.pixel(48, 36)).value() > 230);
+        // Linear Wipe at 50% and 90°: the left half is gone, the right stays.
+        image = render("linearWipe", {{"completion", 50}});
+        QVERIFY(QColor(image.pixel(10, 5)).value() < 10);
+        QVERIFY(QColor(image.pixel(54, 5)).value() > 60);
+        // Block Dissolve at 100% leaves nothing; at 0% everything.
+        QVERIFY(QColor(render("blockDissolve", {{"completion", 100}}).pixel(30, 24)).value() < 10);
+        QVERIFY(QColor(render("blockDissolve", {{"completion", 0}}).pixel(30, 24)).value() > 230);
+        // Venetian Blinds halfway: some rows gone, some kept.
+        image = render("venetianBlinds", {{"completion", 50}, {"width", 8}, {"direction", 90}});
+        int gone = 0;
+        for (int y = 0; y < 48; ++y)
+            gone += QColor(image.pixel(30, y)).value() < 10;
+        QVERIFY2(gone > 16 && gone < 32, qPrintable(QString::number(gone)));
+        // Edge Feather darkens the corners, not the middle.
+        image = render("edgeFeather", {{"amount", 20}});
+        QVERIFY(QColor(image.pixel(1, 1)).value() < 30 && QColor(image.pixel(32, 24)).value() > 230);
+        // Strobe Light flashes its color during the strobe and not between.
+        image = render("strobeLight", {{"duration", 0.2}, {"period", 0.5}}, 1);
+        QVERIFY(QColor(image.pixel(5, 5)).value() > 230 && QColor(image.pixel(5, 5)).saturation() < 20);
+        image = render("strobeLight", {{"duration", 0.2}, {"period", 0.5}}, 3);
+        QVERIFY(QColor(image.pixel(5, 5)).saturation() > 100);
+        QVERIFY(stylize::strobeOn(0.01, 0.1, 1, 0) && !stylize::strobeOn(0.5, 0.1, 1, 0));
+        // Circle: white in the middle, the corner untouched.
+        image = render("circle", {{"radius", 10}});
+        QVERIFY(QColor(image.pixel(32, 24)).value() > 230 && QColor(image.pixel(2, 2)).saturation() > 100);
+        // Convolution with the identity kernel changes nothing.
+        const QImage plain = render("removeMatte", {});
+        QVERIFY(meanDifference(render("convolutionKernel", {}), plain) < 1);
+        // Horizontal Hold by half a frame moves the box to the edges.
+        image = render("horizontalHold", {{"offset", 50}});
+        QVERIFY(QColor(image.pixel(1, 24)).value() > 230 && QColor(image.pixel(32, 24)).value() < 230);
+        // The catalog lists them where Premiere does.
+        QCOMPARE(effects::find("findEdges")->category, QString("Video Effects/Stylize"));
+        QCOMPARE(effects::find("linearWipe")->category, QString("Video Effects/Transition"));
+        QCOMPARE(effects::find("venetianBlinds")->category, QString("Video Effects/Obsolete"));
+        QVERIFY(stylize::handles("roughenEdges") && !stylize::handles("blur"));
+    }
+
     void interchangeExports()
     {
         if (m_colors.isEmpty())

@@ -1082,6 +1082,34 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     src.noise = float(effect.param("amount", time) / 100);
                     src.noiseColor = effect.param("color", time) >= 0.5;
                     src.noiseSeed = float(frame % 997);
+                } else if (stylize::handles(effect.type)) {
+                    // Stylize, Transition and older effects: passes over the
+                    // picture after its grade (fx_stylize.cpp). A few read
+                    // another track's picture, built here like a track matte.
+                    int mapTrack = 0;
+                    QVector<StyleOp> ops = stylize::make(effect, time, frame, state->fps(),
+                                                         layer.size / qMax(1e-6, motionScale), &mapTrack);
+                    if (mapTrack > 0 && !ops.isEmpty()) {
+                        for (int i = 0, seen = 0; i < state->tracks.size(); ++i)
+                            if (state->tracks[i].video && ++seen == mapTrack && i != clip.track) {
+                                auto map = std::make_shared<FrameLayers>();
+                                map->transparent = true;
+                                build(set, sequenceId, frame, scale, depth + 1, map.get(), i, true);
+                                ops.first().map = map;
+                            }
+                        if (!ops.first().map) {
+                            if (ops.first().kind == StyleOp::GradientWipe)
+                                ops.first().p[3] = 0; // its own picture, then
+                            else
+                                ops.clear();
+                        }
+                    }
+                    layer.styles += ops;
+                } else if (effect.type == "fastBlur") {
+                    // Fast Blur is Gaussian Blur with a choice of direction.
+                    layer.blur += effect.param("blurriness", time);
+                    if (const int dimensions = int(effect.param("dimensions", time)); dimensions > 0)
+                        layer.blurAngle = dimensions == 1 ? 0 : 90;
                 } else if (effect.type == "lensDistortion") {
                     src.lens = float(effect.param("curvature", time) / 100);
                 } else if (effect.type == "unsharpMask") {
@@ -1835,6 +1863,8 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
         }
         if (layer.color.active && !layer.silhouette)
             grade(source, layer.color);
+        if (!layer.styles.isEmpty() && !layer.silhouette)
+            stylize::apply(source, layer.styles);
         const QRectF rect(-layer.size.width() / 2, -layer.size.height() / 2, layer.size.width(), layer.size.height());
         // The opacity mask in layer coordinates; software masks are
         // hard-edged, the GPU feathers them.
