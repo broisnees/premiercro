@@ -98,6 +98,16 @@ Item {
         list.push({ name: name, type: type, fx: fx })
         prefs.set("soundPresets", JSON.stringify(list))
     }
+    // Duration: Remix (0) or Stretch (1) the one selected music clip to `frames`.
+    function applyDuration(method, frames) {
+        const clip = first
+        if (!clip.clipId || frames <= 0 || frames === clip.length)
+            return false
+        if (method === 0)
+            return timeline.remix(clip.clipId, frames)
+        timeline.setClipValue([clip.clipId], "maintainPitch", true)
+        return timeline.setSpeed([clip.clipId], clip.length * (clip.speed || 1) / frames, !!clip.reverse, false)
+    }
     function deletePreset(name) {
         prefs.set("soundPresets", JSON.stringify(userPresets.filter(p => !(p.name === name && p.type === type))))
     }
@@ -350,6 +360,45 @@ Item {
                         boxed: true
                         model: [qsTr("Higher Voice"), qsTr("Lower Voice")]
                         onActivated: (index) => panel.set("eq", { mid: 3.5, midFrequency: index === 0 ? 3200 : 2600, midQ: 1.2 })
+                    }
+                }
+            }
+
+            // Duration: Remix cuts the music where it repeats itself; Stretch
+            // changes its speed, keeping the pitch.
+            Section {
+                visible: panel.type === "music"
+                title: qsTr("Duration")
+                RowLayout {
+                    x: 12
+                    width: parent.width - 24
+                    height: 26
+                    Text { Layout.preferredWidth: 90; text: qsTr("Method"); color: Style.text; font.pixelSize: Style.body }
+                    PComboBox {
+                        id: durationMethod
+                        objectName: "durationMethod"
+                        Layout.fillWidth: true
+                        boxed: true
+                        model: [qsTr("Remix"), qsTr("Stretch")]
+                    }
+                }
+                RowLayout {
+                    x: 12
+                    width: parent.width - 24
+                    height: 26
+                    Text { Layout.preferredWidth: 90; text: qsTr("Target"); color: Style.text; font.pixelSize: Style.body }
+                    PTextField {
+                        id: targetDuration
+                        objectName: "durationTarget"
+                        Layout.fillWidth: true
+                        text: panel.first.length ? timeline.timecode(panel.first.length) : ""
+                    }
+                    PButton {
+                        objectName: "durationApply"
+                        text: qsTr("Apply")
+                        compact: true
+                        enabled: panel.ids.length === 1
+                        onClicked: panel.applyDuration(durationMethod.currentIndex, timeline.parseTimecode(targetDuration.text, -1))
                     }
                 }
             }

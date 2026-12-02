@@ -40,6 +40,7 @@
 #include "project.h"
 #include "theme.h"
 #include "timeline.h"
+#include "remix.h"
 #include "timelinestate.h"
 #include "translator.h"
 #include "keymap.h"
@@ -1082,6 +1083,56 @@ private slots:
         QCOMPARE(timeline.duck({music}, 18, 3, {"sfx"}, 5), 1);
         QVERIFY2(levelAt(0.5) > -19 && levelAt(0.5) < -10 && levelAt(1.6) > -1,
                  qPrintable(QString("%1 %2").arg(levelAt(0.5)).arg(levelAt(1.6))));
+    }
+
+    void remixMusic()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // 20 s of "music": a four-note phrase, one note a second, played five times.
+        const QString song = m_media.filePath("song.wav");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i",
+                        "aevalsrc=0.4*sin(2*PI*t*(220+110*floor(mod(t\\,4))))*(0.3+0.7*exp(-4*mod(t\\,1))):d=20:s=44100", song}));
+        const remix::Jump jump = remix::find(song, 0, 20, 12);
+        QVERIFY(jump.valid());
+        QVERIFY2(std::abs(jump.to - jump.from - 8) < 0.06, qPrintable(QString("%1 %2").arg(jump.from).arg(jump.to)));
+        QVERIFY2(jump.score > 0.9, qPrintable(QString::number(jump.score)));
+        // A shift that isn't a whole phrase still lands on a matching beat.
+        const remix::Jump odd = remix::find(song, 0, 20, 14);
+        QVERIFY(odd.valid());
+
+        MediaPool pool;
+        pool.load({song}, {});
+        Timeline timeline(&pool);
+        int id = 0;
+        for (const QVariant &v : timeline.placeMedia(song, 0))
+            if (const Clip *c = timeline.state().find(v.toInt()); c && !c->video)
+                id = v.toInt();
+        QVERIFY(id);
+        const double fps = timeline.state().fps();
+        const qint64 length = timeline.state().find(id)->duration;
+        QVERIFY(std::abs(length - 20 * fps) <= 1);
+        QVERIFY(timeline.remix(id, qint64(12 * fps)));
+        QCOMPARE(timeline.undoText(), QString("Remix"));
+        qint64 total = 0;
+        int parts = 0;
+        for (const Clip &c : timeline.state().clips)
+            if (!c.video && c.path == song) {
+                total += c.duration;
+                ++parts;
+            }
+        QCOMPARE(parts, 2);
+        QCOMPARE(total, qint64(12 * fps));
+        const Clip *first = timeline.state().find(id);
+        QVERIFY(first->transOut > 0);
+        // Longer than it is: it jumps back and repeats a phrase.
+        timeline.undo();
+        QVERIFY(timeline.remix(id, qint64(28 * fps)));
+        total = 0;
+        for (const Clip &c : timeline.state().clips)
+            if (!c.video && c.path == song)
+                total += c.duration;
+        QCOMPARE(total, qint64(28 * fps));
     }
 
     void submixesAndSends()

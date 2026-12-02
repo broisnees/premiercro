@@ -19,6 +19,7 @@
 
 #include "mediainfo.h"
 #include "audiodecoder.h"
+#include "remix.h"
 #include "compositor.h"
 #include "mediapool.h"
 
@@ -2392,6 +2393,53 @@ int Timeline::matchLoudness(const QVariantList &ids, double target)
     });
     emit message(tr("Matched %n clip(s) to %1 LUFS.", "", int(levels.size())).arg(target, 0, 'f', 0));
     return int(levels.size());
+}
+
+bool Timeline::remix(int id, qint64 frames)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || clip->video || clip->path.isEmpty() || frames <= 0)
+        return false;
+    if (std::abs(clip->speed - 1) > 1e-6 || clip->reverse) {
+        emit message(tr("Remix works on clips at 100% speed."));
+        return false;
+    }
+    if (frames == clip->duration)
+        return false;
+    const double fps = m_state.fps();
+    // Room to grow: nothing on the track in the way.
+    if (frames > clip->duration)
+        for (const Clip &other : m_state.clips)
+            if (other.track == clip->track && other.id != clip->id && other.start < clip->start + frames && other.end() > clip->end()) {
+                emit message(tr("There's no room on the track to make the music that long."));
+                return false;
+            }
+    if (frames > clip->duration * 1.8 || clip->duration < 5 * fps || frames < 3 * fps) {
+        emit message(tr("Remix needs at least five seconds of music and a target between 3 seconds and nearly twice its length."));
+        return false;
+    }
+    const remix::Jump jump = remix::find(clip->path, clip->in / fps, clip->duration / fps, frames / fps);
+    if (!jump.valid()) {
+        emit message(tr("Couldn't find a place to remix this music."));
+        return false;
+    }
+    const qint64 from = std::llround(jump.from * fps), to = from + (clip->duration - frames);
+    const qint64 cut = clip->start + (from - clip->in);
+    const qint64 sourceEnd = clip->in + clip->duration;
+    const int track = clip->track;
+    const qint64 fade = std::max<qint64>(2, std::llround(fps / 4));
+    return edit(tr("Remix"), [&](TimelineState &state) {
+        const QList<int> created = state.split({id}, cut);
+        Clip *right = nullptr;
+        for (Clip &c : state.clips)
+            if (c.track == track && c.start == cut && c.id != id && (created.contains(c.id) || created.isEmpty()))
+                right = &c;
+        if (!right)
+            return;
+        right->in = to;
+        right->duration = sourceEnd - to;
+        state.setTransition(right->id, true, fade, "constantPower");
+    });
 }
 
 // The stretches of `clip` louder than `thresholdDb`, in timeline frames.

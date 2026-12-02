@@ -41,7 +41,7 @@ Item {
         let speed = -2, reverse = false, same = true
         for (const id of list) {
             const c = timeline.clip(id)
-            if (!c.id)
+            if (!c.clipId)
                 continue
             if (speed === -2) { speed = c.speed; reverse = !!c.reverse }
             else if (Math.abs(c.speed - speed) > 1e-6 || !!c.reverse !== reverse) same = false

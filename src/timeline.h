@@ -301,6 +301,11 @@ public:
     Q_INVOKABLE int matchLoudness(const QVariantList &ids, double target);
     // Music and ambience dip under dialogue: volume keyframes `reduceDb`
     // down wherever a dialogue clip plays, fading over `fadeFrames`.
+    // Essential Sound's Duration > Remix: makes a music clip `frames` long
+    // by cutting it where it jumps to a moment that sounds the same, with a
+    // short crossfade over the join. False (with a message) when the clip
+    // can't take it: sped up, too short, or with no room to grow.
+    Q_INVOKABLE bool remix(int id, qint64 frames);
     // Essential Sound's Ducking: dips the clips' volume wherever a clip of
     // a type in `against` plays ("dialogue", "music", "sfx", "ambience",
     // "" for untagged). With a sensitivity (0-10) it listens to them and

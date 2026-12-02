@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1246 working, 87 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1247 working, 86 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -2129,7 +2129,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [x] Assign type: Dialogue, Music, SFX, Ambience; Clear Audio Type; preset dropdown; Save preset
 - [~] Dialogue: Loudness (Auto-Match), Repair (Reduce Noise, Reduce Rumble, DeHum 50/60 Hz, DeEss, Reduce Reverb), Clarity (Dynamics, EQ preset + amount, Enhance Speech male/female tone; 24.x AI Enhance Speech), Creative (Reverb preset + amount), Clip Volume (Level, Mute)
-- [~] Music: Loudness, Duration (Remix: target duration, Stretch), Ducking (duck against Dialogue/Music/SFX/Ambience/Unknown, Sensitivity, Reduce by, Fades, Generate Keyframes), Clip Volume
+- [x] Music: Loudness, Duration (Remix: target duration, Stretch), Ducking (duck against Dialogue/Music/SFX/Ambience/Unknown, Sensitivity, Reduce by, Fades, Generate Keyframes), Clip Volume
 
 **SFX**
 

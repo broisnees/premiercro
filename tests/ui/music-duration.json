@@ -1,0 +1,20 @@
+[
+ { "run": "workspace.audio" },
+ { "wait": 300 },
+ { "eval": "const id = timeline.clipAt(timeline.tracks.find(t => !t.video).index, 10); Ui.transitionClipboard = { id: id, length: timeline.clip(id).length }; timeline.selectIds([id])" },
+ { "wait": 200 },
+ { "eval": "soundPanel.setType('music')" },
+ { "wait": 300 },
+ { "check": "(() => { const all = []; (function f(o) { if (!o) return; if (o.objectName === 'durationTarget' && o.visible) all.push(o); for (const c of Array.from(o.children || [])) f(c) })(soundPanel); return all.length === 1 && all[0].text === timeline.timecode(Ui.transitionClipboard.length) })()", "note": "Music shows Duration with the clip's length as the target" },
+ { "eval": "soundPanel.applyDuration(0, Ui.transitionClipboard.length - Math.round(2 * timeline.fps))" },
+ { "wait": 300 },
+ { "check": "(() => { const v = timeline.clip(Ui.transitionClipboard.id); const right = timeline.clipAt(v.track, v.start + v.length); const r = right ? timeline.clip(right) : null; return timeline.undoText === 'Remix' && r && r.path === v.path && v.length + r.length === Ui.transitionClipboard.length - Math.round(2 * timeline.fps) })()", "note": "Remix cuts the music two seconds shorter where it sounds the same" },
+ { "eval": "timeline.undo()" },
+ { "wait": 200 },
+ { "eval": "soundPanel.applyDuration(1, Ui.transitionClipboard.length - Math.round(timeline.fps))" },
+ { "wait": 300 },
+ { "check": "(() => { const v = timeline.clip(Ui.transitionClipboard.id); return Math.abs(v.length - (Ui.transitionClipboard.length - Math.round(timeline.fps))) <= 1 && v.speed > 1 && v.maintainPitch })()", "note": "Stretch speeds it up to fit, keeping the pitch" },
+ { "eval": "timeline.undo(); timeline.undo(); soundPanel.setType('')" },
+ { "run": "workspace.editing" },
+ { "wait": 300 }
+]
