@@ -1007,3 +1007,195 @@ private slots:
         QCOMPARE(back.tracks[audioTrack].sends.size(), 1);
     }
 
+    void reverbAndDenoise()
+    {
+        // Reverb: a click rings on after it.
+        AudioFx reverb;
+        QVector<Effect> chain{effects::make("reverb")};
+        std::vector<float> buffer(48000 * 2, 0.0f);
+        buffer[0] = buffer[1] = 1.0f;
+        reverb.process(chain, 0, buffer.data(), 48000, 48000);
+        float tail = 0;
+        for (int i = 24000; i < 48000; ++i)
+            tail = std::max(tail, std::abs(buffer[i * 2]));
+        QVERIFY2(tail > 1e-4f, qPrintable(QString::number(tail)));
+
+        // DeNoise: steady hiss gets quieter once the floor is learned,
+        // while a loud tone passes.
+        AudioFx denoise;
+        QVector<Effect> clean{effects::make("denoise")};
+        clean[0].params["amount"] = Param{80, {}};
+        std::vector<float> hiss(48000 * 2 * 3);
+        quint32 seed = 7;
+        for (float &v : hiss) {
+            seed = seed * 1664525u + 1013904223u;
+            v = (float(seed >> 8) / float(1u << 24) - 0.5f) * 0.02f;
+        }
+        denoise.process(clean, 0, hiss.data(), 48000 * 3, 48000);
+        double before = 0, after = 0;
+        for (int i = 48000 * 2 * 2; i < 48000 * 2 * 3; ++i)
+            after += hiss[i] * hiss[i];
+        before = (0.02 * 0.02 / 12) * 48000 * 2; // the hiss's own energy over a second
+        QVERIFY2(after < before * 0.5, qPrintable(QString("%1 %2").arg(after).arg(before)));
+    }
+
+    void copyPasteKeyframes()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        const QVariantList ids = timeline.placeMedia(m_colors, 0);
+        const int video = ids.first().toInt();
+        QVERIFY(timeline.addEffect({video}, "bw"));
+        const int index = timeline.state().find(video)->effects.size() - 1;
+        QVERIFY(timeline.setAnimated(video, index, "amount", true, 2));
+        QVERIFY(timeline.setParam(video, index, "amount", 20, 2));
+        QVERIFY(timeline.setParam(video, index, "amount", 80, 6));
+        QCOMPARE(timeline.state().find(video)->effects[index].params["amount"].keys.size(), 2);
+        // Two keys four frames apart, pasted at frame 14: they land at 14 and 18.
+        const QVariantList copied{QVariantMap{{"type", "bw"}, {"index", index}, {"key", "amount"}, {"offset", 0}, {"value", 20}, {"interpolation", 1}},
+                                  QVariantMap{{"type", "bw"}, {"index", index}, {"key", "amount"}, {"offset", 4}, {"value", 80}, {"interpolation", 0}}};
+        QVERIFY(timeline.pasteKeys(video, copied, 14));
+        const Param &amount = timeline.state().find(video)->effects[index].params["amount"];
+        QCOMPARE(amount.keys.size(), 4);
+        QCOMPARE(amount.at(timeline.state().find(video)->sourceAt(16)), 20.0); // hold from 14
+        QVERIFY(timeline.deleteKeys(video, {QVariantMap{{"index", index}, {"key", "amount"}, {"frame", 14}},
+                                            QVariantMap{{"index", index}, {"key", "amount"}, {"frame", 18}}}));
+        QCOMPARE(timeline.state().find(video)->effects[index].params["amount"].keys.size(), 2);
+        timeline.undo();
+        QCOMPARE(timeline.state().find(video)->effects[index].params["amount"].keys.size(), 4);
+    }
+
+    void maintainPitchKeepsTheTone()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // The 1 kHz tone at double speed: varispeed doubles its pitch,
+        // Maintain Audio Pitch keeps it.
+        const MediaInfo info = MediaInfo::probe(m_tone);
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> ids = state.place(info, -1, -1, 0, 0, 3, false);
+        int audio = 0;
+        for (const int id : ids)
+            if (!state.find(id)->video)
+                audio = id;
+        QVERIFY(audio);
+        QVERIFY(state.setSpeed({audio}, 2.0, false, false));
+        auto frequency = [&](const TimelineState &s) {
+            Compositor compositor;
+            std::vector<float> buffer(48000 / 2 * 2);
+            compositor.mixAudio(s, 4800, 48000 / 2, buffer.data());
+            int crossings = 0;
+            for (size_t i = 2; i < buffer.size(); i += 2)
+                crossings += (buffer[i - 2] < 0) != (buffer[i] < 0);
+            return crossings; // per half second = Hz
+        };
+        const int varispeed = frequency(state);
+        QVERIFY2(std::abs(varispeed - 2000) < 60, qPrintable(QString::number(varispeed)));
+        state.setClipValue(audio, "maintainPitch", true);
+        const int kept = frequency(state);
+        QVERIFY2(std::abs(kept - 1000) < 60, qPrintable(QString::number(kept)));
+    }
+
+    void renderPreviewsFollowEdits()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        Compositor::setCacheDirectory(m_media.filePath("cache"));
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        const int first = state.place(info, 0, 1'000'000, 0, 0, 3, false).first();
+        const int second = state.place(info, 1'000'000, 2'000'000, 10, 0, 3, false).first();
+        SequenceSet scene = single(state);
+        // Plain media costs nothing; an effect makes it live; a blur, heavy.
+        QCOMPARE(PreviewCache::cost(scene, 5), 0);
+        scene.sequences[0].find(second)->effects.append(effects::make("bw"));
+        QCOMPARE(PreviewCache::cost(scene, 15), 1);
+        Effect blur = effects::make("blur");
+        blur.params["blurriness"] = Param{20, {}};
+        scene.sequences[0].find(second)->effects.append(blur);
+        QCOMPARE(PreviewCache::cost(scene, 15), 2);
+
+        // An edit outside a stretch leaves its signature alone; inside, not.
+        const QByteArray before = PreviewCache::signature(scene, 10, 20);
+        SequenceSet outside = scene;
+        outside.sequences[0].find(first)->effects.append(effects::make("invert"));
+        QCOMPARE(PreviewCache::signature(outside, 10, 20), before);
+        SequenceSet inside = scene;
+        inside.sequences[0].find(second)->effects.append(effects::make("invert"));
+        QVERIFY(PreviewCache::signature(inside, 10, 20) != before);
+
+        // Render it, then the player's compositor plays the preview.
+        PreviewCache *cache = PreviewCache::instance();
+        cache->setScene(scene);
+        QVERIFY(cache->renderBar().size() >= 1);
+        QCOMPARE(cache->renderBar().last().toMap()["state"].toString(), QString("heavy"));
+        QStringList messages;
+        connect(cache, &PreviewCache::message, this, [&](const QString &text) { messages.append(text); });
+        cache->render(0, 20);
+        QTRY_VERIFY_WITH_TIMEOUT(!cache->busy(), 60'000);
+        QVERIFY2(!messages.join(" ").contains("stopped"), qPrintable(messages.join(" | ")));
+        QCOMPARE(cache->renderBar().last().toMap()["state"].toString(), QString("rendered"));
+        QString path;
+        qint64 us = 0;
+        QVERIFY(cache->lookup(scene.root, 15, &path, &us));
+        RenderOptions options;
+        options.usePreviews = true;
+        Compositor compositor(options);
+        const FrameLayers layers = compositor.layers(scene, 15, 1.0);
+        QCOMPARE(layers.layers.size(), 1);
+        QCOMPARE(int(layers.layers[0].kind), int(Layer::Frame));
+        // An edit inside puts the preview out of date.
+        cache->setScene(inside);
+        QVERIFY(!cache->lookup(inside.root, 15, &path, &us));
+        cache->deleteAll();
+    }
+
+    void exportOverridesAndFormats()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        state.place(info, -1, -1, 0, 0, 3, false);
+        Exporter::Settings settings;
+        settings.width = 320;
+        settings.height = 320; // square from a wide sequence: letterboxed
+        settings.fpsNum = 15;
+        settings.quality = "draft";
+        const QString out = m_media.filePath("small.mp4");
+        QString error, renderer;
+        QVERIFY2(Exporter::run(single(state), 0, 30, out, "h264", [](double) { return true; }, &error, true, {}, &renderer, settings),
+                 qPrintable(error));
+        const MediaInfo result = MediaInfo::probe(out);
+        QCOMPARE(result.width, 320);
+        QCOMPARE(result.height, 320);
+        QCOMPARE(result.fps(), 15.0);
+        VideoDecoder decoder(out, false);
+        const QImage frame = decoder.frameAt(100'000);
+        QVERIFY2(QColor(frame.pixel(160, 10)).value() < 40, "the letterbox is black");
+        QVERIFY(QColor(frame.pixel(160, 160)).red() > 150);
+
+        // Audio only and image sequences.
+        QVERIFY2(Exporter::run(single(state), 0, 30, m_media.filePath("sound.wav"), "wav", [](double) { return true; }, &error),
+                 qPrintable(error));
+        QVERIFY(MediaInfo::probe(m_media.filePath("sound.wav")).hasAudio);
+        QVERIFY(!MediaInfo::probe(m_media.filePath("sound.wav")).hasVideo);
+        settings.width = 160;
+        settings.height = 90;
+        QVERIFY2(Exporter::run(single(state), 0, 30, m_media.filePath("frames.png"), "png", [](double) { return true; }, &error, true, {}, nullptr, settings),
+                 qPrintable(error));
+        const QStringList frames = QDir(m_media.filePath("frames")).entryList({"*.png"});
+        QCOMPARE(frames.size(), int(std::lround(30 / state.fps() * 15))); // 30 sequence frames, at 15 fps
+        QCOMPARE(QImage(m_media.filePath("frames/") + frames.first()).size(), QSize(160, 90));
+
+        // Bitrate replaces the quality setting in the arguments.
+        Exporter::Preset x264{"h264", "", "mp4", "libx264"};
+        Exporter::Settings rate;
+        rate.videoKbps = 8000;
+        QVERIFY(Exporter::encodeArguments(x264, rate).contains("8000k"));
+        QVERIFY(!Exporter::encodeArguments(x264, rate).contains("-crf"));
+    }
+
