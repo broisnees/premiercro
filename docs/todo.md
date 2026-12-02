@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1184 working, 101 partial, 48 not built, 90 not planned, out of 1423.
+**Count.** 1185 working, 101 partial, 47 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -247,7 +247,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [ ] Find Faces
 - [x] Label > Select Label Group, plus one entry per label color
 - [x] Remove Unused
-- [ ] Consolidate Duplicates
+- [x] Consolidate Duplicates
 - [-] Generate Media Intelligence
 - [x] Edit Original (Ctrl+E)
 - [-] Edit in Adobe Audition > Clip / Sequence

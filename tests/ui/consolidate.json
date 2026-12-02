@@ -1,0 +1,25 @@
+[
+ {
+  "wait": 1000
+ },
+ {
+  "eval": "const p = mediaPool.items()[0].path; const d = mediaPool.get(p).durationUs; Ui.transitionClipboard = { p: p, n: mediaPool.items().length }; mediaPool.makeSubclip(p, 'whole', 0, d, 0); mediaPool.makeSubclip(p, 'part', 0, 100000, 0); mediaPool.makeSubclip(p, 'part again', 0, 100000, 0); mediaPool.subclips.length"
+ },
+ {
+  "eval": "const dir = p => p.substring(0, p.lastIndexOf('/')); const alt = dir(Ui.transitionClipboard.p) + '/./' + Ui.transitionClipboard.p.split('/').pop(); Ui.transitionClipboard.alt = alt; mediaPool.addNow(alt, 0)"
+ },
+ {
+  "eval": "project.consolidateDuplicates()"
+ },
+ {
+  "check": "mediaPool.subclips.length === 1 && mediaPool.subclips[0].name === 'part'",
+  "note": "full-length and repeated subclips go, the first distinct one stays"
+ },
+ {
+  "check": "mediaPool.items().length === Ui.transitionClipboard.n && mediaPool.items().every(i => i.path !== Ui.transitionClipboard.alt)",
+  "note": "a second path to the same file folds into the first"
+ },
+ {
+  "quit": 0
+ }
+]

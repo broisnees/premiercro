@@ -678,6 +678,50 @@ bool Project::relinkFile(const QString &from, const QString &to)
     return true;
 }
 
+int Project::consolidateDuplicates()
+{
+    int removed = 0;
+    // The same file under two paths (a symlink, a ../ spelling).
+    QHash<QString, QString> keepFor, moves;
+    for (const QString &path : m_pool->paths()) {
+        const QString real = QFileInfo(path).canonicalFilePath();
+        if (real.isEmpty())
+            continue;
+        if (!keepFor.contains(real))
+            keepFor.insert(real, path);
+        else
+            moves.insert(path, keepFor.value(real));
+    }
+    if (!moves.isEmpty()) {
+        m_timeline->remapMedia(moves, true);
+        for (auto it = moves.cbegin(); it != moves.cend(); ++it) {
+            if (const int bin = m_pool->binOf(it.key()); bin && !m_pool->binOf(it.value()))
+                m_pool->moveToBin({it.value()}, bin);
+            m_pool->remove(it.key());
+            ++removed;
+        }
+    }
+    // Subclips that duplicate the whole file or one another.
+    QSet<QString> seen;
+    for (const QVariant &value : m_pool->subclips()) {
+        const QVariantMap sub = value.toMap();
+        QString path = sub.value("path").toString();
+        path = moves.value(path, path);
+        const qint64 in = sub.value("inUs").toLongLong(), out = sub.value("outUs").toLongLong();
+        const MediaInfo *info = m_pool->info(path);
+        const bool whole = info && in <= 0 && (out >= info->durationUs || info->durationUs <= 0);
+        const QString key = QString("%1|%2|%3").arg(path).arg(in).arg(out);
+        if (whole || seen.contains(key)) {
+            if (m_pool->removeSubclip(sub.value("key").toString()))
+                ++removed;
+            continue;
+        }
+        seen.insert(key);
+    }
+    emit message(removed ? tr("Consolidated %n duplicate item(s).", "", removed) : tr("No duplicates found."));
+    return removed;
+}
+
 QString Project::collectFiles(const QString &folder)
 {
     QDir target(folder);

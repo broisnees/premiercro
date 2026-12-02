@@ -53,6 +53,10 @@ public:
     // name, preferring the same size; returns how many were relinked.
     Q_INVOKABLE int relinkFromFolder(const QString &folder);
     Q_INVOKABLE bool relinkFile(const QString &from, const QString &to);
+    // Edit > Consolidate Duplicates: items that are the same file (by its
+    // real path) become one, clips moving onto the one kept; full-length
+    // and identical subclips of a file go. Returns how many items went.
+    Q_INVOKABLE int consolidateDuplicates();
     // Project Manager: copies the project and every file it uses into
     // `folder`, pointing the copy at the copied media. Returns a report.
     Q_INVOKABLE QString collectFiles(const QString &folder);

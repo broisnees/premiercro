@@ -694,6 +694,7 @@ ApplicationWindow {
                   }
               } },
             { id: "edit.removeUnused", label: qsTr("Remove Unused"), category: qsTr("Edit"), keys: [], run: () => win.removeUnused() },
+            { id: "edit.consolidateDuplicates", label: qsTr("Consolidate Duplicates"), category: qsTr("Edit"), keys: [], run: () => project.consolidateDuplicates() },
             { id: "edit.editOriginal", label: qsTr("Edit Original"), category: qsTr("Edit"), keys: ["Ctrl+E"],
               enabled: () => timeline.selection.some(id => timeline.clip(id).path !== "") || win.pickedMedia().length > 0,
               run: () => {
@@ -1532,6 +1533,7 @@ ApplicationWindow {
                 }
             }
             Cmd { command: "edit.removeUnused" }
+            Cmd { command: "edit.consolidateDuplicates" }
             Cmd { command: "edit.editOriginal" }
             PMenuSeparator {}
             Cmd { command: "edit.keyboard" }
