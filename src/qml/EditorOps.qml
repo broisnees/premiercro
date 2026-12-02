@@ -34,6 +34,11 @@ QtObject {
             c.checked = checked
         return c
     }
+    // The same for another panel: Ui.panelItems[panel].command(name) runs it.
+    function panelCommand(panel, category, name, label, keys) {
+        return { id: "panel." + panel + "." + name, label: label, category: category, keys: keys,
+                 run: () => Ui.panelItems[panel].command(name) }
+    }
 
     // ---- Markers ----
     // Mark Split: separate picture and sound In/Out on the Source clip,

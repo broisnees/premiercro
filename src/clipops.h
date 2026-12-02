@@ -128,6 +128,9 @@ public:
     // ([{offset, duration, name, comment, color, type, url, target}]) put
     // back at `at` + offset, in one undo step. Returns how many.
     Q_INVOKABLE int pasteMarkers(const QVariantList &markers, qint64 at);
+    // History panel > Delete: drops history state `index` (1 is the first
+    // edit) and every one after it, going back to the state before.
+    Q_INVOKABLE bool deleteHistory(int index);
 
 signals:
     void busyChanged();

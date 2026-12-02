@@ -1,6 +1,8 @@
 #include "keymap.h"
 
+#include <QClipboard>
 #include <QDir>
+#include <QGuiApplication>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -161,14 +163,52 @@ void Keymap::setKeys(const QString &id, const QStringList &keys)
     emit changed();
 }
 
+QString Keymap::scopeOf(const QString &id)
+{
+    return id.startsWith(QLatin1String("panel.")) ? id.section('.', 1, 1) : QString();
+}
+
+QString Keymap::conflictFor(const QString &id, const QString &sequence) const
+{
+    const QString key = normalize(sequence), scope = scopeOf(id);
+    for (const Command &command : m_commands)
+        if (command.id != id && scopeOf(command.id) == scope && command.keys.contains(key))
+            return command.id;
+    return {};
+}
+
+QString Keymap::listText() const
+{
+    QString text;
+    for (const Command &command : m_commands) {
+        QStringList shown;
+        for (const QString &key : command.keys)
+            shown.append(nativeText(key));
+        text += command.category + '\t' + command.label + '\t' + shown.join(QLatin1String(", ")) + '\n';
+    }
+    return text;
+}
+
+void Keymap::copyText(const QString &text)
+{
+    QGuiApplication::clipboard()->setText(text);
+}
+
+int Keymap::keyboardModifiers()
+{
+    return int(QGuiApplication::queryKeyboardModifiers());
+}
+
 void Keymap::addKey(const QString &id, const QString &sequence)
 {
     const QString key = normalize(sequence);
     if (key.isEmpty() || indexOf(id) < 0)
         return;
-    // A key does one thing: take it from whatever had it.
+    // A key does one thing in its scope: take it from whatever had it there.
+    const QString scope = scopeOf(id);
     for (Command &command : m_commands)
-        command.keys.removeAll(key);
+        if (scopeOf(command.id) == scope)
+            command.keys.removeAll(key);
     m_commands[indexOf(id)].keys.append(key);
     m_preset.clear();
     save();

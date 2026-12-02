@@ -11,6 +11,7 @@
 #include <QFutureWatcher>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QUndoStack>
 #include <QtConcurrent>
 #include <cmath>
 
@@ -988,6 +989,21 @@ int ClipOps::pasteMarkers(const QVariantList &markers, qint64 at)
         std::sort(state.markers.begin(), state.markers.end(), [](const Marker &a, const Marker &b) { return a.frame < b.frame; });
     });
     return added;
+}
+
+bool ClipOps::deleteHistory(int index)
+{
+    QUndoStack *stack = m_timeline->undoStack();
+    if (index < 1 || index > stack->count())
+        return false;
+    stack->setIndex(index - 1);
+    // Pushing a command that's already obsolete clears the redo states
+    // and leaves nothing of its own on the stack.
+    auto *drop = new QUndoCommand;
+    drop->setObsolete(true);
+    stack->push(drop);
+    emit m_timeline->historyChanged();
+    return stack->count() == index - 1;
 }
 
 int ClipOps::removeUses(const QStringList &keys)

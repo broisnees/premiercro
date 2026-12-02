@@ -20,12 +20,50 @@ PDialog {
     property alias selectedKey: board.selectedKey
     property alias modifiers: board.modifiers
 
+    // Which commands the list shows: "" all, "app" the application's,
+    // "tools", or a panel's own (its scope name, as Keymap.scopeOf gives).
+    property string scope: ""
+    readonly property var scopes: {
+        keymap.bindings
+        const out = [{ id: "", name: qsTr("All") }, { id: "app", name: qsTr("Application") }, { id: "tools", name: qsTr("Tools") }]
+        for (const c of keymap.commandList()) {
+            const s = keymap.scopeOf(c.id)
+            if (s !== "" && !out.some(o => o.id === s))
+                out.push({ id: s, name: c.category })
+        }
+        return out
+    }
+    function inScope(c) {
+        const s = keymap.scopeOf(c.id)
+        return scope === "" || (scope === "app" ? s === "" && c.category !== qsTr("Tools")
+                                : scope === "tools" ? c.category === qsTr("Tools") : s === scope)
+    }
     readonly property var rows: {
         keymap.bindings // re-run when keys change
-        const list = keymap.commandList().filter(c => filter === "" || c.label.toLowerCase().indexOf(filter) >= 0
-                                             || c.display.join(" ").toLowerCase().indexOf(filter) >= 0)
+        const list = keymap.commandList().filter(c => inScope(c) && (filter === "" || c.label.toLowerCase().indexOf(filter) >= 0
+                                             || c.display.join(" ").toLowerCase().indexOf(filter) >= 0))
         list.sort((a, b) => a.category === b.category ? 0 : a.category < b.category ? -1 : 1)
         return list
+    }
+    // The last assignment that took a key from another command, for the
+    // warning under the list: {sequence, id, owner, idKeys, ownerKeys}.
+    property var conflict: null
+    // Ctrl+Shift held while the dialog opens shows the Clipboard button.
+    property bool clipboardButton: false
+    onAboutToShow: {
+        conflict = null
+        notice = ""
+        clipboardButton = (keymap.keyboardModifiers() & (Qt.ControlModifier | Qt.ShiftModifier)) === (Qt.ControlModifier | Qt.ShiftModifier)
+    }
+    function selectCommand(id) {
+        filter = ""
+        searchField.text = ""
+        if (!rows.some(c => c.id === id))
+            scope = ""
+        selectedCommand = id
+        const index = rows.findIndex(c => c.id === id)
+        if (index >= 0)
+            list.positionViewAtIndex(index, ListView.Center)
     }
     readonly property string customName: qsTr("Custom")
     readonly property var presetNames: keymap.currentPreset === "" ? [customName].concat(keymap.presets) : keymap.presets
@@ -39,10 +77,26 @@ PDialog {
     function assign(id, sequence) {
         if (id === "" || sequence === "")
             return
-        const owner = keymap.commandFor(sequence)
+        const owner = keymap.conflictFor(id, sequence)
+        const before = { sequence: sequence, id: id, owner: owner, idKeys: keymap.keys(id), ownerKeys: owner !== "" ? keymap.keys(owner) : [] }
         keymap.addKey(id, sequence)
-        notice = owner && owner !== id
-            ? qsTr("%1 was moved from “%2”.").arg(keymap.nativeText(sequence)).arg(keymap.labelFor(owner)) : ""
+        conflict = owner !== "" ? before : null
+        notice = ""
+    }
+    // The warning's Undo puts both commands' keys back; Clear takes the
+    // key off the command I just gave it to, leaving it free.
+    function undoConflict() {
+        if (!conflict)
+            return
+        keymap.setKeys(conflict.id, conflict.idKeys)
+        keymap.setKeys(conflict.owner, conflict.ownerKeys)
+        conflict = null
+    }
+    function clearConflict() {
+        if (!conflict)
+            return
+        keymap.removeKey(conflict.id, conflict.sequence)
+        conflict = null
     }
     // Everything the picked key does, under any modifiers.
     readonly property var keyDetails: {
@@ -96,8 +150,24 @@ PDialog {
                 onClicked: win.saveFile("keyboardExport", qsTr("Export Keyboard Shortcuts"),
                                         (keymap.currentPreset || dialog.customName) + ".json", qsTr("Keyboard shortcuts"), ["*.json"])
             }
+            PButton {
+                objectName: "keyboardClipboard"
+                visible: dialog.clipboardButton
+                text: qsTr("Clipboard")
+                onClicked: { keymap.copyText(keymap.listText()); dialog.notice = qsTr("Copied every command and its keys.") }
+            }
             Item { Layout.fillWidth: true }
-            PTextField { Layout.preferredWidth: 220; placeholderText: qsTr("Search commands or keys"); onTextChanged: dialog.filter = text.toLowerCase() }
+            PComboBox {
+                objectName: "keyboardScope"
+                Layout.preferredWidth: 170
+                model: dialog.scopes.map(s => s.name)
+                currentIndex: Math.max(0, dialog.scopes.findIndex(s => s.id === dialog.scope))
+                onActivated: (index) => {
+                    dialog.scope = dialog.scopes[index].id
+                    board.panelScope = dialog.scope === "app" || dialog.scope === "tools" ? "" : dialog.scope
+                }
+            }
+            PTextField { id: searchField; Layout.preferredWidth: 220; placeholderText: qsTr("Search commands or keys"); onTextChanged: dialog.filter = text.toLowerCase() }
         }
 
         // Modifier toggles and the legend.
@@ -120,6 +190,8 @@ PDialog {
             Text { text: qsTr("Application"); color: Style.textDim; font.pixelSize: Style.small }
             Rectangle { width: 12; height: 12; radius: 2; color: board.toolColor; Layout.leftMargin: 8 }
             Text { text: qsTr("Tools"); color: Style.textDim; font.pixelSize: Style.small }
+            Rectangle { width: 12; height: 12; radius: 2; color: board.panelColor; Layout.leftMargin: 8; visible: board.panelScope !== "" }
+            Text { text: qsTr("Panel"); color: Style.textDim; font.pixelSize: Style.small; visible: board.panelScope !== "" }
             Row {
                 Layout.leftMargin: 8
                 Rectangle { width: 6; height: 12; color: board.appColor }
@@ -278,7 +350,7 @@ PDialog {
                             width: ListView.view.width
                             height: 24
                             spacing: 6
-                            Rectangle { width: 8; height: 8; radius: 2; color: modelData.kind === "tool" ? board.toolColor : board.appColor }
+                            Rectangle { width: 8; height: 8; radius: 2; color: modelData.kind === "panel" ? board.panelColor : modelData.kind === "tool" ? board.toolColor : board.appColor }
                             Text {
                                 Layout.preferredWidth: 80
                                 text: modelData.mods === "" ? qsTr("(none)") : modelData.mods
@@ -303,11 +375,45 @@ PDialog {
         }
         Text {
             Layout.fillWidth: true
+            visible: dialog.notice !== "" || dialog.conflict === null
             text: dialog.notice
             color: Style.warning
             font.pixelSize: Style.small
             wrapMode: Text.Wrap
             renderType: Text.NativeRendering
+        }
+        // A key taken from another command: say which (click it to find
+        // it in the list), with Undo and Clear.
+        RowLayout {
+            objectName: "keyboardConflict"
+            visible: dialog.conflict !== null
+            Layout.fillWidth: true
+            spacing: 8
+            Icon { name: "help"; size: 12; color: Style.warning }
+            Text {
+                text: dialog.conflict ? qsTr("%1 was in use by").arg(keymap.nativeText(dialog.conflict.sequence)) : ""
+                color: Style.warning
+                font.pixelSize: Style.small
+                renderType: Text.NativeRendering
+            }
+            Text {
+                text: dialog.conflict ? "“" + keymap.labelFor(dialog.conflict.owner) + "”" : ""
+                color: Style.accent
+                font.pixelSize: Style.small
+                font.underline: ownerMouse.containsMouse
+                renderType: Text.NativeRendering
+                MouseArea { id: ownerMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: dialog.selectCommand(dialog.conflict.owner) }
+            }
+            Text {
+                Layout.fillWidth: true
+                text: dialog.conflict ? qsTr("and now runs “%1”.").arg(keymap.labelFor(dialog.conflict.id)) : ""
+                color: Style.warning
+                font.pixelSize: Style.small
+                elide: Text.ElideRight
+                renderType: Text.NativeRendering
+            }
+            PButton { objectName: "conflictUndo"; text: qsTr("Undo"); onClicked: dialog.undoConflict() }
+            PButton { objectName: "conflictClear"; text: qsTr("Clear"); onClicked: dialog.clearConflict() }
         }
     }
     // The command being dragged onto the keyboard.
@@ -338,6 +444,11 @@ PDialog {
             if (event.key === Qt.Key_Escape) {
                 dialog.recording = ""
                 dialog.notice = ""
+                return
+            }
+            // Numpad + and - type relative timecodes ("+15"), so they stay free.
+            if ((event.modifiers & Qt.KeypadModifier) && (event.key === Qt.Key_Plus || event.key === Qt.Key_Minus)) {
+                dialog.notice = qsTr("Numpad + and - are reserved for entering relative timecode.")
                 return
             }
             const sequence = keymap.sequenceFor(event.key, event.modifiers)

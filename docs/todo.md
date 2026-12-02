@@ -539,8 +539,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Select Previous Clip (Ctrl+Up)
 - [x] Select Next Panel (Ctrl+Shift+)
 - [x] Select Previous Panel (Ctrl+Shift+,)
-- [ ] Set Poster Frame (Shift+P)
-- [ ] Clear Poster Frame (Ctrl+Shift+P (proj-icon doc))
+- [x] Set Poster Frame (Shift+P)
+- [x] Clear Poster Frame (Ctrl+Shift+P (proj-icon doc))
 - [ ] Toggle All Audio Targets (Ctrl+9)
 - [ ] Toggle All Video Targets (Ctrl+0)
 - [ ] Toggle All Source Audio (Ctrl+Alt+9)
@@ -654,20 +654,20 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 2.9 History panel
 
-- [ ] Step Backward (Left)
-- [ ] Step Forward (Right)
-- [ ] Delete (Backspace)
+- [x] Step Backward (Left)
+- [x] Step Forward (Right)
+- [x] Delete (Backspace)
 
 #### 2.10 Media Browser panel
 
-- [~] Open in Source Monitor (Shift+O)
-- [ ] Select Directory List (Shift+Left)
-- [ ] Select Media List (Shift+Right)
+- [x] Open in Source Monitor (Shift+O)
+- [x] Select Directory List (Shift+Left)
+- [x] Select Media List (Shift+Right)
 
 #### 2.11 Metadata panel
 
-- [ ] Loop (Ctrl+L)
-- [ ] Play (Space)
+- [x] Loop (Ctrl+L)
+- [x] Play (Space)
 
 #### 2.12 Captions / Text panel
 
@@ -684,15 +684,15 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [x] visual keyboard layout
 - [x] purple keys = application shortcuts, green = panel shortcuts, both = panel shortcut overrides an application shortcut
-- [~] Command list filter by Application / Panels / Tools
+- [x] Command list filter by Application / Panels / Tools
 - [x] Search field
 - [x] Multiple shortcuts per command (editable chips with x to delete)
 - [~] Drag a command onto a key, hold modifiers during drop to bind with modifiers
-- [ ] Conflict warning at the bottom with Undo and Clear
-- [ ] clicking the conflicting command selects it
+- [x] Conflict warning at the bottom with Undo and Clear
+- [x] clicking the conflicting command selects it
 - [~] Presets dropdown (Adobe Premiere Pro Default, Avid Media Composer, Final Cut Pro 7, Custom), Save As, Delete
-- [ ] Ctrl+Shift while opening the dialog adds a Clipboard button that copies the list as text
-- [ ] Numpad + and - are reserved for relative timecode entry
+- [x] Ctrl+Shift while opening the dialog adds a Clipboard button that copies the list as text
+- [x] Numpad + and - are reserved for relative timecode entry
 - [~] Shortcut file format .kys, stored in Documents/Adobe/Premiere Pro/<version>/Profile-<user>/Win/
 
 ### 3. Panels

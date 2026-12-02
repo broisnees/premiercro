@@ -37,6 +37,16 @@ public:
     Q_INVOKABLE void addKey(const QString &id, const QString &sequence);
     Q_INVOKABLE void removeKey(const QString &id, const QString &sequence);
     Q_INVOKABLE QString commandFor(const QString &sequence) const;
+    // Panel commands (panel.<name>.*) only work while their panel has the
+    // keyboard, so a key clashes only within the same scope: the panel's
+    // name, or "" for the application. conflictFor gives the other command
+    // in `id`'s scope that has `sequence`, or "".
+    Q_INVOKABLE static QString scopeOf(const QString &id);
+    Q_INVOKABLE QString conflictFor(const QString &id, const QString &sequence) const;
+    // Every command with its keys as tab-separated text, for the Clipboard button.
+    Q_INVOKABLE QString listText() const;
+    Q_INVOKABLE static void copyText(const QString &text);
+    Q_INVOKABLE static int keyboardModifiers();
     Q_INVOKABLE QString labelFor(const QString &id) const;
     Q_INVOKABLE void resetCommand(const QString &id);
     Q_INVOKABLE void resetAll();

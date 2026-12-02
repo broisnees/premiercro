@@ -1,0 +1,21 @@
+[
+ { "eval": "keyboardDialog.open(); true" },
+ { "wait": 300 },
+ { "eval": "keymap.commandFor('Ctrl+K')" },
+ { "eval": "keyboardDialog.assign('markers.add', 'Ctrl+K'); true" },
+ { "check": "keyboardDialog.conflict !== null && keyboardDialog.conflict.owner === 'sequence.addEdit' && keymap.keys('markers.add').includes('Ctrl+K') && !keymap.keys('sequence.addEdit').includes('Ctrl+K')", "note": "a taken key moves and the warning names its old command" },
+ { "eval": "keyboardDialog.selectCommand(keyboardDialog.conflict.owner); true" },
+ { "check": "keyboardDialog.selectedCommand === 'sequence.addEdit'", "note": "clicking the old command picks it in the list" },
+ { "eval": "keyboardDialog.undoConflict(); true" },
+ { "check": "keymap.keys('sequence.addEdit').includes('Ctrl+K') && !keymap.keys('markers.add').includes('Ctrl+K') && keyboardDialog.conflict === null", "note": "Undo gives it back" },
+ { "eval": "keyboardDialog.assign('markers.add', 'Ctrl+K'); keyboardDialog.clearConflict(); true" },
+ { "check": "!keymap.keys('sequence.addEdit').includes('Ctrl+K') && !keymap.keys('markers.add').includes('Ctrl+K')", "note": "Clear leaves the key free" },
+ { "eval": "keymap.resetAll(); keyboardDialog.assign('panel.project.toggleView', 'Ctrl+K'); true" },
+ { "check": "keyboardDialog.conflict === null && keymap.keys('sequence.addEdit').includes('Ctrl+K') && keymap.keys('panel.project.toggleView').includes('Ctrl+K')", "note": "a panel key doesn't clash with the application's" },
+ { "check": "keymap.conflictFor('panel.project.up', 'Down') === 'panel.project.down' && keymap.conflictFor('play.previousEdit', 'Down') !== 'panel.project.down'", "note": "only within its own panel" },
+ { "eval": "keyboardDialog.scope = 'project'; true" },
+ { "check": "keyboardDialog.rows.length > 10 && keyboardDialog.rows.every(c => c.id.startsWith('panel.project.'))", "note": "the list can show one panel's commands" },
+ { "eval": "keyboardDialog.scope = ''; true" },
+ { "check": "keymap.listText().indexOf('Project Panel\\tToggle View\\t') >= 0", "note": "the Clipboard text lists every command" },
+ { "eval": "keymap.resetAll(); keyboardDialog.close(); true" }
+]

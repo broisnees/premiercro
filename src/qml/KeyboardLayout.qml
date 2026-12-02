@@ -16,6 +16,10 @@ Item {
     readonly property real gap: 3
     readonly property color appColor: "#7d5ad0"
     readonly property color toolColor: "#3a9a58"
+    // A panel's own keys (panel.<name>.*) show, in blue, only while that
+    // panel is picked in the dialog: they work only in it.
+    property string panelScope: ""
+    readonly property color panelColor: "#2f78b8"
     // Keys whose shifted symbol Qt reports on its own: "?" is Shift+/.
     readonly property var shifted: ({ "?": "/", "+": "=", "~": "`", "!": "1", "@": "2", "#": "3", "$": "4", "%": "5",
                                       "^": "6", "&": "7", "*": "8", "(": "9", ")": "0", "_": "-", ":": ";", "\"": "'",
@@ -35,12 +39,12 @@ Item {
         }
         return { key: key, mods: modsText(mods) }
     }
-    function kindOf(command) { return command.category === qsTr("Tools") ? "tool" : "app" }
+    function kindOf(command) { return keymap.scopeOf(command.id) !== "" ? "panel" : command.category === qsTr("Tools") ? "tool" : "app" }
     // key -> modifiers -> [{id, label, kind, sequence}]
     readonly property var index: {
         const map = {}
         keymap.bindings // re-run when keys change
-        for (const c of keymap.commandList())
+        for (const c of keymap.commandList().filter(c => keymap.scopeOf(c.id) === "" || keymap.scopeOf(c.id) === panelScope))
             for (const sequence of c.keys) {
                 const p = parse(sequence)
                 map[p.key] = map[p.key] || {}
@@ -89,19 +93,20 @@ Item {
         readonly property var here: name === null || isModifier ? [] : board.commandsOn(name, board.currentMods)
         readonly property bool hasApp: here.some(c => c.kind === "app")
         readonly property bool hasTool: here.some(c => c.kind === "tool")
+        readonly property bool hasPanel: here.some(c => c.kind === "panel")
         readonly property bool elsewhere: name !== null && !isModifier && Object.keys(board.index[name] || {}).some(m => m !== board.currentMods)
         readonly property bool held: isModifier && board.modifiers.includes(String(name).substring(1))
         width: units * board.unit - board.gap
         height: board.unit - board.gap
         radius: 3
         opacity: label === "" && name === null ? 0 : 1
-        color: held ? Style.accent : hasApp && hasTool ? "transparent" : hasApp ? board.appColor : hasTool ? board.toolColor
+        color: held ? Style.accent : hasPanel ? board.panelColor : hasApp && hasTool ? "transparent" : hasApp ? board.appColor : hasTool ? board.toolColor
              : name === null ? Style.panelAlt : Style.raised
         border.width: board.selectedKey !== "" && board.selectedKey === name ? 2 : 1
         border.color: board.selectedKey !== "" && board.selectedKey === name ? "white" : keyDrop.containsDrag ? Style.accent : "#454545"
         // Both kinds: half application, half tool.
         Row {
-            visible: key.hasApp && key.hasTool
+            visible: key.hasApp && key.hasTool && !key.hasPanel
             anchors.fill: parent
             anchors.margins: 1
             Rectangle { width: parent.width / 2; height: parent.height; color: board.appColor; radius: 2 }
