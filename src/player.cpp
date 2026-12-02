@@ -334,3 +334,341 @@ void Player::setViewSize(QSizeF pixels)
     }
     requestRender();
 }
+
+void Player::setResolution(int divisor)
+{
+    divisor = divisor >= 4 ? 4 : divisor >= 2 ? 2 : 1;
+    if (divisor == m_resolution)
+        return;
+    m_resolution = divisor;
+    {
+        std::lock_guard lock(m_mutex);
+        ++m_generation;
+        m_ahead.clear();
+    }
+    emit resolutionChanged();
+    requestRender();
+}
+
+void Player::setLoop(bool loop)
+{
+    if (loop == m_loop)
+        return;
+    m_loop = loop;
+    emit loopChanged();
+}
+
+FrameLayers Player::frame() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_frame;
+}
+
+double Player::previewScale() const
+{
+    const double fit = qMin(m_viewSize.width() / m_state.width, m_viewSize.height() / m_state.height);
+    return qBound(0.05, fit, 1.0) / m_resolution;
+}
+
+qint64 Player::lastFrame() const
+{
+    return qMax<qint64>(0, m_state.duration() - 1);
+}
+
+void Player::requestRender()
+{
+    {
+        std::lock_guard lock(m_mutex);
+        m_wantFrame = m_position;
+        m_wantScale = previewScale();
+        m_wantPending = true;
+        m_prefetch = m_playing && m_rate == 1;
+        m_prefetchLimit = m_stopAt >= 0 ? m_stopAt : m_state.duration();
+    }
+    m_wake.notify_all();
+}
+
+void Player::renderLoop()
+{
+    Compositor compositor(m_renderOptions);
+    std::unique_lock lock(m_mutex);
+    auto nextPrefetch = [this] {
+        qint64 next = m_frame.frame + 1;
+        if (!m_ahead.empty())
+            next = qMax(next, m_ahead.rbegin()->first + 1);
+        return next;
+    };
+    auto wantsPrefetch = [&] {
+        return m_prefetch && m_ahead.size() < size_t(m_prefetchFrames) && nextPrefetch() < m_prefetchLimit;
+    };
+
+    while (!m_quit) {
+        m_wake.wait(lock, [&] { return m_quit || m_wantPending || wantsPrefetch(); });
+        if (m_quit)
+            break;
+
+        const bool requested = m_wantPending;
+        const qint64 frame = requested ? m_wantFrame : nextPrefetch();
+        const quint64 generation = m_generation;
+        m_wantPending = false;
+
+        if (requested) {
+            // Frames behind the playhead are no use any more.
+            while (!m_ahead.empty() && m_ahead.begin()->first < frame)
+                m_ahead.erase(m_ahead.begin());
+            auto ready = m_ahead.find(frame);
+            if (ready != m_ahead.end() && ready->second.generation == generation) {
+                m_frame = ready->second;
+                m_ahead.erase(ready);
+                QMetaObject::invokeMethod(this, &Player::frameReady, Qt::QueuedConnection);
+                continue;
+            }
+        }
+
+        const SequenceSet scene = m_renderScene;
+        const double scale = m_wantScale;
+        if (m_optionsDirty) {
+            compositor.setOptions(m_renderOptions);
+            m_optionsDirty = false;
+        }
+        lock.unlock();
+        FrameLayers result;
+        bool ok = true;
+        try {
+            result = compositor.layers(scene, frame, scale);
+        } catch (...) {
+            ok = false;
+        }
+        lock.lock();
+        if (!ok || generation != m_generation)
+            continue;
+        result.generation = generation;
+        if (requested) {
+            m_frame = result;
+            QMetaObject::invokeMethod(this, &Player::frameReady, Qt::QueuedConnection);
+        } else {
+            m_ahead.emplace(frame, result);
+        }
+    }
+}
+
+void Player::seek(qint64 frame)
+{
+    frame = qBound<qint64>(0, frame, qMax<qint64>(0, m_state.duration()));
+    if (m_playing) {
+        m_position = frame;
+        startPlayback();
+    } else if (frame != m_position) {
+        m_position = frame;
+    }
+    emit positionChanged();
+    requestRender();
+}
+
+void Player::step(int frames)
+{
+    pause();
+    seek(m_position + frames);
+}
+
+void Player::play()
+{
+    if (m_state.duration() <= 0)
+        return;
+    if (m_playing && m_rate == 1)
+        return;
+    m_stopAt = -1;
+    if (m_position >= lastFrame())
+        m_position = 0;
+    m_rate = 1;
+    startPlayback();
+}
+
+void Player::playRange(qint64 from, qint64 to)
+{
+    if (to <= from || m_state.duration() <= 0)
+        return;
+    m_position = qBound<qint64>(0, from, lastFrame());
+    m_stopAt = qMin(to, m_state.duration());
+    m_rate = 1;
+    startPlayback();
+}
+
+void Player::pause()
+{
+    if (!m_playing)
+        return;
+    m_playing = false;
+    m_timer.stop();
+    stopAudio();
+    {
+        std::lock_guard lock(m_mutex);
+        m_prefetch = false;
+    }
+    m_levels[0] = m_levels[1] = 0;
+    m_trackLevels.fill(0.0f);
+    emit levelsChanged();
+    emit playingChanged();
+}
+
+void Player::togglePlay()
+{
+    if (m_playing)
+        pause();
+    else
+        play();
+}
+
+void Player::shuttle(int direction)
+{
+    if (direction == 0) {
+        pause();
+        return;
+    }
+    if (m_state.duration() <= 0)
+        return;
+    if (!m_playing || (direction > 0) != (m_rate > 0))
+        m_rate = direction > 0 ? 1 : -1;
+    else
+        m_rate = qBound(-8.0, m_rate * 2, 8.0);
+    m_stopAt = -1;
+    if (m_rate > 0 && m_position >= lastFrame())
+        m_position = 0;
+    startPlayback();
+}
+
+void Player::startPlayback()
+{
+    const bool was = m_playing;
+    m_playing = true;
+    m_playFrom = m_position;
+    stopAudio();
+    if (m_rate == 1)
+        startAudio();
+    m_clock.start();
+    m_timer.start();
+    requestRender();
+    if (!was)
+        emit playingChanged();
+    else
+        emit playingChanged(); // rate may have changed
+}
+
+void Player::tick()
+{
+    double elapsed = m_clock.nsecsElapsed() / 1e9;
+    if (m_sink && m_rate == 1)
+        elapsed -= m_latency;
+    elapsed = qMax(0.0, elapsed);
+    qint64 frame = m_playFrom + qint64(std::floor(elapsed * m_state.fps() * m_rate));
+
+    const qint64 end = m_stopAt >= 0 ? m_stopAt : m_state.duration();
+    bool finished = false;
+    if (frame >= end) {
+        if (m_loop && m_rate > 0 && end > 0) {
+            m_position = m_stopAt >= 0 ? m_playFrom : 0;
+            startPlayback();
+            emit positionChanged();
+            return;
+        }
+        frame = qMax<qint64>(0, end - 1);
+        finished = true;
+    } else if (frame < 0) {
+        frame = 0;
+        finished = true;
+    }
+    if (frame != m_position) {
+        m_position = frame;
+        emit positionChanged();
+        requestRender();
+    }
+
+    if (m_feed) {
+        for (int channel = 0; channel < 2; ++channel)
+            m_levels[channel] = qMax(double(m_feed->takePeak(channel)), m_levels[channel] * 0.92);
+        const QVector<float> peaks = m_feed->takeTrackPeaks();
+        if (m_trackLevels.size() != peaks.size())
+            m_trackLevels = QVector<float>(peaks.size(), 0.0f);
+        for (int i = 0; i < peaks.size(); ++i)
+            m_trackLevels[i] = qMax(peaks[i], m_trackLevels[i] * 0.92f);
+        emit levelsChanged();
+    }
+    if (finished)
+        pause();
+}
+
+void Player::setAudioError(const QString &error)
+{
+    if (error == m_audioError)
+        return;
+    m_audioError = error;
+    emit audioErrorChanged();
+}
+
+void Player::scrub(qint64 frame)
+{
+    const qint64 before = m_position;
+    seek(frame);
+    if (!m_scrubAudio || m_playing || m_position == before || !ensureAudio())
+        return;
+    // About two frames of sound, at least 40 ms, so a slow drag still talks.
+    const qint64 samples = qMax<qint64>(TimelineState::sampleRate / 25, m_state.framesToSamples(2));
+    m_feed->burst(m_scene, m_state.framesToSamples(m_position), samples);
+    if (m_sink->state() != QAudio::ActiveState && m_sink->state() != QAudio::IdleState)
+        m_sink->start(m_feed);
+    m_scrubIdle.start();
+}
+
+bool Player::ensureAudio()
+{
+    if (!m_sink) {
+        QAudioDevice device = QMediaDevices::defaultAudioOutput();
+        for (const QAudioDevice &candidate : QMediaDevices::audioOutputs())
+            if (!m_deviceId.isEmpty() && candidate.id() == m_deviceId)
+                device = candidate;
+        if (device.isNull()) {
+            setAudioError(tr("No audio output device; playing without sound."));
+            return false;
+        }
+        QAudioFormat format;
+        format.setSampleRate(TimelineState::sampleRate);
+        format.setChannelCount(2);
+        format.setSampleFormat(QAudioFormat::Float);
+        if (!device.isFormatSupported(format))
+            format.setSampleFormat(QAudioFormat::Int16);
+        if (!device.isFormatSupported(format)) {
+            setAudioError(tr("The audio device can't play 48 kHz stereo; playing without sound."));
+            return false;
+        }
+        m_feed = new AudioFeed(format.sampleFormat() == QAudioFormat::Float);
+        m_feed->open(QIODevice::ReadOnly);
+        m_sink = new QAudioSink(device, format);
+        m_sink->setBufferSize(format.bytesForDuration(qint64(m_bufferMs) * 1000));
+        setAudioError({});
+    }
+    return m_sink != nullptr;
+}
+
+void Player::startAudio()
+{
+    if (!ensureAudio())
+        return;
+    m_scrubIdle.stop();
+    m_feed->start(m_scene, m_state.framesToSamples(m_position));
+    m_sink->start(m_feed);
+    if (m_sink->error() != QAudio::NoError) {
+        setAudioError(tr("The audio device refused to start; playing without sound."));
+        m_sink->stop();
+        return;
+    }
+    const QAudioFormat format = m_sink->format();
+    m_latency = double(m_sink->bufferSize()) / qMax(1, format.bytesForDuration(1'000'000));
+}
+
+void Player::stopAudio()
+{
+    if (m_sink)
+        m_sink->stop();
+    if (m_feed)
+        m_feed->stop();
+}
