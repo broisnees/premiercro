@@ -8,6 +8,9 @@
 #include <QSet>
 #include <QTimer>
 
+#include <atomic>
+#include <memory>
+
 // The Project panel's bin: every imported file with its probed details and
 // the In and Out marks set on it in the Source monitor. Probing runs on the
 // thread pool so a folder of footage doesn't freeze the window.
@@ -15,6 +18,9 @@ class MediaPool : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int pending READ pending NOTIFY pendingChanged)
+    // Edit > Find Faces running, and how far along (0..1).
+    Q_PROPERTY(bool findingFaces READ findingFaces NOTIFY findFacesProgress)
+    Q_PROPERTY(double findFacesDone READ findFacesDone NOTIFY findFacesProgress)
     Q_PROPERTY(double stillSeconds MEMBER m_stillSeconds NOTIFY countChanged)
     // Importing a folder brings its media in as a bin of the same name,
     // with a bin for each folder inside, as Premiere does.
@@ -66,6 +72,13 @@ public:
     bool relink(const QString &from, const QString &to);
     Q_INVOKABLE static QString formatDuration(qint64 us, double fps);
     Q_INVOKABLE QVariantList items() const; // every item as get() returns it
+    // Edit > Find Faces: looks through `paths` (all video and stills when
+    // empty) for faces, a few frames each, in the background; facesFound
+    // gives the ones with faces. False if a search is already running.
+    Q_INVOKABLE bool findFaces(const QStringList &paths = {});
+    Q_INVOKABLE void cancelFindFaces();
+    bool findingFaces() const { return m_findingFaces; }
+    double findFacesDone() const { return m_findFacesDone; }
 
     // ---- Bins and labels ----
     // Items are keyed by media path, or "sequence:<id>" for sequences.
@@ -159,6 +172,8 @@ signals:
     void revisionChanged();
     void grown(const QString &path, qint64 durationUs);
     void sourceSettingsChanged(); // pictures need decoding again
+    void findFacesProgress();
+    void facesFound(const QStringList &paths, int searched);
 
 private:
     struct Item {
@@ -200,6 +215,9 @@ private:
     QHash<QString, int> m_arrivingBin; // files on their way in, and the bin they go to
     void collectFolder(const QString &folder, int bin, QStringList *files, int depth);
     QVector<Item> m_items;
+    bool m_findingFaces = false;
+    double m_findFacesDone = 0;
+    std::shared_ptr<std::atomic<bool>> m_findFacesCancel;
     QSet<QString> m_inFlight;
     int m_pending = 0;
     double m_stillSeconds = 5;

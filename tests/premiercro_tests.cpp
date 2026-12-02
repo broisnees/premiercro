@@ -20,6 +20,7 @@
 #include "proxymanager.h"
 #include "scopes.h"
 #include "colormatch.h"
+#include "facefind.h"
 #include "compositor.h"
 #include "mediaviews.h"
 #include "exporter.h"
@@ -4037,6 +4038,68 @@ private slots:
         float peak[3] = {0.7518f, 0.7518f, 0.7518f};
         hdr::toSdr(peak, VideoFrame::Pq);
         QVERIFY(peak[0] > 0.99f);
+    }
+
+    // A drawn face: a skin-toned head with eyes and a mouth on a backdrop.
+    static QImage drawnFace(QSize size, QRect head, bool features, QColor backdrop = QColor(40, 70, 140))
+    {
+        QImage image(size, QImage::Format_RGB32);
+        image.fill(backdrop);
+        QPainter p(&image);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(224, 172, 140));
+        p.drawEllipse(head);
+        p.drawRect(QRect(head.center().x() - head.width() / 5, head.bottom() - 4, head.width() * 2 / 5, head.height() / 4));
+        if (features) {
+            p.setBrush(QColor(40, 25, 20));
+            const int ew = std::max(4, head.width() / 7), eh = std::max(3, head.height() / 12);
+            p.drawEllipse(QRect(head.left() + head.width() * 3 / 10 - ew / 2, head.top() + head.height() * 2 / 5 - eh / 2, ew, eh));
+            p.drawEllipse(QRect(head.left() + head.width() * 7 / 10 - ew / 2, head.top() + head.height() * 2 / 5 - eh / 2, ew, eh));
+            p.setBrush(QColor(120, 40, 40));
+            p.drawEllipse(QRect(head.center().x() - head.width() / 6, head.top() + head.height() * 3 / 4, head.width() / 3, head.height() / 12));
+        }
+        return image;
+    }
+
+    void findFaces()
+    {
+        // A face is found where it is.
+        const QImage face = drawnFace(QSize(640, 360), QRect(380, 60, 140, 180), true);
+        const QVector<QRectF> found = facefind::faces(face);
+        QCOMPARE(found.size(), 1);
+        QVERIFY2(found.first().contains(QPointF(450.0 / 640, 130.0 / 360)), qPrintable(QString("%1 %2 %3 %4").arg(found.first().x()).arg(found.first().y()).arg(found.first().width()).arg(found.first().height())));
+        // Two faces, two boxes.
+        QImage two = drawnFace(QSize(640, 360), QRect(60, 80, 120, 156), true);
+        {
+            QPainter p(&two);
+            p.drawImage(QRect(380, 0, 260, 360), drawnFace(QSize(260, 360), QRect(70, 70, 120, 156), true), QRect(0, 0, 260, 360));
+        }
+        QCOMPARE(facefind::faces(two).size(), 2);
+        // A skin-toned blob without features isn't a face, nor is a wall the
+        // color of skin, nor a picture with no skin at all.
+        QVERIFY(facefind::faces(drawnFace(QSize(640, 360), QRect(380, 60, 140, 180), false)).isEmpty());
+        QImage wall(640, 360, QImage::Format_RGB32);
+        wall.fill(QColor(224, 172, 140));
+        QVERIFY(facefind::faces(wall).isEmpty());
+        QImage sky(640, 360, QImage::Format_RGB32);
+        sky.fill(QColor(90, 140, 220));
+        QVERIFY(facefind::faces(sky).isEmpty());
+
+        // Edit > Find Faces picks the media with faces out of the project.
+        const QString withFace = m_media.filePath("face.png"), without = m_media.filePath("noface.png");
+        QVERIFY(face.save(withFace));
+        QVERIFY(sky.save(without));
+        MediaPool pool;
+        QVERIFY(pool.addNow(withFace));
+        QVERIFY(pool.addNow(without));
+        QSignalSpy spy(&pool, &MediaPool::facesFound);
+        QVERIFY(pool.findFaces());
+        QVERIFY(pool.findingFaces());
+        QVERIFY(spy.wait(20000));
+        QCOMPARE(spy.first().at(0).toStringList(), QStringList{withFace});
+        QCOMPARE(spy.first().at(1).toInt(), 2);
+        QVERIFY(!pool.findingFaces());
     }
 
     void maskOpacityAndRotation()

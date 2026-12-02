@@ -694,6 +694,9 @@ ApplicationWindow {
             { id: "edit.removeAttributes", label: qsTr("Remove Attributes…"), category: qsTr("Edit"), keys: [], enabled: () => timeline.selection.length > 0,
               run: () => removeAttributesDialog.openFor(timeline.selection) },
             { id: "edit.find", label: qsTr("Find…"), category: qsTr("Edit"), keys: ["Ctrl+F"], run: () => { Ui.showPanel("project"); Ui.findRequested() } },
+            { id: "edit.findFaces", label: qsTr("Find Faces"), category: qsTr("Edit"), keys: [], enabled: () => !mediaPool.findingFaces && mediaPool.count > 0,
+              // The Project panel's selection, or everything when nothing is picked.
+              run: () => mediaPool.findFaces(Ui.projectSelection.filter(k => !k.startsWith("bin:") && !k.startsWith("search:") && !k.startsWith("shortcut:"))) },
             { id: "edit.selectFindBox", label: qsTr("Select Find Box"), category: qsTr("Application"), keys: ["Shift+F"], run: () => { Ui.showPanel("project"); Ui.findRequested() } },
             { id: "edit.selectLabelGroup", label: qsTr("Select Label Group"), category: qsTr("Edit"), keys: [],
               enabled: () => timeline.selection.length > 0 || Ui.projectSelection.length > 0,
@@ -1353,6 +1356,16 @@ ApplicationWindow {
     // ---- Wiring -----------------------------------------------------------------
 
     Connections { target: mediaPool; function onMessage(text) { toast.show(text) } }
+    // Find Faces selects what it found in the Project panel.
+    Connections {
+        target: mediaPool
+        function onFacesFound(paths, searched) {
+            if (paths.length === 0)
+                return
+            Ui.showPanel("project")
+            projectPanel.setSelection(paths)
+        }
+    }
     Connections { target: timeline; function onMessage(text) { toast.show(text) } }
     Connections { target: project; function onMessage(text) { toast.show(text) } }
     // General > Show Project Load Error dialog.
@@ -1567,6 +1580,7 @@ ApplicationWindow {
             Cmd { command: "edit.deselectAll" }
             PMenuSeparator {}
             Cmd { command: "edit.find" }
+            Cmd { command: "edit.findFaces" }
             AppMenu {
                 title: qsTr("Label")
                 Cmd { command: "edit.selectLabelGroup" }

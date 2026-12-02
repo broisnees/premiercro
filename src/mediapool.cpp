@@ -4,12 +4,15 @@
 
 #include "colorlut.h"
 #include "compositor.h"
+#include "facefind.h"
+#include "videodecoder.h"
 
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QRegularExpression>
 #include <QPointer>
+#include <QThread>
 #include <QThreadPool>
 #include <QUrl>
 #include <QSet>
@@ -1210,4 +1213,69 @@ void MediaPool::restoreOfflineFiles(const QJsonObject &json)
         }
     }
     publishOffline();
+}
+
+bool MediaPool::findFaces(const QStringList &paths)
+{
+    if (m_findingFaces)
+        return false;
+    // What to look through: video and stills, with how long each runs.
+    QVector<QPair<QString, qint64>> sources;
+    for (const Item &item : m_items) {
+        if (!item.info.hasVideo || (!paths.isEmpty() && !paths.contains(item.info.path)))
+            continue;
+        sources.append({item.info.path, item.info.durationUs});
+    }
+    m_findingFaces = true;
+    m_findFacesDone = 0;
+    m_findFacesCancel = std::make_shared<std::atomic<bool>>(false);
+    emit findFacesProgress();
+    QPointer<MediaPool> self(this);
+    const auto cancel = m_findFacesCancel;
+    QThread *worker = QThread::create([self, cancel, sources] {
+        QStringList found;
+        for (int i = 0; i < sources.size() && !cancel->load(); ++i) {
+            const auto &[path, durationUs] = sources[i];
+            VideoDecoder decoder(path, false);
+            if (decoder.isOpen()) {
+                // Seven looks spread through the clip (one for a still).
+                const int looks = durationUs > 0 ? 7 : 1;
+                for (int k = 0; k < looks && !cancel->load(); ++k) {
+                    const qint64 at = durationUs > 0 ? qint64(durationUs * (k + 0.5) / looks) : 0;
+                    if (!facefind::faces(decoder.frameAt(at, QSize(320, 320))).isEmpty()) {
+                        found.append(path);
+                        break;
+                    }
+                }
+            } else if (const QImage still(path); !still.isNull() && !facefind::faces(still).isEmpty()) {
+                found.append(path);
+            }
+            const double done = double(i + 1) / sources.size();
+            QMetaObject::invokeMethod(self, [self, done] {
+                if (self) {
+                    self->m_findFacesDone = done;
+                    emit self->findFacesProgress();
+                }
+            }, Qt::QueuedConnection);
+        }
+        const int searched = int(sources.size());
+        QMetaObject::invokeMethod(self, [self, found, searched] {
+            if (!self)
+                return;
+            self->m_findingFaces = false;
+            emit self->findFacesProgress();
+            emit self->facesFound(found, searched);
+            emit self->message(found.isEmpty() ? tr("Find Faces: no faces in %n item(s)", "", searched)
+                                               : tr("Find Faces: faces in %1 of %n item(s)", "", searched).arg(found.size()));
+        }, Qt::QueuedConnection);
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->start();
+    return true;
+}
+
+void MediaPool::cancelFindFaces()
+{
+    if (m_findFacesCancel)
+        m_findFacesCancel->store(true);
 }

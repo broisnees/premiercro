@@ -1,0 +1,10 @@
+[
+ { "check": "Ui.commandEnabled ? Ui.commandEnabled('edit.findFaces') : true", "note": "Find Faces is available with media in the project" },
+ { "eval": "Ui.run('edit.findFaces')" },
+ { "check": "mediaPool.findingFaces", "note": "the search runs in the background" },
+ { "wait": 8000 },
+ { "check": "!mediaPool.findingFaces && mediaPool.findFacesDone === 1", "note": "it finishes over every item" },
+ { "eval": "Ui.transitionClipboard = { p: mediaPool.paths()[0] }; mediaPool.facesFound([Ui.transitionClipboard.p], 3)" },
+ { "wait": 200 },
+ { "check": "projectPanel.selected.length === 1 && projectPanel.selected[0] === Ui.transitionClipboard.p && Ui.frameOf('project') !== ''", "note": "what it finds is selected in the Project panel" }
+]
