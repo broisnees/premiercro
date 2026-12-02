@@ -95,11 +95,14 @@ Item {
         }
     }
 
+    // A count, not the list, so a drag's own edits refresh the handles
+    // without rebuilding the one being dragged.
     Repeater {
-        model: points.handles
+        model: points.handles.length
         Item {
             id: handle
-            required property var modelData
+            required property int index
+            readonly property var modelData: points.handles[index] || ({ x: 0, y: 0 })
             x: modelData.x / points.frameW * points.width - 8
             y: modelData.y / points.frameH * points.height - 8
             width: 16; height: 16
