@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1183 working, 101 partial, 49 not built, 90 not planned, out of 1423.
+**Count.** 1184 working, 101 partial, 48 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -175,7 +175,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] New > Bin (Ctrl+/)
 - [x] New > Bin From Selection
 - [x] New > Search Bin
-- [ ] New > Project Shortcut
+- [x] New > Project Shortcut
 - [-] New > Linked Team Project / Team Project
 - [x] New > Offline File
 - [x] New > Adjustment Layer

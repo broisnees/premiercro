@@ -1,0 +1,16 @@
+[
+ { "wait": 1000 },
+ { "eval": "project.saveCopy('$SCRIPT_DIR/../../build/shortcut-target.pcro'); Ui.showPanel('project'); projectPanel.newProjectShortcut('$SCRIPT_DIR/../../build/shortcut-target.pcro')" },
+ { "wait": 500 },
+ { "check": "projectPanel.allItems.some(i => i.isShortcut && i.name === 'shortcut-target')", "note": "New > Project Shortcut adds an item named after the project" },
+ { "eval": "projectPanel.viewMode = 'icon'" },
+ { "wait": 500 },
+ { "eval": "projectPanel.viewMode = 'list'" },
+ { "wait": 300 },
+ { "eval": "Ui.projectSelection = ['shortcut:1']; win.removeProjectItem(); projectPanel.shortcuts.length" },
+ { "check": "!projectPanel.allItems.some(i => i.isShortcut)", "note": "Clear removes it" },
+ { "eval": "projectPanel.newProjectShortcut('$SCRIPT_DIR/../../build/shortcut-target.pcro'); projectPanel.openItem(projectPanel.allItems.find(i => i.isShortcut)); 'opened'" },
+ { "wait": 500 },
+ { "check": "project.path.indexOf('shortcut-target.pcro') > 0 || confirm.visible", "note": "double-clicking a shortcut opens its project (after the unsaved-changes question)" },
+ { "quit": 0 }
+]

@@ -548,6 +548,32 @@ Item {
         setSelection(["search:" + id])
         cursorKey = "search:" + id
     }
+    // New > Project Shortcut: an item that opens another project.
+    property int shortcutRevision: 0
+    readonly property var shortcuts: { mediaPool.revision; shortcutRevision; return mediaPool.viewState("projectShortcuts") || [] }
+    function newProjectShortcut(path) {
+        const list = shortcuts.slice()
+        const id = list.reduce((m, s) => Math.max(m, s.id), 0) + 1
+        const name = String(path).split("/").pop().replace(/\.pcro$/i, "")
+        list.push({ id: id, name: name, path: String(path) })
+        mediaPool.setViewState("projectShortcuts", list)
+        ++shortcutRevision
+        mediaPool.moveToBin(["shortcut:" + id], currentBin)
+        setSelection(["shortcut:" + id])
+        return "shortcut:" + id
+    }
+    function removeShortcut(key) {
+        const id = parseInt(key.substring(9))
+        mediaPool.setViewState("projectShortcuts", shortcuts.filter(s => s.id !== id))
+        ++shortcutRevision
+    }
+    function describeShortcut(s) {
+        const key = "shortcut:" + s.id
+        return { isBin: false, isShortcut: true, isSequence: false, sequenceId: 0, path: key, target: s.path, name: s.name,
+                 durationText: "", summary: qsTr("Project Shortcut: %1").arg(s.path), hasVideo: false, hasAudio: false,
+                 isStill: false, offline: false, fps: 0, videoInfo: "", audioInfo: "", durationUs: -1, inUs: -1, outUs: -1,
+                 bin: mediaPool.binOf(key), label: mediaPool.labelOf(key) }
+    }
     function removeSearchBin(key) {
         const id = parseInt(key.substring(7))
         mediaPool.setViewState("searchBins", searchBins.filter(s => s.id !== id))
@@ -650,6 +676,12 @@ Item {
             selected = []
             return
         }
+        if (item.isShortcut) {
+            // Opens the project it points at, after asking about unsaved work.
+            const target = item.target
+            win.guardUnsaved(() => win.openPath(target))
+            return
+        }
         if (item.isSearchBin) {
             searchBin = item.searchId
             selected = []
@@ -686,7 +718,7 @@ Item {
         selected = keys
         Ui.projectSelection = keys
         const last = keys.length > 0 ? keys[keys.length - 1] : ""
-        Ui.selectedMedia = last.startsWith("bin:") || last.startsWith("search:") ? "" : last
+        Ui.selectedMedia = last.startsWith("bin:") || last.startsWith("search:") || last.startsWith("shortcut:") ? "" : last
         if (last !== "")
             cursorKey = last
     }
@@ -785,7 +817,9 @@ Item {
     property bool viewHidden: false
     readonly property var allItems: {
         mediaPool.revision
+        shortcutRevision
         const all = timeline.sequences.map(describe).concat(mediaPool.items().map(describe)).concat(mediaPool.subclips.map(describeSubclip))
+                    .concat(shortcuts.map(describeShortcut))
         for (const i of all)
             i.hidden = mediaPool.isHidden(i.path)
         return viewHidden ? all : all.filter(i => !i.hidden)
@@ -1287,7 +1321,7 @@ Item {
             Icon {
                 visible: !previewImage.visible && preview.item !== null
                 anchors.centerIn: parent
-                name: !preview.item ? "film" : preview.item.isBin ? "folder" : preview.item.isSearchBin ? "search" : preview.item.isSequence ? "sequence" : preview.item.hasVideo ? "film" : "wave"
+                name: !preview.item ? "film" : preview.item.isBin ? "folder" : preview.item.isSearchBin ? "search" : preview.item.isShortcut ? "exportArrow" : preview.item.isSequence ? "sequence" : preview.item.hasVideo ? "film" : "wave"
                 size: 26
                 color: Style.textDim
             }
@@ -1402,7 +1436,7 @@ Item {
                 Icon {
                     visible: !thumbImage.visible
                     anchors.centerIn: parent
-                    name: cell.item.isBin ? "folder" : cell.item.isSearchBin ? "search" : cell.item.offline ? "close" : cell.item.isSequence ? "sequence" : cell.item.hasVideo ? "film" : "wave"
+                    name: cell.item.isBin ? "folder" : cell.item.isSearchBin ? "search" : cell.item.isShortcut ? "exportArrow" : cell.item.offline ? "close" : cell.item.isSequence ? "sequence" : cell.item.hasVideo ? "film" : "wave"
                     size: 30
                     color: cell.item.isBin || cell.item.isSearchBin ? "#b9a46a" : cell.item.offline ? Style.danger : cell.item.isSequence ? Style.sequenceClip
                          : cell.item.hasVideo ? Style.videoClip : Style.audioClip
@@ -1598,7 +1632,7 @@ Item {
                         }
                         Icon {
                             anchors.verticalCenter: parent.verticalCenter
-                            name: line.item.isBin ? "folder" : line.item.isSearchBin ? "search" : line.item.offline ? "close" : line.item.isSequence ? "sequence" : line.item.hasVideo ? "film" : "wave"
+                            name: line.item.isBin ? "folder" : line.item.isSearchBin ? "search" : line.item.isShortcut ? "exportArrow" : line.item.offline ? "close" : line.item.isSequence ? "sequence" : line.item.hasVideo ? "film" : "wave"
                             size: 12
                             color: line.item.isBin || line.item.isSearchBin ? "#b9a46a" : line.item.offline ? Style.danger : line.item.isSequence ? Style.sequenceClip : line.item.hasVideo ? Style.videoClip : "#3aa77a"
                         }

@@ -88,6 +88,9 @@ ApplicationWindow {
             if (media.length)
                 mediaPool.importFiles(media, Ui.projectBin)
             win.rememberImports(paths)
+        } else if (purpose === "projectShortcut") {
+            Ui.showPanel("project")
+            projectPanel.newProjectShortcut(paths[0])
         } else if (purpose === "properties")
             propertiesDialog.openFor(paths[0])
         else if (purpose === "open")
@@ -427,6 +430,8 @@ ApplicationWindow {
         for (const key of keys) {
             if (key.startsWith("search:"))
                 projectPanel.removeSearchBin(key)
+            else if (key.startsWith("shortcut:"))
+                projectPanel.removeShortcut(key)
             else if (key.startsWith("sequence://"))
                 timeline.deleteSequence(parseInt(key.substring(11)))
             else if (key.startsWith("bin:"))
@@ -665,6 +670,7 @@ ApplicationWindow {
             { id: "workspace.edit", label: qsTr("Edit Workspaces…"), category: qsTr("Workspaces"), keys: [], run: () => editWorkspacesDialog.openNow() },
             { id: "workspace.fromProjects", label: qsTr("Import Workspace from Projects"), category: qsTr("Workspaces"), keys: [],
               checked: () => prefs.workspaceFromProjects === true, run: () => prefs.set("workspaceFromProjects", prefs.workspaceFromProjects !== true) },
+            { id: "new.projectShortcut", label: qsTr("Project Shortcut…"), category: qsTr("File"), keys: [], run: () => win.openFiles("projectShortcut", qsTr("Project Shortcut"), false, qsTr("Premiercro project"), ["*.pcro"]) },
             { id: "new.offlineFile", label: qsTr("Offline File…"), category: qsTr("File"), keys: [], run: () => offlineFileDialog.openNew() },
             { id: "file.editOffline", label: qsTr("Edit Offline…"), category: qsTr("File"), keys: [],
               enabled: () => Ui.projectSelection.length === 1 && mediaPool.offlinePaths().includes(Ui.projectSelection[0]),
@@ -1407,6 +1413,7 @@ ApplicationWindow {
             Cmd { command: "project.newBin" }
             Cmd { command: "file.newBinFromSelection" }
             Cmd { command: "project.newSearchBin" }
+            Cmd { command: "new.projectShortcut" }
             AppMenu {
                 title: qsTr("New Item")
                 Cmd { command: "graphics.newTitle" }
