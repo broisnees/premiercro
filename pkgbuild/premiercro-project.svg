@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b1b6e"/>
+      <stop offset="1" stop-color="#1d6fe0"/>
+    </linearGradient>
+  </defs>
+  <!-- A document with a folded corner, the app's sliced-play mark and PCRO. -->
+  <path d="M12 3 H40 L54 17 V58 A3 3 0 0 1 51 61 H12 A3 3 0 0 1 9 58 V6 A3 3 0 0 1 12 3 Z" fill="url(#bg)"/>
+  <path d="M40 3 V14 A3 3 0 0 0 43 17 H54 Z" fill="#ffffff" fill-opacity="0.28"/>
+  <path d="M22 18 L28 21.5 L23.7 37 L22 38 Z" fill="#ffffff"/>
+  <path d="M30.3 22.8 L39.5 28 L26 35.6 Z" fill="#ffffff"/>
+  <rect x="27.3" y="14" width="2" height="28" rx="1" transform="rotate(16 28.3 28)" fill="#7fe3ff"/>
+  <text x="31.5" y="53" text-anchor="middle" font-family="Noto Sans, sans-serif" font-size="10" font-weight="700" fill="#ffffff" letter-spacing="1">PCRO</text>
+</svg>
