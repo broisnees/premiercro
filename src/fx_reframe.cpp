@@ -28,6 +28,7 @@ struct Path {
 QMutex &pathMutex() { static QMutex mutex; return mutex; }
 QHash<QString, std::shared_ptr<const Path>> &paths() { static QHash<QString, std::shared_ptr<const Path>> map; return map; }
 QSet<QString> &running() { static QSet<QString> set; return set; }
+std::function<void()> &analyzed() { static std::function<void()> callback; return callback; }
 
 QString keyFor(const QString &path)
 {
@@ -106,13 +107,28 @@ bool ready(const QString &file, bool wait)
         if (!wait) {
             if (!running().contains(key)) {
                 running().insert(key);
-                QThreadPool::globalInstance()->start([file, key] { store(key, analyze(file)); });
+                QThreadPool::globalInstance()->start([file, key] {
+                    store(key, analyze(file));
+                    std::function<void()> callback;
+                    {
+                        QMutexLocker lock(&pathMutex());
+                        callback = analyzed();
+                    }
+                    if (callback)
+                        callback();
+                });
             }
             return false;
         }
     }
     store(key, analyze(file));
     return true;
+}
+
+void onAnalyzed(std::function<void()> callback)
+{
+    QMutexLocker lock(&pathMutex());
+    analyzed() = std::move(callback);
 }
 
 QPointF interest(const QString &file, double seconds, int preset)

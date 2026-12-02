@@ -3,6 +3,7 @@
 #include "cli.h"
 #include "exporter.h"
 #include "focusguard.h"
+#include "fx_reframe.h"
 
 #include <QThreadPool>
 #include "ffmpeg.h"
@@ -166,6 +167,9 @@ int main(int argc, char *argv[])
     // A finished stabilize or Optical Flow render replaces what the monitors
     // drew; re-rendering the same scene picks it up.
     QObject::connect(MediaJobs::instance(), &MediaJobs::finished, &program, syncSequence);
+    // So does a finished Auto Reframe analysis, which until then left the
+    // clip centered.
+    reframe::onAnalyzed([&program, syncSequence] { QMetaObject::invokeMethod(&program, syncSequence, Qt::QueuedConnection); });
 
     qmlRegisterType<ProgramView>("Premiercro", 1, 0, "ProgramView");
     qmlRegisterType<WaveformItem>("Premiercro", 1, 0, "Waveform");
@@ -247,5 +251,8 @@ int main(int argc, char *argv[])
         });
     }
 
-    return app.exec();
+    const int code = app.exec();
+    // The player goes before an analysis that's still running would call it.
+    reframe::onAnalyzed({});
+    return code;
 }

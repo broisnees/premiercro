@@ -1832,6 +1832,28 @@ private slots:
         QVERIFY2(white > 12, qPrintable(QString::number(white)));
         const QPointF point = reframe::interest(wide, 0.5, 1);
         QVERIFY2(point.x() > 0.7, qPrintable(QString::number(point.x())));
+        // On the monitors it starts centered, analyzes in the background and
+        // says when it's done, so they can draw it again.
+        const QString copy = m_media.filePath("wide2.mp4");
+        QVERIFY(QFile::copy(wide, copy));
+        int analyzed = 0;
+        reframe::onAnalyzed([&analyzed] { QMetaObject::invokeMethod(qApp, [&analyzed] { ++analyzed; }); });
+        state.find(id)->path = copy;
+        RenderOptions monitor{false};
+        monitor.backgroundJobs = true;
+        Compositor live(monitor);
+        auto squareX = [&] {
+            const QImage image = Compositor::flatten(live.layers(state, 5, 1.0), QSize(54, 96));
+            int sum = 0, count = 0;
+            for (int x = 0; x < 54; ++x)
+                if (QColor(image.pixel(x, 48)).value() > 200)
+                    sum += x, ++count;
+            return count ? sum / count : -1;
+        };
+        QCOMPARE(squareX(), -1); // centered: the square is off to the right
+        QTRY_VERIFY_WITH_TIMEOUT(analyzed > 0, 20000);
+        reframe::onAnalyzed({});
+        QVERIFY(squareX() > 10);
     }
 
     void autoCorrections()
