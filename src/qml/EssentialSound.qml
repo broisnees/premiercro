@@ -132,3 +132,241 @@ Item {
         color: Style.textFaint
         font.pixelSize: Style.body
     }
+
+    Flickable {
+        anchors.fill: parent
+        visible: panel.ids.length > 0
+        clip: true
+        contentHeight: column.implicitHeight + 20
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar {}
+
+        Column {
+            id: column
+            width: parent.width
+            spacing: 0
+
+            // Audio type: four big buttons until one is picked.
+            Item {
+                width: parent.width
+                height: panel.type === "" ? 210 : 64
+                Column {
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 6
+                    Text {
+                        text: panel.type === "" ? qsTr("Audio Type") : qsTr("%n clip(s) · %1", "", panel.ids.length).arg(
+                                  { dialogue: qsTr("Dialogue"), music: qsTr("Music"), sfx: qsTr("SFX"), ambience: qsTr("Ambience") }[panel.type])
+                        color: Style.textDim
+                        font.pixelSize: Style.small
+                    }
+                    Repeater {
+                        model: panel.type === "" ? [{ id: "dialogue", name: qsTr("Dialogue") }, { id: "music", name: qsTr("Music") },
+                                                    { id: "sfx", name: qsTr("SFX") }, { id: "ambience", name: qsTr("Ambience") }] : []
+                        PButton {
+                            required property var modelData
+                            width: parent.width
+                            text: modelData.name
+                            onClicked: panel.setType(modelData.id)
+                        }
+                    }
+                    RowLayout {
+                        visible: panel.type !== ""
+                        width: parent.width
+                        PButton { text: qsTr("Clear Audio Type"); onClicked: panel.setType("") }
+                        Item { Layout.fillWidth: true }
+                    }
+                }
+            }
+
+            Section {
+                visible: panel.type !== ""
+                title: qsTr("Loudness")
+                RowLayout {
+                    x: 12
+                    width: parent.width - 24
+                    spacing: 8
+                    PButton { text: qsTr("Auto-Match"); onClicked: { timeline.matchLoudness(panel.ids, panel.targets[panel.type]); measureTimer.restart() } }
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("Target %1 LUFS · now %2 LUFS").arg(panel.targets[panel.type] || -23)
+                              .arg(panel.measured <= -69 ? "-∞" : (panel.measured + panel.value("volume", "level", 0)).toFixed(1))
+                        color: Style.textDim
+                        font.pixelSize: Style.small
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+
+            Section {
+                visible: panel.type === "dialogue"
+                title: qsTr("Repair")
+                Amount { label: qsTr("Reduce Noise"); on: panel.has("denoise"); value: panel.value("denoise", "amount", 40) / 10
+                         onToggled: (on) => panel.toggle("denoise", on, { amount: 40 }); onMoved: (v) => panel.set("denoise", { amount: v * 10 }) }
+                Amount { label: qsTr("Reduce Rumble"); on: panel.has("highpass"); value: (panel.value("highpass", "cutoff", 100) - 40) / 12
+                         onToggled: (on) => panel.toggle("highpass", on, { cutoff: 100 }); onMoved: (v) => panel.set("highpass", { cutoff: 40 + v * 12 }) }
+                RowLayout {
+                    x: 12
+                    width: parent.width - 24
+                    height: 26
+                    PCheckBox {
+                        text: qsTr("DeHum")
+                        Layout.preferredWidth: 130
+                        checked: panel.has("dehummer")
+                        onToggled: panel.toggle("dehummer", checked, { frequency: 1 })
+                    }
+                    PComboBox {
+                        enabled: panel.has("dehummer")
+                        Layout.fillWidth: true
+                        boxed: true
+                        model: [qsTr("50 Hz"), qsTr("60 Hz")]
+                        currentIndex: panel.value("dehummer", "frequency", 1)
+                        onActivated: (index) => panel.set("dehummer", { frequency: index })
+                    }
+                }
+                Amount { label: qsTr("DeEss"); on: panel.has("deesser"); value: (-panel.value("deesser", "threshold", -30) - 20) / 3
+                         onToggled: (on) => panel.toggle("deesser", on, { threshold: -35 }); onMoved: (v) => panel.set("deesser", { threshold: -20 - v * 3 }) }
+                Amount { label: qsTr("Reduce Reverb"); on: panel.has("dereverb"); value: panel.value("dereverb", "amount", 40) / 10
+                         onToggled: (on) => panel.toggle("dereverb", on, { amount: 40 }); onMoved: (v) => panel.set("dereverb", { amount: v * 10 }) }
+            }
+
+            Section {
+                visible: panel.type === "dialogue"
+                title: qsTr("Clarity")
+                Amount { label: qsTr("Dynamics"); on: panel.has("compressor"); value: (-panel.value("compressor", "threshold", -20) - 10) / 2.5
+                         onToggled: (on) => panel.toggle("compressor", on, { threshold: -22, ratio: 3, makeup: 4 })
+                         onMoved: (v) => panel.set("compressor", { threshold: -10 - v * 2.5, ratio: 2 + v * 0.4, makeup: v * 0.8 }) }
+                RowLayout {
+                    x: 12
+                    width: parent.width - 24
+                    height: 26
+                    PCheckBox { text: qsTr("EQ"); Layout.preferredWidth: 130; checked: panel.has("eq"); onToggled: panel.toggle("eq", checked, panel.eqPresets[0].v) }
+                    PComboBox {
+                        enabled: panel.has("eq")
+                        Layout.fillWidth: true
+                        boxed: true
+                        model: panel.eqPresets.map(p => p.name)
+                        onActivated: (index) => panel.set("eq", panel.eqPresets[index].v)
+                    }
+                }
+                RowLayout {
+                    x: 12
+                    width: parent.width - 24
+                    height: 26
+                    PCheckBox {
+                        id: enhance
+                        text: qsTr("Enhance Speech")
+                        Layout.preferredWidth: 130
+                        checked: panel.has("eq") && panel.value("eq", "mid", 0) >= 2.5 && panel.value("eq", "midFrequency", 0) >= 2400
+                        onToggled: panel.set("eq", checked ? { mid: 3.5, midFrequency: voice.currentIndex === 0 ? 3200 : 2600, midQ: 1.2 } : { mid: 0 })
+                    }
+                    PComboBox {
+                        id: voice
+                        enabled: enhance.checked
+                        Layout.fillWidth: true
+                        boxed: true
+                        model: [qsTr("Higher Voice"), qsTr("Lower Voice")]
+                        onActivated: (index) => panel.set("eq", { mid: 3.5, midFrequency: index === 0 ? 3200 : 2600, midQ: 1.2 })
+                    }
+                }
+            }
+
+            Section {
+                visible: panel.type === "music" || panel.type === "ambience"
+                title: qsTr("Ducking")
+                Text { x: 12; width: parent.width - 24; wrapMode: Text.WordWrap; color: Style.textFaint; font.pixelSize: Style.small
+                       text: qsTr("Dips these clips wherever a Dialogue clip plays, with volume keyframes you can edit.") }
+                RowLayout {
+                    x: 12
+                    width: parent.width - 24
+                    height: 26
+                    Text { Layout.preferredWidth: 90; text: qsTr("Reduce By"); color: Style.text; font.pixelSize: Style.body }
+                    PSlider { id: reduceBy; Layout.fillWidth: true; from: 3; to: 30; value: 18 }
+                    Text { text: "-" + Math.round(reduceBy.value) + " dB"; color: Style.accent; font.pixelSize: Style.small }
+                }
+                RowLayout {
+                    x: 12
+                    width: parent.width - 24
+                    height: 26
+                    Text { Layout.preferredWidth: 90; text: qsTr("Fades"); color: Style.text; font.pixelSize: Style.body }
+                    PSlider { id: fades; Layout.fillWidth: true; from: 0; to: 2000; value: 500 }
+                    Text { text: Math.round(fades.value) + " ms"; color: Style.accent; font.pixelSize: Style.small }
+                }
+                PButton {
+                    x: 12
+                    text: qsTr("Generate Keyframes")
+                    onClicked: {
+                        const n = timeline.duck(panel.ids, Math.round(reduceBy.value), Math.round(fades.value / 1000 * timeline.fps))
+                        if (n > 0)
+                            Ui.toast(qsTr("Ducked %n clip(s) under dialogue.", "", n))
+                    }
+                }
+            }
+
+            Section {
+                visible: panel.type === "ambience"
+                title: qsTr("Stereo Width")
+                Amount { label: qsTr("Width"); on: panel.has("stereo"); value: (panel.value("stereo", "width", 100) - 100) / 20
+                         onToggled: (on) => panel.toggle("stereo", on, { width: 160 }); onMoved: (v) => panel.set("stereo", { width: 100 + v * 20 }) }
+            }
+
+            Section {
+                visible: panel.type === "sfx"
+                title: qsTr("Pan")
+                RowLayout {
+                    x: 12
+                    width: parent.width - 24
+                    height: 26
+                    Text { Layout.preferredWidth: 90; text: qsTr("Position"); color: Style.text; font.pixelSize: Style.body }
+                    PSlider {
+                        Layout.fillWidth: true
+                        from: -100; to: 100
+                        value: panel.value("panner", "pan", 0)
+                        onMoved: panel.set("panner", { pan: Math.round(value) })
+                    }
+                    Text { text: Math.round(panel.value("panner", "pan", 0)); color: Style.accent; font.pixelSize: Style.small }
+                }
+            }
+
+            Section {
+                visible: panel.type !== ""
+                title: qsTr("Creative")
+                Amount { label: qsTr("Reverb"); on: panel.has("reverb"); value: panel.value("reverb", "mix", 25) / 5
+                         onToggled: (on) => panel.toggle("reverb", on, Object.assign({ mix: 20 }, panel.reverbPresets[0].v))
+                         onMoved: (v) => panel.set("reverb", { mix: v * 5 }) }
+                PComboBox {
+                    x: 12
+                    width: parent.width - 24
+                    enabled: panel.has("reverb")
+                    boxed: true
+                    model: panel.reverbPresets.map(p => p.name)
+                    onActivated: (index) => panel.set("reverb", panel.reverbPresets[index].v)
+                }
+            }
+
+            Section {
+                visible: panel.type !== ""
+                title: qsTr("Clip Volume")
+                RowLayout {
+                    x: 12
+                    width: parent.width - 24
+                    height: 26
+                    Text { Layout.preferredWidth: 90; text: qsTr("Level"); color: Style.text; font.pixelSize: Style.body }
+                    PSlider {
+                        Layout.fillWidth: true
+                        from: -30; to: 15
+                        value: panel.value("volume", "level", 0)
+                        onMoved: panel.set("volume", { level: Math.round(value * 10) / 10 })
+                    }
+                    Text { text: panel.value("volume", "level", 0).toFixed(1) + " dB"; color: Style.accent; font.pixelSize: Style.small }
+                }
+                PCheckBox {
+                    x: 12
+                    text: qsTr("Mute")
+                    checked: panel.first.enabled === false
+                    onToggled: timeline.setClipValue(panel.ids, "enabled", !checked)
+                }
+            }
+        }
+    }
+}
