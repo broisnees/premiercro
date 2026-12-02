@@ -1,0 +1,15 @@
+[
+ { "eval": "program.seek(30)" },
+ { "key": "Ctrl+Alt+C" },
+ { "wait": 400 },
+ { "check": "timeline.captions.length === 1 && timeline.captions[0].start === 30", "note": "Add Caption puts one at the playhead" },
+ { "check": "Ui.frameOf('text') !== '' && textPanel.visible", "note": "the Text panel opens to edit it" },
+ { "eval": "timeline.setCaption(timeline.captions[0].id, 30, 90, 'Welcome to the edit')" },
+ { "eval": "program.seek(60)" },
+ { "wait": 300 },
+ { "shot": "/tmp/claude-1000/-home-nees--t3-projects-premiercro/ca72ab31-7850-4bb7-8142-6400af9b29a8/scratchpad/captions.png" },
+ { "eval": "Ui.selectedCaption = timeline.captions[0].id" },
+ { "eval": "Ui.activePanel = 'timeline'; timeline.clearSelection()" },
+ { "key": "Delete" },
+ { "check": "timeline.captions.length === 0", "note": "Delete removes the picked caption" }
+]
