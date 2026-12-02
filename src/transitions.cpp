@@ -993,8 +993,8 @@ Edge edgeAt(const TimelineState &state, const Clip &clip, double frame, bool hea
     if (length <= 0 || !clip.video || !twoSided(type))
         return e;
     e.neighbor = head ? state.adjacentBefore(clip) != nullptr : state.adjacentAfter(clip) != nullptr;
-    const double from = head ? (e.neighbor ? double(clip.start - length / 2) : double(clip.start))
-                             : (e.neighbor ? double(clip.end() - length / 2) : double(clip.end() - length));
+    const double from = head ? (e.neighbor ? double(clip.start - transitionLead(clip, true)) : double(clip.start))
+                             : (e.neighbor ? double(clip.end() - transitionLead(clip, false)) : double(clip.end() - length));
     if (frame < from || frame >= from + length)
         return e;
     e.active = true;

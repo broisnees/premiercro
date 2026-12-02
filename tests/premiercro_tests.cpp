@@ -1791,13 +1791,30 @@ private slots:
         // Outside the transition each clip draws as itself.
         QCOMPARE(int(compositor.layers(state, 2, 1.0).layers[0].kind), int(Layer::Solid));
 
+        // Alignment: centered the push starts 3 frames before the cut; at
+        // Start at Cut it starts on the cut, at End at Cut it ends there.
+        QCOMPARE(clipSpan(state, *state.find(blue)).from, qint64(7));
+        QVERIFY(state.setTransitionSetting(blue, true, "alignment", 1));
+        QCOMPARE(clipSpan(state, *state.find(blue)).from, qint64(10));
+        QCOMPARE(clipSpan(state, *state.find(red)).to, qint64(16));
+        QCOMPARE(int(compositor.layers(state, 9, 1.0).layers[0].kind), int(Layer::Solid));
+        QCOMPARE(int(compositor.layers(state, 15, 1.0).layers[0].kind), int(Layer::Transition));
+        QVERIFY(state.setTransitionSetting(blue, true, "alignment", 2));
+        QCOMPARE(clipSpan(state, *state.find(blue)).from, qint64(4));
+        QCOMPARE(int(compositor.layers(state, 10, 1.0).layers[0].kind), int(Layer::Solid));
+        QVERIFY(state.setTransitionSetting(blue, true, "alignment", 3));
+        QVERIFY(state.setTransitionSetting(blue, true, "lead", 2));
+        QCOMPARE(transitionLead(*state.find(red), false), qint64(2));
+        QCOMPARE(clipSpan(state, *state.find(blue)).from, qint64(8));
+
         // Saved and opened again with its settings.
         const TimelineState reopened = TimelineState::fromJson(state.toJson());
         QCOMPARE(reopened.find(blue)->transInSettings.value("direction").toInt(), 1);
         QCOMPARE(reopened.find(blue)->transInSettings.value("reverse").toBool(), true);
-        // Another transition starts from its defaults.
+        // Another transition starts from its defaults, on the same alignment.
         QVERIFY(state.setTransition(blue, true, 6, "irisRound"));
-        QVERIFY(state.find(blue)->transInSettings.isEmpty() && state.find(red)->transOutSettings.isEmpty());
+        QCOMPARE(state.find(blue)->transInSettings.keys(), QStringList({"alignment", "lead"}));
+        QCOMPARE(state.find(red)->transOutSettings.keys(), QStringList({"alignment", "lead"}));
         QCOMPARE(QColor(Compositor::flatten(compositor.layers(state, 10, 1.0), QSize(64, 48)).pixel(32, 24)).blue(), 255);
 
         // A free end on V2 runs into V1 below: an iris closing on the

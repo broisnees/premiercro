@@ -43,9 +43,9 @@ ClipSpan clipSpan(const TimelineState &state, const Clip &clip)
     const qint64 in = qMin(clip.transIn, clip.duration);
     const qint64 out = qMin(clip.transOut, clip.duration);
     if (in > 0 && state.adjacentBefore(clip))
-        span.from = qMax<qint64>(0, clip.start - in / 2);
+        span.from = qMax<qint64>(0, clip.start - transitionLead(clip, true));
     if (out > 0 && state.adjacentAfter(clip))
-        span.to = clip.end() + (out - out / 2);
+        span.to = clip.end() + (out - transitionLead(clip, false));
     return span;
 }
 
@@ -59,7 +59,7 @@ EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, 
     // The incoming side: the clip appears.
     if (inLength > 0) {
         const bool neighbor = state.adjacentBefore(clip);
-        const double from = neighbor ? double(clip.start - inLength / 2) : double(clip.start);
+        const double from = neighbor ? double(clip.start - transitionLead(clip, true)) : double(clip.start);
         if (frame >= from && frame < from + inLength) {
             const double t = qBound(0.0, (frame - from + 0.5) / inLength, 1.0);
             const QString &type = clip.transInType;
@@ -98,7 +98,7 @@ EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, 
     // The outgoing side: the clip leaves.
     if (outLength > 0) {
         const bool neighbor = state.adjacentAfter(clip);
-        const double from = neighbor ? double(clip.end() - outLength / 2) : double(clip.end() - outLength);
+        const double from = neighbor ? double(clip.end() - transitionLead(clip, false)) : double(clip.end() - outLength);
         if (frame >= from && frame < from + outLength) {
             const double t = qBound(0.0, (frame - from + 0.5) / outLength, 1.0);
             const QString &type = clip.transOutType;

@@ -123,6 +123,11 @@ struct Clip {
     bool operator==(const Clip &) const = default;
 };
 
+// How much of a transition between two clips falls before the cut, in
+// frames, from its Alignment setting: Center at Cut (half), Start at Cut
+// (none), End at Cut (all) or Custom Start.
+qint64 transitionLead(const Clip &clip, bool head);
+
 struct TimelineState {
     int fpsNum = 30;
     int fpsDen = 1;

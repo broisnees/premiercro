@@ -1260,6 +1260,12 @@ QVariantList Timeline::transitionSettings(const QString &type) const
     return transitions::settingsFor(type);
 }
 
+qint64 Timeline::transitionLead(int id, bool head) const
+{
+    const Clip *clip = m_state.find(id);
+    return clip ? ::transitionLead(*clip, head) : 0;
+}
+
 bool Timeline::removeTransitions()
 {
     const QList<int> ids(m_selection.begin(), m_selection.end());
@@ -3036,6 +3042,7 @@ QVariantMap Timeline::clip(int id, qint64 frame) const
             {"transOut", clip->transOut},  {"transInType", clip->transInType},
             {"transOutType", clip->transOutType}, {"sourceUs", clip->sourceUs},
             {"transInSettings", clip->transInSettings}, {"transOutSettings", clip->transOutSettings},
+            {"hasPrev", m_state.adjacentBefore(*clip) != nullptr}, {"hasNext", m_state.adjacentAfter(*clip) != nullptr},
             {"startTimecode", m_state.timecode(clip->start)},
             {"endTimecode", m_state.timecode(clip->end())},
             {"durationTimecode", m_state.timecode(clip->duration)},

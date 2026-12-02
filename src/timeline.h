@@ -178,6 +178,8 @@ public:
     // value restores the default.
     Q_INVOKABLE bool setClipTransitionSetting(int id, bool head, const QString &key, const QVariant &value);
     Q_INVOKABLE QVariantList transitionSettings(const QString &type) const;
+    // Frames of a clip's transition before its cut (see transitionLead()).
+    Q_INVOKABLE qint64 transitionLead(int id, bool head) const;
     Q_INVOKABLE bool setSpeed(const QVariantList &ids, double speed, bool reverse, bool ripple);
     Q_INVOKABLE bool setClipValue(const QVariantList &ids, const QString &key, const QVariant &value);
     Q_INVOKABLE bool setLinked(bool linked);

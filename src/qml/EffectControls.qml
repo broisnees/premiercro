@@ -198,6 +198,34 @@ Item {
                         onActivated: (index) => timeline.setClipTransition(controls.transitionPick.clipId, transitionPanel.head, transitionPanel.frames, types[index])
                     }
                 }
+                // Alignment, for a transition between two clips.
+                Row {
+                    id: alignmentRow
+                    visible: controls.transitionClip.isVideo !== undefined && (transitionPanel.head ? controls.transitionClip.hasPrev : controls.transitionClip.hasNext) === true
+                    spacing: 10
+                    Text { width: 130; text: qsTr("Alignment"); color: Style.text; font.pixelSize: Style.body; anchors.verticalCenter: parent.verticalCenter }
+                    PComboBox {
+                        width: 180
+                        model: [qsTr("Center at Cut"), qsTr("Start at Cut"), qsTr("End at Cut"), qsTr("Custom Start")]
+                        currentIndex: Number(transitionPanel.values.alignment || 0)
+                        onActivated: (index) => {
+                            if (index === 3)
+                                transitionPanel.set("lead", timeline.transitionLead(controls.transitionPick.clipId, transitionPanel.head))
+                            transitionPanel.set("alignment", index)
+                        }
+                    }
+                }
+                Row {
+                    visible: alignmentRow.visible && Number(transitionPanel.values.alignment || 0) === 3
+                    spacing: 10
+                    Text { width: 130; text: qsTr("Start Before Cut"); color: Style.text; font.pixelSize: Style.body; anchors.verticalCenter: parent.verticalCenter }
+                    HotNumber {
+                        anchors.verticalCenter: parent.verticalCenter
+                        value: Number(transitionPanel.values.lead || 0)
+                        from: 0; to: transitionPanel.frames; step: 0.25; decimals: 0; suffix: qsTr(" frames")
+                        onEdited: (v) => transitionPanel.set("lead", Math.round(v))
+                    }
+                }
                 // The transition's own settings: direction, border, reverse,
                 // anti-aliasing, center and whatever else it has.
                 Repeater {
@@ -258,8 +286,9 @@ Item {
                     }
                 }
                 Text {
+                    visible: !alignmentRow.visible
                     width: parent.width
-                    text: qsTr("Alignment: centered on the cut when the clips touch; otherwise from or to whatever is below (or silence) inside the clip.")
+                    text: qsTr("At a free end the transition runs inside the clip, from or to whatever is below (or silence).")
                     color: Style.textFaint
                     font.pixelSize: Style.small
                     wrapMode: Text.Wrap
@@ -269,7 +298,7 @@ Item {
                     PButton {
                         visible: transitionPanel.settings.length > 0
                         text: qsTr("Reset Settings")
-                        onClicked: { for (const entry of transitionPanel.settings) transitionPanel.set(entry.key, undefined) }
+                        onClicked: { for (const entry of transitionPanel.settings) if (transitionPanel.values[entry.key] !== undefined) transitionPanel.set(entry.key, undefined) }
                     }
                     PButton { text: qsTr("Clear Transition"); onClicked: { timeline.setClipTransition(controls.transitionPick.clipId, transitionPanel.head, 0, ""); Ui.selectedTransition = null } }
                 }

@@ -525,11 +525,18 @@ Item {
         readonly property string type: head ? clipItem.transInType : clipItem.transOutType
         readonly property bool picked: Ui.selectedTransition !== null && Ui.selectedTransition.clipId === clipItem.clipId
                                        && Ui.selectedTransition.head === head
+        // Frames before the cut, from the transition's Alignment.
+        property real lead: Math.floor(frames / 2)
+        function updateLead() { lead = paired ? timeline.transitionLead(clipItem.clipId, head) : 0 }
+        onFramesChanged: updateLead()
+        onPairedChanged: updateLead()
+        Component.onCompleted: updateLead()
+        Connections { target: timeline; function onChanged() { box.updateLead() } }
         visible: frames > 0
         z: 30
         y: 1
         height: Math.min(18, clipItem.height - 2)
-        width: Math.max(4, Math.min(clipItem.width, (paired ? (head ? Math.floor(frames / 2) : frames - Math.floor(frames / 2)) : frames) * panel.ppf))
+        width: Math.max(4, Math.min(clipItem.width, (paired ? (head ? frames - lead : lead) : frames) * panel.ppf))
         x: head ? 0 : clipItem.width - width
         radius: 2
         color: Style.transition
@@ -574,7 +581,8 @@ Item {
             }
             onPositionChanged: (event) => {
                 const dx = mapToItem(clipItem, event.x, 0).x - pressX
-                const scale = box.paired ? 2 : 1
+                // Centered, the duration grows on both sides of the cut.
+                const scale = box.paired && Math.abs(box.lead * 2 - box.frames) <= 1 ? 2 : 1
                 const frames = Math.max(1, Math.round(startFrames + (box.head ? dx : -dx) * scale / panel.ppf))
                 timeline.setClipTransition(clipItem.clipId, box.head, frames, box.type)
                 panel.showHint(qsTr("Duration %1").arg(timeline.timecode(frames)), clipItem, mapToItem(clipItem, event.x, 0).x, 0)

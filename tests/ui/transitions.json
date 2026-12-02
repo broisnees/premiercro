@@ -21,6 +21,12 @@
  { "check": "timeline.clip(timeline.clipAt(0, 200)).transInSettings.border === undefined", "note": "an undefined value restores the default" },
  { "eval": "timeline.undo()" },
  { "check": "timeline.clip(timeline.clipAt(0, 200)).transInSettings.border === 12", "note": "and undo brings it back" },
+ { "eval": "timeline.setClipTransitionSetting(timeline.clipAt(0, 200), true, 'alignment', 1)" },
+ { "wait": 200 },
+ { "check": "timeline.transitionLead(timeline.clipAt(0, 200), true) === 0 && timeline.clipAt(0, 175) === timeline.clipAt(0, 100)", "note": "Start at Cut puts the whole transition after the cut" },
+ { "check": "timeline.setClipTransitionSetting(timeline.clipAt(0, 200), true, 'alignment', 2) && timeline.transitionLead(timeline.clipAt(0, 100), false) === 30", "note": "End at Cut puts it all before" },
+ { "eval": "timeline.setClipTransitionSetting(timeline.clipAt(0, 200), true, 'alignment', 0)" },
+ { "check": "timeline.transitionLead(timeline.clipAt(0, 200), true) === 15", "note": "Center at Cut splits it" },
  { "eval": "program.seek(185)" },
  { "wait": 500 }
 ]

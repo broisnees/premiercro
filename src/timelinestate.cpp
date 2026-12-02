@@ -1004,8 +1004,14 @@ bool TimelineState::setTransition(int id, bool head, qint64 frames, const QStrin
         kind = clip->video ? "dissolve" : "crossfade";
     // A different transition starts from its own defaults.
     QVariantMap &settings = head ? clip->transInSettings : clip->transOutSettings;
-    if (kind != (head ? clip->transInType : clip->transOutType))
+    if (kind != (head ? clip->transInType : clip->transOutType)) {
+        // Alignment belongs to the cut, not the transition.
+        const QVariantMap kept{{"alignment", settings.value("alignment")}, {"lead", settings.value("lead")}};
         settings.clear();
+        for (auto it = kept.begin(); it != kept.end(); ++it)
+            if (it.value().isValid())
+                settings.insert(it.key(), it.value());
+    }
     (head ? clip->transIn : clip->transOut) = frames;
     (head ? clip->transInType : clip->transOutType) = kind;
     if (Clip *other = neighborId ? find(neighborId) : nullptr) {
@@ -1014,6 +1020,18 @@ bool TimelineState::setTransition(int id, bool head, qint64 frames, const QStrin
         (head ? other->transOutSettings : other->transInSettings) = head ? find(id)->transInSettings : find(id)->transOutSettings;
     }
     return true;
+}
+
+qint64 transitionLead(const Clip &clip, bool head)
+{
+    const qint64 length = qMin(head ? clip.transIn : clip.transOut, clip.duration);
+    const QVariantMap &settings = head ? clip.transInSettings : clip.transOutSettings;
+    switch (settings.value("alignment").toInt()) {
+    case 1: return 0;
+    case 2: return length;
+    case 3: return qBound<qint64>(0, settings.value("lead").toLongLong(), length);
+    default: return length / 2;
+    }
 }
 
 bool TimelineState::setTransitionSetting(int id, bool head, const QString &key, const QVariant &value)
