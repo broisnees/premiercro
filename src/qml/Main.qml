@@ -169,6 +169,12 @@ ApplicationWindow {
                     timeline.setParam(Number(id), Number(index), "impulse", 6, program.position)
             }
         }
+        else if (purpose === "importGuides")
+            programPanel.guides.importGuides(paths[0]) ? toast.show(qsTr("Imported guides from %1").arg(paths[0].split("/").pop()))
+                                                       : toast.show(qsTr("There are no guides in %1.").arg(paths[0].split("/").pop()))
+        else if (purpose === "exportGuides")
+            programPanel.guides.exportGuides(paths[0].endsWith(".guides") ? paths[0] : paths[0] + ".guides")
+                ? toast.show(qsTr("Exported the guides.")) : toast.show(qsTr("Couldn't write %1.").arg(paths[0]))
         else if (purpose === "frame")
             program.saveFrame(paths[0]) ? toast.show(qsTr("Saved %1").arg(paths[0].split("/").pop())) : toast.show(qsTr("Couldn't save the frame."))
     }
@@ -1193,6 +1199,12 @@ ApplicationWindow {
             { id: "view.addGuide", label: qsTr("Add Guide…"), category: qsTr("View"), keys: [], run: () => Ui.addGuideRequested() },
             { id: "view.lockGuides", label: qsTr("Lock Guides"), category: qsTr("View"), keys: ["Ctrl+Alt+Shift+R"], run: () => prefs.set("programGuidesLocked", !prefs.programGuidesLocked) },
             { id: "view.clearGuides", label: qsTr("Clear Guides"), category: qsTr("View"), keys: [], run: () => programPanel.guides.clearGuides() },
+            { id: "view.editGuides", label: qsTr("Edit Guides…"), category: qsTr("View"), keys: [], run: () => { Ui.showPanel("program"); editGuidesDialog.openFor(programPanel.guides) } },
+            { id: "view.saveGuideTemplate", label: qsTr("Save Guides as Template…"), category: qsTr("View"), keys: [], enabled: () => programPanel.guides.guides.length > 0,
+              run: () => prompt.ask(qsTr("Save Guides as Template"), qsTr("Guides %1").arg(programPanel.guides.userTemplates.length + 1), (name) => programPanel.guides.saveTemplate(name)) },
+            { id: "view.importGuides", label: qsTr("Import Guides…"), category: qsTr("View"), keys: [], run: () => win.openFiles("importGuides", qsTr("Import Guides"), false, qsTr("Guides"), ["*.guides", "*.json"]) },
+            { id: "view.exportGuides", label: qsTr("Export Guides…"), category: qsTr("View"), keys: [], enabled: () => programPanel.guides.guides.length > 0,
+              run: () => win.saveFile("exportGuides", qsTr("Export Guides"), timeline.activeName + ".guides", qsTr("Guides"), ["*.guides"]) },
             { id: "view.snapGuides", label: qsTr("Snap in Program Monitor"), category: qsTr("View"), keys: [], run: () => prefs.set("programSnapGuides", !prefs.programSnapGuides) }
         ]
         readonly property var byId: {
@@ -1899,6 +1911,23 @@ ApplicationWindow {
             Cmd { command: "view.addGuide" }
             Cmd { command: "view.lockGuides"; checkable: true; checked: prefs.programGuidesLocked === true }
             Cmd { command: "view.clearGuides" }
+            AppMenu {
+                title: qsTr("Guide Templates")
+                Cmd { command: "view.editGuides" }
+                PMenuSeparator {}
+                Repeater {
+                    model: programPanel.guides.templates
+                    PMenuItem {
+                        required property var modelData
+                        text: modelData.name
+                        onTriggered: programPanel.guides.applyTemplate(modelData.name, false)
+                    }
+                }
+                PMenuSeparator {}
+                Cmd { command: "view.saveGuideTemplate" }
+                Cmd { command: "view.importGuides" }
+                Cmd { command: "view.exportGuides" }
+            }
             Cmd { command: "view.snapGuides"; checkable: true; checked: prefs.programSnapGuides === true }
             PMenuSeparator {}
             Cmd { command: "monitor.buttonEditor" }
@@ -2326,6 +2355,7 @@ ApplicationWindow {
     InterpretDialog { id: interpretDialog }
     ButtonEditor { id: buttonEditor }
     AddGuideDialog { id: addGuideDialog }
+    EditGuidesDialog { id: editGuidesDialog }
     Connections {
         target: Ui
         function onButtonEditorRequested(monitor) { buttonEditor.openFor(monitor === "source" ? "source" : "program") }

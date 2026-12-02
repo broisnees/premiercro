@@ -1,0 +1,22 @@
+[
+ { "eval": "Ui.showPanel('program'); programPanel.guides.clearGuides()" },
+ { "check": "programPanel.guides.templates.some(t => t.name === 'Rule of Thirds') && programPanel.guides.templates.some(t => t.name === 'Vertical 9:16 Crop')", "note": "Guide Templates has Premiere-style presets" },
+ { "eval": "programPanel.guides.applyTemplate('Rule of Thirds', false)" },
+ { "check": "programPanel.guides.guides.length === 4 && programPanel.guides.guides.some(g => g.o === 'v' && Math.abs(g.pos - timeline.frameWidth / 3) < 0.02)", "note": "a template lays its guides out on this frame" },
+ { "eval": "programPanel.guides.applyTemplate('Vertical 9:16 Crop', false)" },
+ { "check": "programPanel.guides.guides.length === 2 && Math.abs(programPanel.guides.guides[1].pos - programPanel.guides.guides[0].pos - timeline.frameHeight * 9 / 16) < 0.05", "note": "the 9:16 crop marks a vertical frame's width" },
+ { "run": "view.editGuides" },
+ { "wait": 300 },
+ { "check": "editGuidesDialog.visible && editGuidesDialog.guides === programPanel.guides", "note": "Edit Guides lists the guides" },
+ { "eval": "programPanel.guides.updateGuide(0, { pos: 100, color: '#ef5a52' })" },
+ { "check": "programPanel.guides.guides[0].pos === 100 && programPanel.guides.guides[0].color === '#ef5a52'", "note": "a guide's position and color change in place" },
+ { "eval": "programPanel.guides.saveTemplate('My Crop')" },
+ { "check": "programPanel.guides.userTemplates.length === 1 && programPanel.guides.templates.some(t => t.name === 'My Crop')", "note": "Save as Template keeps the set" },
+ { "eval": "programPanel.guides.exportGuides('$SCRIPT_DIR/../../build/test-guides.guides')" },
+ { "eval": "programPanel.guides.clearGuides(); programPanel.guides.importGuides('$SCRIPT_DIR/../../build/test-guides.guides')" },
+ { "check": "programPanel.guides.guides.length === 2 && Math.abs(programPanel.guides.guides[0].pos - 100) < 0.05 && programPanel.guides.guides[0].color === '#ef5a52'", "note": "Export and Import round-trip a .guides file" },
+ { "eval": "programPanel.guides.clearGuides(); programPanel.guides.applyTemplate('My Crop', false)" },
+ { "check": "programPanel.guides.guides.length === 2", "note": "a saved template applies" },
+ { "eval": "programPanel.guides.deleteTemplate('My Crop'); editGuidesDialog.close()" },
+ { "check": "programPanel.guides.userTemplates.length === 0", "note": "and can be deleted" }
+]

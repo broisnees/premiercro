@@ -234,6 +234,7 @@ QVariantMap Settings::defaults()
         {"programRulers", false},
         {"monitorDroppedFrames", false},
         {"programGuides", true},
+        {"guideTemplates", QVariantList()},
         {"programGuidesLocked", false},
         {"programSnapGuides", true},
         // ---- Premiere 25 pages, beyond the keys above ----
@@ -713,4 +714,26 @@ int Settings::deleteCacheFiles(bool unusedOnly, const QStringList &keep)
 bool Settings::openInNewWindow(const QString &path)
 {
     return QProcess::startDetached(QCoreApplication::applicationFilePath(), {path});
+}
+
+QVariant Settings::readJsonFile(const QString &path) const
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > 16 * 1024 * 1024)
+        return {};
+    QJsonParseError error;
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &error);
+    if (error.error != QJsonParseError::NoError)
+        return {};
+    return document.toVariant();
+}
+
+bool Settings::writeJsonFile(const QString &path, const QVariant &value) const
+{
+    QVariant plain = value;
+    if (plain.canConvert<QJSValue>())
+        plain = plain.value<QJSValue>().toVariant();
+    const QJsonDocument document = QJsonDocument::fromVariant(plain);
+    QSaveFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(document.toJson()) >= 0 && file.commit();
 }

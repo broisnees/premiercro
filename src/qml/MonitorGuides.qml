@@ -47,6 +47,84 @@ Item {
     }
     function removeGuide(index) { save(guides.filter((g, i) => i !== index)) }
     function clearGuides() { save([]) }
+    function updateGuide(index, changes) {
+        const next = guides.slice()
+        next[index] = Object.assign({}, next[index], changes)
+        save(next)
+    }
+
+    // View > Guide Templates: sets of guides kept as fractions of the
+    // frame, so a template fits any frame size. Premiere's own few, then
+    // the user's (Save Guides as Template), then .guides files to share.
+    readonly property var builtInTemplates: {
+        const w = frameW, h = frameH
+        const third = (o, size) => [{ o: o, f: 1 / 3 }, { o: o, f: 2 / 3 }]
+        const vertical916 = Math.min(1, h * 9 / 16 / w), square = Math.min(1, h / w), fourFive = Math.min(1, h * 4 / 5 / w)
+        const crop = (fraction) => [{ o: "v", f: 0.5 - fraction / 2 }, { o: "v", f: 0.5 + fraction / 2 }]
+        return [
+            { name: qsTr("Rule of Thirds"), builtIn: true, guides: third("h").concat(third("v")) },
+            { name: qsTr("Center Cross"), builtIn: true, guides: [{ o: "h", f: 0.5 }, { o: "v", f: 0.5 }] },
+            { name: qsTr("Title Safe (90%)"), builtIn: true, guides: [{ o: "h", f: 0.05 }, { o: "h", f: 0.95 }, { o: "v", f: 0.05 }, { o: "v", f: 0.95 }] },
+            { name: qsTr("Action Safe (93%)"), builtIn: true, guides: [{ o: "h", f: 0.035 }, { o: "h", f: 0.965 }, { o: "v", f: 0.035 }, { o: "v", f: 0.965 }] },
+            { name: qsTr("Vertical 9:16 Crop"), builtIn: true, guides: crop(vertical916) },
+            { name: qsTr("Square 1:1 Crop"), builtIn: true, guides: crop(square) },
+            { name: qsTr("Portrait 4:5 Crop"), builtIn: true, guides: crop(fourFive) }
+        ]
+    }
+    readonly property var userTemplates: {
+        const saved = prefs.guideTemplates
+        const list = []
+        for (let i = 0; saved && i < (saved.length || 0); ++i)
+            if (saved[i] && saved[i].name)
+                list.push({ name: String(saved[i].name), guides: Array.from(saved[i].guides || []) })
+        return list
+    }
+    readonly property var templates: builtInTemplates.concat(userTemplates)
+    function asFractions() {
+        return guides.map(g => ({ o: g.o, f: g.pos / (g.o === "v" ? frameW : frameH), color: g.color }))
+    }
+    function fromFractions(list, color) {
+        return Array.from(list || []).filter(g => g && (g.o === "h" || g.o === "v") && isFinite(g.f)).map(g => ({
+            o: g.o, pos: Math.round(Math.max(0, Math.min(1, g.f)) * (g.o === "v" ? frameW : frameH) * 100) / 100,
+            color: g.color || color || "#36c5f0" }))
+    }
+    // Replaces the guides, or adds to them.
+    function applyTemplate(name, add) {
+        const t = templates.find(t => t.name === name)
+        if (!t)
+            return false
+        save((add ? guides : []).concat(fromFractions(t.guides)))
+        if (!prefs.programGuides)
+            prefs.set("programGuides", true)
+        return true
+    }
+    function saveTemplate(name) {
+        name = String(name || "").trim()
+        if (!name || guides.length === 0)
+            return false
+        const list = userTemplates.filter(t => t.name !== name)
+        list.push({ name: name, guides: asFractions() })
+        prefs.set("guideTemplates", list)
+        return true
+    }
+    function deleteTemplate(name) { prefs.set("guideTemplates", userTemplates.filter(t => t.name !== name)) }
+    function exportGuides(path) {
+        return prefs.writeJsonFile(path, { format: "premiercro-guides", version: 1, frameWidth: frameW, frameHeight: frameH,
+                                           guides: asFractions() })
+    }
+    // A .guides file: its guides replace these; true when it had some.
+    function importGuides(path) {
+        const data = prefs.readJsonFile(path)
+        if (!data || !data.guides)
+            return false
+        const list = fromFractions(data.guides)
+        if (list.length === 0)
+            return false
+        save(list)
+        if (!prefs.programGuides)
+            prefs.set("programGuides", true)
+        return true
+    }
 
     // Screen and sequence coordinates.
     function toFrameX(x) { return (x - frame.x) / s }

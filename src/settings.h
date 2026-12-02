@@ -24,6 +24,10 @@ public:
     Q_INVOKABLE void resetKeys(const QStringList &keys);
     // A key's built-in value, for "Reset" buttons that work on a draft.
     Q_INVOKABLE static QVariant defaultValue(const QString &key) { return defaults().value(key); }
+    // A small JSON file for QML (guide templates, say): its value, or
+    // undefined when it can't be read; writing replaces it atomically.
+    Q_INVOKABLE QVariant readJsonFile(const QString &path) const;
+    Q_INVOKABLE bool writeJsonFile(const QString &path, const QVariant &value) const;
     Q_INVOKABLE void addRecent(const QString &path);
     Q_INVOKABLE void removeRecent(const QString &path);
     Q_INVOKABLE qint64 cacheSize() const;
