@@ -1,0 +1,125 @@
+#include "scriptdriver.h"
+
+#include <QCoreApplication>
+#include <QJsonObject>
+#include <QGuiApplication>
+#include <QJsonValue>
+#include <QKeyEvent>
+#include <QKeySequence>
+#include <QMouseEvent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQmlExpression>
+#include <QQuickItem>
+#include <QTextStream>
+#include <QTimer>
+#include <qpa/qwindowsysteminterface.h>
+
+ScriptDriver::ScriptDriver(QQuickWindow *window, QQmlEngine *engine, const QJsonArray &steps, QObject *parent)
+    : QObject(parent), m_window(window), m_engine(engine), m_steps(steps)
+{
+}
+
+void ScriptDriver::start()
+{
+    m_window->requestActivate();
+    QTimer::singleShot(1200, this, &ScriptDriver::next);
+}
+
+void ScriptDriver::mouse(QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons,
+                         Qt::KeyboardModifiers modifiers)
+{
+    QMouseEvent event(type, at, at, m_window->mapToGlobal(at), button, buttons, modifiers);
+    QCoreApplication::sendEvent(m_window, &event);
+}
+
+void ScriptDriver::next()
+{
+    if (!m_window)
+        return;
+    if (m_index >= m_steps.size()) {
+        QTextStream(stdout) << (m_failures ? "script: FAILED\n" : "script: ok\n");
+        QCoreApplication::exit(m_failures ? 1 : 0);
+        return;
+    }
+    const QJsonObject step = m_steps[m_index++].toObject();
+    int delay = 60;
+    QTextStream out(stdout);
+
+    if (step.contains("click")) {
+        const QJsonArray a = step.value("click").toArray();
+        const QPointF at(a.at(0).toDouble(), a.at(1).toDouble());
+        const Qt::MouseButton button = a.at(2).toString() == "right" ? Qt::RightButton : Qt::LeftButton;
+        const Qt::KeyboardModifiers mods = a.at(3).toString() == "ctrl" ? Qt::ControlModifier
+                                         : a.at(3).toString() == "shift" ? Qt::ShiftModifier : Qt::NoModifier;
+        mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton, mods);
+        mouse(QEvent::MouseButtonPress, at, button, button, mods);
+        mouse(QEvent::MouseButtonRelease, at, button, Qt::NoButton, mods);
+    } else if (step.contains("doubleClick")) {
+        const QJsonArray a = step.value("doubleClick").toArray();
+        const QPointF at(a.at(0).toDouble(), a.at(1).toDouble());
+        mouse(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+        mouse(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+        mouse(QEvent::MouseButtonDblClick, at, Qt::LeftButton, Qt::LeftButton);
+        mouse(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+    } else if (step.contains("drag")) {
+        // A drag in small steps, as a hand would move, so thresholds and
+        // snapping behave as they do for people.
+        const QJsonArray a = step.value("drag").toArray();
+        const QPointF from(a.at(0).toDouble(), a.at(1).toDouble()), to(a.at(2).toDouble(), a.at(3).toDouble());
+        const Qt::KeyboardModifiers mods = a.at(4).toString() == "ctrl" ? Qt::ControlModifier
+                                         : a.at(4).toString() == "shift" ? Qt::ShiftModifier : Qt::NoModifier;
+        mouse(QEvent::MouseMove, from, Qt::NoButton, Qt::NoButton, mods);
+        mouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton, mods);
+        for (int i = 1; i <= 12; ++i)
+            mouse(QEvent::MouseMove, from + (to - from) * (i / 12.0), Qt::NoButton, Qt::LeftButton, mods);
+        mouse(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton, mods);
+    } else if (step.contains("key")) {
+        const QKeySequence sequence(step.value("key").toString());
+        if (!sequence.isEmpty()) {
+            // Through the window system interface, as a keyboard would, so
+            // shortcuts are matched exactly as for real key presses.
+            const QKeyCombination combo = sequence[0];
+            // Only printable keys carry text; "Esc" or "Del" would otherwise
+            // be typed into a focused field.
+            const QString name = QKeySequence(combo.key()).toString();
+            QString text = (combo.keyboardModifiers() & ~Qt::ShiftModifier) || name.size() != 1 ? QString()
+                         : (combo.keyboardModifiers() & Qt::ShiftModifier ? name : name.toLower());
+            if (combo.key() == Qt::Key_Space && !(combo.keyboardModifiers() & ~Qt::ShiftModifier))
+                text = QStringLiteral(" ");
+            QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
+                m_window, QEvent::KeyPress, combo.key(), combo.keyboardModifiers(), text);
+            QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
+                m_window, QEvent::KeyRelease, combo.key(), combo.keyboardModifiers(), text);
+        }
+    } else if (step.contains("wait")) {
+        delay = step.value("wait").toInt();
+    } else if (step.contains("shot")) {
+        m_window->grabWindow().save(step.value("shot").toString());
+    } else if (step.contains("run") || step.contains("check") || step.contains("eval")) {
+        // Expressions run in the window's QML context, so they see the same
+        // objects the interface does (timeline, program, commands...).
+        const bool check = step.contains("check");
+        const QString code = step.contains("run") ? QString("commands.run(\"%1\")").arg(step.value("run").toString())
+                           : step.value(check ? "check" : "eval").toString();
+        QQmlContext *context = m_engine->contextForObject(m_window) ? m_engine->contextForObject(m_window) : m_engine->rootContext();
+        QQmlExpression expression(context, m_window, code);
+        const QVariant result = expression.evaluate();
+        if (expression.hasError()) {
+            out << "script: error in " << code << ": " << expression.error().toString() << "\n";
+            ++m_failures;
+        } else if (check) {
+            const bool ok = result.toBool();
+            out << (ok ? "  pass  " : "  FAIL  ") << code << (step.contains("note") ? "  (" + step.value("note").toString() + ")" : QString()) << "\n";
+            if (!ok)
+                ++m_failures;
+        } else if (step.contains("eval")) {
+            out << "  " << code << " = " << result.toString() << "\n";
+        }
+    } else if (step.contains("quit")) {
+        QCoreApplication::exit(m_failures ? 1 : step.value("quit").toInt());
+        return;
+    }
+    out.flush();
+    QTimer::singleShot(delay, this, &ScriptDriver::next);
+}
