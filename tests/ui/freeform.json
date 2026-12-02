@@ -1,0 +1,19 @@
+[
+ { "run": "window.project" },
+ { "run": "project.freeformView" },
+ { "wait": 400 },
+ { "check": "projectPanel.viewMode === 'freeform'", "note": "Freeform View is the Project panel's third view" },
+ { "run": "project.resetToGrid" },
+ { "check": "Object.keys(mediaPool.freeformPositions()).length === 3", "note": "Reset to Grid places every item in the bin" },
+ { "check": "mediaPool.freeformPositions()[mediaPool.paths()[0]].y === 0", "note": "the first row starts at the top" },
+ { "drag": [85, 690, 260, 880] },
+ { "wait": 200 },
+ { "check": "mediaPool.freeformPositions()[mediaPool.paths()[0]].y > 0.8", "note": "dragging a tile leaves it where I dropped it" },
+ { "run": "project.alignToGrid" },
+ { "check": "(() => { const p = mediaPool.freeformPositions()[mediaPool.paths()[0]]; const w = 1 + 12 / mediaPool.freeformTileSize; return Math.abs(p.x / w - Math.round(p.x / w)) < 1e-6 })()", "note": "Align to Grid snaps it to a cell" },
+ { "eval": "mediaPool.freeformTileSize = 220" },
+ { "check": "mediaPool.freeformTileSize === 220 && project.dirty", "note": "the clip size is kept with the project" },
+ { "eval": "projectPanel.viewMode = 'list'" },
+ { "check": "projectPanel.listMode", "note": "List View still works" },
+ { "eval": "projectPanel.viewMode = 'icon'" }
+]
