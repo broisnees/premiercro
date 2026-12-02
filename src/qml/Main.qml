@@ -577,6 +577,8 @@ ApplicationWindow {
             { id: "workspace.edit", label: qsTr("Edit Workspaces…"), category: qsTr("Workspaces"), keys: [], run: () => editWorkspacesDialog.openNow() },
             { id: "workspace.fromProjects", label: qsTr("Import Workspace from Projects"), category: qsTr("Workspaces"), keys: [],
               checked: () => prefs.workspaceFromProjects === true, run: () => prefs.set("workspaceFromProjects", prefs.workspaceFromProjects !== true) },
+            { id: "window.videoOutput", label: qsTr("Maximize Video Output"), category: qsTr("Window"), keys: [], checked: () => videoOutput.shown,
+              run: () => videoOutput.shown = !videoOutput.shown },
             // ---- end of menus, project panel and workspaces ----
             { id: "edit.removeAttributes", label: qsTr("Remove Attributes…"), category: qsTr("Edit"), keys: [], enabled: () => timeline.selection.length > 0,
               run: () => removeAttributesDialog.openFor(timeline.selection) },
@@ -1586,6 +1588,7 @@ ApplicationWindow {
             Cmd { command: "window.maximize" }
             Cmd { command: "window.maximizeActive" }
             Cmd { command: "window.fullScreen"; checkable: true; checked: win.visibility === Window.FullScreen }
+            Cmd { command: "window.videoOutput"; checkable: true; checked: videoOutput.shown }
             PMenuSeparator {}
             Cmd { command: "window.project" }
             Cmd { command: "window.effects" }
@@ -1634,6 +1637,7 @@ ApplicationWindow {
             spacing: 2
             IconButton { icon: "undo"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Undo"); enabled: timeline.canUndo; onClicked: timeline.undo() }
             IconButton { icon: "redo"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Redo"); enabled: timeline.canRedo; onClicked: timeline.redo() }
+            IconButton { icon: "maximize"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Maximize Video Output"); checked: videoOutput.shown; onClicked: commands.run("window.videoOutput") }
             IconButton { icon: "settings"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Preferences"); onClicked: preferencesDialog.open(0) }
             IconButton { icon: "help"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Keyboard Shortcuts"); onClicked: keyboardDialog.open() }
             IconButton { icon: "exportArrow"; implicitHeight: 20; iconSize: 11; text: qsTr("Export"); flat: false; tip: qsTr("Export Media (Ctrl+M)"); onClicked: exportDialog.open() }
@@ -1962,6 +1966,7 @@ ApplicationWindow {
     DeleteOptionsDialog { id: deleteOptionsDialog }
     MetadataDisplayDialog { id: metadataDisplayDialog }
     EditWorkspacesDialog { id: editWorkspacesDialog }
+    VideoOutputWindow { id: videoOutput; monitor: programPanel }
     TrackFxEditor { id: trackFxEditor; transientParent: win }
     Connections { target: Ui; function onTrackFxRequested(track, slot) { trackFxEditor.show(track, slot) } }
     Connections { target: Ui; function onMarkerEditRequested(frame) { markerDialog.openFor(frame) } }

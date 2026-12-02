@@ -706,7 +706,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] project name
 - [x] Workspaces menu
 - [x] Quick Export button
-- [ ] Maximize video output button
+- [x] Maximize video output button
 - [~] Built-in workspaces in 24.x/25.x (15 per the Oct 2024 doc; 16 in the 2026 doc): Essentials, Starter (24.x only), Vertical, Learning, Assembly, Editing, Color, Effects, Audio, Captions and Graphics, Text-Based Editing, Review, Production, Libraries, Metalogging, All Panels
 
 **Workspace features**
