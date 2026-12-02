@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 551 working, 125 partial, 684 not built, 63 not planned, out of 1423.
+**Count.** 1124 working, 109 partial, 94 not built, 96 not planned, out of 1423.
 
 ### 1. Menus
 
