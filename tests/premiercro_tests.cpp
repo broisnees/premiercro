@@ -14,6 +14,7 @@
 #include "scopes.h"
 #include "compositor.h"
 #include "exporter.h"
+#include "fx_reframe.h"
 #include "mediainfo.h"
 #include "mediajobs.h"
 #include "gpurenderer.h"
@@ -1684,6 +1685,32 @@ private slots:
         QVERIFY(QColor(frame.pixel(80, 77)).red() < 150);
         QVERIFY(QColor(frame.pixel(80, 20)).red() > 150);
         QVERIFY(effects::find("metadataBurnIn") && effects::find("clipName"));
+    }
+
+    void autoReframeFollowsTheSubject()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // A wide shot with its subject, a white square, near the right edge.
+        const QString wide = m_media.filePath("wide.mp4");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "color=0x202020:s=128x72:r=10:d=2,drawbox=x=100:y=26:w=18:h=18:color=white:t=fill",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", wide}));
+        // Into a vertical 9:16 sequence.
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(MediaInfo::probe(wide), -1, -1, 0, 0, 3, false, true, false).first();
+        state.width = 54;
+        state.height = 96;
+        QVERIFY(state.addEffect(id, "autoReframe"));
+        Compositor compositor(RenderOptions{false});
+        const QImage frame = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(54, 96));
+        // Filled top to bottom, and the square in view.
+        QVERIFY2(QColor(frame.pixel(27, 2)).value() > 20, qPrintable(QColor(frame.pixel(27, 2)).name()));
+        int white = 0;
+        for (int x = 0; x < 54; ++x)
+            white += QColor(frame.pixel(x, 48)).value() > 200;
+        QVERIFY2(white > 12, qPrintable(QString::number(white)));
+        const QPointF point = reframe::interest(wide, 0.5, 1);
+        QVERIFY2(point.x() > 0.7, qPrintable(QString::number(point.x())));
     }
 
     void autoCorrections()

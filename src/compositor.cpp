@@ -1,6 +1,7 @@
 #include "compositor.h"
 
 #include "fx_auto.h"
+#include "fx_reframe.h"
 
 #include "audiotap.h"
 #include "previewcache.h"
@@ -1122,6 +1123,10 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                         colorStack.append(&measured.back());
                         c.active = true;
                     }
+                } else if (effect.type == "autoReframe") {
+                    // Fill the frame and follow the action (fx_reframe.cpp).
+                    reframe::apply(effect, time, state->fps(), clip.kind == "media" ? mediaPath : QString(), QSizeF(W, H),
+                                   m_options.backgroundJobs, &layer);
                 } else if (effect.type == "fastBlur") {
                     // Fast Blur is Gaussian Blur with a choice of direction.
                     layer.blur += effect.param("blurriness", time);
