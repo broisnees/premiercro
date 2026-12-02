@@ -1324,8 +1324,12 @@ QVariantList Timeline::trackEffects(int track) const
                                       {"defaultValue", p.defaultValue}, {"min", p.min}, {"max", p.max}, {"step", p.step},
                                       {"decimals", p.decimals}, {"suffix", p.suffix}, {"choices", p.choices},
                                       {"animatable", p.animatable}});
+        QVariantList strings;
+        for (const StringDef &s : def->strings)
+            strings.append(QVariantMap{{"key", s.key}, {"label", s.label}, {"kind", s.kind},
+                                       {"value", fx[i].strings.value(s.key, s.defaultValue)}});
         list.append(QVariantMap{{"slot", i}, {"type", fx[i].type}, {"name", def->name}, {"enabled", fx[i].enabled},
-                                {"params", params}});
+                                {"params", params}, {"strings", strings}});
     }
     return list;
 }
@@ -1370,6 +1374,13 @@ bool Timeline::setTrackEffectParam(int track, int slot, const QString &key, doub
                 if (p.key == key)
                     e.params[key].value = qBound(p.min, value, p.max);
     }, QString("trackfx:%1:%2:%3").arg(track).arg(slot).arg(key));
+}
+
+bool Timeline::setTrackEffectString(int track, int slot, const QString &key, const QString &value)
+{
+    if (!m_state.bus(track) || slot < 0 || slot >= m_state.bus(track)->effects.size())
+        return false;
+    return edit(tr("Track Effect"), [&](TimelineState &state) { (*state.bus(track)).effects[slot].strings[key] = value; });
 }
 
 bool Timeline::setTrackAutomation(int track, const QString &mode)

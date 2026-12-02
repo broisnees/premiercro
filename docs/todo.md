@@ -1621,7 +1621,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Reverb**
 
-- [~] Convolution Reverb (built-in impulses only; loading an impulse file isn't there yet)
+- [x] Convolution Reverb
 - [x] Studio Reverb
 - [~] Surround Reverb (stereo in and out: sequences mix to stereo, so there are no 5.1 inputs)
 

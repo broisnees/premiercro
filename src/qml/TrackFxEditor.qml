@@ -794,6 +794,31 @@ Window {
                         }
                     }
                 }
+                // Files the effect reads (Convolution Reverb's impulse).
+                Repeater {
+                    model: editor.fx && editor.fx.strings ? editor.fx.strings.filter(s => s.kind === "file") : []
+                    RowLayout {
+                        required property var modelData
+                        width: rows.width
+                        height: 26
+                        spacing: 8
+                        Text { Layout.preferredWidth: 140; text: modelData.label; color: Style.text; font.pixelSize: Style.body }
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData.value ? String(modelData.value).split("/").pop() : qsTr("None")
+                            color: modelData.value ? Style.text : Style.textFaint
+                            font.pixelSize: Style.body
+                            elide: Text.ElideMiddle
+                        }
+                        PButton {
+                            implicitHeight: 22
+                            text: qsTr("Load…")
+                            onClicked: win.openFiles("effectFile:" + (editor.clipId ? editor.clipId + ":" + editor.effectIndex : "t" + editor.track + ":" + editor.slot)
+                                                     + ":" + modelData.key, qsTr("Load Impulse"), false, qsTr("Audio files"),
+                                                     ["*.wav", "*.aif", "*.aiff", "*.flac", "*.mp3", "*.ogg"])
+                        }
+                    }
+                }
             }
         }
     }

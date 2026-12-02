@@ -764,14 +764,15 @@ const QVector<EffectDef> &catalog()
                    {"fftSize", tr("FFT Size"), 1, 0, 3, 1, 0, "", {tr("512"), tr("1024"), tr("2048"), tr("4096")}, false},
                    {"highQuality", tr("High Quality Mode"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
         d.append({"convolutionReverb", tr("Convolution Reverb"), "Audio Effects/Reverb", false, false,
-                  {{"impulse", tr("Impulse"), 1, 0, 5, 1, 0, "", {tr("Small Room"), tr("Medium Room"), tr("Large Room"), tr("Concert Hall"), tr("Cathedral"), tr("Plate")}, false},
+                  {{"impulse", tr("Impulse"), 1, 0, 6, 1, 0, "", {tr("Small Room"), tr("Medium Room"), tr("Large Room"), tr("Concert Hall"), tr("Cathedral"), tr("Plate"), tr("Custom (Impulse File)")}, false},
                    {"mix", tr("Mix"), 40, 0, 100, 0.5, 1, " %"},
                    {"roomSize", tr("Room Size"), 100, 25, 200, 1, 0, " %", {}, false},
                    {"dampLow", tr("Damping LF"), 0, 0, 100, 1, 0, " %", {}, false},
                    {"dampHigh", tr("Damping HF"), 30, 0, 100, 1, 0, " %", {}, false},
                    {"preDelay", tr("Pre-Delay"), 10, 0, 200, 1, 0, " ms", {}, false},
                    {"width", tr("Width"), 100, 0, 300, 1, 0, " %"},
-                   {"gain", tr("Gain"), 0, -30, 30, 0.1, 1, " dB"}}, {}});
+                   {"gain", tr("Gain"), 0, -30, 30, 0.1, 1, " dB"}},
+                  {{"impulseFile", tr("Impulse File"), "", "file"}}});
         d.append({"surroundReverb", tr("Surround Reverb"), "Audio Effects/Reverb", false, false,
                   {{"decay", tr("Decay Time"), 1500, 100, 10000, 10, 0, " ms"},
                    {"preDelay", tr("Pre-Delay"), 20, 0, 200, 1, 0, " ms"},

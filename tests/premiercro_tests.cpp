@@ -1542,6 +1542,65 @@ private slots:
         }
     }
 
+    void convolutionHasNoLatencyAndReadsFiles()
+    {
+        // A click through Convolution Reverb, wet only.
+        auto through = [](const Effect &effect) {
+            AudioFx fx;
+            QVector<Effect> chain{effect};
+            std::vector<float> buffer(48000 * 2, 0.0f);
+            buffer[0] = buffer[1] = 1.0f;
+            for (int at = 0; at < 48000; at += 333)
+                fx.process(chain, 0, buffer.data() + size_t(at) * 2, std::min(333, 48000 - at), 48000);
+            return buffer;
+        };
+        // The built-in room answers within its first reflections, well
+        // before a 1024-sample block could have.
+        const std::vector<float> room = through(rackEffect("convolutionReverb", {{"impulse", 0}, {"mix", 100}, {"preDelay", 0}}));
+        float early = 0;
+        for (int i = 0; i < 400; ++i)
+            early = std::max(early, std::abs(room[size_t(i) * 2]));
+        QVERIFY2(early > 1e-3f, qPrintable(QString::number(early)));
+
+        // An impulse file with one tap 0.1 s in and one 0.5 s in: the click
+        // comes back exactly there, through each of the three stages.
+        QTemporaryDir dir;
+        const QString path = dir.filePath("taps.wav");
+        {
+            const int frames = 48000;
+            std::vector<qint16> pcm(size_t(frames) * 2, 0);
+            pcm[size_t(30) * 2] = pcm[size_t(30) * 2 + 1] = 16000;     // the direct head
+            pcm[size_t(300) * 2] = pcm[size_t(300) * 2 + 1] = 16000;   // the small partitions
+            pcm[size_t(4800) * 2] = pcm[size_t(4800) * 2 + 1] = 16000; // the large ones
+            pcm[size_t(24000) * 2] = pcm[size_t(24000) * 2 + 1] = 8000;
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QDataStream out(&file);
+            out.setByteOrder(QDataStream::LittleEndian);
+            const quint32 bytes = quint32(pcm.size() * 2);
+            out.writeRawData("RIFF", 4); out << quint32(36 + bytes); out.writeRawData("WAVEfmt ", 8);
+            out << quint32(16) << quint16(1) << quint16(2) << quint32(48000) << quint32(48000 * 4) << quint16(4) << quint16(16);
+            out.writeRawData("data", 4); out << bytes;
+            for (qint16 v : pcm)
+                out << v;
+        }
+        Effect custom = rackEffect("convolutionReverb", {{"impulse", 6}, {"mix", 100}, {"preDelay", 0}, {"dampHigh", 0}, {"width", 100}});
+        custom.strings["impulseFile"] = path;
+        const std::vector<float> taps = through(custom);
+        auto loudest = [&](int from, int to) {
+            int at = from;
+            for (int i = from; i < to; ++i)
+                if (std::abs(taps[size_t(i) * 2]) > std::abs(taps[size_t(at) * 2]))
+                    at = i;
+            return at;
+        };
+        QCOMPARE(loudest(1, 200), 30);
+        QCOMPARE(loudest(200, 1000), 300);
+        QCOMPARE(loudest(1000, 10000), 4800);
+        QCOMPARE(loudest(10000, 48000), 24000);
+        QVERIFY(std::abs(taps[size_t(4800) * 2]) > 2 * std::abs(taps[size_t(24000) * 2]) * 0.9);
+    }
+
     void loudnessMeasuresToTheStandard()
     {
         // EBU Tech 3341: a 1 kHz stereo sine at -23 dBFS reads -23 LUFS.

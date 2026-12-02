@@ -449,7 +449,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.rightMargin: 10
                         sourceComponent: entry.kind === "text" ? textEditor : entry.kind === "color" ? colorEditor : entry.kind === "font" ? fontEditor
-                                       : entry.kind === "curve" ? curveEditor : choiceEditor
+                                       : entry.kind === "curve" ? curveEditor : entry.kind === "file" ? fileEditor : choiceEditor
                         onLoaded: { item.entry = Qt.binding(() => parent.entry); item.clipId = block.clipId; item.effectIndex = Qt.binding(() => block.fx.index) }
                     }
                 }
@@ -840,6 +840,30 @@ Item {
             model: Qt.fontFamilies()
             currentIndex: Math.max(0, Qt.fontFamilies().indexOf(entry ? entry.value : ""))
             onActivated: (index) => timeline.setString(clipId, effectIndex, "font", Qt.fontFamilies()[index])
+        }
+    }
+    // A file the effect reads (Convolution Reverb's impulse); Main's
+    // picked() stores the answer.
+    Component {
+        id: fileEditor
+        RowLayout {
+            property var entry
+            property int clipId
+            property int effectIndex
+            spacing: 6
+            Text {
+                Layout.fillWidth: true
+                text: entry && entry.value ? String(entry.value).split("/").pop() : qsTr("None")
+                color: entry && entry.value ? Style.text : Style.textFaint
+                font.pixelSize: Style.body
+                elide: Text.ElideMiddle
+            }
+            PButton {
+                implicitHeight: 20
+                text: qsTr("Browse…")
+                onClicked: win.openFiles("effectFile:" + clipId + ":" + effectIndex + ":" + entry.key, qsTr("Load Impulse"), false,
+                                         qsTr("Audio files"), ["*.wav", "*.aif", "*.aiff", "*.flac", "*.mp3", "*.ogg"])
+            }
         }
     }
     Component {
