@@ -73,6 +73,7 @@ GpuRenderer::~GpuRenderer()
         delete draw.uniforms;
     }
     qDeleteAll(m_pipelines);
+    qDeleteAll(m_stylePipelines);
     qDeleteAll(m_fxPipelines);
     delete m_layout;
     delete m_layoutBuffer;
@@ -427,7 +428,9 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
     put(u.fx6, sp.noise, sp.noiseColor ? 1 : 0, sp.noiseSeed, sp.lens);
     put(u.fx7, sp.unsharpAmount, sp.unsharpRadius, sp.unsharpThreshold, 0);
     put(u.fx9, transfer, sampleScale, 0, 0);
-    put(u.fx10, float(padFraction.width()), float(padFraction.height()), layer.silhouette ? 1 : 0, 0);
+    // A shadow with stylize passes takes its color after them (gpustylize.cpp).
+    const bool tintNow = layer.silhouette && layer.styles.isEmpty();
+    put(u.fx10, float(padFraction.width()), float(padFraction.height()), tintNow ? 1 : 0, 0);
     put(u.fx11, layer.silhouetteColor.redF(), layer.silhouetteColor.greenF(), layer.silhouetteColor.blueF(), 1);
     if (layer.maskShape > 0) {
         // Feather and expansion are in layer pixels; the shader works in uv.
@@ -440,6 +443,9 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
     cb->beginPass(target->target, Qt::transparent, {1.0f, 0}, updates);
     drawQuad(cb, target->pass, kBlendReplace, draw, size);
     cb->endPass();
+
+    if (!layer.styles.isEmpty())
+        target = stylize(cb, target, layer, padFraction);
 
     if (layer.blur > 0.5) {
         // Separable Gaussian: across into a scratch texture, then down back.

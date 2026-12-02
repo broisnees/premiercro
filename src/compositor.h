@@ -1,6 +1,7 @@
 #pragma once
 
 #include "colorlut.h"
+#include "fx_stylize.h"
 #include "layerfx.h"
 #include "timelinestate.h"
 #include "transitions.h"
@@ -12,6 +13,7 @@
 #include <QPointF>
 #include <QSizeF>
 #include <QVector>
+#include <map>
 #include <memory>
 #include <unordered_map>
 
@@ -101,6 +103,8 @@ struct Layer {
     // Drawn as its shape in one color: a drop shadow.
     bool silhouette = false;
     QColor silhouetteColor = Qt::black;
+    // Stylize passes over the picture after its grade (fx_stylize.h).
+    QVector<StyleOp> styles;
     // Distortions, generators, keys and lights over the finished layer
     // picture, in the clip's effect order (layerfx.h).
     QVector<layerfx::Pass> fx;
@@ -217,6 +221,19 @@ private:
                        double sourceSample, int frames, float *out, int depth);
     VideoDecoder *video(qint64 key, const QString &path);
     AudioDecoder *audio(qint64 key, const QString &path);
+    // Time and Video effects (fx_time.cpp): the frame Posterize Time holds,
+    // Echo and Ghosting turning the layer into a stack of the clip's frames,
+    // and the burn-ins drawn over the clip with its motion.
+    static double posterizeTime(const TimelineState &state, const Clip &clip, double frame);
+    bool echo(const TimelineState &state, int sequenceId, const Clip &clip, const QString &mediaPath, double frame,
+              Layer *layer);
+    static void burnIns(const TimelineState &state, const Clip &clip, double frame, double time, double scale,
+                        const Layer &layer, QVector<Layer> *out);
+    // Radial Shadow's silhouette, cast away from its light; true when the
+    // clip itself shouldn't draw (Shadow Only).
+    static bool radialShadow(const Clip &clip, double time, double motionScale, const Layer &layer, QSizeF frame,
+                             QVector<Layer> *out);
+    std::unordered_map<qint64, std::map<qint64, VideoFramePtr>> m_echoFrames;
     void trim(quint64 keepAfter);
 
     struct VideoEntry { std::unique_ptr<VideoDecoder> decoder; QString path; quint64 used = 0; };

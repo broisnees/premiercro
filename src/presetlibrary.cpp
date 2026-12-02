@@ -31,6 +31,32 @@ QString PresetLibrary::presetDir() const { return m_directory + "/presets"; }
 QString PresetLibrary::templateDir() const { return m_directory + "/templates"; }
 QString PresetLibrary::lookDir() const { return m_directory + "/looks"; }
 
+// The Lumetri Presets subfolder a built-in look belongs in, from its
+// file name: cinematic-, filmstock-, speedlook- and technical- files, and
+// the rest are Creative.
+static QString lookFolder(const QString &file)
+{
+    static const QList<QPair<QString, QString>> folders{{"cinematic-", "Cinematic"}, {"filmstock-", "Filmstocks"},
+                                                        {"speedlook-", "SpeedLooks"}, {"technical-", "Technical"}};
+    for (const auto &folder : folders)
+        if (file.startsWith(folder.first))
+            return folder.second;
+    return "Creative";
+}
+
+static QString cubeTitle(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return {};
+    for (int i = 0; i < 4 && !file.atEnd(); ++i) {
+        const QString line = QString::fromUtf8(file.readLine()).trimmed();
+        if (line.startsWith("TITLE"))
+            return line.mid(5).trimmed().remove('"');
+    }
+    return {};
+}
+
 QVariantList PresetLibrary::looks() const
 {
     QVariantList list;
@@ -46,8 +72,12 @@ QVariantList PresetLibrary::looks() const
                     if (word != "and")
                         word[0] = word[0].toUpper();
                 name = words.join(' ');
+                // Built-in looks carry their proper name in TITLE.
+                if (const QString title = cubeTitle(dir.filePath(file)); !title.isEmpty())
+                    name = title;
             }
-            list.append(QVariantMap{{"name", name}, {"path", dir.filePath(file)}, {"builtIn", builtIn}});
+            list.append(QVariantMap{{"name", name}, {"path", dir.filePath(file)}, {"builtIn", builtIn},
+                                    {"folder", builtIn ? lookFolder(file) : QStringLiteral("Creative")}});
         }
     };
     add(":/looks", true);
@@ -202,6 +232,19 @@ bool PresetLibrary::applyPreset(const QString &path, const QVariantList &clipIds
     const QJsonObject json = readJson(path);
     return m_timeline->applyEffects(clipIds, json.value("effects").toArray(), tr("Apply %1").arg(json.value("name").toString()),
                                     json.value("type").toString("in"), json.value("span").toDouble());
+}
+
+bool PresetLibrary::applyLook(const QString &path, const QVariantList &clipIds)
+{
+    // A Lumetri Color with the look in its Creative section, as Premiere's
+    // Lumetri Presets apply.
+    Effect lumetri = effects::make("lumetri");
+    lumetri.strings["look"] = path;
+    QString name = QFileInfo(path).completeBaseName();
+    for (const QVariant &look : looks())
+        if (look.toMap().value("path").toString() == path)
+            name = look.toMap().value("name").toString();
+    return m_timeline->applyEffects(clipIds, QJsonArray{effectToJson(lumetri)}, tr("Apply %1").arg(name));
 }
 
 bool PresetLibrary::deletePreset(const QString &path)

@@ -2,6 +2,8 @@
 
 #include "audiopreview.h"
 #include "audiotap.h"
+#include "fx_auto.h"
+#include "fx_reframe.h"
 #include "previewcache.h"
 
 #include "audiodecoder.h"
@@ -25,6 +27,7 @@
 #include <QStandardPaths>
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <functional>
 
 namespace {
@@ -1140,7 +1143,8 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     }
                 }
             }
-            double time = clip.sourceAt(edge.hold >= 0 ? edge.hold : double(frame));
+            const double shownFrame = posterizeTime(*state, clip, double(frame));
+            double time = clip.sourceAt(edge.hold >= 0 ? edge.hold : shownFrame);
             if (clip.sourceUs >= 0)
                 time = qBound(0.0, time, double(state->sourceFrames(clip) - 1));
             // Frame Hold: the picture stays on one source frame; with Hold
@@ -1293,9 +1297,12 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             }
             if (!ok)
                 continue;
+            if (clip.kind == "media" && clip.holdAt < 0)
+                echo(*state, sequenceId, clip, mediaPath, shownFrame, &layer);
             layer.size.setWidth(layer.size.width() * widthScale);
 
             QVector<const Effect *> colorStack; // baked into one table after the loop
+            std::deque<Effect> measured;        // the auto corrections' curves (fx_auto.cpp)
             for (const Effect &effect : clip.effects) {
                 if (!effect.enabled)
                     continue;
@@ -1383,6 +1390,53 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     src.noise = float(effect.param("amount", time) / 100);
                     src.noiseColor = effect.param("color", time) >= 0.5;
                     src.noiseSeed = float(frame % 997);
+                } else if (stylize::handles(effect.type)) {
+                    // Stylize, Transition and older effects: passes over the
+                    // picture after its grade (fx_stylize.cpp). A few read
+                    // another track's picture, built here like a track matte.
+                    int mapTrack = 0;
+                    QVector<StyleOp> ops = stylize::make(effect, time, frame, state->fps(),
+                                                         layer.size / qMax(1e-6, motionScale), &mapTrack);
+                    if (mapTrack > 0 && !ops.isEmpty()) {
+                        for (int i = 0, seen = 0; i < state->tracks.size(); ++i)
+                            if (state->tracks[i].video && ++seen == mapTrack && i != clip.track) {
+                                auto map = std::make_shared<FrameLayers>();
+                                map->transparent = true;
+                                build(set, sequenceId, frame, scale, depth + 1, map.get(), i, true);
+                                ops.first().map = map;
+                            }
+                        if (!ops.first().map) {
+                            if (ops.first().kind == StyleOp::GradientWipe)
+                                ops.first().p[3] = 0; // its own picture, then
+                            else
+                                ops.clear();
+                        }
+                    }
+                    layer.styles += ops;
+                } else if (autofx::handles(effect.type)) {
+                    // Auto Color, Contrast and Levels, Equalize and
+                    // Shadow/Highlight read this picture, then grade it with
+                    // curves in the color table.
+                    Effect curves;
+                    if (autofx::curves(effect, time, layer, &curves)) {
+                        measured.push_back(curves);
+                        colorStack.append(&measured.back());
+                        c.active = true;
+                    }
+                } else if (effect.type == "paintBucket") {
+                    // A flood fill of this picture (fx_auto.cpp), painted on
+                    // as a stylize pass.
+                    if (StyleOp fill; autofx::paintBucket(effect, time, layer, layer.size / qMax(1e-6, motionScale), &fill))
+                        layer.styles.append(fill);
+                } else if (effect.type == "autoReframe") {
+                    // Fill the frame and follow the action (fx_reframe.cpp).
+                    reframe::apply(effect, time, state->fps(), clip.kind == "media" ? mediaPath : QString(), QSizeF(W, H),
+                                   m_options.backgroundJobs, &layer);
+                } else if (effect.type == "fastBlur") {
+                    // Fast Blur is Gaussian Blur with a choice of direction.
+                    layer.blur += effect.param("blurriness", time);
+                    if (const int dimensions = int(effect.param("dimensions", time)); dimensions > 0)
+                        layer.blurAngle = dimensions == 1 ? 0 : 90;
                 } else if (effect.type == "lensDistortion") {
                     src.lens = float(effect.param("curvature", time) / 100);
                 } else if (effect.type == "unsharpMask") {
@@ -1459,6 +1513,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     out->layers.append(silhouette);
                 shadowOnly = shadow->param("shadowOnly", time) >= 0.5;
             }
+            shadowOnly = radialShadow(clip, time, motionScale, layer, QSizeF(W, H), &out->layers) || shadowOnly;
             if (layer.opacity > 0.001 && !shadowOnly) {
                 out->layers.append(layer);
                 // Frame Blending: a speed change lands between source
@@ -1480,6 +1535,8 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     }
                 }
             }
+            if (layer.opacity > 0.001)
+                burnIns(*state, clip, shownFrame, time, scale, layer, &out->layers);
             if (!morphWaiting.isEmpty() && stabilizing.isEmpty()) {
                 Layer note;
                 note.kind = Layer::Image;
@@ -2108,6 +2165,9 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
         }
         if (layer.color.active && !layer.silhouette)
             grade(source, layer.color);
+        // Shadows too, so they take the shape the stylize passes leave.
+        if (!layer.styles.isEmpty())
+            stylize::apply(source, layer.styles);
         const QRectF rect(-layer.size.width() / 2, -layer.size.height() / 2, layer.size.width(), layer.size.height());
         // The opacity mask in layer coordinates; software masks are
         // hard-edged, the GPU feathers them.

@@ -100,6 +100,8 @@ ApplicationWindow {
             if (look !== "")
                 Ui.lookImported(look)
         }
+        else if (purpose === "effectFile")
+            Ui.effectFileChosen(paths[0])
         else if (purpose === "transitionGradient")
             Ui.transitionGradientPicked(paths[0])
         else if (purpose === "lumetriCube")

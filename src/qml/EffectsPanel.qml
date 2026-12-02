@@ -8,7 +8,7 @@ import QtQuick.Layouts
 Item {
     id: panel
     property string filter: ""
-    property var openFolders: ({"Video Effects": true, "Video Transitions": true, "Audio Effects": true, "Audio Transitions": true})
+    property var openFolders: ({"Video Effects": true, "Video Transitions": true, "Audio Effects": true, "Audio Transitions": true, "Lumetri Presets": false})
     // Audio effects turned off in the Audio Plug-in Manager stay out.
     readonly property var catalog: { const off = Array.from(prefs.audioDisabledEffects || []); return timeline.effectCatalog().filter(e => e.video !== false || e.transition || !off.includes(e.type)) }
     // The row last clicked: Delete Custom Item (Backspace) acts on it when
@@ -65,6 +65,25 @@ Item {
                     list.push({ folder: false, depth: 1, preset: true, name: p.name, path: p.path, video: p.video,
                                 transition: false, type: "", source: p.source })
         }
+        // Lumetri Presets: the built-in looks in Premiere's five subfolders,
+        // plus imported ones under Creative.
+        const looks = library.looks.filter(l => filter === "" || l.name.toLowerCase().indexOf(filter) >= 0)
+        if (looks.length > 0 || filter === "") {
+            list.push({ folder: true, name: "Lumetri Presets", depth: 0, key: "Lumetri Presets" })
+            if (openFolders["Lumetri Presets"] !== false || filter !== "")
+                for (const sub of ["Cinematic", "Creative", "Filmstocks", "SpeedLooks", "Technical"]) {
+                    const items = looks.filter(l => (l.folder || "Creative") === sub)
+                    if (items.length === 0)
+                        continue
+                    const key = "Lumetri Presets/" + sub
+                    list.push({ folder: true, name: sub, depth: 1, key: key })
+                    if (openFolders[key] === false && filter === "")
+                        continue
+                    for (const l of items)
+                        list.push({ folder: false, depth: 2, look: true, name: l.name, path: l.path, video: true,
+                                    transition: false, type: "" })
+                }
+        }
         for (const top of ["Video Effects", "Video Transitions", "Audio Effects", "Audio Transitions"]) {
             if (!groups[top])
                 continue
@@ -101,6 +120,15 @@ Item {
     }
 
     function apply(item) {
+        if (item.look) {
+            if (timeline.selection.length === 0)
+                Ui.toast(qsTr("Select clips to apply the look to."))
+            else {
+                library.applyLook(item.path, timeline.selection)
+                Ui.effectControlsRequested()
+            }
+            return
+        }
         if (item.preset) {
             if (timeline.selection.length === 0)
                 Ui.toast(qsTr("Select clips to apply the preset to."))
@@ -163,7 +191,7 @@ Item {
                     Icon {
                         anchors.verticalCenter: parent.verticalCenter
                         name: entry.modelData.folder ? ((panel.openFolders[entry.modelData.key] !== false || panel.filter !== "") ? "chevronDown" : "chevronRight")
-                                                     : entry.modelData.preset ? "star" : entry.modelData.transition ? "roll" : "fx"
+                                                     : entry.modelData.preset || entry.modelData.look ? "star" : entry.modelData.transition ? "roll" : "fx"
                         size: entry.modelData.folder ? 10 : 13
                         color: entry.modelData.folder ? Style.textDim : entry.modelData.video ? Style.videoClip : Style.audioClip
                     }

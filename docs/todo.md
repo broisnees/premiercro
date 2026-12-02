@@ -1290,7 +1290,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 **Top-level folders**
 
 - [x] Presets
-- [~] Lumetri Presets
+- [x] Lumetri Presets
 - [x] Audio Effects
 - [x] Audio Transitions
 - [x] Video Effects
@@ -1298,11 +1298,11 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Lumetri Presets subfolders**
 
-- [ ] Cinematic
-- [~] Creative
-- [ ] Filmstocks
-- [ ] SpeedLooks
-- [ ] Technical
+- [x] Cinematic
+- [x] Creative
+- [x] Filmstocks
+- [x] SpeedLooks
+- [x] Technical
 
 #### 6.1 Video Effects (25.x categories)
 
@@ -1398,60 +1398,60 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Stylize**
 
-- [ ] Alpha Glow
-- [ ] Brush Strokes
-- [ ] Color Emboss
-- [ ] Find Edges
+- [x] Alpha Glow
+- [x] Brush Strokes
+- [x] Color Emboss
+- [x] Find Edges
 - [x] Mosaic
 - [x] Posterize
-- [ ] Replicate
-- [ ] Roughen Edges
-- [ ] Strobe Light. (Emboss, Solarize, Texturize, Threshold in Obsolete.)
+- [x] Replicate
+- [x] Roughen Edges
+- [x] Strobe Light. (Emboss, Solarize, Texturize, Threshold in Obsolete.)
 
 **Time**
 
-- [ ] Echo
-- [ ] Posterize Time
+- [x] Echo
+- [x] Posterize Time
 
 **Transform**
 
-- [ ] Auto Reframe
+- [x] Auto Reframe
 - [x] Crop
-- [ ] Edge Feather
+- [x] Edge Feather
 - [x] Horizontal Flip
 - [x] Transform
 - [x] Vertical Flip. (Camera View, Horizontal Hold, Vertical Hold in Obsolete.)
 
 **Transition**
 
-- [ ] Block Dissolve
-- [ ] Gradient Wipe
-- [ ] Linear Wipe. (Radial Wipe, Venetian Blinds in Obsolete.)
+- [x] Block Dissolve
+- [x] Gradient Wipe
+- [x] Linear Wipe. (Radial Wipe, Venetian Blinds in Obsolete.)
 - [x] Utility: Cineon Converter
 
 **Video**
 
-- [ ] Metadata & Timecode Burn-in
+- [x] Metadata & Timecode Burn-in
 - [x] SDR Conform
-- [ ] Simple Text. (Clip Name, Timecode in Obsolete.)
+- [x] Simple Text. (Clip Name, Timecode in Obsolete.)
 
 **Obsolete**
 
-- [~] folder holding the older effects listed in parentheses above plus Change Color
+- [x] folder holding the older effects listed in parentheses above plus Change Color
 - [x] Change to Color
-- [ ] Channel Blur
+- [x] Channel Blur
 - [x] Channel Mixer
-- [ ] Compound Blur
-- [ ] Fast Blur
+- [x] Compound Blur
+- [x] Fast Blur
 - [x] Fast Color Corrector
-- [ ] Ghosting
+- [x] Ghosting
 - [x] Leave Color
 - [x] Luma Corrector
 - [x] Luma Curves
 - [x] RGB Color Corrector
 - [x] RGB Curves
 - [x] Three-Way Color Corrector
-- [ ] Equalize
+- [x] Equalize
 
 **Fixed (intrinsic) video effects on every clip**
 

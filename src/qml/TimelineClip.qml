@@ -441,6 +441,13 @@ Item {
                 const frame = clipItem.start + (drop.x < clipItem.width / 2 ? 0 : clipItem.length)
                 timeline.applyTransitionToClip(clipItem.clipId, frame, effect.type,
                                                effect.video ? prefs.timelineVideoTransitionFrames : prefs.audioTransitionFrames)
+            } else if (effect.look) {
+                library.applyLook(effect.path, [clipItem.clipId])
+                timeline.selectIds([clipItem.clipId])
+                Ui.effectControlsRequested()
+            } else if (effect.preset) {
+                library.applyPreset(effect.path, [clipItem.clipId])
+                timeline.selectIds([clipItem.clipId])
             } else {
                 timeline.addEffect([clipItem.clipId], effect.type)
                 timeline.selectIds([clipItem.clipId])

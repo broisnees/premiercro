@@ -1,6 +1,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
+#include <QPainter>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -17,6 +18,7 @@
 #include "scopes.h"
 #include "compositor.h"
 #include "exporter.h"
+#include "fx_reframe.h"
 #include "mediainfo.h"
 #include "mediajobs.h"
 #include "gpurenderer.h"
@@ -1974,6 +1976,475 @@ private slots:
         const QImage soft = exported(state, 0, 10, "shadow-soft.mp4");
         QVERIFY2(QColor(soft.pixel(30, 24)).green() < 80 && QColor(soft.pixel(30, 24)).red() > 150, qPrintable(QColor(soft.pixel(30, 24)).name()));
         QVERIFY2(QColor(soft.pixel(55, 41)).red() > 15, qPrintable(QColor(soft.pixel(55, 41)).name()));
+    }
+
+    // ---- Stylize, Transition and older effects (fx_stylize.cpp) ----------------
+
+    // A test card: a red-to-blue ramp with a white box, so edges, blurs and
+    // wipes all have something to show.
+    QString stylizeCard()
+    {
+        const QString card = m_media.filePath("card.mp4");
+        if (!QFileInfo::exists(card))
+            ffmpeg({"-f", "lavfi", "-i", "gradients=s=64x48:r=10:d=1:c0=red:c1=blue:speed=0.0001:x0=0:y0=0:x1=63:y1=47,drawbox=x=20:y=14:w=24:h=20:color=white:t=fill",
+                    "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", card});
+        return card;
+    }
+
+    // A 64 x 48 sequence with the card on V1 and `type` on it.
+    TimelineState stylizeState(const char *type, const QMap<QString, double> &params)
+    {
+        TimelineState state = TimelineState::makeDefault();
+        state.width = 64;
+        state.height = 48;
+        const int id = state.place(MediaInfo::probe(stylizeCard()), -1, -1, 0, 0, 3, false, true, false).first();
+        state.addEffect(id, type);
+        if (Effect *e = state.find(id)->effect(type))
+            for (auto it = params.begin(); it != params.end(); ++it)
+                e->params[it.key()] = Param{it.value(), {}};
+        return state;
+    }
+
+    void stylizeEffectsOnBothRenderers()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        QVERIFY(QFileInfo::exists(stylizeCard()));
+        struct Case { const char *type; QMap<QString, double> params; };
+        const QVector<Case> cases{
+            {"findEdges", {}}, {"emboss", {{"relief", 2}}}, {"colorEmboss", {{"relief", 2}}}, {"replicate", {{"count", 3}}},
+            {"strobeLight", {{"duration", 5}, {"operator", 4}}}, {"brushStrokes", {{"length", 3}}},
+            {"roughenEdges", {{"border", 10}}}, {"blockDissolve", {{"completion", 50}, {"width", 8}, {"height", 8}}},
+            {"gradientWipe", {{"completion", 40}, {"softness", 20}}}, {"linearWipe", {{"completion", 50}, {"feather", 6}}},
+            {"radialWipe", {{"completion", 30}}}, {"venetianBlinds", {{"completion", 40}, {"width", 10}}},
+            {"edgeFeather", {{"amount", 10}}}, {"channelBlur", {{"red", 8}, {"blue", 3}}},
+            {"convolutionKernel", {{"m11", -1}, {"m22", 3}, {"m33", -1}}}, {"median", {{"radius", 2}}},
+            {"dustScratches", {{"radius", 2}, {"threshold", 10}}}, {"noiseHls", {{"hue", 30}, {"lightness", 20}, {"grain", 4}}},
+            {"horizontalHold", {{"offset", 25}}}, {"verticalHold", {{"offset", 25}}},
+            {"noiseHlsAuto", {{"lightness", 20}, {"grain", 4}, {"speed", 30}}}, {"bevelEdges", {}}, {"checkerboard", {{"width", 8}, {"height", 8}, {"opacity", 70}}},
+            {"circle", {{"radius", 12}, {"feather", 4}}}, {"ellipse", {{"width", 40}, {"height", 30}, {"thickness", 4}}},
+            {"grid", {{"width", 10}, {"height", 10}}}, {"cellPattern", {{"size", 12}}}, {"nonRedKey", {}},
+            {"removeMatte", {{"matte", 1}}}, {"alphaGlow", {}}, {"bevelAlpha", {}}, {"fastBlur", {{"blurriness", 6}}},
+            {"cameraView", {{"longitude", 30}, {"latitude", -15}, {"roll", 10}}}, {"noiseAlpha", {{"amount", 60}}},
+            {"radialShadow", {{"x", -20}, {"y", -20}, {"distance", 30}}}, {"arithmetic", {{"operator", 0}, {"red", 128}}},
+            {"solidComposite", {{"sourceOpacity", 50}}}, {"eyedropperFill", {{"radius", 6}, {"blend", 30}}},
+            {"calculations", {{"input", 2}}}, {"writeOn", {{"style", 2}, {"size", 30}}}};
+        Compositor compositor(RenderOptions{false});
+        for (const Case &c : cases) {
+            const TimelineState state = stylizeState(c.type, c.params);
+            QVERIFY2(state.clips.first().effect(c.type), c.type);
+            const QImage cpu = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+            QString renderer;
+            const QImage gpu = exported(state, 0, 10, QString("stylize-%1.mp4").arg(c.type), &renderer);
+            QVERIFY2(!gpu.isNull(), c.type);
+            const double difference = meanDifference(cpu, gpu);
+            QVERIFY2(difference < 10, qPrintable(QString("%1 differs by %2 on %3").arg(c.type).arg(difference).arg(renderer)));
+        }
+        // With room around the layer for a blur, and a drop shadow cast by
+        // what a wipe and a color key leave.
+        TimelineState state = stylizeState("linearWipe", {{"completion", 40}, {"feather", 4}});
+        const int id = state.clips.first().id;
+        setScale(state.find(id), 60);
+        for (const char *type : {"nonRedKey", "blur", "dropShadow"})
+            QVERIFY2(state.addEffect(id, type), type);
+        state.find(id)->effect("blur")->params["blurriness"] = Param{4, {}};
+        state.find(id)->effect("dropShadow")->params["distance"] = Param{8, {}};
+        state.find(id)->effect("dropShadow")->params["opacity"] = Param{100, {}};
+        const QImage cpu = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        QString renderer;
+        const QImage gpu = exported(state, 0, 10, "stylize-padded.mp4", &renderer);
+        QVERIFY(!gpu.isNull());
+        const double difference = meanDifference(cpu, gpu);
+        QVERIFY2(difference < 10, qPrintable(QString("padded differs by %1 on %2").arg(difference).arg(renderer)));
+    }
+
+    void stylizeEffectsLook()
+    {
+        // A big picture goes through in bands, every row of it: Replicate
+        // once over gives it back as it was.
+        {
+            QImage big(1920, 1080, QImage::Format_RGBA8888_Premultiplied);
+            for (int y = 0; y < big.height(); ++y)
+                for (int x = 0; x < big.width(); ++x)
+                    big.setPixel(x, y, qRgba(x % 256, y % 256, (x + y) % 256, 255));
+            QImage out = big;
+            StyleOp once;
+            once.kind = StyleOp::Replicate;
+            once.p[0] = 1;
+            stylize::apply(out, {once});
+            QVERIFY(meanDifference(out, big) < 0.5);
+            for (const int y : {0, 134, 135, 539, 540, 1079})
+                QCOMPARE(QColor(out.pixel(700, y)).green(), y % 256);
+        }
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        Compositor compositor(RenderOptions{false});
+        auto render = [&](const char *type, const QMap<QString, double> &params, qint64 frame = 5) {
+            return Compositor::flatten(compositor.layers(stylizeState(type, params), frame, 1.0), QSize(64, 48));
+        };
+        // Find Edges: flat areas go white, the box's outline dark.
+        QImage image = render("findEdges", {});
+        QVERIFY(QColor(image.pixel(30, 24)).value() > 230);
+        QVERIFY(QColor(image.pixel(20, 24)).value() < 200);
+        // Replicate 2: the box shows up in each quarter.
+        image = render("replicate", {{"count", 2}});
+        QVERIFY(QColor(image.pixel(16, 12)).value() > 230 && QColor(image.pixel(48, 36)).value() > 230);
+        // Linear Wipe at 50% and 90°: the left half is gone, the right stays.
+        image = render("linearWipe", {{"completion", 50}});
+        QVERIFY(QColor(image.pixel(10, 5)).value() < 10);
+        QVERIFY(QColor(image.pixel(54, 5)).value() > 60);
+        // Block Dissolve at 100% leaves nothing; at 0% everything.
+        QVERIFY(QColor(render("blockDissolve", {{"completion", 100}}).pixel(30, 24)).value() < 10);
+        QVERIFY(QColor(render("blockDissolve", {{"completion", 0}}).pixel(30, 24)).value() > 230);
+        // Venetian Blinds halfway: some rows gone, some kept.
+        image = render("venetianBlinds", {{"completion", 50}, {"width", 8}, {"direction", 90}});
+        int gone = 0;
+        for (int y = 0; y < 48; ++y)
+            gone += QColor(image.pixel(30, y)).value() < 10;
+        QVERIFY2(gone > 16 && gone < 32, qPrintable(QString::number(gone)));
+        // Edge Feather darkens the corners, not the middle.
+        image = render("edgeFeather", {{"amount", 20}});
+        QVERIFY(QColor(image.pixel(1, 1)).value() < 30 && QColor(image.pixel(32, 24)).value() > 230);
+        // Strobe Light flashes its color during the strobe and not between.
+        image = render("strobeLight", {{"duration", 0.2}, {"period", 0.5}}, 1);
+        QVERIFY(QColor(image.pixel(5, 5)).value() > 230 && QColor(image.pixel(5, 5)).saturation() < 20);
+        image = render("strobeLight", {{"duration", 0.2}, {"period", 0.5}}, 3);
+        QVERIFY(QColor(image.pixel(5, 5)).saturation() > 100);
+        QVERIFY(stylize::strobeOn(0.01, 0.1, 1, 0) && !stylize::strobeOn(0.5, 0.1, 1, 0));
+        // Circle: white in the middle, the corner untouched.
+        image = render("circle", {{"radius", 10}});
+        QVERIFY(QColor(image.pixel(32, 24)).value() > 230 && QColor(image.pixel(2, 2)).saturation() > 100);
+        // Convolution with the identity kernel changes nothing.
+        const QImage plain = render("removeMatte", {});
+        QVERIFY(meanDifference(render("convolutionKernel", {}), plain) < 1);
+        // Horizontal Hold by half a frame moves the box to the edges.
+        image = render("horizontalHold", {{"offset", 50}});
+        QVERIFY(QColor(image.pixel(1, 24)).value() > 230 && QColor(image.pixel(32, 24)).value() < 230);
+        // The catalog lists them where Premiere does.
+        QCOMPARE(effects::find("findEdges")->category, QString("Video Effects/Stylize"));
+        QCOMPARE(effects::find("linearWipe")->category, QString("Video Effects/Transition"));
+        QCOMPARE(effects::find("venetianBlinds")->category, QString("Video Effects/Obsolete"));
+        // Write-on on transparent: the brush's path so far, nothing else.
+        {
+            TimelineState state = stylizeState("writeOn", {{"style", 1}, {"size", 6}});
+            Effect *write = state.find(state.clips.first().id)->effect("writeOn");
+            write->params["x"].setKey(0, -24);
+            write->params["x"].setKey(8, 24);
+            const QImage early = Compositor::flatten(compositor.layers(state, 4, 1.0), QSize(64, 48));
+            QVERIFY(QColor(early.pixel(10, 24)).value() > 200 && QColor(early.pixel(54, 24)).value() < 20);
+            QVERIFY(QColor(early.pixel(32, 5)).value() < 20);
+            const QImage late = Compositor::flatten(compositor.layers(state, 9, 1.0), QSize(64, 48));
+            QVERIFY(QColor(late.pixel(54, 24)).value() > 200);
+            QString renderer;
+            const QImage gpu = exported(state, 0, 10, "write-on.mp4", &renderer);
+            QVERIFY(!gpu.isNull());
+            QVERIFY2(QColor(gpu.pixel(10, 24)).value() > 180 && QColor(gpu.pixel(32, 5)).value() < 40, qPrintable(renderer));
+        }
+        // Paint Bucket from the middle fills the white box and nothing else.
+        image = render("paintBucket", {});
+        QVERIFY(QColor(image.pixel(32, 24)).red() > 200 && QColor(image.pixel(32, 24)).green() < 60);
+        QVERIFY(QColor(image.pixel(5, 40)).blue() > 60);
+        QVERIFY(QColor(render("paintBucket", {{"invert", 1}}).pixel(32, 24)).green() > 200);
+        // Camera View turned to the side narrows the picture into its frame.
+        image = render("cameraView", {{"longitude", 60}});
+        QVERIFY(QColor(image.pixel(1, 24)).value() < 10 && QColor(image.pixel(32, 24)).value() > 200);
+        QVERIFY(meanDifference(render("cameraView", {}), plain) < 2);
+        QVERIFY(stylize::handles("roughenEdges") && !stylize::handles("blur"));
+    }
+
+    void timeAndBurnInEffects()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // colors.mp4: a second each of red, green and blue.
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(info, -1, -1, 0, 0, 3, false, true, false).first();
+        const qint64 second = std::llround(state.fps());
+        Compositor compositor(RenderOptions{false});
+        auto at = [&](qint64 frame) {
+            return QColor(Compositor::flatten(compositor.layers(state, frame, 1.0), QSize(64, 36)).pixel(32, 18));
+        };
+        QVERIFY(at(second * 3 / 2).green() > 150 && at(second * 3 / 2).red() < 80);
+        // Posterize Time at half a frame a second holds the first frame for two seconds.
+        QVERIFY(state.addEffect(id, "posterizeTime"));
+        state.find(id)->effect("posterizeTime")->params["rate"] = Param{0.5, {}};
+        QColor c = at(second * 3 / 2);
+        QVERIFY2(c.red() > 150 && c.green() < 80, qPrintable(c.name()));
+        state.find(id)->effects.removeLast();
+
+        // Echo, half a second back, added: green plus red is yellow.
+        QVERIFY(state.addEffect(id, "echo"));
+        Effect *echo = state.find(id)->effect("echo");
+        echo->params["time"] = Param{-0.5, {}};
+        c = at(second * 13 / 10);
+        QVERIFY2(c.red() > 150 && c.green() > 150 && c.blue() < 80, qPrintable(c.name()));
+        // Maximum of red and green is yellow too; Minimum is black.
+        echo->params["operator"] = Param{2, {}};
+        c = at(second * 13 / 10);
+        QVERIFY2(c.value() < 60, qPrintable(c.name()));
+        // Composite In Back shows the current frame over the echo.
+        echo->params["operator"] = Param{4, {}};
+        c = at(second * 13 / 10);
+        QVERIFY2(c.green() > 150 && c.red() < 80, qPrintable(c.name()));
+        // The GPU stacks the same frames.
+        echo->params["operator"] = Param{0, {}};
+        QString renderer;
+        const QImage gpu = exported(state, second, second * 16 / 10, "echo.mp4", &renderer);
+        QVERIFY(!gpu.isNull());
+        const QColor g(gpu.pixel(gpu.width() / 2, gpu.height() / 2));
+        QVERIFY2(g.red() > 150 && g.green() > 150, qPrintable(g.name() + " " + renderer));
+        state.find(id)->effects.removeLast();
+        QVERIFY(state.addEffect(id, "ghosting"));
+        QVERIFY(at(second * 3 / 2).green() > 100);
+        state.find(id)->effects.removeLast();
+
+        // Simple Text draws its words over the clip where it's placed.
+        QVERIFY(state.addEffect(id, "simpleText"));
+        Effect *text = state.find(id)->effect("simpleText");
+        text->strings["text"] = "WWWWWWWW";
+        text->params["size"] = Param{60, {}};
+        text->params["background"] = Param{100, {}};
+        QImage frame = Compositor::flatten(compositor.layers(state, second / 2, 1.0), QSize(160, 90));
+        int dark = 0, white = 0;
+        for (int x = 40; x < 120; ++x) {
+            const QColor p(frame.pixel(x, 45));
+            dark += p.value() < 100;
+            white += p.value() > 140 && p.saturation() < 80;
+        }
+        QVERIFY2(dark > 5 && white > 5, qPrintable(QString("%1 %2").arg(dark).arg(white)));
+        QVERIFY(QColor(frame.pixel(5, 5)).red() > 150); // the clip elsewhere
+        // Timecode burn-in in its box near the bottom.
+        state.find(id)->effects.removeLast();
+        QVERIFY(state.addEffect(id, "timecode"));
+        frame = Compositor::flatten(compositor.layers(state, second / 2, 1.0), QSize(160, 90));
+        int boxed = 0;
+        for (int x = 40; x < 120; ++x)
+            boxed += QColor(frame.pixel(x, 76)).red() < 150;
+        QVERIFY2(boxed > 20, qPrintable(QString::number(boxed)));
+        QVERIFY(QColor(frame.pixel(80, 20)).red() > 150);
+        QVERIFY(effects::find("metadataBurnIn") && effects::find("clipName"));
+    }
+
+    // The effects that read another track: the card on V2 over the red
+    // second of colors.mp4 on V1.
+    void layerEffectsOnBothRenderers()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString matte = m_media.filePath("matte.png");
+        {
+            QImage image(64, 48, QImage::Format_ARGB32);
+            image.fill(Qt::transparent);
+            QPainter(&image).fillRect(0, 0, 32, 48, Qt::white);
+            QVERIFY(image.save(matte));
+        }
+        struct Case { const char *type; QMap<QString, double> params; QPoint point; QColor expect; };
+        const QVector<Case> cases{
+            // Crossfade fully to V1: red.
+            {"blendLayers", {{"layer", 1}}, {10, 5}, Qt::red},
+            // Copy of V1: red.
+            {"compoundArithmetic", {{"layer", 1}, {"operator", 0}}, {10, 5}, Qt::red},
+            // V1's green channel is empty, so the card disappears, showing V1.
+            {"setMatte", {{"layer", 1}, {"channel", 1}}, {32, 24}, Qt::red},
+            // Where the card matches V1 (the red corner), it's keyed out.
+            {"differenceMatte", {{"layer", 1}, {"tolerance", 20}}, {32, 24}, Qt::white},
+            // V1's red is darker than the gradient's midpoint: wiped first.
+            {"gradientWipe", {{"layer", 1}, {"completion", 50}}, {32, 24}, Qt::red},
+            {"compoundBlur", {{"layer", 1}, {"maximum", 10}}, {32, 24}, Qt::white},
+            {"texturize", {{"layer", 1}}, {32, 24}, Qt::white},
+            {"calculations", {{"layer", 1}, {"mode", 1}}, {32, 24}, Qt::red},
+            // The still's left half keeps the card, the right shows V1.
+            {"imageMatteKey", {}, {50, 24}, Qt::red},
+            {"imageMatteKey", {}, {30, 24}, Qt::white}};
+        Compositor compositor(RenderOptions{false});
+        const MediaInfo colors = MediaInfo::probe(m_colors), card = MediaInfo::probe(stylizeCard());
+        for (const Case &c : cases) {
+            TimelineState state = TimelineState::makeDefault();
+            state.place(colors, 0, 1'000'000, 0, 0, 3, false, true, false);
+            const int id = state.place(card, -1, -1, 0, 1, 3, false, true, false).first();
+            state.width = 64;
+            state.height = 48;
+            QVERIFY2(state.addEffect(id, c.type), c.type);
+            Effect *e = state.find(id)->effect(c.type);
+            for (auto it = c.params.begin(); it != c.params.end(); ++it)
+                e->params[it.key()] = Param{it.value(), {}};
+            e->strings["image"] = matte;
+            const QColor cpu = Compositor::flatten(compositor.layers(state, 3, 1.0), QSize(64, 48)).pixelColor(c.point);
+            auto near = [&](const QColor &x) {
+                return std::abs(x.red() - c.expect.red()) < 70 && std::abs(x.green() - c.expect.green()) < 70
+                       && std::abs(x.blue() - c.expect.blue()) < 70;
+            };
+            QVERIFY2(near(cpu), qPrintable(QString("%1 cpu %2").arg(c.type, cpu.name())));
+            QString renderer;
+            const QImage gpu = exported(state, 0, 6, QString("layer-%1.mp4").arg(c.type), &renderer);
+            QVERIFY(!gpu.isNull());
+            QVERIFY2(near(gpu.pixelColor(c.point)), qPrintable(QString("%1 %2 %3").arg(c.type, gpu.pixelColor(c.point).name(), renderer)));
+        }
+    }
+
+    void radialShadowCastsAway()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString white = m_media.filePath("white.mp4");
+        if (!QFileInfo::exists(white))
+            QVERIFY(ffmpeg({"-f", "lavfi", "-i", "color=white:s=64x48:r=10:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", white}));
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(MediaInfo::probe(white), -1, -1, 0, 0, 3, false, true, false).first();
+        setScale(state.find(id), 50); // 16..48 by 12..36
+        QVERIFY(state.addEffect(id, "radialShadow"));
+        Effect *shadow = state.find(id)->effect("radialShadow");
+        shadow->params["x"] = Param{-32, {}}; // the light at the top-left corner
+        shadow->params["y"] = Param{-24, {}};
+        shadow->params["distance"] = Param{30, {}};
+        shadow->params["opacity"] = Param{100, {}};
+        shadow->strings["color"] = "#ff0000";
+        Compositor compositor(RenderOptions{false});
+        auto check = [](const QImage &image, const QString &what) {
+            const QColor away(image.pixel(50, 38)), toward(image.pixel(14, 10)), inside(image.pixel(32, 24));
+            const QString detail = what + " " + away.name() + " " + toward.name() + " " + inside.name();
+            QVERIFY2(away.red() > 150 && away.green() < 80, qPrintable(detail));
+            QVERIFY2(toward.red() < 60, qPrintable(detail));
+            QVERIFY2(inside.green() > 200, qPrintable(detail));
+        };
+        check(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)), "cpu");
+        QString renderer;
+        check(exported(state, 0, 10, "radial-shadow.mp4", &renderer), "export " + renderer);
+        // A shadow takes the shape stylize passes leave: wiped away, the
+        // layer casts nothing.
+        QVERIFY(state.addEffect(id, "linearWipe"));
+        state.find(id)->effect("linearWipe")->params["completion"] = Param{100, {}};
+        auto gone = [](const QImage &image, const QString &what) {
+            const QColor away(image.pixel(50, 38));
+            QVERIFY2(away.red() < 60, qPrintable(what + " " + away.name()));
+        };
+        gone(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)), "cpu");
+        gone(exported(state, 0, 10, "radial-shadow-wiped.mp4", &renderer), "export " + renderer);
+    }
+
+    void autoReframeFollowsTheSubject()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // A wide shot with its subject, a white square, near the right edge.
+        const QString wide = m_media.filePath("wide.mp4");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "color=0x202020:s=128x72:r=10:d=2,drawbox=x=100:y=26:w=18:h=18:color=white:t=fill",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", wide}));
+        // Into a vertical 9:16 sequence.
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(MediaInfo::probe(wide), -1, -1, 0, 0, 3, false, true, false).first();
+        state.width = 54;
+        state.height = 96;
+        QVERIFY(state.addEffect(id, "autoReframe"));
+        Compositor compositor(RenderOptions{false});
+        const QImage frame = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(54, 96));
+        // Filled top to bottom, and the square in view.
+        QVERIFY2(QColor(frame.pixel(27, 2)).value() > 20, qPrintable(QColor(frame.pixel(27, 2)).name()));
+        int white = 0;
+        for (int x = 0; x < 54; ++x)
+            white += QColor(frame.pixel(x, 48)).value() > 200;
+        QVERIFY2(white > 12, qPrintable(QString::number(white)));
+        const QPointF point = reframe::interest(wide, 0.5, 1);
+        QVERIFY2(point.x() > 0.7, qPrintable(QString::number(point.x())));
+        // On the monitors it starts centered, analyzes in the background and
+        // says when it's done, so they can draw it again.
+        const QString copy = m_media.filePath("wide2.mp4");
+        QVERIFY(QFile::copy(wide, copy));
+        int analyzed = 0;
+        reframe::onAnalyzed([&analyzed] { QMetaObject::invokeMethod(qApp, [&analyzed] { ++analyzed; }); });
+        state.find(id)->path = copy;
+        RenderOptions monitor{false};
+        monitor.backgroundJobs = true;
+        Compositor live(monitor);
+        auto squareX = [&] {
+            const QImage image = Compositor::flatten(live.layers(state, 5, 1.0), QSize(54, 96));
+            int sum = 0, count = 0;
+            for (int x = 0; x < 54; ++x)
+                if (QColor(image.pixel(x, 48)).value() > 200)
+                    sum += x, ++count;
+            return count ? sum / count : -1;
+        };
+        QCOMPARE(squareX(), -1); // centered: the square is off to the right
+        QTRY_VERIFY_WITH_TIMEOUT(analyzed > 0, 20000);
+        reframe::onAnalyzed({});
+        QVERIFY(squareX() > 10);
+    }
+
+    void autoCorrections()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // A dull, dark, blue-cast ramp: levels from 40 to 120.
+        const QString dull = m_media.filePath("dull.mp4");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "gradients=s=64x48:r=10:d=1:c0=0x282838:c1=0x606078:speed=0.0001:x0=0:y0=0:x1=63:y1=0",
+                        "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", dull}));
+        const MediaInfo info = MediaInfo::probe(dull);
+        Compositor compositor(RenderOptions{false});
+        auto render = [&](const char *type, const QMap<QString, double> &params) {
+            TimelineState state = TimelineState::makeDefault();
+            state.width = 64;
+            state.height = 48;
+            const int id = state.place(info, -1, -1, 0, 0, 3, false, true, false).first();
+            if (type) {
+                state.addEffect(id, type);
+                for (auto it = params.begin(); it != params.end(); ++it)
+                    state.find(id)->effect(type)->params[it.key()] = Param{it.value(), {}};
+            }
+            return Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        };
+        const QImage plain = render(nullptr, {});
+        QVERIFY(QColor(plain.pixel(1, 24)).value() < 70 && QColor(plain.pixel(62, 24)).value() < 140);
+        // Auto Levels and Auto Contrast stretch the range to black and white.
+        for (const char *type : {"autoLevels", "autoContrast", "autoColor"}) {
+            const QImage image = render(type, {});
+            // The darkest channel reaches black and the brightest white.
+            QVERIFY2(QColor(image.pixel(1, 24)).red() < 25 && QColor(image.pixel(62, 24)).blue() > 225, type);
+        }
+        // Auto Levels per channel takes the blue cast out; Contrast keeps it.
+        const QColor levelled(render("autoLevels", {}).pixel(32, 24)), contrasted(render("autoContrast", {}).pixel(32, 24));
+        QVERIFY2(std::abs(levelled.red() - levelled.blue()) < 25, qPrintable(levelled.name()));
+        QVERIFY2(contrasted.blue() - contrasted.red() > 15, qPrintable(contrasted.name()));
+        // Blend With Original at 100% changes nothing.
+        QVERIFY(meanDifference(render("autoLevels", {{"blend", 100}}), plain) < 3);
+        // Equalize spreads the ramp out too; Shadow/Highlight lifts it.
+        QVERIFY(QColor(render("equalize", {}).pixel(62, 24)).value() > 200);
+        QVERIFY(QColor(render("shadowHighlight", {{"auto", 0}, {"shadow", 100}}).pixel(20, 24)).value()
+                > QColor(plain.pixel(20, 24)).value() + 10);
+    }
+
+    // Phone video, stored on its side and turned when shown: the passes work
+    // on the picture as it's shown, on both renderers.
+    void stylizeOnTurnedVideo()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString plain = m_media.filePath("quarter.mp4");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "color=red:s=64x48:r=10:d=1,drawbox=x=0:y=0:w=32:h=24:color=blue:t=fill",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", plain}));
+        struct Case { const char *type; QMap<QString, double> params; };
+        const QVector<Case> cases{{"linearWipe", {{"completion", 40}, {"angle", 90}}},
+                                  {"horizontalHold", {{"offset", 25}}},
+                                  {"radialWipe", {{"completion", 30}, {"x", 10}, {"y", -8}}}};
+        Compositor compositor(RenderOptions{false});
+        for (const int turn : {90, 180, 270}) {
+            const QString turned = m_media.filePath(QString("turned%1.mp4").arg(turn));
+            QVERIFY(ffmpeg({"-display_rotation", QString::number(turn), "-i", plain, "-c", "copy", turned}));
+            for (const Case &c : cases) {
+                TimelineState state = TimelineState::makeDefault();
+                const int id = state.place(MediaInfo::probe(turned), -1, -1, 0, 0, 3, false, true, false).first();
+                QVERIFY(state.addEffect(id, c.type));
+                for (auto it = c.params.begin(); it != c.params.end(); ++it)
+                    state.find(id)->effect(c.type)->params[it.key()] = Param{it.value(), {}};
+                const QSize size(state.width, state.height);
+                const QImage cpu = Compositor::flatten(compositor.layers(state, 5, 1.0), size);
+                QString renderer;
+                const QImage gpu = exported(state, 0, 10, QString("turned-%1-%2.mp4").arg(turn).arg(c.type), &renderer);
+                QVERIFY(!gpu.isNull());
+                const double difference = meanDifference(cpu, gpu.scaled(size));
+                QVERIFY2(difference < 10, qPrintable(QString("%1 turned %2 differs by %3 on %4").arg(c.type).arg(turn).arg(difference).arg(renderer)));
+            }
+        }
     }
 
     void interchangeExports()
