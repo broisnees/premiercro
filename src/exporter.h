@@ -19,6 +19,8 @@ class Exporter : public QObject {
     Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(QString status READ status NOTIFY progressChanged)
     Q_PROPERTY(QVariantList presets READ presets CONSTANT)
+    Q_PROPERTY(QVariantList queue READ queue NOTIFY queueChanged)
+    Q_PROPERTY(QVariantList userPresets READ userPresets NOTIFY userPresetsChanged)
 
 public:
     struct Preset {
@@ -30,19 +32,104 @@ public:
         QString kind = "video"; // video, image (numbered frames in a folder), audio
         QString group;          // the Format menu's section
     };
-    // What Export Settings can change from the sequence: 0 keeps the
-    // sequence's size and rate; videoKbps 0 encodes by quality instead of
-    // to a bitrate.
+    // What Export Settings can change from the sequence. Every field has a
+    // default that keeps the plain behavior: 0 keeps the sequence's size
+    // and rate, videoKbps 0 encodes by quality instead of to a bitrate.
     struct Settings {
+        // Video
         int width = 0;
         int height = 0;
         int fpsNum = 0;
         int fpsDen = 1;
         QString quality = "high"; // draft, good, high, best
-        int videoKbps = 0;
+        QString bitrateMode;      // quality, cbr, vbr1, vbr2; empty picks by videoKbps
+        int videoKbps = 0;        // target
+        int maxKbps = 0;          // VBR ceiling; 0 is half again the target
+        QString profile;          // per codec, empty for its default
+        QString level;            // empty lets the encoder pick
+        int keyframeDistance = 0; // frames between key frames, 0 for the encoder's default
+        QString fieldOrder = "progressive"; // progressive, upper, lower
+        double pixelAspect = 0;   // output pixel aspect; 0 follows the sequence
+        bool maxDepth = false;    // render in 16 bits a channel
+        bool maxQuality = false;  // render large and scale down with Lanczos
+        QString colorSpace = "rec709"; // rec709, rec2020, rec2100pq, rec2100hlg
+        int hdrWhite = 203;       // nits SDR white lands on in PQ and HLG
+        bool hdr10 = false;       // mastering display and content light levels
+        QString masteringDisplay = "p3"; // p3 or rec2020 primaries
+        int masteringPeak = 1000; // nits
+        int maxCll = 1000;
+        int maxFall = 400;
+        bool alpha = false;       // keep transparency where the format can
+        bool alphaOnly = false;   // the alpha channel as a gray picture
+        // Source: what part of the frame, and how it fills the output.
+        QString scaling = "fit";  // fit (letterbox), fill (crop), stretch
+        int cropLeft = 0, cropTop = 0, cropRight = 0, cropBottom = 0; // sequence pixels
+        // VR
+        bool vr = false;
+        QString vrLayout = "mono"; // mono, overUnder, sideBySide
+        double vrHorizontalFov = 360;
+        double vrVerticalFov = 180;
+        // Audio
+        QString audioCodec;       // empty for the container's usual one
         int audioKbps = 320;
-        bool sidecarCaptions = false; // also write the captions as an .srt beside the file
+        int sampleRate = 48000;
+        int channels = 2;         // 1 mono, 2 stereo
+        QString audioPrecedence = "bitrate"; // bitrate or sampleRate
+        // Multiplexer
+        QString muxer;            // empty for the format's own; "none" writes separate streams
+        QString compatibility = "standard"; // standard or 3gpp
+        // Captions
+        QString captions = "keep"; // keep (as the sequence shows them), none, burn, sidecar, embed
+        QString captionFormat = "srt"; // srt, vtt, xml, scc, mcc, stl
+        double captionFps = 0;    // 0 follows the output
+        bool sidecarCaptions = false; // the older switch: also write an .srt
+        // Effects; `effects` is the section's master switch.
+        bool effects = true;
+        QString lut;              // .cube file applied to the output
+        QString imageOverlay;
+        QString imagePosition = "bottomRight";
+        double imageSize = 15;    // percent of the frame width
+        double imageOpacity = 100;
+        int imageOffsetX = 0, imageOffsetY = 0;
+        QString nameOverlay;
+        QString namePosition = "bottom";
+        double nameSize = 5;      // percent of the frame height
+        double nameOpacity = 100;
+        bool timecodeOverlay = false;
+        QString timecodePosition = "bottomLeft";
+        double timecodeSize = 5;
+        double timecodeOpacity = 100;
+        QString timecodeSource = "sequence"; // sequence, or output (from the start timecode)
+        double tuneSeconds = 0;   // Time Tuner: the output's length, within 10% of the source
+        bool videoLimiter = false;
+        double limiterLevel = 100; // percent of white, 100 to 109
+        bool loudness = false;
+        double loudnessTarget = -23; // LUFS
+        double loudnessTolerance = 2; // LU either side left alone
+        double truePeak = -2;     // dBTP
+        // Metadata
+        QString metadata = "embed"; // embed, sidecar, both, minimal, none
+        QString title, author, copyright, description;
+        bool markers = true;      // as chapters, and in the sidecar
+        QString startTimecode;    // HH:MM:SS:FF, empty for none
+        // General
+        bool usePreviews = false;
+        bool useProxies = false;
+        bool importIntoProject = false;
         static Settings fromMap(const QVariantMap &map);
+        QVariantMap toMap() const;
+    };
+
+    // One export waiting in, or run from, the queue (Send to Media Encoder).
+    struct Job {
+        SequenceSet scene;
+        qint64 from = 0, to = 0;
+        QString path, presetId, name;
+        Settings settings;
+        RenderOptions options;
+        bool preferGpu = true;
+        QString status = "waiting"; // waiting, running, done, failed
+        QString message;
     };
 
     explicit Exporter(QObject *parent = nullptr);
@@ -52,18 +139,47 @@ public:
     double progress() const { return m_progress; }
     QString status() const { return m_status; }
     QVariantList presets() const;
+    QVariantList queue() const;
+    QVariantList userPresets() const;
 
     void setScene(const SequenceSet &scene) { m_scene = scene; }
     void setRenderOptions(const RenderOptions &options) { m_options = options; }
     void setPreferGpu(bool on) { m_preferGpu = on; }
     Q_INVOKABLE void start(const QString &path, const QString &presetId, bool useInOut, const QVariantMap &settings = {});
     // The ffmpeg arguments a preset encodes with, for display and tests.
-    static QStringList encodeArguments(const Preset &preset, const Settings &settings);
+    // `pass` is 1 or 2 for the two passes of VBR 2-pass, 0 otherwise.
+    static QStringList encodeArguments(const Preset &preset, const Settings &settings, int pass = 0,
+                                       const QString &passLog = {});
+    // The video filter chain after the rendered frames, empty for none.
+    static QString videoFilters(const Preset &preset, const Settings &settings, QSize output, QSize rendered);
+    static QString pixelFormat(const Preset &preset, const Settings &settings);
+    static Preset presetById(const QString &id);
+    // What the dialog offers for a format: profiles, levels, bitrate modes,
+    // audio codecs, multiplexers and which switches apply.
+    Q_INVOKABLE QVariantMap capabilities(const QString &presetId) const { return capabilitiesOf(presetId); }
+    static QVariantMap capabilitiesOf(const QString &presetId);
     // What the dialog shows under the settings: size, rate, codec, estimate.
     Q_INVOKABLE QString summary(const QString &presetId, const QVariantMap &settings, double seconds) const;
     Q_INVOKABLE void cancel() { m_cancel = true; }
     Q_INVOKABLE QString extensionFor(const QString &presetId) const;
     Q_INVOKABLE QString defaultPreset() const;
+    // The frames to export: the whole sequence, In to Out, or the custom
+    // range in the settings ("rangeIn"/"rangeOut").
+    static void range(const TimelineState &state, bool useInOut, const QVariantMap &settings, qint64 *from, qint64 *to);
+
+    // The queue: Send to Media Encoder adds the export as it stands now.
+    Q_INVOKABLE void enqueue(const QString &path, const QString &presetId, bool useInOut, const QVariantMap &settings,
+                             const QString &name);
+    Q_INVOKABLE void startQueue();
+    Q_INVOKABLE void removeFromQueue(int index);
+    Q_INVOKABLE void clearFinished();
+
+    // Export presets of the user's own: {name, presetId, settings}.
+    Q_INVOKABLE bool savePreset(const QString &name, const QString &presetId, const QVariantMap &settings);
+    Q_INVOKABLE bool deletePreset(const QString &name);
+    Q_INVOKABLE QString importPreset(const QString &path); // the preset's name, or empty
+    Q_INVOKABLE bool exportPreset(const QString &name, const QString &path) const;
+    static QString presetFolder();
 
     static QList<Preset> availablePresets();
     // Synchronous; used by the worker thread and the command line.
@@ -78,13 +194,25 @@ public:
     {
         return run(scene, from, to, path, presetId, progress, error, preferGpu, options, renderer, Settings());
     }
+    // Measures a stereo 16-bit 48 kHz raw file with ffmpeg's loudnorm and
+    // returns the second pass's filter, or empty when it's already within
+    // tolerance (or can't be measured).
+    static QString loudnessFilter(const QString &rawAudio, const Settings &settings, double *measured = nullptr);
+    // Marks an MP4/MOV's video track as 360° video (Spherical Video V1).
+    static bool injectSpherical(const QString &path, const Settings &settings, QSize size, QString *error);
 
 signals:
     void runningChanged();
     void progressChanged();
+    void queueChanged();
+    void userPresetsChanged();
     void finished(bool ok, const QString &path, const QString &message);
+    // An export asked to land in the Project panel when done.
+    void importRequested(const QString &path);
 
 private:
+    void runJob(int index);
+
     SequenceSet m_scene;
     RenderOptions m_options;
     bool m_preferGpu = true;
@@ -93,4 +221,7 @@ private:
     bool m_running = false;
     double m_progress = 0;
     QString m_status;
+    QList<Job> m_queue;
+    bool m_queueRunning = false;
+    int m_current = -1;
 };

@@ -1648,6 +1648,7 @@ QJsonObject TimelineState::toJson() const
                        {"formatSet", formatSet},
                        {"dropFrame", dropFrame},
                        {"multicam", multicam},
+                       {"settings", settings.toJson()},
                        {"showCaptions", showCaptions},
                        {"captions", [this] {
                             QJsonArray list;
@@ -1683,6 +1684,7 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
     state.formatSet = json.value("formatSet").toBool();
     state.dropFrame = json.value("dropFrame").toBool(true);
     state.multicam = json.value("multicam").toBool();
+    state.settings = SequenceSettings::fromJson(json.value("settings").toObject());
     state.showCaptions = json.value("showCaptions").toBool(true);
     for (const QJsonValue value : json.value("captions").toArray()) {
         const QJsonObject o = value.toObject();

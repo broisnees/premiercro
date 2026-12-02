@@ -14,6 +14,7 @@
 #include "scopes.h"
 #include "compositor.h"
 #include "exporter.h"
+#include "captionexport.h"
 #include "mediainfo.h"
 #include "mediajobs.h"
 #include "gpurenderer.h"
@@ -1156,6 +1157,230 @@ private slots:
         cache->setScene(inside);
         QVERIFY(!cache->lookup(inside.root, 15, &path, &us));
         cache->deleteAll();
+    }
+
+    // ---- Export Settings: codec, effects, captions, metadata (checked with ffprobe) ----
+
+    void exportCodecSettingsReachTheFile()
+    {
+        if (m_colors.isEmpty() || QStandardPaths::findExecutable("ffprobe").isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        auto probe = [](const QString &path, const QStringList &extra = {}) {
+            QProcess process;
+            process.start("ffprobe", QStringList{"-v", "error", "-print_format", "json", "-show_streams", "-show_format",
+                                                 "-show_chapters"} + extra + QStringList{path});
+            process.waitForFinished(30'000);
+            return QJsonDocument::fromJson(process.readAllStandardOutput()).object();
+        };
+        auto stream = [](const QJsonObject &json, const QString &type) {
+            for (const QJsonValue &s : json.value("streams").toArray())
+                if (s.toObject().value("codec_type").toString() == type)
+                    return s.toObject();
+            return QJsonObject();
+        };
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        state.place(info, -1, -1, 0, 0, 3, false);
+        state.toggleMarker(10);
+        state.setMarker(10, Marker{10, 0, "Middle", "", 0});
+        QString error;
+        auto run = [&](const QString &name, const QString &preset, const QVariantMap &map, qint64 to = 30) {
+            const QString out = m_media.filePath(name);
+            const bool ok = Exporter::run(single(state), 0, to, out, preset, [](double) { return true; }, &error, false, {}, nullptr,
+                                          Exporter::Settings::fromMap(map));
+            if (!ok)
+                qWarning("%s: %s", qPrintable(name), qPrintable(error));
+            return ok ? out : QString();
+        };
+
+        // H.264: profile, level, key frames, CBR, metadata, chapters, start timecode.
+        QString out = run("cbr.mp4", "h264", {{"profile", "main"}, {"level", "4.0"}, {"keyframeDistance", 4}, {"bitrateMode", "cbr"},
+                                              {"videoKbps", 900}, {"title", "Hello"}, {"author", "Me"}, {"startTimecode", "01:00:00:00"}});
+        QVERIFY(!out.isEmpty());
+        QJsonObject json = probe(out);
+        QCOMPARE(stream(json, "video").value("profile").toString(), QString("Main"));
+        QCOMPARE(stream(json, "video").value("level").toInt(), 40);
+        QCOMPARE(stream(json, "video").value("color_primaries").toString(), QString("bt709"));
+        QCOMPARE(json.value("format").toObject().value("tags").toObject().value("title").toString(), QString("Hello"));
+        QCOMPARE(json.value("chapters").toArray().size(), 2); // the opening, then the marker
+        QCOMPARE(json.value("chapters").toArray().last().toObject().value("tags").toObject().value("title").toString(), QString("Middle"));
+        QVERIFY(stream(json, "data").value("tags").toObject().value("timecode").toString().startsWith("01:00:00")
+                || stream(json, "video").value("tags").toObject().value("timecode").toString().startsWith("01:00:00"));
+        QProcess keys;
+        keys.start("ffprobe", {"-v", "error", "-select_streams", "v", "-show_entries", "frame=key_frame", "-of", "csv=p=0", out});
+        keys.waitForFinished(30'000);
+        const QStringList flags = QString::fromUtf8(keys.readAllStandardOutput()).split('\n', Qt::SkipEmptyParts);
+        QVERIFY2(flags.count("1") >= 7, qPrintable(QString::number(flags.count("1")))); // a key frame every 4 of 30
+
+        // Two passes.
+        QVERIFY(!run("twopass.mp4", "h264", {{"bitrateMode", "vbr2"}, {"videoKbps", 500}}).isEmpty());
+
+        // HEVC in Rec. 2100 PQ with HDR10 metadata.
+        out = run("hdr.mp4", "hevc", {{"colorSpace", "rec2100pq"}, {"hdr10", true}, {"maxCll", 800}, {"maxFall", 300}});
+        QVERIFY(!out.isEmpty());
+        json = probe(out, {"-show_frames", "-read_intervals", "%+#1"});
+        QCOMPARE(stream(json, "video").value("pix_fmt").toString(), QString("yuv420p10le"));
+        QCOMPARE(stream(json, "video").value("color_transfer").toString(), QString("smpte2084"));
+        QCOMPARE(stream(json, "video").value("color_primaries").toString(), QString("bt2020"));
+        const QString frames = QString::fromUtf8(QJsonDocument(json.value("frames").toArray()).toJson());
+        QVERIFY2(frames.contains("Content light level metadata") && frames.contains("\"max_content\": 800"), qPrintable(frames.left(400)));
+
+        // ProRes 4444 keeps alpha; MPEG2 interlaced; DVD conforms its frame.
+        out = run("alpha.mov", "prores", {{"profile", "4444"}, {"alpha", true}});
+        QVERIFY(stream(probe(out), "video").value("pix_fmt").toString().startsWith("yuva444p"));
+        out = run("fields.mpg", "mpeg2", {{"fieldOrder", "upper"}});
+        QCOMPARE(stream(probe(out), "video").value("field_order").toString(), QString("tt"));
+        out = run("dvd.mpg", "mpeg2_dvd", {});
+        QCOMPARE(stream(probe(out), "video").value("width").toInt(), 720);
+        QCOMPARE(stream(probe(out), "audio").value("codec_name").toString(), QString("ac3"));
+
+        // Audio: codec, rate, channels; then separate streams.
+        out = run("sound.mov", "prores", {{"audioCodec", "aac"}, {"sampleRate", 44100}, {"channels", 1}});
+        QCOMPARE(stream(probe(out), "audio").value("codec_name").toString(), QString("aac"));
+        QCOMPARE(stream(probe(out), "audio").value("sample_rate").toString(), QString("44100"));
+        QCOMPARE(stream(probe(out), "audio").value("channels").toInt(), 1);
+        QVERIFY(Exporter::run(single(state), 0, 30, m_media.filePath("split.mp4"), "h264", [](double) { return true; }, &error, false, {},
+                              nullptr, Exporter::Settings::fromMap({{"muxer", "none"}})));
+        QVERIFY(QFile::exists(m_media.filePath("split.264")) && QFile::exists(m_media.filePath("split.aac")));
+
+        // Captions: embedded as timed text in MP4, CEA-608 in QuickTime, sidecar SCC that ffmpeg reads back.
+        state.addCaption(5, 15, "Hello there");
+        out = run("captions.mp4", "h264", {{"captions", "embed"}});
+        QCOMPARE(stream(probe(out), "subtitle").value("codec_name").toString(), QString("mov_text"));
+        out = run("captions.mov", "prores_lt", {{"captions", "embed"}});
+        QCOMPARE(stream(probe(out), "subtitle").value("codec_name").toString(), QString("eia_608"));
+        out = run("side.mp4", "h264", {{"captions", "sidecar"}, {"captionFormat", "scc"}});
+        QProcess decode;
+        decode.start("ffmpeg", {"-v", "error", "-i", m_media.filePath("side.scc"), "-f", "srt", "-"});
+        decode.waitForFinished(30'000);
+        QVERIFY(QString::fromUtf8(decode.readAllStandardOutput()).contains("Hello there"));
+
+        // Time Tuner shortens by up to 10%; VR is marked spherical.
+        out = run("tuned.mp4", "h264", {{"tuneSeconds", 2.8}});
+        QVERIFY(std::abs(json.isEmpty() ? 0 : probe(out).value("format").toObject().value("duration").toString().toDouble() - 2.8) < 0.15);
+        out = run("vr.mp4", "h264", {{"vr", true}, {"vrLayout", "overUnder"}});
+        QVERIFY(QString::fromUtf8(QJsonDocument(probe(out)).toJson()).contains("Spherical"));
+
+        // More formats.
+        QVERIFY(!run("x.aif", "aiff", {}).isEmpty());
+        QVERIFY(!run("x.wmv", "wmv", {}).isEmpty());
+        QVERIFY(!run("x.mxf", "mxf_dnxhr", {{"width", 1280}, {"height", 720}}, 10).isEmpty());
+        QVERIFY(!run("t.tif", "tiff", {}, 3).isEmpty());
+        QCOMPARE(QDir(m_media.filePath("t")).entryList({"*.tif"}).size(), 3);
+        QVERIFY(!run("e.exr", "exr", {}, 2).isEmpty());
+        QCOMPARE(QDir(m_media.filePath("e")).entryList({"*.exr"}).size(), 2);
+    }
+
+    void exportFramingOverlaysAndLoudness()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        state.place(info, -1, -1, 0, 0, 3, false); // 64 × 48 red
+        QString error;
+        auto frame = [&](const QString &name, const QVariantMap &map) {
+            const QString out = m_media.filePath(name);
+            if (!Exporter::run(single(state), 0, 5, out, "png", [](double) { return true; }, &error, false, {}, nullptr,
+                               Exporter::Settings::fromMap(map)))
+                return QImage();
+            return QImage(QDir(m_media.filePath(QFileInfo(name).completeBaseName())).filePath(QFileInfo(name).completeBaseName() + "_00001.png"));
+        };
+        // Fit letterboxes, Fill crops, Stretch fills.
+        QImage image = frame("fit.png", {{"width", 128}, {"height", 48}});
+        QVERIFY(QColor(image.pixel(2, 24)).value() < 30 && QColor(image.pixel(64, 24)).red() > 200);
+        image = frame("fill.png", {{"width", 128}, {"height", 48}, {"scaling", "fill"}});
+        QVERIFY(QColor(image.pixel(2, 24)).red() > 200);
+        image = frame("stretch.png", {{"width", 128}, {"height", 48}, {"scaling", "stretch"}});
+        QVERIFY(QColor(image.pixel(2, 24)).red() > 200);
+        // Cropping the left half leaves black there... and scales the rest to fit.
+        image = frame("crop.png", {{"cropLeft", 32}});
+        QVERIFY(QColor(image.pixel(2, 24)).value() < 30);
+        QVERIFY(QColor(image.pixel(32, 24)).red() > 200);
+        // A timecode overlay puts a dark plate with white text in the corner.
+        image = frame("tc.png", {{"width", 320}, {"height", 240}, {"timecodeOverlay", true}, {"timecodeSize", 10}});
+        int white = 0;
+        for (int y = 180; y < 240; ++y)
+            for (int x = 0; x < 160; ++x)
+                white += QColor(image.pixel(x, y)).lightness() > 200;
+        QVERIFY2(white > 20, qPrintable(QString::number(white)));
+        // A limiter keeps full red inside the legal range.
+        image = frame("limited.png", {{"videoLimiter", true}});
+        QVERIFY(QColor(image.pixel(32, 24)).red() <= 236);
+        // Max depth renders through 16 bits a channel.
+        image = frame("deep.png", {{"maxDepth", true}});
+        QVERIFY(QColor(image.pixel(32, 24)).red() > 200);
+
+        // Loudness Normalization lands the mix on the target.
+        Exporter::Settings loud;
+        loud.loudness = true;
+        loud.loudnessTarget = -16;
+        const QString out = m_media.filePath("loud.wav");
+        QVERIFY2(Exporter::run(single(state), 0, 30, out, "wav", [](double) { return true; }, &error, false, {}, nullptr, loud), qPrintable(error));
+        QProcess measure;
+        measure.start("ffmpeg", {"-hide_banner", "-nostats", "-i", out, "-af", "ebur128", "-f", "null", "-"});
+        measure.waitForFinished(30'000);
+        const QString log = QString::fromUtf8(measure.readAllStandardError());
+        const QRegularExpressionMatch m = QRegularExpression("I:\\s+(-?[0-9.]+) LUFS\\s+Threshold").match(log, log.lastIndexOf("Summary"));
+        QVERIFY2(m.hasMatch() && std::abs(m.captured(1).toDouble() + 16) < 1.5, qPrintable(m.captured(1)));
+    }
+
+    void exportPresetsQueueAndCaptionFormats()
+    {
+        // Settings survive a round trip through a preset.
+        QStandardPaths::setTestModeEnabled(true);
+        QDir(Exporter::presetFolder()).removeRecursively();
+        Exporter exporter;
+        QVERIFY(exporter.savePreset("Web 720", "h264", {{"width", 1280}, {"height", 720}, {"bitrateMode", "vbr2"}, {"videoKbps", 4000}}));
+        QCOMPARE(exporter.userPresets().size(), 1);
+        const QVariantMap saved = exporter.userPresets().first().toMap();
+        QCOMPARE(saved.value("presetId").toString(), QString("h264"));
+        QCOMPARE(saved.value("settings").toMap().value("bitrateMode").toString(), QString("vbr2"));
+        QVERIFY(exporter.exportPreset("Web 720", QDir::temp().filePath("premiercro-preset.json")));
+        QVERIFY(exporter.deletePreset("Web 720"));
+        QCOMPARE(exporter.importPreset(QDir::temp().filePath("premiercro-preset.json")), QString("Web 720"));
+        QCOMPARE(exporter.userPresets().size(), 1);
+        QDir(Exporter::presetFolder()).removeRecursively();
+        QFile::remove(QDir::temp().filePath("premiercro-preset.json"));
+
+        // The queue holds exports until it's started.
+        exporter.setScene(single(TimelineState::makeDefault()));
+        exporter.enqueue("/tmp/a.mp4", "h264", false, {}, "A");
+        exporter.enqueue("/tmp/b.mp4", "h264", false, {}, "B");
+        QCOMPARE(exporter.queue().size(), 2);
+        exporter.removeFromQueue(0);
+        QCOMPARE(exporter.queue().first().toMap().value("name").toString(), QString("B"));
+
+        // Custom range.
+        TimelineState state = TimelineState::makeDefault();
+        state.place(fakeMedia("a", 10), -1, -1, 0, 0, 3, false);
+        qint64 from = 0, to = 0;
+        Exporter::range(state, false, {{"rangeIn", 30}, {"rangeOut", 90}}, &from, &to);
+        QCOMPARE(from, 30);
+        QCOMPARE(to, 90);
+
+        // CEA-608: odd parity, 32-column lines, the control codes SCC players expect.
+        QCOMPARE(captionexport::parity(0x14), quint8(0x94));
+        QCOMPARE(captionexport::parity(0x20), quint8(0x20));
+        QCOMPARE(captionexport::wrap608("one two three four five six seven eight nine ten eleven").size(), 2);
+        const QByteArray scc = captionexport::write("scc", {{1.0, 2.5, "Hi"}}, 29.97, true);
+        QVERIFY(scc.startsWith("Scenarist_SCC V1.0"));
+        QVERIFY(scc.contains("9420 9420 94ae 94ae") && scc.contains("942f 942f") && scc.contains("942c 942c"));
+        QVERIFY(scc.contains("c8e9")); // "Hi" with parity
+        // EBU STL: a 1024-byte header and a 128-byte block per caption.
+        const QByteArray stl = captionexport::write("stl", {{1.0, 2.0, "One"}, {3.0, 4.0, "Two"}}, 25, false, "Title");
+        QCOMPARE(stl.size(), 1024 + 2 * 128);
+        QCOMPARE(stl.mid(3, 8), QByteArray("STL25.01"));
+        QCOMPARE(stl.mid(1024 + 16, 3), QByteArray("One"));
+        QCOMPARE(int(stl[1024 + 5 + 2]), 1); // starts at 00:00:01:00
+        // Timed Text and WebVTT.
+        const QByteArray ttml = captionexport::write("xml", {{1.5, 2.0, "A & B"}}, 25, false);
+        QVERIFY(ttml.contains("begin=\"00:00:01.500\"") && ttml.contains("A &amp; B"));
+        QVERIFY(captionexport::write("vtt", {{1.5, 2.0, "x"}}, 25, false).startsWith("WEBVTT"));
+        // MacCaption: a CDP a frame, at the rate asked for.
+        const QByteArray mcc = captionexport::write("mcc", {{0.5, 1.0, "Hi"}}, 25, false);
+        QVERIFY(mcc.contains("Time Code Rate=25\n"));
+        QVERIFY(QRegularExpression("\n00:00:00:00\t6101[0-9A-F]{2}9669").match(QString::fromLatin1(mcc)).hasMatch());
     }
 
     void exportOverridesAndFormats()

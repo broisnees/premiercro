@@ -1,6 +1,7 @@
 #pragma once
 
 #include "effects.h"
+#include "sequencesettings.h"
 
 #include <QHash>
 #include <QJsonObject>
@@ -157,6 +158,9 @@ struct TimelineState {
     // A Multi-Camera Source Sequence: one camera per video track. Nested in
     // another sequence it shows one angle at a time (the clip's `angle`).
     bool multicam = false;
+    // New Sequence > Settings beyond size and rate: pixel aspect, fields,
+    // previews, audio and VR.
+    SequenceSettings settings;
     bool usesDropFrame() const;
     // Frames from a timecode's parts, honoring drop-frame.
     qint64 framesFromTimecode(qint64 hours, qint64 minutes, qint64 seconds, qint64 frames) const;
