@@ -7,6 +7,7 @@
 #include <QtTest>
 
 #include "audioautotag.h"
+#include "audiopreview.h"
 #include "audiodecoder.h"
 #include "audiofeed.h"
 #include "audiofx.h"
@@ -1201,6 +1202,60 @@ private slots:
             QSKIP("ffmpeg isn't installed");
         QCOMPARE(AudioAutoTagger::classifyFile(tone, 0, 6), QString("music"));
         QCOMPARE(AudioAutoTagger::classifyFile(hiss, 0, 4), QString("ambience"));
+    }
+
+    void audioPreviews()
+    {
+        const QString tone = m_media.filePath("preview-tone.wav");
+        if (QProcess::execute("ffmpeg", {"-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=500:d=3", tone}) != 0)
+            QSKIP("ffmpeg isn't installed");
+        const QString previous = Compositor::cacheDirectoryPath();
+        Compositor::setCacheDirectory(m_media.filePath("audiopreviews"));
+        const QString folder = Compositor::cacheDirectoryPath() + "/previews";
+        QDir().mkpath(folder);
+        MediaPool pool;
+        pool.load({tone}, {});
+        Timeline timeline(&pool);
+        QVERIFY(!timeline.placeMedia(tone, 0).isEmpty());
+        SequenceSet scene = timeline.scene();
+        AudioPreviews *previews = AudioPreviews::instance();
+        previews->setScene(scene);
+        QVERIFY(previews->render(scene, 0, 30, folder, [](double) { return true; }));
+        QCOMPARE(previews->validCount(), 1);
+
+        // Read back where it covers: the sound the live mix makes (within
+        // the resampler's settling after a seek).
+        std::vector<float> live(2048), rendered(2048);
+        Compositor compositor;
+        compositor.mixAudio(scene, 4800, 1024, live.data());
+        QVector<float> peaks;
+        QVERIFY(previews->read(scene.root, 4800, 1024, rendered.data(), &peaks));
+        float difference = 0, loudest = 0;
+        for (size_t i = 0; i < live.size(); ++i) {
+            difference = std::max(difference, std::abs(live[i] - rendered[i]));
+            loudest = std::max(loudest, std::abs(rendered[i]));
+        }
+        QVERIFY2(difference < 2e-3f && loudest > 0.05f, qPrintable(QString("%1 %2").arg(difference).arg(loudest)));
+        QVERIFY(!peaks.isEmpty() && *std::max_element(peaks.begin(), peaks.end()) > 0.05f);
+        // The program plays it; past the rendered second it mixes live.
+        RenderOptions options;
+        options.usePreviews = true;
+        Compositor program(options);
+        QVERIFY(!previews->read(scene.root, 48000 - 512, 1024, rendered.data(), nullptr));
+        program.mixAudio(scene, 4800, 1024, rendered.data());
+        QVERIFY(std::abs(rendered[100] - live[100]) < 2e-3f);
+
+        // An audio edit there puts it out of date; undoing brings it back.
+        const int audio = timeline.state().clips.last().id;
+        QVERIFY(timeline.addEffect({audio}, "gain"));
+        previews->setScene(timeline.scene());
+        QCOMPARE(previews->validCount(), 0);
+        timeline.undo();
+        previews->setScene(timeline.scene());
+        QCOMPARE(previews->validCount(), 1);
+        previews->removeAll();
+        QCOMPARE(previews->validCount(), 0);
+        Compositor::setCacheDirectory(previous);
     }
 
     void reverbAndDenoise()

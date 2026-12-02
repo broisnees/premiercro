@@ -1,6 +1,7 @@
 // premiercro: a non-linear video editor in the shape of Premiere Pro.
 
 #include "audioautotag.h"
+#include "audiopreview.h"
 #include "audiodecoder.h"
 #include "cli.h"
 #include "exporter.h"
@@ -154,6 +155,7 @@ int main(int argc, char *argv[])
         exporter.setPreferGpu(prefs.get("graphicsExportGpu").toBool());
         applyAudio();
         autoTagger.setEnabled(prefs.get("audioAutoTag").toBool());
+        AudioPreviews::instance()->setEnabled(prefs.get("audioRenderWithVideo").toBool());
         autoTagger.setOverride(prefs.get("audioOverrideTags").toBool());
         AudioDecoder::setMixdown(prefs.get("audioMixdown").toString());
         voiceOver.setInputDevice(prefs.get("audioInputDevice").toByteArray());

@@ -1,5 +1,6 @@
 #include "compositor.h"
 
+#include "audiopreview.h"
 #include "audiotap.h"
 #include "previewcache.h"
 
@@ -1197,6 +1198,10 @@ void Compositor::mixAudio(const TimelineState &state, qint64 startSample, int fr
 
 void Compositor::mixAudio(const SequenceSet &set, qint64 startSample, int frames, float *out, QVector<float> *trackPeaks)
 {
+    // Rendered audio previews play where they're current (Preferences >
+    // Audio > Render audio when rendering video).
+    if (m_options.usePreviews && AudioPreviews::instance()->read(set.root, startSample, frames, out, trackPeaks))
+        return;
     ++m_tick;
     mix(set, set.root, startSample, frames, out, trackPeaks, 0);
     for (int i = 0; i < frames * 2; ++i)

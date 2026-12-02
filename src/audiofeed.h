@@ -25,6 +25,7 @@ struct AudioOutputOptions {
     bool deviceClock = false; // playhead follows the sound card, not a timer
     bool shuttlePitch = true; // Maintain pitch while shuttling
     bool monoSum = false;     // Source Monitor: multichannel summed to mono
+    bool usePreviews = false; // play rendered audio previews (the program)
     bool operator==(const AudioOutputOptions &) const = default;
 };
 

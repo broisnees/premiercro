@@ -215,7 +215,9 @@ void AudioFeed::resample(std::vector<float> &chunk)
 
 void AudioFeed::produce()
 {
-    Compositor compositor;
+    RenderOptions renderOptions;
+    renderOptions.usePreviews = m_options.usePreviews;
+    Compositor compositor(renderOptions);
     constexpr int kChunk = ShuttleReader::kChunk;
     QVector<float> peaks;
     // A quarter second ahead, or a whole one with Extend buffer.

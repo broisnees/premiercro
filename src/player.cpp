@@ -506,6 +506,7 @@ bool Player::ensureAudio()
             options.mapRight = 1;
         }
         options.sampleRate = format.sampleRate();
+        options.usePreviews = m_options.usePreviews;
         m_feed = new AudioFeed(format.sampleFormat() == QAudioFormat::Float, options);
         m_feed->open(QIODevice::ReadOnly);
         m_sink = new QAudioSink(device, format);
