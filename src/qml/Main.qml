@@ -316,6 +316,8 @@ ApplicationWindow {
         }
         if (Ui.activePanel === "effectControls" && Ui.selectedKeys.length === 0 && effectControlsPanel.removeSelectedEffect())
             return
+        if (Ui.activePanel === "effects" && effectsPanel.deletePicked())
+            return
         if (Ui.activePanel === "effectControls" && Ui.selectedKeys.length > 0) {
             const byClip = {}
             for (const k of Ui.selectedKeys)
@@ -821,7 +823,7 @@ ApplicationWindow {
             { id: "help.about", label: qsTr("About Premiercro"), category: qsTr("Help"), keys: [], run: () => aboutDialog.open() },
             { id: "general.escape", label: qsTr("Deselect / Selection Tool"), category: qsTr("Application"), keys: ["Escape"],
               run: () => { if (Ui.maximizedPanel !== "") Ui.maximizedPanel = ""; else { Ui.tool = "select"; Ui.selectedGap = null; timeline.clearSelection() } } },
-            { id: "project.newBin", label: qsTr("New Bin"), category: qsTr("Project"), keys: ["Ctrl+/"], run: () => { Ui.showPanel("project"); Ui.newBinRequested() } },
+            { id: "project.newBin", label: qsTr("New Bin"), category: qsTr("Project"), keys: ["Ctrl+/"], run: () => { if (Ui.activePanel === "effects") { effectsPanel.newCustomBin(); return } Ui.showPanel("project"); Ui.newBinRequested() } },
             { id: "project.listView", label: qsTr("List View"), category: qsTr("Project"), keys: ["Ctrl+PgUp"], run: () => Ui.projectViewRequested(true) },
             { id: "project.iconView", label: qsTr("Icon View"), category: qsTr("Project"), keys: ["Ctrl+PgDown"], run: () => Ui.projectViewRequested(false) },
             { id: "project.removeItem", label: qsTr("Clear Project Item"), category: qsTr("Project"), keys: [], run: () => win.removeProjectItem() },

@@ -643,8 +643,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 2.7 Effects panel
 
-- [ ] New Custom Bin (Ctrl+/)
-- [ ] Delete Custom Item (Backspace)
+- [x] New Custom Bin (Ctrl+/)
+- [x] Delete Custom Item (Backspace)
 
 #### 2.8 Audio Track Mixer panel
 

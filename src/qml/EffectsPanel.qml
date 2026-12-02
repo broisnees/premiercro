@@ -10,6 +10,38 @@ Item {
     property string filter: ""
     property var openFolders: ({"Video Effects": true, "Video Transitions": true, "Audio Effects": true, "Audio Transitions": true})
     readonly property var catalog: timeline.effectCatalog()
+    // The row last clicked: Delete Custom Item (Backspace) acts on it when
+    // it's a custom bin or an item in one.
+    property var picked: null
+
+    function keyOf(item) { return item.preset ? "p:" + item.path : (item.transition ? "t:" : "e:") + item.type }
+    function itemFor(key) {
+        if (key.startsWith("p:"))
+            return library.presets.map(p => ({ folder: false, preset: true, name: p.name, path: p.path, video: p.video, transition: false, type: "" }))
+                                  .find(p => p.path === key.substring(2)) || null
+        const transition = key.startsWith("t:"), type = key.substring(2)
+        return catalog.find(c => c.type === type && !!c.transition === transition) || null
+    }
+    // New Custom Bin (Ctrl+/ while the Effects panel is in front).
+    function newCustomBin() {
+        const index = library.newCustomBin("")
+        if (index >= 0)
+            picked = { folder: true, custom: true, bin: index }
+        return index
+    }
+    // Delete Custom Item (Backspace): the picked custom bin, or the picked
+    // item out of its custom bin. Built-in folders and effects stay.
+    function deletePicked() {
+        const p = picked
+        if (!p || !p.custom)
+            return false
+        if (p.folder)
+            library.deleteCustomBin(p.bin)
+        else
+            library.removeFromCustomBin(p.bin, p.key)
+        picked = null
+        return true
+    }
 
     // Flattened tree rows: folders then their items.
     readonly property var rows: {
@@ -50,6 +82,20 @@ Item {
                     list.push(Object.assign({ folder: false, depth: 2 }, item))
             }
         }
+        // Custom bins last, as Premiere lists them.
+        const bins = library.customBins
+        for (let b = 0; b < bins.length; ++b) {
+            const key = "custom:" + b
+            const items = bins[b].items.map(k => ({ key: k, item: itemFor(k) }))
+                                     .filter(e => e.item && (filter === "" || e.item.name.toLowerCase().indexOf(filter) >= 0))
+            if (filter !== "" && items.length === 0)
+                continue
+            list.push({ folder: true, custom: true, bin: b, name: bins[b].name, depth: 0, key: key })
+            if (openFolders[key] === false && filter === "")
+                continue
+            for (const e of items)
+                list.push(Object.assign({}, e.item, { depth: 1, custom: true, bin: b, key: e.key, folder: false }))
+        }
         return list
     }
 
@@ -83,6 +129,7 @@ Item {
                 onTextChanged: panel.filter = text.toLowerCase()
             }
             IconButton { icon: "folder"; tip: qsTr("Import Premiere Pro presets (.prfpst)"); onClicked: Ui.run("effects.importPremiere") }
+            IconButton { icon: "plus"; tip: qsTr("New Custom Bin (Ctrl+/)"); onClicked: panel.newCustomBin() }
         }
         ListView {
             Layout.fillWidth: true
@@ -96,7 +143,18 @@ Item {
                 required property var modelData
                 width: ListView.view.width
                 height: 24
-                color: mouse.containsMouse ? Style.hover : "transparent"
+                readonly property bool isPicked: panel.picked !== null && panel.picked.custom === entry.modelData.custom
+                                                 && panel.picked.bin === entry.modelData.bin && panel.picked.folder === entry.modelData.folder
+                                                 && (entry.modelData.folder || panel.picked.key === entry.modelData.key)
+                color: drop.containsDrag ? Qt.alpha(Style.accent, 0.3) : isPicked ? Style.selection : mouse.containsMouse ? Style.hover : "transparent"
+                // Drag an effect, transition or preset onto a custom bin to add it.
+                DropArea {
+                    id: drop
+                    anchors.fill: parent
+                    enabled: entry.modelData.folder === true && entry.modelData.custom === true
+                    keys: ["premiercro/effect"]
+                    onDropped: if (Ui.dragMedia) library.addToCustomBin(entry.modelData.bin, panel.keyOf(Ui.dragMedia))
+                }
                 Row {
                     anchors.verticalCenter: parent.verticalCenter
                     x: 6 + entry.modelData.depth * 16
@@ -138,7 +196,15 @@ Item {
                         else
                             Ui.endMediaDrag()
                     }
-                    onClicked: {
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: (event) => {
+                        Ui.activePanel = "effects"
+                        panel.picked = entry.modelData
+                        if (event.button === Qt.RightButton) {
+                            if (entry.modelData.custom)
+                                customMenu.popup()
+                            return
+                        }
                         if (!entry.modelData.folder)
                             return
                         const next = Object.assign({}, panel.openFolders)
@@ -146,6 +212,16 @@ Item {
                         panel.openFolders = next
                     }
                     onDoubleClicked: if (!entry.modelData.folder) panel.apply(entry.modelData)
+                }
+                PMenu {
+                    id: customMenu
+                    PMenuItem {
+                        visible: entry.modelData.folder === true
+                        height: visible ? implicitHeight : 0
+                        text: qsTr("Rename")
+                        onTriggered: prompt.ask(qsTr("Rename Custom Bin"), entry.modelData.name, (text) => library.renameCustomBin(entry.modelData.bin, text))
+                    }
+                    PMenuItem { text: entry.modelData.folder ? qsTr("Delete Custom Bin") : qsTr("Remove from Bin"); onTriggered: panel.deletePicked() }
                 }
             }
         }

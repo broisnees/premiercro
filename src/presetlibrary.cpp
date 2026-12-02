@@ -343,6 +343,100 @@ QString PresetLibrary::installTemplate(const QString &path)
     return target;
 }
 
+// ---- Custom bins ---------------------------------------------------------------
+// Premiere's Effects panel lets me gather effects, transitions and presets
+// I use into bins of my own; they live beside the presets, not in a project.
+
+QString PresetLibrary::customBinsFile() const { return m_directory + "/custom-bins.json"; }
+
+QVariantList PresetLibrary::customBins() const
+{
+    QVariantList list;
+    for (const QJsonValue bin : readJson(customBinsFile()).value("bins").toArray()) {
+        const QJsonObject o = bin.toObject();
+        list.append(QVariantMap{{"name", o.value("name").toString()}, {"items", o.value("items").toArray().toVariantList()}});
+    }
+    return list;
+}
+
+bool PresetLibrary::writeCustomBins(const QJsonArray &bins)
+{
+    if (!writeJson(customBinsFile(), QJsonObject{{"bins", bins}}))
+        return false;
+    emit changed();
+    return true;
+}
+
+int PresetLibrary::newCustomBin(const QString &name)
+{
+    QJsonArray bins = readJson(customBinsFile()).value("bins").toArray();
+    QString base = name.trimmed().isEmpty() ? tr("Custom Bin") : name.trimmed().left(80);
+    QString unique = base;
+    for (int i = 2;; ++i) {
+        bool taken = false;
+        for (const QJsonValue bin : bins)
+            taken |= bin.toObject().value("name").toString() == unique;
+        if (!taken)
+            break;
+        unique = QString("%1 %2").arg(base).arg(i, 2, 10, QChar('0'));
+    }
+    bins.append(QJsonObject{{"name", unique}, {"items", QJsonArray()}});
+    return writeCustomBins(bins) ? int(bins.size()) - 1 : -1;
+}
+
+bool PresetLibrary::renameCustomBin(int bin, const QString &name)
+{
+    QJsonArray bins = readJson(customBinsFile()).value("bins").toArray();
+    if (bin < 0 || bin >= bins.size() || name.trimmed().isEmpty())
+        return false;
+    QJsonObject o = bins[bin].toObject();
+    o["name"] = name.trimmed().left(80);
+    bins[bin] = o;
+    return writeCustomBins(bins);
+}
+
+bool PresetLibrary::deleteCustomBin(int bin)
+{
+    QJsonArray bins = readJson(customBinsFile()).value("bins").toArray();
+    if (bin < 0 || bin >= bins.size())
+        return false;
+    bins.removeAt(bin);
+    return writeCustomBins(bins);
+}
+
+bool PresetLibrary::addToCustomBin(int bin, const QString &key)
+{
+    QJsonArray bins = readJson(customBinsFile()).value("bins").toArray();
+    static const QRegularExpression valid("^[etp]:.+$");
+    if (bin < 0 || bin >= bins.size() || !valid.match(key).hasMatch())
+        return false;
+    QJsonObject o = bins[bin].toObject();
+    QJsonArray items = o.value("items").toArray();
+    if (items.contains(key))
+        return false;
+    items.append(key);
+    o["items"] = items;
+    bins[bin] = o;
+    return writeCustomBins(bins);
+}
+
+bool PresetLibrary::removeFromCustomBin(int bin, const QString &key)
+{
+    QJsonArray bins = readJson(customBinsFile()).value("bins").toArray();
+    if (bin < 0 || bin >= bins.size())
+        return false;
+    QJsonObject o = bins[bin].toObject();
+    QJsonArray items = o.value("items").toArray();
+    for (int i = 0; i < items.size(); ++i)
+        if (items[i].toString() == key) {
+            items.removeAt(i);
+            o["items"] = items;
+            bins[bin] = o;
+            return writeCustomBins(bins);
+        }
+    return false;
+}
+
 // ---- Premiere .prfpst -------------------------------------------------------------
 //
 // A .prfpst is Premiere's XML project serialization cut down to filters:

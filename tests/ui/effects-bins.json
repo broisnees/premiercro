@@ -1,0 +1,20 @@
+[
+ { "eval": "Ui.showPanel('effects'); Ui.activePanel = 'effects'" },
+ { "wait": 200 },
+ { "key": "Ctrl+/" },
+ { "wait": 200 },
+ { "check": "library.customBins.length === 1 && library.customBins[0].name === 'Custom Bin'", "note": "Ctrl+/ in the Effects panel makes a custom bin" },
+ { "check": "library.addToCustomBin(0, 'e:blur') && library.addToCustomBin(0, 't:dipBlack') && library.customBins[0].items.length === 2", "note": "effects go into it" },
+ { "check": "!library.addToCustomBin(0, 'e:blur')", "note": "once each" },
+ { "check": "effectsPanel.rows.some(r => r.custom && !r.folder && r.type === 'blur')", "note": "the bin lists Gaussian Blur" },
+ { "eval": "effectsPanel.picked = effectsPanel.rows.find(r => r.custom && !r.folder && r.type === 'blur'); Ui.activePanel = 'effects'" },
+ { "key": "Backspace" },
+ { "check": "!library.customBins[0].items.includes('e:blur')", "note": "Backspace takes the item out of the bin" },
+ { "eval": "effectsPanel.picked = effectsPanel.rows.find(r => r.custom && r.folder); Ui.activePanel = 'effects'" },
+ { "key": "Backspace" },
+ { "check": "library.customBins.length === 0", "note": "and deletes a picked bin" },
+ { "eval": "Ui.activePanel = 'timeline'" },
+ { "key": "Ctrl+/" },
+ { "wait": 200 },
+ { "check": "library.customBins.length === 0", "note": "Ctrl+/ elsewhere still makes a project bin" }
+]

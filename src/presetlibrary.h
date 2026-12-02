@@ -15,6 +15,9 @@ class PresetLibrary : public QObject {
     Q_PROPERTY(QVariantList templates READ templates NOTIFY changed)
     // Lumetri looks: the built-in .cube files and the ones I've imported.
     Q_PROPERTY(QVariantList looks READ looks NOTIFY changed)
+    // The Effects panel's custom bins: [{name, items: [keys]}], an item key
+    // being "e:type" (effect), "t:type" (transition) or "p:path" (preset).
+    Q_PROPERTY(QVariantList customBins READ customBins NOTIFY changed)
 
 public:
     explicit PresetLibrary(Timeline *timeline, const QString &directory = {}, QObject *parent = nullptr);
@@ -42,6 +45,12 @@ public:
     // Effects projects, which I can't play.
     Q_INVOKABLE bool exportTemplate(const QString &path, int clipId);
     Q_INVOKABLE QString installTemplate(const QString &path);
+    QVariantList customBins() const;
+    Q_INVOKABLE int newCustomBin(const QString &name); // returns its index
+    Q_INVOKABLE bool renameCustomBin(int bin, const QString &name);
+    Q_INVOKABLE bool deleteCustomBin(int bin);
+    Q_INVOKABLE bool addToCustomBin(int bin, const QString &key);
+    Q_INVOKABLE bool removeFromCustomBin(int bin, const QString &key);
     // Imports every preset in a Premiere .prfpst file; returns a short report.
     Q_INVOKABLE QString importPremierePresets(const QString &path);
 
@@ -61,6 +70,8 @@ private:
     QString presetDir() const;
     QString templateDir() const;
     QString lookDir() const;
+    QString customBinsFile() const;
+    bool writeCustomBins(const QJsonArray &bins);
     static QJsonObject readJson(const QString &path);
     static bool writeJson(const QString &path, const QJsonObject &json);
     static QString fileNameFor(const QString &directory, const QString &name);
