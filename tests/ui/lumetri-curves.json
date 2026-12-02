@@ -1,0 +1,17 @@
+[
+ { "eval": "program.seek(10)" },
+ { "eval": "timeline.selectIds([timeline.clipAt(0, 10)])" },
+ { "run": "window.lumetri" },
+ { "wait": 400 },
+ { "eval": "lumetriPanel.setText('curveHueHue', '0.1000,0.5000;0.2000,0.8000;0.3000,0.5000')" },
+ { "eval": "lumetriPanel.setText('curveLumaSat', '0,0.5000;1,0.2000')" },
+ { "wait": 200 },
+ { "check": "lumetriPanel.text('curveHueHue', '') === '0.1000,0.5000;0.2000,0.8000;0.3000,0.5000'", "note": "Hue vs Hue curve is stored on the clip's Lumetri" },
+ { "check": "lumetriPanel.text('curveLumaSat', '') !== ''", "note": "Luma vs Saturation curve is stored" },
+ { "eval": "lumetriPanel.resetKeys(['curveHueHue'])" },
+ { "wait": 200 },
+ { "check": "lumetriPanel.text('curveHueHue', '') === ''", "note": "reset puts Hue vs Hue back to neutral" },
+ { "eval": "scopesPanel.shown = ['waveform', 'vectorscope', 'parade']; scopesPanel.waveformType = 'yc'; scopesPanel.paradeType = 'yuv'" },
+ { "wait": 400 },
+ { "check": "scopesPanel.shown.length === 3", "note": "three scopes show at once" }
+]

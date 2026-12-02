@@ -2748,6 +2748,600 @@ private slots:
         QCOMPARE(state.withGroups({a[0]}).size(), 1);
     }
 
+    void lumetriHueSaturationCurves()
+    {
+        const auto run = [](const QVariantMap &strings, float r, float g, float b) {
+            Effect e = effects::make("lumetri");
+            for (auto it = strings.begin(); it != strings.end(); ++it)
+                e.strings[it.key()] = it.value();
+            const auto lut = lumetri::bake(e, 0);
+            if (lut)
+                lut->apply(r, g, b);
+            return QVector<float>{r, g, b, lut ? 1.0f : 0.0f};
+        };
+        // Missing (an older project), empty or flat at 0.5: no curve.
+        Effect old = effects::make("lumetri");
+        for (const char *key : {"curveHueHue", "curveHueLuma", "curveLumaSat", "curveSatSat"}) {
+            QVERIFY(old.strings.contains(key));
+            old.strings.remove(key);
+        }
+        QVERIFY(!lumetri::bake(old, 0));
+        for (const char *key : {"curveHueSat", "curveHueHue", "curveHueLuma", "curveLumaSat", "curveSatSat"})
+            QVERIFY2(run({{key, "0.2,0.5;0.6,0.5"}}, 1, 0, 0)[3] == 0, key);
+        QCOMPARE(ToneCurve().atFlat(0.3), 0.5);
+        QCOMPARE(ToneCurve::parse("0,0.2;1,0.2").atFlat(0.7), 0.2);
+
+        // Hue vs Hue: red pulled a third of a turn becomes green; blue,
+        // away from the points, stays.
+        const QString redToGreen = "0,0.8333;0.1,0.5;0.9,0.5";
+        QVector<float> c = run({{"curveHueHue", redToGreen}}, 1, 0, 0);
+        QVERIFY2(c[1] > 0.9f && c[0] < 0.1f, qPrintable(QString("%1 %2 %3").arg(c[0]).arg(c[1]).arg(c[2])));
+        c = run({{"curveHueHue", redToGreen}}, 0, 0, 1);
+        QVERIFY(c[2] > 0.95f && c[0] < 0.05f && c[1] < 0.05f);
+        c = run({{"curveHueHue", redToGreen}}, 0.5f, 0.5f, 0.5f);
+        QVERIFY(std::abs(c[0] - 0.5f) < 0.01f && std::abs(c[1] - 0.5f) < 0.01f); // gray has no hue
+
+        // Hue vs Luma: blue brightens, gray doesn't.
+        const QString brightBlue = "0.567,0.5;0.667,1;0.767,0.5";
+        c = run({{"curveHueLuma", brightBlue}}, 0, 0, 0.8f);
+        QVERIFY(0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2] > 0.0722f * 0.8f + 0.2f);
+        c = run({{"curveHueLuma", brightBlue}}, 0.4f, 0.4f, 0.4f);
+        QVERIFY(std::abs(c[0] - 0.4f) < 0.01f && std::abs(c[2] - 0.4f) < 0.01f);
+
+        // Luma vs Saturation: highlights lose their color, shadows keep it.
+        const QString paleHighlights = "0,0.5;0.5,0.5;1,0";
+        c = run({{"curveLumaSat", paleHighlights}}, 1, 1, 0.1f); // yellow, luma 0.93
+        QVERIFY2(c[2] > 0.6f, qPrintable(QString::number(c[2])));
+        c = run({{"curveLumaSat", paleHighlights}}, 0.4f, 0, 0); // dark red, luma 0.09
+        QVERIFY(c[0] > 0.38f && c[1] < 0.02f);
+
+        // Saturation vs Saturation: full color drops, muted color stays.
+        const QString tameVivid = "0,0.5;0.5,0.5;1,0.1";
+        c = run({{"curveSatSat", tameVivid}}, 1, 0, 0);
+        QVERIFY(c[1] > 0.6f);
+        c = run({{"curveSatSat", tameVivid}}, 0.6f, 0.5f, 0.5f);
+        QVERIFY(std::abs(c[0] - 0.6f) < 0.01f && std::abs(c[1] - 0.5f) < 0.01f);
+
+        // Hue vs Saturation still works as it did.
+        c = run({{"curveHueSat", "0,0;0.1,0.5;0.9,0.5"}}, 1, 0, 0);
+        QVERIFY(std::abs(c[0] - c[1]) < 0.05f);
+    }
+
+    void lumetriSavesCube()
+    {
+        // The grade written out reads back as a look that does the same.
+        Effect e = effects::make("lumetri");
+        e.strings["curveHueHue"] = "0,0.8333;0.1,0.5;0.9,0.5";
+        e.strings["curveRed"] = "0,0;0.5,0.6;1,1";
+        const QString path = m_media.filePath("grade.cube");
+        QString error;
+        QVERIFY2(lumetri::writeCube(path, {&e}, 0, {}, 17, "grade", &error), qPrintable(error));
+        const auto cube = lumetri::loadCube(path, &error);
+        QVERIFY2(cube && cube->size == 17, qPrintable(error));
+        const auto baked = lumetri::bake(e, 0);
+        QVERIFY(baked);
+        for (const QVector<float> &color : {QVector<float>{1, 0, 0}, QVector<float>{0.3f, 0.6f, 0.2f}, QVector<float>{0.5f, 0.5f, 0.5f}}) {
+            float r1 = color[0], g1 = color[1], b1 = color[2], r2 = r1, g2 = g1, b2 = b1;
+            cube->apply(r1, g1, b1);
+            baked->apply(r2, g2, b2);
+            QVERIFY2(std::abs(r1 - r2) < 0.04f && std::abs(g1 - g2) < 0.04f && std::abs(b1 - b2) < 0.04f,
+                     qPrintable(QString("%1 %2 %3 / %4 %5 %6").arg(r1).arg(g1).arg(b1).arg(r2).arg(g2).arg(b2)));
+        }
+        // Basic Correction goes first: one stop of exposure doubles a gray.
+        ColorParams basic;
+        basic.exposure = 1;
+        const QString exposed = m_media.filePath("exposed.cube");
+        QVERIFY(lumetri::writeCube(exposed, {}, 0, [&](float &r, float &g, float &b) { gradeColor(r, g, b, basic); }, 33, {}, &error));
+        const auto bright = lumetri::loadCube(exposed, &error);
+        QVERIFY(bright);
+        float r = 0.25f, g = 0.25f, b = 0.25f;
+        bright->apply(r, g, b);
+        QVERIFY2(std::abs(r - 0.5f) < 0.02f, qPrintable(QString::number(r)));
+        QVERIFY(!lumetri::writeCube("/nonexistent-dir/x.cube", {&e}, 0, {}, 33, {}, &error));
+    }
+
+    void scopeVariantsAndEyedropper()
+    {
+        // Left half pure red, right half mid grey.
+        QImage frame(64, 32, QImage::Format_RGBA8888);
+        frame.fill(QColor(128, 128, 128));
+        for (int y = 0; y < 32; ++y)
+            for (int x = 0; x < 32; ++x)
+                frame.setPixelColor(x, y, Qt::red);
+        ScopeItem::Options options;
+        // Rec. 601 weighs red more than Rec. 709: 76 against 54.
+        options.colorspace = "rec601";
+        QCOMPARE(ScopeItem::histogram(frame, 3, "rec601")[76], 32 * 32);
+        QCOMPARE(ScopeItem::histogram(frame, 3, "rec709")[54], 32 * 32);
+        QImage wave = ScopeItem::waveform(frame, "luma", options);
+        QVERIFY(qGreen(wave.pixel(10, 255 - 76)) > 100);
+        // Unclamped, the plot runs -20 to 120 IRE over 358 rows.
+        options.colorspace = "rec709";
+        options.clamp = false;
+        wave = ScopeItem::waveform(frame, "luma", options);
+        QCOMPARE(wave.height(), 358);
+        const auto row = [](double level) { return int(std::lround((1.2 - level) / 1.4 * 357)); };
+        QVERIFY(qGreen(wave.pixel(50, row(128 / 255.0))) > 100);
+        // YC: red's chroma swings its composite well above and below its
+        // luma; grey has none.
+        wave = ScopeItem::waveform(frame, "yc", options);
+        const double redLuma = 0.2126, swing = std::hypot(0.492 * -redLuma, 0.877 * (1 - redLuma));
+        QVERIFY(qBlue(wave.pixel(10, row(redLuma + swing))) > 100);
+        QVERIFY(qBlue(wave.pixel(10, row(std::max(-0.2, redLuma - swing)))) > 100); // past -20 IRE, on the edge
+        QVERIFY(qBlue(wave.pixel(50, row(redLuma + swing))) == 0);
+        options.clamp = true;
+        wave = ScopeItem::waveform(frame, "yc", options);
+        QVERIFY(qBlue(wave.pixel(10, 255)) > 100); // cut off at 0 IRE
+        // YUV parade: grey's Cb and Cr sit in the middle; red's Cr is at the top.
+        options.paradeType = "yuv";
+        const QImage parade = ScopeItem::parade(frame, options);
+        QCOMPARE(parade.width(), 64 * 3);
+        QVERIFY(qBlue(parade.pixel(64 + 50, 128)) > 100);
+        QVERIFY(qRed(parade.pixel(128 + 10, 0)) > 100);
+        // HLS vectorscope: red at the edge where the YUV scope's R target is.
+        const QImage hls = ScopeItem::vectorscope(frame, true, options);
+        QVERIFY(qGreen(hls.pixel(128, 128)) > 100);
+        const double angle = std::atan2(0.5, -0.2126 / (2 * (1 - 0.0722)));
+        const int hx = std::clamp(int(128 + std::cos(angle) * 0.5 * 254), 0, 255), hy = std::clamp(int(128 - std::sin(angle) * 0.5 * 254), 0, 255);
+        QVERIFY(qGreen(hls.pixel(hx, hy)) > 100);
+
+        // The eyedropper averages a small square; Auto reads the levels.
+        QCOMPARE(ScopeSource::sample(frame, 0.1, 0.5, 2), QColor(Qt::red));
+        QCOMPARE(ScopeSource::sample(frame, 0.9, 0.5, 2), QColor(128, 128, 128));
+        QVERIFY(!ScopeSource::sample(QImage(), 0.5, 0.5, 2).isValid());
+        const QVariantMap levels = ScopeSource::levelsOf(frame);
+        QVERIFY(std::abs(levels.value("low").toDouble() - 54 / 255.0) < 0.01);
+        QVERIFY(std::abs(levels.value("high").toDouble() - 128 / 255.0) < 0.01);
+        QVERIFY(ScopeSource::levelsOf(QImage()).isEmpty());
+        // Picking waits for a frame, then answers once.
+        ScopeSource *source = ScopeSource::instance();
+        QSignalSpy picked(source, &ScopeSource::picked);
+        source->startPick("wb");
+        QVERIFY(source->picking() && source->wanted());
+        source->cancelPick();
+        QVERIFY(!source->picking() && !source->wanted());
+        source->startPick("wb");
+        source->deliver(frame);
+        QTRY_VERIFY(source->hasFrame());
+        source->pick(0.1, 0.5);
+        QCOMPARE(picked.size(), 1);
+        QCOMPARE(picked[0][0].toString(), QString("wb"));
+        QCOMPARE(picked[0][1].value<QColor>(), QColor(Qt::red));
+        QVERIFY(!source->picking() && !source->wanted());
+    }
+
+    void keyframeBezierHandles()
+    {
+        // Eased keys are a smoothstep; dragging a handle bends the curve.
+        Param p;
+        p.keys = {{0, 0, 2}, {30, 100, 2}};
+        QVERIFY(std::abs(p.at(15) - 50) < 1e-6);
+        QVERIFY(std::abs(p.velocityAt(0.5)) < 1);
+        QCOMPARE(p.outHandle(0).speed, 0.0);
+        QVERIFY(p.setHandles(0, 0, 0.33, 10, 0.5));
+        QVERIFY(p.at(5) > 30);                 // leaves fast now
+        QCOMPARE(p.at(30), 100.0);             // ends stay put
+        QVERIFY(std::abs(p.velocityAt(0.2) - 10) < 0.5);
+        // Auto Bezier becomes Continuous when its handles move.
+        Param a;
+        a.keys = {{0, 0, 5}, {10, 50, 5}, {20, 0, 5}};
+        QVERIFY(a.setHandles(10, 2, 0.4, 2, 0.4));
+        QCOMPARE(a.keys[1].interpolation, 6);
+        // Picking an interpolation drops the dragged handles.
+        QVERIFY(a.setInterpolation(10, 0));
+        QCOMPARE(a.keys[1].outInfluence, 0.0);
+        QVERIFY(a.setInterpolation(0, 0));
+        QCOMPARE(a.at(5), 25.0);
+        // A curved spatial path passes through the keys but bows between them.
+        Param x;
+        x.keys = {{0, 0, 0}, {10, 100, 0}, {20, 100, 0}};
+        const double straight = x.at(15);
+        for (Keyframe &k : x.keys)
+            k.spatial = 1;
+        QCOMPARE(x.at(10), 100.0);
+        QVERIFY(x.at(15) != straight);
+        // Handles and spatial survive JSON; old three-number keys still read.
+        Keyframe back;
+        QVERIFY(keyframeFromJson(keyframeToJson(p.keys[0]), back));
+        QCOMPARE(back, p.keys[0]);
+        QCOMPARE(keyframeToJson(Keyframe{5, 1, 0}).size(), 3);
+        QVERIFY(keyframeFromJson(QJsonArray{4, 2, 3}, back));
+        QCOMPARE(back.interpolation, 3);
+        QCOMPARE(back.outInfluence, 0.0);
+    }
+
+    void graphicLayersArrangeAndAlign()
+    {
+        Timeline timeline;
+        const int id = timeline.addTitle(0, "Back", 60);
+        QVERIFY(id);
+        QVERIFY(timeline.addLayer(id, "shape"));
+        QVERIFY(timeline.addLayer(id, "text"));
+        auto layers = [&] {
+            QStringList types;
+            for (const Effect &e : timeline.state().find(id)->effects)
+                if (effects::isLayer(e.type))
+                    types << e.type + ":" + e.strings.value("text", "").toString();
+            return types;
+        };
+        auto indexOf = [&](const QString &type, int nth = 0) {
+            const auto &list = timeline.state().find(id)->effects;
+            for (int i = 0; i < list.size(); ++i)
+                if (list[i].type == type && nth-- == 0)
+                    return i;
+            return -1;
+        };
+        // The first text layer goes to the front (the end of the list).
+        const int back = indexOf("text");
+        const int front = timeline.arrangeLayer(id, back, "front");
+        QVERIFY(front > back);
+        QCOMPARE(layers().last(), QString("text:Back"));
+        QCOMPARE(timeline.arrangeLayer(id, front, "front"), front); // already there
+        const int moved = timeline.arrangeLayer(id, front, "backward");
+        QVERIFY(moved < front);
+        QVERIFY(timeline.arrangeLayer(id, moved, "back") >= 0);
+        QCOMPARE(layers().first(), QString("text:Back"));
+        // Align one layer to the frame's left edge, then several to each other.
+        const int shape = indexOf("shape");
+        QVERIFY(timeline.alignLayers(id, {shape}, "left", 0));
+        const Effect &s = timeline.state().find(id)->effects[shape];
+        QVERIFY(std::abs(s.param("x", 0) - (-1920 / 2.0 + 300)) < 0.11); // 600 wide by default
+        QVERIFY(timeline.alignLayers(id, {shape}, "bottom", 0));
+        QVERIFY(std::abs(timeline.state().find(id)->effects[shape].param("y", 0) - (1080 / 2.0 - 60)) < 0.11);
+        QVERIFY(!timeline.alignLayers(id, {shape, indexOf("text")}, "distributeH", 0)); // needs three
+        QVERIFY(timeline.addLayer(id, "shape"));
+        const int a = indexOf("shape", 0), b = indexOf("shape", 1);
+        timeline.setParam(id, a, "x", -600, 0);
+        timeline.setParam(id, b, "x", 600, 0);
+        timeline.setParam(id, b, "width", 200, 0);
+        const int t = indexOf("text", 1);
+        timeline.setParam(id, t, "x", 500, 0);
+        QVERIFY(timeline.alignLayers(id, {a, b, t}, "distributeH", 0));
+        // Even gaps: what's between the outer two splits in half around the middle one.
+        const auto &fx = timeline.state().find(id)->effects;
+        const QRectF ra = Compositor::layerBox(fx[a], 0).translated(fx[a].param("x", 0), 0);
+        const QRectF rb = Compositor::layerBox(fx[b], 0).translated(fx[b].param("x", 0), 0);
+        const QRectF rt = Compositor::layerBox(fx[t], 0).translated(fx[t].param("x", 0), 0);
+        QVERIFY2(std::abs((rt.left() - ra.right()) - (rb.left() - rt.right())) < 0.5,
+                 qPrintable(QString("%1 %2").arg(rt.left() - ra.right()).arg(rb.left() - rt.right())));
+        // Replace Fonts reaches every text layer, as one undo step.
+        QVERIFY(timeline.fontsInUse().contains("Noto Sans"));
+        QCOMPARE(timeline.replaceFont("Noto Sans", "DejaVu Serif"), 2);
+        QVERIFY(!timeline.fontsInUse().contains("Noto Sans"));
+        timeline.undo();
+        QVERIFY(timeline.fontsInUse().contains("Noto Sans"));
+    }
+
+    void textLayerControls()
+    {
+        Effect text = effects::make("text");
+        text.strings["text"] = "Tall\nline";
+        const QRectF plain = Compositor::layerBox(text, 0);
+        Effect vertical = text;
+        vertical.strings["orientation"] = "Vertical";
+        QVERIFY(Compositor::layerBox(vertical, 0).height() > plain.height());
+        Effect tsume = text;
+        tsume.params["tsume"].value = 100;
+        QVERIFY(Compositor::layerBox(tsume, 0).width() < plain.width());
+        Effect small = text;
+        small.strings["caps"] = "Small Caps";
+        QVERIFY(Compositor::layerBox(small, 0).width() != plain.width());
+        // Justified lines fill the block; every alignment draws something.
+        for (const char *align : {"Left", "Right", "Justify Left", "Justify All", "Justify Center"}) {
+            Effect e = text;
+            e.strings["text"] = "a few words here\nshort";
+            e.strings["align"] = align;
+            e.params["underline"].value = 1;
+            e.params["fauxItalic"].value = 1;
+            e.params["fauxBold"].value = 1;
+            e.strings["script"] = "Superscript";
+            const QImage image = Compositor::renderGraphic({e}, 0, 0.25, QSize(1920, 1080));
+            QVERIFY2(!image.isNull() && image.pixelColor(image.width() / 2, image.height() / 2).alpha() >= 0, align);
+        }
+        // A polygon is a closed shape with its corners on the box.
+        Effect polygon = effects::make("shape");
+        polygon.strings["shape"] = "Polygon";
+        polygon.params["sides"].value = 3;
+        polygon.params["width"].value = 400;
+        polygon.params["height"].value = 400;
+        const QRectF box = Compositor::layerBox(polygon, 0);
+        QVERIFY(std::abs(box.top() + 200) < 0.5 && box.bottom() < 200); // point up, base above the box's floor
+        // Mask with Text cuts the text out of the shape under it.
+        Effect under = effects::make("shape");
+        under.params["width"].value = 1920;
+        under.params["height"].value = 1080;
+        Effect mask = effects::make("text");
+        mask.strings["text"] = "MMMM";
+        mask.params["size"].value = 400;
+        mask.params["maskWithText"].value = 1;
+        const QImage cut = Compositor::renderGraphic({under, mask}, 0, 0.25, QSize(1920, 1080));
+        QCOMPARE(cut.pixelColor(10, 10).alpha(), 255);
+        int holes = 0;
+        for (int x = 0; x < cut.width(); ++x)
+            holes += cut.pixelColor(x, cut.height() / 2).alpha() == 0;
+        QVERIFY(holes > 10);
+        // Stroke positions all draw.
+        for (int position = 0; position < 3; ++position) {
+            Effect stroked = polygon;
+            stroked.params["strokeOn"].value = 1;
+            stroked.params["strokePosition"].value = position;
+            QVERIFY(!Compositor::renderGraphic({stroked}, 0, 0.25, QSize(1920, 1080)).isNull());
+        }
+    }
+
+    void imageLayerFromFile()
+    {
+        QTemporaryDir dir;
+        QImage red(200, 100, QImage::Format_ARGB32);
+        red.fill(Qt::red);
+        const QString path = dir.filePath("logo.png");
+        QVERIFY(red.save(path));
+        Effect layer = effects::make("image");
+        layer.strings["path"] = path;
+        QCOMPARE(Compositor::layerBox(layer, 0).size(), QSizeF(200, 100));
+        const QImage frame = Compositor::renderGraphic({layer}, 0, 0.5, QSize(1920, 1080));
+        QCOMPARE(frame.pixelColor(480, 270), QColor(Qt::red));
+        QCOMPARE(frame.pixelColor(10, 10).alpha(), 0);
+        // A missing file keeps a box to find and relink it by.
+        layer.strings["path"] = dir.filePath("gone.png");
+        QCOMPARE(Compositor::layerBox(layer, 0).size(), QSizeF(320, 180));
+        const QImage offline = Compositor::renderGraphic({layer}, 0, 0.5, QSize(1920, 1080));
+        int marked = 0;
+        for (int x = 380; x < 580; ++x)
+            marked += offline.pixelColor(x, 270).alpha() > 0;
+        QVERIFY(marked > 5);
+    }
+
+    void captionTracksAndStyles()
+    {
+        Timeline timeline;
+        const int first = timeline.addCaption(0, 30, "One");
+        QVERIFY(first);
+        QCOMPARE(timeline.state().captionTracks.size(), 1);
+        QCOMPARE(timeline.addCaptionTrack("French"), 1);
+        timeline.addCaption(0, 30, "Un");
+        QCOMPARE(timeline.captions().size(), 1);
+        QCOMPARE(timeline.state().captions.size(), 2); // one per track, both kept
+        QVERIFY(timeline.state().toSrt().contains("Un") && !timeline.state().toSrt().contains("One"));
+        QCOMPARE(timeline.state().captionAt(10)->text, QString("Un"));
+        const int style = timeline.newCaptionStyle("Big", {{"size", 9}, {"position", "Top"}, {"color", "#ff0000"}});
+        QVERIFY(timeline.setCaptionTrackStyle(1, style));
+        QCOMPARE(timeline.state().captionStyleFor(*timeline.state().captionAt(10)).size, 9.0);
+        // A caption's own style wins over its track's.
+        const int own = timeline.newCaptionStyle("Small", {{"size", 2}});
+        QVERIFY(timeline.setCaptionsStyle({timeline.state().captionAt(10)->id}, own));
+        QCOMPARE(timeline.state().captionStyleFor(*timeline.state().captionAt(10)).size, 2.0);
+        // Everything survives a save, and old files read as one Subtitle track.
+        const TimelineState back = TimelineState::fromJson(timeline.state().toJson());
+        QCOMPARE(back.captionTracks, timeline.state().captionTracks);
+        QCOMPARE(back.captionStyles, timeline.state().captionStyles);
+        QCOMPARE(back.captions, timeline.state().captions);
+        QCOMPARE(back.activeCaptionTrack, 1);
+        QJsonObject old = timeline.state().toJson();
+        old.remove("captionTracks");
+        old.remove("captionStyles");
+        old.remove("activeCaptionTrack");
+        QJsonArray list;
+        for (const QJsonValue c : old.value("captions").toArray()) {
+            QJsonObject o = c.toObject();
+            o.remove("track");
+            o.remove("style");
+            list.append(o);
+        }
+        old["captions"] = list;
+        const TimelineState legacy = TimelineState::fromJson(old);
+        QCOMPARE(legacy.captionTracks.size(), 1);
+        QCOMPARE(legacy.captions.size(), 2);
+        QVERIFY(legacy.captionAt(10));
+        // Burned in with the style: red text at the top.
+        const CaptionStyle red = timeline.state().findCaptionStyle(style) ? *timeline.state().findCaptionStyle(style) : CaptionStyle();
+        const QImage image = Compositor::captionImage("Hello", QSize(640, 360), red);
+        bool topRed = false, bottomAny = false;
+        for (int y = 0; y < 180 && !topRed; ++y)
+            for (int x = 0; x < 640; ++x)
+                if (image.pixelColor(x, y).red() > 200 && image.pixelColor(x, y).green() < 60) { topRed = true; break; }
+        for (int y = 200; y < 360; ++y)
+            for (int x = 0; x < 640; ++x)
+                bottomAny |= image.pixelColor(x, y).alpha() > 0;
+        QVERIFY(topRed && !bottomAny);
+        // Upgrade to a graphic: a title over the caption's time, the caption gone.
+        const int captionId = timeline.state().captionAt(10)->id;
+        timeline.setCaptionsStyle({captionId}, 0);
+        const QVariantList made = timeline.upgradeCaptionsToGraphics({captionId});
+        QCOMPARE(made.size(), 1);
+        const Clip *title = timeline.state().find(made.first().toInt());
+        QVERIFY(title && title->kind == "title" && title->start == 0 && title->duration == 30);
+        QCOMPARE(title->effect("text")->strings.value("color").toString(), QString("#ff0000"));
+        QVERIFY(title->effect("text")->param("y", 0) < 0);
+        QVERIFY(!timeline.state().captionAt(10));
+        // Next/previous track wraps; deleting a track takes its captions.
+        QVERIFY(timeline.activateCaptionTrack(1));
+        QCOMPARE(timeline.activeCaptionTrack(), 0);
+        QVERIFY(timeline.removeCaptionTrack(1));
+        QCOMPARE(timeline.state().captions.size(), 1);
+        QVERIFY(timeline.deleteCaptionStyle(style));
+        QVERIFY(timeline.state().captionStyles.size() == 1);
+    }
+
+    void graphicsTemplateExportInstall()
+    {
+        QTemporaryDir data;
+        Timeline timeline;
+        PresetLibrary library(&timeline, data.path());
+        const int id = timeline.addTitle(0, "Exported", 60);
+        const int text = timeline.clip(id).value("effects").toList().first().toMap().value("index").toInt();
+        timeline.setAnimated(id, text, "opacity", true, 0);
+        timeline.setParam(id, text, "opacity", 0, 30);
+        timeline.state(); // keys at 0 and 30 frames
+        QVERIFY(timeline.setKeyHandles(id, text, "opacity", 0, 0, 0.3, 3, 0.5));
+        const QString file = data.filePath("lower.pgt");
+        QVERIFY(library.exportTemplate(file, id));
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonObject json = QJsonDocument::fromJson(f.readAll()).object();
+        QCOMPARE(json.value("keySeconds").toBool(), true);
+        QVERIFY(json.value("fonts").toArray().contains(QJsonValue("Noto Sans")));
+        const int before = library.templates().size();
+        const QString installed = library.installTemplate(file);
+        QVERIFY(!installed.isEmpty());
+        QCOMPARE(library.templates().size(), before + 1);
+        QVERIFY(library.installTemplate(data.filePath("nothing.mogrt")).isEmpty());
+        // Inserted at another frame rate, keys land at the same seconds with the same handles.
+        timeline.setSequenceFormat(1920, 1080, 60, 1);
+        const int placed = library.insertTemplate(installed, 0);
+        QVERIFY(placed);
+        const Effect *layer = timeline.state().find(placed)->effect("text");
+        QVERIFY(layer);
+        const Param &opacity = layer->params["opacity"];
+        QCOMPARE(opacity.keys.size(), 2);
+        QVERIFY(std::abs(opacity.keys[1].time - 60) < 1e-6);
+        QVERIFY(std::abs(opacity.keys[0].outSpeed - 1.5) < 1e-6);
+    }
+
+    void responsiveDesignPosition()
+    {
+        Timeline timeline;
+        const int id = timeline.addTitle(0, "Pinned", 60);
+        QVERIFY(timeline.addLayer(id, "shape"));
+        const auto indexOf = [&](const QString &type) {
+            const auto &list = timeline.state().find(id)->effects;
+            for (int i = 0; i < list.size(); ++i)
+                if (list[i].type == type)
+                    return i;
+            return -1;
+        };
+        const int text = indexOf("text"), shape = indexOf("shape");
+        const auto shown = [&](int index) {
+            const QVector<Effect> pinned = Compositor::pinLayers(timeline.state().find(id)->effects, 0, QSizeF(1920, 1080));
+            return Compositor::layerFrameRect(pinned[index], 0);
+        };
+        // The shape as a box behind the text, pinned by every edge.
+        const QRectF before = shown(shape);
+        const QRectF textBefore = shown(text);
+        QVERIFY(timeline.pinLayer(id, shape, text, "ltrb", 0));
+        QVERIFY(!timeline.pinLayer(id, text, shape, "l", 0)); // no loops
+        QCOMPARE(shown(shape), before);
+        timeline.setString(id, text, "text", timeline.state().find(id)->effects[text].strings.value("text").toString() + " and much more text");
+        const QRectF textAfter = shown(text);
+        QVERIFY(textAfter.width() > textBefore.width() + 50);
+        const QRectF after = shown(shape);
+        QVERIFY(std::abs(after.width() - (before.width() + textAfter.width() - textBefore.width())) < 1);
+        QVERIFY(std::abs(after.left() - before.left() - (textAfter.left() - textBefore.left())) < 1);
+        // The renderer and the monitor's layer list see the same box.
+        const QVariantMap listed = timeline.graphicLayers(id, 0).at(1).toMap();
+        QCOMPARE(listed.value("index").toInt(), shape);
+        QVERIFY(std::abs(listed.value("w").toDouble() - after.width()) < 1);
+        // Re-pinning keeps it where it shows.
+        QVERIFY(timeline.pinLayer(id, shape, -2, "", 0));
+        QVERIFY(std::abs(shown(shape).width() - after.width()) < 1);
+        QVERIFY(!timeline.state().find(id)->effects[shape].strings.contains("pinTo"));
+        // Pinned to the frame's right edge, it keeps its margin when the frame widens.
+        QVERIFY(timeline.pinLayer(id, text, -1, "r", 0));
+        const double margin = 960 - shown(text).right();
+        timeline.setSequenceFormat(2400, 1080, 30, 1);
+        const QVector<Effect> wide = Compositor::pinLayers(timeline.state().find(id)->effects, 0, QSizeF(2400, 1080));
+        QVERIFY(std::abs(1200 - Compositor::layerFrameRect(wide[text], 0).right() - margin) < 1e-6);
+        // Undo takes the pin away again.
+        timeline.undo();
+        timeline.undo();
+        QVERIFY(timeline.state().find(id)->effects[text].strings.value("pinTo").toString().isEmpty());
+    }
+
+    void graphicsTextStyles()
+    {
+        Timeline timeline;
+        const int a = timeline.addTitle(0, "First", 60);
+        const int b = timeline.addTitle(100, "Second", 60);
+        const auto textOf = [&](int id) {
+            const auto &list = timeline.state().find(id)->effects;
+            for (int i = 0; i < list.size(); ++i)
+                if (list[i].type == "text")
+                    return i;
+            return -1;
+        };
+        const int ta = textOf(a), tb = textOf(b);
+        timeline.setString(a, ta, "color", "#ff0000");
+        timeline.setParam(a, ta, "size", 120, 0);
+        timeline.setParam(a, ta, "x", 300, 0);
+        const int style = timeline.createTextStyle(a, ta, "Red Title");
+        QVERIFY(style > 0);
+        QCOMPARE(timeline.textStyles().size(), 1);
+        QVERIFY(timeline.textStyleMatches(a, ta));
+        // Applying it to another graphic's text gives the look, not the place or words.
+        QVERIFY(timeline.setLayerTextStyle(b, {tb}, style));
+        const Effect *eb = &timeline.state().find(b)->effects[tb];
+        QCOMPARE(eb->strings.value("color").toString(), QString("#ff0000"));
+        QCOMPARE(eb->param("size", 0), 120.0);
+        QCOMPARE(eb->param("x", 0), 0.0);
+        QCOMPARE(eb->strings.value("text").toString(), QString("Second"));
+        QCOMPARE(timeline.textStyles().first().toMap().value("uses").toInt(), 2);
+        // An edit unlinks the look until it's pushed or synced.
+        timeline.setString(a, ta, "font", "Noto Serif");
+        QVERIFY(!timeline.textStyleMatches(a, ta));
+        QVERIFY(timeline.pushTextStyle(a, ta));
+        QVERIFY(timeline.textStyleMatches(a, ta));
+        QCOMPARE(timeline.state().find(b)->effects[tb].strings.value("font").toString(), QString("Noto Serif"));
+        timeline.setParam(b, tb, "size", 40, 100);
+        QVERIFY(!timeline.textStyleMatches(b, tb));
+        QVERIFY(timeline.syncTextStyle(b, tb));
+        QCOMPARE(timeline.state().find(b)->effects[tb].param("size", 0), 120.0);
+        // Styles save with the sequence.
+        const TimelineState loaded = TimelineState::fromJson(timeline.state().toJson());
+        QCOMPARE(loaded.textStyles.size(), 1);
+        QCOMPARE(loaded.textStyles.first().name, QString("Red Title"));
+        // Deleting the style leaves the layers as they look, unlinked.
+        QVERIFY(timeline.deleteTextStyle(style));
+        QVERIFY(timeline.textStyles().isEmpty());
+        QVERIFY(!timeline.state().find(b)->effects[tb].strings.contains("styleId"));
+        QCOMPARE(timeline.state().find(b)->effects[tb].strings.value("font").toString(), QString("Noto Serif"));
+    }
+
+    void effectPresetTypes()
+    {
+        QTemporaryDir data;
+        Timeline timeline;
+        PresetLibrary library(&timeline, data.path());
+        // A 60-frame clip with blur keys at 10 and 50, with a dragged handle.
+        const int source = timeline.addTitle(0, "Source", 60);
+        QVERIFY(timeline.addEffect({source}, "blur"));
+        const int blur = timeline.clip(source).value("effects").toList().last().toMap().value("index").toInt();
+        timeline.setAnimated(source, blur, "blurriness", true, 10);
+        timeline.setParam(source, blur, "blurriness", 80, 50);
+        QVERIFY(timeline.setKeyHandles(source, blur, "blurriness", 10, 0, 0.3, 2, 0.4));
+        QCOMPARE(timeline.keySpan(source), 60.0);
+        const auto keysOn = [&](const QString &type) {
+            const QString name = "Blur " + type;
+            library.savePreset(name, source, {blur}, type, "a test");
+            const QVariantMap preset = [&] {
+                for (const QVariant &p : library.presets())
+                    if (p.toMap().value("name") == name)
+                        return p.toMap();
+                return QVariantMap();
+            }();
+            if (preset.value("type") != type || preset.value("description") != "a test")
+                return QList<Keyframe>();
+            // Applied to a clip twice as long.
+            const int target = timeline.addTitle(1000, "Target", 120);
+            library.applyPreset(preset.value("path").toString(), {target});
+            const Effect *fx = timeline.state().find(target)->effect("blur");
+            return fx ? fx->params["blurriness"].keys : QList<Keyframe>();
+        };
+        const QList<Keyframe> scaled = keysOn("scale");
+        QCOMPARE(scaled.size(), 2);
+        QCOMPARE(scaled[0].time, 20.0);
+        QCOMPARE(scaled[1].time, 100.0);
+        QVERIFY(std::abs(scaled[0].outSpeed - 1.0) < 1e-9); // half as steep over twice the time
+        const QList<Keyframe> fromIn = keysOn("in");
+        QCOMPARE(fromIn.size(), 2);
+        QCOMPARE(fromIn[0].time, 10.0);
+        QCOMPARE(fromIn[1].time, 50.0);
+        QVERIFY(std::abs(fromIn[0].outSpeed - 2.0) < 1e-9);
+        const QList<Keyframe> fromOut = keysOn("out");
+        QCOMPARE(fromOut.size(), 2);
+        QCOMPARE(fromOut[0].time, 70.0);
+        QCOMPARE(fromOut[1].time, 110.0);
+    }
+
     void keyframeInterpolation()
     {
         Param p;

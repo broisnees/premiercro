@@ -1,0 +1,22 @@
+[
+ { "eval": "Ui.showPanel('graphics'); graphicsPanel.tab = 1; program.seek(0)" },
+ { "eval": "const id = timeline.addTitle(0, 'Pinned', 60); timeline.addLayer(id, 'shape'); timeline.selectIds([id])" },
+ { "wait": 300 },
+ { "eval": "graphicsPanel.pickLayer(timeline.clip(graphicsPanel.graphicId).effects.find(e => e.type === 'shape').index, false)" },
+ { "wait": 200 },
+ { "check": "graphicsPanel.currentLayer !== null && graphicsPanel.pin === null && graphicsPanel.pinTargets.length === 1", "note": "a picked layer starts unpinned and can pin to the other layer" },
+ { "eval": "graphicsPanel.pinTo(graphicsPanel.pinTargets[0].index)" },
+ { "wait": 200 },
+ { "check": "graphicsPanel.pin && graphicsPanel.pin.edges === 'ltrb' && graphicsPanel.pin.target === graphicsPanel.pinTargets[0].index", "note": "pinning to a layer holds by every edge" },
+ { "eval": "graphicsPanel.togglePinEdge('t'); graphicsPanel.togglePinEdge('b')" },
+ { "wait": 200 },
+ { "check": "graphicsPanel.pin.edges === 'lr'", "note": "edges toggle off one by one" },
+ { "eval": "const t = timeline.clip(graphicsPanel.graphicId).effects.find(e => e.type === 'text').index; timeline.setString(graphicsPanel.graphicId, t, 'text', 'A much longer line of title text')" },
+ { "check": "timeline.graphicLayers(graphicsPanel.graphicId, 0).find(l => l.type === 'shape').w > 650", "note": "the pinned box grows with its text" },
+ { "eval": "graphicsPanel.pinTo(-1)" },
+ { "wait": 200 },
+ { "check": "graphicsPanel.pin.target === -1 && graphicsPanel.pin.edges === 'lr'", "note": "it can pin to the video frame, keeping its edges" },
+ { "eval": "graphicsPanel.pinTo(-2)" },
+ { "wait": 200 },
+ { "check": "graphicsPanel.pin === null", "note": "None takes the pin away" }
+]

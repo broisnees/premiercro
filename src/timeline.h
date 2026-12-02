@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QElapsedTimer>
 #include <QUndoStack>
+#include <functional>
 
 class MediaPool;
 
@@ -285,7 +286,11 @@ public:
     // Presets and templates. Keyframe times in the JSON are relative to the
     // clip's in point, so they land the same way on any clip.
     Q_INVOKABLE QJsonArray effectsJson(int id, const QVariantList &indexes) const;
-    Q_INVOKABLE bool applyEffects(const QVariantList &ids, const QJsonArray &effects, const QString &label);
+    // anchor is a preset's type: "scale" stretches the keys over span (the
+    // key time they covered) to fit each clip, "out" keeps them that far
+    // from the clip's end, and anything else from its start.
+    Q_INVOKABLE bool applyEffects(const QVariantList &ids, const QJsonArray &effects, const QString &label,
+                                  const QString &anchor = {}, double span = 0);
     Q_INVOKABLE int addGraphic(const QJsonArray &layers, qint64 frame, qint64 frames, const QString &name);
     Q_INVOKABLE bool addLayer(int id, const QString &type);
     Q_INVOKABLE qint64 nextKey(int id, qint64 frame, bool forward) const;
@@ -296,6 +301,71 @@ public:
     // Returns the delta actually applied.
     Q_INVOKABLE double moveKeys(const QVariantList &keys, double delta);
     Q_INVOKABLE bool setKeyInterpolation(int id, int index, const QString &key, double frame, int interpolation);
+    // Effect Controls graphs (timelinekeys.cpp). A property sampled over
+    // its clip: {frames, values, velocities (per second), min, max, vmin,
+    // vmax, keys: [{frame, value, interpolation, spatial, handles, inSpeed,
+    // inInfluence, outSpeed, outInfluence}]}; speeds per sequence frame.
+    Q_INVOKABLE QVariantMap paramGraph(int id, int index, const QString &key, int samples) const;
+    Q_INVOKABLE bool setKeyHandles(int id, int index, const QString &key, double frame, double inSpeed,
+                                   double inInfluence, double outSpeed, double outInfluence);
+    Q_INVOKABLE bool setKeySpatial(int id, int index, const QString &key, double frame, int spatial);
+    // Ctrl-click on a keyframe: Linear becomes Auto Bezier, anything else Linear.
+    Q_INVOKABLE bool toggleKeyLinear(int id, int index, const QVariantList &keys, double frame);
+    // Remove Effects: every effect that isn't intrinsic, from each clip.
+    Q_INVOKABLE bool removeAllEffects(const QVariantList &ids);
+    // Graphics text styles: create one from a text layer (linking it), link
+    // layers to one (0 unlinks), push a layer's look to its style and every
+    // layer linked to it, or sync a layer back to its style.
+    Q_PROPERTY(QVariantList textStyles READ textStyles NOTIFY changed)
+    QVariantList textStyles() const;
+    Q_INVOKABLE int createTextStyle(int id, int index, const QString &name, qint64 frame = -1);
+    Q_INVOKABLE bool setLayerTextStyle(int id, const QVariantList &indexes, int styleId);
+    Q_INVOKABLE bool pushTextStyle(int id, int index, qint64 frame = -1);
+    Q_INVOKABLE bool syncTextStyle(int id, int index);
+    Q_INVOKABLE bool renameTextStyle(int styleId, const QString &name);
+    Q_INVOKABLE bool deleteTextStyle(int styleId);
+    // Whether a linked layer still looks like its style.
+    Q_INVOKABLE bool textStyleMatches(int id, int index) const;
+    // Responsive Design - Position: pin a graphic's layer to the video frame
+    // (target -1), another layer (its index) or nothing (-2), by the given
+    // edges ("l", "t", "r", "b").
+    Q_INVOKABLE bool pinLayer(int id, int index, int target, const QString &edges, qint64 frame);
+    // How much key time the clip covers, for effect presets.
+    Q_INVOKABLE double keySpan(int id) const;
+    // Graphics and Titles (timelinegraphics.cpp), on a graphic's layers by
+    // effect index. Arrange: "front", "forward", "backward", "back";
+    // returns the layer's new index, or -1.
+    Q_INVOKABLE int arrangeLayer(int id, int index, const QString &how);
+    // Align "left", "hcenter", "right", "top", "vcenter", "bottom" (one
+    // layer to the video frame, several to their combined box) and
+    // "distributeH", "distributeV" (three or more, even gaps).
+    Q_INVOKABLE bool alignLayers(int id, const QVariantList &indexes, const QString &how, qint64 frame);
+    Q_INVOKABLE QStringList fontsInUse() const;
+    // Replace Fonts in Projects: every text layer and caption style using
+    // `from`, in every sequence, as one undo step. Returns how many.
+    Q_INVOKABLE int replaceFont(const QString &from, const QString &to);
+    // Caption tracks and styles (captions.cpp). `captions` lists the active
+    // track's captions; styles are maps as captionStyleToJson writes them.
+    Q_PROPERTY(QVariantList captionTracks READ captionTracks NOTIFY changed)
+    Q_PROPERTY(int activeCaptionTrack READ activeCaptionTrack NOTIFY changed)
+    Q_PROPERTY(QVariantList captionStyles READ captionStyles NOTIFY changed)
+    QVariantList captionTracks() const;
+    int activeCaptionTrack() const { return m_state.activeCaptionTrack; }
+    QVariantList captionStyles() const;
+    Q_INVOKABLE int addCaptionTrack(const QString &name);
+    Q_INVOKABLE bool removeCaptionTrack(int index);
+    Q_INVOKABLE bool renameCaptionTrack(int index, const QString &name);
+    Q_INVOKABLE bool setActiveCaptionTrack(int index);
+    Q_INVOKABLE bool activateCaptionTrack(int step); // next (1) or previous (-1), wrapping
+    Q_INVOKABLE int newCaptionStyle(const QString &name, const QVariantMap &values);
+    Q_INVOKABLE bool updateCaptionStyle(int id, const QVariantMap &values);
+    Q_INVOKABLE bool deleteCaptionStyle(int id);
+    Q_INVOKABLE bool setCaptionTrackStyle(int index, int styleId);
+    Q_INVOKABLE bool setCaptionsStyle(const QVariantList &ids, int styleId); // 0: back to the track's
+    Q_INVOKABLE QVariantMap captionStyleOf(int captionId) const;
+    // Upgrade Caption to Graphic: each caption becomes a title clip styled
+    // like it on the highest free video track. Returns the new clip ids.
+    Q_INVOKABLE QVariantList upgradeCaptionsToGraphics(const QVariantList &ids);
     // Copied keyframes land at `atFrame`, keeping their spacing, on the
     // effect of the same type (the copied index first): [{type, index, key,
     // offset, value, interpolation}]. One undo step.
@@ -390,6 +460,7 @@ private:
     template <typename Edit>
     bool edit(const QString &label, Edit &&apply, const QString &mergeKey = {});
     bool editLibrary(const QString &label, const QVector<SequenceEntry> &next, int active);
+    bool editWith(const QString &label, const std::function<void(TimelineState &)> &apply, const QString &mergeKey = {});
     void switchTo(int id);
     void loadActive(const TimelineState &state);
     void setSelection(QSet<int> ids);

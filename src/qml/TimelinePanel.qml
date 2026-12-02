@@ -17,7 +17,7 @@ Item {
     // Each track can be its own height; rows stack from these offsets, with
     // the divider between the video and audio tracks.
     // The caption track sits above the video tracks once there are captions.
-    readonly property int captionHeight: timeline.captions.length > 0 || Ui.captionTrack ? 26 : 0
+    readonly property int captionHeight: timeline.captions.length > 0 || timeline.captionTracks.length > 0 || Ui.captionTrack ? 26 : 0
     readonly property var rowOffsets: {
         const out = []
         let y = captionHeight
@@ -280,12 +280,39 @@ Item {
                         height: tl.captionHeight
                         color: Style.panelAlt
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
+                        // The active caption track; click to switch or add one.
                         Text {
                             x: 10
+                            width: parent.width - 40
                             anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("C1  Subtitles")
+                            text: {
+                                const list = timeline.captionTracks
+                                const t = list[timeline.activeCaptionTrack]
+                                return qsTr("C%1  %2").arg(timeline.activeCaptionTrack + 1).arg(t ? t.name : qsTr("Subtitle"))
+                                       + (list.length > 1 ? "  ▾" : "")
+                            }
                             color: Style.textDim
                             font.pixelSize: Style.small
+                            elide: Text.ElideRight
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: captionTrackMenu.popup()
+                            }
+                            PMenu {
+                                id: captionTrackMenu
+                                Repeater {
+                                    model: timeline.captionTracks
+                                    PMenuItem {
+                                        required property var modelData
+                                        text: modelData.name
+                                        checkable: true
+                                        checked: modelData.index === timeline.activeCaptionTrack
+                                        onTriggered: timeline.setActiveCaptionTrack(modelData.index)
+                                    }
+                                }
+                                PMenuSeparator {}
+                                PMenuItem { command: "captions.newTrack" }
+                            }
                         }
                         IconButton {
                             anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }

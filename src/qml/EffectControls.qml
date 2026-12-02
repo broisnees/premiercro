@@ -16,11 +16,48 @@ Item {
     property var audioClip: ({})
     property var collapsed: ({})
     property real split: 0.6
-    readonly property real leftWidth: Math.max(330, width * split)
-    readonly property real laneWidth: Math.max(40, width - leftWidth - 14)
+    // Show/Hide Timeline View: without it the properties take the width.
+    property bool timelineView: true
+    // The sequence markers that fall inside the clip, for the time ruler.
+    readonly property var laneMarkers: timeline.markers.filter(m => m.frame >= clipStart && m.frame < clipStart + clipLength)
+    readonly property real leftWidth: timelineView ? Math.max(330, width * split) : width - 14
+    readonly property real laneWidth: timelineView ? Math.max(40, width - leftWidth - 14) : 0
     readonly property var anyClip: videoId ? videoClip : audioClip
-    readonly property real clipStart: anyClip.start || 0
-    readonly property real clipLength: Math.max(1, anyClip.length || 1)
+    // Pin to Clip (the panel menu): the lane spans the clip; unpinned, the
+    // whole sequence, so keys line up with the timeline.
+    property bool pinned: true
+    property bool snapKeys: true
+    property bool onlyKeyframed: false   // Filter Properties: keyframed only
+    property bool audioUnits: false      // Show Audio Time Units
+    property var expanded: ({})          // properties twirled open to their graphs
+    property var selectedEffect: null    // {clipId, index}: Remove Selected Effect, Effect Enabled
+    readonly property real clipStart: pinned ? (anyClip.start || 0) : 0
+    readonly property real clipLength: pinned ? Math.max(1, anyClip.length || 1) : Math.max(1, timeline.duration, (anyClip.start || 0) + (anyClip.length || 1))
+    readonly property var selectedFx: {
+        const pick = selectedEffect
+        if (!pick)
+            return null
+        const c = pick.clipId === videoId ? videoClip : pick.clipId === audioId ? audioClip : null
+        return c && c.effects ? c.effects.find(e => e.index === pick.index) || null : null
+    }
+    function removeSelectedEffect() {
+        const fx = selectedFx
+        if (!fx || fx.intrinsic)
+            return false
+        timeline.removeEffect(selectedEffect.clipId, fx.index)
+        selectedEffect = null
+        return true
+    }
+    function toggleSelectedEffect() {
+        const fx = selectedFx
+        if (fx)
+            timeline.setEffectEnabled(selectedEffect.clipId, fx.index, !fx.enabled)
+    }
+    function toggleExpanded(key) {
+        const next = Object.assign({}, expanded)
+        next[key] = !next[key]
+        expanded = next
+    }
 
     function refresh() {
         videoClip = videoId ? timeline.clip(videoId, program.position) : ({})
@@ -48,7 +85,7 @@ Item {
 
     // Lands on the playhead when within 5 px of it.
     function snapKeyFrame(frame) {
-        return Math.abs(frame - program.position) * lanePxPerFrame < 5 ? program.position : frame
+        return snapKeys && Math.abs(frame - program.position) * lanePxPerFrame < 5 ? program.position : frame
     }
     function finishKeyDrag() {
         const delta = keyDrag
@@ -67,6 +104,14 @@ Item {
         keyHint = text
     }
     function frameAtLane(x) { return Math.round(clipStart + Math.max(0, Math.min(1, x / laneWidth)) * (clipLength - 1)) }
+    // The playhead as the panel's time display shows it: timecode, or audio
+    // samples at 48 kHz with Show Audio Time Units.
+    function timeText(frame) {
+        if (!audioUnits)
+            return timeline.timecode(frame)
+        const samples = Math.round(frame / timeline.fps * 48000)
+        return timeline.timecode(Math.floor(frame)).replace(/[:;]\d+$/, "") + ":" + String(samples % 48000).padStart(5, "0")
+    }
 
     // The rows an effect shows. Motion groups Position and Anchor Point
     // into pairs and Uniform Scale into a checkbox, as Premiere does.
@@ -127,9 +172,13 @@ Item {
             section(qsTr("Vignette"), ["vignetteAmount", "vignetteMidpoint", "vignetteFeather"])
             return rows.filter(r => r.kind === "heading" || (r.param !== undefined ? !!r.param : r.params.every(x => !!x)))
         }
+        // A shape shows Roundness only as a rectangle and Sides only as a polygon.
+        const shapeKind = fx.type === "shape" ? ((fx.strings.find(s => s.key === "shape") || {}).value || "Rectangle") : ""
         const list = fx.params
         for (let i = 0; i < list.length; ++i) {
             const p = list[i]
+            if ((p.key === "corner" && shapeKind !== "" && shapeKind !== "Rectangle") || (p.key === "sides" && shapeKind !== "" && shapeKind !== "Polygon"))
+                continue
             // A point on the picture ("Center X", "Center Y") shows as one
             // row with two numbers, as Premiere does.
             const next = list[i + 1]
@@ -429,6 +478,24 @@ Item {
                     height: parent.height
                     color: Style.accent
                 }
+                // Sequence markers over the clip, as in Premiere's Effect
+                // Controls time ruler.
+                Repeater {
+                    model: controls.laneMarkers
+                    Item {
+                        required property var modelData
+                        objectName: "ecMarker"
+                        x: controls.laneX(modelData.frame) - 4
+                        y: 1
+                        width: Math.max(8, modelData.duration * controls.lanePxPerFrame + 8)
+                        height: 8
+                        z: 2
+                        Rectangle { width: Math.max(0, parent.width - 8); x: 4; y: 2; height: 4; visible: modelData.duration > 0; color: Qt.alpha(Style.markerColor(modelData.color), 0.6) }
+                        Rectangle { width: 7; height: 7; rotation: 45; color: Style.markerColor(modelData.color); border.color: "#111" }
+                        PTip { visible: markerHover.containsMouse && text !== ""; text: modelData.name || modelData.comment || "" }
+                        MouseArea { id: markerHover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
+                    }
+                }
                 MouseArea {
                     anchors.fill: parent
                     preventStealing: true
@@ -482,6 +549,54 @@ Item {
                 Item { width: 1; height: 24 }
             }
         }
+
+        // Footer: the current time, Filter Properties, Pin to Clip and Snap.
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 24
+            color: Style.panelAlt
+            Row {
+                x: 8
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 6
+                Text {
+                    objectName: "ecTime"
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: controls.timeText(program.position)
+                    color: Style.accent
+                    font.pixelSize: Style.body
+                    font.features: { "tnum": 1 }
+                }
+                IconButton {
+                    icon: "search"
+                    iconSize: 12
+                    checked: controls.onlyKeyframed
+                    tip: qsTr("Filter Properties: show only keyframed properties")
+                    onClicked: controls.onlyKeyframed = !controls.onlyKeyframed
+                }
+                IconButton {
+                    icon: "lock"
+                    iconSize: 12
+                    checked: controls.pinned
+                    tip: qsTr("Pin to Clip")
+                    onClicked: controls.pinned = !controls.pinned
+                }
+                IconButton {
+                    icon: "list"
+                    iconSize: 12
+                    checked: controls.timelineView
+                    tip: qsTr("Show/Hide Timeline View")
+                    onClicked: controls.timelineView = !controls.timelineView
+                }
+                IconButton {
+                    icon: "magnet"
+                    iconSize: 12
+                    checked: controls.snapKeys
+                    tip: qsTr("Snap keyframes to the playhead")
+                    onClicked: controls.snapKeys = !controls.snapKeys
+                }
+            }
+        }
     }
 
     Rectangle {
@@ -530,12 +645,20 @@ Item {
         property bool removable: false
         property string blockKey
         property int clipId: controls.videoId
+        property bool picked: false
         signal toggled()
         signal reset()
         signal removed()
+        signal pickedRequested()
         width: parent ? parent.width : 0
         height: 22
-        color: Style.raised
+        color: picked ? Qt.alpha(Style.accent, 0.25) : Style.raised
+        // A click on the heading picks the effect for Remove Selected
+        // Effect (Backspace) and Effect Enabled.
+        MouseArea {
+            anchors.fill: parent
+            onPressed: (event) => { Ui.activePanel = "effectControls"; Ui.selectedKeys = []; blockHeader.pickedRequested(); event.accepted = false }
+        }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
         Row {
             anchors.verticalCenter: parent.verticalCenter
@@ -583,13 +706,22 @@ Item {
         id: block
         property int clipId
         property var fx: ({ params: [], strings: [], index: 0, type: "" })
-        readonly property var rows: fx && fx.params ? controls.rowsFor(fx) : []
+        readonly property var rows: {
+            const all = fx && fx.params ? controls.rowsFor(fx) : []
+            if (!controls.onlyKeyframed)
+                return all
+            return all.filter(r => (r.kind === "param" || r.kind === "pair")
+                                   && (r.kind === "pair" ? r.params : [r.param]).some(p => p && p.animated))
+        }
         readonly property bool open: !controls.collapsed[clipId + ":" + fx.index]
         readonly property var clipData: clipId === controls.videoId ? controls.videoClip : controls.audioClip
         width: parent ? parent.width : 0
+        visible: !controls.onlyKeyframed || rows.length > 0
 
         BlockHeader {
             title: block.fx.name || ""
+            picked: controls.selectedEffect !== null && controls.selectedEffect.clipId === block.clipId && controls.selectedEffect.index === block.fx.index
+            onPickedRequested: controls.selectedEffect = { clipId: block.clipId, index: block.fx.index }
             fxEnabled: block.fx.enabled === true
             removable: !block.fx.intrinsic
             blockKey: String(block.fx.index)
@@ -623,6 +755,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.rightMargin: 10
                         sourceComponent: entry.kind === "text" ? textEditor : entry.kind === "color" ? colorEditor : entry.kind === "font" ? fontEditor
+                                       : entry.kind === "file" ? fileEditor
                                        : entry.kind === "curve" ? curveEditor : choiceEditor
                         onLoaded: { item.entry = Qt.binding(() => parent.entry); item.clipId = block.clipId; item.effectIndex = Qt.binding(() => block.fx.index) }
                     }
@@ -631,13 +764,34 @@ Item {
 
             Repeater {
                 model: block.rows.length
-                PropertyRow {
+                Column {
+                    id: rowColumn
                     required property int index
-                    row: block.rows[index]
-                    clipId: block.clipId
-                    effectIndex: block.fx.index
-                    effectType: block.fx.type
-                    locked: block.clipData.locked === true
+                    width: parent ? parent.width : 0
+                    PropertyRow {
+                        id: propertyRow
+                        row: block.rows[rowColumn.index] || ({})
+                        clipId: block.clipId
+                        effectIndex: block.fx.index
+                        effectType: block.fx.type
+                        locked: block.clipData.locked === true
+                    }
+                    // Twirled open: the Value and Velocity graphs.
+                    Loader {
+                        active: propertyRow.open
+                        visible: active
+                        width: parent.width
+                        sourceComponent: KeyframeGraph {
+                            clipId: block.clipId
+                            effectIndex: block.fx.index
+                            paramKeys: propertyRow.params.filter(p => p && p.animated).map(p => p.key)
+                            laneLeft: controls.leftWidth
+                            laneWidth: controls.laneWidth
+                            clipStart: controls.clipStart
+                            clipLength: controls.clipLength
+                            locked: propertyRow.locked
+                        }
+                    }
                 }
             }
         }
@@ -665,8 +819,22 @@ Item {
             return frames
         }
         readonly property bool onKey: keyFrames.some(k => Math.abs(k.frame - program.position) < 0.5)
+        readonly property string expandKey: clipId + ":" + effectIndex + ":" + params.map(p => p ? p.key : "").join(",")
+        readonly property bool open: animated && controls.expanded[expandKey] === true
         width: parent ? parent.width : 0
         height: 22
+
+        // Twirl a keyframed property open to see its graphs.
+        IconButton {
+            x: 2
+            anchors.verticalCenter: parent.verticalCenter
+            width: 18
+            visible: propertyRow.animated && (propertyRow.row.kind === "param" || propertyRow.row.kind === "pair")
+            icon: propertyRow.open ? "chevronDown" : "chevronRight"
+            iconSize: 9
+            tip: qsTr("Show the value and velocity graphs")
+            onClicked: controls.toggleExpanded(propertyRow.expandKey)
+        }
 
         function setAll(animated) {
             for (const p of params)
@@ -896,8 +1064,14 @@ Item {
                             pressFrame = controls.frameAtLane(mapToItem(lane, event.x, 0).x)
                             toggled = false
                             Ui.activePanel = "effectControls"
-                            // Click picks this keyframe; Shift or Ctrl adds or removes it.
-                            if (event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) {
+                            // Ctrl-click flips the key between Linear and Auto Bezier.
+                            if ((event.modifiers & Qt.ControlModifier) && !(event.modifiers & Qt.ShiftModifier) && event.button === Qt.LeftButton) {
+                                toggled = true
+                                timeline.toggleKeyLinear(propertyRow.clipId, propertyRow.effectIndex, propertyRow.params.map(p => p.key), keyItem.modelData.frame)
+                                return
+                            }
+                            // Click picks this keyframe; Shift adds or removes it.
+                            if (event.modifiers & Qt.ShiftModifier) {
                                 toggled = true
                                 Ui.selectedKeys = keyItem.picked
                                     ? Ui.selectedKeys.filter(k => !keyItem.entries().some(e => e.clipId === k.clipId && e.index === k.index && e.key === k.key && Math.abs(e.frame - k.frame) < 0.5))
@@ -936,12 +1110,31 @@ Item {
                     for (const p of propertyRow.params)
                         timeline.setKeyInterpolation(propertyRow.clipId, propertyRow.effectIndex, p.key, frame, kind)
                 }
-                PMenuItem { text: qsTr("Linear"); onTriggered: keyMenu.set(0) }
-                PMenuItem { text: qsTr("Bezier"); onTriggered: keyMenu.set(2) }
-                PMenuItem { text: qsTr("Auto Bezier"); onTriggered: keyMenu.set(5) }
-                PMenuItem { text: qsTr("Ease In"); onTriggered: keyMenu.set(3) }
-                PMenuItem { text: qsTr("Ease Out"); onTriggered: keyMenu.set(4) }
-                PMenuItem { text: qsTr("Hold"); onTriggered: keyMenu.set(1) }
+                readonly property var current: {
+                    const p = propertyRow.params[0]
+                    const k = p ? p.keys.find(k => Math.abs(k.frame - keyMenu.frame) < 0.5) : null
+                    return k || ({ interpolation: -1, spatial: -1 })
+                }
+                function setSpatial(kind) {
+                    for (const p of propertyRow.params)
+                        timeline.setKeySpatial(propertyRow.clipId, propertyRow.effectIndex, p.key, frame, kind)
+                }
+                // Temporal interpolation: how the value changes in time.
+                PMenuItem { text: qsTr("Linear"); checkable: true; checked: keyMenu.current.interpolation === 0; onTriggered: keyMenu.set(0) }
+                PMenuItem { text: qsTr("Bezier"); checkable: true; checked: keyMenu.current.interpolation === 2; onTriggered: keyMenu.set(2) }
+                PMenuItem { text: qsTr("Auto Bezier"); checkable: true; checked: keyMenu.current.interpolation === 5; onTriggered: keyMenu.set(5) }
+                PMenuItem { text: qsTr("Continuous Bezier"); checkable: true; checked: keyMenu.current.interpolation === 6; onTriggered: keyMenu.set(6) }
+                PMenuItem { text: qsTr("Hold"); checkable: true; checked: keyMenu.current.interpolation === 1; onTriggered: keyMenu.set(1) }
+                PMenuItem { text: qsTr("Ease In"); checkable: true; checked: keyMenu.current.interpolation === 3; onTriggered: keyMenu.set(3) }
+                PMenuItem { text: qsTr("Ease Out"); checkable: true; checked: keyMenu.current.interpolation === 4; onTriggered: keyMenu.set(4) }
+                // Spatial interpolation: the shape of the motion path, for
+                // Position-like pairs.
+                PMenu {
+                    title: qsTr("Spatial Interpolation")
+                    enabled: propertyRow.row.kind === "pair"
+                    PMenuItem { text: qsTr("Linear"); checkable: true; checked: keyMenu.current.spatial === 0; onTriggered: keyMenu.setSpatial(0) }
+                    PMenuItem { text: qsTr("Auto Bezier"); checkable: true; checked: keyMenu.current.spatial === 1; onTriggered: keyMenu.setSpatial(1) }
+                }
                 PMenuSeparator {}
                 PMenuItem {
                     text: qsTr("Clear")
@@ -970,6 +1163,31 @@ Item {
                 background: Rectangle { color: Style.field; border.color: parent.activeFocus ? Style.accent : Style.fieldBorder; radius: Style.radius }
                 onEditingFinished: timeline.setString(parent.parent.clipId, parent.parent.effectIndex, "text", text)
                 Keys.onEscapePressed: focus = false
+            }
+        }
+    }
+    // An image layer's file: its name, and Replace to pick another.
+    Component {
+        id: fileEditor
+        RowLayout {
+            id: fileRoot
+            property var entry
+            property int clipId
+            property int effectIndex
+            spacing: 6
+            Text {
+                Layout.fillWidth: true
+                text: fileRoot.entry && fileRoot.entry.value ? fileRoot.entry.value.split("/").pop() : qsTr("(none)")
+                color: Style.text
+                font.pixelSize: Style.body
+                elide: Text.ElideMiddle
+            }
+            PButton {
+                text: qsTr("Replace…")
+                onClicked: {
+                    graphicsPanel.pendingReplace = { clipId: fileRoot.clipId, index: fileRoot.effectIndex }
+                    Ui.run("graphics.newLayerFromFile")
+                }
             }
         }
     }

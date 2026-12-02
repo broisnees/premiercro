@@ -1,6 +1,7 @@
 #include "presetlibrary.h"
 
 #include "colorlut.h"
+#include "compositor.h"
 
 #include "effects.h"
 #include "timeline.h"
@@ -9,6 +10,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -73,6 +75,35 @@ QString PresetLibrary::importLook(const QString &source)
     return target;
 }
 
+bool PresetLibrary::saveLumetriCube(const QString &path, const QVariantMap &values, const QVariantMap &strings)
+{
+    Effect effect = effects::make("lumetri");
+    for (auto it = values.begin(); it != values.end(); ++it)
+        if (effect.params.contains(it.key()))
+            effect.params[it.key()] = Param{it.value().toDouble(), {}};
+    for (auto it = strings.begin(); it != strings.end(); ++it)
+        effect.strings.insert(it.key(), it.value().toString());
+    // Basic Correction runs in the shader ahead of the baked table, so the
+    // file does both in that order. Vignette and Sharpen aren't color, so
+    // a LUT can't carry them.
+    ColorParams basic;
+    basic.exposure = float(effect.param("exposure", 0));
+    basic.contrast = float(effect.param("contrast", 0));
+    basic.highlights = float(effect.param("highlights", 0));
+    basic.shadows = float(effect.param("shadows", 0));
+    basic.whites = float(effect.param("whites", 0));
+    basic.blacks = float(effect.param("blacks", 0));
+    basic.temperature = float(effect.param("temperature", 0));
+    basic.tint = float(effect.param("tint", 0));
+    basic.saturation = float(effect.param("saturation", 0));
+    basic.vibrance = float(effect.param("vibrance", 0));
+    QString error;
+    const bool ok = lumetri::writeCube(path, {&effect}, 0, [&](float &r, float &g, float &b) { gradeColor(r, g, b, basic); },
+                                       33, QFileInfo(path).completeBaseName(), &error);
+    emit message(ok ? tr("Saved %1").arg(QFileInfo(path).fileName()) : tr("Couldn't save the .cube: %1").arg(error));
+    return ok;
+}
+
 QJsonObject PresetLibrary::readJson(const QString &path)
 {
     QFile file(path);
@@ -119,7 +150,8 @@ QVariantList PresetLibrary::presets() const
         }
         list.append(QVariantMap{{"name", json.value("name").toString(QFileInfo(path).completeBaseName())},
                                 {"path", path}, {"video", video}, {"effects", names},
-                                {"source", json.value("source").toString()}});
+                                {"source", json.value("source").toString()},
+                                {"type", json.value("type").toString("in")}, {"description", json.value("description").toString()}});
     }
     std::sort(list.begin(), list.end(), [](const QVariant &a, const QVariant &b) {
         return a.toMap().value("name").toString().localeAwareCompare(b.toMap().value("name").toString()) < 0;
@@ -144,12 +176,17 @@ QVariantList PresetLibrary::templates() const
     return list;
 }
 
-bool PresetLibrary::savePreset(const QString &name, int clipId, const QVariantList &indexes)
+bool PresetLibrary::savePreset(const QString &name, int clipId, const QVariantList &indexes,
+                               const QString &type, const QString &description)
 {
     QJsonArray list = m_timeline->effectsJson(clipId, indexes);
     if (list.isEmpty())
         return false;
-    const QJsonObject json{{"name", name}, {"kind", "effects"}, {"effects", list}};
+    QJsonObject json{{"name", name}, {"kind", "effects"}, {"effects", list},
+                     {"type", type == "in" || type == "out" ? type : "scale"},
+                     {"span", m_timeline->keySpan(clipId)}};
+    if (!description.trimmed().isEmpty())
+        json.insert("description", description.trimmed());
     if (!writeJson(fileNameFor(presetDir(), name), json)) {
         emit message(tr("Couldn't save the preset."));
         return false;
@@ -161,8 +198,10 @@ bool PresetLibrary::savePreset(const QString &name, int clipId, const QVariantLi
 
 bool PresetLibrary::applyPreset(const QString &path, const QVariantList &clipIds)
 {
+    // Presets from before types kept their keys from the In Point.
     const QJsonObject json = readJson(path);
-    return m_timeline->applyEffects(clipIds, json.value("effects").toArray(), tr("Apply %1").arg(json.value("name").toString()));
+    return m_timeline->applyEffects(clipIds, json.value("effects").toArray(), tr("Apply %1").arg(json.value("name").toString()),
+                                    json.value("type").toString("in"), json.value("span").toDouble());
 }
 
 bool PresetLibrary::deletePreset(const QString &path)
@@ -189,35 +228,20 @@ bool PresetLibrary::saveTemplate(const QString &name, int clipId)
     return true;
 }
 
+namespace {
+QJsonArray scaleKeyTimes(QJsonArray layers, double factor);
+}
+
 int PresetLibrary::insertTemplate(const QString &path, qint64 frame)
 {
     const QJsonObject json = readJson(path);
     const double fps = m_timeline->fps();
     const qint64 frames = std::llround(json.value("seconds").toDouble(5) * fps);
     QJsonArray layers = json.value("layers").toArray();
-    if (json.value("keySeconds").toBool()) {
-        // Built-in templates time their keyframes in seconds so they play the
-        // same at any frame rate.
-        for (int i = 0; i < layers.size(); ++i) {
-            QJsonObject layer = layers[i].toObject();
-            QJsonObject params = layer.value("params").toObject();
-            for (auto it = params.begin(); it != params.end(); ++it) {
-                if (!it.value().isObject())
-                    continue;
-                QJsonObject param = it.value().toObject();
-                QJsonArray keys = param.value("keys").toArray();
-                for (int k = 0; k < keys.size(); ++k) {
-                    QJsonArray key = keys[k].toArray();
-                    key[0] = key[0].toDouble() * fps;
-                    keys[k] = key;
-                }
-                param["keys"] = keys;
-                it.value() = param;
-            }
-            layer["params"] = params;
-            layers[i] = layer;
-        }
-    }
+    // Built-in and exported templates time their keyframes in seconds so
+    // they play the same at any frame rate.
+    if (json.value("keySeconds").toBool())
+        layers = scaleKeyTimes(layers, fps);
     return m_timeline->addGraphic(layers, frame, frames, json.value("name").toString());
 }
 
@@ -226,6 +250,199 @@ bool PresetLibrary::deleteTemplate(const QString &path)
     const bool ok = !path.startsWith(":") && QFile::remove(path);
     emit changed();
     return ok;
+}
+
+namespace {
+// Keyframe times in a template's layers, scaled (frames to seconds or back).
+QJsonArray scaleKeyTimes(QJsonArray layers, double factor)
+{
+    for (int i = 0; i < layers.size(); ++i) {
+        QJsonObject layer = layers[i].toObject();
+        QJsonObject params = layer.value("params").toObject();
+        for (auto it = params.begin(); it != params.end(); ++it) {
+            if (!it.value().isObject())
+                continue;
+            QJsonObject param = it.value().toObject();
+            QJsonArray keys = param.value("keys").toArray();
+            for (int k = 0; k < keys.size(); ++k) {
+                QJsonArray key = keys[k].toArray();
+                key[0] = key[0].toDouble() * factor;
+                // Handle speeds are per frame, so they scale the other way.
+                if (key.size() >= 8) {
+                    key[3] = key[3].toDouble() / factor;
+                    key[5] = key[5].toDouble() / factor;
+                }
+                keys[k] = key;
+            }
+            param["keys"] = keys;
+            it.value() = param;
+        }
+        layer["params"] = params;
+        layers[i] = layer;
+    }
+    return layers;
+}
+}
+
+bool PresetLibrary::exportTemplate(const QString &path, int clipId)
+{
+    const QVariantMap clip = m_timeline->clip(clipId);
+    if (clip.value("kind").toString() != "title") {
+        emit message(tr("Select a graphic to export it as a template."));
+        return false;
+    }
+    const double fps = qMax(1.0, m_timeline->fps());
+    const QJsonArray layers = m_timeline->effectsJson(clipId, {});
+    QJsonArray fonts;
+    for (const QJsonValue layer : layers) {
+        const QJsonObject o = layer.toObject();
+        if (o.value("type").toString() == "text") {
+            const QString font = o.value("strings").toObject().value("font").toString("Noto Sans");
+            if (!fonts.contains(font))
+                fonts.append(font);
+        }
+    }
+    const QJsonObject json{{"name", QFileInfo(path).completeBaseName()}, {"kind", "graphic"},
+                           {"format", "premiercro-graphics-template"}, {"version", 1},
+                           {"description", clip.value("name").toString()},
+                           {"seconds", clip.value("length").toDouble() / fps}, {"keySeconds", true},
+                           {"fonts", fonts}, {"layers", scaleKeyTimes(layers, 1.0 / fps)}};
+    if (!writeJson(path, json)) {
+        emit message(tr("Couldn't write %1").arg(QFileInfo(path).fileName()));
+        return false;
+    }
+    emit message(tr("Exported %1").arg(QFileInfo(path).fileName()));
+    return true;
+}
+
+QString PresetLibrary::installTemplate(const QString &path)
+{
+    if (path.endsWith(".mogrt", Qt::CaseInsensitive)) {
+        emit message(tr("Adobe .mogrt templates hold After Effects projects, which Premiercro can't play."));
+        return {};
+    }
+    QJsonObject json = readJson(path);
+    const QJsonArray layers = json.value("layers").toArray();
+    bool anyLayer = false;
+    for (const QJsonValue layer : layers)
+        anyLayer |= effects::isLayer(layer.toObject().value("type").toString());
+    if (!anyLayer) {
+        emit message(tr("%1 isn't a graphics template.").arg(QFileInfo(path).fileName()));
+        return {};
+    }
+    const QString name = json.value("name").toString(QFileInfo(path).completeBaseName());
+    json["name"] = name;
+    json["kind"] = "graphic";
+    const QString target = fileNameFor(templateDir(), name);
+    if (!writeJson(target, json)) {
+        emit message(tr("Couldn't install %1").arg(name));
+        return {};
+    }
+    // Fonts the template asks for that this system lacks fall back quietly
+    // when drawn; say so now.
+    QStringList missing;
+    const QStringList families = QFontDatabase::families();
+    for (const QJsonValue font : json.value("fonts").toArray())
+        if (!families.contains(font.toString()))
+            missing.append(font.toString());
+    emit changed();
+    emit message(missing.isEmpty() ? tr("Installed template %1").arg(name)
+                                   : tr("Installed template %1 (missing fonts: %2)").arg(name, missing.join(", ")));
+    return target;
+}
+
+// ---- Custom bins ---------------------------------------------------------------
+// Premiere's Effects panel lets me gather effects, transitions and presets
+// I use into bins of my own; they live beside the presets, not in a project.
+
+QString PresetLibrary::customBinsFile() const { return m_directory + "/custom-bins.json"; }
+
+QVariantList PresetLibrary::customBins() const
+{
+    QVariantList list;
+    for (const QJsonValue bin : readJson(customBinsFile()).value("bins").toArray()) {
+        const QJsonObject o = bin.toObject();
+        list.append(QVariantMap{{"name", o.value("name").toString()}, {"items", o.value("items").toArray().toVariantList()}});
+    }
+    return list;
+}
+
+bool PresetLibrary::writeCustomBins(const QJsonArray &bins)
+{
+    if (!writeJson(customBinsFile(), QJsonObject{{"bins", bins}}))
+        return false;
+    emit changed();
+    return true;
+}
+
+int PresetLibrary::newCustomBin(const QString &name)
+{
+    QJsonArray bins = readJson(customBinsFile()).value("bins").toArray();
+    QString base = name.trimmed().isEmpty() ? tr("Custom Bin") : name.trimmed().left(80);
+    QString unique = base;
+    for (int i = 2;; ++i) {
+        bool taken = false;
+        for (const QJsonValue bin : bins)
+            taken |= bin.toObject().value("name").toString() == unique;
+        if (!taken)
+            break;
+        unique = QString("%1 %2").arg(base).arg(i, 2, 10, QChar('0'));
+    }
+    bins.append(QJsonObject{{"name", unique}, {"items", QJsonArray()}});
+    return writeCustomBins(bins) ? int(bins.size()) - 1 : -1;
+}
+
+bool PresetLibrary::renameCustomBin(int bin, const QString &name)
+{
+    QJsonArray bins = readJson(customBinsFile()).value("bins").toArray();
+    if (bin < 0 || bin >= bins.size() || name.trimmed().isEmpty())
+        return false;
+    QJsonObject o = bins[bin].toObject();
+    o["name"] = name.trimmed().left(80);
+    bins[bin] = o;
+    return writeCustomBins(bins);
+}
+
+bool PresetLibrary::deleteCustomBin(int bin)
+{
+    QJsonArray bins = readJson(customBinsFile()).value("bins").toArray();
+    if (bin < 0 || bin >= bins.size())
+        return false;
+    bins.removeAt(bin);
+    return writeCustomBins(bins);
+}
+
+bool PresetLibrary::addToCustomBin(int bin, const QString &key)
+{
+    QJsonArray bins = readJson(customBinsFile()).value("bins").toArray();
+    static const QRegularExpression valid("^[etp]:.+$");
+    if (bin < 0 || bin >= bins.size() || !valid.match(key).hasMatch())
+        return false;
+    QJsonObject o = bins[bin].toObject();
+    QJsonArray items = o.value("items").toArray();
+    if (items.contains(key))
+        return false;
+    items.append(key);
+    o["items"] = items;
+    bins[bin] = o;
+    return writeCustomBins(bins);
+}
+
+bool PresetLibrary::removeFromCustomBin(int bin, const QString &key)
+{
+    QJsonArray bins = readJson(customBinsFile()).value("bins").toArray();
+    if (bin < 0 || bin >= bins.size())
+        return false;
+    QJsonObject o = bins[bin].toObject();
+    QJsonArray items = o.value("items").toArray();
+    for (int i = 0; i < items.size(); ++i)
+        if (items[i].toString() == key) {
+            items.removeAt(i);
+            o["items"] = items;
+            bins[bin] = o;
+            return writeCustomBins(bins);
+        }
+    return false;
 }
 
 // ---- Premiere .prfpst -------------------------------------------------------------

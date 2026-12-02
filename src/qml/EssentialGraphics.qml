@@ -17,10 +17,120 @@ Item {
     }
     property var graphic: ({})
     property int layerIndex: -1
+    // Layers picked for Align and Distribute: Ctrl-click adds one.
+    property var picked: []
     function refresh() { graphic = graphicId ? timeline.clip(graphicId, program.position) : ({}) }
-    onGraphicIdChanged: { refresh(); layerIndex = -1 }
+    onGraphicIdChanged: { refresh(); layerIndex = -1; picked = [] }
+    function pickLayer(index, additive) {
+        if (additive)
+            picked = picked.includes(index) ? picked.filter(i => i !== index) : picked.concat([index])
+        else
+            picked = [index]
+        layerIndex = picked.length ? picked[picked.length - 1] : -1
+    }
+    // Responsive Design - Position for the picked layer: what it's pinned to
+    // (-1 the video frame, else a layer's index) and by which edges.
+    readonly property var currentLayer: layerIndex >= 0 ? (graphic.effects || []).find(e => e.index === layerIndex) || null : null
+    readonly property var pin: currentLayer && currentLayer.pin && currentLayer.pin.edges ? currentLayer.pin : null
+    readonly property var pinTargets: layers.filter(l => l.index !== layerIndex)
+    function pinTo(target) {
+        // A new pin holds by every edge until edges are picked.
+        const edges = target === -2 ? "" : pin ? pin.edges : "ltrb"
+        timeline.pinLayer(graphicId, layerIndex, target, edges, program.position)
+    }
+    function togglePinEdge(edge) {
+        if (!pin)
+            return
+        const edges = pin.edges.includes(edge) ? pin.edges.replace(edge, "") : pin.edges + edge
+        timeline.pinLayer(graphicId, layerIndex, edges ? pin.target : -2, edges, program.position)
+    }
+    // Text styles: the picked text layer's linked style, and whether it
+    // still looks like it (graphic is read so this follows every edit).
+    readonly property bool textPicked: currentLayer !== null && currentLayer.type === "text"
+    readonly property int layerStyle: textPicked ? currentLayer.styleId || 0 : 0
+    readonly property bool styleMatches: layerStyle ? (graphic, timeline.textStyleMatches(graphicId, layerIndex)) : true
+    function createStyle() {
+        const index = layerIndex, id = graphicId
+        prompt.ask(qsTr("New Text Style"), qsTr("Text Style %1").arg(timeline.textStyles.length + 1),
+                   (name) => timeline.createTextStyle(id, index, name, program.position))
+    }
+    function layerName(e) {
+        const string = (key) => (e.strings.find(s => s.key === key) || {}).value || ""
+        if (e.type === "text")
+            return string("text") || qsTr("Text")
+        if (e.type === "image")
+            return string("path").split("/").pop() || qsTr("Image")
+        const kind = string("shape")
+        return kind === "Ellipse" ? qsTr("Ellipse") : kind === "Polygon" ? qsTr("Polygon") : qsTr("Rectangle")
+    }
+    // The layers the Graphics and Titles commands act on: the picked ones,
+    // else every layer of the selected graphic.
+    function targetLayers() {
+        const all = layers.map(l => l.index)
+        const chosen = picked.filter(i => all.includes(i))
+        return chosen.length ? chosen : (layerIndex >= 0 && all.includes(layerIndex) ? [layerIndex] : all)
+    }
+
+    // New Layer > Text, Vertical Text, Rectangle, Ellipse, Polygon: into the
+    // selected graphic, or a new graphic at the playhead.
+    function newLayer(type, strings) {
+        // Ellipses and polygons start as round as they are wide.
+        const params = type === "shape" && (strings.shape === "Ellipse" || strings.shape === "Polygon") ? { width: 300, height: 300 } : {}
+        if (graphicId) {
+            if (!timeline.addLayer(graphicId, type))
+                return
+            const effects = timeline.clip(graphicId).effects
+            let index = -1
+            for (const e of effects)
+                if (e.type === type)
+                    index = e.index
+            for (const key in strings)
+                timeline.setString(graphicId, index, key, strings[key])
+            for (const key in params)
+                timeline.setParam(graphicId, index, key, params[key], program.position)
+            pickLayer(index, false)
+        } else {
+            const id = timeline.addGraphic([{ type: type, enabled: true, params: params, strings: strings }], program.position,
+                                           Math.round(prefs.timelineStillSeconds * timeline.fps), type === "text" ? qsTr("Graphic") : qsTr("Shape"))
+            if (!id)
+                return
+            const first = timeline.clip(id).effects.find(e => e.type === type)
+            if (first)
+                pickLayer(first.index, false)
+        }
+        Ui.effectControlsRequested()
+    }
+    // New Layer > From File, or an image layer's Replace in Effect Controls.
+    property var pendingReplace: null
+    function layerFromFile(path) {
+        const target = pendingReplace
+        pendingReplace = null
+        if (target)
+            timeline.setString(target.clipId, target.index, "path", path)
+        else
+            newLayer("image", { path: path })
+    }
+    function arrange(how) {
+        if (!graphicId || layerIndex < 0)
+            return
+        const index = timeline.arrangeLayer(graphicId, layerIndex, how)
+        if (index >= 0)
+            pickLayer(index, false)
+    }
+    function align(how) {
+        if (graphicId)
+            timeline.alignLayers(graphicId, targetLayers(), how, program.position)
+    }
+    // Select Next Layer goes up the stack (toward the front), wrapping.
+    function selectLayer(step) {
+        if (!graphicId || layers.length === 0)
+            return
+        const order = layers.map(l => l.index).reverse() // back to front
+        const at = order.indexOf(layerIndex)
+        pickLayer(order[at < 0 ? (step > 0 ? 0 : order.length - 1) : (at + step + order.length) % order.length], false)
+    }
     Connections { target: timeline; function onChanged() { panel.refresh() } }
-    readonly property var layers: (graphic.effects || []).filter(e => e.type === "text" || e.type === "shape").reverse()
+    readonly property var layers: (graphic.effects || []).filter(e => e.type === "text" || e.type === "shape" || e.type === "image").reverse()
 
     ColumnLayout {
         anchors.fill: parent
@@ -114,8 +224,9 @@ Item {
                 visible: panel.graphicId !== 0
                 Layout.fillWidth: true
                 Text { Layout.fillWidth: true; text: panel.graphic.name || ""; color: "white"; font.pixelSize: Style.body; font.weight: Font.DemiBold; elide: Text.ElideRight }
-                IconButton { icon: "type"; tip: qsTr("New Text Layer"); onClicked: timeline.addLayer(panel.graphicId, "text") }
-                IconButton { icon: "rectangle"; tip: qsTr("New Rectangle"); onClicked: timeline.addLayer(panel.graphicId, "shape") }
+                IconButton { icon: "type"; tip: qsTr("New Text Layer"); onClicked: panel.newLayer("text", {}) }
+                IconButton { icon: "rectangle"; tip: qsTr("New Rectangle"); onClicked: panel.newLayer("shape", {}) }
+                IconButton { icon: "ellipse"; tip: qsTr("New Ellipse"); onClicked: panel.newLayer("shape", { shape: "Ellipse" }) }
                 IconButton { icon: "folder"; tip: qsTr("Save as Template"); onClicked: Ui.run("internal.saveTemplate") }
             }
             Rectangle {
@@ -133,7 +244,7 @@ Item {
                         required property var modelData
                         width: ListView.view.width
                         height: 24
-                        color: panel.layerIndex === modelData.index ? Style.selection : row.containsMouse ? Style.hover : "transparent"
+                        color: panel.picked.includes(modelData.index) || panel.layerIndex === modelData.index ? Style.selection : row.containsMouse ? Style.hover : "transparent"
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 6
@@ -144,17 +255,16 @@ Item {
                                 iconSize: 12
                                 onClicked: timeline.setEffectEnabled(panel.graphicId, modelData.index, !modelData.enabled)
                             }
-                            Icon { name: modelData.type === "text" ? "type" : "rectangle"; size: 12; color: Style.textDim }
+                            readonly property string shapeKind: modelData.type === "shape" ? ((modelData.strings.find(s => s.key === "shape") || {}).value || "Rectangle") : ""
+                            Icon { name: modelData.type === "text" ? "type" : modelData.type === "image" ? "film" : parent.shapeKind === "Ellipse" ? "ellipse" : "rectangle"; size: 12; color: Style.textDim }
                             Text {
                                 Layout.fillWidth: true
-                                text: modelData.type === "text"
-                                      ? (modelData.strings.find(s => s.key === "text") || {}).value || qsTr("Text")
-                                      : qsTr("Shape")
+                                text: panel.layerName(modelData)
                                 color: Style.text
                                 font.pixelSize: Style.body
                                 elide: Text.ElideRight
                             }
-                            IconButton { width: 20; icon: "chevronDown"; iconSize: 9; tip: qsTr("Send Backward"); onClicked: timeline.moveEffect(panel.graphicId, modelData.index, modelData.index - 1) }
+                            IconButton { width: 20; icon: "chevronDown"; iconSize: 9; tip: qsTr("Send Backward"); onClicked: timeline.arrangeLayer(panel.graphicId, modelData.index, "backward") }
                             IconButton { width: 20; icon: "trash"; iconSize: 11; tip: qsTr("Delete Layer"); onClicked: timeline.removeEffect(panel.graphicId, modelData.index) }
                         }
                         MouseArea {
@@ -162,9 +272,140 @@ Item {
                             anchors.fill: parent
                             z: -1
                             hoverEnabled: true
-                            onClicked: panel.layerIndex = modelData.index
+                            onClicked: (event) => panel.pickLayer(modelData.index, (event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) !== 0)
                         }
                     }
+                }
+            }
+            // Align and Transform: to the video frame for one layer, to each
+            // other for several; Distribute needs three.
+            Flow {
+                visible: panel.graphicId !== 0
+                Layout.fillWidth: true
+                spacing: 2
+                Repeater {
+                    model: [{ how: "left", tip: qsTr("Align Left") }, { how: "hcenter", tip: qsTr("Align Center Horizontally") },
+                            { how: "right", tip: qsTr("Align Right") }, { how: "top", tip: qsTr("Align Top") },
+                            { how: "vcenter", tip: qsTr("Align Center Vertically") }, { how: "bottom", tip: qsTr("Align Bottom") },
+                            { how: "distributeH", tip: qsTr("Distribute Horizontally") }, { how: "distributeV", tip: qsTr("Distribute Vertically") }]
+                    AlignButton {
+                        required property var modelData
+                        how: modelData.how
+                        tip: modelData.tip
+                        enabled: !modelData.how.startsWith("distribute") || panel.targetLayers().length >= 3
+                        onClicked: panel.align(modelData.how)
+                    }
+                }
+                Item { width: 8; height: 1 }
+                IconButton { icon: "chevronUp"; iconSize: 10; enabled: panel.layerIndex >= 0; tip: qsTr("Bring Forward"); onClicked: panel.arrange("forward") }
+                IconButton { icon: "chevronDown"; iconSize: 10; enabled: panel.layerIndex >= 0; tip: qsTr("Send Backward"); onClicked: panel.arrange("backward") }
+            }
+            // Responsive Design: Position. A pinned layer keeps its pinned
+            // edges where they were from the frame or its parent layer, so a
+            // box pinned to a title grows with the text.
+            Text {
+                visible: panel.currentLayer !== null
+                Layout.topMargin: 6
+                text: qsTr("Responsive Design: Position")
+                color: Style.textDim
+                font.pixelSize: Style.small
+                font.weight: Font.DemiBold
+            }
+            RowLayout {
+                visible: panel.currentLayer !== null
+                Layout.fillWidth: true
+                spacing: 8
+                Text { text: qsTr("Pin To"); color: Style.text; font.pixelSize: Style.body }
+                PComboBox {
+                    objectName: "pinTo"
+                    Layout.fillWidth: true
+                    boxed: true
+                    model: [qsTr("None"), qsTr("Video Frame")].concat(panel.pinTargets.map(l => panel.layerName(l)))
+                    readonly property int wanted: !panel.pin ? 0 : panel.pin.target === -1 ? 1 : 2 + panel.pinTargets.findIndex(l => l.index === panel.pin.target)
+                    currentIndex: wanted
+                    onWantedChanged: currentIndex = wanted
+                    onModelChanged: Qt.callLater(() => currentIndex = wanted)
+                    onActivated: (index) => panel.pinTo(index === 0 ? -2 : index === 1 ? -1 : panel.pinTargets[index - 2].index)
+                }
+                // Premiere's edge picker: a box with its four edges to click.
+                Item {
+                    width: 34
+                    height: 28
+                    opacity: panel.pin ? 1 : 0.4
+                    Rectangle { anchors.centerIn: parent; width: 16; height: 12; color: "transparent"; border.color: Style.textFaint }
+                    Repeater {
+                        model: [{ edge: "l", x: 1, y: 4, w: 4, h: 20, tip: qsTr("Pin Left Edge") },
+                                { edge: "r", x: 29, y: 4, w: 4, h: 20, tip: qsTr("Pin Right Edge") },
+                                { edge: "t", x: 7, y: 0, w: 20, h: 4, tip: qsTr("Pin Top Edge") },
+                                { edge: "b", x: 7, y: 24, w: 20, h: 4, tip: qsTr("Pin Bottom Edge") }]
+                        Rectangle {
+                            required property var modelData
+                            x: modelData.x
+                            y: modelData.y
+                            width: modelData.w
+                            height: modelData.h
+                            radius: 1
+                            color: panel.pin && panel.pin.edges.includes(modelData.edge) ? Style.accent : edgeMouse.containsMouse ? "#8a8a8a" : "#555"
+                            MouseArea {
+                                id: edgeMouse
+                                anchors.fill: parent
+                                anchors.margins: -2
+                                hoverEnabled: true
+                                enabled: panel.pin !== null
+                                onClicked: panel.togglePinEdge(parent.modelData.edge)
+                            }
+                            PTip { visible: edgeMouse.containsMouse; text: parent.modelData.tip }
+                        }
+                    }
+                }
+            }
+            // Styles: a text layer's look as a named style the sequence's
+            // other text can share.
+            Text {
+                visible: panel.textPicked
+                Layout.topMargin: 6
+                text: qsTr("Styles")
+                color: Style.textDim
+                font.pixelSize: Style.small
+                font.weight: Font.DemiBold
+            }
+            RowLayout {
+                visible: panel.textPicked
+                Layout.fillWidth: true
+                spacing: 4
+                PComboBox {
+                    objectName: "textStyle"
+                    Layout.fillWidth: true
+                    boxed: true
+                    readonly property var styles: timeline.textStyles
+                    model: [qsTr("None")].concat(styles.map(s => panel.layerStyle === s.id && !panel.styleMatches ? s.name + qsTr(" (modified)") : s.name))
+                                         .concat([qsTr("Create Style…")])
+                    readonly property int wanted: panel.layerStyle ? 1 + styles.findIndex(s => s.id === panel.layerStyle) : 0
+                    currentIndex: wanted
+                    // A new model resets the index, so I put the wanted one back.
+                    onWantedChanged: currentIndex = wanted
+                    onModelChanged: Qt.callLater(() => currentIndex = wanted)
+                    onActivated: (index) => {
+                        if (index === styles.length + 1)
+                            panel.createStyle()
+                        else
+                            timeline.setLayerTextStyle(panel.graphicId, [panel.layerIndex], index === 0 ? 0 : styles[index - 1].id)
+                        currentIndex = wanted
+                    }
+                }
+                IconButton {
+                    icon: "chevronUp"
+                    iconSize: 10
+                    enabled: panel.layerStyle !== 0 && !panel.styleMatches
+                    tip: qsTr("Push to Style: every text linked to it takes this look")
+                    onClicked: timeline.pushTextStyle(panel.graphicId, panel.layerIndex, program.position)
+                }
+                IconButton {
+                    icon: "chevronDown"
+                    iconSize: 10
+                    enabled: panel.layerStyle !== 0 && !panel.styleMatches
+                    tip: qsTr("Sync from Style: back to the style's look")
+                    onClicked: timeline.syncTextStyle(panel.graphicId, panel.layerIndex)
                 }
             }
             Text {
@@ -229,6 +470,40 @@ Item {
                 }
             }
             Item { Layout.fillHeight: true }
+        }
+    }
+
+    // An align button drawn as Premiere's: the edge line and two bars.
+    component AlignButton: IconButton {
+        id: alignButton
+        property string how
+        width: 24
+        height: 22
+        Canvas {
+            anchors.centerIn: parent
+            width: 14
+            height: 14
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.reset()
+                ctx.fillStyle = alignButton.enabled ? "#d0d0d0" : "#666"
+                const h = alignButton.how
+                const horizontal = ["left", "hcenter", "right", "distributeH"].includes(h)
+                if (h.startsWith("distribute")) {
+                    for (let i = 0; i < 3; ++i)
+                        horizontal ? ctx.fillRect(i * 5.5, 2, 3, 10) : ctx.fillRect(2, i * 5.5, 10, 3)
+                    return
+                }
+                // The line the bars line up on.
+                const at = h === "left" || h === "top" ? 0.5 : h === "right" || h === "bottom" ? 12.5 : 6.5
+                horizontal ? ctx.fillRect(at, 0, 1, 14) : ctx.fillRect(0, at, 14, 1)
+                const bars = [[10, 2], [6, 8]]
+                for (const [length, offset] of bars) {
+                    const start = h === "left" || h === "top" ? 1.5 : h === "right" || h === "bottom" ? 12.5 - length : 7 - length / 2
+                    horizontal ? ctx.fillRect(start, offset + 1, length, 3) : ctx.fillRect(offset + 1, start, 3, length)
+                }
+            }
+            Connections { target: alignButton; function onEnabledChanged() { parent.requestPaint() } }
         }
     }
 }

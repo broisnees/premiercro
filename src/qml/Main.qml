@@ -102,6 +102,16 @@ ApplicationWindow {
         }
         else if (purpose === "transitionGradient")
             Ui.transitionGradientPicked(paths[0])
+        else if (purpose === "lumetriCube")
+            lumetriPanel.saveCube(paths[0])
+        else if (purpose === "layerFile")
+            graphicsPanel.layerFromFile(paths[0])
+        else if (purpose === "templateExport")
+            library.exportTemplate(paths[0], graphicsPanel.graphicId)
+        else if (purpose === "templateInstall") {
+            if (library.installTemplate(paths[0]) !== "")
+                Ui.showPanel("graphics")
+        }
         else if (purpose === "keyboardImport") {
             const name = keymap.importFrom(paths[0])
             toast.show(name !== "" ? qsTr("Imported keyboard shortcuts “%1”").arg(name) : qsTr("That file isn't a keyboard shortcuts preset."))
@@ -308,6 +318,10 @@ ApplicationWindow {
             Ui.selectedCaption = 0
             return
         }
+        if (Ui.activePanel === "effectControls" && Ui.selectedKeys.length === 0 && effectControlsPanel.removeSelectedEffect())
+            return
+        if (Ui.activePanel === "effects" && effectsPanel.deletePicked())
+            return
         if (Ui.activePanel === "effectControls" && Ui.selectedKeys.length > 0) {
             const byClip = {}
             for (const k of Ui.selectedKeys)
@@ -599,6 +613,57 @@ ApplicationWindow {
             { id: "markers.edit", label: qsTr("Edit Marker…"), category: qsTr("Markers"), keys: [], enabled: () => timeline.markerIndexAt(program.position) >= 0, run: () => Ui.editMarker(program.position) },
             { id: "markers.clear", label: qsTr("Clear Selected Marker"), category: qsTr("Markers"), keys: ["Ctrl+Alt+M"], enabled: () => timeline.markerIndexAt(program.position) >= 0, run: () => timeline.removeMarker(program.position) },
             { id: "markers.clearAll", label: qsTr("Clear All Markers"), category: qsTr("Markers"), keys: ["Ctrl+Alt+Shift+M"], enabled: () => timeline.markers.length > 0, run: () => timeline.clearMarkers() },
+            { id: "lumetri.saveCube", label: qsTr("Save .cube…"), category: qsTr("Color"), keys: [], enabled: () => lumetriPanel.targetId !== 0,
+              run: () => win.saveFile("lumetriCube", qsTr("Save .cube"), (lumetriPanel.target.name || "Lumetri").replace(/\.[^.]*$/, "") + ".cube", qsTr("Cube LUTs"), ["*.cube"]) },
+            // Graphics and Titles, Effect Controls and caption tracks.
+            { id: "graphics.newVerticalText", label: qsTr("New Layer > Vertical Text"), category: qsTr("Graphics and Titles"), keys: [],
+              run: () => graphicsPanel.newLayer("text", { orientation: "Vertical", text: qsTr("Text") }) },
+            { id: "graphics.newRectangle", label: qsTr("New Layer > Rectangle"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+Alt+R"],
+              run: () => graphicsPanel.newLayer("shape", { shape: "Rectangle" }) },
+            { id: "graphics.newEllipse", label: qsTr("New Layer > Ellipse"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+Alt+E"],
+              run: () => graphicsPanel.newLayer("shape", { shape: "Ellipse" }) },
+            { id: "graphics.newLayerFromFile", label: qsTr("New Layer > From File…"), category: qsTr("Graphics and Titles"), keys: [],
+              run: () => win.openFiles("layerFile", qsTr("New Layer from File"), false, qsTr("Images"), ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif", "*.tif", "*.tiff", "*.svg"]) },
+            { id: "graphics.newPolygon", label: qsTr("New Layer > Polygon"), category: qsTr("Graphics and Titles"), keys: [],
+              run: () => graphicsPanel.newLayer("shape", { shape: "Polygon" }) },
+            { id: "graphics.alignLeft", label: qsTr("Align > Left"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.align("left") },
+            { id: "graphics.alignHCenter", label: qsTr("Align > Center Horizontally"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.align("hcenter") },
+            { id: "graphics.alignRight", label: qsTr("Align > Right"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.align("right") },
+            { id: "graphics.alignTop", label: qsTr("Align > Top"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.align("top") },
+            { id: "graphics.alignVCenter", label: qsTr("Align > Center Vertically"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.align("vcenter") },
+            { id: "graphics.alignBottom", label: qsTr("Align > Bottom"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.align("bottom") },
+            { id: "graphics.distributeH", label: qsTr("Distribute > Horizontally"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => graphicsPanel.targetLayers().length >= 3, run: () => graphicsPanel.align("distributeH") },
+            { id: "graphics.distributeV", label: qsTr("Distribute > Vertically"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => graphicsPanel.targetLayers().length >= 3, run: () => graphicsPanel.align("distributeV") },
+            { id: "graphics.bringToFront", label: qsTr("Arrange > Bring to Front"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+Shift+]"], enabled: () => graphicsPanel.layerIndex >= 0, run: () => graphicsPanel.arrange("front") },
+            { id: "graphics.bringForward", label: qsTr("Arrange > Bring Forward"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+]"], enabled: () => graphicsPanel.layerIndex >= 0, run: () => graphicsPanel.arrange("forward") },
+            { id: "graphics.sendBackward", label: qsTr("Arrange > Send Backward"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+["], enabled: () => graphicsPanel.layerIndex >= 0, run: () => graphicsPanel.arrange("backward") },
+            { id: "graphics.sendToBack", label: qsTr("Arrange > Send to Back"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+Shift+["], enabled: () => graphicsPanel.layerIndex >= 0, run: () => graphicsPanel.arrange("back") },
+            { id: "graphics.selectNextLayer", label: qsTr("Select > Select Next Layer"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+Alt+]"], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.selectLayer(1) },
+            { id: "graphics.selectPreviousLayer", label: qsTr("Select > Select Previous Layer"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+Alt+["], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.selectLayer(-1) },
+            { id: "graphics.upgradeCaption", label: qsTr("Upgrade Caption to Graphic"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => Ui.selectedCaption !== 0,
+              run: () => { if (timeline.upgradeCaptionsToGraphics([Ui.selectedCaption]).length) { Ui.selectedCaption = 0; Ui.effectControlsRequested() } } },
+            { id: "graphics.exportTemplate", label: qsTr("Export As Motion Graphics Template…"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => graphicsPanel.graphicId !== 0,
+              run: () => win.saveFile("templateExport", qsTr("Export As Motion Graphics Template"), (timeline.clip(graphicsPanel.graphicId).name || "Graphic") + ".pgt", qsTr("Premiercro graphics templates"), ["*.pgt"]) },
+            { id: "graphics.installTemplate", label: qsTr("Install Motion Graphics Template…"), category: qsTr("Graphics and Titles"), keys: [],
+              run: () => win.openFiles("templateInstall", qsTr("Install Motion Graphics Template"), false, qsTr("Graphics templates"), ["*.pgt", "*.json", "*.mogrt"]) },
+            { id: "graphics.replaceFonts", label: qsTr("Replace Fonts in Projects…"), category: qsTr("Graphics and Titles"), keys: [], run: () => replaceFontsDialog.openDialog() },
+            { id: "effectControls.removeSelectedEffect", label: qsTr("Remove Selected Effect"), category: qsTr("Effect Controls"), keys: [], enabled: () => effectControlsPanel.selectedFx !== null && !effectControlsPanel.selectedFx.intrinsic,
+              run: () => effectControlsPanel.removeSelectedEffect() },
+            { id: "effectControls.effectEnabled", label: qsTr("Effect Enabled"), category: qsTr("Effect Controls"), keys: [], enabled: () => effectControlsPanel.selectedFx !== null,
+              run: () => effectControlsPanel.toggleSelectedEffect() },
+            { id: "effectControls.removeEffects", label: qsTr("Remove Effects"), category: qsTr("Effect Controls"), keys: [], enabled: () => timeline.selection.length > 0,
+              run: () => timeline.removeAllEffects(timeline.selection) },
+            { id: "effectControls.pinToClip", label: qsTr("Pin to Clip"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.pinned = !effectControlsPanel.pinned },
+            { id: "effectControls.snap", label: qsTr("Snap"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.snapKeys = !effectControlsPanel.snapKeys },
+            { id: "effectControls.audioUnits", label: qsTr("Show Audio Time Units"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.audioUnits = !effectControlsPanel.audioUnits },
+            { id: "effectControls.savePreset", label: qsTr("Save Preset…"), category: qsTr("Effect Controls"), keys: [], enabled: () => effectControlsPanel.selectedFx !== null,
+              run: () => savePresetDialog.openDialog(effectControlsPanel.selectedEffect.clipId, [effectControlsPanel.selectedFx.index]) },
+            { id: "effectControls.timelineView", label: qsTr("Show/Hide Timeline View"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.timelineView = !effectControlsPanel.timelineView },
+            { id: "effectControls.filterKeyframed", label: qsTr("Show Only Keyframed Properties"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.onlyKeyframed = !effectControlsPanel.onlyKeyframed },
+            { id: "captions.newTrack", label: qsTr("New Captions Track"), category: qsTr("Captions"), keys: [],
+              run: () => prompt.ask(qsTr("New Captions Track"), qsTr("Subtitle %1").arg(timeline.captionTracks.length + 1), (text) => { timeline.addCaptionTrack(text); Ui.captionTrack = true }) },
+            { id: "captions.nextTrack", label: qsTr("Activate Next Caption Track"), category: qsTr("Captions"), keys: [], enabled: () => timeline.captionTracks.length > 1, run: () => timeline.activateCaptionTrack(1) },
+            { id: "captions.previousTrack", label: qsTr("Activate Previous Caption Track"), category: qsTr("Captions"), keys: [], enabled: () => timeline.captionTracks.length > 1, run: () => timeline.activateCaptionTrack(-1) },
             { id: "markers.addChapter", label: qsTr("Add Chapter Marker"), category: qsTr("Markers"), keys: [], run: () => timeline.addTypedMarker(program.position, "Chapter") },
             { id: "markers.addFlashCue", label: qsTr("Add Flash Cue Marker"), category: qsTr("Markers"), keys: [], run: () => timeline.addTypedMarker(program.position, "Flash Cue") },
             { id: "markers.next", label: qsTr("Go to Next Marker"), category: qsTr("Markers"), keys: ["Shift+M"], run: () => program.seek(timeline.nextMarker(program.position)) },
@@ -775,7 +840,7 @@ ApplicationWindow {
             { id: "help.about", label: qsTr("About Premiercro"), category: qsTr("Help"), keys: [], run: () => aboutDialog.open() },
             { id: "general.escape", label: qsTr("Deselect / Selection Tool"), category: qsTr("Application"), keys: ["Escape"],
               run: () => { if (Ui.maximizedPanel !== "") Ui.maximizedPanel = ""; else { Ui.tool = "select"; Ui.selectedGap = null; timeline.clearSelection() } } },
-            { id: "project.newBin", label: qsTr("New Bin"), category: qsTr("Project"), keys: ["Ctrl+/"], run: () => { Ui.showPanel("project"); Ui.newBinRequested() } },
+            { id: "project.newBin", label: qsTr("New Bin"), category: qsTr("Project"), keys: ["Ctrl+/"], run: () => { if (Ui.activePanel === "effects") { effectsPanel.newCustomBin(); return } Ui.showPanel("project"); Ui.newBinRequested() } },
             { id: "project.listView", label: qsTr("List View"), category: qsTr("Project"), keys: ["Ctrl+PgUp"], run: () => Ui.projectViewRequested(true) },
             { id: "project.iconView", label: qsTr("Icon View"), category: qsTr("Project"), keys: ["Ctrl+PgDown"], run: () => Ui.projectViewRequested(false) },
             { id: "project.removeItem", label: qsTr("Clear Project Item"), category: qsTr("Project"), keys: [], run: () => win.removeProjectItem() },
@@ -833,7 +898,7 @@ ApplicationWindow {
             if (id.startsWith("internal.savePreset:")) {
                 const parts = id.split(":")
                 const clipId = parseInt(parts[1]), index = parseInt(parts[2])
-                prompt.ask(qsTr("Save Preset"), timeline.clip(clipId).effects[index].name, (text) => library.savePreset(text, clipId, [index]))
+                savePresetDialog.openDialog(clipId, [index])
                 return
             }
             if (id === "internal.transitionDuration" && Ui.selectedTransition) {
@@ -1284,7 +1349,48 @@ ApplicationWindow {
         }
         AppMenu {
             title: qsTr("&Graphics and Titles")
-            Cmd { command: "graphics.newTitle" }
+            Cmd { command: "graphics.installTemplate" }
+            PMenuSeparator {}
+            AppMenu {
+                title: qsTr("New Layer")
+                Cmd { command: "graphics.newTitle" }
+                Cmd { command: "graphics.newVerticalText" }
+                Cmd { command: "graphics.newRectangle" }
+                Cmd { command: "graphics.newEllipse" }
+                Cmd { command: "graphics.newPolygon" }
+                Cmd { command: "graphics.newLayerFromFile" }
+            }
+            PMenuSeparator {}
+            AppMenu {
+                title: qsTr("Align")
+                Cmd { command: "graphics.alignLeft" }
+                Cmd { command: "graphics.alignHCenter" }
+                Cmd { command: "graphics.alignRight" }
+                PMenuSeparator {}
+                Cmd { command: "graphics.alignTop" }
+                Cmd { command: "graphics.alignVCenter" }
+                Cmd { command: "graphics.alignBottom" }
+                PMenuSeparator {}
+                Cmd { command: "graphics.distributeH" }
+                Cmd { command: "graphics.distributeV" }
+            }
+            AppMenu {
+                title: qsTr("Arrange")
+                Cmd { command: "graphics.bringToFront" }
+                Cmd { command: "graphics.bringForward" }
+                Cmd { command: "graphics.sendBackward" }
+                Cmd { command: "graphics.sendToBack" }
+            }
+            AppMenu {
+                title: qsTr("Select")
+                Cmd { command: "graphics.selectNextLayer" }
+                Cmd { command: "graphics.selectPreviousLayer" }
+            }
+            PMenuSeparator {}
+            Cmd { command: "graphics.upgradeCaption" }
+            Cmd { command: "graphics.exportTemplate" }
+            PMenuSeparator {}
+            Cmd { command: "graphics.replaceFonts" }
         }
         AppMenu {
             title: qsTr("&View")
@@ -1648,6 +1754,8 @@ ApplicationWindow {
     SequenceDialog { id: sequenceDialog }
     SpeedDialog { id: speedDialog }
     FrameHoldDialog { id: frameHoldDialog }
+    ReplaceFontsDialog { id: replaceFontsDialog }
+    SavePresetDialog { id: savePresetDialog }
     RemoveAttributesDialog { id: removeAttributesDialog }
     PropertiesDialog { id: propertiesDialog }
     AboutDialog { id: aboutDialog }

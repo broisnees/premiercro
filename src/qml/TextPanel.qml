@@ -8,6 +8,7 @@ import QtQuick.Layouts
 Item {
     id: panel
     property int editing: 0
+    property alias styleEditor: styleEditor
 
     Connections {
         target: Ui
@@ -41,6 +42,7 @@ Item {
             IconButton { icon: "exportArrow"; tip: qsTr("Export Captions (SRT)"); enabled: timeline.captions.length > 0; onClicked: Ui.run("captions.export") }
             IconButton { icon: "plus"; tip: qsTr("Add Caption at the Playhead"); onClicked: Ui.run("captions.add") }
         }
+        CaptionStylePanel { id: styleEditor; Layout.fillWidth: true; Layout.bottomMargin: 4 }
         ListView {
             id: list
             Layout.fillWidth: true

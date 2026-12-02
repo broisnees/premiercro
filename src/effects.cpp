@@ -11,6 +11,88 @@ static QString tr(const char *text) { return QCoreApplication::translate("Effect
 namespace {
 bool easesOut(int interpolation) { return interpolation == 2 || interpolation == 4; }
 bool easesIn(int interpolation) { return interpolation == 2 || interpolation == 3; }
+bool autoBezier(int interpolation) { return interpolation == 5 || interpolation == 6; }
+constexpr double third = 1.0 / 3.0;
+
+// Progress along a segment from 0 to 1 by the keys' easing alone, so x and
+// y of a curved motion path move together.
+double easedProgress(double t, int from, int to)
+{
+    const bool slowStart = easesOut(from), slowEnd = easesIn(to);
+    if (slowStart && slowEnd)
+        return t * t * (3 - 2 * t);
+    if (slowStart)
+        return t * t;
+    if (slowEnd)
+        return 1 - (1 - t) * (1 - t);
+    return t;
+}
+
+// A cubic Bezier from (0, y0) to (1, y3) with handles reaching x1 and
+// 1 - x2 along time: the value at time fraction t.
+double bezierAt(double t, double y0, double x1, double y1, double x2, double y2, double y3)
+{
+    auto curve = [](double u, double a, double b, double c, double d) {
+        const double v = 1 - u;
+        return v * v * v * a + 3 * v * v * u * b + 3 * v * u * u * c + u * u * u * d;
+    };
+    double u = t;
+    // Time is a curve of its own when influences aren't a third; it only
+    // ever rises, so halving finds where it reaches t.
+    if (std::abs(x1 - third) > 1e-9 || std::abs(x2 - 2 * third) > 1e-9) {
+        double lo = 0, hi = 1;
+        for (int i = 0; i < 40; ++i) {
+            u = (lo + hi) / 2;
+            (curve(u, 0, x1, x2, 1) < t ? lo : hi) = u;
+        }
+        u = (lo + hi) / 2;
+    }
+    return curve(u, y0, y1, y2, y3);
+}
+}
+
+Param::Handle Param::outHandle(int i) const
+{
+    if (i < 0 || i >= keys.size())
+        return {};
+    const Keyframe &k = keys[i];
+    if (k.outInfluence > 0)
+        return {k.outSpeed, k.outInfluence};
+    if (i + 1 >= keys.size())
+        return {0, third};
+    const Keyframe &next = keys[i + 1];
+    const double dt = std::max(1e-9, next.time - k.time);
+    if (easesOut(k.interpolation) || k.interpolation == 1)
+        return {0, third};
+    if (autoBezier(k.interpolation)) {
+        // A Catmull-Rom tangent: the slope between the neighbors, so speed
+        // carries smoothly through the key. The first key leans half way.
+        if (i == 0)
+            return {(next.value - k.value) / dt / 2, third};
+        return {(next.value - keys[i - 1].value) / std::max(1e-9, next.time - keys[i - 1].time), third};
+    }
+    return {(next.value - k.value) / dt, third};
+}
+
+Param::Handle Param::inHandle(int i) const
+{
+    if (i < 0 || i >= keys.size())
+        return {};
+    const Keyframe &k = keys[i];
+    if (k.inInfluence > 0)
+        return {k.inSpeed, k.inInfluence};
+    if (i == 0)
+        return {0, third};
+    const Keyframe &prev = keys[i - 1];
+    const double dt = std::max(1e-9, k.time - prev.time);
+    if (easesIn(k.interpolation))
+        return {0, third};
+    if (autoBezier(k.interpolation)) {
+        if (i + 1 >= keys.size())
+            return {(k.value - prev.value) / dt / 2, third};
+        return {(keys[i + 1].value - prev.value) / std::max(1e-9, keys[i + 1].time - prev.time), third};
+    }
+    return {(k.value - prev.value) / dt, third};
 }
 
 double Param::at(double time) const
@@ -27,27 +109,38 @@ double Param::at(double time) const
             continue;
         if (a.interpolation == 1 || b.time <= a.time)
             return a.value;
-        double t = (time - a.time) / (b.time - a.time);
-        // Auto Bezier: a Catmull-Rom curve through the neighbors, so the
-        // motion has no corner at the key.
-        if (a.interpolation == 5 || b.interpolation == 5) {
+        const double dt = b.time - a.time;
+        const double t = (time - a.time) / dt;
+        // A curved motion path: a Catmull-Rom curve through the neighboring
+        // keys' values, travelled at the pace the easing sets.
+        if (a.spatial == 1 && a.outInfluence <= 0 && b.inInfluence <= 0) {
             const double p0 = i > 0 ? keys[i - 1].value : a.value;
             const double p3 = i + 2 < keys.size() ? keys[i + 2].value : b.value;
-            const double t2 = t * t, t3 = t2 * t;
-            return 0.5 * (2 * a.value + (b.value - p0) * t + (2 * p0 - 5 * a.value + 4 * b.value - p3) * t2
-                          + (3 * a.value - p0 - 3 * b.value + p3) * t3);
+            const double u = easedProgress(t, a.interpolation, b.interpolation), u2 = u * u, u3 = u2 * u;
+            return 0.5 * (2 * a.value + (b.value - p0) * u + (2 * p0 - 5 * a.value + 4 * b.value - p3) * u2
+                          + (3 * a.value - p0 - 3 * b.value + p3) * u3);
         }
-        // Easing changes the speed along the segment, never its ends.
-        const bool slowStart = easesOut(a.interpolation), slowEnd = easesIn(b.interpolation);
-        if (slowStart && slowEnd)
-            t = t * t * (3 - 2 * t);
-        else if (slowStart)
-            t = t * t;
-        else if (slowEnd)
-            t = 1 - (1 - t) * (1 - t);
-        return a.value + (b.value - a.value) * t;
+        // Everything else is one cubic Bezier per segment from the two
+        // keys' handles: linear handles make a straight line, eased ones a
+        // smoothstep, auto Bezier a Catmull-Rom curve.
+        const Handle out = outHandle(i), in = inHandle(i + 1);
+        return bezierAt(t, a.value, out.influence, a.value + out.speed * out.influence * dt, 1 - in.influence,
+                        b.value - in.speed * in.influence * dt, b.value);
     }
     return keys.last().value;
+}
+
+double Param::velocityAt(double time) const
+{
+    if (keys.size() < 2 || time < keys.first().time || time > keys.last().time)
+        return 0;
+    // Held keys have no speed until the next key.
+    for (int i = 0; i + 1 < keys.size(); ++i)
+        if (time >= keys[i].time && time < keys[i + 1].time && keys[i].interpolation == 1)
+            return 0;
+    const double h = 0.01;
+    const double lo = std::max(keys.first().time, time - h), hi = std::min(keys.last().time, time + h);
+    return hi > lo ? (at(hi) - at(lo)) / (hi - lo) : 0;
 }
 
 void Param::setKey(double time, double v, int interpolation)
@@ -60,12 +153,16 @@ void Param::setKey(double time, double v, int interpolation)
             return;
         }
     // A new key takes the interpolation of the key before it, so a run of
-    // eased keys stays eased.
-    int inherited = 0;
+    // eased keys stays eased; a dragged Bezier becomes a plain one.
+    int inherited = 0, spatial = 0;
     for (const Keyframe &key : keys)
-        if (key.time < time)
+        if (key.time < time) {
             inherited = key.interpolation;
-    keys.append({time, v, interpolation >= 0 ? interpolation : inherited});
+            spatial = key.spatial;
+        }
+    Keyframe key{time, v, interpolation >= 0 ? interpolation : inherited};
+    key.spatial = spatial;
+    keys.append(key);
     std::sort(keys.begin(), keys.end(), [](const Keyframe &a, const Keyframe &b) { return a.time < b.time; });
 }
 
@@ -95,10 +192,66 @@ bool Param::setInterpolation(double time, int interpolation)
 {
     for (Keyframe &key : keys)
         if (std::abs(key.time - time) < 0.5) {
-            key.interpolation = qBound(0, interpolation, 5);
+            key.interpolation = qBound(0, interpolation, 6);
+            key.inSpeed = key.outSpeed = key.inInfluence = key.outInfluence = 0;
             return true;
         }
     return false;
+}
+
+bool Param::setSpatial(double time, int spatial)
+{
+    for (Keyframe &key : keys)
+        if (std::abs(key.time - time) < 0.5) {
+            key.spatial = qBound(0, spatial, 1);
+            return true;
+        }
+    return false;
+}
+
+bool Param::setHandles(double time, double inSpeed, double inInfluence, double outSpeed, double outInfluence)
+{
+    for (Keyframe &key : keys)
+        if (std::abs(key.time - time) < 0.5) {
+            if (!std::isfinite(inSpeed) || !std::isfinite(outSpeed))
+                return false;
+            if (key.interpolation == 5)
+                key.interpolation = 6;
+            else if (key.interpolation != 2 && key.interpolation != 6)
+                key.interpolation = 2;
+            key.inSpeed = inSpeed;
+            key.outSpeed = outSpeed;
+            key.inInfluence = qBound(0.01, inInfluence, 1.0);
+            key.outInfluence = qBound(0.01, outInfluence, 1.0);
+            return true;
+        }
+    return false;
+}
+
+QJsonArray keyframeToJson(const Keyframe &key)
+{
+    QJsonArray array{key.time, key.value, key.interpolation};
+    if (key.inInfluence > 0 || key.outInfluence > 0 || key.spatial != 0)
+        array << key.inSpeed << key.inInfluence << key.outSpeed << key.outInfluence << key.spatial;
+    return array;
+}
+
+bool keyframeFromJson(const QJsonArray &k, Keyframe &key)
+{
+    if (!std::isfinite(k.at(0).toDouble()) || !std::isfinite(k.at(1).toDouble()))
+        return false;
+    key = Keyframe{k.at(0).toDouble(), k.at(1).toDouble(), qBound(0, k.at(2).toInt(), 6)};
+    if (k.size() >= 8) {
+        const double in = k.at(3).toDouble(), inInf = k.at(4).toDouble(), out = k.at(5).toDouble(), outInf = k.at(6).toDouble();
+        if (std::isfinite(in) && std::isfinite(out) && inInf > 0 && outInf > 0) {
+            key.inSpeed = in;
+            key.outSpeed = out;
+            key.inInfluence = qBound(0.01, inInf, 1.0);
+            key.outInfluence = qBound(0.01, outInf, 1.0);
+        }
+        key.spatial = qBound(0, k.at(7).toInt(), 1);
+    }
+    return true;
 }
 
 double Effect::param(const QString &key, double time) const
@@ -163,6 +316,7 @@ const QVector<EffectDef> &catalog()
             {"fillOn", tr("Fill"), 1, 0, 1, 1, 0, "", {}, false},
             {"strokeOn", tr("Stroke"), 0, 0, 1, 1, 0, "", {}, false},
             {"outline", tr("Stroke Width"), 4, 0, 200, 0.5, 1, ""},
+            {"strokePosition", tr("Stroke Position"), 0, 0, 2, 1, 0, "", {tr("Outer"), tr("Center"), tr("Inner")}, false},
             {"shadowOn", tr("Shadow"), 0, 0, 1, 1, 0, "", {}, false},
             {"shadowOpacity", tr("Shadow Opacity"), 75, 0, 100, 0.5, 0, " %"},
             {"shadowAngle", tr("Shadow Angle"), 135, -360, 360, 1, 0, "°"},
@@ -172,13 +326,23 @@ const QVector<EffectDef> &catalog()
                        transform + QVector<ParamDef>{{"size", tr("Font Size"), 96, 4, 1000, 1, 0, ""},
                                                      {"tracking", tr("Tracking"), 0, -200, 1000, 1, 0, ""},
                                                      {"leading", tr("Leading"), 0, -500, 500, 1, 0, ""},
+                                                     {"baselineShift", tr("Baseline Shift"), 0, -500, 500, 1, 0, ""},
+                                                     {"tsume", tr("Tsume"), 0, 0, 100, 1, 0, " %"},
+                                                     {"fauxBold", tr("Faux Bold"), 0, 0, 1, 1, 0, "", {}, false},
+                                                     {"fauxItalic", tr("Faux Italic"), 0, 0, 1, 1, 0, "", {}, false},
+                                                     {"underline", tr("Underline"), 0, 0, 1, 1, 0, "", {}, false},
+                                                     {"maskWithText", tr("Mask with Text"), 0, 0, 1, 1, 0, "", {}, false},
+                                                     {"maskInvert", tr("Invert Mask"), 0, 0, 1, 1, 0, "", {}, false},
                                                      {"bgOpacity", tr("Background"), 0, 0, 100, 1, 0, " %"}} + appearance,
                        {{"text", tr("Text"), tr("Title"), "text"},
                         {"font", tr("Font"), "Noto Sans", "font"},
                         {"weight", tr("Weight"), "Bold", "choice", {"Regular", "Medium", "Bold", "Black"}},
                         {"style", tr("Style"), "Normal", "choice", {"Normal", "Italic"}},
-                        {"align", tr("Alignment"), "Center", "choice", {"Left", "Center", "Right"}},
-                        {"caps", tr("Case"), "Normal", "choice", {"Normal", "All Caps"}},
+                        {"align", tr("Alignment"), "Center", "choice", {"Left", "Center", "Right", "Justify Left", "Justify Center", "Justify Right", "Justify All"}},
+                        {"caps", tr("Case"), "Normal", "choice", {"Normal", "All Caps", "Small Caps"}},
+                        {"script", tr("Position"), "Normal", "choice", {"Normal", "Superscript", "Subscript"}},
+                        {"kerning", tr("Kerning"), "Metrics", "choice", {"Metrics", "None"}},
+                        {"orientation", tr("Orientation"), "Horizontal", "choice", {"Horizontal", "Vertical"}},
                         {"color", tr("Fill Color"), "#ffffff", "color"},
                         {"outlineColor", tr("Stroke Color"), "#000000", "color"},
                         {"shadowColor", tr("Shadow Color"), "#000000", "color"},
@@ -188,13 +352,26 @@ const QVector<EffectDef> &catalog()
         EffectDef shape{"shape", tr("Shape"), "", true, false,
                         transform + QVector<ParamDef>{{"width", tr("Width"), 600, 1, 20000, 1, 0, ""},
                                                       {"height", tr("Height"), 120, 1, 20000, 1, 0, ""},
-                                                      {"corner", tr("Roundness"), 0, 0, 100, 0.5, 1, " %"}} + appearance,
-                        {{"shape", tr("Shape"), "Rectangle", "choice", {"Rectangle", "Ellipse"}},
+                                                      {"corner", tr("Roundness"), 0, 0, 100, 0.5, 1, " %"},
+                                                      {"sides", tr("Sides"), 6, 3, 64, 1, 0, ""}} + appearance,
+                        {{"shape", tr("Shape"), "Rectangle", "choice", {"Rectangle", "Ellipse", "Polygon"}},
                          {"color", tr("Fill Color"), "#2d8ceb", "color"},
                          {"outlineColor", tr("Stroke Color"), "#ffffff", "color"},
                          {"shadowColor", tr("Shadow Color"), "#000000", "color"}}};
         shape.layer = true;
         d.append(shape);
+        // New Layer > From File: a still image as a layer of the graphic,
+        // at its own size, moved and faded like the others.
+        EffectDef image{"image", tr("Image"), "", true, false,
+                        transform + QVector<ParamDef>{{"shadowOn", tr("Shadow"), 0, 0, 1, 1, 0, "", {}, false},
+                                                      {"shadowOpacity", tr("Shadow Opacity"), 75, 0, 100, 0.5, 0, " %"},
+                                                      {"shadowAngle", tr("Shadow Angle"), 135, -360, 360, 1, 0, "°"},
+                                                      {"shadowDistance", tr("Shadow Distance"), 7, 0, 500, 0.5, 1, ""},
+                                                      {"shadowSize", tr("Shadow Blur"), 10, 0, 300, 0.5, 1, ""}},
+                        {{"path", tr("File"), "", "file"},
+                         {"shadowColor", tr("Shadow Color"), "#000000", "color"}}};
+        image.layer = true;
+        d.append(image);
         d.append({"matte", tr("Color"), "", true, true, {}, {{"color", tr("Color"), "#3a6ea5", "color"}}});
         d.append({"lumetri", tr("Lumetri Color"), "Video Effects/Color Correction", true, false,
                   {{"exposure", tr("Exposure"), 0, -5, 5, 0.02, 2, ""},
@@ -248,7 +425,11 @@ const QVector<EffectDef> &catalog()
                    {"curveRed", tr("Red Curve"), "0,0;1,1", "curve"},
                    {"curveGreen", tr("Green Curve"), "0,0;1,1", "curve"},
                    {"curveBlue", tr("Blue Curve"), "0,0;1,1", "curve"},
-                   {"curveHueSat", tr("Hue Saturation Curve"), "", "curve"}}});
+                   {"curveHueSat", tr("Hue Saturation Curve"), "", "curve"},
+                   {"curveHueHue", tr("Hue vs Hue Curve"), "", "curve"},
+                   {"curveHueLuma", tr("Hue vs Luma Curve"), "", "curve"},
+                   {"curveLumaSat", tr("Luma vs Saturation Curve"), "", "curve"},
+                   {"curveSatSat", tr("Saturation vs Saturation Curve"), "", "curve"}}});
         d.append({"bw", tr("Black & White"), "Video Effects/Image Control", true, false,
                   {{"amount", tr("Amount"), 100, 0, 100, 0.5, 1, " %"}}, {}});
         d.append({"tint", tr("Tint"), "Video Effects/Image Control", true, false,

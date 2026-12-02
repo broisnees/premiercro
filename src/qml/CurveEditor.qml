@@ -3,15 +3,21 @@ import QtQuick
 // A curve on a grid: Lumetri's RGB and hue curves, Luma Curves and RGB
 // Curves. Points are "x,y;x,y" strings, drawn with the same monotone cubic
 // the renderer uses (ToneCurve in colorlut.cpp). Click to add a point, drag
-// to shape, Ctrl-click to remove, double-click to reset.
+// to shape, Ctrl-click to remove, double-click to reset. Hue Saturation
+// Curves are neutral at 0.5: `periodic` ones wrap around (hue), `flat` ones
+// don't (luma, saturation); empty means no curve.
 Item {
     id: editor
     property string curveKey      // the effect string it edits, for callers
     property string value         // "x,y;x,y", empty for none
     signal edited(string text)
     property bool periodic: false
+    property bool flat: false
+    readonly property bool neutral: periodic || flat
+    // The strip along the bottom: "hue", "luma", "saturation" or none.
+    property string strip: periodic ? "hue" : ""
     property color lineColor: "white"
-    readonly property var points: parse(value !== "" ? value : periodic ? "" : "0,0;1,1")
+    readonly property var points: parse(value !== "" ? value : neutral ? "" : "0,0;1,1")
     property int dragging: -1
 
     function parse(text) {
@@ -31,7 +37,7 @@ Item {
     // Fritsch-Carlson, as ToneCurve in colorlut.cpp.
     function monotone(p, x) {
         const n = p.length
-        if (n === 0) return periodic ? 0.5 : x
+        if (n === 0) return neutral ? 0.5 : x
         if (n === 1) return p[0].y
         if (x <= p[0].x) return p[0].y
         if (x >= p[n - 1].x) return p[n - 1].y
@@ -62,6 +68,24 @@ Item {
         const padded = [{ x: p[p.length - 1].x - 1, y: p[p.length - 1].y }].concat(p).concat([{ x: p[0].x + 1, y: p[0].y }])
         return Math.max(0, Math.min(1, monotone(padded, x)))
     }
+    // The eyedropper's three points: one at x and one either side, each on
+    // the curve as it is, so nothing changes until one is dragged.
+    function addAround(x) {
+        const list = points.map(p => ({ x: p.x, y: p.y }))
+        const spread = periodic ? 0.08 : 0.15
+        const xs = periodic ? [(x + 1 - spread) % 1, x, (x + spread) % 1]
+                            : [Math.max(0, x - spread), x, Math.min(1, x + spread)]
+        for (const at of xs) {
+            const y = valueAt(at)
+            const near = list.findIndex(p => Math.abs(p.x - at) < 0.02)
+            if (near >= 0 && at !== x)
+                continue
+            if (near >= 0)
+                list.splice(near, 1)
+            list.push({ x: at, y: y })
+        }
+        store(list)
+    }
     onPointsChanged: canvas.requestPaint()
     onLineColorChanged: canvas.requestPaint()
     onWidthChanged: canvas.requestPaint()
@@ -70,9 +94,9 @@ Item {
         anchors.fill: parent
         color: "#161616"
         border.color: Style.line
-        // The hue strip behind the hue curve.
+        // The hue strip behind the hue curves.
         Rectangle {
-            visible: editor.periodic
+            visible: editor.strip === "hue"
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 1 }
             height: 6
             gradient: Gradient {
@@ -84,6 +108,17 @@ Item {
                 GradientStop { position: 0.67; color: "#0000ff" }
                 GradientStop { position: 0.83; color: "#ff00ff" }
                 GradientStop { position: 1.0; color: "#ff0000" }
+            }
+        }
+        // Dark to light, or gray to full color, under the others.
+        Rectangle {
+            visible: editor.strip === "luma" || editor.strip === "saturation"
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 1 }
+            height: 6
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: editor.strip === "luma" ? "#000000" : "#808080" }
+                GradientStop { position: 1.0; color: editor.strip === "luma" ? "#ffffff" : "#ff3030" }
             }
         }
     }
@@ -103,7 +138,7 @@ Item {
             }
             ctx.strokeStyle = "#3a3a3a"
             ctx.beginPath()
-            if (editor.periodic) { ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2) }
+            if (editor.neutral) { ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2) }
             else { ctx.moveTo(0, h); ctx.lineTo(w, 0) }
             ctx.stroke()
             ctx.strokeStyle = editor.lineColor
@@ -144,7 +179,7 @@ Item {
             const hit = nearest(e)
             if (hit >= 0 && (e.modifiers & Qt.ControlModifier)) {
                 // Keep two points on the RGB curves so they stay a line.
-                if (editor.periodic || working.length > 2) {
+                if (editor.neutral || working.length > 2) {
                     working.splice(hit, 1)
                     editor.store(working)
                 }
@@ -155,10 +190,12 @@ Item {
                 editor.dragging = hit
             } else {
                 const p = at(e)
-                if (editor.periodic && working.length === 0) {
+                if (editor.neutral && working.length === 0) {
                     // A hue curve starts with the point and two neutral
                     // neighbors, so the change stays local.
-                    working = [{ x: (p.x + 0.92) % 1, y: 0.5 }, p, { x: (p.x + 0.08) % 1, y: 0.5 }]
+                    working = editor.periodic ? [{ x: (p.x + 0.92) % 1, y: 0.5 }, p, { x: (p.x + 0.08) % 1, y: 0.5 }]
+                                              : [{ x: Math.max(0, p.x - 0.15), y: 0.5 }, p, { x: Math.min(1, p.x + 0.15), y: 0.5 }]
+                    working = working.filter(q => q === p || Math.abs(q.x - p.x) > 0.01)
                     working.sort((a, b) => a.x - b.x)
                 } else {
                     p.y = editor.valueAt(p.x)
@@ -182,6 +219,6 @@ Item {
             editor.store(working.slice())
         }
         onReleased: { editor.dragging = -1; canvas.requestPaint() }
-        onDoubleClicked: editor.edited(editor.periodic ? "" : "0,0;1,1")
+        onDoubleClicked: editor.edited(editor.neutral ? "" : "0,0;1,1")
     }
 }

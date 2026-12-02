@@ -170,13 +170,14 @@ int TimelineState::addCaption(qint64 start, qint64 duration, const QString &text
     int id = 1;
     for (const Caption &c : captions)
         id = qMax(id, c.id + 1);
-    Caption caption{id, qMax<qint64>(0, start), qMax<qint64>(1, duration), text.left(2000)};
-    // A new caption takes its time from any it overlaps.
+    ensureCaptionTrack();
+    Caption caption{id, qMax<qint64>(0, start), qMax<qint64>(1, duration), text.left(2000), activeCaptionTrack};
+    // A new caption takes its time from any it overlaps on its track.
     for (Caption &other : captions) {
-        if (other.start < caption.start && other.end() > caption.start)
+        if (other.track == caption.track && other.start < caption.start && other.end() > caption.start)
             other.duration = caption.start - other.start;
     }
-    captions.removeIf([&](const Caption &c) { return c.start >= caption.start && c.start < caption.end(); });
+    captions.removeIf([&](const Caption &c) { return c.track == caption.track && c.start >= caption.start && c.start < caption.end(); });
     captions.append(caption);
     std::sort(captions.begin(), captions.end(), [](const Caption &a, const Caption &b) { return a.start < b.start; });
     return id;
@@ -203,7 +204,7 @@ bool TimelineState::removeCaption(int id)
 const Caption *TimelineState::captionAt(qint64 frame) const
 {
     for (const Caption &c : captions)
-        if (frame >= c.start && frame < c.end())
+        if (c.track == activeCaptionTrack && frame >= c.start && frame < c.end())
             return &c;
     return nullptr;
 }
@@ -218,7 +219,8 @@ QString TimelineState::toSrt() const
     QString out;
     int index = 1;
     for (const Caption &c : captions)
-        out += QString("%1\n%2 --> %3\n%4\n\n").arg(index++).arg(stamp(c.start), stamp(c.end()), c.text.trimmed());
+        if (c.track == activeCaptionTrack)
+            out += QString("%1\n%2 --> %3\n%4\n\n").arg(index++).arg(stamp(c.start), stamp(c.end()), c.text.trimmed());
     return out;
 }
 
@@ -460,8 +462,12 @@ void TimelineState::setFormat(int w, int h, int num, int den)
         clip.transOut = qMin(scale(clip.transOut), clip.duration);
         for (Effect &effect : clip.effects)
             for (Param &param : effect.params)
-                for (Keyframe &key : param.keys)
+                for (Keyframe &key : param.keys) {
                     key.time *= factor;
+                    // Handle speeds are per frame, so they slow as frames shorten.
+                    key.inSpeed /= factor;
+                    key.outSpeed /= factor;
+                }
     }
     for (Marker &marker : markers) {
         marker.frame = scale(marker.frame);
@@ -1578,7 +1584,7 @@ static QJsonObject paramToJson(const Param &param)
 {
     QJsonArray keys;
     for (const Keyframe &key : param.keys)
-        keys.append(QJsonArray{key.time, key.value, key.interpolation});
+        keys.append(keyframeToJson(key));
     return {{"value", param.value}, {"keys", keys}};
 }
 
@@ -1588,9 +1594,9 @@ static Param paramFromJson(const QJsonValue &json)
     const QJsonObject object = json.toObject();
     param.value = object.value("value").toDouble();
     for (const QJsonValue key : object.value("keys").toArray()) {
-        const QJsonArray k = key.toArray();
-        if (std::isfinite(k.at(0).toDouble()) && std::isfinite(k.at(1).toDouble()))
-            param.keys.append({k.at(0).toDouble(), k.at(1).toDouble(), qBound(0, k.at(2).toInt(), 5)});
+        Keyframe k;
+        if (keyframeFromJson(key.toArray(), k))
+            param.keys.append(k);
     }
     std::sort(param.keys.begin(), param.keys.end(), [](const Keyframe &a, const Keyframe &b) { return a.time < b.time; });
     return param;
@@ -1606,7 +1612,7 @@ QJsonObject effectToJson(const Effect &effect)
         }
         QJsonArray keys;
         for (const Keyframe &key : it->keys)
-            keys.append(QJsonArray{key.time, key.value, key.interpolation});
+            keys.append(keyframeToJson(key));
         params.insert(it.key(), QJsonObject{{"value", it->value}, {"keys", keys}});
     }
     return {{"type", effect.type}, {"enabled", effect.enabled}, {"params", params},
@@ -1624,9 +1630,9 @@ Effect effectFromJson(const QJsonObject &json)
             const QJsonObject object = it.value().toObject();
             param.value = object.value("value").toDouble();
             for (const QJsonValue key : object.value("keys").toArray()) {
-                const QJsonArray k = key.toArray();
-                if (std::isfinite(k.at(0).toDouble()) && std::isfinite(k.at(1).toDouble()))
-                    param.keys.append({k.at(0).toDouble(), k.at(1).toDouble(), qBound(0, k.at(2).toInt(), 5)});
+                Keyframe k;
+                if (keyframeFromJson(key.toArray(), k))
+                    param.keys.append(k);
             }
             std::sort(param.keys.begin(), param.keys.end(), [](const Keyframe &a, const Keyframe &b) { return a.time < b.time; });
         } else {
@@ -1698,7 +1704,16 @@ QJsonObject TimelineState::toJson() const
                        {"captions", [this] {
                             QJsonArray list;
                             for (const Caption &c : captions)
-                                list.append(QJsonObject{{"id", c.id}, {"start", double(c.start)}, {"duration", double(c.duration)}, {"text", c.text}});
+                                list.append(captionToJson(c));
+                            return list;
+                        }()},
+                       {"captionTracks", captionTracksToJson(*this)},
+                       {"activeCaptionTrack", activeCaptionTrack},
+                       {"captionStyles", captionStylesToJson(*this)},
+                       {"textStyles", [this] {
+                            QJsonArray list;
+                            for (const TextStyle &s : textStyles)
+                                list.append(QJsonObject{{"id", s.id}, {"name", s.name}, {"look", effectToJson(s.look)}});
                             return list;
                         }()},
                        {"nextId", nextId},
@@ -1733,9 +1748,16 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
     for (const QJsonValue value : json.value("captions").toArray()) {
         const QJsonObject o = value.toObject();
         Caption c{o.value("id").toInt(), qint64(o.value("start").toDouble()), qint64(o.value("duration").toDouble()),
-                  o.value("text").toString()};
+                  o.value("text").toString(), qMax(0, o.value("track").toInt()), qMax(0, o.value("style").toInt())};
         if (c.id > 0 && c.duration > 0 && c.start >= 0)
             state.captions.append(c);
+    }
+    captionsFromJson(state, json);
+    for (const QJsonValue value : json.value("textStyles").toArray()) {
+        const QJsonObject o = value.toObject();
+        TimelineState::TextStyle style{o.value("id").toInt(), o.value("name").toString(), effectFromJson(o.value("look").toObject())};
+        if (style.id > 0 && style.look.type == "text")
+            state.textStyles.append(style);
     }
     std::sort(state.captions.begin(), state.captions.end(), [](const Caption &a, const Caption &b) { return a.start < b.start; });
     state.nextId = json.value("nextId").toInt(1);

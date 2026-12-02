@@ -83,7 +83,7 @@ section is roughly the order I'm building it in.
 - [x] Transform handles in the Program Monitor (move, scale, rotate, anchor), motion path with keyframe dots
 - [x] Opacity masks (ellipse, rectangle) with feather, expansion, invert; 27 Premiere blend modes on the GPU
 - [x] Keyframe interpolation menu (Linear, Bezier, Auto Bezier, Hold, Ease In, Ease Out)
-- [ ] Value and velocity graphs, Continuous Bezier handles
+- [x] Value and velocity graphs, Continuous Bezier handles
 - [x] Drag keyframes in the lane
 - [x] Select keyframes (click, Shift/Ctrl to add), Copy, Paste at the playhead keeping their spacing, Delete
 - [x] Video effects: Transform, Sharpen, Brightness & Contrast, Gamma, Ultra Key, Mosaic, Vignette, Horizontal/Vertical Flip
@@ -364,23 +364,23 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 1.6 Graphics and Titles (24.x/25.x)
 
-- [ ] Install Motion Graphics Template
+- [x] Install Motion Graphics Template (Premiercro .pgt templates; Adobe .mogrt holds After Effects projects)
 - [x] New Layer > Text (Ctrl+T)
-- [ ] New Layer > Vertical Text
+- [x] New Layer > Vertical Text
 - [x] New Layer > Rectangle (Ctrl+Alt+R)
 - [x] New Layer > Ellipse (Ctrl+Alt+E)
-- [ ] New Layer > Polygon
-- [ ] New Layer > From File
-- [ ] Align > Left / Center horizontal / Right / Top / Center vertical / Bottom
-- [ ] Arrange > Bring to Front (Ctrl+Shift+])
-- [ ] Arrange > Bring Forward (Ctrl+])
-- [ ] Arrange > Send Backward (Ctrl+[)
-- [ ] Arrange > Send to Back (Ctrl+Shift+[)
-- [ ] Select > Select Next Layer (Ctrl+Alt+])
-- [ ] Select > Select Previous Layer (Ctrl+Alt+[)
-- [ ] Upgrade Caption to Graphic
-- [ ] Export As Motion Graphics Template
-- [ ] Replace Fonts in Projects
+- [x] New Layer > Polygon
+- [~] New Layer > From File (still images; video files go on a track of their own)
+- [x] Align > Left / Center horizontal / Right / Top / Center vertical / Bottom
+- [x] Arrange > Bring to Front (Ctrl+Shift+])
+- [x] Arrange > Bring Forward (Ctrl+])
+- [x] Arrange > Send Backward (Ctrl+[)
+- [x] Arrange > Send to Back (Ctrl+Shift+[)
+- [x] Select > Select Next Layer (Ctrl+Alt+])
+- [x] Select > Select Previous Layer (Ctrl+Alt+[)
+- [x] Upgrade Caption to Graphic
+- [x] Export As Motion Graphics Template (Premiercro .pgt format)
+- [x] Replace Fonts in Projects
 
 #### 1.7 View
 
@@ -638,13 +638,13 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 2.6 Effect Controls panel
 
-- [ ] Remove Selected Effect (Backspace)
+- [x] Remove Selected Effect (Backspace)
 - [ ] Loop During Audio-Only Playback (Ctrl+L)
 
 #### 2.7 Effects panel
 
-- [ ] New Custom Bin (Ctrl+/)
-- [ ] Delete Custom Item (Backspace)
+- [x] New Custom Bin (Ctrl+/)
+- [x] Delete Custom Item (Backspace)
 
 #### 2.8 Audio Track Mixer panel
 
@@ -671,14 +671,14 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 2.12 Captions / Text panel
 
-- [ ] Move between caption segments
-- [ ] Navigate menu or feedback items
-- [ ] Open menu items, Caption Translation dialog, feedback dialog
-- [ ] Activate next / previous caption track
+- [x] Move between caption segments
+- [-] Navigate menu or feedback items (Adobe's transcription feedback service)
+- [-] Open menu items, Caption Translation dialog, feedback dialog (Adobe cloud translation and feedback services)
+- [x] Activate next / previous caption track
 
 #### 2.13 Essential Graphics / graphics layers
 
-- [~] Uses Graphics and Titles menu shortcuts (Ctrl+T, Ctrl+Alt+R, Ctrl+Alt+E, arrange and select-layer keys) and Program Monitor nudge keys
+- [x] Uses Graphics and Titles menu shortcuts (Ctrl+T, Ctrl+Alt+R, Ctrl+Alt+E, arrange and select-layer keys) and Program Monitor nudge keys
 
 #### 2.14 Keyboard Shortcuts dialog (feature to clone)
 
@@ -1986,11 +1986,11 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 **Basic Correction**
 
 - [~] Input LUT (dropdown, Browse) (moved to Settings/Color Management in 25.2+)
-- [ ] HDR White (when HDR)
+- [-] HDR White (when HDR) (needs an HDR sequence working space; sequences here are Rec.709)
 
 **White Balance**
 
-- [ ] WB Selector eyedropper
+- [x] WB Selector eyedropper
 - [x] Temperature
 - [x] Tint
 
@@ -2002,8 +2002,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Shadows
 - [x] Whites
 - [x] Blacks
-- [ ] HDR Specular
-- [~] Auto, Reset buttons
+- [-] HDR Specular (needs an HDR sequence working space)
+- [x] Auto, Reset buttons
 - [x] Saturation
 
 **Creative**
@@ -2025,17 +2025,17 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] master (white) plus Red
 - [x] Green
 - [x] Blue channel buttons; click to add points
-- [~] Ctrl-click delete
-- [ ] HDR Range slider
+- [x] Ctrl-click delete
+- [-] HDR Range slider (needs an HDR sequence working space)
 
 **Hue Saturation Curves**
 
-- [~] Hue vs Saturation
-- [ ] Hue vs Hue
-- [ ] Hue vs Luma
-- [ ] Luma vs Saturation
-- [ ] Saturation vs Saturation
-- [~] each with eyedropper and reset
+- [x] Hue vs Saturation
+- [x] Hue vs Hue
+- [x] Hue vs Luma
+- [x] Luma vs Saturation
+- [x] Saturation vs Saturation
+- [x] each with eyedropper and reset
 
 **Color Wheels & Match**
 
@@ -2060,19 +2060,19 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Export**
 
-- [ ] Save .cube / .look from the Lumetri panel menu
+- [~] Save .cube / .look from the Lumetri panel menu (.cube; .look is an Adobe SpeedGrade format)
 
 #### 9.2 Lumetri Scopes
 
-- [~] Vectorscope YUV (saturation radial, hue angular, color target boxes), Histogram (per channel, min/max values), Parade (RGB, plus YUV variants via Parade Type), Waveform (RGB, Luma IRE -20 to 120, YC, YC No Chroma)
-- [ ] Vectorscope HLS, presets menu, colorspace (Automatic, Rec. 601, Rec. 709, Rec. 2100), 8-bit / Float / HDR scale, brightness slider, Clamp Signal, multiple scopes at once
+- [x] Vectorscope YUV (saturation radial, hue angular, color target boxes), Histogram (per channel, min/max values), Parade (RGB, plus YUV variants via Parade Type), Waveform (RGB, Luma IRE -20 to 120, YC, YC No Chroma)
+- [x] Vectorscope HLS, presets menu, colorspace (Automatic, Rec. 601, Rec. 709, Rec. 2100), 8-bit / Float / HDR scale, brightness slider, Clamp Signal, multiple scopes at once
 - [ ] Program Monitor Display Mode also shows legacy scopes (YC Waveform, Vectorscope, YCbCr Parade, RGB Parade)
 
 #### 9.3 Effect Controls panel features
 
 - [~] Header: sequence name, clip name (Master/clip toggle for master clip effects)
-- [~] Show/Hide Timeline View button; mini timeline zoomed to clip In/Out when Pin to Clip is on
-- [ ] Current time display, Filter Properties (show only keyframed/edited properties), Play only the audio for this clip, Toggle looping audio playback
+- [x] Show/Hide Timeline View button; mini timeline zoomed to clip In/Out when Pin to Clip is on
+- [~] Current time display, Filter Properties (show only keyframed/edited properties), Play only the audio for this clip, Toggle looping audio playback
 - [~] Each effect: twirl, fx bypass toggle, Reset Effect, masks (Create ellipse mask, Create 4-point polygon mask, Free draw bezier)
 
 **Each property**
@@ -2082,9 +2082,9 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Add/Remove Keyframe
 - [x] Go to Previous/Next Keyframe
 - [x] Reset Parameter
-- [ ] Expand property to see Value graph and Velocity graph; drag Bezier handles
+- [x] Expand property to see Value graph and Velocity graph; drag Bezier handles
 - [~] Summary keyframes on collapsed effect headings
-- [ ] Markers in Effect Controls time ruler
+- [x] Markers in Effect Controls time ruler
 
 **Mask controls**
 
@@ -2093,13 +2093,13 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Linear
 - [x] Bezier
 - [x] Auto Bezier
-- [ ] Continuous Bezier
+- [x] Continuous Bezier
 - [x] Hold
 - [x] Ease In
 - [x] Ease Out
-- [ ] Temporal vs spatial interpolation are set separately
-- [~] spatial applies to Position-like properties with a motion path in the Program Monitor
-- [ ] Ctrl-click a keyframe toggles Linear and Auto Bezier
+- [x] Temporal vs spatial interpolation are set separately
+- [x] spatial applies to Position-like properties with a motion path in the Program Monitor
+- [x] Ctrl-click a keyframe toggles Linear and Auto Bezier
 - [x] Copy/paste keyframes
 - [x] delete
 - [x] select (Shift, marquee)
@@ -2108,20 +2108,20 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Panel menu**
 
-- [ ] Pin to Clip
-- [ ] Snap
-- [ ] Show Audio Time Units
+- [x] Pin to Clip
+- [x] Snap
+- [x] Show Audio Time Units
 - [x] Loop
 - [ ] Audio Playback
-- [ ] Effect Enabled
-- [ ] Remove Effects
+- [x] Effect Enabled
+- [x] Remove Effects
 - [x] Save Preset
 - [ ] Undock
 - [x] Close
 
 **Effect presets**
 
-- [ ] Save Preset dialog with type Scale / Anchor to In Point / Anchor to Out Point
+- [x] Save Preset dialog with type Scale / Anchor to In Point / Anchor to Out Point
 - [x] presets appear in Presets bin
 
 #### 9.4 Essential Sound panel
@@ -2148,15 +2148,15 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [~] 24.x Essential Graphics: Browse tab (My Templates, Adobe Stock, local MOGRT folders, search, install) and Edit tab
 - [~] Layer list (text, shape, clip layers, groups), new layer button, show/hide, reorder, responsive design
-- [ ] Responsive Design - Position (pin to video frame or another layer, edges)
-- [~] Align and Transform: align buttons (left/center/right/top/middle/bottom, distribute), Position, Anchor Point, Scale (lock), Rotation, Opacity
+- [x] Responsive Design - Position (pin to video frame or another layer, edges)
+- [x] Align and Transform: align buttons (left/center/right/top/middle/bottom, distribute), Position, Anchor Point, Scale (lock), Rotation, Opacity
 
 **Styles**
 
-- [ ] Track Style / Linked Style / Master Style dropdown
-- [ ] create
+- [~] Track Style / Linked Style / Master Style dropdown
+- [x] create
 - [x] push
-- [ ] sync
+- [x] sync
 - [~] Text: Font family, Font style, Size, alignment (left/center/right, justify last line left/center/right/all), Tracking, Kerning, Leading, Baseline Shift, Tsume, Tab widths, Faux Bold, Faux Italic, All Caps, Small Caps, Superscript, Subscript, Underline
 - [~] Appearance: Fill (solid, gradient linear/radial in 24.x), Stroke (multiple, Outer/Inner/Center, width), Background (opacity, size, corner radius), Shadow (multiple; color, opacity, angle, distance, size, blur), Mask with Text
 - [~] Responsive Design - Time: Intro Duration, Outro Duration, Roll (Start off screen, End off screen, Preroll, Postroll, Ease In, Ease Out)
@@ -2167,9 +2167,9 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Captions styling**
 
-- [~] caption tracks
-- [ ] styles for captions
+- [x] caption tracks
+- [x] styles for captions
 - [ ] single-word captions
-- [ ] translate captions
+- [-] translate captions (Adobe cloud translation)
 - [~] import .srt/.scc etc
-- [ ] upgrade caption to graphic
+- [x] upgrade caption to graphic

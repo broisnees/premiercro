@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QJsonArray>
 #include <QMap>
 #include <QString>
 #include <QVariantList>
@@ -13,10 +14,22 @@
 struct Keyframe {
     double time = 0;
     double value = 0;
-    // 0 linear, 1 hold, 2 ease in and out (Bezier), 3 ease in, 4 ease out,
-    // 5 auto Bezier. A key's easing shapes how the value arrives at it (in)
-    // and leaves it (out), as Premiere's temporal interpolation does.
+    // 0 linear, 1 hold, 2 Bezier (eases in and out until I drag its
+    // handles), 3 ease in, 4 ease out, 5 auto Bezier, 6 continuous Bezier.
+    // A key's interpolation shapes how the value arrives at it (in) and
+    // leaves it (out), as Premiere's temporal interpolation does.
     int interpolation = 0;
+    // Bezier handles I drag in the value or velocity graph: the speed
+    // (value per unit of key time) arriving and leaving, and how far into
+    // the segment (0..1) each handle reaches. An influence of 0 means no
+    // handle was set and the interpolation shapes that side.
+    double inSpeed = 0;
+    double inInfluence = 0;
+    double outSpeed = 0;
+    double outInfluence = 0;
+    // Spatial interpolation, for Position-like pairs: 0 linear (a straight
+    // path between keys), 1 auto Bezier (a curved path through them).
+    int spatial = 0;
     bool operator==(const Keyframe &) const = default;
 };
 
@@ -24,13 +37,31 @@ struct Param {
     double value = 0;
     QVector<Keyframe> keys;
     double at(double time) const;
+    // Rate of change at `time`, in value per unit of key time.
+    double velocityAt(double time) const;
     bool animated() const { return !keys.isEmpty(); }
     void setKey(double time, double value, int interpolation = -1);
     // Moves the key nearest `from` to `to` with `value`; false if none.
     bool moveKey(double from, double to, double value);
+    // Setting an interpolation drops any handles I dragged on that key.
     bool setInterpolation(double time, int interpolation);
+    bool setSpatial(double time, int spatial);
+    // Drags a key's handles. Auto Bezier becomes Continuous (the two sides
+    // stay in line) and Linear or an ease becomes Bezier, as in Premiere.
+    bool setHandles(double time, double inSpeed, double inInfluence, double outSpeed, double outInfluence);
+    // The handles a key has now, set or implied by its interpolation:
+    // speed in value per unit of key time, influence 0..1.
+    struct Handle { double speed = 0; double influence = 0; };
+    Handle inHandle(int index) const;
+    Handle outHandle(int index) const;
     bool operator==(const Param &) const = default;
 };
+
+// Keys in project and preset JSON: [time, value, interpolation], then the
+// handles and spatial interpolation only when they aren't the defaults, so
+// files without them read the same as before.
+QJsonArray keyframeToJson(const Keyframe &key);
+bool keyframeFromJson(const QJsonArray &array, Keyframe &key);
 
 struct Effect {
     QString type;
