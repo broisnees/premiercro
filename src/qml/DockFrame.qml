@@ -320,7 +320,8 @@ Rectangle {
             model: ({
                 project: ["project.newBin", "file.import", "project.listView", "project.iconView", "project.freeformView",
                           "project.alignToGrid", "project.resetToGrid", "file.linkMedia", "project.newSearchBin",
-                          "panel.project.toggleView", "panel.project.thumbnails", "panel.project.hoverScrub",
+                          "panel.project.toggleView", "panel.project.thumbnails", "project.multicamThumbsGrid",
+                          "project.multicamThumbsCamera", "panel.project.hoverScrub",
                           "panel.project.previewArea", "panel.project.refreshSort", "panel.project.metadataDisplay",
                           "panel.project.fontSmall", "panel.project.fontMedium", "panel.project.fontLarge",
                           "panel.project.fontExtraLarge", "project.automate", "project.readOnly"],

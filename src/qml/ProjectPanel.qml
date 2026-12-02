@@ -611,6 +611,16 @@ Item {
     }
     // The frame a tile shows: the scrubbed one, its poster frame, or a
     // second in (a tenth of the way into short clips).
+    // Sequences render their own frame (a Multi-Camera Source Sequence as
+    // the panel menu's Multi-Camera Thumbnails says); media decode theirs.
+    property int sequenceRevision: 0
+    Timer { id: sequenceThumbTimer; interval: 600; onTriggered: bin.sequenceRevision++ }
+    Connections { target: timeline; function onStateChanged() { sequenceThumbTimer.restart() } }
+    function thumbSource(item) {
+        if (item.isSequence)
+            return "image://seqthumb/" + item.sequenceId + "/" + bin.thumbUs(item) + "/" + (prefs.projectMulticamThumbs || "grid") + "/" + sequenceRevision
+        return "image://thumb/" + bin.thumbUs(item) + "/" + encodeURIComponent(item.mediaPath || item.path)
+    }
     function thumbUs(item) {
         if (item.path === scrubKey) {
             const step = frameUs(item)
@@ -1365,13 +1375,13 @@ Item {
                 id: previewImage
                 anchors.fill: parent
                 anchors.margins: 1
-                visible: preview.item !== null && bin.thumbnails && preview.item.hasVideo && !preview.item.offline && !preview.item.isSequence
+                visible: preview.item !== null && bin.thumbnails && preview.item.hasVideo && !preview.item.offline
                          && !preview.item.isBin && !preview.item.isSearchBin
                 asynchronous: true
                 retainWhileLoading: true
                 fillMode: Image.PreserveAspectFit
                 sourceSize.width: 256
-                source: visible ? "image://thumb/" + bin.thumbUs(preview.item) + "/" + encodeURIComponent(preview.item.mediaPath || preview.item.path) : ""
+                source: visible ? bin.thumbSource(preview.item) : ""
             }
             Icon {
                 visible: !previewImage.visible && preview.item !== null
@@ -1480,13 +1490,13 @@ Item {
                     id: thumbImage
                     anchors.fill: parent
                     anchors.margins: 1
-                    visible: bin.thumbnails && cell.item.hasVideo && !cell.item.offline && !cell.item.isSequence && !cell.item.isSearchBin
+                    visible: bin.thumbnails && cell.item.hasVideo && !cell.item.offline && !cell.item.isSearchBin
                     asynchronous: true
                     // Keeps the last frame up while the next one decodes, so scrubbing doesn't flicker.
                     retainWhileLoading: true
                     fillMode: Image.PreserveAspectFit
                     sourceSize.width: 320
-                    source: visible ? "image://thumb/" + bin.thumbUs(cell.item) + "/" + encodeURIComponent(cell.item.mediaPath || cell.item.path) : ""
+                    source: visible ? bin.thumbSource(cell.item) : ""
                 }
                 Icon {
                     visible: !thumbImage.visible

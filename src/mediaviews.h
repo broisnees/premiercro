@@ -1,5 +1,7 @@
 #pragma once
 
+#include "timelinestate.h"
+
 #include <QCache>
 #include <QHash>
 #include <QMutex>
@@ -17,6 +19,18 @@ public:
     static QImage render(const QString &path, qint64 us, QSize size);
     // Thumbnails kept in memory (Preferences > Memory).
     static void setCacheLimit(int count);
+};
+
+// image://seqthumb/<sequence id>/<microseconds>/<mode>/<revision>: one
+// frame of a sequence for its Project panel tile, rendered in software from
+// the scene the main thread last handed over. A Multi-Camera Source
+// Sequence shows its angles in a grid (mode "grid") or one camera alone
+// (mode "camera1").
+class SequenceThumbProvider : public QQuickAsyncImageProvider {
+public:
+    QQuickImageResponse *requestImageResponse(const QString &id, const QSize &requestedSize) override;
+    static void setScene(const SequenceSet &scene);
+    static QImage render(int sequenceId, qint64 us, const QString &mode, QSize size);
 };
 
 // Peak envelopes for audio, 100 buckets a second, computed once per file in

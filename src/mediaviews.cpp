@@ -1,6 +1,7 @@
 #include "mediaviews.h"
 
 #include "audiodecoder.h"
+#include "compositor.h"
 #include "videodecoder.h"
 
 #include <QCoreApplication>
@@ -112,6 +113,107 @@ QImage ThumbnailProvider::render(const QString &path, qint64 us, QSize size)
 QQuickImageResponse *ThumbnailProvider::requestImageResponse(const QString &id, const QSize &requestedSize)
 {
     return new ThumbnailResponse(id, requestedSize);
+}
+
+namespace {
+QMutex sequenceSceneMutex;
+SequenceSet &sequenceScene()
+{
+    static SequenceSet scene;
+    return scene;
+}
+
+class SequenceThumbResponse : public QQuickImageResponse {
+public:
+    SequenceThumbResponse(const QString &id, QSize size)
+    {
+        const int sequenceId = id.section('/', 0, 0).toInt();
+        const qint64 us = id.section('/', 1, 1).toLongLong();
+        const QString mode = id.section('/', 2, 2);
+        QPointer<SequenceThumbResponse> self(this);
+        QThreadPool::globalInstance()->start([self, sequenceId, us, mode, size] {
+            const QImage image = SequenceThumbProvider::render(sequenceId, us, mode, size);
+            QMetaObject::invokeMethod(qApp, [self, image] {
+                if (!self)
+                    return;
+                self->m_image = image;
+                emit self->finished();
+            }, Qt::QueuedConnection);
+        });
+    }
+    QQuickTextureFactory *textureFactory() const override { return QQuickTextureFactory::textureFactoryForImage(m_image); }
+
+private:
+    QImage m_image;
+};
+}
+
+QQuickImageResponse *SequenceThumbProvider::requestImageResponse(const QString &id, const QSize &requestedSize)
+{
+    return new SequenceThumbResponse(id, requestedSize);
+}
+
+void SequenceThumbProvider::setScene(const SequenceSet &scene)
+{
+    QMutexLocker lock(&sequenceSceneMutex);
+    sequenceScene() = scene;
+}
+
+QImage SequenceThumbProvider::render(int sequenceId, qint64 us, const QString &mode, QSize size)
+{
+    SequenceSet scene;
+    {
+        QMutexLocker lock(&sequenceSceneMutex);
+        scene = sequenceScene();
+    }
+    const TimelineState *state = scene.find(sequenceId);
+    if (size.width() <= 0)
+        size.setWidth(320);
+    size = QSize(std::min(size.width(), 640), 0);
+    if (!state) {
+        QImage blank(QSize(size.width(), size.width() * 9 / 16), QImage::Format_ARGB32_Premultiplied);
+        blank.fill(QColor("#2a2a2a"));
+        return blank;
+    }
+    size.setHeight(std::max(1, size.width() * state->height / std::max(1, state->width)));
+    scene.root = sequenceId;
+    const qint64 frame = std::clamp<qint64>(state->usToFrames(us), 0, std::max<qint64>(0, state->duration() - 1));
+    const double scale = double(size.width()) / std::max(1, state->width);
+    Compositor compositor(RenderOptions{false});
+    QImage image(size, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::black);
+    // The angles: video tracks with something on them, bottom up.
+    QVector<int> angles;
+    if (state->multicam)
+        for (int t = 0; t < state->tracks.size(); ++t)
+            if (state->tracks[t].video && std::any_of(state->clips.begin(), state->clips.end(), [t](const Clip &c) { return c.track == t; }))
+                angles.append(t);
+    auto alone = [&](int track) {
+        SequenceSet copy = scene;
+        TimelineState &s = copy.sequences[sequenceId];
+        for (int t = 0; t < s.tracks.size(); ++t)
+            if (s.tracks[t].video)
+                s.tracks[t].hidden = t != track;
+        return copy;
+    };
+    QPainter painter(&image);
+    if (state->multicam && mode == "grid" && angles.size() > 1) {
+        const int columns = int(std::ceil(std::sqrt(double(angles.size()))));
+        const int rows = (int(angles.size()) + columns - 1) / columns;
+        const QSize cell(size.width() / columns, size.height() / rows);
+        for (int i = 0; i < angles.size(); ++i) {
+            const QImage picture = Compositor::flatten(compositor.layers(alone(angles[i]), frame, scale / columns), cell);
+            const QRect rect(QPoint((i % columns) * cell.width(), (i / columns) * cell.height()), cell);
+            painter.drawImage(rect, picture);
+            painter.setPen(QColor(255, 255, 255, 200));
+            painter.drawText(rect.adjusted(3, 2, -3, -2), Qt::AlignLeft | Qt::AlignTop, QString::number(i + 1));
+        }
+    } else if (state->multicam && mode == "camera1" && !angles.isEmpty()) {
+        painter.drawImage(QPoint(0, 0), Compositor::flatten(compositor.layers(alone(angles.first()), frame, scale), size));
+    } else {
+        painter.drawImage(QPoint(0, 0), Compositor::flatten(compositor.layers(scene, frame, scale), size));
+    }
+    return image;
 }
 
 WaveformStore *WaveformStore::instance()

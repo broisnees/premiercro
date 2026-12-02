@@ -639,6 +639,12 @@ ApplicationWindow {
             { id: "project.automate", label: qsTr("Automate to Sequence…"), category: qsTr("Project"), keys: [],
               enabled: () => Ui.projectSelection.some(k => !k.startsWith("bin:") && !k.startsWith("search:")),
               run: () => automateDialog.openFor(projectPanel.automateItems(false), projectPanel.automateItems(true)) },
+            // Multi-Camera Source Sequences' thumbnails: every angle in a grid,
+            // or the first camera alone.
+            { id: "project.multicamThumbsGrid", label: qsTr("Multi-Camera Thumbnails: All Angles"), category: qsTr("Project"), keys: [],
+              checked: () => (prefs.projectMulticamThumbs || "grid") === "grid", run: () => prefs.set("projectMulticamThumbs", "grid") },
+            { id: "project.multicamThumbsCamera", label: qsTr("Multi-Camera Thumbnails: Camera 1"), category: qsTr("Project"), keys: [],
+              checked: () => prefs.projectMulticamThumbs === "camera1", run: () => prefs.set("projectMulticamThumbs", "camera1") },
             { id: "project.readOnly", label: qsTr("Project Read-Only"), category: qsTr("Project"), keys: [], checked: () => ops.projectView().readOnly === true,
               run: () => projectPanel.command("readOnly") },
             { id: "markers.splitVideoIn", label: qsTr("Mark Split Video In"), category: qsTr("Markers"), keys: [], run: () => ops.markSplit("videoIn") },

@@ -1,0 +1,8 @@
+[
+ { "eval": "const seq = timeline.sequences[0]; Ui.transitionClipboard = { item: projectPanel.describe(seq) }; Ui.transitionClipboard.item.isSequence" },
+ { "check": "projectPanel.thumbSource(Ui.transitionClipboard.item).startsWith('image://seqthumb/' + Ui.transitionClipboard.item.sequenceId + '/') && projectPanel.thumbSource(Ui.transitionClipboard.item).indexOf('/grid/') > 0", "note": "sequence tiles render the sequence; multicam ones as a grid of angles by default" },
+ { "run": "project.multicamThumbsCamera" },
+ { "check": "prefs.projectMulticamThumbs === 'camera1' && projectPanel.thumbSource(Ui.transitionClipboard.item).indexOf('/camera1/') > 0 && Ui.commandChecked('project.multicamThumbsCamera') === true", "note": "the panel menu switches multicam thumbnails to camera 1" },
+ { "run": "project.multicamThumbsGrid" },
+ { "check": "prefs.projectMulticamThumbs === 'grid'", "note": "and back to all angles" }
+]

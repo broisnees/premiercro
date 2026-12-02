@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1219 working, 96 partial, 18 not built, 90 not planned, out of 1423.
+**Count.** 1220 working, 96 partial, 17 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -990,7 +990,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Clip > Multi-Camera > Enable
 - [x] Flatten
 - [x] Camera N
-- [ ] Project panel multi-camera thumbnail options
+- [x] Project panel multi-camera thumbnail options (all angles in a grid, or camera 1; sequences show rendered thumbnails)
 
 #### 4.12 Trimming
 

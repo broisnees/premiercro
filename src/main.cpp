@@ -419,6 +419,7 @@ int main(int argc, char *argv[])
         program.setScene(scene);
         exporter.setScene(scene);
         PreviewCache::instance()->setScene(scene);
+        SequenceThumbProvider::setScene(scene);
     };
     QObject::connect(&timeline, &Timeline::stateChanged, &program, syncSequence);
     syncSequence();
@@ -484,6 +485,7 @@ int main(int argc, char *argv[])
     project.setBusyCheck([&] { return program.playing() || source.playing(); });
     QQmlApplicationEngine engine;
     engine.addImageProvider("thumb", new ThumbnailProvider);
+    engine.addImageProvider("seqthumb", new SequenceThumbProvider);
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     QQmlContext *context = engine.rootContext();
     context->setContextProperty("translator", &translator);

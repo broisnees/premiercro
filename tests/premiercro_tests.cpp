@@ -20,6 +20,7 @@
 #include "proxymanager.h"
 #include "scopes.h"
 #include "compositor.h"
+#include "mediaviews.h"
 #include "exporter.h"
 #include "fx_reframe.h"
 #include "captionexport.h"
@@ -4058,6 +4059,36 @@ private slots:
         state.setParam(ids[0], 1, "opacity", 100, 0);
         const int full = QColor(exported(state, 0, 10, "linear-full.mp4", &renderer).pixel(32, 24)).red();
         QVERIFY2(full > 225, qPrintable(QString::number(full)));
+    }
+
+    void multicamSequenceThumbnails()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Camera 1 red (the first second), camera 2 blue (the third).
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        state.multicam = true;
+        state.place(info, 0, 1'000'000, 0, 0, -1, false);
+        state.place(info, 2'000'000, 3'000'000, 0, 1, -1, false);
+        SequenceSet scene;
+        scene.root = 7;
+        scene.sequences.insert(7, state);
+        SequenceThumbProvider::setScene(scene);
+        const QImage grid = SequenceThumbProvider::render(7, 200'000, "grid", QSize(160, 0));
+        QCOMPARE(grid.width(), 160);
+        const QColor left(grid.pixel(30, grid.height() / 4)), right(grid.pixel(130, grid.height() / 4));
+        QVERIFY2(left.red() > 150 && left.blue() < 80 && right.blue() > 150 && right.red() < 80,
+                 qPrintable(left.name() + " " + right.name()));
+        const QImage one = SequenceThumbProvider::render(7, 200'000, "camera1", QSize(160, 0));
+        const QColor whole(one.pixel(130, one.height() / 2));
+        QVERIFY2(whole.red() > 150 && whole.blue() < 80, qPrintable(whole.name()));
+        // A plain sequence shows its top track as usual.
+        scene.sequences[7].multicam = false;
+        SequenceThumbProvider::setScene(scene);
+        const QColor top(SequenceThumbProvider::render(7, 200'000, "grid", QSize(160, 0)).pixel(80, 45));
+        QVERIFY2(top.blue() > 150 && top.red() < 80, qPrintable(top.name()));
+        SequenceThumbProvider::setScene({});
     }
 
     void scopesMeasureFrames()

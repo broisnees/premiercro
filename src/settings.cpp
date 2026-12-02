@@ -235,6 +235,7 @@ QVariantMap Settings::defaults()
         {"monitorDroppedFrames", false},
         {"programGuides", true},
         {"guideTemplates", QVariantList()},
+        {"projectMulticamThumbs", "grid"},
         {"programGuidesLocked", false},
         {"programSnapGuides", true},
         // ---- Premiere 25 pages, beyond the keys above ----
