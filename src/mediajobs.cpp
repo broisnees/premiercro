@@ -1,0 +1,316 @@
+#include "mediajobs.h"
+
+#include "compositor.h"
+#include "effects.h"
+#include "mediainfo.h"
+
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QThread>
+#include <QUuid>
+#include <cmath>
+
+namespace {
+
+// Names a cached file after what shapes it, so a changed setting or a
+// changed source makes a new file and an old one is never shown by mistake.
+QString cacheName(const QString &folder, const QString &source, const QString &settings, const QString &extension)
+{
+    const QFileInfo info(source);
+    const QByteArray key = (source + QString::number(info.size()) + QString::number(info.lastModified().toMSecsSinceEpoch())
+                            + "|" + settings).toUtf8();
+    return Compositor::cacheDirectoryPath() + "/" + folder + "/"
+           + QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex().left(24)) + extension;
+}
+
+}
+
+MediaJob MediaJob::stabilize(const QString &source, const Effect &warp)
+{
+    MediaJob job;
+    job.kind = Stabilize;
+    job.source = source;
+    job.tripod = warp.param("result", 0) >= 0.5;
+    // Premiere's 50% smoothness averages the camera path over about half a
+    // second; vid.stab counts frames each side, so 50% is 15 of them.
+    job.smoothing = job.tripod ? 0 : qBound(0, int(std::lround(warp.param("smoothness", 0) * 0.3)), 300);
+    job.framing = qBound(0, int(warp.param("framing", 0)), 2);
+    job.zoom = warp.param("scale", 0) - 100;
+    job.analysis = cacheName("stabilize", source, QString("detect tripod=%1").arg(job.tripod), ".trf");
+    job.output = cacheName("stabilize", source,
+                           QString("transform %1 %2 %3 %4").arg(job.tripod).arg(job.smoothing).arg(job.framing).arg(job.zoom),
+                           ".mp4");
+    return job;
+}
+
+MediaJob MediaJob::opticalFlow(const QString &source, double factor, int fpsNum, int fpsDen)
+{
+    MediaJob job;
+    job.kind = OpticalFlow;
+    job.source = source;
+    job.factor = factor;
+    job.fpsNum = fpsNum;
+    job.fpsDen = qMax(1, fpsDen);
+    job.output = cacheName("opticalflow", source, QString("%1 %2/%3").arg(factor, 0, 'g', 10).arg(fpsNum).arg(fpsDen), ".mp4");
+    return job;
+}
+
+QString MediaJob::label() const
+{
+    const QString name = QFileInfo(source).fileName();
+    return kind == Stabilize ? QCoreApplication::translate("MediaJobs", "Warp Stabilizer: %1").arg(name)
+                             : QCoreApplication::translate("MediaJobs", "Optical Flow: %1").arg(name);
+}
+
+QStringList MediaJob::arguments(int step, const QString &target) const
+{
+    QStringList common{"-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-nostats", "-i", source, "-map", "0:v:0"};
+    // A near-lossless intermediate keeps a frame index every 12 frames so
+    // scrubbing it stays quick.
+    const QStringList encode{"-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-g", "12",
+                             "-pix_fmt", deep ? "yuv420p10le" : "yuv420p", "-f", "mp4", target};
+    if (kind == OpticalFlow)
+        return common + QStringList{"-vf", QString("setpts=(PTS-STARTPTS)/%1,minterpolate=fps=%2/%3:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1")
+                                               .arg(factor, 0, 'g', 10).arg(fpsNum).arg(fpsDen)}
+                      + encode;
+    if (step == 0)
+        return common + QStringList{"-vf", QString("vidstabdetect=shakiness=5:accuracy=15:tripod=%1:result=%2")
+                                               .arg(tripod ? 1 : 0).arg(QFileInfo(target).fileName()),
+                                    "-f", "null", "-"};
+    // Stabilize Only leaves the moving edges black; Crop, Auto-scale zooms
+    // just enough to hide them; Synthesize Edges fills them from the frames
+    // before, which is what vid.stab's "keep" does.
+    return common + QStringList{"-vf", QString("vidstabtransform=input=%1:smoothing=%2:tripod=%3:optzoom=%4:zoom=%5:crop=%6:interpol=bicubic")
+                                           .arg(QFileInfo(analysis).fileName()).arg(smoothing).arg(tripod ? 1 : 0)
+                                           .arg(framing == 1 ? 1 : 0).arg(zoom, 0, 'f', 2).arg(framing == 2 ? "keep" : "black")}
+                  + encode;
+}
+
+bool MediaJobs::runNow(const MediaJob &request, const std::function<bool(double)> &progress, QString *error)
+{
+    MediaJob job = request;
+    auto fail = [error](const QString &text) {
+        if (error)
+            *error = text;
+        return false;
+    };
+    if (QFileInfo::exists(job.output))
+        return true;
+    const QString folder = QFileInfo(job.output).absolutePath();
+    QDir().mkpath(folder);
+    const MediaInfo info = MediaInfo::probe(job.source);
+    const qint64 sourceUs = info.durationUs;
+    job.deep = info.bitDepth > 8;
+    const qint64 expectedUs = job.kind == MediaJob::OpticalFlow ? qint64(sourceUs / qMax(1e-6, job.factor)) : sourceUs;
+    // Unique partial names, so the app and an export can make the same file
+    // at once without writing over each other.
+    const QString tag = QUuid::createUuid().toString(QUuid::Id128).left(12);
+    for (int step = 0; step < job.steps(); ++step) {
+        const bool analysis = job.kind == MediaJob::Stabilize && step == 0;
+        const QString final = analysis ? job.analysis : job.output;
+        if (analysis && QFileInfo::exists(job.analysis))
+            continue;
+        const QString partial = final + "." + tag + (analysis ? ".partial.trf" : ".partial.mp4");
+        QProcess ffmpeg;
+        ffmpeg.setWorkingDirectory(folder);
+        ffmpeg.setProcessChannelMode(QProcess::SeparateChannels);
+        ffmpeg.start("ffmpeg", job.arguments(step, partial));
+        if (!ffmpeg.waitForStarted(10'000))
+            return fail(QCoreApplication::translate("MediaJobs", "Couldn't start ffmpeg: %1").arg(ffmpeg.errorString()));
+        static const QRegularExpression time("out_time_us=(\\d+)");
+        while (ffmpeg.state() != QProcess::NotRunning) {
+            ffmpeg.waitForReadyRead(200);
+            const QString output = QString::fromUtf8(ffmpeg.readAllStandardOutput());
+            double fraction = -1;
+            for (auto it = time.globalMatch(output); it.hasNext();)
+                fraction = qBound(0.0, it.next().captured(1).toDouble() / qMax<qint64>(1, expectedUs), 1.0);
+            if (!progress(fraction < 0 ? -1 : (step + fraction) / job.steps())) {
+                ffmpeg.kill();
+                ffmpeg.waitForFinished(5'000);
+                QFile::remove(partial);
+                return fail(QCoreApplication::translate("MediaJobs", "Canceled."));
+            }
+        }
+        if (ffmpeg.exitStatus() != QProcess::NormalExit || ffmpeg.exitCode() != 0) {
+            QFile::remove(partial);
+            const QString log = QString::fromUtf8(ffmpeg.readAllStandardError()).trimmed().right(300);
+            return fail(log.isEmpty() ? QCoreApplication::translate("MediaJobs", "ffmpeg failed.") : log);
+        }
+        QFile::remove(final);
+        if (!QFile::rename(partial, final)) {
+            QFile::remove(partial);
+            if (!QFileInfo::exists(final))
+                return fail(QCoreApplication::translate("MediaJobs", "Couldn't move %1 into the cache.").arg(QFileInfo(final).fileName()));
+        }
+    }
+    return true;
+}
+
+MediaJobs::MediaJobs()
+{
+    m_thread = std::thread([this] { work(); });
+}
+
+MediaJobs *MediaJobs::instance()
+{
+    static MediaJobs *jobs = [] {
+        auto *created = new MediaJobs;
+        // Signals reach QML on the main thread, whichever thread asked first.
+        if (QCoreApplication *app = QCoreApplication::instance()) {
+            created->moveToThread(app->thread());
+            qAddPostRoutine([] { MediaJobs::instance()->shutdown(); });
+        }
+        return created;
+    }();
+    return jobs;
+}
+
+void MediaJobs::shutdown()
+{
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_quit)
+            return;
+        m_quit = true;
+        m_queue.clear();
+    }
+    m_cancel = true;
+    m_wake.notify_all();
+    if (m_thread.joinable())
+        m_thread.join();
+}
+
+void MediaJobs::notify()
+{
+    QMetaObject::invokeMethod(this, [this] { emit changed(); }, Qt::QueuedConnection);
+}
+
+void MediaJobs::request(const MediaJob &job)
+{
+    if (job.output.isEmpty() || QFileInfo::exists(job.output))
+        return;
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_quit || m_skip.contains(job.output) || (m_hasRunning && m_running.output == job.output))
+            return;
+        for (const MediaJob &queued : std::as_const(m_queue))
+            if (queued.output == job.output)
+                return;
+        m_queue.append(job);
+    }
+    m_wake.notify_all();
+    notify();
+}
+
+int MediaJobs::state(const QString &output, double *progress) const
+{
+    std::lock_guard lock(m_mutex);
+    if (m_hasRunning && m_running.output == output) {
+        if (progress)
+            *progress = m_progress;
+        return m_step;
+    }
+    for (const MediaJob &queued : m_queue)
+        if (queued.output == output)
+            return 0;
+    return -1;
+}
+
+bool MediaJobs::busy() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_hasRunning || !m_queue.isEmpty();
+}
+
+double MediaJobs::progress() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_progress;
+}
+
+QString MediaJobs::current() const
+{
+    std::lock_guard lock(m_mutex);
+    if (!m_hasRunning)
+        return {};
+    if (m_running.kind == MediaJob::Stabilize)
+        return m_running.label() + " · "
+               + (m_step <= 1 ? tr("Analyzing in background (step 1 of 2)") : tr("Stabilizing (step 2 of 2)"));
+    return m_running.label();
+}
+
+int MediaJobs::queued() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_queue.size();
+}
+
+void MediaJobs::cancelAll()
+{
+    {
+        // Stopped renders stay stopped until the next launch, rather than
+        // the monitors asking for them again on the next frame.
+        std::lock_guard lock(m_mutex);
+        for (const MediaJob &job : std::as_const(m_queue))
+            m_skip.insert(job.output);
+        if (m_hasRunning)
+            m_skip.insert(m_running.output);
+        m_queue.clear();
+    }
+    m_cancel = true;
+    notify();
+}
+
+void MediaJobs::work()
+{
+    std::unique_lock lock(m_mutex);
+    while (true) {
+        m_wake.wait(lock, [this] { return m_quit || !m_queue.isEmpty(); });
+        if (m_quit)
+            return;
+        m_running = m_queue.takeFirst();
+        m_hasRunning = true;
+        m_step = 1;
+        m_progress = 0;
+        m_cancel = false;
+        const MediaJob job = m_running;
+        lock.unlock();
+        notify();
+        QString error;
+        double last = 0;
+        const bool ok = runNow(job, [&](double overall) {
+            if (overall >= 0) {
+                std::lock_guard inner(m_mutex);
+                m_step = qMin(job.steps(), int(overall * job.steps()) + 1);
+                m_progress = overall;
+            }
+            if (std::abs(overall - last) > 0.005) {
+                last = overall;
+                notify();
+            }
+            return !m_cancel.load();
+        }, &error);
+        lock.lock();
+        m_hasRunning = false;
+        m_step = 0;
+        m_progress = 0;
+        const QString output = job.output;
+        const bool canceled = m_cancel.load();
+        if (!ok)
+            m_skip.insert(output); // a failure would only fail again
+        lock.unlock();
+        QMetaObject::invokeMethod(this, [this, ok, canceled, output, error, label = job.label()] {
+            emit changed();
+            if (ok)
+                emit finished(output);
+            else if (!canceled)
+                emit message(tr("%1 failed: %2").arg(label, error));
+        }, Qt::QueuedConnection);
+        lock.lock();
+    }
+}

@@ -1,4 +1,5 @@
 #include "exporter.h"
+#include "mediajobs.h"
 
 #include "compositor.h"
 #include "gpurenderer.h"
@@ -408,6 +409,21 @@ bool Exporter::run(const SequenceSet &scene, qint64 from, qint64 to, const QStri
     if (!target.dir().exists())
         return fail(tr("The folder %1 doesn't exist.").arg(target.absolutePath()));
     const QString partial = target.dir().filePath("." + target.fileName() + ".partial");
+
+    // Warp Stabilizer and Optical Flow renders the range needs are made
+    // first, so the export never carries a half-done clip. A second round
+    // catches Optical Flow on stabilized clips, which reads the first's result.
+    if (presets.end() != preset && preset->kind != "audio") {
+        for (int round = 0; round < 2; ++round)
+            for (const MediaJob &job : Compositor::missingJobs(scene, from, to)) {
+                QString jobError;
+                if (!MediaJobs::runNow(job, [&](double) { return progress(0); }, &jobError)) {
+                    if (!progress(0))
+                        return fail(tr("Export canceled."));
+                    qWarning("%s failed, exporting without it: %s", qPrintable(job.label()), qPrintable(jobError));
+                }
+            }
+    }
 
     // Audio first, mixed to a temporary file the encoder reads alongside the
     // piped video.

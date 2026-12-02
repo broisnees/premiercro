@@ -9,6 +9,8 @@ Item {
         { name: qsTr("Export"), active: exporter.running, progress: exporter.progress, detail: exporter.status, cancel: () => exporter.cancel() },
         { name: qsTr("Render Previews"), active: previews.busy, progress: previews.progress, detail: "", cancel: () => previews.cancel() },
         { name: qsTr("Proxies"), active: proxies.busy, progress: proxies.progress, detail: "", cancel: null },
+        { name: mediaJobs.current || qsTr("Warp Stabilizer and Optical Flow"), active: mediaJobs.busy, progress: mediaJobs.progress,
+          detail: "", cancel: () => mediaJobs.cancelAll() },
         { name: qsTr("Importing"), active: mediaPool.pending > 0, progress: -1, detail: qsTr("%n file(s) left", "", mediaPool.pending), cancel: null },
         { name: qsTr("Voice-over"), active: voiceOver.recording, progress: -1, detail: qsTr("Recording"), cancel: () => voiceOver.stop() }
     ]

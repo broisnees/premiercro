@@ -1458,7 +1458,7 @@ bool TimelineState::setClipValue(int id, const QString &key, const QVariant &val
     else if (key == "channels")
         clip->channels = std::clamp(value.toInt(), 0, 4);
     else if (key == "interpolation")
-        clip->interpolation = std::clamp(value.toInt(), 0, 1);
+        clip->interpolation = std::clamp(value.toInt(), 0, 2);
     else
         return false;
     return true;
@@ -1765,7 +1765,7 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         clip.maintainPitch = object.value("maintainPitch").toBool();
         clip.soundType = object.value("soundType").toString();
         clip.channels = std::clamp(object.value("channels").toInt(), 0, 4);
-        clip.interpolation = std::clamp(object.value("interpolation").toInt(), 0, 1);
+        clip.interpolation = std::clamp(object.value("interpolation").toInt(), 0, 2);
         clip.angle = std::max(0, object.value("angle").toInt());
         clip.video = object.value("video").toBool(true);
         clip.link = object.value("link").toInt();

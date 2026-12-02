@@ -83,7 +83,7 @@ struct Clip {
     bool maintainPitch = false; // speed changes keep the audio's pitch
     QString soundType;          // Essential Sound: dialogue, music, sfx, ambience, or empty
     int channels = 0;           // 0 stereo, 1 left only, 2 right only, 3 mono mix, 4 swapped
-    int interpolation = 0;      // Time Interpolation for speed changes: 0 frame sampling, 1 frame blending
+    int interpolation = 0;      // Time Interpolation for speed changes: 0 frame sampling, 1 frame blending, 2 optical flow
     int angle = 0;              // a nested multicam sequence: which camera shows
     bool video = true;
     int link = 0;

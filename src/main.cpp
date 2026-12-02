@@ -19,6 +19,7 @@
 #include "presetlibrary.h"
 #include "project.h"
 #include "proxymanager.h"
+#include "mediajobs.h"
 #include "settings.h"
 #include "scriptdriver.h"
 #include "session.h"
@@ -77,6 +78,12 @@ int main(int argc, char *argv[])
     Theme theme;
 
     Settings prefs;
+    // Preferences > General > Language picks the catalog over Omarchy's.
+    translator.setLanguageOverride(prefs.get("generalLanguage").toString());
+    QObject::connect(&prefs, &Settings::changed, &translator, [&](const QString &key) {
+        if (key == "generalLanguage")
+            translator.setLanguageOverride(prefs.get("generalLanguage").toString());
+    });
     Keymap keymap;
     ProxyManager proxies;
     Compositor::setCacheDirectory(prefs.cacheDirectory());
@@ -114,9 +121,11 @@ int main(int argc, char *argv[])
         options.useProxies = program.useProxies();
         RenderOptions programOptions = options;
         programOptions.usePreviews = true;
+        programOptions.backgroundJobs = true;
         program.setRenderOptions(programOptions);
         RenderOptions sourceOptions = options;
         sourceOptions.useProxies = source.useProxies();
+        sourceOptions.backgroundJobs = true;
         source.setRenderOptions(sourceOptions);
         exporter.setRenderOptions(options);
         exporter.setPreferGpu(prefs.get("graphicsExportGpu").toBool());
@@ -154,6 +163,9 @@ int main(int argc, char *argv[])
     };
     QObject::connect(&timeline, &Timeline::stateChanged, &program, syncSequence);
     syncSequence();
+    // A finished stabilize or Optical Flow render replaces what the monitors
+    // drew; re-rendering the same scene picks it up.
+    QObject::connect(MediaJobs::instance(), &MediaJobs::finished, &program, syncSequence);
 
     qmlRegisterType<ProgramView>("Premiercro", 1, 0, "ProgramView");
     qmlRegisterType<WaveformItem>("Premiercro", 1, 0, "Waveform");
@@ -182,6 +194,7 @@ int main(int argc, char *argv[])
     context->setContextProperty("prefs", &prefs);
     context->setContextProperty("keymap", &keymap);
     context->setContextProperty("proxies", &proxies);
+    context->setContextProperty("mediaJobs", MediaJobs::instance());
     context->setContextProperty("library", &library);
     context->setContextProperty("platformName", QGuiApplication::platformName());
     // PREMIERCRO_RUN="edit.selectAll,window.effectControls" runs registered
