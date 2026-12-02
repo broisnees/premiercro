@@ -9,6 +9,8 @@
 #include <QPointer>
 #include <QThreadPool>
 #include <QUrl>
+#include <QSet>
+#include <algorithm>
 #include <cmath>
 
 MediaPool::MediaPool(QObject *parent)
@@ -54,8 +56,11 @@ QVariant MediaPool::data(const QModelIndex &index, int role) const
     case OutUsRole: return item.outUs;
     case CodecRole: return QStringList{info.videoCodec, info.audioCodec}.filter(QRegularExpression(".")).join(" / ");
     case VideoInfoRole:
-        return info.hasVideo ? QString("%1 x %2%3").arg(info.width).arg(info.height)
-                                   .arg(info.isStill ? QString() : QString(" (%1)").arg(info.videoCodec))
+        // Non-square pixels read as Premiere shows them: stored size, then aspect.
+        return info.hasVideo ? (std::abs(info.pixelAspect - 1.0) > 0.001 && info.codedWidth > 0
+                                    ? QString("%1 x %2 (%3)").arg(info.codedWidth).arg(info.height).arg(info.pixelAspect, 0, 'f', 4)
+                                    : QString("%1 x %2").arg(info.width).arg(info.height))
+                                   + (info.isStill ? QString() : QString(" (%1)").arg(info.videoCodec))
                              : QString();
     case AudioInfoRole:
         return info.hasAudio ? tr("%1 Hz - %2").arg(info.sampleRate)
@@ -146,9 +151,10 @@ void MediaPool::clear()
     m_subclips.clear();
     m_forcedOffline.clear();
     publishOffline();
-    for (auto it = m_interpreted.begin(); it != m_interpreted.end(); ++it)
-        MediaInfo::setInterpretedRate(it.key(), 0, 1);
-    m_interpreted.clear();
+    clearInterpretations();
+    m_freeform.clear();
+    m_freeformTileSize = 150;
+    m_viewState = {};
     m_bins.clear();
     m_binOf.clear();
     m_labelOf.clear();
@@ -608,7 +614,147 @@ QVariantMap MediaPool::interpretation(const QString &path) const
         return {};
     const MediaInfo &info = m_items[row].info;
     const auto rate = m_interpreted.value(path, {0, 1});
-    return {{"num", rate.first}, {"den", rate.second}, {"nativeNum", info.nativeFpsNum}, {"nativeDen", info.nativeFpsDen}};
+    return {{"num", rate.first}, {"den", rate.second}, {"nativeNum", info.nativeFpsNum}, {"nativeDen", info.nativeFpsDen},
+            {"pixelAspect", m_aspects.value(path, 0.0)}, {"nativePixelAspect", info.nativePixelAspect},
+            {"fieldOrder", m_fieldOrders.value(path)}, {"nativeFieldOrder", info.nativeFieldOrder},
+            {"hasVideo", info.hasVideo && !info.isStill}, {"isStill", info.isStill}};
+}
+
+void MediaPool::interpretFormat(const QStringList &paths, double pixelAspect, const QString &fieldOrder)
+{
+    for (const QString &path : paths) {
+        if (rowOf(path) < 0)
+            continue;
+        if (pixelAspect > 0)
+            m_aspects.insert(path, pixelAspect);
+        else
+            m_aspects.remove(path);
+        if (fieldOrder.isEmpty())
+            m_fieldOrders.remove(path);
+        else
+            m_fieldOrders.insert(path, fieldOrder);
+        MediaInfo::setInterpretedAspect(path, pixelAspect);
+        MediaInfo::setInterpretedFieldOrder(path, fieldOrder);
+        add(MediaInfo::probe(path));
+    }
+    emit organizationChanged();
+    emit edited();
+    bump();
+}
+
+void MediaPool::clearInterpretations()
+{
+    for (auto it = m_interpreted.begin(); it != m_interpreted.end(); ++it)
+        MediaInfo::setInterpretedRate(it.key(), 0, 1);
+    m_interpreted.clear();
+    for (auto it = m_aspects.begin(); it != m_aspects.end(); ++it)
+        MediaInfo::setInterpretedAspect(it.key(), 0);
+    m_aspects.clear();
+    for (auto it = m_fieldOrders.begin(); it != m_fieldOrders.end(); ++it)
+        MediaInfo::setInterpretedFieldOrder(it.key(), {});
+    m_fieldOrders.clear();
+}
+
+QVariantMap MediaPool::freeformPositions() const
+{
+    QVariantMap map;
+    for (auto it = m_freeform.begin(); it != m_freeform.end(); ++it)
+        map.insert(it.key(), QVariantMap{{"x", it->x()}, {"y", it->y()}});
+    return map;
+}
+
+void MediaPool::setFreeformPositions(const QVariantMap &positions)
+{
+    bool changed = false;
+    for (auto it = positions.begin(); it != positions.end(); ++it) {
+        const QVariantMap p = it.value().toMap();
+        // Tiles stay on the canvas: nothing left of or above its corner.
+        const QPointF point(std::max(0.0, p.value("x").toDouble()), std::max(0.0, p.value("y").toDouble()));
+        if (!std::isfinite(point.x()) || !std::isfinite(point.y()))
+            continue;
+        if (m_freeform.value(it.key(), QPointF(-1, -1)) != point) {
+            m_freeform.insert(it.key(), point);
+            changed = true;
+        }
+    }
+    if (!changed)
+        return;
+    emit organizationChanged();
+    emit edited();
+    bump();
+}
+
+void MediaPool::clearFreeformPositions(const QStringList &keys)
+{
+    bool changed = false;
+    for (const QString &key : keys)
+        changed |= m_freeform.remove(key) > 0;
+    if (!changed)
+        return;
+    emit organizationChanged();
+    emit edited();
+    bump();
+}
+
+void MediaPool::alignFreeformToGrid(const QStringList &keys, double cellW, double cellH)
+{
+    if (cellW <= 0 || cellH <= 0)
+        return;
+    // Top-left items claim their cells first; anything that would land on a
+    // taken cell moves along the row to the next free one, so aligning never
+    // stacks two tiles on top of each other.
+    QStringList ordered;
+    for (const QString &key : keys)
+        if (m_freeform.contains(key))
+            ordered.append(key);
+    std::sort(ordered.begin(), ordered.end(), [this](const QString &a, const QString &b) {
+        const QPointF pa = m_freeform.value(a), pb = m_freeform.value(b);
+        return pa.y() != pb.y() ? pa.y() < pb.y() : pa.x() < pb.x();
+    });
+    QSet<QPair<int, int>> taken;
+    QVariantMap next;
+    for (const QString &key : ordered) {
+        const QPointF p = m_freeform.value(key);
+        int column = std::max(0, int(std::lround(p.x() / cellW)));
+        const int row = std::max(0, int(std::lround(p.y() / cellH)));
+        while (taken.contains({column, row}))
+            ++column;
+        taken.insert({column, row});
+        next.insert(key, QVariantMap{{"x", column * cellW}, {"y", row * cellH}});
+    }
+    setFreeformPositions(next);
+}
+
+void MediaPool::resetFreeformToGrid(const QStringList &keys, int columns, double cellW, double cellH)
+{
+    columns = std::max(1, columns);
+    QVariantMap next;
+    for (int i = 0; i < keys.size(); ++i)
+        next.insert(keys[i], QVariantMap{{"x", (i % columns) * cellW}, {"y", (i / columns) * cellH}});
+    setFreeformPositions(next);
+}
+
+void MediaPool::setViewState(const QString &key, const QVariant &value)
+{
+    const QJsonValue next = QJsonValue::fromVariant(value);
+    if (m_viewState.value(key) == next)
+        return;
+    if (next.isNull() || next.isUndefined())
+        m_viewState.remove(key);
+    else
+        m_viewState.insert(key, next);
+    emit organizationChanged();
+    emit edited();
+}
+
+void MediaPool::setFreeformTileSize(double size)
+{
+    size = std::clamp(size, 60.0, 400.0);
+    if (std::abs(size - m_freeformTileSize) < 0.5)
+        return;
+    m_freeformTileSize = size;
+    emit organizationChanged();
+    emit edited();
 }
 
 void MediaPool::publishOffline()
@@ -636,8 +782,19 @@ QJsonObject MediaPool::organization() const
     QJsonObject interpret;
     for (auto it = m_interpreted.begin(); it != m_interpreted.end(); ++it)
         interpret.insert(it.key(), QJsonArray{it->first, it->second});
+    QJsonObject aspects, fields;
+    for (auto it = m_aspects.begin(); it != m_aspects.end(); ++it)
+        aspects.insert(it.key(), it.value());
+    for (auto it = m_fieldOrders.begin(); it != m_fieldOrders.end(); ++it)
+        fields.insert(it.key(), it.value());
+    QJsonObject positions;
+    for (auto it = m_freeform.begin(); it != m_freeform.end(); ++it)
+        positions.insert(it.key(), QJsonArray{it->x(), it->y()});
     return QJsonObject{{"bins", binArray}, {"placement", placement}, {"labels", labels},
-                       {"subclips", subclipArray}, {"offline", offline}, {"interpret", interpret}};
+                       {"subclips", subclipArray}, {"offline", offline}, {"interpret", interpret},
+                       {"pixelAspect", aspects}, {"fieldOrder", fields},
+                       {"freeform", QJsonObject{{"positions", positions}, {"tileSize", m_freeformTileSize}}},
+                       {"viewState", m_viewState}};
 }
 
 void MediaPool::setOrganization(const QJsonObject &json)
@@ -686,18 +843,50 @@ void MediaPool::setOrganization(const QJsonObject &json)
     for (const QJsonValue value : json.value("offline").toArray())
         m_forcedOffline.insert(value.toString());
     publishOffline();
-    for (auto it = m_interpreted.begin(); it != m_interpreted.end(); ++it)
-        MediaInfo::setInterpretedRate(it.key(), 0, 1);
-    m_interpreted.clear();
+    QSet<QString> reprobe;
+    for (auto it = m_aspects.begin(); it != m_aspects.end(); ++it)
+        reprobe.insert(it.key());
+    for (auto it = m_fieldOrders.begin(); it != m_fieldOrders.end(); ++it)
+        reprobe.insert(it.key());
+    clearInterpretations();
     const QJsonObject interpret = json.value("interpret").toObject();
     for (auto it = interpret.begin(); it != interpret.end(); ++it) {
         const QJsonArray rate = it.value().toArray();
         if (rate.at(0).toInt() > 0 && rate.at(1).toInt() > 0 && rowOf(it.key()) >= 0) {
             m_interpreted.insert(it.key(), {rate.at(0).toInt(), rate.at(1).toInt()});
             MediaInfo::setInterpretedRate(it.key(), rate.at(0).toInt(), rate.at(1).toInt());
-            add(MediaInfo::probe(it.key()));
+            reprobe.insert(it.key());
         }
     }
+    const QJsonObject aspects = json.value("pixelAspect").toObject();
+    for (auto it = aspects.begin(); it != aspects.end(); ++it)
+        if (it.value().toDouble() > 0 && rowOf(it.key()) >= 0) {
+            m_aspects.insert(it.key(), it.value().toDouble());
+            MediaInfo::setInterpretedAspect(it.key(), it.value().toDouble());
+            reprobe.insert(it.key());
+        }
+    const QJsonObject fields = json.value("fieldOrder").toObject();
+    for (auto it = fields.begin(); it != fields.end(); ++it)
+        if (QStringList{"none", "upper", "lower"}.contains(it.value().toString()) && rowOf(it.key()) >= 0) {
+            m_fieldOrders.insert(it.key(), it.value().toString());
+            MediaInfo::setInterpretedFieldOrder(it.key(), it.value().toString());
+            reprobe.insert(it.key());
+        }
+    // Files that were interpreted before, or are now, probe again so their
+    // rate and size match what the project says.
+    for (const QString &path : reprobe)
+        if (rowOf(path) >= 0)
+            add(MediaInfo::probe(path));
+    m_freeform.clear();
+    const QJsonObject freeform = json.value("freeform").toObject();
+    const QJsonObject positions = freeform.value("positions").toObject();
+    for (auto it = positions.begin(); it != positions.end(); ++it) {
+        const QJsonArray p = it.value().toArray();
+        if (p.size() == 2)
+            m_freeform.insert(it.key(), QPointF(std::max(0.0, p.at(0).toDouble()), std::max(0.0, p.at(1).toDouble())));
+    }
+    m_freeformTileSize = std::clamp(freeform.value("tileSize").toDouble(150), 60.0, 400.0);
+    m_viewState = json.value("viewState").toObject();
     if (!m_items.isEmpty())
         emit dataChanged(index(0), index(m_items.size() - 1), {BinRole, LabelRole, OfflineRole});
     emit organizationChanged();
@@ -730,5 +919,19 @@ QJsonObject MediaPool::remapOrganization(const QJsonObject &json, const QHash<QS
     for (auto it = old.begin(); it != old.end(); ++it)
         interpret.insert(paths.value(it.key(), it.key()), it.value());
     result.insert("interpret", interpret);
+    for (const char *section : {"pixelAspect", "fieldOrder"}) {
+        QJsonObject remapped;
+        const QJsonObject object = json.value(section).toObject();
+        for (auto it = object.begin(); it != object.end(); ++it)
+            remapped.insert(paths.value(it.key(), it.key()), it.value());
+        result.insert(section, remapped);
+    }
+    QJsonObject freeform = json.value("freeform").toObject();
+    QJsonObject positions;
+    const QJsonObject oldPositions = freeform.value("positions").toObject();
+    for (auto it = oldPositions.begin(); it != oldPositions.end(); ++it)
+        positions.insert(paths.value(it.key(), it.key()), it.value());
+    freeform.insert("positions", positions);
+    result.insert("freeform", freeform);
     return result;
 }

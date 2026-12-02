@@ -4,6 +4,8 @@ import QtQuick.Layouts
 // Modify > Interpret Footage: play a file at its own frame rate, or as if
 // shot at another one (a 60 fps clip assumed at 24 plays in slow motion,
 // sound included). New uses of the file in sequences pick up the length.
+// Pixel Aspect Ratio changes how wide the picture is fitted (DV and
+// anamorphic footage), and Field Order says which field comes first.
 PDialog {
     id: dialog
     title: qsTr("Interpret Footage")
@@ -12,11 +14,37 @@ PDialog {
     property var info: ({})
     property bool assume: false
     readonly property real nativeRate: info.nativeNum ? info.nativeNum / Math.max(1, info.nativeDen) : 0
+    // Premiere's pixel aspect presets.
+    readonly property var aspects: [
+        { value: 1.0, name: qsTr("Square Pixels (1.0)") },
+        { value: 0.9091, name: qsTr("D1/DV NTSC (0.9091)") },
+        { value: 1.2121, name: qsTr("D1/DV NTSC Widescreen 16:9 (1.2121)") },
+        { value: 1.094, name: qsTr("D1/DV PAL (1.0940)") },
+        { value: 1.4587, name: qsTr("D1/DV PAL Widescreen 16:9 (1.4587)") },
+        { value: 2.0, name: qsTr("Anamorphic 2:1 (2.0)") },
+        { value: 1.333, name: qsTr("HD Anamorphic 1080 (1.333)") },
+        { value: 1.5, name: qsTr("DVCPRO HD (1.5)") }
+    ]
+    readonly property var fieldOrders: ["none", "upper", "lower"]
+    function fieldName(order) {
+        return order === "upper" ? qsTr("Upper Field First") : order === "lower" ? qsTr("Lower Field First") : qsTr("No Fields (Progressive Scan)")
+    }
+    property bool conformAspect: false
+    property bool conformFields: false
 
     function openFor(list) {
         paths = list
         info = mediaPool.interpretation(list[0])
         assume = info.num > 0
+        conformAspect = info.pixelAspect > 0
+        const wanted = conformAspect ? info.pixelAspect : 1.0
+        let best = 0
+        for (let i = 0; i < aspects.length; ++i)
+            if (Math.abs(aspects[i].value - wanted) < Math.abs(aspects[best].value - wanted))
+                best = i
+        aspectBox.currentIndex = best
+        conformFields = info.fieldOrder !== ""
+        fieldBox.currentIndex = Math.max(0, fieldOrders.indexOf(conformFields ? info.fieldOrder : "none"))
         rateField.text = assume ? (info.num / info.den).toFixed(3).replace(/\.?0+$/, "") : (nativeRate ? nativeRate.toFixed(3).replace(/\.?0+$/, "") : "24")
         open()
     }
@@ -62,6 +90,65 @@ PDialog {
             color: Style.textFaint
             font.pixelSize: Style.small
         }
+
+        Text { Layout.topMargin: 6; text: qsTr("Pixel Aspect Ratio"); color: Style.textDim; font.pixelSize: Style.small; font.weight: Font.DemiBold }
+        PCheckBox {
+            enabled: dialog.info.hasVideo === true || dialog.info.isStill === true
+            text: qsTr("Use Pixel Aspect Ratio from File: %1").arg(Number(dialog.info.nativePixelAspect || 1).toFixed(4))
+            checked: !dialog.conformAspect
+            onToggled: dialog.conformAspect = !checked
+        }
+        RowLayout {
+            spacing: 8
+            PCheckBox {
+                enabled: dialog.info.hasVideo === true || dialog.info.isStill === true
+                text: qsTr("Conform to:")
+                checked: dialog.conformAspect
+                onToggled: dialog.conformAspect = checked
+            }
+            PComboBox {
+                id: aspectBox
+                objectName: "interpretAspect"
+                enabled: dialog.conformAspect
+                Layout.preferredWidth: 260
+                model: dialog.aspects.map(a => a.name)
+            }
+        }
+
+        Text { Layout.topMargin: 6; text: qsTr("Field Order"); color: Style.textDim; font.pixelSize: Style.small; font.weight: Font.DemiBold }
+        PCheckBox {
+            enabled: dialog.info.hasVideo === true
+            text: qsTr("Use Field Order from File: %1").arg(dialog.fieldName(dialog.info.nativeFieldOrder || "none"))
+            checked: !dialog.conformFields
+            onToggled: dialog.conformFields = !checked
+        }
+        RowLayout {
+            spacing: 8
+            PCheckBox {
+                enabled: dialog.info.hasVideo === true
+                text: qsTr("Conform to:")
+                checked: dialog.conformFields
+                onToggled: dialog.conformFields = checked
+            }
+            PComboBox {
+                id: fieldBox
+                enabled: dialog.conformFields
+                Layout.preferredWidth: 260
+                model: dialog.fieldOrders.map(o => dialog.fieldName(o))
+            }
+        }
+    }
+    // OK applies all three; the format half also re-fits clips already in a
+    // sequence, since their size comes from the file's display size.
+    function apply() {
+        if (assume) {
+            const r = rateFraction(parseFloat(rateField.text) || nativeRate)
+            mediaPool.interpret(paths, r[0], r[1])
+        } else {
+            mediaPool.interpret(paths, 0, 1)
+        }
+        mediaPool.interpretFormat(paths, conformAspect ? aspects[aspectBox.currentIndex].value : 0,
+                                  conformFields ? fieldOrders[fieldBox.currentIndex] : "")
     }
     buttons: [
         PButton { text: qsTr("Cancel"); onClicked: dialog.close() },
@@ -69,12 +156,7 @@ PDialog {
             text: qsTr("OK")
             primary: true
             onClicked: {
-                if (dialog.assume) {
-                    const r = dialog.rateFraction(parseFloat(rateField.text) || dialog.nativeRate)
-                    mediaPool.interpret(dialog.paths, r[0], r[1])
-                } else {
-                    mediaPool.interpret(dialog.paths, 0, 1)
-                }
+                dialog.apply()
                 dialog.close()
             }
         }

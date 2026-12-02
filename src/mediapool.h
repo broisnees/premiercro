@@ -4,6 +4,7 @@
 
 #include <QAbstractListModel>
 #include <QJsonObject>
+#include <QPointF>
 #include <QSet>
 
 // The Project panel's bin: every imported file with its probed details and
@@ -24,6 +25,8 @@ class MediaPool : public QAbstractListModel {
     // Bumps on any change to items, bins, placement or labels, so views
     // that build their own rows know to rebuild.
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
+    // Tile width in the Project panel's Freeform view, saved with the project.
+    Q_PROPERTY(double freeformTileSize READ freeformTileSize WRITE setFreeformTileSize NOTIFY organizationChanged)
 
 public:
     enum Role {
@@ -88,6 +91,27 @@ public:
     Q_INVOKABLE void interpret(const QStringList &paths, int num, int den);
     Q_INVOKABLE QVariantMap interpretation(const QString &path) const; // {num, den, nativeNum, nativeDen}
     Q_INVOKABLE bool isForcedOffline(const QString &path) const { return m_forcedOffline.contains(path); }
+    // Interpret Footage > Pixel Aspect Ratio (0 uses the file's) and Field
+    // Order ("" uses the file's; "none", "upper" or "lower" otherwise).
+    Q_INVOKABLE void interpretFormat(const QStringList &paths, double pixelAspect, const QString &fieldOrder);
+
+    // ---- Freeform view ----
+    // Where each item sits on a bin's freeform canvas, in tile widths, so a
+    // bigger tile size spreads the layout out instead of piling tiles up.
+    Q_INVOKABLE QVariantMap freeformPositions() const;
+    Q_INVOKABLE void setFreeformPositions(const QVariantMap &positions); // key -> {x, y}
+    Q_INVOKABLE void clearFreeformPositions(const QStringList &keys);
+    // Align to Grid: each item to the nearest free cell of a cellW x cellH grid.
+    Q_INVOKABLE void alignFreeformToGrid(const QStringList &keys, double cellW, double cellH);
+    // Reset to Grid: the items in order, `columns` to a row.
+    Q_INVOKABLE void resetFreeformToGrid(const QStringList &keys, int columns, double cellW, double cellH);
+    // View state that belongs to the project rather than to me, such as the
+    // Program Monitor's guides per sequence ("guides:<id>"). Saved with the
+    // organization; any JSON value.
+    Q_INVOKABLE QVariant viewState(const QString &key) const { return m_viewState.value(key).toVariant(); }
+    Q_INVOKABLE void setViewState(const QString &key, const QVariant &value);
+    double freeformTileSize() const { return m_freeformTileSize; }
+    void setFreeformTileSize(double size);
     QJsonObject organization() const;
     void setOrganization(const QJsonObject &json);
     // Rewrites keys after files move (Link Media, Project Manager).
@@ -125,6 +149,12 @@ private:
     QVector<Subclip> m_subclips;
     QSet<QString> m_forcedOffline;
     QHash<QString, QPair<int, int>> m_interpreted;
+    QHash<QString, double> m_aspects;      // Interpret Footage pixel aspect
+    QHash<QString, QString> m_fieldOrders; // Interpret Footage field order
+    void clearInterpretations();
+    QHash<QString, QPointF> m_freeform;
+    double m_freeformTileSize = 150;
+    QJsonObject m_viewState;
     void publishOffline();
     bool m_importFolders = true;
     QHash<QString, int> m_arrivingBin; // files on their way in, and the bin they go to
