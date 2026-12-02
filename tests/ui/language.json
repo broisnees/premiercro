@@ -1,0 +1,18 @@
+[
+ { "eval": "prefs.set('generalLanguage', 'de')" },
+ { "wait": 300 },
+ { "check": "translator.language === 'de'", "note": "Preferences > Language picks German" },
+ { "check": "commands.label('edit.keyboard') === 'Tastaturbefehle…'", "note": "menus are translated" },
+ { "check": "Ui.panelTitle('effects') === 'Effekte'", "note": "panels are translated" },
+ { "check": "commands.label('multicam.angle1') === 'Kamera 1'" },
+ { "eval": "prefs.set('generalLanguage', 'ja')" },
+ { "wait": 300 },
+ { "check": "commands.label('file.save') === '保存'", "note": "Japanese" },
+ { "check": "commands.label('lumetri.browseLook') === 'Look を参照…'" },
+ { "eval": "prefs.set('generalLanguage', 'ne')" },
+ { "wait": 300 },
+ { "check": "Ui.panelTitle('project').indexOf('परियोजना') === 0", "note": "Nepali" },
+ { "eval": "prefs.set('generalLanguage', '')" },
+ { "wait": 300 },
+ { "check": "commands.label('file.save') === 'Save'", "note": "back to English" }
+]
