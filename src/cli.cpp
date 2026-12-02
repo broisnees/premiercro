@@ -23,7 +23,7 @@
 
 namespace {
 
-const QStringList kCommands{"probe", "new", "info", "frame", "presets", "export", "edl", "xml", "ale", "markers", "skill",
+const QStringList kCommands{"probe", "new", "info", "frame", "presets", "export", "edl", "xml", "ale", "aaf", "markers", "skill",
                             "help", "--help", "-h", "--version", "-v"};
 
 struct Output {
@@ -106,6 +106,7 @@ int usage(const Output &out)
                   "       premiercro edl PROJECT.pcro OUT.edl [--json]\n"
                   "       premiercro xml PROJECT.pcro OUT.xml [--json]\n"
                   "       premiercro ale PROJECT.pcro OUT.ale [--json]\n"
+                  "       premiercro aaf PROJECT.pcro OUT.aaf [--json]\n"
                   "       premiercro markers PROJECT.pcro OUT.csv|OUT.html [--json]\n"
                   "       premiercro skill install");
 }
@@ -192,7 +193,7 @@ int run(int argc, char *argv[])
                       text.trimmed());
     }
 
-    if (command == "edl" || command == "xml" || command == "ale" || command == "markers") {
+    if (command == "edl" || command == "xml" || command == "ale" || command == "aaf" || command == "markers") {
         if (args.size() != 2)
             return out.fail(command + " takes a project and an output file");
         Project::Document document;
@@ -213,10 +214,11 @@ int run(int argc, char *argv[])
                            : command == "ale" ? avidexport::ale(state)
                            : output.endsWith(".html", Qt::CaseInsensitive) ? interchange::markersHtml(names.value(scene.root), state)
                                                                           : interchange::markersCsv(state);
+        const QByteArray bytes = command == "aaf" ? avidexport::aaf(names.value(scene.root), state) : text.toUtf8();
         QSaveFile file(output);
-        if (!file.open(QIODevice::WriteOnly) || file.write(text.toUtf8()) < 0 || !file.commit())
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) < 0 || !file.commit())
             return out.fail("couldn't write " + output);
-        return out.ok({{"output", output}, {"bytes", double(text.toUtf8().size())}}, "Wrote " + output);
+        return out.ok({{"output", output}, {"bytes", double(bytes.size())}}, "Wrote " + output);
     }
 
     if (command == "frame") {

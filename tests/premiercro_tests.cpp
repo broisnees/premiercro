@@ -1409,6 +1409,115 @@ private slots:
         QCOMPARE(music[6], QString("00:00:03:00"));
     }
 
+    void avidAaf()
+    {
+        // Two shots on V1 with a 20-frame dissolve between them, and their sound.
+        TimelineState state = TimelineState::makeDefault();
+        state.fpsNum = 25;
+        state.place(fakeMedia("/nonexistent/a.mov", 10), 1'000'000, 5'000'000, 0, 0, 3, false);
+        state.place(fakeMedia("/nonexistent/b.mov", 10), 2'000'000, 6'000'000, 100, 0, 3, false);
+        for (Clip &clip : state.clips)
+            if (clip.video && clip.start == 100)
+                clip.transIn = 20;
+        const QByteArray file = avidexport::aaf("Cut", state);
+
+        // A compound file: read its directory back and every stream by path.
+        QCOMPARE(file.left(8), QByteArray::fromHex("d0cf11e0a1b11ae1"));
+        QCOMPARE(file.mid(8, 16), QByteArray::fromHex("0102010d00020000060e2b3403020101")); // AAF 4K signature
+        auto u32 = [&](qint64 at) { return qFromLittleEndian<quint32>(file.constData() + at); };
+        const int sector = 1 << qFromLittleEndian<quint16>(file.constData() + 30);
+        QCOMPARE(sector, 4096);
+        QVector<quint32> fat;
+        for (int i = 0; i < 109 && u32(76 + i * 4) != 0xFFFFFFFF; ++i)
+            for (int e = 0; e < sector / 4; ++e)
+                fat.append(u32((u32(76 + i * 4) + 1) * qint64(sector) + e * 4));
+        auto chain = [&](quint32 start, const QVector<quint32> &table, int size, auto read) {
+            QByteArray out;
+            for (quint32 s = start; s < 0xFFFFFFF0 && out.size() < 64 * 1024 * 1024; s = table.value(s, 0xFFFFFFFE))
+                out += read(s, size);
+            return out;
+        };
+        auto bigSector = [&](quint32 s, int size) { return file.mid((s + 1) * qint64(size), size); };
+        const QByteArray directory = chain(u32(48), fat, sector, bigSector);
+        QVector<quint32> miniFat;
+        const QByteArray miniFatBytes = chain(u32(60), fat, sector, bigSector);
+        for (int i = 0; i + 4 <= miniFatBytes.size(); i += 4)
+            miniFat.append(qFromLittleEndian<quint32>(miniFatBytes.constData() + i));
+        auto field = [&](int entry, int offset) { return qFromLittleEndian<quint32>(directory.constData() + entry * 128 + offset); };
+        const QByteArray mini = chain(field(0, 116), fat, sector, bigSector);
+        QHash<QString, int> entries;
+        std::function<void(quint32, const QString &)> walk = [&](quint32 node, const QString &folder) {
+            if (node == 0xFFFFFFFF)
+                return;
+            const int length = qFromLittleEndian<quint16>(directory.constData() + node * 128 + 64) / 2 - 1;
+            const QString name = QString::fromUtf16(reinterpret_cast<const char16_t *>(directory.constData() + node * 128), length);
+            QVERIFY(!entries.contains(folder + name));
+            entries.insert(folder + name, int(node));
+            walk(field(node, 68), folder);
+            walk(field(node, 72), folder);
+            walk(field(node, 76), folder + name + "/");
+        };
+        walk(field(0, 76), "");
+        auto stream = [&](const QString &path) {
+            const int entry = entries.value(path, -1);
+            if (entry < 0)
+                return QByteArray();
+            const qint64 size = qFromLittleEndian<qint64>(directory.constData() + entry * 128 + 120);
+            const QByteArray data = size < 4096 ? chain(field(entry, 116), miniFat, 64, [&](quint32 s, int n) { return mini.mid(s * n, n); })
+                                                : chain(field(entry, 116), fat, sector, bigSector);
+            return data.left(size);
+        };
+        auto classOf = [&](const QString &path) { return directory.mid(entries.value(path) * 128 + 80, 16).toHex(); };
+
+        // The object tree: one composition and, for each file, a master
+        // clip over a picture and a sound source.
+        QVERIFY(stream("properties").startsWith(QByteArray::fromHex("4c200200")));
+        const QString mobs = "Header-2/Content-3b03/Mobs-1901";
+        QCOMPARE(qFromLittleEndian<quint32>(stream(mobs + " index").constData()), quint32(7));
+        QCOMPARE(classOf(mobs + "{0}"), QByteArray("0101010d01010035060e2b3402060101")); // CompositionMob
+        // Timecode, V1-V3, and a mono track per side of A1-A3.
+        const QString tracks = mobs + "{0}/Slots-4403";
+        QCOMPARE(qFromLittleEndian<quint32>(stream(tracks + " index").constData()), quint32(10));
+        QCOMPARE(classOf(tracks + "{0}/Segment-4803"), QByteArray("0101010d01010014060e2b3402060101")); // Timecode
+        // V1 cuts from a to b through a dissolve: clip, transition, clip.
+        const QString v1 = tracks + "{1}/Segment-4803/Components-1001";
+        QCOMPARE(qFromLittleEndian<quint32>(stream(v1 + " index").constData()), quint32(3));
+        QCOMPARE(classOf(v1 + "{0}"), QByteArray("0101010d01010011060e2b3402060101")); // SourceClip
+        QCOMPARE(classOf(v1 + "{1}"), QByteArray("0101010d01010017060e2b3402060101")); // Transition
+        QCOMPARE(classOf(v1 + "{1}/OperationGroup-1801"), QByteArray("0101010d0101000a060e2b3402060101"));
+        // a runs 10 frames past the cut and b starts 10 early.
+        auto property = [&](const QString &path, quint16 pid) {
+            const QByteArray data = stream(path + "/properties");
+            const int count = qFromLittleEndian<quint16>(data.constData() + 2);
+            int offset = 4 + count * 6;
+            for (int i = 0; i < count; ++i) {
+                const int length = qFromLittleEndian<quint16>(data.constData() + 4 + i * 6 + 4);
+                if (qFromLittleEndian<quint16>(data.constData() + 4 + i * 6) == pid)
+                    return data.mid(offset, length);
+                offset += length;
+            }
+            return QByteArray();
+        };
+        auto i64 = [](const QByteArray &data) { return qFromLittleEndian<qint64>(data.constData()); };
+        QCOMPARE(i64(property(v1 + "{0}", 0x0202)), state.clips[0].duration + 10);
+        QCOMPARE(i64(property(v1 + "{0}", 0x1201)), state.clips[0].in); // where a starts in its media
+        QCOMPARE(i64(property(v1 + "{1}", 0x0202)), 20);
+        QCOMPARE(i64(property(v1 + "{1}", 0x1802)), 10);
+        QCOMPARE(i64(property(v1 + "{2}", 0x0202)), state.clips[2].duration + 10);
+        QCOMPARE(i64(property(v1 + "{2}", 0x1201)), state.clips[2].in - 10);
+        // The clip names a master clip by its MobID, which the set holds.
+        QVERIFY(stream(mobs + " index").contains(property(v1 + "{0}", 0x1101)));
+        QCOMPARE(QString::fromUtf16(reinterpret_cast<const char16_t *>(property(tracks + "{1}", 0x4802).constData())), QString("Video 1"));
+        // Linked, not embedded: the source's locator is a file URL.
+        const QString url = "file:///nonexistent/a.mov";
+        const QByteArray utf16(reinterpret_cast<const char *>(url.utf16()), url.size() * 2);
+        bool located = false;
+        for (auto it = entries.cbegin(); it != entries.cend(); ++it)
+            if (it.key().endsWith("Locator-2f01{0}/properties") && stream(it.key()).contains(utf16))
+                located = true;
+        QVERIFY(located);
+    }
+
     void exportOverridesAndFormats()
     {
         if (m_colors.isEmpty())

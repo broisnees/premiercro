@@ -897,6 +897,7 @@ bool Timeline::exportSrt(const QString &path) const
 bool Timeline::exportInterchange(const QString &kind, const QString &path) const
 {
     QString text;
+    QByteArray bytes;
     if (kind == "edl") {
         text = interchange::edl(activeName(), m_state, m_videoTarget);
     } else if (kind == "xml") {
@@ -906,6 +907,8 @@ bool Timeline::exportInterchange(const QString &kind, const QString &path) const
         text = interchange::fcpXml(scene(), m_active, names);
     } else if (kind == "ale") {
         text = avidexport::ale(m_state);
+    } else if (kind == "aaf") {
+        bytes = avidexport::aaf(activeName(), m_state);
     } else if (kind == "markers") {
         text = path.endsWith(".html", Qt::CaseInsensitive) || path.endsWith(".htm", Qt::CaseInsensitive)
                    ? interchange::markersHtml(activeName(), m_state)
@@ -916,7 +919,7 @@ bool Timeline::exportInterchange(const QString &kind, const QString &path) const
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly))
         return false;
-    file.write(text.toUtf8());
+    file.write(bytes.isEmpty() ? text.toUtf8() : bytes);
     return file.commit();
 }
 
