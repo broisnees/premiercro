@@ -1,0 +1,60 @@
+#pragma once
+
+#include <QJsonArray>
+#include <QObject>
+#include <QVariantList>
+
+class Timeline;
+
+// Effect presets and graphics templates on disk (JSON, in the user's data
+// folder), plus the built-in templates compiled into the app, and an
+// importer for Premiere Pro's .prfpst effect presets.
+class PresetLibrary : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantList presets READ presets NOTIFY changed)
+    Q_PROPERTY(QVariantList templates READ templates NOTIFY changed)
+    // Lumetri looks: the built-in .cube files and the ones I've imported.
+    Q_PROPERTY(QVariantList looks READ looks NOTIFY changed)
+
+public:
+    explicit PresetLibrary(Timeline *timeline, const QString &directory = {}, QObject *parent = nullptr);
+
+    QVariantList presets() const;   // [{name, path, video, effects: [names]}]
+    QVariantList templates() const; // [{name, path, builtIn, description, seconds}]
+    QVariantList looks() const;     // [{name, path, builtIn}]
+    // Copies a .cube into the looks folder after checking it reads; returns
+    // the new path, or empty with a message.
+    Q_INVOKABLE QString importLook(const QString &path);
+
+    Q_INVOKABLE bool savePreset(const QString &name, int clipId, const QVariantList &indexes);
+    Q_INVOKABLE bool applyPreset(const QString &path, const QVariantList &clipIds);
+    Q_INVOKABLE bool deletePreset(const QString &path);
+    Q_INVOKABLE bool saveTemplate(const QString &name, int clipId);
+    Q_INVOKABLE int insertTemplate(const QString &path, qint64 frame);
+    Q_INVOKABLE bool deleteTemplate(const QString &path);
+    // Imports every preset in a Premiere .prfpst file; returns a short report.
+    Q_INVOKABLE QString importPremierePresets(const QString &path);
+
+    // The parsing half of the importer, without saving: for tests.
+    struct Imported {
+        QString name;
+        QJsonArray effects;
+        QStringList skipped;
+    };
+    static QList<Imported> parsePremierePresets(const QByteArray &xml, double fps);
+
+signals:
+    void changed();
+    void message(const QString &text);
+
+private:
+    QString presetDir() const;
+    QString templateDir() const;
+    QString lookDir() const;
+    static QJsonObject readJson(const QString &path);
+    static bool writeJson(const QString &path, const QJsonObject &json);
+    static QString fileNameFor(const QString &directory, const QString &name);
+
+    Timeline *m_timeline;
+    QString m_directory;
+};
