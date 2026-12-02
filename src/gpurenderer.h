@@ -8,6 +8,7 @@
 #include <QRectF>
 #include <rhi/qshader.h>
 #include <rhi/qrhi.h>
+#include <array>
 #include <deque>
 #include <vector>
 
@@ -19,7 +20,9 @@
 // Each layer takes two passes: its source (YUV planes, NV12, RGBA, a title,
 // or a nested sequence rendered first) is converted, cropped and graded into
 // a layer texture, optionally blurred, then composited into the target with
-// its transform, opacity, blend mode and wipe.
+// its transform, opacity and blend mode. A transition draws both of its
+// sides that way into textures the size of the frame, and transition.frag
+// mixes them.
 class GpuRenderer {
 public:
     explicit GpuRenderer(QRhi *rhi);
@@ -101,6 +104,8 @@ private:
     // Produces the texture a layer composites from, recording its passes.
     Texture *prepare(QRhiCommandBuffer *cb, const Layer &layer, double scale);
     Texture *renderNested(QRhiCommandBuffer *cb, const FrameLayers &frame, QSize size);
+    // A transition's outgoing and incoming pictures and its gradient (or null).
+    std::array<Texture *, 3> prepareTransition(QRhiCommandBuffer *cb, const Layer &layer, QSize size);
     bool m_deepTextures = false; // R16 and RG16 sample on this backend
     void composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRhiRenderPassDescriptor *pass,
                    const FrameLayers &frame, const QRectF &viewport, const QColor &background, bool clearAll,
@@ -113,6 +118,7 @@ private:
     QString m_error;
     QShader m_vertex;
     QShader m_fragment;
+    QShader m_transitionFragment;
     QRhiBuffer *m_quad = nullptr;
     QRhiSampler *m_sampler = nullptr;
     QRhiTexture *m_dummy = nullptr;

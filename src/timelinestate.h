@@ -108,6 +108,10 @@ struct Clip {
     qint64 transOut = 0;
     QString transInType = "dissolve";
     QString transOutType = "dissolve";
+    // A transition's custom settings (direction, border, reverse...), by
+    // key; missing keys take the defaults in transitions::settingsFor().
+    QVariantMap transInSettings;
+    QVariantMap transOutSettings;
 
     qint64 end() const { return start + duration; }
     // Source time (frames into the media) shown at sequence frame `frame`.
@@ -220,6 +224,9 @@ struct TimelineState {
     bool lift(qint64 from, qint64 to, bool extract);
     bool setSpeed(const QList<int> &ids, double speed, bool reverse, bool ripple);
     bool setTransition(int id, bool head, qint64 frames, const QString &type = {});
+    // One of a transition's settings (transitions::settingsFor()); an invalid
+    // value goes back to the default. Shared with the clip across the cut.
+    bool setTransitionSetting(int id, bool head, const QString &key, const QVariant &value);
     bool link(const QList<int> &ids, bool linked);
     bool group(const QList<int> &ids, bool grouped);
     QList<int> withGroups(const QList<int> &ids) const;

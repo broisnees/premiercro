@@ -114,6 +114,8 @@ QByteArray PreviewCache::signature(const SequenceSet &scene, qint64 from, qint64
                                  {"in", double(clip.in)}, {"speed", clip.speed}, {"reverse", clip.reverse}, {"interpolation", clip.interpolation}, {"holdAt", clip.holdAt}, {"holdFilters", clip.holdFilters}, {"fit", clip.fit},
                                  {"effects", effects}, {"transIn", double(clip.transIn)}, {"transOut", double(clip.transOut)},
                                  {"transInType", clip.transInType}, {"transOutType", clip.transOutType},
+                                 {"transInSettings", QJsonObject::fromVariantMap(clip.transInSettings)},
+                                 {"transOutSettings", QJsonObject::fromVariantMap(clip.transOutSettings)},
                                  {"modified", QFileInfo(clip.path).lastModified().toMSecsSinceEpoch()}});
         if (clip.kind == "sequence")
             collectNested(scene, clip.sequenceId, &nested);

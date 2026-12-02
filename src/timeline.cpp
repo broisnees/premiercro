@@ -12,6 +12,7 @@
 #include "compositor.h"
 #include "mediapool.h"
 
+#include <QJSValue>
 #include <QRegularExpression>
 #include <cmath>
 
@@ -1244,6 +1245,19 @@ bool Timeline::setClipTransition(int id, bool head, qint64 frames, const QString
     return edit(frames > 0 ? tr("Transition Duration") : tr("Clear Transition"),
                 [&](TimelineState &state) { state.setTransition(id, head, frames, type); },
                 frames > 0 ? QString("trans:%1:%2").arg(id).arg(head) : QString());
+}
+
+bool Timeline::setClipTransitionSetting(int id, bool head, const QString &key, const QVariant &value)
+{
+    const QVariant plain = value.canConvert<QJSValue>() ? value.value<QJSValue>().toVariant() : value;
+    return edit(tr("Transition Settings"),
+                [&](TimelineState &state) { state.setTransitionSetting(id, head, key, plain); },
+                QString("transSetting:%1:%2:%3").arg(id).arg(head).arg(key));
+}
+
+QVariantList Timeline::transitionSettings(const QString &type) const
+{
+    return transitions::settingsFor(type);
 }
 
 bool Timeline::removeTransitions()
@@ -3021,6 +3035,7 @@ QVariantMap Timeline::clip(int id, qint64 frame) const
             {"enabled", clip->enabled},    {"transIn", clip->transIn},
             {"transOut", clip->transOut},  {"transInType", clip->transInType},
             {"transOutType", clip->transOutType}, {"sourceUs", clip->sourceUs},
+            {"transInSettings", clip->transInSettings}, {"transOutSettings", clip->transOutSettings},
             {"startTimecode", m_state.timecode(clip->start)},
             {"endTimecode", m_state.timecode(clip->end())},
             {"durationTimecode", m_state.timecode(clip->duration)},

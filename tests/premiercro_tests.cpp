@@ -1596,6 +1596,143 @@ private slots:
         QVERIFY2(luma.red() > 100 && luma.green() < 150, qPrintable(luma.name()));
     }
 
+    // Every two-sided transition drawn by both renderers from the same two
+    // pictures: the software path checked against what it must show, the
+    // GPU (when this machine has one) against the software path.
+    void videoTransitionsOnBothRenderers()
+    {
+        // Two busy pictures, so a move or a turn shows in the pixels.
+        auto pattern = [](QColor base, QColor stripe) {
+            QImage image(192, 108, QImage::Format_ARGB32_Premultiplied);
+            for (int y = 0; y < 108; ++y)
+                for (int x = 0; x < 192; ++x)
+                    image.setPixelColor(x, y, y >= 50 && y < 56 ? stripe.darker() : x % 24 < 8 ? stripe : base);
+            return image;
+        };
+        const QImage red = pattern(QColor(220, 40, 30), QColor(250, 200, 40));
+        const QImage blue = pattern(QColor(30, 60, 220), QColor(40, 220, 230));
+        auto side = [](const QImage &image) {
+            auto frame = std::make_shared<FrameLayers>();
+            frame->width = 192;
+            frame->height = 108;
+            frame->transparent = true;
+            Layer layer;
+            layer.kind = Layer::Image;
+            layer.image = image;
+            layer.size = QSizeF(192, 108);
+            layer.center = QPointF(96, 54);
+            frame->layers.append(layer);
+            return frame;
+        };
+        auto frameFor = [&](const QString &type, double t, const QVariantMap &settings = {}) {
+            FrameLayers frame;
+            frame.width = 192;
+            frame.height = 108;
+            Layer layer;
+            layer.kind = Layer::Transition;
+            layer.size = QSizeF(192, 108);
+            layer.center = QPointF(96, 54);
+            layer.from = side(red);
+            layer.to = side(blue);
+            layer.transition = transitions::paramsFor(type, settings, t);
+            frame.layers.append(layer);
+            return frame;
+        };
+        const QSize size(192, 108);
+        // The share of pixels further than `tolerance` apart in any channel.
+        auto differing = [](const QImage &a, const QImage &b, int tolerance) {
+            int count = 0;
+            for (int y = 0; y < a.height(); ++y)
+                for (int x = 0; x < a.width(); ++x) {
+                    const QRgb p = a.pixel(x, y), q = b.pixel(x, y);
+                    if (std::abs(qRed(p) - qRed(q)) > tolerance || std::abs(qGreen(p) - qGreen(q)) > tolerance
+                        || std::abs(qBlue(p) - qBlue(q)) > tolerance)
+                        ++count;
+                }
+            return double(count) / (a.width() * a.height());
+        };
+
+        // The GPU, offscreen, when there is one: Vulkan under a window
+        // system (the offscreen platform has none, so only the CPU is checked).
+        std::unique_ptr<QVulkanInstance> vulkan;
+        std::unique_ptr<QRhi> rhi;
+        std::unique_ptr<GpuRenderer> gpu;
+#if QT_CONFIG(vulkan)
+        if (QGuiApplication::platformName() != "offscreen") {
+            vulkan = std::make_unique<QVulkanInstance>();
+            vulkan->setExtensions(QRhiVulkanInitParams::preferredInstanceExtensions());
+            if (vulkan->create()) {
+                QRhiVulkanInitParams params;
+                params.inst = vulkan.get();
+                rhi.reset(QRhi::create(QRhi::Vulkan, &params));
+            }
+        }
+#endif
+        if (rhi)
+            gpu = std::make_unique<GpuRenderer>(rhi.get());
+        std::unique_ptr<QRhiTexture> texture;
+        std::unique_ptr<QRhiTextureRenderTarget> target;
+        std::unique_ptr<QRhiRenderPassDescriptor> pass;
+        if (gpu && gpu->isValid()) {
+            texture.reset(rhi->newTexture(QRhiTexture::RGBA8, size, 1, QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
+            texture->create();
+            target.reset(rhi->newTextureRenderTarget({QRhiColorAttachment(texture.get())}));
+            pass.reset(target->newCompatibleRenderPassDescriptor());
+            target->setRenderPassDescriptor(pass.get());
+            target->create();
+        }
+        auto onGpu = [&](const FrameLayers &frame) {
+            QRhiCommandBuffer *cb = nullptr;
+            if (!target || rhi->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess)
+                return QImage();
+            gpu->render(cb, target.get(), frame, QRectF(QPointF(0, 0), QSizeF(size)), Qt::black);
+            QRhiReadbackResult result;
+            QRhiResourceUpdateBatch *readback = rhi->nextResourceUpdateBatch();
+            readback->readBackTexture({texture.get()}, &result);
+            cb->resourceUpdate(readback);
+            rhi->endOffscreenFrame();
+            QImage image(reinterpret_cast<const uchar *>(result.data.constData()), size.width(), size.height(),
+                         QImage::Format_RGBA8888_Premultiplied);
+            image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+            return rhi->isYUpInFramebuffer() ? image.flipped(Qt::Vertical) : image;
+        };
+
+        const QString dump = qEnvironmentVariable("PREMIERCRO_DUMP");
+        int checked = 0;
+        for (const transitions::Info &info : transitions::all()) {
+            if (!info.video || !info.listed || info.kind == 0)
+                continue;
+            ++checked;
+            // The software path starts on the outgoing picture, ends on the
+            // incoming one and is somewhere between half way.
+            const QImage start = Compositor::flatten(frameFor(info.type, 0.0), size);
+            const QImage end = Compositor::flatten(frameFor(info.type, 1.0), size);
+            const QImage middle = Compositor::flatten(frameFor(info.type, 0.5), size);
+            if (!dump.isEmpty())
+                middle.save(dump + "/" + info.type + "-cpu.png");
+            QVERIFY2(differing(start, red, 24) < 0.02, qPrintable(info.type + " start " + QString::number(differing(start, red, 24))));
+            QVERIFY2(differing(end, blue, 24) < 0.02, qPrintable(info.type + " end " + QString::number(differing(end, blue, 24))));
+            QVERIFY2(differing(middle, red, 24) > 0.1 && differing(middle, blue, 24) > 0.1, qPrintable(info.type + " middle"));
+            if (!target)
+                continue;
+            for (const double t : {0.3, 0.5, 0.8}) {
+                const FrameLayers frame = frameFor(info.type, t, {{"border", 6}, {"borderColor", "#ffffff"}});
+                const QImage cpu = Compositor::flatten(frame, size), onCard = onGpu(frame);
+                QVERIFY2(!onCard.isNull(), qPrintable(info.type));
+                if (!dump.isEmpty() && t == 0.5)
+                    onCard.save(dump + "/" + info.type + "-gpu.png");
+                const double share = differing(cpu, onCard, 40);
+                QVERIFY2(share < 0.03, qPrintable(QString("%1 at %2: %3 of the pixels differ").arg(info.type).arg(t).arg(share)));
+            }
+        }
+        QCOMPARE(checked, 42);
+        target.reset();
+        pass.reset();
+        texture.reset();
+        gpu.reset();
+        rhi.reset();
+    }
+
     void pagePeelAndMorphCut()
     {
         if (m_colors.isEmpty())

@@ -174,6 +174,10 @@ public:
     Q_INVOKABLE bool applyTransitionToClip(int id, qint64 frame, const QString &type, qint64 frames = -1);
     Q_INVOKABLE bool removeTransitions();
     Q_INVOKABLE bool setClipTransition(int id, bool head, qint64 frames, const QString &type);
+    // A transition's custom setting, for both clips at the cut; an undefined
+    // value restores the default.
+    Q_INVOKABLE bool setClipTransitionSetting(int id, bool head, const QString &key, const QVariant &value);
+    Q_INVOKABLE QVariantList transitionSettings(const QString &type) const;
     Q_INVOKABLE bool setSpeed(const QVariantList &ids, double speed, bool reverse, bool ripple);
     Q_INVOKABLE bool setClipValue(const QVariantList &ids, const QString &key, const QVariant &value);
     Q_INVOKABLE bool setLinked(bool linked);
