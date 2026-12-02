@@ -2,6 +2,7 @@
 
 #include "colormatch.h"
 #include "objectmask.h"
+#include "maskshape.h"
 #include "masktracker.h"
 #include <QPointer>
 #include <QThread>
@@ -3338,6 +3339,140 @@ bool Timeline::setSharedProperty(const QVariantList &ids, const QString &type, c
                         state.setParam(id, index, key, value, keyTime(*clip, qBound(clip->start, frame, clip->end() - 1)));
                     }
                 });
+}
+
+namespace {
+// The mask's box in layer pixels and its turn, at `time`.
+struct MaskFrame {
+    QRectF box;
+    double rotation = 0;
+    int shape = 0;
+    QVector<QPointF> points;
+};
+MaskFrame maskFrameOf(const Effect &op, double time, QSizeF layer)
+{
+    MaskFrame m;
+    m.shape = int(op.param("maskShape", time));
+    const double w = op.param("maskWidth", time) / 100 * layer.width(), h = op.param("maskHeight", time) / 100 * layer.height();
+    m.box = QRectF(op.param("maskX", time) / 100 * layer.width() - w / 2, op.param("maskY", time) / 100 * layer.height() - h / 2, w, h);
+    m.rotation = op.param("maskRotation", time);
+    m.points = maskshape::parsePoints(op.strings.value("maskPoints").toString());
+    if (m.points.size() < 3)
+        m.points = maskshape::defaultPoints();
+    return m;
+}
+}
+
+QVariantMap Timeline::layerGeometry(int id, qint64 frame) const
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || frame < clip->start || frame >= clip->end())
+        return {};
+    SequenceSet set = scene();
+    TimelineState &state = set.sequences[set.root];
+    state.clips.removeIf([id](const Clip &c) { return c.id != id; });
+    if (Clip *copy = state.find(id))
+        if (Effect *op = copy->effect("opacity"))
+            op->params["maskShape"] = Param{0, {}};
+    RenderOptions options{false};
+    Compositor compositor(options);
+    const FrameLayers layers = compositor.layers(set, frame, 1.0);
+    for (int i = layers.layers.size() - 1; i >= 0; --i) {
+        const Layer &l = layers.layers[i];
+        if (l.kind == Layer::Frame || l.kind == Layer::Image || l.kind == Layer::Nested)
+            return QVariantMap{{"cx", l.center.x()}, {"cy", l.center.y()}, {"w", l.size.width()}, {"h", l.size.height()},
+                               {"rotation", l.rotation}, {"ax", l.anchor.x()}, {"ay", l.anchor.y()}};
+    }
+    return {};
+}
+
+QVariantMap Timeline::maskOutline(int id, qint64 frame, double w, double h) const
+{
+    const Clip *clip = m_state.find(id);
+    const int index = clip ? firstEffect(*clip, "opacity") : -1;
+    if (index < 0)
+        return {};
+    const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
+    const QSizeF layer(std::max(1.0, w), std::max(1.0, h));
+    const MaskFrame m = maskFrameOf(clip->effects[index], time, layer);
+    if (m.shape <= 0)
+        return QVariantMap{{"shape", 0}};
+    QVariantList outline, points;
+    const QPainterPath path = maskshape::path(m.shape, m.box, m.rotation, 0, m.points);
+    for (const QPolygonF &polygon : path.toFillPolygons())
+        for (const QPointF &p : polygon)
+            outline.append(QVariantMap{{"x", p.x() / layer.width()}, {"y", p.y() / layer.height()}});
+    if (m.shape >= maskshape::Polygon) {
+        const QTransform turn = QTransform().translate(m.box.center().x(), m.box.center().y()).rotate(m.rotation);
+        for (const QPointF &rel : m.points) {
+            const QPointF p = turn.map(QPointF(rel.x() * m.box.width(), rel.y() * m.box.height()));
+            points.append(QVariantMap{{"x", p.x() / layer.width()}, {"y", p.y() / layer.height()}});
+        }
+    }
+    return QVariantMap{{"shape", m.shape}, {"outline", outline}, {"points", points},
+                       {"center", QVariantMap{{"x", m.box.center().x() / layer.width()}, {"y", m.box.center().y() / layer.height()}}}};
+}
+
+bool Timeline::setMaskShape(int id, qint64 frame, int shape)
+{
+    const Clip *clip = m_state.find(id);
+    const int index = clip ? firstEffect(*clip, "opacity") : -1;
+    if (index < 0 || shape < 0 || shape > maskshape::Bezier)
+        return false;
+    const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
+    const bool needsPoints = shape >= maskshape::Polygon && maskshape::parsePoints(clip->effects[index].strings.value("maskPoints").toString()).size() < 3;
+    return edit(shape == 0 ? tr("Remove Mask") : tr("Create Mask"), [&](TimelineState &state) {
+        state.setParam(id, index, "maskShape", shape, time);
+        if (needsPoints)
+            state.find(id)->effects[index].strings["maskPoints"] = maskshape::formatPoints(maskshape::defaultPoints());
+    });
+}
+
+bool Timeline::setMaskPoints(int id, qint64 frame, const QVariantList &list, int shape)
+{
+    const Clip *clip = m_state.find(id);
+    const int index = clip ? firstEffect(*clip, "opacity") : -1;
+    if (index < 0 || list.size() < 3)
+        return false;
+    QVector<QPointF> points;
+    for (const QVariant &v : list) {
+        const QVariantMap m = v.toMap();
+        points.append(QPointF(m.value("x").toDouble(), m.value("y").toDouble()));
+    }
+    QRectF bounds = QPolygonF(points).boundingRect();
+    bounds = bounds.adjusted(0, 0, std::max(0.0, 0.001 - bounds.width()), std::max(0.0, 0.001 - bounds.height()));
+    QVector<QPointF> rel;
+    for (const QPointF &p : points)
+        rel.append(QPointF((p.x() - bounds.center().x()) / bounds.width(), (p.y() - bounds.center().y()) / bounds.height()));
+    const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
+    return edit(tr("Mask Path"), [&](TimelineState &state) {
+        state.setParam(id, index, "maskShape", shape >= maskshape::Polygon ? shape : maskshape::Bezier, time);
+        state.setParam(id, index, "maskX", bounds.center().x() * 100, time);
+        state.setParam(id, index, "maskY", bounds.center().y() * 100, time);
+        state.setParam(id, index, "maskWidth", bounds.width() * 100, time);
+        state.setParam(id, index, "maskHeight", bounds.height() * 100, time);
+        state.setParam(id, index, "maskRotation", 0, time);
+        state.find(id)->effects[index].strings["maskPoints"] = maskshape::formatPoints(rel);
+    });
+}
+
+bool Timeline::moveMaskPoint(int id, qint64 frame, int point, double u, double v, double w, double h)
+{
+    const Clip *clip = m_state.find(id);
+    const int index = clip ? firstEffect(*clip, "opacity") : -1;
+    if (index < 0)
+        return false;
+    const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
+    const QSizeF layer(std::max(1.0, w), std::max(1.0, h));
+    MaskFrame m = maskFrameOf(clip->effects[index], time, layer);
+    if (point < 0 || point >= m.points.size() || m.box.width() <= 0 || m.box.height() <= 0)
+        return false;
+    // Back through the turn into the box's own fractions.
+    const QPointF at = QTransform().rotate(-m.rotation).map(QPointF(u * layer.width(), v * layer.height()) - m.box.center());
+    m.points[point] = QPointF(at.x() / m.box.width(), at.y() / m.box.height());
+    return edit(tr("Mask Path"), [&](TimelineState &state) {
+        state.find(id)->effects[index].strings["maskPoints"] = maskshape::formatPoints(m.points);
+    });
 }
 
 int Timeline::objectMaskTarget(qint64 frame) const

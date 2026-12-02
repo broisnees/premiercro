@@ -99,6 +99,7 @@ struct Layer {
     bool maskInvert = false;
     double maskOpacity = 1;               // how much of the masked area shows
     double maskRotation = 0;              // degrees, about the mask's center
+    QVector<QPointF> maskPoints;          // polygon and path points, relative to the mask's box
     double blur = 0;                      // radius in sequence pixels
     double blurAngle = -1;                // degrees for a directional blur; -1 blurs every way
     // Track Matte Key: another track's picture in sequence space (drawn on

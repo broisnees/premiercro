@@ -1,6 +1,7 @@
 #include "gpurenderer.h"
 
 #include "colorlut.h"
+#include "maskshape.h"
 
 #include <QFile>
 #include <QTransform>
@@ -121,7 +122,8 @@ bool GpuRenderer::ensureBase(QRhiResourceUpdateBatch *updates)
                            QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, m_dummy, m_sampler),
                            QRhiShaderResourceBinding::sampledTexture(2, QRhiShaderResourceBinding::FragmentStage, m_dummy, m_sampler),
                            QRhiShaderResourceBinding::sampledTexture(3, QRhiShaderResourceBinding::FragmentStage, m_dummy, m_sampler),
-                           QRhiShaderResourceBinding::sampledTexture(4, QRhiShaderResourceBinding::FragmentStage, m_dummy, m_sampler)});
+                           QRhiShaderResourceBinding::sampledTexture(4, QRhiShaderResourceBinding::FragmentStage, m_dummy, m_sampler),
+                           QRhiShaderResourceBinding::sampledTexture(5, QRhiShaderResourceBinding::FragmentStage, m_dummy, m_sampler)});
     m_layout->create();
     m_deepTextures = m_rhi->isTextureFormatSupported(QRhiTexture::R16) && m_rhi->isTextureFormatSupported(QRhiTexture::RG16);
     updates->uploadStaticBuffer(m_quad, quad);
@@ -174,7 +176,7 @@ GpuRenderer::Draw *GpuRenderer::nextDraw()
     return &m_draws[m_drawIndex++];
 }
 
-void GpuRenderer::bind(Draw *draw, QRhiTexture *t0, QRhiTexture *t1, QRhiTexture *t2, QRhiTexture *t3)
+void GpuRenderer::bind(Draw *draw, QRhiTexture *t0, QRhiTexture *t1, QRhiTexture *t2, QRhiTexture *t3, QRhiTexture *t4)
 {
     const auto stages = QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage;
     const auto fragment = QRhiShaderResourceBinding::FragmentStage;
@@ -182,7 +184,8 @@ void GpuRenderer::bind(Draw *draw, QRhiTexture *t0, QRhiTexture *t1, QRhiTexture
                                  QRhiShaderResourceBinding::sampledTexture(1, fragment, t0 ? t0 : m_dummy, m_sampler),
                                  QRhiShaderResourceBinding::sampledTexture(2, fragment, t1 ? t1 : m_dummy, m_sampler),
                                  QRhiShaderResourceBinding::sampledTexture(3, fragment, t2 ? t2 : m_dummy, m_sampler),
-                                 QRhiShaderResourceBinding::sampledTexture(4, fragment, t3 ? t3 : m_dummy, m_sampler)});
+                                 QRhiShaderResourceBinding::sampledTexture(4, fragment, t3 ? t3 : m_dummy, m_sampler),
+                                 QRhiShaderResourceBinding::sampledTexture(5, fragment, t4 ? t4 : m_dummy, m_sampler)});
     draw->bindings->create();
 }
 
@@ -443,8 +446,22 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
         put(u.mask1, layer.maskShape, layer.maskInvert ? -opacity : opacity, float(layer.maskFeather / qMin(w, h)), float(layer.maskExpansion / qMin(w, h)));
         put(u.mask2, layer.maskRect.x(), layer.maskRect.y(), layer.maskRect.width(), layer.maskRect.height());
     }
+    // Polygon and path masks: drawn on the CPU, feather included, and
+    // sampled across the layer.
+    QRhiTexture *maskTexture = nullptr;
+    if (layer.maskShape >= maskshape::Polygon && !layer.size.isEmpty()) {
+        const QSize maskSize = layer.size.toSize().scaled(1024, 1024, Qt::KeepAspectRatio).boundedTo(layer.size.toSize()).expandedTo(QSize(8, 8));
+        const QRectF box(layer.maskRect.x() * layer.size.width(), layer.maskRect.y() * layer.size.height(),
+                         layer.maskRect.width() * layer.size.width(), layer.maskRect.height() * layer.size.height());
+        const QImage mask = maskshape::coverage(layer.maskShape, box, layer.maskRotation, layer.maskExpansion, layer.maskFeather, layer.maskPoints,
+                                                layer.size, maskSize).convertToFormat(QImage::Format_RGBA8888);
+        if (Texture *texture = acquire(mask.size(), QRhiTexture::RGBA8, false)) {
+            updates->uploadTexture(texture->texture, mask);
+            maskTexture = texture->texture;
+        }
+    }
     updates->updateDynamicBuffer(draw->uniforms, 0, sizeof(Uniforms), &u);
-    bind(draw, t0, t1, t2, lutTexture);
+    bind(draw, t0, t1, t2, lutTexture, maskTexture);
     cb->beginPass(target->target, Qt::transparent, {1.0f, 0}, updates);
     drawQuad(cb, target->pass, kBlendReplace, draw, size);
     cb->endPass();

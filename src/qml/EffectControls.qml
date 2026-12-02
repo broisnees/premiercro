@@ -1002,7 +1002,7 @@ Item {
                 id: stringRows
                 // Lumetri's curves and looks have their own editors in Lumetri
                 // Color; other effects' curves (Luma Curve, RGB Curves) show here.
-                readonly property var shown: block.fx.strings ? block.fx.strings.filter(s => s.kind !== "look" && (s.kind !== "curve" || block.fx.type !== "lumetri")) : []
+                readonly property var shown: block.fx.strings ? block.fx.strings.filter(s => s.kind !== "look" && s.kind !== "hidden" && (s.kind !== "curve" || block.fx.type !== "lumetri")) : []
                 model: shown.length
                 RowLayout {
                     required property int index
@@ -1186,25 +1186,43 @@ Item {
                 visible: propertyRow.row.kind === "maskTools"
                 spacing: 2
                 IconButton {
+                    objectName: "maskEllipse"
                     icon: "ellipse"
                     iconSize: 14
                     checked: !!propertyRow.row.param && propertyRow.row.param.value === 1
                     tip: qsTr("Create ellipse mask")
-                    onClicked: timeline.setParam(propertyRow.clipId, propertyRow.effectIndex, "maskShape", 1, program.position)
+                    onClicked: timeline.setMaskShape(propertyRow.clipId, program.position, 1)
                 }
                 IconButton {
+                    objectName: "maskRectangle"
                     icon: "rectangle"
                     iconSize: 14
                     checked: !!propertyRow.row.param && propertyRow.row.param.value === 2
-                    tip: qsTr("Create 4-point polygon mask")
-                    onClicked: timeline.setParam(propertyRow.clipId, propertyRow.effectIndex, "maskShape", 2, program.position)
+                    tip: qsTr("Create rectangle mask")
+                    onClicked: timeline.setMaskShape(propertyRow.clipId, program.position, 2)
+                }
+                IconButton {
+                    objectName: "maskPolygon"
+                    icon: "polygon"
+                    iconSize: 14
+                    checked: !!propertyRow.row.param && propertyRow.row.param.value === 3
+                    tip: qsTr("Create 4-point polygon mask (drag its points in the Program Monitor)")
+                    onClicked: timeline.setMaskShape(propertyRow.clipId, program.position, 3)
+                }
+                IconButton {
+                    objectName: "maskPen"
+                    icon: "pen"
+                    iconSize: 14
+                    checked: Ui.maskDrawClip === propertyRow.clipId || (!!propertyRow.row.param && propertyRow.row.param.value === 4)
+                    tip: qsTr("Free draw Bezier: click points in the Program Monitor, then click the first one to close")
+                    onClicked: Ui.maskDrawClip = Ui.maskDrawClip === propertyRow.clipId ? 0 : propertyRow.clipId
                 }
                 IconButton {
                     visible: !!propertyRow.row.param && propertyRow.row.param.value > 0
                     icon: "trash"
                     iconSize: 12
                     tip: qsTr("Remove mask")
-                    onClicked: timeline.setParam(propertyRow.clipId, propertyRow.effectIndex, "maskShape", 0, program.position)
+                    onClicked: timeline.setMaskShape(propertyRow.clipId, program.position, 0)
                 }
             }
             // Mask Path: track the mask back or forward a frame, or on to the

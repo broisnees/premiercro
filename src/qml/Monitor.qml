@@ -865,6 +865,174 @@ Item {
                 picture: view
             }
 
+            // The selected clip's Opacity mask: its outline, its points to
+            // drag, its center to move it by; and Free Draw Bezier, where
+            // clicks lay down a new path (click the first point, double-click
+            // or Enter to close it, Escape to stop).
+            Item {
+                id: maskOverlay
+                objectName: "maskOverlay"
+                anchors.fill: parent
+                z: 60
+                readonly property int clipId: Ui.maskDrawClip > 0 ? Ui.maskDrawClip
+                                            : timeline.selection.length > 0 ? timeline.objectMaskTarget(program.position) : 0
+                readonly property bool drawing: Ui.maskDrawClip > 0
+                property var geo: ({})
+                property var info: ({ shape: 0 })
+                property var drawn: []
+                property int dragPoint: -1
+                property point dragAt
+                visible: !monitor.isSource && !program.playing && !Ui.trimMode && clipId > 0 && (drawing || (info.shape > 0 && timeline.selection.indexOf(clipId) >= 0))
+                function refresh() {
+                    if (monitor.isSource || clipId <= 0) {
+                        geo = ({})
+                        info = ({ shape: 0 })
+                        return
+                    }
+                    geo = timeline.layerGeometry(clipId, program.position)
+                    info = geo.w ? timeline.maskOutline(clipId, program.position, geo.w, geo.h) : ({ shape: 0 })
+                    canvas.requestPaint()
+                }
+                onClipIdChanged: refresh()
+                onDrawingChanged: { drawn = []; refresh() }
+                Connections { target: timeline; function onChanged() { maskOverlay.refresh() } function onSelectionChanged() { maskOverlay.refresh() } }
+                Connections { target: program; function onPositionChanged() { if (!program.playing) maskOverlay.refresh() } }
+                readonly property real s: view.frameRect.width / Math.max(1, timeline.frameWidth)
+                // Layer fractions to this item's pixels, and back.
+                function toView(u, v) {
+                    const g = geo
+                    if (!g.w)
+                        return Qt.point(0, 0)
+                    const dx = (u - 0.5) * g.w - g.ax, dy = (v - 0.5) * g.h - g.ay
+                    const a = g.rotation * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a)
+                    const px = g.cx + g.ax + c * dx - sn * dy, py = g.cy + g.ay + sn * dx + c * dy
+                    return Qt.point(view.frameRect.x + px * s, view.frameRect.y + py * s)
+                }
+                function toLayer(x, y) {
+                    const g = geo
+                    const px = (x - view.frameRect.x) / s - g.cx - g.ax, py = (y - view.frameRect.y) / s - g.cy - g.ay
+                    const a = -g.rotation * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a)
+                    const lx = c * px - sn * py + g.ax, ly = sn * px + c * py + g.ay
+                    return Qt.point(lx / g.w + 0.5, ly / g.h + 0.5)
+                }
+                function finishDrawing() {
+                    if (drawn.length >= 3)
+                        timeline.setMaskPoints(clipId, program.position, drawn.map(p => ({ x: p.x, y: p.y })), 4)
+                    Ui.maskDrawClip = 0
+                }
+                Keys.onReturnPressed: finishDrawing()
+                Keys.onEscapePressed: Ui.maskDrawClip = 0
+                Canvas {
+                    id: canvas
+                    anchors.fill: parent
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        const o = maskOverlay
+                        if (!o.geo.w)
+                            return
+                        ctx.lineWidth = 1.5
+                        ctx.strokeStyle = "#f5c518"
+                        const line = (pts, close) => {
+                            if (pts.length < 2)
+                                return
+                            ctx.beginPath()
+                            pts.forEach((p, i) => { const q = o.toView(p.x, p.y); if (i === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y) })
+                            if (close)
+                                ctx.closePath()
+                            ctx.stroke()
+                        }
+                        if (o.drawing)
+                            line(o.drawn, false)
+                        else
+                            line(o.info.outline || [], true)
+                    }
+                }
+                // Drawing: every click adds a point.
+                MouseArea {
+                    anchors.fill: parent
+                    visible: maskOverlay.drawing
+                    cursorShape: Qt.CrossCursor
+                    onClicked: (event) => {
+                        maskOverlay.forceActiveFocus()
+                        const p = maskOverlay.toLayer(event.x, event.y)
+                        if (maskOverlay.drawn.length >= 3) {
+                            const first = maskOverlay.toView(maskOverlay.drawn[0].x, maskOverlay.drawn[0].y)
+                            if (Math.hypot(first.x - event.x, first.y - event.y) < 8) {
+                                maskOverlay.finishDrawing()
+                                return
+                            }
+                        }
+                        maskOverlay.drawn = maskOverlay.drawn.concat([p])
+                        canvas.requestPaint()
+                    }
+                    onDoubleClicked: maskOverlay.finishDrawing()
+                }
+                Repeater {
+                    model: maskOverlay.drawing ? maskOverlay.drawn : []
+                    Rectangle {
+                        required property var modelData
+                        readonly property point at: maskOverlay.toView(modelData.x, modelData.y)
+                        x: at.x - 4; y: at.y - 4; width: 8; height: 8
+                        color: "#f5c518"; border.color: "black"
+                    }
+                }
+                // Editing: drag a point, or the center to move the whole mask.
+                Repeater {
+                    model: maskOverlay.drawing ? [] : (maskOverlay.info.points || [])
+                    Rectangle {
+                        id: pointHandle
+                        objectName: "maskPoint"
+                        required property var modelData
+                        required property int index
+                        readonly property point at: maskOverlay.dragPoint === index ? maskOverlay.dragAt : maskOverlay.toView(modelData.x, modelData.y)
+                        x: at.x - 5; y: at.y - 5; width: 10; height: 10
+                        color: pointMouse.containsMouse || pointMouse.pressed ? "white" : "#f5c518"
+                        border.color: "black"
+                        MouseArea {
+                            id: pointMouse
+                            anchors.fill: parent
+                            anchors.margins: -4
+                            hoverEnabled: true
+                            preventStealing: true
+                            cursorShape: Qt.SizeAllCursor
+                            onPressed: { maskOverlay.dragPoint = pointHandle.index; maskOverlay.dragAt = pointHandle.at }
+                            onPositionChanged: (event) => { if (pressed) maskOverlay.dragAt = mapToItem(maskOverlay, event.x, event.y) }
+                            onReleased: {
+                                const p = maskOverlay.toLayer(maskOverlay.dragAt.x, maskOverlay.dragAt.y)
+                                maskOverlay.dragPoint = -1
+                                timeline.moveMaskPoint(maskOverlay.clipId, program.position, pointHandle.index, p.x, p.y, maskOverlay.geo.w, maskOverlay.geo.h)
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    id: centerHandle
+                    objectName: "maskCenter"
+                    visible: !maskOverlay.drawing && maskOverlay.info.shape > 0 && !!maskOverlay.info.center
+                    property point dragOffset: Qt.point(0, 0)
+                    readonly property point at: maskOverlay.info.center ? maskOverlay.toView(maskOverlay.info.center.x, maskOverlay.info.center.y) : Qt.point(0, 0)
+                    x: at.x + dragOffset.x - 6; y: at.y + dragOffset.y - 6; width: 12; height: 12; radius: 6
+                    color: "transparent"; border.color: "#f5c518"; border.width: 2
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -4
+                        preventStealing: true
+                        cursorShape: Qt.SizeAllCursor
+                        property point start
+                        onPressed: (event) => start = mapToItem(maskOverlay, event.x, event.y)
+                        onPositionChanged: (event) => { if (pressed) { const p = mapToItem(maskOverlay, event.x, event.y); centerHandle.dragOffset = Qt.point(p.x - start.x, p.y - start.y) } }
+                        onReleased: {
+                            const c = maskOverlay.toLayer(centerHandle.at.x + centerHandle.dragOffset.x, centerHandle.at.y + centerHandle.dragOffset.y)
+                            centerHandle.dragOffset = Qt.point(0, 0)
+                            const fx = timeline.clip(maskOverlay.clipId).effects.find(e => e.type === "opacity")
+                            if (fx)
+                                timeline.setParams(maskOverlay.clipId, fx.index, { maskX: c.x * 100, maskY: c.y * 100 }, program.position, qsTr("Move Mask"))
+                        }
+                    }
+                }
+            }
+
             // Transform handles for the selected video clip (Motion).
             Item {
                 id: overlay

@@ -327,7 +327,7 @@ const QVector<EffectDef> &catalog()
         d.append({"opacity", tr("Opacity"), "", true, true,
                   {{"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"},
                    {"blend", tr("Blend Mode"), 0, 0, 26, 1, 0, "", blendModeNames(), false},
-                   {"maskShape", tr("Mask"), 0, 0, 2, 1, 0, "", {tr("None"), tr("Ellipse"), tr("Rectangle")}, false},
+                   {"maskShape", tr("Mask"), 0, 0, 4, 1, 0, "", {tr("None"), tr("Ellipse"), tr("Rectangle"), tr("4-Point Polygon"), tr("Free Draw Bezier")}, false},
                    {"maskX", tr("Mask Center X"), 50, -100, 200, 0.2, 1, " %"},
                    {"maskY", tr("Mask Center Y"), 50, -100, 200, 0.2, 1, " %"},
                    {"maskWidth", tr("Mask Width"), 50, 0, 300, 0.2, 1, " %"},
@@ -337,7 +337,8 @@ const QVector<EffectDef> &catalog()
                    {"maskOpacity", tr("Mask Opacity"), 100, 0, 100, 0.5, 1, " %"},
                    {"maskExpansion", tr("Mask Expansion"), 0, -1000, 1000, 0.5, 1, ""},
                    {"maskInvert", tr("Inverted"), 0, 0, 1, 1, 0, "", {}, false}},
-                  {}});
+                  // A polygon's or path's points, relative to the mask's box.
+                  {{"maskPoints", tr("Mask Points"), "", "hidden"}}});
         // Graphic layers share a transform and Premiere's Appearance
         // (fill, stroke, shadow), all keyframable.
         const QVector<ParamDef> transform{

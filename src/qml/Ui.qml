@@ -33,6 +33,9 @@ QtObject {
     property real pxPerFrame: 4
     property string selectedMedia: ""
     property var projectSelection: []
+    // Free Draw Bezier: the clip whose mask the Program Monitor is drawing
+    // (clicks add points), or 0.
+    property int maskDrawClip: 0
     property int projectBin: 0 // the bin open in the Project panel; imports land there  // Project panel keys: media paths, sequence://id, bin:id
     property var dragMedia: null
     // The transition picked on the timeline: { clipId, head }.

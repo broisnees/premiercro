@@ -45,6 +45,7 @@ layout(binding = 1) uniform sampler2D t0;
 layout(binding = 2) uniform sampler2D t1;
 layout(binding = 3) uniform sampler2D t2;
 layout(binding = 4) uniform sampler2D t3; // Lumetri look: N slices of N x N, blue picks the slice
+layout(binding = 5) uniform sampler2D t4; // polygon and path masks: coverage across the layer
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
@@ -462,7 +463,12 @@ void main()
         else c.b -= max(0.0, c.b - max(c.r, c.g)) * fx2.w;
         color = vec4(c, color.a * keep);
     }
-    if (mask1.x > 0.5) {
+    if (mask1.x > 2.5) {
+        // Polygon and path masks come drawn, feathered, as a picture.
+        float inside = texture(t4, lv).r;
+        float shown = abs(mask1.y);
+        color.a *= (mask1.y < 0.0 ? 1.0 - inside : inside) * shown;
+    } else if (mask1.x > 0.5) {
         // Opacity mask: distance from the shape's edge, softened by feather.
         vec2 halfSize = max(mask2.zw * 0.5 + vec2(mask1.w), vec2(0.0001));
         vec2 offset = lv - (mask2.xy + mask2.zw * 0.5);

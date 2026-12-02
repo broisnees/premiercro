@@ -32,6 +32,7 @@
 #include "mediajobs.h"
 #include "gpurenderer.h"
 #include "interchange.h"
+#include "maskshape.h"
 #include "mediapool.h"
 #include "presetlibrary.h"
 #include "rawsdk.h"
@@ -4250,6 +4251,53 @@ private slots:
         const QPointF point = reframe::interest(video, 0.5, 1);
         QVERIFY2(std::abs(point.x() - 470.0 / 640) < 0.05 && std::abs(point.y() - 0.4) < 0.12,
                  qPrintable(QString("%1, %2").arg(point.x()).arg(point.y())));
+    }
+
+    void polygonAndPathMasks()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Points round trip, relative to the mask's box.
+        const QVector<QPointF> triangle{QPointF(0, -0.5), QPointF(0.5, 0.5), QPointF(-0.5, 0.5)};
+        QCOMPARE(maskshape::parsePoints(maskshape::formatPoints(triangle)), triangle);
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> ids = state.place(MediaInfo::probe(m_colors), -1, -1, 0, 0, 3, false);
+        Clip *clip = state.find(ids.first());
+        Effect *op = clip->effect("opacity");
+        QVERIFY(op);
+        // A triangle pointing up, over the middle half of the picture.
+        for (const auto &[key, value] : std::initializer_list<std::pair<const char *, double>>{
+                 {"maskShape", 3}, {"maskWidth", 50}, {"maskHeight", 50}, {"maskFeather", 0}})
+            op->params[key] = Param{value, {}};
+        op->strings["maskPoints"] = maskshape::formatPoints(triangle);
+        Compositor compositor(RenderOptions{false});
+        const QImage cpu = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        auto lit = [](const QImage &image, int x, int y) { return QColor(image.pixel(x, y)).red() > 100; };
+        QVERIFY(lit(cpu, 32, 30));   // inside, low in the middle
+        QVERIFY(!lit(cpu, 19, 15));  // the box's top left corner is outside the triangle
+        QVERIFY(!lit(cpu, 45, 15));
+        QVERIFY(!lit(cpu, 2, 2));
+        // Free Draw Bezier: the same points, smoothed into a rounded shape
+        // that bulges past the straight edges.
+        op->params["maskShape"] = Param{4, {}};
+        const QImage smooth = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        int straight = 0, curved = 0;
+        for (int y = 0; y < 48; ++y)
+            for (int x = 0; x < 64; ++x) {
+                straight += lit(cpu, x, y);
+                curved += lit(smooth, x, y);
+            }
+        QVERIFY2(curved > straight, qPrintable(QString("%1 %2").arg(curved).arg(straight)));
+        // The GPU draws the same masks.
+        QString renderer;
+        const QImage gpu = exported(state, 0, 10, "mask-path.mp4", &renderer);
+        if (renderer != "GPU")
+            return;
+        int differ = 0;
+        for (int y = 2; y < 46; y += 4)
+            for (int x = 2; x < 62; x += 4)
+                differ += lit(gpu, x, y) != lit(smooth, x, y);
+        QVERIFY2(differ <= 6, qPrintable(QString::number(differ)));
     }
 
     void maskOpacityAndRotation()

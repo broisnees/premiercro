@@ -99,7 +99,7 @@ private:
     Texture *acquire(QSize size, QRhiTexture::Format format, bool renderTarget);
     Draw *nextDraw();
     QRhiGraphicsPipeline *pipeline(QRhiRenderPassDescriptor *pass, int blend);
-    void bind(Draw *draw, QRhiTexture *t0, QRhiTexture *t1 = nullptr, QRhiTexture *t2 = nullptr, QRhiTexture *t3 = nullptr);
+    void bind(Draw *draw, QRhiTexture *t0, QRhiTexture *t1 = nullptr, QRhiTexture *t2 = nullptr, QRhiTexture *t3 = nullptr, QRhiTexture *t4 = nullptr);
     Uniforms baseUniforms(const QMatrix4x4 &projection, const QMatrix4x4 &model) const;
 
     // Produces the texture a layer composites from, recording its passes.

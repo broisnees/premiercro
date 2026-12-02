@@ -1,4 +1,6 @@
 #include "compositor.h"
+
+#include "maskshape.h"
 #include "colorlut.h"
 #include <atomic>
 #include <QHash>
@@ -1633,6 +1635,8 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     layer.maskInvert = op->param("maskInvert", time) >= 0.5;
                     layer.maskOpacity = std::clamp(op->param("maskOpacity", time) / 100, 0.0, 1.0);
                     layer.maskRotation = op->param("maskRotation", time);
+                    if (layer.maskShape >= maskshape::Polygon)
+                        layer.maskPoints = maskshape::parsePoints(op->strings.value("maskPoints").toString());
                 }
             }
             layer.size *= edge.zoom;
@@ -2428,17 +2432,9 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
         // hard-edged, the GPU feathers them.
         QPainterPath maskShape;
         if (layer.maskShape > 0) {
-            const QRectF m(rect.x() + layer.maskRect.x() * rect.width() - layer.maskExpansion,
-                           rect.y() + layer.maskRect.y() * rect.height() - layer.maskExpansion,
-                           layer.maskRect.width() * rect.width() + 2 * layer.maskExpansion,
-                           layer.maskRect.height() * rect.height() + 2 * layer.maskExpansion);
-            if (layer.maskShape == 1)
-                maskShape.addEllipse(m);
-            else
-                maskShape.addRect(m);
-            if (layer.maskRotation != 0)
-                maskShape = QTransform().translate(m.center().x(), m.center().y()).rotate(layer.maskRotation)
-                                .translate(-m.center().x(), -m.center().y()).map(maskShape);
+            const QRectF box(rect.x() + layer.maskRect.x() * rect.width(), rect.y() + layer.maskRect.y() * rect.height(),
+                             layer.maskRect.width() * rect.width(), layer.maskRect.height() * rect.height());
+            maskShape = maskshape::path(layer.maskShape, box, layer.maskRotation, layer.maskExpansion, layer.maskPoints);
             if (layer.maskInvert) {
                 QPainterPath all;
                 all.addRect(rect.adjusted(-1, -1, 1, 1));

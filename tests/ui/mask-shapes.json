@@ -1,0 +1,18 @@
+[
+ { "eval": "const id = timeline.clipAt(timeline.videoTarget, 30); timeline.selectIds([id]); Ui.transitionClipboard = { id: id, index: timeline.clip(id).effects.find(e => e.type === 'opacity').index }; program.seek(30); Ui.showPanel('effectControls')" },
+ { "wait": 300 },
+ { "eval": "timeline.setMaskShape(Ui.transitionClipboard.id, 30, 3)" },
+ { "wait": 300 },
+ { "check": "(() => { const fx = timeline.clip(Ui.transitionClipboard.id).effects[Ui.transitionClipboard.index]; return fx.params.find(p => p.key === 'maskShape').value === 3 && timeline.undoText === 'Create Mask' })()", "note": "Create 4-point polygon mask, in one undo step" },
+ { "check": "(() => { const o = timeline.maskOutline(Ui.transitionClipboard.id, 30); return o.shape === 3 && o.points.length === 4 && o.outline.length >= 4 })()", "note": "it starts from the box's four corners" },
+ { "check": "(() => { const all = []; (function f(o) { if (!o) return; if (o.objectName === 'maskPoint' && o.visible) all.push(o); for (const c of Array.from(o.children || [])) f(c) })(programPanel); return all.length === 4 })()", "note": "the Program Monitor shows its points to drag" },
+ { "eval": "const g = timeline.layerGeometry(Ui.transitionClipboard.id, 30); Ui.transitionClipboard.g = g; timeline.moveMaskPoint(Ui.transitionClipboard.id, 30, 0, 0.1, 0.1, g.w, g.h)" },
+ { "check": "(() => { const p = timeline.maskOutline(Ui.transitionClipboard.id, 30, Ui.transitionClipboard.g.w, Ui.transitionClipboard.g.h).points[0]; return Math.abs(p.x - 0.1) < 0.01 && Math.abs(p.y - 0.1) < 0.01 && timeline.undoText === 'Mask Path' })()", "note": "dragging a point moves it there" },
+ { "eval": "Ui.maskDrawClip = Ui.transitionClipboard.id" },
+ { "wait": 300 },
+ { "check": "(() => { const all = []; (function f(o) { if (!o) return; if (o.objectName === 'maskOverlay') all.push(o); for (const c of Array.from(o.children || [])) f(c) })(programPanel); Ui.transitionClipboard.overlay = all[0]; return all.length === 1 && all[0].drawing && all[0].visible })()", "note": "Free Draw Bezier draws in the Program Monitor" },
+ { "eval": "const o = Ui.transitionClipboard.overlay; o.drawn = [{x: 0.3, y: 0.2}, {x: 0.7, y: 0.25}, {x: 0.6, y: 0.8}, {x: 0.25, y: 0.7}]; o.finishDrawing()" },
+ { "wait": 300 },
+ { "check": "(() => { const fx = timeline.clip(Ui.transitionClipboard.id).effects[Ui.transitionClipboard.index]; const v = k => fx.params.find(p => p.key === k).value; return Ui.maskDrawClip === 0 && v('maskShape') === 4 && Math.abs(v('maskX') - 47.5) < 0.5 && Math.abs(v('maskWidth') - 45) < 0.5 && Math.abs(v('maskHeight') - 60) < 0.5 })()", "note": "closing the path makes a Bezier mask boxed around its points" },
+ { "eval": "timeline.setMaskShape(Ui.transitionClipboard.id, 30, 0)" }
+]
