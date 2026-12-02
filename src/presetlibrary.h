@@ -21,13 +21,15 @@ public:
 
     QVariantList presets() const;   // [{name, path, video, effects: [names]}]
     QVariantList templates() const; // [{name, path, builtIn, description, seconds}]
-    QVariantList looks() const;     // [{name, path, builtIn}]
+    QVariantList looks() const;     // [{name, path, builtIn, folder}]
     // Copies a .cube into the looks folder after checking it reads; returns
     // the new path, or empty with a message.
     Q_INVOKABLE QString importLook(const QString &path);
 
     Q_INVOKABLE bool savePreset(const QString &name, int clipId, const QVariantList &indexes);
     Q_INVOKABLE bool applyPreset(const QString &path, const QVariantList &clipIds);
+    // Lumetri Presets: a Lumetri Color using the look, added to each clip.
+    Q_INVOKABLE bool applyLook(const QString &path, const QVariantList &clipIds);
     Q_INVOKABLE bool deletePreset(const QString &path);
     Q_INVOKABLE bool saveTemplate(const QString &name, int clipId);
     Q_INVOKABLE int insertTemplate(const QString &path, qint64 frame);
