@@ -155,3 +155,73 @@ Rectangle {
             }
         }
     }
+
+    Item {
+        id: holder
+        anchors { left: parent.left; right: parent.right; top: header.bottom; bottom: parent.bottom; margins: 1 }
+    }
+    // Dropping a tab over the content moves it here too, highlighted.
+    DropArea {
+        id: bodyDrop
+        anchors.fill: holder
+        keys: ["premiercro/panel"]
+        onDropped: Ui.movePanel(Ui.dragPanel, frame.showSlot, -1)
+        Rectangle {
+            anchors.fill: parent
+            visible: bodyDrop.containsDrag
+            color: Qt.alpha(Style.accent, 0.18)
+            border.color: Style.accent
+            border.width: 2
+        }
+    }
+    Text {
+        anchors.centerIn: holder
+        visible: frame.panels.length === 0
+        text: qsTr("Drag a panel's tab here, or open one from the Window menu.")
+        color: Style.textFaint
+        font.pixelSize: Style.body
+        width: Math.min(260, holder.width - 20)
+        wrapMode: Text.WordWrap
+        horizontalAlignment: Text.AlignHCenter
+    }
+
+    property string menuPanel: ""
+    PMenu {
+        id: panelMenu
+        PMenuItem { text: qsTr("Close Panel"); onTriggered: Ui.closePanel(frame.menuPanel) }
+        PMenuItem {
+            text: Ui.maximizedPanel !== "" ? qsTr("Restore Frame Size") : qsTr("Maximize Frame")
+            onTriggered: Ui.maximizedPanel = Ui.maximizedPanel !== "" ? "" : frame.menuPanel
+        }
+        PMenu {
+            title: qsTr("Move Panel To")
+            Repeater {
+                model: [{ slot: "A", name: qsTr("Top Left Frame") }, { slot: "B", name: qsTr("Top Middle Frame") },
+                        { slot: "C", name: qsTr("Top Right Frame") }, { slot: "D", name: qsTr("Bottom Left Frame") }]
+                PMenuItem {
+                    required property var modelData
+                    text: modelData.name
+                    enabled: modelData.slot !== frame.showSlot
+                    onTriggered: Ui.movePanel(frame.menuPanel, modelData.slot, -1)
+                }
+            }
+        }
+        PMenuSeparator {}
+        // The panel's own commands, as Premiere's panel menus offer.
+        Repeater {
+            model: ({
+                project: ["project.newBin", "file.import", "project.listView", "project.iconView", "file.linkMedia"],
+                markers: ["markers.add", "markers.clearAll"],
+                program: ["view.safeMargins", "file.exportFrame"],
+                source: ["view.safeMargins"],
+                effects: ["effects.importPremiere"],
+                lumetri: ["lumetri.browseLook"],
+                history: ["edit.undo", "edit.redo"]
+            })[frame.menuPanel] || []
+            PMenuItem {
+                required property string modelData
+                command: modelData
+            }
+        }
+    }
+}
