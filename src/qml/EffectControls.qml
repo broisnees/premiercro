@@ -59,10 +59,26 @@ Item {
         expanded = next
     }
 
+    // The shown clips' data. Every row binds to it, so it's replaced only
+    // when it actually changed: an edit elsewhere in the sequence, or a
+    // playhead move with no keyframes, leaves the panel alone. A hidden
+    // panel catches up when it's shown.
+    property string videoKey: ""
+    property string audioKey: ""
+    property bool stale: false
     function refresh() {
-        videoClip = videoId ? timeline.clip(videoId, program.position) : ({})
-        audioClip = audioId ? timeline.clip(audioId, program.position) : ({})
+        if (!controls.visible && (videoId || audioId) && videoKey !== "") {
+            stale = true
+            return
+        }
+        stale = false
+        const v = videoId ? timeline.clip(videoId, program.position) : ({})
+        const a = audioId ? timeline.clip(audioId, program.position) : ({})
+        const vk = JSON.stringify(v), ak = JSON.stringify(a)
+        if (vk !== videoKey) { videoKey = vk; videoClip = v }
+        if (ak !== audioKey) { audioKey = ak; audioClip = a }
     }
+    onVisibleChanged: if (visible && stale) refresh()
     onVideoIdChanged: refresh()
     onAudioIdChanged: refresh()
     Connections { target: timeline; function onChanged() { controls.refresh() } }

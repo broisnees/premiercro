@@ -8,7 +8,14 @@ Item {
     id: panel
     readonly property int clipId: timeline.selection.length ? timeline.selection[0] : 0
     property var clipData: ({})
-    function refresh() { clipData = clipId ? timeline.clip(clipId, program.position) : ({}) }
+    property string clipKey: ""
+    // Replaced only when the clip's data changed, so edits elsewhere don't
+    // redraw the panel.
+    function refresh() {
+        const data = clipId ? timeline.clip(clipId, program.position) : ({})
+        const key = JSON.stringify(data)
+        if (key !== clipKey) { clipKey = key; clipData = data }
+    }
     onClipIdChanged: refresh()
     Connections { target: timeline; function onChanged() { panel.refresh() } }
     readonly property var media: Ui.selectedMedia !== "" && !Ui.selectedMedia.startsWith("sequence://") ? mediaPool.get(Ui.selectedMedia) : null
