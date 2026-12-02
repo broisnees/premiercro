@@ -1,19 +1,70 @@
 [
- { "eval": "program.seek(298)" },
- { "key": "Shift+T" },
- { "wait": 400 },
- { "check": "Ui.trimMode && program.position === 300", "note": "Shift+T opens Trim mode at the nearest edit" },
- { "eval": "Ui.trimKind = 'out'" },
- { "key": "Ctrl+Shift+Left" },
- { "wait": 150 },
- { "check": "timeline.clip(timeline.clipAt(0, 200)).length === 115", "note": "ripple trims the outgoing clip five frames" },
- { "eval": "Ui.trimKind = 'roll'" },
- { "key": "Ctrl+Right" },
- { "wait": 150 },
- { "check": "timeline.clip(timeline.clipAt(0, 200)).length === 116", "note": "Ctrl+Right rolls the edit a frame later" },
- { "shot": "/tmp/claude-1000/-home-nees--t3-projects-premiercro/ca72ab31-7850-4bb7-8142-6400af9b29a8/scratchpad/trim.png" },
- { "key": "Ctrl+Z" },
- { "key": "Ctrl+Z" },
- { "key": "Shift+T" },
- { "check": "!Ui.trimMode", "note": "Shift+T again leaves" }
+ {
+  "eval": "program.seek(298)"
+ },
+ {
+  "key": "Shift+T"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "Ui.trimMode && program.position === 300",
+  "note": "Shift+T opens Trim mode at the nearest edit"
+ },
+ {
+  "eval": "Ui.trimKind = 'out'"
+ },
+ {
+  "key": "Ctrl+Shift+Left"
+ },
+ {
+  "wait": 150
+ },
+ {
+  "check": "timeline.clip(timeline.clipAt(0, 200)).length === 115",
+  "note": "ripple trims the outgoing clip five frames"
+ },
+ {
+  "eval": "Ui.trimKind = 'roll'"
+ },
+ {
+  "key": "Ctrl+Right"
+ },
+ {
+  "wait": 150
+ },
+ {
+  "check": "timeline.clip(timeline.clipAt(0, 200)).length === 116",
+  "note": "Ctrl+Right rolls the edit a frame later"
+ },
+ {
+  "shot": "/tmp/claude-1000/-home-nees--t3-projects-premiercro/ca72ab31-7850-4bb7-8142-6400af9b29a8/scratchpad/trim.png"
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "key": "Shift+T"
+ },
+ {
+  "check": "!Ui.trimMode",
+  "note": "Shift+T again leaves"
+ },
+ {
+  "eval": "prefs.set('trimLargeOffset', 7); Ui.trimMode = true"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "(() => { let t = ''; (function f(o) { if (!o) return; if (o.objectName === 'trimForwardMany') t = o.text; for (const c of Array.from(o.children || [])) f(c) })(programPanel); return t === '+7' })()",
+  "note": "the Large Trim Offset buttons follow the preference"
+ },
+ {
+  "eval": "prefs.set('trimLargeOffset', 5); Ui.trimMode = false"
+ }
 ]

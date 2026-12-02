@@ -623,7 +623,8 @@ Item {
                             text: trimView.looping ? qsTr("Stop Loop") : qsTr("Loop")
                             onClicked: trimView.looping ? trimView.stopLoop() : trimView.startLoop()
                         }
-                        PButton { text: "-5"; onClicked: Ui.trimNudge(-5) }
+                        // The Large Trim Offset buttons: Preferences > Trim's offset.
+                        PButton { objectName: "trimBackMany"; text: "-" + Ui.largeTrimFrames(); onClicked: Ui.trimNudge(-Ui.largeTrimFrames()) }
                         PButton { text: "-1"; onClicked: Ui.trimNudge(-1) }
                         PComboBox {
                             Layout.preferredWidth: 160
@@ -634,7 +635,7 @@ Item {
                             onActivated: (index) => Ui.trimKind = kinds[index]
                         }
                         PButton { text: "+1"; onClicked: Ui.trimNudge(1) }
-                        PButton { text: "+5"; onClicked: Ui.trimNudge(5) }
+                        PButton { objectName: "trimForwardMany"; text: "+" + Ui.largeTrimFrames(); onClicked: Ui.trimNudge(Ui.largeTrimFrames()) }
                         Text { text: timeline.timecode(trimView.point.frame || 0); color: Style.accent; font.pixelSize: Style.body; font.features: { "tnum": 1 } }
                         IconButton { icon: "close"; tip: qsTr("Leave Trim Mode (Shift+T)"); onClicked: Ui.trimMode = false }
                     }

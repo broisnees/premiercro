@@ -795,7 +795,17 @@ ApplicationWindow {
             { id: "sequence.nextGap", label: qsTr("Go to Next Gap"), category: qsTr("Sequence"), keys: ["Shift+;"], run: () => program.seek(timeline.nextGap(program.position)) },
             { id: "sequence.previousGap", label: qsTr("Go to Previous Gap"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+;"], run: () => program.seek(timeline.previousGap(program.position)) },
             { id: "clip.link", label: qsTr("Link"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 1, run: () => timeline.setLinked(true) },
-            { id: "clip.unlink", label: qsTr("Unlink"), category: qsTr("Clip"), keys: ["Ctrl+L"], enabled: () => timeline.selection.length > 0, run: () => timeline.setLinked(false) },
+            { id: "clip.unlink", label: qsTr("Unlink"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0, run: () => timeline.setLinked(false) },
+            // Ctrl+L, as Premiere's Link/Unlink: unlinks a linked selection,
+            // links anything else.
+            { id: "clip.toggleLink", label: qsTr("Link / Unlink"), category: qsTr("Clip"), keys: ["Ctrl+L"], enabled: () => timeline.selection.length > 0,
+              run: () => {
+                  const linked = timeline.selection.some(id => timeline.clip(id).link > 0)
+                  if (linked)
+                      timeline.setLinked(false)
+                  else if (timeline.selection.length > 1)
+                      timeline.setLinked(true)
+              } },
             { id: "clip.nest", label: qsTr("Nest…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0, run: () => timeline.nestSelection() },
             { id: "clip.removeTransitions", label: qsTr("Remove Transitions"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0, run: () => timeline.removeTransitions() },
             { id: "clip.openInSource", label: qsTr("Open in Source Monitor"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0,
@@ -1244,8 +1254,8 @@ ApplicationWindow {
         function enabled(id) { const c = byId[id]; return !c || !c.enabled || c.enabled() }
         // Panel shortcuts: a key bound to a global command does the panel's
         // own command while that panel is active, as in Premiere.
-        readonly property var panelKeys: ({ mixer: { "clip.unlink": "mixer.loop", "markers.clearIn": "mixer.meterInputs" },
-                                            effectControls: { "clip.unlink": "effectControls.loopAudio" } })
+        readonly property var panelKeys: ({ mixer: { "clip.toggleLink": "mixer.loop", "markers.clearIn": "mixer.meterInputs" },
+                                            effectControls: { "clip.toggleLink": "effectControls.loopAudio" } })
         function runKey(id) {
             const own = panelKeys[Ui.activePanel]
             run(own && own[id] ? own[id] : id)

@@ -1,0 +1,12 @@
+[
+ { "eval": "Ui.activePanel = 'timeline'; const v = timeline.tracks.filter(t => t.video).map(t => timeline.clipAt(t.index, 10)).find(id => id > 0); Ui.transitionClipboard = { id: v, link: timeline.clip(v).link }; timeline.select(v, false)" },
+ { "check": "Ui.transitionClipboard.link > 0 && timeline.selection.length === 2", "note": "a linked clip selects both sides" },
+ { "key": "Ctrl+L" },
+ { "wait": 100 },
+ { "check": "timeline.clip(Ui.transitionClipboard.id).link === 0", "note": "Ctrl+L unlinks" },
+ { "eval": "const a = timeline.tracks.filter(t => !t.video).map(t => timeline.clipAt(t.index, 10)).find(id => id > 0); timeline.select(Ui.transitionClipboard.id, false); timeline.select(a, true)" },
+ { "check": "timeline.selection.length === 2", "note": "both picked again" },
+ { "key": "Ctrl+L" },
+ { "wait": 100 },
+ { "check": "timeline.clip(Ui.transitionClipboard.id).link > 0", "note": "and Ctrl+L again links them" }
+]
