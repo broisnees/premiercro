@@ -1066,6 +1066,11 @@ const QVector<EffectDef> &catalog()
         d.append({"volume", tr("Volume"), "", false, true,
                   {{"bypass", tr("Bypass"), 0, 0, 1, 1, 0, "", {}, false},
                    {"level", tr("Level"), 0, -96, 15, 0.1, 1, " dB"}}, {}});
+        // The fixed Channel Volume: each side's level, between Volume and Panner.
+        d.append({"channelGain", tr("Channel Volume"), "", false, true,
+                  {{"bypass", tr("Bypass"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"left", tr("Left"), 0, -96, 15, 0.1, 1, " dB"},
+                   {"right", tr("Right"), 0, -96, 15, 0.1, 1, " dB"}}, {}});
         d.append({"panner", tr("Panner"), "", false, true,
                   {{"pan", tr("Balance"), 0, -100, 100, 0.5, 1, ""}}, {}});
         // Rack effects (audiorack.h): each runs as its own node with its own state.

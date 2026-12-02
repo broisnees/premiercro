@@ -64,6 +64,7 @@ void addDefaultEffects(Clip &clip)
         clip.effects.append(effects::make("opacity"));
     } else {
         clip.effects.append(effects::make("volume"));
+        clip.effects.append(effects::make("channelGain"));
         clip.effects.append(effects::make("panner"));
     }
 }
@@ -2417,6 +2418,13 @@ void TimelineState::sanitize()
         for (const QString &type : required)
             if (!clip.effect(type))
                 clip.effects.append(effects::make(type));
+        // Channel Volume came later: older projects get it after Volume.
+        if (!clip.video && !clip.effect("channelGain")) {
+            int at = 0;
+            while (at < clip.effects.size() && clip.effects[at].type != "volume")
+                ++at;
+            clip.effects.insert(qMin(at + 1, int(clip.effects.size())), effects::make("channelGain"));
+        }
         if (clip.kind != "title")
             clip.effects.removeIf([](const Effect &e) { return effects::isLayer(e.type); });
         if (clip.kind == "matte" && !clip.effect("matte"))

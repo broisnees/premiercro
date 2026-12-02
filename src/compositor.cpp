@@ -2114,7 +2114,8 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         // audio before its volume and pan, as Premiere's clip effects do.
         bool hasFx = false;
         for (const Effect &effect : clip.effects)
-            hasFx |= effect.enabled && effect.type != "volume" && effect.type != "panner" && effect.type != "gain";
+            hasFx |= effect.enabled && effect.type != "volume" && effect.type != "panner" && effect.type != "gain"
+                     && effect.type != "channelGain";
         if (hasFx) {
             FxEntry &entry = m_audioFx[decoderKey(sequenceId, clip.id)];
             if (!entry.fx) {
@@ -2143,9 +2144,14 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             for (const Effect &effect : clip.effects)
                 if (effect.enabled && effect.type == "gain")
                     gain *= dbToGain(effect.param("gain", time));
+            double sideLeft = 1, sideRight = 1;
+            if (const Effect *sides = clip.effect("channelGain"); sides && sides->enabled && sides->param("bypass", time) < 0.5) {
+                sideLeft = dbToGain(sides->param("left", time));
+                sideRight = dbToGain(sides->param("right", time));
+            }
             const double pan = qBound(-1.0, clip.param("panner", "pan", time, 0) / 100.0, 1.0);
-            const float left = float(gain * (pan > 0 ? 1 - pan : 1.0));
-            const float right = float(gain * (pan < 0 ? 1 + pan : 1.0));
+            const float left = float(gain * sideLeft * (pan > 0 ? 1 - pan : 1.0));
+            const float right = float(gain * sideRight * (pan < 0 ? 1 + pan : 1.0));
             const int end = qMin(count, i + 64);
             for (int j = i; j < end; ++j) {
                 target[j * 2] += scratch[j * 2] * left;

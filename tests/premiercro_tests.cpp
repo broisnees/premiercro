@@ -557,6 +557,29 @@ private slots:
         std::vector<float> audio(4800 * 2);
         compositor.mixAudio(state, 0, 4800, audio.data());
         QVERIFY(*std::max_element(audio.begin(), audio.end()) > 0.05f);
+        // The fixed Channel Volume turns one side down on its own.
+        int sound = 0;
+        for (const Clip &c : state.clips)
+            if (!c.video && c.start == 0)
+                sound = c.id;
+        const Clip *soundClip = state.find(sound);
+        QVERIFY(soundClip && soundClip->effect("channelGain"));
+        QCOMPARE(soundClip->effects[1].type, QString("channelGain"));
+        const int sides = 1;
+        double leftBefore = 0, rightBefore = 0;
+        for (int i = 0; i < 4800; ++i) {
+            leftBefore = std::max(leftBefore, double(std::abs(audio[size_t(i) * 2])));
+            rightBefore = std::max(rightBefore, double(std::abs(audio[size_t(i) * 2 + 1])));
+        }
+        state.setParam(sound, sides, "left", -96, 0);
+        compositor.mixAudio(state, 0, 4800, audio.data());
+        double left = 0, right = 0;
+        for (int i = 0; i < 4800; ++i) {
+            left = std::max(left, double(std::abs(audio[size_t(i) * 2])));
+            right = std::max(right, double(std::abs(audio[size_t(i) * 2 + 1])));
+        }
+        QVERIFY2(left < leftBefore * 0.01 && std::abs(right - rightBefore) < 1e-4, qPrintable(QString("%1 %2 %3 %4").arg(left).arg(leftBefore).arg(right).arg(rightBefore)));
+        state.setParam(sound, sides, "left", 0, 0);
         state.setTrackFlag(3, "muted", true);
         compositor.mixAudio(state, 0, 4800, audio.data());
         QCOMPARE(*std::max_element(audio.begin(), audio.end()), 0.0f);

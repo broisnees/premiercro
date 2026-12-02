@@ -176,7 +176,7 @@ int PreviewCache::cost(const SequenceSet &scene, qint64 frame)
                 heavy = true;
             else if (effect.type == "motion" || effect.type == "opacity")
                 live |= effect.param("blend", 0) != 0 || effect.param("maskShape", 0) != 0;
-            else if (effect.type != "volume" && effect.type != "panner" && !effects::isLayer(effect.type))
+            else if (effect.type != "volume" && effect.type != "panner" && effect.type != "channelGain" && !effects::isLayer(effect.type))
                 live = true;
         }
     }

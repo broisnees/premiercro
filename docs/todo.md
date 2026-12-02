@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1264 working, 69 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1265 working, 68 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -1657,7 +1657,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 **Fixed audio effects on every clip**
 
 - [x] Volume (Bypass, Level)
-- [~] Channel Volume
+- [x] Channel Volume
 - [x] Panner (Balance/Pan)
 - [x] Each audio effect has a Custom Setup UI (opens editor) and Individual Parameters, plus built-in presets
 
