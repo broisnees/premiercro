@@ -2,10 +2,12 @@
  { "check": "previews.renderBar.some(s => s.state === 'live')", "note": "the dissolve shows yellow on the render bar" },
  { "key": "Return" },
  { "wait": 300 },
- { "check": "previews.busy || previews.renderBar.some(s => s.state === 'rendered')", "note": "Enter starts Render In to Out" },
+ { "check": "!previews.busy && !previews.renderBar.some(s => s.state === 'rendered')", "note": "Enter renders effects (red) only, so the yellow dissolve stays" },
+ { "run": "sequence.renderInOut" },
+ { "wait": 300 },
+ { "check": "previews.busy || previews.renderBar.some(s => s.state === 'rendered')", "note": "Render In to Out takes yellow too" },
  { "wait": 8000 },
  { "check": "previews.renderBar.some(s => s.state === 'rendered')", "note": "the rendered stretch turns green" },
- { "shot": "/tmp/claude-1000/-home-nees--t3-projects-premiercro/ca72ab31-7850-4bb7-8142-6400af9b29a8/scratchpad/render.png" },
  { "run": "sequence.deleteRenderFiles" },
  { "check": "!previews.renderBar.some(s => s.state === 'rendered')", "note": "Delete Render Files clears it" }
 ]

@@ -103,7 +103,7 @@ QVariantMap Settings::defaults()
         {"timelineClipMarkers", true},
         {"timelineSourceNames", false},
         {"timelineRectified", false},
-        {"timelineLogWaveforms", false},
+        {"timelineLogWaveforms", true},
         {"timelineDynamicWaveforms", true},
         {"timelineTrimComposite", true},
         {"timelineAnimateHeights", true},

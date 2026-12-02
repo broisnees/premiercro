@@ -1,0 +1,114 @@
+import QtQuick
+
+// Track keyframes in an audio lane: the track's volume automation as a line
+// with its points, drawn when the header's keyframe button says "Track
+// Keyframes". Ctrl-click (or the Pen tool) on the line adds a point; drag a
+// point in time and level; Alt-click one to delete it.
+Item {
+    id: lane
+    property Item panel
+    property var track: ({})
+    property var keys: []
+    readonly property real volume: track.volume || 0
+    function refresh() { keys = visible ? timeline.trackAutomationKeys(track.index, "volume") : [] }
+    // Volume as height: -60 dB at the bottom to +15 dB at the top.
+    function yOf(db) { return (1 - Math.max(0, Math.min(1, (db + 60) / 75))) * (height - 8) + 4 }
+    function dbAt(y) { return Math.max(-60, Math.min(15, (1 - (y - 4) / Math.max(1, height - 8)) * 75 - 60)) }
+    function valueAt(frame) {
+        if (keys.length === 0)
+            return volume
+        if (frame <= keys[0].frame)
+            return keys[0].value
+        for (let i = 0; i + 1 < keys.length; ++i)
+            if (frame <= keys[i + 1].frame)
+                return keys[i].value + (keys[i + 1].value - keys[i].value) * (frame - keys[i].frame) / Math.max(1e-6, keys[i + 1].frame - keys[i].frame)
+        return keys[keys.length - 1].value
+    }
+    onVisibleChanged: refresh()
+    Component.onCompleted: refresh()
+    onKeysChanged: line.requestPaint()
+    onHeightChanged: line.requestPaint()
+    Connections { target: timeline; function onChanged() { lane.refresh() } }
+    Connections { target: lanes; function onContentXChanged() { line.requestPaint() } }
+    Connections { target: lane.panel; function onPpfChanged() { line.requestPaint() } }
+
+    // Only the visible stretch is drawn; the lane can be very wide.
+    Canvas {
+        id: line
+        x: lane.panel ? lane.panel.viewLeft : 0
+        width: lane.panel ? lane.panel.viewRight - lane.panel.viewLeft : 0
+        height: lane.height
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.reset()
+            ctx.strokeStyle = "rgba(240, 210, 90, 0.95)"
+            ctx.lineWidth = 1
+            ctx.beginPath()
+            const ppf = lane.panel.ppf
+            for (let px = 0; px <= width; px += 2) {
+                const y = lane.yOf(lane.valueAt((x + px) / ppf))
+                if (px === 0) ctx.moveTo(px, y)
+                else ctx.lineTo(px, y)
+            }
+            ctx.stroke()
+        }
+    }
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton
+        hoverEnabled: true
+        propagateComposedEvents: true
+        function near(event) { return Math.abs(event.y - lane.yOf(lane.valueAt(event.x / lane.panel.ppf))) < 4 }
+        cursorShape: containsMouse && near({ x: mouseX, y: mouseY }) ? Qt.CrossCursor : Qt.ArrowCursor
+        onPressed: (event) => {
+            if (!near(event) || !((event.modifiers & Qt.ControlModifier) || Ui.tool === "pen")) {
+                event.accepted = false
+                return
+            }
+            Ui.activePanel = "timeline"
+            const frame = Math.round(event.x / lane.panel.ppf)
+            timeline.writeTrackAutomation(lane.track.index, "volume", lane.valueAt(frame), frame)
+        }
+    }
+    Repeater {
+        model: lane.keys
+        Rectangle {
+            id: point
+            required property var modelData
+            x: modelData.frame * lane.panel.ppf - 4
+            y: lane.yOf(modelData.value) - 4
+            width: 8
+            height: 8
+            rotation: 45
+            color: pointMouse.pressed ? Style.accent : "white"
+            border.color: "#202020"
+            MouseArea {
+                id: pointMouse
+                anchors.fill: parent
+                anchors.margins: -3
+                preventStealing: true
+                cursorShape: Qt.SizeAllCursor
+                property real fromFrame
+                onPressed: (event) => {
+                    Ui.activePanel = "timeline"
+                    fromFrame = point.modelData.frame
+                    if (event.modifiers & Qt.AltModifier) {
+                        timeline.removeTrackAutomationKey(lane.track.index, "volume", fromFrame)
+                        fromFrame = -1
+                    }
+                }
+                onPositionChanged: (event) => {
+                    if (!pressed || fromFrame < 0)
+                        return
+                    const p = mapToItem(lane, event.x, event.y)
+                    const to = Math.max(0, Math.round(p.x / lane.panel.ppf))
+                    const db = lane.dbAt(p.y)
+                    if (timeline.moveTrackAutomationKey(lane.track.index, "volume", fromFrame, to, db))
+                        fromFrame = to
+                    lane.panel.showHint(db.toFixed(1) + " dB · " + timeline.timecode(to), lane, p.x, p.y)
+                }
+                onReleased: lane.panel.hint = ""
+            }
+        }
+    }
+}

@@ -248,6 +248,19 @@ public:
     // Clip markers, kept on the clip in source frames; `frame` is a sequence frame.
     Q_INVOKABLE bool addClipMarker(int id, qint64 frame);
     Q_INVOKABLE bool removeClipMarker(int id, qint64 sourceFrame);
+    // Track keyframes in the timeline: the volume ("volume") or pan ("pan")
+    // automation points of a track, [{frame, value}], and taking one away.
+    Q_INVOKABLE QVariantList trackAutomationKeys(int track, const QString &key) const;
+    Q_INVOKABLE bool removeTrackAutomationKey(int track, const QString &key, double frame);
+    Q_INVOKABLE bool moveTrackAutomationKey(int track, const QString &key, double fromFrame, double toFrame, double value);
+    // Source patching on or off per kind (Ctrl+Alt+0 / Ctrl+Alt+9, Alt-click
+    // the patch): Insert and Overwrite leave an unpatched kind out.
+    Q_PROPERTY(bool videoPatched READ videoPatched WRITE setVideoPatched NOTIFY targetsChanged)
+    Q_PROPERTY(bool audioPatched READ audioPatched WRITE setAudioPatched NOTIFY targetsChanged)
+    bool videoPatched() const { return m_videoPatched; }
+    bool audioPatched() const { return m_audioPatched; }
+    void setVideoPatched(bool on) { if (on != m_videoPatched) { m_videoPatched = on; emit targetsChanged(); } }
+    void setAudioPatched(bool on) { if (on != m_audioPatched) { m_audioPatched = on; emit targetsChanged(); } }
     Q_INVOKABLE bool removeTrack(int track);
     Q_INVOKABLE bool toggleMarker(qint64 frame);
     Q_INVOKABLE bool addMarker(qint64 frame);
@@ -421,4 +434,6 @@ private:
     int m_videoTarget = 0;
     int m_audioTarget = 0;
     bool m_linkedSelection = true;
+    bool m_videoPatched = true;
+    bool m_audioPatched = true;
 };

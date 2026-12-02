@@ -241,6 +241,21 @@ Item {
                 }
             }
 
+            // A timeline edge trim with Composite Preview During Trim off:
+            // the trimmed clip's own frame, without the layers around it.
+            Rectangle {
+                anchors.fill: parent
+                z: 59
+                visible: Ui.trimFrame !== "" && !monitor.isSource
+                color: "black"
+                Image {
+                    anchors.fill: parent
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    source: Ui.trimFrame
+                }
+            }
+
             // Trim mode: the edit point under the playhead as two frames, the
             // outgoing clip's last and the incoming clip's first, with
             // nudges and a choice of roll or ripple, as Premiere's Trim

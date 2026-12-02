@@ -283,7 +283,7 @@ bool PreviewCache::lookup(int root, qint64 frame, QString *path, qint64 *us) con
 
 // ---- Rendering -------------------------------------------------------------------------
 
-void PreviewCache::render(qint64 from, qint64 to)
+void PreviewCache::render(qint64 from, qint64 to, int minCost)
 {
     if (m_busy)
         return;
@@ -300,7 +300,7 @@ void PreviewCache::render(qint64 from, qint64 to)
         const QVector<qint64> points = boundaries(*state, from, to);
         for (int i = 0; i + 1 < points.size(); ++i) {
             const qint64 a = points[i], b = points[i + 1];
-            if (cost(m_scene, a) == 0)
+            if (cost(m_scene, a) < std::max(1, minCost))
                 continue;
             bool covered = false;
             for (const Segment &segment : std::as_const(m_valid))

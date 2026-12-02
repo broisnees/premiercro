@@ -34,6 +34,11 @@ Item {
     required property int effectCount
     required property bool keyframed
     required property var band
+    required property bool throughEdit
+    required property int syncOffset
+    required property var duplicates
+    required property var clipMarkers
+    required property string sourceName
     property Item panel
 
     readonly property var trackInfo: panel.tracks[row] || ({})
@@ -102,17 +107,61 @@ Item {
                 }
             }
         }
-        Image {
-            visible: clipItem.isVideo && clipItem.kind === "media" && clipItem.width > 30 && clipItem.height > 34 && (typeof prefs === "undefined" || prefs.timelineThumbnails !== "none")
-            x: clipItem.visLeft + 2
-            y: 16
-            height: parent.height - 18
-            width: Math.min(height * 16 / 9, clipItem.visRight - clipItem.visLeft - 4)
-            fillMode: Image.PreserveAspectCrop
-            horizontalAlignment: Image.AlignLeft
-            asynchronous: true
-            sourceSize.height: 72
-            source: clipItem.isVideo && clipItem.kind === "media" ? "image://thumb/" + Math.round(clipItem.inUs) + "/" + encodeURIComponent(clipItem.path) : ""
+        // Video thumbnails: the head frame, head and tail, or one per
+        // thumbnail width across the clip (Continuous), as the wrench says.
+        Item {
+            id: thumbs
+            readonly property string mode: typeof prefs === "undefined" ? "head" : prefs.timelineThumbnails
+            readonly property bool shown: clipItem.isVideo && clipItem.kind === "media" && clipItem.width > 30 && clipItem.height > 34 && mode !== "none"
+            readonly property real thumbHeight: parent.height - 18
+            readonly property real thumbWidth: Math.max(8, thumbHeight * 16 / 9)
+            readonly property int first: Math.floor(clipItem.visLeft / thumbWidth)
+            readonly property int last: Math.ceil(clipItem.visRight / thumbWidth)
+            function usAt(x) { return Math.round(clipItem.inUs + x / panel.ppf * clipItem.usPerFrame * clipItem.speed) }
+            function url(us) { return "image://thumb/" + us + "/" + encodeURIComponent(clipItem.path) }
+            visible: shown
+            anchors.fill: parent
+            Image {
+                visible: thumbs.mode !== "continuous"
+                x: clipItem.visLeft + 2
+                y: 16
+                height: thumbs.thumbHeight
+                width: Math.min(thumbs.thumbWidth, clipItem.visRight - clipItem.visLeft - 4)
+                fillMode: Image.PreserveAspectCrop
+                horizontalAlignment: Image.AlignLeft
+                asynchronous: true
+                sourceSize.height: 72
+                source: thumbs.shown && thumbs.mode !== "continuous" ? thumbs.url(Math.round(clipItem.inUs)) : ""
+            }
+            Image {
+                visible: thumbs.mode === "headTail" && clipItem.width > thumbs.thumbWidth * 2 + 8
+                x: clipItem.width - width - 2
+                y: 16
+                height: thumbs.thumbHeight
+                width: thumbs.thumbWidth
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                sourceSize.height: 72
+                source: visible ? thumbs.url(thumbs.usAt(clipItem.width - 1)) : ""
+            }
+            Repeater {
+                model: thumbs.shown && thumbs.mode === "continuous" ? Math.max(0, Math.min(200, thumbs.last - thumbs.first)) : 0
+                Image {
+                    required property int index
+                    readonly property real leftX: (thumbs.first + index) * thumbs.thumbWidth
+                    x: leftX
+                    y: 16
+                    height: thumbs.thumbHeight
+                    width: Math.min(thumbs.thumbWidth, clipItem.width - leftX)
+                    fillMode: Image.PreserveAspectCrop
+                    horizontalAlignment: Image.AlignLeft
+                    asynchronous: true
+                    sourceSize.height: 72
+                    // The frame at each thumbnail's left edge, on a coarse
+                    // grid so zooming reuses cached frames.
+                    source: thumbs.url(Math.round(thumbs.usAt(leftX) / 1e5) * 1e5)
+                }
+            }
         }
         Rectangle {
             visible: !clipItem.isVideo && clipItem.kind === "media" && clipItem.label < 0 && (typeof prefs === "undefined" || prefs.timelineWaveforms)
@@ -131,7 +180,10 @@ Item {
             path: clipItem.isVideo || clipItem.kind !== "media" ? "" : clipItem.path
             startUs: clipItem.inUs + clipItem.visLeft / panel.ppf * clipItem.usPerFrame * clipItem.speed
             endUs: clipItem.inUs + clipItem.visRight / panel.ppf * clipItem.usPerFrame * clipItem.speed
-            gain: Math.pow(10, clipItem.volume / 20)
+            // Dynamic Waveforms follow the clip's volume.
+            gain: typeof prefs === "undefined" || prefs.timelineDynamicWaveforms ? Math.pow(10, clipItem.volume / 20) : 1
+            rectified: typeof prefs === "undefined" || prefs.timelineRectified
+            logarithmic: typeof prefs === "undefined" || prefs.timelineLogWaveforms
             color: clipItem.selected ? Style.waveformSelected : Style.waveform
         }
         Row {
@@ -148,18 +200,98 @@ Item {
                 border.color: clipItem.keyframed ? "white" : "transparent"
                 Text { anchors.centerIn: parent; text: "fx"; font.pixelSize: 8; font.italic: true; font.bold: true; color: "#1c1c1c" }
             }
+            // Out of sync: frames this side has slipped from its linked partner.
+            Rectangle {
+                visible: clipItem.syncOffset !== 0 && (typeof prefs === "undefined" || prefs.timelineOutOfSync)
+                anchors.verticalCenter: parent.verticalCenter
+                width: syncText.implicitWidth + 6
+                height: 12
+                radius: 2
+                color: "#c8322a"
+                Text {
+                    id: syncText
+                    anchors.centerIn: parent
+                    text: (clipItem.syncOffset > 0 ? "+" : "") + clipItem.syncOffset
+                    color: "white"
+                    font.pixelSize: 9
+                    font.bold: true
+                    font.features: { "tnum": 1 }
+                }
+            }
             Text {
-                text: clipItem.name + (clipItem.kind === "media" ? (clipItem.isVideo ? " [V]" : "") : "")
+                text: (typeof prefs !== "undefined" && prefs.timelineSourceNames ? clipItem.sourceName : clipItem.name)
+                      + (clipItem.kind === "media" ? (clipItem.isVideo ? " [V]" : "") : "")
                       + (Math.abs(clipItem.speed - 1) > 1e-6 || clipItem.reverse
                          ? " [" + (clipItem.reverse ? "-" : "") + Math.round(clipItem.speed * 100) + "%]" : "")
                 color: clipItem.isVideo || clipItem.kind !== "media" ? "#f4f7fb" : "#dfe6ef"
                 font.pixelSize: Style.small
                 font.weight: Font.Medium
-                width: Math.max(0, clipItem.visRight - clipItem.visLeft - 14 - (clipItem.modified ? 18 : 0))
+                width: Math.max(0, clipItem.visRight - clipItem.visLeft - 14 - (clipItem.modified ? 18 : 0) - (clipItem.syncOffset !== 0 ? 40 : 0))
                 visible: typeof prefs === "undefined" || prefs.timelineShowNames
                 elide: Text.ElideRight
             }
         }
+
+        // Duplicate frame markers: a colored stripe along the bottom where
+        // another clip shows the same source frames.
+        Repeater {
+            model: typeof prefs !== "undefined" && prefs.timelineDuplicateFrames ? clipItem.duplicates : []
+            Rectangle {
+                required property var modelData
+                x: modelData.from * clipItem.width
+                width: Math.max(2, (modelData.to - modelData.from) * clipItem.width)
+                y: parent.height - 5
+                height: 4
+                color: ["#e04f4f", "#4fb0e0", "#e0c34f", "#7ed05a", "#c45ae0", "#e08a4f", "#4fe0c0", "#e04fa6", "#8f8fe0", "#c0e04f"][modelData.color % 10]
+            }
+        }
+        // Clip markers, on the media: a small flag at the top.
+        Repeater {
+            model: typeof prefs === "undefined" || prefs.timelineClipMarkers ? clipItem.clipMarkers : []
+            Item {
+                id: clipMarker
+                required property var modelData
+                x: modelData.x * clipItem.width - 4
+                y: 1
+                width: 8
+                height: 10
+                Rectangle { width: 8; height: 6; color: Style.markerColor(clipMarker.modelData.color) }
+                Rectangle { x: 3.5; y: 6; width: 1; height: 4; color: Style.markerColor(clipMarker.modelData.color) }
+                MouseArea {
+                    id: clipMarkerMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: (event) => {
+                        if (event.button === Qt.RightButton)
+                            timeline.removeClipMarker(clipItem.clipId, clipMarker.modelData.frame)
+                        else
+                            program.seek(Math.round(clipItem.start + clipMarker.modelData.x * clipItem.length))
+                    }
+                }
+                PTip { visible: clipMarkerMouse.containsMouse; text: (clipMarker.modelData.name || qsTr("Clip marker")) + qsTr(" (right-click to clear)") }
+            }
+        }
+    }
+
+    // A through edit at the head: a cut where the media plays straight on,
+    // drawn as Premiere's dotted line with a pair of small triangles.
+    Item {
+        visible: clipItem.throughEdit && typeof prefs !== "undefined" && prefs.timelineThroughEdits
+        x: -1
+        width: 2
+        height: parent.height
+        z: 6
+        Column {
+            y: 2
+            spacing: 2
+            Repeater {
+                model: Math.max(0, Math.floor((clipItem.height - 4) / 4))
+                Rectangle { width: 2; height: 2; color: "white" }
+            }
+        }
+        Text { x: -5; y: clipItem.height / 2 - 6; text: "◀"; color: "white"; font.pixelSize: 7 }
+        Text { x: 2; y: clipItem.height / 2 - 6; text: "▶"; color: "white"; font.pixelSize: 7 }
 
     }
 
@@ -301,7 +433,11 @@ Item {
         y: 14
         width: parent.width
         height: parent.height - 16
-        visible: ((typeof prefs !== "undefined" && prefs.timelineBands) || clipItem.height >= 60) && clipItem.height >= 26 && clipItem.kind !== "adjustment"
+        // Show Video/Audio Keyframes, or a tall track; the header's keyframe
+        // button can hide them or show the track's own instead.
+        visible: ((typeof prefs !== "undefined" && (clipItem.isVideo ? prefs.timelineBands : prefs.timelineAudioBands)) || clipItem.height >= 60)
+                 && clipItem.height >= 26 && clipItem.kind !== "adjustment"
+                 && clipItem.trackInfo.keyframes !== "none" && clipItem.trackInfo.keyframes !== "track"
         z: 5
         readonly property var keys: clipItem.band && clipItem.band.keys ? clipItem.band.keys : []
         readonly property real level: clipItem.band ? clipItem.band.level : 1
@@ -395,7 +531,9 @@ Item {
                 y: (1 - modelData.y) * rubber.height - 3.5
                 width: 7
                 height: 7
-                radius: 3.5
+                // Round for Bezier keys, square for linear and hold.
+                radius: modelData.interpolation === 0 || modelData.interpolation === 1 ? 0 : 3.5
+                rotation: modelData.interpolation === 0 ? 45 : 0
                 color: dotMouse.pressed ? Style.accent : "white"
                 border.color: "#202020"
                 MouseArea {
@@ -410,12 +548,20 @@ Item {
                     property real startY
                     onPressed: (event) => {
                         Ui.activePanel = "timeline"
+                        // Ctrl-click flips the key between Linear and Auto Bezier.
+                        if (event.modifiers & Qt.ControlModifier) {
+                            timeline.setKeyInterpolation(clipItem.clipId, clipItem.band.effect, clipItem.band.key, dot.modelData.frame,
+                                                         dot.modelData.interpolation === 0 ? 5 : 0)
+                            return
+                        }
                         fromFrame = Math.round(dot.modelData.frame)
                         press = mapToItem(rubber, event.x, event.y)
                         startX = dot.modelData.x
                         startY = dot.modelData.y
                     }
                     onPositionChanged: (event) => {
+                        if (!pressed || (event.modifiers & Qt.ControlModifier))
+                            return
                         const p = mapToItem(rubber, event.x, event.y)
                         const toFrame = Math.round(clipItem.start + Math.max(0, Math.min(1, startX + (p.x - press.x) / rubber.width)) * clipItem.length)
                         const value = Math.max(0, Math.min(1, startY - (p.y - press.y) / rubber.height))
@@ -469,8 +615,20 @@ Item {
             panel.trimId = clipItem.clipId
             panel.trimHead = head
             panel.trimLink = clipItem.link
-            panel.dragMode = Ui.tool === "select" ? "trim" : Ui.tool === "rateStretch" ? "stretch" : Ui.tool
+            panel.dragMode = Ui.tool === "select" ? edge.selectMode(event) : Ui.tool === "rateStretch" ? "stretch" : Ui.tool
             panel.dragFrames = 0
+        }
+        // The Selection tool trims; Ctrl makes it a ripple. With Trim's
+        // "without modifier key" preference, the outer edge of a cut between
+        // two clips rolls and the rest ripples.
+        function selectMode(event) {
+            if (event.modifiers & Qt.ControlModifier)
+                return "ripple"
+            if (typeof prefs === "undefined" || !prefs.trimNoModifier)
+                return "trim"
+            const joined = head ? clipItem.hasPrev : clipItem.hasNext
+            const outer = head ? event.x < 3 : event.x > width - 3
+            return joined && outer ? "roll" : "ripple"
         }
         onPositionChanged: (event) => {
             if (!pressed)
@@ -486,6 +644,7 @@ Item {
                 d = head ? Math.max(-clipItem.inPoint, Math.min(clipItem.length - 1, d))
                          : Math.max(1 - clipItem.length, Math.min(clipItem.sourceFrames - clipItem.inPoint - clipItem.length, d))
             panel.dragFrames = d
+            panel.trimPreview(clipItem, head, d)
             const label = panel.dragMode === "ripple" ? qsTr("Ripple") : panel.dragMode === "roll" ? qsTr("Roll")
                         : panel.dragMode === "stretch" ? qsTr("Rate Stretch %1%").arg(Math.round(clipItem.speed * clipItem.length / Math.max(1, clipItem.length + (head ? -d : d)) * 100)) : qsTr("Trim")
             panel.showHint(label + " " + panel.signedTimecode(d) + " · " + timeline.timecode(clipItem.length + (head ? -d : d)), clipItem, edge.x + event.x, event.y)
@@ -493,6 +652,7 @@ Item {
         onReleased: {
             const d = panel.dragFrames, mode = panel.dragMode
             panel.resetDrag()
+            panel.endTrimPreview()
             if (d === 0)
                 return
             if (mode === "roll")
@@ -502,7 +662,7 @@ Item {
             else
                 timeline.trimClip(clipItem.clipId, head, d, mode === "ripple")
         }
-        onCanceled: panel.resetDrag()
+        onCanceled: { panel.resetDrag(); panel.endTrimPreview() }
 
         Rectangle {
             visible: edge.containsMouse || edge.pressed

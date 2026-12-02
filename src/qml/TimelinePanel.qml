@@ -75,7 +75,8 @@ Item {
     }
     function frameAt(x) { return Math.max(0, Math.round(x / ppf)) }
     function snap(frame, exclude) {
-        return Ui.snapping ? timeline.snap(frame, Math.max(1, Math.round(10 / ppf)), exclude || [], program.position) : frame
+        // A trim preview moves the playhead; snap to where it was.
+        return Ui.snapping ? timeline.snap(frame, Math.max(1, Math.round(10 / ppf)), exclude || [], trimReturn >= 0 ? trimReturn : program.position) : frame
     }
     function razorFrame(x) { return snap(frameAt(x), []) }
     function zoomBy(factor, anchorX) {
@@ -121,6 +122,103 @@ Item {
         timeline.setBand(clipItem.clipId, value, frameAt(contentX), true)
     }
     function signedTimecode(frames) { return (frames < 0 ? "-" : "+") + timeline.timecode(Math.abs(frames)) }
+
+    // Edge trims preview in the Program Monitor: the composite at the new
+    // edit point, or, with Composite Preview During Trim off, the trimmed
+    // clip's own frame. The playhead comes back afterwards.
+    property real trimReturn: -1
+    function trimPreview(clipItem, head, d) {
+        const frame = head ? clipItem.start + d : clipItem.start + clipItem.length + d - 1
+        if (prefs.timelineTrimComposite) {
+            if (trimReturn < 0)
+                trimReturn = program.position
+            program.pause()
+            program.scrub(Math.max(0, frame))
+        } else if (clipItem.isVideo && clipItem.kind === "media") {
+            const into = head ? d : clipItem.length + d - 1
+            const us = clipItem.inUs + into * clipItem.usPerFrame * clipItem.speed
+            Ui.trimFrame = "image://thumb/" + Math.round(us / 40000) * 40000 + "/" + encodeURIComponent(clipItem.path)
+        }
+    }
+    function endTrimPreview() {
+        Ui.trimFrame = ""
+        if (trimReturn >= 0) {
+            program.seek(trimReturn)
+            trimReturn = -1
+        }
+    }
+
+    // The work area bar, and what the render commands cover: the work area
+    // while its bar shows, else In to Out (the whole sequence without marks).
+    readonly property bool workAreaShown: prefs.timelineWorkArea
+    readonly property real workStart: Math.max(0, timeline.workIn)
+    readonly property real workEnd: Math.max(workStart + 1, timeline.workOut >= 0 ? timeline.workOut : timeline.duration)
+    function renderRange() {
+        if (workAreaShown)
+            return [workStart, workEnd]
+        return [timeline.inPoint >= 0 ? timeline.inPoint : 0, timeline.outPoint >= 0 ? timeline.outPoint : timeline.duration]
+    }
+    // Starts a render; minCost 2 renders only red (Render Effects In to
+    // Out), 1 red and yellow. Play after rendering previews picks up from
+    // the start once it finishes.
+    property real playAfterFrom: -1
+    property real playAfterTo: -1
+    property int playAfterCost: 1
+    function render(from, to, minCost) {
+        if (previews.busy || to <= from)
+            return
+        playAfterFrom = prefs.timelinePlayAfterRender ? from : -1
+        playAfterTo = to
+        playAfterCost = minCost || 1
+        previews.render(from, to, minCost || 1)
+    }
+    function renderSelection() {
+        const ids = timeline.selection.slice()
+        if (ids.length === 0)
+            return
+        let from = 1e15, to = 0
+        for (const id of ids) {
+            const c = timeline.clip(id)
+            from = Math.min(from, c.start)
+            to = Math.max(to, c.start + c.length)
+        }
+        render(from, to, 1)
+    }
+    function setWorkPoint(isIn) {
+        const frame = program.position
+        if (isIn)
+            timeline.setWorkArea(frame, timeline.workOut >= 0 && timeline.workOut > frame ? timeline.workOut : -1)
+        else
+            timeline.setWorkArea(timeline.workIn >= 0 && timeline.workIn < frame ? timeline.workIn : -1, frame)
+    }
+    Connections {
+        target: previews
+        function onBusyChanged() {
+            if (previews.busy || tl.playAfterFrom < 0)
+                return
+            const from = tl.playAfterFrom, to = tl.playAfterTo, cost = tl.playAfterCost
+            tl.playAfterFrom = -1
+            // Only a finished render plays: nothing left that it was asked to do.
+            const bar = previews.renderBar
+            const left = bar.some(s => s.from < to && s.to > from && (s.state === "heavy" || (cost < 2 && s.state === "live")))
+            if (!left) {
+                program.seek(from)
+                program.play()
+            }
+        }
+    }
+
+    // Saves the wrench menu's settings as a named preset.
+    function saveDisplayPreset() {
+        prompt.ask(qsTr("Save Timeline Display Preset"), qsTr("My Timeline Display"), (name) => { if (name) displayPresets.capture(name) })
+    }
+    AddTracksDialog { id: addTracksDialog }
+    DeleteTracksDialog { id: deleteTracksDialog }
+    HeaderEditor { id: headerEditor }
+    DisplayPresetsDialog { id: displayPresets }
+    function openAddTracks() { addTracksDialog.openWith(1, 1) }
+    function openDeleteTracks() { deleteTracksDialog.openFor() }
+    function customizeHeader(video) { headerEditor.openFor(video) }
     function partnerRow(row) {
         const t = tracks[row]
         const name = (t.video ? "A" : "V") + t.name.slice(1)
@@ -224,6 +322,78 @@ Item {
             }
         }
 
+        // Work area bar (sequence panel menu > Work Area Bar): drag its ends
+        // or the bar; render commands cover it while it shows.
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: false
+            Layout.preferredHeight: 10
+            visible: tl.workAreaShown
+            spacing: 0
+            Rectangle { Layout.preferredWidth: tl.headerWidth; Layout.fillHeight: true; color: Style.panelAlt }
+            Item {
+                id: workArea
+                objectName: "workArea"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                property real dragIn: -1
+                property real dragOut: -1
+                readonly property real shownIn: dragIn >= 0 ? dragIn : tl.workStart
+                readonly property real shownOut: dragOut >= 0 ? dragOut : tl.workEnd
+                Rectangle { anchors.fill: parent; color: "#1b1b1b" }
+                Rectangle {
+                    id: workBar
+                    x: workArea.shownIn * tl.ppf - lanes.contentX
+                    width: Math.max(4, (workArea.shownOut - workArea.shownIn) * tl.ppf)
+                    y: 2
+                    height: parent.height - 4
+                    radius: 2
+                    color: workMouse.containsMouse || workMouse.pressed ? "#9aa7b8" : "#6f7b8b"
+                    MouseArea {
+                        id: workMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        preventStealing: true
+                        property real pressX
+                        property string mode: ""
+                        cursorShape: mode !== "" || mouseX < 5 || mouseX > width - 5 ? Qt.SizeHorCursor : Qt.OpenHandCursor
+                        onPressed: (event) => {
+                            pressX = mapToItem(workArea, event.x, 0).x
+                            mode = event.x < 5 ? "in" : event.x > width - 5 ? "out" : "move"
+                        }
+                        onPositionChanged: (event) => {
+                            if (!pressed)
+                                return
+                            const d = Math.round((mapToItem(workArea, event.x, 0).x - pressX) / tl.ppf)
+                            if (mode === "in")
+                                workArea.dragIn = Math.max(0, Math.min(tl.workEnd - 1, tl.workStart + d))
+                            else if (mode === "out")
+                                workArea.dragOut = Math.max(tl.workStart + 1, tl.workEnd + d)
+                            else {
+                                const shift = Math.max(-tl.workStart, d)
+                                workArea.dragIn = tl.workStart + shift
+                                workArea.dragOut = tl.workEnd + shift
+                            }
+                        }
+                        onReleased: {
+                            if (workArea.dragIn >= 0 || workArea.dragOut >= 0)
+                                timeline.setWorkArea(workArea.shownIn, workArea.shownOut)
+                            workArea.dragIn = workArea.dragOut = -1
+                            mode = ""
+                        }
+                        // Double-click: the work area covers the whole sequence again.
+                        onDoubleClicked: timeline.setWorkArea(-1, -1)
+                    }
+                    PTip {
+                        visible: workMouse.containsMouse || workMouse.pressed
+                        text: qsTr("Start: %1\nEnd: %2\nDuration: %3").arg(timeline.timecode(workArea.shownIn))
+                              .arg(timeline.timecode(workArea.shownOut)).arg(timeline.timecode(workArea.shownOut - workArea.shownIn))
+                    }
+                }
+            }
+        }
+
         // Ruler
         RowLayout {
             Layout.fillWidth: true
@@ -239,6 +409,7 @@ Item {
                     spacing: 2
                     IconButton { icon: "plus"; iconSize: 12; text: "V"; tip: qsTr("Add Video Track"); onClicked: timeline.addTrack(true) }
                     IconButton { icon: "plus"; iconSize: 12; text: "A"; tip: qsTr("Add Audio Track"); onClicked: timeline.addTrack(false) }
+                    IconButton { icon: "plus"; iconSize: 12; text: "…"; tip: qsTr("Add Tracks…"); onClicked: tl.openAddTracks() }
                 }
                 Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Style.border }
             }
@@ -427,6 +598,13 @@ Item {
                                 visible: modelData.locked
                                 anchors.fill: parent
                                 color: "#08ffffff"
+                            }
+                            TrackKeyframes {
+                                visible: modelData.video === false && modelData.keyframes === "track"
+                                anchors.fill: parent
+                                panel: tl
+                                track: modelData
+                                z: 25
                             }
                         }
                     }
@@ -617,7 +795,9 @@ Item {
                     onWheel: (wheel) => {
                         if (wheel.modifiers & (Qt.AltModifier | Qt.ControlModifier)) {
                             tl.zoomBy(wheel.angleDelta.y > 0 ? 1.25 : 0.8, wheel.x)
-                        } else if (wheel.modifiers & Qt.ShiftModifier) {
+                        } else if (wheel.angleDelta.x === 0 && ((wheel.modifiers & Qt.ShiftModifier) !== 0) === (prefs.timelineMouseScroll !== "vertical")) {
+                            // Timeline Mouse Scrolling: the plain wheel goes
+                            // across (Shift: up and down), or the other way round.
                             lanes.contentY = Math.max(0, Math.min(lanes.contentHeight - lanes.height, lanes.contentY - wheel.angleDelta.y))
                         } else {
                             const delta = wheel.angleDelta.x !== 0 ? wheel.angleDelta.x : wheel.angleDelta.y
@@ -724,9 +904,14 @@ Item {
         PMenuItem { command: "edit.cut" }
         PMenuItem { command: "edit.copy" }
         PMenuItem { command: "edit.pasteAttributes" }
+        PMenuItem { command: "edit.removeAttributes" }
         PMenuSeparator {}
         PMenuItem { command: "edit.clear" }
         PMenuItem { command: "edit.rippleDelete" }
+        PMenuSeparator {}
+        PMenuItem { command: "edit.editOriginal" }
+        PMenuItem { command: "sequence.renderSelection" }
+        PMenuItem { command: "sequence.joinThroughEdits"; visible: timeline.throughEditCount(timeline.selection) > 0 }
         PMenuSeparator {}
         PMenuItem {
             text: qsTr("Enable")
@@ -807,6 +992,27 @@ Item {
         PMenuItem { command: "clip.openInSource" }
         PMenuSeparator {}
         PMenuItem { command: "clip.rename" }
+        PMenuItem { command: "clip.makeSubclip" }
+        PMenuItem { command: "clip.interpret" }
+        PMenuItem { command: "file.linkMedia" }
+        PMenuItem { command: "file.propertiesSelection" }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Add Clip Marker"); onTriggered: timeline.addClipMarker(tl.menuClip, program.position) }
+        PMenu {
+            title: qsTr("Show Clip Keyframes")
+            PMenuItem {
+                text: timeline.clipIsVideo(tl.menuClip) ? qsTr("Opacity") : qsTr("Volume")
+                checkable: true
+                checked: { const t = tl.tracks.find(t => t.index === timeline.clip(tl.menuClip).track); return !t || t.keyframes === "" }
+                onTriggered: timeline.setTrackKeyframes(timeline.clip(tl.menuClip).track, "")
+            }
+            PMenuItem {
+                text: qsTr("None")
+                checkable: true
+                checked: { const t = tl.tracks.find(t => t.index === timeline.clip(tl.menuClip).track); return t !== undefined && t.keyframes === "none" }
+                onTriggered: timeline.setTrackKeyframes(timeline.clip(tl.menuClip).track, "none")
+            }
+        }
         PMenuItem { command: "window.effectControls" }
     }
 
@@ -821,6 +1027,11 @@ Item {
         PMenuSeparator {}
         PMenuItem { command: "sequence.addVideoTrack" }
         PMenuItem { command: "sequence.addAudioTrack" }
+        PMenuItem { command: "sequence.addTracks" }
+        PMenuItem { command: "sequence.deleteTracks" }
+        PMenuItem { command: "sequence.deleteEmptyTracks" }
+        PMenuSeparator {}
+        PMenuItem { command: "sequence.joinThroughEdits" }
     }
 
     function openSequenceMenu() { sequenceMenu.popup() }
@@ -831,18 +1042,74 @@ Item {
         PMenuItem { command: "sequence.duplicate" }
         PMenuSeparator {}
         PMenuItem { text: qsTr("Close"); enabled: timeline.openSequences.length > 1; onTriggered: timeline.closeSequence(timeline.activeSequence) }
+        PMenuItem {
+            text: qsTr("Close Others in Panel Group")
+            enabled: timeline.openSequences.length > 1
+            onTriggered: {
+                const keep = timeline.activeSequence
+                for (const s of timeline.openSequences.slice())
+                    if (s.id !== keep)
+                        timeline.closeSequence(s.id)
+            }
+        }
+        PMenuSeparator {}
+        PMenuItem { command: "sequence.workAreaBar"; checkable: true; checked: prefs.timelineWorkArea }
     }
 
     PMenu {
         id: displayMenu
-        PMenuItem { text: qsTr("Show Video Thumbnails"); checkable: true; checked: prefs.timelineThumbnails !== "none"; onTriggered: prefs.set("timelineThumbnails", checked ? "head" : "none") }
-        PMenuItem { text: qsTr("Show Audio Waveforms"); checkable: true; checked: prefs.timelineWaveforms; onTriggered: prefs.set("timelineWaveforms", checked) }
-        PMenuItem { text: qsTr("Show Clip Names"); checkable: true; checked: prefs.timelineShowNames; onTriggered: prefs.set("timelineShowNames", checked) }
-        PMenuItem { text: qsTr("Show Video and Audio Keyframes"); checkable: true; checked: prefs.timelineBands; onTriggered: prefs.set("timelineBands", checked) }
+        component Toggle: PMenuItem {
+            property string key
+            checkable: true
+            checked: prefs[key] === true
+            onTriggered: prefs.set(key, checked)
+        }
+        PMenu {
+            title: qsTr("Show Video Thumbnails")
+            Repeater {
+                model: [["none", qsTr("None")], ["head", qsTr("Video Head")], ["headTail", qsTr("Video Head and Tail")], ["continuous", qsTr("Continuous Video Thumbnails")]]
+                PMenuItem {
+                    required property var modelData
+                    text: modelData[1]
+                    checkable: true
+                    checked: prefs.timelineThumbnails === modelData[0]
+                    onTriggered: prefs.set("timelineThumbnails", modelData[0])
+                }
+            }
+        }
+        Toggle { key: "timelineBands"; text: qsTr("Show Video Keyframes") }
+        Toggle { key: "timelineShowNames"; text: qsTr("Show Video Names") }
+        Toggle { key: "timelineWaveforms"; text: qsTr("Show Audio Waveform") }
+        Toggle { key: "timelineAudioBands"; text: qsTr("Show Audio Keyframes") }
+        Toggle { key: "timelineDuplicateFrames"; text: qsTr("Show Duplicate Frame Markers") }
+        Toggle { key: "timelineThroughEdits"; text: qsTr("Show Through Edits") }
+        Toggle { key: "timelineClipMarkers"; text: qsTr("Show Clip Markers") }
+        Toggle { key: "timelineSourceNames"; text: qsTr("Show Source Clip Name and Label") }
         PMenuSeparator {}
-        PMenuItem { text: qsTr("Minimize All Tracks"); onTriggered: prefs.set("timelineTrackHeight", 30) }
-        PMenuItem { text: qsTr("Expand All Tracks"); onTriggered: prefs.set("timelineTrackHeight", 84) }
-        PMenuItem { text: qsTr("Default Track Height"); onTriggered: prefs.set("timelineTrackHeight", 52) }
+        Toggle { key: "timelineRectified"; text: qsTr("Rectified Audio Waveforms") }
+        Toggle { key: "timelineLogWaveforms"; text: qsTr("Logarithmic Waveform Scaling") }
+        Toggle { key: "timelineDynamicWaveforms"; text: qsTr("Dynamic Waveforms") }
+        Toggle { key: "timelineTrimComposite"; text: qsTr("Composite Preview During Trim") }
+        Toggle { key: "timelineAnimateHeights"; text: qsTr("Animate Track Height Changes") }
+        PMenuSeparator {}
+        PMenuItem { command: "sequence.minimizeTracks" }
+        PMenuItem { command: "sequence.expandTracks" }
+        PMenuItem { text: qsTr("Default Track Height"); onTriggered: timeline.setTrackHeights(2, 0) }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Save Preset…"); onTriggered: tl.saveDisplayPreset() }
+        PMenuItem { text: qsTr("Manage Presets…"); onTriggered: displayPresets.open() }
+        Repeater {
+            model: displayPresets.presets
+            PMenuItem {
+                required property var modelData
+                required property int index
+                text: modelData.name
+                onTriggered: displayPresets.apply(index)
+            }
+        }
+        PMenuSeparator {}
+        PMenuItem { command: "timeline.customizeVideoHeader" }
+        PMenuItem { command: "timeline.customizeAudioHeader" }
         PMenuSeparator {}
         PMenuItem { text: qsTr("Snap in Timeline"); checkable: true; checked: Ui.snapping; onTriggered: Ui.snapping = checked }
         PMenuItem { text: qsTr("Linked Selection"); checkable: true; checked: timeline.linkedSelection; onTriggered: timeline.linkedSelection = checked }

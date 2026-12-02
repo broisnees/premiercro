@@ -181,8 +181,9 @@ QVariant Timeline::data(const QModelIndex &index, int role) const
         for (const Keyframe &key : param.keys)
             keys.append(QVariantMap{{"x", (clip.frameAt(key.time) - clip.start) / qMax<qint64>(1, clip.duration)},
                                     {"y", bandFromValue(clip.video, key.value)},
-                                    {"frame", clip.frameAt(key.time)}});
-        return QVariantMap{{"level", bandFromValue(clip.video, param.value)}, {"keys", keys}};
+                                    {"frame", clip.frameAt(key.time)}, {"interpolation", key.interpolation}});
+        return QVariantMap{{"level", bandFromValue(clip.video, param.value)}, {"keys", keys},
+                           {"effect", int(effect - clip.effects.constData())}, {"key", clip.video ? "opacity" : "level"}};
     }
     case ThroughRole: {
         // A through edit at this clip's head: the cut Premiere marks with a dotted line.
@@ -1050,7 +1051,8 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
     const double stillSeconds = m_pool ? m_pool->property("stillSeconds").toDouble() : 0;
     QList<int> ids;
     edit(insert ? tr("Insert %1").arg(info.name) : tr("Overwrite %1").arg(info.name), [&](TimelineState &state) {
-        ids = state.place(info, inUs, outUs, frame, video, audio, insert, true, true, stillSeconds > 0 ? stillSeconds : 5);
+        ids = state.place(info, inUs, outUs, frame, video, audio, insert, track >= 0 || m_videoPatched,
+                          track >= 0 || m_audioPatched, stillSeconds > 0 ? stillSeconds : 5);
     });
     if (ids.isEmpty()) {
         emit message(tr("Nothing was placed: the target tracks are locked."));
@@ -2146,6 +2148,37 @@ bool Timeline::removeClipMarker(int id, qint64 sourceFrame)
         if (Clip *c = state.find(id))
             c->markers.removeIf([&](const Marker &m) { return m.frame == sourceFrame; });
     });
+}
+
+QVariantList Timeline::trackAutomationKeys(int track, const QString &key) const
+{
+    const Track *t = m_state.bus(track);
+    if (!t)
+        return {};
+    QVariantList list;
+    for (const Keyframe &k : (key == "pan" ? t->panAuto : t->volumeAuto).keys)
+        list.append(QVariantMap{{"frame", k.time}, {"value", k.value}});
+    return list;
+}
+
+bool Timeline::removeTrackAutomationKey(int track, const QString &key, double frame)
+{
+    return edit(tr("Delete Track Keyframe"), [&](TimelineState &state) {
+        if (Track *t = state.bus(track)) {
+            Param &param = key == "pan" ? t->panAuto : t->volumeAuto;
+            param.keys.removeIf([&](const Keyframe &k) { return std::abs(k.time - frame) < 0.5; });
+        }
+    });
+}
+
+bool Timeline::moveTrackAutomationKey(int track, const QString &key, double fromFrame, double toFrame, double value)
+{
+    return edit(tr("Move Track Keyframe"), [&](TimelineState &state) {
+        if (Track *t = state.bus(track)) {
+            Param &param = key == "pan" ? t->panAuto : t->volumeAuto;
+            param.moveKey(fromFrame, qMax(0.0, toFrame), key == "pan" ? qBound(-100.0, value, 100.0) : qBound(-96.0, value, 15.0));
+        }
+    }, QString("automationKey:%1:%2").arg(track).arg(key));
 }
 
 bool Timeline::toggleMarker(qint64 frame)

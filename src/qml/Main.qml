@@ -457,12 +457,32 @@ ApplicationWindow {
               run: () => timeline.setClipValue(timeline.selection, "enabled", !timeline.clip(timeline.selection[0]).enabled) },
             { id: "clip.group", label: qsTr("Group"), category: qsTr("Clip"), keys: ["Ctrl+G"], enabled: () => timeline.selection.length > 1, run: () => timeline.groupSelection(true) },
             { id: "clip.ungroup", label: qsTr("Ungroup"), category: qsTr("Clip"), keys: ["Ctrl+Shift+G"], enabled: () => timeline.selectionGrouped(), run: () => timeline.groupSelection(false) },
-            { id: "sequence.renderInOut", label: qsTr("Render In to Out"), category: qsTr("Sequence"), keys: ["Return"],
+            // Timeline panel: rendering, the work area, tracks, headers and patching.
+            // Render commands cover the work area while its bar shows.
+            { id: "sequence.renderEffectsInOut", label: qsTr("Render Effects In to Out"), category: qsTr("Sequence"), keys: ["Return"],
               enabled: () => !previews.busy && timeline.duration > 0,
-              run: () => previews.render(timeline.inPoint >= 0 ? timeline.inPoint : 0, timeline.outPoint >= 0 ? timeline.outPoint : timeline.duration) },
+              run: () => { const r = timelinePanel.renderRange(); timelinePanel.render(r[0], r[1], 2) } },
+            { id: "sequence.renderSelection", label: qsTr("Render Selection"), category: qsTr("Sequence"), keys: [],
+              enabled: () => !previews.busy && timeline.selection.length > 0, run: () => timelinePanel.renderSelection() },
+            { id: "sequence.joinThroughEdits", label: qsTr("Join Through Edits"), category: qsTr("Sequence"), keys: [],
+              run: () => timeline.joinThroughEdits(timeline.selection) },
+            { id: "sequence.addTracks", label: qsTr("Add Tracks…"), category: qsTr("Sequence"), keys: [], run: () => timelinePanel.openAddTracks() },
+            { id: "sequence.deleteTracks", label: qsTr("Delete Tracks…"), category: qsTr("Sequence"), keys: [], run: () => timelinePanel.openDeleteTracks() },
+            { id: "sequence.deleteEmptyTracks", label: qsTr("Delete Empty Tracks"), category: qsTr("Sequence"), keys: [], run: () => timeline.deleteEmptyTracks() },
+            { id: "sequence.workAreaBar", label: qsTr("Work Area Bar"), category: qsTr("Sequence"), keys: [], run: () => prefs.set("timelineWorkArea", !prefs.timelineWorkArea) },
+            { id: "sequence.workIn", label: qsTr("Set Work Area Bar In Point"), category: qsTr("Sequence"), keys: ["Alt+["], run: () => timelinePanel.setWorkPoint(true) },
+            { id: "sequence.workOut", label: qsTr("Set Work Area Bar Out Point"), category: qsTr("Sequence"), keys: ["Alt+]"], run: () => timelinePanel.setWorkPoint(false) },
+            { id: "sequence.toggleVideoPatch", label: qsTr("Toggle All Source Video"), category: qsTr("Sequence"), keys: ["Ctrl+Alt+0"], run: () => timeline.videoPatched = !timeline.videoPatched },
+            { id: "sequence.toggleAudioPatch", label: qsTr("Toggle All Source Audio"), category: qsTr("Sequence"), keys: ["Ctrl+Alt+9"], run: () => timeline.audioPatched = !timeline.audioPatched },
+            { id: "timeline.customizeVideoHeader", label: qsTr("Customize Video Header…"), category: qsTr("Timeline"), keys: [], run: () => timelinePanel.customizeHeader(true) },
+            { id: "timeline.customizeAudioHeader", label: qsTr("Customize Audio Header…"), category: qsTr("Timeline"), keys: [], run: () => timelinePanel.customizeHeader(false) },
+            { id: "markers.ripple", label: qsTr("Ripple Sequence Markers"), category: qsTr("Markers"), keys: [], run: () => prefs.set("markersRipple", !prefs.markersRipple) },
+            { id: "sequence.renderInOut", label: qsTr("Render In to Out"), category: qsTr("Sequence"), keys: [],
+              enabled: () => !previews.busy && timeline.duration > 0,
+              run: () => { const r = timelinePanel.renderRange(); timelinePanel.render(r[0], r[1], 1) } },
             { id: "sequence.cancelRender", label: qsTr("Stop Rendering"), category: qsTr("Sequence"), keys: [], enabled: () => previews.busy, run: () => previews.cancel() },
             { id: "sequence.deleteRenderInOut", label: qsTr("Delete Render Files In to Out"), category: qsTr("Sequence"), keys: [],
-              run: () => previews.deleteRange(timeline.inPoint >= 0 ? timeline.inPoint : 0, timeline.outPoint >= 0 ? timeline.outPoint : timeline.duration) },
+              run: () => { const r = timelinePanel.renderRange(); previews.deleteRange(r[0], r[1]) } },
             { id: "sequence.deleteRenderFiles", label: qsTr("Delete Render Files"), category: qsTr("Sequence"), keys: [], run: () => previews.deleteAll() },
             { id: "sequence.expandTracks", label: qsTr("Expand All Tracks"), category: qsTr("Sequence"), keys: ["Shift+="], run: () => timeline.setTrackHeights(2, Math.round(prefs.timelineTrackHeight * 2.4)) },
             { id: "sequence.minimizeTracks", label: qsTr("Minimize All Tracks"), category: qsTr("Sequence"), keys: ["Shift+-"], run: () => timeline.setTrackHeights(2, 0) },
@@ -1187,7 +1207,9 @@ ApplicationWindow {
                 Cmd { command: "captions.toggle"; checkable: true; checked: timeline.showCaptions }
             }
             PMenuSeparator {}
+            Cmd { command: "sequence.renderEffectsInOut" }
             Cmd { command: "sequence.renderInOut" }
+            Cmd { command: "sequence.renderSelection" }
             Cmd { command: "sequence.cancelRender" }
             Cmd { command: "sequence.deleteRenderInOut" }
             Cmd { command: "sequence.deleteRenderFiles" }
@@ -1240,6 +1262,9 @@ ApplicationWindow {
             PMenuSeparator {}
             Cmd { command: "sequence.addVideoTrack" }
             Cmd { command: "sequence.addAudioTrack" }
+            Cmd { command: "sequence.addTracks" }
+            Cmd { command: "sequence.deleteTracks" }
+            Cmd { command: "sequence.deleteEmptyTracks" }
         }
         AppMenu {
             title: qsTr("&Markers")
@@ -1264,6 +1289,8 @@ ApplicationWindow {
             Cmd { command: "markers.edit" }
             Cmd { command: "markers.clear" }
             Cmd { command: "markers.clearAll" }
+            PMenuSeparator {}
+            Cmd { command: "markers.ripple"; checkable: true; checked: prefs.markersRipple }
         }
         AppMenu {
             title: qsTr("&Graphics and Titles")
