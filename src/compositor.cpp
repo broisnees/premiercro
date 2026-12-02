@@ -849,7 +849,8 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             if (!clip.enabled || !clipSpan(*state, clip).active(frame))
                 continue;
             const EdgeState edge = edgeState(*state, clip, frame, false);
-            double time = clip.sourceAt(edge.hold >= 0 ? edge.hold : double(frame));
+            const double shownFrame = posterizeTime(*state, clip, double(frame));
+            double time = clip.sourceAt(edge.hold >= 0 ? edge.hold : shownFrame);
             if (clip.sourceUs >= 0)
                 time = qBound(0.0, time, double(state->sourceFrames(clip) - 1));
             // Frame Hold: the picture stays on one source frame; with Hold
@@ -992,6 +993,8 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             }
             if (!ok)
                 continue;
+            if (clip.kind == "media" && clip.holdAt < 0)
+                echo(*state, sequenceId, clip, mediaPath, shownFrame, &layer);
             layer.size.setWidth(layer.size.width() * widthScale);
 
             QVector<const Effect *> colorStack; // baked into one table after the loop
@@ -1188,6 +1191,8 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     }
                 }
             }
+            if (layer.opacity > 0.001)
+                burnIns(*state, clip, shownFrame, time, scale, layer, &out->layers);
             if (!stabilizing.isEmpty() && m_options.backgroundJobs) {
                 // Premiere's banner over a clip Warp Stabilizer is still working on.
                 const int step = MediaJobs::instance()->state(stabilizing);

@@ -1615,6 +1615,77 @@ private slots:
         QVERIFY(stylize::handles("roughenEdges") && !stylize::handles("blur"));
     }
 
+    void timeAndBurnInEffects()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // colors.mp4: a second each of red, green and blue.
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(info, -1, -1, 0, 0, 3, false, true, false).first();
+        const qint64 second = std::llround(state.fps());
+        Compositor compositor(RenderOptions{false});
+        auto at = [&](qint64 frame) {
+            return QColor(Compositor::flatten(compositor.layers(state, frame, 1.0), QSize(64, 36)).pixel(32, 18));
+        };
+        QVERIFY(at(second * 3 / 2).green() > 150 && at(second * 3 / 2).red() < 80);
+        // Posterize Time at half a frame a second holds the first frame for two seconds.
+        QVERIFY(state.addEffect(id, "posterizeTime"));
+        state.find(id)->effect("posterizeTime")->params["rate"] = Param{0.5, {}};
+        QColor c = at(second * 3 / 2);
+        QVERIFY2(c.red() > 150 && c.green() < 80, qPrintable(c.name()));
+        state.find(id)->effects.removeLast();
+
+        // Echo, half a second back, added: green plus red is yellow.
+        QVERIFY(state.addEffect(id, "echo"));
+        Effect *echo = state.find(id)->effect("echo");
+        echo->params["time"] = Param{-0.5, {}};
+        c = at(second * 13 / 10);
+        QVERIFY2(c.red() > 150 && c.green() > 150 && c.blue() < 80, qPrintable(c.name()));
+        // Maximum of red and green is yellow too; Minimum is black.
+        echo->params["operator"] = Param{2, {}};
+        c = at(second * 13 / 10);
+        QVERIFY2(c.value() < 60, qPrintable(c.name()));
+        // Composite In Back shows the current frame over the echo.
+        echo->params["operator"] = Param{4, {}};
+        c = at(second * 13 / 10);
+        QVERIFY2(c.green() > 150 && c.red() < 80, qPrintable(c.name()));
+        // The GPU stacks the same frames.
+        echo->params["operator"] = Param{0, {}};
+        QString renderer;
+        const QImage gpu = exported(state, second, second * 16 / 10, "echo.mp4", &renderer);
+        QVERIFY(!gpu.isNull());
+        const QColor g(gpu.pixel(gpu.width() / 2, gpu.height() / 2));
+        QVERIFY2(g.red() > 150 && g.green() > 150, qPrintable(g.name() + " " + renderer));
+        state.find(id)->effects.removeLast();
+        QVERIFY(state.addEffect(id, "ghosting"));
+        QVERIFY(at(second * 3 / 2).green() > 100);
+        state.find(id)->effects.removeLast();
+
+        // Simple Text draws its words over the clip where it's placed.
+        QVERIFY(state.addEffect(id, "simpleText"));
+        Effect *text = state.find(id)->effect("simpleText");
+        text->strings["text"] = "WWWWWWWW";
+        text->params["size"] = Param{60, {}};
+        text->params["background"] = Param{100, {}};
+        QImage frame = Compositor::flatten(compositor.layers(state, second / 2, 1.0), QSize(160, 90));
+        int dark = 0, white = 0;
+        for (int x = 40; x < 120; ++x) {
+            const QColor p(frame.pixel(x, 45));
+            dark += p.value() < 100;
+            white += p.value() > 140 && p.saturation() < 80;
+        }
+        QVERIFY2(dark > 5 && white > 5, qPrintable(QString("%1 %2").arg(dark).arg(white)));
+        QVERIFY(QColor(frame.pixel(5, 5)).red() > 150); // the clip elsewhere
+        // Timecode burn-in in its box near the bottom.
+        state.find(id)->effects.removeLast();
+        QVERIFY(state.addEffect(id, "timecode"));
+        frame = Compositor::flatten(compositor.layers(state, second / 2, 1.0), QSize(160, 90));
+        QVERIFY(QColor(frame.pixel(80, 77)).red() < 150);
+        QVERIFY(QColor(frame.pixel(80, 20)).red() > 150);
+        QVERIFY(effects::find("metadataBurnIn") && effects::find("clipName"));
+    }
+
     void interchangeExports()
     {
         if (m_colors.isEmpty())

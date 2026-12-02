@@ -633,6 +633,46 @@ void appendCatalog(QVector<EffectDef> &d)
                {"width", tr("Width"), 20, 1, 2000, 0.5, 1, ""},
                {"feather", tr("Feather"), 0, 0, 1000, 0.5, 1, ""}}, {}});
 
+    // ---- Video: burn-ins drawn over the clip (fx_time.cpp) ----
+    const QStringList aligns{tr("Left"), tr("Center"), tr("Right")};
+    d.append({"simpleText", tr("Simple Text"), video, true, false,
+              {{"x", tr("Position X"), 50, -100, 200, 0.2, 1, " %"},
+               {"y", tr("Position Y"), 50, -100, 200, 0.2, 1, " %"},
+               {"size", tr("Size"), 15, 1, 100, 0.5, 1, " %"},
+               {"align", tr("Text Alignment"), 1, 0, 2, 1, 0, "", aligns, false},
+               {"background", tr("Background Opacity"), 0, 0, 100, 0.5, 1, " %"}},
+              {{"text", tr("Text"), tr("Simple Text"), "text"}, {"color", tr("Color"), "#ffffff", "color"}}});
+    d.append({"metadataBurnIn", tr("Metadata & Timecode Burn-in"), video, true, false,
+              {{"topLeft", tr("Top Left"), 3, 0, 6, 1, 0, "", {}, false},
+               {"topRight", tr("Top Right"), 1, 0, 6, 1, 0, "", {}, false},
+               {"bottomLeft", tr("Bottom Left"), 0, 0, 6, 1, 0, "", {}, false},
+               {"bottomRight", tr("Bottom Right"), 2, 0, 6, 1, 0, "", {}, false},
+               {"size", tr("Size"), 10, 1, 100, 0.5, 1, " %"},
+               {"opacity", tr("Background Opacity"), 50, 0, 100, 0.5, 1, " %"}}, {}});
+    {
+        // The four corners pick from the same list of fields.
+        const QStringList fields{tr("None"), tr("Source Timecode"), tr("Sequence Timecode"), tr("Clip Name"),
+                                 tr("File Name"), tr("Source Frame Number"), tr("Date")};
+        for (int i = 0; i < 4; ++i)
+            d.last().params[i].choices = fields;
+    }
+    d.append({"clipName", tr("Clip Name"), obsolete, true, false,
+              {{"x", tr("Position X"), 50, -100, 200, 0.2, 1, " %"},
+               {"y", tr("Position Y"), 86, -100, 200, 0.2, 1, " %"},
+               {"align", tr("Alignment"), 1, 0, 2, 1, 0, "", aligns, false},
+               {"size", tr("Size"), 15, 1, 100, 0.5, 1, " %"},
+               {"opacity", tr("Opacity"), 50, 0, 100, 0.5, 1, " %"},
+               {"display", tr("Display"), 0, 0, 1, 1, 0, "", {tr("Sequence Clip Name"), tr("Project Item Name")}, false}}, {}});
+    d.append({"timecode", tr("Timecode"), obsolete, true, false,
+              {{"x", tr("Position X"), 50, -100, 200, 0.2, 1, " %"},
+               {"y", tr("Position Y"), 86, -100, 200, 0.2, 1, " %"},
+               {"size", tr("Size"), 15, 1, 100, 0.5, 1, " %"},
+               {"opacity", tr("Opacity"), 50, 0, 100, 0.5, 1, " %"},
+               {"format", tr("Format"), 0, 0, 3, 1, 0, "", {tr("SMPTE"), tr("Frames"), tr("Feet + Frames 35mm"), tr("Feet + Frames 16mm")}, false},
+               {"source", tr("Timecode Source"), 0, 0, 2, 1, 0, "", {tr("Media"), tr("Clip"), tr("Generate")}, false},
+               {"offset", tr("Offset"), 0, -100000, 100000, 1, 0, tr(" frames"), {}, false},
+               {"label", tr("Label Text"), 0, 0, 4, 1, 0, "", {tr("None"), tr("Auto"), "V1", "V2", "V3"}, false}}, {}});
+
     // ---- Obsolete: blurs, keys, adjustments and generators ----
     d.append({"channelBlur", tr("Channel Blur"), obsolete, true, false,
               {{"red", tr("Red Blurriness"), 0, 0, 500, 0.5, 1, ""},

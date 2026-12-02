@@ -11,6 +11,7 @@
 #include <QPointF>
 #include <QSizeF>
 #include <QVector>
+#include <map>
 #include <memory>
 #include <unordered_map>
 
@@ -204,6 +205,15 @@ private:
                        double sourceSample, int frames, float *out, int depth);
     VideoDecoder *video(qint64 key, const QString &path);
     AudioDecoder *audio(qint64 key, const QString &path);
+    // Time and Video effects (fx_time.cpp): the frame Posterize Time holds,
+    // Echo and Ghosting turning the layer into a stack of the clip's frames,
+    // and the burn-ins drawn over the clip with its motion.
+    static double posterizeTime(const TimelineState &state, const Clip &clip, double frame);
+    bool echo(const TimelineState &state, int sequenceId, const Clip &clip, const QString &mediaPath, double frame,
+              Layer *layer);
+    static void burnIns(const TimelineState &state, const Clip &clip, double frame, double time, double scale,
+                        const Layer &layer, QVector<Layer> *out);
+    std::unordered_map<qint64, std::map<qint64, VideoFramePtr>> m_echoFrames;
     void trim(quint64 keepAfter);
 
     struct VideoEntry { std::unique_ptr<VideoDecoder> decoder; QString path; quint64 used = 0; };
