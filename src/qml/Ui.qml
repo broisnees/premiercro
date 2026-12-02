@@ -1,0 +1,248 @@
+pragma Singleton
+import QtQuick
+
+// What the panels share: the timeline tool, which monitor and panel the
+// keyboard talks to, the panel maximized with `~`, and the media being
+// dragged out of the bin.
+QtObject {
+    property string tool: "select"
+    property bool snapping: true
+    property bool safeMargins: false
+    property string activeMonitor: "program"
+    property string activePanel: "timeline"
+    property string hoveredPanel: ""
+    property string maximizedPanel: ""
+    property real pxPerFrame: 4
+    property string selectedMedia: ""
+    property var projectSelection: []
+    property int projectBin: 0 // the bin open in the Project panel; imports land there  // Project panel keys: media paths, sequence://id, bin:id
+    property var dragMedia: null
+    // The transition picked on the timeline: { clipId, head }.
+    property var selectedTransition: null
+    // An empty span picked in a timeline lane ({track, row, start, end});
+    // Delete ripple-deletes it, as in Premiere.
+    property var selectedGap: null
+    property Item dragProxy: null
+    function transitionName(type) {
+        const names = { dissolve: qsTr("Cross Dissolve"), additive: qsTr("Additive Dissolve"), film: qsTr("Film Dissolve"),
+                        dipBlack: qsTr("Dip to Black"), dipWhite: qsTr("Dip to White"), wipe: qsTr("Wipe"),
+                        wipeLeft: qsTr("Wipe Left"), wipeUp: qsTr("Wipe Up"), wipeDown: qsTr("Wipe Down"),
+                        barnDoors: qsTr("Barn Doors"), clockWipe: qsTr("Clock Wipe"), irisRound: qsTr("Iris Round"),
+                        irisBox: qsTr("Iris Box"), push: qsTr("Push"), slide: qsTr("Slide"), crossZoom: qsTr("Cross Zoom"),
+                        crossfade: qsTr("Constant Gain"), constantPower: qsTr("Constant Power"), exponential: qsTr("Exponential Fade") }
+        return names[type] || type
+    }
+    readonly property var videoTransitions: ["dissolve", "additive", "film", "dipBlack", "dipWhite", "wipe", "wipeLeft", "wipeUp",
+                                             "wipeDown", "barnDoors", "clockWipe", "irisRound", "irisBox", "push", "slide", "crossZoom"]
+    readonly property var audioTransitions: ["crossfade", "constantPower", "exponential"]
+    property var registry: null
+
+    // ---- Workspaces ----------------------------------------------------------------
+    // Four frames hold the panels: A top left, B top middle, C top right
+    // (shown only when it has panels) and D bottom left; the timeline, tools
+    // and meters keep their places. A workspace says which panels sit in
+    // which frame and how big the frames are; changes stick to the
+    // workspace until it is reset, as in Premiere.
+    readonly property var allPanels: ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "program",
+                                      "project", "effects", "graphics", "markers", "history", "text", "sound",
+                                      "info", "metadata", "events", "progress", "browser", "reference"]
+    readonly property var builtInWorkspaces: [
+        { id: "editing", name: qsTr("Editing"),
+          frames: { A: ["source", "effectControls", "mixer", "lumetri", "scopes"], B: ["program"], C: [],
+                    D: ["project", "effects", "graphics", "markers", "history", "text"] },
+          sizes: { a: 0.42, c: 0, d: 0.25, top: 0.5 } },
+        { id: "assembly", name: qsTr("Assembly"),
+          frames: { A: ["project", "markers"], B: ["source", "effectControls", "mixer"], C: ["program"],
+                    D: ["effects", "graphics", "history", "lumetri", "scopes"] },
+          sizes: { a: 0.36, c: 0.34, d: 0.22, top: 0.55 } },
+        { id: "color", name: qsTr("Color"),
+          frames: { A: ["scopes", "source", "effectControls"], B: ["program"], C: ["lumetri"],
+                    D: ["project", "effects", "markers", "history", "mixer", "graphics"] },
+          sizes: { a: 0.3, c: 0.24, d: 0.24, top: 0.58 } },
+        { id: "effects", name: qsTr("Effects"),
+          frames: { A: ["effectControls", "source", "mixer", "lumetri", "scopes"], B: ["program"], C: ["effects", "graphics"],
+                    D: ["project", "markers", "history"] },
+          sizes: { a: 0.34, c: 0.22, d: 0.22, top: 0.55 } },
+        { id: "audio", name: qsTr("Audio"),
+          frames: { A: ["mixer", "clipMixer", "effectControls", "source"], B: ["program"], C: ["sound"],
+                    D: ["project", "effects", "markers", "history", "graphics", "lumetri", "scopes"] },
+          sizes: { a: 0.46, c: 0.22, d: 0.26, top: 0.55 } },
+        { id: "graphics", name: qsTr("Graphics"),
+          frames: { A: ["source", "effectControls", "mixer"], B: ["program"], C: ["graphics", "text", "effects"],
+                    D: ["project", "markers", "history", "lumetri", "scopes"] },
+          sizes: { a: 0.3, c: 0.24, d: 0.24, top: 0.55 } }
+    ]
+    property string workspace: "editing"
+    property var layout: workspaceById("editing")
+    property var customWorkspaces: []
+    property var panelItems: ({})   // panel id -> its one Item, registered by Main
+    property Item panelPool: null   // where panels wait while no frame shows them
+    property string dragPanel: ""   // the tab being dragged to another frame
+    // Keyframes picked in Effect Controls: [{clipId, index, type, key, frame, value, interpolation}],
+    // and the last ones copied: [{type, index, key, offset, value, interpolation}].
+    property var selectedKeys: []
+    property var keyClipboard: []
+    property int selectedCaption: 0      // a caption picked in the timeline
+    // Trim mode in the Program Monitor (Shift+T), and what a nudge trims:
+    // "roll", "out" (ripple the outgoing clip) or "in" (ripple the incoming).
+    property bool trimMode: false
+    property bool multicamView: false   // the Program Monitor's camera grid
+    property bool comparisonView: false // a reference frame beside the program
+    property string referenceFrame: ""  // its image, saved from the program
+    property real referenceAt: -1
+    property string trimKind: "roll"
+    function trimNudge(delta) {
+        const point = timeline.editPointAt(program.position)
+        if (!point.frame && point.frame !== 0)
+            return
+        if (timeline.trimEdit(point.outgoing, point.incoming, trimKind, delta))
+            program.seek(point.frame + (trimKind === "in" ? 0 : delta))
+    }
+    property bool captionTrack: false    // show the caption track before any caption exists
+    signal captionEditRequested(int id)
+    signal trackFxRequested(int track, int slot)
+    function openTrackFx(track, slot) { trackFxRequested(track, slot) }
+    function isKeySelected(clipId, index, key, frame) {
+        return selectedKeys.some(k => k.clipId === clipId && k.index === index && k.key === key && Math.abs(k.frame - frame) < 0.5)
+    }
+    signal layoutApplied()
+
+    function workspaceById(id) {
+        const all = builtInWorkspaces.concat(customWorkspaces)
+        const found = all.find(w => w.id === id) || builtInWorkspaces[0]
+        return JSON.parse(JSON.stringify(found))
+    }
+    function panelTitle(id) {
+        switch (id) {
+        case "source": return session.sourceName ? qsTr("Source: %1").arg(session.sourceName) : qsTr("Source: (no clips)")
+        case "effectControls": return qsTr("Effect Controls")
+        case "mixer": return qsTr("Audio Track Mixer: %1").arg(timeline.activeName)
+        case "clipMixer": return qsTr("Audio Clip Mixer: %1").arg(timeline.activeName)
+        case "lumetri": return qsTr("Lumetri Color")
+        case "scopes": return qsTr("Lumetri Scopes")
+        case "program": return qsTr("Program: %1").arg(timeline.activeName)
+        case "project": return qsTr("Project: %1").arg(project.title)
+        case "effects": return qsTr("Effects")
+        case "graphics": return qsTr("Essential Graphics")
+        case "markers": return qsTr("Markers")
+        case "history": return qsTr("History")
+        case "text": return qsTr("Text")
+        case "sound": return qsTr("Essential Sound")
+        case "info": return qsTr("Info")
+        case "metadata": return qsTr("Metadata")
+        case "events": return qsTr("Events")
+        case "progress": return qsTr("Progress")
+        case "browser": return qsTr("Media Browser")
+        case "reference": return qsTr("Reference: %1").arg(timeline.activeName)
+        }
+        return id
+    }
+    function defaultSlot(id) {
+        return ["program", "reference"].includes(id) ? "B" : ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes"].includes(id) ? "A" : "D"
+    }
+    function frameOf(id) {
+        for (const slot of ["A", "B", "C", "D"])
+            if ((layout.frames[slot] || []).includes(id))
+                return slot
+        return ""
+    }
+    // Each change makes a new object so bindings see it, then saves.
+    function commit(next) {
+        layout = next
+        if (typeof prefs === "undefined")
+            return
+        let saved = {}
+        try { saved = JSON.parse(prefs.workspaceLayouts || "{}") } catch (e) {}
+        saved[workspace] = next
+        prefs.set("workspaceLayouts", JSON.stringify(saved))
+    }
+    function copyLayout() { return JSON.parse(JSON.stringify(layout)) }
+    function currentOf(slot) {
+        const list = layout.frames[slot] || []
+        const wanted = (layout.current || {})[slot]
+        return list.includes(wanted) ? wanted : (list[0] || "")
+    }
+    function setCurrent(slot, id) {
+        if (currentOf(slot) === id)
+            return
+        const next = copyLayout()
+        next.current = next.current || {}
+        next.current[slot] = id
+        commit(next)
+    }
+    function showPanel(id) {
+        let slot = frameOf(id)
+        if (slot === "") {
+            slot = defaultSlot(id)
+            const next = copyLayout()
+            next.frames[slot].push(id)
+            commit(next)
+        }
+        setCurrent(slot, id)
+        activePanel = id
+        if (maximizedPanel !== "" && maximizedPanel !== id)
+            maximizedPanel = ""
+    }
+    function movePanel(id, slot, index) {
+        const from = frameOf(id)
+        const next = copyLayout()
+        if (from !== "")
+            next.frames[from] = next.frames[from].filter(p => p !== id)
+        const list = next.frames[slot] || []
+        list.splice(index === undefined || index < 0 ? list.length : Math.min(index, list.length), 0, id)
+        next.frames[slot] = list
+        next.current = next.current || {}
+        next.current[slot] = id
+        commit(next)
+        activePanel = id
+    }
+    function closePanel(id) {
+        const from = frameOf(id)
+        if (from === "")
+            return
+        const next = copyLayout()
+        next.frames[from] = next.frames[from].filter(p => p !== id)
+        commit(next)
+        if (maximizedPanel === id)
+            maximizedPanel = ""
+    }
+    function applyWorkspace(id) {
+        workspace = id
+        let saved = {}
+        try { saved = JSON.parse(typeof prefs !== "undefined" ? prefs.workspaceLayouts : "{}") } catch (e) {}
+        layout = saved[id] && saved[id].frames ? saved[id] : workspaceById(id)
+        maximizedPanel = ""
+        if (typeof prefs !== "undefined")
+            prefs.set("workspaceName", id)
+        layoutApplied()
+    }
+    function resetWorkspace() {
+        let saved = {}
+        try { saved = JSON.parse(prefs.workspaceLayouts || "{}") } catch (e) {}
+        delete saved[workspace]
+        prefs.set("workspaceLayouts", JSON.stringify(saved))
+        layout = workspaceById(workspace)
+        maximizedPanel = ""
+        layoutApplied()
+    }
+    function saveWorkspaceAs(name, sizes) {
+        const id = "custom-" + Date.now()
+        const entry = copyLayout()
+        entry.id = id
+        entry.name = name
+        if (sizes)
+            entry.sizes = sizes
+        customWorkspaces = customWorkspaces.concat([entry])
+        prefs.set("workspaceCustom", JSON.stringify(customWorkspaces))
+        applyWorkspace(id)
+    }
+    function deleteWorkspace(id) {
+        customWorkspaces = customWorkspaces.filter(w => w.id !== id)
+        prefs.set("workspaceCustom", JSON.stringify(customWorkspaces))
+        if (workspace === id)
+            applyWorkspace("editing")
+    }
+    function restoreWorkspaces() {
+        try { customWorkspaces = JSON.parse(prefs.workspaceCustom || "[]") } catch (e) { customWorkspaces = [] }
+        applyWorkspace(prefs.workspaceName || "editing")
+    }
