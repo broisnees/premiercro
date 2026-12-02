@@ -1051,3 +1051,205 @@ QList<int> TimelineState::withGroups(const QList<int> &ids) const
             result.append(clip.id);
     return result;
 }
+
+QVector<QPair<qint64, qint64>> TimelineState::gaps() const
+{
+    // Merge every clip's span, then read the holes between the merged runs.
+    QVector<QPair<qint64, qint64>> spans;
+    for (const Clip &clip : clips)
+        spans.append({clip.start, clip.end()});
+    std::sort(spans.begin(), spans.end());
+    QVector<QPair<qint64, qint64>> holes;
+    qint64 covered = 0;
+    for (const auto &span : spans) {
+        if (span.first > covered)
+            holes.append({covered, span.first});
+        covered = qMax(covered, span.second);
+    }
+    return holes;
+}
+
+bool TimelineState::closeGaps(qint64 from, qint64 to)
+{
+    // Every track moves by the same amount, so sync between tracks holds.
+    // Locked tracks keep their place, so a gap only closes when nothing on a
+    // locked track sits after it.
+    bool changed = false;
+    QVector<QPair<qint64, qint64>> holes = gaps();
+    for (int i = holes.size() - 1; i >= 0; --i) {
+        const qint64 start = qMax(holes[i].first, from);
+        const qint64 end = to >= 0 ? qMin(holes[i].second, to) : holes[i].second;
+        if (end <= start)
+            continue;
+        bool blocked = false;
+        for (const Clip &clip : clips)
+            if (!editable(clip.track) && clip.start >= end)
+                blocked = true;
+        if (blocked)
+            continue;
+        for (Clip &clip : clips)
+            if (clip.start >= end)
+                clip.start -= end - start;
+        for (Marker &marker : markers)
+            if (marker.frame >= end)
+                marker.frame -= end - start;
+        changed = true;
+    }
+    return changed;
+}
+
+bool TimelineState::link(const QList<int> &ids, bool linked)
+{
+    if (linked) {
+        if (ids.size() < 2)
+            return false;
+        const int link = nextLink++;
+        for (const int id : ids)
+            if (Clip *clip = find(id))
+                clip->link = link;
+        return true;
+    }
+    bool changed = false;
+    for (const int id : withLinked(ids))
+        if (Clip *clip = find(id); clip && clip->link) {
+            clip->link = 0;
+            changed = true;
+        }
+    return changed;
+}
+
+bool TimelineState::addTrack(bool video)
+{
+    if (tracks.size() >= 64)
+        return false;
+    Track track;
+    track.video = video;
+    tracks.append(track);
+    return true;
+}
+
+bool TimelineState::removeTrack(int track)
+{
+    if (!validTrack(track))
+        return false;
+    int sameKind = 0;
+    for (const Track &t : tracks)
+        sameKind += t.video == tracks[track].video;
+    if (sameKind <= 1)
+        return false;
+    for (const Clip &clip : clips)
+        if (clip.track == track)
+            return false;
+    tracks.removeAt(track);
+    for (Clip &clip : clips)
+        if (clip.track > track)
+            --clip.track;
+    return true;
+}
+
+Track *TimelineState::bus(int id)
+{
+    if (id >= kSubmixBase)
+        return id - kSubmixBase < submixes.size() ? &submixes[id - kSubmixBase] : nullptr;
+    return validTrack(id) ? &tracks[id] : nullptr;
+}
+
+const Track *TimelineState::bus(int id) const
+{
+    return const_cast<TimelineState *>(this)->bus(id);
+}
+
+bool TimelineState::setTrackFlag(int track, const QString &flag, const QVariant &value)
+{
+    Track *found = bus(track);
+    if (!found)
+        return false;
+    Track &t = *found;
+    if (flag == "output") {
+        const int target = value.toInt();
+        t.output = target >= 0 && target < submixes.size() && track < kSubmixBase ? target : -1;
+        return true;
+    }
+    if (flag == "volume") {
+        t.volume = qBound(-96.0, value.toDouble(), 15.0);
+        return true;
+    }
+    if (flag == "pan") {
+        t.pan = qBound(-100.0, value.toDouble(), 100.0);
+        return true;
+    }
+    if (flag == "name") {
+        t.name = value.toString().left(64);
+        return true;
+    }
+    bool *target = flag == "hidden" ? &t.hidden : flag == "muted" ? &t.muted : flag == "solo" ? &t.solo
+                 : flag == "locked" ? &t.locked : nullptr;
+    if (!target || *target == value.toBool())
+        return false;
+    *target = value.toBool();
+    return true;
+}
+
+bool TimelineState::toggleMarker(qint64 frame)
+{
+    if (frame < 0)
+        return false;
+    const int index = markerAt(frame);
+    if (index >= 0)
+        markers.removeAt(index);
+    else {
+        Marker marker;
+        marker.frame = frame;
+        markers.append(marker);
+        std::sort(markers.begin(), markers.end(), [](const Marker &a, const Marker &b) { return a.frame < b.frame; });
+    }
+    return true;
+}
+
+int TimelineState::markerAt(qint64 frame) const
+{
+    for (int i = 0; i < markers.size(); ++i)
+        if (markers[i].frame == frame)
+            return i;
+    return -1;
+}
+
+bool TimelineState::setMarker(qint64 frame, const Marker &marker)
+{
+    const int index = markerAt(frame);
+    if (index < 0)
+        return false;
+    Marker next = marker;
+    next.frame = qMax<qint64>(0, next.frame);
+    next.duration = qMax<qint64>(0, next.duration);
+    next.color = qBound(0, next.color, 7);
+    next.name = next.name.left(200);
+    next.comment = next.comment.left(4000);
+    markers.removeAt(index);
+    markers.removeIf([&](const Marker &m) { return m.frame == next.frame; });
+    markers.append(next);
+    std::sort(markers.begin(), markers.end(), [](const Marker &a, const Marker &b) { return a.frame < b.frame; });
+    return true;
+}
+
+bool TimelineState::removeMarker(qint64 frame)
+{
+    const int index = markerAt(frame);
+    if (index < 0)
+        return false;
+    markers.removeAt(index);
+    return true;
+}
+
+bool TimelineState::setInOut(qint64 in, qint64 out)
+{
+    in = in < 0 ? -1 : in;
+    out = out < 0 ? -1 : out;
+    if (in >= 0 && out >= 0 && out <= in)
+        out = -1;
+    if (in == inPoint && out == outPoint)
+        return false;
+    inPoint = in;
+    outPoint = out;
+    return true;
+}
