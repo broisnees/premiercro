@@ -1253,3 +1253,213 @@ bool TimelineState::setInOut(qint64 in, qint64 out)
     outPoint = out;
     return true;
 }
+
+QList<int> TimelineState::paste(const QVector<Clip> &source, qint64 at, bool insert)
+{
+    QList<int> ids;
+    if (source.isEmpty())
+        return ids;
+    qint64 span = 0;
+    for (const Clip &clip : source)
+        span = qMax(span, clip.end());
+    at = qMax<qint64>(0, at);
+    if (insert)
+        openGap(at, span);
+    QHash<int, int> links;
+    for (Clip clip : source) {
+        // Tracks beyond this sequence fall back to its last track of the kind.
+        if (!validTrack(clip.track) || tracks[clip.track].video != clip.video)
+            clip.track = trackOfKind(clip.video, 999);
+        if (!editable(clip.track))
+            continue;
+        clip.id = nextId++;
+        clip.link = mapLink(*this, clip.link, &links);
+        clip.start += at;
+        clearRange(clip.track, clip.start, clip.end());
+        clips.append(clip);
+        ids.append(clip.id);
+    }
+    return ids;
+}
+
+// ---- Effects --------------------------------------------------------------------
+
+bool TimelineState::addEffect(int id, const QString &type)
+{
+    Clip *clip = find(id);
+    const EffectDef *def = effects::find(type);
+    if (!clip || !def || def->intrinsic || def->video != clip->video || !editable(clip->track))
+        return false;
+    if (def->layer) {
+        // Layers belong to graphics and stack above the existing ones, below
+        // Motion and the effects.
+        if (clip->kind != "title")
+            return false;
+        int at = 0;
+        for (int i = 0; i < clip->effects.size(); ++i)
+            if (effects::isLayer(clip->effects[i].type))
+                at = i + 1;
+        clip->effects.insert(at, effects::make(type));
+        return true;
+    }
+    clip->effects.append(effects::make(type));
+    return true;
+}
+
+bool TimelineState::removeEffect(int id, int index)
+{
+    Clip *clip = find(id);
+    if (!clip || index < 0 || index >= clip->effects.size() || intrinsic(clip->effects[index].type)
+        || !editable(clip->track))
+        return false;
+    clip->effects.removeAt(index);
+    return true;
+}
+
+bool TimelineState::moveEffect(int id, int index, int to)
+{
+    Clip *clip = find(id);
+    if (!clip || index < 0 || to < 0 || index >= clip->effects.size() || to >= clip->effects.size() || index == to
+        || intrinsic(clip->effects[index].type) || intrinsic(clip->effects[to].type))
+        return false;
+    clip->effects.move(index, to);
+    return true;
+}
+
+bool TimelineState::setEffectEnabled(int id, int index, bool enabled)
+{
+    Clip *clip = find(id);
+    if (!clip || index < 0 || index >= clip->effects.size() || !editable(clip->track))
+        return false;
+    clip->effects[index].enabled = enabled;
+    return true;
+}
+
+static const ParamDef *paramDef(const QString &type, const QString &key)
+{
+    if (const EffectDef *def = effects::find(type))
+        for (const ParamDef &p : def->params)
+            if (p.key == key)
+                return &p;
+    return nullptr;
+}
+
+bool TimelineState::setParam(int id, int index, const QString &key, double value, double keyTime)
+{
+    Clip *clip = find(id);
+    if (!clip || index < 0 || index >= clip->effects.size() || !editable(clip->track) || !std::isfinite(value))
+        return false;
+    Effect &effect = clip->effects[index];
+    const ParamDef *def = paramDef(effect.type, key);
+    if (!def)
+        return false;
+    value = qBound(def->min, value, def->max);
+    Param &param = effect.params[key];
+    if (param.animated() && def->animatable)
+        param.setKey(keyTime, value);
+    else
+        param.value = value;
+    return true;
+}
+
+bool TimelineState::setAnimated(int id, int index, const QString &key, bool animated, double keyTime)
+{
+    Clip *clip = find(id);
+    if (!clip || index < 0 || index >= clip->effects.size() || !editable(clip->track))
+        return false;
+    Effect &effect = clip->effects[index];
+    const ParamDef *def = paramDef(effect.type, key);
+    if (!def || !def->animatable)
+        return false;
+    Param &param = effect.params[key];
+    if (animated == param.animated())
+        return false;
+    if (animated) {
+        param.keys = {{keyTime, param.value, 0}};
+    } else {
+        param.value = param.at(keyTime);
+        param.keys.clear();
+    }
+    return true;
+}
+
+bool TimelineState::toggleKey(int id, int index, const QString &key, double keyTime)
+{
+    Clip *clip = find(id);
+    if (!clip || index < 0 || index >= clip->effects.size() || !editable(clip->track))
+        return false;
+    Effect &effect = clip->effects[index];
+    const ParamDef *def = paramDef(effect.type, key);
+    if (!def || !def->animatable)
+        return false;
+    Param &param = effect.params[key];
+    for (int i = 0; i < param.keys.size(); ++i)
+        if (std::abs(param.keys[i].time - keyTime) < 0.5) {
+            const double held = param.keys[i].value;
+            param.keys.removeAt(i);
+            if (param.keys.isEmpty())
+                param.value = held;
+            return true;
+        }
+    param.setKey(keyTime, param.at(keyTime));
+    return true;
+}
+
+bool TimelineState::moveKey(int id, int index, const QString &key, double fromTime, double toTime, double value)
+{
+    Clip *clip = find(id);
+    if (!clip || index < 0 || index >= clip->effects.size() || !editable(clip->track))
+        return false;
+    Effect &effect = clip->effects[index];
+    const ParamDef *def = paramDef(effect.type, key);
+    if (!def || !effect.params.contains(key))
+        return false;
+    return effect.params[key].moveKey(fromTime, toTime, qBound(def->min, value, def->max));
+}
+
+bool TimelineState::setKeyInterpolation(int id, int index, const QString &key, double time, int interpolation)
+{
+    Clip *clip = find(id);
+    if (!clip || index < 0 || index >= clip->effects.size() || !editable(clip->track))
+        return false;
+    Effect &effect = clip->effects[index];
+    if (!effect.params.contains(key))
+        return false;
+    return effect.params[key].setInterpolation(time, interpolation);
+}
+
+bool TimelineState::setString(int id, int index, const QString &key, const QString &value)
+{
+    Clip *clip = find(id);
+    if (!clip || index < 0 || index >= clip->effects.size() || !editable(clip->track))
+        return false;
+    Effect &effect = clip->effects[index];
+    effect.strings[key] = value.left(4000);
+    if (clip->kind == "title" && effect.type == "text" && key == "text")
+        clip->name = value.simplified().left(40);
+    return true;
+}
+
+bool TimelineState::setClipValue(int id, const QString &key, const QVariant &value)
+{
+    Clip *clip = find(id);
+    if (!clip || !editable(clip->track))
+        return false;
+    if (key == "name")
+        clip->name = value.toString().left(256);
+    else if (key == "label")
+        clip->label = qBound(-1, value.toInt(), 15);
+    else if (key == "enabled")
+        clip->enabled = value.toBool();
+    else if (key == "maintainPitch")
+        clip->maintainPitch = value.toBool();
+    else if (key == "soundType")
+        clip->soundType = QStringList{"", "dialogue", "music", "sfx", "ambience"}.contains(value.toString()) ? value.toString() : QString();
+    else if (key == "channels")
+        clip->channels = std::clamp(value.toInt(), 0, 4);
+    else if (key == "interpolation")
+        clip->interpolation = std::clamp(value.toInt(), 0, 1);
+    else
+        return false;
+    return true;
+}
