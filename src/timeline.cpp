@@ -2028,3 +2028,231 @@ int Timeline::addGraphic(const QJsonArray &layers, qint64 frame, qint64 frames, 
         setSelection({id});
     return id;
 }
+
+bool Timeline::addLayer(int id, const QString &type)
+{
+    return edit(type == "text" ? tr("New Text Layer") : tr("New Shape Layer"),
+                [&](TimelineState &state) { state.addEffect(id, type); });
+}
+
+bool Timeline::resetEffect(int id, int index)
+{
+    return edit(tr("Reset Effect"), [&](TimelineState &state) {
+        Clip *clip = state.find(id);
+        if (!clip || index < 0 || index >= clip->effects.size() || !state.editable(clip->track))
+            return;
+        Effect fresh = effects::make(clip->effects[index].type);
+        fresh.enabled = clip->effects[index].enabled;
+        if (clip->effects[index].type == "text")
+            fresh.strings["text"] = clip->effects[index].strings.value("text");
+        clip->effects[index] = fresh;
+    });
+}
+
+qint64 Timeline::nextKey(int id, qint64 frame, bool forward) const
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip)
+        return frame;
+    qint64 best = forward ? std::numeric_limits<qint64>::max() : -1;
+    for (const Effect &effect : clip->effects)
+        for (const Param &param : effect.params)
+            for (const Keyframe &key : param.keys) {
+                const double offset = (key.time - clip->in) / clip->speed;
+                const qint64 at = clip->reverse ? clip->end() - 1 - std::llround(offset) : clip->start + std::llround(offset);
+                if (forward ? at > frame && at < best : at < frame && at > best)
+                    best = at;
+            }
+    return (best < 0 || best == std::numeric_limits<qint64>::max()) ? frame : best;
+}
+
+QVariantList Timeline::graphicLayers(int id, qint64 frame) const
+{
+    const Clip *clip = m_state.find(id);
+    QVariantList list;
+    if (!clip || clip->kind != "title")
+        return list;
+    const double time = keyTime(*clip, frame);
+    const double W = m_state.width, H = m_state.height;
+    const double clipScale = clip->param("motion", "scale", time, 100) / 100.0;
+    const double clipRotation = clip->param("motion", "rotation", time, 0);
+    const QPointF clipCenter = QPointF(W / 2 + clip->param("motion", "x", time, 0), H / 2 + clip->param("motion", "y", time, 0))
+                               + Compositor::rollOffset(*clip, frame - clip->start, time, QSizeF(W, H)) * clipScale;
+    QTransform motion;
+    motion.translate(clipCenter.x(), clipCenter.y());
+    motion.rotate(clipRotation);
+    motion.scale(clipScale, clipScale);
+    motion.translate(-W / 2, -H / 2);
+    for (int i = 0; i < clip->effects.size(); ++i) {
+        const Effect &e = clip->effects[i];
+        if (!e.enabled || !effects::isLayer(e.type))
+            continue;
+        const QRectF box = Compositor::layerBox(e, time);
+        const double layerScale = e.param("scale", time) / 100.0;
+        QTransform local;
+        local.translate(W / 2 + e.param("x", time), H / 2 + e.param("y", time));
+        local.rotate(e.param("rotation", time));
+        local.scale(layerScale, layerScale);
+        const QPointF center = motion.map(local.map(box.center()));
+        list.append(QVariantMap{{"index", i}, {"type", e.type}, {"text", e.strings.value("text").toString()},
+                                {"cx", center.x()}, {"cy", center.y()},
+                                {"w", box.width() * layerScale * clipScale}, {"h", box.height() * layerScale * clipScale},
+                                {"rotation", e.param("rotation", time) + clipRotation},
+                                {"fontSize", qMax(1.0, e.param("size", time)) * layerScale * clipScale},
+                                {"font", e.strings.value("font", "Noto Sans").toString()},
+                                {"weight", e.strings.value("weight", "Bold").toString()},
+                                {"italic", e.strings.value("style").toString() == "Italic"},
+                                {"align", e.strings.value("align", "Center").toString()},
+                                {"color", e.strings.value("color", "#ffffff").toString()}});
+    }
+    return list;
+}
+
+QVariantMap Timeline::clipBounds(int id, qint64 frame, bool fitToFrame) const
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || !clip->video)
+        return {};
+    const double time = keyTime(*clip, frame);
+    QSizeF native;
+    if (clip->kind == "title" || clip->kind == "matte" || clip->kind == "black" || clip->kind == "bars" || clip->kind == "leader"
+        || clip->kind == "adjustment") {
+        // Graphics and generated items fill the frame; Motion moves the lot.
+        native = QSizeF(m_state.width, m_state.height);
+        fitToFrame = false;
+    } else if (clip->kind == "sequence") {
+        const int index = entryIndex(clip->sequenceId);
+        if (index >= 0)
+            native = QSizeF(m_sequences[index].state.width, m_sequences[index].state.height);
+        fitToFrame = true;
+    } else {
+        native = MediaInfo::knownDisplaySize(clip->path);
+    }
+    if (native.isEmpty())
+        native = QSizeF(m_state.width, m_state.height);
+    const double fit = fitToFrame ? qMin(m_state.width / native.width(), m_state.height / native.height()) : 1.0;
+    const double scale = clip->param("motion", "scale", time, 100) / 100.0;
+    return {{"valid", true},
+            {"start", clip->start},
+            {"end", clip->end()},
+            {"cx", m_state.width / 2.0 + clip->param("motion", "x", time, 0)},
+            {"cy", m_state.height / 2.0 + clip->param("motion", "y", time, 0)},
+            {"w", native.width() * fit * scale},
+            {"h", native.height() * fit * scale},
+            {"rotation", clip->param("motion", "rotation", time, 0)},
+            {"scale", scale * 100},
+            {"x", clip->param("motion", "x", time, 0)},
+            {"y", clip->param("motion", "y", time, 0)},
+            {"motionIndex", [clip] { for (int i = 0; i < clip->effects.size(); ++i) if (clip->effects[i].type == "motion") return i; return -1; }()}};
+}
+
+double Timeline::bandFromValue(bool video, double value)
+{
+    // Opacity is linear; volume maps -60..+15 dB onto the band like Premiere,
+    // 0 dB sitting a little above the middle.
+    return video ? qBound(0.0, value / 100.0, 1.0) : qBound(0.0, (value + 60) / 75.0, 1.0);
+}
+
+double Timeline::valueFromBand(bool video, double band)
+{
+    band = qBound(0.0, band, 1.0);
+    if (video)
+        return band * 100;
+    const double db = band * 75 - 60;
+    return db <= -59.5 ? -96 : db;
+}
+
+bool Timeline::setBand(int id, double value, qint64 frame, bool addKey)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip)
+        return false;
+    const QString type = clip->video ? "opacity" : "volume", key = clip->video ? "opacity" : "level";
+    int index = -1;
+    for (int i = 0; i < clip->effects.size(); ++i)
+        if (clip->effects[i].type == type)
+            index = i;
+    if (index < 0)
+        return false;
+    const double time = keyTime(*clip, frame);
+    const double v = valueFromBand(clip->video, value);
+    const bool animated = clip->effects[index].params.value(key).animated();
+    return edit(clip->video ? tr("Opacity") : tr("Volume"), [&](TimelineState &state) {
+        if (addKey && !animated)
+            state.setAnimated(id, index, key, true, time);
+        if (addKey || animated) {
+            Param &param = state.find(id)->effects[index].params[key];
+            param.setKey(time, v);
+        } else {
+            state.setParam(id, index, key, v, time);
+        }
+    }, addKey ? QString() : QString("band:%1").arg(id));
+}
+
+bool Timeline::moveBandKey(int id, double fromFrame, double toFrame, double value)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip)
+        return false;
+    const QString type = clip->video ? "opacity" : "volume";
+    for (int i = 0; i < clip->effects.size(); ++i)
+        if (clip->effects[i].type == type)
+            return moveKey(id, i, clip->video ? "opacity" : "level", fromFrame, toFrame, valueFromBand(clip->video, value));
+    return false;
+}
+
+bool Timeline::moveKey(int id, int index, const QString &key, double fromFrame, double toFrame, double value)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip)
+        return false;
+    const double from = clip->sourceAt(fromFrame);
+    const double to = clip->sourceAt(qBound(double(clip->start), toFrame, double(clip->end() - 1)));
+    return edit(tr("Move Keyframe"), [&](TimelineState &state) { state.moveKey(id, index, key, from, to, value); },
+                QString("movekey:%1:%2:%3").arg(id).arg(index).arg(key));
+}
+
+double Timeline::moveKeys(const QVariantList &keys, double delta)
+{
+    struct Move { int id, index; QString key; double frame; };
+    QVector<Move> moves;
+    for (const QVariant &entry : keys) {
+        const QVariantMap k = entry.toMap();
+        const Clip *clip = m_state.find(k.value("clipId").toInt());
+        if (!clip)
+            continue;
+        const double frame = k.value("frame").toDouble();
+        delta = qBound(double(clip->start) - frame, delta, double(clip->end() - 1) - frame);
+        moves.append({clip->id, k.value("index").toInt(), k.value("key").toString(), frame});
+    }
+    delta = std::round(delta);
+    if (moves.isEmpty() || delta == 0)
+        return 0;
+    // Move the keys furthest along first so none lands on one still waiting.
+    std::sort(moves.begin(), moves.end(), [delta](const Move &a, const Move &b) {
+        return delta > 0 ? a.frame > b.frame : a.frame < b.frame;
+    });
+    const bool done = edit(moves.size() > 1 ? tr("Move Keyframes") : tr("Move Keyframe"), [&](TimelineState &state) {
+        for (const Move &m : moves) {
+            const Clip *clip = state.find(m.id);
+            if (!clip || m.index < 0 || m.index >= clip->effects.size())
+                continue;
+            const double from = clip->sourceAt(m.frame);
+            const double to = clip->sourceAt(m.frame + delta);
+            const auto &params = clip->effects[m.index].params;
+            if (!params.contains(m.key))
+                continue;
+            double value = 0;
+            bool found = false;
+            for (const Keyframe &key : params[m.key].keys)
+                if (std::abs(key.time - from) < 0.5) {
+                    value = key.value;
+                    found = true;
+                    break;
+                }
+            if (found)
+                state.moveKey(m.id, m.index, m.key, from, to, value);
+        }
+    });
+    return done ? delta : 0;
+}
