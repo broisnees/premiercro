@@ -1,0 +1,28 @@
+[
+ {
+  "eval": "timeline.setAnimated(timeline.clipAt(0, 10), timeline.clip(timeline.clipAt(0, 10)).effects.findIndex(e => e.type === 'opacity'), 'opacity', true, 20)"
+ },
+ {
+  "eval": "timeline.toggleKey(timeline.clipAt(0, 10), timeline.clip(timeline.clipAt(0, 10)).effects.findIndex(e => e.type === 'opacity'), 'opacity', 60)"
+ },
+ {
+  "check": "JSON.stringify(timeline.clip(timeline.clipAt(0, 10)).effects[timeline.clip(timeline.clipAt(0, 10)).effects.findIndex(e => e.type === 'opacity')].params.find(p => p.key === 'opacity').keys.map(k => k.frame)) === '[20,60]'",
+  "note": "two keys"
+ },
+ {
+  "check": "timeline.moveKeys([{clipId: timeline.clipAt(0, 10), index: timeline.clip(timeline.clipAt(0, 10)).effects.findIndex(e => e.type === 'opacity'), key: 'opacity', frame: 20}, {clipId: timeline.clipAt(0, 10), index: timeline.clip(timeline.clipAt(0, 10)).effects.findIndex(e => e.type === 'opacity'), key: 'opacity', frame: 60}], 40) === 40",
+  "note": "applied delta"
+ },
+ {
+  "check": "JSON.stringify(timeline.clip(timeline.clipAt(0, 10)).effects[timeline.clip(timeline.clipAt(0, 10)).effects.findIndex(e => e.type === 'opacity')].params.find(p => p.key === 'opacity').keys.map(k => k.frame)) === '[60,100]'",
+  "note": "both moved, first lands where the second was"
+ },
+ {
+  "check": "timeline.moveKeys([{clipId: timeline.clipAt(0, 10), index: timeline.clip(timeline.clipAt(0, 10)).effects.findIndex(e => e.type === 'opacity'), key: 'opacity', frame: 60}], -1000) === -60",
+  "note": "clamped at clip start"
+ },
+ {
+  "check": "JSON.stringify(timeline.clip(timeline.clipAt(0, 10)).effects[timeline.clip(timeline.clipAt(0, 10)).effects.findIndex(e => e.type === 'opacity')].params.find(p => p.key === 'opacity').keys.map(k => k.frame)) === '[0,100]'",
+  "note": "clamped move"
+ }
+]
