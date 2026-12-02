@@ -1,0 +1,355 @@
+#pragma once
+
+#include "timelinestate.h"
+
+#include <QAbstractListModel>
+#include <QJsonArray>
+#include <QElapsedTimer>
+#include <QUndoStack>
+
+class MediaPool;
+
+struct SequenceEntry {
+    int id = 0;
+    QString name;
+    TimelineState state;
+    bool operator==(const SequenceEntry &) const = default;
+};
+
+// The project's sequences as QML sees them. The list model holds the clips
+// of the active sequence (the open Timeline tab); edits copy its state,
+// apply one TimelineState operation and push before and after onto a single
+// undo stack, so undo can also reach back into other sequences. Rows are
+// diffed by clip id, so delegates survive edits.
+class Timeline : public QAbstractListModel {
+    Q_OBJECT
+    Q_PROPERTY(double fps READ fps NOTIFY formatChanged)
+    Q_PROPERTY(int frameWidth READ frameWidth NOTIFY formatChanged)
+    Q_PROPERTY(int frameHeight READ frameHeight NOTIFY formatChanged)
+    Q_PROPERTY(QString formatText READ formatText NOTIFY formatChanged)
+    Q_PROPERTY(qint64 duration READ duration NOTIFY changed)
+    Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
+    Q_PROPERTY(QVariantList markers READ markers NOTIFY changed)
+    Q_PROPERTY(QVariantList captions READ captions NOTIFY changed)
+    Q_PROPERTY(bool showCaptions READ showCaptions WRITE setShowCaptions NOTIFY changed)
+    Q_PROPERTY(qint64 inPoint READ inPoint NOTIFY changed)
+    Q_PROPERTY(qint64 outPoint READ outPoint NOTIFY changed)
+    Q_PROPERTY(double masterVolume READ masterVolume NOTIFY changed)
+    Q_PROPERTY(QVariantList selection READ selection NOTIFY selectionChanged)
+    Q_PROPERTY(int videoTarget READ videoTarget NOTIFY targetsChanged)
+    Q_PROPERTY(int audioTarget READ audioTarget NOTIFY targetsChanged)
+    Q_PROPERTY(bool linkedSelection READ linkedSelection WRITE setLinkedSelection NOTIFY selectionChanged)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY historyChanged)
+    Q_PROPERTY(QString undoText READ undoText NOTIFY historyChanged)
+    Q_PROPERTY(QString redoText READ redoText NOTIFY historyChanged)
+    Q_PROPERTY(QStringList history READ history NOTIFY historyChanged)
+    Q_PROPERTY(int historyIndex READ historyIndex NOTIFY historyChanged)
+    Q_PROPERTY(QVariantList sequences READ sequences NOTIFY sequencesChanged)
+    Q_PROPERTY(QVariantList openSequences READ openSequences NOTIFY sequencesChanged)
+    Q_PROPERTY(int activeSequence READ activeSequence NOTIFY sequencesChanged)
+    Q_PROPERTY(QString activeName READ activeName NOTIFY sequencesChanged)
+
+public:
+    enum Role {
+        IdRole = Qt::UserRole + 1, NameRole, PathRole, KindRole, TrackRole, RowRole, StartRole, DurationRole, InRole,
+        VideoRole, LinkRole, SelectedRole, SourceUsRole, InUsRole, PrevRole, NextRole, TransInRole, TransOutRole,
+        TransInTypeRole, TransOutTypeRole, SpeedRole, ReverseRole, LabelRole, EnabledRole, EffectCountRole,
+        VolumeRole, KeyframedRole, SequenceIdRole, BandRole
+    };
+
+    explicit Timeline(MediaPool *pool = nullptr, QObject *parent = nullptr);
+
+    int rowCount(const QModelIndex &parent = {}) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    const TimelineState &state() const { return m_state; }
+    SequenceSet scene() const;
+    QVector<SequenceEntry> library() const;
+    int activeSequence() const { return m_active; }
+    QString activeName() const;
+    QList<int> openIds() const { return m_open; }
+
+    // A whole project: replaces every sequence and clears undo.
+    void reset(const QVector<SequenceEntry> &sequences, int active, const QList<int> &open = {});
+    void reset(const TimelineState &state);
+    QUndoStack *undoStack() { return &m_undo; }
+    void applyState(int sequenceId, const TimelineState &state);
+    void applyLibrary(const QVector<SequenceEntry> &sequences, int active);
+
+    double fps() const { return m_state.fps(); }
+    int frameWidth() const { return m_state.width; }
+    int frameHeight() const { return m_state.height; }
+    QString formatText() const;
+    qint64 duration() const { return m_state.duration(); }
+    QVariantList tracks() const;
+    QVariantList markers() const;
+    QVariantList captions() const; // [{id, start, duration, text, timecode, endTimecode}]
+    bool showCaptions() const { return m_state.showCaptions; }
+    void setShowCaptions(bool on);
+    Q_INVOKABLE int addCaption(qint64 start, qint64 duration, const QString &text);
+    Q_INVOKABLE bool setCaption(int id, qint64 start, qint64 duration, const QString &text);
+    Q_INVOKABLE bool removeCaption(int id);
+    Q_INVOKABLE int importSrt(const QString &path);
+    Q_INVOKABLE bool exportSrt(const QString &path) const;
+    qint64 inPoint() const { return m_state.inPoint; }
+    qint64 outPoint() const { return m_state.outPoint; }
+    double masterVolume() const { return m_state.masterVolume; }
+    QVariantList selection() const;
+    int videoTarget() const { return m_videoTarget; }
+    int audioTarget() const { return m_audioTarget; }
+    bool linkedSelection() const { return m_linkedSelection; }
+    void setLinkedSelection(bool on);
+    bool canUndo() const { return m_undo.canUndo(); }
+    bool canRedo() const { return m_undo.canRedo(); }
+    QString undoText() const { return m_undo.undoText(); }
+    QString redoText() const { return m_undo.redoText(); }
+    QStringList history() const;
+    int historyIndex() const { return m_undo.index(); }
+    QVariantList sequences() const;
+    QVariantList openSequences() const;
+
+    // Sequences
+    Q_INVOKABLE int newSequence(const QString &name, int width, int height, int fpsNum, int fpsDen,
+                                int videoTracks = 3, int audioTracks = 3);
+    Q_INVOKABLE void openSequence(int id);
+    Q_INVOKABLE void closeSequence(int id);
+    Q_INVOKABLE bool renameSequence(int id, const QString &name);
+    Q_INVOKABLE bool deleteSequence(int id);
+    Q_INVOKABLE int duplicateSequence(int id);
+    Q_INVOKABLE bool setSequenceFormat(int width, int height, int fpsNum, int fpsDen);
+    Q_INVOKABLE int nestSelection();
+    // Points clips at media that moved: {old path: new path}, in every sequence.
+    bool remapMedia(const QHash<QString, QString> &moves, bool undoable);
+    Q_INVOKABLE QVariantMap sequenceInfo(int id) const;
+
+    // Editing
+    Q_INVOKABLE QVariantList placeMedia(const QString &path, qint64 frame, int track = -1, bool insert = false,
+                                        qint64 inUs = -1, qint64 outUs = -1);
+    Q_INVOKABLE int addTitle(qint64 frame, const QString &text, qint64 frames = -1);
+    Q_INVOKABLE QVariantList addSynthetic(const QString &kind, qint64 frame, qint64 frames);
+    Q_INVOKABLE bool slideClip(int id, qint64 delta);
+    Q_INVOKABLE bool rateStretch(int id, bool head, qint64 delta);
+    Q_INVOKABLE bool setAudioLevel(const QVariantList &ids, double db, bool relative);
+    Q_INVOKABLE double peakDb(int id) const;
+    Q_INVOKABLE bool moveClips(const QVariantList &ids, qint64 frames, int rows);
+    Q_INVOKABLE bool nudgeSelection(qint64 frames);
+    Q_INVOKABLE bool trimClip(int id, bool head, qint64 delta, bool ripple = false);
+    Q_INVOKABLE bool rollEdit(int id, bool head, qint64 delta);
+    // The edit point nearest `frame` on `track` (-1: the video target):
+    // {frame, outgoing, incoming} with clip ids, 0 where there's no clip.
+    Q_INVOKABLE QVariantMap editPointAt(qint64 frame, int track = -1) const;
+    // Trim an edit point: mode "roll", "out" (ripple the outgoing tail) or
+    // "in" (ripple the incoming head), by `delta` frames.
+    Q_INVOKABLE bool trimEdit(int outgoing, int incoming, const QString &mode, qint64 delta);
+    Q_INVOKABLE bool slipClips(const QVariantList &ids, qint64 delta);
+    Q_INVOKABLE bool splitClip(int id, qint64 frame);
+    Q_INVOKABLE bool splitAt(qint64 frame);
+    Q_INVOKABLE bool deleteSelection(bool ripple);
+    Q_INVOKABLE bool rippleDeleteGap(int track, qint64 frame);
+    // The empty span around frame on track, bounded by its neighbouring
+    // clips: {start, end}, or an empty map over a clip or past the last one.
+    Q_INVOKABLE QVariantMap gapAt(int track, qint64 frame) const;
+    Q_INVOKABLE bool liftInOut(bool extract);
+    Q_INVOKABLE bool addTransition(qint64 frame, bool video, bool audio, const QString &type = {}, qint64 frames = -1);
+    Q_INVOKABLE bool applyTransitionToClip(int id, qint64 frame, const QString &type, qint64 frames = -1);
+    Q_INVOKABLE bool removeTransitions();
+    Q_INVOKABLE bool setClipTransition(int id, bool head, qint64 frames, const QString &type);
+    Q_INVOKABLE bool setSpeed(const QVariantList &ids, double speed, bool reverse, bool ripple);
+    Q_INVOKABLE bool setClipValue(const QVariantList &ids, const QString &key, const QVariant &value);
+    Q_INVOKABLE bool setLinked(bool linked);
+    Q_INVOKABLE bool setTrackFlag(int track, const QString &flag, const QVariant &value);
+    // Track heights are how I look at the sequence, not edits: they save
+    // with the project but stay out of undo.
+    Q_INVOKABLE void setTrackHeight(int track, int height);
+    // Audio Track Mixer: insert effects in five slots per track, and
+    // volume/pan automation.
+    Q_INVOKABLE QVariantList trackEffects(int track) const; // [{slot, type, name, enabled, params, strings}]
+    Q_INVOKABLE bool setTrackEffect(int track, int slot, const QString &type); // empty type clears the slot
+    Q_INVOKABLE bool setTrackEffectEnabled(int track, int slot, bool enabled);
+    Q_INVOKABLE bool setTrackEffectParam(int track, int slot, const QString &key, double value);
+    Q_INVOKABLE bool setTrackAutomation(int track, const QString &mode);
+    // Writes a volume ("volume", dB) or pan ("pan") automation point at `frame`.
+    Q_INVOKABLE bool writeTrackAutomation(int track, const QString &key, double value, qint64 frame);
+    Q_INVOKABLE bool clearTrackAutomation(int track);
+    Q_INVOKABLE QVariantList trackValues(qint64 frame) const; // [{index, volume, pan, automated}]
+    Q_INVOKABLE QVariantList audioEffectCatalog() const;
+    // Essential Sound. Loudness of a clip as it plays (its effects, not its
+    // volume), in LUFS, approximated by K-weighting and 400 ms gated blocks.
+    Q_INVOKABLE double measureLoudness(int id);
+    // Sets each clip's volume so it plays at `target` LUFS; returns how many.
+    Q_INVOKABLE int matchLoudness(const QVariantList &ids, double target);
+    // Music and ambience dip under dialogue: volume keyframes `reduceDb`
+    // down wherever a dialogue clip plays, fading over `fadeFrames`.
+    Q_INVOKABLE int duck(const QVariantList &ids, double reduceDb, int fadeFrames);
+    // A stereo clip becomes two: left on its track, right on the next audio track.
+    Q_INVOKABLE bool breakoutToMono(int id);
+    // Multi-camera: a source sequence from media, one camera per video track,
+    // lined up by their In points or by their sound. Returns its id.
+    Q_INVOKABLE int createMulticam(const QStringList &paths, const QString &name, bool syncByAudio);
+    // The cameras of a multicam clip and where each is at `frame`:
+    // [{angle, name, path, us}] (us < 0 where that camera has no picture).
+    Q_INVOKABLE QVariantList multicamAngles(int id, qint64 frame) const;
+    // Cut to `angle` at `frame`: splits the multicam clip there (unless at
+    // its start) and switches the part from `frame` on.
+    Q_INVOKABLE bool switchAngle(int id, qint64 frame, int angle);
+    Q_INVOKABLE int multicamClipAt(qint64 frame) const; // on the video target, else the topmost
+    // Submix tracks: buses addressed as 1000 + index in the calls above.
+    Q_PROPERTY(QVariantList submixes READ submixes NOTIFY tracksChanged)
+    QVariantList submixes() const;
+    Q_INVOKABLE int addSubmix();
+    Q_INVOKABLE bool removeSubmix(int index);
+    Q_INVOKABLE bool setTrackSend(int track, int slot, int target, double level, bool preFader);
+    Q_INVOKABLE QVariantList trackSends(int track) const;     // [{type, name, category}] for the slot menus
+    Q_INVOKABLE void setTrackHeights(int kind, int height); // kind: 0 video, 1 audio, 2 all
+    Q_INVOKABLE bool setMasterVolume(double db);
+    Q_INVOKABLE bool addTrack(bool video);
+    Q_INVOKABLE bool removeTrack(int track);
+    Q_INVOKABLE bool toggleMarker(qint64 frame);
+    Q_INVOKABLE bool addMarker(qint64 frame);
+    Q_INVOKABLE bool editMarker(qint64 frame, qint64 newFrame, qint64 duration, const QString &name,
+                                const QString &comment, int color);
+    Q_INVOKABLE bool removeMarker(qint64 frame);
+    Q_INVOKABLE bool clearMarkers();
+    Q_INVOKABLE int markerIndexAt(qint64 frame) const;
+    Q_INVOKABLE bool setInPoint(qint64 frame);
+    Q_INVOKABLE bool setOutPoint(qint64 frame);
+    Q_INVOKABLE bool clearInOut();
+    Q_INVOKABLE bool markClip(qint64 frame);
+    Q_INVOKABLE bool copySelection();
+    Q_INVOKABLE bool cutSelection(bool ripple);
+    Q_INVOKABLE bool paste(qint64 frame, bool insert);
+    Q_INVOKABLE bool pasteAttributes();
+    Q_INVOKABLE bool hasClipboard() const { return !m_clipboard.isEmpty(); }
+    Q_INVOKABLE void undo() { m_undo.undo(); }
+    Q_INVOKABLE void redo() { m_undo.redo(); }
+    Q_INVOKABLE void jumpToHistory(int index) { m_undo.setIndex(index); }
+
+    // Effects and keyframes; `frame` is the playhead, turned into source time.
+    Q_INVOKABLE bool addEffect(const QVariantList &ids, const QString &type);
+    Q_INVOKABLE bool removeEffect(int id, int index);
+    Q_INVOKABLE bool moveEffect(int id, int index, int to);
+    Q_INVOKABLE bool setEffectEnabled(int id, int index, bool enabled);
+    Q_INVOKABLE bool setParam(int id, int index, const QString &key, double value, qint64 frame);
+    Q_INVOKABLE bool setAnimated(int id, int index, const QString &key, bool animated, qint64 frame);
+    Q_INVOKABLE bool toggleKey(int id, int index, const QString &key, qint64 frame);
+    Q_INVOKABLE bool setString(int id, int index, const QString &key, const QString &value);
+    Q_INVOKABLE bool resetEffect(int id, int index);
+    // Presets and templates. Keyframe times in the JSON are relative to the
+    // clip's in point, so they land the same way on any clip.
+    Q_INVOKABLE QJsonArray effectsJson(int id, const QVariantList &indexes) const;
+    Q_INVOKABLE bool applyEffects(const QVariantList &ids, const QJsonArray &effects, const QString &label);
+    Q_INVOKABLE int addGraphic(const QJsonArray &layers, qint64 frame, qint64 frames, const QString &name);
+    Q_INVOKABLE bool addLayer(int id, const QString &type);
+    Q_INVOKABLE qint64 nextKey(int id, qint64 frame, bool forward) const;
+    // `fromFrame`/`toFrame` are sequence frames (keys sit on source time).
+    Q_INVOKABLE bool moveKey(int id, int index, const QString &key, double fromFrame, double toFrame, double value);
+    // Shifts every listed keyframe ({clipId, index, key, frame}) by delta
+    // timeline frames as one undo step, clamped so none leaves its clip.
+    // Returns the delta actually applied.
+    Q_INVOKABLE double moveKeys(const QVariantList &keys, double delta);
+    Q_INVOKABLE bool setKeyInterpolation(int id, int index, const QString &key, double frame, int interpolation);
+    // Copied keyframes land at `atFrame`, keeping their spacing, on the
+    // effect of the same type (the copied index first): [{type, index, key,
+    // offset, value, interpolation}]. One undo step.
+    Q_INVOKABLE bool pasteKeys(int id, const QVariantList &keys, qint64 atFrame);
+    // [{index, key, frame}]
+    Q_INVOKABLE bool deleteKeys(int id, const QVariantList &keys);
+    // Rubber band: Opacity for video, Volume level for audio. `value` is the
+    // band's height, 0..1.
+    Q_INVOKABLE bool setBand(int id, double value, qint64 frame, bool addKey);
+    Q_INVOKABLE bool moveBandKey(int id, double fromFrame, double toFrame, double value);
+    static double bandFromValue(bool video, double value);
+    static double valueFromBand(bool video, double band);
+
+    // Selection and targets
+    Q_INVOKABLE void select(int id, bool additive);
+    Q_INVOKABLE void selectIds(const QVariantList &ids);
+    Q_INVOKABLE void selectForward(qint64 frame, int track);
+    Q_INVOKABLE void selectBackward(qint64 frame, int track);
+    Q_INVOKABLE void selectSingle(int id, bool additive); // Alt-click: ignores links and groups
+    Q_INVOKABLE void selectAllMatching();
+    Q_INVOKABLE bool groupSelection(bool grouped);
+    Q_INVOKABLE bool selectionGrouped() const;
+    Q_INVOKABLE bool closeGaps();
+    Q_INVOKABLE qint64 nextGap(qint64 frame) const;
+    Q_INVOKABLE qint64 previousGap(qint64 frame) const;
+    Q_INVOKABLE void selectAll();
+    // Marquee: clips overlapping frames [from, to) on display rows [rowFrom, rowTo].
+    Q_INVOKABLE void selectRange(qint64 from, qint64 to, int rowFrom, int rowTo, bool additive);
+    Q_INVOKABLE void clearSelection();
+    Q_INVOKABLE bool isSelected(int id) const { return m_selection.contains(id); }
+    Q_INVOKABLE QVariantList dragGroup(int id) const;
+    Q_INVOKABLE void setTarget(int track);
+
+    // Queries
+    Q_INVOKABLE QVariantMap clip(int id, qint64 frame = -1) const;
+    Q_INVOKABLE qint64 snap(qint64 frame, qint64 threshold, const QVariantList &exclude, qint64 playhead) const;
+    Q_INVOKABLE qint64 nextEdit(qint64 frame) const { return m_state.nextEdit(frame); }
+    Q_INVOKABLE qint64 previousEdit(qint64 frame) const { return m_state.previousEdit(frame); }
+    Q_INVOKABLE qint64 nextMarker(qint64 frame) const;
+    Q_INVOKABLE qint64 previousMarker(qint64 frame) const;
+    Q_INVOKABLE QString timecode(qint64 frame) const { return m_state.timecode(frame); }
+    // Drop-frame display for 29.97/59.94 sequences (Sequence Settings).
+    Q_PROPERTY(bool dropFrame READ dropFrame WRITE setDropFrame NOTIFY formatChanged)
+    Q_PROPERTY(bool dropFrameRate READ dropFrameRate NOTIFY formatChanged)
+    bool dropFrame() const { return m_state.dropFrame; }
+    bool dropFrameRate() const { return m_state.fpsDen == 1001 && (qRound64(m_state.fps()) == 30 || qRound64(m_state.fps()) == 60); }
+    void setDropFrame(bool on);
+    Q_INVOKABLE qint64 parseTimecode(const QString &text, qint64 fallback) const;
+    Q_INVOKABLE int trackAtRow(int row) const;
+    Q_INVOKABLE int clipAt(int track, qint64 frame) const;
+    // The highest enabled video clip at `frame`: what the Program shows on top.
+    Q_INVOKABLE int topVideoClipAt(qint64 frame) const;
+    Q_INVOKABLE bool clipIsVideo(int id) const { const Clip *c = m_state.find(id); return c && c->video; }
+    Q_INVOKABLE QVariantList effectCatalog() const;
+    // Where a video clip sits in the frame at `frame` (sequence pixels):
+    // center, size and rotation, for the monitor's transform handles.
+    Q_INVOKABLE QVariantMap clipBounds(int id, qint64 frame, bool fitToFrame) const;
+    // Where each layer of a graphic sits in the sequence frame at `frame`:
+    // [{index, type, text, cx, cy, w, h, rotation, fontSize, font, weight,
+    //   italic, align, color}], with the clip's Motion applied.
+    Q_INVOKABLE QVariantList graphicLayers(int id, qint64 frame) const;
+    // The path Position takes over the clip (sequence pixels) and its keys,
+    // for the monitor's motion path.
+    Q_INVOKABLE QVariantMap motionPath(int id) const;
+
+signals:
+    void changed();
+    void stateChanged();
+    void formatChanged();
+    void tracksChanged();
+    void selectionChanged();
+    void targetsChanged();
+    void historyChanged();
+    void sequencesChanged();
+    void viewEdited(); // something to save that isn't an edit (track heights)
+    void message(const QString &text);
+
+private:
+    template <typename Edit>
+    bool edit(const QString &label, Edit &&apply, const QString &mergeKey = {});
+    bool editLibrary(const QString &label, const QVector<SequenceEntry> &next, int active);
+    void switchTo(int id);
+    void loadActive(const TimelineState &state);
+    void setSelection(QSet<int> ids);
+    QList<int> idList(const QVariantList &ids) const;
+    QList<int> expand(const QList<int> &ids) const;
+    void fixTargets();
+    double keyTime(const Clip &clip, qint64 frame) const;
+    int entryIndex(int id) const;
+
+    MediaPool *m_pool;
+    QVector<SequenceEntry> m_sequences; // the active one's state lives in m_state
+    QList<int> m_open;
+    int m_active = 1;
+    int m_nextSequence = 2;
+    TimelineState m_state;
+    QUndoStack m_undo;
+    QSet<int> m_selection;
+    QVector<Clip> m_clipboard;
+    int m_videoTarget = 0;
+    int m_audioTarget = 0;
+    bool m_linkedSelection = true;
+};
