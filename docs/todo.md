@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1248 working, 85 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1250 working, 83 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -2158,8 +2158,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] create
 - [x] push
 - [x] sync
-- [~] Text: Font family, Font style, Size, alignment (left/center/right, justify last line left/center/right/all), Tracking, Kerning, Leading, Baseline Shift, Tsume, Tab widths, Faux Bold, Faux Italic, All Caps, Small Caps, Superscript, Subscript, Underline
-- [~] Appearance: Fill (solid, gradient linear/radial in 24.x), Stroke (multiple, Outer/Inner/Center, width), Background (opacity, size, corner radius), Shadow (multiple; color, opacity, angle, distance, size, blur), Mask with Text
+- [x] Text: Font family, Font style, Size, alignment (left/center/right, justify last line left/center/right/all), Tracking, Kerning, Leading, Baseline Shift, Tsume, Tab widths, Faux Bold, Faux Italic, All Caps, Small Caps, Superscript, Subscript, Underline
+- [x] Appearance: Fill (solid, gradient linear/radial in 24.x), Stroke (multiple, Outer/Inner/Center, width), Background (opacity, size, corner radius), Shadow (multiple; color, opacity, angle, distance, size, blur), Mask with Text (two strokes and two shadows)
 - [~] Responsive Design - Time: Intro Duration, Outro Duration, Roll (Start off screen, End off screen, Preroll, Postroll, Ease In, Ease Out)
 
 **Graphics preferences that seed new layers**

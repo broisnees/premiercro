@@ -5376,6 +5376,85 @@ private slots:
             stroked.params["strokePosition"].value = position;
             QVERIFY(!Compositor::renderGraphic({stroked}, 0, 0.25, QSize(1920, 1080)).isNull());
         }
+        // Gradient fills: left to right at 90°, top to bottom at 180°,
+        // from the middle out when radial.
+        Effect bar = effects::make("shape");
+        bar.params["width"].value = 1600;
+        bar.params["height"].value = 800;
+        bar.strings["fillType"] = "Linear Gradient";
+        bar.strings["color"] = "#ff0000";
+        bar.strings["color2"] = "#0000ff";
+        QImage g = Compositor::renderGraphic({bar}, 0, 0.25, QSize(1920, 1080));
+        QVERIFY(g.pixelColor(50, 135).red() > 200 && g.pixelColor(50, 135).blue() < 60);
+        QVERIFY(g.pixelColor(430, 135).blue() > 200 && g.pixelColor(430, 135).red() < 60);
+        bar.params["gradientAngle"].value = 180;
+        g = Compositor::renderGraphic({bar}, 0, 0.25, QSize(1920, 1080));
+        QVERIFY(g.pixelColor(240, 40).red() > 200 && g.pixelColor(240, 230).blue() > 200);
+        bar.strings["fillType"] = "Radial Gradient";
+        g = Compositor::renderGraphic({bar}, 0, 0.25, QSize(1920, 1080));
+        QVERIFY(g.pixelColor(240, 135).red() > 230 && g.pixelColor(50, 135).blue() > g.pixelColor(240, 135).blue());
+        // A second stroke rings the shape beyond the first.
+        Effect ringed = effects::make("shape");
+        ringed.params["width"].value = 400;
+        ringed.params["height"].value = 400;
+        ringed.params["strokeOn"].value = 1;
+        ringed.params["outline"].value = 20;
+        ringed.strings["outlineColor"] = "#00ff00";
+        ringed.params["stroke2On"].value = 1;
+        ringed.params["outline2"].value = 40;
+        ringed.strings["outlineColor2"] = "#ff00ff";
+        g = Compositor::renderGraphic({ringed}, 0, 1, QSize(1920, 1080));
+        // The box spans 760..1160 across; the first stroke 740..760, the second 700..740.
+        QVERIFY2(g.pixelColor(750, 540).green() > 200 && g.pixelColor(750, 540).red() < 60, qPrintable(g.pixelColor(750, 540).name()));
+        QVERIFY2(g.pixelColor(720, 540).red() > 200 && g.pixelColor(720, 540).green() < 60, qPrintable(g.pixelColor(720, 540).name()));
+        QCOMPARE(g.pixelColor(690, 540).alpha(), 0);
+        // Background size and corner radius: a wider box with rounded corners.
+        Effect caption = effects::make("text");
+        caption.strings["text"] = "Hi";
+        caption.params["bgOpacity"].value = 100;
+        caption.params["bgPadding"].value = 100;
+        caption.params["bgRadius"].value = 0;
+        caption.params["fillOn"].value = 0;
+        g = Compositor::renderGraphic({caption}, 0, 1, QSize(1920, 1080));
+        int left = -1;
+        for (int x = 0; x < g.width() && left < 0; ++x)
+            if (g.pixelColor(x, 540).alpha() > 128)
+                left = x;
+        caption.params["bgPadding"].value = 30;
+        g = Compositor::renderGraphic({caption}, 0, 1, QSize(1920, 1080));
+        int narrow = -1;
+        for (int x = 0; x < g.width() && narrow < 0; ++x)
+            if (g.pixelColor(x, 540).alpha() > 128)
+                narrow = x;
+        QVERIFY2(left >= 0 && narrow > left + 30, qPrintable(QString("%1 %2").arg(left).arg(narrow)));
+        caption.params["bgRadius"].value = 60;
+        g = Compositor::renderGraphic({caption}, 0, 1, QSize(1920, 1080));
+        int top = -1;
+        for (int y = 0; y < g.height() && top < 0; ++y)
+            if (g.pixelColor(960, y).alpha() > 128)
+                top = y;
+        QVERIFY(top > 0 && g.pixelColor(narrow + 1, top + 1).alpha() < 128);
+        // Two shadows: the second further out.
+        Effect shadowed = effects::make("shape");
+        shadowed.params["width"].value = 200;
+        shadowed.params["height"].value = 200;
+        shadowed.params["shadow2On"].value = 1;
+        shadowed.params["shadow2Distance"].value = 300;
+        shadowed.params["shadow2Size"].value = 0;
+        shadowed.params["shadow2Opacity"].value = 100;
+        shadowed.params["shadow2Angle"].value = 90;
+        shadowed.strings["shadow2Color"] = "#ff0000";
+        g = Compositor::renderGraphic({shadowed}, 0, 1, QSize(1920, 1080));
+        QVERIFY2(g.pixelColor(1260, 540).red() > 200, qPrintable(g.pixelColor(1260, 540).name()));
+        QCOMPARE(g.pixelColor(1110, 540).alpha(), 0);
+        // Tabs line up on Tab Width.
+        Effect tabbed = effects::make("text");
+        tabbed.strings["text"] = "a\tb";
+        tabbed.strings["align"] = "Left";
+        tabbed.params["tabWidth"].value = 400;
+        Effect spaced = tabbed;
+        spaced.strings["text"] = "a b";
+        QVERIFY(Compositor::layerBox(tabbed, 0).width() > Compositor::layerBox(spaced, 0).width() + 250);
     }
 
     void imageLayerFromFile()

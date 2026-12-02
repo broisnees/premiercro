@@ -669,12 +669,31 @@ QPainterPath layerPath(const Effect &e, double time, QRectF *background, QVector
     full.setPixelSize(qMax(1, int(std::lround(pixels))));
     const QFontMetricsF fullMetrics(full);
     const double shift = -e.param("baselineShift", time) + (script == "Superscript" ? -pixels * 0.33 : script == "Subscript" ? pixels * 0.14 : 0);
-    const QStringList lines = content.split('\n');
+    QStringList lines = content.split('\n');
+    // Tabs jump to the next multiple of Tab Width, made of spaces so every
+    // path below lays them out alike.
+    const double tabWidth = qMax(1.0, e.param("tabWidth", time));
+    const double spaceWidth = qMax(0.5, metrics.horizontalAdvance(QChar(' ')));
+    for (QString &line : lines) {
+        if (!line.contains('\t'))
+            continue;
+        QString out;
+        for (const QChar ch : std::as_const(line)) {
+            if (ch != '\t') {
+                out += ch;
+                continue;
+            }
+            const double x = metrics.horizontalAdvance(out);
+            const double next = (std::floor(x / tabWidth + 1e-6) + 1) * tabWidth;
+            out += QString(qMax(1, int(std::lround((next - x) / spaceWidth))), QChar(' '));
+        }
+        line = out;
+    }
     const double lineHeight = fullMetrics.lineSpacing() + e.param("leading", time);
     const QString align = e.strings.value("align", "Center").toString();
     const bool vertical = e.strings.value("orientation").toString() == "Vertical";
     const bool rtl = effects::graphicsOptions().rightToLeft;
-    const double pad = pixels * 0.3;
+    const double pad = pixels * e.param("bgPadding", time) / 100.0;
     double width = 1, height = 1;
     if (vertical) {
         // Vertical text: a column per line, characters stacked, the first
@@ -920,19 +939,24 @@ QImage Compositor::renderGraphic(const QVector<Effect> &unpinned, double time, d
 
         const bool stroke = e.param("strokeOn", time) >= 0.5 && e.param("outline", time) > 0;
         const double strokeWidth = e.param("outline", time);
+        const bool stroke2 = e.param("stroke2On", time) >= 0.5 && e.param("outline2", time) > 0;
+        const double stroke2Width = e.param("outline2", time);
         const QColor fill(e.strings.value("color", "#ffffff").toString());
         const QColor strokeColor(e.strings.value("outlineColor", "#000000").toString());
 
-        // The drop shadow: the layer's silhouette, offset and blurred.
-        if (e.param("shadowOn", time) >= 0.5) {
-            QColor shadow(e.strings.value("shadowColor", "#000000").toString());
-            shadow.setAlphaF(qBound(0.0, e.param("shadowOpacity", time) / 100.0, 1.0));
-            const double angle = qDegreesToRadians(e.param("shadowAngle", time));
-            const double distance = e.param("shadowDistance", time);
+        // The drop shadows: the layer's silhouette, offset and blurred; the
+        // second (when on) under the first.
+        for (const QString &prefix : {QStringLiteral("shadow2"), QStringLiteral("shadow")}) {
+            if (e.param(prefix + "On", time) < 0.5)
+                continue;
+            QColor shadow(e.strings.value(prefix + "Color", "#000000").toString());
+            shadow.setAlphaF(qBound(0.0, e.param(prefix + "Opacity", time) / 100.0, 1.0));
+            const double angle = qDegreesToRadians(e.param(prefix + "Angle", time));
+            const double distance = e.param(prefix + "Distance", time);
             QPainterPath silhouette = path;
-            if (stroke) {
+            if (stroke || stroke2) {
                 QPainterPathStroker stroker;
-                stroker.setWidth(strokeWidth * 2);
+                stroker.setWidth((stroke ? strokeWidth : 0) * 2 + (stroke2 ? stroke2Width : 0) * 2);
                 const QPen pen = graphicsPen(Qt::black, strokeWidth * 2, e.type == "text");
                 stroker.setJoinStyle(pen.joinStyle());
                 stroker.setCapStyle(pen.capStyle());
@@ -940,7 +964,7 @@ QImage Compositor::renderGraphic(const QVector<Effect> &unpinned, double time, d
                 silhouette = silhouette.united(stroker.createStroke(path));
             }
             const QPainterPath device = transform.map(silhouette);
-            const int blur = qMax(0, int(e.param("shadowSize", time) * scale * layerScale / 2));
+            const int blur = qMax(0, int(e.param(prefix + "Size", time) * scale * layerScale / 2));
             const QRectF bounds = device.boundingRect().adjusted(-blur * 3 - 2, -blur * 3 - 2, blur * 3 + 2, blur * 3 + 2);
             QImage shadowImage(bounds.size().toSize().expandedTo(QSize(1, 1)), QImage::Format_ARGB32_Premultiplied);
             shadowImage.fill(Qt::transparent);
@@ -977,11 +1001,22 @@ QImage Compositor::renderGraphic(const QVector<Effect> &unpinned, double time, d
             QColor bg(e.strings.value("bgColor", "#000000").toString());
             bg.setAlphaF(qBound(0.0, e.param("bgOpacity", time) / 100.0, 1.0));
             // Graphics > Background fill: one box, or a box per line.
+            const double radius = e.param("bgRadius", time);
+            auto fillBox = [&](const QRectF &box) {
+                if (radius <= 0) {
+                    painter.fillRect(box, bg);
+                    return;
+                }
+                QPainterPath rounded;
+                const double r = qMin(radius, qMin(box.width(), box.height()) / 2);
+                rounded.addRoundedRect(box, r, r);
+                painter.fillPath(rounded, bg);
+            };
             if (effects::graphicsOptions().backgroundPerLine)
                 for (const QRectF &box : std::as_const(lineBoxes))
-                    painter.fillRect(box, bg);
+                    fillBox(box);
             else
-                painter.fillRect(background, bg);
+                fillBox(background);
         }
         // Mask with Text: the text cuts its shape out of the layers under
         // it (or, inverted, keeps only that shape), showing the video below.
@@ -998,13 +1033,40 @@ QImage Compositor::renderGraphic(const QVector<Effect> &unpinned, double time, d
         const bool fillOn = e.param("fillOn", time) >= 0.5;
         // Joins, caps and miter limit follow Preferences > Graphics.
         const QPen pen = graphicsPen(strokeColor, strokeWidth * (strokePosition == 1 ? 1 : 2), e.type == "text");
+        // The second stroke rings the first from outside.
+        if (stroke2) {
+            const double inner = stroke && strokePosition == 0 ? strokeWidth : stroke && strokePosition == 1 ? strokeWidth / 2 : 0;
+            painter.strokePath(path, graphicsPen(QColor(e.strings.value("outlineColor2", "#ffffff").toString()),
+                                                 (inner + stroke2Width) * 2, e.type == "text"));
+        }
         if (stroke && strokePosition == 0)
             painter.strokePath(path, pen);
+        // Fill: a color, or a linear or radial gradient across the layer.
+        QBrush fillBrush(fill);
+        const QString fillType = e.strings.value("fillType", "Solid").toString();
+        if (fillType != "Solid") {
+            const QRectF box = path.boundingRect();
+            const QColor end(e.strings.value("color2", "#000000").toString());
+            if (fillType == "Radial Gradient") {
+                QRadialGradient gradient(box.center(), qMax(1.0, qMax(box.width(), box.height()) / 2));
+                gradient.setColorAt(0, fill);
+                gradient.setColorAt(1, end);
+                fillBrush = QBrush(gradient);
+            } else {
+                const double a = qDegreesToRadians(e.param("gradientAngle", time) - 90);
+                const QPointF dir(std::cos(a), std::sin(a));
+                const double half = (std::abs(box.width() * dir.x()) + std::abs(box.height() * dir.y())) / 2;
+                QLinearGradient gradient(box.center() - dir * half, box.center() + dir * half);
+                gradient.setColorAt(0, fill);
+                gradient.setColorAt(1, end);
+                fillBrush = QBrush(gradient);
+            }
+        }
         if (fillOn) {
-            painter.fillPath(path, fill);
+            painter.fillPath(path, fillBrush);
             // Faux Bold thickens the letters with a stroke of their own color.
             if (e.type == "text" && e.param("fauxBold", time) >= 0.5) {
-                QPen bold(fill, qMax(0.5, e.param("size", time) * 0.035));
+                QPen bold(fillBrush, qMax(0.5, e.param("size", time) * 0.035));
                 bold.setJoinStyle(Qt::RoundJoin);
                 painter.strokePath(path, bold);
             }

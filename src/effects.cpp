@@ -352,11 +352,22 @@ const QVector<EffectDef> &catalog()
             {"strokeOn", tr("Stroke"), 0, 0, 1, 1, 0, "", {}, false},
             {"outline", tr("Stroke Width"), 4, 0, 200, 0.5, 1, ""},
             {"strokePosition", tr("Stroke Position"), 0, 0, 2, 1, 0, "", {tr("Outer"), tr("Center"), tr("Inner")}, false},
+            // A second stroke, outside the first.
+            {"stroke2On", tr("Second Stroke"), 0, 0, 1, 1, 0, "", {}, false},
+            {"outline2", tr("Second Stroke Width"), 4, 0, 200, 0.5, 1, ""},
+            // Linear Gradient fills turn by this angle: 90 runs left to right, 180 top to bottom.
+            {"gradientAngle", tr("Gradient Angle"), 90, -360, 360, 1, 0, "°"},
             {"shadowOn", tr("Shadow"), 0, 0, 1, 1, 0, "", {}, false},
             {"shadowOpacity", tr("Shadow Opacity"), 75, 0, 100, 0.5, 0, " %"},
             {"shadowAngle", tr("Shadow Angle"), 135, -360, 360, 1, 0, "°"},
             {"shadowDistance", tr("Shadow Distance"), 7, 0, 500, 0.5, 1, ""},
-            {"shadowSize", tr("Shadow Blur"), 10, 0, 300, 0.5, 1, ""}};
+            {"shadowSize", tr("Shadow Blur"), 10, 0, 300, 0.5, 1, ""},
+            // A second shadow: a glow or a far, soft one under the first.
+            {"shadow2On", tr("Second Shadow"), 0, 0, 1, 1, 0, "", {}, false},
+            {"shadow2Opacity", tr("Second Shadow Opacity"), 50, 0, 100, 0.5, 0, " %"},
+            {"shadow2Angle", tr("Second Shadow Angle"), 135, -360, 360, 1, 0, "°"},
+            {"shadow2Distance", tr("Second Shadow Distance"), 20, 0, 500, 0.5, 1, ""},
+            {"shadow2Size", tr("Second Shadow Blur"), 30, 0, 300, 0.5, 1, ""}};
         EffectDef text{"text", tr("Text"), "", true, false,
                        transform + QVector<ParamDef>{{"size", tr("Font Size"), 96, 4, 1000, 1, 0, ""},
                                                      {"tracking", tr("Tracking"), 0, -200, 1000, 1, 0, ""},
@@ -368,7 +379,10 @@ const QVector<EffectDef> &catalog()
                                                      {"underline", tr("Underline"), 0, 0, 1, 1, 0, "", {}, false},
                                                      {"maskWithText", tr("Mask with Text"), 0, 0, 1, 1, 0, "", {}, false},
                                                      {"maskInvert", tr("Invert Mask"), 0, 0, 1, 1, 0, "", {}, false},
-                                                     {"bgOpacity", tr("Background"), 0, 0, 100, 1, 0, " %"}} + appearance,
+                                                     {"bgOpacity", tr("Background"), 0, 0, 100, 1, 0, " %"},
+                                                     {"bgPadding", tr("Background Size"), 30, 0, 300, 1, 0, " %"},
+                                                     {"bgRadius", tr("Background Corner Radius"), 0, 0, 500, 1, 0, ""},
+                                                     {"tabWidth", tr("Tab Width"), 100, 4, 2000, 1, 0, ""}} + appearance,
                        {{"text", tr("Text"), tr("Title"), "text"},
                         {"font", tr("Font"), "Noto Sans", "font"},
                         {"weight", tr("Weight"), "Bold", "choice", {"Regular", "Medium", "Bold", "Black"}},
@@ -378,9 +392,13 @@ const QVector<EffectDef> &catalog()
                         {"script", tr("Position"), "Normal", "choice", {"Normal", "Superscript", "Subscript"}},
                         {"kerning", tr("Kerning"), "Metrics", "choice", {"Metrics", "None"}},
                         {"orientation", tr("Orientation"), "Horizontal", "choice", {"Horizontal", "Vertical"}},
+                        {"fillType", tr("Fill Type"), "Solid", "choice", {"Solid", "Linear Gradient", "Radial Gradient"}},
                         {"color", tr("Fill Color"), "#ffffff", "color"},
+                        {"color2", tr("Gradient End Color"), "#3a6ea5", "color"},
                         {"outlineColor", tr("Stroke Color"), "#000000", "color"},
+                        {"outlineColor2", tr("Second Stroke Color"), "#ffffff", "color"},
                         {"shadowColor", tr("Shadow Color"), "#000000", "color"},
+                        {"shadow2Color", tr("Second Shadow Color"), "#000000", "color"},
                         {"bgColor", tr("Background Color"), "#000000", "color"}}};
         text.layer = true;
         d.append(text);
@@ -390,9 +408,13 @@ const QVector<EffectDef> &catalog()
                                                       {"corner", tr("Roundness"), 0, 0, 100, 0.5, 1, " %"},
                                                       {"sides", tr("Sides"), 6, 3, 64, 1, 0, ""}} + appearance,
                         {{"shape", tr("Shape"), "Rectangle", "choice", {"Rectangle", "Ellipse", "Polygon"}},
+                         {"fillType", tr("Fill Type"), "Solid", "choice", {"Solid", "Linear Gradient", "Radial Gradient"}},
                          {"color", tr("Fill Color"), "#2d8ceb", "color"},
+                         {"color2", tr("Gradient End Color"), "#0b2a4a", "color"},
                          {"outlineColor", tr("Stroke Color"), "#ffffff", "color"},
-                         {"shadowColor", tr("Shadow Color"), "#000000", "color"}}};
+                         {"outlineColor2", tr("Second Stroke Color"), "#000000", "color"},
+                         {"shadowColor", tr("Shadow Color"), "#000000", "color"},
+                         {"shadow2Color", tr("Second Shadow Color"), "#000000", "color"}}};
         shape.layer = true;
         d.append(shape);
         // New Layer > From File: a still image as a layer of the graphic,
