@@ -1,0 +1,191 @@
+#include "programview.h"
+
+#include "gpurenderer.h"
+#include "scopes.h"
+
+#include <QElapsedTimer>
+#include <QPointer>
+#include <QQuickWindow>
+
+namespace {
+
+class MonitorRenderer : public QQuickRhiItemRenderer {
+public:
+    void initialize(QRhiCommandBuffer *) override
+    {
+        if (!m_renderer || m_rhi != rhi()) {
+            m_renderer = std::make_unique<GpuRenderer>(rhi());
+            m_rhi = rhi();
+        }
+    }
+
+    void synchronize(QQuickRhiItem *item) override
+    {
+        auto *view = static_cast<ProgramView *>(item);
+        m_frame = view->m_frame;
+        m_feedScopes = view->m_feedsScopes && ScopeSource::instance()->wanted();
+        const qreal dpr = view->window() ? view->window()->effectiveDevicePixelRatio() : 1.0;
+        const QRectF rect = view->frameRect();
+        m_viewport = QRectF(rect.x() * dpr, rect.y() * dpr, rect.width() * dpr, rect.height() * dpr);
+        m_overlays.clear();
+        if (view->showSafeMargins()) {
+            for (const double inset : {0.05, 0.1}) {
+                const QRectF r = m_viewport.adjusted(m_viewport.width() * inset, m_viewport.height() * inset,
+                                                     -m_viewport.width() * inset, -m_viewport.height() * inset);
+                const QColor color(255, 255, 255, 120);
+                m_overlays.append({QRectF(r.left(), r.top(), r.width(), dpr), color});
+                m_overlays.append({QRectF(r.left(), r.bottom(), r.width(), dpr), color});
+                m_overlays.append({QRectF(r.left(), r.top(), dpr, r.height()), color});
+                m_overlays.append({QRectF(r.right(), r.top(), dpr, r.height()), color});
+            }
+        }
+    }
+
+    void render(QRhiCommandBuffer *cb) override
+    {
+        if (m_renderer && m_renderer->isValid())
+            m_renderer->render(cb, renderTarget(), m_frame, m_viewport, QColor("#0b0b0b"), m_overlays);
+        if (m_feedScopes && (!m_scopeClock.isValid() || m_scopeClock.elapsed() >= 100) && colorTexture()) {
+            // Read the picture back for the scopes, at most ten times a
+            // second; the copy completes when the GPU has finished the frame.
+            m_scopeClock.restart();
+            auto *result = new QRhiReadbackResult;
+            const QRect viewport = m_viewport.toAlignedRect().intersected(QRect(QPoint(), colorTexture()->pixelSize()));
+            const bool flip = rhi()->isYUpInFramebuffer();
+            result->completed = [result, viewport, flip] {
+                QImage image(reinterpret_cast<const uchar *>(result->data.constData()), result->pixelSize.width(),
+                             result->pixelSize.height(), QImage::Format_RGBA8888);
+                if (flip)
+                    image = image.flipped(Qt::Vertical);
+                if (!viewport.isEmpty())
+                    ScopeSource::instance()->deliver(image.copy(viewport));
+                delete result;
+            };
+            QRhiResourceUpdateBatch *batch = rhi()->nextResourceUpdateBatch();
+            batch->readBackTexture(QRhiReadbackDescription(colorTexture()), result);
+            cb->resourceUpdate(batch);
+        }
+    }
+
+private:
+    std::unique_ptr<GpuRenderer> m_renderer;
+    QRhi *m_rhi = nullptr;
+    FrameLayers m_frame;
+    QRectF m_viewport;
+    QVector<GpuRenderer::Overlay> m_overlays;
+    bool m_feedScopes = false;
+    QElapsedTimer m_scopeClock;
+};
+
+}
+
+ProgramView::ProgramView(QQuickItem *parent)
+    : QQuickRhiItem(parent)
+{
+    setAlphaBlending(false);
+    // While a panel is being resized, the GPU scales the frame it has; the
+    // player decodes at the new size once the drag settles.
+    m_resize.setSingleShot(true);
+    m_resize.setInterval(120);
+    connect(&m_resize, &QTimer::timeout, this, &ProgramView::pushViewSize);
+    // While scopes are open, redraw now and then so they catch every change,
+    // even when nothing else asks for a new frame.
+    m_scopeTick.setInterval(110);
+    connect(&m_scopeTick, &QTimer::timeout, this, [this] {
+        if (m_feedsScopes && ScopeSource::instance()->wanted() && isVisible())
+            update();
+    });
+    m_scopeTick.start();
+}
+
+QQuickRhiItemRenderer *ProgramView::createRenderer()
+{
+    return new MonitorRenderer;
+}
+
+void ProgramView::setPlayer(Player *player)
+{
+    if (player == m_player)
+        return;
+    if (m_player)
+        disconnect(m_player, nullptr, this, nullptr);
+    m_player = player;
+    if (m_player) {
+        connect(m_player, &Player::frameReady, this, [this] {
+            m_frame = m_player->frame();
+            update();
+        });
+        connect(m_player, &Player::durationChanged, this, [this] {
+            emit frameRectChanged();
+            update();
+        });
+        pushViewSize();
+        m_frame = m_player->frame();
+    }
+    emit playerChanged();
+    emit frameRectChanged();
+    update();
+}
+
+void ProgramView::setShowSafeMargins(bool on)
+{
+    if (on == m_safe)
+        return;
+    m_safe = on;
+    emit showSafeMarginsChanged();
+    update();
+}
+
+void ProgramView::setPan(QPointF pan)
+{
+    if (pan == m_pan)
+        return;
+    m_pan = pan;
+    emit frameRectChanged();
+    update();
+}
+
+void ProgramView::setZoom(double zoom)
+{
+    if (qFuzzyCompare(zoom, m_zoom))
+        return;
+    m_zoom = zoom;
+    pushViewSize();
+    emit frameRectChanged();
+    update();
+}
+
+QRectF ProgramView::frameRect() const
+{
+    const double w = m_player ? m_player->frameWidth() : 16;
+    const double h = m_player ? m_player->frameHeight() : 9;
+    const double fit = m_zoom > 0 ? m_zoom : qMin(width() / w, height() / h);
+    if (fit <= 0)
+        return {};
+    const QSizeF size(w * fit, h * fit);
+    return QRectF(QPointF((width() - size.width()) / 2, (height() - size.height()) / 2) + (m_zoom > 0 ? m_pan : QPointF()), size);
+}
+
+void ProgramView::pushViewSize()
+{
+    if (!m_player)
+        return;
+    const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+    const QRectF rect = frameRect();
+    m_player->setViewSize(QSizeF(rect.width() * dpr, rect.height() * dpr));
+}
+
+void ProgramView::geometryChange(const QRectF &next, const QRectF &old)
+{
+    QQuickRhiItem::geometryChange(next, old);
+    m_resize.start();
+    emit frameRectChanged();
+    update();
+}
+
+void ProgramView::itemChange(ItemChange change, const ItemChangeData &value)
+{
+    QQuickRhiItem::itemChange(change, value);
+    if (change == ItemDevicePixelRatioHasChanged || change == ItemSceneChange)
+        pushViewSize();
+}
