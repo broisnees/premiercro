@@ -40,4 +40,24 @@ struct MediaInfo {
     static double interpretation(const QString &path);
     int nativeFpsNum = 0;
     int nativeFpsDen = 1;
+
+    // Interpret Footage > Pixel Aspect Ratio and Field Order. pixelAspect is
+    // what width was computed with; the native ones are what the file says.
+    double pixelAspect = 1.0;
+    double nativePixelAspect = 1.0;
+    QString fieldOrder = "none";       // "none", "upper" or "lower"
+    QString nativeFieldOrder = "none";
+    int codedWidth = 0;                // stored pixels across, before aspect
+    // Pixel aspect to assume for a file (0.9091 for D1/DV NTSC); 0 clears it
+    // and goes back to what the file says. Probes after this report the new
+    // display width, and knownDisplaySize follows, so pictures fit by it.
+    static void setInterpretedAspect(const QString &path, double pixelAspect);
+    // Field order to assume: "upper", "lower" or "none"; empty clears it.
+    static void setInterpretedFieldOrder(const QString &path, const QString &order);
+
+    // Bits per sample of the picture, and its HDR transfer: "" for SDR,
+    // "PQ" (SMPTE ST 2084) or "HLG". HDR is tone-mapped to the Rec. 709
+    // sequence when drawn.
+    int bitDepth = 8;
+    QString hdr;
 };

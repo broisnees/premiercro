@@ -37,6 +37,27 @@ double MediaInfo::interpretation(const QString &path)
     return ratios.value(path, 1.0);
 }
 
+static QHash<QString, double> aspects;     // path -> assumed pixel aspect
+static QHash<QString, QString> fieldOrders; // path -> assumed field order
+
+void MediaInfo::setInterpretedAspect(const QString &path, double pixelAspect)
+{
+    QMutexLocker lock(&sizesMutex);
+    if (pixelAspect > 0)
+        aspects.insert(path, pixelAspect);
+    else
+        aspects.remove(path);
+}
+
+void MediaInfo::setInterpretedFieldOrder(const QString &path, const QString &order)
+{
+    QMutexLocker lock(&sizesMutex);
+    if (order == "none" || order == "upper" || order == "lower")
+        fieldOrders.insert(path, order);
+    else
+        fieldOrders.remove(path);
+}
+
 static QString tr(const char *text) { return QCoreApplication::translate("MediaInfo", text); }
 
 QString MediaInfo::summary() const
@@ -45,6 +66,8 @@ QString MediaInfo::summary() const
     if (hasVideo)
         parts << (isStill ? QString("%1 × %2").arg(width).arg(height)
                           : QString("%1 × %2 · %3 fps").arg(width).arg(height).arg(fps(), 0, 'f', fps() == int(fps()) ? 0 : 2));
+    if (hasVideo && !hdr.isEmpty())
+        parts << QString("HDR %1 · %2-bit").arg(hdr).arg(bitDepth);
     if (hasAudio)
         parts << QString("%1 Hz").arg(sampleRate) + (channels == 1 ? " mono" : channels == 2 ? " stereo" : QString(" %1 ch").arg(channels));
     return parts.join(" · ");
@@ -97,12 +120,36 @@ MediaInfo MediaInfo::probe(const QString &path)
         info.hasVideo = true;
         info.videoCodec = QString::fromUtf8(avcodec_get_name(par->codec_id));
 
-        double width = par->width;
         const AVRational sar = av_guess_sample_aspect_ratio(format, const_cast<AVStream *>(stream), nullptr);
         if (sar.num > 0 && sar.den > 0)
-            width = width * sar.num / sar.den;
-        info.width = qMax(2, int(width + 0.5));
+            info.nativePixelAspect = double(sar.num) / sar.den;
+        info.pixelAspect = info.nativePixelAspect;
+        info.codedWidth = par->width;
+        switch (par->field_order) {
+        case AV_FIELD_TT:
+        case AV_FIELD_TB:
+            info.nativeFieldOrder = "upper";
+            break;
+        case AV_FIELD_BB:
+        case AV_FIELD_BT:
+            info.nativeFieldOrder = "lower";
+            break;
+        default:
+            info.nativeFieldOrder = "none";
+        }
+        info.fieldOrder = info.nativeFieldOrder;
+        {
+            // Interpret Footage overrides what the file says.
+            QMutexLocker lock(&sizesMutex);
+            info.pixelAspect = aspects.value(path, info.nativePixelAspect);
+            info.fieldOrder = fieldOrders.value(path, info.nativeFieldOrder);
+        }
+        info.width = qMax(2, int(par->width * info.pixelAspect + 0.5));
         info.height = par->height;
+        if (const AVPixFmtDescriptor *descriptor = av_pix_fmt_desc_get(AVPixelFormat(par->format)))
+            info.bitDepth = descriptor->comp[0].depth;
+        info.hdr = par->color_trc == AVCOL_TRC_SMPTE2084 ? QStringLiteral("PQ")
+                 : par->color_trc == AVCOL_TRC_ARIB_STD_B67 ? QStringLiteral("HLG") : QString();
         const int rotation = ff::displayRotation(stream);
         if (rotation == 90 || rotation == 270)
             std::swap(info.width, info.height);
