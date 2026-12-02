@@ -726,7 +726,26 @@ void main()
         // time. Motion per frame in uv, rate, scan direction.
         int scan = int(p[0].w + 0.5);
         float along = scan == 0 ? uv.y : scan == 1 ? 1.0 - uv.y : scan == 2 ? uv.x : 1.0 - uv.x;
-        vec2 q = uv + p[0].xy * p[0].z * (along - 0.5);
+        vec2 v = p[0].xy;
+        if (p[1].x > 0.5) {
+            // Pixel Motion: the 6 x 4 block field, two blocks to a vec4,
+            // blended with a tent over the block centers.
+            float radius = p[1].y;
+            vec2 g = vec2(clamp(uv.x * 6.0 - 0.5, 0.0, 5.0), clamp(uv.y * 4.0 - 0.5, 0.0, 3.0));
+            vec2 sum = vec2(0.0);
+            float total = 0.0;
+            for (int k = 0; k < 24; ++k) {
+                float w = max(0.0, 1.0 - abs(g.x - float(k - (k / 6) * 6)) / radius)
+                          * max(0.0, 1.0 - abs(g.y - float(k / 6)) / radius);
+                vec4 pair = p[2 + k / 2];
+                vec2 f = (k - (k / 2) * 2) == 0 ? pair.xy : pair.zw;
+                sum += f * w;
+                total += w;
+            }
+            if (total > 0.0)
+                v = sum / total;
+        }
+        vec2 q = uv + v * p[0].z * (along - 0.5);
         outc = src(q);
     }
 

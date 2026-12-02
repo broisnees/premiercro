@@ -1597,8 +1597,13 @@ private slots:
         const QString pan = m_media.filePath("pan.mp4");
         QVERIFY(ffmpeg({"-f", "lavfi", "-i", "testsrc2=s=400x180:r=30:d=1,trim=end_frame=1,loop=loop=30:size=1,crop=w=160:h=90:x='n*4':y=40", "-c:v", "libx264",
                         "-qp", "0", "-pix_fmt", "yuv444p", pan}));
-        double vx = 0, vy = 0;
-        QVERIFY(layerfx::rollingMotion(pan, 30, 10, &vx, &vy, false));
+        layerfx::RollingMotion motion;
+        QVERIFY(layerfx::rollingMotion(pan, 30, 10, false, false, &motion));
+        const double vx = motion.velocity.x(), vy = motion.velocity.y();
+        // Every block of the field moves with the pan too.
+        QCOMPARE(int(motion.field.size()), layerfx::kFieldColumns * layerfx::kFieldRows);
+        for (const QPointF &v : motion.field)
+            QVERIFY2(std::abs(v.x() + 4.0 / 160) < 0.008, qPrintable(QString::number(v.x())));
         QVERIFY2(std::abs(vx + 4.0 / 160) < 0.004 && std::abs(vy) < 0.004, qPrintable(QString("%1 %2").arg(vx).arg(vy)));
         // The repair moves the top and bottom lines opposite ways, so the
         // frame differs from the plain one; a rate of 0 leaves it alone.
@@ -1611,6 +1616,21 @@ private slots:
         repair->params["rate"] = Param{100, {}};
         const QImage repaired = Compositor::flatten(compositor.layers(state, 10, 1.0), QSize(160, 90));
         QVERIFY2(meanDifference(plain, repaired) > 1, qPrintable(QString::number(meanDifference(plain, repaired))));
+        // Pixel Motion follows the field, which here agrees with the pan.
+        repair->params["method"] = Param{1, {}};
+        const QImage pixel = Compositor::flatten(compositor.layers(state, 10, 1.0), QSize(160, 90));
+        QVERIFY2(meanDifference(repaired, pixel) < 1.5, qPrintable(QString::number(meanDifference(repaired, pixel))));
+        // The GPU export repairs the same way, as near as the plain clip
+        // comes through the encoder.
+        auto gpuAt10 = [&](const QString &name) {
+            return exported(state, 0, 20, name).scaled(160, 90, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        };
+        repair->params["rate"] = Param{0, {}};
+        const double baseline = meanDifference(plain, gpuAt10("roll-plain.mp4"));
+        repair->params["rate"] = Param{100, {}};
+        const double gpu = meanDifference(pixel, gpuAt10("roll-pixel.mp4"));
+        QVERIFY2(gpu < baseline + 6, qPrintable(QString("%1 against %2").arg(gpu).arg(baseline)));
+        repair->params["method"] = Param{0, {}};
         repair->params["rate"] = Param{0, {}};
         QVERIFY(meanDifference(plain, Compositor::flatten(compositor.layers(state, 10, 1.0), QSize(160, 90))) < 0.5);
     }

@@ -766,7 +766,23 @@ struct Runner {
         } else if (kind == RollingShutter) {
             const int scan = int(pf(0, 3) + 0.5f);
             const float along = scan == 0 ? uv.y : scan == 1 ? 1 - uv.y : scan == 2 ? uv.x : 1 - uv.x;
-            outc = src(uv + pv(0) * (pf(0, 2) * (along - 0.5f)));
+            V2 v = pv(0);
+            if (pf(1, 0) > 0.5f) {
+                const float radius = pf(1, 1);
+                const V2 g{clampf(uv.x * 6 - 0.5f, 0, 5), clampf(uv.y * 4 - 0.5f, 0, 3)};
+                V2 sum;
+                float total = 0;
+                for (int k = 0; k < 24; ++k) {
+                    const float w = std::max(0.0f, 1 - std::abs(g.x - float(k % 6)) / radius)
+                                    * std::max(0.0f, 1 - std::abs(g.y - float(k / 6)) / radius);
+                    const V2 f = k % 2 == 0 ? V2{pf(2 + k / 2, 0), pf(2 + k / 2, 1)} : V2{pf(2 + k / 2, 2), pf(2 + k / 2, 3)};
+                    sum = sum + f * w;
+                    total += w;
+                }
+                if (total > 0)
+                    v = sum / total;
+            }
+            outc = src(uv + v * (pf(0, 2) * (along - 0.5f)));
         }
         return outc;
     }
@@ -1262,13 +1278,20 @@ void add(QVector<Pass> &passes, const Effect &e, const Context &c)
         }
     } else if (type == "rollingShutter") {
         pass.kind = RollingShutter;
-        double vx = 0, vy = 0;
-        if (!c.clip || c.clip->path.isEmpty() || !rollingMotion(c.clip->path, c.fps, c.time, &vx, &vy, c.background))
+        RollingMotion motion;
+        if (!c.clip || c.clip->path.isEmpty()
+            || !rollingMotion(c.clip->path, c.fps, c.time, p("detailed") >= 0.5, c.background, &motion))
             return;
         // The sensor reads its lines over Rolling Shutter Rate of a frame's
         // time; the motion during that read is what skews the picture.
         const double rate = p("rate") / 100;
-        put(pass, 0, float(vx), float(vy), float(rate), float(p("scan")));
+        put(pass, 0, float(motion.velocity.x()), float(motion.velocity.y()), float(rate), float(p("scan")));
+        // Pixel Motion: the block field, two blocks to a vec4. More Pixel
+        // Motion Detail narrows how far each block's motion reaches.
+        put(pass, 1, p("method") >= 0.5 ? 1 : 0, float(2 - std::clamp(p("detail"), 0.0, 100.0) / 100));
+        for (int k = 0; k + 1 < int(motion.field.size()) && k / 2 < 12; k += 2)
+            put(pass, 2 + k / 2, float(motion.field[k].x()), float(motion.field[k].y()), float(motion.field[k + 1].x()),
+                float(motion.field[k + 1].y()));
     }
     if (pass.kind)
         passes.append(pass);

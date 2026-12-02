@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QImage>
+#include <QPointF>
 #include <QSizeF>
 #include <QString>
 #include <QStringList>
@@ -60,11 +61,17 @@ void fitDefaults(Effect &effect, QSizeF frame);
 // Monitor's handles: "xKey,yKey" each.
 QStringList pointKeys(const QString &type);
 
-// Rolling Shutter Repair's analysis: the camera's motion per frame,
-// measured once per file and rate and cached on disk. Velocity at a
-// source time (frames at `fps`) in frame fractions per frame. With
+// Rolling Shutter Repair's analysis: the camera's motion per frame, and a
+// coarse field of how each part of the picture moved (for Pixel Motion),
+// measured once per file and rate and cached on disk. Velocities are in
+// frame fractions per frame at a source time (frames at `fps`). With
 // `background` the analysis is queued and this is false until it is ready;
 // without, it runs now.
-bool rollingMotion(const QString &path, double fps, double time, double *vx, double *vy, bool background);
+constexpr int kFieldColumns = 6, kFieldRows = 4;
+struct RollingMotion {
+    QPointF velocity;
+    QVector<QPointF> field; // kFieldColumns x kFieldRows blocks, row by row
+};
+bool rollingMotion(const QString &path, double fps, double time, bool detailed, bool background, RollingMotion *out);
 
 }

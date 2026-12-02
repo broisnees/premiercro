@@ -367,7 +367,10 @@ const QVector<EffectDef> &catalog()
             d.append({"rollingShutter", tr("Rolling Shutter Repair"), "Video Effects/Distort", true, false,
                       {{"rate", tr("Rolling Shutter Rate"), 50, 0, 100, 0.5, 1, " %", {}, false},
                        {"scan", tr("Scan Direction"), 0, 0, 3, 1, 0, "",
-                        {tr("Top → Bottom"), tr("Bottom → Top"), tr("Left → Right"), tr("Right → Left")}, false}}, {}});
+                        {tr("Top → Bottom"), tr("Bottom → Top"), tr("Left → Right"), tr("Right → Left")}, false},
+                       {"method", tr("Method"), 0, 0, 1, 1, 0, "", {tr("Warp"), tr("Pixel Motion")}, false},
+                       {"detailed", tr("Detailed Analysis"), 0, 0, 1, 1, 0, "", {}, false},
+                       {"detail", tr("Pixel Motion Detail"), 20, 0, 100, 0.5, 1, "", {}, false}}, {}});
 
             d.append({"fourColorGradient", tr("4-Color Gradient"), "Video Effects/Generate", true, false,
                       {{"p1X", tr("Point 1 X"), 192, -20000, 20000, 1, 1, ""},
