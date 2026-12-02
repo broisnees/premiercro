@@ -1,0 +1,57 @@
+#pragma once
+
+#include "ffmpeg.h"
+
+#include <QString>
+#include <vector>
+
+// Decodes one file's audio to interleaved stereo float at a fixed rate.
+// Sequential reads decode forward; a jump seeks. Reads outside the media are
+// silence, so the mixer never has to special-case edges.
+class AudioDecoder {
+public:
+    explicit AudioDecoder(const QString &path, int sampleRate = 48000);
+    ~AudioDecoder();
+
+    AudioDecoder(const AudioDecoder &) = delete;
+    AudioDecoder &operator=(const AudioDecoder &) = delete;
+
+    bool isOpen() const { return m_open; }
+    int sampleRate() const { return m_rate; }
+    bool atEnd() const { return m_eof && available() == 0; }
+
+    // Fills `frames` stereo frames (2 floats each) starting at `sample`,
+    // counted from the start of the media at sampleRate().
+    void read(qint64 sample, int frames, float *out);
+
+private:
+    void seek(qint64 sample);
+    bool decodeMore();
+    bool setUpResampler(const AVFrame *frame);
+    void append(const AVFrame *frame);
+    qint64 available() const { return qint64(m_fifo.size() / 2) - m_head; }
+
+    int m_rate;
+    bool m_open = false;
+    AVFormatContext *m_format = nullptr;
+    AVCodecContext *m_codec = nullptr;
+    AVPacket *m_packet = nullptr;
+    AVFrame *m_frame = nullptr;
+    SwrContext *m_swr = nullptr;
+    int m_swrFormat = -1;
+    int m_swrRate = 0;
+    AVChannelLayout m_swrLayout{};
+
+    int m_stream = -1;
+    AVRational m_timeBase{1, 1};
+    qint64 m_startPts = 0;
+
+    std::vector<float> m_fifo;
+    qint64 m_head = 0;      // frames already consumed at the front of m_fifo
+    qint64 m_fifoStart = 0; // sample number of m_fifo[m_head]
+    qint64 m_floor = 0;     // nothing before this exists without a seek
+    bool m_positioned = false;
+    bool m_inputDone = false;
+    bool m_eof = false;
+    int m_failures = 0;
+};
