@@ -1,0 +1,9 @@
+[
+ { "run": "window.browser" },
+ { "eval": "browserPanel.folder = 'file://' + mediaPool.paths()[0].substring(0, mediaPool.paths()[0].lastIndexOf('/'))" },
+ { "wait": 500 },
+ { "check": "Ui.frameOf('browser') !== '' && browserPanel.visible", "note": "the Media Browser opens" },
+ { "check": "session.previewFile(mediaPool.paths()[1]) && session.sourcePath === mediaPool.paths()[1]", "note": "a file previews in the Source monitor" },
+ { "shot": "/tmp/claude-1000/-home-nees--t3-projects-premiercro/ca72ab31-7850-4bb7-8142-6400af9b29a8/scratchpad/browser.png" },
+ { "run": "window.project" }
+]
