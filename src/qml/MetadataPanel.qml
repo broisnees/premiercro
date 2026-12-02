@@ -1,0 +1,80 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+// The Metadata panel: everything known about the selected project item,
+// from the file on disk and from probing it.
+Item {
+    id: panel
+    readonly property string path: Ui.selectedMedia !== "" && !Ui.selectedMedia.startsWith("sequence://") ? Ui.selectedMedia : ""
+    readonly property var media: { mediaPool.revision; return path !== "" ? mediaPool.get(path) : null }
+    readonly property var file: { mediaPool.revision; return path !== "" ? prefs.fileDetails(path) : ({}) }
+    function size(bytes) {
+        if (!bytes) return ""
+        const units = ["B", "KB", "MB", "GB", "TB"]
+        let i = 0
+        while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; ++i }
+        return bytes.toLocaleString(Qt.locale(), 'f', i ? 1 : 0) + " " + units[i]
+    }
+    readonly property var rows: media ? [
+        [qsTr("File"), [[qsTr("Name"), file.name || media.name], [qsTr("Folder"), file.folder || ""], [qsTr("Size"), size(file.size)],
+                        [qsTr("Modified"), file.modified || ""], [qsTr("Created"), file.created || ""], [qsTr("Status"), media.offline ? qsTr("Offline") : qsTr("Online")]]],
+        [qsTr("Media"), [[qsTr("Duration"), media.durationText || qsTr("Still")], [qsTr("Codecs"), media.codec || ""],
+                         [qsTr("Video"), media.videoInfo || ""], [qsTr("Frame Rate"), media.fps > 0 && !media.isStill ? media.fps.toFixed(3) + " fps" : ""],
+                         [qsTr("Audio"), media.audioInfo || ""]]],
+        [qsTr("Project"), [[qsTr("Label"), media.label >= 0 ? Style.labels[media.label].name : qsTr("Default")],
+                           [qsTr("Bin"), media.bin ? mediaPool.binName(media.bin) : qsTr("(root)")],
+                           [qsTr("Media In"), media.inUs >= 0 ? mediaPool.formatDuration(media.inUs, media.fps) : ""],
+                           [qsTr("Media Out"), media.outUs >= 0 ? mediaPool.formatDuration(media.outUs, media.fps) : ""]]]
+    ] : []
+
+    Text {
+        anchors.centerIn: parent
+        visible: panel.media === null
+        text: qsTr("Select an item in the Project panel to see its metadata.")
+        color: Style.textFaint
+        font.pixelSize: Style.body
+        width: parent.width - 40
+        wrapMode: Text.WordWrap
+        horizontalAlignment: Text.AlignHCenter
+    }
+    Flickable {
+        anchors.fill: parent
+        anchors.margins: 8
+        clip: true
+        contentHeight: column.implicitHeight
+        boundsBehavior: Flickable.StopAtBounds
+        Column {
+            id: column
+            width: parent.width
+            spacing: 2
+            Repeater {
+                model: panel.rows
+                Column {
+                    required property var modelData
+                    width: column.width
+                    spacing: 1
+                    Text { topPadding: 8; bottomPadding: 2; text: modelData[0]; color: Style.text; font.pixelSize: Style.body; font.weight: Font.DemiBold }
+                    Repeater {
+                        model: modelData[1].filter(r => r[1] !== "")
+                        RowLayout {
+                            required property var modelData
+                            width: column.width
+                            spacing: 8
+                            Text { Layout.preferredWidth: 90; text: modelData[0]; color: Style.textDim; font.pixelSize: Style.small; horizontalAlignment: Text.AlignRight }
+                            TextEdit {
+                                Layout.fillWidth: true
+                                text: modelData[1]
+                                readOnly: true
+                                selectByMouse: true
+                                color: Style.text
+                                font.pixelSize: Style.small
+                                wrapMode: TextEdit.WrapAnywhere
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
