@@ -1,0 +1,109 @@
+# Builds Premiercro and runs the unit tests on Linux, Windows and macOS,
+# then packages the Windows and macOS builds. Linux also builds with qmake,
+# which stays the main build there.
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  QT_VERSION: "6.10.*"
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-24.04
+          - name: Windows
+            os: windows-2022
+          - name: macOS
+            os: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: qtmultimedia qtshadertools
+          cache: true
+
+      - name: Dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config ffmpeg libavformat-dev libavcodec-dev libavutil-dev \
+            libswscale-dev libswresample-dev libgl1-mesa-dev libvulkan-dev libxkbcommon-dev libegl1 \
+            libpulse-dev libxcb-cursor0
+
+      - name: Dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg pkg-config ninja librsvg
+
+      - name: Dependencies (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-lgpl-shared-7.1.zip"
+          Invoke-WebRequest $url -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath C:\ffmpeg-dl
+          $dir = (Get-ChildItem C:\ffmpeg-dl -Directory | Select-Object -First 1).FullName
+          "FFMPEG_ROOT=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "$dir\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+          choco install ninja -y --no-progress
+
+      - name: MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure
+        shell: bash
+        run: |
+          cmake -S . -B build-cmake -G Ninja -DCMAKE_BUILD_TYPE=Release ${FFMPEG_ROOT:+-DFFMPEG_ROOT="$FFMPEG_ROOT"}
+
+      - name: Build
+        run: cmake --build build-cmake --parallel
+
+      - name: Unit tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build-cmake --output-on-failure
+
+      - name: qmake build and tests (Linux)
+        if: runner.os == 'Linux'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          mkdir -p build-qmake/tests
+          (cd build-qmake && qmake ../premiercro.pro && make -j"$(nproc)")
+          (cd build-qmake/tests && qmake ../../tests/premiercro_tests.pro && make -j"$(nproc)" && ./premiercro_tests)
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: bin/package-windows.ps1 -FfmpegRoot $env:FFMPEG_ROOT
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: bin/package-macos.sh
+
+      - name: Upload (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: premiercro-windows-x64
+          path: dist/Premiercro-windows-x64.zip
+
+      - name: Upload (macOS)
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: premiercro-macos
+          path: build-macos/Premiercro-*.dmg
