@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Collects every translatable string in Premiercro: qsTr("...") in src/qml
+and tr("...") or QCoreApplication::translate(ctx, "...") in src/*.cpp.
+
+  bin/i18n-extract             print every string as a JSON object (string -> "")
+  bin/i18n-extract --list      print one string per line, with where it's used
+  bin/i18n-extract --update    add missing strings (empty) to src/i18n/<code>.json
+  bin/i18n-extract --prune     with --update, also drop strings no longer used
+  bin/i18n-extract --stats     how much of each catalog is translated
+  bin/i18n-extract --check     exit 1 when a translation loses a %1 or %n
+
+Empty translations fall back to English at run time, so --update is safe
+to run any time; the catalogs keep their order sorted by English text.
+"""
+import argparse
+import json
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SRC = ROOT / "src"
+I18N = SRC / "i18n"
+
+STRING = r'"((?:[^"\\\n]|\\.)*)"'
+PATTERNS = [
+    re.compile(r'\bqsTr\s*\(\s*' + STRING),
+    re.compile(r'(?<![\w.])tr\s*\(\s*' + STRING),
+    re.compile(r'\bQCoreApplication::translate\s*\(\s*"[^"]*"\s*,\s*' + STRING),
+    re.compile(r'\bQT_TR_NOOP\s*\(\s*' + STRING),
+]
+PLACEHOLDER = re.compile(r'%(\d|n)')
+
+
+def unescape(text):
+    return re.sub(r'\\(.)', lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), text)
+
+
+def collect():
+    found = {}
+    files = sorted((SRC / "qml").glob("*.qml")) + sorted(SRC.glob("*.cpp")) + sorted(SRC.glob("*.h"))
+    for path in files:
+        source = path.read_text(encoding="utf-8")
+        for pattern in PATTERNS:
+            for match in pattern.finditer(source):
+                text = unescape(match.group(1))
+                if text.strip():
+                    line = source.count("\n", 0, match.start()) + 1
+                    found.setdefault(text, []).append(f"{path.relative_to(ROOT)}:{line}")
+    return found
+
+
+def catalogs():
+    return sorted(p for p in I18N.glob("*.json") if p.stem != "en")
+
+
+def load(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def save(path, data):
+    ordered = dict(sorted(data.items(), key=lambda kv: kv[0].lower()))
+    path.write_text(json.dumps(ordered, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
+def marks(text):
+    return sorted(set(PLACEHOLDER.findall(text)))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--update", action="store_true")
+    parser.add_argument("--prune", action="store_true")
+    parser.add_argument("--stats", action="store_true")
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    found = collect()
+
+    if args.list:
+        for text, where in sorted(found.items(), key=lambda kv: kv[0].lower()):
+            print(json.dumps(text, ensure_ascii=False), " ".join(where[:3]) + (" ..." if len(where) > 3 else ""))
+        return 0
+
+    if args.update:
+        for path in catalogs():
+            data = load(path)
+            added = [t for t in found if t not in data]
+            for text in added:
+                data[text] = ""
+            dropped = [t for t in data if t not in found] if args.prune else []
+            for text in dropped:
+                del data[text]
+            save(path, data)
+            print(f"{path.name}: +{len(added)} -{len(dropped)}")
+        return 0
+
+    if args.stats or args.check:
+        bad = 0
+        for path in catalogs():
+            data = load(path)
+            done = sum(1 for t in found if data.get(t))
+            stale = sum(1 for t in data if t not in found)
+            if args.stats:
+                print(f"{path.stem}: {done}/{len(found)} translated ({100 * done // max(1, len(found))}%), {stale} unused")
+            for text, value in data.items():
+                forms = value.values() if isinstance(value, dict) else [value]
+                for form in forms:
+                    if form and marks(form) != marks(text):
+                        bad += 1
+                        print(f"{path.name}: {text!r} -> {form!r} changes the placeholders", file=sys.stderr)
+        return 1 if args.check and bad else 0
+
+    json.dump({t: "" for t in sorted(found, key=str.lower)}, sys.stdout, ensure_ascii=False, indent=1)
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
