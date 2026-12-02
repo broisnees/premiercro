@@ -1847,6 +1847,47 @@ private slots:
         QVERIFY2(dark.value() < 120, qPrintable(dark.name()));
     }
 
+    void morphCutRendersInBetweens()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString previous = Compositor::cacheDirectoryPath();
+        Compositor::setCacheDirectory(m_media.filePath("morphcache"));
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        state.width = 64;
+        state.height = 48;
+        state.place(info, 0, 500'000, 0, 0, 3, false, true, false);
+        const int blue = state.place(info, 2'500'000, 3'000'000, 5, 0, 3, false, true, false).first();
+        QVERIFY(state.setTransition(blue, true, 6, "morphCut"));
+        // Not made yet: the held frames cross-fade, and the job is listed
+        // for export.
+        QVector<MediaJob> missing = Compositor::missingJobs(single(state), 0, state.duration());
+        QCOMPARE(missing.size(), 1);
+        QCOMPARE(missing[0].kind, MediaJob::MorphCut);
+        QCOMPARE(missing[0].frames, 5);
+        QCOMPARE(missing[0].width, 64);
+        Compositor compositor(RenderOptions{false});
+        QVERIFY(compositor.layers(state, 5, 1.0).layers[1].opacity < 0.9);
+        QString error;
+        QVERIFY2(MediaJobs::runNow(missing[0], [](double) { return true; }, &error), qPrintable(error));
+        QVERIFY(Compositor::missingJobs(single(state), 0, state.duration()).isEmpty());
+        // Six pictures (the clip is five frames long, so the transition is too), red to blue.
+        VideoDecoder render(missing[0].output, false);
+        const QColor first(render.frameAt(25'000).pixel(32, 24)), last(render.frameAt(1'000'000 + 25'000).pixel(32, 24));
+        QVERIFY2(first.red() > 180 && first.blue() < 80, qPrintable(first.name()));
+        QVERIFY2(last.blue() > 180 && last.red() < 80, qPrintable(last.name()));
+        // Now the incoming side shows them at full strength over the
+        // outgoing one: red-ish early on, blue by the end.
+        const FrameLayers early = compositor.layers(state, 3, 1.0);
+        QCOMPARE(early.layers.size(), 2);
+        QCOMPARE(early.layers[1].opacity, 1.0);
+        const QColor a(Compositor::flatten(early, QSize(64, 48)).pixel(32, 24));
+        const QColor b(Compositor::flatten(compositor.layers(state, 7, 1.0), QSize(64, 48)).pixel(32, 24));
+        QVERIFY2(a.red() > b.red() && b.blue() > a.blue() && b.blue() > 150, qPrintable(a.name() + " " + b.name()));
+        Compositor::setCacheDirectory(previous);
+    }
+
     void pagePeelAndMorphCut()
     {
         if (m_colors.isEmpty())

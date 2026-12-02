@@ -233,7 +233,12 @@ struct EdgeState {
     QColor dipColor = Qt::black;
     double zoom = 1;      // scales the clip (cross zoom)
     double hold = -1;     // sequence frame whose picture holds still (morph cut)
+    double morph = -1;    // how far through its Morph Cut the incoming clip is, 0-1
 };
 EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, bool audio);
+// The render of the in-between pictures for the Morph Cut at the head of
+// `clip`, from the last frame of the clip before it. False when either side
+// isn't a media file.
+bool morphCutJob(const TimelineState &state, const Clip &clip, MediaJob *job);
 double clipStrength(const TimelineState &state, const Clip &clip, double frame, bool audio);
 inline double dbToGain(double db) { return db <= -95.9 ? 0.0 : std::pow(10.0, db / 20.0); }

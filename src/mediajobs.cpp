@@ -60,9 +60,32 @@ MediaJob MediaJob::opticalFlow(const QString &source, double factor, int fpsNum,
     return job;
 }
 
+MediaJob MediaJob::morphCut(const QString &from, double fromSeconds, const QString &to, double toSeconds, int frames,
+                            int width, int height)
+{
+    MediaJob job;
+    job.kind = MorphCut;
+    job.source = from;
+    job.incoming = to;
+    job.fromSeconds = fromSeconds;
+    job.toSeconds = toSeconds;
+    job.frames = qMax(1, frames);
+    job.width = qMax(2, width & ~1);
+    job.height = qMax(2, height & ~1);
+    const QFileInfo other(to);
+    job.output = cacheName("morphcut", from,
+                           QString("%1 %2 %3 %4 %5 %6 %7x%8").arg(fromSeconds, 0, 'f', 6).arg(to).arg(other.size())
+                               .arg(other.lastModified().toMSecsSinceEpoch()).arg(toSeconds, 0, 'f', 6).arg(job.frames)
+                               .arg(job.width).arg(job.height),
+                           ".mp4");
+    return job;
+}
+
 QString MediaJob::label() const
 {
     const QString name = QFileInfo(source).fileName();
+    if (kind == MorphCut)
+        return QCoreApplication::translate("MediaJobs", "Morph Cut: %1 to %2").arg(name, QFileInfo(incoming).fileName());
     return kind == Stabilize ? QCoreApplication::translate("MediaJobs", "Warp Stabilizer: %1").arg(name)
                              : QCoreApplication::translate("MediaJobs", "Optical Flow: %1").arg(name);
 }
@@ -74,6 +97,22 @@ QStringList MediaJob::arguments(int step, const QString &target) const
     // scrubbing it stays quick.
     const QStringList encode{"-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-g", "12",
                              "-pix_fmt", deep ? "yuv420p10le" : "yuv420p", "-f", "mp4", target};
+    if (kind == MorphCut) {
+        // The two pictures either side of the cut, fitted to the frame,
+        // then motion-compensated in-betweens: the incoming picture is
+        // repeated so minterpolate has a frame past the step it fills.
+        const QString fit = QString("trim=end_frame=1,setpts=PTS-STARTPTS,scale=%1:%2:force_original_aspect_ratio=decrease,"
+                                    "pad=%1:%2:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p").arg(width).arg(height);
+        return QStringList{"-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-nostats",
+                           "-ss", QString::number(fromSeconds, 'f', 6), "-i", source,
+                           "-ss", QString::number(toSeconds, 'f', 6), "-i", incoming,
+                           "-filter_complex",
+                           QString("[0:v]%1[a];[1:v]%1,tpad=stop=2:stop_mode=clone[b];[a][b]concat=n=2:v=1,settb=1,setpts=N,"
+                                   "minterpolate=fps=%2:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
+                                   "trim=end_frame=%3,setpts=PTS-STARTPTS[out]").arg(fit).arg(frames).arg(frames + 1),
+                           "-map", "[out]", "-fps_mode", "passthrough", "-an", "-c:v", "libx264", "-preset", "veryfast",
+                           "-crf", "12", "-g", "12", "-pix_fmt", "yuv420p", "-f", "mp4", target};
+    }
     if (kind == OpticalFlow)
         return common + QStringList{"-vf", QString("setpts=(PTS-STARTPTS)/%1,minterpolate=fps=%2/%3:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1")
                                                .arg(factor, 0, 'g', 10).arg(fpsNum).arg(fpsDen)}
@@ -106,7 +145,8 @@ bool MediaJobs::runNow(const MediaJob &request, const std::function<bool(double)
     const MediaInfo info = MediaInfo::probe(job.source);
     const qint64 sourceUs = info.durationUs;
     job.deep = info.bitDepth > 8;
-    const qint64 expectedUs = job.kind == MediaJob::OpticalFlow ? qint64(sourceUs / qMax(1e-6, job.factor)) : sourceUs;
+    const qint64 expectedUs = job.kind == MediaJob::OpticalFlow ? qint64(sourceUs / qMax(1e-6, job.factor))
+                            : job.kind == MediaJob::MorphCut ? 1'000'000 : sourceUs;
     // Unique partial names, so the app and an export can make the same file
     // at once without writing over each other.
     const QString tag = QUuid::createUuid().toString(QUuid::Id128).left(12);

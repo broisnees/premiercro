@@ -1566,7 +1566,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Additive adds B color to A then subtracts
 - [x] Dip to Black affects lower tracks
 - [x] Film Dissolve blends in linear (gamma 1.0) space
-- [~] Morph Cut uses face tracking and interpolation, needs analysis
+- [~] Morph Cut uses face tracking and interpolation, needs analysis (interpolation done: a background ffmpeg minterpolate render of the frames either side of the cut, with "Analyzing in background" and a held-frame cross-fade until it's ready; no face tracking)
 - [x] Non-Additive avoids brightening
 
 #### 6.3 Audio Effects (25.x)

@@ -16,10 +16,11 @@ struct Effect;
 
 // A render the compositor plays in place of a clip's own media once it
 // exists in the cache: Warp Stabilizer's stabilized file (vid.stab's
-// analysis, then its transform) or Optical Flow's retimed file
-// (minterpolate). Both run the ffmpeg binary.
+// analysis, then its transform), Optical Flow's retimed file
+// (minterpolate) or a Morph Cut's in-between frames (minterpolate from the
+// last outgoing frame to the first incoming one). All run the ffmpeg binary.
 struct MediaJob {
-    enum Kind { Stabilize, OpticalFlow };
+    enum Kind { Stabilize, OpticalFlow, MorphCut };
     Kind kind = Stabilize;
     QString source; // the file read
     QString output; // the finished file in the cache
@@ -36,6 +37,13 @@ struct MediaJob {
     int fpsNum = 30, fpsDen = 1;
     bool deep = false;      // encode 10-bit, for 10-bit sources (runNow() finds out)
 
+    // Morph Cut: `source` at `fromSeconds` into `incoming` at `toSeconds`, in
+    // `frames` steps (frames + 1 pictures, the first and last the two
+    // ends), each `width` x `height`, the k-th at k / frames seconds.
+    QString incoming;
+    double fromSeconds = 0, toSeconds = 0;
+    int frames = 0, width = 0, height = 0;
+
     QString label() const;
     int steps() const { return kind == Stabilize ? 2 : 1; }
     // ffmpeg's arguments for `step` (0-based), writing `target`, run in the
@@ -44,6 +52,8 @@ struct MediaJob {
 
     static MediaJob stabilize(const QString &source, const Effect &warp);
     static MediaJob opticalFlow(const QString &source, double factor, int fpsNum, int fpsDen);
+    static MediaJob morphCut(const QString &from, double fromSeconds, const QString &to, double toSeconds, int frames,
+                             int width, int height);
 };
 
 // Runs MediaJobs one at a time on a worker thread. The render threads ask

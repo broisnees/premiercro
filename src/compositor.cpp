@@ -84,14 +84,18 @@ EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, 
                 s.zoom = 1 + 3 * (1 - t);
                 s.opacity *= qBound(0.0, (t - 0.4) / 0.2, 1.0);
             } else if (type == "morphCut" && neighbor) {
-                // Morph Cut, honestly: no face tracking or optical flow
-                // here. Both sides hold their frame at the cut (the last
-                // outgoing one, the first incoming one) and cross-fade with
-                // an ease while both push in slightly and back out, which
-                // hides the jump of a jump cut well enough on talking heads.
+                // Morph Cut: once its background render is ready, the
+                // build shows motion-compensated in-betweens of the frames
+                // either side of the cut (no face tracking). Until then
+                // both sides hold their frame at the cut (the last outgoing
+                // one, the first incoming one) and cross-fade with an ease
+                // while both push in slightly and back out.
                 s.hold = double(clip.start);
                 s.opacity *= t * t * (3 - 2 * t);
                 s.zoom = 1 + 0.04 * std::sin(t * M_PI);
+                // Once its render is in the cache, the build shows that
+                // instead (see morphCutJob()).
+                s.morph = t;
             } else {
                 s.opacity *= t;
             }
@@ -132,6 +136,23 @@ EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, 
         }
     }
     return s;
+}
+
+bool morphCutJob(const TimelineState &state, const Clip &clip, MediaJob *job)
+{
+    const Clip *before = state.adjacentBefore(clip);
+    if (!before || clip.transInType != "morphCut" || clip.kind != "media" || before->kind != "media" || clip.sourceUs < 0
+        || before->sourceUs < 0 || clip.path.isEmpty() || before->path.isEmpty())
+        return false;
+    const double frameSeconds = double(state.fpsDen) / qMax(1, state.fpsNum);
+    auto seconds = [&](const Clip &c, double frame) {
+        const double source = qBound(0.0, c.sourceAt(frame), double(state.sourceFrames(c) - 1));
+        return source * frameSeconds * MediaInfo::interpretation(c.path);
+    };
+    *job = MediaJob::morphCut(before->path, seconds(*before, double(before->end() - 1)), clip.path,
+                              seconds(clip, double(clip.start)), int(qMax<qint64>(1, qMin(clip.transIn, clip.duration))),
+                              state.width, state.height);
+    return true;
 }
 
 double clipStrength(const TimelineState &state, const Clip &clip, double frame, bool audio)
@@ -699,6 +720,8 @@ QVector<MediaJob> Compositor::missingJobs(const SequenceSet &scene, qint64 from,
                 continue;
             QVector<MediaJob> wanted;
             mediaSource(state, clip, &wanted);
+            if (MediaJob morph; morphCutJob(state, clip, &morph) && !QFileInfo::exists(morph.output))
+                wanted.append(morph);
             for (const MediaJob &job : wanted) {
                 const bool seen = std::any_of(jobs.begin(), jobs.end(), [&](const MediaJob &j) { return j.output == job.output; });
                 if (!seen)
@@ -839,7 +862,23 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             starts.append({index, int(out->layers.size())});
             if (!clip.enabled || !clipSpan(*state, clip).active(frame))
                 continue;
-            const EdgeState edge = edgeState(*state, clip, frame, false);
+            EdgeState edge = edgeState(*state, clip, frame, false);
+            // Morph Cut: the motion-compensated in-betweens, once rendered,
+            // replace both held pictures; until then they cross-fade.
+            QString morphPath, morphWaiting;
+            if (edge.morph >= 0) {
+                MediaJob job;
+                if (!forcedOffline(clip.path) && morphCutJob(*state, clip, &job)) {
+                    if (QFileInfo::exists(job.output)) {
+                        morphPath = job.output;
+                        edge.opacity = 1;
+                        edge.zoom = 1;
+                    } else if (m_options.backgroundJobs) {
+                        MediaJobs::instance()->request(job);
+                        morphWaiting = job.output;
+                    }
+                }
+            }
             double time = clip.sourceAt(edge.hold >= 0 ? edge.hold : double(frame));
             if (clip.sourceUs >= 0)
                 time = qBound(0.0, time, double(state->sourceFrames(clip) - 1));
@@ -962,6 +1001,16 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 }
                 VideoDecoder *decoder = forcedOffline(clip.path) ? nullptr : video(decoderKey(sequenceId, clip.id), path);
                 double us = pictureTime * 1e6 * state->fpsDen / state->fpsNum * MediaInfo::interpretation(clip.path);
+                if (!morphPath.isEmpty()) {
+                    // Its k-th of N + 1 pictures sits at k / N seconds and
+                    // fills the frame.
+                    const int steps = int(qMax<qint64>(1, qMin(clip.transIn, clip.duration)));
+                    decoder = video(decoderKey(sequenceId, clip.id) | (qint64(1) << 60), morphPath);
+                    us = (std::round(qBound(0.0, edge.morph, 1.0) * steps) + 0.25) * 1e6 / steps;
+                    native = QSize(state->width, state->height);
+                    flowFactor = 0;
+                    mediaPath = morphPath;
+                }
                 // An Optical Flow file runs at the sequence rate with the speed
                 // change baked in; aim half a frame late so the nearest of its
                 // frames is the one shown.
@@ -1145,6 +1194,14 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                         }
                     }
                 }
+            }
+            if (!morphWaiting.isEmpty() && stabilizing.isEmpty()) {
+                Layer note;
+                note.kind = Layer::Image;
+                note.image = banner(QObject::tr("Analyzing in background"), (QSizeF(W, H) * scale).toSize());
+                note.size = QSizeF(W, H);
+                note.center = QPointF(W / 2, H / 2);
+                out->layers.append(note);
             }
             if (!stabilizing.isEmpty() && m_options.backgroundJobs) {
                 // Premiere's banner over a clip Warp Stabilizer is still working on.
