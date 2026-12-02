@@ -42,6 +42,7 @@ public:
         int videoKbps = 0;
         int audioKbps = 320;
         bool sidecarCaptions = false; // also write the captions as an .srt beside the file
+        bool usePreviews = false;     // take frames from current render previews
         static Settings fromMap(const QVariantMap &map);
     };
 

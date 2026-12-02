@@ -2128,6 +2128,8 @@ private slots:
         QVERIFY(state.setTransition(1, true, 10, ""));
         QCOMPARE(state.find(1)->transInType, QString("dissolve"));
         TimelineState::editOptions() = saved;
+        QVERIFY(Exporter::Settings::fromMap({{"usePreviews", true}}).usePreviews);
+        QVERIFY(!Exporter::Settings::fromMap({}).usePreviews);
     }
 
     void groupsAndCloseGap()

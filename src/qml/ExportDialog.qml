@@ -24,6 +24,7 @@ PDialog {
     property real bitrateMbps: 0
     property int audioKbps: 320
     property bool sidecarCaptions: true
+    property bool usePreviews: false
     readonly property var rates: [
         { label: qsTr("Sequence (%1 fps)").arg(Math.round(timeline.fps * 1000) / 1000), num: 0, den: 1 },
         { label: "23.976", num: 24000, den: 1001 }, { label: "24", num: 24, den: 1 }, { label: "25", num: 25, den: 1 },
@@ -47,7 +48,8 @@ PDialog {
             quality: quality,
             videoKbps: Math.round(bitrateMbps * 1000),
             audioKbps: audioKbps,
-            sidecarCaptions: sidecarCaptions
+            sidecarCaptions: sidecarCaptions,
+            usePreviews: hasVideo && usePreviews
         }
     }
     readonly property real seconds: {
@@ -198,6 +200,14 @@ PDialog {
             visible: dialog.preset.kind !== "image" && dialog.presetId !== "gif" && (dialog.presetId === "wav" || dialog.preset.extension === "mov")
             text: dialog.presetId === "wav" ? qsTr("Uncompressed, 24-bit, 48 kHz stereo") : qsTr("Uncompressed, 16-bit, 48 kHz stereo")
             dim: true
+        }
+
+        Label { visible: dialog.hasVideo; text: qsTr("Previews:") }
+        PCheckBox {
+            visible: dialog.hasVideo
+            text: qsTr("Use Previews (rendered stretches export from their preview files)")
+            checked: dialog.usePreviews
+            onToggled: dialog.usePreviews = checked
         }
 
         Heading { visible: timeline.captions.length > 0; text: qsTr("Captions") }

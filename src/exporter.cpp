@@ -132,6 +132,7 @@ Exporter::Settings Exporter::Settings::fromMap(const QVariantMap &map)
     s.videoKbps = qMax(0, map.value("videoKbps", 0).toInt());
     s.audioKbps = qBound(32, map.value("audioKbps", 320).toInt(), 512);
     s.sidecarCaptions = map.value("sidecarCaptions", false).toBool();
+    s.usePreviews = map.value("usePreviews", false).toBool();
     return s;
 }
 
@@ -616,9 +617,13 @@ void Exporter::start(const QString &path, const QString &presetId, bool useInOut
     }
     const SequenceSet scene = m_scene;
     const TimelineState state = scene.find(scene.root) ? *scene.find(scene.root) : TimelineState::makeDefault();
-    const RenderOptions options = m_options;
-    const bool preferGpu = m_preferGpu;
     const Settings settings = Settings::fromMap(settingsMap);
+    RenderOptions options = m_options;
+    // Use Previews: rendered previews stand in for their stretch, but only
+    // at the sequence's own size, where they match pixel for pixel.
+    options.usePreviews = settings.usePreviews && settings.fpsNum <= 0
+                          && (settings.width <= 0 || (settings.width == state.width && settings.height == state.height));
+    const bool preferGpu = m_preferGpu;
     qint64 from = 0, to = state.duration();
     if (useInOut) {
         if (state.inPoint >= 0)
