@@ -1,0 +1,152 @@
+[
+ {
+  "check": "timeline.clipAt(0, 185) !== 0",
+  "note": "demo-b starts at 180"
+ },
+ {
+  "drag": [
+   1500,
+   780,
+   1540,
+   780
+  ]
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.clipAt(0, 185) === 0 && timeline.clipAt(0, 195) !== 0",
+  "note": "dragging a clip moves it 10 frames"
+ },
+ {
+  "check": "timeline.clipAt(3, 185) === 0",
+  "note": "its linked audio moved with it"
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "wait": 150
+ },
+ {
+  "check": "timeline.clipAt(0, 185) !== 0",
+  "note": "undo puts it back"
+ },
+ {
+  "drag": [
+   1367,
+   788,
+   1327,
+   788
+  ]
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.clip(timeline.clipAt(0, 10)).length === 170",
+  "note": "dragging the tail edge trims"
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "wait": 150
+ },
+ {
+  "key": "C"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "click": [
+   1002,
+   780
+  ]
+ },
+ {
+  "wait": 150
+ },
+ {
+  "check": "timeline.clipAt(0, 80) !== timeline.clipAt(0, 95)",
+  "note": "razor splits under the click"
+ },
+ {
+  "key": "V"
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "wait": 150
+ },
+ {
+  "check": "timeline.clipAt(0, 80) === timeline.clipAt(0, 95)",
+  "note": "undo joins it again"
+ },
+ {
+  "click": [
+   1340,
+   759
+  ]
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "Ui.selectedTransition !== null && Ui.selectedTransition.head === false",
+  "note": "clicking the transition box selects it"
+ },
+ {
+  "key": "Delete"
+ },
+ {
+  "wait": 150
+ },
+ {
+  "check": "timeline.clip(timeline.clipAt(0, 10)).transOut === 0",
+  "note": "Delete clears the selected transition"
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "wait": 150
+ },
+ {
+  "drag": [
+   700,
+   690,
+   1500,
+   790
+  ]
+ },
+ {
+  "wait": 150
+ },
+ {
+  "check": "timeline.selection.length === 4",
+  "note": "marquee selects both clips and their audio"
+ },
+ {
+  "key": "Escape"
+ },
+ {
+  "check": "timeline.selection.length === 0",
+  "note": "Escape deselects"
+ },
+ {
+  "key": "Ctrl+K"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "Ui.tool === 'select'",
+  "note": "keys reach the command registry"
+ },
+ {
+  "quit": 0
+ }
+]
