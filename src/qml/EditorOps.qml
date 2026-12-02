@@ -19,6 +19,107 @@ QtObject {
         Ui.panelItems.program.displayMode = mode
     }
 
+    // ---- Project panel ----
+    function project() { return Ui.panelItems.project }
+    // Its view settings, saved with the project: thumbnails, hoverScrub,
+    // previewArea, fontSize, columns, iconSort, refreshed sort.
+    function projectView() { mediaPool.bins; return mediaPool.viewState("projectPanel") || ({}) }
+    // A command the panel carries out (panel.project.*). Their keys only
+    // work while the panel has the keyboard, so they can share keys with
+    // the rest of the app, as Premiere's panel shortcuts do.
+    function projectCommand(name, label, keys, checked) {
+        const c = { id: "panel.project." + name, label: label, category: qsTr("Project Panel"), keys: keys,
+                    run: () => project().command(name) }
+        if (checked)
+            c.checked = checked
+        return c
+    }
+
+    // ---- Markers ----
+    // Mark Split: separate picture and sound In/Out on the Source clip,
+    // {path: {videoIn, videoOut, audioIn, audioOut}} in microseconds.
+    function splitMarks() { mediaPool.bins; return mediaPool.viewState("splitMarks") || ({}) }
+    function markSplit(which) {
+        const path = session.sourcePath
+        if (path === "") {
+            Ui.toast(qsTr("Open a clip in the Source monitor to mark a split edit."))
+            return
+        }
+        const media = mediaPool.get(path)
+        const fps = media.fps > 0 ? media.fps : 30
+        const from = media.inUs >= 0 ? media.inUs : 0, to = media.outUs > 0 ? media.outUs : media.durationUs
+        const all = Object.assign({}, splitMarks())
+        const s = Object.assign({ videoIn: from, videoOut: to, audioIn: from, audioOut: to }, splitFor(path) || ({}))
+        const out = which.endsWith("Out")
+        // An Out includes the frame under the playhead, as Mark Out does.
+        s[which] = Math.ceil((source.position + (out ? 1 : 0)) / fps * 1e6)
+        const side = which.startsWith("video") ? "video" : "audio"
+        if (s[side + "Out"] <= s[side + "In"])
+            out ? s[side + "In"] = 0 : s[side + "Out"] = media.durationUs
+        all[path] = s
+        mediaPool.setViewState("splitMarks", all)
+        // The clip's In and Out span both sides.
+        mediaPool.setMarks(path, Math.min(s.videoIn, s.audioIn), Math.max(s.videoOut, s.audioOut))
+        Ui.activeMonitor = "source"
+    }
+    // A clip's split marks while they still frame its In and Out; a plain
+    // Mark In, Mark Out or Clear leaves the clip unsplit.
+    function splitFor(path) {
+        const s = path !== "" ? splitMarks()[path] : undefined
+        if (!s)
+            return null
+        const media = mediaPool.get(path)
+        return media.inUs === Math.min(s.videoIn, s.audioIn) && media.outUs === Math.max(s.videoOut, s.audioOut) ? s : null
+    }
+    function goToSplit(which) {
+        const s = splitFor(session.sourcePath)
+        if (!s) {
+            Ui.toast(qsTr("The Source clip has no split marks."))
+            return
+        }
+        const fps = mediaPool.get(session.sourcePath).fps || 30
+        Ui.activeMonitor = "source"
+        source.seek(Math.max(0, Math.round(s[which] / 1e6 * fps) - (which.endsWith("Out") ? 1 : 0)))
+    }
+    // Insert (,) and Overwrite (.): a clip with split marks goes in as a J or L cut.
+    function editSource(overwrite) {
+        const s = splitFor(session.sourcePath)
+        if (!s)
+            return session.editSource(overwrite)
+        const ids = clipOps.splitEdit(session.sourcePath, program.position, !overwrite, s.videoIn, s.videoOut, s.audioIn, s.audioOut)
+        if (ids.length === 0)
+            return false
+        let end = 0
+        for (const id of ids) {
+            const c = timeline.clip(id)
+            end = Math.max(end, c.start + c.length)
+        }
+        program.seek(end)
+        return true
+    }
+    // Copy Paste including Sequence Markers (Markers menu, per project).
+    function markerOptions() { mediaPool.bins; return mediaPool.viewState("markerOptions") || ({}) }
+    function setMarkerOption(key, on) {
+        const next = Object.assign({}, markerOptions())
+        next[key] = on
+        mediaPool.setViewState("markerOptions", next)
+    }
+    property var markerClipboard: []
+    // The sequence markers over the copied clips, from the first clip's start.
+    function copyMarkers() {
+        markerClipboard = []
+        if (markerOptions().copyPaste !== true || timeline.selection.length === 0)
+            return
+        const clips = timeline.selection.map(id => timeline.clip(id))
+        const from = Math.min(...clips.map(c => c.start)), to = Math.max(...clips.map(c => c.start + c.length))
+        markerClipboard = timeline.markers.filter(m => m.frame >= from && m.frame < to)
+                                          .map(m => Object.assign({}, m, { offset: m.frame - from }))
+    }
+    function pasteMarkers(at) {
+        if (markerOptions().copyPaste === true && markerClipboard.length > 0)
+            clipOps.pasteMarkers(markerClipboard, at)
+    }
+
     // ---- Clip ----
     // Media items picked in the Project panel (not bins, sequences or subclips).
     function pickedMedia() {

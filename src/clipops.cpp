@@ -886,3 +886,241 @@ int ClipOps::autoReframe(int width, int height, const QString &name)
     });
     return copy;
 }
+
+QVariantMap ClipOps::usageCounts() const
+{
+    QHash<QString, QPair<int, int>> counts;
+    for (const QVariant &v : m_timeline->sequences()) {
+        const TimelineState *state = m_timeline->sequenceState(v.toMap().value("id").toInt());
+        if (!state)
+            continue;
+        for (const Clip &clip : state->clips) {
+            const QString key = clip.kind == "sequence" ? QString("sequence://%1").arg(clip.sequenceId)
+                              : clip.kind == "media" ? clip.path : QString();
+            if (key.isEmpty())
+                continue;
+            auto &count = counts[key];
+            (clip.video ? count.first : count.second) += 1;
+        }
+    }
+    QVariantMap out;
+    for (auto it = counts.cbegin(); it != counts.cend(); ++it)
+        out.insert(it.key(), QVariantMap{{"video", it->first}, {"audio", it->second}});
+    return out;
+}
+
+QVariantList ClipOps::usesOf(const QString &key) const
+{
+    QVariantList out;
+    const bool nested = key.startsWith("sequence://");
+    const int nestedId = nested ? key.mid(11).toInt() : 0;
+    for (const QVariant &v : m_timeline->sequences()) {
+        const QVariantMap info = v.toMap();
+        const TimelineState *state = m_timeline->sequenceState(info.value("id").toInt());
+        if (!state)
+            continue;
+        QList<const Clip *> found;
+        for (const Clip &clip : state->clips)
+            if (nested ? (clip.kind == "sequence" && clip.sequenceId == nestedId) : (clip.kind == "media" && clip.path == key))
+                found.append(&clip);
+        std::sort(found.begin(), found.end(), [](const Clip *a, const Clip *b) {
+            return a->start != b->start ? a->start < b->start : a->track < b->track;
+        });
+        for (const Clip *clip : found)
+            out.append(QVariantMap{{"sequenceId", info.value("id")}, {"sequence", info.value("name")},
+                                   {"frame", clip->start}, {"track", clip->track}, {"video", clip->video},
+                                   {"clipId", clip->id}});
+    }
+    return out;
+}
+
+QVariantList ClipOps::splitEdit(const QString &path, qint64 at, bool insert, qint64 videoInUs, qint64 videoOutUs,
+                                qint64 audioInUs, qint64 audioOutUs)
+{
+    const MediaInfo *info = m_pool->info(path);
+    if (!info || !info->valid || videoOutUs <= videoInUs || audioOutUs <= audioInUs)
+        return {};
+    const qint64 from = qMin(videoInUs, audioInUs), to = qMax(videoOutUs, audioOutUs);
+    const int videoTrack = m_timeline->videoTarget(), audioTrack = m_timeline->audioTarget();
+    QList<int> made;
+    m_timeline->editWith(insert ? tr("Insert %1").arg(info->name) : tr("Overwrite %1").arg(info->name), [&](TimelineState &state) {
+        // The whole span goes in, then each side gives back what's outside its own marks.
+        made = state.place(*info, from, to, at, videoTrack, audioTrack, insert);
+        for (const int id : made) {
+            Clip *clip = state.find(id);
+            if (!clip)
+                continue;
+            const qint64 head = state.usToFrames(clip->video ? videoInUs : audioInUs) - state.usToFrames(from);
+            const qint64 tail = state.usToFrames(to) - state.usToFrames(clip->video ? videoOutUs : audioOutUs);
+            if (head + tail >= clip->duration)
+                continue;
+            clip->start += head;
+            clip->in += head;
+            clip->duration -= head + tail;
+        }
+    });
+    QVariantList out;
+    for (const int id : made)
+        out.append(id);
+    return out;
+}
+
+int ClipOps::pasteMarkers(const QVariantList &markers, qint64 at)
+{
+    int added = 0;
+    m_timeline->editWith(tr("Paste Markers"), [&](TimelineState &state) {
+        for (const QVariant &v : markers) {
+            const QVariantMap m = v.toMap();
+            Marker marker;
+            marker.frame = qMax<qint64>(0, at + m.value("offset").toLongLong());
+            if (std::any_of(state.markers.cbegin(), state.markers.cend(), [&](const Marker &o) { return o.frame == marker.frame; }))
+                continue; // one marker per frame
+            marker.duration = m.value("duration").toLongLong();
+            marker.name = m.value("name").toString();
+            marker.comment = m.value("comment").toString();
+            marker.color = m.value("color").toInt();
+            marker.type = m.value("type").toString() == "Comment" ? QString() : m.value("type").toString();
+            marker.url = m.value("url").toString();
+            marker.target = m.value("target").toString();
+            state.markers.append(marker);
+            ++added;
+        }
+        std::sort(state.markers.begin(), state.markers.end(), [](const Marker &a, const Marker &b) { return a.frame < b.frame; });
+    });
+    return added;
+}
+
+int ClipOps::removeUses(const QStringList &keys)
+{
+    int removed = 0;
+    m_timeline->editAllWith(tr("Remove Clips"), [&](QVector<SequenceEntry> &entries) {
+        for (SequenceEntry &entry : entries) {
+            QSet<int> gone;
+            for (const Clip &clip : entry.state.clips)
+                if ((clip.kind == "media" && keys.contains(clip.path))
+                    || (clip.kind == "sequence" && keys.contains(QString("sequence://%1").arg(clip.sequenceId))))
+                    gone.insert(clip.id);
+            removed += gone.size();
+            entry.state.clips.erase(std::remove_if(entry.state.clips.begin(), entry.state.clips.end(),
+                                                   [&](const Clip &clip) { return gone.contains(clip.id); }),
+                                    entry.state.clips.end());
+        }
+    });
+    return removed;
+}
+
+QVariantList ClipOps::automateToSequence(const QVariantList &items, const QVariantMap &options)
+{
+    const TimelineState &now = m_timeline->state();
+    const bool markers = options.value("placement").toString() == "markers";
+    const bool insert = options.value("insert").toBool();
+    const qint64 overlap = qMax<qint64>(0, options.value("overlap").toLongLong());
+    const qint64 stillFrames = qMax<qint64>(0, options.value("stillFrames").toLongLong());
+    const bool videoTransitions = options.value("videoTransitions").toBool();
+    const bool audioTransitions = options.value("audioTransitions").toBool();
+    const bool wantVideo = !options.value("ignoreVideo").toBool(), wantAudio = !options.value("ignoreAudio").toBool();
+    const double poolStill = m_pool->property("stillSeconds").toDouble();
+    const double defaultStill = poolStill > 0 ? poolStill : 5;
+
+    struct Piece { MediaInfo info; qint64 inUs, outUs; qint64 length; double stillSeconds; };
+    QList<Piece> pieces;
+    for (const QVariant &v : items) {
+        const QVariantMap item = v.toMap();
+        const MediaInfo *info = m_pool->info(item.value("path").toString());
+        if (!info || !info->valid || !((wantVideo && info->hasVideo) || (wantAudio && info->hasAudio)))
+            continue;
+        pieces.append(Piece{*info, item.value("inUs", -1).toLongLong(), item.value("outUs", -1).toLongLong(), 0, defaultStill});
+    }
+    if (pieces.isEmpty())
+        return {};
+
+    // At markers: the unnumbered ones, in time order.
+    QList<qint64> spots;
+    if (markers) {
+        static const QRegularExpression number(QStringLiteral("^\\s*\\d+\\s*$"));
+        for (const Marker &marker : now.markers)
+            if (!number.match(marker.name).hasMatch())
+                spots.append(marker.frame);
+        std::sort(spots.begin(), spots.end());
+        if (spots.isEmpty()) {
+            emit message(tr("The sequence has no unnumbered markers to place clips at."));
+            return {};
+        }
+        while (pieces.size() > spots.size())
+            pieces.removeLast();
+    }
+
+    const int videoTrack = m_timeline->videoTarget(), audioTrack = m_timeline->audioTarget();
+    QList<int> made;
+    m_timeline->editWith(tr("Automate to Sequence"), [&](TimelineState &state) {
+        // An empty sequence takes the first clip's format, as placing it would,
+        // before the lengths are counted in its frames.
+        if (!state.formatSet && state.clips.isEmpty())
+            for (const Piece &piece : pieces)
+                if (piece.info.hasVideo && wantVideo) {
+                    state.adoptFormat(piece.info);
+                    break;
+                }
+        // Each one's length, as TimelineState::place will give it.
+        for (Piece &piece : pieces) {
+            if (piece.info.isStill) {
+                if (stillFrames > 0) {
+                    piece.inUs = piece.outUs = -1;
+                    piece.stillSeconds = stillFrames / state.fps();
+                    piece.length = stillFrames;
+                } else {
+                    piece.length = piece.inUs >= 0 && piece.outUs > piece.inUs ? state.usToFrames(piece.outUs - piece.inUs)
+                                                                             : std::llround(defaultStill * state.fps());
+                }
+            } else {
+                const qint64 source = qMax<qint64>(1, state.usToFrames(piece.info.durationUs));
+                const qint64 in = qBound<qint64>(0, state.usToFrames(qMax<qint64>(0, piece.inUs)), source - 1);
+                const qint64 out = piece.outUs > 0 ? qBound<qint64>(in + 1, state.usToFrames(piece.outUs), source) : source;
+                piece.length = out - in;
+            }
+            piece.length = qMax<qint64>(1, piece.length);
+        }
+        // Where each one starts: one after another from `at`, each `overlap`
+        // frames over the last, or at the markers.
+        QList<qint64> starts = spots.mid(0, pieces.size());
+        if (!markers) {
+            qint64 at = qMax<qint64>(0, options.value("at").toLongLong());
+            for (const Piece &piece : pieces) {
+                starts.append(at);
+                at += piece.length - qMin(overlap, piece.length - 1);
+            }
+        }
+        // An insert opens the room first, so the overlaps land on the clips
+        // just placed rather than splitting the ones already there.
+        if (insert && !markers)
+            state.openGap(starts.first(), starts.last() + pieces.last().length - starts.first());
+        // At markers an insert works backwards, so the earlier markers stay put.
+        QList<int> order;
+        for (int i = 0; i < pieces.size(); ++i)
+            order.append(i);
+        if (insert && markers)
+            std::reverse(order.begin(), order.end());
+        for (const int i : order) {
+            const Piece &piece = pieces[i];
+            const QList<int> ids = state.place(piece.info, piece.inUs, piece.outUs, starts[i], videoTrack, audioTrack,
+                                               insert && markers, wantVideo, wantAudio, piece.stillSeconds);
+            made += ids;
+            if (i == 0 || markers)
+                continue;
+            const qint64 length = overlap > 0 ? overlap : qMax<qint64>(2, std::llround(state.fps()));
+            for (const int id : ids) {
+                const Clip *clip = state.find(id);
+                if (clip && (clip->video ? videoTransitions : audioTransitions))
+                    state.setTransition(id, true, qMin(length, clip->duration / 2), {});
+            }
+        }
+    });
+    if (made.isEmpty()) {
+        emit message(tr("Nothing was placed: the target tracks are locked or missing."));
+        return {};
+    }
+    QVariantList out;
+    for (const int id : made)
+        out.append(id);
+    return out;
+}

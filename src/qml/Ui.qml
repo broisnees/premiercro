@@ -294,6 +294,8 @@ QtObject {
     function run(id) { if (registry) registry.run(id) }
     function commandLabel(id) { return registry ? registry.label(id) : id }
     function commandEnabled(id) { return registry ? registry.enabled(id) : true }
+    // A toggle command's state for its menu tick, or undefined for a plain one.
+    function commandChecked(id) { const c = registry ? registry.byId[id] : null; return c && c.checked ? c.checked() : undefined }
     function showSourceTab() { sourceTabRequested() }
 
     function placeDragProxy(item, x, y) {

@@ -101,6 +101,34 @@ public:
 
     Q_INVOKABLE void cancel();
 
+    // Project panel: how often each item is used over every sequence, as
+    // {key: {video, audio}} (the Video/Audio Usage columns, the usage badge).
+    Q_INVOKABLE QVariantMap usageCounts() const;
+    // Where one item is used: [{sequenceId, sequence, frame, track, video,
+    // clipId}], by sequence then time.
+    Q_INVOKABLE QVariantList usesOf(const QString &key) const;
+    // Delete with Options: takes every clip of these items (media paths,
+    // sequence://id) out of every sequence in one undo step; the count removed.
+    Q_INVOKABLE int removeUses(const QStringList &keys);
+    // Project panel > Automate to Sequence: `items` ([{path, inUs, outUs}],
+    // in order) go into the open sequence in one undo step. Options:
+    // placement "sequential" (from `at`) or "markers" (unnamed sequence
+    // markers), insert, overlap (frames), stillFrames (0 keeps the still's
+    // In/Out or the default length), videoTransitions, audioTransitions,
+    // ignoreVideo, ignoreAudio. Returns the new clips' ids.
+    Q_INVOKABLE QVariantList automateToSequence(const QVariantList &items, const QVariantMap &options);
+
+    // Insert or Overwrite with split marks (Markers > Mark Split): the
+    // picture from videoIn to videoOut and the sound from audioIn to
+    // audioOut, laid in at `at` as one edit, so one leads the other (a J
+    // or L cut). Returns the new clips' ids.
+    Q_INVOKABLE QVariantList splitEdit(const QString &path, qint64 at, bool insert, qint64 videoInUs, qint64 videoOutUs,
+                                       qint64 audioInUs, qint64 audioOutUs);
+    // Copy Paste including Sequence Markers: the markers from `markers`
+    // ([{offset, duration, name, comment, color, type, url, target}]) put
+    // back at `at` + offset, in one undo step. Returns how many.
+    Q_INVOKABLE int pasteMarkers(const QVariantList &markers, qint64 at);
+
 signals:
     void busyChanged();
     void message(const QString &text);

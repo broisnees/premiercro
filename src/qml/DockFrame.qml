@@ -211,7 +211,11 @@ Rectangle {
         Repeater {
             model: ({
                 project: ["project.newBin", "file.import", "project.listView", "project.iconView", "project.freeformView",
-                          "project.alignToGrid", "project.resetToGrid", "file.linkMedia"],
+                          "project.alignToGrid", "project.resetToGrid", "file.linkMedia", "project.newSearchBin",
+                          "panel.project.toggleView", "panel.project.thumbnails", "panel.project.hoverScrub",
+                          "panel.project.previewArea", "panel.project.refreshSort", "panel.project.metadataDisplay",
+                          "panel.project.fontSmall", "panel.project.fontMedium", "panel.project.fontLarge",
+                          "panel.project.fontExtraLarge", "project.automate", "project.readOnly"],
                 markers: ["markers.add", "markers.clearAll"],
                 program: ["view.safeMargins", "file.exportFrame", "view.rulers", "view.guides", "view.addGuide", "monitor.buttonEditor"],
                 source: ["view.safeMargins", "monitor.buttonEditor"],
@@ -222,6 +226,10 @@ Rectangle {
             PMenuItem {
                 required property string modelData
                 command: modelData
+                // Toggles (Thumbnails, Hover Scrub...) show their tick.
+                readonly property var tick: Ui.commandChecked(modelData)
+                checkable: tick !== undefined
+                checked: tick === true
             }
         }
     }

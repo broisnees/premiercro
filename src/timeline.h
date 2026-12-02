@@ -83,6 +83,8 @@ public:
     bool editWith(const QString &label, const std::function<void(TimelineState &)> &apply);
     MediaPool *pool() const { return m_pool; }
     const TimelineState *sequenceState(int id) const;
+    // One undoable edit across every sequence at once; false if nothing changed.
+    bool editAllWith(const QString &label, const std::function<void(QVector<SequenceEntry> &)> &apply);
 
     double fps() const { return m_state.fps(); }
     int frameWidth() const { return m_state.width; }

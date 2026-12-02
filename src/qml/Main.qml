@@ -186,6 +186,11 @@ ApplicationWindow {
             showHome = false
     }
     function saveProject(as) {
+        // A read-only project (the Project panel's lock) saves only as a new file.
+        if (!as && project.path !== "" && ops.projectView().readOnly === true) {
+            toast.show(qsTr("The project is read-only. Use Save As to keep your changes in a new file."))
+            return false
+        }
         if (!as && project.path !== "")
             return project.save()
         saveFile("save", qsTr("Save Project"), project.title + ".pcro", qsTr("Premiercro project"), ["*.pcro"])
@@ -282,6 +287,7 @@ ApplicationWindow {
             return
         }
         timeline.copySelection()
+        ops.copyMarkers()
     }
     function paste() {
         if (Ui.activePanel === "effectControls" && Ui.keyClipboard.length > 0) {
@@ -290,7 +296,9 @@ ApplicationWindow {
                 timeline.pasteKeys(target, Ui.keyClipboard, program.position)
             return
         }
-        timeline.paste(program.position, false)
+        const at = program.position
+        if (timeline.paste(at, false))
+            ops.pasteMarkers(at)
     }
     // Multi-camera cut: the multicam clip under the playhead switches to
     // `angle` from here on, while playing or stopped.
@@ -335,8 +343,12 @@ ApplicationWindow {
     }
     function removeProjectItem() {
         const keys = Ui.projectSelection.length > 0 ? Ui.projectSelection : (Ui.selectedMedia !== "" ? [Ui.selectedMedia] : [])
+        if (keys.length > 0 && !projectPanel.editable())
+            return
         for (const key of keys) {
-            if (key.startsWith("sequence://"))
+            if (key.startsWith("search:"))
+                projectPanel.removeSearchBin(key)
+            else if (key.startsWith("sequence://"))
                 timeline.deleteSequence(parseInt(key.substring(11)))
             else if (key.startsWith("bin:"))
                 mediaPool.deleteBin(parseInt(key.substring(4)))
@@ -406,10 +418,10 @@ ApplicationWindow {
             // Edit
             { id: "edit.undo", label: qsTr("Undo"), category: qsTr("Edit"), keys: ["Ctrl+Z"], enabled: () => timeline.canUndo, run: () => timeline.undo() },
             { id: "edit.redo", label: qsTr("Redo"), category: qsTr("Edit"), keys: ["Ctrl+Shift+Z", "Ctrl+Y"], enabled: () => timeline.canRedo, run: () => timeline.redo() },
-            { id: "edit.cut", label: qsTr("Cut"), category: qsTr("Edit"), keys: ["Ctrl+X"], enabled: () => timeline.selection.length > 0, run: () => timeline.cutSelection(false) },
+            { id: "edit.cut", label: qsTr("Cut"), category: qsTr("Edit"), keys: ["Ctrl+X"], enabled: () => timeline.selection.length > 0, run: () => { ops.copyMarkers(); timeline.cutSelection(false) } },
             { id: "edit.copy", label: qsTr("Copy"), category: qsTr("Edit"), keys: ["Ctrl+C"], enabled: () => timeline.selection.length > 0 || Ui.selectedKeys.length > 0, run: () => win.copy() },
             { id: "edit.paste", label: qsTr("Paste"), category: qsTr("Edit"), keys: ["Ctrl+V"], run: () => win.paste() },
-            { id: "edit.pasteInsert", label: qsTr("Paste Insert"), category: qsTr("Edit"), keys: ["Ctrl+Shift+V"], run: () => timeline.paste(program.position, true) },
+            { id: "edit.pasteInsert", label: qsTr("Paste Insert"), category: qsTr("Edit"), keys: ["Ctrl+Shift+V"], run: () => { const at = program.position; if (timeline.paste(at, true)) ops.pasteMarkers(at) } },
             { id: "edit.pasteAttributes", label: qsTr("Paste Attributes"), category: qsTr("Edit"), keys: ["Ctrl+Alt+V"], enabled: () => timeline.selection.length > 0, run: () => timeline.pasteAttributes() },
             { id: "edit.clear", label: qsTr("Clear"), category: qsTr("Edit"), keys: ["Delete", "Backspace"], run: () => win.deleteSelection(false) },
             { id: "edit.rippleDelete", label: qsTr("Ripple Delete"), category: qsTr("Edit"), keys: ["Shift+Delete", "Alt+Backspace"], run: () => win.deleteSelection(true) },
@@ -489,6 +501,57 @@ ApplicationWindow {
             { id: "sequence.autoReframe", label: qsTr("Auto Reframe Sequence…"), category: qsTr("Sequence"), keys: [], enabled: () => timeline.duration > 0, run: () => sequenceToolsDialog.openReframe() },
             { id: "sequence.sceneDetect", label: qsTr("Scene Edit Detection…"), category: qsTr("Sequence"), keys: [], enabled: () => timeline.duration > 0,
               run: () => sceneDetectDialog.openFor(timeline.selection) },
+            // The Project panel's own keys (panel.project.*: only while it has the keyboard).
+            ops.projectCommand("toggleView", qsTr("Toggle View"), ["|"]),
+            ops.projectCommand("hoverScrub", qsTr("Hover Scrub"), ["Shift+H"], () => ops.projectView().hoverScrub !== false),
+            ops.projectCommand("thumbnailNext", qsTr("Thumbnail Size Next"), ["}"]),
+            ops.projectCommand("thumbnailPrevious", qsTr("Thumbnail Size Previous"), ["{"]),
+            ops.projectCommand("zoomIn", qsTr("Zoom In"), ["=", "+"]),
+            ops.projectCommand("zoomOut", qsTr("Zoom Out"), ["-"]),
+            Object.assign(ops.projectCommand("deleteOptions", qsTr("Delete Selection with Options…"), ["Ctrl+Del"]),
+                          { enabled: () => Ui.projectSelection.length > 0, run: () => deleteOptionsDialog.openFor(Ui.projectSelection) }),
+            ops.projectCommand("up", qsTr("Move Selection Up"), ["Up"]),
+            ops.projectCommand("down", qsTr("Move Selection Down"), ["Down"]),
+            ops.projectCommand("left", qsTr("Move Selection Left"), ["Left"]),
+            ops.projectCommand("right", qsTr("Move Selection Right"), ["Right"]),
+            ops.projectCommand("extendUp", qsTr("Extend Selection Up"), ["Shift+Up"]),
+            ops.projectCommand("extendDown", qsTr("Extend Selection Down"), ["Shift+Down"]),
+            ops.projectCommand("extendLeft", qsTr("Extend Selection Left"), ["Shift+Left"]),
+            ops.projectCommand("extendRight", qsTr("Extend Selection Right"), ["Shift+Right"]),
+            ops.projectCommand("home", qsTr("Move Selection Home"), ["Home"]),
+            ops.projectCommand("end", qsTr("Move Selection End"), ["End"]),
+            ops.projectCommand("pageUp", qsTr("Move Selection Page Up"), ["PgUp"]),
+            ops.projectCommand("pageDown", qsTr("Move Selection Page Down"), ["PgDown"]),
+            ops.projectCommand("nextField", qsTr("Next Column Field"), ["Tab"]),
+            ops.projectCommand("previousField", qsTr("Previous Column Field"), ["Shift+Tab"]),
+            ops.projectCommand("nextRow", qsTr("Next Row Field"), ["Return", "Enter"]),
+            ops.projectCommand("previousRow", qsTr("Previous Row Field"), ["Shift+Return", "Shift+Enter"]),
+            ops.projectCommand("thumbnails", qsTr("Thumbnails"), [], () => ops.projectView().thumbnails !== false),
+            ops.projectCommand("previewArea", qsTr("Preview Area"), [], () => ops.projectView().previewArea === true),
+            ops.projectCommand("refreshSort", qsTr("Refresh Sort"), []),
+            Object.assign(ops.projectCommand("metadataDisplay", qsTr("Metadata Display…"), []), { run: () => metadataDisplayDialog.open() }),
+            ops.projectCommand("fontSmall", qsTr("Font Size: Small"), [], () => ops.projectView().fontSize === "small"),
+            ops.projectCommand("fontMedium", qsTr("Font Size: Medium"), [], () => !ops.projectView().fontSize || ops.projectView().fontSize === "medium"),
+            ops.projectCommand("fontLarge", qsTr("Font Size: Large"), [], () => ops.projectView().fontSize === "large"),
+            ops.projectCommand("fontExtraLarge", qsTr("Font Size: Extra Large"), [], () => ops.projectView().fontSize === "extraLarge"),
+            { id: "project.setPosterFrame", label: qsTr("Set Poster Frame"), category: qsTr("Project"), keys: ["Shift+P"], run: () => projectPanel.command("setPoster") },
+            { id: "project.clearPosterFrame", label: qsTr("Clear Poster Frame"), category: qsTr("Project"), keys: ["Ctrl+Shift+P"], run: () => projectPanel.command("clearPoster") },
+            { id: "project.newSearchBin", label: qsTr("New Search Bin"), category: qsTr("Project"), keys: [], run: () => { Ui.showPanel("project"); projectPanel.command("newSearchBin") } },
+            { id: "project.automate", label: qsTr("Automate to Sequence…"), category: qsTr("Project"), keys: [],
+              enabled: () => Ui.projectSelection.some(k => !k.startsWith("bin:") && !k.startsWith("search:")),
+              run: () => automateDialog.openFor(projectPanel.automateItems(false), projectPanel.automateItems(true)) },
+            { id: "project.readOnly", label: qsTr("Project Read-Only"), category: qsTr("Project"), keys: [], checked: () => ops.projectView().readOnly === true,
+              run: () => projectPanel.command("readOnly") },
+            { id: "markers.splitVideoIn", label: qsTr("Mark Split Video In"), category: qsTr("Markers"), keys: [], run: () => ops.markSplit("videoIn") },
+            { id: "markers.splitVideoOut", label: qsTr("Mark Split Video Out"), category: qsTr("Markers"), keys: [], run: () => ops.markSplit("videoOut") },
+            { id: "markers.splitAudioIn", label: qsTr("Mark Split Audio In"), category: qsTr("Markers"), keys: [], run: () => ops.markSplit("audioIn") },
+            { id: "markers.splitAudioOut", label: qsTr("Mark Split Audio Out"), category: qsTr("Markers"), keys: [], run: () => ops.markSplit("audioOut") },
+            { id: "markers.goSplitVideoIn", label: qsTr("Go to Split Video In"), category: qsTr("Markers"), keys: [], run: () => ops.goToSplit("videoIn") },
+            { id: "markers.goSplitVideoOut", label: qsTr("Go to Split Video Out"), category: qsTr("Markers"), keys: [], run: () => ops.goToSplit("videoOut") },
+            { id: "markers.goSplitAudioIn", label: qsTr("Go to Split Audio In"), category: qsTr("Markers"), keys: [], run: () => ops.goToSplit("audioIn") },
+            { id: "markers.goSplitAudioOut", label: qsTr("Go to Split Audio Out"), category: qsTr("Markers"), keys: [], run: () => ops.goToSplit("audioOut") },
+            { id: "markers.copyPaste", label: qsTr("Copy Paste including Sequence Markers"), category: qsTr("Markers"), keys: [],
+              checked: () => ops.markerOptions().copyPaste === true, run: () => ops.setMarkerOption("copyPaste", ops.markerOptions().copyPaste !== true) },
             // ---- end of menus, project panel and workspaces ----
             { id: "edit.removeAttributes", label: qsTr("Remove Attributes…"), category: qsTr("Edit"), keys: [], enabled: () => timeline.selection.length > 0,
               run: () => removeAttributesDialog.openFor(timeline.selection) },
@@ -527,8 +590,8 @@ ApplicationWindow {
               run: () => timeline.addSynthetic("leader", program.position, Math.round(8 * timeline.fps)) },
             { id: "new.adjustment", label: qsTr("Adjustment Layer"), category: qsTr("File"), keys: [], run: () => win.addItem("adjustment") },
             { id: "clip.speed", label: qsTr("Speed/Duration…"), category: qsTr("Clip"), keys: ["Ctrl+R"], enabled: () => timeline.selection.length > 0, run: () => speedDialog.openFor(timeline.selection) },
-            { id: "clip.insert", label: qsTr("Insert"), category: qsTr("Clip"), keys: [","], run: () => session.editSource(false) },
-            { id: "clip.overwrite", label: qsTr("Overwrite"), category: qsTr("Clip"), keys: ["."], run: () => session.editSource(true) },
+            { id: "clip.insert", label: qsTr("Insert"), category: qsTr("Clip"), keys: [","], run: () => ops.editSource(false) },
+            { id: "clip.overwrite", label: qsTr("Overwrite"), category: qsTr("Clip"), keys: ["."], run: () => ops.editSource(true) },
             { id: "clip.enable", label: qsTr("Enable"), category: qsTr("Clip"), keys: ["Shift+E"], enabled: () => timeline.selection.length > 0,
               run: () => timeline.setClipValue(timeline.selection, "enabled", !timeline.clip(timeline.selection[0]).enabled) },
             { id: "clip.group", label: qsTr("Group"), category: qsTr("Clip"), keys: ["Ctrl+G"], enabled: () => timeline.selection.length > 1, run: () => timeline.groupSelection(true) },
@@ -952,7 +1015,8 @@ ApplicationWindow {
 
     // Live shortcuts, rebuilt whenever the keymap changes.
     Instantiator {
-        model: keymap.bindings
+        // panel.* keys belong to their panel, which matches them while it has focus.
+        model: keymap.bindings.filter(b => !b.id.startsWith("panel."))
         delegate: Shortcut {
             required property var modelData
             sequence: modelData.sequence
@@ -1058,6 +1122,7 @@ ApplicationWindow {
             Cmd { command: "file.newSequence" }
             Cmd { command: "project.newBin" }
             Cmd { command: "file.newBinFromSelection" }
+            Cmd { command: "project.newSearchBin" }
             AppMenu {
                 title: qsTr("New Item")
                 Cmd { command: "graphics.newTitle" }
@@ -1364,9 +1429,23 @@ ApplicationWindow {
             Cmd { command: "markers.out" }
             Cmd { command: "markers.clip" }
             Cmd { command: "markers.selection" }
+            AppMenu {
+                title: qsTr("Mark Split")
+                Cmd { command: "markers.splitVideoIn"; text: qsTr("Video In") }
+                Cmd { command: "markers.splitVideoOut"; text: qsTr("Video Out") }
+                Cmd { command: "markers.splitAudioIn"; text: qsTr("Audio In") }
+                Cmd { command: "markers.splitAudioOut"; text: qsTr("Audio Out") }
+            }
             PMenuSeparator {}
             Cmd { command: "markers.goIn" }
             Cmd { command: "markers.goOut" }
+            AppMenu {
+                title: qsTr("Go to Split")
+                Cmd { command: "markers.goSplitVideoIn"; text: qsTr("Video In") }
+                Cmd { command: "markers.goSplitVideoOut"; text: qsTr("Video Out") }
+                Cmd { command: "markers.goSplitAudioIn"; text: qsTr("Audio In") }
+                Cmd { command: "markers.goSplitAudioOut"; text: qsTr("Audio Out") }
+            }
             PMenuSeparator {}
             Cmd { command: "markers.clearIn" }
             Cmd { command: "markers.clearOut" }
@@ -1381,6 +1460,8 @@ ApplicationWindow {
             Cmd { command: "markers.edit" }
             Cmd { command: "markers.clear" }
             Cmd { command: "markers.clearAll" }
+            PMenuSeparator {}
+            Cmd { command: "markers.copyPaste"; checkable: true; checked: ops.markerOptions().copyPaste === true }
         }
         AppMenu {
             title: qsTr("&Graphics and Titles")
@@ -1815,6 +1896,9 @@ ApplicationWindow {
     SceneDetectDialog { id: sceneDetectDialog }
     SequenceToolsDialog { id: sequenceToolsDialog }
     EditSubclipDialog { id: editSubclipDialog }
+    AutomateDialog { id: automateDialog }
+    DeleteOptionsDialog { id: deleteOptionsDialog }
+    MetadataDisplayDialog { id: metadataDisplayDialog }
     TrackFxEditor { id: trackFxEditor; transientParent: win }
     Connections { target: Ui; function onTrackFxRequested(track, slot) { trackFxEditor.show(track, slot) } }
     Connections { target: Ui; function onMarkerEditRequested(frame) { markerDialog.openFor(frame) } }

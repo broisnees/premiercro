@@ -25,11 +25,620 @@ Item {
     property string renamingKey: ""
     property string sortKey: "name"
     property bool sortAscending: true
+    // The item the keyboard is on (the last one picked or moved to).
+    property string cursorKey: ""
+    // An open search bin (its id), shown in place of the bin's contents.
+    property int searchBin: 0
+    // A field being edited in the List view: {key, column}.
+    property var editCell: null
 
-    function activate() { Ui.activePanel = "project" }
+    // ---- View settings, saved with the project (EditorOps.projectView) ----
+    readonly property var view: { mediaPool.bins; return mediaPool.viewState("projectPanel") || ({}) }
+    function setView(key, value) {
+        const next = Object.assign({}, mediaPool.viewState("projectPanel") || ({}))
+        next[key] = value
+        mediaPool.setViewState("projectPanel", next)
+    }
+    readonly property bool thumbnails: view.thumbnails !== false
+    readonly property bool hoverScrub: view.hoverScrub !== false
+    readonly property bool previewArea: view.previewArea === true
+    readonly property bool readOnly: view.readOnly === true
+    // Icon view order: "list" (the List view's sort) or "user" (as I dragged them).
+    readonly property string iconSort: view.iconSort || "list"
+    readonly property real fontScale: ({ small: 0.9, medium: 1, large: 1.2, extraLarge: 1.45 })[view.fontSize || "medium"] || 1
+    readonly property real rowHeight: Math.round(24 * fontScale)
+    readonly property var defaultColumns: ["name", "fps", "duration", "video", "audio"]
+    readonly property var columns: view.columns && view.columns.length > 0 ? view.columns : defaultColumns
+    // Every List view column: `edit` ones are typed into, `check` ones ticked.
+    readonly property var columnDefs: [
+        { id: "name", title: qsTr("Name"), width: 160 },
+        { id: "label", title: qsTr("Label"), width: 70 },
+        { id: "fps", title: qsTr("Frame Rate"), width: 80 },
+        { id: "mediaStart", title: qsTr("Media Start"), width: 96, mono: true },
+        { id: "mediaEnd", title: qsTr("Media End"), width: 96, mono: true },
+        { id: "duration", title: qsTr("Media Duration"), width: 104, mono: true },
+        { id: "videoIn", title: qsTr("Video In Point"), width: 96, mono: true },
+        { id: "videoOut", title: qsTr("Video Out Point"), width: 96, mono: true },
+        { id: "videoDuration", title: qsTr("Video Duration"), width: 96, mono: true },
+        { id: "audioIn", title: qsTr("Audio In Point"), width: 96, mono: true },
+        { id: "audioOut", title: qsTr("Audio Out Point"), width: 96, mono: true },
+        { id: "audioDuration", title: qsTr("Audio Duration"), width: 96, mono: true },
+        { id: "video", title: qsTr("Video Info"), width: 130 },
+        { id: "audio", title: qsTr("Audio Info"), width: 140 },
+        { id: "videoUsage", title: qsTr("Video Usage"), width: 84 },
+        { id: "audioUsage", title: qsTr("Audio Usage"), width: 84 },
+        { id: "tapeName", title: qsTr("Tape Name"), width: 100, edit: true },
+        { id: "description", title: qsTr("Description"), width: 150, edit: true },
+        { id: "comment", title: qsTr("Comment"), width: 150, edit: true },
+        { id: "logNote", title: qsTr("Log Note"), width: 150, edit: true },
+        { id: "status", title: qsTr("Status"), width: 70 },
+        { id: "scene", title: qsTr("Scene"), width: 70, edit: true },
+        { id: "shot", title: qsTr("Shot"), width: 70, edit: true },
+        { id: "client", title: qsTr("Client"), width: 100, edit: true },
+        { id: "good", title: qsTr("Good"), width: 50, check: true },
+        { id: "mediaType", title: qsTr("Media Type"), width: 90 },
+        { id: "filePath", title: qsTr("Media File Path"), width: 240 },
+        { id: "proxy", title: qsTr("Proxy"), width: 70 },
+        { id: "subclipStart", title: qsTr("Subclip Start"), width: 96, mono: true },
+        { id: "subclipEnd", title: qsTr("Subclip End"), width: 96, mono: true }
+    ]
+    readonly property var shownColumns: columns.filter(id => id !== "name").map(id => columnDefs.find(c => c.id === id)).filter(c => c !== undefined)
+    readonly property real columnsWidth: shownColumns.reduce((w, c) => w + c.width, 0)
+    // Typed-in fields per item ({key: {field: text}}), saved with the project.
+    readonly property var metadata: { mediaPool.bins; return mediaPool.viewState("metadata") || ({}) }
+    // What the sort sees of them: edits only re-sort on Refresh Sort, so a
+    // row doesn't jump away while I type down a column.
+    property var sortedMetadata: ({})
+    function setMetadata(key, field, value) {
+        if (!editable())
+            return
+        const all = Object.assign({}, mediaPool.viewState("metadata") || ({}))
+        const fields = Object.assign({}, all[key] || ({}))
+        if (value === "" || value === false)
+            delete fields[field]
+        else
+            fields[field] = value
+        if (Object.keys(fields).length > 0)
+            all[key] = fields
+        else
+            delete all[key]
+        mediaPool.setViewState("metadata", all)
+    }
+    // Poster frames: {key: microseconds into the media}.
+    readonly property var posters: { mediaPool.bins; return mediaPool.viewState("posterFrames") || ({}) }
+    function setPosterFor(key, us) {
+        const all = Object.assign({}, mediaPool.viewState("posterFrames") || ({}))
+        if (us === null)
+            delete all[key]
+        else
+            all[key] = Math.round(us)
+        mediaPool.setViewState("posterFrames", all)
+    }
+    // Icon view's User Order per bin: {bin: [keys]}.
+    readonly property var userOrder: { mediaPool.bins; return mediaPool.viewState("projectOrder") || ({}) }
+    // Search bins: [{id, name, query, parent}].
+    readonly property var searchBins: { mediaPool.bins; return mediaPool.viewState("searchBins") || [] }
+    // Video/Audio Usage over every sequence, refreshed shortly after edits.
+    property var usage: ({})
+    Timer { id: usageTimer; interval: 150; onTriggered: bin.usage = clipOps.usageCounts() }
+    Connections {
+        target: timeline
+        function onStateChanged() { usageTimer.restart() }
+        function onSequencesChanged() { usageTimer.restart() }
+    }
+
+    // Hover scrub: the tile under the mouse shows the frame under it; I, O
+    // and J/K/L work on that clip while the mouse stays there.
+    property string scrubKey: ""
+    property real scrubUs: 0
+    property real shuttle: 0
+    readonly property var scrubItem: scrubKey === "" ? null : (rows.find(r => r.item.path === scrubKey) || { item: null }).item
+    function scrubbable(item) {
+        return !item.isBin && !item.isSequence && !item.isSearchBin && item.hasVideo && !item.isStill && !item.offline && item.durationUs > 0
+    }
+    function scrubRange(item) { return item.isSubclip ? [item.inUs, item.outUs] : [0, item.durationUs] }
+    function hoverAt(item, fraction, overThumb, shift) {
+        if (!thumbnails || !(hoverScrub || shift) || !overThumb || !scrubbable(item)) {
+            if (scrubKey === item.path)
+                hoverEnd(item)
+            return
+        }
+        const range = scrubRange(item)
+        scrubKey = item.path
+        scrubUs = range[0] + Math.max(0, Math.min(1, fraction)) * (range[1] - range[0])
+        shuttle = 0
+    }
+    function hoverEnd(item) {
+        if (scrubKey === item.path) {
+            scrubKey = ""
+            shuttle = 0
+        }
+    }
+    Timer {
+        interval: 80
+        repeat: true
+        running: bin.shuttle !== 0 && bin.scrubItem !== null
+        onTriggered: {
+            const range = bin.scrubRange(bin.scrubItem)
+            bin.scrubUs = Math.max(range[0], Math.min(range[1] - 1, bin.scrubUs + bin.shuttle * interval * 1000))
+            if (bin.scrubUs <= range[0] || bin.scrubUs >= range[1] - 1)
+                bin.shuttle = 0
+        }
+    }
+    // I, O and J/K/L on the scrubbed clip, by whatever keys they have.
+    function scrubKeyCommand(id) {
+        const item = scrubItem
+        if (!item)
+            return false
+        const frameUs = 1e6 / (item.fps > 0 ? item.fps : 30)
+        if (id === "markers.in" || id === "markers.out") {
+            if (item.isSubclip)
+                return true
+            const media = mediaPool.get(item.path)
+            if (id === "markers.in")
+                mediaPool.setMarks(item.path, Math.round(scrubUs), media.outUs > scrubUs ? media.outUs : -1)
+            else
+                mediaPool.setMarks(item.path, media.inUs >= 0 && media.inUs < scrubUs ? media.inUs : -1, Math.round(scrubUs + frameUs))
+        } else if (id === "play.shuttleRight") {
+            shuttle = shuttle <= 0 ? 1 : Math.min(8, shuttle * 2)
+        } else if (id === "play.shuttleLeft") {
+            shuttle = shuttle >= 0 ? -1 : Math.max(-8, shuttle * 2)
+        } else if (id === "play.shuttleStop") {
+            shuttle = 0
+        }
+        return true
+    }
+
+    // ---- Keyboard ----
+    // The panel's own keys (panel.project.*), matched while it has focus.
+    readonly property var panelKeys: {
+        const map = {}
+        for (const b of keymap.bindings)
+            if (b.id.startsWith("panel.project."))
+                map[b.sequence] = b.id
+        return map
+    }
+    function sequenceOf(event) {
+        return keymap.sequenceFor(event.key === Qt.Key_Backtab ? Qt.Key_Tab : event.key,
+                                  event.key === Qt.Key_Backtab ? (event.modifiers | Qt.ShiftModifier) : event.modifiers)
+    }
+    // The command a key press means here, or "".
+    function keyCommand(event) {
+        if (Ui.activePanel !== "project" || renamingKey !== "" || editCell !== null)
+            return ""
+        const sequence = sequenceOf(event)
+        if (scrubItem !== null) {
+            const global = keymap.commandFor(sequence)
+            if (["markers.in", "markers.out", "play.shuttleLeft", "play.shuttleStop", "play.shuttleRight"].includes(global))
+                return global
+        }
+        const id = panelKeys[sequence] || ""
+        // Enter belongs to the app unless I'm typing in a field.
+        if (id === "panel.project.nextRow" || id === "panel.project.previousRow")
+            return ""
+        return id
+    }
+    Keys.onShortcutOverride: (event) => { if (keyCommand(event) !== "") event.accepted = true }
+    Keys.onPressed: (event) => {
+        const id = keyCommand(event)
+        if (id === "")
+            return
+        event.accepted = true
+        if (id.startsWith("panel."))
+            Ui.run(id)
+        else
+            scrubKeyCommand(id)
+    }
+
+    // What the panel.project.* commands (and the poster frame ones) do.
+    function command(name) {
+        const steps = [100, 130, 160, 200, 240, 280]
+        switch (name) {
+        case "toggleView": viewMode = listMode ? "icon" : "list"; break
+        case "hoverScrub": setView("hoverScrub", !hoverScrub); break
+        case "thumbnails": setView("thumbnails", !thumbnails); break
+        case "previewArea": setView("previewArea", !previewArea); break
+        case "fontSmall": setView("fontSize", "small"); break
+        case "fontMedium": setView("fontSize", "medium"); break
+        case "fontLarge": setView("fontSize", "large"); break
+        case "fontExtraLarge": setView("fontSize", "extraLarge"); break
+        case "refreshSort": sortedMetadata = metadata; break
+        case "thumbnailNext":
+        case "thumbnailPrevious": {
+            const up = name === "thumbnailNext"
+            const now = freeformMode ? mediaPool.freeformTileSize : tileWidth
+            const next = up ? (steps.find(s => s > now + 1) || steps[steps.length - 1])
+                            : (steps.slice().reverse().find(s => s < now - 1) || steps[0])
+            freeformMode ? mediaPool.freeformTileSize = next : tileWidth = next
+            break
+        }
+        case "zoomIn":
+        case "zoomOut": {
+            const factor = name === "zoomIn" ? 1.15 : 1 / 1.15
+            if (freeformMode)
+                mediaPool.freeformTileSize = mediaPool.freeformTileSize * factor
+            else
+                tileWidth = Math.max(100, Math.min(280, tileWidth * factor))
+            break
+        }
+        case "nextField": case "previousField": {
+            const key = cursorKey !== "" ? cursorKey : (selected.length > 0 ? selected[selected.length - 1] : "")
+            const fields = editableFields(rows.find(r => r.item.path === key))
+            if (fields.length > 0)
+                startEdit(key, name === "nextField" ? fields[0] : fields[fields.length - 1])
+            break
+        }
+        case "setPoster": setPoster(); break
+        case "clearPoster": {
+            const keys = scrubKey !== "" ? [scrubKey] : selected
+            for (const key of keys)
+                setPosterFor(key, null)
+            break
+        }
+        case "newSearchBin": newSearchBin(); break
+        case "readOnly":
+            setView("readOnly", !readOnly)
+            // The lock is part of the project, so it's saved as it's set.
+            if (readOnly && project.path !== "")
+                project.save()
+            break
+        default:
+            moveCursor(name)
+        }
+    }
+    function editable() {
+        if (!readOnly)
+            return true
+        Ui.toast(qsTr("The project is read-only. Unlock it at the bottom of the Project panel to change it."))
+        return false
+    }
+
+    // Arrow keys, Home/End and Page Up/Down; with Shift they extend the
+    // selection from where it started.
+    function gridColumns() {
+        if (listMode)
+            return 1
+        if (freeformMode)
+            return canvas.columns
+        return Math.max(1, Math.floor((content.width + 10) / (tileWidth + 10)))
+    }
+    function moveCursor(name) {
+        const keys = rows.map(r => r.item.path)
+        if (keys.length === 0)
+            return
+        const extend = name.startsWith("extend")
+        const dir = extend ? name.substring(6).toLowerCase() : name
+        const cols = gridColumns()
+        let at = keys.indexOf(cursorKey !== "" && keys.includes(cursorKey) ? cursorKey : (selected.length > 0 ? selected[selected.length - 1] : ""))
+        if (listMode && (dir === "left" || dir === "right")) {
+            // The List view's Left and Right fold and unfold bins.
+            const row = at >= 0 ? rows[at].item : null
+            if (row && row.isBin && !extend) {
+                const next = Object.assign({}, expanded)
+                next[row.binId] = dir === "right"
+                expanded = next
+            }
+            return
+        }
+        const tileHeight = freeformMode ? canvas.tile * canvas.cellH : tileWidth * 9 / 16 + 38
+        const perPage = listMode ? Math.max(1, Math.floor(list.height / rowHeight))
+                                 : Math.max(1, Math.floor((freeformMode ? canvas.height : list.height) / tileHeight)) * cols
+        if (at < 0)
+            at = dir === "up" || dir === "left" || dir === "end" || dir === "pageup" ? keys.length : -1
+        let next = at
+        switch (dir) {
+        case "up": next = at - cols; break
+        case "down": next = at + cols; break
+        case "left": next = at - 1; break
+        case "right": next = at + 1; break
+        case "home": next = 0; break
+        case "end": next = keys.length - 1; break
+        case "pageUp": next = at - perPage; break
+        case "pageDown": next = at + perPage; break
+        }
+        next = Math.max(0, Math.min(keys.length - 1, next))
+        const key = keys[next]
+        if (extend && anchorKey !== "" && keys.includes(anchorKey)) {
+            const a = keys.indexOf(anchorKey)
+            setSelection(keys.slice(Math.min(a, next), Math.max(a, next) + 1))
+        } else {
+            setSelection([key])
+            anchorKey = key
+        }
+        cursorKey = key
+        showRow(next)
+    }
+    // Scrolls so row `index` is in view.
+    function showRow(index) {
+        if (freeformMode) {
+            const p = canvas.placed[rows[index].item.path]
+            if (!p)
+                return
+            const y = p.y * canvas.tile, h = canvas.tile * 9 / 16 + 28
+            if (y < canvas.contentY)
+                canvas.contentY = y
+            else if (y + h > canvas.contentY + canvas.height)
+                canvas.contentY = Math.min(canvas.contentHeight - canvas.height, y + h - canvas.height)
+            return
+        }
+        const cols = gridColumns()
+        const h = listMode ? rowHeight : tileWidth * 9 / 16 + 38
+        const y = Math.floor(index / cols) * h
+        if (y < list.contentY)
+            list.contentY = y
+        else if (y + h > list.contentY + list.height)
+            list.contentY = Math.max(0, Math.min(list.contentHeight - list.height, y + h - list.height))
+    }
+
+    // ---- Fields ----
+    // What can be typed into for a row, in column order: its name (bins,
+    // sequences, subclips and search bins can be renamed) then the shown
+    // metadata fields.
+    function editableFields(row) {
+        if (!row)
+            return []
+        const item = row.item
+        const out = []
+        if (item.isBin || item.isSequence || item.isSubclip || item.isSearchBin)
+            out.push("name")
+        if (listMode && !item.isBin && !item.isSearchBin)
+            for (const c of shownColumns)
+                if (c.edit)
+                    out.push(c.id)
+        return out
+    }
+    function startEdit(key, column) {
+        if (!editable())
+            return
+        if (column === "name") {
+            editCell = null
+            renamingKey = key
+        } else {
+            renamingKey = ""
+            editCell = { key: key, column: column }
+        }
+        cursorKey = key
+    }
+    // Tab / Shift+Tab move along the row's fields, Enter / Shift+Enter to
+    // the same field in the next or previous row.
+    function moveEdit(key, column, name) {
+        renamingKey = ""
+        editCell = null
+        const index = rows.findIndex(r => r.item.path === key)
+        if (index < 0)
+            return
+        if (name === "nextField" || name === "previousField") {
+            const step = name === "nextField" ? 1 : -1
+            let i = index
+            let fields = editableFields(rows[i])
+            let at = fields.indexOf(column) + step
+            while (i >= 0 && i < rows.length) {
+                if (at >= 0 && at < fields.length) {
+                    setSelection([rows[i].item.path])
+                    startEdit(rows[i].item.path, fields[at])
+                    showRow(i)
+                    return
+                }
+                i += step
+                if (i < 0 || i >= rows.length)
+                    return
+                fields = editableFields(rows[i])
+                at = step > 0 ? 0 : fields.length - 1
+            }
+        } else if (listMode) {
+            const step = name === "nextRow" ? 1 : -1
+            for (let i = index + step; i >= 0 && i < rows.length; i += step)
+                if (editableFields(rows[i]).includes(column)) {
+                    setSelection([rows[i].item.path])
+                    startEdit(rows[i].item.path, column)
+                    showRow(i)
+                    return
+                }
+        }
+    }
+    // A key press inside a field: the panel's field keys, by the keymap.
+    function fieldKey(event, key, column, commit) {
+        const id = panelKeys[sequenceOf(event)] || ""
+        const name = id.substring("panel.project.".length)
+        if (!["nextField", "previousField", "nextRow", "previousRow"].includes(name))
+            return
+        event.accepted = true
+        commit()
+        moveEdit(key, column, name)
+        if (renamingKey === "" && editCell === null)
+            bin.forceActiveFocus()
+    }
+
+    // ---- Column values ----
+    function frameUs(item) { return 1e6 / (item.fps > 0 ? item.fps : 30) }
+    function timecodeStart(item) {
+        const offsets = mediaPool.viewState("timecode") || ({})
+        const seconds = offsets[item.mediaPath || item.path]
+        return seconds ? seconds * 1e6 : 0
+    }
+    function tc(item, us) { return mediaPool.formatDuration(Math.max(0, Math.round(us)), item.fps > 0 ? item.fps : 30) }
+    function markRange(item) {
+        const full = item.durationUs > 0 ? item.durationUs : 0
+        const a = item.inUs >= 0 ? item.inUs : 0
+        const b = item.outUs > a ? item.outUs : full
+        return [a, b]
+    }
+    function cellValue(item, id) {
+        mediaPool.bins
+        const meta = metadata[item.path] || ({})
+        const timed = !item.isBin && !item.isSearchBin && item.durationUs > 0
+        switch (id) {
+        case "label": return item.label >= 0 && Style.labels[item.label] ? Style.labels[item.label].name : ""
+        case "fps": return item.fps > 0 ? (Math.round(item.fps * 100) / 100) + " fps" : ""
+        case "mediaStart": return timed ? tc(item, timecodeStart(item)) : ""
+        case "mediaEnd": return timed ? tc(item, timecodeStart(item) + item.durationUs - frameUs(item)) : ""
+        case "duration": return item.durationText || ""
+        case "videoIn": case "audioIn":
+            return timed && (id === "videoIn" ? item.hasVideo && !item.isStill : item.hasAudio) ? tc(item, timecodeStart(item) + markRange(item)[0]) : ""
+        case "videoOut": case "audioOut":
+            return timed && (id === "videoOut" ? item.hasVideo && !item.isStill : item.hasAudio) ? tc(item, timecodeStart(item) + markRange(item)[1] - frameUs(item)) : ""
+        case "videoDuration": case "audioDuration": {
+            const r = markRange(item)
+            return timed && (id === "videoDuration" ? item.hasVideo && !item.isStill : item.hasAudio) ? tc(item, r[1] - r[0]) : ""
+        }
+        case "video": return item.videoInfo || ""
+        case "audio": return item.audioInfo || ""
+        case "videoUsage": case "audioUsage": {
+            if (item.isBin || item.isSearchBin || item.isSubclip)
+                return ""
+            const u = usage[item.path]
+            return String(u ? (id === "videoUsage" ? u.video : u.audio) : 0)
+        }
+        case "status": return item.isBin || item.isSearchBin ? "" : item.offline ? qsTr("Offline") : qsTr("Online")
+        case "mediaType":
+            return item.isBin ? qsTr("Bin") : item.isSearchBin ? qsTr("Search Bin") : item.isSequence ? qsTr("Sequence")
+                 : item.isSubclip ? qsTr("Subclip") : item.isStill ? qsTr("Still Image") : item.hasVideo ? qsTr("Movie") : qsTr("Audio")
+        case "filePath": return item.isBin || item.isSearchBin || item.isSequence ? "" : (item.mediaPath || item.path)
+        case "proxy": { proxies.revision; return item.isBin || item.isSearchBin || item.isSequence || item.isSubclip ? "" : proxies.status(item.path) === "ready" ? qsTr("Attached") : "" }
+        case "subclipStart": return item.isSubclip ? tc(item, timecodeStart(item) + item.inUs) : ""
+        case "subclipEnd": return item.isSubclip ? tc(item, timecodeStart(item) + item.outUs - frameUs(item)) : ""
+        case "good": return meta.good === true
+        default: return meta[id] || ""
+        }
+    }
+    // What a column sorts by: numbers for times and counts, text otherwise.
+    function sortValue(item, key) {
+        switch (key) {
+        case "name": return item.name
+        case "fps": return item.fps
+        case "duration": return item.durationUs
+        case "mediaStart": return timecodeStart(item)
+        case "mediaEnd": return timecodeStart(item) + item.durationUs
+        case "videoIn": case "audioIn": return timecodeStart(item) + markRange(item)[0]
+        case "videoOut": case "audioOut": return timecodeStart(item) + markRange(item)[1]
+        case "videoDuration": case "audioDuration": return markRange(item)[1] - markRange(item)[0]
+        case "videoUsage": case "audioUsage": return parseInt(cellValue(item, key)) || 0
+        case "label": return item.label
+        case "subclipStart": return item.isSubclip ? item.inUs : -1
+        case "subclipEnd": return item.isSubclip ? item.outUs : -1
+        }
+        const def = columnDefs.find(c => c.id === key)
+        if (def && (def.edit || def.check)) {
+            const meta = sortedMetadata[item.path] || ({})
+            return def.check ? (meta[key] === true ? 1 : 0) : String(meta[key] || "")
+        }
+        return String(cellValue(item, key))
+    }
+    onSortKeyChanged: sortedMetadata = metadata
+
+    // ---- Search bins ----
+    function newSearchBin() {
+        if (!editable())
+            return
+        const query = searchField.text.trim()
+        if (query === "") {
+            Ui.toast(qsTr("Type what to look for in the search field, then make a search bin of it."))
+            searchField.forceActiveFocus()
+            return
+        }
+        const list = searchBins.slice()
+        const id = list.reduce((m, s) => Math.max(m, s.id), 0) + 1
+        list.push({ id: id, name: query, query: query, parent: currentBin })
+        mediaPool.setViewState("searchBins", list)
+        searchField.text = ""
+        setSelection(["search:" + id])
+        cursorKey = "search:" + id
+    }
+    function removeSearchBin(key) {
+        const id = parseInt(key.substring(7))
+        mediaPool.setViewState("searchBins", searchBins.filter(s => s.id !== id))
+        if (searchBin === id)
+            searchBin = 0
+    }
+    // Whether an item matches a search: its name or any field I typed.
+    function matches(item, query) {
+        const q = query.toLowerCase()
+        if (item.name.toLowerCase().indexOf(q) >= 0)
+            return true
+        const meta = metadata[item.path] || ({})
+        return Object.keys(meta).some(k => typeof meta[k] === "string" && meta[k].toLowerCase().indexOf(q) >= 0)
+    }
+
+    // ---- Poster frames ----
+    // Shift+P: the hover-scrubbed frame, or the Source monitor's frame for
+    // the clip it shows.
+    function setPoster() {
+        if (!editable())
+            return
+        if (scrubItem !== null) {
+            setPosterFor(scrubKey, scrubUs)
+            return
+        }
+        const path = session.sourcePath
+        const subclip = selected.find(k => k.startsWith("subclip://") && (allItems.find(i => i.path === k) || {}).mediaPath === path)
+        const key = selected.includes(path) || selected.length === 0 ? path : subclip || ""
+        if (path === "" || key === "") {
+            Ui.toast(qsTr("Hover-scrub a clip, or open it in the Source monitor, to set its poster frame."))
+            return
+        }
+        const fps = mediaPool.get(path).fps || 30
+        setPosterFor(key, source.position / fps * 1e6)
+    }
+    // The frame a tile shows: the scrubbed one, its poster frame, or a
+    // second in (a tenth of the way into short clips).
+    function thumbUs(item) {
+        if (item.path === scrubKey) {
+            const step = frameUs(item)
+            return Math.round(Math.round(scrubUs / step) * step)
+        }
+        if (posters[item.path] !== undefined)
+            return posters[item.path]
+        return item.isStill ? 0 : item.isSubclip ? item.inUs : Math.min(1000000, item.durationUs / 10)
+    }
+
+    // Automate to Sequence: the selection as [{path, inUs, outUs}], in the
+    // panel's order or the order it was picked.
+    function automateItems(selectionOrder) {
+        const keys = selectionOrder ? selected : rows.map(r => r.item.path).filter(k => selected.includes(k))
+        const out = []
+        for (const key of keys) {
+            const item = allItems.find(i => i.path === key)
+            if (!item || item.isSequence)
+                continue
+            out.push({ path: item.mediaPath || item.path, inUs: item.inUs, outUs: item.outUs })
+        }
+        return out
+    }
+    // Double-click: opens the item; one I was hover-scrubbing opens in the
+    // Source monitor at the frame under the mouse.
+    function openScrubbed(item) {
+        const at = scrubKey === item.path ? scrubUs : -1
+        openItem(item)
+        if (at >= 0 && session.sourcePath === (item.mediaPath || item.path))
+            source.seek(Math.round(at / 1e6 * (item.fps > 0 ? item.fps : 30)))
+    }
+    // Icon view User Order: moves the dragged items before `target`.
+    function reorder(dragged, target) {
+        const keys = rows.filter(r => !r.item.isBin && !r.item.isSearchBin).map(r => r.item.path)
+        if (!keys.includes(target) || dragged.includes(target))
+            return
+        const rest = keys.filter(k => !dragged.includes(k))
+        const at = rest.indexOf(target)
+        const order = Object.assign({}, userOrder)
+        order[currentBin] = rest.slice(0, at).concat(dragged.filter(k => keys.includes(k))).concat(rest.slice(at))
+        mediaPool.setViewState("projectOrder", order)
+        setView("iconSort", "user")
+    }
+
+    function activate() {
+        Ui.activePanel = "project"
+        if (!searchField.activeFocus)
+            bin.forceActiveFocus()
+    }
     function openItem(item) {
         if (item.isBin) {
             currentBin = item.binId
+            searchBin = 0
+            selected = []
+            return
+        }
+        if (item.isSearchBin) {
+            searchBin = item.searchId
             selected = []
             return
         }
@@ -58,13 +667,15 @@ Item {
         menuItem = item
         if (item && !selected.includes(item.path))
             select(item, 0)
-        (item ? (item.isBin ? binMenu : item.isSequence ? sequenceMenu : mediaMenu) : emptyMenu).popup()
+        (item ? (item.isBin ? binMenu : item.isSearchBin ? searchMenu : item.isSequence ? sequenceMenu : mediaMenu) : emptyMenu).popup()
     }
     function setSelection(keys) {
         selected = keys
         Ui.projectSelection = keys
         const last = keys.length > 0 ? keys[keys.length - 1] : ""
-        Ui.selectedMedia = last.startsWith("bin:") ? "" : last
+        Ui.selectedMedia = last.startsWith("bin:") || last.startsWith("search:") ? "" : last
+        if (last !== "")
+            cursorKey = last
     }
     // modifiers: 0 plain, 1 toggle (Ctrl), 2 range (Shift)
     function select(item, modifiers) {
@@ -82,6 +693,8 @@ Item {
         }
     }
     function newBin() {
+        if (!editable())
+            return 0
         const parent = currentBin
         const id = mediaPool.newBin("", parent)
         const keys = selected.filter(k => !k.startsWith("bin:") || parseInt(k.substring(4)) !== id)
@@ -100,9 +713,11 @@ Item {
     }
     function finishRename(item, text) {
         renamingKey = ""
-        if (text.trim() === "")
+        if (text.trim() === "" || text === item.name || !editable())
             return
-        if (item.isBin)
+        if (item.isSearchBin)
+            mediaPool.setViewState("searchBins", searchBins.map(s => s.id === item.searchId ? Object.assign({}, s, { name: text }) : s))
+        else if (item.isBin)
             mediaPool.renameBin(item.binId, text)
         else if (item.isSequence)
             timeline.renameSequence(item.sequenceId, text)
@@ -121,9 +736,9 @@ Item {
     // it) into `target`.
     function dropInto(target) {
         const dragged = Ui.dragMedia ? Ui.dragMedia.path : ""
-        if (dragged === "")
+        if (dragged === "" || !editable())
             return
-        const keys = selected.includes(dragged) ? selected : [dragged]
+        const keys = (selected.includes(dragged) ? selected : [dragged]).filter(k => !k.startsWith("search:"))
         if (mediaPool.moveToBin(keys, target) && target !== currentBin && !expanded[target])
             Ui.toast(qsTr("Moved %n item(s) to %1", "", keys.length).arg(target === 0 ? project.title : mediaPool.binName(target)))
     }
@@ -164,35 +779,55 @@ Item {
     }
     readonly property var allBins: { mediaPool.revision; return mediaPool.bins.map(describeBin) }
 
+    function describeSearch(s) {
+        return { isBin: false, isSearchBin: true, searchId: s.id, query: s.query, path: "search:" + s.id, name: s.name, bin: s.parent,
+                 label: mediaPool.labelOf("search:" + s.id), isSequence: false, durationText: "", summary: "", hasVideo: false,
+                 hasAudio: false, offline: false, fps: 0, videoInfo: "", audioInfo: "", durationUs: -1, inUs: -1, outUs: -1 }
+    }
+    readonly property var allSearchBins: searchBins.map(describeSearch)
+
     function compare(a, b) {
-        const k = sortKey
-        let d = 0
-        if (k === "fps") d = a.fps - b.fps
-        else if (k === "duration") d = a.durationUs - b.durationUs
-        else if (k === "video") d = String(a.videoInfo).localeCompare(String(b.videoInfo))
-        else if (k === "audio") d = String(a.audioInfo).localeCompare(String(b.audioInfo))
+        const x = sortValue(a, sortKey), y = sortValue(b, sortKey)
+        let d = typeof x === "number" && typeof y === "number" ? x - y
+              : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: "base" })
         if (d === 0) d = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
         return sortAscending ? d : -d
     }
+    // Icon view in User Order: the order I dragged them into, newcomers
+    // after in the sort order.
+    function arrange(items, binId) {
+        const sorted = items.sort(compare)
+        if (listMode || iconSort !== "user" || !userOrder[binId])
+            return sorted
+        const order = userOrder[binId]
+        const rank = k => { const i = order.indexOf(k); return i < 0 ? order.length : i }
+        return sorted.map((item, i) => ({ item: item, i: i }))
+                     .sort((p, q) => (rank(p.item.path) - rank(q.item.path)) || (p.i - q.i))
+                     .map(p => p.item)
+    }
     // The rows on screen: bins first, then items, walking into expanded
-    // bins in the list view. A search lists matches from every bin.
+    // bins in the list view. A search (or an open search bin) lists
+    // matches from every bin.
     readonly property var rows: {
         const out = []
-        if (filter !== "") {
-            for (const b of allBins.concat(allItems))
-                if (b.name.toLowerCase().indexOf(filter) >= 0)
+        const query = filter !== "" ? filter : searchBin !== 0 ? ((searchBins.find(s => s.id === searchBin) || {}).query || "") : ""
+        if (query !== "") {
+            const pool = searchBin !== 0 && filter === "" ? allItems : allBins.concat(allSearchBins).concat(allItems)
+            for (const b of pool)
+                if (matches(b, query))
                     out.push({ item: b, depth: 0 })
-            out.sort((x, y) => (x.item.isBin === y.item.isBin) ? compare(x.item, y.item) : (x.item.isBin ? -1 : 1))
+            const folder = i => i.isBin || i.isSearchBin
+            out.sort((x, y) => (folder(x.item) === folder(y.item)) ? compare(x.item, y.item) : (folder(x.item) ? -1 : 1))
             return out
         }
         const walk = (id, depth) => {
-            const bins = allBins.filter(b => b.bin === id).sort((x, y) => x.name.localeCompare(y.name, undefined, { numeric: true }))
+            const bins = allBins.concat(allSearchBins).filter(b => b.bin === id).sort((x, y) => x.name.localeCompare(y.name, undefined, { numeric: true }))
             for (const b of bins) {
                 out.push({ item: b, depth: depth })
-                if (listMode && expanded[b.binId])
+                if (listMode && b.isBin && expanded[b.binId])
                     walk(b.binId, depth + 1)
             }
-            for (const i of allItems.filter(i => i.bin === id).sort(compare))
+            for (const i of arrange(allItems.filter(i => i.bin === id), id))
                 out.push({ item: i, depth: depth })
         }
         walk(currentBin, 0)
@@ -236,9 +871,23 @@ Item {
                         font.underline: crumbDrop.containsDrag
                         elide: Text.ElideMiddle
                         Layout.maximumWidth: 160
-                        MouseArea { id: crumbMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { bin.currentBin = modelData.id; bin.setSelection([]) } }
+                        MouseArea { id: crumbMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { bin.currentBin = modelData.id; bin.searchBin = 0; bin.setSelection([]) } }
                         DropArea { id: crumbDrop; anchors.fill: parent; anchors.margins: -4; keys: ["premiercro/media", "premiercro/bin"]; onDropped: bin.dropInto(modelData.id) }
                     }
+                }
+            }
+            // An open search bin sits after the bin it lives in.
+            RowLayout {
+                visible: bin.searchBin !== 0
+                spacing: 4
+                Icon { name: "chevronRight"; size: 9; color: Style.textFaint }
+                Icon { name: "search"; size: 10; color: Style.textDim }
+                Text {
+                    text: (bin.searchBins.find(s => s.id === bin.searchBin) || { name: "" }).name
+                    color: Style.text
+                    font.pixelSize: Style.small
+                    elide: Text.ElideMiddle
+                    Layout.maximumWidth: 160
                 }
             }
             Item { Layout.fillWidth: true }
@@ -251,18 +900,37 @@ Item {
                 font.pixelSize: Style.small
             }
         }
-        PTextField {
-            id: searchField
-            objectName: "projectSearch"
+        // Preview Area (panel menu): the picked item's frame and particulars.
+        PreviewArea {
+            visible: bin.previewArea
             Layout.fillWidth: true
             Layout.leftMargin: 6
             Layout.rightMargin: 6
-            placeholderText: qsTr("Search")
-            onTextChanged: bin.filter = text.toLowerCase()
-            Keys.onEscapePressed: { text = ""; bin.forceActiveFocus() }
-            Connections {
-                target: Ui
-                function onFindRequested() { searchField.forceActiveFocus(); searchField.selectAll() }
+            Layout.bottomMargin: 6
+            Layout.preferredHeight: 84
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 6
+            Layout.rightMargin: 6
+            spacing: 4
+            PTextField {
+                id: searchField
+                objectName: "projectSearch"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Search")
+                onTextChanged: bin.filter = text.toLowerCase()
+                Keys.onEscapePressed: { text = ""; bin.forceActiveFocus() }
+                Connections {
+                    target: Ui
+                    function onFindRequested() { searchField.forceActiveFocus(); searchField.selectAll() }
+                }
+            }
+            IconButton {
+                icon: "search"
+                tip: qsTr("Create a search bin from this query")
+                enabled: searchField.text.trim() !== ""
+                onClicked: bin.newSearchBin()
             }
         }
 
@@ -273,14 +941,17 @@ Item {
             Layout.topMargin: 6
             Layout.preferredHeight: 22
             color: Style.header
+            clip: true
+            // Right-click a heading for Metadata Display, as in Premiere.
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton; onClicked: Ui.run("panel.project.metadataDisplay") }
             Row {
-                anchors.fill: parent
-                anchors.leftMargin: 6
+                x: 6 - list.contentX
+                height: parent.height
                 Head { width: list.nameWidth; key: "name"; text: qsTr("Name") }
-                Head { width: 80; key: "fps"; text: qsTr("Frame Rate") }
-                Head { width: 104; key: "duration"; text: qsTr("Media Duration") }
-                Head { width: 130; key: "video"; text: qsTr("Video Info") }
-                Head { width: 140; key: "audio"; text: qsTr("Audio Info") }
+                Repeater {
+                    model: bin.shownColumns
+                    Head { required property var modelData; width: modelData.width; key: modelData.id; text: modelData.title }
+                }
             }
         }
 
@@ -315,11 +986,11 @@ Item {
                 anchors.margins: bin.listMode ? 0 : 6
                 clip: true
                 contentHeight: content.implicitHeight
-                contentWidth: bin.listMode ? Math.max(width, nameWidth + 454) : width
+                contentWidth: bin.listMode ? Math.max(width, nameWidth + bin.columnsWidth + 6) : width
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {}
                 ScrollBar.horizontal: ScrollBar { visible: bin.listMode && list.contentWidth > list.width }
-                readonly property real nameWidth: Math.max(160, width - 454)
+                readonly property real nameWidth: Math.max(160 * bin.fontScale, width - bin.columnsWidth - 6)
                 Flow {
                     id: content
                     width: bin.listMode ? list.contentWidth : list.width
@@ -337,7 +1008,7 @@ Item {
                 width: parent.width - 40
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                text: bin.filter !== "" ? qsTr("Nothing matches.")
+                text: bin.filter !== "" || bin.searchBin !== 0 ? qsTr("Nothing matches.")
                     : bin.currentBin !== 0 ? qsTr("This bin is empty. Drag items here, or import into it (Ctrl+I).")
                     : qsTr("Import media to start (Ctrl+I), or drop files here.")
                 color: Style.textDim
@@ -354,6 +1025,13 @@ Item {
                 anchors.leftMargin: 4
                 anchors.rightMargin: 6
                 spacing: 2
+                IconButton {
+                    objectName: "projectLock"
+                    icon: bin.readOnly ? "lock" : "unlock"
+                    tip: bin.readOnly ? qsTr("The project is read-only; click to make it writable") : qsTr("The project is writable; click to make it read-only")
+                    checked: bin.readOnly
+                    onClicked: bin.command("readOnly")
+                }
                 IconButton { icon: "list"; tip: qsTr("List View (Ctrl+Page Up)"); checked: bin.listMode; onClicked: bin.viewMode = "list" }
                 IconButton { icon: "grid"; tip: qsTr("Icon View (Ctrl+Page Down)"); checked: bin.viewMode === "icon"; onClicked: bin.viewMode = "icon" }
                 IconButton { objectName: "freeformButton"; icon: "freeform"; tip: qsTr("Freeform View"); checked: bin.freeformMode; onClicked: bin.viewMode = "freeform" }
@@ -372,7 +1050,14 @@ Item {
                     tip: qsTr("Freeform View Options")
                     onClicked: freeformMenu.popup(this, 0, -freeformMenu.implicitHeight)
                 }
+                IconButton {
+                    visible: bin.viewMode === "icon"
+                    icon: "chevronDown"
+                    tip: qsTr("Sort Icons")
+                    onClicked: sortIconsMenu.popup(this, 0, -sortIconsMenu.implicitHeight)
+                }
                 Item { Layout.fillWidth: true }
+                IconButton { icon: "sequence"; tip: qsTr("Automate to Sequence"); enabled: Ui.commandEnabled("project.automate"); onClicked: Ui.run("project.automate") }
                 IconButton { icon: "folder"; tip: qsTr("New Bin (Ctrl+/)"); onClicked: bin.newBin() }
                 IconButton { icon: "import"; tip: qsTr("Import (Ctrl+I)"); onClicked: Ui.run("file.import") }
                 IconButton { icon: "plus"; tip: qsTr("New Item"); onClicked: newItemMenu.popup(this, 0, -newItemMenu.implicitHeight) }
@@ -392,7 +1077,11 @@ Item {
         }
     }
     // Files imported while a bin is open land in it (Main passes this on).
-    Component.onCompleted: Ui.projectBin = currentBin
+    Component.onCompleted: {
+        Ui.projectBin = currentBin
+        sortedMetadata = metadata
+        usageTimer.start()
+    }
 
     component Head: Item {
         property string key
@@ -437,15 +1126,20 @@ Item {
         property point pressPoint
         property bool moved: false
         property bool outside: false
+        // A tile: hovering its thumbnail scrubs through the clip.
+        property bool tile: false
         hoverEnabled: true
         preventStealing: freeform
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         drag.target: freeform ? null : Ui.dragProxy
         drag.threshold: 6
+        onExited: if (tile) bin.hoverEnd(item)
         onPositionChanged: (event) => {
             if (!pressed) {
                 if (!freeform)
                     Ui.placeDragProxy(this, event.x, event.y)
+                if (tile)
+                    bin.hoverAt(item, event.x / width, event.y < width * 9 / 16, (event.modifiers & Qt.ShiftModifier) !== 0)
                 return
             }
             if (!freeform || !(pressedButtons & Qt.LeftButton))
@@ -514,7 +1208,83 @@ Item {
             else
                 Ui.endMediaDrag()
         }
-        onDoubleClicked: bin.openItem(item)
+        onDoubleClicked: bin.openScrubbed(item)
+    }
+
+    // The Preview Area: the picked item's frame (hover to scrub, the camera
+    // sets the poster frame) and what it is.
+    component PreviewArea: Item {
+        id: preview
+        readonly property var item: {
+            const key = bin.selected.length > 0 ? bin.selected[bin.selected.length - 1] : ""
+            if (key === "")
+                return null
+            return bin.allItems.find(i => i.path === key) || bin.allBins.find(b => b.path === key) || bin.allSearchBins.find(s => s.path === key) || null
+        }
+        Text {
+            visible: preview.item === null
+            anchors.centerIn: parent
+            text: qsTr("Select an item to preview it.")
+            color: Style.textFaint
+            font.pixelSize: Style.small
+        }
+        Rectangle {
+            id: previewThumb
+            visible: preview.item !== null
+            width: 128
+            height: 72
+            radius: Style.radius
+            color: "#0d0d0d"
+            border.color: "#2c2c2c"
+            clip: true
+            Image {
+                id: previewImage
+                anchors.fill: parent
+                anchors.margins: 1
+                visible: preview.item !== null && bin.thumbnails && preview.item.hasVideo && !preview.item.offline && !preview.item.isSequence
+                         && !preview.item.isBin && !preview.item.isSearchBin
+                asynchronous: true
+                retainWhileLoading: true
+                fillMode: Image.PreserveAspectFit
+                sourceSize.width: 256
+                source: visible ? "image://thumb/" + bin.thumbUs(preview.item) + "/" + encodeURIComponent(preview.item.mediaPath || preview.item.path) : ""
+            }
+            Icon {
+                visible: !previewImage.visible && preview.item !== null
+                anchors.centerIn: parent
+                name: !preview.item ? "film" : preview.item.isBin ? "folder" : preview.item.isSearchBin ? "search" : preview.item.isSequence ? "sequence" : preview.item.hasVideo ? "film" : "wave"
+                size: 26
+                color: Style.textDim
+            }
+            MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                onPositionChanged: (event) => { if (preview.item) bin.hoverAt(preview.item, event.x / width, true, (event.modifiers & Qt.ShiftModifier) !== 0) }
+                onExited: if (preview.item) bin.hoverEnd(preview.item)
+                onDoubleClicked: if (preview.item) bin.openScrubbed(preview.item)
+            }
+            IconButton {
+                visible: previewImage.visible
+                anchors { left: parent.left; bottom: parent.bottom; margins: 2 }
+                icon: "camera"
+                tip: qsTr("Set Poster Frame (Shift+P)")
+                onClicked: Ui.run("project.setPosterFrame")
+            }
+        }
+        Column {
+            visible: preview.item !== null
+            anchors { left: previewThumb.right; leftMargin: 10; right: parent.right; top: parent.top }
+            spacing: 2
+            Text { width: parent.width; elide: Text.ElideMiddle; text: preview.item ? preview.item.name : ""; color: Style.text; font.pixelSize: Style.body; font.weight: Font.DemiBold }
+            Repeater {
+                model: preview.item ? [bin.cellValue(preview.item, "mediaType") + (preview.item.fps > 0 ? ", " + bin.cellValue(preview.item, "fps") : ""),
+                                       preview.item.videoInfo, preview.item.durationText, preview.item.audioInfo,
+                                       preview.item.isBin || preview.item.isSearchBin || preview.item.isSubclip ? ""
+                                           : qsTr("Video Usage: %1, Audio Usage: %2").arg(bin.cellValue(preview.item, "videoUsage")).arg(bin.cellValue(preview.item, "audioUsage"))].filter(t => t)
+                                     : []
+                Text { required property string modelData; width: parent.width; elide: Text.ElideRight; text: modelData; color: Style.textDim; font.pixelSize: Style.small }
+            }
+        }
     }
 
     component RenameField: PTextField {
@@ -523,6 +1293,25 @@ Item {
         onAccepted: bin.finishRename(item, text)
         onActiveFocusChanged: if (!activeFocus && bin.renamingKey === item.path) bin.finishRename(item, text)
         onEscaped: bin.renamingKey = ""
+        Keys.onPressed: (event) => bin.fieldKey(event, item.path, "name", () => bin.finishRename(item, text))
+    }
+    // A metadata field typed into in the List view.
+    component MetaField: PTextField {
+        id: metaField
+        required property var item
+        required property string column
+        Component.onCompleted: { text = bin.cellValue(item, column); forceActiveFocus(); selectAll() }
+        function commit() {
+            if (bin.editCell && bin.editCell.key === item.path && bin.editCell.column === column) {
+                const value = text.trim()
+                bin.editCell = null
+                bin.setMetadata(item.path, column, value)
+            }
+        }
+        onAccepted: commit()
+        onActiveFocusChanged: if (!activeFocus) commit()
+        onEscaped: bin.editCell = null
+        Keys.onPressed: (event) => bin.fieldKey(event, item.path, column, metaField.commit)
     }
 
     Component { id: tileDelegate; TileCell {} }
@@ -553,6 +1342,8 @@ Item {
 
             Rectangle {
                 id: thumb
+                // Above the tile's mouse area, so the usage badge can be clicked.
+                z: 1
                 width: parent.width
                 height: parent.width * 9 / 16
                 radius: Style.radius
@@ -561,27 +1352,90 @@ Item {
                 border.color: cell.chosen || tileDrop.containsDrag ? Style.accent : "#2c2c2c"
                 clip: true
                 Image {
+                    id: thumbImage
                     anchors.fill: parent
                     anchors.margins: 1
-                    visible: cell.item.hasVideo && !cell.item.offline && !cell.item.isSequence
+                    visible: bin.thumbnails && cell.item.hasVideo && !cell.item.offline && !cell.item.isSequence && !cell.item.isSearchBin
                     asynchronous: true
+                    // Keeps the last frame up while the next one decodes, so scrubbing doesn't flicker.
+                    retainWhileLoading: true
                     fillMode: Image.PreserveAspectFit
                     sourceSize.width: 320
-                    source: visible ? "image://thumb/" + Math.round(cell.item.isStill ? 0 : cell.item.isSubclip ? cell.item.inUs : Math.min(1000000, cell.item.durationUs / 10)) + "/" + encodeURIComponent(cell.item.mediaPath || cell.item.path) : ""
+                    source: visible ? "image://thumb/" + bin.thumbUs(cell.item) + "/" + encodeURIComponent(cell.item.mediaPath || cell.item.path) : ""
                 }
                 Icon {
-                    visible: !cell.item.hasVideo || cell.item.offline || cell.item.isSequence
+                    visible: !thumbImage.visible
                     anchors.centerIn: parent
-                    name: cell.item.isBin ? "folder" : cell.item.offline ? "close" : cell.item.isSequence ? "sequence" : "wave"
+                    name: cell.item.isBin ? "folder" : cell.item.isSearchBin ? "search" : cell.item.offline ? "close" : cell.item.isSequence ? "sequence" : cell.item.hasVideo ? "film" : "wave"
                     size: 30
-                    color: cell.item.isBin ? "#b9a46a" : cell.item.offline ? Style.danger : cell.item.isSequence ? Style.sequenceClip : Style.audioClip
+                    color: cell.item.isBin || cell.item.isSearchBin ? "#b9a46a" : cell.item.offline ? Style.danger : cell.item.isSequence ? Style.sequenceClip
+                         : cell.item.hasVideo ? Style.videoClip : Style.audioClip
                 }
                 Text {
-                    visible: cell.item.isBin
+                    visible: cell.item.isBin || cell.item.isSearchBin === true
                     anchors { horizontalCenter: parent.horizontalCenter; top: parent.verticalCenter; topMargin: 20 }
-                    text: { bin.allItems; return qsTr("%n item(s)", "", bin.allItems.filter(i => i.bin === cell.item.binId).length + bin.allBins.filter(b => b.bin === cell.item.binId).length) }
+                    width: parent.width - 12
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                    text: {
+                        if (cell.item.isSearchBin)
+                            return qsTr("Search: %1").arg(cell.item.query)
+                        bin.allItems
+                        return qsTr("%n item(s)", "", bin.allItems.filter(i => i.bin === cell.item.binId).length + bin.allBins.filter(b => b.bin === cell.item.binId).length)
+                    }
                     color: Style.textFaint
                     font.pixelSize: Style.small
+                }
+                // Hover scrub: where the mouse is in the clip, and its In/Out.
+                Rectangle {
+                    visible: bin.scrubKey === cell.item.path
+                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 1 }
+                    height: 4
+                    color: "#a0000000"
+                    readonly property var range: bin.scrubRange(cell.item)
+                    readonly property real span: Math.max(1, range[1] - range[0])
+                    Rectangle {
+                        readonly property var marks: bin.markRange(cell.item)
+                        visible: !cell.item.isSubclip && (cell.item.inUs >= 0 || cell.item.outUs > 0)
+                        x: (marks[0] - parent.range[0]) / parent.span * parent.width
+                        width: Math.max(1, (marks[1] - marks[0]) / parent.span * parent.width)
+                        height: parent.height
+                        color: Qt.alpha(Style.accent, 0.6)
+                    }
+                    Rectangle {
+                        x: (bin.scrubUs - parent.range[0]) / parent.span * parent.width - 1
+                        width: 2
+                        height: parent.height
+                        color: "white"
+                    }
+                }
+                // How often it's used in sequences; click for where.
+                Rectangle {
+                    id: usageBadge
+                    readonly property var counts: bin.usage[cell.item.path] || null
+                    readonly property int total: counts ? counts.video + counts.audio : 0
+                    visible: total > 0 && !cell.item.isBin
+                    anchors { left: parent.left; top: parent.top; margins: 4 }
+                    width: usageRow.implicitWidth + 8
+                    height: 16
+                    radius: 2
+                    color: usageMouse.containsMouse ? Style.accent : "#cc000000"
+                    Row {
+                        id: usageRow
+                        anchors.centerIn: parent
+                        spacing: 3
+                        Icon { name: "sequence"; size: 10; color: "white"; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: Math.max(usageBadge.counts ? usageBadge.counts.video : 0, usageBadge.counts ? usageBadge.counts.audio : 0); color: "white"; font.pixelSize: 9 }
+                    }
+                    MouseArea {
+                        id: usageMouse
+                        anchors.fill: parent
+                        anchors.margins: -2
+                        z: 5
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: bin.showUses(cell.item, usageBadge)
+                    }
                 }
                 Rectangle {
                     visible: cell.item.durationText !== ""
@@ -622,10 +1476,10 @@ Item {
                 anchors { top: thumb.bottom; topMargin: 4; left: tileLabel.right; leftMargin: 5; right: parent.right }
                 text: cell.item.name
                 color: cell.item.offline ? Style.danger : Style.text
-                font.pixelSize: Style.small
+                font.pixelSize: Math.round(Style.small * bin.fontScale)
                 elide: Text.ElideMiddle
             }
-            ItemMouse { anchors.fill: parent; item: cell.item; freeform: cell.freeform }
+            ItemMouse { anchors.fill: parent; item: cell.item; freeform: cell.freeform; tile: true }
             DropArea {
                 id: tileDrop
                 enabled: cell.item.isBin
@@ -633,6 +1487,31 @@ Item {
                 keys: ["premiercro/media", "premiercro/bin"]
                 onEntered: (drag) => { if (Ui.dragMedia && Ui.dragMedia.path === cell.item.path) drag.accepted = false }
                 onDropped: bin.dropInto(cell.item.binId)
+            }
+            // Icon view: dropping a clip from this bin on another puts it
+            // before that one, in User Order.
+            DropArea {
+                id: orderDrop
+                enabled: !cell.freeform && !cell.item.isBin && !cell.item.isSearchBin && bin.filter === "" && bin.searchBin === 0
+                anchors.fill: parent
+                keys: ["premiercro/media"]
+                onEntered: (drag) => {
+                    const dragged = Ui.dragMedia ? Ui.dragMedia.path : ""
+                    if (dragged === "" || dragged === cell.item.path || !bin.rows.some(r => r.item.path === dragged))
+                        drag.accepted = false
+                }
+                onDropped: {
+                    const dragged = Ui.dragMedia ? Ui.dragMedia.path : ""
+                    if (bin.editable())
+                        bin.reorder(bin.selected.includes(dragged) ? bin.selected : [dragged], cell.item.path)
+                }
+            }
+            Rectangle {
+                visible: orderDrop.containsDrag
+                x: -6
+                width: 2
+                height: thumb.height
+                color: Style.accent
             }
             Loader {
                 active: bin.renamingKey === cell.item.path
@@ -649,7 +1528,7 @@ Item {
             readonly property var item: modelData.item
             readonly property bool chosen: bin.selected.includes(item.path)
             width: content.width
-            height: 24
+            height: bin.rowHeight
             color: rowDrop.containsDrag ? Qt.alpha(Style.accent, 0.3) : chosen ? Style.selection : rowHover.hovered ? Style.hover : "transparent"
             HoverHandler { id: rowHover }
             Row {
@@ -682,26 +1561,75 @@ Item {
                         }
                         Icon {
                             anchors.verticalCenter: parent.verticalCenter
-                            name: line.item.isBin ? "folder" : line.item.offline ? "close" : line.item.isSequence ? "sequence" : line.item.hasVideo ? "film" : "wave"
+                            name: line.item.isBin ? "folder" : line.item.isSearchBin ? "search" : line.item.offline ? "close" : line.item.isSequence ? "sequence" : line.item.hasVideo ? "film" : "wave"
                             size: 12
-                            color: line.item.isBin ? "#b9a46a" : line.item.offline ? Style.danger : line.item.isSequence ? Style.sequenceClip : line.item.hasVideo ? Style.videoClip : "#3aa77a"
+                            color: line.item.isBin || line.item.isSearchBin ? "#b9a46a" : line.item.offline ? Style.danger : line.item.isSequence ? Style.sequenceClip : line.item.hasVideo ? Style.videoClip : "#3aa77a"
                         }
                         Text {
                             visible: bin.renamingKey !== line.item.path
                             width: list.nameWidth - line.modelData.depth * 16 - 60
                             text: line.item.name
                             color: line.item.offline ? Style.danger : Style.text
-                            font.pixelSize: Style.body
+                            font.pixelSize: Math.round(Style.body * bin.fontScale)
                             elide: Text.ElideMiddle
                         }
                     }
                 }
-                Cell { width: 80; text: line.item.fps > 0 ? (Math.round(line.item.fps * 100) / 100) + " fps" : "" }
-                Cell { width: 104; text: line.item.durationText; mono: true }
-                Cell { width: 130; text: line.item.videoInfo || "" }
-                Cell { width: 140; text: line.item.audioInfo || "" }
+                Repeater {
+                    model: bin.shownColumns
+                    Cell {
+                        required property var modelData
+                        width: modelData.width
+                        height: line.height
+                        mono: modelData.mono === true
+                        text: modelData.check ? "" : bin.cellValue(line.item, modelData.id)
+                    }
+                }
             }
             ItemMouse { anchors.fill: parent; item: line.item }
+            // Fields I can type in or tick, above the row's mouse area: a
+            // click on a picked row's field edits it.
+            Row {
+                x: 6 + list.nameWidth
+                height: parent.height
+                Repeater {
+                    model: bin.shownColumns
+                    Item {
+                        id: field
+                        required property var modelData
+                        readonly property bool editing: bin.editCell !== null && bin.editCell.key === line.item.path && bin.editCell.column === modelData.id
+                        readonly property bool usable: (modelData.edit === true || modelData.check === true) && !line.item.isBin && !line.item.isSearchBin
+                        width: modelData.width
+                        height: parent.height
+                        PCheckBox {
+                            visible: field.modelData.check === true && field.usable
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: 4
+                            checked: bin.cellValue(line.item, field.modelData.id) === true
+                            onToggled: bin.setMetadata(line.item.path, field.modelData.id, checked)
+                        }
+                        MouseArea {
+                            enabled: field.usable && field.modelData.edit === true && !field.editing
+                            anchors.fill: parent
+                            property bool wasPicked: false
+                            onPressed: (event) => {
+                                bin.activate()
+                                wasPicked = line.chosen && bin.selected.length === 1
+                                if (!wasPicked)
+                                    bin.select(line.item, (event.modifiers & Qt.ControlModifier) ? 1 : (event.modifiers & Qt.ShiftModifier) ? 2 : 0)
+                            }
+                            onClicked: if (wasPicked) bin.startEdit(line.item.path, field.modelData.id)
+                            onDoubleClicked: bin.startEdit(line.item.path, field.modelData.id)
+                        }
+                        Loader {
+                            active: field.editing
+                            anchors.fill: parent
+                            anchors.margins: 1
+                            sourceComponent: MetaField { item: line.item; column: field.modelData.id }
+                        }
+                    }
+                }
+            }
             // The disclosure triangle sits above the row's mouse area.
             MouseArea {
                 visible: line.item.isBin
@@ -734,13 +1662,13 @@ Item {
 
     component Cell: Text {
         property bool mono: false
-        height: 24
+        height: bin.rowHeight
         leftPadding: 4
         rightPadding: 6
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
         color: Style.textDim
-        font.pixelSize: Style.small
+        font.pixelSize: Math.round(Style.small * bin.fontScale)
         font.features: mono ? { "tnum": 1 } : {}
     }
 
@@ -971,8 +1899,70 @@ Item {
         PMenuItem { text: qsTr("Reveal in File Manager"); onTriggered: Qt.openUrlExternally("file://" + bin.menuItem.path.substring(0, bin.menuItem.path.lastIndexOf("/"))) }
         LabelMenu {}
         PMenuItem { text: qsTr("New Bin from Selection"); onTriggered: { const keys = bin.selected; const id = mediaPool.newBin("", bin.currentBin); mediaPool.moveToBin(keys, id); bin.setSelection(["bin:" + id]); bin.renamingKey = "bin:" + id } }
+        PMenuItem { command: "project.automate" }
+        PMenuSeparator {}
+        PMenuItem { command: "project.setPosterFrame" }
+        PMenuItem { command: "project.clearPosterFrame" }
         PMenuSeparator {}
         PMenuItem { text: qsTr("Clear"); onTriggered: Ui.run("project.removeItem") }
+        PMenuItem { command: "panel.project.deleteOptions" }
+    }
+    // A search bin: open, rename or remove it; what it finds stays put.
+    PMenu {
+        id: searchMenu
+        PMenuItem { text: qsTr("Open Search Bin"); onTriggered: bin.openItem(bin.menuItem) }
+        PMenuItem { text: qsTr("Rename"); onTriggered: bin.startEdit(bin.menuItem.path, "name") }
+        LabelMenu {}
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Clear"); onTriggered: Ui.run("project.removeItem") }
+    }
+    // Icon view > Sort Icons.
+    PMenu {
+        id: sortIconsMenu
+        PMenuItem { text: qsTr("User Order"); checkable: true; checked: bin.iconSort === "user"; onTriggered: bin.setView("iconSort", "user") }
+        PMenuItem { text: qsTr("List View Sort"); checkable: true; checked: bin.iconSort === "list"; onTriggered: bin.setView("iconSort", "list") }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Ascending"); checkable: true; checked: bin.sortAscending; onTriggered: { bin.sortAscending = true; bin.setView("iconSort", "list") } }
+        PMenuItem { text: qsTr("Descending"); checkable: true; checked: !bin.sortAscending; onTriggered: { bin.sortAscending = false; bin.setView("iconSort", "list") } }
+        PMenuSeparator {}
+        // Metadata Sort: any column, the same the List view sorts by.
+        Repeater {
+            model: bin.columnDefs
+            PMenuItem {
+                required property var modelData
+                text: modelData.title
+                checkable: true
+                checked: bin.iconSort === "list" && bin.sortKey === modelData.id
+                onTriggered: { bin.sortKey = modelData.id; bin.setView("iconSort", "list") }
+            }
+        }
+    }
+    // The usage badge: every place the clip is used, to jump there.
+    property var usesList: []
+    function showUses(item, anchor) {
+        // A linked clip's sound is the same use as its picture.
+        const all = clipOps.usesOf(item.path)
+        usesList = all.filter(u => u.video || !all.some(v => v.video && v.sequenceId === u.sequenceId && v.frame === u.frame))
+        usesMenu.popup(anchor, 0, anchor.height)
+    }
+    function jumpTo(use) {
+        timeline.openSequence(use.sequenceId)
+        Ui.activePanel = "timeline"
+        Ui.activeMonitor = "program"
+        program.seek(use.frame)
+        timeline.selectIds([use.clipId])
+    }
+    PMenu {
+        id: usesMenu
+        Repeater {
+            model: bin.usesList
+            PMenuItem {
+                required property var modelData
+                text: qsTr("%1: %2 (%3)").arg(modelData.sequence).arg(timeline.timecode(modelData.frame))
+                          .arg(modelData.video ? qsTr("Video") : qsTr("Audio"))
+                onTriggered: bin.jumpTo(modelData)
+            }
+        }
     }
     PMenu {
         id: sequenceMenu
@@ -990,13 +1980,13 @@ Item {
         id: emptyMenu
         PMenuItem { command: "file.import" }
         PMenuItem { command: "project.newBin" }
+        PMenuItem { command: "project.newSearchBin" }
         PMenuItem { command: "file.newSequence" }
         PMenuItem { command: "graphics.newTitle" }
         PMenu {
             title: qsTr("New Item")
             PMenuItem { command: "new.adjustment" }
             PMenuItem { command: "new.bars" }
-        PMenuItem { command: "new.leader" }
             PMenuItem { command: "new.leader" }
             PMenuItem { command: "new.blackVideo" }
             PMenuItem { command: "new.colorMatte" }

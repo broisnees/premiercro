@@ -174,7 +174,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] New > Sequence From Clip
 - [x] New > Bin (Ctrl+/)
 - [x] New > Bin From Selection
-- [ ] New > Search Bin
+- [x] New > Search Bin
 - [ ] New > Project Shortcut
 - [-] New > Linked Team Project / Team Project
 - [ ] New > Offline File
@@ -344,10 +344,10 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Mark Out (O)
 - [x] Mark Clip (X)
 - [x] Mark Selection (/)
-- [ ] Mark Split > Video In / Video Out / Audio In / Audio Out
+- [x] Mark Split > Video In / Video Out / Audio In / Audio Out
 - [x] Go to In (Shift+I)
 - [x] Go to Out (Shift+O)
-- [ ] Go to Split > (same four)
+- [x] Go to Split > (same four)
 - [x] Clear In (Ctrl+Shift+I)
 - [x] Clear Out (Ctrl+Shift+O)
 - [x] Clear In and Out (Ctrl+Shift+X)
@@ -360,7 +360,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Add Chapter Marker
 - [x] Add Flash Cue Marker
 - [ ] Ripple Sequence Markers
-- [ ] Copy Paste including Sequence Markers
+- [x] Copy Paste including Sequence Markers
 
 #### 1.6 Graphics and Titles (24.x/25.x)
 
@@ -615,26 +615,26 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [x] New Bin (Ctrl+B)
 - [x] Delete (Backspace)
-- [ ] Delete Selection with Options (Ctrl+Delete)
+- [x] Delete Selection with Options (Ctrl+Delete)
 - [x] List view (Ctrl+Page Up)
 - [x] Icon view (Ctrl+Page Down)
-- [ ] Toggle View (Shift+\)
-- [ ] Hover Scrub (Shift+H)
+- [x] Toggle View (Shift+\)
+- [x] Hover Scrub (Shift+H)
 - [x] Open in Source Monitor (Shift+O)
-- [ ] Move Selection Up/Down/Left/Right (Arrow keys)
-- [ ] Extend Selection (Shift+Arrow)
-- [ ] Move Selection Home / End (Home / End)
-- [ ] Move Selection Page Up / Page Down (Page Up / Page Down)
-- [ ] Next / Previous Column Field (Tab / Shift+Tab)
-- [ ] Next / Previous Row Field (Enter / Shift+Enter)
-- [ ] Thumbnail Size Next / Previous (Shift+] / Shift+[)
-- [~] Zoom In / Zoom Out (= / -)
+- [x] Move Selection Up/Down/Left/Right (Arrow keys)
+- [x] Extend Selection (Shift+Arrow)
+- [x] Move Selection Home / End (Home / End)
+- [x] Move Selection Page Up / Page Down (Page Up / Page Down)
+- [x] Next / Previous Column Field (Tab / Shift+Tab)
+- [x] Next / Previous Row Field (Enter / Shift+Enter)
+- [x] Thumbnail Size Next / Previous (Shift+] / Shift+[)
+- [x] Zoom In / Zoom Out (= / -)
 
 **During hover scrub**
 
-- [ ] I and O set In/Out
-- [ ] J/K/L shuttle
-- [ ] double-click loads the clip at the hovered frame
+- [x] I and O set In/Out
+- [x] J/K/L shuttle
+- [x] double-click loads the clip at the hovered frame
 
 #### 2.6 Effect Controls panel
 
@@ -1882,19 +1882,19 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **List View**
 
-- [~] sortable columns
-- [ ] editable fields
-- [~] Name column cannot be removed. Icon/label colors
+- [x] sortable columns
+- [x] editable fields
+- [x] Name column cannot be removed. Icon/label colors
 - [x] nested bin twirl-downs
 
 **Icon View**
 
-- [ ] thumbnails with hover scrub (Shift+H toggles, Shift held to enable temporarily)
-- [ ] poster frame (Shift+P, clear Ctrl+Shift+P)
-- [ ] usage badge with context menu to jump to sequence uses
-- [ ] drag to reorder
-- [ ] J/K/L and I/O on the thumbnail slider
-- [ ] Sort Icons menu (User Order, List View Sort, Metadata Sort ascending/descending)
+- [x] thumbnails with hover scrub (Shift+H toggles, Shift held to enable temporarily)
+- [x] poster frame (Shift+P, clear Ctrl+Shift+P)
+- [x] usage badge with context menu to jump to sequence uses
+- [x] drag to reorder
+- [x] J/K/L and I/O on the thumbnail slider
+- [x] Sort Icons menu (User Order, List View Sort, Metadata Sort ascending/descending)
 
 **Freeform View**
 
@@ -1904,19 +1904,19 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Align to Grid
 - [x] Clip Size (Small/Medium default/Large/...)
 - [ ] stacks
-- [ ] hover scrub
+- [x] hover scrub
 - [ ] save/restore/delete layouts
 - [ ] metadata display customization
 
 **Bottom bar**
 
-- [ ] Project writable/read-only lock
+- [~] Project writable/read-only lock (blocks Project panel changes and Save; timeline edits stay open)
 - [x] List
 - [x] Icon
 - [x] Freeform
 - [x] zoom slider
-- [ ] Sort Icons (icon view)
-- [ ] Automate to Sequence
+- [x] Sort Icons (icon view)
+- [x] Automate to Sequence
 - [x] Find (search bin)
 - [x] New Bin
 - [x] New Item
@@ -1925,7 +1925,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 #### 8.2 List View columns
 
 - [~] Name, Label, Frame Rate, Media Start, Media End, Media Duration, Video In Point, Video Out Point, Video Duration, Audio In Point, Audio Out Point, Audio Duration, Video Info, Video Usage, Audio Usage, Tape Name, Description, Comment, Log Note, Capture Settings, Status, Offline Properties, Scene, Shot, Client, Good, Media File Path, Media Type, Captured, Audio Info, Proxy, Proxy Media File Path, Color Space? (unsure), Subclip start/end
-- [ ] Column chooser: panel menu > Metadata Display
+- [x] Column chooser: panel menu > Metadata Display
 
 #### 8.3 New Item menu
 
@@ -1968,12 +1968,12 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Close Panel
 - [ ] Undock
 - [x] View > List/Icon/Freeform
-- [ ] Thumbnails
-- [ ] Hover Scrub
-- [ ] Refresh Sort
-- [ ] Metadata Display
-- [~] Font Size
-- [ ] Preview Area
+- [x] Thumbnails
+- [x] Hover Scrub
+- [x] Refresh Sort
+- [x] Metadata Display
+- [x] Font Size
+- [x] Preview Area
 
 ### 9. Color, graphics, effect controls
 

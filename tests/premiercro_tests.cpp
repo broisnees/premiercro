@@ -2097,6 +2097,51 @@ private slots:
         QCOMPARE(timeline.state().find(first)->in, inBefore);
     }
 
+    void clipOpsAutomateAndUsage()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        Timeline timeline(&pool);
+        ClipOps ops(&timeline, &pool);
+        pool.load({m_colors, m_tone}, {});
+
+        // Two clips in a row from frame 10, overlapping by 5 frames, with
+        // the second's head carrying a 5-frame transition.
+        const QVariantList items{QVariantMap{{"path", m_colors}, {"inUs", -1}, {"outUs", -1}},
+                                 QVariantMap{{"path", m_colors}, {"inUs", 0}, {"outUs", 1'000'000}}};
+        const QVariantList ids = ops.automateToSequence(items, {{"at", 10}, {"overlap", 5}, {"videoTransitions", true}, {"ignoreAudio", true}});
+        QCOMPARE(ids.size(), 2);
+        const qint64 second = timeline.state().usToFrames(1'000'000); // in the format it took on
+        const Clip *a = timeline.state().find(ids[0].toInt());
+        const Clip *b = timeline.state().find(ids[1].toInt());
+        QCOMPARE(a->start, 10);
+        QCOMPARE(b->start, 10 + 3 * second - 5);
+        QCOMPARE(b->duration, second);
+        QCOMPARE(b->transIn, 5);
+        QCOMPARE(a->end(), b->start); // the overlap trimmed the first one's tail
+        QCOMPARE(ops.usageCounts().value(m_colors).toMap().value("video").toInt(), 2);
+        QCOMPARE(ops.usesOf(m_colors).size(), 2);
+        timeline.undo();
+        QVERIFY(timeline.state().clips.isEmpty());
+
+        // At markers: one clip per unnumbered marker, the numbered one skipped.
+        timeline.addMarker(40);
+        timeline.addMarker(100);
+        timeline.editMarker(100, 100, 0, "7", {}, 0);
+        timeline.addMarker(160);
+        const QVariantList placed = ops.automateToSequence(items + items, {{"placement", "markers"}, {"ignoreAudio", true}});
+        QCOMPARE(placed.size(), 2);
+        QCOMPARE(timeline.state().find(placed[0].toInt())->start, 40);
+        QCOMPARE(timeline.state().find(placed[1].toInt())->start, 160);
+
+        // Delete with Options takes every use out at once.
+        QCOMPARE(ops.removeUses({m_colors}), 2);
+        QVERIFY(ops.usageCounts().isEmpty());
+        timeline.undo();
+        QCOMPARE(timeline.state().clips.size(), 2);
+    }
+
     void mediaLinksSurviveMovesAndCollect()
     {
         if (m_colors.isEmpty())

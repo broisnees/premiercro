@@ -418,6 +418,17 @@ bool Timeline::editWith(const QString &label, const std::function<void(TimelineS
     return edit(label, apply);
 }
 
+bool Timeline::editAllWith(const QString &label, const std::function<void(QVector<SequenceEntry> &)> &apply)
+{
+    const QVector<SequenceEntry> before = library();
+    QVector<SequenceEntry> next = before;
+    apply(next);
+    bool changed = false;
+    for (int i = 0; i < next.size() && !changed; ++i)
+        changed = !(next[i].state == before[i].state);
+    return changed && editLibrary(label, next, m_active);
+}
+
 const TimelineState *Timeline::sequenceState(int id) const
 {
     if (id == m_active)
