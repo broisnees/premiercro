@@ -108,3 +108,170 @@ PDialog {
             PTextField { Layout.fillWidth: true; text: dialog.outputPath; onEditingFinished: dialog.outputPath = text }
             PButton { text: qsTr("Browse"); onClicked: Ui.run("internal.browseExport") }
         }
+
+        // ---- Video ----
+        Heading { visible: dialog.hasVideo; text: qsTr("Video") }
+        Label { visible: dialog.hasVideo; text: qsTr("Settings:") }
+        PCheckBox {
+            visible: dialog.hasVideo
+            text: qsTr("Match Sequence Settings")
+            checked: dialog.matchSequence
+            onToggled: dialog.matchSequence = checked
+        }
+        Label { visible: dialog.hasVideo && !dialog.matchSequence; text: qsTr("Frame Size:") }
+        RowLayout {
+            visible: dialog.hasVideo && !dialog.matchSequence
+            spacing: 6
+            PComboBox {
+                Layout.preferredWidth: 190
+                boxed: true
+                model: dialog.sizes.map(s => s.label)
+                currentIndex: Math.max(0, dialog.sizes.findIndex(s => s.w === dialog.outWidth && s.h === dialog.outHeight))
+                onActivated: (index) => {
+                    if (index > 0) {
+                        dialog.outWidth = dialog.sizes[index].w
+                        dialog.outHeight = dialog.sizes[index].h
+                    }
+                }
+            }
+            PTextField {
+                Layout.preferredWidth: 60
+                text: dialog.outWidth
+                validator: IntValidator { bottom: 16; top: 8192 }
+                onEditingFinished: dialog.outWidth = parseInt(text) || dialog.outWidth
+            }
+            Label { text: "×"; dim: true }
+            PTextField {
+                Layout.preferredWidth: 60
+                text: dialog.outHeight
+                validator: IntValidator { bottom: 16; top: 8192 }
+                onEditingFinished: dialog.outHeight = parseInt(text) || dialog.outHeight
+            }
+        }
+        Label { visible: dialog.hasVideo && !dialog.matchSequence; text: qsTr("Frame Rate:") }
+        PComboBox {
+            visible: dialog.hasVideo && !dialog.matchSequence
+            Layout.preferredWidth: 190
+            boxed: true
+            model: dialog.rates.map(r => r.label)
+            currentIndex: dialog.rateIndex
+            onActivated: (index) => dialog.rateIndex = index
+        }
+        Label { visible: dialog.hasVideo && dialog.preset.kind === "video"; text: qsTr("Quality:") }
+        RowLayout {
+            visible: dialog.hasVideo && dialog.preset.kind === "video"
+            spacing: 6
+            PComboBox {
+                Layout.preferredWidth: 120
+                boxed: true
+                enabled: dialog.bitrateMbps <= 0
+                readonly property var levels: ["draft", "good", "high", "best"]
+                model: [qsTr("Draft"), qsTr("Good"), qsTr("High"), qsTr("Best")]
+                currentIndex: levels.indexOf(dialog.quality)
+                onActivated: (index) => dialog.quality = levels[index]
+            }
+            Label { text: qsTr("or target"); dim: true }
+            PTextField {
+                Layout.preferredWidth: 54
+                text: dialog.bitrateMbps > 0 ? dialog.bitrateMbps : ""
+                placeholderText: qsTr("auto")
+                validator: DoubleValidator { bottom: 0; top: 500 }
+                onEditingFinished: dialog.bitrateMbps = Math.max(0, parseFloat(text) || 0)
+            }
+            Label { text: qsTr("Mbps"); dim: true }
+        }
+
+        // ---- Audio ----
+        Heading { visible: dialog.preset.kind !== "image" && dialog.presetId !== "gif"; text: qsTr("Audio") }
+        Label { visible: dialog.preset.kind !== "image" && dialog.presetId !== "gif" && dialog.presetId !== "wav" && dialog.preset.extension !== "mov"; text: qsTr("Bitrate:") }
+        PComboBox {
+            visible: dialog.preset.kind !== "image" && dialog.presetId !== "gif" && dialog.presetId !== "wav" && dialog.preset.extension !== "mov"
+            Layout.preferredWidth: 120
+            boxed: true
+            readonly property var values: [128, 192, 256, 320]
+            model: values.map(v => qsTr("%1 kbps").arg(v))
+            currentIndex: Math.max(0, values.indexOf(dialog.audioKbps))
+            onActivated: (index) => dialog.audioKbps = values[index]
+        }
+        Label { visible: dialog.preset.kind !== "image" && dialog.presetId !== "gif" && (dialog.presetId === "wav" || dialog.preset.extension === "mov"); text: qsTr("Format:") }
+        Label {
+            visible: dialog.preset.kind !== "image" && dialog.presetId !== "gif" && (dialog.presetId === "wav" || dialog.preset.extension === "mov")
+            text: dialog.presetId === "wav" ? qsTr("Uncompressed, 24-bit, 48 kHz stereo") : qsTr("Uncompressed, 16-bit, 48 kHz stereo")
+            dim: true
+        }
+
+        Heading { visible: timeline.captions.length > 0; text: qsTr("Captions") }
+        Label { visible: timeline.captions.length > 0; text: qsTr("Captions:") }
+        ColumnLayout {
+            visible: timeline.captions.length > 0
+            spacing: 4
+            PCheckBox { text: qsTr("Burn captions into the video"); checked: timeline.showCaptions; onToggled: timeline.showCaptions = checked }
+            PCheckBox { text: qsTr("Create a sidecar file (.srt)"); checked: dialog.sidecarCaptions; onToggled: dialog.sidecarCaptions = checked }
+        }
+
+        Heading { text: qsTr("Summary") }
+        Label { text: qsTr("Output:"); dim: true }
+        Label {
+            Layout.fillWidth: true
+            text: {
+                const s = exporter.summary(dialog.presetId, dialog.settings(), dialog.seconds)
+                const base = dialog.matchSequence && dialog.hasVideo ? timeline.formatText : ""
+                return [base, s].filter(x => x !== "").join("  ·  ") + "  ·  " + timeline.timecode(Math.round(dialog.seconds * timeline.fps))
+            }
+            wrapMode: Text.WordWrap
+        }
+        Label { text: qsTr("Render:") }
+        PCheckBox { text: qsTr("Use GPU acceleration"); checked: prefs.graphicsExportGpu; onToggled: prefs.set("graphicsExportGpu", checked) }
+    }
+
+    component Label: Text {
+        property bool dim: false
+        color: dim ? Style.textDim : Style.text
+        font.pixelSize: Style.body
+        renderType: Text.NativeRendering
+    }
+    component Heading: Text {
+        Layout.columnSpan: 2
+        Layout.topMargin: 6
+        color: Style.textDim
+        font.pixelSize: Style.small
+        font.weight: Font.DemiBold
+        font.capitalization: Font.AllUppercase
+        renderType: Text.NativeRendering
+    }
+
+    footerLeft: ColumnLayout {
+        visible: exporter.running || exporter.status !== ""
+        Layout.preferredWidth: 300
+        spacing: 4
+        Rectangle {
+            Layout.fillWidth: true
+            height: 4
+            radius: 2
+            color: "#3a3a3a"
+            Rectangle { width: parent.width * exporter.progress; height: parent.height; radius: 2; color: Style.accent }
+        }
+        Text {
+            Layout.fillWidth: true
+            text: exporter.running ? qsTr("Rendering %1%").arg(Math.round(exporter.progress * 100)) : exporter.status
+            color: exporter.running || exporter.status === qsTr("Done") ? Style.textDim : Style.danger
+            font.pixelSize: Style.small
+            elide: Text.ElideRight
+            renderType: Text.NativeRendering
+        }
+    }
+    buttons: [
+        PButton { text: exporter.running ? qsTr("Cancel") : qsTr("Close"); onClicked: exporter.running ? exporter.cancel() : dialog.close() },
+        PButton {
+            text: qsTr("Export")
+            primary: true
+            enabled: !exporter.running && timeline.duration > 0 && dialog.outputPath !== "" && dialog.presetId !== ""
+            onClicked: {
+                if (prefs.fileExists(dialog.outputPath))
+                    Ui.run("internal.confirmOverwrite")
+                else
+                    dialog.start()
+            }
+        }
+    ]
+}
