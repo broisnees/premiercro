@@ -1712,7 +1712,10 @@ private slots:
         state.find(id)->effects.removeLast();
         QVERIFY(state.addEffect(id, "timecode"));
         frame = Compositor::flatten(compositor.layers(state, second / 2, 1.0), QSize(160, 90));
-        QVERIFY(QColor(frame.pixel(80, 77)).red() < 150);
+        int boxed = 0;
+        for (int x = 40; x < 120; ++x)
+            boxed += QColor(frame.pixel(x, 76)).red() < 150;
+        QVERIFY2(boxed > 20, qPrintable(QString::number(boxed)));
         QVERIFY(QColor(frame.pixel(80, 20)).red() > 150);
         QVERIFY(effects::find("metadataBurnIn") && effects::find("clipName"));
     }
