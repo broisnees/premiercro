@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1216 working, 96 partial, 21 not built, 90 not planned, out of 1423.
+**Count.** 1217 working, 96 partial, 20 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -408,7 +408,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [-] Find Extensions on Exchange
 - [-] Extensions >
 - [x] Maximize Frame (` (backtick); Shift+` for active frame)
-- [ ] Audio Clip Effect Editor
+- [x] Audio Clip Effect Editor
 - [x] Audio Clip Mixer (Shift+9)
 - [~] Audio Meters
 - [x] Audio Track Effect Editor

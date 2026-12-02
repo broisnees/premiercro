@@ -1073,6 +1073,23 @@ ApplicationWindow {
               } },
             { id: "workspace.saveAs", label: qsTr("Save as New Workspace…"), category: qsTr("Workspaces"), keys: [],
               run: () => prompt.ask(qsTr("New Workspace"), qsTr("My Workspace"), (name) => { if (name.trim() !== "") Ui.saveWorkspaceAs(name.trim(), win.currentSizes()) }) },
+            // Audio Clip Effect Editor: the selected audio clip's effects (or
+            // the one under the playhead on the targeted track), one at a time.
+            { id: "window.audioClipEffectEditor", label: qsTr("Audio Clip Effect Editor"), category: qsTr("Window"), keys: [],
+              run: () => {
+                  let id = timeline.selection.find(i => { const c = timeline.clip(i); return c.clipId && !c.isVideo })
+                  if (!id && timeline.audioTarget >= 0)
+                      id = timeline.clipAt(timeline.audioTarget, program.position)
+                  const c = id ? timeline.clip(id) : null
+                  if (!c || !c.clipId || c.isVideo) {
+                      toast.show(qsTr("Select an audio clip first."))
+                      return
+                  }
+                  const list = c.effects || []
+                  const fx = list.find(e => !e.intrinsic) || list[0]
+                  if (fx)
+                      trackFxEditor.showClip(id, fx.index)
+              } },
             { id: "window.clipMixer", label: qsTr("Audio Clip Mixer"), category: qsTr("Window"), keys: ["Shift+9"], run: () => Ui.showPanel("clipMixer") },
             { id: "window.sound", label: qsTr("Essential Sound"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("sound") },
             // Audio Track Mixer panel. Loop and Meter Input(s) Only share
@@ -1987,6 +2004,7 @@ ApplicationWindow {
             Cmd { command: "window.source" }
             Cmd { command: "window.effectControls" }
             Cmd { command: "window.audioMixer" }
+            Cmd { command: "window.audioClipEffectEditor" }
             Cmd { command: "window.clipMixer" }
             Cmd { command: "window.program" }
             Cmd { command: "window.timeline" }

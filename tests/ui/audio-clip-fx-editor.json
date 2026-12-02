@@ -1,0 +1,9 @@
+[
+ { "eval": "const id = timeline.clipAt(timeline.audioTarget, 30); timeline.selectIds([id]); timeline.addEffect([id], 'reverb'); Ui.transitionClipboard = { id: id }" },
+ { "run": "window.audioClipEffectEditor" },
+ { "wait": 400 },
+ { "check": "trackFxEditor.visible && trackFxEditor.clipId === Ui.transitionClipboard.id && trackFxEditor.type === 'reverb'", "note": "Window > Audio Clip Effect Editor opens on the selected clip's effect" },
+ { "eval": "const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.intrinsic); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
+ { "check": "trackFxEditor.clipId === Ui.transitionClipboard.id && trackFxEditor.fx.intrinsic === true", "note": "and switches between the clip's effects" },
+ { "eval": "trackFxEditor.close()" }
+]

@@ -232,6 +232,17 @@ Window {
                 tip: qsTr("Turn the effect on or off")
                 onClicked: editor.toggleEnabled()
             }
+            // A clip's editor switches between the clip's effects.
+            PComboBox {
+                objectName: "clipFxBox"
+                visible: editor.clipId > 0
+                Layout.preferredWidth: 160
+                boxed: true
+                readonly property var list: editor.clipId ? (timeline.clip(editor.clipId).effects || []) : []
+                model: list.map(e => e.name)
+                currentIndex: list.findIndex(e => e.index === editor.effectIndex)
+                onActivated: (i) => editor.showClip(editor.clipId, list[i].index)
+            }
             Text { text: qsTr("Presets:"); color: Style.textDim; font.pixelSize: Style.body }
             PComboBox {
                 Layout.fillWidth: true
