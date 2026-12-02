@@ -264,3 +264,264 @@ bool Project::readFile(const QString &path, Document *document, QString *error)
     document->organization = MediaPool::remapOrganization(root.value("organization").toObject(), document->relocated);
     return true;
 }
+
+QString Project::recordingsFolder() const
+{
+    if (!m_path.isEmpty())
+        return QFileInfo(m_path).absoluteDir().filePath("Audio Recordings");
+    return QStandardPaths::writableLocation(QStandardPaths::MusicLocation) + "/Premiercro Recordings";
+}
+
+bool Project::save(const QString &path)
+{
+    const QString target = path.isEmpty() ? m_path : path;
+    if (target.isEmpty()) {
+        emit message(tr("Choose where to save the project."));
+        return false;
+    }
+    const QString finalPath = isProjectFile(target) ? target : target + ".pcro";
+    QString error;
+    if (!writeFile(finalPath, document(), &error)) {
+        emit message(tr("Couldn't save %1: %2").arg(QFileInfo(finalPath).fileName(), error));
+        return false;
+    }
+    if (m_path != finalPath) {
+        m_path = finalPath;
+        emit pathChanged();
+    }
+    markClean();
+    emit opened(m_path);
+    emit message(tr("Saved %1").arg(QFileInfo(finalPath).fileName()));
+    return true;
+}
+
+bool Project::saveCopy(const QString &path)
+{
+    const QString target = isProjectFile(path) ? path : path + ".pcro";
+    QString error;
+    if (!writeFile(target, document(), &error)) {
+        emit message(tr("Couldn't save a copy: %1").arg(error));
+        return false;
+    }
+    emit message(tr("Saved a copy as %1").arg(QFileInfo(target).fileName()));
+    return true;
+}
+
+bool Project::open(const QString &path)
+{
+    Document doc;
+    QString error;
+    if (!readFile(path, &doc, &error)) {
+        emit message(tr("Couldn't open %1: %2").arg(QFileInfo(path).fileName(), error));
+        return false;
+    }
+    const QStringList media = doc.media;
+    m_pool->load(doc.media, doc.marks);
+    m_pool->setOrganization(doc.organization);
+    m_timeline->reset(doc.sequences, doc.active, doc.open);
+    m_path = QFileInfo(path).absoluteFilePath();
+    emit pathChanged();
+    markClean();
+    emit opened(m_path);
+    if (!doc.relocated.isEmpty()) {
+        m_mediaDirty = true;
+        emit dirtyChanged();
+        emit message(tr("Relinked %n file(s) found next to the project.", "", int(doc.relocated.size())));
+    }
+    int offline = 0;
+    for (const QString &file : media)
+        if (const MediaInfo *info = m_pool->info(file); !info || !info->valid)
+            ++offline;
+    if (offline)
+        emit message(tr("%n media file(s) are offline.", "", offline));
+    return true;
+}
+
+void Project::newProject()
+{
+    m_pool->clear();
+    m_timeline->reset(TimelineState::makeDefault());
+    m_path.clear();
+    emit pathChanged();
+    markClean();
+}
+
+bool Project::restoreRecovery()
+{
+    if (m_recoveryFile.isEmpty())
+        return false;
+    const QString file = m_recoveryFile;
+    Document doc;
+    QString error;
+    const bool ok = readFile(file, &doc, &error);
+    if (ok) {
+        m_pool->load(doc.media, doc.marks);
+        m_pool->setOrganization(doc.organization);
+        m_timeline->reset(doc.sequences, doc.active, doc.open);
+        m_path.clear();
+        emit pathChanged();
+        m_mediaDirty = true;
+        emit dirtyChanged();
+        emit message(tr("Recovered the unsaved project. Save it to keep it."));
+    } else {
+        emit message(tr("Couldn't recover the project: %1").arg(error));
+    }
+    QFile::remove(file);
+    m_recoveryFile.clear();
+    emit recoveryChanged();
+    return ok;
+}
+
+void Project::discardRecovery()
+{
+    if (m_recoveryFile.isEmpty())
+        return;
+    QFile::remove(m_recoveryFile);
+    m_recoveryFile.clear();
+    emit recoveryChanged();
+}
+
+void Project::openOrImport(const QVariantList &pathsOrUrls)
+{
+    QVariantList media;
+    for (const QVariant &value : pathsOrUrls) {
+        const QUrl url = value.toUrl();
+        const QString path = url.isLocalFile() ? url.toLocalFile() : value.toString();
+        if (isProjectFile(path))
+            open(path);
+        else
+            media.append(path);
+    }
+    if (!media.isEmpty())
+        m_pool->importFiles(media);
+}
+
+void Project::autosave()
+{
+    if (!dirty())
+        return;
+    QString error;
+    writeFile(m_autosaveFile, document(), &error);
+}
+
+void Project::markClean()
+{
+    m_mediaDirty = false;
+    m_timeline->undoStack()->setClean();
+    QFile::remove(m_autosaveFile);
+    emit dirtyChanged();
+}
+
+void Project::setAutosaveInterval(int seconds)
+{
+    m_autosaveTimer.setInterval(qBound(10, seconds, 3600) * 1000);
+}
+
+void Project::setVersions(bool enabled, int minutes, int keep)
+{
+    m_keepVersions = qBound(1, keep, 500);
+    disconnect(&m_versionTimer, nullptr, this, nullptr);
+    m_versionTimer.stop();
+    if (!enabled)
+        return;
+    m_versionTimer.setInterval(qBound(1, minutes, 240) * 60'000);
+    connect(&m_versionTimer, &QTimer::timeout, this, &Project::saveVersion);
+    m_versionTimer.start();
+}
+
+void Project::saveVersion()
+{
+    if (!dirty() || m_path.isEmpty())
+        return;
+    const QFileInfo info(m_path);
+    QDir folder(info.dir().filePath("Premiercro Auto-Save"));
+    folder.mkpath(".");
+    const QString name = QString("%1-%2.pcro").arg(info.completeBaseName(),
+                                                   QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss"));
+    QString error;
+    if (!writeFile(folder.filePath(name), document(), &error))
+        return;
+    QFileInfoList versions = folder.entryInfoList({info.completeBaseName() + "-*.pcro"}, QDir::Files, QDir::Time);
+    for (int i = m_keepVersions; i < versions.size(); ++i)
+        QFile::remove(versions[i].absoluteFilePath());
+}
+
+int Project::relinkFromFolder(const QString &folder)
+{
+    const QStringList offline = m_pool->offlinePaths();
+    if (offline.isEmpty())
+        return 0;
+    // Index the folder once by file name.
+    QHash<QString, QStringList> byName;
+    QDirIterator it(folder, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QFileInfo file = it.nextFileInfo();
+        byName[file.fileName().toLower()].append(file.absoluteFilePath());
+    }
+    QHash<QString, QString> moves;
+    for (const QString &path : offline) {
+        const QStringList candidates = byName.value(QFileInfo(path).fileName().toLower());
+        if (candidates.isEmpty())
+            continue;
+        if (m_pool->relink(path, candidates.first()))
+            moves.insert(path, candidates.first());
+    }
+    if (!moves.isEmpty())
+        m_timeline->remapMedia(moves, true);
+    emit message(tr("Linked %1 of %2 offline files.").arg(moves.size()).arg(offline.size()));
+    return int(moves.size());
+}
+
+bool Project::relinkFile(const QString &from, const QString &to)
+{
+    if (!m_pool->relink(from, to)) {
+        emit message(tr("%1 can't be used: it isn't a readable media file.").arg(QFileInfo(to).fileName()));
+        return false;
+    }
+    m_timeline->remapMedia({{from, to}}, true);
+    return true;
+}
+
+QString Project::collectFiles(const QString &folder)
+{
+    QDir target(folder);
+    if (!target.mkpath("Media"))
+        return tr("Couldn't create %1.").arg(folder);
+    Document doc = document();
+    QHash<QString, QString> copies;
+    QStringList failed;
+    for (const QString &file : doc.media) {
+        if (!QFileInfo::exists(file)) {
+            failed.append(QFileInfo(file).fileName());
+            continue;
+        }
+        QString destination = target.filePath("Media/" + QFileInfo(file).fileName());
+        for (int i = 2; QFileInfo::exists(destination) && QFileInfo(destination).size() != QFileInfo(file).size(); ++i)
+            destination = target.filePath(QString("Media/%1 %2.%3").arg(QFileInfo(file).completeBaseName()).arg(i).arg(QFileInfo(file).suffix()));
+        if (!QFileInfo::exists(destination) && !QFile::copy(file, destination)) {
+            failed.append(QFileInfo(file).fileName());
+            continue;
+        }
+        copies.insert(file, destination);
+    }
+    for (QString &file : doc.media)
+        file = copies.value(file, file);
+    QHash<QString, QPair<qint64, qint64>> marks;
+    for (auto it = doc.marks.begin(); it != doc.marks.end(); ++it)
+        marks.insert(copies.value(it.key(), it.key()), it.value());
+    doc.marks = marks;
+    doc.organization = MediaPool::remapOrganization(doc.organization, copies);
+    for (SequenceEntry &entry : doc.sequences)
+        for (Clip &clip : entry.state.clips)
+            if (clip.kind == "media")
+                clip.path = copies.value(clip.path, clip.path);
+    const QString projectPath = target.filePath(title() + ".pcro");
+    QString error;
+    if (!writeFile(projectPath, doc, &error))
+        return tr("Couldn't write the project: %1").arg(error);
+    QString report = tr("Collected %n file(s) into %1.", "", int(copies.size())).arg(folder);
+    if (!failed.isEmpty())
+        report += " " + tr("Missing or unreadable: %1.").arg(failed.join(", "));
+    emit message(report);
+    return report;
+}
