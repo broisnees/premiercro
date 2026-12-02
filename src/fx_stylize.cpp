@@ -5,6 +5,9 @@
 #include "effects.h"
 
 #include <QCoreApplication>
+#include <QFileInfo>
+#include <QHash>
+#include <QMutex>
 #include <QPainter>
 #include <QRadialGradient>
 #include <QSet>
@@ -160,6 +163,55 @@ float edgeDistance(float u, float v, float du, float dv)
     const float x = std::min(u, 1 - u) / std::max(du, 0.000001f), y = std::min(v, 1 - v) / std::max(dv, 0.000001f);
     return std::min(x, y);
 }
+
+float arith(int op, float x, float v)
+{
+    if (op <= 2) {
+        float a = std::floor(x * 255 + 0.5f), b = std::floor(v * 255 + 0.5f), r = 0, bit = 128;
+        for (int i = 0; i < 8; ++i) {
+            const float ba = a >= bit ? 1 : 0, bb = b >= bit ? 1 : 0;
+            a -= ba * bit;
+            b -= bb * bit;
+            const float o = op == 0 ? ba * bb : op == 1 ? std::max(ba, bb) : std::abs(ba - bb);
+            r += o * bit;
+            bit *= 0.5f;
+        }
+        return r / 255;
+    }
+    if (op == 3) return x + v;
+    if (op == 4) return x - v;
+    if (op == 5) return std::abs(x - v);
+    if (op == 6) return std::min(x, v);
+    if (op == 7) return std::max(x, v);
+    if (op == 8) return x > v ? 0 : x;
+    if (op == 9) return x < v ? 0 : x;
+    if (op == 10) return x > v ? 1 : 0;
+    if (op == 11) return x * v;
+    return x + v - x * v;
+}
+
+V4 channelOf(const V4 &c, int which)
+{
+    const V4 s = straight(c);
+    if (which == 0)
+        return {s.r, s.g, s.b, c.a};
+    const float v = which == 1 ? luma(s) : which == 2 ? s.r : which == 3 ? s.g : which == 4 ? s.b : c.a;
+    return {v, v, v, which == 5 ? 1.0f : c.a};
+}
+
+float mixMode(int mode, float b, float s)
+{
+    if (mode == 1) return b * s;
+    if (mode == 2) return b + s - b * s;
+    if (mode == 3) return b < 0.5f ? 2 * b * s : 1 - 2 * (1 - b) * (1 - s);
+    if (mode == 4) return std::abs(b - s);
+    if (mode == 5) return std::min(b + s, 1.0f);
+    if (mode == 6) return std::min(b, s);
+    if (mode == 7) return std::max(b, s);
+    return s;
+}
+
+V4 mix4(const V4 &a, const V4 &b, float t) { return a + (b - a) * t; }
 
 // Bilinear reads with clamped edges, as the GPU's linear sampler does.
 struct Sampler {
@@ -552,9 +604,118 @@ V4 runPixel(const StyleOp &op, const Sampler &S, const Sampler *M, float u, floa
         const int style = int(p[0] + 0.5f);
         return style == 1 ? m : style == 2 ? orig * m.a : m + orig * (1 - m.a);
     }
+    case StyleOp::Arithmetic: {
+        const int which = int(p[0] + 0.5f);
+        return premultiplied(clamp01(arith(which, c.r, p[1])), clamp01(arith(which, c.g, p[2])), clamp01(arith(which, c.b, p[3])), orig.a);
+    }
+    case StyleOp::Blend: {
+        const V4 mm = M ? (*M)(u, v) : V4{};
+        const V4 m = straight(mm);
+        const int mode = int(p[0] + 0.5f);
+        if (mode == 0)
+            return mix4(mm, orig, p[1]);
+        float o[3];
+        const float cc[3] = {c.r, c.g, c.b}, mc[3] = {m.r, m.g, m.b};
+        for (int i = 0; i < 3; ++i) {
+            const float tinted = mc[i] - luma(m) + luma(c);
+            o[i] = mode == 1 ? tinted : mode == 2 ? cc[i] + (tinted - cc[i]) * 0.5f : mode == 3 ? std::min(cc[i], mc[i]) : std::max(cc[i], mc[i]);
+            o[i] = clamp01(o[i] + (cc[i] - o[i]) * p[1]);
+        }
+        return premultiplied(o[0], o[1], o[2], orig.a);
+    }
+    case StyleOp::Calculations: {
+        V4 a = channelOf(orig, int(p[0] + 0.5f));
+        if (p[1] > 0.5f)
+            a = {1 - a.r, 1 - a.g, 1 - a.b, a.a};
+        V4 b = channelOf(M ? (*M)(u, v) : V4{}, int(p[2] + 0.5f));
+        if (p[3] > 0.5f)
+            b = {1 - b.r, 1 - b.g, 1 - b.b, b.a};
+        const int mode = int(p[5] + 0.5f);
+        const float k = p[4] * b.a;
+        const float alpha = p[6] > 0.5f ? orig.a : std::max(orig.a, b.a * p[4]);
+        auto ch = [&](float x, float y) { return clamp01(x + (mixMode(mode, x, y) - x) * k); };
+        return premultiplied(ch(a.r, b.r), ch(a.g, b.g), ch(a.b, b.b), alpha);
+    }
+    case StyleOp::CompoundArithmetic: {
+        const V4 mm = M ? (*M)(u, v) : V4{};
+        const V4 m = straight(mm);
+        const int which = int(p[0] + 0.5f);
+        auto ch = [&](float x, float y) {
+            const float o = which == 0 ? y : which == 1 ? x + y : which == 2 ? x - y : which == 3 ? x * y : which == 4 ? std::abs(x - y)
+                          : which == 5 ? std::min(x, y) : which == 6 ? std::max(x, y) : x + y - x * y;
+            return clamp01(o);
+        };
+        const float a = p[1] > 0.5f ? std::max(orig.a, mm.a) : orig.a;
+        return mix4(premultiplied(ch(c.r, m.r), ch(c.g, m.g), ch(c.b, m.b), a), orig, p[2]);
+    }
+    case StyleOp::SetMatte: {
+        float k = channelOf(M ? (*M)(u, v) : V4{}, int(p[0] + 0.5f)).r;
+        if (p[1] > 0.5f)
+            k = 1 - k;
+        return orig * k;
+    }
+    case StyleOp::SolidComposite: {
+        const float cr = op.c1.redF(), cg = op.c1.greenF(), cb = op.c1.blueF();
+        const V4 under = premultiplied(cr, cg, cb, p[1]);
+        const V4 over = orig * p[0];
+        const int mode = int(p[2] + 0.5f);
+        if (mode == 0)
+            return over + under * (1 - over.a);
+        const V4 so = straight(over);
+        const float a = std::max(over.a, under.a);
+        auto ch = [&](float base, float x) { return base + (mixMode(mode, base, x) - base) * over.a; };
+        return premultiplied(ch(cr, so.r), ch(cg, so.g), ch(cb, so.b), a);
+    }
+    case StyleOp::EyedropperFill: {
+        V4 sum;
+        for (int j = -2; j <= 2; ++j)
+            for (int i = -2; i <= 2; ++i)
+                sum += S(p[0] + i * 0.5f * p[2], p[1] + j * 0.5f * p[3]);
+        const V4 fill = straight(sum * (1.0f / 25));
+        const float a = p[4] > 0.5f ? orig.a : 1.0f;
+        return mix4(premultiplied(fill.r, fill.g, fill.b, a), orig, p[5]);
+    }
+    case StyleOp::ImageMatte: {
+        const V4 m = M ? (*M)(u, v) : V4{};
+        float k = p[0] > 0.5f ? luma(straight(m)) * m.a : m.a;
+        if (p[1] > 0.5f)
+            k = 1 - k;
+        return orig * k;
+    }
     default:
         return orig;
     }
+}
+
+// Image Matte Key's still, read once per file and change.
+QImage matteImage(const QString &path)
+{
+    static QMutex mutex;
+    static QHash<QString, QImage> cache;
+    const QFileInfo info(path);
+    const QString key = path + "|" + QString::number(info.lastModified().toMSecsSinceEpoch());
+    QMutexLocker lock(&mutex);
+    if (!cache.contains(key)) {
+        if (cache.size() > 8)
+            cache.clear();
+        cache.insert(key, QImage(path).convertToFormat(QImage::Format_ARGB32_Premultiplied));
+    }
+    return cache.value(key);
+}
+
+std::shared_ptr<FrameLayers> imageMap(const QImage &image, float lw, float lh)
+{
+    auto map = std::make_shared<FrameLayers>();
+    map->width = int(std::lround(lw));
+    map->height = int(std::lround(lh));
+    map->transparent = true;
+    Layer picture;
+    picture.kind = Layer::Image;
+    picture.image = image;
+    picture.size = QSizeF(map->width, map->height);
+    picture.center = QPointF(map->width / 2.0, map->height / 2.0);
+    map->layers.append(picture);
+    return map;
 }
 
 // Write-on's strokes: a dab every Brush Spacing along the brush's path, from
@@ -873,6 +1034,55 @@ void appendCatalog(QVector<EffectDef> &d)
                {"softness", tr("Softness"), 0, 0, 1000, 0.5, 1, ""},
                {"shadowOnly", tr("Shadow Only"), 0, 0, 1, 1, 0, "", {}, false}},
               {{"color", tr("Shadow Color"), "#000000", "color"}}});
+    const QStringList mixModes{tr("Normal"), tr("Multiply"), tr("Screen"), tr("Overlay"), tr("Difference"), tr("Add"),
+                               tr("Darken"), tr("Lighten")};
+    d.append({"arithmetic", tr("Arithmetic"), obsolete, true, false,
+              {{"operator", tr("Operator"), 3, 0, 12, 1, 0, "",
+                {tr("And"), tr("Or"), tr("Xor"), tr("Add"), tr("Subtract"), tr("Difference"), tr("Min"), tr("Max"),
+                 tr("Block Above"), tr("Block Below"), tr("Slice"), tr("Multiply"), tr("Screen")}, false},
+               {"red", tr("Red Value"), 0, 0, 255, 1, 0, ""},
+               {"green", tr("Green Value"), 0, 0, 255, 1, 0, ""},
+               {"blue", tr("Blue Value"), 0, 0, 255, 1, 0, ""}}, {}});
+    d.append({"blendLayers", tr("Blend"), obsolete, true, false,
+              {{"layer", tr("Blend With Layer"), 0, 0, 12, 1, 0, "", videoTracks(tr("None")), false},
+               {"mode", tr("Mode"), 0, 0, 4, 1, 0, "", {tr("Crossfade"), tr("Color Only"), tr("Tint Only"), tr("Darken Only"), tr("Lighten Only")}, false},
+               {"blend", tr("Blend With Original"), 0, 0, 100, 0.5, 1, " %"}}, {}});
+    const QStringList channels{tr("RGBA"), tr("Gray"), tr("Red"), tr("Green"), tr("Blue"), tr("Alpha")};
+    d.append({"calculations", tr("Calculations"), obsolete, true, false,
+              {{"input", tr("Input Channel"), 0, 0, 5, 1, 0, "", channels, false},
+               {"invertInput", tr("Invert Input"), 0, 0, 1, 1, 0, "", {}, false},
+               {"layer", tr("Second Layer"), 0, 0, 12, 1, 0, "", videoTracks(tr("None")), false},
+               {"secondChannel", tr("Second Layer Channel"), 0, 0, 5, 1, 0, "", channels, false},
+               {"secondOpacity", tr("Second Layer Opacity"), 100, 0, 100, 0.5, 1, " %"},
+               {"invertSecond", tr("Invert Second Layer"), 0, 0, 1, 1, 0, "", {}, false},
+               {"mode", tr("Blending Mode"), 0, 0, 7, 1, 0, "", mixModes, false},
+               {"preserve", tr("Preserve Transparency"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+    d.append({"compoundArithmetic", tr("Compound Arithmetic"), obsolete, true, false,
+              {{"layer", tr("Second Source Layer"), 0, 0, 12, 1, 0, "", videoTracks(tr("None")), false},
+               {"operator", tr("Operator"), 1, 0, 7, 1, 0, "",
+                {tr("Copy"), tr("Add"), tr("Subtract"), tr("Multiply"), tr("Difference"), tr("Min"), tr("Max"), tr("Screen")}, false},
+               {"channels", tr("Operate On Channels"), 0, 0, 1, 1, 0, "", {tr("RGB"), tr("ARGB")}, false},
+               {"blend", tr("Blend With Original"), 0, 0, 100, 0.5, 1, " %"}}, {}});
+    d.append({"setMatte", tr("Set Matte"), obsolete, true, false,
+              {{"layer", tr("Take Matte From Layer"), 0, 0, 12, 1, 0, "", videoTracks(tr("None")), false},
+               {"channel", tr("Use For Matte"), 3, 0, 5, 1, 0, "", {tr("Red Channel"), tr("Green Channel"), tr("Blue Channel"),
+                                                                   tr("Alpha Channel"), tr("Luminance"), tr("Full")}, false},
+               {"invert", tr("Invert Matte"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+    d.append({"solidComposite", tr("Solid Composite"), obsolete, true, false,
+              {{"sourceOpacity", tr("Source Opacity"), 100, 0, 100, 0.5, 1, " %"},
+               {"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"},
+               {"mode", tr("Blending Mode"), 0, 0, 7, 1, 0, "", mixModes, false}},
+              {{"color", tr("Color"), "#000000", "color"}}});
+    d.append({"eyedropperFill", tr("Eyedropper Fill"), obsolete, true, false,
+              {{"x", tr("Sample Point X"), 0, -8000, 8000, 1, 1, ""},
+               {"y", tr("Sample Point Y"), 0, -8000, 8000, 1, 1, ""},
+               {"radius", tr("Sample Radius"), 2, 0, 500, 0.5, 1, ""},
+               {"maintainAlpha", tr("Maintain Original Alpha"), 0, 0, 1, 1, 0, "", {}, false},
+               {"blend", tr("Blend With Original"), 0, 0, 100, 0.5, 1, " %"}}, {}});
+    d.append({"imageMatteKey", tr("Image Matte Key"), obsolete, true, false,
+              {{"composite", tr("Composite Using"), 0, 0, 1, 1, 0, "", {tr("Matte Alpha"), tr("Matte Luma")}, false},
+               {"reverse", tr("Reverse"), 0, 0, 1, 1, 0, "", {}, false}},
+              {{"image", tr("Matte Image"), "", "text"}}});
     d.append({"cameraView", tr("Camera View"), obsolete, true, false,
               {{"longitude", tr("Longitude"), 0, -36000, 36000, 1, 1, "°"},
                {"latitude", tr("Latitude"), 0, -36000, 36000, 1, 1, "°"},
@@ -898,7 +1108,8 @@ bool handles(const QString &type)
                                      "channelBlur", "compoundBlur", "convolutionKernel", "median", "dustScratches",
                                      "noiseHls", "noiseHlsAuto", "bevelAlpha", "bevelEdges", "cellPattern", "checkerboard",
                                      "circle", "ellipse", "grid", "differenceMatte", "nonRedKey", "removeMatte",
-                                     "cameraView", "noiseAlpha", "writeOn"};
+                                     "cameraView", "noiseAlpha", "writeOn", "arithmetic", "blendLayers", "calculations",
+                                     "compoundArithmetic", "setMatte", "solidComposite", "eyedropperFill", "imageMatteKey"};
     return types.contains(type);
 }
 
@@ -1204,17 +1415,69 @@ QVector<StyleOp> make(const Effect &e, double time, double frame, double fps, QS
     } else if (t == "writeOn") {
         op.kind = StyleOp::WriteOn;
         p[0] = P("style");
-        auto map = std::make_shared<FrameLayers>();
-        map->width = int(std::lround(lw));
-        map->height = int(std::lround(lh));
-        map->transparent = true;
-        Layer strokes;
-        strokes.kind = Layer::Image;
-        strokes.image = writeOnStrokes(e, time, fps, QSizeF(lw, lh));
-        strokes.size = QSizeF(map->width, map->height);
-        strokes.center = QPointF(map->width / 2.0, map->height / 2.0);
-        map->layers.append(strokes);
-        op.map = map;
+        op.map = imageMap(writeOnStrokes(e, time, fps, QSizeF(lw, lh)), lw, lh);
+    } else if (t == "arithmetic") {
+        op.kind = StyleOp::Arithmetic;
+        p[0] = P("operator");
+        p[1] = P("red") / 255;
+        p[2] = P("green") / 255;
+        p[3] = P("blue") / 255;
+    } else if (t == "blendLayers") {
+        op.kind = StyleOp::Blend;
+        *mapTrack = int(P("layer"));
+        p[0] = P("mode");
+        p[1] = P("blend") / 100;
+        if (*mapTrack <= 0)
+            return {};
+    } else if (t == "calculations") {
+        op.kind = StyleOp::Calculations;
+        *mapTrack = int(P("layer"));
+        p[0] = P("input");
+        p[1] = P("invertInput");
+        p[2] = P("secondChannel");
+        p[3] = P("invertSecond");
+        p[4] = P("secondOpacity") / 100;
+        p[5] = P("mode");
+        p[6] = P("preserve");
+    } else if (t == "compoundArithmetic") {
+        op.kind = StyleOp::CompoundArithmetic;
+        *mapTrack = int(P("layer"));
+        p[0] = P("operator");
+        p[1] = P("channels");
+        p[2] = P("blend") / 100;
+        if (*mapTrack <= 0)
+            return {};
+    } else if (t == "setMatte") {
+        op.kind = StyleOp::SetMatte;
+        *mapTrack = int(P("layer"));
+        static const int channels[6] = {2, 3, 4, 5, 1, -1};
+        const int which = channels[qBound(0, int(P("channel")), 5)];
+        p[0] = which;
+        p[1] = P("invert");
+        if (*mapTrack <= 0 || which < 0)
+            return {};
+    } else if (t == "solidComposite") {
+        op.kind = StyleOp::SolidComposite;
+        p[0] = P("sourceOpacity") / 100;
+        p[1] = P("opacity") / 100;
+        p[2] = P("mode");
+        op.c1 = color("color", "#000000");
+    } else if (t == "eyedropperFill") {
+        op.kind = StyleOp::EyedropperFill;
+        p[0] = 0.5f + P("x") / lw;
+        p[1] = 0.5f + P("y") / lh;
+        p[2] = P("radius") / lw;
+        p[3] = P("radius") / lh;
+        p[4] = P("maintainAlpha");
+        p[5] = P("blend") / 100;
+    } else if (t == "imageMatteKey") {
+        op.kind = StyleOp::ImageMatte;
+        const QImage matte = matteImage(e.strings.value("image").toString());
+        if (matte.isNull())
+            return {};
+        p[0] = P("composite");
+        p[1] = P("reverse");
+        op.map = imageMap(matte, lw, lh);
     } else if (t == "removeMatte") {
         op.kind = StyleOp::RemoveMatte;
         p[0] = P("matte");

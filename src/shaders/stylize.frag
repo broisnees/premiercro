@@ -141,6 +141,58 @@ vec3 turn(vec3 v, vec3 a)
     return vec3(v.x * cos(a.z) - v.y * sin(a.z), v.x * sin(a.z) + v.y * cos(a.z), v.z);
 }
 
+// Arithmetic's operators on 8-bit values; the bitwise ones bit by bit,
+// which every GLSL version can do.
+float arith(int op, float x, float v)
+{
+    if (op <= 2) {
+        float a = floor(x * 255.0 + 0.5), b = floor(v * 255.0 + 0.5), r = 0.0, bit = 128.0;
+        for (int i = 0; i < 8; ++i) {
+            float ba = a >= bit ? 1.0 : 0.0, bb = b >= bit ? 1.0 : 0.0;
+            a -= ba * bit;
+            b -= bb * bit;
+            float o = op == 0 ? ba * bb : op == 1 ? max(ba, bb) : abs(ba - bb);
+            r += o * bit;
+            bit *= 0.5;
+        }
+        return r / 255.0;
+    }
+    if (op == 3) return x + v;
+    if (op == 4) return x - v;
+    if (op == 5) return abs(x - v);
+    if (op == 6) return min(x, v);
+    if (op == 7) return max(x, v);
+    if (op == 8) return x > v ? 0.0 : x;
+    if (op == 9) return x < v ? 0.0 : x;
+    if (op == 10) return x > v ? 1.0 : 0.0;
+    if (op == 11) return x * v;
+    return x + v - x * v;
+}
+
+// A channel of `c` as grey (rgb) with the picture's alpha: 0 RGBA (as is),
+// 1 grey, 2 red, 3 green, 4 blue, 5 alpha.
+vec4 channelOf(vec4 c, int which)
+{
+    vec3 s = straight(c);
+    if (which == 0) return vec4(s, c.a);
+    float v = which == 1 ? luma(s) : which == 2 ? s.r : which == 3 ? s.g : which == 4 ? s.b : c.a;
+    return vec4(vec3(v), which == 5 ? 1.0 : c.a);
+}
+
+// Blend modes for the older compositing effects: 0 normal, 1 multiply,
+// 2 screen, 3 overlay, 4 difference, 5 add, 6 darken, 7 lighten.
+vec3 mixMode(int mode, vec3 b, vec3 s)
+{
+    if (mode == 1) return b * s;
+    if (mode == 2) return b + s - b * s;
+    if (mode == 3) return mix(2.0 * b * s, vec3(1.0) - 2.0 * (vec3(1.0) - b) * (vec3(1.0) - s), step(vec3(0.5), b));
+    if (mode == 4) return abs(b - s);
+    if (mode == 5) return min(b + s, vec3(1.0));
+    if (mode == 6) return min(b, s);
+    if (mode == 7) return max(b, s);
+    return s;
+}
+
 // Distance in from the layer's nearest side, in units of (u, v).
 float edgeDistance(vec2 lv, vec2 unit)
 {
@@ -495,6 +547,85 @@ void main()
         vec4 m = M(lv);
         int style = int(p0.x + 0.5);
         result = style == 1 ? m : style == 2 ? orig * m.a : m + orig * (1.0 - m.a);
+    } else if (kind == 35) {
+        // Arithmetic: each channel against a value.
+        vec3 c = straight(orig);
+        vec3 v = vec3(p0.y, p0.z, p0.w);
+        int op = int(p0.x + 0.5);
+        vec3 o = vec3(arith(op, c.r, v.r), arith(op, c.g, v.g), arith(op, c.b, v.b));
+        result = vec4(clamp(o, 0.0, 1.0) * orig.a, orig.a);
+    } else if (kind == 36) {
+        // Blend: with another track by crossfade, its color, its tint, or
+        // the darker or lighter of the two.
+        vec3 c = straight(orig);
+        vec4 mm = M(lv);
+        vec3 m = straight(mm);
+        int mode = int(p0.x + 0.5);
+        vec3 o = mode == 1 ? m - vec3(luma(m)) + vec3(luma(c)) : mode == 2 ? mix(c, m - vec3(luma(m)) + vec3(luma(c)), 0.5)
+               : mode == 3 ? min(c, m) : mode == 4 ? max(c, m) : m;
+        if (mode == 0)
+            result = mix(mm, orig, p0.y);
+        else
+            result = vec4(clamp(mix(o, c, p0.y), 0.0, 1.0) * orig.a, orig.a);
+    } else if (kind == 37) {
+        // Calculations: a channel of this clip and one of another track,
+        // combined by a blend mode.
+        vec4 a = channelOf(orig, int(p0.x + 0.5));
+        if (p0.y > 0.5)
+            a.rgb = vec3(1.0) - a.rgb;
+        vec4 b = channelOf(M(lv), int(p0.z + 0.5));
+        if (p0.w > 0.5)
+            b.rgb = vec3(1.0) - b.rgb;
+        vec3 o = mixMode(int(p1.y + 0.5), a.rgb, b.rgb);
+        vec3 c = mix(a.rgb, o, p1.x * b.a);
+        float alpha = p1.z > 0.5 ? orig.a : max(orig.a, b.a * p1.x);
+        result = vec4(clamp(c, 0.0, 1.0) * alpha, alpha);
+    } else if (kind == 38) {
+        // Compound Arithmetic: another track's picture against this one.
+        vec3 c = straight(orig);
+        vec4 mm = M(lv);
+        vec3 m = straight(mm);
+        int op = int(p0.x + 0.5);
+        vec3 o = op == 0 ? m : op == 1 ? c + m : op == 2 ? c - m : op == 3 ? c * m : op == 4 ? abs(c - m)
+               : op == 5 ? min(c, m) : op == 6 ? max(c, m) : c + m - c * m;
+        o = clamp(o, 0.0, 1.0);
+        float a = p0.y > 0.5 ? max(orig.a, mm.a) : orig.a;
+        result = mix(vec4(o * a, a), orig, p0.z);
+    } else if (kind == 39) {
+        // Set Matte: alpha from a channel of another track.
+        float k = channelOf(M(lv), int(p0.x + 0.5)).r;
+        if (p0.y > 0.5)
+            k = 1.0 - k;
+        result = orig * k;
+    } else if (kind == 40) {
+        // Solid Composite: the clip over a solid color.
+        vec4 under = vec4(c1.rgb * p0.y, p0.y);
+        vec4 over = orig * p0.x;
+        int mode = int(p0.z + 0.5);
+        if (mode == 0) {
+            result = over + under * (1.0 - over.a);
+        } else {
+            vec3 o = mixMode(mode, c1.rgb, straight(over));
+            vec3 base = mix(c1.rgb, o, over.a);
+            float a = max(over.a, under.a);
+            result = vec4(base * a, a);
+        }
+    } else if (kind == 41) {
+        // Eyedropper Fill: the average color around a point, over the clip.
+        vec4 sum = vec4(0.0);
+        for (int j = -2; j <= 2; ++j)
+            for (int i = -2; i <= 2; ++i)
+                sum += S(vec2(p0.x, p0.y) + vec2(float(i), float(j)) * 0.5 * vec2(p0.z, p0.w));
+        vec3 fill = straight(sum / 25.0);
+        float a = p1.x > 0.5 ? orig.a : 1.0;
+        result = mix(vec4(fill * a, a), orig, p1.y);
+    } else if (kind == 42) {
+        // Image Matte Key: a still's alpha or luma decides what shows.
+        vec4 m = M(lv);
+        float k = p0.x > 0.5 ? luma(straight(m)) * m.a : m.a;
+        if (p0.y > 0.5)
+            k = 1.0 - k;
+        result = orig * k;
     }
     fragColor = result;
 }

@@ -1,6 +1,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
+#include <QPainter>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -1551,7 +1552,9 @@ private slots:
             {"grid", {{"width", 10}, {"height", 10}}}, {"cellPattern", {{"size", 12}}}, {"nonRedKey", {}},
             {"removeMatte", {{"matte", 1}}}, {"alphaGlow", {}}, {"bevelAlpha", {}}, {"fastBlur", {{"blurriness", 6}}},
             {"cameraView", {{"longitude", 30}, {"latitude", -15}, {"roll", 10}}}, {"noiseAlpha", {{"amount", 60}}},
-            {"radialShadow", {{"x", -20}, {"y", -20}, {"distance", 30}}}};
+            {"radialShadow", {{"x", -20}, {"y", -20}, {"distance", 30}}}, {"arithmetic", {{"operator", 0}, {"red", 128}}},
+            {"solidComposite", {{"sourceOpacity", 50}}}, {"eyedropperFill", {{"radius", 6}, {"blend", 30}}},
+            {"calculations", {{"input", 2}}}, {"writeOn", {{"style", 2}, {"size", 30}}}};
         Compositor compositor(RenderOptions{false});
         for (const Case &c : cases) {
             const TimelineState state = stylizeState(c.type, c.params);
@@ -1707,6 +1710,63 @@ private slots:
         QVERIFY(QColor(frame.pixel(80, 77)).red() < 150);
         QVERIFY(QColor(frame.pixel(80, 20)).red() > 150);
         QVERIFY(effects::find("metadataBurnIn") && effects::find("clipName"));
+    }
+
+    // The effects that read another track: the card on V2 over the red
+    // second of colors.mp4 on V1.
+    void layerEffectsOnBothRenderers()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString matte = m_media.filePath("matte.png");
+        {
+            QImage image(64, 48, QImage::Format_ARGB32);
+            image.fill(Qt::transparent);
+            QPainter(&image).fillRect(0, 0, 32, 48, Qt::white);
+            QVERIFY(image.save(matte));
+        }
+        struct Case { const char *type; QMap<QString, double> params; QPoint point; QColor expect; };
+        const QVector<Case> cases{
+            // Crossfade fully to V1: red.
+            {"blendLayers", {{"layer", 1}}, {10, 5}, Qt::red},
+            // Copy of V1: red.
+            {"compoundArithmetic", {{"layer", 1}, {"operator", 0}}, {10, 5}, Qt::red},
+            // V1's green channel is empty, so the card disappears, showing V1.
+            {"setMatte", {{"layer", 1}, {"channel", 1}}, {32, 24}, Qt::red},
+            // Where the card matches V1 (the red corner), it's keyed out.
+            {"differenceMatte", {{"layer", 1}, {"tolerance", 20}}, {32, 24}, Qt::white},
+            // V1's red is darker than the gradient's midpoint: wiped first.
+            {"gradientWipe", {{"layer", 1}, {"completion", 50}}, {32, 24}, Qt::red},
+            {"compoundBlur", {{"layer", 1}, {"maximum", 10}}, {32, 24}, Qt::white},
+            {"texturize", {{"layer", 1}}, {32, 24}, Qt::white},
+            {"calculations", {{"layer", 1}, {"mode", 1}}, {32, 24}, Qt::red},
+            // The still's left half keeps the card, the right shows V1.
+            {"imageMatteKey", {}, {50, 24}, Qt::red},
+            {"imageMatteKey", {}, {30, 24}, Qt::white}};
+        Compositor compositor(RenderOptions{false});
+        const MediaInfo colors = MediaInfo::probe(m_colors), card = MediaInfo::probe(stylizeCard());
+        for (const Case &c : cases) {
+            TimelineState state = TimelineState::makeDefault();
+            state.place(colors, 0, 1'000'000, 0, 0, 3, false, true, false);
+            const int id = state.place(card, -1, -1, 0, 1, 3, false, true, false).first();
+            state.width = 64;
+            state.height = 48;
+            QVERIFY2(state.addEffect(id, c.type), c.type);
+            Effect *e = state.find(id)->effect(c.type);
+            for (auto it = c.params.begin(); it != c.params.end(); ++it)
+                e->params[it.key()] = Param{it.value(), {}};
+            e->strings["image"] = matte;
+            const QColor cpu = Compositor::flatten(compositor.layers(state, 3, 1.0), QSize(64, 48)).pixelColor(c.point);
+            auto near = [&](const QColor &x) {
+                return std::abs(x.red() - c.expect.red()) < 70 && std::abs(x.green() - c.expect.green()) < 70
+                       && std::abs(x.blue() - c.expect.blue()) < 70;
+            };
+            QVERIFY2(near(cpu), qPrintable(QString("%1 cpu %2").arg(c.type, cpu.name())));
+            QString renderer;
+            const QImage gpu = exported(state, 0, 6, QString("layer-%1.mp4").arg(c.type), &renderer);
+            QVERIFY(!gpu.isNull());
+            QVERIFY2(near(gpu.pixelColor(c.point)), qPrintable(QString("%1 %2 %3").arg(c.type, gpu.pixelColor(c.point).name(), renderer)));
+        }
     }
 
     void radialShadowCastsAway()
