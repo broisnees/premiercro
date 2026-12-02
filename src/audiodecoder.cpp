@@ -3,6 +3,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <atomic>
+#include <mutex>
+
+namespace {
+std::mutex mixdownMutex;
+QString mixdownType = QStringLiteral("all");
+std::atomic<int> mixdownGeneration{0};
+}
 
 AudioDecoder::AudioDecoder(const QString &path, int sampleRate)
     : m_rate(sampleRate)
@@ -76,8 +84,9 @@ bool AudioDecoder::setUpResampler(const AVFrame *frame)
         av_channel_layout_default(&layout, qMax(1, frame->ch_layout.nb_channels > 0 ? frame->ch_layout.nb_channels
                                                                                      : m_codec->ch_layout.nb_channels));
 
+    const int generation = mixdownGeneration.load();
     const bool same = m_swr && m_swrFormat == frame->format && m_swrRate == frame->sample_rate
-                      && av_channel_layout_compare(&layout, &m_swrLayout) == 0;
+                      && av_channel_layout_compare(&layout, &m_swrLayout) == 0 && m_swrMixdown == generation;
     if (same) {
         av_channel_layout_uninit(&layout);
         return true;
@@ -85,8 +94,10 @@ bool AudioDecoder::setUpResampler(const AVFrame *frame)
 
     swr_free(&m_swr);
     AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
+    const std::vector<double> matrix = mixdownMatrix(layout, mixdown());
     if (swr_alloc_set_opts2(&m_swr, &stereo, AV_SAMPLE_FMT_FLT, m_rate, &layout, AVSampleFormat(frame->format),
                             frame->sample_rate, 0, nullptr) < 0
+        || (!matrix.empty() && swr_set_matrix(m_swr, matrix.data(), layout.nb_channels) < 0)
         || swr_init(m_swr) < 0) {
         swr_free(&m_swr);
         av_channel_layout_uninit(&layout);
@@ -96,7 +107,67 @@ bool AudioDecoder::setUpResampler(const AVFrame *frame)
     m_swrLayout = layout;
     m_swrFormat = frame->format;
     m_swrRate = frame->sample_rate;
+    m_swrMixdown = generation;
     return true;
+}
+
+void AudioDecoder::setMixdown(const QString &type)
+{
+    std::lock_guard lock(mixdownMutex);
+    if (mixdownType == type)
+        return;
+    mixdownType = type;
+    ++mixdownGeneration;
+}
+
+QString AudioDecoder::mixdown()
+{
+    std::lock_guard lock(mixdownMutex);
+    return mixdownType;
+}
+
+// Premiere's four folds: the front three always, the surrounds and the LFE
+// when asked for, each at -3 dB into its side (the center and LFE into
+// both). Rows are scaled down together so a full-scale 5.1 can't clip.
+std::vector<double> AudioDecoder::mixdownMatrix(const AVChannelLayout &layout, const QString &type)
+{
+    const int n = layout.nb_channels;
+    if (n <= 2)
+        return {};
+    const bool rear = type == "frontRear" || type == "all", lfe = type == "frontLfe" || type == "all";
+    const double half = M_SQRT1_2;
+    std::vector<double> m(size_t(n) * 2, 0.0);
+    for (int i = 0; i < n; ++i) {
+        const AVChannel channel = av_channel_layout_channel_from_index(&layout, unsigned(i));
+        double left = 0, right = 0;
+        switch (channel) {
+        case AV_CHAN_FRONT_LEFT: case AV_CHAN_FRONT_LEFT_OF_CENTER: case AV_CHAN_WIDE_LEFT: left = 1; break;
+        case AV_CHAN_FRONT_RIGHT: case AV_CHAN_FRONT_RIGHT_OF_CENTER: case AV_CHAN_WIDE_RIGHT: right = 1; break;
+        case AV_CHAN_FRONT_CENTER: left = right = half; break;
+        case AV_CHAN_LOW_FREQUENCY: case AV_CHAN_LOW_FREQUENCY_2: left = right = lfe ? half : 0; break;
+        case AV_CHAN_BACK_LEFT: case AV_CHAN_SIDE_LEFT: case AV_CHAN_SURROUND_DIRECT_LEFT: left = rear ? half : 0; break;
+        case AV_CHAN_BACK_RIGHT: case AV_CHAN_SIDE_RIGHT: case AV_CHAN_SURROUND_DIRECT_RIGHT: right = rear ? half : 0; break;
+        case AV_CHAN_BACK_CENTER: left = right = rear ? 0.5 : 0; break;
+        default:
+            // Unnamed channels (an unknown order): odd ones left, even right.
+            if (layout.order != AV_CHANNEL_ORDER_NATIVE && layout.order != AV_CHANNEL_ORDER_CUSTOM)
+                (i % 2 ? right : left) = i < 2 ? 1 : (rear ? half : 0);
+            break;
+        }
+        m[size_t(i)] = left;
+        m[size_t(n + i)] = right;
+    }
+    double sum = 0;
+    for (int row = 0; row < 2; ++row) {
+        double s = 0;
+        for (int i = 0; i < n; ++i)
+            s += m[size_t(row * n + i)];
+        sum = std::max(sum, s);
+    }
+    if (sum > 1)
+        for (double &v : m)
+            v /= sum;
+    return m;
 }
 
 void AudioDecoder::append(const AVFrame *frame)

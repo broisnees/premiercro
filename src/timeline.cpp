@@ -1389,8 +1389,37 @@ bool Timeline::writeTrackAutomation(int track, const QString &key, double value,
         const double bounded = key == "volume" ? qBound(-96.0, value, 15.0) : qBound(-100.0, value, 100.0);
         if (!param.animated())
             param.value = key == "volume" ? t.volume : t.pan;
-        param.setKey(double(frame), bounded);
+        const double minFrames = m_thinIntervalMs > 0 ? m_thinIntervalMs / 1000.0 * state.fps() : 0;
+        writeThinned(param, double(frame), bounded, m_thinLinear, key == "volume" ? 0.05 : 0.25, minFrames);
     }, QString("automation:%1:%2").arg(track).arg(key));
+}
+
+void Timeline::writeThinned(Param &param, double frame, double value, bool linear, double tolerance, double minFrames)
+{
+    // Minimum time interval: a point too soon after the last one is left out
+    // (one already at this frame is still updated).
+    if (minFrames > 0)
+        for (const Keyframe &key : param.keys)
+            if (key.time < frame - 0.5 && frame - key.time < minFrames)
+                return;
+    param.setKey(frame, value);
+    if (!linear)
+        return;
+    // Linear thinning: the point before this one goes when it lies on the
+    // straight line from the one before it to this one, so a steady fader
+    // move leaves two points, not one per tick.
+    int at = -1;
+    for (int i = 0; i < param.keys.size(); ++i)
+        if (std::abs(param.keys[i].time - frame) < 0.5)
+            at = i;
+    if (at < 2)
+        return;
+    const Keyframe &a = param.keys[at - 2], &b = param.keys[at - 1], &c = param.keys[at];
+    if (a.interpolation != 0 || b.interpolation != 0 || c.time - a.time <= 0)
+        return;
+    const double expected = a.value + (c.value - a.value) * (b.time - a.time) / (c.time - a.time);
+    if (std::abs(expected - b.value) <= tolerance)
+        param.keys.removeAt(at - 1);
 }
 
 bool Timeline::clearTrackAutomation(int track)

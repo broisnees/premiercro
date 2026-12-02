@@ -6,7 +6,9 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include "audioautotag.h"
 #include "audiodecoder.h"
+#include "audiofeed.h"
 #include "audiofx.h"
 #include "colorlut.h"
 #include "previewcache.h"
@@ -1010,6 +1012,195 @@ private slots:
         const TimelineState back = TimelineState::fromJson(state.toJson());
         QCOMPARE(back.submixes.size(), 1);
         QCOMPARE(back.tracks[audioTrack].sends.size(), 1);
+    }
+
+    // ---- Audio preferences and hardware ----------------------------------------------
+
+    void outputMapping()
+    {
+        const float stereo[4] = {0.5f, -0.25f, 1.0f, 0.75f};
+        float out[12];
+        // Six channels, left on center (2) and right on rear right (5).
+        AudioFeed::mapChannels(stereo, 2, out, 6, 2, 5);
+        QCOMPARE(out[2], 0.5f);
+        QCOMPARE(out[5], -0.25f);
+        QCOMPARE(out[0], 0.0f);
+        QCOMPARE(out[6 + 2], 1.0f);
+        QCOMPARE(out[6 + 5], 0.75f);
+        // Both on one speaker: summed at half each.
+        AudioFeed::mapChannels(stereo, 2, out, 2, 0, 0);
+        QCOMPARE(out[0], 0.125f);
+        QCOMPARE(out[1], 0.0f);
+        // None: silent.
+        AudioFeed::mapChannels(stereo, 2, out, 2, -1, 1);
+        QCOMPARE(out[0], 0.0f);
+        QCOMPARE(out[1], -0.25f);
+    }
+
+    void shuttleAudio()
+    {
+        // A 400 Hz tone; count its zero crossings in what the shuttle plays.
+        auto fetch = [](qint64 from, int count, float *out) {
+            for (int i = 0; i < count; ++i)
+                out[i * 2] = out[i * 2 + 1] = float(std::sin(2 * M_PI * 400 * double(from + i) / 48000));
+        };
+        auto crossings = [&](double speed, bool keepPitch) {
+            ShuttleReader reader;
+            reader.reset(48000);
+            std::vector<float> chunk(ShuttleReader::kChunk * 2);
+            int count = 0;
+            float last = 0;
+            for (int c = 0; c < 20; ++c) {
+                reader.next(speed, keepPitch, fetch, chunk.data());
+                for (int i = c == 0 ? ShuttleReader::kChunk : 0; i < ShuttleReader::kChunk; ++i) { // skip the fade in
+                    if ((chunk[i * 2] >= 0) != (last >= 0))
+                        ++count;
+                    last = chunk[i * 2];
+                }
+            }
+            return std::make_pair(count, reader.position());
+        };
+        const auto [normal, normalAt] = crossings(1, false);
+        const auto [fast, fastAt] = crossings(2, false);
+        const auto [kept, keptAt] = crossings(2, true);
+        const auto [back, backAt] = crossings(-4, true);
+        // 19 chunks of 1024 at 400 Hz: about 324 crossings.
+        QVERIFY2(std::abs(normal - 324) < 6, qPrintable(QString::number(normal)));
+        QVERIFY2(std::abs(fast - 2 * normal) < 12, qPrintable(QString::number(fast)));       // varispeed: an octave up
+        QVERIFY2(std::abs(kept - normal) < normal / 8, qPrintable(QString::number(kept)));   // pitch kept
+        QVERIFY2(std::abs(back - normal) < normal / 8, qPrintable(QString::number(back)));
+        QCOMPARE(fastAt, 48000 + 2.0 * 20 * ShuttleReader::kChunk);
+        QCOMPARE(keptAt, fastAt);
+        QCOMPARE(backAt, 48000 - 4.0 * 20 * ShuttleReader::kChunk);
+    }
+
+    void mixdownTypes()
+    {
+        AVChannelLayout surround = AV_CHANNEL_LAYOUT_5POINT1; // FL FR FC LFE SL SR
+        AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
+        QVERIFY(AudioDecoder::mixdownMatrix(stereo, "all").empty());
+        const std::vector<double> front = AudioDecoder::mixdownMatrix(surround, "front");
+        QCOMPARE(int(front.size()), 12);
+        QCOMPARE(front[3], 0.0);  // LFE left out
+        QCOMPARE(front[4], 0.0);  // and the surrounds
+        QVERIFY(front[0] > 0 && front[2] > 0 && front[6 + 1] > 0 && front[6 + 0] == 0);
+        const std::vector<double> rear = AudioDecoder::mixdownMatrix(surround, "frontRear");
+        QVERIFY(rear[4] > 0 && rear[6 + 5] > 0 && rear[5] == 0 && rear[3] == 0);
+        const std::vector<double> lfe = AudioDecoder::mixdownMatrix(surround, "frontLfe");
+        QVERIFY(lfe[3] > 0 && lfe[6 + 3] > 0 && lfe[4] == 0);
+        const std::vector<double> all = AudioDecoder::mixdownMatrix(surround, "all");
+        double sum = 0;
+        for (int i = 0; i < 6; ++i)
+            sum += all[size_t(i)];
+        QVERIFY(sum <= 1.0001 && all[3] > 0 && all[4] > 0); // a row never adds past full scale
+        // And a 5.1 file decodes through it: a tone only on the LFE is
+        // silent under Front Only and heard under Front + LFE.
+        const QString path = QDir(m_media.path()).filePath("lfe.wav");
+        if (QProcess::execute("ffmpeg", {"-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=60:d=1",
+                                         "-af", "pan=5.1|LFE=c0", "-c:a", "pcm_s16le", path}) != 0)
+            QSKIP("ffmpeg isn't installed");
+        auto level = [&](const QString &type) {
+            AudioDecoder::setMixdown(type);
+            AudioDecoder decoder(path);
+            std::vector<float> buffer(48000);
+            decoder.read(0, 24000, buffer.data());
+            float peak = 0;
+            for (const float v : buffer)
+                peak = std::max(peak, std::abs(v));
+            return peak;
+        };
+        QVERIFY(level("front") < 0.001f); // ffmpeg's sine is at -18 dB
+        QVERIFY(level("frontLfe") > 0.02f);
+        AudioDecoder::setMixdown("all");
+    }
+
+    void automationThinning()
+    {
+        // A steady fader move, one point a frame: linear thinning keeps the ends.
+        Param ramp;
+        for (int f = 0; f <= 30; ++f)
+            Timeline::writeThinned(ramp, f, -f * 0.5, true, 0.05, 0);
+        QCOMPARE(ramp.keys.size(), 2);
+        QCOMPARE(ramp.at(15), -7.5);
+        // A bend keeps its corner.
+        for (int f = 31; f <= 40; ++f)
+            Timeline::writeThinned(ramp, f, -15 + (f - 30) * 1.0, true, 0.05, 0);
+        QCOMPARE(ramp.keys.size(), 3);
+        QCOMPARE(ramp.keys[1].time, 30.0);
+        // Without it, every point stays.
+        Param raw;
+        for (int f = 0; f <= 30; ++f)
+            Timeline::writeThinned(raw, f, -f * 0.5, false, 0.05, 0);
+        QCOMPARE(raw.keys.size(), 31);
+        // Minimum time interval: points closer than 3 frames are left out.
+        Param spaced;
+        for (int f = 0; f <= 30; ++f)
+            Timeline::writeThinned(spaced, f, (f % 2) * 6.0, false, 0.05, 3);
+        QCOMPARE(spaced.keys.size(), 11);
+        for (int i = 1; i < spaced.keys.size(); ++i)
+            QVERIFY(spaced.keys[i].time - spaced.keys[i - 1].time >= 3);
+        // Through the timeline: at 30 fps, 200 ms keeps one point in six.
+        MediaPool pool;
+        Timeline timeline(&pool);
+        const int audio = [&] { for (int i = 0; i < timeline.state().tracks.size(); ++i) if (!timeline.state().tracks[i].video) return i; return -1; }();
+        QVERIFY(audio >= 0);
+        timeline.setAutomationThinning(false, 200);
+        for (int f = 0; f < 30; ++f)
+            timeline.writeTrackAutomation(audio, "volume", (f % 2) * 6.0, f);
+        QCOMPARE(timeline.state().tracks[audio].volumeAuto.keys.size(), 5);
+    }
+
+    void autoTagAudio()
+    {
+        constexpr int rate = 16000;
+        quint32 seed = 11;
+        auto noise = [&] {
+            seed = seed * 1664525u + 1013904223u;
+            return float(seed >> 8) / float(1u << 24) - 0.5f;
+        };
+        const int length = rate * 8;
+        std::vector<float> speech(length), music(length), room(length), hit(rate * 2);
+        // Speech: syllables four times a second, voiced (a 140 Hz voice
+        // with harmonics), a little unvoiced hiss, and pauses between words.
+        for (int i = 0; i < length; ++i) {
+            const double t = double(i) / rate;
+            const double syllable = std::fmod(t, 0.25) / 0.25;
+            const bool pause = std::fmod(t, 1.5) > 1.15;
+            const double envelope = pause ? 0 : std::sin(M_PI * syllable);
+            double voice = 0;
+            for (int h = 1; h <= 6; ++h)
+                voice += std::sin(2 * M_PI * 140 * (1 + 0.1 * std::sin(2 * M_PI * 0.7 * t)) * h * t) / h;
+            speech[i] = float(envelope * (0.25 * voice + 0.02 * noise()));
+        }
+        // Music: held chords that change twice a second, never silent.
+        const double chords[4][3] = {{220, 277.2, 329.6}, {196, 246.9, 293.7}, {174.6, 220, 261.6}, {196, 246.9, 329.6}};
+        for (int i = 0; i < length; ++i) {
+            const double t = double(i) / rate;
+            const double *chord = chords[int(t * 2) % 4];
+            double v = 0;
+            for (int n = 0; n < 3; ++n)
+                v += std::sin(2 * M_PI * chord[n] * t) + 0.3 * std::sin(4 * M_PI * chord[n] * t);
+            music[i] = float(0.12 * v * (0.85 + 0.15 * std::cos(2 * M_PI * 2 * t)));
+        }
+        // Room tone: steady noise.
+        for (float &v : room)
+            v = 0.05f * noise();
+        // An effect: a bang that dies away in two seconds.
+        for (int i = 0; i < int(hit.size()); ++i)
+            hit[i] = float(std::exp(-double(i) / (rate * 0.15)) * noise());
+        QCOMPARE(AudioAutoTagger::classify(speech.data(), length, rate), QString("dialogue"));
+        QCOMPARE(AudioAutoTagger::classify(music.data(), length, rate), QString("music"));
+        QCOMPARE(AudioAutoTagger::classify(room.data(), length, rate), QString("ambience"));
+        QCOMPARE(AudioAutoTagger::classify(hit.data(), int(hit.size()), rate), QString("sfx"));
+        std::vector<float> silence(length, 0.0f);
+        QCOMPARE(AudioAutoTagger::classify(silence.data(), length, rate), QString());
+        // From a file: a held tone is music, steady noise ambience.
+        const QString tone = QDir(m_media.path()).filePath("tag-tone.m4a"), hiss = QDir(m_media.path()).filePath("tag-hiss.m4a");
+        if (QProcess::execute("ffmpeg", {"-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=330:d=6", tone}) != 0
+            || QProcess::execute("ffmpeg", {"-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=4:a=0.3", hiss}) != 0)
+            QSKIP("ffmpeg isn't installed");
+        QCOMPARE(AudioAutoTagger::classifyFile(tone, 0, 6), QString("music"));
+        QCOMPARE(AudioAutoTagger::classifyFile(hiss, 0, 4), QString("ambience"));
     }
 
     void reverbAndDenoise()

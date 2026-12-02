@@ -157,14 +157,67 @@ PDialog {
                 }
                 ColumnLayout { // Audio
                     spacing: 10
+                    Row2 { label: qsTr("Automatch Time:"); NumberField { key: "audioAutomatchSeconds"; from: 0; to: 10; decimals: 1; suffix: qsTr("seconds") } }
+                    Note { text: qsTr("How long a Touch fader takes to glide back to the recorded automation once you let go.") }
+                    Row2 {
+                        label: qsTr("5.1 Mixdown Type:")
+                        Choice {
+                            objectName: "mixdownChoice"
+                            key: "audioMixdown"
+                            values: ["front", "frontRear", "frontLfe", "all"]
+                            labels: [qsTr("Front Only"), qsTr("Front + Rear"), qsTr("Front + LFE"), qsTr("Front + Rear + LFE")]
+                        }
+                    }
+                    Row2 { label: ""; Check { key: "audioSourceMono"; text: qsTr("Sum multichannel outputs to mono in Source Monitor") } }
+                    Row2 { label: ""; Check { key: "audioScrub"; text: qsTr("Play audio while scrubbing in Source and Program Monitors") } }
+                    Row2 { label: ""; Check { key: "audioShuttlePitch"; text: qsTr("Maintain pitch while shuttling") } }
+                    Row2 { label: ""; Check { key: "audioMuteInputRecording"; text: qsTr("Mute input during timeline recording") } }
+                    Row2 { label: ""; Check { key: "audioWaveformsOnImport"; text: qsTr("Generate waveforms automatically during import") } }
+                    Row2 { label: ""; Check { key: "audioRenderWithVideo"; text: qsTr("Render audio when rendering video") } }
+                    Row2 { label: ""; Check { key: "audioExtendBuffer"; text: qsTr("Extend buffer for audio playback (fixes dropouts)") } }
+                    Row2 { label: ""; Check { key: "audioAutoTag"; text: qsTr("Auto-tag audio types in the timeline") } }
+                    Row2 { label: ""; Check { key: "audioOverrideTags"; enabled: prefs.audioAutoTag === true; text: qsTr("Always override audio tags") } }
                     Row2 { label: qsTr("Default audio transition duration:"); NumberField { key: "audioTransitionFrames"; from: 1; to: 600; suffix: qsTr("frames") } }
-                    Row2 { label: ""; Check { key: "audioScrub"; text: qsTr("Play audio while scrubbing") } }
                     Row2 { label: qsTr("Audio meter range:"); Choice { key: "audioMeterRange"; values: [48, 60, 96]; labels: ["48 dB", "60 dB", "96 dB"] } }
+                    Heading { text: qsTr("Automation Keyframe Optimization") }
+                    Row2 { label: ""; Check { key: "audioThinLinear"; text: qsTr("Linear keyframe thinning") } }
+                    Row2 {
+                        label: ""
+                        Check { key: "audioThinInterval"; text: qsTr("Minimum time interval thinning") }
+                        NumberField { enabled: prefs.audioThinInterval === true; key: "audioThinIntervalMs"; from: 1; to: 2000; suffix: qsTr("ms") }
+                    }
+                    Row2 { label: qsTr("Large Volume Adjustment:"); NumberField { key: "audioLargeVolumeStep"; from: 1; to: 30; suffix: "dB" } }
+                    Note { text: qsTr("How far Increase or Decrease Clip Volume Many (Shift+] and Shift+[) moves a clip.") }
+                    Row2 {
+                        label: qsTr("Audio Plug-in Manager:")
+                        PButton { objectName: "pluginManagerButton"; text: qsTr("Audio Plug-in Manager…"); onClicked: pluginManager.open() }
+                    }
+                    AudioPluginManager { id: pluginManager; objectName: "pluginManager" }
                 }
                 ColumnLayout { // Audio Hardware
+                    id: hardware
                     spacing: 10
+                    // What the chosen output can do: its channels and rates.
+                    readonly property var info: prefs.audioOutputInfo(prefs.audioDevice)
+                    readonly property var rates: [44100, 48000, 88200, 96000, 176400, 192000].filter(r => r >= info.minRate && r <= info.maxRate)
                     Row2 {
-                        label: qsTr("Default output:")
+                        label: qsTr("Device Class:")
+                        Text { text: prefs.audioDeviceClass(); color: Style.text; font.pixelSize: Style.body; renderType: Text.NativeRendering }
+                    }
+                    Note { text: qsTr("Qt Multimedia reaches the sound server through PulseAudio here, which PipeWire also serves. ALSA and JACK aren't offered by this Qt build.") }
+                    Row2 {
+                        label: qsTr("Default Input:")
+                        PComboBox {
+                            objectName: "inputChoice"
+                            Layout.preferredWidth: 320
+                            readonly property var inputs: prefs.audioInputs()
+                            model: inputs.map(o => o.name)
+                            currentIndex: Math.max(0, inputs.findIndex(o => o.id === prefs.audioInputDevice))
+                            onActivated: (index) => prefs.set("audioInputDevice", inputs[index].id)
+                        }
+                    }
+                    Row2 {
+                        label: qsTr("Default Output:")
                         PComboBox {
                             Layout.preferredWidth: 320
                             readonly property var outputs: prefs.audioOutputs()
@@ -173,8 +226,62 @@ PDialog {
                             onActivated: (index) => prefs.set("audioDevice", outputs[index].id)
                         }
                     }
+                    Row2 {
+                        label: qsTr("Sample Rate:")
+                        PComboBox {
+                            objectName: "sampleRateChoice"
+                            Layout.preferredWidth: 220
+                            readonly property var rates: hardware.rates.length ? hardware.rates : [48000]
+                            model: rates.map(r => qsTr("%1 kHz").arg(r / 1000))
+                            currentIndex: Math.max(0, rates.indexOf(prefs.audioSampleRate))
+                            onActivated: (index) => prefs.set("audioSampleRate", rates[index])
+                        }
+                    }
+                    Note { text: qsTr("Sequences mix at 48 kHz; another device rate is converted on the way out. If the device refuses it, 48 kHz is used.") }
+                    Row2 {
+                        label: qsTr("Clock:")
+                        Choice { key: "audioClock"; values: ["system", "device"]; labels: [qsTr("System Timer"), qsTr("Audio Device")] }
+                    }
+                    Note { text: qsTr("With Audio Device, the playhead follows the sound card's own clock, so picture never drifts from sound on long plays.") }
                     Row2 { label: qsTr("Latency (buffer):"); NumberField { key: "audioBufferMs"; from: 20; to: 500; suffix: qsTr("ms") } }
                     Note { text: qsTr("Smaller buffers keep picture and sound tighter; raise it if playback crackles.") }
+                    Heading { text: qsTr("Output Mapping") }
+                    Row2 {
+                        label: qsTr("Map Output for:")
+                        Text { text: hardware.info.name; color: Style.text; font.pixelSize: Style.body; elide: Text.ElideRight; Layout.preferredWidth: 300; renderType: Text.NativeRendering }
+                    }
+                    Row2 {
+                        label: qsTr("Device channels:")
+                        PComboBox {
+                            objectName: "channelsChoice"
+                            Layout.preferredWidth: 220
+                            readonly property var counts: { const list = []; for (let c = 2; c <= Math.min(8, hardware.info.channels); ++c) list.push(c); return list }
+                            model: counts.map(c => c === 2 ? qsTr("2 (stereo)") : c === 6 ? qsTr("6 (5.1)") : c === 8 ? qsTr("8 (7.1)") : String(c))
+                            currentIndex: Math.max(0, counts.indexOf(prefs.audioOutputChannels))
+                            onActivated: (index) => {
+                                prefs.set("audioOutputChannels", counts[index])
+                                if (prefs.audioMapLeft >= counts[index]) prefs.set("audioMapLeft", 0)
+                                if (prefs.audioMapRight >= counts[index]) prefs.set("audioMapRight", Math.min(1, counts[index] - 1))
+                            }
+                        }
+                    }
+                    Repeater {
+                        model: [["audioMapLeft", qsTr("Sequence Left →")], ["audioMapRight", qsTr("Sequence Right →")]]
+                        Row2 {
+                            required property var modelData
+                            label: modelData[1]
+                            PComboBox {
+                                objectName: modelData[0] + "Choice"
+                                Layout.preferredWidth: 220
+                                // Speaker names for the usual layouts, numbers beyond.
+                                readonly property var names: [qsTr("Front Left"), qsTr("Front Right"), qsTr("Center"), qsTr("LFE"),
+                                                              qsTr("Rear Left"), qsTr("Rear Right"), qsTr("Side Left"), qsTr("Side Right")]
+                                model: { const list = [qsTr("None")]; for (let c = 0; c < prefs.audioOutputChannels; ++c) list.push(names[c] ? qsTr("%1: %2").arg(c + 1).arg(names[c]) : String(c + 1)); return list }
+                                currentIndex: prefs[modelData[0]] + 1
+                                onActivated: (index) => prefs.set(modelData[0], index - 1)
+                            }
+                        }
+                    }
                 }
                 ColumnLayout { // Auto Save
                     spacing: 10

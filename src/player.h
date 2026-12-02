@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audiofeed.h"
 #include "compositor.h"
 #include "timelinestate.h"
 
@@ -12,7 +13,6 @@
 #include <mutex>
 #include <thread>
 
-class AudioFeed;
 class QAudioSink;
 
 // Plays a timeline state: decodes and composes frames on its own thread,
@@ -49,7 +49,8 @@ public:
     void setUseProxies(bool on);
     QVariantList trackLevels() const;
     // Audio output: an empty id is the system default.
-    void setAudioOutput(const QByteArray &deviceId, int bufferMs);
+    void setAudioOutput(const AudioOutputOptions &options);
+    AudioOutputOptions audioOutput() const { return m_audioOptions; }
     void setPrefetch(int frames);
     void setViewSize(QSizeF pixels);
     FrameLayers frame() const;
@@ -131,8 +132,8 @@ private:
     SequenceSet m_scene;
     RenderOptions m_options;
     QVector<float> m_trackLevels;
-    QByteArray m_deviceId;
-    int m_bufferMs = 80;
+    AudioOutputOptions m_audioOptions;
+    bool m_audioLive = false; // the sink is playing the feed (not a scrub)
     qint64 m_position = 0;
     bool m_playing = false;
     double m_rate = 1;
