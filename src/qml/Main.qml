@@ -81,7 +81,7 @@ ApplicationWindow {
             proxies.attach(win.pendingProxyFor, paths[0])
         else if (purpose === "srt")
             timeline.importSrt(paths[0])
-        else if (purpose === "edl" || purpose === "xml" || purpose === "markers")
+        else if (purpose === "edl" || purpose === "xml" || purpose === "markers" || purpose === "ale")
             timeline.exportInterchange(purpose, paths[0]) ? toast.show(qsTr("Saved %1").arg(paths[0].split("/").pop())) : toast.show(qsTr("Couldn't save %1.").arg(paths[0].split("/").pop()))
         else if (purpose === "srtExport")
             timeline.exportSrt(paths[0]) ? toast.show(qsTr("Saved %1").arg(paths[0].split("/").pop())) : toast.show(qsTr("Couldn't save the captions."))
@@ -743,6 +743,8 @@ ApplicationWindow {
               run: () => win.saveFile("srtExport", qsTr("Export Captions"), timeline.activeName + ".srt", qsTr("SubRip captions"), ["*.srt"]) },
             { id: "file.sendToEncoder", label: qsTr("Send to Media Encoder"), category: qsTr("File"), keys: ["Alt+Shift+M"], enabled: () => timeline.duration > 0,
               run: () => { if (!exportDialog.visible) exportDialog.open(); exportDialog.sendToQueue(); toast.show(qsTr("Queued %1").arg(exportDialog.outputPath.split("/").pop())) } },
+            { id: "file.exportAle", label: qsTr("Avid Log Exchange…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
+              run: () => win.saveFile("ale", qsTr("Export Avid Log Exchange"), timeline.activeName + ".ale", qsTr("Avid Log Exchange"), ["*.ale"]) },
             { id: "file.exportEdl", label: qsTr("EDL…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
               run: () => win.saveFile("edl", qsTr("Export EDL"), timeline.activeName + ".edl", qsTr("CMX 3600 EDL"), ["*.edl"]) },
             { id: "file.exportXml", label: qsTr("Final Cut Pro XML…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
@@ -1048,6 +1050,7 @@ ApplicationWindow {
                 Cmd { command: "file.exportMarkers" }
                 Cmd { command: "file.exportEdl" }
                 Cmd { command: "file.exportXml" }
+                Cmd { command: "file.exportAle" }
             }
             PMenuSeparator {}
             Cmd { command: "file.quit" }

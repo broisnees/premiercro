@@ -1,5 +1,6 @@
 #include "timeline.h"
 
+#include "avidexport.h"
 #include "interchange.h"
 
 #include <limits>
@@ -903,6 +904,8 @@ bool Timeline::exportInterchange(const QString &kind, const QString &path) const
         for (const SequenceEntry &entry : m_sequences)
             names.insert(entry.id, entry.name);
         text = interchange::fcpXml(scene(), m_active, names);
+    } else if (kind == "ale") {
+        text = avidexport::ale(m_state);
     } else if (kind == "markers") {
         text = path.endsWith(".html", Qt::CaseInsensitive) || path.endsWith(".htm", Qt::CaseInsensitive)
                    ? interchange::markersHtml(activeName(), m_state)

@@ -15,6 +15,7 @@
 #include "compositor.h"
 #include "exporter.h"
 #include "captionexport.h"
+#include "avidexport.h"
 #include "mediainfo.h"
 #include "mediajobs.h"
 #include "gpurenderer.h"
@@ -1381,6 +1382,31 @@ private slots:
         const QByteArray mcc = captionexport::write("mcc", {{0.5, 1.0, "Hi"}}, 25, false);
         QVERIFY(mcc.contains("Time Code Rate=25\n"));
         QVERIFY(QRegularExpression("\n00:00:00:00\t6101[0-9A-F]{2}9669").match(QString::fromLatin1(mcc)).hasMatch());
+    }
+
+    void avidLogExchange()
+    {
+        // One row per source with its tracks and the part the sequence plays.
+        TimelineState state = TimelineState::makeDefault();
+        state.place(fakeMedia("/nonexistent/interview.mov", 10), 2'000'000, 5'000'000, 0, 0, 3, false);
+        state.place(fakeMedia("/nonexistent/music.wav", 20, false, true), 1'000'000, 3'000'000, 90, -1, 4, false);
+        state.place(fakeMedia("/nonexistent/interview.mov", 10), 7'000'000, 8'000'000, 150, 0, 3, false);
+        const QStringList lines = avidexport::ale(state).split('\n');
+        QCOMPARE(lines.mid(0, 5), QStringList({"Heading", "FIELD_DELIM\tTABS", "VIDEO_FORMAT\t1080", "AUDIO_FORMAT\t48khz", "FPS\t30"}));
+        const int data = lines.indexOf("Data");
+        QVERIFY(data > 0);
+        const QStringList columns = lines[lines.indexOf("Column") + 1].split('\t');
+        QCOMPARE(columns.mid(0, 7), QStringList({"Name", "Tracks", "Start", "End", "Duration", "Mark IN", "Mark OUT"}));
+        const QStringList interview = lines[data + 1].split('\t'), music = lines[data + 2].split('\t');
+        QCOMPARE(interview.size(), columns.size());
+        QCOMPARE(interview[0], QString("interview"));
+        QCOMPARE(interview[1], QString("VA1A2"));
+        QCOMPARE(interview[3], QString("00:00:10:00"));
+        QCOMPARE(interview[5], QString("00:00:02:00"));
+        QCOMPARE(interview[6], QString("00:00:08:00"));
+        QCOMPARE(music[1], QString("A1A2"));
+        QCOMPARE(music[5], QString("00:00:01:00"));
+        QCOMPARE(music[6], QString("00:00:03:00"));
     }
 
     void exportOverridesAndFormats()

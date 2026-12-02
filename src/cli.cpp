@@ -1,5 +1,6 @@
 #include "cli.h"
 
+#include "avidexport.h"
 #include "interchange.h"
 
 #include "compositor.h"
@@ -22,7 +23,7 @@
 
 namespace {
 
-const QStringList kCommands{"probe", "new", "info", "frame", "presets", "export", "edl", "xml", "markers", "skill",
+const QStringList kCommands{"probe", "new", "info", "frame", "presets", "export", "edl", "xml", "ale", "markers", "skill",
                             "help", "--help", "-h", "--version", "-v"};
 
 struct Output {
@@ -104,6 +105,7 @@ int usage(const Output &out)
                   "                (--set takes any Export Settings key, e.g. colorSpace=rec2100pq, captions=sidecar)\n"
                   "       premiercro edl PROJECT.pcro OUT.edl [--json]\n"
                   "       premiercro xml PROJECT.pcro OUT.xml [--json]\n"
+                  "       premiercro ale PROJECT.pcro OUT.ale [--json]\n"
                   "       premiercro markers PROJECT.pcro OUT.csv|OUT.html [--json]\n"
                   "       premiercro skill install");
 }
@@ -190,7 +192,7 @@ int run(int argc, char *argv[])
                       text.trimmed());
     }
 
-    if (command == "edl" || command == "xml" || command == "markers") {
+    if (command == "edl" || command == "xml" || command == "ale" || command == "markers") {
         if (args.size() != 2)
             return out.fail(command + " takes a project and an output file");
         Project::Document document;
@@ -208,6 +210,7 @@ int run(int argc, char *argv[])
         const QString output = args[1];
         const QString text = command == "edl" ? interchange::edl(names.value(scene.root), state)
                            : command == "xml" ? interchange::fcpXml(scene, scene.root, names)
+                           : command == "ale" ? avidexport::ale(state)
                            : output.endsWith(".html", Qt::CaseInsensitive) ? interchange::markersHtml(names.value(scene.root), state)
                                                                           : interchange::markersCsv(state);
         QSaveFile file(output);
