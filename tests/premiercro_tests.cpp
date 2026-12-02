@@ -1587,6 +1587,22 @@ private slots:
 
     void stylizeEffectsLook()
     {
+        // A big picture goes through in bands, every row of it: Replicate
+        // once over gives it back as it was.
+        {
+            QImage big(1920, 1080, QImage::Format_RGBA8888_Premultiplied);
+            for (int y = 0; y < big.height(); ++y)
+                for (int x = 0; x < big.width(); ++x)
+                    big.setPixel(x, y, qRgba(x % 256, y % 256, (x + y) % 256, 255));
+            QImage out = big;
+            StyleOp once;
+            once.kind = StyleOp::Replicate;
+            once.p[0] = 1;
+            stylize::apply(out, {once});
+            QVERIFY(meanDifference(out, big) < 0.5);
+            for (const int y : {0, 134, 135, 539, 540, 1079})
+                QCOMPARE(QColor(out.pixel(700, y)).green(), y % 256);
+        }
         if (m_colors.isEmpty())
             QSKIP("ffmpeg isn't installed");
         Compositor compositor(RenderOptions{false});

@@ -14,6 +14,8 @@
 #include <QtMath>
 #include <algorithm>
 #include <cmath>
+#include <thread>
+#include <vector>
 
 static QString tr(const char *text) { return QCoreApplication::translate("Effects", text); }
 
@@ -1505,16 +1507,28 @@ void apply(QImage &image, const QVector<StyleOp> &ops)
         const QImage source = image;
         const Sampler S(source);
         const Sampler M(mapImage.isNull() ? source : mapImage);
-        for (int y = 0; y < h; ++y) {
-            uchar *out = image.scanLine(y);
-            for (int x = 0; x < w; ++x) {
-                const V4 c = runPixel(op, S, mapImage.isNull() ? nullptr : &M, (x + 0.5f) / w, (y + 0.5f) / h);
-                out[x * 4 + 0] = uchar(std::lround(clamp01(c.r) * 255));
-                out[x * 4 + 1] = uchar(std::lround(clamp01(c.g) * 255));
-                out[x * 4 + 2] = uchar(std::lround(clamp01(c.b) * 255));
-                out[x * 4 + 3] = uchar(std::lround(clamp01(c.a) * 255));
+        uchar *const bits = image.bits(); // detached from `source` here, before the threads
+        const qsizetype stride = image.bytesPerLine();
+        auto rows = [&](int from, int to) {
+            for (int y = from; y < to; ++y) {
+                uchar *out = bits + y * stride;
+                for (int x = 0; x < w; ++x) {
+                    const V4 c = runPixel(op, S, mapImage.isNull() ? nullptr : &M, (x + 0.5f) / w, (y + 0.5f) / h);
+                    out[x * 4 + 0] = uchar(std::lround(clamp01(c.r) * 255));
+                    out[x * 4 + 1] = uchar(std::lround(clamp01(c.g) * 255));
+                    out[x * 4 + 2] = uchar(std::lround(clamp01(c.b) * 255));
+                    out[x * 4 + 3] = uchar(std::lround(clamp01(c.a) * 255));
+                }
             }
-        }
+        };
+        // Every pixel stands alone, so big pictures go in bands over the cores.
+        const int bands = w * h < 65536 ? 1 : int(qBound(1u, std::thread::hardware_concurrency(), 16u));
+        std::vector<std::thread> threads;
+        for (int i = 1; i < bands; ++i)
+            threads.emplace_back(rows, h * i / bands, h * (i + 1) / bands);
+        rows(0, h / bands);
+        for (std::thread &thread : threads)
+            thread.join();
     }
 }
 
