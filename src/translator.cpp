@@ -106,7 +106,16 @@ void Translator::reload() {
         m_watcher.addPath(m_languageFile);
 
     // Catalogs are compiled in, so only a different language needs a reload.
-    const QString language = readLanguage(m_languageFile);
+    // A language picked in Preferences wins; without one, Omarchy's file, and
+    // without that the system locale when there's a catalog for it.
+    QString language = m_override;
+    if (language.isEmpty())
+        language = readLanguage(m_languageFile);
+    if (language == "en" && !QFileInfo::exists(m_languageFile)) {
+        const QString system = QLocale::system().name().section('_', 0, 0);
+        if (!system.isEmpty() && QFileInfo::exists(m_catalogDirectory + "/" + system + ".json"))
+            language = system;
+    }
     if (language == m_language)
         return;
 
@@ -134,4 +143,31 @@ void Translator::reload() {
     QLocale::setDefault(locale);
     QGuiApplication::setLayoutDirection(locale.textDirection());
     emit changed();
+}
+
+void Translator::setLanguageOverride(const QString &code)
+{
+    static const QRegularExpression valid("^([a-z]{2,3}(-[A-Za-z]{2})?)?$");
+    const QString next = valid.match(code).hasMatch() ? code : QString();
+    if (next == m_override)
+        return;
+    m_override = next;
+    reload();
+    emit changed();
+}
+
+QVariantList Translator::languages() const
+{
+    // Each language under its own name, so I can find mine whatever the
+    // interface is showing right now.
+    static const QHash<QString, QString> names{
+        {"en", "English"}, {"de", "Deutsch"}, {"es", "Español"}, {"fr", "Français"},
+        {"ja", "日本語"}, {"ne", "नेपाली"}};
+    QVariantList list;
+    const QStringList files = QDir(m_catalogDirectory).entryList({"*.json"}, QDir::Files, QDir::Name);
+    for (const QString &file : files) {
+        const QString code = file.chopped(5);
+        list.append(QVariantMap{{"code", code}, {"name", names.value(code, QLocale(code).nativeLanguageName())}});
+    }
+    return list;
 }

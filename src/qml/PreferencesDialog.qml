@@ -128,6 +128,18 @@ PDialog {
 
                 ColumnLayout { // General
                     spacing: 10
+                    Row2 {
+                        label: qsTr("Language:")
+                        // Each language in its own name; the first follows Omarchy and the system.
+                        PComboBox {
+                            objectName: "languageChoice"
+                            Layout.preferredWidth: 220
+                            readonly property var codes: [""].concat(translator.languages.map(l => l.code))
+                            model: [qsTr("Use System Language")].concat(translator.languages.map(l => l.name))
+                            currentIndex: Math.max(0, codes.indexOf(prefs.generalLanguage))
+                            onActivated: (index) => prefs.set("generalLanguage", codes[index])
+                        }
+                    }
                     Row2 { label: qsTr("At startup:"); Choice { key: "generalStartup"; values: ["home", "recent", "new"]; labels: [qsTr("Show Home"), qsTr("Open Most Recent"), qsTr("New Project")] } }
                     Row2 { label: qsTr("Bins, double-click:"); Choice { key: "generalBinDoubleClick"; values: ["source", "timeline"]; labels: [qsTr("Open in Source Monitor"), qsTr("Add to Timeline")] } }
                     Row2 { label: ""; Check { key: "generalTooltips"; text: qsTr("Show Tool Tips") } }
