@@ -399,7 +399,11 @@ const QVector<EffectDef> &catalog()
                    {"curveRed", tr("Red Curve"), "0,0;1,1", "curve"},
                    {"curveGreen", tr("Green Curve"), "0,0;1,1", "curve"},
                    {"curveBlue", tr("Blue Curve"), "0,0;1,1", "curve"},
-                   {"curveHueSat", tr("Hue Saturation Curve"), "", "curve"}}});
+                   {"curveHueSat", tr("Hue Saturation Curve"), "", "curve"},
+                   {"curveHueHue", tr("Hue vs Hue Curve"), "", "curve"},
+                   {"curveHueLuma", tr("Hue vs Luma Curve"), "", "curve"},
+                   {"curveLumaSat", tr("Luma vs Saturation Curve"), "", "curve"},
+                   {"curveSatSat", tr("Saturation vs Saturation Curve"), "", "curve"}}});
         d.append({"bw", tr("Black & White"), "Video Effects/Image Control", true, false,
                   {{"amount", tr("Amount"), 100, 0, 100, 0.5, 1, " %"}}, {}});
         d.append({"tint", tr("Tint"), "Video Effects/Image Control", true, false,

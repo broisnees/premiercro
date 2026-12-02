@@ -100,6 +100,8 @@ ApplicationWindow {
             if (look !== "")
                 Ui.lookImported(look)
         }
+        else if (purpose === "lumetriCube")
+            lumetriPanel.saveCube(paths[0])
         else if (purpose === "keyboardImport") {
             const name = keymap.importFrom(paths[0])
             toast.show(name !== "" ? qsTr("Imported keyboard shortcuts “%1”").arg(name) : qsTr("That file isn't a keyboard shortcuts preset."))
@@ -597,6 +599,8 @@ ApplicationWindow {
             { id: "markers.edit", label: qsTr("Edit Marker…"), category: qsTr("Markers"), keys: [], enabled: () => timeline.markerIndexAt(program.position) >= 0, run: () => Ui.editMarker(program.position) },
             { id: "markers.clear", label: qsTr("Clear Selected Marker"), category: qsTr("Markers"), keys: ["Ctrl+Alt+M"], enabled: () => timeline.markerIndexAt(program.position) >= 0, run: () => timeline.removeMarker(program.position) },
             { id: "markers.clearAll", label: qsTr("Clear All Markers"), category: qsTr("Markers"), keys: ["Ctrl+Alt+Shift+M"], enabled: () => timeline.markers.length > 0, run: () => timeline.clearMarkers() },
+            { id: "lumetri.saveCube", label: qsTr("Save .cube…"), category: qsTr("Color"), keys: [], enabled: () => lumetriPanel.targetId !== 0,
+              run: () => win.saveFile("lumetriCube", qsTr("Save .cube"), (lumetriPanel.target.name || "Lumetri").replace(/\.[^.]*$/, "") + ".cube", qsTr("Cube LUTs"), ["*.cube"]) },
             { id: "markers.addChapter", label: qsTr("Add Chapter Marker"), category: qsTr("Markers"), keys: [], run: () => timeline.addTypedMarker(program.position, "Chapter") },
             { id: "markers.addFlashCue", label: qsTr("Add Flash Cue Marker"), category: qsTr("Markers"), keys: [], run: () => timeline.addTypedMarker(program.position, "Flash Cue") },
             { id: "markers.next", label: qsTr("Go to Next Marker"), category: qsTr("Markers"), keys: ["Shift+M"], run: () => program.seek(timeline.nextMarker(program.position)) },

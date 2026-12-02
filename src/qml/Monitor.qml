@@ -107,6 +107,29 @@ Item {
                 }
             }
 
+            // Lumetri's eyedroppers: while one is armed, a click on the
+            // Program picture samples its color; right-click or Esc cancels.
+            MouseArea {
+                id: eyedropper
+                visible: !monitor.isSource && ScopeSource.picking
+                x: view.x + view.frameRect.x
+                y: view.y + view.frameRect.y
+                width: view.frameRect.width
+                height: view.frameRect.height
+                z: 50
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                cursorShape: Qt.CrossCursor
+                onVisibleChanged: if (visible) forceActiveFocus()
+                Keys.onEscapePressed: ScopeSource.cancelPick()
+                onPressed: (event) => {
+                    if (event.button === Qt.RightButton)
+                        ScopeSource.cancelPick()
+                    else
+                        ScopeSource.pick(event.x / width, event.y / height)
+                }
+                Rectangle { anchors.fill: parent; color: "transparent"; border.color: Style.accent; border.width: 1 }
+            }
+
             // Source waveform: a sound file shows its sound, with the In/Out
             // range and the playhead, as Premiere's Source Monitor does.
             Item {

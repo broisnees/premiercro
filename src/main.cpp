@@ -170,6 +170,7 @@ int main(int argc, char *argv[])
     qmlRegisterType<ProgramView>("Premiercro", 1, 0, "ProgramView");
     qmlRegisterType<WaveformItem>("Premiercro", 1, 0, "Waveform");
     qmlRegisterType<ScopeItem>("Premiercro", 1, 0, "Scope");
+    qmlRegisterSingletonInstance("Premiercro", 1, 0, "ScopeSource", ScopeSource::instance());
     qmlRegisterUncreatableType<Player>("Premiercro", 1, 0, "Player", "Players come from C++");
     qmlRegisterUncreatableType<FilePicker>("Premiercro", 1, 0, "FilePicker", "Pickers come from C++");
 

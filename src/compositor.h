@@ -32,6 +32,10 @@ struct ColorParams {
     std::shared_ptr<const ColorLut> lut;
 };
 
+// The numbers above (not the table) on one color, as the shader does them:
+// for writing a grade out as a .cube.
+void gradeColor(float &r, float &g, float &b, const ColorParams &c);
+
 // Per-pixel work on a layer's source besides color: sharpening, mosaic,
 // flips and chroma keying.
 struct SourceParams {

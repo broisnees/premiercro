@@ -2,11 +2,12 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Shapes
+import Premiercro
 
 // Premiere's Lumetri Color panel. It grades the selected video clip (or the
-// top clip under the playhead): Basic Correction, Creative looks, RGB and
-// Hue vs Saturation curves, three color wheels, HSL Secondary and a
-// vignette. The first change adds a Lumetri Color effect to the clip;
+// top clip under the playhead): Basic Correction, Creative looks, RGB
+// curves, the five Hue Saturation Curves, three color wheels, HSL Secondary
+// and a vignette. The eyedroppers sample the Program monitor. The first change adds a Lumetri Color effect to the clip;
 // everything after edits that effect, so it shows in Effect Controls too
 // and keyframes the same way.
 Item {
@@ -77,6 +78,8 @@ Item {
         if (index >= 0)
             timeline.setString(targetId, index, key, v)
     }
+    // Curves that are neutral when empty.
+    readonly property var hueCurveKeys: ["curveHueSat", "curveHueHue", "curveHueLuma", "curveLumaSat", "curveSatSat"]
     function resetKeys(keys) {
         if (effectIndex < 0)
             return
@@ -85,8 +88,125 @@ Item {
                 timeline.setParam(targetId, effectIndex, p.key, p.defaultValue, program.position)
         for (const s of effect.strings)
             if (keys.includes(s.key))
-                timeline.setString(targetId, effectIndex, s.key, s.key === "look" || s.key === "curveHueSat" ? "" : "0,0;1,1")
+                timeline.setString(targetId, effectIndex, s.key, s.key === "look" || hueCurveKeys.includes(s.key) ? "" : "0,0;1,1")
     }
+    function round1(v) { return Math.round(v * 10) / 10 }
+    function clampTo(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
+
+    // ---- Eyedroppers ---------------------------------------------------------------
+    // One armed at a time; the Program monitor's next click answers it.
+    function toggleDropper(purpose) {
+        if (ScopeSource.picking && ScopeSource.pickPurpose === purpose)
+            ScopeSource.cancelPick()
+        else
+            ScopeSource.startPick(purpose)
+    }
+    function dropperOn(purpose) { return ScopeSource.picking && ScopeSource.pickPurpose === purpose }
+    function lumaOf(c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+    // What a curve's eyedropper reads from the color, 0..1; -1 for a gray
+    // on a hue curve, which has no hue to find.
+    function axisValue(c, axis) {
+        if (axis === "luma")
+            return lumaOf(c)
+        if (axis === "saturation")
+            return Math.max(0, c.hsvSaturation)
+        return c.hsvSaturation < 0.02 || c.hsvHue < 0 ? -1 : c.hsvHue
+    }
+    // White Balance Selector: the picked color should be gray. Temperature
+    // and Tint move red against blue and green against both (see
+    // gradePixel), so the difference left over is what they must undo,
+    // scaled back up by the saturation that follows them.
+    function whiteBalance(c) {
+        const saturation = Math.max(0.05, value("saturation", 100) / 100)
+        const temperature = value("temperature", 0) + (c.b - c.r) / 0.006 / saturation
+        const tint = value("tint", 0) + (c.g - (c.r + c.b) / 2) / 0.003 / saturation
+        set("temperature", round1(clampTo(temperature, -100, 100)))
+        set("tint", round1(clampTo(tint, -100, 100)))
+    }
+    function hueDelta(from, to) { return ((to - from) % 360 + 540) % 360 - 180 }
+    // HSL Secondary's Set color, Add color and Remove color.
+    function hslPick(c, how) {
+        if (c.hsvSaturation < 0.02 || c.hsvHue < 0) {
+            Ui.toast(qsTr("That's a gray: there's no hue to key on."))
+            return
+        }
+        const hue = c.hsvHue * 360, lum = lumaOf(c) * 100
+        if (how === "set" || value("hslOn", 0) < 0.5) {
+            set("hslOn", 1)
+            set("hslHue", Math.round(hue))
+            set("hslRange", 40)
+            set("hslSatMin", round1(clampTo(c.hsvSaturation * 50, 0, 100)))
+            set("hslLumMin", round1(clampTo(lum - 35, 0, 100)))
+            set("hslLumMax", round1(clampTo(lum + 35, 0, 100)))
+            return
+        }
+        const center = value("hslHue", 0), range = value("hslRange", 40)
+        const delta = hueDelta(center, hue)
+        let lo = -range / 2, hi = range / 2
+        if (how === "add") {
+            // Grow the band toward the color, and the limits to take it in.
+            if (delta > hi) hi = Math.min(lo + 180, delta + 5)
+            if (delta < lo) lo = Math.max(hi - 180, delta - 5)
+            set("hslSatMin", round1(Math.min(value("hslSatMin", 10), c.hsvSaturation * 50)))
+            set("hslLumMin", round1(clampTo(Math.min(value("hslLumMin", 0), lum - 10), 0, 100)))
+            set("hslLumMax", round1(clampTo(Math.max(value("hslLumMax", 100), lum + 10), 0, 100)))
+        } else {
+            // Pull the nearer edge in past the color.
+            if (Math.abs(delta) >= range / 2)
+                return
+            if (delta >= 0) hi = Math.max(lo + 1, delta - 5)
+            else lo = Math.min(hi - 1, delta + 5)
+        }
+        set("hslHue", Math.round(((center + (lo + hi) / 2) % 360 + 360) % 360))
+        set("hslRange", Math.round(clampTo(hi - lo, 1, 180)))
+    }
+    Connections {
+        target: ScopeSource
+        function onPicked(purpose, color) {
+            if (purpose === "wb")
+                panel.whiteBalance(color)
+            else if (purpose.startsWith("hsl:"))
+                panel.hslPick(color, purpose.slice(4))
+        }
+        function onFrameChanged() { if (panel.autoPending) panel.finishAuto() }
+    }
+
+    // ---- Auto ----------------------------------------------------------------------
+    // Auto stretches the picture to the full range with Whites and Blacks,
+    // measured from what the Program monitor shows. Those two are the last
+    // straight-line step before color, so the new pair folds in the old.
+    property bool autoPending: false
+    function autoTone() {
+        if (autoPending || !targetId)
+            return
+        autoPending = true
+        ScopeSource.watch(true)
+        autoTimer.restart()
+    }
+    function finishAuto() {
+        autoPending = false
+        autoTimer.stop()
+        ScopeSource.watch(false)
+        const levels = ScopeSource.levels()
+        if (levels.low === undefined) {
+            Ui.toast(qsTr("Auto needs the Program monitor showing the clip."))
+            return
+        }
+        const next = autoLevels(levels.low, levels.high, value("whites", 0), value("blacks", 0))
+        set("whites", next.whites)
+        set("blacks", next.blacks)
+    }
+    function autoLevels(low, high, whites, blacks) {
+        if (high - low < 0.05)
+            return { whites: whites, blacks: blacks }
+        const gain = (0.99 - 0.01) / (high - low), offset = 0.01 - gain * low
+        const k = gain * (1 + whites * 0.005), b = gain * blacks * 0.005 + offset
+        return { whites: round1(clampTo((k - 1) / 0.005, -100, 100)), blacks: round1(clampTo(b / 0.005, -100, 100)) }
+    }
+    Timer { id: autoTimer; interval: 1500; onTriggered: if (panel.autoPending) panel.finishAuto() }
+
+    // Save .cube: the grade as the panel holds it, Basic Correction first.
+    function saveCube(path) { return library.saveLumetriCube(path, values, strings) }
 
     // ---- Layout ----------------------------------------------------------------
     ColumnLayout {
@@ -124,6 +244,24 @@ Item {
                     tip: qsTr("Reset Lumetri Color")
                     onClicked: timeline.resetEffect(panel.targetId, panel.effectIndex)
                 }
+                IconButton {
+                    id: menuButton
+                    icon: "list"
+                    iconSize: 12
+                    tip: qsTr("Lumetri Color menu")
+                    onClicked: lumetriMenu.popup(menuButton, 0, menuButton.height)
+                }
+            }
+            PMenu {
+                id: lumetriMenu
+                PMenuItem { text: qsTr("Save .cube…"); enabled: panel.targetId !== 0; onTriggered: Ui.run("lumetri.saveCube") }
+                PMenuItem { text: qsTr("Browse for a Look…"); onTriggered: Ui.run("lumetri.browseLook") }
+                PMenuSeparator {}
+                PMenuItem {
+                    text: qsTr("Reset Lumetri Color")
+                    enabled: panel.effect !== null
+                    onTriggered: timeline.resetEffect(panel.targetId, panel.effectIndex)
+                }
             }
         }
 
@@ -150,6 +288,26 @@ Item {
                     title: qsTr("Basic Correction")
                     resetKeys: ["temperature", "tint", "exposure", "contrast", "highlights", "shadows", "whites", "blacks", "saturation", "vibrance"]
                     Sub { text: qsTr("White Balance") }
+                    Item {
+                        width: parent.width
+                        height: 24
+                        Text {
+                            x: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("WB Selector")
+                            color: Style.textDim
+                            font.pixelSize: Style.body
+                        }
+                        IconButton {
+                            x: 114
+                            anchors.verticalCenter: parent.verticalCenter
+                            icon: "eyedropper"
+                            iconSize: 14
+                            checked: panel.dropperOn("wb")
+                            tip: qsTr("Click something that should be white or gray in the Program monitor")
+                            onClicked: panel.toggleDropper("wb")
+                        }
+                    }
                     LumSlider { key: "temperature"; label: qsTr("Temperature"); from: -100; to: 100; colors: ["#3f7fe0", "#d8d8d8", "#e0b03f"] }
                     LumSlider { key: "tint"; label: qsTr("Tint"); from: -100; to: 100; colors: ["#3fc05a", "#d8d8d8", "#d04fc8"] }
                     Sub { text: qsTr("Tone") }
@@ -159,6 +317,22 @@ Item {
                     LumSlider { key: "shadows"; label: qsTr("Shadows"); from: -100; to: 100 }
                     LumSlider { key: "whites"; label: qsTr("Whites"); from: -100; to: 100 }
                     LumSlider { key: "blacks"; label: qsTr("Blacks"); from: -100; to: 100 }
+                    Row {
+                        x: 12
+                        spacing: 6
+                        topPadding: 2
+                        bottomPadding: 2
+                        PButton {
+                            text: qsTr("Reset")
+                            enabled: panel.effect !== null
+                            onClicked: panel.resetKeys(["exposure", "contrast", "highlights", "shadows", "whites", "blacks"])
+                        }
+                        PButton {
+                            text: panel.autoPending ? qsTr("Measuring…") : qsTr("Auto")
+                            enabled: panel.targetId !== 0 && !panel.autoPending
+                            onClicked: panel.autoTone()
+                        }
+                    }
                     LumSlider { key: "saturation"; label: qsTr("Saturation"); from: 0; to: 200; fallback: 100; colors: ["#8a8a8a", "#e04f4f"] }
                     LumSlider { key: "vibrance"; label: qsTr("Vibrance"); from: -100; to: 100 }
                 }
@@ -225,7 +399,7 @@ Item {
                 Section {
                     key: "curves"
                     title: qsTr("Curves")
-                    resetKeys: ["curveMaster", "curveRed", "curveGreen", "curveBlue", "curveHueSat"]
+                    resetKeys: ["curveMaster", "curveRed", "curveGreen", "curveBlue"].concat(panel.hueCurveKeys)
                     Sub { text: qsTr("RGB Curves") }
                     Row {
                         x: 12
@@ -260,22 +434,17 @@ Item {
                         onEdited: (v) => panel.setText(channel, v)
                         lineColor: channel === "curveRed" ? "#e5534b" : channel === "curveGreen" ? "#57c46a" : channel === "curveBlue" ? "#4a8ff0" : "#f0f0f0"
                     }
-                    Sub { text: qsTr("Hue Saturation Curves: Hue vs Saturation") }
-                    CurveEditor {
-                        x: 12
-                        width: Math.min(parent.width - 24, 280)
-                        height: width * 0.55
-                        curveKey: "curveHueSat"
-                        value: panel.text("curveHueSat", "")
-                        onEdited: (v) => panel.setText("curveHueSat", v)
-                        periodic: true
-                        lineColor: "#f0f0f0"
-                    }
+                    Sub { text: qsTr("Hue Saturation Curves") }
+                    HueCurve { key: "curveHueSat"; title: qsTr("Hue vs Saturation") }
+                    HueCurve { key: "curveHueHue"; title: qsTr("Hue vs Hue") }
+                    HueCurve { key: "curveHueLuma"; title: qsTr("Hue vs Luma") }
+                    HueCurve { key: "curveLumaSat"; title: qsTr("Luma vs Saturation"); axis: "luma" }
+                    HueCurve { key: "curveSatSat"; title: qsTr("Saturation vs Saturation"); axis: "saturation" }
                     Text {
                         x: 12
                         width: parent.width - 24
                         wrapMode: Text.WordWrap
-                        text: qsTr("Click to add points, drag to shape, Ctrl-click a point to remove it, double-click to reset.")
+                        text: qsTr("Click to add points, drag to shape, Ctrl-click a point to remove it, double-click to reset. An eyedropper adds three points at the color you click in the Program monitor.")
                         color: Style.textFaint
                         font.pixelSize: Style.small
                     }
@@ -307,6 +476,37 @@ Item {
                         text: qsTr("Key on a color range")
                         checked: panel.value("hslOn", 0) >= 0.5
                         onToggled: panel.set("hslOn", checked ? 1 : 0)
+                    }
+                    Row {
+                        x: 12
+                        spacing: 4
+                        Text {
+                            width: 96
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Set color")
+                            color: Style.textDim
+                            font.pixelSize: Style.body
+                        }
+                        IconButton {
+                            icon: "eyedropper"
+                            checked: panel.dropperOn("hsl:set")
+                            tip: qsTr("Key on the color you click in the Program monitor")
+                            onClicked: panel.toggleDropper("hsl:set")
+                        }
+                        IconButton {
+                            icon: "eyedropper"
+                            text: "+"
+                            checked: panel.dropperOn("hsl:add")
+                            tip: qsTr("Add the color you click to the key")
+                            onClicked: panel.toggleDropper("hsl:add")
+                        }
+                        IconButton {
+                            icon: "eyedropper"
+                            text: "−"
+                            checked: panel.dropperOn("hsl:remove")
+                            tip: qsTr("Take the color you click out of the key")
+                            onClicked: panel.toggleDropper("hsl:remove")
+                        }
                     }
                     // The selected hue band over a hue strip.
                     Item {
@@ -431,6 +631,71 @@ Item {
             spacing: 2
             topPadding: 6
             bottomPadding: 10
+        }
+    }
+
+    // One Hue Saturation Curve: its name, an eyedropper, a reset, the curve.
+    component HueCurve: Column {
+        id: hueCurve
+        property string key
+        property string title
+        property string axis: "hue" // what the eyedropper reads
+        readonly property string purpose: "curve:" + key
+        width: parent ? parent.width : 0
+        spacing: 2
+        topPadding: 4
+        Item {
+            x: 12
+            width: Math.min(parent.width - 24, 280)
+            height: 22
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: hueCurve.title
+                color: panel.text(hueCurve.key, "") !== "" ? Style.text : Style.textDim
+                font.pixelSize: Style.small
+            }
+            Row {
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                IconButton {
+                    icon: "eyedropper"
+                    iconSize: 13
+                    checked: panel.dropperOn(hueCurve.purpose)
+                    tip: qsTr("Pick a color in the Program monitor to put points on %1").arg(hueCurve.title)
+                    onClicked: panel.toggleDropper(hueCurve.purpose)
+                }
+                IconButton {
+                    icon: "undo"
+                    iconSize: 11
+                    enabled: panel.text(hueCurve.key, "") !== ""
+                    tip: qsTr("Reset %1").arg(hueCurve.title)
+                    onClicked: panel.setText(hueCurve.key, "")
+                }
+            }
+        }
+        CurveEditor {
+            id: hueEditor
+            x: 12
+            width: Math.min(parent.width - 24, 280)
+            height: width * 0.5
+            curveKey: hueCurve.key
+            value: panel.text(hueCurve.key, "")
+            onEdited: (v) => panel.setText(hueCurve.key, v)
+            periodic: hueCurve.axis === "hue"
+            flat: hueCurve.axis !== "hue"
+            strip: hueCurve.axis
+            lineColor: "#f0f0f0"
+        }
+        Connections {
+            target: ScopeSource
+            function onPicked(purpose, color) {
+                if (purpose !== hueCurve.purpose)
+                    return
+                const x = panel.axisValue(color, hueCurve.axis)
+                if (x < 0)
+                    Ui.toast(qsTr("That's a gray: there's no hue to put a point on."))
+                else
+                    hueEditor.addAround(x)
+            }
         }
     }
 

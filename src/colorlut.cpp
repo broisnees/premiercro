@@ -10,6 +10,7 @@
 #include <QHash>
 #include <QMutex>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSet>
 #include <QTextStream>
 #include <algorithm>
@@ -145,6 +146,13 @@ double ToneCurve::atPeriodic(double x) const
     return std::clamp(monotone(padded, x - std::floor(x)), 0.0, 1.0);
 }
 
+double ToneCurve::atFlat(double x) const
+{
+    if (points.isEmpty())
+        return 0.5;
+    return std::clamp(monotone(points, x), 0.0, 1.0);
+}
+
 // ---- Baking ----------------------------------------------------------------------
 
 namespace {
@@ -198,6 +206,8 @@ struct Look {
     float highlightTint[3] = {0, 0, 0};
     float balance = 0;
     ToneCurve master, red, green, blue, hueSat;
+    // The other Hue Saturation Curves; each is empty when neutral.
+    ToneCurve hueHue, hueLuma, lumaSat, satSat;
     float lift[3] = {0, 0, 0}, gamma[3] = {0, 0, 0}, gain[3] = {0, 0, 0};
     bool hsl = false;
     float hslHue = 0, hslRange = 30, hslSoftness = 0.3f, hslSatMin = 0.1f, hslLumMin = 0, hslLumMax = 1;
@@ -252,12 +262,37 @@ void Look::apply(float &r, float &g, float &b) const
     r = float(red.at(master.at(std::clamp(r, 0.0f, 1.0f))));
     g = float(green.at(master.at(std::clamp(g, 0.0f, 1.0f))));
     b = float(blue.at(master.at(std::clamp(b, 0.0f, 1.0f))));
-    if (hueSat.points.size() >= 2) {
+    // Hue Saturation Curves, all read from the color the RGB curves left.
+    // 0.5 on a curve changes nothing.
+    if (!hueSat.points.isEmpty() || !hueHue.points.isEmpty() || !hueLuma.points.isEmpty() || !lumaSat.points.isEmpty()
+        || !satSat.points.isEmpty()) {
         float h, s, v;
         rgbToHsv(r, g, b, h, s, v);
-        // 0.5 on the curve leaves saturation alone; 1 doubles it, 0 removes it.
-        s = std::clamp(s * float(hueSat.atPeriodic(h)) * 2, 0.0f, 1.0f);
-        hsvToRgb(h, s, v, r, g, b);
+        const float y = luma(r, g, b);
+        // Saturation: 1 on a curve doubles it, 0 removes it.
+        float factor = 1;
+        if (!hueSat.points.isEmpty())
+            factor *= float(hueSat.atPeriodic(h)) * 2;
+        if (!lumaSat.points.isEmpty())
+            factor *= float(lumaSat.atFlat(y)) * 2;
+        if (!satSat.points.isEmpty())
+            factor *= float(satSat.atFlat(s)) * 2;
+        // Hue vs Hue turns the hue up to half a turn either way.
+        const float shift = hueHue.points.isEmpty() ? 0.0f : float(hueHue.atPeriodic(h)) - 0.5f;
+        if (std::abs(factor - 1) > 1e-6f || shift != 0)
+            hsvToRgb(h + shift, std::clamp(s * factor, 0.0f, 1.0f), v, r, g, b);
+        if (!hueLuma.points.isEmpty()) {
+            // Up to half the way to white or black, weighed by how much
+            // color there is, so grays (which have no hue) stay put.
+            const float amount = (float(hueLuma.atPeriodic(h)) - 0.5f) * s;
+            const float from = luma(r, g, b), to = amount >= 0 ? from + (1 - from) * amount : from * (1 + amount);
+            if (from > 0.02f) {
+                const float k = to / from;
+                r *= k; g *= k; b *= k;
+            } else {
+                r += to - from; g += to - from; b += to - from;
+            }
+        }
     }
 
     // Color wheels: lift for shadows, gamma for midtones, gain for highlights.
@@ -467,14 +502,21 @@ static bool lookOf(const Effect &e, double time, Look &look, QString &key)
     look.red = ToneCurve::parse(e.strings.value("curveRed").toString());
     look.green = ToneCurve::parse(e.strings.value("curveGreen").toString());
     look.blue = ToneCurve::parse(e.strings.value("curveBlue").toString());
-    look.hueSat = ToneCurve::parse(e.strings.value("curveHueSat").toString());
     any |= !look.master.isIdentity() || !look.red.isIdentity() || !look.green.isIdentity() || !look.blue.isIdentity();
-    bool flatHue = true;
-    for (const QPointF &p : look.hueSat.points)
-        flatHue &= std::abs(p.y() - 0.5) < 1e-4;
-    if (flatHue)
-        look.hueSat.points.clear();
-    any |= !look.hueSat.points.isEmpty();
+    // The Hue Saturation Curves are neutral at 0.5; a missing string (an
+    // older project) or all points at 0.5 is no curve.
+    const std::pair<const char *, ToneCurve *> hueCurves[] = {{"curveHueSat", &look.hueSat}, {"curveHueHue", &look.hueHue},
+                                                              {"curveHueLuma", &look.hueLuma}, {"curveLumaSat", &look.lumaSat},
+                                                              {"curveSatSat", &look.satSat}};
+    for (const auto &[name, curve] : hueCurves) {
+        *curve = ToneCurve::parse(e.strings.value(name).toString());
+        bool flat = true;
+        for (const QPointF &p : curve->points)
+            flat &= std::abs(p.y() - 0.5) < 1e-4;
+        if (flat)
+            curve->points.clear();
+        any |= !curve->points.isEmpty();
+    }
 
     struct Wheel { const char *x, *y, *l; float *out; float colorScale, lumScale; };
     const Wheel wheels[] = {{"liftX", "liftY", "liftL", look.lift, 0.25f, 0.25f},
@@ -514,7 +556,8 @@ static bool lookOf(const Effect &e, double time, Look &look, QString &key)
         keyStream << '|' << look.shadowTint[c] << '|' << look.highlightTint[c] << '|' << look.lift[c] << '|'
                   << look.gamma[c] << '|' << look.gain[c];
     keyStream << '|' << look.master.toString() << '|' << look.red.toString() << '|' << look.green.toString() << '|'
-              << look.blue.toString() << '|' << look.hueSat.toString() << '|' << look.hsl << '|' << look.hslHue << '|'
+              << look.blue.toString() << '|' << look.hueSat.toString() << '|' << look.hueHue.toString() << '|'
+              << look.hueLuma.toString() << '|' << look.lumaSat.toString() << '|' << look.satSat.toString() << '|' << look.hsl << '|' << look.hslHue << '|'
               << look.hslRange << '|' << look.hslSoftness << '|' << look.hslSatMin << '|' << look.hslLumMin << '|'
               << look.hslLumMax << '|' << look.hslShift << '|' << look.hslSaturation << '|' << look.hslLuminance;
     keyStream.flush();
@@ -1194,10 +1237,10 @@ static bool otherOp(const Effect &e, double time, ColorOp &op)
     return false;
 }
 
-std::shared_ptr<const ColorLut> lumetri::bakeStack(const QVector<const Effect *> &effects, double time)
+// The ops that `effects` stand for at `time`, and a key naming them.
+static QVector<ColorOp> opsOf(const QVector<const Effect *> &effects, double time, QString &key)
 {
     QVector<ColorOp> ops;
-    QString key;
     for (const Effect *e : effects) {
         ColorOp op;
         QString part;
@@ -1254,6 +1297,13 @@ std::shared_ptr<const ColorLut> lumetri::bakeStack(const QVector<const Effect *>
         key += QString("%1:%2|").arg(int(op.kind)).arg(part);
         ops.append(op);
     }
+    return ops;
+}
+
+std::shared_ptr<const ColorLut> lumetri::bakeStack(const QVector<const Effect *> &effects, double time)
+{
+    QString key;
+    const QVector<ColorOp> ops = opsOf(effects, time, key);
     if (ops.isEmpty())
         return {};
     if (auto cached = bakedCache().get(key))
@@ -1266,4 +1316,47 @@ std::shared_ptr<const ColorLut> lumetri::bakeStack(const QVector<const Effect *>
 std::shared_ptr<const ColorLut> lumetri::bake(const Effect &e, double time)
 {
     return bakeStack({&e}, time);
+}
+
+bool lumetri::writeCube(const QString &path, const QVector<const Effect *> &effects, double time,
+                        const std::function<void(float &, float &, float &)> &before, int size, const QString &title,
+                        QString *error)
+{
+    size = std::clamp(size, 2, 128);
+    QString key;
+    const QVector<ColorOp> ops = opsOf(effects, time, key);
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        if (error)
+            *error = file.errorString();
+        return false;
+    }
+    // Every entry worked out exactly, not read back from the 33-point
+    // table the renderer samples.
+    QTextStream out(&file);
+    out << "# Created by Premiercro\n";
+    if (!title.isEmpty())
+        out << "TITLE \"" << QString(title).remove('"') << "\"\n";
+    out << "LUT_3D_SIZE " << size << "\n";
+    out << "DOMAIN_MIN 0.0 0.0 0.0\nDOMAIN_MAX 1.0 1.0 1.0\n";
+    const float step = 1.0f / float(size - 1);
+    for (int bi = 0; bi < size; ++bi)
+        for (int gi = 0; gi < size; ++gi)
+            for (int ri = 0; ri < size; ++ri) {
+                float r = ri * step, g = gi * step, b = bi * step;
+                if (before)
+                    before(r, g, b);
+                for (const ColorOp &op : ops)
+                    op.apply(r, g, b);
+                out << QString::number(std::clamp(r, 0.0f, 1.0f), 'f', 6) << ' '
+                    << QString::number(std::clamp(g, 0.0f, 1.0f), 'f', 6) << ' '
+                    << QString::number(std::clamp(b, 0.0f, 1.0f), 'f', 6) << '\n';
+            }
+    out.flush();
+    if (!file.commit()) {
+        if (error)
+            *error = file.errorString();
+        return false;
+    }
+    return true;
 }

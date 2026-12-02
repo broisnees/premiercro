@@ -1983,3 +1983,8 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
     }
     return image;
 }
+
+void gradeColor(float &r, float &g, float &b, const ColorParams &c)
+{
+    gradePixel(r, g, b, c);
+}

@@ -25,6 +25,9 @@ public:
     // Copies a .cube into the looks folder after checking it reads; returns
     // the new path, or empty with a message.
     Q_INVOKABLE QString importLook(const QString &path);
+    // Lumetri's Save .cube: the grade in `values` and `strings` (a Lumetri
+    // effect's numbers and curves, as the panel holds them) as a 3D LUT.
+    Q_INVOKABLE bool saveLumetriCube(const QString &path, const QVariantMap &values, const QVariantMap &strings);
 
     Q_INVOKABLE bool savePreset(const QString &name, int clipId, const QVariantList &indexes);
     Q_INVOKABLE bool applyPreset(const QString &path, const QVariantList &clipIds);

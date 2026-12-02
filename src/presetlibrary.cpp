@@ -1,6 +1,7 @@
 #include "presetlibrary.h"
 
 #include "colorlut.h"
+#include "compositor.h"
 
 #include "effects.h"
 #include "timeline.h"
@@ -71,6 +72,35 @@ QString PresetLibrary::importLook(const QString &source)
     emit changed();
     emit message(tr("Imported the look %1.").arg(QFileInfo(target).completeBaseName()));
     return target;
+}
+
+bool PresetLibrary::saveLumetriCube(const QString &path, const QVariantMap &values, const QVariantMap &strings)
+{
+    Effect effect = effects::make("lumetri");
+    for (auto it = values.begin(); it != values.end(); ++it)
+        if (effect.params.contains(it.key()))
+            effect.params[it.key()] = Param{it.value().toDouble(), {}};
+    for (auto it = strings.begin(); it != strings.end(); ++it)
+        effect.strings.insert(it.key(), it.value().toString());
+    // Basic Correction runs in the shader ahead of the baked table, so the
+    // file does both in that order. Vignette and Sharpen aren't color, so
+    // a LUT can't carry them.
+    ColorParams basic;
+    basic.exposure = float(effect.param("exposure", 0));
+    basic.contrast = float(effect.param("contrast", 0));
+    basic.highlights = float(effect.param("highlights", 0));
+    basic.shadows = float(effect.param("shadows", 0));
+    basic.whites = float(effect.param("whites", 0));
+    basic.blacks = float(effect.param("blacks", 0));
+    basic.temperature = float(effect.param("temperature", 0));
+    basic.tint = float(effect.param("tint", 0));
+    basic.saturation = float(effect.param("saturation", 0));
+    basic.vibrance = float(effect.param("vibrance", 0));
+    QString error;
+    const bool ok = lumetri::writeCube(path, {&effect}, 0, [&](float &r, float &g, float &b) { gradeColor(r, g, b, basic); },
+                                       33, QFileInfo(path).completeBaseName(), &error);
+    emit message(ok ? tr("Saved %1").arg(QFileInfo(path).fileName()) : tr("Couldn't save the .cube: %1").arg(error));
+    return ok;
 }
 
 QJsonObject PresetLibrary::readJson(const QString &path)

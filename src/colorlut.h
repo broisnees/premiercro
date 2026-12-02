@@ -4,6 +4,7 @@
 #include <QPointF>
 #include <QString>
 #include <QVector>
+#include <functional>
 #include <memory>
 
 struct Effect;
@@ -30,6 +31,9 @@ struct ToneCurve {
     double at(double x) const;
     // Hue curves wrap around: the last point continues into the first.
     double atPeriodic(double x) const;
+    // Curves whose neutral is a flat line at 0.5 (Luma vs Saturation,
+    // Saturation vs Saturation): 0.5 with no points, flat past the ends.
+    double atFlat(double x) const;
 };
 
 namespace lumetri {
@@ -43,6 +47,13 @@ std::shared_ptr<const ColorLut> bake(const Effect &lumetri, double time);
 // Change to Color, Posterize), in order, baked into one table.
 std::shared_ptr<const ColorLut> bakeStack(const QVector<const Effect *> &effects, double time);
 bool isColorEffect(const QString &type);
+
+// Writes `effects` as a 3D .cube LUT of `size` (Adobe's format, red
+// fastest). `before` runs first on every entry: the Basic Correction
+// numbers, which the renderer applies in its shader ahead of the table.
+bool writeCube(const QString &path, const QVector<const Effect *> &effects, double time,
+               const std::function<void(float &, float &, float &)> &before, int size = 33,
+               const QString &title = {}, QString *error = nullptr);
 
 // Reads an Adobe/Resolve .cube 3D LUT; empty on failure. Cached by path and
 // modification time.
