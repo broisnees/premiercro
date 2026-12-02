@@ -1,0 +1,161 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+// Premiere's Markers panel: every sequence marker in time order, with a
+// search and per-color filters. Click jumps the playhead to a marker,
+// double-click opens it, Delete clears the selected one.
+Item {
+    id: panel
+    property string query: ""
+    property var hiddenColors: []
+    property real selectedFrame: -1
+    readonly property var rows: timeline.markers.filter(m =>
+        !hiddenColors.includes(m.color)
+        && (query.length === 0 || (m.name + " " + m.comment).toLowerCase().includes(query.toLowerCase())))
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.margins: 6
+            spacing: 6
+            PTextField {
+                Layout.fillWidth: true
+                placeholderText: qsTr("Search markers")
+                onTextChanged: panel.query = text
+            }
+            Repeater {
+                model: 8
+                Rectangle {
+                    required property int index
+                    readonly property bool shown: !panel.hiddenColors.includes(index)
+                    width: 12
+                    height: 12
+                    radius: 2
+                    color: shown ? Style.markerColor(index) : "transparent"
+                    border.color: Style.markerColor(index)
+                    PTip { text: qsTr("Show %1 markers").arg(Ui.markerNames()[index]); visible: filterMouse.containsMouse }
+                    MouseArea {
+                        id: filterMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: panel.hiddenColors = parent.shown ? panel.hiddenColors.concat([index])
+                                                                    : panel.hiddenColors.filter(c => c !== index)
+                    }
+                }
+            }
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 22
+            color: Style.header
+            Row {
+                anchors.fill: parent
+                anchors.leftMargin: 26
+                Head { width: list.nameWidth; text: qsTr("Name") }
+                Head { width: 84; text: qsTr("In") }
+                Head { width: 84; text: qsTr("Out") }
+                Head { width: 84; text: qsTr("Duration") }
+                Head { width: Math.max(60, list.width - list.nameWidth - 278); text: qsTr("Comments") }
+            }
+        }
+        ListView {
+            id: list
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            focus: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: panel.rows
+            readonly property real nameWidth: Math.max(90, Math.min(220, width * 0.28))
+            ScrollBar.vertical: ScrollBar {}
+            Keys.onDeletePressed: if (panel.selectedFrame >= 0) timeline.removeMarker(panel.selectedFrame)
+            Keys.onReturnPressed: if (panel.selectedFrame >= 0) Ui.editMarker(panel.selectedFrame)
+
+            delegate: Rectangle {
+                id: row
+                required property var modelData
+                required property int index
+                readonly property bool selected: modelData.frame === panel.selectedFrame
+                readonly property bool current: program.position >= modelData.frame
+                                                && program.position < modelData.frame + Math.max(1, modelData.duration)
+                width: ListView.view.width
+                height: 26
+                color: selected ? Style.selection : rowMouse.containsMouse ? Style.hover : index % 2 ? Style.panelAlt : "transparent"
+                Rectangle { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 10; height: 10; radius: 2; color: Style.markerColor(row.modelData.color) }
+                Row {
+                    anchors.fill: parent
+                    anchors.leftMargin: 26
+                    Cell { width: list.nameWidth; text: row.modelData.name || qsTr("(unnamed)"); dim: !row.modelData.name; bold: row.current }
+                    Cell { width: 84; text: row.modelData.timecode; mono: true }
+                    Cell { width: 84; text: timeline.timecode(row.modelData.frame + row.modelData.duration); mono: true }
+                    Cell { width: 84; text: timeline.timecode(row.modelData.duration); mono: true }
+                    Cell { width: Math.max(60, list.width - list.nameWidth - 278); text: row.modelData.comment.replace(/\n/g, " "); dim: true }
+                }
+                MouseArea {
+                    id: rowMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onPressed: (event) => {
+                        list.forceActiveFocus()
+                        panel.selectedFrame = row.modelData.frame
+                        if (event.button === Qt.RightButton)
+                            rowMenu.popup()
+                        else
+                            program.seek(row.modelData.frame)
+                    }
+                    onDoubleClicked: Ui.editMarker(row.modelData.frame)
+                }
+                PMenu {
+                    id: rowMenu
+                    PMenuItem { text: qsTr("Edit Marker…"); onTriggered: Ui.editMarker(row.modelData.frame) }
+                    PMenuItem { text: qsTr("Clear Marker"); onTriggered: timeline.removeMarker(row.modelData.frame) }
+                    PMenuSeparator {}
+                    PMenuItem { text: qsTr("Clear All Markers"); onTriggered: timeline.clearMarkers() }
+                }
+            }
+
+            Text {
+                anchors.centerIn: parent
+                visible: list.count === 0
+                width: parent.width - 40
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: timeline.markers.length === 0 ? qsTr("No markers. Press M to add one at the playhead.")
+                                                    : qsTr("No markers match.")
+                color: Style.textFaint
+                font.pixelSize: Style.body
+                renderType: Text.NativeRendering
+            }
+        }
+    }
+
+    component Head: Text {
+        height: 22
+        leftPadding: 4
+        verticalAlignment: Text.AlignVCenter
+        color: Style.textDim
+        font.family: Style.font
+        font.pixelSize: Style.small
+        renderType: Text.NativeRendering
+    }
+    component Cell: Text {
+        property bool mono: false
+        property bool dim: false
+        property bool bold: false
+        height: 26
+        leftPadding: 4
+        rightPadding: 6
+        verticalAlignment: Text.AlignVCenter
+        elide: Text.ElideRight
+        color: dim ? Style.textDim : Style.text
+        font.family: Style.font
+        font.pixelSize: Style.body
+        font.weight: bold ? Font.DemiBold : Font.Normal
+        font.features: mono ? { "tnum": 1 } : {}
+        renderType: Text.NativeRendering
+    }
+}
