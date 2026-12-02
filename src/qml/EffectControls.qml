@@ -1331,6 +1331,7 @@ Item {
                     enabled: propertyRow.row.kind === "pair"
                     PMenuItem { text: qsTr("Linear"); checkable: true; checked: keyMenu.current.spatial === 0; onTriggered: keyMenu.setSpatial(0) }
                     PMenuItem { text: qsTr("Auto Bezier"); checkable: true; checked: keyMenu.current.spatial === 1; onTriggered: keyMenu.setSpatial(1) }
+                    PMenuItem { text: qsTr("Continuous Bezier"); checkable: true; checked: keyMenu.current.spatial === 2; onTriggered: keyMenu.setSpatial(2) }
                 }
             }
         }

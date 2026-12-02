@@ -130,12 +130,26 @@ double Param::at(double time) const
         const double t = (time - a.time) / dt;
         // A curved motion path: a Catmull-Rom curve through the neighboring
         // keys' values, travelled at the pace the easing sets.
-        if (a.spatial == 1 && a.outInfluence <= 0 && b.inInfluence <= 0) {
+        if (a.spatial >= 1 && a.outInfluence <= 0 && b.inInfluence <= 0) {
             const double p0 = i > 0 ? keys[i - 1].value : a.value;
             const double p3 = i + 2 < keys.size() ? keys[i + 2].value : b.value;
             const double u = easedProgress(t, a.interpolation, b.interpolation), u2 = u * u, u3 = u2 * u;
-            return 0.5 * (2 * a.value + (b.value - p0) * u + (2 * p0 - 5 * a.value + 4 * b.value - p3) * u2
-                          + (3 * a.value - p0 - 3 * b.value + p3) * u3);
+            // Hermite form of the Catmull-Rom curve: tangents from the
+            // neighbors. Continuous Bezier (2) keeps the path from
+            // overshooting a key: a tangent pointing back is flattened and a
+            // steep one limited, so the path stays between the keys.
+            double ma = (b.value - p0) / 2, mb = (p3 - a.value) / 2;
+            if (a.spatial == 2) {
+                const double d = b.value - a.value;
+                auto limit = [d](double m) {
+                    if (d == 0 || (m > 0) != (d > 0))
+                        return 0.0;
+                    return std::abs(m) > 3 * std::abs(d) ? 3 * d : m;
+                };
+                ma = limit(ma);
+                mb = limit(mb);
+            }
+            return (2 * u3 - 3 * u2 + 1) * a.value + (u3 - 2 * u2 + u) * ma + (-2 * u3 + 3 * u2) * b.value + (u3 - u2) * mb;
         }
         // Everything else is one cubic Bezier per segment from the two
         // keys' handles: linear handles make a straight line, eased ones a
@@ -221,7 +235,7 @@ bool Param::setSpatial(double time, int spatial)
 {
     for (Keyframe &key : keys)
         if (std::abs(key.time - time) < 0.5) {
-            key.spatial = qBound(0, spatial, 1);
+            key.spatial = qBound(0, spatial, 2);
             return true;
         }
     return false;
@@ -267,7 +281,7 @@ bool keyframeFromJson(const QJsonArray &k, Keyframe &key)
             key.inInfluence = qBound(0.01, inInf, 1.0);
             key.outInfluence = qBound(0.01, outInf, 1.0);
         }
-        key.spatial = qBound(0, k.at(7).toInt(), 1);
+        key.spatial = qBound(0, k.at(7).toInt(), 2);
     }
     return true;
 }

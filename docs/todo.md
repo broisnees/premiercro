@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1205 working, 97 partial, 31 not built, 90 not planned, out of 1423.
+**Count.** 1207 working, 96 partial, 30 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -918,14 +918,14 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Linear
 - [x] Bezier
 - [x] Auto Bezier
-- [~] Continuous Bezier
+- [x] Continuous Bezier
 - [x] Hold
 - [x] Ease In
 - [x] Ease Out
 - [x] Delete
 - [x] Copy
 - [x] Paste
-- [ ] spatial vs temporal interpolation submenus in Effect Controls
+- [x] spatial vs temporal interpolation submenus in Effect Controls
 
 #### 4.7 Rubber bands and keyframes in the timeline
 

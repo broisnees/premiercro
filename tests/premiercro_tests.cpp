@@ -4570,6 +4570,19 @@ private slots:
             k.spatial = 1;
         QCOMPARE(x.at(10), 100.0);
         QVERIFY(x.at(15) != straight);
+        // Auto Bezier overshoots the held key at 100; Continuous Bezier doesn't.
+        double peak = 0;
+        for (double t = 10; t <= 20; t += 0.5)
+            peak = std::max(peak, x.at(t));
+        QVERIFY(peak > 100.5);
+        for (Keyframe &k : x.keys)
+            k.spatial = 2;
+        peak = 0;
+        for (double t = 0; t <= 20; t += 0.5)
+            peak = std::max(peak, x.at(t));
+        QVERIFY2(peak <= 100.0 + 1e-9, qPrintable(QString::number(peak)));
+        QCOMPARE(x.at(10), 100.0);
+        QVERIFY(x.at(5) > 0 && x.at(5) < 100);
         // Handles and spatial survive JSON; old three-number keys still read.
         Keyframe back;
         QVERIFY(keyframeFromJson(keyframeToJson(p.keys[0]), back));
