@@ -67,7 +67,7 @@ ColumnLayout {
         function hzAt(x) { return 20 * Math.pow(1000, Math.max(0, Math.min(1, x / width))) }
         function yOf(db) { return height * (panel.dbTop - db) / (panel.dbTop - panel.dbBottom) }
         function dbAt(y) { return panel.dbTop - Math.max(0, Math.min(1, y / height)) * (panel.dbTop - panel.dbBottom) }
-        Rectangle { anchors.fill: parent; color: "#141414"; border.color: Style.line }
+        Rectangle { anchors.fill: parent; color: Style.gray(0.078); border.color: Style.line }
         Canvas {
             id: canvas
             anchors.fill: parent

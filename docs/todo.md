@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1258 working, 75 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1259 working, 74 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -1053,7 +1053,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 5.2 Appearance
 
-- [~] Theme: Darkest / Dark / Light
+- [x] Theme: Darkest / Dark / Light
 - [x] High contrast / Low contrast mode
 - [x] Brightness (pre-24.x)
 - [x] Interactive Controls / Focus Indicators (pre-24.x)

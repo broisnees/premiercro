@@ -46,7 +46,7 @@ Rectangle {
                         x: 11
                         anchors.verticalCenter: parent.verticalCenter
                         text: modelData
-                        color: index === panel.current ? "white" : Style.textDim
+                        color: index === panel.current ? Style.strong : Style.textDim
                         font.family: Style.font
                         font.pixelSize: Style.body
                         font.weight: index === panel.current ? Font.DemiBold : Font.Normal
@@ -56,7 +56,7 @@ Rectangle {
                         visible: index === panel.current
                         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 8; rightMargin: 8 }
                         height: 2
-                        color: Ui.activePanel === panel.panelId ? Style.accent : "#8a8a8a"
+                        color: Ui.activePanel === panel.panelId ? Style.accent : Style.gray(0.55)
                     }
                     MouseArea {
                         anchors.fill: parent

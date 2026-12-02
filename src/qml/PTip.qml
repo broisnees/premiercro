@@ -16,8 +16,8 @@ ToolTip {
         renderType: Text.NativeRendering
     }
     background: Rectangle {
-        color: "#2a2a2a"
-        border.color: "#4a4a4a"
+        color: Style.tipBack
+        border.color: Style.tipBorder
         radius: Style.radius
     }
 }

@@ -1,0 +1,8 @@
+[
+ { "eval": "prefs.set('appearanceTheme', 'light')" },
+ { "wait": 600 },
+ { "check": "Style.light && Style.gray(0.122).r > 0.8", "note": "the Light theme turns the grays light" },
+ { "check": "(() => { let lanes = 0, dark = 0; (function f(o) { if (!o) return; if (o.color !== undefined && o.width > 400 && o.height > 20 && o.height < 200 && typeof o.color === 'object' && o.color.a === 1) { lanes++; if (o.color.r < 0.2 && o.color.g < 0.2 && o.color.b < 0.2 && o.color.r === o.color.g) dark++ } for (const c of Array.from(o.children || [])) f(c) })(timelinePanel); return lanes > 3 && dark === 0 })()", "note": "no dark gray lanes are left in the timeline" },
+ { "eval": "prefs.set('appearanceTheme', 'dark')" },
+ { "wait": 300 }
+]

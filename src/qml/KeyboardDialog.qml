@@ -356,7 +356,7 @@ PDialog {
                             Text {
                                 Layout.preferredWidth: 80
                                 text: modelData.mods === "" ? qsTr("(none)") : modelData.mods
-                                color: modelData.mods === board.currentMods ? "white" : Style.textDim
+                                color: modelData.mods === board.currentMods ? Style.strong : Style.textDim
                                 font.pixelSize: Style.small
                                 elide: Text.ElideRight
                             }

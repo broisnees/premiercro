@@ -284,7 +284,7 @@ Window {
         function yOf(dbValue) { return height * Math.max(0, Math.min(1, -dbValue / 80)) }
         onLevelsChanged: canvas.requestPaint()
         onWidthChanged: canvas.requestPaint()
-        Rectangle { anchors.fill: parent; color: "#141414"; border.color: Style.line }
+        Rectangle { anchors.fill: parent; color: Style.gray(0.078); border.color: Style.line }
         Canvas {
             id: canvas
             anchors.fill: parent

@@ -22,7 +22,7 @@ Item {
         height: 16
         radius: 8
         anchors.verticalCenter: parent.verticalCenter
-        color: "#2b2b2b"
+        color: Style.gray(0.169)
         border.color: mouse.containsMouse || mouse.pressed ? Style.accent : "#555"
         Rectangle {
             width: 2

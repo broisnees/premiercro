@@ -92,7 +92,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: "#161616"
+        color: Style.gray(0.086)
         border.color: Style.line
         // The hue strip behind the hue curves.
         Rectangle {

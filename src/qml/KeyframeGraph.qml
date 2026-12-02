@@ -74,8 +74,8 @@ Item {
     }
     function fmt(v) { return Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2) }
 
-    Rectangle { x: graph.laneLeft; width: graph.laneWidth; height: graph.valueHeight; color: "#151515" }
-    Rectangle { x: graph.laneLeft; y: graph.velocityTop; width: graph.laneWidth; height: graph.velocityHeight; color: "#151515" }
+    Rectangle { x: graph.laneLeft; width: graph.laneWidth; height: graph.valueHeight; color: Style.gray(0.082) }
+    Rectangle { x: graph.laneLeft; y: graph.velocityTop; width: graph.laneWidth; height: graph.velocityHeight; color: Style.gray(0.082) }
     // The scale, on the left as Premiere shows it.
     Column {
         x: graph.laneLeft - 70

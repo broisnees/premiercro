@@ -6,8 +6,8 @@ Rectangle {
     width: Math.min(parent.width - 40, text.implicitWidth + 32)
     height: text.implicitHeight + 16
     radius: Math.min(6, theme.radius)
-    color: "#2b2b2b"
-    border.color: "#3d3d3d"
+    color: Style.gray(0.169)
+    border.color: Style.edge(0.239)
     opacity: 0
     visible: opacity > 0
 
@@ -22,7 +22,7 @@ Rectangle {
         anchors.centerIn: parent
         width: Math.min(implicitWidth, toast.parent.width - 72)
         text: toast.message
-        color: "white"
+        color: Style.strong
         wrapMode: Text.Wrap
         font.pixelSize: Style.body
     }

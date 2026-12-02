@@ -422,7 +422,7 @@ Item {
                 property real dragOut: -1
                 readonly property real shownIn: dragIn >= 0 ? dragIn : tl.workStart
                 readonly property real shownOut: dragOut >= 0 ? dragOut : tl.workEnd
-                Rectangle { anchors.fill: parent; color: "#1b1b1b" }
+                Rectangle { anchors.fill: parent; color: Style.gray(0.106) }
                 Rectangle {
                     id: workBar
                     x: workArea.shownIn * tl.ppf - lanes.contentX
@@ -621,8 +621,8 @@ Item {
                         visible: tl.captionHeight > 0
                         width: lanes.contentWidth
                         height: tl.captionHeight
-                        color: "#1c1c1c"
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#181818" }
+                        color: Style.gray(0.110)
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.gray(0.094) }
                         Repeater {
                             model: timeline.captions
                             Rectangle {
@@ -702,12 +702,12 @@ Item {
                             y: tl.rowY(index)
                             width: lanes.contentWidth
                             height: tl.heightOf(index)
-                            color: index % 2 ? "#1f1f1f" : "#212121"
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#181818" }
+                            color: index % 2 ? Style.gray(0.122) : Style.gray(0.129)
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.gray(0.094) }
                             Rectangle {
                                 visible: modelData.locked
                                 anchors.fill: parent
-                                color: "#08ffffff"
+                                color: Style.light ? "#0c000000" : "#08ffffff"
                             }
                             TrackKeyframes {
                                 visible: modelData.video === false && modelData.keyframes === "track"

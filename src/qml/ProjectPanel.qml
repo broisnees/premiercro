@@ -1482,7 +1482,7 @@ Item {
                 width: parent.width
                 height: parent.width * 9 / 16
                 radius: Style.radius
-                color: cell.item.isBin ? (tileDrop.containsDrag ? Qt.alpha(Style.accent, 0.25) : "#151515") : "#0d0d0d"
+                color: cell.item.isBin ? (tileDrop.containsDrag ? Qt.alpha(Style.accent, 0.25) : Style.gray(0.082)) : "#0d0d0d"
                 border.width: cell.chosen || tileDrop.containsDrag ? 2 : 1
                 border.color: cell.chosen || tileDrop.containsDrag ? Style.accent : "#2c2c2c"
                 clip: true
