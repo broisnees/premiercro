@@ -257,3 +257,407 @@ ApplicationWindow {
         if (ids.length > 0 && (kind === "matte" || kind === "adjustment"))
             Ui.effectControlsRequested()
     }
+
+    // ---- Command registry ---------------------------------------------------------
+    // Every command the app can run: menus show its key, the keymap lets the
+    // user remap it, and Keyboard Shortcuts lists it.
+
+    QtObject {
+        id: commands
+        readonly property var list: [
+            // File
+            { id: "file.newProject", label: qsTr("New Project"), category: qsTr("File"), keys: ["Ctrl+Alt+N"], run: () => win.guardUnsaved(() => { project.newProject(); session.loadSource(""); win.showHome = false }) },
+            { id: "file.newSequence", label: qsTr("New Sequence…"), category: qsTr("File"), keys: ["Ctrl+N"], run: () => sequenceDialog.openNew() },
+            { id: "file.open", label: qsTr("Open Project…"), category: qsTr("File"), keys: ["Ctrl+O"], run: () => win.guardUnsaved(() => win.openFiles("open", qsTr("Open Project"), false, qsTr("Premiercro project"), ["*.pcro"])) },
+            { id: "file.closeProject", label: qsTr("Close Project"), category: qsTr("File"), keys: ["Ctrl+Shift+W"], run: () => win.guardUnsaved(() => { project.newProject(); session.loadSource(""); win.showHome = true }) },
+            { id: "file.save", label: qsTr("Save"), category: qsTr("File"), keys: ["Ctrl+S"], run: () => win.saveProject(false) },
+            { id: "file.saveAs", label: qsTr("Save As…"), category: qsTr("File"), keys: ["Ctrl+Shift+S"], run: () => win.saveProject(true) },
+            { id: "file.saveCopy", label: qsTr("Save a Copy…"), category: qsTr("File"), keys: ["Ctrl+Alt+S"], run: () => win.saveFile("saveCopy", qsTr("Save a Copy"), project.title + " copy.pcro", qsTr("Premiercro project"), ["*.pcro"]) },
+            { id: "file.linkMedia", label: qsTr("Link Media…"), category: qsTr("File"), keys: [], run: () => linkDialog.open() },
+            { id: "file.projectManager", label: qsTr("Project Manager…"), category: qsTr("File"), keys: [],
+              run: () => win.openFolder("collect", qsTr("Project Manager: collect the project and its media into…")) },
+            { id: "file.import", label: qsTr("Import…"), category: qsTr("File"), keys: ["Ctrl+I"], run: () => win.openFiles("import", qsTr("Import"), true, qsTr("Media"), win.mediaPatterns) },
+            { id: "file.importFolder", label: qsTr("Import Folder…"), category: qsTr("File"), keys: ["Ctrl+Alt+I"], run: () => win.openFolder("importFolder", qsTr("Import a folder as a bin")) },
+            { id: "file.export", label: qsTr("Export Media…"), category: qsTr("File"), keys: ["Ctrl+M"], run: () => exportDialog.open() },
+            { id: "file.exportFrame", label: qsTr("Export Frame…"), category: qsTr("File"), keys: ["Ctrl+Shift+E"], enabled: () => timeline.duration > 0,
+              run: () => win.saveFile("frame", qsTr("Export Frame"), timeline.activeName + " " + timeline.timecode(program.position).replace(/:/g, "-") + ".png", qsTr("PNG image"), ["*.png"]) },
+            { id: "file.quit", label: qsTr("Exit"), category: qsTr("File"), keys: ["Ctrl+Q"], run: () => win.close() },
+            // Edit
+            { id: "edit.undo", label: qsTr("Undo"), category: qsTr("Edit"), keys: ["Ctrl+Z"], enabled: () => timeline.canUndo, run: () => timeline.undo() },
+            { id: "edit.redo", label: qsTr("Redo"), category: qsTr("Edit"), keys: ["Ctrl+Shift+Z", "Ctrl+Y"], enabled: () => timeline.canRedo, run: () => timeline.redo() },
+            { id: "edit.cut", label: qsTr("Cut"), category: qsTr("Edit"), keys: ["Ctrl+X"], enabled: () => timeline.selection.length > 0, run: () => timeline.cutSelection(false) },
+            { id: "edit.copy", label: qsTr("Copy"), category: qsTr("Edit"), keys: ["Ctrl+C"], enabled: () => timeline.selection.length > 0 || Ui.selectedKeys.length > 0, run: () => win.copy() },
+            { id: "edit.paste", label: qsTr("Paste"), category: qsTr("Edit"), keys: ["Ctrl+V"], run: () => win.paste() },
+            { id: "edit.pasteInsert", label: qsTr("Paste Insert"), category: qsTr("Edit"), keys: ["Ctrl+Shift+V"], run: () => timeline.paste(program.position, true) },
+            { id: "edit.pasteAttributes", label: qsTr("Paste Attributes"), category: qsTr("Edit"), keys: ["Ctrl+Alt+V"], enabled: () => timeline.selection.length > 0, run: () => timeline.pasteAttributes() },
+            { id: "edit.clear", label: qsTr("Clear"), category: qsTr("Edit"), keys: ["Delete", "Backspace"], run: () => win.deleteSelection(false) },
+            { id: "edit.rippleDelete", label: qsTr("Ripple Delete"), category: qsTr("Edit"), keys: ["Shift+Delete", "Alt+Backspace"], run: () => win.deleteSelection(true) },
+            { id: "edit.duplicate", label: qsTr("Duplicate"), category: qsTr("Edit"), keys: ["Ctrl+Shift+/"], enabled: () => timeline.selection.length > 0,
+              run: () => { if (timeline.copySelection()) timeline.paste(timeline.duration, false) } },
+            { id: "edit.selectAll", label: qsTr("Select All"), category: qsTr("Edit"), keys: ["Ctrl+A"], run: () => timeline.selectAll() },
+            { id: "edit.selectMatching", label: qsTr("Select All Matching"), category: qsTr("Edit"), keys: [], enabled: () => timeline.selection.length > 0, run: () => timeline.selectAllMatching() },
+            { id: "edit.deselectAll", label: qsTr("Deselect All"), category: qsTr("Edit"), keys: ["Ctrl+Shift+A"], run: () => timeline.clearSelection() },
+            { id: "edit.keyboard", label: qsTr("Keyboard Shortcuts…"), category: qsTr("Edit"), keys: ["Ctrl+Alt+K"], run: () => keyboardDialog.open() },
+            { id: "edit.preferences", label: qsTr("Preferences…"), category: qsTr("Edit"), keys: ["Ctrl+,"], run: () => preferencesDialog.open(0) },
+            { id: "edit.reset", label: qsTr("Reset Options…"), category: qsTr("Edit"), keys: [], run: () => resetDialog.open() },
+            // Clip
+            { id: "clip.rename", label: qsTr("Rename…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0,
+              run: () => prompt.ask(qsTr("Rename Clip"), timeline.clip(timeline.selection[0]).name, (text) => timeline.setClipValue(timeline.selection, "name", text)) },
+            { id: "clip.audioGain", label: qsTr("Audio Gain…"), category: qsTr("Clip"), keys: ["G"], enabled: () => timeline.selection.length > 0, run: () => audioGainDialog.openFor(timeline.selection) },
+            { id: "new.colorMatte", label: qsTr("Color Matte"), category: qsTr("File"), keys: [], run: () => win.addItem("matte") },
+            { id: "new.blackVideo", label: qsTr("Black Video"), category: qsTr("File"), keys: [], run: () => win.addItem("black") },
+            { id: "new.transparent", label: qsTr("Transparent Video"), category: qsTr("File"), keys: [], run: () => win.addItem("transparent") },
+            { id: "new.bars", label: qsTr("Bars and Tone"), category: qsTr("File"), keys: [], run: () => win.addItem("bars") },
+            { id: "new.leader", label: qsTr("Universal Counting Leader"), category: qsTr("File"), keys: [],
+              run: () => timeline.addSynthetic("leader", program.position, Math.round(8 * timeline.fps)) },
+            { id: "new.adjustment", label: qsTr("Adjustment Layer"), category: qsTr("File"), keys: [], run: () => win.addItem("adjustment") },
+            { id: "clip.speed", label: qsTr("Speed/Duration…"), category: qsTr("Clip"), keys: ["Ctrl+R"], enabled: () => timeline.selection.length > 0, run: () => speedDialog.openFor(timeline.selection) },
+            { id: "clip.insert", label: qsTr("Insert"), category: qsTr("Clip"), keys: [","], run: () => session.editSource(false) },
+            { id: "clip.overwrite", label: qsTr("Overwrite"), category: qsTr("Clip"), keys: ["."], run: () => session.editSource(true) },
+            { id: "clip.enable", label: qsTr("Enable"), category: qsTr("Clip"), keys: ["Shift+E"], enabled: () => timeline.selection.length > 0,
+              run: () => timeline.setClipValue(timeline.selection, "enabled", !timeline.clip(timeline.selection[0]).enabled) },
+            { id: "clip.group", label: qsTr("Group"), category: qsTr("Clip"), keys: ["Ctrl+G"], enabled: () => timeline.selection.length > 1, run: () => timeline.groupSelection(true) },
+            { id: "clip.ungroup", label: qsTr("Ungroup"), category: qsTr("Clip"), keys: ["Ctrl+Shift+G"], enabled: () => timeline.selectionGrouped(), run: () => timeline.groupSelection(false) },
+            { id: "sequence.renderInOut", label: qsTr("Render In to Out"), category: qsTr("Sequence"), keys: ["Return"],
+              enabled: () => !previews.busy && timeline.duration > 0,
+              run: () => previews.render(timeline.inPoint >= 0 ? timeline.inPoint : 0, timeline.outPoint >= 0 ? timeline.outPoint : timeline.duration) },
+            { id: "sequence.cancelRender", label: qsTr("Stop Rendering"), category: qsTr("Sequence"), keys: [], enabled: () => previews.busy, run: () => previews.cancel() },
+            { id: "sequence.deleteRenderInOut", label: qsTr("Delete Render Files In to Out"), category: qsTr("Sequence"), keys: [],
+              run: () => previews.deleteRange(timeline.inPoint >= 0 ? timeline.inPoint : 0, timeline.outPoint >= 0 ? timeline.outPoint : timeline.duration) },
+            { id: "sequence.deleteRenderFiles", label: qsTr("Delete Render Files"), category: qsTr("Sequence"), keys: [], run: () => previews.deleteAll() },
+            { id: "sequence.expandTracks", label: qsTr("Expand All Tracks"), category: qsTr("Sequence"), keys: ["Shift+="], run: () => timeline.setTrackHeights(2, Math.round(prefs.timelineTrackHeight * 2.4)) },
+            { id: "sequence.minimizeTracks", label: qsTr("Minimize All Tracks"), category: qsTr("Sequence"), keys: ["Shift+-"], run: () => timeline.setTrackHeights(2, 0) },
+            { id: "sequence.addSubmix", label: qsTr("Add Submix Track"), category: qsTr("Sequence"), keys: [], run: () => { timeline.addSubmix(); Ui.showPanel("mixer") } },
+            { id: "sequence.trimMode", label: qsTr("Trim Mode"), category: qsTr("Sequence"), keys: ["Shift+T"],
+              run: () => { Ui.trimMode = !Ui.trimMode; if (Ui.trimMode) { Ui.showPanel("program"); const p = timeline.editPointAt(program.position); if (p.frame !== undefined) program.seek(p.frame) } } },
+            { id: "trim.backward", label: qsTr("Trim Backward"), category: qsTr("Sequence"), keys: ["Ctrl+Left"], run: () => Ui.trimNudge(-1) },
+            { id: "trim.forward", label: qsTr("Trim Forward"), category: qsTr("Sequence"), keys: ["Ctrl+Right"], run: () => Ui.trimNudge(1) },
+            { id: "trim.backwardMany", label: qsTr("Trim Backward Many"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+Left"], run: () => Ui.trimNudge(-5) },
+            { id: "trim.forwardMany", label: qsTr("Trim Forward Many"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+Right"], run: () => Ui.trimNudge(5) },
+            { id: "sequence.closeGap", label: qsTr("Close Gap"), category: qsTr("Sequence"), keys: [], run: () => timeline.closeGaps() },
+            { id: "sequence.nextGap", label: qsTr("Go to Next Gap"), category: qsTr("Sequence"), keys: ["Shift+;"], run: () => program.seek(timeline.nextGap(program.position)) },
+            { id: "sequence.previousGap", label: qsTr("Go to Previous Gap"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+;"], run: () => program.seek(timeline.previousGap(program.position)) },
+            { id: "clip.link", label: qsTr("Link"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 1, run: () => timeline.setLinked(true) },
+            { id: "clip.unlink", label: qsTr("Unlink"), category: qsTr("Clip"), keys: ["Ctrl+L"], enabled: () => timeline.selection.length > 0, run: () => timeline.setLinked(false) },
+            { id: "clip.nest", label: qsTr("Nest…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0, run: () => timeline.nestSelection() },
+            { id: "clip.removeTransitions", label: qsTr("Remove Transitions"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0, run: () => timeline.removeTransitions() },
+            { id: "clip.openInSource", label: qsTr("Open in Source Monitor"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0,
+              run: () => { session.loadSource(timeline.clip(timeline.selection[0]).path); Ui.activeMonitor = "source"; Ui.showSourceTab() } },
+            { id: "clip.revealInProject", label: qsTr("Reveal in Project"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0,
+              run: () => { Ui.selectedMedia = timeline.clip(timeline.selection[0]).path; Ui.activePanel = "project" } },
+            { id: "clip.proxy", label: qsTr("Create Proxies"), category: qsTr("Clip"), keys: [], run: () => proxies.create(timeline.selection.map(id => timeline.clip(id).path)) },
+            // Sequence
+            { id: "sequence.settings", label: qsTr("Sequence Settings…"), category: qsTr("Sequence"), keys: [], run: () => sequenceDialog.openSettings() },
+            { id: "sequence.rename", label: qsTr("Rename Sequence…"), category: qsTr("Sequence"), keys: [],
+              run: () => prompt.ask(qsTr("Rename Sequence"), timeline.activeName, (text) => timeline.renameSequence(timeline.activeSequence, text)) },
+            { id: "sequence.duplicate", label: qsTr("Duplicate Sequence"), category: qsTr("Sequence"), keys: [], run: () => timeline.duplicateSequence(timeline.activeSequence) },
+            { id: "sequence.matchFrame", label: qsTr("Match Frame"), category: qsTr("Sequence"), keys: ["F"],
+              run: () => {
+                  const id = timeline.clipAt(timeline.videoTarget, program.position)
+                  if (!id) return
+                  const clip = timeline.clip(id)
+                  session.loadSource(clip.path)
+                  source.seek(clip.inPoint + (program.position - clip.start) * clip.speed)
+                  Ui.activeMonitor = "source"
+                  Ui.showSourceTab()
+              } },
+            { id: "sequence.addEdit", label: qsTr("Add Edit"), category: qsTr("Sequence"), keys: ["Ctrl+K"], run: () => timeline.splitAt(program.position) },
+            { id: "sequence.addEditAll", label: qsTr("Add Edit to All Tracks"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+K"], run: () => { timeline.clearSelection(); timeline.splitAt(program.position) } },
+            { id: "sequence.extendEdit", label: qsTr("Extend Selected Edit to Playhead"), category: qsTr("Sequence"), keys: ["E"], enabled: () => timeline.selection.length > 0,
+              run: () => {
+                  const clip = timeline.clip(timeline.selection[0])
+                  const head = Math.abs(program.position - clip.start) < Math.abs(program.position - (clip.start + clip.length))
+                  timeline.trimClip(clip.clipId, head, head ? program.position - clip.start : program.position - clip.start - clip.length, false)
+              } },
+            { id: "sequence.videoTransition", label: qsTr("Apply Video Transition"), category: qsTr("Sequence"), keys: ["Ctrl+D"], run: () => timeline.addTransition(program.position, true, false, "dissolve", prefs.timelineVideoTransitionFrames) },
+            { id: "sequence.audioTransition", label: qsTr("Apply Audio Transition"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+D"], run: () => timeline.addTransition(program.position, false, true, "crossfade", prefs.audioTransitionFrames) },
+            { id: "sequence.defaultTransitions", label: qsTr("Apply Default Transitions to Selection"), category: qsTr("Sequence"), keys: ["Shift+D"], run: () => timeline.addTransition(program.position, true, true, "", prefs.timelineVideoTransitionFrames) },
+            { id: "sequence.lift", label: qsTr("Lift"), category: qsTr("Sequence"), keys: [";"], run: () => timeline.liftInOut(false) },
+            { id: "sequence.extract", label: qsTr("Extract"), category: qsTr("Sequence"), keys: ["'"], run: () => timeline.liftInOut(true) },
+            { id: "sequence.zoomIn", label: qsTr("Zoom In"), category: qsTr("Sequence"), keys: ["=", "+"], run: () => timelinePanel.zoomBy(1.5) },
+            { id: "sequence.zoomOut", label: qsTr("Zoom Out"), category: qsTr("Sequence"), keys: ["-"], run: () => timelinePanel.zoomBy(1 / 1.5) },
+            { id: "sequence.zoomFit", label: qsTr("Zoom to Sequence"), category: qsTr("Sequence"), keys: ["\\"], run: () => timelinePanel.zoomToFit() },
+            { id: "sequence.snap", label: qsTr("Snap in Timeline"), category: qsTr("Sequence"), keys: ["S"], run: () => Ui.snapping = !Ui.snapping },
+            { id: "sequence.linkedSelection", label: qsTr("Linked Selection"), category: qsTr("Sequence"), keys: [], run: () => timeline.linkedSelection = !timeline.linkedSelection },
+            { id: "sequence.addVideoTrack", label: qsTr("Add Video Track"), category: qsTr("Sequence"), keys: [], run: () => timeline.addTrack(true) },
+            { id: "sequence.addAudioTrack", label: qsTr("Add Audio Track"), category: qsTr("Sequence"), keys: [], run: () => timeline.addTrack(false) },
+            { id: "sequence.nudgeLeft", label: qsTr("Nudge Clip Selection Left One Frame"), category: qsTr("Sequence"), keys: ["Alt+Left"], run: () => timeline.nudgeSelection(-1) },
+            { id: "sequence.nudgeRight", label: qsTr("Nudge Clip Selection Right One Frame"), category: qsTr("Sequence"), keys: ["Alt+Right"], run: () => timeline.nudgeSelection(1) },
+            { id: "sequence.nudgeLeftMany", label: qsTr("Nudge Clip Selection Left Five Frames"), category: qsTr("Sequence"), keys: ["Alt+Shift+Left"], run: () => timeline.nudgeSelection(-prefs.trimLargeOffset) },
+            { id: "sequence.nudgeRightMany", label: qsTr("Nudge Clip Selection Right Five Frames"), category: qsTr("Sequence"), keys: ["Alt+Shift+Right"], run: () => timeline.nudgeSelection(prefs.trimLargeOffset) },
+            { id: "sequence.rippleTrimPrevious", label: qsTr("Ripple Trim Previous Edit to Playhead"), category: qsTr("Sequence"), keys: ["Q"], run: () => win.rippleTrimToPlayhead(true) },
+            { id: "sequence.rippleTrimNext", label: qsTr("Ripple Trim Next Edit to Playhead"), category: qsTr("Sequence"), keys: ["W"], run: () => win.rippleTrimToPlayhead(false) },
+            // Markers
+            { id: "markers.in", label: qsTr("Mark In"), category: qsTr("Markers"), keys: ["I"], run: () => win.markIn() },
+            { id: "markers.out", label: qsTr("Mark Out"), category: qsTr("Markers"), keys: ["O"], run: () => win.markOut() },
+            { id: "markers.clip", label: qsTr("Mark Clip"), category: qsTr("Markers"), keys: ["X"], run: () => timeline.markClip(program.position) },
+            { id: "markers.goIn", label: qsTr("Go to In"), category: qsTr("Markers"), keys: ["Shift+I"], run: () => { const f = win.markOf("in"); if (f >= 0) Ui.player().seek(f) } },
+            { id: "markers.goOut", label: qsTr("Go to Out"), category: qsTr("Markers"), keys: ["Shift+O"], run: () => { const f = win.markOf("out"); if (f >= 0) Ui.player().seek(Math.max(0, f - 1)) } },
+            { id: "markers.clearIn", label: qsTr("Clear In"), category: qsTr("Markers"), keys: ["Ctrl+Shift+I"], run: () => Ui.activeMonitor === "source" ? session.clearSourceMarks() : timeline.setInPoint(-1) },
+            { id: "markers.clearOut", label: qsTr("Clear Out"), category: qsTr("Markers"), keys: ["Ctrl+Shift+O"], run: () => Ui.activeMonitor === "source" ? session.clearSourceMarks() : timeline.setOutPoint(-1) },
+            { id: "markers.clearInOut", label: qsTr("Clear In and Out"), category: qsTr("Markers"), keys: ["Ctrl+Shift+X"], run: () => Ui.activeMonitor === "source" ? session.clearSourceMarks() : timeline.clearInOut() },
+            { id: "markers.add", label: qsTr("Add Marker"), category: qsTr("Markers"), keys: ["M"], run: () => {
+                // M on an existing marker opens it, as pressing M twice does in Premiere.
+                if (timeline.markerIndexAt(program.position) >= 0) Ui.editMarker(program.position)
+                else timeline.addMarker(program.position)
+            } },
+            { id: "markers.edit", label: qsTr("Edit Marker…"), category: qsTr("Markers"), keys: [], enabled: () => timeline.markerIndexAt(program.position) >= 0, run: () => Ui.editMarker(program.position) },
+            { id: "markers.clear", label: qsTr("Clear Selected Marker"), category: qsTr("Markers"), keys: ["Ctrl+Alt+M"], enabled: () => timeline.markerIndexAt(program.position) >= 0, run: () => timeline.removeMarker(program.position) },
+            { id: "markers.clearAll", label: qsTr("Clear All Markers"), category: qsTr("Markers"), keys: ["Ctrl+Alt+Shift+M"], enabled: () => timeline.markers.length > 0, run: () => timeline.clearMarkers() },
+            { id: "markers.next", label: qsTr("Go to Next Marker"), category: qsTr("Markers"), keys: ["Shift+M"], run: () => program.seek(timeline.nextMarker(program.position)) },
+            { id: "markers.previous", label: qsTr("Go to Previous Marker"), category: qsTr("Markers"), keys: ["Ctrl+Shift+M"], run: () => program.seek(timeline.previousMarker(program.position)) },
+            // Graphics and Titles
+            { id: "graphics.newTitle", label: qsTr("New Layer > Text"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+T"],
+              run: () => { if (timeline.addTitle(program.position, qsTr("Title"), Math.round(prefs.timelineStillSeconds * timeline.fps))) Ui.effectControlsRequested() } },
+            // Playback
+            { id: "play.toggle", label: qsTr("Play-Stop Toggle"), category: qsTr("Playback"), keys: ["Space"], run: () => Ui.player().togglePlay() },
+            { id: "play.shuttleLeft", label: qsTr("Shuttle Left"), category: qsTr("Playback"), keys: ["J"], run: () => Ui.player().shuttle(-1) },
+            { id: "play.shuttleStop", label: qsTr("Shuttle Stop"), category: qsTr("Playback"), keys: ["K"], run: () => Ui.player().shuttle(0) },
+            { id: "play.shuttleRight", label: qsTr("Shuttle Right"), category: qsTr("Playback"), keys: ["L"], run: () => Ui.player().shuttle(1) },
+            { id: "play.stepBack", label: qsTr("Step Back 1 Frame"), category: qsTr("Playback"), keys: ["Left"], run: () => Ui.player().step(-1) },
+            { id: "play.stepForward", label: qsTr("Step Forward 1 Frame"), category: qsTr("Playback"), keys: ["Right"], run: () => Ui.player().step(1) },
+            { id: "play.stepBackMany", label: qsTr("Step Back Many Frames"), category: qsTr("Playback"), keys: ["Shift+Left"], run: () => Ui.player().step(-prefs.playbackStepLarge) },
+            { id: "play.stepForwardMany", label: qsTr("Step Forward Many Frames"), category: qsTr("Playback"), keys: ["Shift+Right"], run: () => Ui.player().step(prefs.playbackStepLarge) },
+            { id: "play.previousEdit", label: qsTr("Go to Previous Edit Point"), category: qsTr("Playback"), keys: ["Up"], run: () => { program.pause(); program.seek(timeline.previousEdit(program.position)) } },
+            { id: "play.nextEdit", label: qsTr("Go to Next Edit Point"), category: qsTr("Playback"), keys: ["Down"], run: () => { program.pause(); program.seek(timeline.nextEdit(program.position)) } },
+            { id: "play.start", label: qsTr("Go to Sequence-Clip Start"), category: qsTr("Playback"), keys: ["Home"], run: () => Ui.player().seek(0) },
+            { id: "play.end", label: qsTr("Go to Sequence-Clip End"), category: qsTr("Playback"), keys: ["End"], run: () => Ui.player().seek(Ui.player().duration) },
+            { id: "play.inToOut", label: qsTr("Play In to Out"), category: qsTr("Playback"), keys: ["Ctrl+Shift+Space"],
+              run: () => { const a = win.markOf("in"), b = win.markOf("out"); Ui.player().playRange(Math.max(0, a), b >= 0 ? b : Ui.player().duration) } },
+            { id: "play.around", label: qsTr("Play Around"), category: qsTr("Playback"), keys: ["Shift+K"],
+              run: () => { const p = Ui.player(), f = Math.round(p.fps); p.playRange(Math.max(0, p.position - prefs.playbackPreroll * f), p.position + prefs.playbackPostroll * f) } },
+            // Tools
+            { id: "tool.select", label: qsTr("Selection Tool"), category: qsTr("Tools"), keys: ["V"], run: () => Ui.tool = "select" },
+            { id: "tool.trackForward", label: qsTr("Track Select Forward Tool"), category: qsTr("Tools"), keys: ["A"], run: () => Ui.tool = "trackForward" },
+            { id: "tool.trackBackward", label: qsTr("Track Select Backward Tool"), category: qsTr("Tools"), keys: ["Shift+A"], run: () => Ui.tool = "trackBackward" },
+            { id: "tool.ripple", label: qsTr("Ripple Edit Tool"), category: qsTr("Tools"), keys: ["B"], run: () => Ui.tool = "ripple" },
+            { id: "tool.roll", label: qsTr("Rolling Edit Tool"), category: qsTr("Tools"), keys: ["N"], run: () => Ui.tool = "roll" },
+            { id: "tool.razor", label: qsTr("Razor Tool"), category: qsTr("Tools"), keys: ["C"], run: () => Ui.tool = "razor" },
+            { id: "tool.slip", label: qsTr("Slip Tool"), category: qsTr("Tools"), keys: ["Y"], run: () => Ui.tool = "slip" },
+            { id: "tool.hand", label: qsTr("Hand Tool"), category: qsTr("Tools"), keys: ["H"], run: () => Ui.tool = "hand" },
+            { id: "tool.type", label: qsTr("Type Tool"), category: qsTr("Tools"), keys: ["T"], run: () => Ui.tool = "type" },
+            // View
+            { id: "view.safeMargins", label: qsTr("Safe Margins"), category: qsTr("View"), keys: [], run: () => Ui.safeMargins = !Ui.safeMargins },
+            { id: "view.proxies", label: qsTr("Toggle Proxies"), category: qsTr("View"), keys: [], run: () => program.useProxies = !program.useProxies },
+            { id: "view.resolutionFull", label: qsTr("Playback Resolution: Full"), category: qsTr("View"), keys: [], run: () => program.resolution = 1 },
+            { id: "view.resolutionHalf", label: qsTr("Playback Resolution: 1/2"), category: qsTr("View"), keys: [], run: () => program.resolution = 2 },
+            { id: "view.resolutionQuarter", label: qsTr("Playback Resolution: 1/4"), category: qsTr("View"), keys: [], run: () => program.resolution = 4 },
+            // Window
+            { id: "window.maximize", label: qsTr("Maximize or Restore Frame Under Cursor"), category: qsTr("Window"), keys: ["`"],
+              run: () => Ui.maximizedPanel = Ui.maximizedPanel !== "" ? "" : (Ui.hoveredPanel || Ui.activePanel) },
+            { id: "window.maximizeActive", label: qsTr("Maximize or Restore Active Frame"), category: qsTr("Window"), keys: ["Shift+`"],
+              run: () => Ui.maximizedPanel = Ui.maximizedPanel !== "" ? "" : Ui.activePanel },
+            { id: "window.project", label: qsTr("Project"), category: qsTr("Window"), keys: ["Shift+1"], run: () => Ui.showPanel("project") },
+            { id: "window.source", label: qsTr("Source Monitor"), category: qsTr("Window"), keys: ["Shift+2"], run: () => { Ui.showPanel("source"); Ui.activeMonitor = "source" } },
+            { id: "window.timeline", label: qsTr("Timeline"), category: qsTr("Window"), keys: ["Shift+3"], run: () => Ui.activePanel = "timeline" },
+            { id: "window.program", label: qsTr("Program Monitor"), category: qsTr("Window"), keys: ["Shift+4"], run: () => { Ui.showPanel("program"); Ui.activeMonitor = "program" } },
+            { id: "window.effectControls", label: qsTr("Effect Controls"), category: qsTr("Window"), keys: ["Shift+5"], run: () => Ui.showPanel("effectControls") },
+            { id: "window.audioMixer", label: qsTr("Audio Track Mixer"), category: qsTr("Window"), keys: ["Shift+6"], run: () => Ui.showPanel("mixer") },
+            { id: "window.effects", label: qsTr("Effects"), category: qsTr("Window"), keys: ["Shift+7"], run: () => Ui.showPanel("effects") },
+            { id: "window.essentialGraphics", label: qsTr("Essential Graphics"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("graphics") },
+            { id: "window.history", label: qsTr("History"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("history") },
+            { id: "workspace.editing", label: qsTr("Editing Workspace"), category: qsTr("Workspaces"), keys: ["Alt+Shift+1"], run: () => win.switchWorkspace("editing") },
+            { id: "workspace.assembly", label: qsTr("Assembly Workspace"), category: qsTr("Workspaces"), keys: ["Alt+Shift+2"], run: () => win.switchWorkspace("assembly") },
+            { id: "workspace.color", label: qsTr("Color Workspace"), category: qsTr("Workspaces"), keys: ["Alt+Shift+3"], run: () => win.switchWorkspace("color") },
+            { id: "workspace.effects", label: qsTr("Effects Workspace"), category: qsTr("Workspaces"), keys: ["Alt+Shift+4"], run: () => win.switchWorkspace("effects") },
+            { id: "workspace.audio", label: qsTr("Audio Workspace"), category: qsTr("Workspaces"), keys: ["Alt+Shift+5"], run: () => win.switchWorkspace("audio") },
+            { id: "workspace.graphics", label: qsTr("Graphics Workspace"), category: qsTr("Workspaces"), keys: ["Alt+Shift+6"], run: () => win.switchWorkspace("graphics") },
+            { id: "workspace.reset", label: qsTr("Reset to Saved Layout"), category: qsTr("Workspaces"), keys: ["Alt+Shift+0"], run: () => { Ui.resetWorkspace(); win.applySizes() } },
+            { id: "workspace.saveAs", label: qsTr("Save as New Workspace…"), category: qsTr("Workspaces"), keys: [],
+              run: () => prompt.ask(qsTr("New Workspace"), qsTr("My Workspace"), (name) => { if (name.trim() !== "") Ui.saveWorkspaceAs(name.trim(), win.currentSizes()) }) },
+            { id: "window.clipMixer", label: qsTr("Audio Clip Mixer"), category: qsTr("Window"), keys: ["Shift+9"], run: () => Ui.showPanel("clipMixer") },
+            { id: "window.sound", label: qsTr("Essential Sound"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("sound") },
+            { id: "clip.breakoutMono", label: qsTr("Breakout to Mono"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id)),
+              run: () => { for (const id of timeline.selection.filter(id => !timeline.clipIsVideo(id))) timeline.breakoutToMono(id) } },
+            { id: "clip.interpret", label: qsTr("Interpret Footage…"), category: qsTr("Clip"), keys: [],
+              enabled: () => Ui.selectedMedia !== "" && !Ui.selectedMedia.startsWith("sequence://") && !Ui.selectedMedia.startsWith("subclip://"),
+              run: () => interpretDialog.openFor(Ui.projectSelection.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://")).length
+                                                 ? Ui.projectSelection.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://"))
+                                                 : [Ui.selectedMedia]) },
+            { id: "clip.createMulticam", label: qsTr("Create Multi-Camera Source Sequence…"), category: qsTr("Clip"), keys: [],
+              enabled: () => Ui.projectSelection.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://")).length >= 2,
+              run: () => multicamDialog.openFor(Ui.projectSelection.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://"))) },
+            { id: "view.comparison", label: qsTr("Comparison View"), category: qsTr("View"), keys: [],
+              run: () => { Ui.comparisonView = !Ui.comparisonView; if (Ui.comparisonView && Ui.referenceFrame === "") commands.run("view.setReference") } },
+            { id: "view.setReference", label: qsTr("Set Reference Frame"), category: qsTr("View"), keys: [],
+              run: () => {
+                  const path = prefs.cacheDirectory + "/reference-" + Date.now() + ".png"
+                  if (program.saveFrame(path)) { Ui.referenceFrame = path; Ui.referenceAt = program.position }
+              } },
+            { id: "multicam.view", label: qsTr("Multi-Camera View"), category: qsTr("View"), keys: ["Shift+0"], run: () => { Ui.multicamView = !Ui.multicamView; if (Ui.multicamView) Ui.showPanel("program") } },
+            { id: "multicam.angle1", label: qsTr("Camera 1"), category: qsTr("Multi-Camera"), keys: ["1"], run: () => win.cutToAngle(0) },
+            { id: "multicam.angle2", label: qsTr("Camera 2"), category: qsTr("Multi-Camera"), keys: ["2"], run: () => win.cutToAngle(1) },
+            { id: "multicam.angle3", label: qsTr("Camera 3"), category: qsTr("Multi-Camera"), keys: ["3"], run: () => win.cutToAngle(2) },
+            { id: "multicam.angle4", label: qsTr("Camera 4"), category: qsTr("Multi-Camera"), keys: ["4"], run: () => win.cutToAngle(3) },
+            { id: "multicam.angle5", label: qsTr("Camera 5"), category: qsTr("Multi-Camera"), keys: ["5"], run: () => win.cutToAngle(4) },
+            { id: "multicam.angle6", label: qsTr("Camera 6"), category: qsTr("Multi-Camera"), keys: ["6"], run: () => win.cutToAngle(5) },
+            { id: "multicam.angle7", label: qsTr("Camera 7"), category: qsTr("Multi-Camera"), keys: ["7"], run: () => win.cutToAngle(6) },
+            { id: "multicam.angle8", label: qsTr("Camera 8"), category: qsTr("Multi-Camera"), keys: ["8"], run: () => win.cutToAngle(7) },
+            { id: "multicam.angle9", label: qsTr("Camera 9"), category: qsTr("Multi-Camera"), keys: ["9"], run: () => win.cutToAngle(8) },
+            { id: "clip.makeSubclip", label: qsTr("Make Subclip…"), category: qsTr("Clip"), keys: ["Ctrl+U"],
+              enabled: () => session.sourcePath !== "",
+              run: () => commands.run("internal.makeSubclip:" + session.sourcePath) },
+            { id: "window.browser", label: qsTr("Media Browser"), category: qsTr("Window"), keys: ["Shift+8"], run: () => Ui.showPanel("browser") },
+            { id: "window.reference", label: qsTr("Reference Monitor"), category: qsTr("Window"), keys: [], run: () => { if (Ui.referenceFrame === "") commands.run("view.setReference"); Ui.showPanel("reference") } },
+            { id: "window.info", label: qsTr("Info"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("info") },
+            { id: "window.metadata", label: qsTr("Metadata"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("metadata") },
+            { id: "window.events", label: qsTr("Events"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("events") },
+            { id: "window.progress", label: qsTr("Progress"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("progress") },
+            { id: "window.text", label: qsTr("Text"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("text") },
+            { id: "captions.add", label: qsTr("Add Caption"), category: qsTr("Captions"), keys: ["Ctrl+Alt+C"],
+              run: () => { const id = timeline.addCaption(program.position, Math.round(3 * timeline.fps), qsTr("New caption")); Ui.showPanel("text"); Ui.captionEditRequested(id) } },
+            { id: "captions.import", label: qsTr("Import Captions (SRT)…"), category: qsTr("Captions"), keys: [],
+              run: () => win.openFiles("srt", qsTr("Import Captions"), false, qsTr("SubRip captions"), ["*.srt", "*.SRT"]) },
+            { id: "captions.export", label: qsTr("Export Captions (SRT)…"), category: qsTr("Captions"), keys: [], enabled: () => timeline.captions.length > 0,
+              run: () => win.saveFile("srtExport", qsTr("Export Captions"), timeline.activeName + ".srt", qsTr("SubRip captions"), ["*.srt"]) },
+            { id: "captions.toggle", label: qsTr("Show Captions"), category: qsTr("Captions"), keys: [], run: () => timeline.showCaptions = !timeline.showCaptions },
+            { id: "window.markers", label: qsTr("Markers"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("markers") },
+            { id: "lumetri.browseLook", label: qsTr("Browse for a Look…"), category: qsTr("Color"), keys: [],
+              run: () => win.openFiles("look", qsTr("Choose a Look (.cube LUT)"), false, qsTr("Cube LUTs"), ["*.cube", "*.CUBE"]) },
+            { id: "window.scopes", label: qsTr("Lumetri Scopes"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("scopes") },
+            { id: "window.lumetri", label: qsTr("Lumetri Color"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("lumetri") },
+            { id: "effects.importPremiere", label: qsTr("Import Premiere Pro Presets…"), category: qsTr("File"), keys: [],
+              run: () => win.openFiles("presets", qsTr("Import Premiere Pro Presets"), true, qsTr("Premiere Pro presets"), ["*.prfpst", "*.PRFPST"]) },
+            { id: "window.home", label: qsTr("Home"), category: qsTr("Window"), keys: [], run: () => win.showHome = true },
+            // Help
+            { id: "help.shortcuts", label: qsTr("Keyboard Shortcuts"), category: qsTr("Help"), keys: ["F1", "?"], run: () => keyboardDialog.open() },
+            { id: "general.escape", label: qsTr("Deselect / Selection Tool"), category: qsTr("Application"), keys: ["Escape"],
+              run: () => { if (Ui.maximizedPanel !== "") Ui.maximizedPanel = ""; else { Ui.tool = "select"; Ui.selectedGap = null; timeline.clearSelection() } } },
+            { id: "project.newBin", label: qsTr("New Bin"), category: qsTr("Project"), keys: ["Ctrl+/"], run: () => { Ui.showPanel("project"); Ui.newBinRequested() } },
+            { id: "project.listView", label: qsTr("List View"), category: qsTr("Project"), keys: ["Ctrl+PgUp"], run: () => Ui.projectViewRequested(true) },
+            { id: "project.iconView", label: qsTr("Icon View"), category: qsTr("Project"), keys: ["Ctrl+PgDown"], run: () => Ui.projectViewRequested(false) },
+            { id: "project.removeItem", label: qsTr("Clear Project Item"), category: qsTr("Project"), keys: [], run: () => win.removeProjectItem() }
+        ]
+        readonly property var byId: {
+            const map = {}
+            for (const c of list)
+                map[c.id] = c
+            return map
+        }
+        function label(id) { return byId[id] ? byId[id].label : id }
+        function enabled(id) { const c = byId[id]; return !c || !c.enabled || c.enabled() }
+        function run(id) {
+            if (id === "internal.browseExport") {
+                win.saveFile("export", qsTr("Export Media"), exportDialog.outputPath.split("/").pop(), exportDialog.preset.kind === "audio" ? qsTr("Audio") : qsTr("Video"), ["*." + exporter.extensionFor(exportDialog.presetId)])
+                return
+            }
+            if (id === "internal.confirmOverwrite") {
+                confirm.ask(qsTr("Replace the existing file?"), exportDialog.outputPath, qsTr("Replace"),
+                            () => exportDialog.start())
+                return
+            }
+            if (id === "internal.relinkFolder") {
+                win.openFolder("relink", qsTr("Search for offline media in…"))
+                return
+            }
+            if (id.startsWith("internal.locate:")) {
+                win.pendingLocate = id.substring(16)
+                win.openFiles("locate", qsTr("Locate %1").arg(win.pendingLocate.split("/").pop()), false, qsTr("Media"), win.mediaPatterns)
+                return
+            }
+            if (id === "internal.saveTemplate") {
+                const graphic = timeline.selection.find(i => timeline.clip(i).kind === "title")
+                if (graphic)
+                    prompt.ask(qsTr("Save as Template"), timeline.clip(graphic).name, (text) => library.saveTemplate(text, graphic))
+                return
+            }
+            if (id.startsWith("internal.savePreset:")) {
+                const parts = id.split(":")
+                const clipId = parseInt(parts[1]), index = parseInt(parts[2])
+                prompt.ask(qsTr("Save Preset"), timeline.clip(clipId).effects[index].name, (text) => library.savePreset(text, clipId, [index]))
+                return
+            }
+            if (id === "internal.transitionDuration" && Ui.selectedTransition) {
+                const t = Ui.selectedTransition
+                const clip = timeline.clip(t.clipId)
+                prompt.ask(qsTr("Set Transition Duration"), timeline.timecode(t.head ? clip.transIn : clip.transOut), (text) => {
+                    const frames = timeline.parseTimecode(text, -1)
+                    if (frames > 0)
+                        timeline.setClipTransition(t.clipId, t.head, frames, t.head ? clip.transInType : clip.transOutType)
+                })
+                return
+            }
+            if (id === "internal.sequenceFromClip") {
+                const info = mediaPool.get(Ui.selectedMedia)
+                timeline.newSequence(info.name, info.mediaWidth || 1920, info.mediaHeight || 1080, Math.round((info.fps || 30) * 1000), 1000)
+                timeline.placeMedia(Ui.selectedMedia, 0)
+                return
+            }
+            if (id.startsWith("internal.attachProxy:")) {
+                win.pendingProxyFor = id.substring("internal.attachProxy:".length)
+                win.openFiles("attachProxy", qsTr("Attach Proxy"), false, qsTr("Video"), win.mediaPatterns)
+                return
+            }
+            if (id.startsWith("internal.openPath:")) {
+                const path = id.substring("internal.openPath:".length)
+                win.guardUnsaved(() => win.openPath(path))
+                return
+            }
+            if (id.startsWith("internal.makeSubclip:")) {
+                const path = id.substring("internal.makeSubclip:".length)
+                const media = mediaPool.get(path)
+                prompt.ask(qsTr("Make Subclip"), media.name + qsTr(".Subclip"),
+                           (text) => mediaPool.makeSubclip(path, text, media.inUs, media.outUs, Ui.projectBin))
+                return
+            }
+            if (id.startsWith("internal.renameSubmix:")) {
+                const index = parseInt(id.split(":")[1])
+                const submix = timeline.submixes[index]
+                prompt.ask(qsTr("Rename Submix"), submix ? submix.name : "", (text) => timeline.setTrackFlag(1000 + index, "name", text))
+                return
+            }
+            if (id.startsWith("internal.renameTrack:")) {
+                const index = parseInt(id.split(":")[1])
+                const track = timeline.tracks.find(t => t.index === index)
+                prompt.ask(qsTr("Rename Track"), track ? track.label : "", (text) => timeline.setTrackFlag(index, "name", text))
+                return
+            }
+            const c = byId[id]
+            if (c && (!c.enabled || c.enabled()))
+                c.run()
+        }
+        Component.onCompleted: {
+            for (const c of list)
+                keymap.define(c.id, c.label, c.category, c.keys)
+            Ui.registry = commands
+        }
+    }
+
+    // Live shortcuts, rebuilt whenever the keymap changes.
+    Instantiator {
+        model: keymap.bindings
+        delegate: Shortcut {
+            required property var modelData
+            sequence: modelData.sequence
+            context: Qt.ApplicationShortcut
+            // Dialogs own the keyboard while they're open.
+            enabled: !win.modalOpen
+            onActivated: commands.run(modelData.id)
+        }
+    }
+
+    // ---- Wiring -----------------------------------------------------------------
+
+    Connections { target: mediaPool; function onMessage(text) { toast.show(text) } }
+    Connections { target: timeline; function onMessage(text) { toast.show(text) } }
+    Connections { target: project; function onMessage(text) { toast.show(text) } }
+    Connections { target: session; function onMessage(text) { toast.show(text) } }
+    Connections { target: proxies; function onMessage(text) { toast.show(text) } }
+    Connections { target: library; function onMessage(text) { toast.show(text) } }
+    Connections { target: previews; function onMessage(text) { toast.show(text) } }
+    Connections { target: voiceOver; function onMessage(text) { toast.show(text) } }
+    Connections { target: program; function onPlayingChanged() { if (!program.playing && voiceOver.recording) voiceOver.stop() } }
+    Connections {
+        target: timeline
+        function onSelectionChanged() { Ui.selectedKeys = []; if (timeline.selection.length > 0) Ui.selectedGap = null }
+        function onStateChanged() { Ui.selectedGap = null }
+    }
+    Connections { target: program; function onAudioErrorChanged() { if (program.audioError) toast.show(program.audioError) } }
+    Connections { target: exporter; function onFinished(ok, path, message) { toast.show(message) } }
+    Connections {
+        target: Ui
+        function onToast(text) { toast.show(text) }
+        function onSourceTabRequested() { Ui.showPanel("source") }
+        function onEffectControlsRequested() { Ui.showPanel("effectControls") }
+    }
