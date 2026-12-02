@@ -1,0 +1,202 @@
+[
+ {
+  "wait": 1000
+ },
+ {
+  "check": "JSON.stringify(timeline.targetedTracks) === '[0,3]'",
+  "note": "V1 and A1 start targeted"
+ },
+ {
+  "click": [
+   547,
+   726
+  ]
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "JSON.stringify(timeline.targetedTracks) === '[0,1,3]'",
+  "note": "clicking V2's target lights it as well"
+ },
+ {
+  "drag": [
+   547,
+   864,
+   547,
+   908,
+   "ctrl"
+  ]
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "JSON.stringify(timeline.targetedTracks) === '[0,1,3,4,5]'",
+  "note": "Ctrl-drag from a dark A2 lights A2 and A3"
+ },
+ {
+  "drag": [
+   547,
+   770,
+   547,
+   682,
+   "ctrl"
+  ]
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "JSON.stringify(timeline.targetedTracks) === '[3,4,5]' && !timeline.videoTargeted",
+  "note": "Ctrl-drag from a lit V1 up switches every video target off"
+ },
+ {
+  "click": [
+   547,
+   820
+  ]
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "JSON.stringify(timeline.targetedTracks) === '[4,5]' && timeline.audioTarget === 4",
+  "note": "switching off the primary A1 hands the target to A2"
+ },
+ {
+  "eval": "timeline.setTarget(0); timeline.setTarget(3); timeline.setTargeted(false, false); timeline.setTarget(3); timeline.videoPatched = true; timeline.audioPatched = true; JSON.stringify(timeline.targetedTracks)"
+ },
+ {
+  "check": "JSON.stringify(timeline.targetedTracks) === '[0,3]'",
+  "note": "back to V1 and A1"
+ },
+ {
+  "drag": [
+   490,
+   770,
+   490,
+   726,
+   "shift"
+  ]
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "timeline.videoTarget === 1 && timeline.audioTarget === 4",
+  "note": "Shift-drag of the V1 patch to V2 moves the audio patch to A2 as well"
+ },
+ {
+  "drag": [
+   490,
+   726,
+   490,
+   820,
+   "ctrl+alt"
+  ]
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "!timeline.videoPatched && !timeline.audioPatched",
+  "note": "Ctrl+Alt-drag leaves a gap on every kind it crosses"
+ },
+ {
+  "drag": [
+   490,
+   682,
+   490,
+   726,
+   "ctrl"
+  ]
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "timeline.videoTarget === 1 && timeline.videoPatched",
+  "note": "Ctrl-drag from an unpatched track switches patches on as it goes"
+ },
+ {
+  "eval": "Ui.snapping = false; timeline.addMarker(100); program.seek(0); timeline.markers.length"
+ },
+ {
+  "drag": [
+   800,
+   652,
+   1089,
+   652
+  ]
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "program.position === 102",
+  "note": "a plain playhead drag with snapping off lands where it's let go"
+ },
+ {
+  "drag": [
+   800,
+   652,
+   1089,
+   652,
+   "shift"
+  ]
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "program.position === 100",
+  "note": "Shift-drag snaps the playhead to the marker"
+ },
+ {
+  "eval": "Ui.snapping = true"
+ },
+ {
+  "eval": "timeline.setTrackHeights(2, 0); timeline.tracks.map(t => t.height).join(',')"
+ },
+ {
+  "wheel": [
+   640,
+   726,
+   120,
+   0,
+   "",
+   "shift"
+  ]
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "(() => { const v = timeline.tracks.filter(t => t.video).map(t => t.height); const a = timeline.tracks.filter(t => !t.video).map(t => t.height); return v[0] > 0 && v.every(h => h === v[0]) && a.every(h => h === a[0]) && a[0] !== v[0] })()",
+  "note": "Shift+wheel on a video header sets every video track's height, and leaves audio alone"
+ },
+ {
+  "wheel": [
+   640,
+   864,
+   120,
+   0,
+   "",
+   "alt"
+  ]
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "(() => { const a = timeline.tracks.filter(t => !t.video).map(t => t.height); return a[1] > a[0] && a[0] === a[2] })()",
+  "note": "Alt+wheel changes only the track under the pointer"
+ },
+ {
+  "eval": "timeline.setTrackHeights(2, 0)"
+ },
+ {
+  "quit": 0
+ }
+]

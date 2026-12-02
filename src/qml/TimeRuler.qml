@@ -4,6 +4,7 @@ import QtQuick
 // Dragging in it scrubs.
 Item {
     id: ruler
+    property bool scrubShift: false
     property real ppf: 4
     property real offset: 0
     property real fps: 30
@@ -146,8 +147,9 @@ Item {
         anchors.fill: parent
         preventStealing: true
         function scrubTo(x) { ruler.scrub(Math.max(0, Math.round((x + ruler.offset) / ruler.ppf))) }
-        onPressed: (event) => { Ui.activePanel = "timeline"; Ui.activeMonitor = "program"; scrubTo(event.x) }
-        onPositionChanged: (event) => { if (pressed) scrubTo(event.x) }
+        // Shift while dragging the playhead snaps it to edits and markers.
+        onPressed: (event) => { Ui.activePanel = "timeline"; Ui.activeMonitor = "program"; ruler.scrubShift = (event.modifiers & Qt.ShiftModifier) !== 0; scrubTo(event.x) }
+        onPositionChanged: (event) => { if (pressed) { ruler.scrubShift = (event.modifiers & Qt.ShiftModifier) !== 0; scrubTo(event.x) } }
     }
     // Markers: a colored tag per marker, a band for its duration and its
     // name beside it when there's room. Click jumps to it, drag moves it,

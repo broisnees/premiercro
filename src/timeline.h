@@ -56,6 +56,9 @@ class Timeline : public QAbstractListModel {
     Q_PROPERTY(bool videoTargeted READ videoTargeted NOTIFY targetsChanged)
     Q_PROPERTY(bool audioTargeted READ audioTargeted NOTIFY targetsChanged)
     Q_PROPERTY(int audioTarget READ audioTarget NOTIFY targetsChanged)
+    // Every lit target cell: the primary target of each kind plus any
+    // extra tracks lit with Ctrl-click or Ctrl-drag.
+    Q_PROPERTY(QVariantList targetedTracks READ targetedTracksVariant NOTIFY targetsChanged)
     Q_PROPERTY(bool linkedSelection READ linkedSelection WRITE setLinkedSelection NOTIFY selectionChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY historyChanged)
@@ -142,6 +145,13 @@ public:
     Q_INVOKABLE void setTargeted(bool video, bool on);
     // The targeted track of a kind, or -1 while that kind is untargeted.
     int targetOf(bool video) const;
+    // All targeted tracks of both kinds (primary first per kind).
+    QList<int> targetedTracks() const;
+    QVariantList targetedTracksVariant() const;
+    Q_INVOKABLE bool isTrackTargeted(int track) const;
+    // Lights or darkens one track's target cell without moving the primary
+    // target, unless it is the primary being switched off.
+    Q_INVOKABLE void setTrackTargeted(int track, bool on);
     int audioTarget() const { return m_audioTarget; }
     bool linkedSelection() const { return m_linkedSelection; }
     void setLinkedSelection(bool on);
@@ -614,6 +624,7 @@ private:
     QVector<Clip> m_clipboard;
     int m_videoTarget = 0;
     bool m_videoTargeted = true;
+    QSet<int> m_extraTargets;
     bool m_audioTargeted = true;
     int m_audioTarget = 0;
     bool m_linkedSelection = true;

@@ -14,7 +14,7 @@ Rectangle {
     property int row: -1
     readonly property bool isTarget: track.index === (track.video ? timeline.videoTarget : timeline.audioTarget)
     // The target cell lights only while its kind is targeted (Ctrl+0/9).
-    readonly property bool targeted: isTarget && (track.video ? timeline.videoTargeted : timeline.audioTargeted)
+    readonly property bool targeted: timeline.targetedTracks.indexOf(track.index) >= 0
     readonly property bool patched: track.video ? timeline.videoPatched : timeline.audioPatched
     readonly property var buttons: (track.video ? prefs.timelineVideoHeader : prefs.timelineAudioHeader) || []
     readonly property bool expanded: height >= baseHeight * 1.6
@@ -24,6 +24,52 @@ Rectangle {
 
     color: Style.panelAlt
     Behavior on height { enabled: prefs.timelineAnimateHeights && !(header.panel && header.panel.resizingRow === header.row); NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+    // A track's number within its kind (V2 is 2).
+    function kindNumber(t) { return parseInt((t.name || "").slice(1)) || 1 }
+    function trackOfKind(video, n) {
+        if (!panel) return null
+        for (const t of panel.tracks)
+            if (t.video === video && kindNumber(t) === n) return t
+        return null
+    }
+    // Shift-drag on a patch: both source patches move by the same number
+    // of tracks, each kept within its own kind.
+    function shiftPatches(delta) {
+        if (!delta) return
+        for (const video of [true, false]) {
+            const from = timeline.tracks.find(t => t.index === (video ? timeline.videoTarget : timeline.audioTarget))
+            if (!from) continue
+            const to = trackOfKind(video, kindNumber(from) + delta)
+            if (to) {
+                const was = timeline.targetedTracks.indexOf(from.index) >= 0
+                timeline.setTarget(to.index)
+                if (!was) timeline.setTargeted(video, false)
+            }
+        }
+    }
+    // Ctrl-drag on patches: on moves the kind's patch to the crossed track,
+    // off unpatches the kind.
+    function paintPatch(t, on, visited) {
+        if (visited[t.index]) return
+        visited[t.index] = true
+        if (on) {
+            timeline.setTarget(t.index)
+            if (t.video) timeline.videoPatched = true
+            else timeline.audioPatched = true
+        } else if (t.index === (t.video ? timeline.videoTarget : timeline.audioTarget)) {
+            if (t.video) timeline.videoPatched = false
+            else timeline.audioPatched = false
+        }
+    }
+    // Ctrl+Alt-drag: the gap state of the first kind spreads to each kind crossed.
+    function paintGap(t, gap, visited) {
+        const key = t.video ? "v" : "a"
+        if (visited[key]) return
+        visited[key] = true
+        if (t.video) timeline.videoPatched = !gap
+        else timeline.audioPatched = !gap
+    }
 
     // The clip under the playhead on this track, for the keyframe buttons.
     function clipHere() { return timeline.clipAt(track.index, program.position) }
@@ -86,14 +132,20 @@ Rectangle {
             if (event.button === Qt.LeftButton)
                 timeline.setTrackHeight(header.track.index, header.track.height > 0 ? 0 : Math.round(header.baseHeight * 2.4))
         }
-        // Alt+wheel: this track's height.
+        // Alt+wheel: this track's height. Shift+wheel: every video or every
+        // audio track's height, from this one's.
         onWheel: (wheel) => {
-            if (!(wheel.modifiers & Qt.AltModifier)) {
+            const alt = (wheel.modifiers & Qt.AltModifier) !== 0, shift = (wheel.modifiers & Qt.ShiftModifier) !== 0
+            if (!alt && !shift) {
                 wheel.accepted = false
                 return
             }
             const step = (wheel.angleDelta.y || wheel.angleDelta.x) > 0 ? 1.15 : 1 / 1.15
-            timeline.setTrackHeight(header.track.index, Math.round(Math.max(22, Math.min(400, header.height * step))))
+            const h = Math.round(Math.max(22, Math.min(400, header.height * step)))
+            if (shift && !alt)
+                timeline.setTrackHeights(header.track.video ? 0 : 1, h)
+            else
+                timeline.setTrackHeight(header.track.index, h)
         }
     }
     // Drag the bottom edge to make the track taller or shorter.
@@ -209,14 +261,45 @@ Rectangle {
                 hoverEnabled: true
                 preventStealing: true
                 property real pressY
-                onPressed: (event) => pressY = mapToItem(header.parent, 0, event.y).y
+                property int mode: 0        // 0 click/drag, 1 Ctrl toggle, 2 Ctrl+Alt gap
+                property bool paint
+                property var visited: ({})
+                onPressed: (event) => {
+                    pressY = mapToItem(header.parent, 0, event.y).y
+                    visited = ({})
+                    const ctrl = event.modifiers & Qt.ControlModifier
+                    mode = ctrl && (event.modifiers & Qt.AltModifier) ? 2 : ctrl ? 1 : 0
+                    if (mode === 1) {
+                        // The first track decides: lit cells switch off as
+                        // the drag crosses them, dark ones switch on.
+                        paint = !(header.isTarget && header.patched)
+                        header.paintPatch(header.track, paint, visited)
+                    } else if (mode === 2) {
+                        paint = header.patched
+                        header.paintGap(header.track, paint, visited)
+                    }
+                }
+                onPositionChanged: (event) => {
+                    if (!pressed || mode === 0 || !header.panel)
+                        return
+                    const t = header.panel.tracks[header.panel.rowAt(mapToItem(header.parent, 0, event.y).y)]
+                    if (!t)
+                        return
+                    if (mode === 1) header.paintPatch(t, paint, visited)
+                    else header.paintGap(t, paint, visited)
+                }
                 onReleased: (event) => {
+                    if (mode !== 0)
+                        return
                     const y = mapToItem(header.parent, 0, event.y).y
                     if (Math.abs(y - pressY) > 6 && header.panel) {
-                        // Dropped on another track of the kind: the patch moves there.
                         const t = header.panel.tracks[header.panel.rowAt(y)]
-                        if (t && t.video === header.track.video)
-                            timeline.setTarget(t.index)
+                        if (t && t.video === header.track.video) {
+                            if (event.modifiers & Qt.ShiftModifier)
+                                header.shiftPatches(header.kindNumber(t) - header.kindNumber(header.track))
+                            else
+                                timeline.setTarget(t.index)   // dropped on another track of the kind: the patch moves there
+                        }
                         return
                     }
                     if (event.modifiers & Qt.AltModifier) {
@@ -232,7 +315,7 @@ Rectangle {
                     }
                 }
             }
-            PTip { visible: targetMouse.containsMouse; text: qsTr("Source patching: Insert and Overwrite land here. Click to switch off, Alt-click to leave a gap, drag to another track") }
+            PTip { visible: targetMouse.containsMouse; text: qsTr("Source patching: Insert and Overwrite land here. Click to switch off, Alt-click to leave a gap, drag to another track, Shift-drag to move video and audio together, Ctrl-drag to switch tracks on or off, Ctrl+Alt-drag to toggle the gap") }
         }
         Loader {
             y: Math.min(header.baseHeight, header.height) / 2 - 3 - height / 2
@@ -255,13 +338,40 @@ Rectangle {
                 font.pixelSize: Style.body
             }
             // Clicking the lit target switches targeting off for the kind.
+            // Click toggles this track's target; Ctrl-drag sweeps the
+            // first track's new state across every track it crosses.
             MouseArea {
                 id: targetCellMouse
                 anchors.fill: parent
                 hoverEnabled: true
-                onClicked: header.targeted ? timeline.setTargeted(header.track.video, false) : timeline.setTarget(header.track.index)
+                preventStealing: true
+                property bool paint
+                property bool sweeping
+                property var visited: ({})
+                onPressed: (event) => {
+                    sweeping = (event.modifiers & Qt.ControlModifier) !== 0
+                    paint = !header.targeted
+                    visited = ({})
+                    if (sweeping) {
+                        visited[header.track.index] = true
+                        timeline.setTrackTargeted(header.track.index, paint)
+                    }
+                }
+                onPositionChanged: (event) => {
+                    if (!pressed || !sweeping || !header.panel)
+                        return
+                    const t = header.panel.tracks[header.panel.rowAt(mapToItem(header.parent, 0, event.y).y)]
+                    if (t && !visited[t.index]) {
+                        visited[t.index] = true
+                        timeline.setTrackTargeted(t.index, paint)
+                    }
+                }
+                onClicked: {
+                    if (!sweeping)
+                        timeline.setTrackTargeted(header.track.index, paint)
+                }
             }
-            PTip { visible: targetCellMouse.containsMouse; text: qsTr("Track targeting: Paste, Match Frame and Up/Down edits use the lit tracks") }
+            PTip { visible: targetCellMouse.containsMouse; text: qsTr("Track targeting: Paste, Match Frame and Up/Down edits use the lit tracks. Click to toggle, Ctrl-drag to switch several") }
         }
     }
 

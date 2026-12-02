@@ -108,8 +108,11 @@ void ScriptDriver::next()
         // snapping behave as they do for people.
         const QJsonArray a = step.value("drag").toArray();
         const QPointF from(a.at(0).toDouble(), a.at(1).toDouble()), to(a.at(2).toDouble(), a.at(3).toDouble());
-        const Qt::KeyboardModifiers mods = a.at(4).toString() == "ctrl" ? Qt::ControlModifier
-                                         : a.at(4).toString() == "shift" ? Qt::ShiftModifier : Qt::NoModifier;
+        // Modifiers as "ctrl", "shift", "alt" or combined, "ctrl+alt".
+        Qt::KeyboardModifiers mods;
+        for (const QString &name : a.at(4).toString().split('+', Qt::SkipEmptyParts))
+            mods |= name == "ctrl" ? Qt::ControlModifier : name == "shift" ? Qt::ShiftModifier
+                  : name == "alt" ? Qt::AltModifier : Qt::NoModifier;
         mouse(QEvent::MouseMove, from, Qt::NoButton, Qt::NoButton, mods);
         mouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton, mods);
         for (int i = 1; i <= 12; ++i)

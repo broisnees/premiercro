@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1165 working, 105 partial, 63 not built, 90 not planned, out of 1423.
+**Count.** 1174 working, 102 partial, 57 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -583,20 +583,20 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Show Previous Screen (Page Up)
 - [x] Zoom to sequence (toggle) (\ (doc says Roman and Russian keyboards))
 - [x] Click: Toggle selected state (patching), Toggle selected state (targeting)
-- [ ] Ctrl+Drag: Toggle on/off while dragging, based on first track (patching), Same (targeting)
-- [~] Drag: Swap tracks (patching), n/a (targeting)
-- [ ] Shift+Drag: Move whole set of tracks up or down (patching), n/a (targeting)
-- [~] Shift+Scroll: Change all video or all audio track heights (patching), Same (targeting)
+- [x] Ctrl+Drag: Toggle on/off while dragging, based on first track (patching), Same (targeting)
+- [x] Drag: Swap tracks (patching), n/a (targeting)
+- [x] Shift+Drag: Move whole set of tracks up or down (patching), n/a (targeting)
+- [x] Shift+Scroll: Change all video or all audio track heights (patching), Same (targeting)
 - [x] Alt+Click: Toggle "Gap" (patching), n/a (targeting)
-- [~] Alt+Scroll: Change height of single track (patching), Same (targeting)
-- [ ] Ctrl+Alt+Drag: Toggle "Gap" (patching), n/a (targeting)
+- [x] Alt+Scroll: Change height of single track (patching), Same (targeting)
+- [x] Ctrl+Alt+Drag: Toggle "Gap" (patching), n/a (targeting)
 
 **Other timeline mouse behaviors**
 
 - [x] Ctrl while dragging a clip enters Insert mode
-- [ ] Shift-drag the playhead snaps to edits and markers
-- [ ] Shift-click Eye or Mute affects all tracks of that type
-- [ ] Shift-click Sync Lock toggles all tracks of that type
+- [x] Shift-drag the playhead snaps to edits and markers
+- [x] Shift-click Eye or Mute affects all tracks of that type
+- [x] Shift-click Sync Lock toggles all tracks of that type
 - [~] Alt+wheel scrolls horizontally on Windows
 - [~] mouse wheel default is horizontal on Windows (Ctrl switches to vertical)
 

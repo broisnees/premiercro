@@ -1188,7 +1188,16 @@ void Timeline::fixTargets()
         m_videoTarget = m_state.trackOfKind(true, 1);
     if (!m_state.validTrack(m_audioTarget) || m_state.tracks[m_audioTarget].video)
         m_audioTarget = m_state.trackOfKind(false, 1);
-    if (oldVideo != m_videoTarget || oldAudio != m_audioTarget)
+    bool pruned = false;
+    for (auto it = m_extraTargets.begin(); it != m_extraTargets.end();) {
+        if (!m_state.validTrack(*it) || *it == m_videoTarget || *it == m_audioTarget) {
+            it = m_extraTargets.erase(it);
+            pruned = true;
+        } else {
+            ++it;
+        }
+    }
+    if (pruned || oldVideo != m_videoTarget || oldAudio != m_audioTarget)
         emit targetsChanged();
 }
 
@@ -1196,9 +1205,73 @@ void Timeline::setTarget(int track)
 {
     if (!m_state.validTrack(track))
         return;
+    m_extraTargets.remove(track);
     (m_state.tracks[track].video ? m_videoTarget : m_audioTarget) = track;
     (m_state.tracks[track].video ? m_videoTargeted : m_audioTargeted) = true;
     emit targetsChanged();
+}
+
+QList<int> Timeline::targetedTracks() const
+{
+    QList<int> out;
+    for (const bool video : {true, false}) {
+        const int primary = targetOf(video);
+        if (primary < 0)
+            continue;
+        out.append(primary);
+        QList<int> extra;
+        for (const int track : m_extraTargets)
+            if (m_state.validTrack(track) && m_state.tracks[track].video == video && track != primary)
+                extra.append(track);
+        std::sort(extra.begin(), extra.end());
+        out += extra;
+    }
+    return out;
+}
+
+QVariantList Timeline::targetedTracksVariant() const
+{
+    QVariantList out;
+    for (const int track : targetedTracks())
+        out.append(track);
+    return out;
+}
+
+bool Timeline::isTrackTargeted(int track) const
+{
+    if (!m_state.validTrack(track))
+        return false;
+    const bool video = m_state.tracks[track].video;
+    const int primary = targetOf(video);
+    return primary >= 0 && (track == primary || m_extraTargets.contains(track));
+}
+
+void Timeline::setTrackTargeted(int track, bool on)
+{
+    if (!m_state.validTrack(track) || isTrackTargeted(track) == on)
+        return;
+    const bool video = m_state.tracks[track].video;
+    if (on) {
+        if (targetOf(video) < 0)
+            setTarget(track);
+        else {
+            m_extraTargets.insert(track);
+            emit targetsChanged();
+        }
+        return;
+    }
+    if (m_extraTargets.remove(track)) {
+        emit targetsChanged();
+        return;
+    }
+    // The primary goes dark: another lit track of the kind takes over.
+    for (const int other : targetedTracks()) {
+        if (other != track && m_state.tracks[other].video == video) {
+            setTarget(other);
+            return;
+        }
+    }
+    setTargeted(video, false);
 }
 
 void Timeline::setTargeted(bool video, bool on)
@@ -1207,6 +1280,14 @@ void Timeline::setTargeted(bool video, bool on)
     if (flag == on)
         return;
     flag = on;
+    if (!on) {
+        for (auto it = m_extraTargets.begin(); it != m_extraTargets.end();) {
+            if (m_state.validTrack(*it) && m_state.tracks[*it].video == video)
+                it = m_extraTargets.erase(it);
+            else
+                ++it;
+        }
+    }
     emit targetsChanged();
 }
 
@@ -1634,7 +1715,11 @@ bool Timeline::addTransition(qint64 frame, bool video, bool audio, const QString
     if (!m_selection.isEmpty()) {
         candidates = QList<int>(m_selection.begin(), m_selection.end());
     } else {
-        for (const int track : {video ? targetOf(true) : -1, audio ? targetOf(false) : -1}) {
+        QList<int> tracks;
+        for (const int track : targetedTracks())
+            if (m_state.tracks[track].video ? video : audio)
+                tracks.append(track);
+        for (const int track : tracks) {
             int best = 0;
             qint64 bestDistance = std::numeric_limits<qint64>::max();
             for (const Clip &clip : m_state.clips) {
@@ -3684,7 +3769,7 @@ qint64 Timeline::gapOnTrack(int track, qint64 frame, bool forward) const
 bool Timeline::selectAtPlayhead(qint64 frame)
 {
     QList<int> ids;
-    for (const int track : {targetOf(true), targetOf(false)})
+    for (const int track : targetedTracks())
         if (const Clip *clip = m_state.validTrack(track) ? m_state.clipAt(track, frame) : nullptr)
             ids.append(clip->id);
     if (ids.isEmpty())
@@ -3736,7 +3821,7 @@ qint64 Timeline::nextTargetedEdit(qint64 frame, bool forward) const
     // With nothing targeted, every track's edits count, as in Premiere.
     const bool any = m_videoTargeted || m_audioTargeted;
     for (const Clip &clip : m_state.clips) {
-        if (any && clip.track != targetOf(true) && clip.track != targetOf(false))
+        if (any && !isTrackTargeted(clip.track))
             continue;
         for (const qint64 edge : {clip.start, clip.end()}) {
             if (forward && edge > frame)

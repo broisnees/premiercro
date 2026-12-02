@@ -496,8 +496,10 @@ Item {
                 duration: timeline.duration
                 onScrub: (frame) => {
                     program.pause()
-                    // Preferences > Timeline > Snap playhead in Timeline when Snap is enabled.
-                    program.scrub(Ui.snapping && prefs.timelineSnapPlayhead ? timeline.snap(frame, Math.max(1, Math.round(6 / tl.ppf)), [], -1) : frame)
+                    // Preferences > Timeline > Snap playhead in Timeline when Snap
+                    // is enabled; Shift-drag snaps to edits and markers regardless.
+                    const snapIt = scrubShift || (Ui.snapping && prefs.timelineSnapPlayhead)
+                    program.scrub(snapIt ? timeline.snap(frame, Math.max(1, Math.round((scrubShift ? 12 : 6) / tl.ppf)), [], -1) : frame)
                 }
             }
         }
