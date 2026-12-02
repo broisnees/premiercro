@@ -1950,6 +1950,108 @@ private slots:
         QVERIFY(state.markers.isEmpty());
     }
 
+    void syncLockFollowsInsertsAndRipples()
+    {
+        TimelineState::editOptions() = {};
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> a = state.place(fakeMedia("a", 3), -1, -1, 0, 0, 3, false);
+        const QList<int> music = state.place(fakeMedia("m", 2, false, true), -1, -1, 120, 0, 4, false);
+        const QList<int> title = {state.placeTitle(150, 1, 30, "T")};
+        // Insert on V1/A1: V2 and A2 are sync-locked and move along.
+        state.place(fakeMedia("b", 1), -1, -1, 30, 0, 3, true);
+        QCOMPARE(state.find(music[0])->start, 150);
+        QCOMPARE(state.find(title[0])->start, 180);
+        state.setTrackFlag(4, "syncLock", false);
+        state.place(fakeMedia("c", 1), -1, -1, 0, 0, 3, true);
+        QCOMPARE(state.find(music[0])->start, 150); // A2 stays put with Sync Lock off
+        QCOMPARE(state.find(title[0])->start, 210);
+        QVERIFY(TimelineState::fromJson(state.toJson()).tracks[4].syncLock == false);
+
+        // Ripple trim of V1/A1's last clip: V2's title after it follows.
+        const int last = onTrack(state, 0, 100)->id;
+        QCOMPARE(onTrack(state, 0, 100)->start, 90);
+        QVERIFY(state.trim(last, false, -30, true));
+        QCOMPARE(state.find(last)->end(), 120);
+        QCOMPARE(state.find(title[0])->start, 180);
+        QCOMPARE(state.find(music[0])->start, 150);
+
+        // Ripple delete closes the span on empty sync-locked tracks only.
+        TimelineState s2 = TimelineState::makeDefault();
+        const QList<int> x = s2.place(fakeMedia("x", 2), -1, -1, 0, 0, 3, false);
+        const QList<int> y = s2.place(fakeMedia("y", 2), -1, -1, 60, 0, 3, false);
+        const int t2 = s2.placeTitle(150, 1, 10, "T2");
+        s2.markers.append(Marker{100, 0, {}, {}, 0, {}, {}, {}});
+        s2.markers.append(Marker{150, 0, {}, {}, 0, {}, {}, {}});
+        TimelineState::editOptions().rippleMarkers = true;
+        QVERIFY(s2.remove(x, true));
+        QCOMPARE(s2.find(y[0])->start, 0);
+        QCOMPARE(s2.find(t2)->start, 90);
+        QCOMPARE(s2.markers.size(), 2);
+        QCOMPARE(s2.markers[0].frame, 40);
+        TimelineState::editOptions() = {};
+    }
+
+    void rippleTrimAddsEditsOnSyncLockedTracks()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> a = state.place(fakeMedia("a", 4), -1, -1, 0, 0, 3, false);
+        const int bed = state.place(fakeMedia("m", 10, false, true), -1, -1, 0, 0, 4, false)[0];
+        state.place(fakeMedia("n", 1, false, true), -1, -1, 300, 0, 4, false);
+        // Without options the straddling music bed blocks a shortening: the
+        // clip after it can't move into it.
+        QVERIFY(!state.trim(a[0], false, -30, true));
+        TimelineState::editOptions().addEdits = true;
+        QVERIFY(state.trim(a[0], false, -30, true));
+        QCOMPARE(state.find(a[0])->duration, 90);
+        QCOMPARE(state.clipsOnTrack(4).size(), 3); // the bed was cut and closed up
+        QCOMPARE(state.find(bed)->end(), 90);
+        QCOMPARE(onTrack(state, 4, 280)->start, 270);
+        TimelineState::editOptions() = {};
+        TimelineState::editOptions().shiftOverlapping = true;
+        TimelineState s2 = TimelineState::makeDefault();
+        const QList<int> b = s2.place(fakeMedia("b", 4), 0, 3'000'000, 0, 0, 3, false);
+        const int t = s2.placeTitle(80, 1, 60, "T");
+        QVERIFY(s2.trim(b[0], false, 20, true));
+        QCOMPARE(s2.find(t)->start, 100); // it straddled the trim point and moved
+        TimelineState::editOptions() = {};
+    }
+
+    void throughEditsJoinAndTracksComeAndGo()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> a = state.place(fakeMedia("a", 4), -1, -1, 0, 0, 3, false);
+        const QList<int> pieces = state.split(a, 50);
+        QCOMPARE(pieces.size(), 2);
+        const Clip *right = onTrack(state, 0, 60);
+        QVERIFY(state.isThroughEdit(*state.find(a[0]), *right));
+        state.find(right->id)->in += 1; // a different frame: a real cut
+        QVERIFY(!state.isThroughEdit(*state.find(a[0]), *onTrack(state, 0, 60)));
+        state.find(onTrack(state, 0, 60)->id)->in -= 1;
+        QVERIFY(state.joinThroughEdits({a[0]}));
+        QCOMPARE(state.clips.size(), 2);
+        QCOMPARE(state.find(a[0])->duration, 120);
+        QCOMPARE(state.find(a[1])->duration, 120);
+
+        QVERIFY(state.addTracks(true, 2, 0)); // before V1
+        QCOMPARE(state.tracks.size(), 8);
+        QCOMPARE(state.find(a[0])->track, 2);
+        QCOMPARE(state.find(a[1])->track, 5);
+        QVERIFY(state.addTracks(false, 1, 1)); // after A1
+        QCOMPARE(state.find(a[1])->track, 5);
+        QCOMPARE(state.trackName(6), QString("A2"));
+        QVERIFY(state.deleteTracks({2}));
+        QCOMPARE(state.clips.size(), 1);
+        QCOMPARE(state.clips[0].link, 0);
+        QVERIFY(state.setWorkArea(10, 90));
+        QVERIFY(!state.setWorkArea(50, 20));
+        const TimelineState loaded = TimelineState::fromJson(state.toJson());
+        QCOMPARE(loaded.workIn, 10);
+        QCOMPARE(loaded.workOut, 90);
+        Clip &clip = state.clips[0];
+        clip.markers.append(Marker{12, 0, "m", {}, 3, {}, {}, {}});
+        QCOMPARE(TimelineState::fromJson(state.toJson()).clips[0].markers.value(0).color, 3);
+    }
+
     void groupsAndCloseGap()
     {
         TimelineState state = TimelineState::makeDefault();

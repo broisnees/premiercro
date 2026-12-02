@@ -145,6 +145,16 @@ int main(int argc, char *argv[])
     };
     applyPrefs();
     QObject::connect(&prefs, &Settings::changed, &app, applyPrefs);
+    // How ripple edits treat sync-locked tracks and markers (Trim
+    // preferences, Markers > Ripple Sequence Markers).
+    auto applyEditPrefs = [&] {
+        TimelineState::EditOptions &edits = TimelineState::editOptions();
+        edits.rippleMarkers = prefs.get("markersRipple").toBool();
+        edits.shiftOverlapping = prefs.get("trimShiftOverlapping").toBool();
+        edits.addEdits = prefs.get("trimAddEdits").toBool();
+    };
+    applyEditPrefs();
+    QObject::connect(&prefs, &Settings::changed, &app, applyEditPrefs);
     QObject::connect(&program, &Player::optionsChanged, &app, [&] {
         if (program.renderOptions().useProxies != program.useProxies())
             applyPrefs();

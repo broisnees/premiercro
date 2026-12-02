@@ -55,7 +55,8 @@ public:
         IdRole = Qt::UserRole + 1, NameRole, PathRole, KindRole, TrackRole, RowRole, StartRole, DurationRole, InRole,
         VideoRole, LinkRole, SelectedRole, SourceUsRole, InUsRole, PrevRole, NextRole, TransInRole, TransOutRole,
         TransInTypeRole, TransOutTypeRole, SpeedRole, ReverseRole, LabelRole, EnabledRole, EffectCountRole,
-        VolumeRole, KeyframedRole, SequenceIdRole, BandRole
+        VolumeRole, KeyframedRole, SequenceIdRole, BandRole, ThroughRole, SyncOffsetRole, DuplicatesRole,
+        ClipMarkersRole, SourceNameRole
     };
 
     explicit Timeline(MediaPool *pool = nullptr, QObject *parent = nullptr);
@@ -223,6 +224,30 @@ public:
     Q_INVOKABLE void setTrackHeights(int kind, int height); // kind: 0 video, 1 audio, 2 all
     Q_INVOKABLE bool setMasterVolume(double db);
     Q_INVOKABLE bool addTrack(bool video);
+    // Add Tracks dialog: counts, and after which track of the kind (0
+    // before the first, a large number after the last).
+    Q_INVOKABLE bool addTracks(int videoCount, int videoAfter, int audioCount, int audioAfter, int submixCount);
+    // Delete Tracks: these tracks with their clips (one of each kind stays).
+    Q_INVOKABLE bool deleteTracks(const QVariantList &tracks);
+    Q_INVOKABLE bool deleteEmptyTracks();
+    // The track header's keyframe button: "" clip keyframes, "track", "none".
+    // A way of looking, like track heights: saved but not undone.
+    Q_INVOKABLE void setTrackKeyframes(int track, const QString &mode);
+    // Shift-click on a header button: every track of the kind at once.
+    Q_INVOKABLE bool setSyncLockAll(bool video, bool on);
+    Q_INVOKABLE bool setFlagAll(bool video, const QString &flag, bool on);
+    // Through edits: join those touching `ids` (every one when empty).
+    Q_INVOKABLE bool joinThroughEdits(const QVariantList &ids);
+    Q_INVOKABLE int throughEditCount(const QVariantList &ids) const;
+    // Work area bar; -1 follows the sequence's start or end.
+    Q_PROPERTY(qint64 workIn READ workIn NOTIFY changed)
+    Q_PROPERTY(qint64 workOut READ workOut NOTIFY changed)
+    qint64 workIn() const { return m_state.workIn; }
+    qint64 workOut() const { return m_state.workOut; }
+    Q_INVOKABLE bool setWorkArea(qint64 in, qint64 out);
+    // Clip markers, kept on the clip in source frames; `frame` is a sequence frame.
+    Q_INVOKABLE bool addClipMarker(int id, qint64 frame);
+    Q_INVOKABLE bool removeClipMarker(int id, qint64 sourceFrame);
     Q_INVOKABLE bool removeTrack(int track);
     Q_INVOKABLE bool toggleMarker(qint64 frame);
     Q_INVOKABLE bool addMarker(qint64 frame);
