@@ -1550,3 +1550,36 @@ void logToSdr(float rgb[3], int transfer)
 }
 
 } // namespace colorpipe
+
+Effect lumetri::withSections(const Effect &e)
+{
+    Effect out = e;
+    const EffectDef *def = effects::find("lumetri");
+    if (!def)
+        return out;
+    auto off = [&](const char *key) {
+        const auto it = e.params.constFind(key);
+        return it != e.params.constEnd() && !it->animated() && it->value < 0.5;
+    };
+    auto neutral = [&](const QStringList &keys) {
+        for (const ParamDef &p : def->params)
+            if (keys.contains(p.key))
+                out.params[p.key] = Param{p.defaultValue, {}};
+        for (const auto &s : def->strings)
+            if (keys.contains(s.key))
+                out.strings[s.key] = s.defaultValue;
+    };
+    if (off("basicOn"))
+        neutral({"exposure", "contrast", "highlights", "shadows", "whites", "blacks", "temperature", "tint", "saturation", "vibrance"});
+    if (off("creativeOn"))
+        neutral({"look", "lookIntensity", "fadedFilm", "creativeSharpen", "creativeVibrance", "creativeSaturation", "shadowTintX",
+                 "shadowTintY", "highlightTintX", "highlightTintY", "tintBalance"});
+    if (off("curvesOn"))
+        neutral({"curveMaster", "curveRed", "curveGreen", "curveBlue", "curveHueSat", "curveHueHue", "curveHueLuma", "curveLumaSat",
+                 "curveSatSat"});
+    if (off("wheelsOn"))
+        neutral({"liftX", "liftY", "liftL", "gammaX", "gammaY", "gammaL", "gainX", "gainY", "gainL"});
+    if (off("vignetteOn"))
+        neutral({"vignetteAmount"});
+    return out;
+}

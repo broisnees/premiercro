@@ -503,8 +503,8 @@ QString ClipOps::audioEditor(const QString &command)
 {
     if (!command.isEmpty())
         return QStandardPaths::findExecutable(command).isEmpty() && !QFileInfo(command).isExecutable() ? QString() : command;
-    for (const QString &name : {"audacity", "tenacity", "ocenaudio", "audition", "sox"})
-        if (name != QLatin1String("sox") && !QStandardPaths::findExecutable(name).isEmpty())
+    for (const char *name : {"audacity", "tenacity", "ocenaudio", "audition"})
+        if (!QStandardPaths::findExecutable(name).isEmpty())
             return name;
     return {};
 }

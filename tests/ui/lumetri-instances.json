@@ -1,0 +1,18 @@
+[
+ { "eval": "const id = timeline.clipAt(timeline.videoTarget, 30); timeline.selectIds([id]); program.seek(30); Ui.showPanel('lumetri'); Ui.transitionClipboard = { id: id }" },
+ { "wait": 500 },
+ { "eval": "const all = []; (function f(o) { if (!o) return; if (o.objectName === 'lumetriInstance') all.push(o); for (const c of Array.from(o.children || [])) f(c) })(lumetriPanel); Ui.transitionClipboard.box = all[0]; all[0].activated(1)" },
+ { "wait": 300 },
+ { "eval": "Ui.transitionClipboard.box.activated(1)" },
+ { "wait": 300 },
+ { "check": "timeline.clip(Ui.transitionClipboard.id).effects.filter(e => e.type === 'lumetri').length === 2 && Ui.transitionClipboard.box.currentIndex === 1", "note": "Add Lumetri Color adds a second instance and picks it" },
+ { "eval": "const fx = timeline.clip(Ui.transitionClipboard.id).effects.filter(e => e.type === 'lumetri')[1]; timeline.setString(Ui.transitionClipboard.id, fx.index, 'instanceName', 'Look')" },
+ { "wait": 300 },
+ { "check": "Ui.transitionClipboard.box.model[1] === 'Look' && timeline.clip(Ui.transitionClipboard.id).effects.some(e => e.name === 'Look')", "note": "a renamed instance shows its name in the dropdown and Effect Controls" },
+ { "eval": "Ui.transitionClipboard.box.activated(0)" },
+ { "wait": 300 },
+ { "check": "Ui.transitionClipboard.box.currentIndex === 0", "note": "the dropdown switches back to the first instance" },
+ { "eval": "const all = []; (function f(o) { if (!o) return; if (o.objectName === 'lumetriSectionOn_basic') all.push(o); for (const c of Array.from(o.children || [])) f(c) })(lumetriPanel); all[0].click()" },
+ { "wait": 300 },
+ { "check": "(() => { const fx = timeline.clip(Ui.transitionClipboard.id).effects.filter(e => e.type === 'lumetri')[0]; return fx.params.find(p => p.key === 'basicOn').value === 0 })()", "note": "the Basic Correction checkbox turns that section off on the first instance" }
+]

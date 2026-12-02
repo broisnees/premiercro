@@ -4513,7 +4513,9 @@ QVariantMap Timeline::clip(int id, qint64 frame) const
             if (target != -2)
                 pin = {{"target", target}, {"edges", effect.strings.value("pinEdges").toString()}};
         }
-        effectList.append(QVariantMap{{"index", i}, {"type", effect.type}, {"name", def->name},
+        // A renamed instance (Lumetri's dropdown) shows its own name.
+        const QString shown = effect.strings.value("instanceName").toString();
+        effectList.append(QVariantMap{{"index", i}, {"type", effect.type}, {"name", shown.isEmpty() ? def->name : shown},
                                       {"enabled", effect.enabled}, {"intrinsic", def->intrinsic},
                                       {"params", params}, {"strings", strings}, {"pin", pin},
                                       {"styleId", effect.strings.value("styleId").toInt()}});

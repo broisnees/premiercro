@@ -4300,6 +4300,39 @@ private slots:
         QVERIFY2(differ <= 6, qPrintable(QString::number(differ)));
     }
 
+    void lumetriSectionSwitches()
+    {
+        Effect lumetri = effects::make("lumetri");
+        lumetri.params["exposure"] = Param{-2, {}};
+        lumetri.params["liftL"] = Param{30, {}};
+        lumetri.params["vignetteAmount"] = Param{1, {}};
+        lumetri.strings["curveMaster"] = "0,0;0.5,0.8;1,1";
+        QCOMPARE(lumetri::withSections(lumetri), lumetri);
+        lumetri.params["basicOn"] = Param{0, {}};
+        lumetri.params["curvesOn"] = Param{0, {}};
+        const Effect off = lumetri::withSections(lumetri);
+        QCOMPARE(off.param("exposure", 0), 0.0);
+        QCOMPARE(off.strings.value("curveMaster").toString(), QString("0,0;1,1"));
+        QCOMPARE(off.param("liftL", 0), 30.0);
+        QCOMPARE(off.param("vignetteAmount", 0), 1.0);
+        // The compositor reads it that way: Basic Correction off leaves
+        // the picture as bright as without the grade.
+        if (m_colors.isEmpty())
+            return;
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> ids = state.place(MediaInfo::probe(m_colors), -1, -1, 0, 0, 3, false);
+        Compositor compositor(RenderOptions{false});
+        const QImage plain = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(32, 24));
+        QVERIFY(state.addEffect(ids.first(), "lumetri"));
+        Effect *e = state.find(ids.first())->effect("lumetri");
+        e->params["exposure"] = Param{-2, {}};
+        const QImage dark = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(32, 24));
+        e->params["basicOn"] = Param{0, {}};
+        const QImage off2 = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(32, 24));
+        QVERIFY(QColor(dark.pixel(16, 12)).valueF() < QColor(plain.pixel(16, 12)).valueF() * 0.6);
+        QVERIFY(std::abs(QColor(off2.pixel(16, 12)).valueF() - QColor(plain.pixel(16, 12)).valueF()) < 0.02);
+    }
+
     void lumetriMask()
     {
         if (m_colors.isEmpty())

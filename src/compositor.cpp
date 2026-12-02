@@ -1457,9 +1457,11 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             }
             QVector<const Effect *> colorStack; // baked into one table after the loop
             std::deque<Effect> measured;        // the auto corrections' curves (fx_auto.cpp)
-            for (const Effect &effect : clip.effects) {
-                if (!effect.enabled)
+            std::deque<Effect> sectioned;       // Lumetri with its turned-off sections neutral
+            for (const Effect &stored : clip.effects) {
+                if (!stored.enabled)
                     continue;
+                const Effect &effect = stored.type == "lumetri" ? sectioned.emplace_back(lumetri::withSections(stored)) : stored;
                 ColorParams &c = layer.color;
                 SourceParams &src = layer.source;
                 if (lumetri::isColorEffect(effect.type)) {

@@ -22,12 +22,21 @@ Item {
         return timeline.topVideoClipAt(program.position)
     }
     property var target: ({})
-    readonly property var effect: {
-        const list = target.effects || []
-        for (const e of list)
-            if (e.type === "lumetri")
-                return e
-        return null
+    // Every Lumetri Color on the clip, and which one the panel edits
+    // (the instance dropdown); the first by default.
+    readonly property var instances: (target.effects || []).filter(e => e.type === "lumetri")
+    property int instance: 0
+    readonly property var effect: instances.length ? instances[Math.min(instance, instances.length - 1)] : null
+    function addInstance() {
+        if (!targetId)
+            return
+        timeline.addEffect([targetId], "lumetri")
+        refresh()
+        instance = instances.length - 1
+    }
+    function renameInstance(name) {
+        if (effectIndex >= 0)
+            timeline.setString(targetId, effectIndex, "instanceName", name.trim())
     }
     readonly property int effectIndex: effect ? effect.index : -1
     readonly property var values: {
@@ -47,7 +56,7 @@ Item {
     property var collapsed: ({ hsl: true, vignette: true })
 
     function refresh() { target = targetId ? timeline.clip(targetId, program.position) : ({}) }
-    onTargetIdChanged: refresh()
+    onTargetIdChanged: { instance = 0; refresh() }
     Connections { target: timeline; function onChanged() { panel.refresh() } }
     Connections {
         target: program
@@ -258,6 +267,41 @@ Item {
                     color: panel.targetId ? Style.text : Style.textFaint
                     font.pixelSize: Style.body
                     elide: Text.ElideMiddle
+                }
+                PComboBox {
+                    id: instanceBox
+                    objectName: "lumetriInstance"
+                    visible: panel.targetId !== 0
+                    Layout.preferredWidth: 150
+                    readonly property int instanceCount: panel.instances.length
+                    model: (instanceCount ? panel.instances.map(e => e.name) : [qsTr("Lumetri Color")])
+                           .concat([qsTr("Add Lumetri Color"), qsTr("Rename…")])
+                    sections: [Math.max(1, instanceCount)]
+                    currentIndex: Math.min(panel.instance, Math.max(0, instanceCount - 1))
+                    onActivated: (index) => {
+                        const n = Math.max(1, instanceCount)
+                        if (index < n)
+                            panel.instance = index
+                        else if (index === n)
+                            panel.addInstance()
+                        else if (panel.effect)
+                            renamePopup.open()
+                        currentIndex = Qt.binding(() => Math.min(panel.instance, Math.max(0, instanceCount - 1)))
+                    }
+                    Popup {
+                        id: renamePopup
+                        y: parent.height + 2
+                        width: 220
+                        padding: 8
+                        background: Rectangle { color: Style.panel; border.color: Style.border; radius: 4 }
+                        onOpened: { renameField.text = panel.effect ? panel.effect.name : ""; renameField.forceActiveFocus(); renameField.selectAll() }
+                        PTextField {
+                            id: renameField
+                            objectName: "lumetriRename"
+                            width: parent.width
+                            onAccepted: { panel.renameInstance(text); renamePopup.close() }
+                        }
+                    }
                 }
                 PCheckBox {
                     visible: panel.effect !== null
@@ -639,6 +683,10 @@ Item {
         property string key
         property string title
         property var resetKeys: []
+        // The parameter that turns the whole section on or off.
+        readonly property string switchKey: ({ basic: "basicOn", creative: "creativeOn", curves: "curvesOn", wheels: "wheelsOn",
+                                           hsl: "hslOn", vignette: "vignetteOn" })[section.key] || ""
+        readonly property bool sectionOn: section.switchKey === "" || panel.value(section.switchKey, section.key === "hsl" ? 0 : 1) >= 0.5
         default property alias content: inner.data
         width: parent ? parent.width : 0
         Rectangle {
@@ -657,7 +705,7 @@ Item {
                 x: 24
                 anchors.verticalCenter: parent.verticalCenter
                 text: section.title
-                color: Style.text
+                color: section.sectionOn ? Style.text : Style.textFaint
                 font.pixelSize: Style.body
                 font.weight: Font.DemiBold
             }
@@ -670,6 +718,14 @@ Item {
                     next[section.key] = !next[section.key]
                     panel.collapsed = next
                 }
+            }
+            PCheckBox {
+                objectName: "lumetriSectionOn_" + section.key
+                visible: section.switchKey !== ""
+                anchors { right: parent.right; rightMargin: 30; verticalCenter: parent.verticalCenter }
+                checked: section.sectionOn
+                onToggled: panel.set(section.switchKey, checked ? 1 : 0)
+                PTip { text: qsTr("Turn %1 on or off").arg(section.title); visible: parent.hovered }
             }
             IconButton {
                 anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }

@@ -409,7 +409,9 @@ const QVector<EffectDef> &catalog()
         d.append(image);
         d.append({"matte", tr("Color"), "", true, true, {}, {{"color", tr("Color"), "#3a6ea5", "color"}}});
         d.append({"lumetri", tr("Lumetri Color"), "Video Effects/Color Correction", true, false,
-                  {{"exposure", tr("Exposure"), 0, -5, 5, 0.02, 2, ""},
+                  {// Each section turns off on its own, as the panel's checkboxes do.
+                   {"basicOn", tr("Basic Correction"), 1, 0, 1, 1, 0, "", {}, false},
+                   {"exposure", tr("Exposure"), 0, -5, 5, 0.02, 2, ""},
                    {"contrast", tr("Contrast"), 0, -100, 100, 0.5, 1, ""},
                    {"highlights", tr("Highlights"), 0, -100, 100, 0.5, 1, ""},
                    {"shadows", tr("Shadows"), 0, -100, 100, 0.5, 1, ""},
@@ -420,6 +422,7 @@ const QVector<EffectDef> &catalog()
                    {"saturation", tr("Saturation"), 100, 0, 200, 0.5, 1, ""},
                    {"vibrance", tr("Vibrance"), 0, -100, 100, 0.5, 1, ""},
                    // Creative
+                   {"creativeOn", tr("Creative"), 1, 0, 1, 1, 0, "", {}, false},
                    {"lookIntensity", tr("Look Intensity"), 100, 0, 200, 0.5, 1, ""},
                    {"fadedFilm", tr("Faded Film"), 0, 0, 100, 0.5, 1, ""},
                    {"creativeSharpen", tr("Sharpen"), 0, 0, 100, 0.5, 1, ""},
@@ -430,7 +433,9 @@ const QVector<EffectDef> &catalog()
                    {"highlightTintX", tr("Highlight Tint X"), 0, -1, 1, 0.005, 3, ""},
                    {"highlightTintY", tr("Highlight Tint Y"), 0, -1, 1, 0.005, 3, ""},
                    {"tintBalance", tr("Tint Balance"), 0, -100, 100, 0.5, 1, ""},
-                   // Color Wheels
+                   // Curves and Color Wheels
+                   {"curvesOn", tr("Curves"), 1, 0, 1, 1, 0, "", {}, false},
+                   {"wheelsOn", tr("Color Wheels & Match"), 1, 0, 1, 1, 0, "", {}, false},
                    {"liftX", tr("Shadows X"), 0, -1, 1, 0.005, 3, ""},
                    {"liftY", tr("Shadows Y"), 0, -1, 1, 0.005, 3, ""},
                    {"liftL", tr("Shadows Level"), 0, -100, 100, 0.5, 1, ""},
@@ -452,6 +457,7 @@ const QVector<EffectDef> &catalog()
                    {"hslSaturation", tr("Key Saturation"), 100, 0, 200, 0.5, 1, ""},
                    {"hslLuminance", tr("Key Lightness"), 0, -100, 100, 0.5, 1, ""},
                    // Vignette
+                   {"vignetteOn", tr("Vignette"), 1, 0, 1, 1, 0, "", {}, false},
                    {"vignetteAmount", tr("Vignette Amount"), 0, -3, 3, 0.01, 2, ""},
                    {"vignetteMidpoint", tr("Vignette Midpoint"), 50, 0, 100, 0.5, 1, ""},
                    {"vignetteFeather", tr("Vignette Feather"), 50, 0, 100, 0.5, 1, ""},

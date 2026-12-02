@@ -82,6 +82,10 @@ std::shared_ptr<const ColorLut> bake(const Effect &lumetri, double time);
 // Change to Color, Posterize), in order, baked into one table.
 std::shared_ptr<const ColorLut> bakeStack(const QVector<const Effect *> &effects, double time);
 bool isColorEffect(const QString &type);
+// A Lumetri effect with the sections the panel turned off (basicOn,
+// creativeOn, curvesOn, wheelsOn, hslOn, vignetteOn) put back to neutral,
+// so every renderer reads it the same way.
+Effect withSections(const Effect &lumetri);
 
 // Writes `effects` as a 3D .cube LUT of `size` (Adobe's format, red
 // fastest). `before` runs first on every entry: the Basic Correction

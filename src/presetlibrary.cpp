@@ -114,6 +114,7 @@ bool PresetLibrary::saveLumetriCube(const QString &path, const QVariantMap &valu
             effect.params[it.key()] = Param{it.value().toDouble(), {}};
     for (auto it = strings.begin(); it != strings.end(); ++it)
         effect.strings.insert(it.key(), it.value().toString());
+    effect = lumetri::withSections(effect);
     // Basic Correction runs in the shader ahead of the baked table, so the
     // file does both in that order. Vignette and Sharpen aren't color, so
     // a LUT can't carry them.
