@@ -1,0 +1,59 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+// A menu row. Give it `command` to take label, shortcut and enabled state
+// from the command registry, or plain `text` and onTriggered.
+MenuItem {
+    id: item
+    property string command
+    property string shortcut: command ? keymapText : ""
+    readonly property string keymapText: { keymap.bindings; return command ? keymap.shortcutText(command) : "" }
+    text: command ? Ui.commandLabel(command) : ""
+    enabled: command ? Ui.commandEnabled(command) : true
+    onTriggered: if (command) Ui.run(command)
+    implicitHeight: 24
+    implicitWidth: 290
+    font.family: Style.font
+    font.pixelSize: Style.body
+    arrow: Icon {
+        x: item.width - width - 8
+        anchors.verticalCenter: parent.verticalCenter
+        visible: item.subMenu
+        name: "chevronRight"
+        size: 11
+        color: item.highlighted ? "white" : Style.textDim
+    }
+    indicator: Icon {
+        x: 8
+        anchors.verticalCenter: parent.verticalCenter
+        visible: item.checkable && item.checked
+        name: "check"
+        size: 12
+        color: item.highlighted ? "white" : Style.text
+    }
+    contentItem: RowLayout {
+        spacing: 24
+        Text {
+            Layout.fillWidth: true
+            leftPadding: 20
+            text: item.text
+            font: item.font
+            color: !item.enabled ? Style.textFaint : item.highlighted ? "white" : Style.text
+            elide: Text.ElideRight
+            renderType: Text.NativeRendering
+        }
+        Text {
+            rightPadding: item.subMenu ? 16 : 6
+            text: item.shortcut
+            font.family: Style.font
+            font.pixelSize: Style.small
+            color: item.highlighted ? "#e8f1fd" : Style.textFaint
+            renderType: Text.NativeRendering
+        }
+    }
+    background: Rectangle {
+        color: item.highlighted && item.enabled ? Style.accent : "transparent"
+        radius: Math.min(4, Math.max(2, theme.radius))
+    }
+}
