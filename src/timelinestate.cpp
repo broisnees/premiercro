@@ -633,3 +633,207 @@ QList<int> TimelineState::placeSynthetic(const QString &kind, qint64 at, int vid
         add(false, audioTrack);
     return ids;
 }
+
+bool TimelineState::slide(int id, qint64 delta)
+{
+    const Clip *clip = find(id);
+    if (!clip || delta == 0 || !editable(clip->track))
+        return false;
+    const Clip *before = adjacentBefore(*clip), *after = adjacentAfter(*clip);
+    if (!before || !after)
+        return false;
+    const int beforeId = before->id, afterId = after->id;
+    // The clip moves; the one before grows or shrinks at its tail and the
+    // one after at its head, so the total length stays.
+    const qint64 low = std::max({1 - before->duration, -roomBefore(*after)});
+    const qint64 high = std::min({roomAfter(*before), after->duration - 1});
+    const qint64 d = qBound(low, delta, high);
+    if (d == 0 || low > high)
+        return false;
+    Clip &b = *find(beforeId);
+    applyRange(b, b.start, b.end() + d);
+    find(id)->start += d;
+    Clip &a = *find(afterId);
+    applyRange(a, a.start + d, a.end());
+    return true;
+}
+
+bool TimelineState::rateStretch(int id, bool head, qint64 delta)
+{
+    const QList<int> group = withLinked({id});
+    if (group.isEmpty() || delta == 0)
+        return false;
+    for (const int member : group) {
+        const Clip &clip = *find(member);
+        if (!editable(clip.track) || clip.kind == "title")
+            return false;
+        const qint64 length = clip.duration + (head ? -delta : delta);
+        if (length < 1)
+            return false;
+        // Neighbors stay put: the stretched clip can't run into them.
+        for (const Clip &other : clips)
+            if (other.track == clip.track && !group.contains(other.id)) {
+                if (!head && other.start >= clip.end() && clip.start + length > other.start)
+                    return false;
+                if (head && other.end() <= clip.start && clip.end() - length < other.end())
+                    return false;
+            }
+        if (head && clip.end() - length < 0)
+            return false;
+    }
+    for (const int member : group) {
+        Clip &clip = *find(member);
+        const qint64 length = clip.duration + (head ? -delta : delta);
+        clip.speed = qBound(0.01, clip.speed * clip.duration / double(length), 100.0);
+        if (head)
+            clip.start = clip.end() - length;
+        clip.duration = length;
+        clip.transIn = qMin(clip.transIn, length);
+        clip.transOut = qMin(clip.transOut, length);
+    }
+    return true;
+}
+
+bool TimelineState::setLevel(const QList<int> &ids, double db, bool relative)
+{
+    bool changed = false;
+    for (const int id : ids) {
+        Clip *clip = find(id);
+        if (!clip || clip->video || !editable(clip->track))
+            continue;
+        Param &level = clip->effect("volume")->params["level"];
+        if (level.animated()) {
+            for (Keyframe &key : level.keys)
+                key.value = qBound(-96.0, relative ? key.value + db : db, 15.0);
+        } else {
+            level.value = qBound(-96.0, relative ? level.value + db : db, 15.0);
+        }
+        changed = true;
+    }
+    return changed;
+}
+
+bool TimelineState::move(const QList<int> &ids, qint64 frames, int rows)
+{
+    if (ids.isEmpty())
+        return false;
+    const Clip *primary = find(ids.first());
+    if (!primary)
+        return false;
+    const bool kind = primary->video;
+
+    const QVector<int> order = displayOrder();
+    int firstRow = INT_MAX, lastRow = -1;
+    for (int row = 0; row < order.size(); ++row)
+        if (tracks[order[row]].video == kind) {
+            firstRow = qMin(firstRow, row);
+            lastRow = qMax(lastRow, row);
+        }
+
+    qint64 earliest = kHuge;
+    int lowRow = INT_MAX, highRow = -1;
+    for (const int id : ids) {
+        const Clip *clip = find(id);
+        if (!clip || !editable(clip->track))
+            return false;
+        earliest = qMin(earliest, clip->start);
+        if (clip->video == kind) {
+            const int row = order.indexOf(clip->track);
+            lowRow = qMin(lowRow, row);
+            highRow = qMax(highRow, row);
+        }
+    }
+    frames = qMax(frames, -earliest);
+    if (highRow >= 0)
+        rows = qBound(firstRow - lowRow, rows, lastRow - highRow);
+    if (frames == 0 && rows == 0)
+        return false;
+
+    QHash<int, int> destinations;
+    for (const int id : ids) {
+        const Clip *clip = find(id);
+        const int track = clip->video == kind && rows ? order[order.indexOf(clip->track) + rows] : clip->track;
+        if (!editable(track))
+            return false;
+        destinations.insert(id, track);
+    }
+
+    const QSet<int> moving(ids.begin(), ids.end());
+    for (const int id : ids) {
+        Clip *clip = find(id);
+        clip->start += frames;
+        clip->track = destinations.value(id);
+    }
+    QHash<int, int> links;
+    for (const int id : ids) {
+        const Clip *clip = find(id);
+        clearRange(clip->track, clip->start, clip->end(), moving, &links);
+    }
+    return true;
+}
+
+bool TimelineState::nudge(const QList<int> &ids, qint64 frames)
+{
+    return move(ids, frames, 0);
+}
+
+bool TimelineState::trim(int id, bool head, qint64 delta, bool ripple)
+{
+    if (!find(id) || delta == 0)
+        return false;
+    const QList<int> group = withLinked({id});
+    const QSet<int> members(group.begin(), group.end());
+
+    qint64 low = -kHuge, high = kHuge;
+    for (const int memberId : group) {
+        const Clip &clip = *find(memberId);
+        if (!editable(clip.track))
+            return false;
+        qint64 previousEnd = 0, nextStart = kHuge;
+        for (const Clip &other : clips) {
+            if (other.track != clip.track || members.contains(other.id))
+                continue;
+            if (other.end() <= clip.start)
+                previousEnd = qMax(previousEnd, other.end());
+            if (other.start >= clip.end())
+                nextStart = qMin(nextStart, other.start);
+        }
+        if (head) {
+            low = qMax(low, -roomBefore(clip));
+            high = qMin(high, clip.duration - 1);
+            if (!ripple)
+                low = qMax(low, previousEnd - clip.start);
+        } else {
+            low = qMax(low, 1 - clip.duration);
+            high = qMin(high, roomAfter(clip));
+            if (!ripple)
+                high = qMin(high, nextStart - clip.end());
+        }
+    }
+    if (low > high)
+        return false;
+    const qint64 d = qBound(low, delta, high);
+    if (d == 0)
+        return false;
+
+    for (const int memberId : group) {
+        Clip &clip = *find(memberId);
+        const qint64 oldStart = clip.start, oldEnd = clip.end();
+        qint64 shift = 0;
+        if (head) {
+            applyRange(clip, clip.start + d, clip.end());
+            if (ripple) {
+                clip.start = oldStart;
+                shift = -d;
+            }
+        } else {
+            applyRange(clip, clip.start, clip.end() + d);
+            shift = d;
+        }
+        if (ripple && shift)
+            for (Clip &other : clips)
+                if (other.track == clip.track && !members.contains(other.id) && other.start >= oldEnd)
+                    other.start += shift;
+    }
+    return true;
+}
