@@ -1,0 +1,51 @@
+[
+ {
+  "run": "workspace.audio"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "run": "sequence.addSubmix"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.submixes.length === 1 && timeline.submixes[0].name === 'Submix 1'",
+  "note": "Add Submix Track makes a submix"
+ },
+ {
+  "eval": "(function(){ const a = timeline.tracks.find(t => !t.video).index; timeline.setTrackFlag(a, 'output', 0); timeline.setTrackSend(a, 0, 0, -6, false); return a })()"
+ },
+ {
+  "check": "timeline.tracks.find(t => !t.video).output === 0 && timeline.trackSends(timeline.tracks.find(t => !t.video).index)[0].level === -6",
+  "note": "a track routes to it and sends to it"
+ },
+ {
+  "eval": "timeline.setTrackEffect(1000, 0, 'reverb')"
+ },
+ {
+  "check": "timeline.submixes[0].effectCount === 1",
+  "note": "submixes take effects too"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "shot": "/tmp/claude-1000/-home-nees--t3-projects-premiercro/ca72ab31-7850-4bb7-8142-6400af9b29a8/scratchpad/submix.png"
+ },
+ {
+  "eval": "timeline.removeSubmix(0)"
+ },
+ {
+  "check": "timeline.submixes.length === 0 && timeline.tracks.find(t => !t.video).output === -1",
+  "note": "deleting it sends its tracks back to the Mix"
+ },
+ {
+  "run": "workspace.editing"
+ },
+ {
+  "wait": 300
+ }
+]
