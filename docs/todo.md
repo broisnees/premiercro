@@ -155,3 +155,20 @@ section is roughly the order I'm building it in.
 - [x] macOS/Windows code paths (Metal/D3D11 export, VideoToolbox/D3D11VA decode, native file dialogs, lock-file recovery)
 - [~] CMake build for Windows (MSVC) and macOS bundles; windeployqt / macdeployqt packaging scripts (CMake builds and passes the tests on Linux; Windows and macOS untested until CI runs)
 - [~] CI builds on all three (.github/workflows/build.yml written, not yet run)
+
+## Gaps against docs/premiere-features.md
+
+Commands and features in the inventory with no trace in the code yet.
+
+- [ ] Frame hold: Add Frame Hold, Insert Frame Hold Segment, Frame Hold Options
+- [ ] Clip menu: Remove Attributes, Merge Clips, Make Subsequence, Edit Subclip, Field Options, Set to Frame Size, Audio Channels dialog, Extract Audio, Edit Original
+- [ ] Render menu: Render Selection, Render Audio, Render and Replace, Restore Unrendered
+- [ ] Project cleanup: Replace Footage, Consolidate Duplicates, Remove Unused, Save All, Revert
+- [ ] Timeline: Show Through Edits, Selection Follows Playhead, Reverse Match Frame, Show Clip Keyframes per track
+- [ ] Graphics: Bring Forward, Send Backward, Bring to Front, Send to Back for layers
+- [ ] Monitors: Show Transparency Grid, High Quality Playback toggle
+- [ ] Audio: Normalize Master Track, Remix (retime music to a length)
+- [ ] Captions: caption tracks with styles, Upgrade Caption to Graphic, Speech to Text transcription
+- [ ] Color: Auto Color and Color Match in Lumetri
+- [ ] Sequence: Scene Edit Detection, Auto Reframe Sequence, Simplify Sequence
+- [ ] Interchange: export EDL, Final Cut Pro XML, AAF and OMF; Send to Media Encoder as a render queue
