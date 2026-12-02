@@ -994,3 +994,317 @@ ApplicationWindow {
             Cmd { command: "help.shortcuts" }
         }
     }
+
+    // ---- Layout -------------------------------------------------------------------
+
+    DropArea {
+        anchors.fill: parent
+        keys: ["text/uri-list"]
+        onDropped: (drop) => {
+            if (drop.hasUrls) {
+                project.openOrImport(drop.urls)
+                win.showHome = false
+            }
+        }
+    }
+
+    // The panels exist once; maximizing (`) lets one fill the window.
+    // Every panel exists once, waiting here until a frame shows it.
+    Item {
+        id: panelPool
+        visible: false
+        Monitor { id: sourcePanel; isSource: true }
+        EffectControls { id: effectControlsPanel }
+        AudioMixer { id: mixerPanel }
+        AudioMixer { id: clipMixerPanel; clipMixer: true }
+        LumetriPanel { id: lumetriPanel }
+        ScopesPanel { id: scopesPanel }
+        Monitor { id: programPanel; isSource: false }
+        ProjectPanel { id: projectPanel }
+        EffectsPanel { id: effectsPanel }
+        EssentialGraphics { id: graphicsPanel }
+        MarkersPanel { id: markersPanel }
+        HistoryPanel { id: historyPanel }
+        TextPanel { id: textPanel }
+        EssentialSound { id: soundPanel }
+        InfoPanel { id: infoPanel }
+        MetadataPanel { id: metadataPanel }
+        EventsPanel { id: eventsPanel }
+        ProgressPanel { id: progressPanel }
+        MediaBrowser { id: browserPanel }
+        ReferenceMonitor { id: referencePanel }
+        Component.onCompleted: {
+            Ui.panelPool = panelPool
+            Ui.panelItems = { source: sourcePanel, effectControls: effectControlsPanel, mixer: mixerPanel, clipMixer: clipMixerPanel, lumetri: lumetriPanel,
+                              scopes: scopesPanel, program: programPanel, project: projectPanel, effects: effectsPanel,
+                              graphics: graphicsPanel, markers: markersPanel, history: historyPanel, text: textPanel, sound: soundPanel,
+                              info: infoPanel, metadata: metadataPanel, events: eventsPanel, progress: progressPanel, browser: browserPanel, reference: referencePanel }
+        }
+    }
+
+    function switchWorkspace(id) {
+        Ui.applyWorkspace(id)
+        applySizes()
+    }
+    // Frame sizes as fractions of the window, so a workspace fits any screen.
+    function currentSizes() {
+        const w = Math.max(1, win.width), h = Math.max(1, win.height)
+        return { a: frameA.width / w, c: frameC.visible ? frameC.width / w : 0, d: frameD.width / w, top: topRow.height / h }
+    }
+    property bool sizesApplied: false
+    function applySizes() {
+        if (win.width < 100 || win.height < 100)
+            return
+        const sizes = Ui.layout.sizes || { a: 0.42, c: 0, d: 0.25, top: 0.5 }
+        topRow.SplitView.preferredHeight = Math.max(240, win.height * sizes.top)
+        frameA.SplitView.preferredWidth = Math.max(260, win.width * sizes.a)
+        frameC.SplitView.preferredWidth = Math.max(240, win.width * (sizes.c || 0.24))
+        frameD.SplitView.preferredWidth = Math.max(240, win.width * sizes.d)
+        sizesApplied = true
+    }
+    onWidthChanged: if (!sizesApplied) Qt.callLater(applySizes)
+    onHeightChanged: if (!sizesApplied) Qt.callLater(applySizes)
+    // Remember the sizes I drag the frames to, per workspace.
+    Timer {
+        id: sizeSaver
+        interval: 600
+        onTriggered: {
+            const next = Ui.copyLayout()
+            next.sizes = win.currentSizes()
+            Ui.commit(next)
+        }
+    }
+
+    component TimelinePanels: Panel {
+        panelId: "timeline"
+        // One tab per open sequence, as in Premiere.
+        titles: timeline.openSequences.map(s => s.name)
+        current: Math.max(0, timeline.openSequences.findIndex(s => s.id === timeline.activeSequence))
+        closable: timeline.openSequences.length > 1 ? timeline.openSequences.map((s, i) => i) : []
+        onTabClicked: (index) => timeline.openSequence(timeline.openSequences[index].id)
+        onTabClosed: (index) => timeline.closeSequence(timeline.openSequences[index].id)
+        onTabMenu: (index) => view.openSequenceMenu()
+        property alias timelineView: view
+        TimelinePanel { id: view }
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 34
+            color: Style.header
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                spacing: 18
+                Image { source: "qrc:/icon.svg"; sourceSize: Qt.size(20, 20) }
+                Repeater {
+                    model: [[qsTr("Home"), "window.home"], [qsTr("Edit"), ""], [qsTr("Export"), "file.export"]]
+                    Text {
+                        required property var modelData
+                        readonly property bool current: modelData[1] === "" && !win.showHome || modelData[1] === "window.home" && win.showHome
+                        text: modelData[0]
+                        color: current ? "white" : tabMouse.containsMouse ? Style.text : Style.textDim
+                        font.pixelSize: Style.title
+                        font.weight: current ? Font.DemiBold : Font.Normal
+                        Rectangle { visible: parent.current; anchors.top: parent.bottom; anchors.topMargin: 5; width: parent.width; height: 2; color: Style.accent }
+                        MouseArea {
+                            id: tabMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: modelData[1] === "" ? win.showHome = false : commands.run(modelData[1])
+                        }
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                Text { text: project.title + (project.dirty ? qsTr(" · Edited") : ""); color: Style.textDim; font.pixelSize: Style.body }
+                Item { Layout.fillWidth: true }
+                IconButton { icon: "undo"; tip: qsTr("Undo"); enabled: timeline.canUndo; onClicked: timeline.undo() }
+                IconButton { icon: "redo"; tip: qsTr("Redo"); enabled: timeline.canRedo; onClicked: timeline.redo() }
+                IconButton { icon: "settings"; tip: qsTr("Preferences"); onClicked: preferencesDialog.open(0) }
+                IconButton { icon: "help"; tip: qsTr("Keyboard Shortcuts"); onClicked: keyboardDialog.open() }
+                IconButton { icon: "exportArrow"; text: qsTr("Export"); flat: false; tip: qsTr("Export Media (Ctrl+M)"); onClicked: exportDialog.open() }
+            }
+        }
+
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
+            SplitView {
+                id: layoutSplit
+                anchors.fill: parent
+                anchors.margins: 4
+                visible: !maxFrame.visible && Ui.maximizedPanel !== "timeline"
+                orientation: Qt.Vertical
+                handle: Rectangle {
+                    implicitHeight: 4
+                    color: SplitHandle.pressed ? Style.accent : SplitHandle.hovered ? "#3a3a3a" : Style.window
+                }
+
+                SplitView {
+                    id: topRow
+                    SplitView.preferredHeight: win.height * 0.5
+                    SplitView.minimumHeight: 240
+                    orientation: Qt.Horizontal
+                    onHeightChanged: if (layoutSplit.resizing) sizeSaver.restart()
+                    handle: Rectangle {
+                        implicitWidth: 4
+                        color: SplitHandle.pressed ? Style.accent : SplitHandle.hovered ? "#3a3a3a" : Style.window
+                    }
+                    DockFrame { id: frameA; slot: "A"; SplitView.preferredWidth: win.width * 0.42; SplitView.minimumWidth: 260; onWidthChanged: if (topRow.resizing) sizeSaver.restart() }
+                    DockFrame { id: frameB; slot: "B"; SplitView.fillWidth: true; SplitView.minimumWidth: 320 }
+                    DockFrame {
+                        id: frameC
+                        slot: "C"
+                        visible: (Ui.layout.frames.C || []).length > 0 || Ui.dragPanel !== ""
+                        SplitView.preferredWidth: win.width * 0.24
+                        SplitView.minimumWidth: 240
+                        onWidthChanged: if (topRow.resizing) sizeSaver.restart()
+                    }
+                }
+                SplitView {
+                    id: bottomRow
+                    SplitView.fillHeight: true
+                    SplitView.minimumHeight: 220
+                    orientation: Qt.Horizontal
+                    handle: Rectangle {
+                        implicitWidth: 4
+                        color: SplitHandle.pressed ? Style.accent : SplitHandle.hovered ? "#3a3a3a" : Style.window
+                    }
+                    DockFrame { id: frameD; slot: "D"; SplitView.preferredWidth: 420; SplitView.minimumWidth: 240; onWidthChanged: if (bottomRow.resizing) sizeSaver.restart() }
+                    ToolsPanel { SplitView.preferredWidth: 40; SplitView.minimumWidth: 40; SplitView.maximumWidth: 40 }
+                    TimelinePanels { id: timelineFrame; SplitView.fillWidth: true; SplitView.minimumWidth: 500 }
+                    AudioMeters { SplitView.preferredWidth: 48; SplitView.minimumWidth: 48; SplitView.maximumWidth: 48 }
+                }
+            }
+
+            // Maximized frame (`): the same panel Items move into this frame
+            // while it shows; the timeline gets a second view of its own.
+            DockFrame {
+                id: maxFrame
+                anchors.fill: parent
+                anchors.margins: 4
+                slot: "max"
+                showSlot: Ui.maximizedPanel !== "" && Ui.maximizedPanel !== "timeline" ? Ui.frameOf(Ui.maximizedPanel) : ""
+                visible: showSlot !== ""
+            }
+            Loader {
+                anchors.fill: parent
+                anchors.margins: 4
+                active: Ui.maximizedPanel === "timeline"
+                sourceComponent: maxTimeline
+            }
+            Component { id: maxTimeline; TimelinePanels {} }
+
+            HomeScreen {
+                anchors.fill: parent
+                visible: win.showHome
+                onNewProject: { commands.run("file.newProject"); win.showHome = false }
+                onOpenProject: commands.run("file.open")
+                onOpenRecent: (path) => win.openPath(path)
+            }
+        }
+    }
+    readonly property Item timelinePanel: timelineFrame.timelineView
+
+    // Premiere's status bar: what the current tool does.
+    readonly property var toolHints: ({
+        select: qsTr("Click to select, or click in empty space and drag to marquee select. Use Shift for more clips, drag edges to trim."),
+        trackForward: qsTr("Click to select this and every clip after it on all tracks. Use Shift for one track."),
+        trackBackward: qsTr("Click to select this and every clip before it on all tracks. Use Shift for one track."),
+        ripple: qsTr("Drag a clip edge to ripple trim; later clips move to close or open the gap."),
+        roll: qsTr("Drag an edit point to roll it; the neighbor trims the opposite way."),
+        razor: qsTr("Click to split clip into two. Use Shift for all tracks."),
+        slip: qsTr("Drag a clip to change its In and Out points while it stays in place."),
+        hand: qsTr("Drag to scroll the timeline, or pan the monitor when zoomed in."),
+        type: qsTr("Click in the Program Monitor to add text.")
+    })
+    footer: Rectangle {
+        height: 22
+        color: Style.header
+        Rectangle { width: parent.width; height: 1; color: Style.border }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            x: 10
+            width: parent.width - 220
+            text: win.toolHints[Ui.tool] || ""
+            color: Style.textDim
+            font.pixelSize: Style.small
+            elide: Text.ElideRight
+        }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.right: parent.right
+            anchors.rightMargin: 10
+            text: exporter.running ? qsTr("Exporting %1%").arg(Math.round(exporter.progress * 100))
+                : voiceOver.recording ? qsTr("● Recording voice-over")
+                : previews.busy ? qsTr("Rendering previews %1%").arg(Math.round(previews.progress * 100))
+                : proxies.busy ? qsTr("Building proxies %1%").arg(Math.round(proxies.progress * 100))
+                : mediaPool.pending > 0 ? qsTr("Importing…") : ""
+            color: Style.accent
+            font.pixelSize: Style.small
+        }
+    }
+
+    // ---- Overlays ----------------------------------------------------------------
+
+    Rectangle {
+        id: dragProxy
+        property string label
+        z: 1000
+        width: 170
+        height: 24
+        radius: Style.radius
+        color: Qt.alpha(Style.accent, 0.92)
+        visible: Drag.active
+        Drag.keys: ["premiercro/media"]
+        Drag.hotSpot.x: width / 2
+        Drag.hotSpot.y: height / 2
+        Text {
+            anchors.centerIn: parent
+            width: parent.width - 12
+            text: dragProxy.label
+            color: "white"
+            font.pixelSize: Style.small
+            elide: Text.ElideMiddle
+            horizontalAlignment: Text.AlignHCenter
+        }
+    }
+
+    Toast {
+        id: toast
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 30
+        z: 2000
+        enabled: prefs.generalEventMessages
+    }
+
+    ExportDialog { id: exportDialog }
+    PreferencesDialog { id: preferencesDialog }
+    KeyboardDialog { id: keyboardDialog }
+    ResetDialog { id: resetDialog }
+    SequenceDialog { id: sequenceDialog }
+    SpeedDialog { id: speedDialog }
+    AudioGainDialog { id: audioGainDialog }
+    LinkMediaDialog { id: linkDialog }
+    Connections {
+        target: project
+        // Opening a project with missing files asks to link them, as Premiere does.
+        function onOpened(path) { if (mediaPool.offlinePaths().length > 0) linkDialog.open() }
+    }
+    PromptDialog { id: prompt }
+    MarkerDialog { id: markerDialog }
+    InterpretDialog { id: interpretDialog }
+    MulticamDialog { id: multicamDialog }
+    TrackFxEditor { id: trackFxEditor; transientParent: win }
+    Connections { target: Ui; function onTrackFxRequested(track, slot) { trackFxEditor.show(track, slot) } }
+    Connections { target: Ui; function onMarkerEditRequested(frame) { markerDialog.openFor(frame) } }
+    ConfirmDialog { id: confirm }
+}
