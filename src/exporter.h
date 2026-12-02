@@ -206,6 +206,10 @@ public:
     static bool run(const SequenceSet &scene, qint64 from, qint64 to, const QString &path, const QString &presetId,
                     const std::function<bool(double)> &progress, QString *error, bool preferGpu,
                     const RenderOptions &options, QString *renderer, const Settings &settings);
+    // Match Source (Rewrap): the file whose frames [from, to) of the root
+    // can be copied as they are (one untouched media clip at the sequence's
+    // size and rate, in an essence MXF carries), and where in it to start.
+    static QString rewrapSource(const SequenceSet &scene, qint64 from, qint64 to, double *startSeconds = nullptr);
     static bool run(const SequenceSet &scene, qint64 from, qint64 to, const QString &path, const QString &presetId,
                     const std::function<bool(double)> &progress, QString *error, bool preferGpu = true,
                     const RenderOptions &options = {}, QString *renderer = nullptr)

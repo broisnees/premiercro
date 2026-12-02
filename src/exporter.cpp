@@ -1,4 +1,5 @@
 #include "exporter.h"
+#include "mediainfo.h"
 #include "captionexport.h"
 #include "p2export.h"
 #include "mediajobs.h"
@@ -115,6 +116,9 @@ QList<Exporter::Preset> allPresets()
         {"mxf_prores", Exporter::tr("Apple ProRes MXF OP1a"), "mxf", "prores_ks", false, "video", pro},
         {"mxf_jpeg2000", Exporter::tr("JPEG 2000 MXF OP1a"), "mxf", "libopenjpeg", false, "video", pro},
         {"p2", Exporter::tr("P2 Movie · AVC-Intra 100"), "mxf", "libx264", false, "video", pro},
+        // Copies the source's essence into a new MXF when the range is one
+        // untouched clip; otherwise encodes in the source's own codec.
+        {"mxf_rewrap", Exporter::tr("MXF OP1a · Match Source (Rewrap)"), "mxf", "dnxhd", false, "video", pro},
         {"h264_bluray", Exporter::tr("H.264 Blu-ray (M2TS)"), "m2ts", "libx264", false, "video", disc},
         {"mpeg2_bluray", Exporter::tr("MPEG2 Blu-ray (M2TS)"), "m2ts", "mpeg2video", false, "video", disc},
         {"mpeg2_dvd", Exporter::tr("MPEG2-DVD"), "mpg", "mpeg2video", false, "video", disc},
@@ -1279,6 +1283,46 @@ bool Exporter::injectSpherical(const QString &path, const Settings &s, QSize siz
     return true;
 }
 
+QString Exporter::rewrapSource(const SequenceSet &scene, qint64 from, qint64 to, double *startSeconds)
+{
+    const TimelineState *state = scene.find(scene.root);
+    if (!state || to <= from)
+        return {};
+    // One media clip covers the whole range on the visible video tracks.
+    const Clip *only = nullptr;
+    for (const Clip &clip : state->clips) {
+        const Track &track = state->tracks[clip.track];
+        if (!track.video || track.hidden || !clip.enabled || clip.end() <= from || clip.start >= to)
+            continue;
+        if (only)
+            return {};
+        only = &clip;
+    }
+    if (!only || only->kind != "media" || only->start > from || only->end() < to || std::abs(only->speed - 1) > 1e-9 || only->reverse
+        || (only->transIn > 0 && only->start + only->transIn > from) || (only->transOut > 0 && only->end() - only->transOut < to))
+        return {};
+    // Untouched: no effects beyond Motion, Opacity and Time Remapping as they come.
+    for (const Effect &effect : only->effects) {
+        const EffectDef *def = effects::find(effect.type);
+        if (!effect.enabled)
+            continue;
+        if (!def || !def->intrinsic)
+            return {};
+        const Effect fresh = effects::make(effect.type);
+        for (auto it = effect.params.begin(); it != effect.params.end(); ++it)
+            if (it->animated() || std::abs(it->value - fresh.params.value(it.key()).value) > 1e-9)
+                return {};
+    }
+    const MediaInfo info = MediaInfo::probe(only->path);
+    static const QStringList essences{"mpeg2video", "dnxhd", "prores", "h264", "jpeg2000", "dvvideo", "hevc"};
+    if (!info.hasVideo || !essences.contains(info.videoCodec) || info.width != state->width || info.height != state->height
+        || qint64(info.fpsNum) * state->fpsDen != qint64(state->fpsNum) * info.fpsDen)
+        return {};
+    if (startSeconds)
+        *startSeconds = double(only->in + (from - only->start)) * state->fpsDen / state->fpsNum;
+    return only->path;
+}
+
 bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const QString &path, const QString &presetId,
                    const std::function<bool(double)> &progress, QString *error, bool preferGpu,
                    const RenderOptions &options, QString *rendererName, const Settings &input)
@@ -1291,6 +1335,46 @@ bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const 
             *error = message;
         return false;
     };
+    if (presetId == "mxf_rewrap") {
+        // Match Source (Rewrap): the source's frames copied as they are.
+        double start = 0;
+        const QString source = rewrapSource(inputScene, from, to, &start);
+        if (!source.isEmpty()) {
+            const double seconds = double(to - from) * root->fpsDen / root->fpsNum;
+            QProcess ffmpeg;
+            ffmpeg.start("ffmpeg", {"-hide_banner", "-loglevel", "error", "-y", "-ss", QString::number(start, 'f', 6), "-i", source,
+                                    "-t", QString::number(seconds, 'f', 6), "-map", "0:v:0", "-map", "0:a?", "-c:v", "copy",
+                                    "-c:a", "pcm_s24le", "-ar", "48000", "-f", "mxf", path});
+            while (!ffmpeg.waitForFinished(200)) {
+                if (ffmpeg.state() == QProcess::NotRunning)
+                    break;
+                if (progress && !progress(0.5)) {
+                    ffmpeg.kill();
+                    ffmpeg.waitForFinished();
+                    QFile::remove(path);
+                    return fail(tr("Export canceled."));
+                }
+            }
+            if (ffmpeg.exitStatus() == QProcess::NormalExit && ffmpeg.exitCode() == 0) {
+                if (progress)
+                    progress(1);
+                if (rendererName)
+                    *rendererName = tr("rewrap");
+                return true;
+            }
+        }
+        // Not one untouched clip (or the copy failed): encode in the
+        // source's own codec instead.
+        QString codec;
+        for (const Clip &clip : root->clips)
+            if (clip.kind == "media" && clip.start < to && clip.end() > from && root->tracks[clip.track].video) {
+                codec = MediaInfo::probe(clip.path).videoCodec;
+                break;
+            }
+        const QString fallback = codec == "mpeg2video" ? "mxf_xdcam" : codec == "prores" ? "mxf_prores" : codec == "jpeg2000" ? "mxf_jpeg2000"
+                               : codec == "h264" ? "p2" : "mxf_dnxhr";
+        return run(inputScene, from, to, path, fallback, progress, error, preferGpu, options, rendererName, input);
+    }
     if (to <= from)
         return fail(tr("The sequence is empty."));
     if (QStandardPaths::findExecutable("ffmpeg").isEmpty())

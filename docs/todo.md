@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1226 working, 96 partial, 11 not built, 90 not planned, out of 1423.
+**Count.** 1227 working, 96 partial, 10 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -1867,7 +1867,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 **Presets**
 
 - [x] Match Source - Adaptive High/Medium/Low Bitrate (H.264)
-- [ ] Match Source (Rewrap) for MXF OP1a
+- [x] Match Source (Rewrap) for MXF OP1a
 - [x] QuickTime
 - [x] DNxHR
 - [~] Format-specific presets per destination

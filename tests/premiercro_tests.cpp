@@ -4038,6 +4038,42 @@ private slots:
         QVERIFY(peak[0] > 0.99f);
     }
 
+    void mxfMatchSourceRewrap()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString source = m_media.filePath("dnx.mxf");
+        if (!ffmpeg({"-f", "lavfi", "-i", "testsrc=s=256x144:r=25:d=2", "-f", "lavfi", "-i", "sine=d=2:sample_rate=48000",
+                     "-c:v", "dnxhd", "-profile:v", "dnxhr_lb", "-pix_fmt", "yuv422p", "-c:a", "pcm_s16le", "-f", "mxf", source}))
+            QSKIP("this ffmpeg can't write DNxHR MXF");
+        const MediaInfo info = MediaInfo::probe(source);
+        TimelineState state = TimelineState::makeDefault();
+        state.width = 256;
+        state.height = 144;
+        state.fpsNum = 25;
+        state.fpsDen = 1;
+        const QList<int> ids = state.place(info, -1, -1, 0, 0, 3, false);
+        // One untouched clip: its frames are copied, not encoded.
+        double start = -1;
+        QCOMPARE(Exporter::rewrapSource(single(state), 5, 30, &start), source);
+        QVERIFY(std::abs(start - 0.2) < 1e-6);
+        const QString out = m_media.filePath("rewrap.mxf");
+        QString renderer, error;
+        QVERIFY2(Exporter::run(single(state), 5, 30, out, "mxf_rewrap", [](double) { return true; }, &error, false, {}, &renderer,
+                               Exporter::Settings()), qPrintable(error));
+        QCOMPARE(renderer, QString("rewrap"));
+        const MediaInfo copied = MediaInfo::probe(out);
+        QCOMPARE(copied.videoCodec, QString("dnxhd"));
+        QVERIFY2(std::abs(copied.durationUs - 1'000'000) < 50'000, qPrintable(QString::number(copied.durationUs)));
+        // An effect means encoding, in the source's codec.
+        state.find(ids.first())->effects.append(effects::make("bw"));
+        QVERIFY(Exporter::rewrapSource(single(state), 5, 30).isEmpty());
+        QVERIFY2(Exporter::run(single(state), 5, 30, out, "mxf_rewrap", [](double) { return true; }, &error, false, {}, &renderer,
+                               Exporter::Settings()), qPrintable(error));
+        QVERIFY(renderer != "rewrap");
+        QCOMPARE(MediaInfo::probe(out).videoCodec, QString("dnxhd"));
+    }
+
     void compositeInLinearColor()
     {
         if (m_colors.isEmpty())
