@@ -1671,6 +1671,8 @@ ApplicationWindow {
     PreferencesDialog { id: preferencesDialog }
     KeyboardDialog { id: keyboardDialog }
     ResetDialog { id: resetDialog }
+    property int resetAtLaunch: 0 // set by main.cpp: 1 Alt held, 2 Alt+Shift
+    onResetAtLaunchChanged: if (resetAtLaunch > 0) Qt.callLater(() => resetDialog.openAtLaunch(resetAtLaunch === 2))
     SequenceDialog { id: sequenceDialog }
     SpeedDialog { id: speedDialog }
     FrameHoldDialog { id: frameHoldDialog }

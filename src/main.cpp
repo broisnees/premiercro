@@ -244,16 +244,26 @@ int main(int argc, char *argv[])
 
     // premiercro [open] FILE...: a project opens, media imports.
     QVariantList files;
+    // Holding Alt (Alt+Shift for the cache too) while Premiercro starts, or
+    // --reset, opens Reset Options before anything else.
+    const Qt::KeyboardModifiers held = QGuiApplication::queryKeyboardModifiers();
+    int reset = held & Qt::AltModifier ? (held & Qt::ShiftModifier ? 2 : 1) : 0;
     for (int i = 1; i < argc; ++i) {
         const QString arg = QString::fromLocal8Bit(argv[i]);
         if (arg == "open" && i == 1)
             continue;
+        if (arg == "--reset") {
+            reset = qMax(reset, 1);
+            continue;
+        }
         files.append(QFileInfo(arg).absoluteFilePath());
     }
     if (!files.isEmpty()) {
         engine.rootObjects().first()->setProperty("startedWithFile", true);
         project.openOrImport(files);
     }
+    if (reset)
+        engine.rootObjects().first()->setProperty("resetAtLaunch", reset);
 
     // PREMIERCRO_SCRIPT=steps.json replays input for interaction checks.
     if (const QString script = qEnvironmentVariable("PREMIERCRO_SCRIPT"); !script.isEmpty()) {
