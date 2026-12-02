@@ -523,3 +523,349 @@ Item {
             onEdited: (v) => panel.set(row.key, v)
         }
     }
+
+    // A color wheel: drag the puck to push the color, double-click to
+    // center it. With `keyL`, a level slider beside it.
+    component ColorWheel: Column {
+        id: wheel
+        property string label
+        property string keyX
+        property string keyY
+        property string keyL
+        property real diameter: 116
+        readonly property real vx: panel.value(keyX, 0)
+        readonly property real vy: panel.value(keyY, 0)
+        spacing: 4
+        Text {
+            text: wheel.label
+            color: Style.textDim
+            font.pixelSize: Style.small
+            anchors.horizontalCenter: parent.horizontalCenter
+        }
+        Row {
+            spacing: 6
+            Slider {
+                id: level
+                visible: wheel.keyL !== ""
+                orientation: Qt.Vertical
+                height: wheel.diameter
+                width: 14
+                from: -100
+                to: 100
+                value: wheel.keyL ? panel.value(wheel.keyL, 0) : 0
+                focusPolicy: Qt.NoFocus
+                onMoved: panel.set(wheel.keyL, Math.round(value))
+                background: Rectangle {
+                    x: level.leftPadding + level.availableWidth / 2 - width / 2
+                    y: level.topPadding
+                    width: 3
+                    height: level.availableHeight
+                    radius: 1.5
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: "#f0f0f0" }
+                        GradientStop { position: 1; color: "#101010" }
+                    }
+                }
+                handle: Rectangle {
+                    x: level.leftPadding + level.availableWidth / 2 - width / 2
+                    y: level.topPadding + level.visualPosition * (level.availableHeight - height)
+                    width: 12
+                    height: 6
+                    radius: 2
+                    color: level.pressed ? "white" : "#d8d8d8"
+                    border.color: "#202020"
+                }
+                TapHandler { onDoubleTapped: panel.set(wheel.keyL, 0) }
+            }
+            Item {
+                width: wheel.diameter
+                height: wheel.diameter
+                Shape {
+                    anchors.fill: parent
+                    layer.enabled: true
+                    layer.samples: 4
+                    ShapePath {
+                        strokeColor: "#151515"
+                        strokeWidth: 1
+                        fillGradient: ConicalGradient {
+                            centerX: wheel.diameter / 2
+                            centerY: wheel.diameter / 2
+                            angle: 0
+                            // Hue at each angle matches lumetri::wheelColor().
+                            GradientStop { position: 0.000; color: Qt.hsva(0.95, 0.75, 0.9, 1) }
+                            GradientStop { position: 0.167; color: Qt.hsva(0.117, 0.75, 0.9, 1) }
+                            GradientStop { position: 0.333; color: Qt.hsva(0.283, 0.75, 0.9, 1) }
+                            GradientStop { position: 0.500; color: Qt.hsva(0.45, 0.75, 0.9, 1) }
+                            GradientStop { position: 0.667; color: Qt.hsva(0.617, 0.75, 0.9, 1) }
+                            GradientStop { position: 0.833; color: Qt.hsva(0.783, 0.75, 0.9, 1) }
+                            GradientStop { position: 1.000; color: Qt.hsva(0.95, 0.75, 0.9, 1) }
+                        }
+                        PathAngleArc {
+                            centerX: wheel.diameter / 2
+                            centerY: wheel.diameter / 2
+                            radiusX: wheel.diameter / 2 - 1
+                            radiusY: wheel.diameter / 2 - 1
+                            startAngle: 0
+                            sweepAngle: 360
+                        }
+                    }
+                    ShapePath {
+                        strokeWidth: -1
+                        fillGradient: RadialGradient {
+                            centerX: wheel.diameter / 2
+                            centerY: wheel.diameter / 2
+                            centerRadius: wheel.diameter / 2
+                            focalX: centerX
+                            focalY: centerY
+                            GradientStop { position: 0.0; color: "#ff7a7a7a" }
+                            GradientStop { position: 1.0; color: "#007a7a7a" }
+                        }
+                        PathAngleArc {
+                            centerX: wheel.diameter / 2
+                            centerY: wheel.diameter / 2
+                            radiusX: wheel.diameter / 2 - 1
+                            radiusY: wheel.diameter / 2 - 1
+                            startAngle: 0
+                            sweepAngle: 360
+                        }
+                    }
+                }
+                // Crosshair at the center.
+                Rectangle { anchors.centerIn: parent; width: 9; height: 1; color: "#40000000" }
+                Rectangle { anchors.centerIn: parent; width: 1; height: 9; color: "#40000000" }
+                Rectangle {
+                    id: puck
+                    width: 10
+                    height: 10
+                    radius: 5
+                    x: wheel.diameter / 2 + wheel.vx * (wheel.diameter / 2 - 6) - width / 2
+                    y: wheel.diameter / 2 - wheel.vy * (wheel.diameter / 2 - 6) - height / 2
+                    color: "transparent"
+                    border.color: "white"
+                    border.width: 2
+                    Rectangle { anchors.fill: parent; anchors.margins: -1; radius: width / 2; color: "transparent"; border.color: "#80000000" }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    preventStealing: true
+                    cursorShape: Qt.CrossCursor
+                    // Shift moves the puck ten times finer.
+                    property real startX
+                    property real startY
+                    property real originX
+                    property real originY
+                    function place(e) {
+                        const r = wheel.diameter / 2 - 6
+                        let x, y
+                        if (e.modifiers & Qt.ShiftModifier) {
+                            x = originX + (e.x - startX) / r / 10
+                            y = originY - (e.y - startY) / r / 10
+                        } else {
+                            x = (e.x - wheel.diameter / 2) / r
+                            y = -(e.y - wheel.diameter / 2) / r
+                        }
+                        const length = Math.hypot(x, y)
+                        if (length > 1) {
+                            x /= length
+                            y /= length
+                        }
+                        panel.set(wheel.keyX, Math.round(x * 1000) / 1000)
+                        panel.set(wheel.keyY, Math.round(y * 1000) / 1000)
+                    }
+                    onPressed: (e) => {
+                        startX = e.x
+                        startY = e.y
+                        originX = wheel.vx
+                        originY = wheel.vy
+                        if (!(e.modifiers & Qt.ShiftModifier))
+                            place(e)
+                    }
+                    onPositionChanged: (e) => { if (pressed) place(e) }
+                    onDoubleClicked: { panel.set(wheel.keyX, 0); panel.set(wheel.keyY, 0) }
+                }
+            }
+        }
+    }
+
+    // A curve on a grid. Points live in the effect as "x,y;x,y" strings and
+    // are drawn with the same monotone cubic the renderer uses.
+    component CurveEditor: Item {
+        id: editor
+        property string curveKey
+        property bool periodic: false
+        property color lineColor: "white"
+        readonly property var points: parse(panel.text(curveKey, periodic ? "" : "0,0;1,1"))
+        property int dragging: -1
+
+        function parse(text) {
+            const list = []
+            for (const pair of text.split(";")) {
+                const xy = pair.split(",")
+                if (xy.length === 2 && !isNaN(parseFloat(xy[0])) && !isNaN(parseFloat(xy[1])))
+                    list.push({ x: Math.max(0, Math.min(1, parseFloat(xy[0]))), y: Math.max(0, Math.min(1, parseFloat(xy[1]))) })
+            }
+            list.sort((a, b) => a.x - b.x)
+            return list
+        }
+        function store(list) {
+            list.sort((a, b) => a.x - b.x)
+            panel.setText(curveKey, list.map(p => p.x.toFixed(4) + "," + p.y.toFixed(4)).join(";"))
+        }
+        // Fritsch-Carlson, as ToneCurve in colorlut.cpp.
+        function monotone(p, x) {
+            const n = p.length
+            if (n === 0) return periodic ? 0.5 : x
+            if (n === 1) return p[0].y
+            if (x <= p[0].x) return p[0].y
+            if (x >= p[n - 1].x) return p[n - 1].y
+            const slope = [], tangent = new Array(n)
+            for (let i = 0; i < n - 1; ++i)
+                slope.push((p[i + 1].y - p[i].y) / Math.max(1e-9, p[i + 1].x - p[i].x))
+            tangent[0] = slope[0]
+            tangent[n - 1] = slope[n - 2]
+            for (let i = 1; i < n - 1; ++i)
+                tangent[i] = slope[i - 1] * slope[i] <= 0 ? 0 : (slope[i - 1] + slope[i]) / 2
+            for (let i = 0; i < n - 1; ++i) {
+                if (Math.abs(slope[i]) < 1e-12) { tangent[i] = tangent[i + 1] = 0; continue }
+                const a = tangent[i] / slope[i], b = tangent[i + 1] / slope[i], h = a * a + b * b
+                if (h > 9) { const t = 3 / Math.sqrt(h); tangent[i] = t * a * slope[i]; tangent[i + 1] = t * b * slope[i] }
+            }
+            let i = 0
+            while (i < n - 2 && x > p[i + 1].x) ++i
+            const h = p[i + 1].x - p[i].x, t = (x - p[i].x) / h, t2 = t * t, t3 = t2 * t
+            return (2 * t3 - 3 * t2 + 1) * p[i].y + (t3 - 2 * t2 + t) * h * tangent[i]
+                   + (-2 * t3 + 3 * t2) * p[i + 1].y + (t3 - t2) * h * tangent[i + 1]
+        }
+        function valueAt(x) {
+            const p = points
+            if (!periodic)
+                return Math.max(0, Math.min(1, monotone(p, x)))
+            if (p.length < 2)
+                return p.length === 1 ? p[0].y : 0.5
+            const padded = [{ x: p[p.length - 1].x - 1, y: p[p.length - 1].y }].concat(p).concat([{ x: p[0].x + 1, y: p[0].y }])
+            return Math.max(0, Math.min(1, monotone(padded, x)))
+        }
+        onPointsChanged: canvas.requestPaint()
+        onLineColorChanged: canvas.requestPaint()
+        onWidthChanged: canvas.requestPaint()
+
+        Rectangle {
+            anchors.fill: parent
+            color: "#161616"
+            border.color: Style.line
+            // The hue strip behind the hue curve.
+            Rectangle {
+                visible: editor.periodic
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 1 }
+                height: 6
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: "#ff0000" }
+                    GradientStop { position: 0.17; color: "#ffff00" }
+                    GradientStop { position: 0.33; color: "#00ff00" }
+                    GradientStop { position: 0.5; color: "#00ffff" }
+                    GradientStop { position: 0.67; color: "#0000ff" }
+                    GradientStop { position: 0.83; color: "#ff00ff" }
+                    GradientStop { position: 1.0; color: "#ff0000" }
+                }
+            }
+        }
+        Canvas {
+            id: canvas
+            anchors.fill: parent
+            renderStrategy: Canvas.Cooperative
+            onPaint: {
+                const ctx = getContext("2d")
+                const w = width, h = height
+                ctx.reset()
+                ctx.strokeStyle = "#2c2c2c"
+                ctx.lineWidth = 1
+                for (let i = 1; i < 4; ++i) {
+                    ctx.beginPath(); ctx.moveTo(Math.round(w * i / 4) + 0.5, 0); ctx.lineTo(Math.round(w * i / 4) + 0.5, h); ctx.stroke()
+                    ctx.beginPath(); ctx.moveTo(0, Math.round(h * i / 4) + 0.5); ctx.lineTo(w, Math.round(h * i / 4) + 0.5); ctx.stroke()
+                }
+                ctx.strokeStyle = "#3a3a3a"
+                ctx.beginPath()
+                if (editor.periodic) { ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2) }
+                else { ctx.moveTo(0, h); ctx.lineTo(w, 0) }
+                ctx.stroke()
+                ctx.strokeStyle = editor.lineColor
+                ctx.lineWidth = 1.5
+                ctx.beginPath()
+                for (let px = 0; px <= w; px += 2) {
+                    const y = (1 - editor.valueAt(px / w)) * h
+                    if (px === 0) ctx.moveTo(px, y)
+                    else ctx.lineTo(px, y)
+                }
+                ctx.stroke()
+                for (let i = 0; i < editor.points.length; ++i) {
+                    const p = editor.points[i]
+                    ctx.fillStyle = i === editor.dragging ? Style.accent : editor.lineColor
+                    ctx.beginPath()
+                    ctx.arc(p.x * w, (1 - p.y) * h, 4, 0, Math.PI * 2)
+                    ctx.fill()
+                }
+            }
+        }
+        MouseArea {
+            anchors.fill: parent
+            preventStealing: true
+            cursorShape: editor.dragging >= 0 ? Qt.ClosedHandCursor : Qt.CrossCursor
+            property var working: []
+            function at(e) { return { x: Math.max(0, Math.min(1, e.x / width)), y: Math.max(0, Math.min(1, 1 - e.y / height)) } }
+            function nearest(e) {
+                let best = -1, bestDistance = 9
+                for (let i = 0; i < editor.points.length; ++i) {
+                    const p = editor.points[i]
+                    const d = Math.hypot(p.x * width - e.x, (1 - p.y) * height - e.y)
+                    if (d < bestDistance) { best = i; bestDistance = d }
+                }
+                return best
+            }
+            onPressed: (e) => {
+                working = editor.points.map(p => ({ x: p.x, y: p.y }))
+                const hit = nearest(e)
+                if (hit >= 0 && (e.modifiers & Qt.ControlModifier)) {
+                    // Keep two points on the RGB curves so they stay a line.
+                    if (editor.periodic || working.length > 2) {
+                        working.splice(hit, 1)
+                        editor.store(working)
+                    }
+                    editor.dragging = -1
+                    return
+                }
+                if (hit >= 0) {
+                    editor.dragging = hit
+                } else {
+                    const p = at(e)
+                    if (editor.periodic && working.length === 0) {
+                        // A hue curve starts with the point and two neutral
+                        // neighbors, so the change stays local.
+                        working = [{ x: (p.x + 0.92) % 1, y: 0.5 }, p, { x: (p.x + 0.08) % 1, y: 0.5 }]
+                        working.sort((a, b) => a.x - b.x)
+                    } else {
+                        p.y = editor.valueAt(p.x)
+                        working.push(p)
+                        working.sort((a, b) => a.x - b.x)
+                    }
+                    editor.dragging = working.findIndex(q => Math.abs(q.x - p.x) < 1e-6)
+                    editor.store(working)
+                }
+                canvas.requestPaint()
+            }
+            onPositionChanged: (e) => {
+                if (!pressed || editor.dragging < 0)
+                    return
+                const p = at(e)
+                const i = editor.dragging
+                // A point stays between its neighbors so the curve stays a function.
+                const lo = i > 0 ? working[i - 1].x + 0.01 : 0
+                const hi = i < working.length - 1 ? working[i + 1].x - 0.01 : 1
+                working[i] = { x: Math.max(lo, Math.min(hi, p.x)), y: p.y }
+                editor.store(working.slice())
+            }
+            onReleased: { editor.dragging = -1; canvas.requestPaint() }
+            onDoubleClicked: panel.setText(editor.curveKey, editor.periodic ? "" : "0,0;1,1")
+        }
+    }
+}
