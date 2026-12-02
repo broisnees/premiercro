@@ -1,0 +1,10 @@
+[
+ { "eval": "program.seek(45); timeline.setAudioUnits(true)" },
+ { "wait": 300 },
+ { "check": "timeline.audioUnits && timeline.undoText === 'Show Audio Time Units'", "note": "Show Audio Time Units is the sequence's own setting, undoable" },
+ { "check": "timeline.audioTimecode(45) === (timeline.audioDisplayFormat === 'ms' ? '00:00:01:500' : '00:00:01:24000')", "note": "1.5 seconds reads as a second and its samples (or ms)" },
+ { "check": "(() => { const all = []; (function f(o) { if (!o) return; if (o.text !== undefined && typeof o.text === 'string' && /^\\d\\d:\\d\\d:\\d\\d:\\d{5}$/.test(o.text)) all.push(o.text); for (const c of Array.from(o.children || [])) f(c) })(timelinePanel); return all.length >= 2 })()", "note": "the ruler and the timecode count in audio units" },
+ { "eval": "timeline.setAudioUnits(false)" },
+ { "wait": 200 },
+ { "check": "!timeline.audioUnits", "note": "and turns back off" }
+]

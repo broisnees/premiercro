@@ -352,17 +352,28 @@ Item {
                 spacing: 4
                 TextInput {
                     id: timecodeInput
-                    text: timeline.timecode(program.position)
+                    // With Show Audio Time Units, seconds then samples or ms.
+                    function shown() { return timeline.audioUnits ? timeline.audioTimecode(program.position) : timeline.timecode(program.position) }
+                    function parsed(input) {
+                        const parts = input.trim().split(/[:;.]/)
+                        if (!timeline.audioUnits || parts.length !== 4 || parts.some(p => !/^\d+$/.test(p)))
+                            return timeline.parseTimecode(input, program.position)
+                        const settings = timeline.sequenceSettings
+                        const unit = timeline.audioDisplayFormat === "ms" ? 1000 : (settings.audioRate || 48000)
+                        const seconds = +parts[0] * 3600 + +parts[1] * 60 + +parts[2] + +parts[3] / unit
+                        return Math.round(seconds * timeline.fps)
+                    }
+                    text: shown()
                     color: Style.accent
                     font.pixelSize: 19
                     font.features: { "tnum": 1 }
                     selectByMouse: true
                     onAccepted: {
-                        program.seek(timeline.parseTimecode(text, program.position))
-                        text = Qt.binding(() => timeline.timecode(program.position))
+                        program.seek(parsed(text))
+                        text = Qt.binding(() => shown())
                         tl.forceActiveFocus()
                     }
-                    onActiveFocusChanged: if (!activeFocus) text = Qt.binding(() => timeline.timecode(program.position))
+                    onActiveFocusChanged: if (!activeFocus) text = Qt.binding(() => shown())
                     Keys.onEscapePressed: tl.forceActiveFocus()
                 }
                 RowLayout {
@@ -1312,6 +1323,13 @@ Item {
         }
         PMenuSeparator {}
         PMenuItem { command: "sequence.workAreaBar"; checkable: true; checked: prefs.timelineWorkArea }
+        PMenuItem {
+            objectName: "audioUnits"
+            text: qsTr("Show Audio Time Units")
+            checkable: true
+            checked: timeline.audioUnits
+            onTriggered: timeline.setAudioUnits(checked)
+        }
         PMenuItem {
             objectName: "rulerNumbers"
             text: qsTr("Time Ruler Numbers")

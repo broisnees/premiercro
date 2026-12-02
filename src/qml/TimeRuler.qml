@@ -52,7 +52,7 @@ Item {
                 visible: parent.isMajor && prefs.timelineRulerNumbers !== false
                 x: 4
                 y: -12
-                text: timeline.timecode(Math.round(parent.frame))
+                text: timeline.audioUnits ? timeline.audioTimecode(parent.frame) : timeline.timecode(Math.round(parent.frame))
                 color: Style.textDim
                 font.pixelSize: 10
                 font.features: { "tnum": 1 }

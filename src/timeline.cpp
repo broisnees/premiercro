@@ -715,6 +715,30 @@ bool Timeline::setSequenceFormat(int width, int height, int fpsNum, int fpsDen)
     return edit(tr("Sequence Settings"), [&](TimelineState &state) { state.setFormat(width, height, fpsNum, fpsDen); });
 }
 
+bool Timeline::setAudioUnits(bool on)
+{
+    if (m_state.settings.audioSamples == on)
+        return false;
+    return edit(tr("Show Audio Time Units"), [&](TimelineState &state) { state.settings.audioSamples = on; });
+}
+
+QString Timeline::audioTimecode(double frame) const
+{
+    const bool negative = frame < 0;
+    const double seconds = std::abs(frame) * m_state.fpsDen / std::max(1, m_state.fpsNum);
+    const qint64 whole = qint64(std::floor(seconds + 1e-9));
+    const bool ms = audioDisplayFormat() == "ms";
+    const int rate = std::max(1, m_state.settings.audioRate);
+    const qint64 part = ms ? std::min<qint64>(999, std::llround((seconds - whole) * 1000))
+                           : std::min<qint64>(rate - 1, std::llround((seconds - whole) * rate));
+    return QString("%1%2:%3:%4:%5")
+        .arg(negative ? "-" : "")
+        .arg(whole / 3600, 2, 10, QChar('0'))
+        .arg(whole / 60 % 60, 2, 10, QChar('0'))
+        .arg(whole % 60, 2, 10, QChar('0'))
+        .arg(part, ms ? 3 : 5, 10, QChar('0'));
+}
+
 bool Timeline::applySequenceSettings(int width, int height, int fpsNum, int fpsDen, const QVariantMap &settings, bool scaleMotion)
 {
     const bool changed = edit(tr("Sequence Settings"), [&](TimelineState &state) {

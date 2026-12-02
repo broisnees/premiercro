@@ -342,7 +342,7 @@ QVariantList Transcriber::parseWhisperCpp(const QByteArray &json)
         const double start = offsets.contains("from") ? offsets.value("from").toDouble() / 1000 : secondsOfStamp(s.value("timestamps").toObject().value("from").toString());
         const double end = offsets.contains("to") ? offsets.value("to").toDouble() / 1000 : secondsOfStamp(s.value("timestamps").toObject().value("to").toString());
         const QString text = s.value("text").toString().trimmed();
-        if (text.isEmpty() || text.startsWith("[") && text.endsWith("]"))
+        if (text.isEmpty() || (text.startsWith("[") && text.endsWith("]")))
             continue; // [BLANK_AUDIO], [Music]
         segments.append(QVariantMap{{"start", start}, {"end", qMax(end, start + 0.1)}, {"text", text}, {"speaker", speaker}});
         if (s.value("speaker_turn_next").toBool())

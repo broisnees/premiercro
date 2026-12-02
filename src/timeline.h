@@ -603,6 +603,13 @@ public:
     Q_INVOKABLE qint64 nextMarker(qint64 frame) const;
     Q_INVOKABLE qint64 previousMarker(qint64 frame) const;
     Q_INVOKABLE QString timecode(qint64 frame) const { return m_state.displayTime(frame); }
+    // Show Audio Time Units (the timeline menu): the sequence's ruler and
+    // timecode count audio samples or milliseconds past each second, as
+    // Project Settings' Audio Display Format says.
+    Q_PROPERTY(bool audioUnits READ audioUnits NOTIFY changed)
+    bool audioUnits() const { return m_state.settings.audioSamples; }
+    Q_INVOKABLE bool setAudioUnits(bool on);
+    Q_INVOKABLE QString audioTimecode(double frame) const;
     // Real SMPTE timecode whatever the Display Format, for file names and interchange.
     QString displayFormat() const { return TimelineState::displayOptions().video; }
     QString audioDisplayFormat() const { return TimelineState::displayOptions().audio; }
