@@ -1,0 +1,267 @@
+#pragma once
+
+#include "effects.h"
+
+#include <QHash>
+#include <QJsonObject>
+#include <QList>
+#include <QSet>
+#include <QString>
+#include <QVariant>
+#include <QVector>
+
+struct MediaInfo;
+
+// A send: a copy of a track's sound into a submix, before or after its
+// fader, at its own level.
+struct Send {
+    int target = -1;      // submix index; -1 is an empty send
+    double level = 0;     // dB
+    bool preFader = false;
+    bool operator==(const Send &) const = default;
+};
+
+struct Track {
+    bool video = true;
+    bool hidden = false; // video: output off
+    bool muted = false;  // audio
+    bool solo = false;   // audio
+    bool locked = false;
+    double volume = 0;   // audio, dB
+    double pan = 0;      // audio, -100 left to 100 right
+    QString name;        // empty: "Video 1", "Audio 2"
+    int height = 0;      // pixels in the timeline; 0 uses the default
+    // Audio Track Mixer: insert effects on the track's bus (up to five, in
+    // order), and volume/pan automation in sequence frames, followed when
+    // the mode isn't "off" and written in Write, Latch and Touch.
+    QVector<Effect> effects;
+    Param volumeAuto;
+    Param panAuto;
+    QString automation = "read"; // off, read, latch, touch, write
+    int output = -1;             // -1 the Mix, else a submix index
+    QVector<Send> sends;         // up to five
+    double volumeAt(double frame) const { return automation != "off" && volumeAuto.animated() ? volumeAuto.at(frame) : volume; }
+    double panAt(double frame) const { return automation != "off" && panAuto.animated() ? panAuto.at(frame) : pan; }
+    bool operator==(const Track &) const = default;
+};
+
+// A sequence marker, as Premiere's: a point or a range with a name,
+// comment and one of eight colors.
+struct Marker {
+    qint64 frame = 0;
+    qint64 duration = 0;
+    QString name;
+    QString comment;
+    int color = 0; // 0 green, 1 red, 2 purple, 3 orange, 4 yellow, 5 white, 6 blue, 7 cyan
+    bool operator==(const Marker &) const = default;
+};
+
+// A caption on the sequence's caption track: text shown from `start` for
+// `duration` frames, burned in at the bottom of the frame when captions show.
+struct Caption {
+    int id = 0;
+    qint64 start = 0;
+    qint64 duration = 0;
+    QString text;
+    qint64 end() const { return start + duration; }
+    bool operator==(const Caption &) const = default;
+};
+
+struct Clip {
+    int id = 0;
+    QString kind = "media"; // media, title, sequence, matte, black, transparent, bars, adjustment
+    QString path;            // media file; empty for titles
+    int sequenceId = 0;      // kind == sequence
+    QString name;
+    int track = 0;
+    qint64 start = 0;     // sequence frames
+    qint64 duration = 0;  // sequence frames
+    qint64 in = 0;        // source frames (at the sequence rate) where the clip begins
+    qint64 sourceUs = -1; // source length; -1 for stills and titles
+    double speed = 1;     // 2 plays twice as fast
+    bool reverse = false;
+    bool maintainPitch = false; // speed changes keep the audio's pitch
+    QString soundType;          // Essential Sound: dialogue, music, sfx, ambience, or empty
+    int channels = 0;           // 0 stereo, 1 left only, 2 right only, 3 mono mix, 4 swapped
+    int interpolation = 0;      // Time Interpolation for speed changes: 0 frame sampling, 1 frame blending
+    int angle = 0;              // a nested multicam sequence: which camera shows
+    bool video = true;
+    int link = 0;
+    int group = 0;        // Premiere's Group: grouped clips select and move together
+    int label = -1;       // label color; -1 picks by kind
+    bool enabled = true;  // Premiere's Enable: off renders nothing
+    QVector<Effect> effects;
+
+    qint64 transIn = 0;
+    qint64 transOut = 0;
+    QString transInType = "dissolve";
+    QString transOutType = "dissolve";
+
+    qint64 end() const { return start + duration; }
+    // Source time (frames into the media) shown at sequence frame `frame`.
+    double sourceAt(double frame) const;
+    double frameAt(double sourceTime) const; // inverse of sourceAt
+    const Effect *effect(const QString &type) const;
+    Effect *effect(const QString &type);
+    double param(const QString &type, const QString &key, double sourceTime, double fallback) const;
+    bool operator==(const Clip &) const = default;
+};
+
+struct TimelineState {
+    int fpsNum = 30;
+    int fpsDen = 1;
+    int width = 1920;
+    int height = 1080;
+    static constexpr int sampleRate = 48000;
+
+    QVector<Track> tracks;
+    QVector<Clip> clips;
+    QVector<Marker> markers;
+    QVector<Caption> captions;   // in time order
+    // Submix tracks: audio buses fed by other tracks' outputs and sends,
+    // with their own effects and fader, mixed into the Mix. Addressed as
+    // bus 1000 + index next to the tracks' own indexes.
+    QVector<Track> submixes;
+    static constexpr int kSubmixBase = 1000;
+    Track *bus(int id);
+    const Track *bus(int id) const;
+    bool showCaptions = true;    // burn them into the picture and exports
+    int addCaption(qint64 start, qint64 duration, const QString &text);
+    bool setCaption(int id, qint64 start, qint64 duration, const QString &text);
+    bool removeCaption(int id);
+    const Caption *captionAt(qint64 frame) const;
+    // SubRip: "1\n00:00:01,000 --> 00:00:03,500\nText\n\n".
+    QString toSrt() const;
+    int addSrt(const QString &srt); // returns how many captions it read
+    qint64 inPoint = -1;
+    qint64 outPoint = -1;
+    double masterVolume = 0; // dB
+    int nextId = 1;
+    int nextLink = 1;
+    bool formatSet = false;
+    // 29.97 and 59.94 fps count time in drop-frame timecode (HH:MM:SS;FF),
+    // skipping frame numbers so the clock keeps up with real time.
+    bool dropFrame = true;
+    // A Multi-Camera Source Sequence: one camera per video track. Nested in
+    // another sequence it shows one angle at a time (the clip's `angle`).
+    bool multicam = false;
+    bool usesDropFrame() const;
+    // Frames from a timecode's parts, honoring drop-frame.
+    qint64 framesFromTimecode(qint64 hours, qint64 minutes, qint64 seconds, qint64 frames) const;
+
+    static TimelineState makeDefault(int videoTracks = 3, int audioTracks = 3);
+
+    // Time
+    double fps() const { return double(fpsNum) / fpsDen; }
+    qint64 framesToUs(qint64 frames) const;
+    qint64 usToFrames(qint64 us) const;
+    double usToFramesF(double us) const;
+    qint64 framesToSamples(qint64 frames) const;
+    double samplesToFrames(double samples) const;
+    qint64 sourceFrames(const Clip &clip) const;
+    qint64 roomBefore(const Clip &clip) const; // frames a head trim can grow
+    qint64 roomAfter(const Clip &clip) const;  // frames a tail trim can grow
+    qint64 duration() const;
+    QString timecode(qint64 frame) const;
+
+    // Lookup
+    int indexOf(int id) const;
+    Clip *find(int id);
+    const Clip *find(int id) const;
+    QList<int> withLinked(const QList<int> &ids) const;
+    QVector<int> clipsOnTrack(int track) const;
+    const Clip *clipAt(int track, qint64 frame) const;
+    const Clip *adjacentBefore(const Clip &clip) const;
+    const Clip *adjacentAfter(const Clip &clip) const;
+
+    // Tracks
+    QVector<int> displayOrder() const;
+    int displayRow(int track) const;
+    QString trackName(int track) const;
+    QString trackLabel(int track) const;
+    int trackNumber(int track) const;
+    int trackOfKind(bool video, int number) const;
+    bool validTrack(int track) const { return track >= 0 && track < tracks.size(); }
+    bool editable(int track) const { return validTrack(track) && !tracks[track].locked; }
+
+    // Edits. Each returns whether it changed anything.
+    void adoptFormat(const MediaInfo &info);
+    void setFormat(int width, int height, int fpsNum, int fpsDen);
+    void clearRange(int track, qint64 from, qint64 to, const QSet<int> &keep = {}, QHash<int, int> *links = nullptr);
+    void openGap(qint64 at, qint64 length);
+    QList<int> place(const MediaInfo &info, qint64 inUs, qint64 outUs, qint64 at, int videoTrack, int audioTrack,
+                     bool insert, bool wantVideo = true, bool wantAudio = true, double stillSeconds = 5);
+    int placeTitle(qint64 at, int track, qint64 length, const QString &text);
+    // Color Matte ("matte"), Black Video ("black"), Transparent Video
+    // ("transparent"), Bars and Tone ("bars"), Adjustment Layer ("adjustment").
+    QList<int> placeSynthetic(const QString &kind, qint64 at, int videoTrack, int audioTrack, qint64 length);
+    bool slide(int id, qint64 delta);
+    bool rateStretch(int id, bool head, qint64 delta);
+    bool setLevel(const QList<int> &ids, double db, bool relative);
+    bool move(const QList<int> &ids, qint64 frames, int rows);
+    bool trim(int id, bool head, qint64 delta, bool ripple);
+    bool roll(int id, bool head, qint64 delta);
+    bool slip(const QList<int> &ids, qint64 delta);
+    bool nudge(const QList<int> &ids, qint64 frames);
+    QList<int> split(const QList<int> &ids, qint64 frame);
+    bool remove(const QList<int> &ids, bool ripple);
+    bool lift(qint64 from, qint64 to, bool extract);
+    bool setSpeed(const QList<int> &ids, double speed, bool reverse, bool ripple);
+    bool setTransition(int id, bool head, qint64 frames, const QString &type = {});
+    bool link(const QList<int> &ids, bool linked);
+    bool group(const QList<int> &ids, bool grouped);
+    QList<int> withGroups(const QList<int> &ids) const;
+    // Frame ranges where no track has a clip, before the last clip ends.
+    QVector<QPair<qint64, qint64>> gaps() const;
+    bool closeGaps(qint64 from = 0, qint64 to = -1);
+    bool addTrack(bool video);
+    bool removeTrack(int track);
+    bool setTrackFlag(int track, const QString &flag, const QVariant &value);
+    bool toggleMarker(qint64 frame);
+    bool setMarker(qint64 frame, const Marker &marker); // replaces the marker at `frame`
+    bool removeMarker(qint64 frame);
+    int markerAt(qint64 frame) const;
+    bool setInOut(qint64 in, qint64 out);
+    // Clips copied from any sequence, starts relative to the first one.
+    QList<int> paste(const QVector<Clip> &clips, qint64 at, bool insert);
+
+    // Effects
+    bool addEffect(int id, const QString &type);
+    bool removeEffect(int id, int index);
+    bool moveEffect(int id, int index, int to);
+    bool setEffectEnabled(int id, int index, bool enabled);
+    bool setParam(int id, int index, const QString &key, double value, double keyTime);
+    bool setAnimated(int id, int index, const QString &key, bool animated, double keyTime);
+    bool toggleKey(int id, int index, const QString &key, double keyTime);
+    bool setString(int id, int index, const QString &key, const QString &value);
+    bool moveKey(int id, int index, const QString &key, double fromTime, double toTime, double value);
+    bool setKeyInterpolation(int id, int index, const QString &key, double time, int interpolation);
+    bool setClipValue(int id, const QString &key, const QVariant &value);
+
+    // Navigation and snapping
+    qint64 snap(qint64 frame, qint64 threshold, const QSet<int> &exclude, qint64 playhead, bool *snapped = nullptr) const;
+    qint64 nextEdit(qint64 frame) const;
+    qint64 previousEdit(qint64 frame) const;
+
+    // Files
+    QJsonObject toJson() const;
+    static TimelineState fromJson(const QJsonObject &json, QString *error = nullptr);
+    void sanitize();
+
+    bool operator==(const TimelineState &) const = default;
+};
+
+// Clips that sit inside other sequences need those sequences to render; the
+// renderers get the whole set.
+struct SequenceSet {
+    int root = 0;
+    QHash<int, TimelineState> sequences;
+    const TimelineState *find(int id) const
+    {
+        const auto it = sequences.find(id);
+        return it == sequences.end() ? nullptr : &it.value();
+    }
+};
+
+QJsonObject effectToJson(const Effect &effect);
+Effect effectFromJson(const QJsonObject &json);
