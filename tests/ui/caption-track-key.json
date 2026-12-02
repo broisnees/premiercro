@@ -1,0 +1,8 @@
+[
+ { "key": "Ctrl+Alt+A" },
+ { "wait": 300 },
+ { "check": "newCaptionsDialog.visible", "note": "Ctrl+Alt+A opens New Captions Track" },
+ { "eval": "newCaptionsDialog.create()" },
+ { "wait": 200 },
+ { "check": "timeline.captionTracks.length >= 1", "note": "and adds the track" }
+]

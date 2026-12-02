@@ -978,7 +978,7 @@ ApplicationWindow {
               run: () => savePresetDialog.openDialog(effectControlsPanel.selectedEffect.clipId, [effectControlsPanel.selectedFx.index]) },
             { id: "effectControls.timelineView", label: qsTr("Show/Hide Timeline View"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.timelineView = !effectControlsPanel.timelineView },
             { id: "effectControls.filterKeyframed", label: qsTr("Show Only Keyframed Properties"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.onlyKeyframed = !effectControlsPanel.onlyKeyframed },
-            { id: "captions.newTrack", label: qsTr("New Captions Track"), category: qsTr("Captions"), keys: [],
+            { id: "captions.newTrack", label: qsTr("Add New Caption Track"), category: qsTr("Captions"), keys: ["Ctrl+Alt+A"],
               run: () => newCaptionsDialog.openNew() },
             { id: "new.captions", label: qsTr("Captions…"), category: qsTr("File"), keys: [], run: () => newCaptionsDialog.openNew() },
             { id: "captions.nextTrack", label: qsTr("Activate Next Caption Track"), category: qsTr("Captions"), keys: [], enabled: () => timeline.captionTracks.length > 1, run: () => timeline.activateCaptionTrack(1) },

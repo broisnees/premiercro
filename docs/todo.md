@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1265 working, 68 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1267 working, 66 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -183,7 +183,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] New > Bars and Tone
 - [x] New > HD Bars and Tone
 - [x] New > Black Video
-- [~] New > Captions
+- [x] New > Captions (opens New Captions Track: standard, stream and name)
 - [x] New > Color Matte
 - [x] New > Universal Counting Leader
 - [x] New > Transparent Video
@@ -334,7 +334,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Scene Edit Detection
 - [x] Add Tracks
 - [x] Delete Tracks
-- [~] Captions > Add New Caption Track (Ctrl+Alt+A)
+- [x] Captions > Add New Caption Track (Ctrl+Alt+A)
 - [x] Captions > Add Caption at Playhead (Ctrl+Alt+C)
 - [x] Captions > Go to Next Caption Segment (Ctrl+Alt+Down)
 - [x] Captions > Go to Previous Caption Segment (Ctrl+Alt+Up)
