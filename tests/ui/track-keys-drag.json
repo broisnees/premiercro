@@ -1,0 +1,32 @@
+[
+ {
+  "eval": "const a = timeline.tracks.find(t => !t.video).index; Ui.transitionClipboard = { track: a }; timeline.setTrackKeyframes(a, 'track'); timeline.writeTrackAutomation(a, 'volume', -6, 30); timeline.writeTrackAutomation(a, 'volume', -6, 90)"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "eval": "const all = []; (function f(o) { if (!o) return; if (o.objectName === 'trackKey' && o.visible) all.push(o); for (const c of Array.from(o.children || [])) f(c) })(timelinePanel); all.sort((x, y) => x.modelData.frame - y.modelData.frame); const p = all[0].mapToItem(null, all[0].width / 2, all[0].height / 2); Ui.transitionClipboard.at = [Math.round(p.x), Math.round(p.y)]; Ui.transitionClipboard.n = all.length"
+ },
+ {
+  "check": "Ui.transitionClipboard.n === 2",
+  "note": "two volume points on the track's lane"
+ },
+ {
+  "drag": "[Ui.transitionClipboard.at[0], Ui.transitionClipboard.at[1], Ui.transitionClipboard.at[0] + 60, Ui.transitionClipboard.at[1]]"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "(() => { const k = timeline.trackAutomationKeys(Ui.transitionClipboard.track, 'volume'); return k.length === 2 && k[0].frame > 40 })()",
+  "note": "a dragged point goes all the way"
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "check": "timeline.trackAutomationKeys(Ui.transitionClipboard.track, 'volume')[0].frame === 30",
+  "note": "one undo puts it back"
+ }
+]

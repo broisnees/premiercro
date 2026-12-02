@@ -9,6 +9,17 @@ Item {
     property Item panel
     property var track: ({})
     property var keys: []
+    // A point being dragged: drawn where it's going and moved on release
+    // (an edit mid-drag would rebuild the points under the mouse).
+    property real dragFrom: -1
+    property real dragTo: 0
+    property real dragDb: 0
+    function finishDrag() {
+        const from = dragFrom, to = dragTo, db = dragDb
+        dragFrom = -1
+        if (from >= 0)
+            timeline.moveTrackAutomationKey(track.index, "volume", from, to, db)
+    }
     readonly property real volume: track.volume || 0
     function refresh() { keys = visible ? timeline.trackAutomationKeys(track.index, "volume") : [] }
     // Volume as height: -60 dB at the bottom to +15 dB at the top.
@@ -74,9 +85,11 @@ Item {
         model: lane.keys
         Rectangle {
             id: point
+            objectName: "trackKey"
             required property var modelData
-            x: modelData.frame * lane.panel.ppf - 4
-            y: lane.yOf(modelData.value) - 4
+            readonly property bool dragged: lane.dragFrom >= 0 && Math.abs(modelData.frame - lane.dragFrom) < 0.5
+            x: (dragged ? lane.dragTo : modelData.frame) * lane.panel.ppf - 4
+            y: lane.yOf(dragged ? lane.dragDb : modelData.value) - 4
             width: 8
             height: 8
             rotation: 45
@@ -88,26 +101,28 @@ Item {
                 anchors.margins: -3
                 preventStealing: true
                 cursorShape: Qt.SizeAllCursor
-                property real fromFrame
+                property bool removing: false
                 onPressed: (event) => {
                     Ui.activePanel = "timeline"
-                    fromFrame = point.modelData.frame
-                    if (event.modifiers & Qt.AltModifier) {
-                        timeline.removeTrackAutomationKey(lane.track.index, "volume", fromFrame)
-                        fromFrame = -1
-                    }
+                    removing = (event.modifiers & Qt.AltModifier) !== 0
+                    if (removing)
+                        timeline.removeTrackAutomationKey(lane.track.index, "volume", point.modelData.frame)
                 }
                 onPositionChanged: (event) => {
-                    if (!pressed || fromFrame < 0)
+                    if (!pressed || removing)
                         return
                     const p = mapToItem(lane, event.x, event.y)
-                    const to = Math.max(0, Math.round(p.x / lane.panel.ppf))
-                    const db = lane.dbAt(p.y)
-                    if (timeline.moveTrackAutomationKey(lane.track.index, "volume", fromFrame, to, db))
-                        fromFrame = to
-                    lane.panel.showHint(db.toFixed(1) + " dB · " + timeline.timecode(to), lane, p.x, p.y)
+                    if (lane.dragFrom < 0)
+                        lane.dragFrom = point.modelData.frame
+                    lane.dragTo = Math.max(0, Math.round(p.x / lane.panel.ppf))
+                    lane.dragDb = lane.dbAt(p.y)
+                    lane.panel.showHint(lane.dragDb.toFixed(1) + " dB · " + timeline.timecode(lane.dragTo), lane, p.x, p.y)
                 }
-                onReleased: lane.panel.hint = ""
+                onReleased: {
+                    lane.panel.hint = ""
+                    if (lane.dragFrom >= 0)
+                        lane.finishDrag()
+                }
             }
         }
     }

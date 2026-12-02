@@ -797,11 +797,26 @@ Item {
             Item {
                 id: motionPath
                 anchors.fill: parent
+                // Over the transform box, so a key under the clip can still be
+                // grabbed; only the handles take the mouse.
+                z: 2
                 visible: overlay.visible && pathData.points !== undefined
                 property var pathData: ({})
                 readonly property rect frame: view.frameRect
                 readonly property real s: frame.width / Math.max(1, timeline.frameWidth)
                 function refresh() { pathData = overlay.clipId && overlay.wanted ? timeline.motionPath(overlay.clipId) : ({}) }
+                // A key handle being dragged, in frame pixels: drawn there and
+                // moved on release (an edit mid-drag rebuilds the handles).
+                property real dragFrame: -1
+                property point dragAt
+                function finishDrag() {
+                    const f = dragFrame, index = pathData.motionIndex
+                    dragFrame = -1
+                    if (f < 0)
+                        return
+                    timeline.moveKey(overlay.clipId, index, "x", f, f, dragAt.x - timeline.frameWidth / 2)
+                    timeline.moveKey(overlay.clipId, index, "y", f, f, dragAt.y - timeline.frameHeight / 2)
+                }
                 Connections { target: timeline; function onChanged() { motionPath.refresh() } }
                 Connections { target: overlay; function onClipIdChanged() { motionPath.refresh() } function onWantedChanged() { motionPath.refresh() } }
                 onPathDataChanged: pathCanvas.requestPaint()
@@ -835,9 +850,11 @@ Item {
                     model: motionPath.pathData.keys || []
                     Rectangle {
                         id: keyHandle
+                        objectName: "motionKey"
                         required property var modelData
-                        x: motionPath.frame.x + modelData.x * motionPath.s - 5
-                        y: motionPath.frame.y + modelData.y * motionPath.s - 5
+                        readonly property bool dragged: motionPath.dragFrame >= 0 && Math.abs(modelData.frame - motionPath.dragFrame) < 0.5
+                        x: motionPath.frame.x + (dragged ? motionPath.dragAt.x : modelData.x) * motionPath.s - 5
+                        y: motionPath.frame.y + (dragged ? motionPath.dragAt.y : modelData.y) * motionPath.s - 5
                         width: 10; height: 10
                         color: Math.abs(modelData.frame - program.position) < 0.5 ? Style.accent : "white"
                         border.color: "#202020"
@@ -856,12 +873,14 @@ Item {
                                 startY = keyHandle.modelData.y - timeline.frameHeight / 2
                             }
                             onPositionChanged: (event) => {
+                                if (!pressed)
+                                    return
                                 const p = mapToItem(monitor, event.x, event.y)
-                                const f = keyHandle.modelData.frame
-                                const index = motionPath.pathData.motionIndex
-                                timeline.moveKey(overlay.clipId, index, "x", f, f, startX + (p.x - start.x) / motionPath.s)
-                                timeline.moveKey(overlay.clipId, index, "y", f, f, startY + (p.y - start.y) / motionPath.s)
+                                motionPath.dragFrame = keyHandle.modelData.frame
+                                motionPath.dragAt = Qt.point(startX + timeline.frameWidth / 2 + (p.x - start.x) / motionPath.s,
+                                                             startY + timeline.frameHeight / 2 + (p.y - start.y) / motionPath.s)
                             }
+                            onReleased: motionPath.finishDrag()
                             onDoubleClicked: program.seek(Math.round(keyHandle.modelData.frame))
                         }
                     }

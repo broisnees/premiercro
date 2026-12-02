@@ -716,13 +716,6 @@ Item {
                                 anchors.fill: parent
                                 color: Style.light ? "#0c000000" : "#08ffffff"
                             }
-                            TrackKeyframes {
-                                visible: modelData.video === false && modelData.keyframes === "track"
-                                anchors.fill: parent
-                                panel: tl
-                                track: modelData
-                                z: 25
-                            }
                         }
                     }
                     Rectangle {
@@ -875,6 +868,24 @@ Item {
                     Repeater {
                         model: timeline
                         delegate: TimelineClip { panel: tl }
+                    }
+
+                    // Show Track Keyframes: the track's volume line over its
+                    // clips, so its points can be grabbed anywhere; presses
+                    // away from the line go through to the clips.
+                    Repeater {
+                        model: tl.tracks
+                        TrackKeyframes {
+                            required property var modelData
+                            required property int index
+                            visible: modelData.video === false && modelData.keyframes === "track"
+                            y: tl.rowY(index)
+                            width: lanes.contentWidth
+                            height: tl.heightOf(index)
+                            panel: tl
+                            track: modelData
+                            z: 25
+                        }
                     }
 
                     Repeater {
