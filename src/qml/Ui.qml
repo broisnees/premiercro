@@ -495,6 +495,8 @@ QtObject {
     signal toast(string text)
     signal sourceTabRequested()
     signal effectControlsRequested()
+    // Double-clicking a counting leader re-opens its setup (Main's New Item dialog).
+    signal leaderEditRequested(int id)
     signal markerEditRequested(real frame)
     signal newBinRequested()
     // Edit > Find (Ctrl+F) and Select Find Box (Shift+F): the Project

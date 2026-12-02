@@ -1,0 +1,22 @@
+[
+ { "run": "new.bars" },
+ { "wait": 400 },
+ { "check": "newItemDialog.visible && newItemDialog.kind === 'bars' && newItemDialog.settings().width === timeline.frameWidth && newItemDialog.settings().toneDb === -12", "note": "Bars and Tone opens Video Settings, filled in from the sequence, tone at -12 dB" },
+ { "eval": "const all = []; (function f(o) { if (!o) return; if (o.objectName === 'newItemWidth' || o.objectName === 'newItemHeight') all.push(o); for (const c of Array.from(o.children || [])) f(c) })(newItemDialog.contentItem); all.find(o => o.objectName === 'newItemWidth').text = '960'; all.find(o => o.objectName === 'newItemHeight').text = '540'; newItemDialog.accept()" },
+ { "wait": 400 },
+ { "check": "(() => { const c = timeline.clip(timeline.topVideoClipAt(program.position), program.position); const a = timeline.clip(c.link ? timeline.selection.find(id => !timeline.clipIsVideo(id)) : 0); return c.kind === 'bars' && c.item.width === 960 && c.item.height === 540 && a.effects.find(e => e.type === 'volume').params.find(p => p.key === 'level').value === -12 })()", "note": "the bars keep their size and the tone its level" },
+ { "eval": "timeline.undo()" },
+ { "run": "new.leader" },
+ { "wait": 400 },
+ { "check": "newItemDialog.visible && newItemDialog.leader", "note": "Universal Counting Leader asks for its setup too" },
+ { "eval": "newItemDialog.setItem('numeralColor', '#ff0000'); newItemDialog.setItem('cueBlipAllSeconds', true); newItemDialog.accept()" },
+ { "wait": 400 },
+ { "check": "(() => { const c = timeline.clip(timeline.topVideoClipAt(program.position), program.position); Ui.transitionClipboard = { id: c.clipId }; return c.kind === 'leader' && Math.abs(c.length - Math.round(11 * timeline.fps)) <= 1 && c.item.numeralColor === '#ff0000' && c.item.cueBlipAllSeconds === true })()", "note": "an 11-second leader with those colors and blips" },
+ { "eval": "Ui.leaderEditRequested(Ui.transitionClipboard.id)" },
+ { "wait": 400 },
+ { "check": "newItemDialog.visible && newItemDialog.editId === Ui.transitionClipboard.id && newItemDialog.item.numeralColor === '#ff0000'", "note": "double-clicking it opens the setup again with its settings" },
+ { "eval": "newItemDialog.setItem('numeralColor', '#00ff00'); newItemDialog.accept()" },
+ { "wait": 300 },
+ { "check": "timeline.clip(Ui.transitionClipboard.id).item.numeralColor === '#00ff00' && timeline.undoText === 'Edit Item'", "note": "and saves the change, undoably" },
+ { "eval": "timeline.undo(); timeline.undo()" }
+]

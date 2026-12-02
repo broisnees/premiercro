@@ -226,7 +226,11 @@ public:
     Q_INVOKABLE QVariantList placeMedia(const QString &path, qint64 frame, int track = -1, bool insert = false,
                                         qint64 inUs = -1, qint64 outUs = -1, qint64 fitLength = 0);
     Q_INVOKABLE int addTitle(qint64 frame, const QString &text, qint64 frames = -1);
-    Q_INVOKABLE QVariantList addSynthetic(const QString &kind, qint64 frame, qint64 frames);
+    // New Item: a synthetic clip with the dialog's settings (Clip::item).
+    Q_INVOKABLE QVariantList addSynthetic(const QString &kind, qint64 frame, qint64 frames, const QVariantMap &item = {});
+    // Re-editing one (double-clicking a counting leader): its settings, on
+    // it and on the clips linked to it.
+    Q_INVOKABLE bool setItemSettings(int id, const QVariantMap &item);
     Q_INVOKABLE bool slideClip(int id, qint64 delta);
     Q_INVOKABLE bool rateStretch(int id, bool head, qint64 delta);
     Q_INVOKABLE bool setAudioLevel(const QVariantList &ids, double db, bool relative);

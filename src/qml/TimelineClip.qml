@@ -462,6 +462,10 @@ Item {
         }
         onEntered: if (Ui.tool === "select") Ui.statusHint = qsTr("Click to select, or drag to move clip. Use Shift, Alt, and Ctrl for other options.")
         onDoubleClicked: {
+            if (clipItem.kind === "leader") {
+                Ui.leaderEditRequested(clipItem.clipId)
+                return
+            }
             session.loadSource(clipItem.path)
             Ui.activeMonitor = "source"
             Ui.showSourceTab()

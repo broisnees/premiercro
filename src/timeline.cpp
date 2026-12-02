@@ -1563,10 +1563,25 @@ int Timeline::addTitle(qint64 frame, const QString &text, qint64 frames)
     return id;
 }
 
-QVariantList Timeline::addSynthetic(const QString &kind, qint64 frame, qint64 frames)
+bool Timeline::setItemSettings(int id, const QVariantMap &item)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || clip->kind == "media")
+        return false;
+    const QVariantMap plain = QJsonObject::fromVariantMap(item).toVariantMap();
+    return edit(tr("Edit Item"), [&](TimelineState &state) {
+        for (const int member : state.withLinked({id}))
+            if (Clip *c = state.find(member))
+                for (auto it = plain.begin(); it != plain.end(); ++it)
+                    c->item.insert(it.key(), it.value());
+    });
+}
+
+QVariantList Timeline::addSynthetic(const QString &kind, qint64 frame, qint64 frames, const QVariantMap &item)
 {
     QList<int> ids;
-    edit(tr("New Item"), [&](TimelineState &state) { ids = state.placeSynthetic(kind, frame, m_videoTarget, m_audioTarget, frames); });
+    const QVariantMap plain = QJsonObject::fromVariantMap(item).toVariantMap();
+    edit(tr("New Item"), [&](TimelineState &state) { ids = state.placeSynthetic(kind, frame, m_videoTarget, m_audioTarget, frames, plain); });
     setSelection(QSet<int>(ids.begin(), ids.end()));
     QVariantList list;
     for (const int id : ids)
@@ -4661,6 +4676,7 @@ QVariantMap Timeline::clip(int id, qint64 frame) const
             {"endTimecode", m_state.displayTime(clip->end())},
             {"durationTimecode", m_state.displayTime(clip->duration)},
             {"locked", m_state.validTrack(clip->track) && m_state.tracks[clip->track].locked},
+            {"item", clip->item},
             {"effects", effectList}};
 }
 

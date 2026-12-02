@@ -192,6 +192,11 @@ struct Clip {
     // key; missing keys take the defaults in transitions::settingsFor().
     QVariantMap transInSettings;
     QVariantMap transOutSettings;
+    // New Item's settings for synthetic clips (bars, mattes, the counting
+    // leader...): width, height, pixelAspect, fps, sampleRate, toneDb, and
+    // the leader's colors and cue blips. Missing keys take the sequence's
+    // values or the defaults.
+    QVariantMap item;
 
     qint64 end() const { return start + duration; }
     // Source time (frames into the media) shown at sequence frame `frame`.
@@ -377,7 +382,8 @@ struct TimelineState {
     // Color Matte ("matte"), Black Video ("black"), Transparent Video
     // ("transparent"), Bars and Tone ("bars"), HD Bars and Tone ("hdBars"),
     // Adjustment Layer ("adjustment").
-    QList<int> placeSynthetic(const QString &kind, qint64 at, int videoTrack, int audioTrack, qint64 length);
+    QList<int> placeSynthetic(const QString &kind, qint64 at, int videoTrack, int audioTrack, qint64 length,
+                              const QVariantMap &item = {});
     bool slide(int id, qint64 delta);
     bool rateStretch(int id, bool head, qint64 delta);
     bool setLevel(const QList<int> &ids, double db, bool relative);

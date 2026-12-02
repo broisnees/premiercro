@@ -452,11 +452,8 @@ ApplicationWindow {
     }
     function play(player) { player.togglePlay() }
     // New Item: synthetic clips land at the playhead on the targeted tracks.
-    function addItem(kind) {
-        const ids = timeline.addSynthetic(kind, program.position, Math.round(prefs.timelineStillSeconds * timeline.fps))
-        if (ids.length > 0 && (kind === "matte" || kind === "adjustment"))
-            Ui.effectControlsRequested()
-    }
+    // New Item: its Video Settings first (and the leader's setup).
+    function addItem(kind) { newItemDialog.openFor(kind) }
 
     EditorOps { id: ops; confirm: confirm; prompt: prompt }
 
@@ -735,7 +732,7 @@ ApplicationWindow {
             { id: "new.transparent", label: qsTr("Transparent Video"), category: qsTr("File"), keys: [], run: () => win.addItem("transparent") },
             { id: "new.bars", label: qsTr("Bars and Tone"), category: qsTr("File"), keys: [], run: () => win.addItem("bars") },
             { id: "new.leader", label: qsTr("Universal Counting Leader"), category: qsTr("File"), keys: [],
-              run: () => timeline.addSynthetic("leader", program.position, Math.round(8 * timeline.fps)) },
+              run: () => win.addItem("leader") },
             { id: "new.adjustment", label: qsTr("Adjustment Layer"), category: qsTr("File"), keys: [], run: () => win.addItem("adjustment") },
             { id: "clip.speed", label: qsTr("Speed/Duration…"), category: qsTr("Clip"), keys: ["Ctrl+R"], enabled: () => timeline.selection.length > 0, run: () => speedDialog.openFor(timeline.selection) },
             { id: "clip.insert", label: qsTr("Insert"), category: qsTr("Clip"), keys: [","], run: () => ops.editSource(false) },
@@ -1407,6 +1404,7 @@ ApplicationWindow {
         function onToast(text) { toast.show(text) }
         function onSourceTabRequested() { Ui.showPanel("source") }
         function onEffectControlsRequested() { Ui.showPanel("effectControls") }
+        function onLeaderEditRequested(id) { newItemDialog.editLeader(id) }
     }
 
     onClosing: (close) => {
@@ -2387,6 +2385,7 @@ ApplicationWindow {
     PropertiesDialog { id: propertiesDialog }
     AboutDialog { id: aboutDialog }
     AudioGainDialog { id: audioGainDialog }
+    NewItemDialog { id: newItemDialog }
     LinkMediaDialog { id: linkDialog }
     Connections {
         target: project

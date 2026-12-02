@@ -891,7 +891,8 @@ int TimelineState::placeTitle(qint64 at, int track, qint64 length, const QString
     return clip.id;
 }
 
-QList<int> TimelineState::placeSynthetic(const QString &kind, qint64 at, int videoTrack, int audioTrack, qint64 length)
+QList<int> TimelineState::placeSynthetic(const QString &kind, qint64 at, int videoTrack, int audioTrack, qint64 length,
+                                          const QVariantMap &item)
 {
     QList<int> ids;
     static const QStringList kinds{"matte", "black", "transparent", "bars", "hdBars", "adjustment", "leader"};
@@ -914,11 +915,14 @@ QList<int> TimelineState::placeSynthetic(const QString &kind, qint64 at, int vid
         clip.duration = length;
         clip.video = video;
         clip.link = link;
+        clip.item = item;
         addDefaultEffects(clip);
         if (kind == "matte")
             clip.effects.prepend(effects::make("matte"));
+        // The tone sits at the New Item dialog's level: 1 kHz at -12 dB
+        // below full scale unless it says otherwise.
         if (!video && (kind == "bars" || kind == "hdBars"))
-            clip.effect("volume")->params["level"].value = -20; // tone at -20 dB, as Premiere's
+            clip.effect("volume")->params["level"].value = std::clamp(item.value("toneDb", -12.0).toDouble(), -96.0, 0.0);
         clips.append(clip);
         ids.append(clip.id);
     };
@@ -2128,6 +2132,7 @@ QJsonObject TimelineState::toJson() const
             {"transInType", clip.transInType}, {"transOutType", clip.transOutType},
             {"transInSettings", QJsonObject::fromVariantMap(clip.transInSettings)},
             {"transOutSettings", QJsonObject::fromVariantMap(clip.transOutSettings)},
+            {"item", QJsonObject::fromVariantMap(clip.item)},
             {"markers", markersToJson(clip.markers)}});
     }
     const QJsonArray markerArray = markersToJson(markers);
@@ -2283,6 +2288,7 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         clip.stretchQuality = std::clamp(object.value("stretchQuality").toInt(), 0, 2);
         clip.stretchMode = std::clamp(object.value("stretchMode").toInt(), 0, 1);
         clip.soundType = object.value("soundType").toString();
+        clip.item = object.value("item").toObject().toVariantMap();
         clip.channels = object.value("channels").toInt() >= Clip::PickChannel ? std::min(object.value("channels").toInt(), Clip::PickChannel + 31)
                                                                                 : std::clamp(object.value("channels").toInt(), 0, 4);
         clip.sourceChannels = std::clamp(object.value("sourceChannels").toInt(), 0, 32);

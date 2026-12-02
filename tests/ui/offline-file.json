@@ -1,27 +1,90 @@
 [
- { "run": "new.offlineFile" },
- { "wait": 300 },
- { "eval": "offlineFileDialog.open && true" },
- { "eval": "offlineFileDialog.values = { tapeName: 'T1', description: 'pickup shot' }; true" },
- { "eval": "offlineFileDialog.parseDuration('00:00:04:00')" },
- { "check": "offlineFileDialog.parseDuration('00:00:04:00') === 4000000 && offlineFileDialog.parseDuration('2.5') === 2500000", "note": "durations read as timecode or seconds" },
- { "eval": "offlineFileDialog.accept()" },
- { "wait": 300 },
- { "check": "Ui.projectSelection.length === 1 && mediaPool.offlinePaths().includes(Ui.projectSelection[0]) && mediaPool.get(Ui.projectSelection[0]).durationUs === 10000000", "note": "New Offline File adds an offline item with its length" },
- { "check": "projectPanel.metadata[Ui.projectSelection[0]].tapeName === 'T1'", "note": "with its log notes" },
- { "check": "timeline.placeMedia(Ui.projectSelection[0], 480).length === 2 && timeline.clip(timeline.topVideoClipAt(500), 500).name === mediaPool.get(Ui.projectSelection[0]).name", "note": "an offline file cuts in like any clip" },
- { "run": "file.editOffline" },
- { "wait": 300 },
- { "eval": "offlineFileDialog.editing !== ''" },
- { "eval": "offlineFileDialog.load(Object.assign(mediaPool.offlineSpec(offlineFileDialog.editing), { durationUs: 4000000, hasAudio: false }), { tapeName: 'T2' }); offlineFileDialog.accept()" },
- { "wait": 300 },
- { "check": "mediaPool.offlineSpec(Ui.projectSelection[0]).durationUs === 4000000 && mediaPool.get(Ui.projectSelection[0]).hasAudio === false && projectPanel.metadata[Ui.projectSelection[0]].tapeName === 'T2'", "note": "Edit Offline changes it" },
- { "eval": "project.save(); true" },
- { "wait": 300 },
- { "eval": "win.openPath(project.path); true" },
- { "wait": 1500 },
- { "check": "mediaPool.offlinePaths().some(p => mediaPool.offlineSpec(p).offlineFile === true && mediaPool.offlineSpec(p).durationUs === 4000000)", "note": "and it survives saving and opening the project" },
- { "run": "new.hdBars" },
- { "wait": 300 },
- { "check": "timeline.clip(timeline.topVideoClipAt(program.position), program.position).name === 'HD Bars and Tone'", "note": "HD Bars and Tone adds its clips" }
+ {
+  "run": "new.offlineFile"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "eval": "offlineFileDialog.open && true"
+ },
+ {
+  "eval": "offlineFileDialog.values = { tapeName: 'T1', description: 'pickup shot' }; true"
+ },
+ {
+  "eval": "offlineFileDialog.parseDuration('00:00:04:00')"
+ },
+ {
+  "check": "offlineFileDialog.parseDuration('00:00:04:00') === 4000000 && offlineFileDialog.parseDuration('2.5') === 2500000",
+  "note": "durations read as timecode or seconds"
+ },
+ {
+  "eval": "offlineFileDialog.accept()"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "Ui.projectSelection.length === 1 && mediaPool.offlinePaths().includes(Ui.projectSelection[0]) && mediaPool.get(Ui.projectSelection[0]).durationUs === 10000000",
+  "note": "New Offline File adds an offline item with its length"
+ },
+ {
+  "check": "projectPanel.metadata[Ui.projectSelection[0]].tapeName === 'T1'",
+  "note": "with its log notes"
+ },
+ {
+  "check": "timeline.placeMedia(Ui.projectSelection[0], 480).length === 2 && timeline.clip(timeline.topVideoClipAt(500), 500).name === mediaPool.get(Ui.projectSelection[0]).name",
+  "note": "an offline file cuts in like any clip"
+ },
+ {
+  "run": "file.editOffline"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "eval": "offlineFileDialog.editing !== ''"
+ },
+ {
+  "eval": "offlineFileDialog.load(Object.assign(mediaPool.offlineSpec(offlineFileDialog.editing), { durationUs: 4000000, hasAudio: false }), { tapeName: 'T2' }); offlineFileDialog.accept()"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "mediaPool.offlineSpec(Ui.projectSelection[0]).durationUs === 4000000 && mediaPool.get(Ui.projectSelection[0]).hasAudio === false && projectPanel.metadata[Ui.projectSelection[0]].tapeName === 'T2'",
+  "note": "Edit Offline changes it"
+ },
+ {
+  "eval": "project.save(); true"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "eval": "win.openPath(project.path); true"
+ },
+ {
+  "wait": 1500
+ },
+ {
+  "check": "mediaPool.offlinePaths().some(p => mediaPool.offlineSpec(p).offlineFile === true && mediaPool.offlineSpec(p).durationUs === 4000000)",
+  "note": "and it survives saving and opening the project"
+ },
+ {
+  "run": "new.hdBars"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "eval": "newItemDialog.accept()"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "timeline.clip(timeline.topVideoClipAt(program.position), program.position).name === 'HD Bars and Tone'",
+  "note": "HD Bars and Tone adds its clips"
+ }
 ]

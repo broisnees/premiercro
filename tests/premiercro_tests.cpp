@@ -795,6 +795,37 @@ private slots:
         for (float v : audio)
             peak = std::max(peak, std::abs(v));
         QCOMPARE(peak, 0.0f);
+
+        // An 11-second leader from New Item: the target alone for three
+        // seconds, then 8 in its numeral color; blips at every second start.
+        TimelineState eleven = TimelineState::makeDefault();
+        const QVariantMap item{{"numeralColor", "#ff0000"}, {"backgroundColor", "#0000ff"}, {"cueBlipAllSeconds", true}};
+        const QList<int> leader = eleven.placeSynthetic("leader", 0, 0, eleven.tracks.size() - 1, 11 * 30, item);
+        QCOMPARE(eleven.find(leader[0])->item.value("numeralColor").toString(), QString("#ff0000"));
+        const Compositor::LeaderStyle style = Compositor::LeaderStyle::from(item);
+        const QImage start = Compositor::leaderImage(QSize(320, 180), 1, 30, 11, style);
+        auto reds = [](const QImage &image) {
+            int n = 0;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    n += QColor(image.pixel(x, y)).red() > 200 && QColor(image.pixel(x, y)).green() < 60;
+            return n;
+        };
+        QVERIFY(QColor(start.pixel(5, 5)).blue() > 200);
+        QCOMPARE(reds(start), 0);
+        QVERIFY(reds(Compositor::leaderImage(QSize(320, 180), 3.5, 30, 11, style)) > 50);
+        QVERIFY(QColor(Compositor::leaderImage(QSize(320, 180), 9.5, 30, 11, style).pixel(160, 90)).value() < 5);
+        auto loudAt = [&](double seconds) {
+            std::vector<float> buffer(800 * 2);
+            compositor.mixAudio(eleven, qint64(seconds * 48000), 800, buffer.data());
+            float p = 0;
+            for (float v : buffer)
+                p = std::max(p, std::abs(v));
+            return p;
+        };
+        QVERIFY(loudAt(9) > 0.2f);  // the 2-pop
+        QVERIFY(loudAt(5) > 0.2f);  // a second start
+        QCOMPARE(loudAt(5.5), 0.0f);
     }
 
     void rollingTitles()
@@ -6027,7 +6058,7 @@ private slots:
         const QList<int> ids = state.placeSynthetic("hdBars", 0, 0, state.tracks.size() - 1, 60);
         QCOMPARE(ids.size(), 2); // the pattern and its tone
         QCOMPARE(state.find(ids[0])->name, QStringLiteral("HD Bars and Tone"));
-        QCOMPARE(state.find(ids[1])->effect("volume")->params["level"].value, -20.0);
+        QCOMPARE(state.find(ids[1])->effect("volume")->params["level"].value, -12.0);
         // 40% gray sides, 75% bars, the white patch and ramp below.
         const QImage bars = Compositor::hdBarsImage(QSize(1920, 1080));
         QCOMPARE(QColor(bars.pixel(100, 100)), QColor(104, 104, 104));
@@ -6043,7 +6074,14 @@ private slots:
         float peak = 0;
         for (float v : audio)
             peak = std::max(peak, std::abs(v));
-        QVERIFY(peak > 0.05f && peak < 0.2f);
+        QVERIFY(peak > 0.2f && peak < 0.3f); // -12 dB
+        // Its New Item size: a quarter-size pattern sits small in the middle.
+        TimelineState small = TimelineState::makeDefault();
+        small.placeSynthetic("bars", 0, 0, -1, 30, {{"width", small.width / 2}, {"height", small.height / 2}});
+        Compositor pictures(RenderOptions{false});
+        const QImage frame = Compositor::flatten(pictures.layers(small, 0, 0.25), QSize(small.width / 4, small.height / 4));
+        QCOMPARE(QColor(frame.pixel(2, 2)).value(), 0);
+        QVERIFY(QColor(frame.pixel(frame.width() / 2, frame.height() / 2)).value() > 100);
     }
 
     void mediaLinksSurviveMovesAndCollect()

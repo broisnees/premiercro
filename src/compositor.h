@@ -185,8 +185,15 @@ public:
     // HD Bars and Tone: the ARIB / SMPTE RP 219 pattern.
     static QImage hdBarsImage(QSize size);
     // Universal Counting Leader: 8 down to 2, a second each, with the
-    // sweep; the "2" shows for one frame with the 2-pop, then black.
-    static QImage leaderImage(QSize size, double seconds, double fps);
+    // sweep; the "2" shows for one frame with the 2-pop (two seconds before
+    // the end of `total`), then black. Before the 8, the target alone.
+    // Colors come from the leader's New Item settings (Clip::item).
+    struct LeaderStyle {
+        QColor wipe{150, 150, 150}, background{70, 70, 70}, line{235, 235, 235}, target{235, 235, 235}, numeral{255, 255, 255};
+        static LeaderStyle from(const QVariantMap &item);
+    };
+    static QImage leaderImage(QSize size, double seconds, double fps, double total, const LeaderStyle &style);
+    static QImage leaderImage(QSize size, double seconds, double fps) { return leaderImage(size, seconds, fps, 8, LeaderStyle()); }
     // A caption as Premiere burns it in: white text on a dark box, centered
     // near the bottom.
     static QImage captionImage(const QString &text, QSize size);

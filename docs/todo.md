@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1250 working, 83 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1256 working, 77 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -1936,11 +1936,11 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Adjustment Layer... (Video Settings dialog**
 
-- [~] Width
-- [~] Height
-- [~] Timebase
-- [~] Pixel Aspect Ratio)
-- [~] Bars and Tone... (dialog: Width, Height, Timebase, PAR, Audio sample rate; default tone 1 kHz at -12 dB referenced to 0 dBFS)
+- [x] Width
+- [x] Height
+- [x] Timebase
+- [x] Pixel Aspect Ratio)
+- [x] Bars and Tone... (dialog: Width, Height, Timebase, PAR, Audio sample rate; default tone 1 kHz at -12 dB referenced to 0 dBFS)
 - [x] HD Bars and Tone
 - [x] Black Video
 
@@ -1953,7 +1953,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Australian OP-47
 - [~] Subtitle)
 - [x] Color Matte... (size/timebase/PAR, then Color Picker, then name)
-- [~] Universal Counting Leader... (size/timebase/PAR/sample rate, then setup: Wipe Color, Background Color, Line Color, Target Color, Numeral Color, Cue Blip on Out, Cue Blip on 2, Cue Blip at all Second Starts; 11 seconds long; double-click to re-edit)
+- [x] Universal Counting Leader... (size/timebase/PAR/sample rate, then setup: Wipe Color, Background Color, Line Color, Target Color, Numeral Color, Cue Blip on Out, Cue Blip on 2, Cue Blip at all Second Starts; 11 seconds long; double-click to re-edit)
 - [x] Transparent Video
 
 #### 8.4 Bins and organization

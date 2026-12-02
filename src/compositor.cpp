@@ -349,38 +349,73 @@ QImage Compositor::captionImage(const QString &text, QSize size, const CaptionSt
     return image;
 }
 
-QImage Compositor::leaderImage(QSize size, double seconds, double fps)
+// A synthetic clip's picture size in sequence pixels: its New Item width
+// and height (the sequence's when unset), widened by its pixel aspect
+// over the sequence's.
+static QSizeF itemSize(const Clip &clip, const TimelineState &state)
+{
+    const double w = clip.item.value("width", state.width).toDouble(), h = clip.item.value("height", state.height).toDouble();
+    const double par = clip.item.value("pixelAspect", state.settings.pixelAspect).toDouble();
+    if (w < 1 || h < 1)
+        return QSizeF(state.width, state.height);
+    return QSizeF(w * par / std::max(0.1, state.settings.pixelAspect), h);
+}
+
+Compositor::LeaderStyle Compositor::LeaderStyle::from(const QVariantMap &item)
+{
+    LeaderStyle style;
+    auto color = [&](const char *key, QColor &out) {
+        const QColor c(item.value(key).toString());
+        if (c.isValid())
+            out = c;
+    };
+    color("wipeColor", style.wipe);
+    color("backgroundColor", style.background);
+    color("lineColor", style.line);
+    color("targetColor", style.target);
+    color("numeralColor", style.numeral);
+    return style;
+}
+
+QImage Compositor::leaderImage(QSize size, double seconds, double fps, double total, const LeaderStyle &style)
 {
     QImage image(size.expandedTo(QSize(64, 36)), QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::black);
-    const int count = 8 - int(std::floor(seconds));
+    const double pop = std::max(0.0, total - 2);
+    const int count = 2 + int(std::ceil(pop - seconds - 1e-9));
     // After the "2" frame: black until the program starts.
-    if (count < 2 || (count == 2 && seconds - 6 >= 1.0 / std::max(1.0, fps)))
+    if (count < 2 || (count == 2 && seconds - pop >= 1.0 / std::max(1.0, fps)))
         return image;
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
     const QRectF bounds(QPointF(0, 0), QSizeF(image.size()));
     const QPointF center = bounds.center();
     const double radius = std::min(bounds.width(), bounds.height()) * 0.42;
-    painter.fillRect(bounds, QColor(70, 70, 70));
-    // The sweep: a lighter wedge turning clockwise from twelve o'clock.
-    const double turn = seconds - std::floor(seconds);
-    const QRectF circle(center.x() - radius * 2, center.y() - radius * 2, radius * 4, radius * 4);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(150, 150, 150));
-    painter.drawPie(circle, 90 * 16, -int(turn * 360 * 16));
+    painter.fillRect(bounds, style.background);
+    const bool counting = count <= 8;
+    if (counting) {
+        // The sweep: the wipe color turning clockwise from twelve o'clock.
+        const double turn = 1 - (pop - seconds - std::floor(pop - seconds));
+        const QRectF circle(center.x() - radius * 2, center.y() - radius * 2, radius * 4, radius * 4);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(style.wipe);
+        painter.drawPie(circle, 90 * 16, -int((turn >= 1 ? 0 : turn) * 360 * 16));
+    }
     const double line = std::max(1.0, bounds.height() / 300);
-    painter.setPen(QPen(QColor(235, 235, 235), line));
+    painter.setPen(QPen(style.line, line));
     painter.setBrush(Qt::NoBrush);
     painter.drawLine(QPointF(center.x(), 0), QPointF(center.x(), bounds.height()));
     painter.drawLine(QPointF(0, center.y()), QPointF(bounds.width(), center.y()));
+    painter.setPen(QPen(style.target, line));
     painter.drawEllipse(center, radius, radius);
     painter.drawEllipse(center, radius * 0.86, radius * 0.86);
+    if (!counting)
+        return image;
     QFont font("Noto Sans");
     font.setPixelSize(std::max(8, int(radius * 1.2)));
     font.setBold(true);
     painter.setFont(font);
-    painter.setPen(Qt::white);
+    painter.setPen(style.numeral);
     painter.drawText(bounds, Qt::AlignCenter, QString::number(count));
     return image;
 }
@@ -1386,15 +1421,18 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             } else if (clip.kind == "matte" || clip.kind == "black") {
                 layer.kind = Layer::Solid;
                 layer.solid = clip.kind == "black" ? QColor(Qt::black) : QColor(clip.effect("matte") ? clip.effect("matte")->strings.value("color").toString() : "#3a6ea5");
-                layer.size = QSizeF(W, H) * motionScale;
+                layer.size = itemSize(clip, *state) * motionScale;
             } else if (clip.kind == "bars" || clip.kind == "hdBars") {
                 layer.kind = Layer::Image;
-                layer.image = clip.kind == "hdBars" ? hdBarsImage((QSizeF(W, H) * scale).toSize()) : barsImage((QSizeF(W, H) * scale).toSize());
-                layer.size = QSizeF(W, H) * motionScale;
+                const QSizeF item = itemSize(clip, *state);
+                layer.image = clip.kind == "hdBars" ? hdBarsImage((item * scale).toSize()) : barsImage((item * scale).toSize());
+                layer.size = item * motionScale;
             } else if (clip.kind == "leader") {
                 layer.kind = Layer::Image;
-                layer.image = leaderImage((QSizeF(W, H) * scale).toSize(), (frame - clip.start) / state->fps(), state->fps());
-                layer.size = QSizeF(W, H) * motionScale;
+                const QSizeF item = itemSize(clip, *state);
+                layer.image = leaderImage((item * scale).toSize(), (clip.in + frame - clip.start) / state->fps(), state->fps(),
+                                          (clip.in + clip.duration) / state->fps(), LeaderStyle::from(clip.item));
+                layer.size = item * motionScale;
             } else if (clip.kind == "adjustment") {
                 // An adjustment layer re-renders everything below it with
                 // its own effects on top, at its opacity.
@@ -1843,15 +1881,30 @@ void Compositor::readClipAudio(const SequenceSet &set, int sequenceId, const Tim
         return;
     }
     if (clip.kind == "leader") {
-        // The 2-pop: one frame of 1 kHz exactly two seconds before the end.
+        // Cue blips, a frame of 1 kHz each: the 2-pop two seconds before
+        // the end, and as the leader's settings ask, one on its last frame
+        // and one at the start of every counted second.
         const double rate = TimelineState::sampleRate;
-        const double popStart = 6 * rate, popEnd = popStart + rate * state.fpsDen / state.fpsNum;
+        const double frameSamples = rate * state.fpsDen / state.fpsNum;
+        const double end = (clip.in + clip.duration) * frameSamples;
+        const double pop = end - 2 * rate;
+        QVector<double> blips;
+        if (clip.item.value("cueBlipOn2", true).toBool())
+            blips.append(pop);
+        if (clip.item.value("cueBlipOnOut", false).toBool())
+            blips.append(end - frameSamples);
+        if (clip.item.value("cueBlipAllSeconds", false).toBool())
+            for (int n = 3; n <= 8; ++n)
+                if (pop - (n - 2) * rate >= 0)
+                    blips.append(pop - (n - 2) * rate);
         for (int i = 0; i < frames; ++i) {
             const double at = sourceSample + i;
-            if (at >= popStart && at < popEnd) {
-                const float v = float(0.5 * std::sin(2 * M_PI * 1000 * at / rate));
-                out[i * 2] = out[i * 2 + 1] = v;
-            }
+            for (const double start : std::as_const(blips))
+                if (at >= start && at < start + frameSamples) {
+                    const float v = float(0.5 * std::sin(2 * M_PI * 1000 * at / rate));
+                    out[i * 2] = out[i * 2 + 1] = v;
+                    break;
+                }
         }
         return;
     }
