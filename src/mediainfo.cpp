@@ -1,0 +1,156 @@
+#include "mediainfo.h"
+
+#include "ffmpeg.h"
+
+#include <QCoreApplication>
+#include <QFileInfo>
+#include <QHash>
+#include <QMutex>
+#include <QScopeGuard>
+
+static QMutex sizesMutex;
+static QHash<QString, QSize> sizes;
+
+QSize MediaInfo::knownDisplaySize(const QString &path)
+{
+    QMutexLocker lock(&sizesMutex);
+    return sizes.value(path);
+}
+
+static QHash<QString, QPair<int, int>> interpreted; // path -> assumed rate
+static QHash<QString, double> ratios;               // path -> assumed / native
+
+void MediaInfo::setInterpretedRate(const QString &path, int num, int den)
+{
+    QMutexLocker lock(&sizesMutex);
+    if (num <= 0 || den <= 0) {
+        interpreted.remove(path);
+        ratios.remove(path);
+    } else {
+        interpreted.insert(path, {num, den});
+    }
+}
+
+double MediaInfo::interpretation(const QString &path)
+{
+    QMutexLocker lock(&sizesMutex);
+    return ratios.value(path, 1.0);
+}
+
+static QString tr(const char *text) { return QCoreApplication::translate("MediaInfo", text); }
+
+QString MediaInfo::summary() const
+{
+    QStringList parts;
+    if (hasVideo)
+        parts << (isStill ? QString("%1 × %2").arg(width).arg(height)
+                          : QString("%1 × %2 · %3 fps").arg(width).arg(height).arg(fps(), 0, 'f', fps() == int(fps()) ? 0 : 2));
+    if (hasAudio)
+        parts << QString("%1 Hz").arg(sampleRate) + (channels == 1 ? " mono" : channels == 2 ? " stereo" : QString(" %1 ch").arg(channels));
+    return parts.join(" · ");
+}
+
+MediaInfo MediaInfo::probe(const QString &path)
+{
+    MediaInfo info;
+    info.path = path;
+    info.name = QFileInfo(path).fileName();
+
+    if (!QFileInfo(path).isFile()) {
+        info.error = tr("%1 is missing.").arg(path);
+        return info;
+    }
+
+    AVFormatContext *format = nullptr;
+    int result = avformat_open_input(&format, path.toUtf8().constData(), nullptr, nullptr);
+    if (result < 0) {
+        info.error = tr("Can't open %1: %2").arg(info.name, ff::errorString(result));
+        return info;
+    }
+    auto close = qScopeGuard([&] { avformat_close_input(&format); });
+
+    if ((result = avformat_find_stream_info(format, nullptr)) < 0) {
+        info.error = tr("Can't read %1: %2").arg(info.name, ff::errorString(result));
+        return info;
+    }
+
+    int video = av_find_best_stream(format, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    // Album art in a song is a picture stream, not video.
+    if (video >= 0 && (format->streams[video]->disposition & AV_DISPOSITION_ATTACHED_PIC))
+        video = -1;
+    const int audio = av_find_best_stream(format, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+    if (video < 0 && audio < 0) {
+        info.error = tr("%1 has no video or audio.").arg(info.name);
+        return info;
+    }
+
+    if (format->duration != AV_NOPTS_VALUE && format->duration > 0)
+        info.durationUs = format->duration;
+
+    if (video >= 0) {
+        const AVStream *stream = format->streams[video];
+        const AVCodecParameters *par = stream->codecpar;
+        if (par->width <= 0 || par->height <= 0) {
+            info.error = tr("%1 has a video stream without a size.").arg(info.name);
+            return info;
+        }
+        info.hasVideo = true;
+        info.videoCodec = QString::fromUtf8(avcodec_get_name(par->codec_id));
+
+        double width = par->width;
+        const AVRational sar = av_guess_sample_aspect_ratio(format, const_cast<AVStream *>(stream), nullptr);
+        if (sar.num > 0 && sar.den > 0)
+            width = width * sar.num / sar.den;
+        info.width = qMax(2, int(width + 0.5));
+        info.height = par->height;
+        const int rotation = ff::displayRotation(stream);
+        if (rotation == 90 || rotation == 270)
+            std::swap(info.width, info.height);
+
+        const QString demuxer = QString::fromUtf8(format->iformat->name);
+        info.isStill = demuxer.startsWith("image2") || demuxer.endsWith("_pipe") || stream->nb_frames == 1;
+
+        const AVRational rate = av_guess_frame_rate(format, const_cast<AVStream *>(stream), nullptr);
+        if (!info.isStill && rate.num > 0 && rate.den > 0 && av_q2d(rate) <= 240) {
+            info.fpsNum = rate.num;
+            info.fpsDen = rate.den;
+        }
+        if (info.durationUs <= 0 && stream->duration != AV_NOPTS_VALUE)
+            info.durationUs = av_rescale_q(stream->duration, stream->time_base, AV_TIME_BASE_Q);
+    }
+
+    if (audio >= 0) {
+        const AVStream *stream = format->streams[audio];
+        info.hasAudio = true;
+        info.sampleRate = stream->codecpar->sample_rate;
+        info.channels = stream->codecpar->ch_layout.nb_channels;
+        info.audioCodec = QString::fromUtf8(avcodec_get_name(stream->codecpar->codec_id));
+        if (info.durationUs <= 0 && stream->duration != AV_NOPTS_VALUE)
+            info.durationUs = av_rescale_q(stream->duration, stream->time_base, AV_TIME_BASE_Q);
+    }
+
+    if (info.isStill) {
+        info.durationUs = -1;
+        info.hasAudio = false;
+    } else if (info.durationUs <= 0) {
+        info.error = tr("%1 has no readable duration.").arg(info.name);
+        return info;
+    }
+
+    info.valid = true;
+    info.nativeFpsNum = info.fpsNum;
+    info.nativeFpsDen = info.fpsDen;
+    QMutexLocker lock(&sizesMutex);
+    if (info.hasVideo)
+        sizes.insert(path, QSize(info.width, info.height));
+    if (const auto rate = interpreted.value(path, {0, 1}); rate.first > 0 && info.hasVideo && !info.isStill) {
+        const double ratio = (double(rate.first) / rate.second) / (double(info.fpsNum) / std::max(1, info.fpsDen));
+        ratios.insert(path, ratio);
+        info.fpsNum = rate.first;
+        info.fpsDen = rate.second;
+        info.durationUs = qint64(info.durationUs / ratio);
+    } else {
+        ratios.remove(path);
+    }
+    return info;
+}
