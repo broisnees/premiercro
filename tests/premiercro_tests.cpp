@@ -1451,6 +1451,27 @@ private slots:
             fx.process(chain, 0, buffer.data(), 4800, 48000);
             return std::pair<float, float>(buffer[4799 * 2], buffer[4799 * 2 + 1]);
         };
+        // Obsolete Audio Effects play as their replacements.
+        {
+            auto noise = [](const QVector<Effect> &chain) {
+                AudioFx fx;
+                std::vector<float> buffer(4800 * 2);
+                quint32 seed = 7;
+                for (float &v : buffer)
+                    v = float(int((seed = seed * 1664525u + 1013904223u) >> 16) % 2000 - 1000) / 4000.0f;
+                fx.process(chain, 0, buffer.data(), 4800, 48000);
+                return buffer;
+            };
+            QCOMPARE(noise({rackEffect("reverbLegacy", {{"size", 80}, {"absorption", 30}, {"mix", 40}})}),
+                     noise({rackEffect("reverb", {{"roomSize", 80}, {"damping", 30}, {"mix", 40}})}));
+            const QVariantMap squeeze{{"threshold", -30}, {"ratio", 6}, {"attack", 10}, {"release", 100}, {"makeup", 2}};
+            QCOMPARE(noise({rackEffect("dynamicsLegacy", squeeze)}), noise({rackEffect("compressor", squeeze)}));
+            Effect modern;
+            QVERIFY(effects::modernize(rackEffect("denoiser", {{"reduction", -30}}), &modern));
+            QCOMPARE(modern.type, QString("denoise"));
+            QCOMPARE(modern.param("amount", 0), 75.0);
+            QVERIFY(!effects::modernize(rackEffect("reverb", {}), &modern));
+        }
         QCOMPARE(run("fillRight", {}), (std::pair<float, float>(0.5f, 0.5f)));
         QCOMPARE(run("fillLeft", {}), (std::pair<float, float>(0.0f, 0.0f)));
         QCOMPARE(run("invert", {}), (std::pair<float, float>(-0.5f, -0.0f)));

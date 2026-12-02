@@ -419,3 +419,41 @@ int Timeline::replaceFont(const QString &from, const QString &to)
         editLibrary(tr("Replace Fonts"), next, m_active);
     return count;
 }
+
+int Timeline::obsoleteAudioEffects() const
+{
+    int count = 0;
+    for (const SequenceEntry &entry : library()) {
+        for (const Clip &clip : entry.state.clips)
+            for (const Effect &e : clip.effects)
+                count += effects::isObsoleteAudio(e.type);
+        for (const Track &track : entry.state.tracks)
+            for (const Effect &e : track.effects)
+                count += effects::isObsoleteAudio(e.type);
+    }
+    return count;
+}
+
+int Timeline::replaceObsoleteAudioEffects()
+{
+    QVector<SequenceEntry> next = library();
+    int count = 0;
+    auto replace = [&count](QVector<Effect> &list) {
+        for (Effect &e : list) {
+            Effect modern;
+            if (effects::modernize(e, &modern)) {
+                e = modern;
+                ++count;
+            }
+        }
+    };
+    for (SequenceEntry &entry : next) {
+        for (Clip &clip : entry.state.clips)
+            replace(clip.effects);
+        for (Track &track : entry.state.tracks)
+            replace(track.effects);
+    }
+    if (count > 0)
+        editLibrary(tr("Replace Obsolete Audio Effects"), next, m_active);
+    return count;
+}

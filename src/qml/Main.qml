@@ -2366,9 +2366,18 @@ ApplicationWindow {
                 win.applySizes()
             if (mediaPool.offlinePaths().length > 0)
                 linkDialog.open()
+            // Obsolete Audio Effects: Premiere offers to swap them for the
+            // current ones on opening.
+            const obsolete = timeline.obsoleteAudioEffects()
+            if (obsolete > 0)
+                obsoleteAudioDialog.ask(qsTr("Obsolete Audio Effects"),
+                    qsTr("This project uses %n obsolete audio effect(s). Replace them with the current versions? Their settings carry over.", "", obsolete),
+                    qsTr("Replace"), () => toast.show(qsTr("Replaced %n obsolete audio effect(s).", "", timeline.replaceObsoleteAudioEffects())),
+                    qsTr("Keep"), () => {})
         }
     }
     PromptDialog { id: prompt }
+    ConfirmDialog { id: obsoleteAudioDialog }
     MarkerDialog { id: markerDialog }
     InterpretDialog { id: interpretDialog }
     ButtonEditor { id: buttonEditor }

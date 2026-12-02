@@ -1436,6 +1436,24 @@ const QVector<EffectDef> &catalog()
         d.append({"distortion", tr("Distortion"), "Audio Effects/Special", false, false,
                   {{"drive", tr("Drive"), 30, 0, 100, 0.5, 0, " %"},
                    {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
+        // Premiere's Obsolete Audio Effects, for projects that still use
+        // them: each plays through its replacement (modernize()).
+        d.append({"denoiser", tr("DeNoiser (Legacy)"), "Audio Effects/Obsolete", false, false,
+                  {{"reduction", tr("Reduction"), -20, -40, 0, 0.5, 1, " dB"},
+                   {"offset", tr("Offset"), 0, -10, 10, 0.5, 1, " dB"}}, {}});
+        d.append({"reverbLegacy", tr("Reverb (Legacy)"), "Audio Effects/Obsolete", false, false,
+                  {{"size", tr("Size"), 50, 0, 100, 0.5, 1, " %"},
+                   {"absorption", tr("Absorption"), 50, 0, 100, 0.5, 1, " %"},
+                   {"mix", tr("Mix"), 25, 0, 100, 0.5, 1, " %"}}, {}});
+        d.append({"pitchShifterLegacy", tr("PitchShifter (Legacy)"), "Audio Effects/Obsolete", false, false,
+                  {{"pitch", tr("Pitch"), 0, -12, 12, 1, 0, " semitones"},
+                   {"fineTune", tr("Fine Tune"), 0, -50, 50, 1, 0, " cents"}}, {}});
+        d.append({"dynamicsLegacy", tr("Dynamics (Legacy)"), "Audio Effects/Obsolete", false, false,
+                  {{"threshold", tr("Compressor Threshold"), -20, -60, 0, 0.5, 1, " dB"},
+                   {"ratio", tr("Ratio"), 4, 1, 30, 0.1, 1, ":1"},
+                   {"attack", tr("Attack"), 10, 0.1, 100, 0.1, 1, " ms"},
+                   {"release", tr("Release"), 100, 10, 1000, 1, 0, " ms"},
+                   {"makeup", tr("Make-up Gain"), 0, 0, 30, 0.5, 1, " dB"}}, {}});
         d.append({"pitch", tr("Pitch Shifter"), "Audio Effects/Time and Pitch", false, false,
                   {{"semitones", tr("Semitones"), 0, -12, 12, 1, 0, ""},
                    {"cents", tr("Cents"), 0, -100, 100, 1, 0, ""}}, {}});
@@ -1446,6 +1464,67 @@ const QVector<EffectDef> &catalog()
         return d;
     }();
     return list;
+}
+
+namespace {
+struct ParamMap {
+    const char *from, *to;
+    double scale, offset;
+};
+struct Obsolete {
+    const char *from, *to;
+    QVector<ParamMap> params;
+};
+const QVector<Obsolete> &obsoleteAudio()
+{
+    static const QVector<Obsolete> list{
+        {"denoiser", "denoise", {{"reduction", "amount", -2.5, 0}}},
+        {"reverbLegacy", "reverb", {{"size", "roomSize", 1, 0}, {"absorption", "damping", 1, 0}, {"mix", "mix", 1, 0}}},
+        {"pitchShifterLegacy", "pitch", {{"pitch", "semitones", 1, 0}, {"fineTune", "cents", 1, 0}}},
+        {"dynamicsLegacy", "compressor", {{"threshold", "threshold", 1, 0}, {"ratio", "ratio", 1, 0}, {"attack", "attack", 1, 0},
+                                           {"release", "release", 1, 0}, {"makeup", "makeup", 1, 0}}},
+    };
+    return list;
+}
+}
+
+bool isObsoleteAudio(const QString &type)
+{
+    for (const Obsolete &o : obsoleteAudio())
+        if (type == QLatin1String(o.from))
+            return true;
+    return false;
+}
+
+bool modernize(const Effect &effect, Effect *modern)
+{
+    for (const Obsolete &o : obsoleteAudio()) {
+        if (effect.type != QLatin1String(o.from))
+            continue;
+        Effect out = make(o.to);
+        out.enabled = effect.enabled;
+        const EffectDef *def = find(o.to);
+        for (const ParamMap &m : o.params) {
+            if (!effect.params.contains(m.from))
+                continue;
+            double low = -1e9, high = 1e9;
+            if (def)
+                for (const ParamDef &p : def->params)
+                    if (p.key == QLatin1String(m.to)) {
+                        low = p.min;
+                        high = p.max;
+                    }
+            Param param = effect.params.value(m.from);
+            param.value = std::clamp(param.value * m.scale + m.offset, low, high);
+            for (Keyframe &key : param.keys)
+                key.value = std::clamp(key.value * m.scale + m.offset, low, high);
+            out.params[m.to] = param;
+        }
+        if (modern)
+            *modern = out;
+        return true;
+    }
+    return false;
 }
 
 bool isLayer(const QString &type)

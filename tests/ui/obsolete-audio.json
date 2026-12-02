@@ -1,0 +1,12 @@
+[
+ { "eval": "const id = timeline.clipAt(timeline.audioTarget, 30); timeline.addEffect([id], 'reverbLegacy'); const fx = timeline.clip(id).effects.find(e => e.type === 'reverbLegacy'); timeline.setParam(id, fx.index, 'size', 80, 0); Ui.transitionClipboard = { id: id, index: fx.index }" },
+ { "check": "timeline.obsoleteAudioEffects() === 1", "note": "a legacy Reverb counts as an obsolete audio effect" },
+ { "eval": "project.opened('x.pcro')" },
+ { "wait": 300 },
+ { "check": "obsoleteAudioDialog.visible && obsoleteAudioDialog.body.indexOf('1 obsolete') >= 0", "note": "opening a project with one asks to replace it" },
+ { "eval": "obsoleteAudioDialog.close(); obsoleteAudioDialog.onAccept()" },
+ { "check": "(() => { const fx = timeline.clip(Ui.transitionClipboard.id).effects[Ui.transitionClipboard.index]; return fx.type === 'reverb' && fx.params.find(p => p.key === 'roomSize').value === 80 })()", "note": "Replace swaps in Studio Reverb with the settings carried over" },
+ { "check": "timeline.obsoleteAudioEffects() === 0", "note": "none left" },
+ { "eval": "timeline.undo()" },
+ { "check": "timeline.obsoleteAudioEffects() === 1", "note": "in one undo step" }
+]

@@ -462,6 +462,10 @@ public:
     // Replace Fonts in Projects: every text layer and caption style using
     // `from`, in every sequence, as one undo step. Returns how many.
     Q_INVOKABLE int replaceFont(const QString &from, const QString &to);
+    // Obsolete Audio Effects in every sequence (clips and tracks): how many,
+    // and swapping them for their replacements in one undo step.
+    Q_INVOKABLE int obsoleteAudioEffects() const;
+    Q_INVOKABLE int replaceObsoleteAudioEffects();
     // Caption tracks and styles (captions.cpp). `captions` lists the active
     // track's captions; styles are maps as captionStyleToJson writes them.
     Q_PROPERTY(QVariantList captionTracks READ captionTracks NOTIFY changed)

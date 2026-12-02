@@ -104,7 +104,10 @@ void AudioFx::process(const QVector<Effect> &effects, double time, float *sample
     };
 
     for (int slot = 0; slot < effects.size(); ++slot) {
-        const Effect &e = effects[slot];
+        // An obsolete effect plays as its replacement.
+        Effect replacement;
+        const bool obsolete = effects::modernize(effects[slot], &replacement);
+        const Effect &e = obsolete ? replacement : effects[slot];
         if (!e.enabled || m_rack.process(slot, e, time, samples, frames, rate))
             continue;
         if (e.type == "eq") {

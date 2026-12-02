@@ -114,6 +114,12 @@ enum Blend { Normal = 0, Dissolve, Darken, Multiply, ColorBurn, LinearBurn, Dark
 const QVector<EffectDef> &catalog();
 const EffectDef *find(const QString &type);
 Effect make(const QString &type);
+// Obsolete Audio Effects (Premiere's legacy DeNoiser, Reverb, Pitch Shifter
+// and Dynamics): they still play, through their modern replacement. True
+// when `effect` is one; `modern` gets the replacement with its settings
+// and keyframes carried over.
+bool isObsoleteAudio(const QString &type);
+bool modernize(const Effect &effect, Effect *modern);
 QVariantList catalogForQml();
 QVariantMap defForQml(const QString &type);
 

@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1217 working, 96 partial, 20 not built, 90 not planned, out of 1423.
+**Count.** 1218 working, 96 partial, 19 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -1651,7 +1651,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Balance
 - [x] Mute
 - [x] Volume
-- [ ] Obsolete Audio Effects: prompt to replace when opening projects
+- [x] Obsolete Audio Effects: prompt to replace when opening projects
 
 **Fixed audio effects on every clip**
 
