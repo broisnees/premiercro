@@ -50,6 +50,8 @@ class Timeline : public QAbstractListModel {
     Q_PROPERTY(QVariantList captions READ captions NOTIFY changed)
     Q_PROPERTY(bool showCaptions READ showCaptions WRITE setShowCaptions NOTIFY changed)
     Q_PROPERTY(bool maskTracking READ maskTracking NOTIFY maskTrackingChanged)
+    // Project > Project Read-Only: no edits at all until it's lifted.
+    Q_PROPERTY(bool readOnly MEMBER m_readOnly NOTIFY readOnlyChanged)
     Q_PROPERTY(double maskTrackProgress READ maskTrackProgress NOTIFY maskTrackingChanged)
     // The sequence frame tracking last reached (Mask Path > Preview follows it).
     Q_PROPERTY(qint64 maskTrackFrame READ maskTrackFrame NOTIFY maskTrackingChanged)
@@ -617,6 +619,7 @@ public:
 
 signals:
     void maskTrackingChanged();
+    void readOnlyChanged();
     void maskTracked(int id, int frames);
     // The first clip in an empty sequence differs from its settings (and
     // Preferences asks to be told): QML offers to change the sequence.
@@ -686,6 +689,8 @@ private:
     EditPrefs m_prefs;
     bool m_audioPatched = true;
     bool m_maskTracking = false;
+    bool m_readOnly = false;
+    qint64 m_readOnlyToldMs = 0;
     qint64 m_maskFrame = -1;
     double m_maskProgress = 0;
     std::shared_ptr<std::atomic<bool>> m_maskCancel = std::make_shared<std::atomic<bool>>(false);

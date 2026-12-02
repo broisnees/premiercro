@@ -90,6 +90,7 @@
  { "eval": "projectPanel.command('readOnly'); true" },
  { "eval": "projectPanel.newBin()" },
  { "check": "mediaPool.bins.length === 0 && projectPanel.readOnly", "note": "a read-only project refuses changes in the panel" },
+ { "check": "(() => { const id = timeline.clipAt(timeline.videoTarget, 30); const before = timeline.clip(id).start; const ok = timeline.nudgeSelection !== undefined && (timeline.selectIds([id]), timeline.nudgeSelection(5)); return timeline.readOnly && !ok && timeline.clip(id).start === before })()", "note": "and in the timeline" },
  { "eval": "projectPanel.command('readOnly'); true" },
  { "eval": "projectPanel.setSelection([mediaPool.paths().find(p => p.endsWith('/b.mp4'))]); deleteOptionsDialog.openFor(projectPanel.selected); true" },
  { "check": "deleteOptionsDialog.uses === 2", "note": "Delete with Options counts the clips it can take out" },

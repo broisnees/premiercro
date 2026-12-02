@@ -1,6 +1,7 @@
 #include "colormatch.h"
 
 #include "colorlut.h"
+#include "facefind.h"
 
 #include <algorithm>
 #include <array>
@@ -30,18 +31,27 @@ double skin(int r, int g, int b)
     return inside(cb, 77, 127) * inside(cr, 133, 173);
 }
 
-// Each channel's percentiles, weighted.
-std::array<std::array<double, kPercentiles>, 3> percentiles(const QImage &source, bool faces)
+// Each channel's percentiles, weighted: with faces found, the skin inside
+// their boxes counts most; with `faces` but none found, any skin does.
+std::array<std::array<double, kPercentiles>, 3> percentiles(const QImage &source, bool faces, const QVector<QRectF> &boxes = {})
 {
     const QImage image = source.scaled(256, 256, Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB32);
+    auto inBox = [&](int x, int y) {
+        const QPointF p((x + 0.5) / image.width(), (y + 0.5) / image.height());
+        for (const QRectF &box : boxes)
+            if (box.contains(p))
+                return true;
+        return false;
+    };
     std::array<std::array<double, 256>, 3> histogram{};
     double total = 0;
     for (int y = 0; y < image.height(); ++y) {
         const QRgb *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
         for (int x = 0; x < image.width(); ++x) {
             const int r = qRed(line[x]), g = qGreen(line[x]), b = qBlue(line[x]);
-            // Faces count ten times as much as the rest.
-            const double weight = faces ? 1 + 9 * skin(r, g, b) : 1;
+            // Faces count ten times as much as the rest (twenty inside a
+            // face's box).
+            const double weight = !faces ? 1 : boxes.isEmpty() ? 1 + 9 * skin(r, g, b) : 1 + (inBox(x, y) ? 19 : 0) * skin(r, g, b);
             histogram[0][r] += weight;
             histogram[1][g] += weight;
             histogram[2][b] += weight;
@@ -162,7 +172,15 @@ QVariantMap wheelsToMatch(const QImage &current, const QImage &reference, bool f
         return {};
     // Without skin in both pictures there are no faces to key on.
     const bool keyed = faces && skinShare(current) > 0.01 && skinShare(reference) > 0.01;
-    const auto from = percentiles(current, keyed), to = percentiles(reference, keyed);
+    // Faces found in both: key on them; otherwise on skin anywhere.
+    QVector<QRectF> currentFaces, referenceFaces;
+    if (keyed) {
+        currentFaces = facefind::faces(current);
+        referenceFaces = facefind::faces(reference);
+        if (currentFaces.isEmpty() || referenceFaces.isEmpty())
+            currentFaces.clear(), referenceFaces.clear();
+    }
+    const auto from = percentiles(current, keyed, currentFaces), to = percentiles(reference, keyed, referenceFaces);
     double lift[3], gamma[3], gain[3];
     for (int c = 0; c < 3; ++c) {
         const std::array<double, 3> p = fit(from[c], to[c]);
@@ -186,6 +204,7 @@ QVariantMap wheelsToMatch(const QImage &current, const QImage &reference, bool f
     out["gainY"] = y;
     out["gainL"] = level;
     out.insert("faces", keyed);
+    out.insert("faceCount", int(currentFaces.size()));
     return out;
 }
 

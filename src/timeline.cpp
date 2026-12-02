@@ -11,6 +11,7 @@
 #include "interchange.h"
 
 #include <limits>
+#include <QDateTime>
 #include <QFileInfo>
 #include <QFile>
 #include <QSaveFile>
@@ -552,6 +553,14 @@ void Timeline::applyState(int sequenceId, const TimelineState &incoming)
 template <typename Edit>
 bool Timeline::edit(const QString &label, Edit &&apply, const QString &mergeKey)
 {
+    if (m_readOnly) {
+        // Said once, not for every step of a drag.
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        if (now - m_readOnlyToldMs > 3000)
+            emit message(tr("The project is read-only: turn off Project > Project Read-Only to edit."));
+        m_readOnlyToldMs = now;
+        return false;
+    }
     TimelineState next = m_state;
     apply(next);
     if (next == m_state)
@@ -587,6 +596,10 @@ const TimelineState *Timeline::sequenceState(int id) const
 
 bool Timeline::editLibrary(const QString &label, const QVector<SequenceEntry> &next, int active)
 {
+    if (m_readOnly) {
+        emit message(tr("The project is read-only: turn off Project > Project Read-Only to edit."));
+        return false;
+    }
     m_undo.push(new LibraryCommand(this, library(), m_active, next, active, label));
     return true;
 }

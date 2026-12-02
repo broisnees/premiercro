@@ -4101,6 +4101,13 @@ private slots:
         QCOMPARE(spy.first().at(0).toStringList(), QStringList{withFace});
         QCOMPARE(spy.first().at(1).toInt(), 2);
         QVERIFY(!pool.findingFaces());
+
+        // Lumetri's Face Detection keys Apply Match on the faces found.
+        const QImage reference = drawnFace(QSize(640, 360), QRect(100, 80, 140, 180), true, QColor(20, 120, 60));
+        const QVariantMap keyed = colormatch::wheelsToMatch(face, reference, true);
+        QCOMPARE(keyed.value("faces").toBool(), true);
+        QCOMPARE(keyed.value("faceCount").toInt(), 1);
+        QCOMPARE(colormatch::wheelsToMatch(face, reference, false).value("faceCount").toInt(), 0);
     }
 
     void objectMaskTool()

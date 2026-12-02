@@ -59,7 +59,7 @@ section is roughly the order I'm building it in.
 - [x] Track lock (hatched), output toggle, mute, solo, add/delete/rename tracks
 - [x] Clip enable/disable, labels, rename, speed badge, fx badge
 - [x] Timeline display settings (thumbnails, waveforms, names, track heights)
-- [~] Track header controls (sync lock, voice-over record, per-track keyframe button)
+- [x] Track header controls (sync lock, voice-over record, per-track keyframe button)
 - [x] Slide tool (U), Rate Stretch tool (R), Pen tool (P), Zoom tool (Z)
 - [x] Track Select Backward (Shift+A), Alt-click selects one side of a link or group
 - [x] Opacity and volume rubber bands drawn on clips, Ctrl-click to add keyframes
@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1234 working, 99 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1236 working, 97 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -1911,7 +1911,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Bottom bar**
 
-- [~] Project writable/read-only lock (blocks Project panel changes and Save; timeline edits stay open)
+- [x] Project writable/read-only lock (blocks Project panel changes, timeline edits and Save)
 - [x] List
 - [x] Icon
 - [x] Freeform
@@ -2042,7 +2042,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [x] Comparison View toggle
 - [x] Apply Match
-- [~] Face Detection checkbox (keys the match on skin tones; no face finder)
+- [x] Face Detection checkbox (Apply Match keys on the faces it finds in both frames, or on skin anywhere when it finds none)
 - [~] Shadows, Midtones, Highlights wheels each with brightness slider; HDR Range
 
 **HSL Secondary**

@@ -1357,6 +1357,8 @@ ApplicationWindow {
     // ---- Wiring -----------------------------------------------------------------
 
     Connections { target: mediaPool; function onMessage(text) { toast.show(text) } }
+    // Project Read-Only stops timeline edits too.
+    Binding { target: timeline; property: "readOnly"; value: projectPanel.readOnly }
     // Find Faces selects what it found in the Project panel.
     Connections {
         target: mediaPool
