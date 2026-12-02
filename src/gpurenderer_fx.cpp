@@ -55,8 +55,18 @@ GpuRenderer::Texture *GpuRenderer::applyFx(QRhiCommandBuffer *cb, Texture *layer
         Texture *target = acquire(size, QRhiTexture::RGBA8, true);
         if (!target)
             break;
-        QRhiResourceUpdateBatch *updates = m_rhi->nextResourceUpdateBatch();
+        // Another track's picture is drawn first, the layer's size, in its
+        // own passes; it comes back as a render target, upside down on
+        // backends whose framebuffers have y up.
         QRhiTexture *picture = nullptr;
+        bool pictureFlipped = false;
+        if (pass.input) {
+            if (Texture *input = renderNested(cb, *pass.input, size)) {
+                picture = input->texture;
+                pictureFlipped = flip;
+            }
+        }
+        QRhiResourceUpdateBatch *updates = m_rhi->nextResourceUpdateBatch();
         if (!pass.image.isNull()) {
             const QImage image = pass.image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
             if (Texture *uploaded = acquire(image.size(), QRhiTexture::RGBA8, false)) {
@@ -96,6 +106,7 @@ GpuRenderer::Texture *GpuRenderer::applyFx(QRhiCommandBuffer *cb, Texture *layer
         std::memcpy(u.info, info, sizeof(info));
         u.info2[0] = flip ? 1 : 0;
         u.info2[1] = layer.silhouette ? 1 : 0;
+        u.info2[2] = pictureFlipped ? 1 : 0;
         u.sil[0] = float(layer.silhouetteColor.redF());
         u.sil[1] = float(layer.silhouetteColor.greenF());
         u.sil[2] = float(layer.silhouetteColor.blueF());

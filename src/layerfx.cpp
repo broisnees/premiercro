@@ -1,5 +1,6 @@
 #include "layerfx.h"
 
+#include "compositor.h"
 #include "effects.h"
 #include "timelinestate.h"
 
@@ -525,6 +526,25 @@ struct Runner {
             const V3 c = straight(here);
             V3 light = pc(1) * pf(0, 0);
             V3 spec;
+            // Bump: the input's channel as a height field; its slope tilts
+            // the surface toward or away from each light.
+            V3 normal{0, 0, 1};
+            if (pf(17, 0) > 0.5f && overlay) {
+                const int channel = int(pf(17, 1) + 0.5f);
+                auto height = [&](V2 q) {
+                    const V4 s = overlay->sample(q);
+                    const V3 st = straight(s);
+                    float h = channel == 0 ? st.x : channel == 1 ? st.y : channel == 2 ? st.z : channel == 3 ? s.w : luma(st);
+                    if (channel != 3)
+                        h *= s.w;
+                    return pf(17, 3) > 0.5f ? h : 1 - h;
+                };
+                const float dx = height(uv + V2{texel.x, 0}) - height(uv - V2{texel.x, 0});
+                const float dy = height(uv + V2{0, texel.y}) - height(uv - V2{0, texel.y});
+                const float k = pf(17, 2) * 4;
+                const V3 n{-dx * k, -dy * k, 1};
+                normal = n / length(n);
+            }
             for (int i = 0; i < 5; ++i) {
                 const int a = 2 + 3 * i, b = 3 + 3 * i;
                 const V3 color = pc(4 + 3 * i);
@@ -533,17 +553,23 @@ struct Runner {
                     continue;
                 float f = 1;
                 const V2 center{pf(a, 1), pf(a, 2)};
+                // Where the light comes from, for the bump's shading: a
+                // directional light along its angle, the others from their
+                // center, all a little above the picture.
+                const float an = pf(b, 2);
+                V3 L = type == 1 ? V3{-std::cos(an), -std::sin(an), 1} : V3{center.x - P.x, center.y - P.y, 0.5f};
+                L = L / std::max(length(L), 1e-6f);
+                const float shade = std::max(dot(normal, L), 0.0f) / std::max(L.z, 1e-3f);
                 if (type == 2) {
                     f = 1 - smoothstep(0, std::max(pf(b, 0), 1e-4f), length(P - center));
                 } else if (type == 3) {
                     const V2 d = P - center;
-                    const float an = pf(b, 2);
                     const V2 e{d.x * std::cos(an) + d.y * std::sin(an), -d.x * std::sin(an) + d.y * std::cos(an)};
                     const float r = length(e / V2{std::max(pf(b, 0), 1e-4f), std::max(pf(b, 1), 1e-4f)});
                     f = 1 - smoothstep(clampf(pf(b, 3), 0, 0.98f), 1, r);
                 }
-                light = light + color * (pf(a, 3) * f);
-                spec = spec + color * (pf(a, 3) * std::pow(f, 8.0f));
+                light = light + color * (pf(a, 3) * f * shade);
+                spec = spec + color * (pf(a, 3) * std::pow(f, 8.0f) * shade);
             }
             const float gloss = pf(0, 1), material = pf(0, 2);
             const V3 shine = spec * std::max(gloss, 0.0f) * mix(splat(1), c, clampf(material, 0, 1));
@@ -930,6 +956,11 @@ QImage drawLightning(const Effect &e, const Context &c, QSize pixels)
 
 bool handles(const QString &type) { return types().contains(type); }
 
+int inputTrack(const Effect &effect, double time)
+{
+    return effect.type == "lightingEffects" ? int(effect.param("bumpLayer", time)) : 0;
+}
+
 QStringList pointKeys(const QString &type)
 {
     static const QHash<QString, QStringList> points{
@@ -1115,6 +1146,7 @@ void add(QVector<Pass> &passes, const Effect &e, const Context &c)
                 float((q("Focus") + 100) / 200 * 0.98));
             putColor(pass, 4 + 3 * i, QColor(e.strings.value("l" + n + "Color", "#ffffff").toString()));
         }
+        put(pass, 17, inputTrack(e, t) > 0 ? 1 : 0, float(p("bumpChannel")), float(p("bumpHeight")), p("whiteIsHigh") >= 0.5 ? 1 : 0);
     } else if (type == "cameraBlur") {
         pass.kind = CameraBlur;
         // Percent Blur 100 opens the lens to a disk a tenth of the frame's height across.
@@ -1138,7 +1170,7 @@ void add(QVector<Pass> &passes, const Effect &e, const Context &c)
             put(pass, 0, layout, float(p("blurriness") / eye));
         } else if (type == "vrChroma") {
             pass.kind = VrChroma;
-            put(pass, 0, layout, float(p("red") / 1000), float(p("green") / 1000), float(p("blue") / 1000));
+            put(pass, 0, layout, float(p("red") / 400), float(p("green") / 400), float(p("blue") / 400));
             const double ex = int(layout) == 2 ? W / 2 : W;
             put(pass, 1, float(p("centerX") / ex), float(p("centerY") / eye), float(std::max(1.0, p("falloff")) / 100),
                 p("reverse") >= 0.5 ? 1 : 0);
@@ -1233,13 +1265,16 @@ void apply(QImage &image, const QVector<Pass> &passes)
     Img current = toImg(image);
     for (const Pass &pass : passes) {
         Img overlay;
-        if (!pass.image.isNull())
-            overlay = toImg(pass.image.scaled(current.w, current.h, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+        QImage picture = pass.image;
+        if (pass.input)
+            picture = Compositor::flatten(*pass.input, QSize(current.w, current.h));
+        if (!picture.isNull())
+            overlay = toImg(picture.scaled(current.w, current.h, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
         Img next;
         next.w = current.w;
         next.h = current.h;
         next.px.resize(current.px.size());
-        const Runner runner{pass, current, pass.image.isNull() ? nullptr : &overlay, pass.p,
+        const Runner runner{pass, current, picture.isNull() ? nullptr : &overlay, pass.p,
                             float(current.w) / std::max(1, current.h), {1.0f / current.w, 1.0f / current.h}};
         for (int y = 0; y < current.h; ++y)
             for (int x = 0; x < current.w; ++x)

@@ -284,7 +284,16 @@ const QVector<EffectDef> &catalog()
             lighting += QVector<ParamDef>{{"ambientIntensity", tr("Ambience Intensity"), 20, -100, 100, 0.5, 1, ""},
                                           {"surfaceGloss", tr("Surface Gloss"), 0, -100, 100, 0.5, 1, ""},
                                           {"surfaceMaterial", tr("Surface Material"), 0, -100, 100, 0.5, 1, ""},
-                                          {"exposure", tr("Exposure"), 0, -100, 100, 0.5, 1, ""}};
+                                          {"exposure", tr("Exposure"), 0, -100, 100, 0.5, 1, ""},
+                                          // Bump Layer counts video tracks from the bottom, as Track Matte Key does.
+                                          {"bumpLayer", tr("Bump Layer"), 0, 0, 12, 1, 0, "",
+                                           {tr("None"), tr("Video 1"), tr("Video 2"), tr("Video 3"), tr("Video 4"),
+                                            tr("Video 5"), tr("Video 6"), tr("Video 7"), tr("Video 8"), tr("Video 9"),
+                                            tr("Video 10"), tr("Video 11"), tr("Video 12")}, false},
+                                          {"bumpChannel", tr("Bump Channel"), 4, 0, 4, 1, 0, "",
+                                           {tr("R"), tr("G"), tr("B"), tr("A"), tr("Luminance")}, false},
+                                          {"bumpHeight", tr("Bump Height"), 1, 0, 100, 0.1, 1, ""},
+                                          {"whiteIsHigh", tr("White is High"), 1, 0, 1, 1, 0, "", {}, false}};
             lightColors.append({"ambientColor", tr("Ambience Light Color"), "#ffffff", "color"});
             d.append({"lightingEffects", tr("Lighting Effects"), "Video Effects/Adjust", true, false, lighting, lightColors});
 

@@ -1310,15 +1310,15 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [x] Extract
 - [x] Levels
-- [ ] Lighting Effects
+- [x] Lighting Effects
 - [x] ProcAmp. (Auto Color, Auto Contrast, Auto Levels, Convolution Kernel, Shadow/Highlight were in Obsolete by 25.x.)
 
 **Blur & Sharpen**
 
-- [ ] Camera Blur (Windows only)
+- [x] Camera Blur (Windows only in Premiere; here a bokeh lens blur everywhere)
 - [x] Directional Blur
 - [x] Gaussian Blur
-- [ ] Reduce Interlace Flicker
+- [x] Reduce Interlace Flicker
 - [x] Sharpen
 - [x] Unsharp Mask
 
@@ -1338,24 +1338,24 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Distort**
 
-- [ ] Corner Pin
+- [x] Corner Pin
 - [x] Lens Distortion
-- [ ] Magnify
+- [x] Magnify
 - [x] Mirror
-- [ ] Offset
-- [ ] Spherize
-- [ ] Turbulent Displace
-- [ ] Twirl
-- [ ] Wave Warp
-- [ ] Rolling Shutter Repair
+- [x] Offset
+- [x] Spherize
+- [x] Turbulent Displace
+- [x] Twirl
+- [x] Wave Warp
+- [x] Rolling Shutter Repair
 - [x] Warp Stabilizer
 
 **Generate**
 
-- [ ] 4-Color Gradient
-- [ ] Lens Flare
-- [ ] Lightning
-- [ ] Ramp. (Cell Pattern, Checkerboard, Circle, Ellipse, Eyedropper Fill, Grid, Paint Bucket, Write-on in Obsolete.)
+- [x] 4-Color Gradient
+- [x] Lens Flare
+- [x] Lightning
+- [x] Ramp. (Cell Pattern, Checkerboard, Circle, Ellipse, Eyedropper Fill, Grid, Paint Bucket, Write-on in Obsolete.)
 
 **Image Control**
 
@@ -1367,23 +1367,23 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Immersive Video**
 
-- [ ] VR Blur
-- [ ] VR Chromatic Aberrations
-- [ ] VR Color Gradients
-- [ ] VR De-Noise
-- [ ] VR Digital Glitch
-- [ ] VR Fractal Noise
-- [ ] VR Glow
-- [ ] VR Plane to Sphere
-- [ ] VR Projection
-- [ ] VR Rotate Sphere
-- [ ] VR Sharpen
+- [x] VR Blur
+- [x] VR Chromatic Aberrations
+- [x] VR Color Gradients
+- [x] VR De-Noise
+- [x] VR Digital Glitch
+- [x] VR Fractal Noise
+- [x] VR Glow
+- [x] VR Plane to Sphere
+- [x] VR Projection
+- [x] VR Rotate Sphere
+- [x] VR Sharpen
 
 **Keying**
 
-- [ ] Alpha Adjust
-- [ ] Color Key
-- [ ] Luma Key
+- [x] Alpha Adjust
+- [x] Color Key
+- [x] Luma Key
 - [x] Track Matte Key
 - [x] Ultra Key. (Difference Matte, Image Matte Key, Non Red Key, Remove Matte in Obsolete.)
 
@@ -1393,7 +1393,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Perspective**
 
-- [ ] Basic 3D
+- [x] Basic 3D
 - [x] Drop Shadow. (Bevel Alpha, Bevel Edges, Radial Shadow in Obsolete.)
 
 **Stylize**

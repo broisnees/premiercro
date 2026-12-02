@@ -1101,7 +1101,17 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     context.clip = &clip;
                     context.fps = state->fps();
                     context.background = m_options.backgroundJobs;
+                    const int before = layer.fx.size();
                     layerfx::add(layer.fx, effect, context);
+                    if (const int number = layerfx::inputTrack(effect, time); number > 0 && layer.fx.size() > before)
+                        for (int i = 0, seen = 0; i < state->tracks.size(); ++i)
+                            if (state->tracks[i].video && ++seen == number) {
+                                auto input = std::make_shared<FrameLayers>();
+                                input->transparent = true;
+                                build(set, sequenceId, frame, scale, depth + 1, input.get(), i, true);
+                                layer.fx.last().input = input;
+                                break;
+                            }
                 }
             }
             if (auto lut = lumetri::bakeStack(colorStack, time))

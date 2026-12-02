@@ -5,8 +5,10 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <memory>
 
 struct Clip;
+struct FrameLayers;
 struct Effect;
 
 // Layer effects that work on the whole picture after its source pass:
@@ -23,6 +25,9 @@ struct Pass {
     int kind = 0;
     float p[96] = {}; // 24 vec4, laid out per kind (see layerfx.frag)
     QImage image;     // a picture drawn on the CPU for both renderers (Lightning)
+    // Another track's picture, stretched over the layer (Lighting Effects'
+    // Bump Layer); the renderers draw it first.
+    std::shared_ptr<FrameLayers> input;
 };
 
 // What add() needs to know about the clip at this frame. Points and sizes
@@ -44,6 +49,9 @@ bool handles(const QString &type);
 void add(QVector<Pass> &passes, const Effect &effect, const Context &context);
 // Runs the passes over a premultiplied picture on the CPU.
 void apply(QImage &image, const QVector<Pass> &passes);
+// The video track (counted from the bottom, 1 up) a pass wants drawn as
+// its input, or 0.
+int inputTrack(const Effect &effect, double time);
 
 // Point defaults are written for a 1920 x 1080 frame; this moves them to
 // the same place in `frame`, for an effect just added to a clip.

@@ -1560,6 +1560,35 @@ private slots:
         QVERIFY2(at(bolt, 48, 40).blue() > 200, qPrintable(at(bolt, 48, 40).name()));
     }
 
+    void lightingBumpLayer()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // The card on V1 lit by a directional light, the same card on a
+        // hidden V2 as its bump layer: the box edges catch the light on one
+        // side and fall into shade on the other.
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(MediaInfo::probe(layerFxCard()), -1, -1, 0, 0, 3, false, true, false).first();
+        state.place(MediaInfo::probe(layerFxCard()), -1, -1, 0, 1, 3, false, true, false);
+        state.tracks[1].hidden = true;
+        QVERIFY(state.addEffect(id, "lightingEffects"));
+        Effect *light = &state.find(id)->effects.last();
+        light->params["l1Type"] = Param{1, {}};
+        light->params["l1Intensity"] = Param{30, {}};
+        Compositor compositor(RenderOptions{false});
+        const QImage flat = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(96, 54));
+        light->params["bumpLayer"] = Param{2, {}};
+        light->params["bumpHeight"] = Param{10, {}};
+        const QImage bumped = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(96, 54));
+        // Away from edges the surface is flat and lit the same.
+        QVERIFY(std::abs(QColor(flat.pixel(20, 10)).red() - QColor(bumped.pixel(20, 10)).red()) <= 2);
+        // Across the box's right edge the slope faces away from the light.
+        QVERIFY2(QColor(bumped.pixel(48, 10)).red() < QColor(flat.pixel(48, 10)).red() - 20,
+                 qPrintable(QColor(bumped.pixel(48, 10)).name() + " " + QColor(flat.pixel(48, 10)).name()));
+        const QImage gpu = exported(state, 0, 10, "fx-bump.mp4");
+        QVERIFY2(meanDifference(bumped, gpu) < 8, qPrintable(QString::number(meanDifference(bumped, gpu))));
+    }
+
     void layerFxOnBothRenderers()
     {
         if (m_colors.isEmpty())

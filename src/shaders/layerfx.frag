@@ -15,13 +15,13 @@ layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform LayerFx {
     mat4 mvp;
     vec4 info;  // kind, aspect (width / height), texel width, texel height
-    vec4 info2; // flip t0 vertically, silhouette on, seconds into the clip
+    vec4 info2; // flip t0 vertically, silhouette on, flip t1 vertically
     vec4 sil;   // silhouette color
     vec4 p[24]; // the effect's numbers, laid out per kind in layerfx.cpp
 };
 
 layout(binding = 1) uniform sampler2D t0; // the layer so far (premultiplied)
-layout(binding = 2) uniform sampler2D t1; // a picture drawn on the CPU (Lightning)
+layout(binding = 2) uniform sampler2D t1; // a picture drawn on the CPU (Lightning) or another track (Bump Layer)
 
 const float PI = 3.14159265358979;
 
@@ -30,6 +30,12 @@ vec4 src(vec2 q)
     if (info2.x > 0.5)
         q.y = 1.0 - q.y;
     return texture(t0, q);
+}
+vec4 src1(vec2 q)
+{
+    if (info2.z > 0.5)
+        q.y = 1.0 - q.y;
+    return texture(t1, q);
 }
 vec3 straight(vec4 c) { return c.a > 0.0 ? c.rgb / c.a : vec3(0.0); }
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -395,7 +401,7 @@ void main()
         outc = vec4(clamp(base + flare, 0.0, 1.0) * here.a, here.a);
     } else if (kind == 12) {
         // Lightning: the bolt drawn on the CPU, laid over the layer.
-        vec4 bolt = texture(t1, uv);
+        vec4 bolt = src1(uv);
         int mode = int(p[0].x + 0.5);
         if (mode == 1)
             outc = vec4(min(here.rgb + bolt.rgb, vec3(here.a)), here.a);
@@ -454,6 +460,23 @@ void main()
         vec3 c = straight(here);
         vec3 light = p[1].rgb * p[0].x;
         vec3 spec = vec3(0.0);
+        // Bump: the input's channel as a height field; its slope tilts the
+        // surface toward or away from each light.
+        vec3 normal = vec3(0.0, 0.0, 1.0);
+        if (p[17].x > 0.5) {
+            vec2 tx = vec2(info.z, 0.0), ty = vec2(0.0, info.w);
+            vec4 s1 = src1(uv + tx), s2 = src1(uv - tx), s3 = src1(uv + ty), s4 = src1(uv - ty);
+            int channel = int(p[17].y + 0.5);
+            vec4 h = channel == 0 ? vec4(straight(s1).r * s1.a, straight(s2).r * s2.a, straight(s3).r * s3.a, straight(s4).r * s4.a)
+                   : channel == 1 ? vec4(straight(s1).g * s1.a, straight(s2).g * s2.a, straight(s3).g * s3.a, straight(s4).g * s4.a)
+                   : channel == 2 ? vec4(straight(s1).b * s1.a, straight(s2).b * s2.a, straight(s3).b * s3.a, straight(s4).b * s4.a)
+                   : channel == 3 ? vec4(s1.a, s2.a, s3.a, s4.a)
+                   : vec4(luma(straight(s1)) * s1.a, luma(straight(s2)) * s2.a, luma(straight(s3)) * s3.a, luma(straight(s4)) * s4.a);
+            if (p[17].w < 0.5)
+                h = vec4(1.0) - h;
+            float k = p[17].z * 4.0;
+            normal = normalize(vec3(-(h.x - h.y) * k, -(h.z - h.w) * k, 1.0));
+        }
         for (int i = 0; i < 5; ++i) {
             vec4 a = p[2 + 3 * i], b = p[3 + 3 * i];
             vec3 color = p[4 + 3 * i].rgb;
@@ -461,6 +484,9 @@ void main()
             if (type == 0)
                 continue;
             float f = 1.0;
+            vec3 L = type == 1 ? vec3(-cos(b.z), -sin(b.z), 1.0) : vec3(a.yz - P, 0.5);
+            L /= max(length(L), 1e-6);
+            float shade = max(dot(normal, L), 0.0) / max(L.z, 1e-3);
             if (type == 2) {
                 float r = length(P - a.yz);
                 f = 1.0 - smoothstep(0.0, max(b.x, 1e-4), r);
@@ -470,8 +496,8 @@ void main()
                 float r = length(e / max(b.xy, vec2(1e-4)));
                 f = 1.0 - smoothstep(clamp(b.w, 0.0, 0.98), 1.0, r);
             }
-            light += color * a.w * f;
-            spec += color * a.w * pow(f, 8.0);
+            light += color * a.w * f * shade;
+            spec += color * a.w * pow(f, 8.0) * shade;
         }
         float gloss = p[0].y, material = p[0].z;
         vec3 shine = spec * max(gloss, 0.0) * mix(vec3(1.0), c, clamp(material, 0.0, 1.0));
