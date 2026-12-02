@@ -17,7 +17,7 @@ PDialog {
         cacheBox.checked = both
         open()
     }
-    onClosed: atLaunch = false
+    onAboutToHide: atLaunch = false
     ColumnLayout {
         width: parent.width
         spacing: 8

@@ -60,5 +60,17 @@
  { "eval": "timeline.writeTrackAutomation(timeline.tracks.find(t => t.name === 'A1').index, 'volume', -6, 60)" },
  { "check": "timeline.trackAutomationKeys(timeline.tracks.find(t => t.name === 'A1').index, 'volume').length === 1", "note": "track keyframes are listed for the lane" },
  { "eval": "timeline.addClipMarker(timeline.clipAt(0, 30), 45)" },
- { "check": "timeline.clip(timeline.clipAt(0, 30)).name !== undefined", "note": "a clip marker lands on the clip" }
+ { "check": "timeline.clip(timeline.clipAt(0, 30)).name !== undefined", "note": "a clip marker lands on the clip" },
+
+ { "eval": "program.seek(100)" },
+ { "key": "Ctrl+0" },
+ { "check": "!timeline.videoTargeted && timeline.audioTargeted", "note": "Ctrl+0 untargets every video track" },
+ { "check": "timeline.nextTargetedEdit(100, true) === 180", "note": "edits navigate on the audio target alone" },
+ { "key": "Ctrl+9" },
+ { "check": "!timeline.audioTargeted && timeline.nextTargetedEdit(100, true) === 180", "note": "with nothing targeted every track's edits count" },
+ { "key": "Ctrl+0" },
+ { "key": "Ctrl+9" },
+ { "check": "timeline.videoTargeted && timeline.audioTargeted", "note": "and again targets them" },
+ { "eval": "timeline.setTargeted(true, false); timeline.setTarget(timeline.videoTarget)" },
+ { "check": "timeline.videoTargeted", "note": "picking a target turns its kind back on" }
 ]

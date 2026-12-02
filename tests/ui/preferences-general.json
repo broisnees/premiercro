@@ -45,5 +45,6 @@
  { "eval": "resetDialog.close(); resetDialog.openAtLaunch(false)" },
  { "wait": 100 },
  { "eval": "prefs.resetAll(); resetDialog.close()" },
+ { "wait": 400 },
  { "check": "prefs.timelineTrackHeight !== 70 && !resetDialog.atLaunch", "note": "preferences reset; the dialog closes" }
 ]

@@ -13,6 +13,8 @@ Rectangle {
     property Item panel: null
     property int row: -1
     readonly property bool isTarget: track.index === (track.video ? timeline.videoTarget : timeline.audioTarget)
+    // The target cell lights only while its kind is targeted (Ctrl+0/9).
+    readonly property bool targeted: isTarget && (track.video ? timeline.videoTargeted : timeline.audioTargeted)
     readonly property bool patched: track.video ? timeline.videoPatched : timeline.audioPatched
     readonly property var buttons: (track.video ? prefs.timelineVideoHeader : prefs.timelineAudioHeader) || []
     readonly property bool expanded: height >= baseHeight * 1.6
@@ -234,11 +236,13 @@ Rectangle {
             Layout.preferredWidth: 26
             Layout.preferredHeight: 20
             radius: 2
-            color: header.isTarget ? "#1d5a99" : "transparent"
-            border.width: header.isTarget ? 0 : 1
+            objectName: "target"
+            color: header.targeted ? "#1d5a99" : "transparent"
+            border.width: header.targeted ? 0 : 1
             border.color: "#3c3c3c"
-            Text { anchors.centerIn: parent; text: header.track.name || ""; color: header.isTarget ? "white" : Style.textDim; font.pixelSize: Style.small }
-            MouseArea { anchors.fill: parent; onClicked: timeline.setTarget(header.track.index) }
+            Text { anchors.centerIn: parent; text: header.track.name || ""; color: header.targeted ? "white" : Style.textDim; font.pixelSize: Style.small }
+            // Clicking the lit target switches targeting off for the kind.
+            MouseArea { anchors.fill: parent; onClicked: header.targeted ? timeline.setTargeted(header.track.video, false) : timeline.setTarget(header.track.index) }
         }
         Repeater {
             model: header.buttons

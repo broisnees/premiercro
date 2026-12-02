@@ -45,6 +45,9 @@ class Timeline : public QAbstractListModel {
     Q_PROPERTY(double masterVolume READ masterVolume NOTIFY changed)
     Q_PROPERTY(QVariantList selection READ selection NOTIFY selectionChanged)
     Q_PROPERTY(int videoTarget READ videoTarget NOTIFY targetsChanged)
+    // Ctrl+0 / Ctrl+9 untarget (or retarget) every video / audio track.
+    Q_PROPERTY(bool videoTargeted READ videoTargeted NOTIFY targetsChanged)
+    Q_PROPERTY(bool audioTargeted READ audioTargeted NOTIFY targetsChanged)
     Q_PROPERTY(int audioTarget READ audioTarget NOTIFY targetsChanged)
     Q_PROPERTY(bool linkedSelection READ linkedSelection WRITE setLinkedSelection NOTIFY selectionChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged)
@@ -110,6 +113,11 @@ public:
     double masterVolume() const { return m_state.masterVolume; }
     QVariantList selection() const;
     int videoTarget() const { return m_videoTarget; }
+    bool videoTargeted() const { return m_videoTargeted; }
+    bool audioTargeted() const { return m_audioTargeted; }
+    Q_INVOKABLE void setTargeted(bool video, bool on);
+    // The targeted track of a kind, or -1 while that kind is untargeted.
+    int targetOf(bool video) const;
     int audioTarget() const { return m_audioTarget; }
     bool linkedSelection() const { return m_linkedSelection; }
     void setLinkedSelection(bool on);
@@ -455,6 +463,8 @@ private:
     QSet<int> m_selection;
     QVector<Clip> m_clipboard;
     int m_videoTarget = 0;
+    bool m_videoTargeted = true;
+    bool m_audioTargeted = true;
     int m_audioTarget = 0;
     bool m_linkedSelection = true;
     bool m_videoPatched = true;

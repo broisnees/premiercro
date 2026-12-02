@@ -991,7 +991,24 @@ void Timeline::setTarget(int track)
     if (!m_state.validTrack(track))
         return;
     (m_state.tracks[track].video ? m_videoTarget : m_audioTarget) = track;
+    (m_state.tracks[track].video ? m_videoTargeted : m_audioTargeted) = true;
     emit targetsChanged();
+}
+
+void Timeline::setTargeted(bool video, bool on)
+{
+    bool &flag = video ? m_videoTargeted : m_audioTargeted;
+    if (flag == on)
+        return;
+    flag = on;
+    emit targetsChanged();
+}
+
+int Timeline::targetOf(bool video) const
+{
+    if (!(video ? m_videoTargeted : m_audioTargeted))
+        return -1;
+    return video ? m_videoTarget : m_audioTarget;
 }
 
 double Timeline::keyTime(const Clip &clip, qint64 frame) const
@@ -1314,7 +1331,7 @@ bool Timeline::addTransition(qint64 frame, bool video, bool audio, const QString
     if (!m_selection.isEmpty()) {
         candidates = QList<int>(m_selection.begin(), m_selection.end());
     } else {
-        for (const int track : {video ? m_videoTarget : -1, audio ? m_audioTarget : -1}) {
+        for (const int track : {video ? targetOf(true) : -1, audio ? targetOf(false) : -1}) {
             int best = 0;
             qint64 bestDistance = std::numeric_limits<qint64>::max();
             for (const Clip &clip : m_state.clips) {
@@ -2402,8 +2419,8 @@ bool Timeline::clearInOut()
 
 bool Timeline::markClip(qint64 frame)
 {
-    const Clip *clip = m_state.clipAt(m_videoTarget, frame);
-    if (!clip)
+    const Clip *clip = m_videoTargeted ? m_state.clipAt(m_videoTarget, frame) : nullptr;
+    if (!clip && m_audioTargeted)
         clip = m_state.clipAt(m_audioTarget, frame);
     if (!clip)
         return false;
@@ -3245,8 +3262,8 @@ qint64 Timeline::gapOnTrack(int track, qint64 frame, bool forward) const
 bool Timeline::selectAtPlayhead(qint64 frame)
 {
     QList<int> ids;
-    for (const int track : {m_videoTarget, m_audioTarget})
-        if (const Clip *clip = m_state.clipAt(track, frame))
+    for (const int track : {targetOf(true), targetOf(false)})
+        if (const Clip *clip = m_state.validTrack(track) ? m_state.clipAt(track, frame) : nullptr)
             ids.append(clip->id);
     if (ids.isEmpty())
         return false;
@@ -3294,8 +3311,10 @@ bool Timeline::selectAdjacent(qint64 frame, bool forward)
 qint64 Timeline::nextTargetedEdit(qint64 frame, bool forward) const
 {
     qint64 best = forward ? std::numeric_limits<qint64>::max() : -1;
+    // With nothing targeted, every track's edits count, as in Premiere.
+    const bool any = m_videoTargeted || m_audioTargeted;
     for (const Clip &clip : m_state.clips) {
-        if (clip.track != m_videoTarget && clip.track != m_audioTarget)
+        if (any && clip.track != targetOf(true) && clip.track != targetOf(false))
             continue;
         for (const qint64 edge : {clip.start, clip.end()}) {
             if (forward && edge > frame)
