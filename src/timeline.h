@@ -591,6 +591,24 @@ private:
     int m_active = 1;
     int m_nextSequence = 2;
     TimelineState m_state;
+    // Roles that depend on other clips (neighbours, through edits, sync,
+    // duplicate frames): worked out for every clip at once after a change,
+    // in one pass, instead of each row scanning the whole sequence; only rows
+    // whose values moved are announced.
+    struct Derived {
+        bool prev = false, next = false, through = false;
+        qint64 syncOffset = 0;
+        QVariantList duplicates;
+        bool operator==(const Derived &o) const
+        {
+            return prev == o.prev && next == o.next && through == o.through && syncOffset == o.syncOffset && duplicates == o.duplicates;
+        }
+    };
+    QHash<int, Derived> computeDerived() const;
+    const Derived &derived(int clipId) const;
+    mutable QHash<int, Derived> m_derived;
+    mutable bool m_derivedValid = false;
+    bool m_applying = false;
     QUndoStack m_undo;
     QSet<int> m_selection;
     QVector<Clip> m_clipboard;

@@ -40,6 +40,11 @@ class Player : public QObject {
     Q_PROPERTY(bool loop READ loop WRITE setLoop NOTIFY loopChanged)
     Q_PROPERTY(QVariantList trackLevels READ trackLevels NOTIFY levelsChanged)
     Q_PROPERTY(bool useProxies READ useProxies WRITE setUseProxies NOTIFY optionsChanged)
+    // Playback statistics (Show Dropped Frame Indicator): frames shown per
+    // second over the last half second of playing, and the frames skipped
+    // because they weren't ready in time, since play started.
+    Q_PROPERTY(double measuredFps READ measuredFps NOTIFY statsChanged)
+    Q_PROPERTY(int droppedFrames READ droppedFrames NOTIFY statsChanged)
 
 public:
     // Timeline preference: Play at the end starts over from the beginning.
@@ -64,7 +69,9 @@ public:
     // Audio output: an empty id is the system default.
     void setAudioOutput(const AudioOutputOptions &options);
     AudioOutputOptions audioOutput() const { return m_audioOptions; }
-    void setPrefetch(int frames);
+    // Frames read ahead while playing: at most `frames`, and no more than
+    // `budgetGb` of memory for them (0 keeps the current budget).
+    void setPrefetch(int frames, double budgetGb = 0);
     void setViewSize(QSizeF pixels);
     FrameLayers frame() const;
 
@@ -107,6 +114,9 @@ public:
     qint64 timecodeStart() const { return m_timecodeStart; }
     // Export Frame: the current frame at full sequence size.
     Q_INVOKABLE bool saveFrame(const QString &path);
+    double measuredFps() const { return m_measuredFps; }
+    int droppedFrames() const { return m_droppedFrames; }
+    Q_INVOKABLE void resetStats();
 
 signals:
     void positionChanged();
@@ -118,6 +128,7 @@ signals:
     void loopChanged();
     void frameReady();
     void optionsChanged();
+    void statsChanged();
 
 private:
     void startPlayback();
@@ -151,6 +162,9 @@ private:
     FrameLayers m_frame;
     std::map<qint64, FrameLayers> m_ahead;
     int m_prefetchFrames = 6;
+    double m_prefetchBudget = 1024.0 * 1024.0 * 1024.0;
+    int m_renderWidth = 1920, m_renderHeight = 1080;
+    int prefetchLimitLocked() const;
 
     // GUI thread only.
     TimelineState m_state;
@@ -180,4 +194,11 @@ private:
     QString m_audioError;
     QAudioSink *m_sink = nullptr;
     AudioFeed *m_feed = nullptr;
+    void countShown();
+    double m_measuredFps = 0;
+    int m_droppedFrames = 0;
+    qint64 m_lastShown = -1;
+    int m_shownInWindow = 0;
+    QElapsedTimer m_statsWindow;
+    QElapsedTimer m_levelsClock; // meters redraw at display rate, not every tick
 };

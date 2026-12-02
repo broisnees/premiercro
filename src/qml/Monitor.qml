@@ -68,6 +68,23 @@ Item {
                 displayGamma: prefs.colorDisplayManagement ? Number(project.settings.viewerGamma || 2.2) / 2.2 : 1
             }
             HoverHandler { id: hudHover; enabled: !monitor.isSource && prefs.colorHud }
+            // Show Dropped Frame Indicator: a light in the corner, green while
+            // every frame arrives on time, yellow once some were skipped.
+            Rectangle {
+                id: droppedIndicator
+                objectName: "droppedIndicator"
+                z: 6
+                visible: prefs.monitorDroppedFrames === true
+                x: view.x + view.width - width - 8
+                y: 8
+                width: 10; height: 10; radius: 5
+                border.color: "#000000"; border.width: 1
+                color: monitor.player.droppedFrames > 0 ? "#e8c23a" : "#43b649"
+                HoverHandler { id: droppedHover }
+                ToolTip.visible: droppedHover.hovered
+                ToolTip.text: qsTr("Dropped frames: %1   Playing at %2 fps").arg(monitor.player.droppedFrames).arg(monitor.player.measuredFps.toFixed(1))
+                TapHandler { onTapped: monitor.player.resetStats() }
+            }
             // Lumetri heads-up display (Preferences > Color > Heads-up Display
             // Options): the control being changed, in a corner, for a moment.
             Rectangle {
@@ -1043,6 +1060,7 @@ Item {
         PMenuItem { text: qsTr("Show Transparency Grid"); checkable: true; checked: monitor.transparencyGrid; onTriggered: monitor.transparencyGrid = checked }
         PMenuSeparator {}
         PMenuItem { text: qsTr("Loop"); checkable: true; checked: monitor.player.loop; onTriggered: monitor.player.loop = checked }
+        PMenuItem { text: qsTr("Show Dropped Frame Indicator"); checkable: true; checked: prefs.monitorDroppedFrames === true; onTriggered: prefs.set("monitorDroppedFrames", checked) }
         PMenuItem { text: qsTr("Safe Margins"); checkable: true; checked: Ui.safeMargins; onTriggered: Ui.safeMargins = checked; visible: !monitor.isSource }
         PMenuItem { text: qsTr("Toggle Proxies"); checkable: true; checked: monitor.player.useProxies; onTriggered: monitor.player.useProxies = checked }
         PMenuSeparator { visible: !monitor.isSource; height: visible ? implicitHeight : 0 }

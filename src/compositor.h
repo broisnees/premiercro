@@ -240,7 +240,11 @@ private:
     // clip itself shouldn't draw (Shadow Only).
     static bool radialShadow(const Clip &clip, double time, double motionScale, const Layer &layer, QSizeF frame,
                              QVector<Layer> *out);
-    std::unordered_map<qint64, std::map<qint64, VideoFramePtr>> m_echoFrames;
+    struct EchoCache {
+        std::map<qint64, VideoFramePtr> frames;
+        quint64 used = 0;
+    };
+    std::unordered_map<qint64, EchoCache> m_echoFrames;
     void trim(quint64 keepAfter);
 
     struct VideoEntry { std::unique_ptr<VideoDecoder> decoder; QString path; quint64 used = 0; quint64 epoch = 0; };

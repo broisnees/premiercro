@@ -129,6 +129,97 @@ QHash<int, QByteArray> Timeline::roleNames() const
             {ClipMarkersRole, "clipMarkers"}, {SourceNameRole, "sourceName"}};
 }
 
+const Timeline::Derived &Timeline::derived(int clipId) const
+{
+    // While a change is being applied rows are read half-way through; they
+    // get the values from before, and the ones that moved are announced at
+    // the end.
+    if (!m_derivedValid && !m_applying) {
+        m_derived = computeDerived();
+        m_derivedValid = true;
+    }
+    static const Derived none;
+    const auto it = m_derived.constFind(clipId);
+    return it == m_derived.constEnd() ? none : *it;
+}
+
+QHash<int, Timeline::Derived> Timeline::computeDerived() const
+{
+    const QVector<Clip> &clips = m_state.clips;
+    QHash<int, Derived> out;
+    out.reserve(clips.size());
+    // Neighbours on a track: whatever ends where this one starts, and starts
+    // where it ends (the first such clip in order, as adjacentBefore() does).
+    QHash<QPair<int, qint64>, QVector<int>> byEnd, byStart;
+    QHash<int, QVector<int>> byLink;
+    QHash<QString, QVector<int>> videoByPath;
+    for (int i = 0; i < clips.size(); ++i) {
+        const Clip &c = clips[i];
+        byEnd[{c.track, c.end()}].append(i);
+        byStart[{c.track, c.start}].append(i);
+        if (c.link)
+            byLink[c.link].append(i);
+        if (c.video && c.holdAt < 0)
+            videoByPath[c.path].append(i);
+    }
+    auto first = [&](const QHash<QPair<int, qint64>, QVector<int>> &index, int track, qint64 at, int self) -> const Clip * {
+        const auto it = index.constFind({track, at});
+        if (it != index.constEnd())
+            for (int i : *it)
+                if (clips[i].id != self)
+                    return &clips[i];
+        return nullptr;
+    };
+    auto range = [](const Clip &c) {
+        const double a = c.sourceAt(double(c.start)), b = c.sourceAt(double(c.end()));
+        return qMakePair(qMin(a, b), qMax(a, b));
+    };
+    for (const Clip &clip : clips) {
+        Derived d;
+        const Clip *before = first(byEnd, clip.track, clip.start, clip.id);
+        d.prev = before != nullptr;
+        d.next = first(byStart, clip.track, clip.end(), clip.id) != nullptr;
+        // A through edit at this clip's head: the cut Premiere marks with a dotted line.
+        d.through = before && m_state.isThroughEdit(*before, clip);
+        // Frames this clip has slipped against its linked partner from the
+        // same media; 0 when in sync.
+        if (clip.link && clip.holdAt < 0)
+            for (int i : byLink.value(clip.link)) {
+                const Clip &other = clips[i];
+                if (other.id != clip.id && other.video != clip.video && other.path == clip.path && other.holdAt < 0
+                    && std::abs(other.speed - clip.speed) < 1e-9 && other.reverse == clip.reverse) {
+                    d.syncOffset = qint64(std::llround(double(clip.start) - other.frameAt(clip.sourceAt(double(clip.start)))));
+                    break;
+                }
+            }
+        // Stretches of this clip's source that another clip in the sequence
+        // also shows: [{from, to (0..1 along the clip), color}]. A clip shows
+        // at most 32; past that they'd be slivers on top of each other.
+        if (clip.video && clip.kind == "media" && clip.holdAt < 0) {
+            const auto mine = range(clip);
+            for (int i : videoByPath.value(clip.path)) {
+                const Clip &other = clips[i];
+                if (other.id == clip.id)
+                    continue;
+                const auto theirs = range(other);
+                const double from = qMax(mine.first, theirs.first), to = qMin(mine.second, theirs.second);
+                if (to - from < 0.5)
+                    continue;
+                double x0 = (clip.frameAt(from) - clip.start) / qMax<qint64>(1, clip.duration);
+                double x1 = (clip.frameAt(to) - clip.start) / qMax<qint64>(1, clip.duration);
+                if (x0 > x1)
+                    std::swap(x0, x1);
+                d.duplicates.append(QVariantMap{{"from", qBound(0.0, x0, 1.0)}, {"to", qBound(0.0, x1, 1.0)},
+                                                {"color", qMin(clip.id, other.id) % 10}});
+                if (d.duplicates.size() >= 32)
+                    break;
+            }
+        }
+        out.insert(clip.id, std::move(d));
+    }
+    return out;
+}
+
 QVariant Timeline::data(const QModelIndex &index, int role) const
 {
     if (!index.isValid() || index.row() >= m_state.clips.size())
@@ -149,8 +240,8 @@ QVariant Timeline::data(const QModelIndex &index, int role) const
     case SelectedRole: return m_selection.contains(clip.id);
     case SourceUsRole: return clip.sourceUs;
     case InUsRole: return m_state.framesToUs(clip.in);
-    case PrevRole: return m_state.adjacentBefore(clip) != nullptr;
-    case NextRole: return m_state.adjacentAfter(clip) != nullptr;
+    case PrevRole: return derived(clip.id).prev;
+    case NextRole: return derived(clip.id).next;
     case TransInRole: return clip.transIn;
     case TransOutRole: return clip.transOut;
     case TransInTypeRole: return clip.transInType;
@@ -188,49 +279,9 @@ QVariant Timeline::data(const QModelIndex &index, int role) const
         return QVariantMap{{"level", bandFromValue(clip.video, param.value)}, {"keys", keys},
                            {"effect", int(effect - clip.effects.constData())}, {"key", clip.video ? "opacity" : "level"}};
     }
-    case ThroughRole: {
-        // A through edit at this clip's head: the cut Premiere marks with a dotted line.
-        const Clip *before = m_state.adjacentBefore(clip);
-        return before && m_state.isThroughEdit(*before, clip);
-    }
-    case SyncOffsetRole: {
-        // Frames this clip has slipped against its linked partner from the
-        // same media; 0 when in sync.
-        if (!clip.link || clip.holdAt >= 0)
-            return 0;
-        for (const Clip &other : m_state.clips)
-            if (other.link == clip.link && other.id != clip.id && other.video != clip.video && other.path == clip.path
-                && other.holdAt < 0 && std::abs(other.speed - clip.speed) < 1e-9 && other.reverse == clip.reverse)
-                return qint64(std::llround(double(clip.start) - other.frameAt(clip.sourceAt(double(clip.start)))));
-        return 0;
-    }
-    case DuplicatesRole: {
-        // Stretches of this clip's source that another clip in the sequence
-        // also shows: [{from, to (0..1 along the clip), color}].
-        if (!clip.video || clip.kind != "media" || clip.holdAt >= 0)
-            return QVariantList();
-        auto range = [](const Clip &c) {
-            const double a = c.sourceAt(double(c.start)), b = c.sourceAt(double(c.end()));
-            return qMakePair(qMin(a, b), qMax(a, b));
-        };
-        const auto mine = range(clip);
-        QVariantList list;
-        for (const Clip &other : m_state.clips) {
-            if (other.id == clip.id || !other.video || other.path != clip.path || other.holdAt >= 0)
-                continue;
-            const auto theirs = range(other);
-            const double from = qMax(mine.first, theirs.first), to = qMin(mine.second, theirs.second);
-            if (to - from < 0.5)
-                continue;
-            double x0 = (clip.frameAt(from) - clip.start) / qMax<qint64>(1, clip.duration);
-            double x1 = (clip.frameAt(to) - clip.start) / qMax<qint64>(1, clip.duration);
-            if (x0 > x1)
-                std::swap(x0, x1);
-            list.append(QVariantMap{{"from", qBound(0.0, x0, 1.0)}, {"to", qBound(0.0, x1, 1.0)},
-                                    {"color", qMin(clip.id, other.id) % 10}});
-        }
-        return list;
-    }
+    case ThroughRole: return derived(clip.id).through;
+    case SyncOffsetRole: return derived(clip.id).syncOffset;
+    case DuplicatesRole: return derived(clip.id).duplicates;
     case ClipMarkersRole: {
         QVariantList list;
         for (const Marker &marker : clip.markers) {
@@ -330,6 +381,7 @@ void Timeline::loadActive(const TimelineState &state)
 {
     beginResetModel();
     m_state = state;
+    m_derivedValid = false;
     m_selection.clear();
     endResetModel();
     fixTargets();
@@ -422,6 +474,11 @@ void Timeline::applyState(int sequenceId, const TimelineState &incoming)
     QHash<int, int> nextRows;
     for (int i = 0; i < next.clips.size(); ++i)
         nextRows.insert(next.clips[i].id, i);
+    if (!m_derivedValid) {
+        m_derived = computeDerived();
+        m_derivedValid = true;
+    }
+    m_applying = true;
 
     for (int row = m_state.clips.size() - 1; row >= 0; --row)
         if (!nextRows.contains(m_state.clips[row].id)) {
@@ -453,8 +510,21 @@ void Timeline::applyState(int sequenceId, const TimelineState &incoming)
     QVector<Clip> rows = m_state.clips;
     m_state = next;
     m_state.clips = rows;
-    if (!m_state.clips.isEmpty())
-        emit dataChanged(index(0), index(m_state.clips.size() - 1), {PrevRole, NextRole, ThroughRole, SyncOffsetRole, DuplicatesRole});
+    // Only the rows whose neighbour-dependent values changed.
+    {
+        QHash<int, Derived> fresh = computeDerived();
+        QVector<int> moved;
+        for (int row = 0; row < m_state.clips.size(); ++row) {
+            const int id = m_state.clips[row].id;
+            const auto was = m_derived.constFind(id);
+            if (was == m_derived.constEnd() || !(*was == fresh.value(id)))
+                moved.append(row);
+        }
+        m_derived = std::move(fresh);
+        m_applying = false;
+        for (int row : moved)
+            emit dataChanged(index(row), index(row), {PrevRole, NextRole, ThroughRole, SyncOffsetRole, DuplicatesRole});
+    }
 
     QSet<int> selection = m_selection;
     selection.removeIf([&](int id) { return !nextRows.contains(id); });
@@ -3449,10 +3519,17 @@ void Timeline::setSelection(QSet<int> ids)
         return;
     const QSet<int> old = m_selection;
     m_selection = ids;
-    for (int row = 0; row < m_state.clips.size(); ++row) {
-        const int id = m_state.clips[row].id;
-        if (old.contains(id) != ids.contains(id))
-            emit dataChanged(index(row), index(row), {SelectedRole});
+    // Runs of rows that flipped go out as one change each.
+    int runStart = -1;
+    for (int row = 0; row <= m_state.clips.size(); ++row) {
+        const bool flipped = row < m_state.clips.size()
+                             && old.contains(m_state.clips[row].id) != ids.contains(m_state.clips[row].id);
+        if (flipped && runStart < 0)
+            runStart = row;
+        if (!flipped && runStart >= 0) {
+            emit dataChanged(index(runStart), index(row - 1), {SelectedRole});
+            runStart = -1;
+        }
     }
     emit selectionChanged();
 }

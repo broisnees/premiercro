@@ -41,8 +41,10 @@ QtObject {
     // Delete ripple-deletes it, as in Premiere.
     property var selectedGap: null
     property Item dragProxy: null
-    function transitionName(type) {
-        const names = { dissolve: qsTr("Cross Dissolve"), additive: qsTr("Additive Dissolve"), film: qsTr("Film Dissolve"),
+    // Looked up for every transition box; built once (and again when the
+    // language changes), not on each call.
+    function transitionName(type) { return transitionNames[type] || type }
+    readonly property var transitionNames: ({ dissolve: qsTr("Cross Dissolve"), additive: qsTr("Additive Dissolve"), film: qsTr("Film Dissolve"),
                         nonAdditive: qsTr("Non-Additive Dissolve"), dipBlack: qsTr("Dip to Black"), dipWhite: qsTr("Dip to White"),
                         morphCut: qsTr("Morph Cut"), cubeSpin: qsTr("Cube Spin"), flipOver: qsTr("Flip Over"),
                         wipe: qsTr("Wipe"), wipeLeft: qsTr("Wipe Left"), wipeUp: qsTr("Wipe Up"), wipeDown: qsTr("Wipe Down"),
@@ -58,9 +60,7 @@ QtObject {
                         vrChromaLeaks: qsTr("VR Chroma Leaks"), vrGradientWipe: qsTr("VR Gradient Wipe"), vrIrisWipe: qsTr("VR Iris Wipe"),
                         vrLightLeaks: qsTr("VR Light Leaks"), vrLightRays: qsTr("VR Light Rays"), vrMobiusZoom: qsTr("VR Mobius Zoom"),
                         vrRandomBlocks: qsTr("VR Random Blocks"), vrSphericalBlur: qsTr("VR Spherical Blur"),
-                        crossfade: qsTr("Constant Gain"), constantPower: qsTr("Constant Power"), exponential: qsTr("Exponential Fade") }
-        return names[type] || type
-    }
+                        crossfade: qsTr("Constant Gain"), constantPower: qsTr("Constant Power"), exponential: qsTr("Exponential Fade") })
     // In the Effects panel's order; the old one-way wipes are Wipe with a direction now.
     readonly property var videoTransitions: ["cubeSpin", "flipOver", "additive", "dissolve", "dipBlack", "dipWhite", "film",
                                              "morphCut", "nonAdditive", "vrChromaLeaks", "vrGradientWipe", "vrIrisWipe",

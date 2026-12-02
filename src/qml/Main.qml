@@ -1505,6 +1505,7 @@ ApplicationWindow {
             Cmd { command: "edit.reset" }
         }
         AppMenu {
+            id: clipMenu // its checkmarks read the selection only while it's open
             title: qsTr("&Clip")
             Cmd { command: "clip.rename" }
             Cmd { command: "clip.makeSubclip" }
@@ -1569,7 +1570,7 @@ ApplicationWindow {
                         shortcut: { keymap.bindings; return index < 9 ? keymap.shortcutText("multicam.angle" + (index + 1)) : "" }
                         text: qsTr("Camera %1").arg(index + 1)
                         checkable: ops.selectedMulticams().length > 0
-                        checked: { timeline.selection; const ids = ops.selectedMulticams(); return ids.length > 0 && timeline.clip(ids[0]).angle === index }
+                        checked: { timeline.selection; if (!clipMenu.opened) return false; const ids = ops.selectedMulticams(); return ids.length > 0 && timeline.clip(ids[0]).angle === index }
                         onTriggered: { const ids = ops.selectedMulticams(); if (ids.length > 0) clipOps.setMulticamAngle(ids, index); else win.cutToAngle(index) }
                     }
                 }
@@ -1588,7 +1589,7 @@ ApplicationWindow {
                 Cmd {
                     command: "clip.scaleToFrame"
                     checkable: true
-                    checked: { const id = timeline.selection.find(i => timeline.clipIsVideo(i)); if (!id) return false; const c = timeline.clip(id); return c.fit < 0 ? prefs.mediaScaling !== "none" : c.fit === 1 }
+                    checked: { if (!clipMenu.opened) return false; const id = timeline.selection.find(i => timeline.clipIsVideo(i)); if (!id) return false; const c = timeline.clip(id); return c.fit < 0 ? prefs.mediaScaling !== "none" : c.fit === 1 }
                 }
                 Cmd { command: "clip.setToFrame" }
                 AppMenu {
@@ -1600,7 +1601,7 @@ ApplicationWindow {
                             required property int index
                             text: modelData
                             checkable: true
-                            checked: { const id = timeline.selection.find(i => timeline.clipIsVideo(i)); return id ? (timeline.clip(id).interpolation || 0) === index : index === 0 }
+                            checked: { if (!clipMenu.opened) return index === 0; const id = timeline.selection.find(i => timeline.clipIsVideo(i)); return id ? (timeline.clip(id).interpolation || 0) === index : index === 0 }
                             onTriggered: timeline.setClipValue(timeline.selection.filter(i => timeline.clipIsVideo(i)), "interpolation", index)
                         }
                     }

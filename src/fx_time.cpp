@@ -59,7 +59,9 @@ bool Compositor::echo(const TimelineState &state, int sequenceId, const Clip &cl
     // Frames of this clip already decoded stay around while it echoes, so
     // playing forward mostly finds the past ones here.
     const qint64 key = decoderKey(sequenceId, clip.id);
-    auto &cache = m_echoFrames[key];
+    EchoCache &echo = m_echoFrames[key];
+    echo.used = m_tick;
+    auto &cache = echo.frames;
     const qint64 last = qMax<qint64>(0, state.sourceFrames(clip) - 1);
     auto sourceFrame = [&](double f) {
         const double t = clip.sourceAt(f);
@@ -128,6 +130,14 @@ bool Compositor::echo(const TimelineState &state, int sequenceId, const Clip &cl
     const qint64 reach = qint64(std::ceil(std::abs(count * seconds * state.fps() * clip.speed))) + 2;
     for (auto it = cache.begin(); it != cache.end();)
         it = std::abs(it->first - now) > reach ? cache.erase(it) : std::next(it);
+    // A long echo reaches far, but only `count` frames are drawn at a time:
+    // keep those and a few either side, not every frame in between (each is a
+    // whole decoded picture).
+    const size_t keep = size_t(count) * 2 + 8;
+    while (cache.size() > keep) {
+        auto first = cache.begin(), last = std::prev(cache.end());
+        cache.erase(std::abs(first->first - now) > std::abs(last->first - now) ? first : last);
+    }
     layer->kind = Layer::Nested;
     layer->nested = nested;
     layer->frame.reset();

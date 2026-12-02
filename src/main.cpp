@@ -150,13 +150,16 @@ int main(int argc, char *argv[])
         audio.monoSum = prefs.get("audioSourceMono").toBool() && sourceInfo && sourceInfo->channels > 2;
         source.setAudioOutput(audio);
     };
+    // Memory gate: set while Premiercro is over the RAM Preferences > Memory
+    // gives it (or the system is nearly out); everything then keeps less.
+    bool memoryPressure = false;
     auto applyPrefs = [&] {
         RenderOptions options;
         options.hardwareDecode = prefs.get("graphicsHardwareDecode").toBool();
         options.fitToFrame = prefs.get("mediaScaling").toString() != "none";
         // Memory > Optimize rendering for Memory: fewer open decoders and
         // less read-ahead than the numbers below ask for.
-        const bool lean = prefs.get("memoryOptimize").toString() == "memory";
+        const bool lean = prefs.get("memoryOptimize").toString() == "memory" || memoryPressure;
         // RAM left after Preferences > Memory reserves some for other
         // programs bounds the decoders kept open (about 0.4 GB each at 4K).
         const double ramGb = prefs.availableRamGb();
@@ -181,7 +184,10 @@ int main(int argc, char *argv[])
         voiceOver.setMonitorInput(!prefs.get("audioMuteInputRecording").toBool());
         timeline.setAutomationThinning(prefs.get("audioThinLinear").toBool(),
                                        prefs.get("audioThinInterval").toBool() ? prefs.get("audioThinIntervalMs").toInt() : 0);
-        program.setPrefetch(lean ? qMin(2, prefs.get("memoryPrefetchFrames").toInt()) : prefs.get("memoryPrefetchFrames").toInt());
+        // Read-ahead gets an eighth of the RAM allowed (a sixteenth when lean).
+        program.setPrefetch(lean ? qMin(2, prefs.get("memoryPrefetchFrames").toInt()) : prefs.get("memoryPrefetchFrames").toInt(),
+                            ramGb / (lean ? 16 : 8));
+        source.setPrefetch(lean ? 2 : 6, ramGb / 16);
         program.setScrubAudio(prefs.get("audioScrub").toBool());
         source.setScrubAudio(prefs.get("audioScrub").toBool());
         project.setAutosaveInterval(prefs.get("autosaveRecoverySeconds").toInt());
@@ -193,7 +199,7 @@ int main(int argc, char *argv[])
         Compositor::setCacheDirectory(prefs.cacheDirectory());
         // Thumbnails kept: the Memory number, within what RAM allows (about
         // 40 KB each).
-        ThumbnailProvider::setCacheLimit(qMin(prefs.get("memoryThumbnailCache").toInt(), int(ramGb * 4000)));
+        ThumbnailProvider::setCacheLimit(memoryPressure ? 200 : qMin(prefs.get("memoryThumbnailCache").toInt(), int(ramGb * 4000)));
         // Waveforms: threads, and where their .pek files go (Media Cache).
         const QString database = prefs.get("mediaCacheDatabase").toString();
         WaveformStore::instance()->setOptions(prefs.get("audioMultithreadWaveforms").toBool(), prefs.get("mediaCacheNextToMedia").toBool(),
@@ -561,6 +567,30 @@ int main(int argc, char *argv[])
             QCoreApplication::exit(0);
         });
     }
+
+    // The memory gate's check, twice a second: over 85% of the RAM allowed
+    // (or under 0.5 GB left on the system) turns pressure on, and it stays on
+    // until use falls under 70%, so it doesn't flap.
+    QTimer memoryWatch;
+    memoryWatch.setInterval(500);
+    QObject::connect(&memoryWatch, &QTimer::timeout, &app, [&] {
+        const double used = Settings::usedRamGb(), allowed = prefs.availableRamGb(), free = Settings::freeSystemRamGb();
+        const bool over = used > allowed * 0.85 || free < 0.5;
+        const bool under = used < allowed * 0.70 && free > 1.0;
+        if (!memoryPressure && over) {
+            memoryPressure = true;
+            applyPrefs();
+            if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0)))
+                window->releaseResources();
+            engine.collectGarbage();
+            emit project.message(QObject::tr("Premiercro is using %1 GB of the %2 GB it may use; it's keeping fewer frames and pictures in memory.")
+                                     .arg(used, 0, 'f', 1).arg(allowed, 0, 'f', 1));
+        } else if (memoryPressure && under) {
+            memoryPressure = false;
+            applyPrefs();
+        }
+    });
+    memoryWatch.start();
 
     const int code = app.exec();
     // The player goes before an analysis that's still running would call it.

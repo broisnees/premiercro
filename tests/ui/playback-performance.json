@@ -1,0 +1,71 @@
+[
+ {
+  "wait": 1000
+ },
+ {
+  "eval": "Ui.transitionClipboard = { ram: prefs.usedRamGb() }; prefs.set('monitorDroppedFrames', true); program.seek(0); program.play()"
+ },
+ {
+  "wait": 3000
+ },
+ {
+  "eval": "'fps ' + program.measuredFps.toFixed(1) + ' of ' + program.fps.toFixed(2) + ', dropped ' + program.droppedFrames + ', RAM ' + prefs.usedRamGb().toFixed(2) + ' GB'"
+ },
+ {
+  "check": "program.playing && program.measuredFps > program.fps * 0.8",
+  "note": "playback keeps up with the sequence frame rate"
+ },
+ {
+  "check": "program.droppedFrames <= 6",
+  "note": "hardly any frames dropped"
+ },
+ {
+  "eval": "program.pause(); program.seek(0); program.play()"
+ },
+ {
+  "wait": 3000
+ },
+ {
+  "eval": "program.pause(); 'RAM after replay ' + prefs.usedRamGb().toFixed(2) + ' GB'"
+ },
+ {
+  "check": "prefs.usedRamGb() > 0 && prefs.usedRamGb() - Ui.transitionClipboard.ram < 0.6",
+  "note": "playing again doesn't keep growing memory"
+ },
+ {
+  "check": "prefs.freeSystemRamGb() > 0",
+  "note": "free system RAM is known for the memory gate"
+ },
+ {
+  "eval": "prefs.set('monitorDroppedFrames', false)"
+ },
+ {
+  "eval": "prefs.set('memoryReservedGb', Math.max(0, Math.floor(prefs.installedRamGb() - 0.5)))"
+ },
+ {
+  "wait": 1500
+ },
+ {
+  "check": "toast.message.indexOf('keeping fewer frames') >= 0",
+  "note": "over the RAM allowed, the memory gate tells the user and keeps less"
+ },
+ {
+  "eval": "program.seek(0); program.play()"
+ },
+ {
+  "wait": 2000
+ },
+ {
+  "check": "program.playing && program.measuredFps > program.fps * 0.8",
+  "note": "under memory pressure playback still keeps up"
+ },
+ {
+  "eval": "program.pause(); prefs.set('memoryReservedGb', 4)"
+ },
+ {
+  "wait": 1200
+ },
+ {
+  "eval": "'RAM ' + prefs.usedRamGb().toFixed(2) + ' GB of ' + prefs.availableRamGb().toFixed(1)"
+ }
+]

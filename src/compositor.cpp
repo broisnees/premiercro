@@ -285,6 +285,9 @@ void Compositor::trim(quint64 keepAfter)
     prune(m_audio, size_t(qMax(4, m_options.maxDecoders * 2)));
     while (m_titles.size() > 64)
         m_titles.erase(m_titles.begin());
+    // Echo frames of clips that weren't drawn lately.
+    for (auto it = m_echoFrames.begin(); it != m_echoFrames.end();)
+        it = it->second.used < keepAfter ? m_echoFrames.erase(it) : std::next(it);
 }
 
 QImage Compositor::captionImage(const QString &text, QSize size)

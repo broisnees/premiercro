@@ -1,0 +1,19 @@
+[
+ { "wait": 1000 },
+ { "eval": "const p = timeline.clip(timeline.clipAt(0, 30)).path; for (let i = 0; i < 200; ++i) timeline.placeMedia(p, 400 + i * 60, i % 3, false); timeline.selectAll(); timeline.selection.length" },
+ { "eval": "const p = timeline.clip(timeline.clipAt(0, 30)).path; const t0 = Date.now(); for (let i = 0; i < 10; ++i) timeline.placeMedia(p, 20000 + i * 60, 0, false); Ui.transitionClipboard = { edit: (Date.now() - t0) / 10 }; 'per edit ' + Ui.transitionClipboard.edit + ' ms'" },
+ { "check": "Ui.transitionClipboard.edit < 250", "note": "an edit on a 400-clip sequence stays quick" },
+ { "eval": "const t0 = Date.now(); timeline.undo(); timeline.redo(); Ui.transitionClipboard.undo = Date.now() - t0; 'undo+redo ' + Ui.transitionClipboard.undo + ' ms'" },
+ { "check": "Ui.transitionClipboard.undo < 600", "note": "undo and redo stay quick" },
+ { "eval": "const t0 = Date.now(); for (let i = 0; i < 10; ++i) { timeline.selectAll(); timeline.setSelection ? 0 : 0 } Ui.transitionClipboard.sel = (Date.now() - t0) / 10; 'select all ' + Ui.transitionClipboard.sel + ' ms'" },
+ { "check": "timeline.selection.length > 400", "note": "every clip selected" },
+ { "eval": "timelinePanel.zoomToFit(); Ui.transitionClipboard.n = 0; win.frameSwapped.connect(() => Ui.transitionClipboard.n++); Ui.transitionClipboard.t = Qt.createQmlObject('import QtQuick; Timer { interval: 16; repeat: true; running: true; property int k: 0; onTriggered: { k++; timelinePanel.zoomBy(k % 40 < 20 ? 1.08 : 1 / 1.08) } }', win); Ui.transitionClipboard.start = Date.now(); 'zooming'" },
+ { "wait": 3000 },
+ { "eval": "Ui.transitionClipboard.t.destroy(); Ui.transitionClipboard.zoom = Ui.transitionClipboard.n * 1000 / (Date.now() - Ui.transitionClipboard.start); 'zoom ' + Ui.transitionClipboard.zoom.toFixed(1) + ' frames/s'" },
+ { "check": "Ui.transitionClipboard.zoom > 8", "note": "zooming a long timeline keeps redrawing" },
+ { "eval": "program.seek(400); program.play()" },
+ { "wait": 2500 },
+ { "check": "program.measuredFps > program.fps * 0.8", "note": "playback keeps its frame rate on a long timeline" },
+ { "eval": "program.pause(); 'RAM ' + prefs.usedRamGb().toFixed(2) + ' GB'" },
+ { "check": "prefs.usedRamGb() < 3", "note": "memory stays bounded" }
+]

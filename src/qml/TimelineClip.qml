@@ -91,11 +91,14 @@ Item {
         border.color: clipItem.selected ? "white" : Qt.darker(color, 1.5)
         clip: true
 
-        // Locked tracks show their clips hatched, as in Premiere.
-        Canvas {
+        // Locked tracks show their clips hatched, as in Premiere. Made only
+        // for locked tracks.
+        Loader {
             anchors.fill: parent
-            visible: clipItem.trackInfo.locked === true
-            onVisibleChanged: requestPaint()
+            active: clipItem.trackInfo.locked === true
+            sourceComponent: Component {
+        Canvas {
+            Component.onCompleted: requestPaint()
             onWidthChanged: requestPaint()
             onPaint: {
                 const ctx = getContext("2d")
@@ -108,6 +111,8 @@ Item {
                     ctx.lineTo(x + height, 0)
                     ctx.stroke()
                 }
+            }
+        }
             }
         }
         // Video thumbnails: the head frame, head and tail, or one per
@@ -490,14 +495,30 @@ Item {
                     return keys[i].y + (keys[i + 1].y - keys[i].y) * (fx - keys[i].x) / Math.max(1e-6, keys[i + 1].x - keys[i].x)
             return keys[keys.length - 1].y
         }
-        onKeysChanged: line.requestPaint()
-        onLevelChanged: line.requestPaint()
-        onWidthChanged: line.requestPaint()
-        onHeightChanged: line.requestPaint()
+        function repaint() { if (lineLoader.item) lineLoader.item.requestPaint() }
+        onKeysChanged: repaint()
+        onLevelChanged: repaint()
+        onWidthChanged: repaint()
+        onHeightChanged: repaint()
 
-        Canvas {
-            id: line
+        // Without keyframes the line is flat: a plain rectangle, which costs
+        // nothing to move or stretch. A Canvas (a bitmap to reallocate and
+        // repaint on every zoom step) only for clips that have keys.
+        Rectangle {
+            visible: rubber.keys.length === 0
+            width: parent.width
+            height: 1
+            y: Math.round((1 - rubber.level) * parent.height)
+            color: clipItem.isVideo ? "#e6fff5c8" : "#e6143c28"
+        }
+        Loader {
+            id: lineLoader
             anchors.fill: parent
+            active: rubber.visible && rubber.keys.length > 0
+            sourceComponent: Component {
+            Canvas {
+            id: line
+            Component.onCompleted: requestPaint()
             onPaint: {
                 const ctx = getContext("2d")
                 ctx.reset()
@@ -516,6 +537,8 @@ Item {
                     ctx.lineTo(width, (1 - k[k.length - 1].y) * height)
                 }
                 ctx.stroke()
+            }
+            }
             }
         }
         MouseArea {
@@ -747,7 +770,7 @@ Item {
         y: 1
         height: Math.min(18, clipItem.height - 2)
         width: Math.max(4, Math.min(clipItem.width, (paired ? (head ? frames - lead : lead) : frames) * panel.ppf))
-        x: head ? 0 : clipItem.width - width
+        x: 0 // the Loader places it
         radius: 2
         color: Style.transition
         border.color: picked ? "white" : "#7a5a85"
@@ -770,8 +793,10 @@ Item {
             onPressed: (event) => {
                 Ui.activePanel = "timeline"
                 Ui.selectedTransition = { clipId: clipItem.clipId, head: box.head }
-                if (event.button === Qt.RightButton)
-                    transitionMenu.popup()
+                if (event.button === Qt.RightButton) {
+                    transitionMenuLoader.active = true
+                    transitionMenuLoader.item.popup()
+                }
             }
             onDoubleClicked: { Ui.selectedTransition = { clipId: clipItem.clipId, head: box.head }; Ui.effectControlsRequested() }
         }
@@ -799,6 +824,10 @@ Item {
             }
             onReleased: panel.hint = ""
         }
+        // Built on the first right-click: a menu per transition up front
+        // costs hundreds of items on a long timeline.
+        Loader { id: transitionMenuLoader; active: false; sourceComponent: transitionMenuComponent }
+        Component { id: transitionMenuComponent
         PMenu {
             id: transitionMenu
             readonly property bool isDefault: box.type === (clipItem.isVideo ? prefs.transitionVideoDefault : prefs.transitionAudioDefault)
@@ -839,7 +868,9 @@ Item {
             PMenuSeparator {}
             PMenuItem { text: qsTr("Clear"); onTriggered: { timeline.setClipTransition(clipItem.clipId, box.head, 0, ""); Ui.selectedTransition = null } }
         }
+        }
     }
-    TransitionBox { head: true }
-    TransitionBox { head: false }
+    // Only clips with a transition at that end make a box.
+    Loader { active: clipItem.transIn > 0; z: 30; sourceComponent: Component { TransitionBox { head: true } } }
+    Loader { active: clipItem.transOut > 0; z: 30; x: clipItem.width - width; sourceComponent: Component { TransitionBox { head: false } } }
 }

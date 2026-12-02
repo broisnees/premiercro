@@ -28,7 +28,47 @@ Player::Player(QObject *parent)
         if (!m_playing)
             stopAudio();
     });
+    connect(this, &Player::frameReady, this, &Player::countShown);
     m_thread = std::thread([this] { renderLoop(); });
+}
+
+void Player::resetStats()
+{
+    m_measuredFps = 0;
+    m_droppedFrames = 0;
+    m_lastShown = -1;
+    m_shownInWindow = 0;
+    m_statsWindow.start();
+    emit statsChanged();
+}
+
+void Player::countShown()
+{
+    if (!m_playing)
+        return;
+    qint64 shown;
+    {
+        std::lock_guard lock(m_mutex);
+        shown = m_frame.frame;
+    }
+    // At normal speed every frame should arrive; a jump means the ones in
+    // between were skipped.
+    if (m_lastShown >= 0 && std::abs(m_rate) <= 1.0) {
+        const qint64 step = std::abs(shown - m_lastShown);
+        if (step > 1)
+            m_droppedFrames += int(qMin<qint64>(step - 1, 1000));
+    }
+    m_lastShown = shown;
+    ++m_shownInWindow;
+    if (!m_statsWindow.isValid())
+        m_statsWindow.start();
+    const qint64 ms = m_statsWindow.elapsed();
+    if (ms >= 500) {
+        m_measuredFps = m_shownInWindow * 1000.0 / ms;
+        m_shownInWindow = 0;
+        m_statsWindow.restart();
+        emit statsChanged();
+    }
 }
 
 Player::~Player()
@@ -66,6 +106,8 @@ void Player::setScene(const SequenceSet &scene)
     m_state = *root;
     {
         std::lock_guard lock(m_mutex);
+        m_renderWidth = root->width;
+        m_renderHeight = root->height;
         m_renderScene = scene;
         ++m_generation;
         m_ahead.clear();
@@ -118,10 +160,23 @@ bool Player::saveFrame(const QString &path)
     return Compositor::flatten(layers, QSize(m_state.width, m_state.height)).save(path);
 }
 
-void Player::setPrefetch(int frames)
+void Player::setPrefetch(int frames, double budgetGb)
 {
     std::lock_guard lock(m_mutex);
     m_prefetchFrames = qBound(0, frames, 60);
+    if (budgetGb > 0)
+        m_prefetchBudget = budgetGb * 1024.0 * 1024.0 * 1024.0;
+    // Frames already read ahead past a smaller limit go now.
+    while (m_ahead.size() > size_t(prefetchLimitLocked()))
+        m_ahead.erase(std::prev(m_ahead.end()));
+}
+
+int Player::prefetchLimitLocked() const
+{
+    // About two RGBA layers a frame, at the size being drawn.
+    const double scale = qBound(0.05, m_wantScale, 1.0);
+    const double frameBytes = qMax(1.0, double(m_renderWidth) * m_renderHeight * scale * scale * 8.0);
+    return qMin(m_prefetchFrames, qMax(m_prefetchFrames > 0 ? 2 : 0, int(m_prefetchBudget / frameBytes)));
 }
 
 void Player::setAudioOutput(const AudioOutputOptions &input)
@@ -249,7 +304,7 @@ void Player::renderLoop()
         return next;
     };
     auto wantsPrefetch = [&] {
-        return m_prefetch && m_ahead.size() < size_t(m_prefetchFrames) && nextPrefetch() < m_prefetchLimit;
+        return m_prefetch && m_ahead.size() < size_t(prefetchLimitLocked()) && nextPrefetch() < m_prefetchLimit;
     };
 
     while (!m_quit) {
@@ -435,6 +490,8 @@ void Player::startPlayback()
     startAudio();
     m_clock.start();
     m_timer.start();
+    if (!was)
+        resetStats();
     requestRender();
     if (!was)
         emit playingChanged();
@@ -483,7 +540,10 @@ void Player::tick()
             requestRender();
     }
 
-    if (m_feed) {
+    // Meters move at about 60 Hz; the clock ticks every 4 ms so frames
+    // land on time, but redrawing every meter that often costs the GUI.
+    if (m_feed && (!m_levelsClock.isValid() || m_levelsClock.elapsed() >= 16)) {
+        m_levelsClock.restart();
         for (int channel = 0; channel < 2; ++channel)
             m_levels[channel] = qMax(double(m_feed->takePeak(channel)), m_levels[channel] * 0.92);
         const QVector<float> peaks = m_feed->takeTrackPeaks();
