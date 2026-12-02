@@ -401,3 +401,206 @@ private slots:
         QVERIFY(!MediaInfo::probe(junk.fileName()).valid);
     }
 
+    void decodesTheRightFrameForwardAndBack()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        for (const bool hardware : {false, true}) {
+            VideoDecoder decoder(m_colors, hardware);
+            QVERIFY(decoder.isOpen());
+            auto colorAt = [&](qint64 us) { return QColor(decoder.frameAt(us).pixel(32, 24)); };
+            QVERIFY(colorAt(500'000).red() > 200);
+            QVERIFY(colorAt(1'500'000).green() > 200);
+            QVERIFY(colorAt(2'500'000).blue() > 200);
+            QVERIFY(colorAt(200'000).red() > 200);     // backwards seek
+            QVERIFY(colorAt(9'000'000).blue() > 200);  // past the end holds the last frame
+            for (qint64 us = 0; us < 3'000'000; us += 100'000) // every frame in order
+                QVERIFY(!decoder.frameAt(us).isNull());
+            QCOMPARE(decoder.frameAt(0, QSize(32, 32)).size(), QSize(32, 24));
+        }
+    }
+
+    void decodesAudio()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        AudioDecoder decoder(m_tone);
+        QVERIFY(decoder.isOpen());
+        std::vector<float> buffer(4800 * 2);
+        auto peak = [&] {
+            float p = 0;
+            for (float v : buffer)
+                p = qMax(p, std::abs(v));
+            return p;
+        };
+        decoder.read(0, 4800, buffer.data());
+        QVERIFY(peak() > 0.05);
+        decoder.read(48000, 4800, buffer.data()); // a jump
+        QVERIFY(peak() > 0.05);
+        decoder.read(48000 * 10, 4800, buffer.data()); // past the end
+        QCOMPARE(peak(), 0.0f);
+        decoder.read(-4800, 4800, buffer.data()); // before the start
+        QCOMPARE(peak(), 0.0f);
+    }
+
+    void composesLayersWithOpacityAndDissolves()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> ids = state.place(info, -1, -1, 0, 0, 3, false);
+        QCOMPARE(state.fps(), 10.0);
+        Compositor compositor(RenderOptions{false});
+
+        QImage frame = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        QVERIFY(QColor(frame.pixel(32, 24)).red() > 200);
+
+        state.setParam(ids[0], 1, "opacity", 50, 0);
+        frame = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        QVERIFY(qAbs(QColor(frame.pixel(32, 24)).red() - 128) < 20);
+
+        state.setParam(ids[0], 1, "opacity", 100, 0);
+        // Red second, then the blue second, dissolving across the cut. The
+        // outgoing clip plays on into its handle (green) under the blue.
+        state = TimelineState::makeDefault();
+        state.place(info, 0, 1'000'000, 0, 0, 3, false);
+        const int second = state.place(info, 2'000'000, 3'000'000, 10, 0, 3, false).first();
+        QVERIFY(state.setTransition(second, true, 6));
+        frame = Compositor::flatten(compositor.layers(state, 10, 1.0), QSize(64, 48));
+        const QColor mid(frame.pixel(32, 24));
+        QVERIFY2(mid.green() > 60 && mid.blue() > 60 && mid.red() < 40, qPrintable(mid.name()));
+        frame = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        QVERIFY(QColor(frame.pixel(32, 24)).red() > 200);
+
+        std::vector<float> audio(4800 * 2);
+        compositor.mixAudio(state, 0, 4800, audio.data());
+        QVERIFY(*std::max_element(audio.begin(), audio.end()) > 0.05f);
+        state.setTrackFlag(3, "muted", true);
+        compositor.mixAudio(state, 0, 4800, audio.data());
+        QCOMPARE(*std::max_element(audio.begin(), audio.end()), 0.0f);
+    }
+
+    void showsOfflineMedia()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        state.place(fakeMedia("/nowhere/gone.mp4", 2), -1, -1, 0, 0, 3, false);
+        Compositor compositor(RenderOptions{false});
+        const FrameLayers frame = compositor.layers(state, 3, 0.25);
+        QCOMPARE(frame.layers.size(), 1);
+        QVERIFY(QColor(frame.layers[0].image.pixel(2, 2)).red() > 100);
+    }
+
+    void exportsAFile()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        state.place(info, -1, -1, 0, 0, 3, false);
+        const QString out = m_media.filePath("out.mp4");
+        QString error;
+        const bool ok = Exporter::run(single(state), 0, state.duration(), out, "h264", [](double) { return true; }, &error);
+        QVERIFY2(ok, qPrintable(error));
+        const MediaInfo exported = MediaInfo::probe(out);
+        QVERIFY(exported.valid && exported.hasAudio && exported.hasVideo);
+        QVERIFY(qAbs(exported.durationUs - 3'000'000) < 200'000);
+        QVERIFY(!QFile::exists(m_media.filePath(".out.mp4.partial")));
+
+        QVERIFY(!Exporter::run(single(state), 0, state.duration(), out, "h264", [](double p) { return p < 0.5; }, &error));
+        QVERIFY(QFile::exists(out)); // a canceled export leaves the old file alone
+    }
+
+    void projectFilesRoundTrip()
+    {
+        QTemporaryDir dir;
+        TimelineState state = TimelineState::makeDefault();
+        state.place(fakeMedia("/media/a.mp4", 3), -1, -1, 0, 0, 3, false);
+        const QString path = dir.filePath("p.pcro");
+        QString error;
+        QVERIFY(Project::writeFile(path, {"/media/a.mp4"}, {{"/media/a.mp4", {1000, 2000}}}, state, &error));
+        Project::Document document;
+        QVERIFY(Project::readFile(path, &document, &error));
+        QCOMPARE(document.state(), state);
+        QCOMPARE(document.marks.value("/media/a.mp4").second, 2000);
+
+        QFile broken(dir.filePath("broken.pcro"));
+        QVERIFY(broken.open(QIODevice::WriteOnly));
+        broken.write("{\"app\": \"something else\"}");
+        broken.close();
+        QVERIFY(!Project::readFile(broken.fileName(), &document, &error));
+    }
+
+    void projectOffersRecoveryAfterACrash()
+    {
+        QTemporaryDir dir;
+        TimelineState state = TimelineState::makeDefault();
+        state.place(fakeMedia("/media/a.mp4", 3), -1, -1, 0, 0, 3, false);
+        QString error;
+        // pid 1 is never a dead Premiercro, so use one that can't exist.
+        QVERIFY(Project::writeFile(dir.filePath("autosave-999999999.pcro"), {}, {}, state, &error));
+        MediaPool pool;
+        Timeline timeline(&pool);
+        Project project(&pool, &timeline, dir.path());
+        QVERIFY(project.recoveryAvailable());
+        QVERIFY(project.restoreRecovery());
+        QCOMPARE(timeline.rowCount(), 2);
+        QVERIFY(project.dirty());
+        QVERIFY(!project.recoveryAvailable());
+    }
+
+    void keyframesInterpolateOnSourceTime()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> a = state.place(fakeMedia("a", 4), -1, -1, 0, 0, 3, false);
+        QVERIFY(state.setAnimated(a[0], 1, "opacity", true, 0));
+        QVERIFY(state.setParam(a[0], 1, "opacity", 0, 30));
+        QCOMPARE(state.find(a[0])->param("opacity", "opacity", 15, -1), 50.0);
+        // Splitting keeps the animation on the content.
+        const QList<int> right = state.split({a[0]}, 20);
+        const Clip *piece = state.find(right[0]);
+        QCOMPARE(piece->param("opacity", "opacity", piece->sourceAt(25), -1), 100.0 / 6);
+        QVERIFY(state.toggleKey(a[0], 1, "opacity", 30));
+        QCOMPARE(state.find(a[0])->effect("opacity")->params["opacity"].keys.size(), 1);
+    }
+
+    void speedChangesDurationAndSourceMapping()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> a = state.place(fakeMedia("a", 4), 0, 2'000'000, 0, 0, 3, false);
+        const QList<int> b = state.place(fakeMedia("b", 4), -1, -1, 60, 0, 3, false);
+        QVERIFY(state.setSpeed(a, 2.0, false, true));
+        QCOMPARE(state.find(a[0])->duration, 30);
+        QCOMPARE(state.find(b[0])->start, 30); // rippled
+        QCOMPARE(state.find(a[0])->sourceAt(10), 20.0);
+        QVERIFY(state.setSpeed(a, 2.0, true, true));
+        QCOMPARE(state.find(a[0])->sourceAt(0), 58.0);
+        // Slower without ripple can't run into the neighbor.
+        QVERIFY(!state.setSpeed(a, 0.5, false, false) || state.find(a[0])->duration == 30);
+    }
+
+    void titlesAndNestedSequencesRender()
+    {
+        TimelineState inner = TimelineState::makeDefault();
+        const int title = inner.placeTitle(0, 0, 30, "Hello");
+        QVERIFY(title > 0);
+        QVERIFY(inner.setString(title, 0, "color", "#ff0000"));
+        inner.find(title)->effect("text")->params["size"].value = 300;
+        SequenceSet set;
+        set.root = 1;
+        set.sequences.insert(2, inner);
+        TimelineState outer = TimelineState::makeDefault();
+        outer.place(fakeMedia("sequence://2", 1), -1, -1, 0, 0, 3, false);
+        set.sequences.insert(1, outer);
+        Compositor compositor(RenderOptions{false});
+        const FrameLayers frame = compositor.layers(set, 5, 0.5);
+        QCOMPARE(frame.layers.size(), 1);
+        QCOMPARE(frame.layers[0].kind, Layer::Nested);
+        QCOMPARE(frame.layers[0].nested->layers.size(), 1);
+        const QImage image = Compositor::flatten(frame, QSize(320, 180));
+        bool red = false;
+        for (int x = 60; x < 260 && !red; ++x)
+            red = QColor(image.pixel(x, 90)).red() > 150;
+        QVERIFY(red);
+    }
+
