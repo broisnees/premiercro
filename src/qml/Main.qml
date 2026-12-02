@@ -661,3 +661,336 @@ ApplicationWindow {
         function onSourceTabRequested() { Ui.showPanel("source") }
         function onEffectControlsRequested() { Ui.showPanel("effectControls") }
     }
+
+    onClosing: (close) => {
+        if (project.dirty && !win.quitting) {
+            close.accepted = false
+            confirm.ask(qsTr("Save changes to %1?").arg(project.title), qsTr("Your edits will be lost if you quit without saving."),
+                        qsTr("Save"), () => { win.quitting = true; if (win.saveProject(false)) Qt.quit() },
+                        qsTr("Don't Save"), () => { win.quitting = true; Qt.quit() })
+        }
+    }
+    Timer {
+        running: startupCommands.length > 0
+        interval: 800
+        onTriggered: { for (const id of startupCommands) commands.run(id.trim()) }
+    }
+    property bool applyingSizes: false
+    Component.onCompleted: {
+        Ui.dragProxy = dragProxy
+        Ui.restoreWorkspaces()
+        Qt.callLater(applySizes)
+        program.resolution = prefs.playbackResolution
+        program.loop = prefs.playbackLoop
+        if (project.recoveryAvailable)
+            confirm.ask(qsTr("Recover unsaved work?"), qsTr("Premiercro closed unexpectedly. An autosave from %1 is available.").arg(project.recoveryTime),
+                        qsTr("Recover"), () => { project.restoreRecovery(); win.showHome = false },
+                        qsTr("Discard"), () => project.discardRecovery())
+        else if (prefs.generalStartup === "recent" && prefs.recentProjects.length > 0 && !startedWithFile)
+            win.openPath(prefs.recentProjects[0])
+    }
+
+    // ---- Menu bar -------------------------------------------------------------------
+
+    component AppMenu: PMenu {}
+    component Cmd: PMenuItem {}
+
+    menuBar: MenuBar {
+        font.family: Style.font
+        font.pixelSize: Style.body
+        background: Rectangle { color: Style.header; implicitHeight: 26 }
+        delegate: MenuBarItem {
+            id: barItem
+            implicitHeight: 26
+            contentItem: Text {
+                text: barItem.text.replace("&", "")
+                color: barItem.highlighted ? "white" : Style.text
+                font: barItem.font
+                verticalAlignment: Text.AlignVCenter
+                horizontalAlignment: Text.AlignHCenter
+            }
+            background: Rectangle { color: barItem.highlighted ? Style.hover : "transparent" }
+        }
+        AppMenu {
+            title: qsTr("&File")
+            Cmd { command: "file.newProject" }
+            Cmd { command: "file.newSequence" }
+            Cmd { command: "project.newBin" }
+            AppMenu {
+                title: qsTr("New Item")
+                Cmd { command: "graphics.newTitle" }
+                Cmd { command: "new.adjustment" }
+                Cmd { command: "new.bars" }
+            Cmd { command: "new.leader" }
+                Cmd { command: "new.blackVideo" }
+                Cmd { command: "new.colorMatte" }
+                Cmd { command: "new.transparent" }
+            }
+            Cmd { command: "file.open" }
+            AppMenu {
+                title: qsTr("Open Recent")
+                Repeater {
+                    model: prefs.recentProjects
+                    PMenuItem { required property string modelData; text: modelData.split("/").pop(); onTriggered: win.guardUnsaved(() => win.openPath(modelData)) }
+                }
+            }
+            Cmd { command: "file.closeProject" }
+            PMenuSeparator {}
+            Cmd { command: "file.save" }
+            Cmd { command: "file.saveAs" }
+            Cmd { command: "file.saveCopy" }
+            PMenuSeparator {}
+            Cmd { command: "file.import" }
+            Cmd { command: "file.importFolder" }
+            Cmd { command: "effects.importPremiere" }
+            PMenuSeparator {}
+            Cmd { command: "file.linkMedia" }
+            Cmd { command: "file.projectManager" }
+            AppMenu {
+                title: qsTr("Export")
+                Cmd { command: "file.export" }
+                Cmd { command: "file.exportFrame" }
+            }
+            PMenuSeparator {}
+            Cmd { command: "file.quit" }
+        }
+        AppMenu {
+            title: qsTr("&Edit")
+            Cmd { command: "edit.undo"; text: timeline.undoText ? qsTr("Undo %1").arg(timeline.undoText) : qsTr("Undo") }
+            Cmd { command: "edit.redo"; text: timeline.redoText ? qsTr("Redo %1").arg(timeline.redoText) : qsTr("Redo") }
+            PMenuSeparator {}
+            Cmd { command: "edit.cut" }
+            Cmd { command: "edit.copy" }
+            Cmd { command: "edit.paste" }
+            Cmd { command: "edit.pasteInsert" }
+            Cmd { command: "edit.pasteAttributes" }
+            Cmd { command: "edit.clear" }
+            Cmd { command: "edit.rippleDelete" }
+            Cmd { command: "edit.duplicate" }
+            Cmd { command: "edit.selectAll" }
+            Cmd { command: "edit.selectMatching" }
+            Cmd { command: "edit.deselectAll" }
+            PMenuSeparator {}
+            Cmd { command: "edit.keyboard" }
+            AppMenu {
+                title: qsTr("Preferences")
+                Repeater {
+                    model: [qsTr("General…"), qsTr("Appearance…"), qsTr("Audio…"), qsTr("Audio Hardware…"), qsTr("Auto Save…"),
+                            qsTr("Graphics…"), qsTr("Labels…"), qsTr("Media…"), qsTr("Media Cache…"), qsTr("Memory…"),
+                            qsTr("Playback…"), qsTr("Timeline…"), qsTr("Trim…")]
+                    PMenuItem { required property string modelData; required property int index; text: modelData; onTriggered: preferencesDialog.open(index) }
+                }
+            }
+            Cmd { command: "edit.reset" }
+        }
+        AppMenu {
+            title: qsTr("&Clip")
+            Cmd { command: "clip.rename" }
+            Cmd { command: "clip.speed" }
+            Cmd { command: "clip.audioGain" }
+            PMenuSeparator {}
+            Cmd { command: "clip.insert" }
+            Cmd { command: "clip.overwrite" }
+            PMenuSeparator {}
+            Cmd { command: "clip.enable" }
+            Cmd { command: "clip.link" }
+            Cmd { command: "clip.unlink" }
+            AppMenu {
+                title: qsTr("Audio Channels")
+                Repeater {
+                    model: [qsTr("Stereo"), qsTr("Left Channel Only"), qsTr("Right Channel Only"), qsTr("Mono (Mix Both)"), qsTr("Swap Channels")]
+                    PMenuItem {
+                        required property string modelData
+                        required property int index
+                        text: modelData
+                        onTriggered: timeline.setClipValue(timeline.selection.filter(id => !timeline.clipIsVideo(id)), "channels", index)
+                    }
+                }
+            }
+            Cmd { command: "clip.breakoutMono" }
+            Cmd { command: "clip.makeSubclip" }
+            Cmd { command: "clip.createMulticam" }
+            AppMenu {
+                title: qsTr("Multi-Camera")
+                Cmd { command: "multicam.view"; checkable: true; checked: Ui.multicamView }
+                PMenuSeparator {}
+                Cmd { command: "multicam.angle1" }
+                Cmd { command: "multicam.angle2" }
+                Cmd { command: "multicam.angle3" }
+                Cmd { command: "multicam.angle4" }
+            }
+            AppMenu {
+                title: qsTr("Modify")
+                Cmd { command: "clip.interpret" }
+            }
+            AppMenu {
+                title: qsTr("Video Options")
+                AppMenu {
+                    title: qsTr("Time Interpolation")
+                    Repeater {
+                        model: [qsTr("Frame Sampling"), qsTr("Frame Blending")]
+                        PMenuItem {
+                            required property string modelData
+                            required property int index
+                            text: modelData
+                            checkable: true
+                            checked: { const id = timeline.selection.find(i => timeline.clipIsVideo(i)); return id ? (timeline.clip(id).interpolation || 0) === index : index === 0 }
+                            onTriggered: timeline.setClipValue(timeline.selection.filter(i => timeline.clipIsVideo(i)), "interpolation", index)
+                        }
+                    }
+                }
+            }
+            Cmd { command: "clip.group" }
+            Cmd { command: "clip.ungroup" }
+            Cmd { command: "clip.nest" }
+            PMenuSeparator {}
+            Cmd { command: "clip.removeTransitions" }
+            Cmd { command: "clip.proxy" }
+        }
+        AppMenu {
+            title: qsTr("&Sequence")
+            Cmd { command: "sequence.settings" }
+            PMenuSeparator {}
+            AppMenu {
+                title: qsTr("Captions")
+                Cmd { command: "captions.add" }
+                Cmd { command: "captions.import" }
+                Cmd { command: "captions.export" }
+                PMenuSeparator {}
+                Cmd { command: "captions.toggle"; checkable: true; checked: timeline.showCaptions }
+            }
+            PMenuSeparator {}
+            Cmd { command: "sequence.renderInOut" }
+            Cmd { command: "sequence.cancelRender" }
+            Cmd { command: "sequence.deleteRenderInOut" }
+            Cmd { command: "sequence.deleteRenderFiles" }
+            PMenuSeparator {}
+            Cmd { command: "sequence.matchFrame" }
+            Cmd { command: "sequence.addEdit" }
+            Cmd { command: "sequence.addEditAll" }
+            Cmd { command: "sequence.extendEdit" }
+            Cmd { command: "sequence.videoTransition" }
+            Cmd { command: "sequence.audioTransition" }
+            Cmd { command: "sequence.defaultTransitions" }
+            PMenuSeparator {}
+            Cmd { command: "sequence.lift" }
+            Cmd { command: "sequence.extract" }
+            Cmd { command: "sequence.closeGap" }
+            AppMenu {
+                title: qsTr("Trim Edit")
+                Cmd { command: "sequence.trimMode"; checkable: true; checked: Ui.trimMode }
+                Cmd { command: "trim.backward" }
+                Cmd { command: "trim.forward" }
+                Cmd { command: "trim.backwardMany" }
+                Cmd { command: "trim.forwardMany" }
+            }
+            Cmd { command: "sequence.addSubmix" }
+            PMenu {
+                title: qsTr("Go to Gap")
+                Cmd { command: "sequence.nextGap" }
+                Cmd { command: "sequence.previousGap" }
+            }
+            PMenuSeparator {}
+            Cmd { command: "sequence.zoomIn" }
+            Cmd { command: "sequence.zoomOut" }
+            Cmd { command: "sequence.zoomFit" }
+            PMenuSeparator {}
+            Cmd { command: "sequence.snap"; checkable: true; checked: Ui.snapping }
+            Cmd { command: "sequence.linkedSelection"; checkable: true; checked: timeline.linkedSelection }
+            PMenuSeparator {}
+            Cmd { command: "sequence.addVideoTrack" }
+            Cmd { command: "sequence.addAudioTrack" }
+        }
+        AppMenu {
+            title: qsTr("&Markers")
+            Cmd { command: "markers.in" }
+            Cmd { command: "markers.out" }
+            Cmd { command: "markers.clip" }
+            PMenuSeparator {}
+            Cmd { command: "markers.goIn" }
+            Cmd { command: "markers.goOut" }
+            PMenuSeparator {}
+            Cmd { command: "markers.clearIn" }
+            Cmd { command: "markers.clearOut" }
+            Cmd { command: "markers.clearInOut" }
+            PMenuSeparator {}
+            Cmd { command: "markers.add" }
+            Cmd { command: "markers.next" }
+            Cmd { command: "markers.previous" }
+            PMenuSeparator {}
+            Cmd { command: "markers.edit" }
+            Cmd { command: "markers.clear" }
+            Cmd { command: "markers.clearAll" }
+        }
+        AppMenu {
+            title: qsTr("&Graphics and Titles")
+            Cmd { command: "graphics.newTitle" }
+        }
+        AppMenu {
+            title: qsTr("&View")
+            Cmd { command: "view.resolutionFull"; checkable: true; checked: program.resolution === 1 }
+            Cmd { command: "view.resolutionHalf"; checkable: true; checked: program.resolution === 2 }
+            Cmd { command: "view.resolutionQuarter"; checkable: true; checked: program.resolution === 4 }
+            PMenuSeparator {}
+            Cmd { command: "view.safeMargins"; checkable: true; checked: Ui.safeMargins }
+            Cmd { command: "view.proxies"; checkable: true; checked: program.useProxies }
+        }
+        AppMenu {
+            title: qsTr("&Window")
+            AppMenu {
+                title: qsTr("Workspaces")
+                Repeater {
+                    model: Ui.builtInWorkspaces.concat(Ui.customWorkspaces)
+                    PMenuItem {
+                        required property var modelData
+                        text: modelData.name
+                        checkable: true
+                        checked: Ui.workspace === modelData.id
+                        onTriggered: win.switchWorkspace(modelData.id)
+                    }
+                }
+                PMenuSeparator {}
+                Cmd { command: "workspace.reset" }
+                Cmd { command: "workspace.saveAs" }
+                AppMenu {
+                    title: qsTr("Delete Workspace")
+                    enabled: Ui.customWorkspaces.length > 0
+                    Repeater {
+                        model: Ui.customWorkspaces
+                        PMenuItem { required property var modelData; text: modelData.name; onTriggered: Ui.deleteWorkspace(modelData.id) }
+                    }
+                }
+            }
+            PMenuSeparator {}
+            Cmd { command: "window.home" }
+            PMenuSeparator {}
+            Cmd { command: "window.maximize" }
+            Cmd { command: "window.maximizeActive" }
+            PMenuSeparator {}
+            Cmd { command: "window.project" }
+            Cmd { command: "window.effects" }
+            Cmd { command: "window.essentialGraphics" }
+            Cmd { command: "window.history" }
+            Cmd { command: "window.markers" }
+            Cmd { command: "window.text" }
+            Cmd { command: "window.sound" }
+            Cmd { command: "window.browser" }
+            Cmd { command: "window.reference" }
+            Cmd { command: "window.info" }
+            Cmd { command: "window.metadata" }
+            Cmd { command: "window.events" }
+            Cmd { command: "window.progress" }
+            Cmd { command: "window.lumetri" }
+            Cmd { command: "window.scopes" }
+            Cmd { command: "window.source" }
+            Cmd { command: "window.effectControls" }
+            Cmd { command: "window.audioMixer" }
+            Cmd { command: "window.clipMixer" }
+            Cmd { command: "window.program" }
+            Cmd { command: "window.timeline" }
+        }
+        AppMenu {
+            title: qsTr("&Help")
+            Cmd { command: "help.shortcuts" }
+        }
+    }
