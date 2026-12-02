@@ -221,28 +221,44 @@ QVector<Word> popOn(const QString &text)
     return words;
 }
 
-// The 608 stream as words in 29.97 fps timeline, each caption loaded just
-// ahead of its start so its End Of Caption lands on time, and cleared with
-// Erase Displayed Memory when nothing follows straight on.
+// The 608 stream as words in 29.97 fps timeline. Pop-on loads into memory
+// that isn't shown, so each caption is loaded while the one before it is
+// still up, ending with End Of Caption on its start; Erase Displayed Memory
+// clears the screen at a caption's end when nothing follows straight on.
 std::map<qint64, Word> stream608(const QVector<Cue> &cues)
 {
     constexpr double rate = 30000.0 / 1001;
     std::map<qint64, Word> timeline;
-    qint64 free = 0;
+    qint64 free = 0;        // loading starts after the last End Of Caption
+    qint64 lastErase = -1;  // and must end after the last Erase Displayed Memory
     for (int i = 0; i < cues.size(); ++i) {
         const QVector<Word> words = popOn(cues[i].text);
         const qint64 start = std::llround(cues[i].start * rate);
         const qint64 end = std::llround(cues[i].end * rate);
-        qint64 at = std::max(free, start - qint64(words.size()) + 1);
-        for (Word w : words)
-            timeline[at++] = w;
-        free = at;
+        // Fill backwards from the start, around anything already placed.
+        const qint64 last = std::max({start, lastErase + 2, free + qint64(words.size()) - 1});
+        QVector<qint64> places;
+        for (qint64 s = last; s >= free && places.size() < words.size(); --s)
+            if (!timeline.count(s))
+                places.prepend(s);
+        // Not enough room before it: everything goes in order from `free`.
+        if (places.size() < words.size() || places.back() != last || places[places.size() - 2] != last - 1) {
+            places.clear();
+            for (qint64 s = free; places.size() < words.size(); ++s)
+                if (!timeline.count(s) && s > lastErase)
+                    places.append(s);
+        }
+        for (int w = 0; w < words.size(); ++w)
+            timeline[places[w]] = words[w];
+        free = places.back() + 1;
         const bool followed = i + 1 < cues.size() && std::llround(cues[i + 1].start * rate) <= end;
         if (!followed) {
-            const qint64 clear = std::max(free, end);
+            qint64 clear = std::max(free, end);
+            while (timeline.count(clear) || timeline.count(clear + 1))
+                ++clear;
             timeline[clear] = control(0x2c);
             timeline[clear + 1] = control(0x2c);
-            free = clear + 2;
+            lastErase = clear + 1;
         }
     }
     return timeline;

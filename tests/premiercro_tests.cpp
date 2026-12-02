@@ -12,6 +12,7 @@
 #include "audiopreview.h"
 #include "audiodecoder.h"
 #include "conform.h"
+#include "captionimport.h"
 #include "audiofeed.h"
 #include "audiofx.h"
 #include "audiorack.h"
@@ -1199,6 +1200,70 @@ private slots:
         clip.duration = 25;
         QCOMPARE(clip.responsiveFrames(24), 99.0);
         QCOMPARE(clip.responsiveFrames(10), 10.0);
+    }
+
+    void captionImportFormats()
+    {
+        const QVector<captionexport::Cue> cues{{1.0, 3.5, "Hello there"},
+                                               {4.0, 6.0, "Café, señor ♪\nSecond line"},
+                                               {8.25, 10.0, "The end"}};
+        for (const QString &format : captionexport::formats()) {
+            const QByteArray bytes = captionexport::write(format, cues, 25, false, "Test");
+            QCOMPARE(captionimport::detect("captions." + captionexport::extension(format), bytes), format);
+            QCOMPARE(captionimport::detect("unnamed", bytes), format == "srt" ? QString("srt") : format);
+            const QVector<captionexport::Cue> back = captionimport::read(bytes, format);
+            QVERIFY2(back.size() == cues.size(), qPrintable(format + ": " + QString::number(back.size())));
+            // 608 shows each caption when it's whole, a frame or two around
+            // the time; the others are exact to the frame.
+            const double slack = format == "scc" || format == "mcc" ? 0.15 : 0.05;
+            for (int i = 0; i < cues.size(); ++i) {
+                QVERIFY2(std::abs(back[i].start - cues[i].start) < slack,
+                         qPrintable(QString("%1 #%2 start %3").arg(format).arg(i).arg(back[i].start)));
+                QVERIFY2(std::abs(back[i].end - cues[i].end) < slack,
+                         qPrintable(QString("%1 #%2 end %3").arg(format).arg(i).arg(back[i].end)));
+                QString expected = cues[i].text;
+                if (format == "stl")
+                    expected.replace(QChar(0x266a), '?'); // no ♪ in ISO 6937
+                QCOMPARE(back[i].text, expected);
+            }
+        }
+        // WebVTT without hours, with cue settings and tags.
+        const QVector<captionexport::Cue> vtt = captionimport::read(
+            "WEBVTT\n\nNOTE a comment\n\n00:01.500 --> 00:03.000 align:start\n<v Ann><i>Hi</i> you</v>\n", "vtt");
+        QCOMPARE(vtt.size(), 1);
+        QCOMPARE(vtt[0].text, QString("Hi you"));
+        QCOMPARE(vtt[0].start, 1.5);
+        // DFXP with frame and tick times and a duration.
+        const QVector<captionexport::Cue> dfxp = captionimport::read(
+            "<tt xmlns=\"http://www.w3.org/ns/ttml\" xmlns:ttp=\"http://www.w3.org/ns/ttml#parameter\" ttp:frameRate=\"25\" ttp:tickRate=\"10000000\">"
+            "<body><div><p begin=\"00:00:02:12\" end=\"00:00:04:00\">One<br/>Two</p>"
+            "<p begin=\"50000000t\" dur=\"1.5s\"><span>Three</span></p></div></body></tt>", "xml");
+        QCOMPARE(dfxp.size(), 2);
+        QCOMPARE(dfxp[0].start, 2.48);
+        QCOMPARE(dfxp[0].text, QString("One\nTwo"));
+        QCOMPARE(dfxp[1].start, 5.0);
+        QCOMPARE(dfxp[1].end, 6.5);
+        // Roll-up 608: each carriage return shows the lines so far.
+        const QByteArray rollUp = "Scenarist_SCC V1.0\n\n00:00:01:00\t9425 9425 94ad 94ad 9470 9470 c8e9 2080\n\n"
+                                  "00:00:03:00\t94ad 94ad 9470 9470 d4f7 ef80\n\n00:00:05:00\t942c 942c\n";
+        const QVector<captionexport::Cue> rolled = captionimport::read(rollUp, "scc");
+        QVERIFY(rolled.size() >= 2);
+        QCOMPARE(rolled[0].text, QString("Hi"));
+        QCOMPARE(rolled.back().text, QString("Hi\nTwo"));
+        QVERIFY(std::abs(rolled.back().end - 5.0 * 1001 / 1000) < 0.1);
+
+        // Through the timeline: an STL file with a start of programme.
+        QByteArray stl = captionexport::write("stl", cues, 25, false, "T");
+        stl.replace(256, 8, "00000000");
+        QTemporaryDir dir;
+        const QString path = dir.filePath("in.stl");
+        QFile out(path);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(stl);
+        out.close();
+        MediaPool pool;
+        Timeline timeline(&pool);
+        QCOMPARE(timeline.importSrt(path), 3);
     }
 
     void remixMusic()

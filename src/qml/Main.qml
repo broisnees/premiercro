@@ -1174,7 +1174,7 @@ ApplicationWindow {
             { id: "captions.add", label: qsTr("Add Caption"), category: qsTr("Captions"), keys: ["Ctrl+Alt+C"],
               run: () => { const id = timeline.addCaption(program.position, Math.round(3 * timeline.fps), qsTr("New caption")); Ui.showPanel("text"); Ui.captionEditRequested(id) } },
             { id: "captions.import", label: qsTr("Import Captions (SRT)…"), category: qsTr("Captions"), keys: [],
-              run: () => win.openFiles("srt", qsTr("Import Captions"), false, qsTr("SubRip captions"), ["*.srt", "*.SRT"]) },
+              run: () => win.openFiles("srt", qsTr("Import Captions"), false, qsTr("Caption files"), ["*.srt", "*.vtt", "*.scc", "*.mcc", "*.stl", "*.xml", "*.dfxp", "*.ttml", "*.SRT", "*.VTT", "*.SCC", "*.MCC", "*.STL", "*.XML", "*.DFXP", "*.TTML"]) },
             { id: "captions.export", label: qsTr("Export Captions (SRT)…"), category: qsTr("Captions"), keys: [], enabled: () => timeline.captions.length > 0,
               run: () => win.saveFile("srtExport", qsTr("Export Captions"), timeline.activeName + ".srt", qsTr("SubRip captions"), ["*.srt"]) },
             { id: "file.sendToEncoder", label: qsTr("Send to Media Encoder"), category: qsTr("File"), keys: ["Alt+Shift+M"], enabled: () => timeline.duration > 0,

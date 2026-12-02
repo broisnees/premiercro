@@ -218,7 +218,7 @@ Item {
                 width: parent.width - 40
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                text: qsTr("No captions yet. Add one at the playhead (+), or import a SubRip (.srt) file.")
+                text: qsTr("No captions yet. Add one at the playhead (+), or import a caption file (.srt, .vtt, .scc, .mcc, .stl or .xml).")
                 color: Style.textFaint
                 font.pixelSize: Style.body
             }

@@ -1,5 +1,7 @@
 #include "timeline.h"
 
+#include "captionimport.h"
+
 #include "colormatch.h"
 #include "objectmask.h"
 #include "maskshape.h"
@@ -1193,10 +1195,22 @@ int Timeline::importSrt(const QString &path)
         emit message(tr("Couldn't read %1.").arg(QFileInfo(path).fileName()));
         return 0;
     }
-    const QString text = QString::fromUtf8(file.readAll());
+    const QByteArray data = file.readAll();
+    // SubRip goes straight in; every other caption format is read to cues
+    // and goes in the same way.
+    const QString format = captionimport::detect(path, data);
+    QString text;
+    if (format == "srt") {
+        text = QString::fromUtf8(data);
+    } else if (!format.isEmpty()) {
+        const QVector<captionexport::Cue> cues = captionimport::read(data, format);
+        if (!cues.isEmpty())
+            text = QString::fromUtf8(captionexport::write("srt", cues, m_state.fps(), false));
+    }
     int count = 0;
-    edit(tr("Import Captions"), [&](TimelineState &state) { count = state.addSrt(text); });
-    emit message(count ? tr("Imported %n caption(s).", "", count) : tr("%1 has no SubRip captions.").arg(QFileInfo(path).fileName()));
+    if (!text.isEmpty())
+        edit(tr("Import Captions"), [&](TimelineState &state) { count = state.addSrt(text); });
+    emit message(count ? tr("Imported %n caption(s).", "", count) : tr("%1 has no captions this can read.").arg(QFileInfo(path).fileName()));
     return count;
 }
 
