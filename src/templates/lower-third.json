@@ -1,0 +1,137 @@
+{
+ "name": "Lower Third",
+ "description": "Name and title with an accent bar, sliding in from the left",
+ "seconds": 5,
+ "layers": [
+  {
+   "type": "shape",
+   "enabled": true,
+   "params": {
+    "x": {
+     "value": -560,
+     "keys": [
+      [
+       0,
+       -1500,
+       2
+      ],
+      [
+       0.5,
+       -560,
+       2
+      ]
+     ]
+    },
+    "y": 330,
+    "width": 760,
+    "height": 150,
+    "corner": 6,
+    "opacity": 92,
+    "fillOn": 1,
+    "shadowOn": 1,
+    "shadowOpacity": 50,
+    "shadowDistance": 6,
+    "shadowSize": 18
+   },
+   "strings": {
+    "shape": "Rectangle",
+    "color": "#101418"
+   }
+  },
+  {
+   "type": "shape",
+   "enabled": true,
+   "params": {
+    "x": {
+     "value": -946,
+     "keys": [
+      [
+       0,
+       -1886,
+       2
+      ],
+      [
+       0.5,
+       -946,
+       2
+      ]
+     ]
+    },
+    "y": 330,
+    "width": 12,
+    "height": 150,
+    "fillOn": 1
+   },
+   "strings": {
+    "shape": "Rectangle",
+    "color": "#2d8ceb"
+   }
+  },
+  {
+   "type": "text",
+   "enabled": true,
+   "params": {
+    "x": {
+     "value": -580,
+     "keys": [
+      [
+       0.15,
+       -1500,
+       2
+      ],
+      [
+       0.65,
+       -580,
+       2
+      ]
+     ]
+    },
+    "y": 305,
+    "size": 54,
+    "fillOn": 1
+   },
+   "strings": {
+    "text": "Your Name",
+    "font": "Noto Sans",
+    "weight": "Bold",
+    "align": "Left",
+    "color": "#ffffff"
+   }
+  },
+  {
+   "type": "text",
+   "enabled": true,
+   "params": {
+    "x": {
+     "value": -640,
+     "keys": [
+      [
+       0.25,
+       -1500,
+       2
+      ],
+      [
+       0.75,
+       -640,
+       2
+      ]
+     ]
+    },
+    "y": 360,
+    "size": 34,
+    "fillOn": 1,
+    "tracking": 40
+   },
+   "strings": {
+    "text": "Title or role",
+    "font": "Noto Sans",
+    "weight": "Regular",
+    "align": "Left",
+    "color": "#9fc6f5",
+    "caps": "All Caps"
+   }
+  }
+ ],
+ "kind": "graphic",
+ "keySeconds": true
+}

@@ -1,0 +1,92 @@
+{
+ "name": "Title Card",
+ "description": "Large centered title with a subtitle, fading up",
+ "seconds": 5,
+ "layers": [
+  {
+   "type": "text",
+   "enabled": true,
+   "params": {
+    "y": -30,
+    "size": 150,
+    "opacity": {
+     "value": 100,
+     "keys": [
+      [
+       0,
+       0,
+       2
+      ],
+      [
+       0.8,
+       100,
+       2
+      ]
+     ]
+    },
+    "scale": {
+     "value": 100,
+     "keys": [
+      [
+       0,
+       92,
+       2
+      ],
+      [
+       1.2,
+       100,
+       2
+      ]
+     ]
+    },
+    "fillOn": 1,
+    "shadowOn": 1,
+    "shadowOpacity": 60,
+    "shadowDistance": 4,
+    "shadowSize": 24,
+    "tracking": 20
+   },
+   "strings": {
+    "text": "TITLE",
+    "font": "Noto Serif",
+    "weight": "Bold",
+    "align": "Center",
+    "color": "#ffffff"
+   }
+  },
+  {
+   "type": "text",
+   "enabled": true,
+   "params": {
+    "y": 90,
+    "size": 42,
+    "opacity": {
+     "value": 100,
+     "keys": [
+      [
+       0.4,
+       0,
+       2
+      ],
+      [
+       1.2,
+       100,
+       2
+      ]
+     ]
+    },
+    "tracking": 200,
+    "fillOn": 1
+   },
+   "strings": {
+    "text": "SUBTITLE GOES HERE",
+    "font": "Noto Sans",
+    "weight": "Medium",
+    "align": "Center",
+    "color": "#d6d6d6"
+   }
+  }
+ ],
+ "kind": "graphic",
+ "keySeconds": true
+}
