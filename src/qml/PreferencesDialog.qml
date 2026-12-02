@@ -201,20 +201,80 @@ PDialog {
                     }
                 }
                 ColumnLayout { // Labels
-                    spacing: 8
+                    spacing: 6
+                    // Label Colors: each of the sixteen renamed and recolored.
+                    function setAt(key, index, value) {
+                        const list = (prefs[key] || []).slice()
+                        while (list.length < 16)
+                            list.push("")
+                        list[index] = value
+                        prefs.set(key, list.every(v => v === "") ? [] : list)
+                    }
+                    Heading { text: qsTr("Label Colors") }
+                    GridLayout {
+                        id: labelGrid
+                        columns: 2
+                        columnSpacing: 18
+                        rowSpacing: 4
+                        Repeater {
+                            model: 16
+                            RowLayout {
+                                required property int index
+                                spacing: 6
+                                ColorSwatch {
+                                    value: Style.labels[index].color
+                                    onEdited: (v) => labelGrid.parent.setAt("labelColors", index, v === Style.builtInLabels[index].color ? "" : v)
+                                }
+                                PTextField {
+                                    objectName: "labelName" + index
+                                    Layout.preferredWidth: 150
+                                    text: Style.labels[index].name
+                                    onEditingFinished: labelGrid.parent.setAt("labelNames", index, text === Style.builtInLabels[index].name ? "" : text)
+                                }
+                            }
+                        }
+                    }
+                    Heading { text: qsTr("Label Defaults") }
                     Repeater {
-                        model: [["labelVideo", qsTr("Video:")], ["labelAudio", qsTr("Audio:")], ["labelTitle", qsTr("Titles:")], ["labelSequence", qsTr("Sequence:")]]
+                        model: [["labelBin", qsTr("Bin:")], ["labelSequence", qsTr("Sequence:")], ["labelVideo", qsTr("Video:")],
+                                ["labelAudio", qsTr("Audio:")], ["labelMovie", qsTr("Movie:")], ["labelStill", qsTr("Still:")],
+                                ["labelTitle", qsTr("Graphics and titles:")], ["labelAdjustment", qsTr("Adjustment layer:")]]
                         Row2 {
                             required property var modelData
                             label: modelData[1]
-                            Rectangle { width: 16; height: 16; radius: 2; color: Style.labelColor(prefs[modelData[0]], "#888") }
+                            Rectangle { width: 16; height: 16; radius: 2; color: Style.labelColor(prefs[modelData[0]], "transparent"); border.color: "#555" }
                             PComboBox {
                                 Layout.preferredWidth: 180
-                                model: Style.labels.map(l => l.name)
-                                currentIndex: prefs[modelData[0]]
-                                onActivated: (index) => prefs.set(modelData[0], index)
+                                model: [qsTr("None (kind's own color)")].concat(Style.labels.map(l => l.name))
+                                currentIndex: prefs[modelData[0]] + 1
+                                onActivated: (index) => prefs.set(modelData[0], index - 1)
                             }
                         }
+                    }
+                    Heading { text: qsTr("Label Color Presets") }
+                    Row2 {
+                        label: qsTr("Preset:")
+                        PComboBox {
+                            id: labelPresetChoice
+                            Layout.preferredWidth: 180
+                            property var names: prefs.labelPresets()
+                            model: names.length > 0 ? names : [qsTr("(none saved)")]
+                            enabled: names.length > 0
+                        }
+                        PButton { text: qsTr("Apply"); enabled: labelPresetChoice.names.length > 0; onClicked: prefs.loadLabelPreset(labelPresetChoice.names[labelPresetChoice.currentIndex]) }
+                    }
+                    Row2 {
+                        label: ""
+                        PButton {
+                            text: qsTr("Save Preset…")
+                            onClicked: prompt.ask(qsTr("Save Label Color Preset"), qsTr("My Labels"), (name) => {
+                                if (prefs.saveLabelPreset(name))
+                                    labelPresetChoice.names = prefs.labelPresets()
+                            })
+                        }
+                        PButton { text: qsTr("Import…"); onClicked: win.openFiles("labelPreset", qsTr("Import Label Color Preset"), false, qsTr("Label presets"), ["*.json"]) }
+                        PButton { text: qsTr("Open Folder"); onClicked: Qt.openUrlExternally("file://" + prefs.labelPresetFolder()) }
+                        PButton { text: qsTr("Reset Labels"); onClicked: prefs.resetKeys(["labelNames", "labelColors", "labelBin", "labelSequence", "labelVideo", "labelAudio", "labelMovie", "labelStill", "labelTitle", "labelAdjustment"]) }
                     }
                 }
                 ColumnLayout { // Media
@@ -267,17 +327,32 @@ PDialog {
                     Row2 { label: ""; Check { key: "playbackLoop"; text: qsTr("Loop playback") } }
                 }
                 ColumnLayout { // Timeline
-                    spacing: 10
+                    spacing: 8
                     Row2 { label: qsTr("Video transition default duration:"); NumberField { key: "timelineVideoTransitionFrames"; from: 1; to: 600; suffix: qsTr("frames") } }
                     Row2 { label: qsTr("Still image default duration:"); NumberField { key: "timelineStillSeconds"; from: 0.1; to: 600; decimals: 1; suffix: qsTr("seconds") } }
                     Row2 { label: qsTr("Timeline playback auto-scrolling:"); Choice { key: "timelineScroll"; values: ["page", "smooth", "none"]; labels: [qsTr("Page Scroll"), qsTr("Smooth Scroll"), qsTr("No Scroll")] } }
+                    Row2 { label: qsTr("Timeline mouse scrolling:"); Choice { objectName: "mouseScroll"; key: "timelineMouseScroll"; values: ["horizontal", "vertical"]; labels: [qsTr("Horizontal"), qsTr("Vertical")] } }
+                    Row2 { label: qsTr("Stereo media, default audio tracks:"); Choice { key: "timelineStereoMedia"; values: ["file", "mono"]; labels: [qsTr("Use File (one stereo clip)"), qsTr("Mono (a clip per channel)")] } }
                     Row2 { label: qsTr("Default track height:"); NumberField { key: "timelineTrackHeight"; from: 24; to: 160; suffix: qsTr("px") } }
+                    Row2 { label: ""; Check { key: "timelineFocusAfterEdit"; text: qsTr("Set focus on the Timeline when performing Insert/Overwrite edits") } }
                     Row2 { label: ""; Check { key: "timelineSnapPlayhead"; text: qsTr("Snap playhead in Timeline when Snap is enabled") } }
+                    Row2 { label: ""; Check { key: "timelineReturnToStart"; text: qsTr("At playback end, return to beginning when restarting playback") } }
+                    Row2 { label: ""; Check { key: "timelineOutOfSync"; text: qsTr("Display out of sync indicators for unlinked clips") } }
+                    Row2 { label: ""; Check { key: "timelinePlayAfterRender"; text: qsTr("Play after rendering previews") } }
+                    Row2 { label: ""; Check { key: "timelineMismatchWarning"; text: qsTr("Show Clip Mismatch Warning dialog") } }
+                    Row2 { label: ""; Check { key: "timelineMatchFrameIn"; text: qsTr("Match frame sets in point") } }
+                    Row2 { label: ""; Check { key: "timelineRestoreSequences"; text: qsTr("Restore open sequences when opening projects") } }
+                    Row2 { label: ""; Check { key: "timelineAutoTracks"; text: qsTr("Add tracks automatically when editing source clips onto the Timeline") } }
                     Row2 { label: ""; Check { key: "timelineWaveforms"; text: qsTr("Show audio waveforms") } }
                 }
                 ColumnLayout { // Trim
                     spacing: 10
                     Row2 { label: qsTr("Large trim offset:"); NumberField { key: "trimLargeOffset"; from: 2; to: 100; suffix: qsTr("frames") } }
+                    Row2 { label: ""; Check { key: "trimNoModifier"; text: qsTr("Allow Selection tool to choose Roll and Ripple trims without modifier key") } }
+                    Row2 { label: ""; Check { key: "trimShiftOverlapping"; text: qsTr("Shift clips that overlap trim point during ripple trimming") } }
+                    Row2 { label: ""; Check { key: "trimAddEdits"; text: qsTr("Ripple trim adds edits to keep both sides of trim in sync") } }
+                    Note { text: qsTr("Ripple trims move sync-locked tracks along. A clip on such a track that straddles the trim point is shifted with the first option, or cut at the trim point with the second; with neither it stays and limits the trim.") }
+                    Row2 { label: ""; Check { key: "trimLoopFromPlayhead"; text: qsTr("Playhead position determines trim monitor loop playback") } }
                 }
             }
         }

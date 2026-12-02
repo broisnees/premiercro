@@ -152,6 +152,13 @@ int main(int argc, char *argv[])
         edits.rippleMarkers = prefs.get("markersRipple").toBool();
         edits.shiftOverlapping = prefs.get("trimShiftOverlapping").toBool();
         edits.addEdits = prefs.get("trimAddEdits").toBool();
+        EditPrefs timelinePrefs;
+        timelinePrefs.restoreOpen = prefs.get("timelineRestoreSequences").toBool();
+        timelinePrefs.mismatchWarning = prefs.get("timelineMismatchWarning").toBool();
+        timelinePrefs.autoTracks = prefs.get("timelineAutoTracks").toBool();
+        timelinePrefs.stereoAsMono = prefs.get("timelineStereoMedia").toString() == "mono";
+        timeline.setEditPrefs(timelinePrefs);
+        program.setReturnToStart(prefs.get("timelineReturnToStart").toBool());
     };
     applyEditPrefs();
     QObject::connect(&prefs, &Settings::changed, &app, applyEditPrefs);

@@ -104,6 +104,8 @@ ApplicationWindow {
             const name = keymap.importFrom(paths[0])
             toast.show(name !== "" ? qsTr("Imported keyboard shortcuts “%1”").arg(name) : qsTr("That file isn't a keyboard shortcuts preset."))
         }
+        else if (purpose === "labelPreset")
+            toast.show(prefs.loadLabelPreset(paths[0]) ? qsTr("Label colors imported.") : qsTr("That file isn't a label color preset."))
         else if (purpose === "keyboardExport")
             keymap.exportTo(paths[0]) ? toast.show(qsTr("Saved %1").arg(paths[0].split("/").pop())) : toast.show(qsTr("Couldn't save the keyboard shortcuts."))
         else if (purpose === "frame")
@@ -517,6 +519,7 @@ ApplicationWindow {
                   const clip = timeline.clip(id)
                   session.loadSource(clip.path)
                   source.seek(clip.inPoint + (program.position - clip.start) * clip.speed)
+                  if (prefs.timelineMatchFrameIn) session.markSourceIn() // Timeline preference
                   Ui.activeMonitor = "source"
                   Ui.showSourceTab()
               } },

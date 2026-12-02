@@ -21,6 +21,14 @@ struct SequenceEntry {
 // apply one TimelineState operation and push before and after onto a single
 // undo stack, so undo can also reach back into other sequences. Rows are
 // diffed by clip id, so delegates survive edits.
+// Timeline preferences the edits follow, set from Preferences.
+struct EditPrefs {
+    bool restoreOpen = true;    // reopen every sequence tab a project had
+    bool mismatchWarning = true; // ask about a first clip unlike the sequence
+    bool autoTracks = true;     // add the partner track an edit needs
+    bool stereoAsMono = false;  // Default Audio Tracks: stereo media as two mono clips
+};
+
 class Timeline : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(double fps READ fps NOTIFY formatChanged)
@@ -396,7 +404,12 @@ public:
     // for the monitor's motion path.
     Q_INVOKABLE QVariantMap motionPath(int id) const;
 
+    void setEditPrefs(const EditPrefs &prefs) { m_prefs = prefs; }
+
 signals:
+    // The first clip in an empty sequence differs from its settings (and
+    // Preferences asks to be told): QML offers to change the sequence.
+    void clipMismatch(const QString &name, int width, int height, int fpsNum, int fpsDen);
     void changed();
     void stateChanged();
     void formatChanged();
@@ -435,5 +448,6 @@ private:
     int m_audioTarget = 0;
     bool m_linkedSelection = true;
     bool m_videoPatched = true;
+    EditPrefs m_prefs;
     bool m_audioPatched = true;
 };

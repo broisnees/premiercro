@@ -478,8 +478,11 @@ void Player::play()
     if (m_playing && m_rate == 1)
         return;
     m_stopAt = -1;
-    if (m_position >= lastFrame())
+    if (m_position >= lastFrame()) {
+        if (!m_returnToStart)
+            return;
         m_position = 0;
+    }
     m_rate = 1;
     startPlayback();
 }

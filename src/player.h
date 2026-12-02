@@ -36,6 +36,8 @@ class Player : public QObject {
     Q_PROPERTY(bool useProxies READ useProxies WRITE setUseProxies NOTIFY optionsChanged)
 
 public:
+    // Timeline preference: Play at the end starts over from the beginning.
+    void setReturnToStart(bool on) { m_returnToStart = on; }
     explicit Player(QObject *parent = nullptr);
     ~Player() override;
 
@@ -107,6 +109,7 @@ private:
     void setAudioError(const QString &error);
     double previewScale() const;
     qint64 lastFrame() const;
+    bool m_returnToStart = true;
 
     // Shared with the render thread, under m_mutex.
     mutable std::mutex m_mutex;

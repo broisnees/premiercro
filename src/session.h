@@ -35,6 +35,7 @@ public:
 signals:
     void sourceChanged();
     void sourceMarksChanged();
+    void sourceEdited(); // an Insert or Overwrite from the Source monitor landed
     void message(const QString &text);
 
 private:

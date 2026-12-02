@@ -212,6 +212,28 @@ Item {
     function saveDisplayPreset() {
         prompt.ask(qsTr("Save Timeline Display Preset"), qsTr("My Timeline Display"), (name) => { if (name) displayPresets.capture(name) })
     }
+    // Timeline preferences that answer engine events.
+    Connections {
+        target: timeline
+        function onClipMismatch(name, width, height, fpsNum, fpsDen) {
+            confirm.ask(qsTr("Clip Mismatch Warning"),
+                        qsTr("“%1” (%2 × %3, %4 fps) doesn't match the sequence settings. Change the sequence to match the clip?")
+                            .arg(name).arg(width).arg(height).arg(Number(fpsNum / Math.max(1, fpsDen)).toFixed(2).replace(/\.00$/, "")),
+                        qsTr("Change Sequence Settings"), () => timeline.setSequenceFormat(width, height, fpsNum, fpsDen),
+                        qsTr("Keep Existing Settings"), () => {})
+        }
+    }
+    Connections {
+        target: session
+        // Set focus on the Timeline when performing Insert/Overwrite edits.
+        function onSourceEdited() {
+            if (!prefs.timelineFocusAfterEdit)
+                return
+            Ui.activePanel = "timeline"
+            Ui.activeMonitor = "program"
+            tl.forceActiveFocus()
+        }
+    }
     AddTracksDialog { id: addTracksDialog }
     DeleteTracksDialog { id: deleteTracksDialog }
     HeaderEditor { id: headerEditor }

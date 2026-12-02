@@ -61,7 +61,10 @@ Item {
     readonly property real sourceFrames: sourceUs < 0 ? 1e12 : Math.floor(sourceUs * timeline.fps / 1e6 + 1e-6)
     readonly property real usPerFrame: 1e6 / timeline.fps
     readonly property bool modified: effectCount > 0 || keyframed
-    readonly property color baseColor: Style.labelColor(label, kind === "title" ? Style.titleClip
+    readonly property string labelKind: kind === "title" ? "title" : kind === "sequence" ? "sequence" : kind === "adjustment" ? "adjustment"
+                                        : kind !== "media" ? "video" : sourceUs < 0 ? "still" : link !== 0 ? "movie" : isVideo ? "video" : "audio"
+    readonly property int shownLabel: label >= 0 ? label : Style.defaultLabel(labelKind)
+    readonly property color baseColor: Style.labelColor(shownLabel, kind === "title" ? Style.titleClip
                                                                : kind === "sequence" ? Style.sequenceClip
                                                                : isVideo ? Style.videoClip : Style.audioClip)
     readonly property bool trackOff: isVideo ? trackInfo.hidden === true : trackInfo.muted === true
@@ -80,7 +83,7 @@ Item {
         id: body
         anchors.fill: parent
         radius: Math.min(3, theme.radius)
-        color: !clipItem.isVideo && clipItem.label < 0 && clipItem.kind === "media"
+        color: !clipItem.isVideo && clipItem.shownLabel < 0 && clipItem.kind === "media"
                ? (clipItem.selected ? Style.audioClipSelected : Style.audioClip)
                : (clipItem.selected ? Qt.lighter(clipItem.baseColor, 1.18) : clipItem.baseColor)
         opacity: clipItem.trackOff || !clipItem.clipEnabled ? 0.35 : (clipItem.moving ? 0.8 : 1)
@@ -164,7 +167,7 @@ Item {
             }
         }
         Rectangle {
-            visible: !clipItem.isVideo && clipItem.kind === "media" && clipItem.label < 0 && (typeof prefs === "undefined" || prefs.timelineWaveforms)
+            visible: !clipItem.isVideo && clipItem.kind === "media" && clipItem.shownLabel < 0 && (typeof prefs === "undefined" || prefs.timelineWaveforms)
             x: 1
             y: 14
             width: parent.width - 2

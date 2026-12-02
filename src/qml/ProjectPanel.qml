@@ -128,6 +128,11 @@ Item {
             Ui.toast(qsTr("Moved %n item(s) to %1", "", keys.length).arg(target === 0 ? project.title : mediaPool.binName(target)))
     }
 
+    // Which Label Default (Preferences > Labels) an item falls under.
+    function labelKind(item) {
+        return item.isBin ? "bin" : item.isSequence ? "sequence" : item.isStill ? "still"
+             : item.hasVideo && item.hasAudio ? "movie" : item.hasVideo ? "video" : "audio"
+    }
     // Both kinds normalized to one shape for the delegates.
     function describe(data) {
         if (data.fpsNum !== undefined) // a sequence
@@ -615,7 +620,7 @@ Item {
                 width: 9
                 height: 9
                 radius: 1
-                color: Style.labelColor(cell.item.label, cell.item.isBin ? "#b9a46a" : cell.item.isSequence ? Style.sequenceClip : cell.item.hasVideo ? Style.videoClip : "#3aa77a")
+                color: Style.itemColor(cell.item.label, bin.labelKind(cell.item), cell.item.isBin ? "#b9a46a" : cell.item.isSequence ? Style.sequenceClip : cell.item.hasVideo ? Style.videoClip : "#3aa77a")
             }
             Text {
                 visible: bin.renamingKey !== cell.item.path
@@ -678,7 +683,7 @@ Item {
                             width: 10
                             height: 10
                             radius: 1
-                            color: Style.labelColor(line.item.label, line.item.isBin ? "#b9a46a" : line.item.isSequence ? Style.sequenceClip : line.item.hasVideo ? Style.videoClip : "#3aa77a")
+                            color: Style.itemColor(line.item.label, bin.labelKind(line.item), line.item.isBin ? "#b9a46a" : line.item.isSequence ? Style.sequenceClip : line.item.hasVideo ? Style.videoClip : "#3aa77a")
                         }
                         Icon {
                             anchors.verticalCenter: parent.verticalCenter

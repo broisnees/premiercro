@@ -51,7 +51,7 @@ QtObject {
     readonly property int radius: Math.min(3, theme.radius)
 
     // Premiere's label colors, in its order.
-    readonly property var labels: [
+    readonly property var builtInLabels: [
         { name: qsTr("Violet"), color: "#9b93f0" }, { name: qsTr("Iris"), color: "#7f95e8" },
         { name: qsTr("Caribbean"), color: "#3cc4b4" }, { name: qsTr("Lavender"), color: "#e08ac1" },
         { name: qsTr("Cerulean"), color: "#3ba3e6" }, { name: qsTr("Forest"), color: "#6cc08a" },
@@ -61,7 +61,23 @@ QtObject {
         { name: qsTr("Tan"), color: "#c8a47e" }, { name: qsTr("Green"), color: "#4fa649" },
         { name: qsTr("Brown"), color: "#9a6b47" }, { name: qsTr("Yellow"), color: "#e4d04a" }
     ]
+    // The sixteen as Preferences > Labels renames and recolors them.
+    readonly property var labels: {
+        const names = typeof prefs !== "undefined" ? prefs.labelNames || [] : []
+        const colors = typeof prefs !== "undefined" ? prefs.labelColors || [] : []
+        return builtInLabels.map((l, i) => ({ name: names[i] || l.name, color: colors[i] || l.color }))
+    }
     function labelColor(index, fallback) { return index >= 0 && index < labels.length ? labels[index].color : fallback }
+    // Label Defaults: the label an item of a kind shows until it gets its
+    // own ("bin", "sequence", "video", "audio", "movie", "still", "title",
+    // "adjustment"); -1 keeps the kind's color.
+    function defaultLabel(kind) {
+        if (typeof prefs === "undefined")
+            return -1
+        const key = "label" + kind.charAt(0).toUpperCase() + kind.slice(1)
+        return prefs[key] === undefined ? -1 : prefs[key]
+    }
+    function itemColor(label, kind, fallback) { return labelColor(label >= 0 ? label : defaultLabel(kind), fallback) }
 
     // 24-unit icons: f is filled, s is stroked (w wide).
     readonly property var icons: ({

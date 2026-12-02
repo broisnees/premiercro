@@ -32,6 +32,13 @@ public:
     Q_INVOKABLE static bool fileExists(const QString &path);
     // Size, dates and folder of a file, for the Metadata panel.
     Q_INVOKABLE static QVariantMap fileDetails(const QString &path);
+    // Label color presets (Preferences > Labels): the label names, colors
+    // and defaults saved as a JSON file in the presets folder, listed by
+    // name, applied by name or imported from any file.
+    Q_INVOKABLE QString labelPresetFolder() const;
+    Q_INVOKABLE QStringList labelPresets() const;
+    Q_INVOKABLE bool saveLabelPreset(const QString &name);
+    Q_INVOKABLE bool loadLabelPreset(const QString &pathOrName);
 
 signals:
     void changed(const QString &key);

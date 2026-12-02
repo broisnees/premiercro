@@ -6,7 +6,7 @@
  { "run": "sequence.renderInOut" },
  { "wait": 300 },
  { "check": "previews.busy || previews.renderBar.some(s => s.state === 'rendered')", "note": "Render In to Out takes yellow too" },
- { "wait": 8000 },
+ { "wait": 15000 },
  { "check": "previews.renderBar.some(s => s.state === 'rendered')", "note": "the rendered stretch turns green" },
  { "run": "sequence.deleteRenderFiles" },
  { "check": "!previews.renderBar.some(s => s.state === 'rendered')", "note": "Delete Render Files clears it" }

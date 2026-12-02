@@ -12,6 +12,7 @@
 #include <QJsonObject>
 #include <QMediaDevices>
 #include <QSaveFile>
+#include <QRegularExpression>
 #include <QStandardPaths>
 
 Settings::Settings(const QString &file, QObject *parent)
@@ -63,10 +64,12 @@ QVariantMap Settings::defaults()
         {"graphicsExportGpu", true},
         {"graphicsDefaultPreset", ""},
         // Labels
-        {"labelVideo", 0},
-        {"labelAudio", 5},
-        {"labelTitle", 3},
-        {"labelSequence", 7},
+        // Label defaults per kind of item: a label index, or -1 for the
+        // kind's own color.
+        {"labelVideo", -1},
+        {"labelAudio", -1},
+        {"labelTitle", -1},
+        {"labelSequence", -1},
         // Media
         {"mediaScaling", "fit"},
         {"mediaCreateProxies", false},
@@ -120,11 +123,20 @@ QVariantMap Settings::defaults()
         {"timelineMatchFrameIn", false},
         {"timelineRestoreSequences", true},
         {"timelineAutoTracks", true},
+        {"timelineStereoMedia", "file"},
         {"markersRipple", false},
         {"trimNoModifier", false},
         {"trimShiftOverlapping", false},
         {"trimAddEdits", false},
         {"trimLoopFromPlayhead", false},
+        // Labels: names and colors over Premiere's sixteen ([] keeps them),
+        // and defaults for the kinds the four above don't cover.
+        {"labelNames", QStringList()},
+        {"labelColors", QStringList()},
+        {"labelBin", -1},
+        {"labelMovie", -1},
+        {"labelStill", -1},
+        {"labelAdjustment", -1},
         // Workspaces: the one in use, each one's rearranged panels and frame
         // sizes as JSON, and the ones I've saved myself.
         {"workspaceName", "editing"},
@@ -277,6 +289,56 @@ QVariantMap Settings::fileDetails(const QString &path)
     return {{"size", double(info.size())}, {"modified", info.lastModified().toString("yyyy-MM-dd HH:mm")},
             {"created", info.birthTime().isValid() ? info.birthTime().toString("yyyy-MM-dd HH:mm") : QString()},
             {"folder", info.absolutePath()}, {"name", info.fileName()}};
+}
+
+static const QStringList kLabelKeys{"labelNames", "labelColors", "labelBin", "labelSequence", "labelVideo", "labelAudio",
+                                    "labelMovie", "labelStill", "labelTitle", "labelAdjustment"};
+
+QString Settings::labelPresetFolder() const
+{
+    const QString folder = QFileInfo(m_file).absolutePath() + "/label-presets";
+    QDir().mkpath(folder);
+    return folder;
+}
+
+QStringList Settings::labelPresets() const
+{
+    QStringList names;
+    for (const QFileInfo &info : QDir(labelPresetFolder()).entryInfoList({"*.json"}, QDir::Files, QDir::Name))
+        names.append(info.completeBaseName());
+    return names;
+}
+
+bool Settings::saveLabelPreset(const QString &name)
+{
+    QString clean = name.trimmed();
+    clean.replace(QRegularExpression(R"([/\\:*?"<>|])"), "-");
+    if (clean.isEmpty())
+        return false;
+    QJsonObject object{{"premiercroLabels", 1}};
+    for (const QString &key : kLabelKeys)
+        object.insert(key, QJsonValue::fromVariant(value(key)));
+    QDir().mkpath(labelPresetFolder());
+    QSaveFile file(labelPresetFolder() + "/" + clean + ".json");
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    file.write(QJsonDocument(object).toJson());
+    return file.commit();
+}
+
+bool Settings::loadLabelPreset(const QString &pathOrName)
+{
+    const QString path = pathOrName.contains('/') ? pathOrName : labelPresetFolder() + "/" + pathOrName + ".json";
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+    const QJsonObject object = QJsonDocument::fromJson(file.readAll()).object();
+    if (!object.contains("premiercroLabels"))
+        return false;
+    for (const QString &key : kLabelKeys)
+        if (object.contains(key))
+            set(key, object.value(key).toVariant());
+    return true;
 }
 
 bool Settings::fileExists(const QString &path)

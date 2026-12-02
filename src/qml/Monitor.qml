@@ -267,6 +267,34 @@ Item {
                 visible: Ui.trimMode && !monitor.isSource
                 color: "#0b0b0b"
                 property var point: ({})
+                property bool looping: false
+                property real loopCenter: 0
+                function playLoop() {
+                    const f = Math.round(program.fps)
+                    program.playRange(Math.max(0, loopCenter - prefs.playbackPreroll * f), loopCenter + prefs.playbackPostroll * f)
+                }
+                function startLoop() {
+                    loopCenter = prefs.trimLoopFromPlayhead || !(point.frame >= 0) ? program.position : point.frame
+                    looping = true
+                    playLoop()
+                }
+                function stopLoop() {
+                    looping = false
+                    program.pause()
+                }
+                Connections {
+                    target: program
+                    function onPlayingChanged() {
+                        // Reached the end of the loop: go round again; stopped
+                        // anywhere else (Space, K): the loop ends.
+                        if (!trimView.looping || program.playing || !trimView.visible)
+                            return
+                        if (program.position >= trimView.loopCenter + prefs.playbackPostroll * Math.round(program.fps) - 2)
+                            Qt.callLater(trimView.playLoop)
+                        else
+                            trimView.looping = false
+                    }
+                }
                 property var outClip: ({})
                 property var inClip: ({})
                 function refresh() {
@@ -274,7 +302,10 @@ Item {
                     outClip = point.outgoing ? timeline.clip(point.outgoing) : ({})
                     inClip = point.incoming ? timeline.clip(point.incoming) : ({})
                 }
-                onVisibleChanged: if (visible) refresh()
+                onVisibleChanged: {
+                    if (visible) refresh()
+                    else if (looping) stopLoop()
+                }
                 Connections { target: timeline; function onChanged() { if (trimView.visible) trimView.refresh() } }
                 Connections { target: program; function onPositionChanged() { if (trimView.visible) trimView.refresh() } }
                 function frameUrl(clip, last) {
@@ -334,6 +365,13 @@ Item {
                     RowLayout {
                         Layout.alignment: Qt.AlignHCenter
                         spacing: 6
+                        // Loop playback around the edit (preroll to postroll), from the
+                        // edit point or, with the Trim preference, from the playhead.
+                        PButton {
+                            objectName: "trimLoop"
+                            text: trimView.looping ? qsTr("Stop Loop") : qsTr("Loop")
+                            onClicked: trimView.looping ? trimView.stopLoop() : trimView.startLoop()
+                        }
                         PButton { text: "-5"; onClicked: Ui.trimNudge(-5) }
                         PButton { text: "-1"; onClicked: Ui.trimNudge(-1) }
                         PComboBox {

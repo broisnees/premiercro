@@ -362,8 +362,9 @@ void Timeline::reset(const QVector<SequenceEntry> &sequences, int active, const 
     m_nextSequence = maxId + 1;
     m_active = entryIndex(active) >= 0 ? active : m_sequences.first().id;
     m_open.clear();
+    // Timeline preferences: reopen the project's sequence tabs, or just the active one.
     for (const int id : open)
-        if (entryIndex(id) >= 0 && !m_open.contains(id))
+        if (m_prefs.restoreOpen && entryIndex(id) >= 0 && !m_open.contains(id))
             m_open.append(id);
     if (!m_open.contains(m_active))
         m_open.append(m_active);
@@ -1037,20 +1038,27 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
         }
         info = *found;
     }
-    int video = m_videoTarget, audio = m_audioTarget;
-    if (m_state.validTrack(track)) {
-        const int number = m_state.trackNumber(track);
-        if (m_state.tracks[track].video) {
-            video = track;
-            audio = m_state.trackOfKind(false, number);
-        } else {
-            audio = track;
-            video = m_state.trackOfKind(true, number);
-        }
-    }
     const double stillSeconds = m_pool ? m_pool->property("stillSeconds").toDouble() : 0;
+    const bool wasEmpty = m_state.clips.isEmpty();
     QList<int> ids;
     edit(insert ? tr("Insert %1").arg(info.name) : tr("Overwrite %1").arg(info.name), [&](TimelineState &state) {
+        int video = m_videoTarget, audio = m_audioTarget;
+        if (state.validTrack(track)) {
+            const bool onVideo = state.tracks[track].video;
+            const int number = state.trackNumber(track);
+            // Dropped on V3 with sound but there's no A3: add the tracks
+            // up to it, as Premiere does with the preference on.
+            if (m_prefs.autoTracks && (onVideo ? info.hasAudio : info.hasVideo)) {
+                int have = 0;
+                for (const Track &t : std::as_const(state.tracks))
+                    have += t.video != onVideo;
+                if (have < number)
+                    state.addTracks(!onVideo, number - have, 999);
+            }
+            const int at = state.trackOfKind(onVideo, number);
+            (onVideo ? video : audio) = at;
+            (onVideo ? audio : video) = state.trackOfKind(!onVideo, number);
+        }
         ids = state.place(info, inUs, outUs, frame, video, audio, insert, track >= 0 || m_videoPatched,
                           track >= 0 || m_audioPatched, stillSeconds > 0 ? stillSeconds : 5);
     });
@@ -1058,6 +1066,15 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
         emit message(tr("Nothing was placed: the target tracks are locked."));
         return {};
     }
+    if (wasEmpty && m_prefs.mismatchWarning && m_state.formatSet && info.hasVideo && !info.isStill && info.width > 0
+        && (info.width != m_state.width || info.height != m_state.height
+            || (info.fpsNum > 0 && qint64(info.fpsNum) * m_state.fpsDen != qint64(m_state.fpsNum) * info.fpsDen)))
+        emit clipMismatch(info.name, info.width, info.height, info.fpsNum, info.fpsDen);
+    // Default Audio Tracks: stereo media as two mono clips on two tracks.
+    if (m_prefs.stereoAsMono && info.channels == 2)
+        for (const int id : std::as_const(ids))
+            if (!clipIsVideo(id))
+                breakoutToMono(id);
     setSelection(QSet<int>(ids.begin(), ids.end()));
     QVariantList result;
     for (const int id : ids)

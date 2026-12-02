@@ -113,5 +113,6 @@ bool Session::editSource(bool overwrite)
         return false;
     const QVariantMap placed = m_timeline->clip(ids.first().toInt());
     m_program->seek(placed.value("start").toLongLong() + placed.value("length").toLongLong());
+    emit sourceEdited();
     return true;
 }
