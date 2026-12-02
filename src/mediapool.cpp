@@ -5,6 +5,7 @@
 #include "colorlut.h"
 #include "compositor.h"
 #include "facefind.h"
+#include "rawsdk.h"
 #include "videodecoder.h"
 
 #include <QDir>
@@ -181,7 +182,7 @@ void MediaPool::collectFolder(const QString &folder, int bin, QStringList *files
     static const QStringList kinds{"*.mp4", "*.mov", "*.mkv", "*.webm", "*.avi", "*.mxf", "*.m4v", "*.mts", "*.m2ts",
                                    "*.mpg", "*.mpeg", "*.wmv", "*.flv", "*.3gp", "*.wav", "*.mp3", "*.aac", "*.m4a",
                                    "*.flac", "*.ogg", "*.opus", "*.aif", "*.aiff", "*.png", "*.jpg", "*.jpeg", "*.tif",
-                                   "*.tiff", "*.bmp", "*.gif", "*.webp", "*.exr", "*.dpx"};
+                                   "*.tiff", "*.bmp", "*.gif", "*.webp", "*.exr", "*.dpx", "*.braw", "*.r3d"};
     QDir dir(folder);
     QStringList patterns = kinds;
     for (const QString &kind : kinds)
@@ -1278,4 +1279,15 @@ void MediaPool::cancelFindFaces()
 {
     if (m_findFacesCancel)
         m_findFacesCancel->store(true);
+}
+
+QVariantMap MediaPool::rawSdkStatus() const
+{
+    QVariantMap out;
+    for (const auto &[key, vendor] : {std::pair{"braw", rawsdk::Braw}, std::pair{"r3d", rawsdk::R3d}}) {
+        QString error;
+        const bool loaded = rawsdk::load(vendor, &error);
+        out.insert(key, QVariantMap{{"built", rawsdk::built(vendor)}, {"loaded", loaded}, {"text", loaded ? rawsdk::status(vendor) : error}});
+    }
+    return out;
 }

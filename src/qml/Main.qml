@@ -204,7 +204,7 @@ ApplicationWindow {
         const list = []
         for (const p of ["mp4", "mov", "mkv", "webm", "avi", "m4v", "mts", "m2ts", "mxf", "mpg", "mpeg", "wmv", "flv", "3gp",
                          "mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "aif", "aiff",
-                         "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif", "heic", "pcro"])
+                         "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif", "heic", "pcro", "braw", "r3d"])
             list.push("*." + p, "*." + p.toUpperCase())
         return list
     }

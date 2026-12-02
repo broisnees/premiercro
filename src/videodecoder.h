@@ -7,6 +7,8 @@
 #include <QString>
 #include <memory>
 
+namespace rawsdk { class Clip; }
+
 // HDR to the Rec. 709 sequence, the same math as toSdr() in shaders/fx.frag.
 // `rgb` holds non-linear Rec. 2020 R'G'B' (PQ or HLG encoded); it comes back
 // as display-referred Rec. 709 in 0..1. HDR reference white (203 nits, BT.2408)
@@ -96,6 +98,11 @@ private:
     VideoFramePtr normalize();
 
     QString m_path;
+    // Camera RAW (.braw, .r3d) through the vendor's SDK instead of FFmpeg.
+    std::unique_ptr<rawsdk::Clip> m_raw;
+    double m_rawFps = 0;
+    qint64 m_rawFrames = 0;
+    qint64 rawIndex(qint64 us) const;
     int m_logTransfer = -1; // the file's camera log encoding, once looked up
     int m_logOverride = -1; // Source Settings' choice, -1 for none
     int m_logGeneration = -1;

@@ -21,6 +21,7 @@
 #include "portalfilepicker.h"
 #include "audiotap.h"
 #include "previewcache.h"
+#include "rawsdk.h"
 #include "voiceover.h"
 #include "programview.h"
 #include "scopes.h"
@@ -334,6 +335,16 @@ int main(int argc, char *argv[])
         transcriber.setOptions(o);
     };
     applyTranscription();
+    // Camera RAW SDK folders (Preferences > Media).
+    auto applyRawSdks = [&] {
+        rawsdk::setLibraryPath(rawsdk::Braw, prefs.get("brawSdkPath").toString());
+        rawsdk::setLibraryPath(rawsdk::R3d, prefs.get("r3dSdkPath").toString());
+    };
+    applyRawSdks();
+    QObject::connect(&prefs, &Settings::changed, &transcriber, [&](const QString &key) {
+        if (key == "brawSdkPath" || key == "r3dSdkPath")
+            applyRawSdks();
+    });
     QObject::connect(&prefs, &Settings::changed, &transcriber, [&](const QString &key) {
         if (key.startsWith("transcribe") || key == "analysisCache" || key == "mediaCacheLocation")
             applyTranscription();

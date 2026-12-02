@@ -1,0 +1,31 @@
+#!/bin/sh
+# Builds the tests against the stand-in camera RAW SDKs (tests/fakesdk) and
+# runs the ones for the Blackmagic RAW and R3D bridges. With real SDKs, give
+# BRAW_SDK_DIR / R3DSDK_DIR to bin/build instead.
+set -eu
+[ $# -gt 0 ] || set -- cameraRawSdks
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+if [ -z "${QMAKE:-}" ]; then
+    QMAKE="$(ls -d "$HOME"/Qt/6.*/gcc_64/bin/qmake 2>/dev/null | sort -V | tail -n 1)"
+    [ -n "$QMAKE" ] || QMAKE=qmake6
+fi
+FAKE="$ROOT/tests/fakesdk"
+SDK="$ROOT/build/rawsdk"
+mkdir -p "$SDK/braw/Include" "$SDK/braw/Libraries" "$SDK/r3d/Include" "$SDK/r3d/Lib/linux64" "$SDK/r3d/Redistributable" "$SDK/obj"
+
+# Laid out as the vendors lay theirs out.
+cp "$FAKE"/braw/Include/* "$SDK/braw/Include/"
+cp "$FAKE"/r3d/Include/* "$SDK/r3d/Include/"
+c++ -std=c++20 -O1 -shared -fPIC -fvisibility=hidden -I"$SDK/braw/Include" "$FAKE/braw/src/fakebraw.cpp" \
+    -o "$SDK/braw/Libraries/libBlackmagicRawAPI.so" -lpthread
+c++ -std=c++20 -O1 -shared -fPIC -fvisibility=hidden "$FAKE/r3d/src/redr3d.cpp" -o "$SDK/r3d/Redistributable/REDR3D-x64.so"
+c++ -std=c++20 -O1 -c -fPIC -I"$SDK/r3d/Include" "$FAKE/r3d/src/r3dsdk.cpp" -o "$SDK/obj/r3dsdk.o"
+ar rcs "$SDK/r3d/Lib/linux64/libR3DSDKPIC-cpp11.a" "$SDK/obj/r3dsdk.o"
+
+mkdir -p "$ROOT/build/tests-rawsdk"
+cd "$ROOT/build/tests-rawsdk"
+"$QMAKE" "$ROOT/tests/premiercro_tests.pro" BRAW_SDK_DIR="$SDK/braw" R3DSDK_DIR="$SDK/r3d"
+make -j"$(nproc)"
+PREMIERCRO_TEST_BRAW_LIBS="$SDK/braw/Libraries" PREMIERCRO_TEST_R3D_LIBS="$SDK/r3d/Redistributable" \
+    QT_QPA_PLATFORM=offscreen ./premiercro_tests "$@"

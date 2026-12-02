@@ -1,5 +1,7 @@
 #include "mediainfo.h"
 
+#include "rawsdk.h"
+
 #include <atomic>
 
 #include "ffmpeg.h"
@@ -9,6 +11,9 @@
 #include <QHash>
 #include <QMutex>
 #include <QScopeGuard>
+
+#include <cmath>
+#include <numeric>
 
 static QMutex sizesMutex;
 static QHash<QString, QSize> sizes;
@@ -93,6 +98,30 @@ QString MediaInfo::summary() const
     return parts.join(" · ");
 }
 
+// The end of every probe: the native rate kept, the size remembered, and
+// Interpret Footage's rate applied.
+static MediaInfo finishProbe(MediaInfo info)
+{
+    const QString &path = info.path;
+    info.valid = true;
+    info.nativeFpsNum = info.fpsNum;
+    info.nativeFpsDen = info.fpsDen;
+    QMutexLocker lock(&sizesMutex);
+    if (info.hasVideo)
+        sizes.insert(path, QSize(info.width, info.height));
+    knownFields.insert(path, info.fieldOrder);
+    if (const auto rate = interpreted.value(path, {0, 1}); rate.first > 0 && info.hasVideo && !info.isStill) {
+        const double ratio = (double(rate.first) / rate.second) / (double(info.fpsNum) / std::max(1, info.fpsDen));
+        ratios.insert(path, ratio);
+        info.fpsNum = rate.first;
+        info.fpsDen = rate.second;
+        info.durationUs = qint64(info.durationUs / ratio);
+    } else {
+        ratios.remove(path);
+    }
+    return info;
+}
+
 MediaInfo MediaInfo::probe(const QString &path)
 {
     MediaInfo info;
@@ -102,6 +131,36 @@ MediaInfo MediaInfo::probe(const QString &path)
     if (!QFileInfo(path).isFile()) {
         info.error = tr("%1 is missing.").arg(path);
         return info;
+    }
+
+    // Camera RAW goes through its vendor's SDK.
+    if (const rawsdk::Vendor vendor = rawsdk::vendorFor(path); vendor != rawsdk::None) {
+        QString error;
+        const std::unique_ptr<rawsdk::Clip> clip = rawsdk::open(path, &error);
+        if (!clip) {
+            info.error = tr("%1: %2").arg(info.name, error);
+            return info;
+        }
+        const rawsdk::ClipInfo raw = clip->info();
+        info.hasVideo = true;
+        info.width = info.codedWidth = raw.width;
+        info.height = raw.height;
+        const double fps = raw.fps > 0 ? raw.fps : 24;
+        // Exact rates for the usual NTSC ones (23.976, 29.97, 59.94).
+        if (std::abs(fps * 1.001 - std::round(fps * 1.001)) < 0.002 && std::abs(fps - std::round(fps)) > 0.01) {
+            info.fpsNum = int(std::round(fps * 1.001)) * 1000;
+            info.fpsDen = 1001;
+        } else {
+            info.fpsNum = int(std::round(fps * 1000));
+            info.fpsDen = 1000;
+            const int g = std::gcd(info.fpsNum, info.fpsDen);
+            info.fpsNum /= g;
+            info.fpsDen /= g;
+        }
+        info.isStill = raw.frames == 1;
+        info.durationUs = info.isStill ? -1 : qint64(std::llround(raw.frames * 1e6 / fps));
+        info.videoCodec = vendor == rawsdk::Braw ? "braw" : "r3d";
+        return finishProbe(info);
     }
 
     AVFormatContext *format = nullptr;
@@ -214,21 +273,5 @@ MediaInfo MediaInfo::probe(const QString &path)
         return info;
     }
 
-    info.valid = true;
-    info.nativeFpsNum = info.fpsNum;
-    info.nativeFpsDen = info.fpsDen;
-    QMutexLocker lock(&sizesMutex);
-    if (info.hasVideo)
-        sizes.insert(path, QSize(info.width, info.height));
-        knownFields.insert(path, info.fieldOrder);
-    if (const auto rate = interpreted.value(path, {0, 1}); rate.first > 0 && info.hasVideo && !info.isStill) {
-        const double ratio = (double(rate.first) / rate.second) / (double(info.fpsNum) / std::max(1, info.fpsDen));
-        ratios.insert(path, ratio);
-        info.fpsNum = rate.first;
-        info.fpsDen = rate.second;
-        info.durationUs = qint64(info.durationUs / ratio);
-    } else {
-        ratios.remove(path);
-    }
-    return info;
+    return finishProbe(info);
 }

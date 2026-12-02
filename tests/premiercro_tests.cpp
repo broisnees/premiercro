@@ -34,6 +34,7 @@
 #include "interchange.h"
 #include "mediapool.h"
 #include "presetlibrary.h"
+#include "rawsdk.h"
 #include "project.h"
 #include "theme.h"
 #include "timeline.h"
@@ -4157,6 +4158,70 @@ private slots:
         QVERIFY(at(200, 180).red() < 30);
         // A click on the plain background finds nothing to mask.
         QVERIFY(timeline.objectMask(id, 5, 0.02, 0.5).isEmpty() || timeline.objectMask(id, 5, 0.02, 0.5).value("maskWidth").toDouble() > 50);
+    }
+
+    // Camera RAW through the vendors' SDKs: run by bin/test-rawsdk, which
+    // builds against stand-ins for them (tests/fakesdk).
+    void cameraRawSdks()
+    {
+        if (!rawsdk::built(rawsdk::Braw) || !rawsdk::built(rawsdk::R3d)) {
+            // Without the SDKs the files say what they need.
+            QFile file(m_media.filePath("a.braw"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("FAKEBRAW 640 360 24 48\n");
+            file.close();
+            const MediaInfo info = MediaInfo::probe(file.fileName());
+            QVERIFY(!info.valid);
+            QVERIFY2(info.error.contains("BRAW_SDK_DIR"), qPrintable(info.error));
+            QSKIP("built without camera RAW SDKs (bin/test-rawsdk builds with stand-ins)");
+        }
+        // Not found until the library folder is named.
+        rawsdk::setLibraryPath(rawsdk::Braw, m_media.filePath("nowhere"));
+        rawsdk::setLibraryPath(rawsdk::R3d, m_media.filePath("nowhere"));
+        QString error;
+        QVERIFY(!rawsdk::load(rawsdk::R3d, &error));
+        QVERIFY2(error.contains("REDR3D"), qPrintable(error));
+        rawsdk::setLibraryPath(rawsdk::Braw, qEnvironmentVariable("PREMIERCRO_TEST_BRAW_LIBS"));
+        rawsdk::setLibraryPath(rawsdk::R3d, qEnvironmentVariable("PREMIERCRO_TEST_R3D_LIBS"));
+        QVERIFY2(rawsdk::load(rawsdk::Braw, &error), qPrintable(error));
+        QVERIFY2(rawsdk::load(rawsdk::R3d, &error), qPrintable(error));
+
+        for (const auto &[name, header, codec] : {std::tuple{"clip.braw", "FAKEBRAW", "braw"}, std::tuple{"clip.R3D", "FAKER3D", "r3d"}}) {
+            const QString path = m_media.filePath(name);
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QByteArray(header) + " 640 360 23.976 48\n");
+            file.close();
+            // Probed through the SDK: size, the exact NTSC rate, length.
+            const MediaInfo info = MediaInfo::probe(path);
+            QVERIFY2(info.valid, qPrintable(info.error));
+            QCOMPARE(info.width, 640);
+            QCOMPARE(info.height, 360);
+            QCOMPARE(info.fpsNum, 24000);
+            QCOMPARE(info.fpsDen, 1001);
+            QCOMPARE(info.videoCodec, QString(codec));
+            QVERIFY(std::abs(info.durationUs - 2'002'000) < 1000);
+            // Decoded frames: the right one (red counts frames), at the scale
+            // asked for.
+            VideoDecoder decoder(path);
+            QVERIFY2(decoder.isOpen(), qPrintable(decoder.error()));
+            QCOMPARE(decoder.displaySize(), QSize(640, 360));
+            const QImage small = decoder.frameAt(qint64(10 * 1001000.0 / 24 + 100), QSize(160, 90));
+            QCOMPARE(small.size(), QSize(160, 90));
+            QVERIFY2(std::abs(qRed(small.pixel(80, 45)) - 80) <= 2, qPrintable(QString::number(qRed(small.pixel(80, 45)))));
+            QVERIFY(qGreen(small.pixel(159, 45)) > 240 && qGreen(small.pixel(0, 45)) < 10);
+            const VideoFramePtr full = decoder.frame(qint64(3 * 1001000.0 / 24 + 100));
+            QVERIFY(full);
+            QCOMPARE(full->format, VideoFrame::RGBA);
+            QCOMPARE(QSize(full->width, full->height), QSize(640, 360));
+            QVERIFY(std::abs(qRed(full->toImage().pixel(320, 180)) - 24) <= 2);
+            // And it composites like any clip.
+            TimelineState state = TimelineState::makeDefault();
+            state.place(info, -1, -1, 0, 0, 3, false);
+            Compositor compositor(RenderOptions{false});
+            const QImage frame = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(160, 90));
+            QVERIFY2(std::abs(qRed(frame.pixel(80, 45)) - 40) <= 3, qPrintable(QString::number(qRed(frame.pixel(80, 45)))));
+        }
     }
 
     void maskOpacityAndRotation()

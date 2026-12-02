@@ -8,3 +8,4 @@
 *.user
 /Audio Recordings/
 /src/.claude/
+/tests/fakesdk/braw/Libraries/

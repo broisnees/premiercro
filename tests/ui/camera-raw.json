@@ -1,0 +1,8 @@
+[
+ { "eval": "preferencesDialog.openNamed('Media')" },
+ { "wait": 300 },
+ { "check": "(() => { const f = (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null }); const s = f(preferencesDialog, 'brawSdkStatus'); const r = f(preferencesDialog, 'r3dSdkStatus'); return s && r && s.text.indexOf('BRAW_SDK_DIR') >= 0 && r.text.indexOf('R3DSDK_DIR') >= 0 })()", "note": "Preferences > Media says which SDK each camera RAW format needs" },
+ { "eval": "prefs.set('brawSdkPath', '/nowhere'); preferencesDialog.close()" },
+ { "check": "mediaPool.rawSdkStatus().braw.built === false && mediaPool.rawSdkStatus().braw.loaded === false", "note": "without the SDK the bridge reports it isn't built" },
+ { "eval": "prefs.set('brawSdkPath', '')" }
+]

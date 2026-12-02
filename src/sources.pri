@@ -17,6 +17,28 @@ HEADERS += $$files($$PWD/*.h)
 ALL_SOURCES = $$files($$PWD/*.cpp)
 for (file, ALL_SOURCES): !equals(file, $$PWD/main.cpp): SOURCES += $$file
 
+# Camera RAW SDKs (rawsdk.h): each bridge is built when its SDK is named,
+# from the qmake command line or the environment. Blackmagic's dispatch
+# source comes with its SDK and dlopens libBlackmagicRawAPI.so; RED's static
+# library dlopens REDR3D-x64.so.
+isEmpty(BRAW_SDK_DIR): BRAW_SDK_DIR = $$(BRAW_SDK_DIR)
+!isEmpty(BRAW_SDK_DIR) {
+    !exists($$BRAW_SDK_DIR/Include/BlackmagicRawAPI.h): error("BRAW_SDK_DIR has no Include/BlackmagicRawAPI.h: $$BRAW_SDK_DIR")
+    DEFINES += PREMIERCRO_BRAW
+    INCLUDEPATH += $$BRAW_SDK_DIR/Include
+    SOURCES += $$BRAW_SDK_DIR/Include/BlackmagicRawAPIDispatch.cpp
+    LIBS += -ldl
+}
+isEmpty(R3DSDK_DIR): R3DSDK_DIR = $$(R3DSDK_DIR)
+!isEmpty(R3DSDK_DIR) {
+    !exists($$R3DSDK_DIR/Include/R3DSDK.h): error("R3DSDK_DIR has no Include/R3DSDK.h: $$R3DSDK_DIR")
+    DEFINES += PREMIERCRO_R3D
+    INCLUDEPATH += $$R3DSDK_DIR/Include
+    R3D_LIB = $$files($$R3DSDK_DIR/Lib/linux64/libR3DSDKPIC*.a)
+    isEmpty(R3D_LIB): R3D_LIB = $$files($$R3DSDK_DIR/Lib/linux64/*.a)
+    LIBS += $$first(R3D_LIB) -ldl -lpthread
+}
+
 # Shaders are compiled to .qsb (SPIR-V plus GLSL, HLSL and MSL) by qsb from
 # Qt Shader Tools each time qmake runs, which bin/build does on every build.
 QSB = $$[QT_HOST_LIBEXECS]/qsb

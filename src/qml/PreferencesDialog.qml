@@ -659,6 +659,38 @@ PDialog {
                     Row2 { label: ""; Check { key: "mediaGrowingRefresh"; text: qsTr("Automatically refresh growing files") } }
                     Row2 { label: qsTr("Refresh growing files every:"); enabled: prefs.mediaGrowingRefresh; NumberField { key: "mediaGrowingSeconds"; from: 1; to: 3600; suffix: qsTr("seconds") } }
                     Row2 { label: ""; Check { key: "mediaGrowingResume"; text: qsTr("Automatically resume playback for growing files in Source monitor") } }
+                    // Camera RAW: the vendors' SDKs, loaded from these folders.
+                    Heading { text: qsTr("Camera RAW") }
+                    Item {
+                        id: rawSdks
+                        Layout.fillWidth: true
+                        implicitHeight: 0
+                        property int revision: 0
+                        readonly property var status: { revision; prefs.brawSdkPath; prefs.r3dSdkPath; return mediaPool.rawSdkStatus() }
+                    }
+                    Row2 {
+                        label: qsTr("Blackmagic RAW SDK:")
+                        PTextField {
+                            objectName: "brawSdkPath"
+                            Layout.preferredWidth: 280
+                            placeholderText: qsTr("Libraries folder (or the SDK's usual place)")
+                            text: prefs.brawSdkPath
+                            onEditingFinished: prefs.set("brawSdkPath", text.trim())
+                        }
+                    }
+                    Note { objectName: "brawSdkStatus"; text: rawSdks.status.braw ? rawSdks.status.braw.text : "" }
+                    Row2 {
+                        label: qsTr("RED R3D SDK:")
+                        PTextField {
+                            objectName: "r3dSdkPath"
+                            Layout.preferredWidth: 280
+                            placeholderText: qsTr("Redistributable folder (or the SDK's usual place)")
+                            text: prefs.r3dSdkPath
+                            onEditingFinished: prefs.set("r3dSdkPath", text.trim())
+                        }
+                    }
+                    Note { objectName: "r3dSdkStatus"; text: rawSdks.status.r3d ? rawSdks.status.r3d.text : "" }
+                    Note { text: qsTr(".braw and .r3d files decode through their makers' SDKs, which can't ship with Premiercro: download them from Blackmagic Design and RED, build with BRAW_SDK_DIR and R3DSDK_DIR, and name the run-time folders here.") }
                 }
                 ColumnLayout { // Media Analysis & Transcription
                     spacing: 10

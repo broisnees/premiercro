@@ -240,6 +240,8 @@ QVariantMap Settings::defaults()
         {"lumetriFaceDetection", true},
         {"maskTrackMethod", 0},
         {"maskTrackPreview", false},
+        {"brawSdkPath", ""},
+        {"r3dSdkPath", ""},
         {"programGuidesLocked", false},
         {"programSnapGuides", true},
         // ---- Premiere 25 pages, beyond the keys above ----

@@ -77,6 +77,8 @@ public:
     // gives the ones with faces. False if a search is already running.
     Q_INVOKABLE bool findFaces(const QStringList &paths = {});
     Q_INVOKABLE void cancelFindFaces();
+    // Preferences > Media > Camera RAW: per SDK {built, loaded, text}.
+    Q_INVOKABLE QVariantMap rawSdkStatus() const;
     bool findingFaces() const { return m_findingFaces; }
     double findFacesDone() const { return m_findFacesDone; }
 

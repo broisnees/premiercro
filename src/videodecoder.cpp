@@ -1,11 +1,13 @@
 #include "videodecoder.h"
 
 #include "colorlut.h"
+#include "rawsdk.h"
 
 #include <QThread>
 #include <QTransform>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace {
 // Jumping further ahead than this seeks rather than decoding every frame.
@@ -16,6 +18,18 @@ constexpr int kMaxFramesPerRequest = 20'000;
 VideoDecoder::VideoDecoder(const QString &path, bool hardware)
     : m_path(path)
 {
+    if (rawsdk::vendorFor(path) != rawsdk::None) {
+        m_raw = rawsdk::open(path, &m_error);
+        if (!m_raw)
+            return;
+        const rawsdk::ClipInfo info = m_raw->info();
+        m_rawFps = info.fps > 0 ? info.fps : 24;
+        m_rawFrames = info.frames;
+        m_display = QSize(info.width, info.height);
+        m_still = info.frames == 1;
+        m_open = true;
+        return;
+    }
     int result = avformat_open_input(&m_format, path.toUtf8().constData(), nullptr, nullptr);
     if (result < 0) {
         m_error = ff::errorString(result);
@@ -310,8 +324,27 @@ bool VideoDecoder::position(qint64 us)
     return m_hasCur;
 }
 
+qint64 VideoDecoder::rawIndex(qint64 us) const
+{
+    return qBound<qint64>(0, qint64(std::floor(us * m_rawFps / 1e6 + 1e-3)), std::max<qint64>(0, m_rawFrames - 1));
+}
+
 QImage VideoDecoder::frameAt(qint64 us, QSize maxSize)
 {
+    if (m_raw) {
+        const qint64 index = rawIndex(us);
+        if (m_imageUs == index && m_imageSize == maxSize && !m_image.isNull())
+            return m_image;
+        QImage image = m_raw->frame(index, maxSize);
+        if (image.isNull())
+            return m_image;
+        if (!maxSize.isEmpty() && (image.width() > maxSize.width() || image.height() > maxSize.height()))
+            image = image.scaled(maxSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        m_image = image.convertToFormat(QImage::Format_RGB32);
+        m_imageUs = index;
+        m_imageSize = maxSize;
+        return m_image;
+    }
     if (!position(us))
         return m_image;
     return convert(m_cur, m_still ? 0 : m_curUs, maxSize);
@@ -319,6 +352,35 @@ QImage VideoDecoder::frameAt(qint64 us, QSize maxSize)
 
 VideoFramePtr VideoDecoder::frame(qint64 us)
 {
+    if (m_raw) {
+        // The SDK's RGBA picture as a frame the renderers take as it is.
+        const qint64 index = rawIndex(us);
+        if (m_frame && m_frameUs == index)
+            return m_frame;
+        const QImage image = m_raw->frame(index).convertToFormat(QImage::Format_RGBA8888);
+        if (image.isNull())
+            return m_frame;
+        std::shared_ptr<AVFrame> av(av_frame_alloc(), [](AVFrame *f) { av_frame_free(&f); });
+        if (!av)
+            return m_frame;
+        av->format = AV_PIX_FMT_RGBA;
+        av->width = image.width();
+        av->height = image.height();
+        if (av_frame_get_buffer(av.get(), 32) < 0)
+            return m_frame;
+        for (int y = 0; y < image.height(); ++y)
+            std::memcpy(av->data[0] + size_t(y) * av->linesize[0], image.constScanLine(y), size_t(image.width()) * 4);
+        auto result = std::make_shared<VideoFrame>();
+        result->format = VideoFrame::RGBA;
+        result->width = image.width();
+        result->height = image.height();
+        result->fullRange = true;
+        result->display = m_display;
+        result->frame = av;
+        m_frame = result;
+        m_frameUs = index;
+        return m_frame;
+    }
     if (!position(us))
         return m_frame;
     const qint64 at = m_still ? 0 : m_curUs;
