@@ -81,6 +81,22 @@ Item {
             }
         }
     }
+    // Apply Match: the wheels that bring this clip to the reference frame.
+    function applyMatch() {
+        if (!targetId || Ui.referenceFrame === "")
+            return false
+        const values = timeline.matchColor(targetId, program.position, Ui.referenceFrame, prefs.lumetriFaceDetection !== false)
+        if (values.liftX === undefined)
+            return false
+        const index = ensure()
+        if (index < 0)
+            return false
+        const wheels = {}
+        for (const key of ["liftX", "liftY", "liftL", "gammaX", "gammaY", "gammaL", "gainX", "gainY", "gainL"])
+            wheels[key] = values[key]
+        timeline.setParams(targetId, index, wheels, program.position, qsTr("Apply Match"))
+        return true
+    }
     // Color Control Options: double-click resets unless turned off.
     function reset(key, value) {
         if (prefs.colorDoubleClickReset)
@@ -467,8 +483,34 @@ Item {
                 // ---- Color Wheels ----
                 Section {
                     key: "wheels"
-                    title: qsTr("Color Wheels")
+                    title: qsTr("Color Wheels & Match")
                     resetKeys: ["liftX", "liftY", "liftL", "gammaX", "gammaY", "gammaL", "gainX", "gainY", "gainL"]
+                    // Color Match: the Program Monitor's Comparison View holds
+                    // the reference; Apply Match sets the wheels to it.
+                    RowLayout {
+                        x: 12
+                        width: parent.width - 24
+                        spacing: 8
+                        PButton {
+                            text: qsTr("Comparison View")
+                            checkable: true
+                            checked: Ui.comparisonView
+                            onClicked: Ui.run("view.comparison")
+                        }
+                        PCheckBox {
+                            objectName: "lumetriFaceDetection"
+                            text: qsTr("Face Detection")
+                            checked: prefs.lumetriFaceDetection !== false
+                            onToggled: prefs.set("lumetriFaceDetection", checked)
+                        }
+                        Item { Layout.fillWidth: true }
+                        PButton {
+                            objectName: "lumetriApplyMatch"
+                            text: qsTr("Apply Match")
+                            enabled: panel.targetId > 0 && Ui.referenceFrame !== ""
+                            onClicked: panel.applyMatch()
+                        }
+                    }
                     Flow {
                         x: 12
                         width: parent.width - 24

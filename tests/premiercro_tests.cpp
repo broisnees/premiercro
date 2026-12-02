@@ -19,6 +19,7 @@
 #include "programview.h"
 #include "proxymanager.h"
 #include "scopes.h"
+#include "colormatch.h"
 #include "compositor.h"
 #include "mediaviews.h"
 #include "exporter.h"
@@ -4905,6 +4906,54 @@ private slots:
         for (int x = 380; x < 580; ++x)
             marked += offline.pixelColor(x, 270).alpha() > 0;
         QVERIFY(marked > 5);
+    }
+
+    void lumetriApplyMatch()
+    {
+        // A grey ramp, and a reference of it warmer and darker.
+        QImage ramp(256, 144, QImage::Format_RGB32), warm(256, 144, QImage::Format_RGB32);
+        for (int x = 0; x < 256; ++x)
+            for (int y = 0; y < 144; ++y) {
+                ramp.setPixel(x, y, qRgb(x, x, x));
+                warm.setPixel(x, y, qRgb(int(x * 0.95), int(x * 0.8), int(x * 0.6)));
+            }
+        const QString still = m_media.filePath("ramp.png"), reference = m_media.filePath("warm.png");
+        QVERIFY(ramp.save(still) && warm.save(reference));
+        MediaPool pool;
+        pool.load({still}, {});
+        Timeline timeline(&pool);
+        const int id = timeline.placeMedia(still, 0).first().toInt();
+        QVERIFY(id);
+        QVERIFY(timeline.addEffect({id}, "lumetri"));
+        const QVariantMap wheels = timeline.matchColor(id, 10, reference, false);
+        QVERIFY(wheels.contains("gainX") && wheels.contains("gammaL"));
+        int index = -1;
+        for (int i = 0; i < timeline.state().find(id)->effects.size(); ++i)
+            if (timeline.state().find(id)->effects[i].type == "lumetri")
+                index = i;
+        QVERIFY(timeline.setParams(id, index, wheels, 10, "Apply Match"));
+        QCOMPARE(timeline.undoText(), QString("Apply Match"));
+        // The graded ramp now sits close to the reference, channel by channel.
+        Compositor compositor(RenderOptions{false});
+        const QImage graded = Compositor::flatten(compositor.layers(timeline.state(), 10, 1.0), QSize(256, 144));
+        const QImage &target = warm;
+        double before = 0, after = 0;
+        for (const int x : {64, 128, 192}) {
+            const QColor g(graded.pixel(x, 72)), r(target.pixel(x, 10)), o(ramp.pixel(x, 10));
+            before += std::abs(o.red() - r.red()) + std::abs(o.green() - r.green()) + std::abs(o.blue() - r.blue());
+            after += std::abs(g.red() - r.red()) + std::abs(g.green() - r.green()) + std::abs(g.blue() - r.blue());
+        }
+        QString dump;
+        for (auto it = wheels.begin(); it != wheels.end(); ++it)
+            dump += it.key() + "=" + it.value().toString() + " ";
+        for (const int x : {64, 128, 192})
+            dump += QColor(graded.pixel(x, 72)).name() + "/" + QColor(target.pixel(x, 10)).name() + " ";
+        QVERIFY2(after < before * 0.35, qPrintable(QString("before %1 after %2 ").arg(before).arg(after) + dump));
+        // Faces: skin reads as skin, a grey ramp doesn't.
+        QImage skin(64, 64, QImage::Format_RGB32);
+        skin.fill(qRgb(224, 172, 140));
+        QVERIFY(colormatch::skinShare(skin) > 0.9);
+        QVERIFY(colormatch::skinShare(ramp) < 0.05);
     }
 
     void closedCaptionTracks()

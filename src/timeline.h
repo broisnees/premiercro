@@ -401,6 +401,12 @@ public:
     Q_INVOKABLE bool moveEffect(int id, int index, int to);
     Q_INVOKABLE bool setEffectEnabled(int id, int index, bool enabled);
     Q_INVOKABLE bool setParam(int id, int index, const QString &key, double value, qint64 frame);
+    // Several of one effect's values in one undo step.
+    Q_INVOKABLE bool setParams(int id, int index, const QVariantMap &values, qint64 frame, const QString &undoText = QString());
+    // Lumetri's Apply Match: the color wheels that bring clip `id` at
+    // `frame` to the look of the reference frame saved at `referencePath`
+    // (colormatch.h); with `faces`, skin tones lead.
+    Q_INVOKABLE QVariantMap matchColor(int id, qint64 frame, const QString &referencePath, bool faces);
     Q_INVOKABLE bool setAnimated(int id, int index, const QString &key, bool animated, qint64 frame);
     Q_INVOKABLE bool toggleKey(int id, int index, const QString &key, qint64 frame);
     Q_INVOKABLE bool setString(int id, int index, const QString &key, const QString &value);

@@ -1,5 +1,7 @@
 #include "timeline.h"
 
+#include "colormatch.h"
+
 #include "avidexport.h"
 #include "interchange.h"
 
@@ -3208,6 +3210,41 @@ bool Timeline::setParam(int id, int index, const QString &key, double value, qin
     const EffectDef *def = effects::find(clip->effects[index].type);
     return edit(def ? def->name : tr("Effect"), [&](TimelineState &state) { state.setParam(id, index, key, value, time); },
                 QString("%1:%2:%3:%4").arg(id).arg(index).arg(key).arg(qint64(time)));
+}
+
+bool Timeline::setParams(int id, int index, const QVariantMap &values, qint64 frame, const QString &undoText)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || index < 0 || index >= clip->effects.size() || values.isEmpty())
+        return false;
+    const double time = keyTime(*clip, frame);
+    const EffectDef *def = effects::find(clip->effects[index].type);
+    return edit(!undoText.isEmpty() ? undoText : def ? def->name : tr("Effect"), [&](TimelineState &state) {
+        for (auto it = values.begin(); it != values.end(); ++it)
+            if (it.value().canConvert<double>())
+                state.setParam(id, index, it.key(), it.value().toDouble(), time);
+    });
+}
+
+QVariantMap Timeline::matchColor(int id, qint64 frame, const QString &referencePath, bool faces)
+{
+    const QImage reference(referencePath);
+    const Clip *clip = m_state.find(id);
+    if (reference.isNull() || !clip)
+        return {};
+    // The frame as the clip would look without its wheels, so the match
+    // replaces them rather than piling on.
+    SequenceSet set = scene();
+    TimelineState &state = set.sequences[set.root];
+    if (Clip *copy = state.find(id))
+        for (Effect &effect : copy->effects)
+            if (effect.type == "lumetri")
+                for (const char *key : {"liftX", "liftY", "liftL", "gammaX", "gammaY", "gammaL", "gainX", "gainY", "gainL"})
+                    effect.params[key] = Param{0, {}};
+    Compositor compositor(RenderOptions{false});
+    const QSize size = QSize(state.width, state.height).scaled(480, 480, Qt::KeepAspectRatio);
+    const QImage current = Compositor::flatten(compositor.layers(set, frame, double(size.width()) / std::max(1, state.width)), size);
+    return colormatch::wheelsToMatch(current, reference, faces);
 }
 
 bool Timeline::setAnimated(int id, int index, const QString &key, bool animated, qint64 frame)

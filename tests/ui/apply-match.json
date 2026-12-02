@@ -1,0 +1,11 @@
+[
+ { "eval": "Ui.showPanel('lumetri'); program.seek(20)" },
+ { "wait": 500 },
+ { "run": "view.setReference" },
+ { "wait": 800 },
+ { "eval": "program.seek(100)" },
+ { "wait": 500 },
+ { "check": "Ui.referenceFrame !== '' && (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(lumetriPanel, 'lumetriApplyMatch').enabled && (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(lumetriPanel, 'lumetriFaceDetection').checked", "note": "Color Wheels & Match: Apply Match once there's a reference frame; Face Detection on" },
+ { "eval": "lumetriPanel.applyMatch()" },
+ { "check": "timeline.undoText === 'Apply Match' && lumetriPanel.effectIndex >= 0", "note": "Apply Match sets the clip's wheels in one step" }
+]

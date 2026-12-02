@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1227 working, 96 partial, 10 not built, 90 not planned, out of 1423.
+**Count.** 1228 working, 97 partial, 8 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -2040,8 +2040,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 **Color Wheels & Match**
 
 - [x] Comparison View toggle
-- [ ] Apply Match
-- [ ] Face Detection checkbox
+- [x] Apply Match
+- [~] Face Detection checkbox (keys the match on skin tones; no face finder)
 - [~] Shadows, Midtones, Highlights wheels each with brightness slider; HDR Range
 
 **HSL Secondary**
