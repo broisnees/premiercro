@@ -681,6 +681,11 @@ struct Shader {
         return -BIG;
     }
 
+    static float coverAt(float pixels, float aa)
+    {
+        return aa > 0 ? clamp(0.5f + pixels / aa, 0.0f, 1.0f) : (pixels >= 0 ? 1.0f : 0.0f);
+    }
+
     vec4 page(int kind, vec2 p, float t) const
     {
         const vec2 cs = canonicalSize();
@@ -688,22 +693,25 @@ struct Shader {
         const float aspect = cs.x / cs.y;
         const vec2 P(c.x * aspect, c.y);
         const vec2 n = normalize(vec2(aspect, 1));
-        const float reach = t * length(vec2(aspect, 1));
-        const float d = dot(P, n) - reach;
-        vec4 under = canonicalA(c);
-        if (d >= 0) {
-            const vec2 q = P - n * (2 * d);
-            if (q.x >= 0 && q.y >= 0 && q.x <= aspect && q.y <= 1) {
-                const float fade = clamp(d / std::max(reach, 0.0001f), 0.0f, 1.0f);
-                if (kind == 22)
-                    under = vec4(vec3(mix(0.93f, 0.68f, fade)), 1);
-                else
-                    under = canonicalA(vec2(q.x / aspect, q.y)) * vec4(vec3(mix(0.92f, 0.7f, fade)), 1);
-            }
-        }
+        const float R = 0.12f;
+        const float reach = t * (length(vec2(aspect, 1)) + R + 4 / cs.y);
+        const float x = dot(P, n);
+        const float start = x + std::max(-P.x / n.x, -P.y / n.y);
         const float aa = timing.w;
-        const float cover = aa > 0 ? clamp(0.5f - d * cs.y / aa, 0.0f, 1.0f) : (d < 0 ? 1.0f : 0.0f);
-        return mix(under, canonicalB(c), cover);
+        const float rim = coverAt((x - (reach - R)) * cs.y, aa);
+        const float theta = std::asin(clamp((reach - x) / R, 0.0f, 1.0f));
+        vec4 color = canonicalB(c);
+        const float lower = x >= reach ? x : reach - R * theta;
+        vec2 q = P + n * (lower - x);
+        float cover = x >= reach ? 1.0f : rim * coverAt((lower - start) * cs.y, aa);
+        color = mix(color, canonicalA(vec2(q.x / aspect, q.y)) * vec4(vec3(0.7f + 0.3f * std::cos(theta)), 1), cover);
+        const float upper = x >= reach ? 2 * reach - PI * R - x : reach - R * (PI - theta);
+        q = P + n * (upper - x);
+        cover = rim * coverAt((upper - start) * cs.y, aa);
+        const float shade = x >= reach ? 0.0f : std::sin(theta);
+        const vec4 back = kind == 22 ? vec4(vec3(mix(0.93f, 0.68f, shade)), 1)
+                                     : canonicalA(vec2(q.x / aspect, q.y)) * vec4(vec3(mix(0.92f, 0.7f, shade)), 1);
+        return mix(color, back, cover);
     }
 
     vec4 pushAt(vec2 c, float t) const

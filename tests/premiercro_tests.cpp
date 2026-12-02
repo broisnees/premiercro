@@ -1903,12 +1903,13 @@ private slots:
         const int blue = state.place(info, 2'500'000, 3'000'000, 5, 0, 3, false, true, false).first();
         QVERIFY(state.setTransition(blue, true, 6, "pagePeel"));
         Compositor compositor(RenderOptions{false});
-        // Frame 5 of a 6-frame peel centered on the cut: the corner it
-        // started from shows blue, the top-right is still red and the
-        // bottom-right is the back of the folded page (sampled a few pixels
-        // in from its edge, where 4:2:0 chroma doesn't bleed red into it).
+        // Frame 5 of a peel centered on the cut (five frames long, as long
+        // as the clip): the corner it started from shows blue, the
+        // top-right is still red and past the middle of the diagonal lies
+        // the back of the curled page (sampled well inside it, where 4:2:0
+        // chroma doesn't bleed red into it).
         auto check = [](const QImage &image, const QString &what) {
-            const QColor uncovered(image.pixel(1, 1)), still(image.pixel(62, 1)), flap(image.pixel(58, 44));
+            const QColor uncovered(image.pixel(1, 1)), still(image.pixel(62, 1)), flap(image.pixel(46, 34));
             const QString detail = what + " " + uncovered.name() + " " + still.name() + " " + flap.name();
             QVERIFY2(uncovered.blue() > 180 && uncovered.red() < 80, qPrintable(detail));
             QVERIFY2(still.red() > 180 && still.blue() < 80, qPrintable(detail));

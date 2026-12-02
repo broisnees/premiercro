@@ -234,10 +234,18 @@ float maskDistance(int kind, vec2 p, float t)
     return -BIG;
 }
 
-// Page Peel and Page Turn: the outgoing picture folds back from a corner
-// along a line square to the diagonal. What the fold uncovers shows the
-// incoming clip; the folded flap shows paper (Peel) or the picture seen
-// through from behind (Turn). A flat fold, not Premiere's curl.
+// Page Peel and Page Turn: the outgoing picture curls back from a corner
+// around a cylinder lying square to the diagonal, rolling over itself as it
+// goes. Seen from above at each point: the page still flat, the near side
+// of the roll (the picture, shaded as it turns away), then the far side of
+// the roll and the part lying back on top, which show paper (Peel) or the
+// picture seen through from behind (Turn). Where nothing is left, the
+// incoming clip.
+float coverAt(float pixels, float aa)
+{
+    return aa > 0.0 ? clamp(0.5 + pixels / aa, 0.0, 1.0) : (pixels >= 0.0 ? 1.0 : 0.0);
+}
+
 vec4 page(int kind, vec2 p, float t)
 {
     vec2 cs = canonicalSize();
@@ -245,22 +253,29 @@ vec4 page(int kind, vec2 p, float t)
     float aspect = cs.x / cs.y;
     vec2 P = vec2(c.x * aspect, c.y);
     vec2 n = normalize(vec2(aspect, 1.0));
-    float reach = t * length(vec2(aspect, 1.0));
-    float d = dot(P, n) - reach;
-    vec4 under = canonicalA(c);
-    if (d >= 0.0) {
-        vec2 q = P - 2.0 * d * n;
-        if (q.x >= 0.0 && q.y >= 0.0 && q.x <= aspect && q.y <= 1.0) {
-            float fade = clamp(d / max(reach, 0.0001), 0.0, 1.0);
-            if (kind == 22)
-                under = vec4(vec3(mix(0.93, 0.68, fade)), 1.0);
-            else
-                under = canonicalA(vec2(q.x / aspect, q.y)) * vec4(vec3(mix(0.92, 0.7, fade)), 1.0);
-        }
-    }
+    float R = 0.12;
+    float reach = t * (length(vec2(aspect, 1.0)) + R + 4.0 / cs.y);
+    float x = dot(P, n);
+    // How far along the diagonal the page begins on the line through P:
+    // where that line enters at the edges by the peeling corner.
+    float start = x + max(-P.x / n.x, -P.y / n.y);
     float aa = timing.w;
-    float cover = aa > 0.0 ? clamp(0.5 - d * cs.y / aa, 0.0, 1.0) : (d < 0.0 ? 1.0 : 0.0);
-    return mix(under, canonicalB(c), cover);
+    float rim = coverAt((x - (reach - R)) * cs.y, aa);
+    float theta = asin(clamp((reach - x) / R, 0.0, 1.0));
+    vec4 color = canonicalB(c);
+    // The page lying flat and the near side of the roll.
+    float lower = x >= reach ? x : reach - R * theta;
+    vec2 q = P + n * (lower - x);
+    float cover = x >= reach ? 1.0 : rim * coverAt((lower - start) * cs.y, aa);
+    color = mix(color, canonicalA(vec2(q.x / aspect, q.y)) * vec4(vec3(0.7 + 0.3 * cos(theta)), 1.0), cover);
+    // The far side of the roll and the part lying back on top of the page.
+    float upper = x >= reach ? 2.0 * reach - PI * R - x : reach - R * (PI - theta);
+    q = P + n * (upper - x);
+    cover = rim * coverAt((upper - start) * cs.y, aa);
+    float shade = x >= reach ? 0.0 : sin(theta);
+    vec4 back = kind == 22 ? vec4(vec3(mix(0.93, 0.68, shade)), 1.0)
+                           : canonicalA(vec2(q.x / aspect, q.y)) * vec4(vec3(mix(0.92, 0.7, shade)), 1.0);
+    return mix(color, back, cover);
 }
 
 // Push and its kin: where each picture has moved to at `t`, canonical uv.
