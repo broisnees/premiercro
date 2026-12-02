@@ -800,3 +800,210 @@ private slots:
         QCOMPARE(layers.layers[0].nested->layers.size(), 1);
     }
 
+    void attachAndBuildProxies()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        QTemporaryDir cache;
+        Compositor::setCacheDirectory(cache.path());
+        ProxyManager proxies;
+        // Attach: a file made elsewhere stands in at once.
+        QVERIFY(proxies.attach(m_colors, m_colors));
+        QCOMPARE(proxies.status(m_colors), QString("ready"));
+        QVERIFY(proxies.remove(m_colors));
+        // Build as ProRes Proxy.
+        proxies.setCodec("prores");
+        proxies.setHeight(180);
+        proxies.create({m_colors});
+        QTRY_COMPARE_WITH_TIMEOUT(proxies.status(m_colors), QString("ready"), 30'000);
+        QCOMPARE(MediaInfo::probe(Compositor::proxyPathFor(m_colors)).videoCodec, QString("prores"));
+    }
+
+    void frameBlending()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors); // red, then green, a second each at 10 fps
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(info, -1, -1, 0, 0, 3, false).first();
+        QVERIFY(state.setSpeed({id}, 0.5, false, false));
+        // Frame 19 at half speed is source frame 9.5: halfway from the last
+        // red frame to the first green one.
+        Compositor sampling(RenderOptions{false});
+        const QColor sampled = Compositor::flatten(sampling.layers(state, 19, 1.0), QSize(64, 48)).pixelColor(32, 24);
+        state.find(id)->interpolation = 1;
+        Compositor blending(RenderOptions{false});
+        const QColor blended = Compositor::flatten(blending.layers(state, 19, 1.0), QSize(64, 48)).pixelColor(32, 24);
+        QVERIFY2(sampled.green() < 80 || sampled.red() < 80, qPrintable(sampled.name()));
+        QVERIFY2(blended.red() > 70 && blended.green() > 70, qPrintable(blended.name()));
+    }
+
+    void interpretFootage()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        const MediaInfo native = MediaInfo::probe(m_colors); // 10 fps, three seconds
+        pool.interpret({m_colors}, 5, 1);                     // assumed 5 fps: half speed
+        const MediaInfo slow = *pool.info(m_colors);
+        QCOMPARE(slow.fps(), 5.0);
+        QVERIFY(std::abs(slow.durationUs - native.durationUs * 2) < 50'000);
+        // Placed now, the clip is twice as long and frame 15 (1.5 s in the
+        // sequence) shows what was at 0.75 s: still the red first second.
+        Timeline timeline(&pool);
+        timeline.placeMedia(m_colors, 0);
+        Compositor compositor(RenderOptions{false});
+        const int at = int(timeline.state().usToFrames(1'500'000));
+        const QColor c = Compositor::flatten(compositor.layers(timeline.state(), at, 1.0), QSize(64, 48)).pixelColor(32, 24);
+        QVERIFY2(c.red() > 150 && c.green() < 100, qPrintable(c.name()));
+        // And back.
+        pool.interpret({m_colors}, 0, 1);
+        QCOMPARE(pool.info(m_colors)->fps(), native.fps());
+        QCOMPARE(MediaInfo::interpretation(m_colors), 1.0);
+    }
+
+    void subclipsAndOffline()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        const QString key = pool.makeSubclip(m_colors, "Green part", 1'000'000, 2'000'000);
+        QVERIFY(key.startsWith("subclip://"));
+        QCOMPARE(pool.subclips().size(), 1);
+        // Placing the subclip's stretch puts green on the timeline.
+        Timeline timeline(&pool);
+        const QVariantMap sub = pool.subclips().first().toMap();
+        const QVariantList ids = timeline.placeMedia(sub["path"].toString(), 0, -1, false, sub["inUs"].toLongLong(), sub["outUs"].toLongLong());
+        QVERIFY(!ids.isEmpty());
+        Compositor compositor(RenderOptions{false});
+        QColor c = Compositor::flatten(compositor.layers(timeline.state(), 2, 1.0), QSize(64, 48)).pixelColor(32, 24);
+        QVERIFY2(c.green() > 150 && c.red() < 100, qPrintable(c.name()));
+        // Offline: drawn as offline (not green), and listed for linking.
+        pool.makeOffline({m_colors});
+        QVERIFY(pool.offlinePaths().contains(m_colors));
+        Compositor fresh(RenderOptions{false});
+        c = Compositor::flatten(fresh.layers(timeline.state(), 2, 1.0), QSize(64, 48)).pixelColor(32, 24);
+        QVERIFY2(!(c.green() > 150 && c.red() < 100), qPrintable(c.name()));
+        // Both survive saving the project's organization.
+        const QJsonObject saved = pool.organization();
+        MediaPool again;
+        again.load({m_colors}, {});
+        again.setOrganization(saved);
+        QCOMPARE(again.subclips().size(), 1);
+        QVERIFY(again.isForcedOffline(m_colors));
+        again.makeOffline({});
+        Compositor::setForcedOffline({});
+    }
+
+    void importFoldersAsBins()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        QTemporaryDir work;
+        QDir(work.path()).mkpath("Shoot/Day 1");
+        QVERIFY(QFile::copy(m_colors, work.filePath("Shoot/a.mp4")));
+        QVERIFY(QFile::copy(m_tone, work.filePath("Shoot/Day 1/b.wav")));
+        QFile(work.filePath("Shoot/notes.txt")).open(QIODevice::WriteOnly);
+        MediaPool pool;
+        pool.importFiles({work.filePath("Shoot")});
+        QTRY_COMPARE_WITH_TIMEOUT(pool.count(), 2, 10'000);
+        QCOMPARE(pool.bins().size(), 2);
+        const int shoot = pool.binOf(work.filePath("Shoot/a.mp4"));
+        QCOMPARE(pool.binName(shoot), QString("Shoot"));
+        const int day = pool.binOf(work.filePath("Shoot/Day 1/b.wav"));
+        QCOMPARE(pool.binName(day), QString("Day 1"));
+        QCOMPARE(pool.binParent(day), shoot);
+    }
+
+    void essentialSound()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_tone}, {});
+        Timeline timeline(&pool);
+        const QVariantList ids = timeline.placeMedia(m_tone, 0);
+        QVERIFY(!ids.isEmpty());
+        int audio = 0;
+        for (const QVariant &id : ids)
+            if (!timeline.state().find(id.toInt())->video)
+                audio = id.toInt();
+        QVERIFY(audio);
+        // Loudness: matching lands within a dB of the target.
+        const double before = timeline.measureLoudness(audio);
+        QVERIFY2(before > -40 && before < 0, qPrintable(QString::number(before)));
+        QCOMPARE(timeline.matchLoudness({audio}, -23), 1);
+        const double level = timeline.state().find(audio)->effect("volume")->params["level"].value;
+        QVERIFY2(std::abs(before + level - (-23)) < 0.01, qPrintable(QString::number(level)));
+
+        // Ducking: a dialogue clip from frame 10 to 30 dips this one there.
+        TimelineState state = timeline.state();
+        Clip talk = *state.find(audio);
+        QVERIFY(timeline.setClipValue({audio}, "soundType", "music"));
+        QCOMPARE(timeline.state().find(audio)->soundType, QString("music"));
+        // A second copy on another audio track, tagged dialogue.
+        const QVariantList second = timeline.placeMedia(m_tone, 10, timeline.state().find(audio)->track + 1);
+        int dialogue = 0;
+        for (const QVariant &id : second)
+            if (timeline.state().find(id.toInt()) && !timeline.state().find(id.toInt())->video)
+                dialogue = id.toInt();
+        if (dialogue) {
+            QVERIFY(timeline.setClipValue({dialogue}, "soundType", "dialogue"));
+            QCOMPARE(timeline.duck({audio}, 18, 5), 1);
+            const Param &duckLevel = timeline.state().find(audio)->effect("volume")->params["level"];
+            QVERIFY(duckLevel.keys.size() >= 2);
+            const Clip *m = timeline.state().find(audio);
+            QVERIFY(duckLevel.at(m->sourceAt(20)) < duckLevel.at(m->sourceAt(2)) - 10);
+        }
+
+        // Breakout to Mono: left here, right on the next audio track.
+        const int clips = timeline.state().clips.size();
+        QVERIFY(timeline.breakoutToMono(audio));
+        QCOMPARE(timeline.state().clips.size(), clips + 1);
+        QCOMPARE(timeline.state().find(audio)->channels, 1);
+        QCOMPARE(timeline.state().clips.last().channels, 2);
+        Q_UNUSED(talk)
+    }
+
+    void submixesAndSends()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_tone);
+        TimelineState state = TimelineState::makeDefault();
+        int audioTrack = -1;
+        for (const int id : state.place(info, -1, -1, 0, 0, 3, false))
+            if (!state.find(id)->video)
+                audioTrack = state.find(id)->track;
+        QVERIFY(audioTrack >= 0);
+        auto peak = [&](const TimelineState &s) {
+            Compositor compositor;
+            std::vector<float> buffer(4800 * 2);
+            compositor.mixAudio(s, 9600, 4800, buffer.data());
+            float p = 0;
+            for (float v : buffer)
+                p = std::max(p, std::abs(v));
+            return p;
+        };
+        const float direct = peak(state);
+        QVERIFY2(direct > 0.05f, qPrintable(QString::number(direct)));
+        // Routed through a submix at unity: the same level.
+        state.submixes.append(Track{false});
+        QVERIFY(state.setTrackFlag(audioTrack, "output", 0));
+        QVERIFY(std::abs(peak(state) - direct) < 0.01f);
+        // Muting the submix silences what feeds it.
+        state.submixes[0].muted = true;
+        QCOMPARE(peak(state), 0.0f);
+        // A post-fader send at unity alongside the Mix output doubles it.
+        state.submixes[0].muted = false;
+        QVERIFY(state.setTrackFlag(audioTrack, "output", -1));
+        state.bus(audioTrack)->sends.append(Send{0, 0, false});
+        QVERIFY(std::abs(peak(state) - direct * 2) < 0.02f);
+        // It all survives saving.
+        const TimelineState back = TimelineState::fromJson(state.toJson());
+        QCOMPARE(back.submixes.size(), 1);
+        QCOMPARE(back.tracks[audioTrack].sends.size(), 1);
+    }
+
