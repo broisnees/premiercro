@@ -189,3 +189,217 @@ VideoDecoder *Compositor::video(qint64 key, const QString &path)
     it->second.used = m_tick;
     return it->second.decoder.get();
 }
+
+AudioDecoder *Compositor::audio(qint64 key, const QString &path)
+{
+    auto it = m_audio.find(key);
+    if (it == m_audio.end() || it->second.path != path) {
+        AudioEntry entry{std::make_unique<AudioDecoder>(path, TimelineState::sampleRate), path, 0};
+        it = m_audio.insert_or_assign(key, std::move(entry)).first;
+    }
+    it->second.used = m_tick;
+    return it->second.decoder.get();
+}
+
+void Compositor::trim(quint64 keepAfter)
+{
+    auto prune = [keepAfter](auto &map, size_t limit) {
+        while (map.size() > limit) {
+            auto oldest = map.end();
+            for (auto it = map.begin(); it != map.end(); ++it)
+                if (it->second.used < keepAfter && (oldest == map.end() || it->second.used < oldest->second.used))
+                    oldest = it;
+            if (oldest == map.end())
+                break;
+            map.erase(oldest);
+        }
+    };
+    prune(m_video, size_t(qMax(2, m_options.maxDecoders)));
+    prune(m_audio, size_t(qMax(4, m_options.maxDecoders * 2)));
+    while (m_titles.size() > 64)
+        m_titles.erase(m_titles.begin());
+}
+
+QImage Compositor::captionImage(const QString &text, QSize size)
+{
+    QImage image(size.expandedTo(QSize(16, 9)), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    QFont font("Noto Sans");
+    font.setPixelSize(std::max(8, int(image.height() * 0.045)));
+    font.setWeight(QFont::Medium);
+    painter.setFont(font);
+    const QFontMetricsF metrics(font);
+    const double margin = image.height() * 0.07;
+    const QRectF area(image.width() * 0.1, 0, image.width() * 0.8, image.height() - margin);
+    QRectF box = metrics.boundingRect(area, Qt::AlignHCenter | Qt::AlignBottom | Qt::TextWordWrap, text);
+    const double pad = font.pixelSize() * 0.3;
+    box.adjust(-pad, -pad * 0.5, pad, pad * 0.5);
+    painter.fillRect(box, QColor(0, 0, 0, 190));
+    painter.setPen(Qt::white);
+    painter.drawText(area, Qt::AlignHCenter | Qt::AlignBottom | Qt::TextWordWrap, text);
+    return image;
+}
+
+QImage Compositor::leaderImage(QSize size, double seconds, double fps)
+{
+    QImage image(size.expandedTo(QSize(64, 36)), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::black);
+    const int count = 8 - int(std::floor(seconds));
+    // After the "2" frame: black until the program starts.
+    if (count < 2 || (count == 2 && seconds - 6 >= 1.0 / std::max(1.0, fps)))
+        return image;
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QRectF bounds(QPointF(0, 0), QSizeF(image.size()));
+    const QPointF center = bounds.center();
+    const double radius = std::min(bounds.width(), bounds.height()) * 0.42;
+    painter.fillRect(bounds, QColor(70, 70, 70));
+    // The sweep: a lighter wedge turning clockwise from twelve o'clock.
+    const double turn = seconds - std::floor(seconds);
+    const QRectF circle(center.x() - radius * 2, center.y() - radius * 2, radius * 4, radius * 4);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(150, 150, 150));
+    painter.drawPie(circle, 90 * 16, -int(turn * 360 * 16));
+    const double line = std::max(1.0, bounds.height() / 300);
+    painter.setPen(QPen(QColor(235, 235, 235), line));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawLine(QPointF(center.x(), 0), QPointF(center.x(), bounds.height()));
+    painter.drawLine(QPointF(0, center.y()), QPointF(bounds.width(), center.y()));
+    painter.drawEllipse(center, radius, radius);
+    painter.drawEllipse(center, radius * 0.86, radius * 0.86);
+    QFont font("Noto Sans");
+    font.setPixelSize(std::max(8, int(radius * 1.2)));
+    font.setBold(true);
+    painter.setFont(font);
+    painter.setPen(Qt::white);
+    painter.drawText(bounds, Qt::AlignCenter, QString::number(count));
+    return image;
+}
+
+QImage Compositor::barsImage(QSize size)
+{
+    // SMPTE-style bars: seven 75% bars over the PLUGE strip.
+    QImage image(size.expandedTo(QSize(64, 36)), QImage::Format_ARGB32_Premultiplied);
+    QPainter painter(&image);
+    const QColor top[] = {QColor(191, 191, 191), QColor(191, 191, 0), QColor(0, 191, 191), QColor(0, 191, 0),
+                          QColor(191, 0, 191), QColor(191, 0, 0), QColor(0, 0, 191)};
+    const double w = image.width() / 7.0, h = image.height();
+    for (int i = 0; i < 7; ++i)
+        painter.fillRect(QRectF(i * w, 0, w + 1, h * 0.67), top[i]);
+    const QColor middle[] = {QColor(0, 0, 191), QColor(19, 19, 19), QColor(191, 0, 191), QColor(19, 19, 19),
+                             QColor(0, 191, 191), QColor(19, 19, 19), QColor(191, 191, 191)};
+    for (int i = 0; i < 7; ++i)
+        painter.fillRect(QRectF(i * w, h * 0.67, w + 1, h * 0.08), middle[i]);
+    const QColor bottom[] = {QColor(0, 33, 76), QColor(255, 255, 255), QColor(50, 0, 106), QColor(19, 19, 19),
+                             QColor(9, 9, 9), QColor(19, 19, 19), QColor(29, 29, 29), QColor(19, 19, 19)};
+    const double bw[] = {1.25, 1.25, 1.25, 1.5, 0.33, 0.33, 0.34, 1.0};
+    double x = 0;
+    for (int i = 0; i < 8; ++i) {
+        painter.fillRect(QRectF(x * w, h * 0.75, bw[i] * w + 1, h * 0.25), bottom[i]);
+        x += bw[i];
+    }
+    return image;
+}
+
+QImage Compositor::offlineImage(const QString &name, QSize size)
+{
+    QImage image(size.expandedTo(QSize(64, 36)), QImage::Format_ARGB32_Premultiplied);
+    image.fill(QColor("#7a1f1f"));
+    QPainter painter(&image);
+    painter.setPen(Qt::white);
+    QFont font = painter.font();
+    font.setPixelSize(qMax(10, image.height() / 14));
+    painter.setFont(font);
+    painter.drawText(image.rect(), Qt::AlignCenter, QObject::tr("Media offline") + "\n" + QFileInfo(name).fileName());
+    return image;
+}
+
+namespace {
+
+// Three box blurs approximate a Gaussian; runs on premultiplied ARGB.
+void boxBlur(QImage &image, int radius)
+{
+    if (radius < 1 || image.isNull())
+        return;
+    image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    const int w = image.width(), h = image.height();
+    std::vector<quint32> line(size_t(qMax(w, h)));
+    auto pass = [&](bool horizontal) {
+        const int count = horizontal ? h : w, length = horizontal ? w : h;
+        for (int i = 0; i < count; ++i) {
+            auto at = [&](int j) -> quint32 & {
+                return horizontal ? reinterpret_cast<quint32 *>(image.scanLine(i))[j]
+                                  : reinterpret_cast<quint32 *>(image.scanLine(j))[i];
+            };
+            for (int j = 0; j < length; ++j)
+                line[j] = at(j);
+            int sum[4] = {0, 0, 0, 0};
+            const int window = radius * 2 + 1;
+            for (int j = -radius; j <= radius; ++j) {
+                const quint32 p = line[qBound(0, j, length - 1)];
+                for (int c = 0; c < 4; ++c)
+                    sum[c] += (p >> (c * 8)) & 0xff;
+            }
+            for (int j = 0; j < length; ++j) {
+                quint32 out = 0;
+                for (int c = 0; c < 4; ++c)
+                    out |= quint32(sum[c] / window) << (c * 8);
+                at(j) = out;
+                const quint32 add = line[qBound(0, j + radius + 1, length - 1)], drop = line[qBound(0, j - radius, length - 1)];
+                for (int c = 0; c < 4; ++c)
+                    sum[c] += int((add >> (c * 8)) & 0xff) - int((drop >> (c * 8)) & 0xff);
+            }
+        }
+    };
+    for (int k = 0; k < 3; ++k) {
+        pass(true);
+        pass(false);
+    }
+}
+
+// The outline of one layer in its own coordinates (centered on 0,0).
+QPainterPath layerPath(const Effect &e, double time, QRectF *background)
+{
+    QPainterPath path;
+    if (e.type == "shape") {
+        const double w = e.param("width", time), h = e.param("height", time);
+        const QRectF box(-w / 2, -h / 2, w, h);
+        if (e.strings.value("shape").toString() == "Ellipse") {
+            path.addEllipse(box);
+        } else {
+            const double r = e.param("corner", time) / 100.0 * qMin(w, h) / 2;
+            path.addRoundedRect(box, r, r);
+        }
+        return path;
+    }
+    QString content = e.strings.value("text").toString();
+    if (e.strings.value("caps").toString() == "All Caps")
+        content = content.toUpper();
+    const double pixels = qMax(1.0, e.param("size", time));
+    QFont font(e.strings.value("font", "Noto Sans").toString());
+    font.setPixelSize(qMax(1, int(std::lround(pixels))));
+    const QString weight = e.strings.value("weight", "Bold").toString();
+    font.setWeight(weight == "Black" ? QFont::Black : weight == "Bold" ? QFont::Bold : weight == "Medium" ? QFont::Medium : QFont::Normal);
+    font.setItalic(e.strings.value("style").toString() == "Italic");
+    font.setLetterSpacing(QFont::AbsoluteSpacing, e.param("tracking", time) * pixels / 1000.0);
+    const QFontMetricsF metrics(font);
+    const QStringList lines = content.split('\n');
+    double width = 1;
+    for (const QString &line : lines)
+        width = qMax(width, metrics.horizontalAdvance(line));
+    const double lineHeight = metrics.lineSpacing() + e.param("leading", time);
+    const double height = lineHeight * lines.size();
+    const QString align = e.strings.value("align", "Center").toString();
+    for (int i = 0; i < lines.size(); ++i) {
+        const double lineWidth = metrics.horizontalAdvance(lines[i]);
+        const double x = -width / 2 + (align == "Left" ? 0 : align == "Right" ? width - lineWidth : (width - lineWidth) / 2);
+        path.addText(x, -height / 2 + i * lineHeight + metrics.ascent(), font, lines[i]);
+    }
+    if (background) {
+        const double pad = pixels * 0.3;
+        *background = QRectF(-width / 2 - pad, -height / 2 - pad * 0.6, width + 2 * pad, height + 1.2 * pad);
+    }
+    return path;
+}
