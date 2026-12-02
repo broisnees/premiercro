@@ -1,0 +1,17 @@
+[
+ { "eval": "program.seek(20)" },
+ { "run": "file.exportFrame" },
+ { "wait": 300 },
+ { "check": "exportFrameDialog.visible && exportFrameDialog.name.indexOf('00-00-00') > 0", "note": "Export Frame opens, named after the sequence and timecode" },
+ { "check": "exportFrameDialog.formats.map(f => f.label).join(',') === 'BMP,DPX,JPEG,OpenEXR,PNG,Targa,TIFF'", "note": "Premiere's still formats" },
+ { "eval": "exportFrameDialog.folder = project.path.replace(/\\/[^/]*$/, ''); exportFrameDialog.name = 'still'; exportFrameDialog.formatIndex = 1; exportFrameDialog.importIntoProject = true" },
+ { "check": "exportFrameDialog.save()", "note": "OK writes the DPX" },
+ { "wait": 1500 },
+ { "check": "!exportFrameDialog.visible && mediaPool.paths().some(p => p.endsWith('/still.dpx'))", "note": "and imports it into the project" },
+ { "check": "mediaPool.get(mediaPool.paths().find(p => p.endsWith('/still.dpx'))).mediaWidth === 1920", "note": "a full-size frame" },
+ { "check": "timeline.exportInterchange('aaf', project.path.replace('.pcro', '.aaf'))", "note": "File > Export > AAF writes the file" },
+ { "check": "timeline.exportInterchange('ale', project.path.replace('.pcro', '.ale'))", "note": "Avid Log Exchange" },
+ { "run": "file.exportAaf" },
+ { "wait": 300 },
+ { "key": "Escape" }
+]

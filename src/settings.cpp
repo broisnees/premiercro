@@ -86,6 +86,10 @@ QVariantMap Settings::defaults()
         {"graphicsHardwareDecode", true},
         {"graphicsExportGpu", true},
         {"graphicsDefaultPreset", ""},
+        // Export Frame remembers its folder, format and Import into Project.
+        {"exportFrameFolder", ""},
+        {"exportFrameFormat", "png"},
+        {"exportFrameImport", false},
         // Labels
         {"labelVideo", 0},
         {"labelAudio", 5},

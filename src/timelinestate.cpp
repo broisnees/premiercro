@@ -1653,7 +1653,7 @@ QJsonObject TimelineState::toJson() const
         return QJsonObject{{"video", track.video}, {"hidden", track.hidden}, {"muted", track.muted},
                                       {"solo", track.solo}, {"locked", track.locked}, {"volume", track.volume},
                                       {"pan", track.pan}, {"name", track.name}, {"height", track.height},
-                                      {"automation", track.automation}, {"output", track.output},
+                                      {"automation", track.automation}, {"kind", track.kind}, {"output", track.output},
                                       {"sends", [&track] {
                                            QJsonArray list;
                                            for (const Send &send : track.sends)
@@ -1700,6 +1700,7 @@ QJsonObject TimelineState::toJson() const
                        {"formatSet", formatSet},
                        {"dropFrame", dropFrame},
                        {"multicam", multicam},
+                       {"settings", settings.toJson()},
                        {"showCaptions", showCaptions},
                        {"captions", [this] {
                             QJsonArray list;
@@ -1744,6 +1745,7 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
     state.formatSet = json.value("formatSet").toBool();
     state.dropFrame = json.value("dropFrame").toBool(true);
     state.multicam = json.value("multicam").toBool();
+    state.settings = SequenceSettings::fromJson(json.value("settings").toObject());
     state.showCaptions = json.value("showCaptions").toBool(true);
     for (const QJsonValue value : json.value("captions").toArray()) {
         const QJsonObject o = value.toObject();
@@ -1795,6 +1797,7 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         track.height = std::clamp(object.value("height").toInt(), 0, 400);
         const QString mode = object.value("automation").toString("read");
         track.automation = QStringList{"off", "read", "latch", "touch", "write"}.contains(mode) ? mode : QString("read");
+        track.kind = object.value("kind").toString();
         track.volumeAuto = paramFromJson(object.value("volumeAuto"));
         track.panAuto = paramFromJson(object.value("panAuto"));
         for (const QJsonValue fx : object.value("effects").toArray())

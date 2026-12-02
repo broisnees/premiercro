@@ -213,15 +213,15 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Import (Ctrl+I)
 - [x] Import Recent File
 - [x] Export > Media (Ctrl+M)
-- [ ] Export > Send to Media Encoder (Alt+Shift+M)
-- [ ] Export > Motion Graphics Template
+- [x] Export > Send to Media Encoder (Alt+Shift+M)
+- [-] Export > Motion Graphics Template (a .mogrt wraps a project only Adobe apps open; graphics save as our own templates from Essential Graphics)
 - [-] Export > Tape (DV/HDV)... / Tape (Serial Device)
 - [x] Export > EDL
-- [ ] Export > OMF
+- [-] Export > OMF (OMF 2.0 is a Bento container with no open reader or writer to check against; AAF, its successor, is exported)
 - [x] Export > Markers
-- [ ] Export > Selection as Premiere Project
-- [ ] Export > AAF
-- [ ] Export > Avid Log Exchange
+- [-] Export > Selection as Premiere Project (.prproj is an undocumented Adobe schema)
+- [x] Export > AAF
+- [x] Export > Avid Log Exchange
 - [x] Export > Final Cut Pro XML
 - [x] Export > Captions
 - [x] Get Properties for > File... / Selection (Ctrl+Shift+H (Selection))
@@ -1674,199 +1674,199 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Tabs**
 
-- [~] Sequence Presets, Settings (labeled "General" in some docs), Tracks, VR Video
+- [x] Sequence Presets, Settings (labeled "General" in some docs), Tracks, VR Video
 
 **tree of preset groups**
 
-- [ ] ARRI
-- [ ] AVC-Intra
-- [ ] AVCHD
-- [ ] Canon XF
-- [ ] Digital SLR
-- [ ] DNxHD/DNxHR
-- [ ] DV-24p
-- [ ] DV-NTSC
-- [ ] DV-PAL
-- [ ] DVCPRO50
-- [ ] DVCPROHD
-- [ ] HDV
-- [ ] Mobile and devices
-- [ ] RED
-- [ ] Social Media
-- [ ] XDCAM EX
-- [ ] XDCAM HD422
-- [ ] XDCAM HD
-- [ ] Custom folder for saved presets
-- [ ] description box on the right
-- [ ] Delete Preset, Import presets
-- [ ] Sequence name field at bottom
+- [x] ARRI
+- [x] AVC-Intra
+- [x] AVCHD
+- [x] Canon XF
+- [x] Digital SLR
+- [x] DNxHD/DNxHR
+- [x] DV-24p
+- [x] DV-NTSC
+- [x] DV-PAL
+- [x] DVCPRO50
+- [x] DVCPROHD
+- [x] HDV
+- [x] Mobile and devices
+- [x] RED
+- [x] Social Media
+- [x] XDCAM EX
+- [x] XDCAM HD422
+- [x] XDCAM HD
+- [x] Custom folder for saved presets
+- [x] description box on the right
+- [x] Delete Preset, Import presets
+- [x] Sequence name field at bottom
 
 **Settings tab**
 
-- [ ] Editing Mode
+- [x] Editing Mode
 - [x] Timebase
 - [x] Video: Frame Size H x V
-- [ ] Video: Pixel Aspect Ratio
-- [ ] Video: Fields
+- [~] Video: Pixel Aspect Ratio (exports and Export Settings follow it; the monitors show square pixels)
+- [~] Video: Fields (exports interlace in this field order; playback shows whole frames)
 - [~] Video: Display Format
-- [ ] Video: Working Color Space
+- [~] Video: Working Color Space (exports default to it, Rec. 2100 PQ/HLG included; compositing stays Rec. 709)
 - [ ] Video: Auto Tone Map Media
-- [ ] Scale motion effects proportionally when changing frame size
+- [x] Scale motion effects proportionally when changing frame size
 - [~] Audio: Sample Rate
-- [ ] Audio: Display Format
-- [ ] Video Previews: Preview File Format
-- [ ] Video Previews: Codec
-- [ ] Video Previews: Width / Height
-- [ ] Maximum Bit Depth
-- [ ] Maximum Render Quality
+- [~] Audio: Display Format (kept with the sequence; the ruler still counts frames)
+- [x] Video Previews: Preview File Format
+- [x] Video Previews: Codec
+- [x] Video Previews: Width / Height
+- [x] Maximum Bit Depth
+- [x] Maximum Render Quality
 - [ ] Composite in Linear Color (requires GPU or max render quality)
-- [ ] Save Preset
+- [x] Save Preset
 
 **Video**
 
-- [ ] number of tracks (default 3)
+- [x] number of tracks (default 3)
 
 **Audio**
 
-- [ ] Mix (Stereo, 5.1, Multichannel, Mono)
-- [ ] number of channels for multichannel
-- [ ] audio track table (Track Name, Track Type: Standard / Mono / Adaptive / 5.1, Pan/Balance)
-- [ ] Add, Delete
-- [ ] default 3 Standard audio tracks
+- [~] Mix (Stereo, 5.1, Multichannel, Mono) (Mono exports mono; 5.1 and Multichannel are kept but the mixer is stereo)
+- [~] number of channels for multichannel (kept with the sequence; the mixer is stereo)
+- [~] audio track table (Track Name, Track Type: Standard / Mono / Adaptive / 5.1, Pan/Balance) (names, pan and Mono are real; Adaptive and 5.1 play as Standard)
+- [x] Add, Delete
+- [x] default 3 Standard audio tracks
 - [x] Save Preset
 
 **VR Video tab**
 
-- [ ] Projection (None / Equirectangular), Layout (Monoscopic / Stereoscopic Over/Under / Stereoscopic Side by Side), Captured View horizontal and vertical degrees
+- [~] Projection (None / Equirectangular), Layout (Monoscopic / Stereoscopic Over/Under / Stereoscopic Side by Side), Captured View horizontal and vertical degrees (exports carry them as spherical metadata; the monitors have no VR view)
 
 #### 7.2 Export mode (File > Export > Media, Ctrl+M)
 
-- [ ] Layout (22.x+)
-- [~] Left column: Destinations list with toggles (Media File, plus social: YouTube, Vimeo, X, TikTok, Facebook, Behance, FTP, Frame.io); Quick Export from header bar
+- [x] Layout (22.x+)
+- [~] Left column: Destinations list with toggles (Media File, plus social: YouTube, Vimeo, X, TikTok, Facebook, Behance, FTP, Frame.io); Quick Export from header bar (Media File and Quick Export work; the social destinations need Adobe's publishing accounts)
 - [x] Settings: File Name, Location, Preset (with Preset Manager, More presets, Save preset), Format
 
 **Collapsible sections**
 
 - [x] Video
 - [x] Audio
-- [ ] Multiplexer
+- [x] Multiplexer
 - [x] Captions
-- [ ] Effects
+- [x] Effects
 - [x] Metadata
-- [~] General
-- [~] Right: Preview player with Range dropdown (Entire Source, Source In/Out, Work Area, Custom), Scaling dropdown (Scale To Fit, Scale To Fill, Stretch To Fill), Estimated file size
-- [ ] Buttons: Send to Media Encoder, Export
+- [x] General
+- [~] Right: Preview player with Range dropdown (Entire Source, Source In/Out, Work Area, Custom), Scaling dropdown (Scale To Fit, Scale To Fill, Stretch To Fill), Estimated file size (no Work Area: the timeline has no work area bar)
+- [x] Buttons: Send to Media Encoder, Export
 
 **Video section**
 
 - [x] Match Source
 - [x] Frame Size
 - [x] Frame Rate
-- [ ] Field Order
-- [ ] Aspect
-- [ ] Render at Maximum Depth
-- [ ] Transparency (GIF)
-- [ ] Performance (H.264/HEVC)
-- [ ] Profile
-- [ ] Level
-- [ ] Export Color Space
-- [ ] HDR Graphics White (Nits)
-- [ ] Include HDR10 Metadata
-- [ ] Bitrate Encoding
+- [x] Field Order
+- [x] Aspect
+- [x] Render at Maximum Depth
+- [x] Transparency (GIF)
+- [x] Performance (H.264/HEVC)
+- [x] Profile
+- [x] Level
+- [x] Export Color Space
+- [x] HDR Graphics White (Nits)
+- [x] Include HDR10 Metadata
+- [x] Bitrate Encoding
 - [x] Target Bitrate [Mbps] / Maximum Bitrate
-- [ ] Key Frame Distance
-- [ ] Use Maximum Render Quality
-- [ ] Render Alpha Channel Only
+- [x] Key Frame Distance
+- [x] Use Maximum Render Quality
+- [x] Render Alpha Channel Only
 - [x] Time Interpolation
-- [ ] VR: Video Is VR, Frame Layout, Horizontal/Vertical Field of View
+- [x] VR: Video Is VR, Frame Layout, Horizontal/Vertical Field of View
 
 **Audio Format (for H.264/HEVC/MPEG**
 
-- [~] AAC, Dolby Digital, MPEG), Audio Codec, Sample Rate, Channels (Mono, Stereo, 5.1; downmix only for 5.1 to stereo and stereo to mono), Audio Quality, Bitrate [kbps], Precedence (Bitrate / Sample Rate)
+- [~] AAC, Dolby Digital, MPEG), Audio Codec, Sample Rate, Channels (Mono, Stereo, 5.1; downmix only for 5.1 to stereo and stereo to mono), Audio Quality, Bitrate [kbps], Precedence (Bitrate / Sample Rate) (no 5.1: the mix is stereo)
 
 **Multiplexer**
 
-- [ ] Multiplexer (MP4, None for separate streams, MPEG standards), Stream Compatibility (Standard default)
+- [x] Multiplexer (MP4, None for separate streams, MPEG standards), Stream Compatibility (Standard default)
 
 **Captions**
 
-- [~] Export Options (None, Create Sidecar File, Burn Captions Into Video, Embed In Output File), File Format for sidecar (.scc, .mcc, .xml Timed Text, .stl EBU N19, .srt), Frame Rate
+- [x] Export Options (None, Create Sidecar File, Burn Captions Into Video, Embed In Output File), File Format for sidecar (.scc, .mcc, .xml Timed Text, .stl EBU N19, .srt), Frame Rate
 
 **Effects**
 
-- [ ] Lumetri Look/LUT
+- [x] Lumetri Look/LUT
 - [ ] SDR Conform
-- [ ] Image Overlay
-- [ ] Name Overlay
-- [ ] Timecode Overlay
-- [ ] Time Tuner
-- [ ] Video Limiter
-- [ ] Loudness Normalization
+- [x] Image Overlay
+- [x] Name Overlay
+- [x] Timecode Overlay
+- [x] Time Tuner
+- [x] Video Limiter
+- [x] Loudness Normalization
 - [ ] Export Tone Mapping (three methods)
-- [ ] master on/off switch on section header
+- [x] master on/off switch on section header
 
 **Metadata**
 
-- [ ] Export Options (Create Sidecar File, Embed in Output File, Embed and Create Sidecar, Minimum required, None), Export Template (New, Edit), Include markers, Set Start Timecode, Metadata dialog button
+- [~] Export Options (Create Sidecar File, Embed in Output File, Embed and Create Sidecar, Minimum required, None), Export Template (New, Edit), Include markers, Set Start Timecode, Metadata dialog button (title, author, copyright and description fields in the section instead of templates and a dialog)
 
 **General**
 
-- [ ] Import into Project
-- [ ] Use Previews
-- [ ] Use Proxies (default off)
+- [x] Import into Project
+- [x] Use Previews
+- [x] Use Proxies (default off)
 - [-] Export Content Credentials (25.x+)
 
 **Formats**
 
 - [x] AAC Audio
-- [ ] AIFF
+- [x] AIFF
 - [x] Animated GIF
-- [ ] Apple ProRes MXF OP1a
-- [ ] AS-10
-- [ ] AS-11
+- [x] Apple ProRes MXF OP1a
+- [-] AS-10 (needs the AS-10 shim's MXF descriptive metadata, which FFmpeg's MXF muxer can't write)
+- [-] AS-11 (needs the AS-11 DPP descriptive metadata framework, which FFmpeg's MXF muxer can't write)
 - [x] AV1 [unsure, recent builds]
-- [ ] BMP (Windows)
-- [~] DNxHR/DNxHD MXF OP1a
-- [ ] DPX
+- [x] BMP (Windows)
+- [x] DNxHR/DNxHD MXF OP1a
+- [x] DPX
 - [x] GIF
 - [x] H.264
-- [ ] H.264 Blu-ray
+- [x] H.264 Blu-ray
 - [x] HEVC (H.265)
 - [x] JPEG
-- [ ] JPEG 2000 MXF OP1a
+- [x] JPEG 2000 MXF OP1a
 - [x] MP3
-- [ ] MPEG2
-- [ ] MPEG2 Blu-ray
-- [ ] MPEG2-DVD
-- [ ] MPEG4
-- [ ] MXF OP1a
-- [ ] OpenEXR
-- [ ] P2 Movie
+- [x] MPEG2
+- [x] MPEG2 Blu-ray
+- [x] MPEG2-DVD
+- [x] MPEG4
+- [x] MXF OP1a
+- [x] OpenEXR
+- [~] P2 Movie (AVC-Intra 100 in MXF OP-Atom on a P2 card layout; the clip XML is untested against a P2 reader)
 - [x] PNG
-- [~] QuickTime
-- [ ] Targa
-- [ ] TIFF
+- [x] QuickTime
+- [x] Targa
+- [x] TIFF
 - [x] Waveform Audio
-- [ ] Windows Media
-- [ ] Wraptor DCP
+- [x] Windows Media
+- [-] Wraptor DCP (a paid plug-in; a DCP needs SMPTE ST 429 track files that FFmpeg's MXF muxer can't write)
 
 **Direct export (not via AME)**
 
-- [ ] AAF
-- [ ] BMP
-- [ ] DPX
+- [x] AAF
+- [x] BMP
+- [x] DPX
 - [x] EDL
 - [x] JPEG
-- [ ] OMF
+- [-] OMF (OMF 2.0 is a Bento container with no open reader or writer to check against; AAF, its successor, is exported)
 - [x] PNG
 - [x] ProRes
-- [ ] TGA
-- [ ] TIFF
+- [x] TGA
+- [x] TIFF
 - [x] Final Cut Pro XML
 
 **Presets**
 
-- [~] Match Source - Adaptive High/Medium/Low Bitrate (H.264)
+- [x] Match Source - Adaptive High/Medium/Low Bitrate (H.264)
 - [ ] Match Source (Rewrap) for MXF OP1a
 - [x] QuickTime
 - [x] DNxHR
@@ -1874,7 +1874,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Still frame export (camera button in Program/Source Monitor)**
 
-- [~] name, format (BMP, DPX, JPEG, OpenEXR, PNG, Targa, TIFF), path, Import into Project
+- [x] name, format (BMP, DPX, JPEG, OpenEXR, PNG, Targa, TIFF), path, Import into Project
 
 ### 8. Project panel
 

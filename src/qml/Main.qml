@@ -81,12 +81,20 @@ ApplicationWindow {
             proxies.attach(win.pendingProxyFor, paths[0])
         else if (purpose === "srt")
             timeline.importSrt(paths[0])
-        else if (purpose === "edl" || purpose === "xml" || purpose === "markers")
+        else if (purpose === "edl" || purpose === "xml" || purpose === "markers" || purpose === "ale" || purpose === "aaf")
             timeline.exportInterchange(purpose, paths[0]) ? toast.show(qsTr("Saved %1").arg(paths[0].split("/").pop())) : toast.show(qsTr("Couldn't save %1.").arg(paths[0].split("/").pop()))
         else if (purpose === "srtExport")
             timeline.exportSrt(paths[0]) ? toast.show(qsTr("Saved %1").arg(paths[0].split("/").pop())) : toast.show(qsTr("Couldn't save the captions."))
         else if (purpose === "export")
             exportDialog.outputPath = paths[0]
+        else if (purpose.startsWith("export:"))
+            exportDialog.picked(purpose.slice(7), paths)
+        else if (purpose.startsWith("frame:"))
+            exportFrameDialog.picked(paths)
+        else if (purpose.startsWith("quick:"))
+            quickExportDialog.picked(paths)
+        else if (purpose.startsWith("sequence:"))
+            sequenceDialog.picked(purpose.slice(9), paths)
         else if (purpose === "relink")
             project.relinkFromFolder(paths[0])
         else if (purpose === "locate")
@@ -407,7 +415,7 @@ ApplicationWindow {
             { id: "file.importFolder", label: qsTr("Import Folder…"), category: qsTr("File"), keys: ["Ctrl+Alt+I"], run: () => win.openFolder("importFolder", qsTr("Import a folder as a bin")) },
             { id: "file.export", label: qsTr("Export Media…"), category: qsTr("File"), keys: ["Ctrl+M"], run: () => exportDialog.open() },
             { id: "file.exportFrame", label: qsTr("Export Frame…"), category: qsTr("File"), keys: ["Ctrl+Shift+E"], enabled: () => timeline.duration > 0,
-              run: () => win.saveFile("frame", qsTr("Export Frame"), timeline.activeName + " " + timeline.timecode(program.position).replace(/:/g, "-") + ".png", qsTr("PNG image"), ["*.png"]) },
+              run: () => exportFrameDialog.openAt(program.position) },
             { id: "file.close", label: qsTr("Close"), category: qsTr("File"), keys: ["Ctrl+W"], run: () => win.closeActive() },
             { id: "file.closeAll", label: qsTr("Close All Projects"), category: qsTr("File"), keys: [],
               run: () => win.guardUnsaved(() => { project.newProject(); session.loadSource(""); win.showHome = true }) },
@@ -827,6 +835,14 @@ ApplicationWindow {
               run: () => win.openFiles("srt", qsTr("Import Captions"), false, qsTr("SubRip captions"), ["*.srt", "*.SRT"]) },
             { id: "captions.export", label: qsTr("Export Captions (SRT)…"), category: qsTr("Captions"), keys: [], enabled: () => timeline.captions.length > 0,
               run: () => win.saveFile("srtExport", qsTr("Export Captions"), timeline.activeName + ".srt", qsTr("SubRip captions"), ["*.srt"]) },
+            { id: "file.sendToEncoder", label: qsTr("Send to Media Encoder"), category: qsTr("File"), keys: ["Alt+Shift+M"], enabled: () => timeline.duration > 0,
+              run: () => { if (!exportDialog.visible) exportDialog.open(); exportDialog.sendToQueue(); toast.show(qsTr("Queued %1").arg(exportDialog.outputPath.split("/").pop())) } },
+            { id: "file.exportAle", label: qsTr("Avid Log Exchange…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
+              run: () => win.saveFile("ale", qsTr("Export Avid Log Exchange"), timeline.activeName + ".ale", qsTr("Avid Log Exchange"), ["*.ale"]) },
+            { id: "file.exportAaf", label: qsTr("AAF…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
+              run: () => win.saveFile("aaf", qsTr("Export AAF"), timeline.activeName + ".aaf", qsTr("Advanced Authoring Format"), ["*.aaf"]) },
+            { id: "file.quickExport", label: qsTr("Quick Export…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
+              run: () => quickExportDialog.openNow() },
             { id: "file.exportEdl", label: qsTr("EDL…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
               run: () => win.saveFile("edl", qsTr("Export EDL"), timeline.activeName + ".edl", qsTr("CMX 3600 EDL"), ["*.edl"]) },
             { id: "file.exportXml", label: qsTr("Final Cut Pro XML…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
@@ -1132,12 +1148,16 @@ ApplicationWindow {
             AppMenu {
                 title: qsTr("Export")
                 Cmd { command: "file.export" }
+                Cmd { command: "file.sendToEncoder" }
+                Cmd { command: "file.quickExport" }
                 Cmd { command: "file.exportFrame" }
                 PMenuSeparator {}
                 Cmd { command: "captions.export"; text: qsTr("Captions…") }
                 Cmd { command: "file.exportMarkers" }
                 Cmd { command: "file.exportEdl" }
                 Cmd { command: "file.exportXml" }
+                Cmd { command: "file.exportAaf" }
+                Cmd { command: "file.exportAle" }
             }
             PMenuSeparator {}
             Cmd { command: "file.quit" }
@@ -1506,6 +1526,7 @@ ApplicationWindow {
             IconButton { icon: "redo"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Redo"); enabled: timeline.canRedo; onClicked: timeline.redo() }
             IconButton { icon: "settings"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Preferences"); onClicked: preferencesDialog.open(0) }
             IconButton { icon: "help"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Keyboard Shortcuts"); onClicked: keyboardDialog.open() }
+            IconButton { icon: "exportArrow"; implicitHeight: 20; implicitWidth: 22; iconSize: 11; tip: qsTr("Quick Export"); enabled: timeline.duration > 0; onClicked: quickExportDialog.openNow() }
             IconButton { icon: "exportArrow"; implicitHeight: 20; iconSize: 11; text: qsTr("Export"); flat: false; tip: qsTr("Export Media (Ctrl+M)"); onClicked: exportDialog.open() }
         }
     }
@@ -1762,6 +1783,8 @@ ApplicationWindow {
     }
 
     ExportDialog { id: exportDialog }
+    ExportFrameDialog { id: exportFrameDialog }
+    QuickExportDialog { id: quickExportDialog }
     PreferencesDialog { id: preferencesDialog }
     MixerTracksDialog { id: mixerTracksDialog; objectName: "mixerTracksDialog" }
     KeyboardDialog { id: keyboardDialog }

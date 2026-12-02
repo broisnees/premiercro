@@ -5,6 +5,7 @@
 #include "audiodecoder.h"
 #include "cli.h"
 #include "exporter.h"
+#include "sequencesettings.h"
 #include "focusguard.h"
 #include "fx_reframe.h"
 
@@ -97,6 +98,7 @@ int main(int argc, char *argv[])
     Player program;
     Player source;
     Exporter exporter;
+    SequencePresets sequencePresets;
     // Voice-over takes land on their track at the frame recording began.
     VoiceOver voiceOver;
     QObject::connect(&voiceOver, &VoiceOver::recorded, &app, [&](const QString &path, int track, qint64 frame) {
@@ -232,6 +234,7 @@ int main(int argc, char *argv[])
     context->setContextProperty("program", &program);
     context->setContextProperty("source", &source);
     context->setContextProperty("exporter", &exporter);
+    context->setContextProperty("sequencePresets", &sequencePresets);
     context->setContextProperty("picker", picker);
     context->setContextProperty("session", &session);
     context->setContextProperty("prefs", &prefs);
