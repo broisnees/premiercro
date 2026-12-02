@@ -979,7 +979,8 @@ ApplicationWindow {
             { id: "effectControls.timelineView", label: qsTr("Show/Hide Timeline View"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.timelineView = !effectControlsPanel.timelineView },
             { id: "effectControls.filterKeyframed", label: qsTr("Show Only Keyframed Properties"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.onlyKeyframed = !effectControlsPanel.onlyKeyframed },
             { id: "captions.newTrack", label: qsTr("New Captions Track"), category: qsTr("Captions"), keys: [],
-              run: () => prompt.ask(qsTr("New Captions Track"), qsTr("Subtitle %1").arg(timeline.captionTracks.length + 1), (text) => { timeline.addCaptionTrack(text); Ui.captionTrack = true }) },
+              run: () => newCaptionsDialog.openNew() },
+            { id: "new.captions", label: qsTr("Captions…"), category: qsTr("File"), keys: [], run: () => newCaptionsDialog.openNew() },
             { id: "captions.nextTrack", label: qsTr("Activate Next Caption Track"), category: qsTr("Captions"), keys: [], enabled: () => timeline.captionTracks.length > 1, run: () => timeline.activateCaptionTrack(1) },
             { id: "captions.previousTrack", label: qsTr("Activate Previous Caption Track"), category: qsTr("Captions"), keys: [], enabled: () => timeline.captionTracks.length > 1, run: () => timeline.activateCaptionTrack(-1) },
             { id: "markers.addChapter", label: qsTr("Add Chapter Marker"), category: qsTr("Markers"), keys: [], run: () => timeline.addTypedMarker(program.position, "Chapter") },
@@ -1476,6 +1477,7 @@ ApplicationWindow {
                 Cmd { command: "new.blackVideo" }
                 Cmd { command: "new.colorMatte" }
                 Cmd { command: "new.transparent" }
+                Cmd { command: "new.captions" }
             }
             Cmd { command: "file.open" }
             AppMenu {
@@ -2383,6 +2385,7 @@ ApplicationWindow {
         }
     }
     PromptDialog { id: prompt }
+    NewCaptionsDialog { id: newCaptionsDialog }
     ConfirmDialog { id: obsoleteAudioDialog }
     MarkerDialog { id: markerDialog }
     InterpretDialog { id: interpretDialog }

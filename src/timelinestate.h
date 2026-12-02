@@ -109,8 +109,23 @@ struct CaptionStyle {
 struct CaptionTrack {
     QString name;
     int style = 0; // its Track Style, 0 for the default look
+    // File > New > Captions: the standard (subtitle, cea608, cea708,
+    // teletext, opensubtitling, op47) and its stream (CC1..CC4, Service
+    // 1..6, a Teletext page).
+    QString format = "subtitle";
+    QString stream;
     bool operator==(const CaptionTrack &) const = default;
 };
+
+// What a caption standard allows: characters per line and lines (0 has no
+// limit), the sidecar it exports as, and its streams.
+struct CaptionFormat {
+    int maxChars = 0;
+    int maxLines = 0;
+    QString sidecar;
+    QStringList streams;
+};
+CaptionFormat captionFormat(const QString &format);
 
 struct Clip {
     int id = 0;

@@ -76,11 +76,34 @@ CaptionStyle captionStyleFromJson(const QJsonObject &o)
     return s;
 }
 
+CaptionFormat captionFormat(const QString &format)
+{
+    // CEA-608 rows hold 32 characters, four rows on screen; CEA-708 42 at
+    // the wide aspect; Teletext, OP-47 and EBU (Open Subtitling) rows 37.
+    if (format == "cea608")
+        return {32, 4, "scc", {"CC1", "CC2", "CC3", "CC4"}};
+    if (format == "cea708")
+        return {42, 4, "mcc", {"Service 1", "Service 2", "Service 3", "Service 4", "Service 5", "Service 6"}};
+    if (format == "teletext")
+        return {37, 2, "stl", {"801", "888"}};
+    if (format == "op47")
+        return {37, 2, "stl", {"801", "888"}};
+    if (format == "opensubtitling")
+        return {37, 2, "stl", {}};
+    return {0, 0, "srt", {}};
+}
+
 QJsonArray captionTracksToJson(const TimelineState &state)
 {
     QJsonArray list;
-    for (const CaptionTrack &t : state.captionTracks)
-        list.append(QJsonObject{{"name", t.name}, {"style", t.style}});
+    for (const CaptionTrack &t : state.captionTracks) {
+        QJsonObject o{{"name", t.name}, {"style", t.style}};
+        if (t.format != "subtitle")
+            o.insert("format", t.format);
+        if (!t.stream.isEmpty())
+            o.insert("stream", t.stream);
+        list.append(o);
+    }
     return list;
 }
 
@@ -96,7 +119,12 @@ void captionsFromJson(TimelineState &state, const QJsonObject &json)
 {
     for (const QJsonValue value : json.value("captionTracks").toArray()) {
         const QJsonObject o = value.toObject();
-        state.captionTracks.append({o.value("name").toString(QStringLiteral("Subtitle")).left(80), o.value("style").toInt()});
+        CaptionTrack track{o.value("name").toString(QStringLiteral("Subtitle")).left(80), o.value("style").toInt()};
+        const QString format = o.value("format").toString();
+        if (QStringList{"cea608", "cea708", "teletext", "opensubtitling", "op47"}.contains(format))
+            track.format = format;
+        track.stream = o.value("stream").toString().left(20);
+        state.captionTracks.append(track);
     }
     for (const QJsonValue value : json.value("captionStyles").toArray()) {
         const CaptionStyle style = captionStyleFromJson(value.toObject());
@@ -121,7 +149,9 @@ QVariantList Timeline::captionTracks() const
     for (int i = 0; i < m_state.captionTracks.size(); ++i) {
         const CaptionTrack &t = m_state.captionTracks[i];
         const int count = int(std::count_if(m_state.captions.begin(), m_state.captions.end(), [i](const Caption &c) { return c.track == i; }));
-        list.append(QVariantMap{{"index", i}, {"name", t.name}, {"style", t.style}, {"count", count}});
+        const CaptionFormat f = captionFormat(t.format);
+        list.append(QVariantMap{{"index", i}, {"name", t.name}, {"style", t.style}, {"count", count}, {"format", t.format},
+                                {"stream", t.stream}, {"maxChars", f.maxChars}, {"maxLines", f.maxLines}, {"sidecar", f.sidecar}});
     }
     return list;
 }
@@ -134,14 +164,25 @@ QVariantList Timeline::captionStyles() const
     return list;
 }
 
-int Timeline::addCaptionTrack(const QString &name)
+QVariantMap Timeline::captionFormatInfo(const QString &format) const
+{
+    const CaptionFormat f = captionFormat(format);
+    return {{"maxChars", f.maxChars}, {"maxLines", f.maxLines}, {"sidecar", f.sidecar}, {"streams", f.streams}};
+}
+
+int Timeline::addCaptionTrack(const QString &name, const QString &format, const QString &stream)
 {
     int index = -1;
+    const QString standard = QStringList{"cea608", "cea708", "teletext", "opensubtitling", "op47"}.contains(format) ? format : QString("subtitle");
     editWith(tr("Add Caption Track"), [&](TimelineState &state) {
         // The first track a sequence gets is plain "Subtitle".
         const QString fallback = state.captionTracks.isEmpty() ? QStringLiteral("Subtitle")
                                                                : QStringLiteral("Subtitle %1").arg(state.captionTracks.size() + 1);
-        state.captionTracks.append({name.trimmed().isEmpty() ? fallback : name.trimmed().left(80), 0});
+        CaptionTrack track{name.trimmed().isEmpty() ? fallback : name.trimmed().left(80), 0};
+        track.format = standard;
+        const QStringList streams = captionFormat(standard).streams;
+        track.stream = streams.contains(stream) ? stream : streams.value(0);
+        state.captionTracks.append(track);
         index = int(state.captionTracks.size()) - 1;
         state.activeCaptionTrack = index;
     });

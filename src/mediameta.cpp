@@ -408,8 +408,10 @@ QString runFfmpeg(const QStringList &args)
 
 } // namespace
 
-QString captionsFor(const QString &path)
+QString captionsFor(const QString &path, bool *closed)
 {
+    if (closed)
+        *closed = false;
     const QFileInfo info(path);
     for (const QString &suffix : {QStringLiteral("srt"), QStringLiteral("SRT"), QStringLiteral("vtt"), QStringLiteral("VTT")}) {
         QFile file(info.dir().filePath(info.completeBaseName() + "." + suffix));
@@ -426,7 +428,11 @@ QString captionsFor(const QString &path)
     QString escapedPath = path;
     escapedPath.replace("\\", "\\\\\\\\").replace("'", "\\\\\\'").replace(":", "\\\\:").replace(",", "\\\\,");
     text = runFfmpeg({"-v", "error", "-f", "lavfi", "-i", "movie=" + escapedPath + "[out+subcc]", "-map", "0:1", "-f", "srt", "-"});
-    return text.trimmed().isEmpty() ? QString() : text;
+    if (text.trimmed().isEmpty())
+        return {};
+    if (closed)
+        *closed = true;
+    return text;
 }
 
 } // namespace mediameta
@@ -461,15 +467,18 @@ void MediaMetaService::imported(const QStringList &paths, bool writeId, bool inc
                 mediameta::ensureXmpId(path);
             if (!includeCaptions)
                 return;
-            const QString srt = mediameta::captionsFor(path);
+            bool closed = false;
+            const QString srt = mediameta::captionsFor(path, &closed);
             if (srt.isEmpty())
                 return;
-            QMetaObject::invokeMethod(self, [self, path, srt] {
+            QMetaObject::invokeMethod(self, [self, path, srt, closed] {
                 if (!self)
                     return;
                 {
                     QMutexLocker lock(&self->m_mutex);
                     self->m_captions.insert(path, srt);
+                    if (closed)
+                        self->m_closedCaptions.insert(path);
                 }
                 self->bump();
                 emit self->captionsFound(path, int(srt.count("-->")));
@@ -482,6 +491,12 @@ QString MediaMetaService::captions(const QString &path) const
 {
     QMutexLocker lock(&m_mutex);
     return m_captions.value(path);
+}
+
+bool MediaMetaService::closedCaptions(const QString &path) const
+{
+    QMutexLocker lock(&m_mutex);
+    return m_closedCaptions.contains(path);
 }
 
 void MediaMetaService::syncMarkers(const QHash<QString, QVector<mediameta::XmpMarker>> &markers)

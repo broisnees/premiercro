@@ -128,9 +128,13 @@ public:
     // Media > Include captions on import: where a placed file's own captions
     // come from (SubRip text, or empty). Set by main.
     static std::function<QString(const QString &)> &captionSource();
+    // Where a file's captions came from: "" (subtitles), "cea608", or
+    // "cea708" (closed captions brought in at the wide aspect, Preferences
+    // > Graphics/Captions). Closed captions land on a track of that standard.
+    static std::function<QString(const QString &)> &captionKindSource();
     // Adds `srt` (times in the clip's source) under clip `id`, as far as it
     // reaches; returns how many.
-    Q_INVOKABLE int addClipCaptions(int id, const QString &srt);
+    Q_INVOKABLE int addClipCaptions(int id, const QString &srt, const QString &kind = QString());
     Q_INVOKABLE bool exportSrt(const QString &path) const;
     // File > Export > EDL ("edl"), Final Cut Pro XML ("xml") or Markers
     // ("markers", CSV or HTML by the file's extension) for the open sequence.
@@ -474,7 +478,9 @@ public:
     QVariantList captionTracks() const;
     int activeCaptionTrack() const { return m_state.activeCaptionTrack; }
     QVariantList captionStyles() const;
-    Q_INVOKABLE int addCaptionTrack(const QString &name);
+    Q_INVOKABLE int addCaptionTrack(const QString &name, const QString &format = QString(), const QString &stream = QString());
+    // {maxChars, maxLines, sidecar, streams} for a caption standard.
+    Q_INVOKABLE QVariantMap captionFormatInfo(const QString &format) const;
     Q_INVOKABLE bool removeCaptionTrack(int index);
     Q_INVOKABLE bool renameCaptionTrack(int index, const QString &name);
     Q_INVOKABLE bool setActiveCaptionTrack(int index);

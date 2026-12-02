@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1220 working, 96 partial, 17 not built, 90 not planned, out of 1423.
+**Count.** 1226 working, 96 partial, 11 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -1157,7 +1157,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Default emoji font
 - [x] Shapes: Stroke line join / Stroke line cap
 - [x] Closed Captions: Default closed caption font
-- [ ] Always import embedded CEA-708 closed captions with wide aspect
+- [x] Always import embedded CEA-708 closed captions with wide aspect
 
 #### 5.12 Labels
 
@@ -1945,11 +1945,11 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Captions... (format**
 
-- [ ] CEA-608
-- [ ] CEA-708
-- [ ] Teletext
-- [ ] Open Subtitling
-- [ ] Australian OP-47
+- [x] CEA-608
+- [x] CEA-708
+- [x] Teletext
+- [x] Open Subtitling
+- [x] Australian OP-47
 - [~] Subtitle)
 - [x] Color Matte... (size/timebase/PAR, then Color Picker, then name)
 - [~] Universal Counting Leader... (size/timebase/PAR/sample rate, then setup: Wipe Color, Background Color, Line Color, Target Color, Numeral Color, Cue Blip on Out, Cue Blip on 2, Cue Blip at all Second Starts; 11 seconds long; double-click to re-edit)

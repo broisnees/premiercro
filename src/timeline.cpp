@@ -1052,11 +1052,20 @@ QVariantList Timeline::tracks() const
 QVariantList Timeline::captions() const
 {
     QVariantList list;
+    // Over the track's standard (too many characters on a line, or lines):
+    // flagged for the Text panel.
+    const CaptionFormat limits = m_state.activeCaptionTrack >= 0 && m_state.activeCaptionTrack < m_state.captionTracks.size()
+                                     ? captionFormat(m_state.captionTracks[m_state.activeCaptionTrack].format) : CaptionFormat();
     for (const Caption &c : m_state.captions)
-        if (c.track == m_state.activeCaptionTrack)
+        if (c.track == m_state.activeCaptionTrack) {
+            const QStringList lines = c.text.split('\n');
+            bool over = limits.maxLines > 0 && lines.size() > limits.maxLines;
+            for (const QString &line : lines)
+                over |= limits.maxChars > 0 && line.size() > limits.maxChars;
             list.append(QVariantMap{{"id", c.id}, {"start", c.start}, {"duration", c.duration}, {"text", c.text},
                                     {"timecode", m_state.displayTime(c.start)}, {"endTimecode", m_state.displayTime(c.end())},
-                                    {"style", c.style}});
+                                    {"style", c.style}, {"overLimit", over}});
+        }
     return list;
 }
 
@@ -1090,14 +1099,44 @@ std::function<QString(const QString &)> &Timeline::captionSource()
     return source;
 }
 
-int Timeline::addClipCaptions(int id, const QString &srt)
+std::function<QString(const QString &)> &Timeline::captionKindSource()
+{
+    static std::function<QString(const QString &)> source;
+    return source;
+}
+
+int Timeline::addClipCaptions(int id, const QString &srt, const QString &kind)
 {
     const Clip *clip = m_state.find(id);
     if (!clip || srt.isEmpty() || clip->speed != 1 || clip->reverse)
         return 0;
     const qint64 shift = clip->start - clip->in, from = clip->in, to = clip->in + clip->duration;
     int count = 0;
-    edit(tr("Include Captions"), [&](TimelineState &state) { count = state.addSrt(srt, shift, from, to); });
+    edit(tr("Include Captions"), [&](TimelineState &state) {
+        // Closed captions go on a track of their standard, made if need be.
+        if (kind == "cea608" || kind == "cea708") {
+            int index = -1;
+            for (int i = 0; i < state.captionTracks.size() && index < 0; ++i)
+                if (state.captionTracks[i].format == kind)
+                    index = i;
+            if (index < 0) {
+                const bool unused = state.captionTracks.size() == 1 && state.captionTracks[0].format == "subtitle"
+                                    && std::none_of(state.captions.begin(), state.captions.end(), [](const Caption &c) { return c.track == 0; });
+                CaptionTrack track{kind == "cea608" ? QStringLiteral("CEA-608 CC1") : QStringLiteral("CEA-708 Service 1"), 0};
+                track.format = kind;
+                track.stream = captionFormat(kind).streams.value(0);
+                if (unused) {
+                    state.captionTracks[0] = track;
+                    index = 0;
+                } else {
+                    state.captionTracks.append(track);
+                    index = int(state.captionTracks.size()) - 1;
+                }
+            }
+            state.activeCaptionTrack = index;
+        }
+        count = state.addSrt(srt, shift, from, to);
+    });
     return count;
 }
 
@@ -1438,10 +1477,11 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
     // The file's own captions (read on import) come along under the clip.
     if (captionSource() && !path.startsWith("sequence://")) {
         const QString srt = captionSource()(path);
+        const QString kind = captionKindSource() ? captionKindSource()(path) : QString();
         if (!srt.isEmpty())
             for (const int id : std::as_const(ids))
                 if (clipIsVideo(id) || !info.hasVideo) {
-                    addClipCaptions(id, srt);
+                    addClipCaptions(id, srt, kind);
                     break;
                 }
     }

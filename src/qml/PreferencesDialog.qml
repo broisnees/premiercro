@@ -507,6 +507,7 @@ PDialog {
                     Row2 { label: qsTr("Stroke line cap:"); Choice { key: "graphicsShapeCap"; values: ["butt", "round", "square"]; labels: [qsTr("Butt"), qsTr("Round"), qsTr("Square")] } }
                     Heading { text: qsTr("Closed Captions") }
                     Row2 { label: qsTr("Default caption font:"); FontChoice { key: "graphicsCaptionFont" } }
+                    Row2 { label: ""; Check { key: "captions708Wide"; text: qsTr("Always import embedded CEA-708 closed captions with wide aspect") } }
                 }
                 ColumnLayout { // Labels
                     id: labelsPage

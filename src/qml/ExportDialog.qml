@@ -131,6 +131,10 @@ PDialog {
         if (seq.audioMix === "mono") s.channels = 1
         s.maxDepth = !!seq.maxBitDepth
         s.maxQuality = !!seq.maxRenderQuality
+        // A closed-caption or Teletext track exports in its standard's file.
+        const track = timeline.captionTracks.find(t => t.index === timeline.activeCaptionTrack)
+        if (track && track.format && track.format !== "subtitle" && track.sidecar)
+            s.captionFormat = track.sidecar
         if (seq.vrProjection === "equirectangular") {
             s.vr = true
             s.vrLayout = seq.vrLayout || "mono"

@@ -55,7 +55,8 @@ QVariantMap contentCredentials(const QString &path);
 
 // Captions that come with the file: a SubRip or WebVTT sidecar of the same
 // name, or the first subtitle stream (via ffmpeg). SubRip text, or empty.
-QString captionsFor(const QString &path);
+// `closed` comes back true for CEA-608 closed captions carried in the video.
+QString captionsFor(const QString &path, bool *closed = nullptr);
 
 } // namespace mediameta
 
@@ -80,6 +81,8 @@ public:
     Q_INVOKABLE void imported(const QStringList &paths, bool writeId, bool includeCaptions);
     // Captions read on import for `path`, as SubRip; empty when none.
     QString captions(const QString &path) const;
+    // True when a file's captions are closed captions in its video stream.
+    bool closedCaptions(const QString &path) const;
     // Clip markers per file, written to their sidecars off the main thread.
     void syncMarkers(const QHash<QString, QVector<mediameta::XmpMarker>> &markers);
 
@@ -101,6 +104,7 @@ private:
     void bump();
     mutable QMutex m_mutex;
     QHash<QString, QString> m_captions;
+    QSet<QString> m_closedCaptions;
     QHash<QString, QVariantMap> m_credentials;
     QSet<QString> m_credentialsPending;
     QHash<QString, QStringList> m_channelNames;

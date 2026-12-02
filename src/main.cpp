@@ -288,6 +288,13 @@ int main(int argc, char *argv[])
     Timeline::captionSource() = [&](const QString &path) {
         return prefs.get("mediaIncludeCaptions").toBool() ? mediaMeta.captions(path) : QString();
     };
+    // Preferences > Graphics: Always import embedded CEA-708 closed captions
+    // with wide aspect: closed captions come in as 708 (42 characters a row).
+    Timeline::captionKindSource() = [&](const QString &path) {
+        if (!mediaMeta.closedCaptions(path))
+            return QString();
+        return prefs.get("captions708Wide").toBool() ? QStringLiteral("cea708") : QStringLiteral("cea608");
+    };
     QTimer markerSync;
     markerSync.setSingleShot(true);
     markerSync.setInterval(1500);

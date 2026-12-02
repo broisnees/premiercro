@@ -4871,6 +4871,31 @@ private slots:
         QVERIFY(marked > 5);
     }
 
+    void closedCaptionTracks()
+    {
+        // Embedded closed captions land on a track of their standard; the
+        // unused default Subtitle track becomes it.
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        const QVariantList ids = timeline.placeMedia(m_colors, 0);
+        QVERIFY(!ids.isEmpty());
+        const QString srt = "1\n00:00:00,000 --> 00:00:01,000\nHELLO\n";
+        QCOMPARE(timeline.addClipCaptions(ids.first().toInt(), srt, "cea708"), 1);
+        QCOMPARE(timeline.state().captionTracks.size(), 1);
+        QCOMPARE(timeline.state().captionTracks[0].format, QString("cea708"));
+        QCOMPARE(timeline.state().captionTracks[0].stream, QString("Service 1"));
+        QCOMPARE(timeline.addClipCaptions(ids.first().toInt(), srt, "cea608"), 1);
+        QCOMPARE(timeline.state().captionTracks.size(), 2);
+        QCOMPARE(timeline.state().captionTracks[1].name, QString("CEA-608 CC1"));
+        // Saved and read back with their standards.
+        const TimelineState back = TimelineState::fromJson(timeline.state().toJson());
+        QCOMPARE(back.captionTracks, timeline.state().captionTracks);
+        QCOMPARE(captionFormat("teletext").maxChars, 37);
+    }
+
     void captionTracksAndStyles()
     {
         Timeline timeline;

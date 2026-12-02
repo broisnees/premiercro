@@ -1,0 +1,21 @@
+[
+ { "run": "new.captions" },
+ { "wait": 300 },
+ { "check": "newCaptionsDialog.visible && (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(newCaptionsDialog, 'captionStandard').count === 6", "note": "File > New > Captions offers six standards" },
+ { "eval": "(function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(newCaptionsDialog, 'captionStandard').currentIndex = 1" },
+ { "check": "(function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(newCaptionsDialog, 'captionStream').visible && (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(newCaptionsDialog, 'captionStream').count === 4", "note": "CEA-608 picks one of CC1 to CC4" },
+ { "eval": "(function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(newCaptionsDialog, 'captionStream').currentIndex = 2; newCaptionsDialog.create()" },
+ { "check": "(() => { const t = timeline.captionTracks[timeline.activeCaptionTrack]; return t.format === 'cea608' && t.stream === 'CC3' && t.maxChars === 32 && t.name === 'CEA-608 CC3' })()", "note": "a CEA-608 track on CC3, 32 characters a row" },
+ { "eval": "timeline.addCaption(10, 30, 'This line is far too long for a CEA-608 caption row')" },
+ { "check": "timeline.captions.length === 1 && timeline.captions[0].overLimit === true", "note": "captions over the standard's limits are flagged" },
+ { "run": "file.export" },
+ { "wait": 300 },
+ { "check": "exportDialog.opts.captionFormat === 'scc'", "note": "a CEA-608 track exports as Scenarist .scc" },
+ { "key": "Escape" },
+ { "eval": "timeline.addCaptionTrack('', 'teletext', '888')" },
+ { "check": "(() => { const t = timeline.captionTracks[timeline.activeCaptionTrack]; return t.format === 'teletext' && t.stream === '888' && t.sidecar === 'stl' })()", "note": "Teletext (page 888) exports as EBU STL" },
+ { "eval": "timeline.addCaptionTrack('Aus', 'op47', '')" },
+ { "check": "timeline.captionTracks[timeline.activeCaptionTrack].format === 'op47' && timeline.captionTracks[timeline.activeCaptionTrack].stream === '801'", "note": "OP-47 takes page 801 by default" },
+ { "eval": "timeline.addCaptionTrack('', 'cea708', 'Service 2'); timeline.addCaptionTrack('', 'opensubtitling', '')" },
+ { "check": "timeline.captionTracks.some(t => t.format === 'cea708' && t.stream === 'Service 2' && t.maxChars === 42) && timeline.captionTracks.some(t => t.format === 'opensubtitling')", "note": "CEA-708 services and Open Subtitling too" }
+]
