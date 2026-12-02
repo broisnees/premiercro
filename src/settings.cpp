@@ -151,6 +151,7 @@ QVariantMap Settings::defaults()
         {"timelineVideoHeader", QStringList{"syncLock", "lock", "output", "keyframes", "name"}},
         {"timelineAudioHeader", QStringList{"syncLock", "lock", "mute", "solo", "voiceOver", "keyframes", "name", "volume", "meter"}},
         {"timelineWorkArea", false},
+        {"timelineRulerNumbers", true},
         {"timelineMouseScroll", "horizontal"},
         {"timelineFocusAfterEdit", true},
         {"timelineReturnToStart", true},

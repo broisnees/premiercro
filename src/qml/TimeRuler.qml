@@ -48,7 +48,8 @@ Item {
             height: isMajor ? 10 : 4
             color: "#5a5a5a"
             Text {
-                visible: parent.isMajor
+                // Sequence menu > Time Ruler Numbers hides them.
+                visible: parent.isMajor && prefs.timelineRulerNumbers !== false
                 x: 4
                 y: -12
                 text: timeline.timecode(Math.round(parent.frame))

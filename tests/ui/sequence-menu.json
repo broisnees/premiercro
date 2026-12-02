@@ -1,0 +1,9 @@
+[
+ { "check": "prefs.timelineRulerNumbers === true", "note": "the time ruler shows its numbers" },
+ { "eval": "prefs.set('timelineRulerNumbers', false)" },
+ { "check": "prefs.timelineRulerNumbers === false", "note": "Time Ruler Numbers hides them" },
+ { "eval": "prefs.set('timelineRulerNumbers', true); Ui.maximizedPanel = 'timeline'" },
+ { "wait": 200 },
+ { "check": "Ui.maximizedPanel === 'timeline'", "note": "Panel Group Settings > Maximize Panel Group fills the window with the timeline" },
+ { "eval": "Ui.maximizedPanel = ''" }
+]

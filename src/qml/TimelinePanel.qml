@@ -1312,6 +1312,20 @@ Item {
         }
         PMenuSeparator {}
         PMenuItem { command: "sequence.workAreaBar"; checkable: true; checked: prefs.timelineWorkArea }
+        PMenuItem {
+            objectName: "rulerNumbers"
+            text: qsTr("Time Ruler Numbers")
+            checkable: true
+            checked: prefs.timelineRulerNumbers !== false
+            onTriggered: prefs.set("timelineRulerNumbers", checked)
+        }
+        PMenuSeparator {}
+        // The timeline's panel group, as the other panels' menus have it.
+        PMenu {
+            title: qsTr("Panel Group Settings")
+            PMenuItem { text: qsTr("Maximize Panel Group"); checkable: true; checked: Ui.maximizedPanel === "timeline"; onTriggered: Ui.maximizedPanel = checked ? "timeline" : "" }
+            PMenuItem { text: qsTr("Close Panel Group"); enabled: timeline.openSequences.length > 1; onTriggered: { const keep = timeline.activeSequence; for (const s of timeline.openSequences.slice()) if (s.id !== keep) timeline.closeSequence(s.id) } }
+        }
     }
 
     PMenu {

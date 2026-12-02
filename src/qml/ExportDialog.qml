@@ -37,7 +37,8 @@ PDialog {
         next[key] = value
         opts = next
     }
-    // Source range: the whole sequence, In to Out, or a custom stretch.
+    // Source range: the whole sequence, In to Out, the work area bar's
+    // stretch, or a custom one.
     property string rangeMode: "entire"
     property int customIn: 0
     property int customOut: 0
@@ -96,6 +97,9 @@ PDialog {
         if (rangeMode === "custom") {
             s.rangeIn = customIn
             s.rangeOut = customOut
+        } else if (rangeMode === "workarea") {
+            s.rangeIn = workRange[0]
+            s.rangeOut = workRange[1]
         }
         return s
     }
@@ -107,9 +111,14 @@ PDialog {
         } else if (rangeMode === "custom") {
             from = customIn
             to = customOut
+        } else if (rangeMode === "workarea") {
+            from = workRange[0]
+            to = workRange[1]
         }
         return Math.max(0, to - from) / Math.max(1, timeline.fps)
     }
+    // The work area bar's stretch (the whole sequence where an end isn't set).
+    readonly property var workRange: [Math.max(0, timeline.workIn), timeline.workOut >= 0 ? timeline.workOut : timeline.duration]
     function start() { exporter.start(outputPath, presetId, rangeMode === "inout", settings()) }
     function sendToQueue() { exporter.enqueue(outputPath, presetId, rangeMode === "inout", settings(), timeline.activeName + " · " + outputPath.split("/").pop()) }
 
@@ -869,8 +878,9 @@ PDialog {
                 PComboBox {
                     Layout.fillWidth: true
                     boxed: true
-                    readonly property var list: ["entire", "inout", "custom"]
-                    model: [qsTr("Entire Source"), qsTr("Source In/Out"), qsTr("Custom")]
+                    objectName: "exportRange"
+                    readonly property var list: ["entire", "inout", "workarea", "custom"]
+                    model: [qsTr("Entire Source"), qsTr("Source In/Out"), qsTr("Work Area"), qsTr("Custom")]
                     currentIndex: list.indexOf(dialog.rangeMode)
                     onActivated: (index) => dialog.rangeMode = list[index]
                 }
