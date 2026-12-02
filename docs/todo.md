@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1195 working, 98 partial, 40 not built, 90 not planned, out of 1423.
+**Count.** 1203 working, 97 partial, 33 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -1233,8 +1233,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Timeline Mouse Scrolling (Vertical / Horizontal)
 - [~] Default Audio Tracks: Mono Media
 - [x] Default Audio Tracks: Stereo Media
-- [~] Default Audio Tracks: 5.1 Media
-- [~] Default Audio Tracks: Multichannel Mono Media
+- [x] Default Audio Tracks: 5.1 Media
+- [x] Default Audio Tracks: Multichannel Mono Media
 - [x] Set focus on the Timeline when performing Insert/Overwrite edits
 - [x] Snap playhead in Timeline when Snap is enabled
 - [x] At playback end, return to beginning when restarting playback
@@ -1248,13 +1248,13 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Track compatibility rules**
 
-- [ ] mono and stereo tracks hold mono and stereo clips
-- [ ] 5.1 tracks hold only 5.1 clips
-- [ ] adaptive tracks hold mono
-- [ ] stereo
-- [ ] adaptive (not 5.1)
-- [ ] Adaptive max N = 32 channels
-- [ ] Per-format mapping rules are in the Adobe Timeline preferences page (Use File keeps source layout; Mono splits stereo into two mono; Stereo pairs channels; 5.1 pads with silent channels)
+- [x] mono and stereo tracks hold mono and stereo clips
+- [x] 5.1 tracks hold only 5.1 clips
+- [x] adaptive tracks hold mono
+- [x] stereo
+- [x] adaptive (not 5.1)
+- [x] Adaptive max N = 32 channels
+- [~] Per-format mapping rules are in the Adobe Timeline preferences page (Use File keeps source layout; Mono splits stereo into two mono; Stereo pairs channels; 5.1 pads with silent channels) (Use File and Mono work; Stereo pairing of mono channels is not built)
 
 #### 5.19 Trim
 

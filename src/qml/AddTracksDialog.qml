@@ -16,6 +16,7 @@ PDialog {
         videoCount.text = String(video === undefined ? 1 : video)
         audioCount.text = String(audio === undefined ? 1 : audio)
         submixCount.text = "0"
+        audioKind.currentIndex = 0
         videoPlace.currentIndex = videoNames.length
         audioPlace.currentIndex = audioNames.length
         open()
@@ -25,7 +26,7 @@ PDialog {
         const a = Math.max(0, Math.min(64, parseInt(audioCount.text) || 0))
         const s = Math.max(0, Math.min(16, parseInt(submixCount.text) || 0))
         if (v + a + s > 0)
-            timeline.addTracks(v, videoPlace.currentIndex, a, audioPlace.currentIndex, s)
+            timeline.addTracks(v, videoPlace.currentIndex, a, audioPlace.currentIndex, s, ["", "mono", "adaptive", "5.1"][audioKind.currentIndex])
         close()
     }
 
@@ -58,6 +59,10 @@ PDialog {
         RowLayout {
             Text { text: qsTr("Placement:"); color: Style.textDim; font.pixelSize: Style.body; renderType: Text.NativeRendering }
             PComboBox { id: audioPlace; objectName: "audioPlacement"; Layout.preferredWidth: 220; model: dialog.placements(dialog.audioNames) }
+        }
+        RowLayout {
+            Text { text: qsTr("Track Type:"); color: Style.textDim; font.pixelSize: Style.body; renderType: Text.NativeRendering }
+            PComboBox { id: audioKind; objectName: "audioTrackKind"; Layout.preferredWidth: 220; model: [qsTr("Standard"), qsTr("Mono"), qsTr("Adaptive"), qsTr("5.1")] }
         }
         Heading { text: qsTr("Audio Submix Tracks"); Layout.topMargin: 6 }
         CountRow { id: submixRow; label: qsTr("audio submix track(s)") }

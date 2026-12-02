@@ -33,6 +33,13 @@ public:
     // of layout.nb_channels gains each. Mono and stereo get none (empty).
     static std::vector<double> mixdownMatrix(const AVChannelLayout &layout, const QString &type);
 
+    // One source channel alone on both sides (a clip broken out to mono
+    // from 5.1 or multichannel media), or -1 for the stereo fold.
+    void setPick(int channel);
+    int pick() const { return m_pick; }
+    // How many channels the stream has.
+    int channelCount() const { return m_codec ? m_codec->ch_layout.nb_channels : 0; }
+
 private:
     void seek(qint64 sample);
     bool decodeMore();
@@ -50,6 +57,8 @@ private:
     int m_swrFormat = -1;
     int m_swrRate = 0;
     int m_swrMixdown = -1; // the mixdown generation m_swr was built with
+    int m_pick = -1;
+    int m_swrPick = -1;
     AVChannelLayout m_swrLayout{};
 
     int m_stream = -1;

@@ -1,0 +1,40 @@
+[
+ {
+  "wait": 800
+ },
+ {
+  "eval": "prefs.set('timeline51Media', 'file'); mediaPool.addNow('$SCRIPT_DIR/fixtures/surround-center.m4a'); timeline.selectAll(); timeline.deleteSelection(false); const before = timeline.tracks.length; const ids = timeline.placeMedia('$SCRIPT_DIR/fixtures/surround-center.m4a', 0, -1, false); Ui.transitionClipboard = { id: ids[0], before: before }; ids.length"
+ },
+ {
+  "check": "(() => { const c = timeline.clip(Ui.transitionClipboard.id); const t = timeline.tracks.find(t => t.index === c.track); return c.layout === 6 && t.kind === '5.1' })()",
+  "note": "5.1 media lands on a 5.1 track (made for it) rather than a stereo one"
+ },
+ {
+  "check": "!timeline.moveClips([Ui.transitionClipboard.id], 0, 1) && !timeline.moveClips([Ui.transitionClipboard.id], 0, -1)",
+  "note": "a 5.1 clip can't be dragged onto a standard track"
+ },
+ {
+  "eval": "timeline.breakoutToMono(Ui.transitionClipboard.id)"
+ },
+ {
+  "check": "(() => { const parts = []; for (const t of timeline.tracks) { const id = timeline.clipAt(t.index, 5); if (id && !timeline.clipIsVideo(id)) parts.push(timeline.clip(id)) } return parts.length === 6 && parts.every(p => p.layout === 1) && parts.map(p => p.channels).sort((a, b) => a - b).join(',') === '16,17,18,19,20,21' })()",
+  "note": "Breakout to Mono makes a clip per channel of 5.1 media"
+ },
+ {
+  "check": "(() => { for (const t of timeline.tracks) { const id = timeline.clipAt(t.index, 5); if (id && !timeline.clipIsVideo(id) && t.kind === '5.1') return false } return true })()",
+  "note": "the mono parts all sit on tracks that take mono"
+ },
+ {
+  "wait": 600
+ },
+ {
+  "eval": "timeline.undo(); timeline.addTracks(0, 0, 1, 99, 0, 'adaptive'); timeline.tracks.filter(t => t.kind === 'adaptive').length"
+ },
+ {
+  "check": "timeline.tracks.some(t => t.kind === 'adaptive')",
+  "note": "Add Tracks makes tracks of a chosen type"
+ },
+ {
+  "quit": 0
+ }
+]

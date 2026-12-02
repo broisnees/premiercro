@@ -459,6 +459,61 @@ private slots:
         QCOMPARE(peak(), 0.0f);
     }
 
+    void decoderPicksOneSourceChannel()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString surround = m_media.filePath("center.wav");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "aevalsrc=0|0|0.5*sin(2*PI*440*t)|0|0|0:c=5.1:s=48000:d=1", surround}));
+        AudioDecoder decoder(surround);
+        QVERIFY(decoder.isOpen());
+        QCOMPARE(decoder.channelCount(), 6);
+        std::vector<float> buffer(4800 * 2);
+        auto peak = [&] {
+            float p = 0;
+            for (float v : buffer)
+                p = qMax(p, std::abs(v));
+            return p;
+        };
+        decoder.setPick(2); // the center
+        decoder.read(0, 4800, buffer.data());
+        QVERIFY(peak() > 0.45);
+        QCOMPARE(buffer[100], buffer[101]); // the same on both sides
+        decoder.setPick(0); // the front left is silent
+        decoder.read(4800, 4800, buffer.data());
+        QVERIFY(peak() < 0.01);
+    }
+
+    void audioTrackTypesTakeTheirLayouts()
+    {
+        QVERIFY(TimelineState::kindAccepts("", 1) && TimelineState::kindAccepts("", 2) && !TimelineState::kindAccepts("", 6));
+        QVERIFY(TimelineState::kindAccepts("mono", 2) && !TimelineState::kindAccepts("mono", 6));
+        QVERIFY(TimelineState::kindAccepts("5.1", 6) && !TimelineState::kindAccepts("5.1", 2));
+        QVERIFY(TimelineState::kindAccepts("adaptive", 4) && TimelineState::kindAccepts("adaptive", 1)
+                && !TimelineState::kindAccepts("adaptive", 6) && !TimelineState::kindAccepts("adaptive", 33));
+        TimelineState state = TimelineState::makeDefault();
+        const int tracks = state.tracks.size();
+        MediaInfo surround = fakeMedia("s", 2, false, true);
+        surround.channels = 6;
+        const QList<int> ids = state.place(surround, -1, -1, 0, 0, 3, false);
+        QCOMPARE(ids.size(), 1);
+        const Clip *clip = state.find(ids[0]);
+        QCOMPARE(clip->layout(), 6);
+        QCOMPARE(state.tracks.size(), tracks + 1); // a 5.1 track made for it
+        QCOMPARE(state.tracks[clip->track].kind, QString("5.1"));
+        QVERIFY(!state.move(ids, 0, -1)); // not onto a standard track
+        // Stereo media can't go onto that 5.1 track: the next standard one takes it.
+        const QList<int> stereo = state.place(fakeMedia("t", 2, false, true), -1, -1, 0, 0, clip->track, false);
+        QCOMPARE(stereo.size(), 1);
+        QVERIFY(state.tracks[state.find(stereo[0])->track].kind.isEmpty());
+        // A clip picking one channel is mono.
+        Clip mono;
+        mono.video = false;
+        mono.channels = Clip::PickChannel + 3;
+        mono.sourceChannels = 6;
+        QCOMPARE(mono.layout(), 1);
+    }
+
     void composesLayersWithOpacityAndDissolves()
     {
         if (m_colors.isEmpty())
@@ -974,9 +1029,11 @@ private slots:
             QVERIFY(duckLevel.at(m->sourceAt(20)) < duckLevel.at(m->sourceAt(2)) - 10);
         }
 
-        // Breakout to Mono: left here, right on the next audio track.
+        // Breakout to Mono: a mono tone has nothing to split; told it has
+        // two channels, left stays here and right goes on the next track.
         const int clips = timeline.state().clips.size();
-        QVERIFY(timeline.breakoutToMono(audio));
+        QVERIFY(!timeline.breakoutToMono(audio));
+        QVERIFY(timeline.breakoutToMono(audio, 2));
         QCOMPARE(timeline.state().clips.size(), clips + 1);
         QCOMPARE(timeline.state().find(audio)->channels, 1);
         QCOMPARE(timeline.state().clips.last().channels, 2);

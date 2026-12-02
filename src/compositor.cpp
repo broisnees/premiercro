@@ -1764,6 +1764,8 @@ void Compositor::readClipAudio(const SequenceSet &set, int sequenceId, const Tim
     if (clip.kind != "media" || forcedOffline(clip.path))
         return;
     AudioDecoder *decoder = audio(decoderKey(sequenceId, clip.id), clip.path);
+    // A clip broken out of multichannel media hears one source channel.
+    decoder->setPick(clip.channels >= Clip::PickChannel ? clip.channels - Clip::PickChannel : -1);
     if (decoder->isOpen())
     {
         // Interpreted footage plays its sound at the same new speed.
@@ -1870,7 +1872,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         }
 
         // Channel mapping: which source channel feeds which side.
-        if (clip.channels != 0)
+        if (clip.channels != 0 && clip.channels < Clip::PickChannel)
             for (int i = 0; i < count; ++i) {
                 const float l = scratch[i * 2], r = scratch[i * 2 + 1];
                 switch (clip.channels) {

@@ -291,7 +291,7 @@ public:
     // down wherever a dialogue clip plays, fading over `fadeFrames`.
     Q_INVOKABLE int duck(const QVariantList &ids, double reduceDb, int fadeFrames);
     // A stereo clip becomes two: left on its track, right on the next audio track.
-    Q_INVOKABLE bool breakoutToMono(int id);
+    Q_INVOKABLE bool breakoutToMono(int id, int channels = 0);
     // Multi-camera: a source sequence from media, one camera per video track,
     // lined up by their In points or by their sound. Returns its id.
     Q_INVOKABLE int createMulticam(const QStringList &paths, const QString &name, bool syncByAudio);
@@ -322,7 +322,7 @@ public:
     Q_INVOKABLE bool addTrack(bool video);
     // Add Tracks dialog: counts, and after which track of the kind (0
     // before the first, a large number after the last).
-    Q_INVOKABLE bool addTracks(int videoCount, int videoAfter, int audioCount, int audioAfter, int submixCount);
+    Q_INVOKABLE bool addTracks(int videoCount, int videoAfter, int audioCount, int audioAfter, int submixCount, const QString &audioKind = {});
     // Delete Tracks: these tracks with their clips (one of each kind stays).
     Q_INVOKABLE bool deleteTracks(const QVariantList &tracks);
     Q_INVOKABLE bool deleteEmptyTracks();

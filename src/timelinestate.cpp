@@ -676,7 +676,51 @@ bool TimelineState::joinThroughEdits(const QList<int> &ids)
     return changed;
 }
 
-bool TimelineState::addTracks(bool video, int count, int after)
+bool TimelineState::kindAccepts(const QString &kind, int layout)
+{
+    if (kind == "5.1")
+        return layout == 6;
+    if (kind == "adaptive")
+        return layout != 6 && layout <= 32;
+    return layout <= 2; // standard and mono
+}
+
+QString TimelineState::kindFor(int layout)
+{
+    return layout <= 2 ? QString() : layout == 6 ? QStringLiteral("5.1") : QStringLiteral("adaptive");
+}
+
+bool TimelineState::accepts(int track, const Clip &clip) const
+{
+    if (!validTrack(track) || tracks[track].video != clip.video)
+        return false;
+    return clip.video || kindAccepts(tracks[track].kind, clip.layout());
+}
+
+int TimelineState::compatibleAudioTrack(int preferred, int layout, qint64 from, qint64 to) const
+{
+    auto fits = [&](int track) {
+        if (!validTrack(track) || tracks[track].video || !editable(track) || !kindAccepts(tracks[track].kind, layout))
+            return false;
+        for (const Clip &clip : clips)
+            if (clip.track == track && clip.start < to && clip.end() > from)
+                return track == preferred; // the target may be overwritten
+        return true;
+    };
+    if (fits(preferred))
+        return preferred;
+    const QVector<int> order = displayOrder();
+    const int at = order.indexOf(preferred);
+    for (int i = qMax(0, at + 1); i < order.size(); ++i)
+        if (fits(order[i]))
+            return order[i];
+    for (int i = 0; i < order.size(); ++i)
+        if (fits(order[i]))
+            return order[i];
+    return -1;
+}
+
+bool TimelineState::addTracks(bool video, int count, int after, const QString &kind)
 {
     count = qMin(count, 64 - int(tracks.size()));
     if (count <= 0)
@@ -698,6 +742,8 @@ bool TimelineState::addTracks(bool video, int count, int after)
     for (int i = 0; i < count; ++i) {
         Track track;
         track.video = video;
+        if (!video)
+            track.kind = kind == "mono" || kind == "5.1" || kind == "adaptive" ? kind : QString();
         tracks.insert(at, track);
     }
     return true;
@@ -755,7 +801,7 @@ QList<int> TimelineState::place(const MediaInfo &info, qint64 inUs, qint64 outUs
 {
     QList<int> ids;
     const bool video = wantVideo && info.valid && info.hasVideo && editable(videoTrack) && tracks[videoTrack].video;
-    const bool audio = wantAudio && info.valid && info.hasAudio && editable(audioTrack) && !tracks[audioTrack].video;
+    bool audio = wantAudio && info.valid && info.hasAudio && editable(audioTrack) && !tracks[audioTrack].video;
     if (!video && !audio)
         return ids;
     if (video && !formatSet && clips.isEmpty())
@@ -772,6 +818,23 @@ QList<int> TimelineState::place(const MediaInfo &info, qint64 inUs, qint64 outUs
     }
     length = qMax<qint64>(1, length);
     at = qMax<qint64>(0, at);
+
+    // The sound goes where its track type allows: the target, a free track
+    // of a type that takes it, or a new one of the type it needs.
+    const int layout = info.channels > 0 ? info.channels : 2;
+    if (audio && !kindAccepts(tracks[audioTrack].kind, layout)) {
+        const int other = compatibleAudioTrack(audioTrack, layout, at, at + length);
+        if (other >= 0) {
+            audioTrack = other;
+        } else if (addTrack(false)) {
+            audioTrack = int(tracks.size()) - 1;
+            tracks[audioTrack].kind = kindFor(layout);
+        } else {
+            audio = false;
+        }
+        if (!video && !audio)
+            return ids;
+    }
 
     if (insert)
         openGap(at, length, {video ? videoTrack : -1, audio ? audioTrack : -1});
@@ -791,6 +854,7 @@ QList<int> TimelineState::place(const MediaInfo &info, qint64 inUs, qint64 outUs
         clip.in = in;
         clip.sourceUs = info.isStill ? -1 : info.durationUs;
         clip.video = isVideo;
+        clip.sourceChannels = isVideo ? 0 : qMax(0, info.channels);
         clip.link = link;
         addDefaultEffects(clip);
         clips.append(clip);
@@ -984,6 +1048,9 @@ bool TimelineState::move(const QList<int> &ids, qint64 frames, int rows)
         const Clip *clip = find(id);
         const int track = clip->video == kind && rows ? order[order.indexOf(clip->track) + rows] : clip->track;
         if (!editable(track))
+            return false;
+        // A track of the wrong type (a stereo clip onto 5.1) doesn't take it.
+        if (track != clip->track && !accepts(track, *clip))
             return false;
         destinations.insert(id, track);
     }
@@ -1644,6 +1711,12 @@ QList<int> TimelineState::paste(const QVector<Clip> &source, qint64 at, bool ins
         // Tracks beyond this sequence fall back to its last track of the kind.
         if (!validTrack(clip.track) || tracks[clip.track].video != clip.video)
             clip.track = trackOfKind(clip.video, 999);
+        if (!clip.video && !accepts(clip.track, clip)) {
+            const int other = compatibleAudioTrack(clip.track, clip.layout(), clip.start + at, clip.end() + at);
+            if (other < 0)
+                continue;
+            clip.track = other;
+        }
         if (!editable(clip.track))
             continue;
         clip.id = nextId++;
@@ -1833,7 +1906,7 @@ bool TimelineState::setClipValue(int id, const QString &key, const QVariant &val
     else if (key == "soundType")
         clip->soundType = QStringList{"", "dialogue", "music", "sfx", "ambience"}.contains(value.toString()) ? value.toString() : QString();
     else if (key == "channels")
-        clip->channels = std::clamp(value.toInt(), 0, 4);
+        clip->channels = value.toInt() >= Clip::PickChannel ? std::min(value.toInt(), Clip::PickChannel + 31) : std::clamp(value.toInt(), 0, 4);
     else if (key == "interpolation")
         clip->interpolation = std::clamp(value.toInt(), 0, 2);
     else if (key == "fieldMode")
@@ -2044,7 +2117,7 @@ QJsonObject TimelineState::toJson() const
             {"id", clip.id}, {"kind", clip.kind}, {"path", clip.path}, {"sequenceId", clip.sequenceId},
             {"name", clip.name}, {"track", clip.track}, {"start", double(clip.start)},
             {"duration", double(clip.duration)}, {"in", double(clip.in)}, {"sourceUs", double(clip.sourceUs)},
-            {"speed", clip.speed}, {"reverse", clip.reverse}, {"maintainPitch", clip.maintainPitch}, {"soundType", clip.soundType}, {"channels", clip.channels}, {"interpolation", clip.interpolation}, {"fieldMode", clip.fieldMode}, {"reverseFields", clip.reverseFields}, {"angle", clip.angle}, {"video", clip.video},
+            {"speed", clip.speed}, {"reverse", clip.reverse}, {"maintainPitch", clip.maintainPitch}, {"soundType", clip.soundType}, {"channels", clip.channels}, {"sourceChannels", clip.sourceChannels}, {"interpolation", clip.interpolation}, {"fieldMode", clip.fieldMode}, {"reverseFields", clip.reverseFields}, {"angle", clip.angle}, {"video", clip.video},
             {"holdAt", clip.holdAt}, {"holdFilters", clip.holdFilters}, {"fit", clip.fit}, {"link", clip.link}, {"group", clip.group},
             {"label", clip.label}, {"enabled", clip.enabled}, {"effects", effectArray},
             {"transIn", double(clip.transIn)}, {"transOut", double(clip.transOut)},
@@ -2204,7 +2277,9 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         clip.reverse = object.value("reverse").toBool();
         clip.maintainPitch = object.value("maintainPitch").toBool();
         clip.soundType = object.value("soundType").toString();
-        clip.channels = std::clamp(object.value("channels").toInt(), 0, 4);
+        clip.channels = object.value("channels").toInt() >= Clip::PickChannel ? std::min(object.value("channels").toInt(), Clip::PickChannel + 31)
+                                                                                : std::clamp(object.value("channels").toInt(), 0, 4);
+        clip.sourceChannels = std::clamp(object.value("sourceChannels").toInt(), 0, 32);
         clip.interpolation = std::clamp(object.value("interpolation").toInt(), 0, 2);
         clip.fieldMode = std::clamp(object.value("fieldMode").toInt(), 0, 2);
         clip.reverseFields = object.value("reverseFields").toBool();

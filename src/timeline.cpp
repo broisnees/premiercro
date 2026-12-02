@@ -1029,7 +1029,7 @@ QVariantList Timeline::tracks() const
     QVariantList list;
     for (const int track : m_state.displayOrder()) {
         const Track &t = m_state.tracks[track];
-        list.append(QVariantMap{{"index", track}, {"name", m_state.trackName(track)}, {"label", m_state.trackLabel(track)},
+        list.append(QVariantMap{{"index", track}, {"kind", m_state.tracks[track].kind}, {"name", m_state.trackName(track)}, {"label", m_state.trackLabel(track)},
                                 {"video", t.video}, {"hidden", t.hidden}, {"muted", t.muted}, {"solo", t.solo},
                                 {"locked", t.locked}, {"volume", t.volume}, {"pan", t.pan}, {"height", t.height},
                                 {"syncLock", t.syncLock}, {"keyframes", t.keyframes}, {"empty", [&] {
@@ -1370,6 +1370,15 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
         }
         info = *found;
     }
+    // Default Audio Tracks: stereo, 5.1 or other multichannel media as a
+    // mono clip per channel, each on its own track. Clips about to break
+    // out go on the target like stereo, so no 5.1 track is made for them.
+    const int sourceChannels = info.channels;
+    const bool breakout = sourceChannels == 2 ? m_prefs.stereoAsMono
+                        : sourceChannels == 6 ? m_prefs.surroundAsMono
+                        : sourceChannels > 2 && m_prefs.multiAsMono;
+    if (breakout && info.channels > 2)
+        info.channels = 2;
     const double stillSeconds = m_pool ? m_pool->property("stillSeconds").toDouble() : 0;
     const bool wasEmpty = m_state.clips.isEmpty();
     QList<int> ids;
@@ -1422,15 +1431,10 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
         && (info.width != m_state.width || info.height != m_state.height
             || (info.fpsNum > 0 && qint64(info.fpsNum) * m_state.fpsDen != qint64(m_state.fpsNum) * info.fpsDen)))
         emit clipMismatch(info.name, info.width, info.height, info.fpsNum, info.fpsDen);
-    // Default Audio Tracks: stereo, 5.1 or other multichannel media as a
-    // mono clip per channel, each on its own track.
-    const bool breakout = info.channels == 2 ? m_prefs.stereoAsMono
-                        : info.channels == 6 ? m_prefs.surroundAsMono
-                        : info.channels > 2 && m_prefs.multiAsMono;
     if (breakout)
         for (const int id : std::as_const(ids))
             if (!clipIsVideo(id))
-                breakoutToMono(id);
+                breakoutToMono(id, sourceChannels);
     // The file's own captions (read on import) come along under the clip.
     if (captionSource() && !path.startsWith("sequence://")) {
         const QString srt = captionSource()(path);
@@ -2615,46 +2619,67 @@ int Timeline::flattenMulticam(const QVariantList &ids)
     return made;
 }
 
-bool Timeline::breakoutToMono(int id)
+bool Timeline::breakoutToMono(int id, int channels)
 {
     const Clip *clip = m_state.find(id);
-    if (!clip || clip->video)
+    if (!clip || clip->video || (channels > 0 ? channels : clip->layout()) < 2)
         return false;
-    // The audio track under it (in the timeline's order), free over the clip.
-    const QVector<int> order = m_state.displayOrder();
-    int below = -1;
-    bool seen = false;
-    for (const int track : order) {
-        if (track == clip->track) {
-            seen = true;
-            continue;
-        }
-        if (seen && !m_state.tracks[track].video && m_state.editable(track)) {
-            bool free = true;
-            for (const Clip &other : m_state.clips)
-                if (other.track == track && other.start < clip->end() && other.end() > clip->start)
-                    free = false;
-            if (free) {
-                below = track;
-                break;
-            }
-        }
-    }
+    // Stereo splits into left and right; 5.1 and multichannel media into a
+    // clip per source channel. The first stays put, the rest go on the
+    // audio tracks below that take mono and are free over the clip, with
+    // tracks added when there aren't enough.
+    const int count = channels > 0 ? channels : clip->layout();
+    const bool stereo = count == 2;
     return edit(tr("Breakout to Mono"), [&](TimelineState &state) {
-        int target = below;
-        if (target < 0) {
-            state.addTrack(false);
-            target = state.tracks.size() - 1;
-        }
         Clip *original = state.find(id);
-        Clip right = *original;
-        right.id = state.nextId++;
-        right.track = target;
-        right.channels = 2;
-        right.name = original->name + QStringLiteral(" (R)");
-        original->channels = 1;
-        original->name = original->name + QStringLiteral(" (L)");
-        state.clips.append(right);
+        const Clip base = *original;
+        // A 5.1 or adaptive track won't hold the mono clips: they all move.
+        int previous = state.kindAccepts(state.tracks[base.track].kind, 1) ? base.track : -1;
+        QSet<int> used;
+        auto nextTrack = [&]() {
+            const QVector<int> order = state.displayOrder();
+            bool seen = previous < 0;
+            for (const int track : order) {
+                if (track == previous) {
+                    seen = true;
+                    continue;
+                }
+                if (!seen || used.contains(track) || state.tracks[track].video || !state.editable(track)
+                    || !state.kindAccepts(state.tracks[track].kind, 1))
+                    continue;
+                bool free = true;
+                for (const Clip &other : state.clips)
+                    if (other.track == track && other.id != id && other.start < base.end() && other.end() > base.start)
+                        free = false;
+                if (free)
+                    return track;
+            }
+            state.addTrack(false);
+            return int(state.tracks.size()) - 1;
+        };
+        for (int channel = 0; channel < count; ++channel) {
+            Clip part = base;
+            part.sourceChannels = count;
+            part.channels = stereo ? channel + 1 : Clip::PickChannel + channel;
+            part.name = base.name + (stereo ? (channel == 0 ? QStringLiteral(" (L)") : QStringLiteral(" (R)"))
+                                            : QStringLiteral(" (%1)").arg(channel + 1));
+            if (channel == 0 && previous >= 0) {
+                *state.find(id) = part;
+                used.insert(previous);
+                continue;
+            }
+            const int track = nextTrack();
+            used.insert(track);
+            previous = track;
+            if (channel == 0) {
+                part.track = track;
+                *state.find(id) = part;
+                continue;
+            }
+            part.id = state.nextId++;
+            part.track = track;
+            state.clips.append(part);
+        }
     });
 }
 
@@ -2694,11 +2719,11 @@ bool Timeline::removeTrack(int track)
     return done;
 }
 
-bool Timeline::addTracks(int videoCount, int videoAfter, int audioCount, int audioAfter, int submixCount)
+bool Timeline::addTracks(int videoCount, int videoAfter, int audioCount, int audioAfter, int submixCount, const QString &audioKind)
 {
     const bool done = edit(tr("Add Tracks"), [&](TimelineState &state) {
         state.addTracks(true, qBound(0, videoCount, 64), videoAfter);
-        state.addTracks(false, qBound(0, audioCount, 64), audioAfter);
+        state.addTracks(false, qBound(0, audioCount, 64), audioAfter, audioKind);
         for (int i = 0; i < qBound(0, submixCount, 16) && state.submixes.size() < 16; ++i) {
             Track submix;
             submix.video = false;
@@ -3959,7 +3984,7 @@ QVariantMap Timeline::clip(int id, qint64 frame) const
             {"inPoint", clip->in},         {"isVideo", clip->video},
             {"link", clip->link}, {"group", clip->group}, {"speed", clip->speed},
             {"reverse", clip->reverse},    {"label", clip->label}, {"maintainPitch", clip->maintainPitch},
-            {"soundType", clip->soundType}, {"channels", clip->channels}, {"interpolation", clip->interpolation}, {"fieldMode", clip->fieldMode}, {"reverseFields", clip->reverseFields}, {"angle", clip->angle},
+            {"soundType", clip->soundType}, {"channels", clip->channels}, {"sourceChannels", clip->sourceChannels}, {"layout", clip->layout()}, {"interpolation", clip->interpolation}, {"fieldMode", clip->fieldMode}, {"reverseFields", clip->reverseFields}, {"angle", clip->angle},
             {"holdAt", clip->holdAt}, {"holdFilters", clip->holdFilters}, {"fit", clip->fit},
             {"markers", [clip] {
                  QVariantList list;

@@ -127,7 +127,18 @@ struct Clip {
     bool reverse = false;
     bool maintainPitch = false; // speed changes keep the audio's pitch
     QString soundType;          // Essential Sound: dialogue, music, sfx, ambience, or empty
-    int channels = 0;           // 0 stereo, 1 left only, 2 right only, 3 mono mix, 4 swapped
+    int channels = 0;           // 0 stereo, 1 left only, 2 right only, 3 mono mix, 4 swapped, PickChannel + n source channel n alone
+    static constexpr int PickChannel = 16;
+    // How many channels the media has (0 unknown: taken as stereo), for the
+    // track-type rules.
+    int sourceChannels = 0;
+    // The clip's audio layout: 1 mono, 2 stereo, 6 5.1, else that many.
+    int layout() const
+    {
+        if ((channels >= 1 && channels <= 3) || channels >= PickChannel)
+            return 1;
+        return sourceChannels > 0 ? sourceChannels : 2;
+    }
     int interpolation = 0;      // Time Interpolation for speed changes: 0 frame sampling, 1 frame blending, 2 optical flow
     // Field Options: 0 none, 1 always deinterlace, 2 flicker removal; with
     // reverseFields the other field leads.
@@ -326,9 +337,17 @@ struct TimelineState {
     bool isThroughEdit(const Clip &left, const Clip &right) const;
     // Joins through edits at either end of `ids` (and their linked clips).
     bool joinThroughEdits(const QList<int> &ids);
+    // Audio track types: Standard and Mono hold mono and stereo clips, 5.1
+    // only 5.1 clips, Adaptive anything up to 32 channels but 5.1.
+    static bool kindAccepts(const QString &kind, int layout);
+    static QString kindFor(int layout); // the track type a layout needs
+    bool accepts(int track, const Clip &clip) const;
+    // An audio track that takes `layout` and is free over [from, to):
+    // `preferred` if it will do, else the next one down, else -1.
+    int compatibleAudioTrack(int preferred, int layout, qint64 from, qint64 to) const;
     // Add Tracks: `count` tracks of a kind after the `after`-th track of
     // that kind (0 before the first, past the last appends).
-    bool addTracks(bool video, int count, int after);
+    bool addTracks(bool video, int count, int after, const QString &kind = {});
     // Delete Tracks: these tracks and their clips; one of each kind stays.
     bool deleteTracks(const QList<int> &list);
     bool setWorkArea(qint64 in, qint64 out);
