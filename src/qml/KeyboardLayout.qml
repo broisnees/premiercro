@@ -108,6 +108,8 @@ Item {
         }
         Text {
             x: 4; y: 2
+            width: parent.width - 6
+            elide: Text.ElideRight
             text: key.label
             color: key.name === null ? Style.textFaint : "white"
             font.pixelSize: Math.max(8, board.unit * 0.3)

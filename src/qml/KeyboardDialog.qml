@@ -17,6 +17,8 @@ PDialog {
     property string recording: ""
     property string notice: ""
     property string selectedCommand: ""
+    property alias selectedKey: board.selectedKey
+    property alias modifiers: board.modifiers
 
     readonly property var rows: {
         const list = keymap.commands.filter(c => filter === "" || c.label.toLowerCase().indexOf(filter) >= 0
