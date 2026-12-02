@@ -1,0 +1,101 @@
+#pragma once
+
+#include "timeline.h"
+
+#include <QLockFile>
+#include <QObject>
+#include <QTimer>
+#include <memory>
+
+class MediaPool;
+class Timeline;
+
+// The document: the bin plus the sequence, saved as JSON (.pcro). Saves are
+// atomic, and an autosave every 30 seconds lets the next launch offer the
+// work back if this process dies before the user saves.
+class Project : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString path READ path NOTIFY pathChanged)
+    Q_PROPERTY(QString title READ title NOTIFY pathChanged)
+    Q_PROPERTY(bool dirty READ dirty NOTIFY dirtyChanged)
+    Q_PROPERTY(bool recoveryAvailable READ recoveryAvailable NOTIFY recoveryChanged)
+    Q_PROPERTY(QString recoveryTime READ recoveryTime NOTIFY recoveryChanged)
+
+public:
+    Project(MediaPool *pool, Timeline *timeline, const QString &stateDirectory = {}, QObject *parent = nullptr);
+    ~Project() override;
+
+    QString path() const { return m_path; }
+    QString title() const;
+    bool dirty() const;
+    bool recoveryAvailable() const { return !m_recoveryFile.isEmpty(); }
+    QString recoveryTime() const;
+
+    Q_INVOKABLE bool save(const QString &path = {});
+    Q_INVOKABLE bool saveCopy(const QString &path);
+    Q_INVOKABLE bool open(const QString &path);
+    Q_INVOKABLE void newProject();
+    Q_INVOKABLE bool restoreRecovery();
+    Q_INVOKABLE void discardRecovery();
+    Q_INVOKABLE void openOrImport(const QVariantList &pathsOrUrls);
+    Q_INVOKABLE static bool isProjectFile(const QString &path);
+    // Link Media: looks through `folder` (and below) for offline files by
+    // name, preferring the same size; returns how many were relinked.
+    Q_INVOKABLE int relinkFromFolder(const QString &folder);
+    Q_INVOKABLE bool relinkFile(const QString &from, const QString &to);
+    // Project Manager: copies the project and every file it uses into
+    // `folder`, pointing the copy at the copied media. Returns a report.
+    Q_INVOKABLE QString collectFiles(const QString &folder);
+    // Where voice-over takes go: "Audio Recordings" beside the project, or
+    // in the Music folder before the project is saved.
+    Q_INVOKABLE QString recordingsFolder() const;
+
+    struct Document {
+        QStringList media;
+        QHash<QString, QPair<qint64, qint64>> marks;
+        QVector<SequenceEntry> sequences;
+        int active = 1;
+        QList<int> open;
+        QHash<QString, QString> relocated; // absolute paths found again next to the project
+        QJsonObject organization;          // bins, bin placement and labels (MediaPool)
+        // The active sequence, for callers that only care about one.
+        TimelineState state() const;
+    };
+    static bool writeFile(const QString &path, const Document &document, QString *error);
+    static bool readFile(const QString &path, Document *document, QString *error);
+    Document document() const;
+    void setAutosaveInterval(int seconds);
+    // Premiere's Auto Save: numbered copies beside the project, every
+    // `minutes`, keeping the newest `keep`.
+    void setVersions(bool enabled, int minutes, int keep);
+    QStringList recentProjects() const;
+
+    // Convenience for single-sequence callers (the command line, tests).
+    static bool writeFile(const QString &path, const QStringList &media,
+                          const QHash<QString, QPair<qint64, qint64>> &marks, const TimelineState &state,
+                          QString *error);
+
+signals:
+    void pathChanged();
+    void dirtyChanged();
+    void recoveryChanged();
+    void message(const QString &text);
+    void opened(const QString &path);
+
+private:
+    void autosave();
+    void markClean();
+
+    MediaPool *m_pool;
+    Timeline *m_timeline;
+    QString m_path;
+    QString m_stateDirectory;
+    QString m_autosaveFile;
+    QString m_recoveryFile;
+    bool m_mediaDirty = false;
+    QTimer m_autosaveTimer;
+    std::unique_ptr<QLockFile> m_lock;
+    QTimer m_versionTimer;
+    int m_keepVersions = 20;
+    void saveVersion();
+};
