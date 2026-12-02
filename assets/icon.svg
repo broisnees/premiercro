@@ -1,4 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#7c3aed"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">P</text>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b1b6e"/>
+      <stop offset="0.55" stop-color="#4a2bb3"/>
+      <stop offset="1" stop-color="#1d6fe0"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#d9e6ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#bg)"/>
+  <rect x="1" y="1" width="62" height="62" rx="14" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="2"/>
+  <!-- A play symbol sliced by a razor cut: the left piece and the right piece. -->
+  <path d="M21 16 L30.5 21.6 L23.6 46.3 L21 47.8 Z" fill="url(#mark)"/>
+  <path d="M34.2 23.8 L49 32 L27.6 44.1 Z" fill="url(#mark)"/>
+  <rect x="29.6" y="10" width="3" height="44" rx="1.5" transform="rotate(16 31.1 32)" fill="#7fe3ff"/>
 </svg>
