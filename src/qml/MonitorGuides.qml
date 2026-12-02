@@ -22,8 +22,15 @@ Item {
     property var pending: null            // a guide being pulled out of a ruler
 
     function refresh() {
+        // The saved list comes back as a sequence, not a JS array; copy it.
         const saved = mediaPool.viewState(key)
-        guides = Array.isArray(saved) ? saved.filter(g => g && (g.o === "h" || g.o === "v") && isFinite(g.pos)) : []
+        const list = []
+        for (let i = 0; saved && i < (saved.length || 0); ++i) {
+            const g = saved[i]
+            if (g && (g.o === "h" || g.o === "v") && isFinite(g.pos))
+                list.push({ o: g.o, pos: Number(g.pos), color: g.color || "#36c5f0" })
+        }
+        guides = list
     }
     Component.onCompleted: refresh()
     onKeyChanged: refresh()
