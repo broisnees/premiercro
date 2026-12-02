@@ -334,6 +334,7 @@ Item {
                    : Ui.tool === "zoom" ? Qt.PointingHandCursor : Ui.tool === "pen" ? Qt.CrossCursor : Qt.ArrowCursor
         property point pressAt
         property bool dragging: false
+        property point penFrom
         acceptedButtons: Qt.LeftButton | Qt.RightButton
 
         onPressed: (event) => {
@@ -373,9 +374,13 @@ Item {
                 return
             }
             if (Ui.tool === "pen") {
-                panel.addBandKey(clipItem, pressAt.x, event.y)
+                // A click adds a key; a drag marquees keys (released below).
+                penFrom = Qt.point(event.x, event.y)
                 return
             }
+            // A click on the clip itself lets go of picked rubber-band keys.
+            if (Ui.selectedKeys.some(k => k.band))
+                Ui.selectedKeys = []
             // Alt-click picks one side of a linked or grouped clip, as in Premiere.
             if (event.modifiers & Qt.AltModifier)
                 timeline.selectSingle(clipItem.clipId, shift)
@@ -394,6 +399,14 @@ Item {
             if (!dragging && Math.abs(dx) < 4 && Math.abs(dy) < 4)
                 return
             dragging = true
+            if (Ui.tool === "pen") {
+                penMarquee.visible = true
+                penMarquee.x = Math.min(penFrom.x, event.x)
+                penMarquee.y = Math.min(penFrom.y, event.y)
+                penMarquee.width = Math.abs(event.x - penFrom.x)
+                penMarquee.height = Math.abs(event.y - penFrom.y)
+                return
+            }
             if (Ui.tool === "slide") {
                 const f = Math.round(dx / panel.ppf)
                 panel.dragMode = "slide"
@@ -437,6 +450,24 @@ Item {
         onReleased: (event) => {
             if (event.button === Qt.RightButton)
                 return
+            if (Ui.tool === "pen") {
+                if (dragging) {
+                    // The Pen's marquee picks the rubber-band keys inside it
+                    // (Shift adds to what's picked).
+                    const r = mapToItem(rubber, penMarquee.x, penMarquee.y)
+                    const picked = rubber.keys.filter(k => {
+                        const kx = k.x * rubber.width, ky = (1 - k.y) * rubber.height
+                        return kx >= r.x && kx <= r.x + penMarquee.width && ky >= r.y && ky <= r.y + penMarquee.height
+                    }).map(k => rubber.entry(k))
+                    const keep = (event.modifiers & Qt.ShiftModifier) ? Ui.selectedKeys.filter(k => k.band) : []
+                    Ui.selectedKeys = keep.concat(picked)
+                } else {
+                    panel.addBandKey(clipItem, pressAt.x, event.y)
+                }
+                penMarquee.visible = false
+                dragging = false
+                return
+            }
             if (dragging) {
                 const mode = panel.dragMode, ids = panel.dragIds, frames = panel.dragFrames, rows = panel.dragRows
                 const copy = panel.dragCopy, insert = panel.dragInsert
@@ -505,6 +536,14 @@ Item {
             return keys[keys.length - 1].y
         }
         function repaint() { if (lineLoader.item) lineLoader.item.requestPaint() }
+        // A key as Ui.selectedKeys holds it.
+        function entry(k) { return { clipId: clipItem.clipId, index: clipItem.band.effect, key: clipItem.band.key, frame: k.frame, band: true } }
+        function picked(k) { return Ui.isKeySelected(clipItem.clipId, clipItem.band.effect, clipItem.band.key, k.frame) }
+        // Picked keys being dragged together: shown moved until the release
+        // makes it so (an edit mid-drag would rebuild the dots under the mouse).
+        property bool grouping: false
+        property real groupShift: 0  // frames
+        property real groupDy: 0     // band units
         onKeysChanged: repaint()
         onLevelChanged: repaint()
         onWidthChanged: repaint()
@@ -597,15 +636,18 @@ Item {
             model: rubber.keys
             Rectangle {
                 id: dot
+                objectName: "bandKey"
                 required property var modelData
-                x: modelData.x * rubber.width - 3.5
-                y: (1 - modelData.y) * rubber.height - 3.5
+                readonly property bool shifted: rubber.grouping && picked
+                x: (modelData.x + (shifted ? rubber.groupShift / Math.max(1, clipItem.length) : 0)) * rubber.width - 3.5
+                y: (1 - Math.max(0, Math.min(1, modelData.y + (shifted ? rubber.groupDy : 0)))) * rubber.height - 3.5
                 width: 7
                 height: 7
                 // Round for Bezier keys, square for linear and hold.
                 radius: modelData.interpolation === 0 || modelData.interpolation === 1 ? 0 : 3.5
                 rotation: modelData.interpolation === 0 ? 45 : 0
-                color: dotMouse.pressed ? Style.accent : "white"
+                readonly property bool picked: rubber.picked(modelData)
+                color: dotMouse.pressed || picked ? Style.accent : "white"
                 border.color: "#202020"
                 MouseArea {
                     id: dotMouse
@@ -617,8 +659,21 @@ Item {
                     property point press
                     property real startX
                     property real startY
+                    // Picked keys moving together: where each started, where each is.
+                    property var group: []
                     onPressed: (event) => {
                         Ui.activePanel = "timeline"
+                        // Shift-click adds the key to the picked ones, or takes it out.
+                        if (event.modifiers & Qt.ShiftModifier) {
+                            const e = rubber.entry(dot.modelData)
+                            Ui.selectedKeys = dot.picked ? Ui.selectedKeys.filter(k => !(k.band && k.clipId === e.clipId && Math.abs(k.frame - e.frame) < 0.5))
+                                                         : Ui.selectedKeys.filter(k => k.band).concat([e])
+                            group = []
+                            return
+                        }
+                        if (!dot.picked)
+                            Ui.selectedKeys = [rubber.entry(dot.modelData)]
+                        group = rubber.keys.filter(k => rubber.picked(k)).map(k => ({ from: Math.round(k.frame), now: Math.round(k.frame), y: k.y }))
                         // Ctrl-click flips the key between Linear and Auto Bezier.
                         if (event.modifiers & Qt.ControlModifier) {
                             timeline.setKeyInterpolation(clipItem.clipId, clipItem.band.effect, clipItem.band.key, dot.modelData.frame,
@@ -631,19 +686,48 @@ Item {
                         startY = dot.modelData.y
                     }
                     onPositionChanged: (event) => {
-                        if (!pressed || (event.modifiers & Qt.ControlModifier))
+                        if (!pressed || (event.modifiers & Qt.ControlModifier) || (event.modifiers & Qt.ShiftModifier))
                             return
                         const p = mapToItem(rubber, event.x, event.y)
-                        const toFrame = Math.round(clipItem.start + Math.max(0, Math.min(1, startX + (p.x - press.x) / rubber.width)) * clipItem.length)
-                        const value = Math.max(0, Math.min(1, startY - (p.y - press.y) / rubber.height))
-                        if (timeline.moveBandKey(clipItem.clipId, fromFrame, toFrame, value))
-                            fromFrame = toFrame
-                        panel.showHint(clipItem.isVideo ? Math.round(value * 100) + "%" : (value * 75 - 60).toFixed(1) + " dB", rubber, p.x, p.y)
+                        if (group.length > 0) {
+                            // Every picked key (or just this one) by the same time and level.
+                            const df = Math.round((p.x - press.x) / rubber.width * clipItem.length)
+                            const lo = clipItem.start, hi = clipItem.start + clipItem.length - 1
+                            rubber.groupShift = Math.max(lo - Math.min(...group.map(g => g.from)), Math.min(hi - Math.max(...group.map(g => g.from)), df))
+                            rubber.groupDy = -(p.y - press.y) / rubber.height
+                            rubber.grouping = true
+                            const level = Math.max(0, Math.min(1, dot.modelData.y + rubber.groupDy))
+                            panel.showHint(panel.signedTimecode(rubber.groupShift) + "  "
+                                           + (clipItem.isVideo ? Math.round(level * 100) + "%" : (level * 75 - 60).toFixed(1) + " dB"), rubber, p.x, p.y)
+                        }
                     }
-                    onReleased: panel.hint = ""
+                    onReleased: {
+                        panel.hint = ""
+                        if (rubber.grouping) {
+                            // The ones furthest along the way go first.
+                            const shift = rubber.groupShift, dy = rubber.groupDy
+                            const moves = group.slice().sort((a, b) => shift > 0 ? b.from - a.from : a.from - b.from)
+                            rubber.grouping = false
+                            rubber.groupShift = 0
+                            rubber.groupDy = 0
+                            // In the panel: the first move rebuilds this dot.
+                            panel.moveBandKeys(clipItem.clipId, clipItem.band.effect, clipItem.band.key, moves, shift, dy)
+                        } else if (group.length === 1) {
+                            Ui.selectedKeys = [rubber.entry(dot.modelData)]
+                        }
+                    }
                 }
             }
         }
+    }
+    // The Pen's marquee over the clip's rubber band.
+    Rectangle {
+        id: penMarquee
+        visible: false
+        z: 6
+        color: Qt.rgba(1, 1, 1, 0.12)
+        border.color: "white"
+        border.width: 1
     }
 
     // Effects and transitions dragged from the Effects panel.

@@ -1,0 +1,94 @@
+[
+ {
+  "eval": "prefs.set('timelineBands', true); const v = timeline.tracks.filter(t => t.video).map(t => timeline.clipAt(t.index, 10)).find(id => id > 0); Ui.transitionClipboard = { id: v }; timeline.setBand(v, 0.8, 20, true); timeline.setBand(v, 0.4, 40, true); timeline.setBand(v, 0.6, 60, true)"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "eval": "const all = []; (function f(o) { if (!o) return; if (o.objectName === 'bandKey' && o.visible) all.push(o); for (const c of Array.from(o.children || [])) f(c) })(timelinePanel); all.sort((a, b) => a.modelData.frame - b.modelData.frame); Ui.transitionClipboard.dots = all.map(d => { const p = d.mapToItem(null, d.width / 2, d.height / 2); return [Math.round(p.x), Math.round(p.y)] })"
+ },
+ {
+  "check": "Ui.transitionClipboard.dots.length === 3",
+  "note": "three keys on the opacity band"
+ },
+ {
+  "eval": "Ui.tool = 'pen'"
+ },
+ {
+  "drag": "[Ui.transitionClipboard.dots[0][0] - 6, Math.min(Ui.transitionClipboard.dots[0][1], Ui.transitionClipboard.dots[1][1]) - 6, Ui.transitionClipboard.dots[1][0] + 6, Math.max(Ui.transitionClipboard.dots[0][1], Ui.transitionClipboard.dots[1][1]) + 6]"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "Ui.selectedKeys.length === 2 && Ui.selectedKeys.every(k => k.band)",
+  "note": "the Pen's marquee picks the two keys inside it"
+ },
+ {
+  "eval": "Ui.tool = 'select'"
+ },
+ {
+  "click": "[Ui.transitionClipboard.dots[2][0], Ui.transitionClipboard.dots[2][1], 'left', 'shift']"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "Ui.selectedKeys.length === 3",
+  "note": "Shift-click adds the third"
+ },
+ {
+  "drag": "[Ui.transitionClipboard.dots[0][0], Ui.transitionClipboard.dots[0][1], Ui.transitionClipboard.dots[0][0] + 30, Ui.transitionClipboard.dots[0][1]]"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "Ui.selectedKeys.length === 3 && Ui.selectedKeys.every(k => k.frame > 20)",
+  "note": "dragging one picked key moves all three"
+ },
+ {
+  "check": "(() => { const f = Ui.selectedKeys.map(k => k.frame).sort((a, b) => a - b); return f[1] - f[0] === 20 && f[2] - f[1] === 20 })()",
+  "note": "keeping their spacing"
+ },
+ {
+  "eval": "Ui.activePanel = 'timeline'"
+ },
+ {
+  "key": "Delete"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.id).clipId > 0 && Ui.selectedKeys.length === 0",
+  "note": "Delete removes the keys, not the clip"
+ },
+ {
+  "check": "(() => { let n = 0; (function f(o) { if (!o) return; if (o.objectName === 'bandKey' && o.visible) n++; for (const c of Array.from(o.children || [])) f(c) })(timelinePanel); return n === 0 })()",
+  "note": "none left on the band"
+ },
+ {
+  "eval": "timeline.setBand(Ui.transitionClipboard.id, 0.5, 40, true); Ui.selectedKeys = []"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "eval": "const all = []; (function f(o) { if (!o) return; if (o.objectName === 'bandKey' && o.visible) all.push(o); for (const c of Array.from(o.children || [])) f(c) })(timelinePanel); const p = all[0].mapToItem(null, all[0].width / 2, all[0].height / 2); Ui.transitionClipboard.one = [Math.round(p.x), Math.round(p.y)]"
+ },
+ {
+  "drag": "[Ui.transitionClipboard.one[0], Ui.transitionClipboard.one[1], Ui.transitionClipboard.one[0] + 40, Ui.transitionClipboard.one[1]]"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "Ui.selectedKeys.length === 1 && Math.abs(Ui.selectedKeys[0].frame - 50) <= 1",
+  "note": "a single key drags all the way too"
+ },
+ {
+  "shot": "band-keys.png"
+ }
+]

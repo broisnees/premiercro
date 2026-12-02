@@ -1,5 +1,7 @@
 #include "scriptdriver.h"
 
+#include <QJSValue>
+
 #include <QCoreApplication>
 #include <QJsonObject>
 #include <QGuiApplication>
@@ -59,8 +61,17 @@ void ScriptDriver::next()
         QCoreApplication::exit(m_failures ? 1 : 0);
         return;
     }
-    const QJsonObject step = m_steps[m_index++].toObject();
+    QJsonObject step = m_steps[m_index++].toObject();
     int delay = 60;
+    // A click or drag may give its coordinates as an expression that
+    // returns the array, to aim at items found at run time.
+    for (const QString &name : {QStringLiteral("click"), QStringLiteral("drag")})
+        if (step.value(name).isString()) {
+            QQmlContext *context = m_engine->contextForObject(m_window) ? m_engine->contextForObject(m_window) : m_engine->rootContext();
+            QQmlExpression expression(context, m_window, step.value(name).toString());
+            const QVariant result = expression.evaluate();
+            step.insert(name, QJsonValue::fromVariant(result.value<QJSValue>().isArray() ? result.value<QJSValue>().toVariant() : result).toArray());
+        }
     QTextStream out(stdout);
 
     if (step.contains("click")) {

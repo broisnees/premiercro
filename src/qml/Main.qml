@@ -413,6 +413,16 @@ ApplicationWindow {
             Ui.selectedKeys = []
             return
         }
+        // Keys picked on a clip's rubber band go before the clip does.
+        if (Ui.activePanel === "timeline" && Ui.selectedKeys.some(k => k.band)) {
+            const byClip = {}
+            for (const k of Ui.selectedKeys.filter(k => k.band))
+                (byClip[k.clipId] = byClip[k.clipId] || []).push({ index: k.index, key: k.key, frame: k.frame })
+            for (const id in byClip)
+                timeline.deleteKeys(parseInt(id), byClip[id])
+            Ui.selectedKeys = []
+            return
+        }
         if (Ui.selectedGap && Ui.activePanel === "timeline" && timeline.selection.length === 0) {
             timeline.rippleDeleteGap(Ui.selectedGap.track, Ui.selectedGap.start)
             Ui.selectedGap = null

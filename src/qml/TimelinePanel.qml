@@ -153,6 +153,13 @@ Item {
         const value = 1 - Math.max(0, Math.min(1, (localY - 14) / Math.max(1, clipItem.height - 16)))
         timeline.setBand(clipItem.clipId, value, frameAt(contentX), true)
     }
+    // Picked rubber-band keys ({from, y}) moved by `shift` frames and `dy`
+    // band units, in order, then picked again where they landed.
+    function moveBandKeys(id, index, key, moves, shift, dy) {
+        for (const g of moves)
+            timeline.moveBandKey(id, g.from, g.from + shift, Math.max(0, Math.min(1, g.y + dy)))
+        Ui.selectedKeys = moves.map(g => ({ clipId: id, index: index, key: key, frame: g.from + shift, band: true }))
+    }
     function signedTimecode(frames) { return (frames < 0 ? "-" : "+") + timeline.timecode(Math.abs(frames)) }
 
     // Edge trims preview in the Program Monitor: the composite at the new

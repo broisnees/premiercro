@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1269 working, 64 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1270 working, 63 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -931,7 +931,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 #### 4.7 Rubber bands and keyframes in the timeline
 
 - [x] Each clip shows one property line (default Opacity for video, Volume for audio) selectable via Show Clip Keyframes or the fx badge context
-- [~] Drag the line vertically to change the whole value; Ctrl-click or Pen tool adds a keyframe; Shift-click selects multiple; marquee with Pen selects contiguous
+- [x] Drag the line vertically to change the whole value; Ctrl-click or Pen tool adds a keyframe; Shift-click selects multiple; marquee with Pen selects contiguous
 - [x] Ctrl-click a keyframe toggles Linear and Auto Bezier
 - [x] Track keyframes (track volume, pan, mute) shown when header keyframe mode set to Track Keyframes
 - [~] Audio track mixer automation writes track keyframes
