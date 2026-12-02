@@ -108,3 +108,221 @@ bool handles(int argc, char *argv[])
 {
     return argc > 1 && kCommands.contains(QString::fromLocal8Bit(argv[1]));
 }
+
+int run(int argc, char *argv[])
+{
+    QStringList args;
+    for (int i = 1; i < argc; ++i)
+        args.append(QString::fromLocal8Bit(argv[i]));
+    Output out;
+    out.json = args.removeAll("--json") > 0;
+    const QString command = args.takeFirst();
+
+    if (command == "help" || command == "--help" || command == "-h")
+        return usage(out);
+    if (command == "--version" || command == "-v")
+        return out.ok({{"version", QCoreApplication::applicationVersion()}}, QCoreApplication::applicationVersion());
+
+    if (command == "probe") {
+        if (args.size() != 1)
+            return out.fail("probe takes one file");
+        const MediaInfo info = MediaInfo::probe(args.first());
+        if (!info.valid)
+            return out.fail(info.error);
+        return out.ok(mediaJson(info), QString("%1\n  %2\n  duration %3 s")
+                                           .arg(info.name, info.summary())
+                                           .arg(info.isStill ? QString("still") : QString::number(info.durationUs / 1e6, 'f', 3)));
+    }
+
+    if (command == "new") {
+        if (args.size() < 2)
+            return out.fail("new takes a project path and at least one media file");
+        const QString path = args.takeFirst();
+        TimelineState state = TimelineState::makeDefault();
+        QStringList media;
+        qint64 at = 0;
+        for (const QString &file : args) {
+            const MediaInfo info = MediaInfo::probe(QFileInfo(file).absoluteFilePath());
+            if (!info.valid)
+                return out.fail(info.error);
+            media.append(info.path);
+            state.place(info, -1, -1, at, state.trackOfKind(true, 1), state.trackOfKind(false, 1), false);
+            at = state.duration();
+        }
+        QString error;
+        if (!Project::writeFile(path, media, {}, state, &error))
+            return out.fail(error);
+        return out.ok({{"project", QFileInfo(path).absoluteFilePath()}, {"durationFrames", double(state.duration())},
+                       {"clips", int(state.clips.size())}},
+                      QString("Wrote %1: %2 clips, %3").arg(path).arg(state.clips.size()).arg(state.timecode(state.duration())));
+    }
+
+    if (command == "info") {
+        if (args.size() != 1)
+            return out.fail("info takes a project");
+        SequenceSet scene;
+        TimelineState state;
+        QStringList media;
+        QString error;
+        if (!load(args.first(), &scene, &state, &media, &error))
+            return out.fail(error);
+        QJsonArray clips;
+        QString text = QString("%1 × %2 · %3 fps · %4\n").arg(state.width).arg(state.height)
+                           .arg(state.fps(), 0, 'f', 3).arg(state.timecode(state.duration()));
+        for (const Clip &clip : state.clips) {
+            clips.append(QJsonObject{{"id", clip.id}, {"track", state.trackName(clip.track)}, {"name", clip.name},
+                                     {"start", double(clip.start)}, {"duration", double(clip.duration)},
+                                     {"in", double(clip.in)}});
+            text += QString("  %1  %2 %3 → %4\n").arg(state.trackName(clip.track), clip.name,
+                                                    state.timecode(clip.start), state.timecode(clip.end()));
+        }
+        return out.ok({{"width", state.width}, {"height", state.height}, {"fps", state.fps()},
+                       {"durationFrames", double(state.duration())}, {"media", QJsonArray::fromStringList(media)},
+                       {"clips", clips}},
+                      text.trimmed());
+    }
+
+    if (command == "frame") {
+        if (args.size() != 3)
+            return out.fail("frame takes a project, a frame and an output image");
+        SequenceSet scene;
+        TimelineState state;
+        QStringList media;
+        QString error;
+        if (!load(args[0], &scene, &state, &media, &error))
+            return out.fail(error);
+        bool ok = false;
+        const qint64 frame = parseFrame(state, args[1], &ok);
+        if (!ok || frame < 0)
+            return out.fail("frame must be a number or HH:MM:SS:FF");
+        Compositor compositor;
+        const QImage image = Compositor::flatten(compositor.layers(scene, frame, 1.0), QSize(state.width, state.height));
+        if (!image.save(args[2]))
+            return out.fail("couldn't write " + args[2]);
+        return out.ok({{"image", QFileInfo(args[2]).absoluteFilePath()}, {"frame", double(frame)}},
+                      QString("Wrote %1").arg(args[2]));
+    }
+
+    if (command == "presets") {
+        QJsonArray list;
+        QString text;
+        for (const Exporter::Preset &preset : Exporter::availablePresets()) {
+            list.append(QJsonObject{{"id", preset.id}, {"label", preset.label}, {"extension", preset.extension},
+                                    {"hardware", preset.hardware}, {"kind", preset.kind}});
+            text += QString("%1\t%2\n").arg(preset.id, preset.label);
+        }
+        return out.ok({{"presets", list}}, text.trimmed());
+    }
+
+    if (command == "export") {
+        const int presetFlag = args.indexOf("--preset");
+        QString preset;
+        if (presetFlag >= 0) {
+            if (presetFlag + 1 >= args.size())
+                return out.fail("--preset needs an id");
+            preset = args.takeAt(presetFlag + 1);
+            args.removeAt(presetFlag);
+        }
+        const bool inOut = args.removeAll("--in-out") > 0;
+        const bool cpu = args.removeAll("--cpu") > 0;
+        // Overrides: --size 1280x720, --fps 24 or 30000/1001, --quality
+        // draft|good|high|best, --bitrate MBPS, --audio-bitrate KBPS.
+        QVariantMap overrides;
+        auto takeValue = [&](const QString &flag, QString *value) {
+            const int at = args.indexOf(flag);
+            if (at < 0)
+                return true;
+            if (at + 1 >= args.size())
+                return false;
+            *value = args.takeAt(at + 1);
+            args.removeAt(at);
+            return true;
+        };
+        QString size, fps, quality, bitrate, audioBitrate;
+        if (!takeValue("--size", &size) || !takeValue("--fps", &fps) || !takeValue("--quality", &quality)
+            || !takeValue("--bitrate", &bitrate) || !takeValue("--audio-bitrate", &audioBitrate))
+            return out.fail("an export option is missing its value");
+        if (!size.isEmpty()) {
+            const QStringList wh = size.toLower().split('x');
+            if (wh.size() != 2 || wh[0].toInt() < 16 || wh[1].toInt() < 16)
+                return out.fail("--size takes WIDTHxHEIGHT, like 1280x720");
+            overrides["width"] = wh[0].toInt();
+            overrides["height"] = wh[1].toInt();
+        }
+        if (!fps.isEmpty()) {
+            const QStringList parts = fps.split('/');
+            const int num = parts[0].toInt(), den = parts.size() > 1 ? parts[1].toInt() : 1;
+            if (num <= 0 || den <= 0)
+                return out.fail("--fps takes a rate like 24 or 30000/1001");
+            overrides["fpsNum"] = num;
+            overrides["fpsDen"] = den;
+        }
+        if (!quality.isEmpty()) {
+            if (!QStringList{"draft", "good", "high", "best"}.contains(quality))
+                return out.fail("--quality is draft, good, high or best");
+            overrides["quality"] = quality;
+        }
+        if (!bitrate.isEmpty())
+            overrides["videoKbps"] = int(bitrate.toDouble() * 1000);
+        if (!audioBitrate.isEmpty())
+            overrides["audioKbps"] = audioBitrate.toInt();
+        if (args.size() != 2)
+            return out.fail("export takes a project and an output file");
+        if (preset.isEmpty()) {
+            const auto presets = Exporter::availablePresets();
+            if (presets.isEmpty())
+                return out.fail("ffmpeg has none of the supported encoders");
+            preset = presets.first().id;
+        }
+        SequenceSet scene;
+        TimelineState state;
+        QStringList media;
+        QString error;
+        if (!load(args[0], &scene, &state, &media, &error))
+            return out.fail(error);
+        qint64 from = 0, to = state.duration();
+        if (inOut) {
+            if (state.inPoint >= 0)
+                from = state.inPoint;
+            if (state.outPoint >= 0)
+                to = qMin(to, state.outPoint);
+        }
+        int lastPercent = -1;
+        QString renderer;
+        const bool ok = Exporter::run(scene, from, to, QFileInfo(args[1]).absoluteFilePath(), preset,
+                                      [&](double progress) {
+                                          const int percent = int(progress * 100);
+                                          if (!out.json && percent != lastPercent) {
+                                              lastPercent = percent;
+                                              std::fprintf(stderr, "\r%3d%%", percent);
+                                          }
+                                          return true;
+                                      },
+                                      &error, !cpu, {}, &renderer, Exporter::Settings::fromMap(overrides));
+        if (!out.json)
+            std::fprintf(stderr, "\n");
+        if (!ok)
+            return out.fail(error);
+        return out.ok({{"output", QFileInfo(args[1]).absoluteFilePath()}, {"preset", preset},
+                       {"frames", double(to - from)}, {"renderer", renderer}},
+                      QString("Exported %1 (%2 render)").arg(args[1], renderer));
+    }
+
+    if (command == "skill") {
+        if (args != QStringList{"install"})
+            return out.fail("usage: premiercro skill install");
+        const QString directory = QDir::homePath() + "/.claude/skills/premiercro";
+        QDir().mkpath(directory);
+        QFile source(":/skill/SKILL.md");
+        QSaveFile target(directory + "/SKILL.md");
+        if (!source.open(QIODevice::ReadOnly) || !target.open(QIODevice::WriteOnly))
+            return out.fail("couldn't write " + target.fileName());
+        target.write(source.readAll());
+        if (!target.commit())
+            return out.fail(target.errorString());
+        return out.ok({{"installed", target.fileName()}}, "Installed " + target.fileName());
+    }
+    return usage(out);
+}
+
+}
