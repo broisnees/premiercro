@@ -674,3 +674,226 @@ void Timeline::setLinkedSelection(bool on)
     m_linkedSelection = on;
     emit selectionChanged();
 }
+
+QStringList Timeline::history() const
+{
+    QStringList list{tr("Open")};
+    for (int i = 0; i < m_undo.count(); ++i)
+        list.append(m_undo.text(i));
+    return list;
+}
+
+QList<int> Timeline::idList(const QVariantList &ids) const
+{
+    QList<int> list;
+    for (const QVariant &id : ids)
+        if (m_state.find(id.toInt()))
+            list.append(id.toInt());
+    return list;
+}
+
+QList<int> Timeline::expand(const QList<int> &ids) const
+{
+    // Groups always travel together; links only while Linked Selection is on.
+    QList<int> result = m_state.withGroups(ids);
+    if (m_linkedSelection)
+        result = m_state.withGroups(m_state.withLinked(result));
+    return result;
+}
+
+void Timeline::fixTargets()
+{
+    const int oldVideo = m_videoTarget, oldAudio = m_audioTarget;
+    if (!m_state.validTrack(m_videoTarget) || !m_state.tracks[m_videoTarget].video)
+        m_videoTarget = m_state.trackOfKind(true, 1);
+    if (!m_state.validTrack(m_audioTarget) || m_state.tracks[m_audioTarget].video)
+        m_audioTarget = m_state.trackOfKind(false, 1);
+    if (oldVideo != m_videoTarget || oldAudio != m_audioTarget)
+        emit targetsChanged();
+}
+
+void Timeline::setTarget(int track)
+{
+    if (!m_state.validTrack(track))
+        return;
+    (m_state.tracks[track].video ? m_videoTarget : m_audioTarget) = track;
+    emit targetsChanged();
+}
+
+double Timeline::keyTime(const Clip &clip, qint64 frame) const
+{
+    return clip.sourceAt(double(qBound(clip.start, frame, clip.end() - 1)));
+}
+
+// ---- Editing ----------------------------------------------------------------------
+
+QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, bool insert, qint64 inUs, qint64 outUs)
+{
+    MediaInfo info;
+    if (path.startsWith("sequence://")) {
+        const int id = path.mid(11).toInt();
+        const int index = entryIndex(id);
+        if (index < 0)
+            return {};
+        // A sequence can't contain itself, directly or through another.
+        std::function<bool(int, int)> contains = [&](int outer, int target) {
+            if (outer == target)
+                return true;
+            const int i = entryIndex(outer);
+            if (i < 0)
+                return false;
+            const TimelineState &state = outer == m_active ? m_state : m_sequences[i].state;
+            for (const Clip &clip : state.clips)
+                if (clip.kind == "sequence" && contains(clip.sequenceId, target))
+                    return true;
+            return false;
+        };
+        if (contains(id, m_active)) {
+            emit message(tr("A sequence can't be nested inside itself."));
+            return {};
+        }
+        SequenceEntry entry = m_sequences[index];
+        if (id == m_active)
+            entry.state = m_state;
+        info = sequenceMedia(entry);
+    } else {
+        const MediaInfo *found = m_pool ? m_pool->info(path) : nullptr;
+        if (!found || !found->valid) {
+            emit message(tr("%1 can't be placed: it isn't imported or can't be read.").arg(path));
+            return {};
+        }
+        info = *found;
+    }
+    int video = m_videoTarget, audio = m_audioTarget;
+    if (m_state.validTrack(track)) {
+        const int number = m_state.trackNumber(track);
+        if (m_state.tracks[track].video) {
+            video = track;
+            audio = m_state.trackOfKind(false, number);
+        } else {
+            audio = track;
+            video = m_state.trackOfKind(true, number);
+        }
+    }
+    const double stillSeconds = m_pool ? m_pool->property("stillSeconds").toDouble() : 0;
+    QList<int> ids;
+    edit(insert ? tr("Insert %1").arg(info.name) : tr("Overwrite %1").arg(info.name), [&](TimelineState &state) {
+        ids = state.place(info, inUs, outUs, frame, video, audio, insert, true, true, stillSeconds > 0 ? stillSeconds : 5);
+    });
+    if (ids.isEmpty()) {
+        emit message(tr("Nothing was placed: the target tracks are locked."));
+        return {};
+    }
+    setSelection(QSet<int>(ids.begin(), ids.end()));
+    QVariantList result;
+    for (const int id : ids)
+        result.append(id);
+    return result;
+}
+
+int Timeline::addTitle(qint64 frame, const QString &text, qint64 frames)
+{
+    int id = 0;
+    const qint64 length = frames > 0 ? frames : std::llround(5 * m_state.fps());
+    // The highest empty video track at the playhead, so titles land on top.
+    int track = -1;
+    for (int t = m_state.tracks.size() - 1; t >= 0; --t)
+        if (m_state.tracks[t].video && m_state.editable(t)) {
+            bool free = true;
+            for (const Clip &clip : m_state.clips)
+                if (clip.track == t && clip.start < frame + length && clip.end() > frame)
+                    free = false;
+            if (free) {
+                track = t;
+                break;
+            }
+        }
+    if (track < 0)
+        track = m_videoTarget;
+    edit(tr("New Title"), [&](TimelineState &state) { id = state.placeTitle(frame, track, length, text); });
+    if (id)
+        setSelection({id});
+    return id;
+}
+
+QVariantList Timeline::addSynthetic(const QString &kind, qint64 frame, qint64 frames)
+{
+    QList<int> ids;
+    edit(tr("New Item"), [&](TimelineState &state) { ids = state.placeSynthetic(kind, frame, m_videoTarget, m_audioTarget, frames); });
+    setSelection(QSet<int>(ids.begin(), ids.end()));
+    QVariantList list;
+    for (const int id : ids)
+        list.append(id);
+    return list;
+}
+
+bool Timeline::slideClip(int id, qint64 delta)
+{
+    return edit(tr("Slide"), [&](TimelineState &state) {
+        for (const int member : state.withLinked({id}))
+            state.slide(member, delta);
+    });
+}
+
+bool Timeline::rateStretch(int id, bool head, qint64 delta)
+{
+    return edit(tr("Rate Stretch"), [&](TimelineState &state) { state.rateStretch(id, head, delta); });
+}
+
+bool Timeline::setAudioLevel(const QVariantList &ids, double db, bool relative)
+{
+    const QList<int> list = expand(idList(ids));
+    return edit(tr("Audio Gain"), [&](TimelineState &state) { state.setLevel(list, db, relative); });
+}
+
+double Timeline::peakDb(int id) const
+{
+    // Normalize needs the loudest sample the clip plays: decode its range
+    // at a low rate, which keeps peaks close and is fast.
+    const Clip *clip = m_state.find(id);
+    if (!clip || clip->video || clip->kind != "media")
+        return -96;
+    constexpr int rate = 16000;
+    AudioDecoder decoder(clip->path, rate);
+    if (!decoder.isOpen())
+        return -96;
+    const qint64 first = qint64(m_state.framesToUs(clip->in) * rate / 1e6);
+    const qint64 count = qint64(m_state.framesToUs(qint64(std::ceil(clip->duration * clip->speed))) * rate / 1e6);
+    std::vector<float> buffer(8192 * 2);
+    float peak = 0;
+    for (qint64 at = first; at < first + count; at += 8192) {
+        const int n = int(qMin<qint64>(8192, first + count - at));
+        decoder.read(at, n, buffer.data());
+        for (int i = 0; i < n * 2; ++i)
+            peak = qMax(peak, std::abs(buffer[i]));
+    }
+    return peak <= 1e-6 ? -96 : 20 * std::log10(peak);
+}
+
+bool Timeline::moveClips(const QVariantList &ids, qint64 frames, int rows)
+{
+    const QList<int> list = idList(ids);
+    return edit(tr("Move"), [&](TimelineState &state) { state.move(list, frames, rows); });
+}
+
+bool Timeline::nudgeSelection(qint64 frames)
+{
+    const QList<int> list(m_selection.begin(), m_selection.end());
+    return edit(tr("Nudge"), [&](TimelineState &state) { state.nudge(list, frames); });
+}
+
+bool Timeline::trimClip(int id, bool head, qint64 delta, bool ripple)
+{
+    return edit(ripple ? tr("Ripple Trim") : tr("Trim"), [&](TimelineState &state) {
+        if (m_linkedSelection) {
+            state.trim(id, head, delta, ripple);
+            return;
+        }
+        const int link = state.find(id) ? state.find(id)->link : 0;
+        if (Clip *clip = state.find(id))
+            clip->link = 0;
+        state.trim(id, head, delta, ripple);
+        if (Clip *clip = state.find(id))
+            clip->link = link;
+    });
+}
