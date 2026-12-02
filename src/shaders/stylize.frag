@@ -489,6 +489,12 @@ void main()
             n = n * n;
         float a = p0.z > 0.5 ? clamp(orig.a + (n - 0.5) * 2.0 * p0.x, 0.0, 1.0) : orig.a * (1.0 - p0.x * n);
         result = vec4(straight(orig) * a, a);
+    } else if (kind == 34) {
+        // Write-on: the brush's strokes (t1) on the picture, alone, or
+        // revealing it.
+        vec4 m = M(lv);
+        int style = int(p0.x + 0.5);
+        result = style == 1 ? m : style == 2 ? orig * m.a : m + orig * (1.0 - m.a);
     }
     fragColor = result;
 }

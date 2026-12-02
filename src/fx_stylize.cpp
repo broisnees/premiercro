@@ -5,6 +5,8 @@
 #include "effects.h"
 
 #include <QCoreApplication>
+#include <QPainter>
+#include <QRadialGradient>
 #include <QSet>
 #include <QtMath>
 #include <algorithm>
@@ -545,9 +547,52 @@ V4 runPixel(const StyleOp &op, const Sampler &S, const Sampler *M, float u, floa
         const float a = p[2] > 0.5f ? clamp01(orig.a + (n - 0.5f) * 2 * p[0]) : orig.a * (1 - p[0] * n);
         return premultiplied(c.r, c.g, c.b, a);
     }
+    case StyleOp::WriteOn: {
+        const V4 m = M ? (*M)(u, v) : V4{};
+        const int style = int(p[0] + 0.5f);
+        return style == 1 ? m : style == 2 ? orig * m.a : m + orig * (1 - m.a);
+    }
     default:
         return orig;
     }
+}
+
+// Write-on's strokes: a dab every Brush Spacing along the brush's path, from
+// its first keyframe (or Stroke Length back) up to `time`, on a transparent
+// picture the layer's size.
+QImage writeOnStrokes(const Effect &e, double time, double fps, QSizeF layer)
+{
+    const double scale = qMin(1.0, 1280.0 / qMax(1.0, qMax(layer.width(), layer.height())));
+    QImage image((layer * scale).toSize().expandedTo(QSize(1, 1)), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    double start = time;
+    for (const char *key : {"x", "y"})
+        if (const auto it = e.params.find(key); it != e.params.end() && it->animated())
+            start = qMin(start, it->keys.first().time);
+    if (const double length = e.param("length", time); length > 0)
+        start = qMax(start, time - length * fps);
+    const double spacing = qMax(0.001, e.param("spacing", time)) * fps;
+    const double radius = qMax(0.5, e.param("size", time) / 2 * scale);
+    const double hardness = qBound(0.0, e.param("hardness", time) / 100, 0.999);
+    QColor color(e.strings.value("color", "#ffffff").toString());
+    color.setAlphaF(qBound(0.0, e.param("opacity", time), 1.0));
+    QColor clear = color;
+    clear.setAlpha(0);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    const int steps = qMin(4000, int(std::floor((time - start) / spacing)) + 1);
+    for (int i = 0; i < steps; ++i) {
+        const double t = time - (steps - 1 - i) * spacing;
+        const QPointF at((layer.width() / 2 + e.param("x", t)) * scale, (layer.height() / 2 + e.param("y", t)) * scale);
+        QRadialGradient dab(at, radius);
+        dab.setColorAt(0, color);
+        dab.setColorAt(hardness, color);
+        dab.setColorAt(1, clear);
+        p.setBrush(dab);
+        p.drawEllipse(at, radius, radius);
+    }
+    return image;
 }
 
 }
@@ -809,6 +854,17 @@ void appendCatalog(QVector<EffectDef> &d)
                {"cutoff", tr("Cutoff"), 10, 0, 100, 0.5, 1, " %"},
                {"defringe", tr("Defringing"), 0, 0, 2, 1, 0, "", {tr("None"), tr("Green"), tr("Blue")}, false},
                {"maskOnly", tr("Mask Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+    d.append({"writeOn", tr("Write-on"), obsolete, true, false,
+              {{"x", tr("Brush Position X"), 0, -8000, 8000, 1, 1, ""},
+               {"y", tr("Brush Position Y"), 0, -8000, 8000, 1, 1, ""},
+               {"size", tr("Brush Size"), 20, 1, 500, 0.5, 1, ""},
+               {"hardness", tr("Brush Hardness"), 75, 0, 100, 0.5, 1, " %"},
+               {"opacity", tr("Brush Opacity"), 1, 0, 1, 0.01, 2, ""},
+               {"length", tr("Stroke Length (secs)"), 0, 0, 100, 0.1, 1, ""},
+               {"spacing", tr("Brush Spacing (secs)"), 0.01, 0.001, 1, 0.001, 3, ""},
+               {"style", tr("Paint Style"), 0, 0, 2, 1, 0, "",
+                {tr("On Original Image"), tr("On Transparent"), tr("Reveal Original Image")}, false}},
+              {{"color", tr("Color"), "#ffffff", "color"}}});
     d.append({"radialShadow", tr("Radial Shadow"), obsolete, true, false,
               {{"opacity", tr("Opacity"), 50, 0, 100, 0.5, 1, " %"},
                {"x", tr("Light Source X"), -300, -8000, 8000, 1, 1, ""},
@@ -842,7 +898,7 @@ bool handles(const QString &type)
                                      "channelBlur", "compoundBlur", "convolutionKernel", "median", "dustScratches",
                                      "noiseHls", "noiseHlsAuto", "bevelAlpha", "bevelEdges", "cellPattern", "checkerboard",
                                      "circle", "ellipse", "grid", "differenceMatte", "nonRedKey", "removeMatte",
-                                     "cameraView", "noiseAlpha"};
+                                     "cameraView", "noiseAlpha", "writeOn"};
     return types.contains(type);
 }
 
@@ -1145,6 +1201,20 @@ QVector<StyleOp> make(const Effect &e, double time, double frame, double fps, QS
         p[5] = 1 / lh;
         if (p[0] <= 0)
             return {};
+    } else if (t == "writeOn") {
+        op.kind = StyleOp::WriteOn;
+        p[0] = P("style");
+        auto map = std::make_shared<FrameLayers>();
+        map->width = int(std::lround(lw));
+        map->height = int(std::lround(lh));
+        map->transparent = true;
+        Layer strokes;
+        strokes.kind = Layer::Image;
+        strokes.image = writeOnStrokes(e, time, fps, QSizeF(lw, lh));
+        strokes.size = QSizeF(map->width, map->height);
+        strokes.center = QPointF(map->width / 2.0, map->height / 2.0);
+        map->layers.append(strokes);
+        op.map = map;
     } else if (t == "removeMatte") {
         op.kind = StyleOp::RemoveMatte;
         p[0] = P("matte");

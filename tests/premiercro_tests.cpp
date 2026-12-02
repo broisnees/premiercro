@@ -1615,6 +1615,22 @@ private slots:
         QCOMPARE(effects::find("findEdges")->category, QString("Video Effects/Stylize"));
         QCOMPARE(effects::find("linearWipe")->category, QString("Video Effects/Transition"));
         QCOMPARE(effects::find("venetianBlinds")->category, QString("Video Effects/Obsolete"));
+        // Write-on on transparent: the brush's path so far, nothing else.
+        {
+            TimelineState state = stylizeState("writeOn", {{"style", 1}, {"size", 6}});
+            Effect *write = state.find(state.clips.first().id)->effect("writeOn");
+            write->params["x"].setKey(0, -24);
+            write->params["x"].setKey(8, 24);
+            const QImage early = Compositor::flatten(compositor.layers(state, 4, 1.0), QSize(64, 48));
+            QVERIFY(QColor(early.pixel(10, 24)).value() > 200 && QColor(early.pixel(54, 24)).value() < 20);
+            QVERIFY(QColor(early.pixel(32, 5)).value() < 20);
+            const QImage late = Compositor::flatten(compositor.layers(state, 9, 1.0), QSize(64, 48));
+            QVERIFY(QColor(late.pixel(54, 24)).value() > 200);
+            QString renderer;
+            const QImage gpu = exported(state, 0, 10, "write-on.mp4", &renderer);
+            QVERIFY(!gpu.isNull());
+            QVERIFY2(QColor(gpu.pixel(10, 24)).value() > 180 && QColor(gpu.pixel(32, 5)).value() < 40, qPrintable(renderer));
+        }
         // Camera View turned to the side narrows the picture into its frame.
         image = render("cameraView", {{"longitude", 60}});
         QVERIFY(QColor(image.pixel(1, 24)).value() < 10 && QColor(image.pixel(32, 24)).value() > 200);
