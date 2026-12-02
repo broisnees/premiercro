@@ -94,3 +94,141 @@ Item {
                 }
             }
         }
+
+        // Edit: the selected graphic's layers and the chosen layer's settings.
+        ColumnLayout {
+            visible: panel.tab === 1
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.margins: 6
+            spacing: 6
+            Text {
+                visible: !panel.graphicId
+                Layout.fillWidth: true
+                text: qsTr("Select a graphic in the timeline, or add one: Graphics and Titles > New Layer > Text (Ctrl+T).")
+                color: Style.textDim
+                font.pixelSize: Style.body
+                wrapMode: Text.Wrap
+            }
+            RowLayout {
+                visible: panel.graphicId !== 0
+                Layout.fillWidth: true
+                Text { Layout.fillWidth: true; text: panel.graphic.name || ""; color: "white"; font.pixelSize: Style.body; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                IconButton { icon: "type"; tip: qsTr("New Text Layer"); onClicked: timeline.addLayer(panel.graphicId, "text") }
+                IconButton { icon: "rectangle"; tip: qsTr("New Rectangle"); onClicked: timeline.addLayer(panel.graphicId, "shape") }
+                IconButton { icon: "folder"; tip: qsTr("Save as Template"); onClicked: Ui.run("internal.saveTemplate") }
+            }
+            Rectangle {
+                visible: panel.graphicId !== 0
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(160, panel.layers.length * 24 + 4)
+                color: Style.field
+                border.color: Style.fieldBorder
+                ListView {
+                    anchors.fill: parent
+                    anchors.margins: 2
+                    clip: true
+                    model: panel.layers
+                    delegate: Rectangle {
+                        required property var modelData
+                        width: ListView.view.width
+                        height: 24
+                        color: panel.layerIndex === modelData.index ? Style.selection : row.containsMouse ? Style.hover : "transparent"
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 6
+                            anchors.rightMargin: 4
+                            IconButton {
+                                width: 20
+                                icon: modelData.enabled ? "eye" : "eyeOff"
+                                iconSize: 12
+                                onClicked: timeline.setEffectEnabled(panel.graphicId, modelData.index, !modelData.enabled)
+                            }
+                            Icon { name: modelData.type === "text" ? "type" : "rectangle"; size: 12; color: Style.textDim }
+                            Text {
+                                Layout.fillWidth: true
+                                text: modelData.type === "text"
+                                      ? (modelData.strings.find(s => s.key === "text") || {}).value || qsTr("Text")
+                                      : qsTr("Shape")
+                                color: Style.text
+                                font.pixelSize: Style.body
+                                elide: Text.ElideRight
+                            }
+                            IconButton { width: 20; icon: "chevronDown"; iconSize: 9; tip: qsTr("Send Backward"); onClicked: timeline.moveEffect(panel.graphicId, modelData.index, modelData.index - 1) }
+                            IconButton { width: 20; icon: "trash"; iconSize: 11; tip: qsTr("Delete Layer"); onClicked: timeline.removeEffect(panel.graphicId, modelData.index) }
+                        }
+                        MouseArea {
+                            id: row
+                            anchors.fill: parent
+                            z: -1
+                            hoverEnabled: true
+                            onClicked: panel.layerIndex = modelData.index
+                        }
+                    }
+                }
+            }
+            Text {
+                visible: panel.graphicId !== 0
+                Layout.fillWidth: true
+                text: panel.layerIndex >= 0 ? qsTr("Edit this layer's text, Align and Transform, and Appearance (fill, stroke, shadow) in Effect Controls; every value can be keyframed.")
+                                            : qsTr("Pick a layer to edit it.")
+                color: Style.textFaint
+                font.pixelSize: Style.small
+                wrapMode: Text.Wrap
+            }
+            PButton {
+                visible: panel.layerIndex >= 0
+                text: qsTr("Open in Effect Controls")
+                onClicked: Ui.effectControlsRequested()
+            }
+
+            // Responsive Design: Time. Roll and Crawl move the whole graphic.
+            Text {
+                visible: panel.graphicId !== 0
+                Layout.topMargin: 8
+                text: qsTr("Responsive Design: Time")
+                color: Style.textDim
+                font.pixelSize: Style.small
+                font.weight: Font.DemiBold
+            }
+            RowLayout {
+                id: rollRow
+                visible: panel.graphicId !== 0
+                Layout.fillWidth: true
+                spacing: 8
+                readonly property int rollIndex: (panel.graphic.effects || []).findIndex(e => e.type === "roll")
+                readonly property var roll: rollIndex >= 0 ? panel.graphic.effects[rollIndex] : null
+                function value(key) { return roll ? (roll.params.find(p => p.key === key) || {}).value : 0 }
+                PCheckBox {
+                    text: qsTr("Roll / Crawl")
+                    checked: parent.roll !== null
+                    onToggled: checked ? timeline.addEffect([panel.graphicId], "roll") : timeline.removeEffect(panel.graphicId, parent.rollIndex)
+                }
+                PComboBox {
+                    visible: parent.roll !== null
+                    Layout.preferredWidth: 120
+                    boxed: true
+                    model: [qsTr("Roll"), qsTr("Crawl Left"), qsTr("Crawl Right")]
+                    currentIndex: parent.value("mode")
+                    onActivated: (index) => timeline.setParam(panel.graphicId, parent.rollIndex, "mode", index, program.position)
+                }
+            }
+            RowLayout {
+                readonly property var host: rollRow
+                visible: panel.graphicId !== 0 && rollRow.roll !== null
+                spacing: 8
+                PCheckBox {
+                    text: qsTr("Start Off Screen")
+                    checked: parent.host && parent.host.value("startOff") >= 0.5
+                    onToggled: timeline.setParam(panel.graphicId, parent.host.rollIndex, "startOff", checked ? 1 : 0, program.position)
+                }
+                PCheckBox {
+                    text: qsTr("End Off Screen")
+                    checked: parent.host && parent.host.value("endOff") >= 0.5
+                    onToggled: timeline.setParam(panel.graphicId, parent.host.rollIndex, "endOff", checked ? 1 : 0, program.position)
+                }
+            }
+            Item { Layout.fillHeight: true }
+        }
+    }
+}
