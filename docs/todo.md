@@ -1437,7 +1437,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Obsolete**
 
-- [~] folder holding the older effects listed in parentheses above plus Change Color
+- [x] folder holding the older effects listed in parentheses above plus Change Color
 - [x] Change to Color
 - [x] Channel Blur
 - [x] Channel Mixer

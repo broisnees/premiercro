@@ -277,6 +277,8 @@ QtObject {
     // panel's search field takes the keyboard.
     signal findRequested()
     signal lookImported(string path)
+    // A picture chosen for an effect's file field (Image Matte Key).
+    signal effectFileChosen(string path)
     signal projectViewRequested(bool list)
     // "list", "icon" or "freeform"; and Freeform's "align" or "reset" to grid.
     signal projectViewModeRequested(string mode)

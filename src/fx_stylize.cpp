@@ -1082,7 +1082,7 @@ void appendCatalog(QVector<EffectDef> &d)
     d.append({"imageMatteKey", tr("Image Matte Key"), obsolete, true, false,
               {{"composite", tr("Composite Using"), 0, 0, 1, 1, 0, "", {tr("Matte Alpha"), tr("Matte Luma")}, false},
                {"reverse", tr("Reverse"), 0, 0, 1, 1, 0, "", {}, false}},
-              {{"image", tr("Matte Image"), "", "text"}}});
+              {{"image", tr("Matte Image"), "", "file"}}});
     d.append({"cameraView", tr("Camera View"), obsolete, true, false,
               {{"longitude", tr("Longitude"), 0, -36000, 36000, 1, 1, "°"},
                {"latitude", tr("Latitude"), 0, -36000, 36000, 1, 1, "°"},

@@ -100,6 +100,8 @@ ApplicationWindow {
             if (look !== "")
                 Ui.lookImported(look)
         }
+        else if (purpose === "effectFile")
+            Ui.effectFileChosen(paths[0])
         else if (purpose === "keyboardImport") {
             const name = keymap.importFrom(paths[0])
             toast.show(name !== "" ? qsTr("Imported keyboard shortcuts “%1”").arg(name) : qsTr("That file isn't a keyboard shortcuts preset."))

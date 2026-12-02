@@ -432,6 +432,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.rightMargin: 10
                         sourceComponent: entry.kind === "text" ? textEditor : entry.kind === "color" ? colorEditor : entry.kind === "font" ? fontEditor
+                                       : entry.kind === "file" ? fileEditor
                                        : entry.kind === "curve" ? curveEditor : choiceEditor
                         onLoaded: { item.entry = Qt.binding(() => parent.entry); item.clipId = block.clipId; item.effectIndex = Qt.binding(() => block.fx.index) }
                     }
@@ -777,7 +778,7 @@ Item {
                 font.pixelSize: Style.body
                 wrapMode: TextArea.Wrap
                 background: Rectangle { color: Style.field; border.color: parent.activeFocus ? Style.accent : Style.fieldBorder; radius: Style.radius }
-                onEditingFinished: timeline.setString(parent.parent.clipId, parent.parent.effectIndex, "text", text)
+                onEditingFinished: timeline.setString(parent.parent.clipId, parent.parent.effectIndex, parent.parent.entry.key || "text", text)
                 Keys.onEscapePressed: focus = false
             }
         }
@@ -793,6 +794,42 @@ Item {
             ColorSwatch {
                 value: colorRoot.entry ? colorRoot.entry.value : "#ffffff"
                 onEdited: (v) => timeline.setString(colorRoot.clipId, colorRoot.effectIndex, colorRoot.entry.key, v)
+            }
+        }
+    }
+    // A file the effect reads (Image Matte Key's matte): its name and a
+    // button that opens the file picker.
+    Component {
+        id: fileEditor
+        RowLayout {
+            id: fileRoot
+            property var entry
+            property int clipId
+            property int effectIndex
+            property bool waiting: false
+            height: 22
+            spacing: 6
+            Text {
+                Layout.fillWidth: true
+                text: fileRoot.entry && fileRoot.entry.value ? fileRoot.entry.value.split("/").pop() : qsTr("None")
+                color: fileRoot.entry && fileRoot.entry.value ? Style.text : Style.textDim
+                elide: Text.ElideMiddle
+                font.pixelSize: Style.body
+            }
+            PButton {
+                text: qsTr("Browse…")
+                onClicked: {
+                    fileRoot.waiting = true
+                    win.openFiles("effectFile", fileRoot.entry.label, false, qsTr("Images"), ["*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.bmp", "*.webp"])
+                }
+            }
+            Connections {
+                target: Ui
+                enabled: fileRoot.waiting
+                function onEffectFileChosen(path) {
+                    fileRoot.waiting = false
+                    timeline.setString(fileRoot.clipId, fileRoot.effectIndex, fileRoot.entry.key, path)
+                }
             }
         }
     }
