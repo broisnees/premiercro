@@ -1803,6 +1803,33 @@ private slots:
         state.setClipValue(audio, "maintainPitch", true);
         const int kept = frequency(state);
         QVERIFY2(std::abs(kept - 1000) < 60, qPrintable(QString::number(kept)));
+        // Rendered Medium and High line the grains up with the tone, so it
+        // holds a steady level where plain grains beat against each other.
+        auto steadiness = [&](const TimelineState &s) {
+            Compositor compositor;
+            std::vector<float> buffer(48000 / 2 * 2);
+            compositor.mixAudio(s, 4800, 48000 / 2, buffer.data());
+            double low = 1e9, high = 0;
+            for (size_t block = 0; block + 480 <= buffer.size() / 2; block += 480) {
+                double sum = 0;
+                for (size_t i = block; i < block + 480; ++i)
+                    sum += double(buffer[i * 2]) * buffer[i * 2];
+                low = std::min(low, sum);
+                high = std::max(high, sum);
+            }
+            return std::sqrt(low / std::max(high, 1e-12));
+        };
+        const double legacy = steadiness(state);
+        for (const int mode : {0, 1})
+            for (const int quality : {1, 2}) {
+                state.setClipValue(audio, "stretchQuality", quality);
+                state.setClipValue(audio, "stretchMode", mode);
+                const int hz = frequency(state);
+                const double steady = steadiness(state);
+                QVERIFY2(std::abs(hz - 1000) < 60 && steady > 0.9 && steady > legacy,
+                         qPrintable(QString("quality %1 mode %2: %3 Hz, steadiness %4 (legacy %5)")
+                                        .arg(quality).arg(mode).arg(hz).arg(steady).arg(legacy)));
+            }
     }
 
     void renderPreviewsFollowEdits()

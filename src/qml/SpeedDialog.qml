@@ -14,6 +14,8 @@ PDialog {
         durationField.text = clip.durationTimecode || ""
         reverseBox.checked = clip.reverse === true
         pitchBox.checked = clip.maintainPitch === true
+        qualityBox.currentIndex = [2, 1, 0][clip.stretchQuality || 0]
+        modeBox.currentIndex = clip.stretchMode || 0
         open()
     }
     GridLayout {
@@ -32,6 +34,23 @@ PDialog {
         PCheckBox { id: reverseBox; text: qsTr("Reverse Speed") }
         Item { width: 1 }
         PCheckBox { id: pitchBox; text: qsTr("Maintain Audio Pitch") }
+        // 26.x: how the pitch is kept.
+        Text { text: qsTr("Audio Stretching:"); color: Style.text; font.pixelSize: Style.body; renderType: Text.NativeRendering; enabled: pitchBox.checked; opacity: enabled ? 1 : 0.5 }
+        PComboBox {
+            id: qualityBox
+            objectName: "stretchQuality"
+            Layout.fillWidth: true
+            enabled: pitchBox.checked
+            model: [qsTr("Rendered High"), qsTr("Rendered Medium"), qsTr("Legacy")]
+        }
+        Text { text: qsTr("Algorithm:"); color: Style.text; font.pixelSize: Style.body; renderType: Text.NativeRendering; enabled: pitchBox.checked && qualityBox.currentIndex < 2; opacity: enabled ? 1 : 0.5 }
+        PComboBox {
+            id: modeBox
+            objectName: "stretchMode"
+            Layout.fillWidth: true
+            enabled: pitchBox.checked && qualityBox.currentIndex < 2
+            model: [qsTr("Polyphonic"), qsTr("Monophonic")]
+        }
         Item { width: 1 }
         PCheckBox { id: rippleBox; text: qsTr("Ripple Edit, Shifting Trailing Clips") }
     }
@@ -43,6 +62,8 @@ PDialog {
             onClicked: {
                 timeline.setSpeed(dialog.ids, Number(speedField.text) / 100, reverseBox.checked, rippleBox.checked)
                 timeline.setClipValue(dialog.ids, "maintainPitch", pitchBox.checked)
+                timeline.setClipValue(dialog.ids, "stretchQuality", [2, 1, 0][qualityBox.currentIndex])
+                timeline.setClipValue(dialog.ids, "stretchMode", modeBox.currentIndex)
                 dialog.close()
             }
         }

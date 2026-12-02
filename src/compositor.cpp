@@ -1845,27 +1845,91 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             // Grains sit on a fixed grid of the clip's own timeline samples,
             // each reading the source where the clip is at that moment, so
             // the sound keeps its pitch, and chunks join seamlessly because
-            // every call agrees on the grid.
-            constexpr int kGrain = 2048, kHop = kGrain / 2;
+            // every call agrees on the grid. The Rendered qualities line each
+            // grain up with the sound running on from the grain before it
+            // (the best cross-correlation within a search window), which
+            // keeps phases together; Monophonic uses short grains for one
+            // voice, Polyphonic long ones for music.
+            const int quality = clip.stretchQuality;
+            const int kGrain = quality == 0 ? 2048 : clip.stretchMode == 1 ? 1024 : 4096;
+            const int kHop = kGrain / 2;
+            const int search = quality == 0 ? 0 : quality == 1 ? kGrain / 4 : kGrain / 2;
+            const int stride = quality == 2 ? 1 : 2;
+            const int compare = std::min(kHop, 1024); // samples correlated
             std::fill(scratch.begin(), scratch.begin() + size_t(count) * 2, 0.0f);
             const qint64 origin = state->framesToSamples(clip.start);
             const qint64 relFrom = from - origin, relTo = to - origin;
             auto floorDiv = [](qint64 a, qint64 b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
             source.resize(size_t(kGrain) * 2);
+            std::vector<float> window, reference;
+            auto sourceAtGrain = [&](qint64 grainStart) {
+                return clip.sourceAt(clip.start + double(grainStart) / samplesPerFrame) * samplesPerFrame;
+            };
+            // Grain j lines up with what grain j - 1 (as shifted) plays next:
+            // a chain, restarted unshifted every kAnchor grains so a jump
+            // into the clip works out only a few.
+            constexpr qint64 kAnchor = 48;
+            const quint64 stretchKey = qHash(QByteArray::number(clip.id) + ':' + QByteArray::number(clip.speed, 'g', 12) + ':'
+                                             + QByteArray::number(clip.in) + ':' + QByteArray::number(clip.start) + ':'
+                                             + QByteArray::number(quality * 2 + clip.stretchMode) + ':'
+                                             + QByteArray::number(qHash(clip.path)));
+            auto bestShift = [&](qint64 j, int previous) {
+                const double next = sourceAtGrain((j - 1) * kHop) + previous + kHop;
+                const double at = sourceAtGrain(j * kHop);
+                reference.resize(size_t(compare) * 2);
+                window.resize(size_t(compare + 2 * search) * 2);
+                readClipAudio(set, sequenceId, *state, clip, next, compare, reference.data(), depth);
+                readClipAudio(set, sequenceId, *state, clip, at - search, compare + 2 * search, window.data(), depth);
+                double best = -1e30;
+                int shift = 0;
+                for (int d = 0; d <= 2 * search; d += stride) {
+                    double sum = 0, energy = 1e-9;
+                    for (int i = 0; i < compare; i += 2) {
+                        const float w = window[size_t(d + i) * 2] + window[size_t(d + i) * 2 + 1];
+                        sum += w * (reference[size_t(i) * 2] + reference[size_t(i) * 2 + 1]);
+                        energy += w * w;
+                    }
+                    const double score = sum / std::sqrt(energy);
+                    if (score > best) {
+                        best = score;
+                        shift = d - search;
+                    }
+                }
+                return shift;
+            };
+            auto shiftFor = [&](qint64 k) {
+                if (search == 0 || k <= 0)
+                    return 0;
+                if (m_stretchShifts.size() > 200000)
+                    m_stretchShifts.clear();
+                const qint64 anchor = k - k % kAnchor;
+                int shift = 0;
+                for (qint64 j = anchor + 1; j <= k; ++j) {
+                    const quint64 key = stretchKey ^ (quint64(j) * 0x9E3779B97F4A7C15ull);
+                    const auto found = m_stretchShifts.constFind(key);
+                    if (found != m_stretchShifts.constEnd()) {
+                        shift = found.value();
+                        continue;
+                    }
+                    shift = bestShift(j, shift);
+                    m_stretchShifts.insert(key, shift);
+                }
+                return shift;
+            };
             for (qint64 k = floorDiv(relFrom - kGrain + 1, kHop); k * kHop < relTo; ++k) {
                 const qint64 grainStart = k * kHop;
                 const qint64 a = std::max(grainStart, relFrom), b = std::min(grainStart + kGrain, relTo);
                 if (b <= a)
                     continue;
-                const double sourceAtGrain = clip.sourceAt(clip.start + double(grainStart) / samplesPerFrame) * samplesPerFrame;
+                const double at = sourceAtGrain(grainStart) + shiftFor(k);
                 const int length = int(b - a);
-                readClipAudio(set, sequenceId, *state, clip, sourceAtGrain + double(a - grainStart), length, source.data(), depth);
+                readClipAudio(set, sequenceId, *state, clip, at + double(a - grainStart), length, source.data(), depth);
                 for (int i = 0; i < length; ++i) {
                     const double phase = double(a - grainStart + i) / kGrain;
-                    const float window = float(0.5 - 0.5 * std::cos(2 * M_PI * phase));
-                    const size_t at = size_t(a - relFrom + i) * 2;
-                    scratch[at] += source[size_t(i) * 2] * window;
-                    scratch[at + 1] += source[size_t(i) * 2 + 1] * window;
+                    const float w = float(0.5 - 0.5 * std::cos(2 * M_PI * phase));
+                    const size_t into = size_t(a - relFrom + i) * 2;
+                    scratch[into] += source[size_t(i) * 2] * w;
+                    scratch[into + 1] += source[size_t(i) * 2 + 1] * w;
                 }
             }
         } else {

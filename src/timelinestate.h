@@ -126,6 +126,11 @@ struct Clip {
     double speed = 1;     // 2 plays twice as fast
     bool reverse = false;
     bool maintainPitch = false; // speed changes keep the audio's pitch
+    // How Maintain Audio Pitch stretches: 0 Legacy (plain grains), 1
+    // Rendered Medium, 2 Rendered High (grains lined up with the sound);
+    // algorithm 0 Polyphonic (music), 1 Monophonic (a single voice).
+    int stretchQuality = 0;
+    int stretchMode = 0;
     QString soundType;          // Essential Sound: dialogue, music, sfx, ambience, or empty
     int channels = 0;           // 0 stereo, 1 left only, 2 right only, 3 mono mix, 4 swapped, PickChannel + n source channel n alone
     static constexpr int PickChannel = 16;

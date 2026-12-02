@@ -78,7 +78,7 @@ QByteArray AudioPreviews::signature(const SequenceSet &scene, qint64 from, qint6
         parts.append(QJsonObject{{"kind", clip.kind}, {"path", clip.path}, {"sequence", clip.sequenceId},
                                  {"track", clip.track}, {"start", double(clip.start)}, {"duration", double(clip.duration)},
                                  {"in", double(clip.in)}, {"speed", clip.speed}, {"reverse", clip.reverse},
-                                 {"maintainPitch", clip.maintainPitch}, {"channels", clip.channels}, {"enabled", clip.enabled},
+                                 {"maintainPitch", clip.maintainPitch}, {"stretchQuality", clip.stretchQuality}, {"stretchMode", clip.stretchMode}, {"channels", clip.channels}, {"enabled", clip.enabled},
                                  {"effects", effects}, {"transIn", double(clip.transIn)}, {"transOut", double(clip.transOut)},
                                  {"transInType", clip.transInType}, {"transOutType", clip.transOutType},
                                  {"modified", QFileInfo(clip.path).lastModified().toMSecsSinceEpoch()}});

@@ -8,6 +8,7 @@
 #include "videodecoder.h"
 
 #include <QColor>
+#include <QHash>
 #include <QImage>
 #include <QMarginsF>
 #include <QPointF>
@@ -272,6 +273,9 @@ private:
     std::unordered_map<qint64, FxEntry> m_audioFx;
     RenderOptions m_options;
     quint64 m_tick = 0;
+    // Maintain Audio Pitch, Rendered qualities: each grain's shift, keyed by
+    // the clip's stretch and the grain, so playback works each out once.
+    QHash<quint64, int> m_stretchShifts;
     struct TitleCache { QString key; QImage image; QSizeF size; };
     std::unordered_map<qint64, TitleCache> m_titles;
     QString m_captionKey;

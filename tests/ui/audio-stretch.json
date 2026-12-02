@@ -1,0 +1,12 @@
+[
+ { "eval": "const id = timeline.clipAt(timeline.audioTarget, 30); timeline.selectIds([id]); Ui.transitionClipboard = { id: id }" },
+ { "run": "clip.speed" },
+ { "wait": 300 },
+ { "check": "speedDialog.visible && !(function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(speedDialog, 'stretchQuality').enabled", "note": "Audio Stretching waits for Maintain Audio Pitch" },
+ { "eval": "(function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(speedDialog, 'stretchQuality').currentIndex = 0; (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(speedDialog, 'stretchMode').currentIndex = 1; speedDialog.buttons[1].clicked()" },
+ { "check": "(() => { const c = timeline.clip(Ui.transitionClipboard.id); return c.stretchQuality === 2 && c.stretchMode === 1 })()", "note": "Rendered High and Monophonic are kept with the clip" },
+ { "run": "clip.speed" },
+ { "wait": 300 },
+ { "check": "(function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(speedDialog, 'stretchQuality').currentIndex === 0 && (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(speedDialog, 'stretchMode').currentIndex === 1", "note": "and shown again next time" },
+ { "eval": "speedDialog.close()" }
+]

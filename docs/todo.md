@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1218 working, 96 partial, 19 not built, 90 not planned, out of 1423.
+**Count.** 1219 working, 96 partial, 18 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -977,7 +977,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 **Clip Speed/Duration dialog**
 
 - [x] Speed %, Duration (linked to Speed via chain icon), Reverse Speed, Maintain Audio Pitch (25.x label; 26.x doc says "Lock pitch and speed"), Ripple Edit Shifting Trailing Clips, Time Interpolation (Frame Sampling, Frame Blending, Optical Flow)
-- [ ] 26.x adds audio stretching quality (Rendered Medium, Rendered High, Legacy) and algorithm (Monophonic, Polyphonic)
+- [x] 26.x adds audio stretching quality (Rendered Medium, Rendered High, Legacy) and algorithm (Monophonic, Polyphonic)
 
 **Also**
 
