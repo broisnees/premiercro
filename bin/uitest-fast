@@ -1,0 +1,47 @@
+#!/bin/bash
+# Runs tests/ui scripts in parallel, each with its own HOME, under Xvfb:
+#   bin/uitest-fast              every script
+#   bin/uitest-fast name ...     just these (file names without .json)
+# Prints one summary line per script; the full output of each is in
+# $UITEST_DIR/w-NAME/out.txt (default /tmp/premiercro-uitest-$USER-<checkout>).
+# Doesn't build; run bin/build first.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+BASE="${UITEST_DIR:-/tmp/premiercro-uitest-$USER-$(echo "$ROOT" | md5sum | cut -c1-8)}"
+mkdir -p "$BASE"
+if [ ! -f "$BASE/a.mp4" ]; then
+    ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=s=1920x1080:r=30:d=6" -f lavfi -i "sine=f=330:d=6" \
+        -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "$BASE/a.mp4"
+    ffmpeg -hide_banner -loglevel error -y -f lavfi -i "mandelbrot=s=1920x1080:r=30" -f lavfi -i "anoisesrc=d=4:a=0.3" \
+        -t 4 -c:v libx264 -pix_fmt yuv420p -c:a aac "$BASE/b.mp4"
+fi
+if [ $# -eq 0 ]; then set -- $(cd "$ROOT/tests/ui" && ls *.json | sed 's/\.json$//'); fi
+run() {
+    name=$1; W="$BASE/w-$name"; rm -rf "$W"; mkdir -p "$W"
+    cp "$BASE/a.mp4" "$BASE/b.mp4" "$W/"
+    "$ROOT/build/premiercro" new "$W/ui.pcro" "$W/a.mp4" "$W/b.mp4" "$W/a.mp4" >/dev/null
+    python3 - "$W/ui.pcro" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); s = d["sequences"][0]["sequence"]
+v = sorted([c for c in s["clips"] if c["video"]], key=lambda c: c["start"])
+v[0]["transOut"] = 30; v[1]["transIn"] = 30
+json.dump(d, open(p, "w"))
+PY
+    start=$(date +%s)
+    HOME="$W" XDG_STATE_HOME="$W/state" XDG_CONFIG_HOME="$W/config" XDG_CACHE_HOME="$W/cache" QT_QPA_PLATFORM=xcb \
+        QT_FORCE_STDERR_LOGGING=1 PREMIERCRO_SCRIPT="$ROOT/tests/ui/$name.json" \
+        timeout 150 xvfb-run -a -s "-screen 0 1920x1200x24" "$ROOT/build/premiercro" "$W/ui.pcro" >"$W/out.txt" 2>"$W/err.txt"
+    rc=$?
+    {
+        echo "== $name rc=$rc $(($(date +%s) - start))s $(grep -c '  pass' "$W/out.txt") pass, $(grep -c FAIL "$W/out.txt") FAIL"
+        grep -E "FAIL|error" "$W/out.txt" | head -5
+    } >"$W/summary.txt"
+}
+export -f run; export ROOT BASE
+printf "%s\n" "$@" | xargs -P "${UITEST_JOBS:-6}" -I{} bash -c 'run {}'
+status=0
+for n in "$@"; do
+    cat "$BASE/w-$n/summary.txt"
+    grep -q "rc=0 .* 0 FAIL" "$BASE/w-$n/summary.txt" || status=1
+done
+exit $status
