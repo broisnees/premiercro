@@ -2,13 +2,17 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The Project panel: bins, sequences and imported media as thumbnails or a
-// sortable list. Double-click opens media in the Source monitor, sequences
-// in the Timeline and bins in place; drag items into a sequence or a bin;
-// right-click for the item menu.
+// The Project panel: bins, sequences and imported media as a sortable list,
+// thumbnails in a grid, or a freeform canvas where I place tiles anywhere.
+// Double-click opens media in the Source monitor, sequences in the Timeline
+// and bins in place; drag items into a sequence or a bin; right-click for
+// the item menu.
 Item {
     id: bin
-    property bool listMode: false
+    // "list", "icon" or "freeform", as Premiere's three views.
+    property string viewMode: "icon"
+    readonly property bool listMode: viewMode === "list"
+    readonly property bool freeformMode: viewMode === "freeform"
     property real tileWidth: 150
     property string filter: ""
     property var menuItem: null
@@ -78,13 +82,21 @@ Item {
         }
     }
     function newBin() {
-        const parent = selected.length === 1 && selected[0].startsWith("bin:") && !listMode ? currentBin
-                     : currentBin
+        const parent = currentBin
         const id = mediaPool.newBin("", parent)
         const keys = selected.filter(k => !k.startsWith("bin:") || parseInt(k.substring(4)) !== id)
         setSelection(["bin:" + id])
         renamingKey = "bin:" + id
         return id
+    }
+    // Freeform View > Align to Grid snaps every tile in the bin to the grid;
+    // Reset to Grid lays them out again in the current sort order.
+    function alignToGrid() {
+        canvas.pinAll()
+        mediaPool.alignFreeformToGrid(rows.map(r => r.item.path), canvas.cellW, canvas.cellH)
+    }
+    function resetToGrid() {
+        mediaPool.resetFreeformToGrid(rows.map(r => r.item.path), canvas.columns, canvas.cellW, canvas.cellH)
     }
     function finishRename(item, text) {
         renamingKey = ""
@@ -291,6 +303,7 @@ Item {
 
             Flickable {
                 id: list
+                visible: !bin.freeformMode
                 anchors.fill: parent
                 anchors.margins: bin.listMode ? 0 : 6
                 clip: true
@@ -305,11 +318,12 @@ Item {
                     width: bin.listMode ? list.contentWidth : list.width
                     spacing: bin.listMode ? 0 : 10
                     Repeater {
-                        model: bin.rows
+                        model: bin.freeformMode ? [] : bin.rows
                         delegate: bin.listMode ? rowDelegate : tileDelegate
                     }
                 }
             }
+            FreeformCanvas { id: canvas; visible: bin.freeformMode; anchors.fill: parent; anchors.margins: 6 }
             Text {
                 visible: bin.rows.length === 0
                 anchors.centerIn: parent
@@ -333,15 +347,23 @@ Item {
                 anchors.leftMargin: 4
                 anchors.rightMargin: 6
                 spacing: 2
-                IconButton { icon: "list"; tip: qsTr("List View (Ctrl+Page Up)"); checked: bin.listMode; onClicked: bin.listMode = true }
-                IconButton { icon: "grid"; tip: qsTr("Icon View (Ctrl+Page Down)"); checked: !bin.listMode; onClicked: bin.listMode = false }
+                IconButton { icon: "list"; tip: qsTr("List View (Ctrl+Page Up)"); checked: bin.listMode; onClicked: bin.viewMode = "list" }
+                IconButton { icon: "grid"; tip: qsTr("Icon View (Ctrl+Page Down)"); checked: bin.viewMode === "icon"; onClicked: bin.viewMode = "icon" }
+                IconButton { objectName: "freeformButton"; icon: "freeform"; tip: qsTr("Freeform View"); checked: bin.freeformMode; onClicked: bin.viewMode = "freeform" }
                 PSlider {
                     Layout.preferredWidth: 90
                     visible: !bin.listMode
-                    from: 100
-                    to: 280
-                    value: bin.tileWidth
-                    onMoved: bin.tileWidth = value
+                    from: bin.freeformMode ? 60 : 100
+                    to: bin.freeformMode ? 400 : 280
+                    // Freeform's clip size belongs to the project, as its layout does.
+                    value: bin.freeformMode ? mediaPool.freeformTileSize : bin.tileWidth
+                    onMoved: bin.freeformMode ? mediaPool.freeformTileSize = value : bin.tileWidth = value
+                }
+                IconButton {
+                    visible: bin.freeformMode
+                    icon: "settings"
+                    tip: qsTr("Freeform View Options")
+                    onClicked: freeformMenu.popup(this, 0, -freeformMenu.implicitHeight)
                 }
                 Item { Layout.fillWidth: true }
                 IconButton { icon: "folder"; tip: qsTr("New Bin (Ctrl+/)"); onClicked: bin.newBin() }
@@ -355,7 +377,12 @@ Item {
     Connections {
         target: Ui
         function onNewBinRequested() { bin.newBin() }
-        function onProjectViewRequested(list) { bin.listMode = list }
+        function onProjectViewRequested(list) { bin.viewMode = list ? "list" : "icon" }
+        function onProjectViewModeRequested(mode) { bin.viewMode = mode }
+        function onFreeformArrangeRequested(how) {
+            bin.viewMode = "freeform"
+            how === "reset" ? bin.resetToGrid() : bin.alignToGrid()
+        }
     }
     // Files imported while a bin is open land in it (Main passes this on).
     Component.onCompleted: Ui.projectBin = currentBin
@@ -395,13 +422,58 @@ Item {
     }
 
     component ItemMouse: MouseArea {
+        id: itemMouse
         required property var item
+        // On the freeform canvas a drag moves the tiles; it becomes a media
+        // drag (to a sequence, another panel) once it leaves the canvas.
+        property bool freeform: false
+        property point pressPoint
+        property bool moved: false
+        property bool outside: false
         hoverEnabled: true
+        preventStealing: freeform
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        drag.target: Ui.dragProxy
+        drag.target: freeform ? null : Ui.dragProxy
         drag.threshold: 6
-        onPositionChanged: (event) => { if (!pressed) Ui.placeDragProxy(this, event.x, event.y) }
+        onPositionChanged: (event) => {
+            if (!pressed) {
+                if (!freeform)
+                    Ui.placeDragProxy(this, event.x, event.y)
+                return
+            }
+            if (!freeform || !(pressedButtons & Qt.LeftButton))
+                return
+            const p = mapToItem(canvas.contentItem, event.x, event.y)
+            const dx = p.x - pressPoint.x, dy = p.y - pressPoint.y
+            if (!moved && Math.hypot(dx, dy) < 6)
+                return
+            moved = true
+            const v = mapToItem(canvas, event.x, event.y)
+            if (!outside && (v.x < 0 || v.y < 0 || v.x > canvas.width || v.y > canvas.height)) {
+                outside = true
+                canvas.cancelMove()
+                Ui.beginMediaDrag(item, item.isBin ? ["premiercro/bin"] : ["premiercro/media"])
+            }
+            if (outside) {
+                // Moving the proxy is what sends the drag on to drop targets.
+                const q = mapToItem(Ui.dragProxy.parent, event.x, event.y)
+                Ui.dragProxy.x = q.x - Ui.dragProxy.width / 2
+                Ui.dragProxy.y = q.y - Ui.dragProxy.height / 2
+                return
+            }
+            canvas.moveBy(dx, dy)
+        }
+        onCanceled: {
+            if (outside)
+                Ui.endMediaDrag()
+            canvas.cancelMove()
+            moved = outside = false
+        }
         onPressed: (event) => {
+            if (freeform) {
+                pressPoint = mapToItem(canvas.contentItem, event.x, event.y)
+                moved = outside = false
+            }
             bin.activate()
             if (bin.renamingKey !== item.path)
                 bin.renamingKey = ""
@@ -413,6 +485,14 @@ Item {
             Ui.placeDragProxy(this, event.x, event.y)
         }
         onReleased: (event) => {
+            if (freeform && moved) {
+                if (outside)
+                    Ui.endMediaDrag()
+                else
+                    canvas.commitMove(event.modifiers & Qt.AltModifier)
+                moved = outside = false
+                return
+            }
             // A plain click inside a multi-selection narrows it, once it's
             // clear the press didn't start a drag.
             if (!drag.active && event.button === Qt.LeftButton && !(event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
@@ -420,6 +500,8 @@ Item {
                 bin.select(item, 0)
         }
         drag.onActiveChanged: {
+            if (freeform)
+                return
             if (drag.active)
                 Ui.beginMediaDrag(item, item.isBin ? ["premiercro/bin"] : ["premiercro/media"])
             else
@@ -436,16 +518,31 @@ Item {
         onEscaped: bin.renamingKey = ""
     }
 
+    Component { id: tileDelegate; TileCell {} }
+    // A tile on the freeform canvas: placed where I left it, and moving
+    // with the rest of the selection while I drag.
     Component {
-        id: tileDelegate
-        Item {
+        id: freeformDelegate
+        TileCell {
+            id: placedCell
+            freeform: true
+            tileSize: canvas.tile
+            readonly property var spot: canvas.placed[item.path] || ({ x: 0, y: 0 })
+            x: spot.x * canvas.tile + (chosen ? canvas.dragOffset.x : 0)
+            y: spot.y * canvas.tile + (chosen ? canvas.dragOffset.y : 0)
+            z: chosen && canvas.moving ? 2 : 1
+        }
+    }
+    component TileCell: Item {
             id: cell
             required property var modelData
+            property real tileSize: bin.tileWidth
+            property bool freeform: false
             readonly property var item: modelData.item
             readonly property bool chosen: bin.selected.includes(item.path)
             readonly property string proxyState: { proxies.revision; return item.isSequence || item.isBin || item.isSubclip ? "none" : proxies.status(item.path) }
-            width: bin.tileWidth
-            height: bin.tileWidth * 9 / 16 + 28
+            width: tileSize
+            height: tileSize * 9 / 16 + 28
 
             Rectangle {
                 id: thumb
@@ -521,7 +618,7 @@ Item {
                 font.pixelSize: Style.small
                 elide: Text.ElideMiddle
             }
-            ItemMouse { anchors.fill: parent; item: cell.item }
+            ItemMouse { anchors.fill: parent; item: cell.item; freeform: cell.freeform }
             DropArea {
                 id: tileDrop
                 enabled: cell.item.isBin
@@ -535,7 +632,6 @@ Item {
                 anchors { top: thumb.bottom; topMargin: 1; left: parent.left; right: parent.right }
                 sourceComponent: RenameField { item: cell.item }
             }
-        }
     }
 
     Component {
@@ -641,6 +737,174 @@ Item {
         font.features: mono ? { "tnum": 1 } : {}
     }
 
+    component FreeformCanvas: Flickable {
+        id: area
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.horizontal: ScrollBar {}
+        // Positions are kept in tile widths; a cell is one tile plus its gap.
+        readonly property real tile: mediaPool.freeformTileSize
+        readonly property real cellW: 1 + 12 / tile
+        readonly property real cellH: (tile * 9 / 16 + 28 + 12) / tile
+        readonly property int columns: Math.max(1, Math.floor((width + 12) / (cellW * tile)))
+        property point dragOffset: Qt.point(0, 0)
+        property bool moving: false
+        // Where every tile on screen sits: its saved spot, or, for one I
+        // haven't placed yet, the first grid cell no placed tile covers.
+        readonly property var placed: {
+            mediaPool.revision
+            const saved = mediaPool.freeformPositions()
+            const out = {}
+            const taken = []
+            for (const r of bin.rows)
+                if (saved[r.item.path]) {
+                    out[r.item.path] = saved[r.item.path]
+                    taken.push(saved[r.item.path])
+                }
+            let slot = 0
+            for (const r of bin.rows) {
+                if (out[r.item.path])
+                    continue
+                for (;; ++slot) {
+                    const p = { x: (slot % columns) * cellW, y: Math.floor(slot / columns) * cellH }
+                    if (!taken.some(t => Math.abs(t.x - p.x) < cellW * 0.75 && Math.abs(t.y - p.y) < cellH * 0.75)) {
+                        out[r.item.path] = p
+                        taken.push(p)
+                        ++slot
+                        break
+                    }
+                }
+            }
+            return out
+        }
+        readonly property point extent: {
+            let w = 0, h = 0
+            for (const key in placed) {
+                w = Math.max(w, placed[key].x + 1)
+                h = Math.max(h, placed[key].y + cellH)
+            }
+            return Qt.point(w * tile, h * tile)
+        }
+        contentWidth: Math.max(width, extent.x + 40)
+        contentHeight: Math.max(height, extent.y + 40)
+
+        function moveBy(dx, dy) {
+            moving = true
+            dragOffset = Qt.point(dx, dy)
+        }
+        function cancelMove() {
+            moving = false
+            dragOffset = Qt.point(0, 0)
+        }
+        // Drops the dragged tiles where they are; with Alt each one snaps to
+        // the grid, as Premiere's Alt-drag does.
+        function commitMove(snap) {
+            const next = {}
+            for (const key of bin.selected) {
+                const p = placed[key]
+                if (!p)
+                    continue
+                let x = Math.max(0, p.x + dragOffset.x / tile), y = Math.max(0, p.y + dragOffset.y / tile)
+                if (snap) {
+                    x = Math.round(x / cellW) * cellW
+                    y = Math.round(y / cellH) * cellH
+                }
+                next[key] = { x: x, y: y }
+            }
+            cancelMove()
+            pinAll()
+            mediaPool.setFreeformPositions(next)
+        }
+        // Saves where the auto-placed tiles are, so moving one tile doesn't
+        // reshuffle the ones that were only filling the grid.
+        function pinAll() {
+            const saved = mediaPool.freeformPositions()
+            const pins = {}
+            for (const key in placed)
+                if (!saved[key])
+                    pins[key] = placed[key]
+            if (Object.keys(pins).length > 0)
+                mediaPool.setFreeformPositions(pins)
+        }
+
+        WheelHandler {
+            // Ctrl+wheel changes the clip size, as the zoom slider does.
+            acceptedModifiers: Qt.ControlModifier
+            onWheel: (event) => mediaPool.freeformTileSize = mediaPool.freeformTileSize * (event.angleDelta.y > 0 ? 1.1 : 1 / 1.1)
+        }
+
+        // Empty canvas: click clears the selection, drag draws a marquee.
+        MouseArea {
+            width: area.contentWidth
+            height: area.contentHeight
+            preventStealing: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            property point from
+            property var base: []
+            onPressed: (event) => {
+                bin.activate()
+                bin.renamingKey = ""
+                from = Qt.point(event.x, event.y)
+                base = (event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) ? bin.selected : []
+                bin.setSelection(base)
+                if (event.button === Qt.RightButton)
+                    bin.showMenu(null)
+            }
+            onPositionChanged: (event) => {
+                if (!(pressedButtons & Qt.LeftButton))
+                    return
+                const x0 = Math.min(from.x, event.x), x1 = Math.max(from.x, event.x)
+                const y0 = Math.min(from.y, event.y), y1 = Math.max(from.y, event.y)
+                marquee.x = x0; marquee.y = y0; marquee.width = x1 - x0; marquee.height = y1 - y0
+                marquee.visible = true
+                const hits = []
+                for (const r of bin.rows) {
+                    const p = area.placed[r.item.path]
+                    if (!p)
+                        continue
+                    const tx = p.x * area.tile, ty = p.y * area.tile
+                    if (tx < x1 && tx + area.tile > x0 && ty < y1 && ty + area.tile * 9 / 16 + 28 > y0 && !base.includes(r.item.path))
+                        hits.push(r.item.path)
+                }
+                bin.setSelection(base.concat(hits))
+            }
+            onReleased: marquee.visible = false
+            onDoubleClicked: Ui.run("file.import")
+        }
+        Repeater {
+            model: bin.freeformMode ? bin.rows : []
+            delegate: freeformDelegate
+        }
+        Rectangle {
+            id: marquee
+            visible: false
+            z: 10
+            color: Qt.alpha(Style.accent, 0.15)
+            border.color: Style.accent
+        }
+    }
+
+    PMenu {
+        id: freeformMenu
+        PMenuItem { command: "project.alignToGrid" }
+        PMenuItem { command: "project.resetToGrid" }
+        PMenuSeparator {}
+        PMenu {
+            title: qsTr("Clip Size")
+            Repeater {
+                model: [[qsTr("Small"), 100], [qsTr("Medium"), 150], [qsTr("Large"), 220], [qsTr("Extra Large"), 320]]
+                PMenuItem {
+                    required property var modelData
+                    text: modelData[0]
+                    checkable: true
+                    checked: Math.abs(mediaPool.freeformTileSize - modelData[1]) < 1
+                    onTriggered: mediaPool.freeformTileSize = modelData[1]
+                }
+            }
+        }
+    }
+
     component LabelMenu: PMenu {
         title: qsTr("Label")
         Repeater {
@@ -733,6 +997,9 @@ Item {
         }
         PMenuSeparator {}
         PMenuItem { text: qsTr("Create Proxies for All Media"); onTriggered: proxies.create(mediaPool.paths()) }
+        PMenuSeparator { visible: bin.freeformMode; height: visible ? implicitHeight : 0 }
+        PMenuItem { visible: bin.freeformMode; height: visible ? implicitHeight : 0; command: "project.alignToGrid" }
+        PMenuItem { visible: bin.freeformMode; height: visible ? implicitHeight : 0; command: "project.resetToGrid" }
     }
     PMenu {
         id: newItemMenu
