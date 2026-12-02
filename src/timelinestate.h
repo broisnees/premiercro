@@ -85,6 +85,13 @@ struct Clip {
     int channels = 0;           // 0 stereo, 1 left only, 2 right only, 3 mono mix, 4 swapped
     int interpolation = 0;      // Time Interpolation for speed changes: 0 frame sampling, 1 frame blending, 2 optical flow
     int angle = 0;              // a nested multicam sequence: which camera shows
+    // Frame Hold: the source time (frames) a video clip shows throughout,
+    // or -1; with holdFilters its effects freeze on that frame too.
+    double holdAt = -1;
+    bool holdFilters = false;
+    // Scale to Frame Size for this clip: -1 follows Preferences > Media,
+    // 0 shows the media at its own size, 1 fits it to the frame.
+    int fit = -1;
     bool video = true;
     int link = 0;
     int group = 0;        // Premiere's Group: grouped clips select and move together

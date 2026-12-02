@@ -568,6 +568,107 @@ int Timeline::nestSelection()
     return nested.id;
 }
 
+// The video clip a frame-hold command works on: the selected one under
+// the playhead, else the one on the targeted video track.
+const Clip *Timeline::holdTarget(qint64 frame) const
+{
+    for (const int id : m_selection)
+        if (const Clip *clip = m_state.find(id); clip && clip->video && clip->start <= frame && frame < clip->end())
+            return clip;
+    const Clip *clip = m_state.clipAt(m_videoTarget, frame);
+    return clip && clip->video ? clip : nullptr;
+}
+
+bool Timeline::addFrameHold(qint64 frame)
+{
+    const Clip *clip = holdTarget(frame);
+    if (!clip) {
+        emit message(tr("Put the playhead over a video clip to add a frame hold."));
+        return false;
+    }
+    const int id = clip->id;
+    const double hold = clip->holdAt >= 0 ? clip->holdAt : clip->sourceAt(double(frame));
+    return edit(tr("Add Frame Hold"), [&](TimelineState &state) {
+        // The video from the playhead on becomes a hold of that frame; the
+        // sound plays on.
+        int held = id;
+        if (const Clip *c = state.find(id); c && c->start < frame) {
+            const QList<int> made = state.split({id}, frame);
+            if (made.isEmpty())
+                return;
+            held = made.first();
+        }
+        if (Clip *c = state.find(held)) {
+            c->holdAt = hold;
+            c->link = 0;
+        }
+    });
+}
+
+bool Timeline::insertFrameHold(qint64 frame, qint64 frames)
+{
+    const Clip *clip = holdTarget(frame);
+    if (!clip) {
+        emit message(tr("Put the playhead over a video clip to insert a frame hold."));
+        return false;
+    }
+    if (frames <= 0)
+        frames = qMax<qint64>(1, qRound64(2 * m_state.fps()));
+    Clip segment = *clip;
+    return edit(tr("Insert Frame Hold Segment"), [&](TimelineState &state) {
+        // Everything after the playhead moves along; the gap on the clip's
+        // track holds the playhead's frame.
+        state.openGap(frame, frames);
+        segment.holdAt = segment.holdAt >= 0 ? segment.holdAt : segment.sourceAt(double(frame));
+        segment.id = state.nextId++;
+        segment.start = frame;
+        segment.duration = frames;
+        segment.in = qint64(std::floor(segment.holdAt));
+        segment.speed = 1;
+        segment.reverse = false;
+        segment.link = 0;
+        segment.group = 0;
+        segment.transIn = segment.transOut = 0;
+        state.clips.append(segment);
+    });
+}
+
+bool Timeline::setFrameHold(const QVariantList &ids, const QVariantList &holds, bool holdFilters)
+{
+    const QList<int> list = idList(ids);
+    return edit(tr("Frame Hold Options"), [&](TimelineState &state) {
+        for (int i = 0; i < list.size(); ++i) {
+            state.setClipValue(list[i], "holdAt", i < holds.size() ? holds[i].toDouble() : -1.0);
+            state.setClipValue(list[i], "holdFilters", holdFilters);
+        }
+    });
+}
+
+bool Timeline::setToFrameSize(const QVariantList &ids)
+{
+    // Set to Frame Size: the media at its own size with Motion's Scale
+    // set so it fills the frame, keyframable like any scale.
+    const QList<int> list = idList(ids);
+    return edit(tr("Set to Frame Size"), [&](TimelineState &state) {
+        for (const int id : list) {
+            Clip *clip = state.find(id);
+            if (!clip || !clip->video || clip->kind != "media" || !state.editable(clip->track))
+                continue;
+            const QSizeF native = MediaInfo::knownDisplaySize(clip->path);
+            if (native.isEmpty())
+                continue;
+            const double fit = qMin(state.width / native.width(), state.height / native.height());
+            clip->fit = 0;
+            for (int i = 0; i < clip->effects.size(); ++i)
+                if (clip->effects[i].type == "motion") {
+                    Param &scale = clip->effects[i].params["scale"];
+                    scale.keys.clear();
+                    scale.value = fit * 100;
+                }
+        }
+    });
+}
+
 int Timeline::makeSubsequence()
 {
     if (m_selection.isEmpty()) {
@@ -1142,7 +1243,9 @@ bool Timeline::setClipValue(const QVariantList &ids, const QString &key, const Q
     const QList<int> list = idList(ids);
     const QString label = key == "name" ? tr("Rename") : key == "label" ? tr("Label")
                         : key == "maintainPitch" ? tr("Maintain Audio Pitch") : key == "soundType" ? tr("Audio Type")
-                        : key == "channels" ? tr("Audio Channels") : tr("Enable");
+                        : key == "channels" ? tr("Audio Channels") : key == "interpolation" ? tr("Time Interpolation")
+                        : key == "fit" ? tr("Scale to Frame Size") : key == "holdAt" || key == "holdFilters" ? tr("Frame Hold Options")
+                        : tr("Enable");
     return edit(label, [&](TimelineState &state) {
         for (const int id : list)
             state.setClipValue(id, key, value);
@@ -2199,6 +2302,8 @@ QVariantMap Timeline::clipBounds(int id, qint64 frame, bool fitToFrame) const
         fitToFrame = true;
     } else {
         native = MediaInfo::knownDisplaySize(clip->path);
+        if (clip->fit >= 0)
+            fitToFrame = clip->fit == 1;
     }
     if (native.isEmpty())
         native = QSizeF(m_state.width, m_state.height);
@@ -2766,6 +2871,7 @@ QVariantMap Timeline::clip(int id, qint64 frame) const
             {"link", clip->link}, {"group", clip->group}, {"speed", clip->speed},
             {"reverse", clip->reverse},    {"label", clip->label}, {"maintainPitch", clip->maintainPitch},
             {"soundType", clip->soundType}, {"channels", clip->channels}, {"interpolation", clip->interpolation}, {"angle", clip->angle},
+            {"holdAt", clip->holdAt}, {"holdFilters", clip->holdFilters}, {"fit", clip->fit},
             {"enabled", clip->enabled},    {"transIn", clip->transIn},
             {"transOut", clip->transOut},  {"transInType", clip->transInType},
             {"transOutType", clip->transOutType}, {"sourceUs", clip->sourceUs},

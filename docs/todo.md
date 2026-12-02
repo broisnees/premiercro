@@ -265,13 +265,13 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Modify > Audio Channels (Shift+G)
 - [x] Modify > Interpret Footage
 - [ ] Modify > Timecode
-- [ ] Video Options > Frame Hold Options
-- [ ] Video Options > Add Frame Hold
-- [ ] Video Options > Insert Frame Hold Segment
+- [x] Video Options > Frame Hold Options
+- [x] Video Options > Add Frame Hold
+- [x] Video Options > Insert Frame Hold Segment
 - [ ] Video Options > Field Options
 - [x] Video Options > Time Interpolation > Frame Sampling / Frame Blending / Optical Flow
-- [~] Video Options > Scale to Frame Size
-- [ ] Video Options > Set to Frame Size
+- [x] Video Options > Scale to Frame Size
+- [x] Video Options > Set to Frame Size
 - [x] Audio Options > Audio Gain (G)
 - [x] Audio Options > Breakout to Mono
 - [ ] Audio Options > Render and Replace

@@ -123,6 +123,15 @@ public:
     // Make Subsequence (Shift+U): the selected clips copied into a new
     // sequence; the open one doesn't change.
     Q_INVOKABLE int makeSubsequence();
+    // Clip > Video Options. Add Frame Hold turns the video from the playhead
+    // on into a hold of that frame; Insert Frame Hold Segment opens a gap
+    // (two seconds unless told) holding it; Set to Frame Size scales the
+    // media to fill the frame through Motion's Scale.
+    Q_INVOKABLE bool addFrameHold(qint64 frame);
+    Q_INVOKABLE bool insertFrameHold(qint64 frame, qint64 frames = -1);
+    Q_INVOKABLE bool setToFrameSize(const QVariantList &ids);
+    // Frame Hold Options: per clip the held source frame (-1 for none).
+    Q_INVOKABLE bool setFrameHold(const QVariantList &ids, const QVariantList &holds, bool holdFilters);
     // Reverse Match Frame (Shift+R): the sequence frame where a source
     // frame of `path` plays, or -1.
     Q_INVOKABLE qint64 reverseMatchFrame(const QString &path, qint64 sourceFrame) const;
@@ -346,6 +355,7 @@ signals:
     void message(const QString &text);
 
 private:
+    const Clip *holdTarget(qint64 frame) const;
     template <typename Edit>
     bool edit(const QString &label, Edit &&apply, const QString &mergeKey = {});
     bool editLibrary(const QString &label, const QVector<SequenceEntry> &next, int active);

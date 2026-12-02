@@ -589,6 +589,20 @@ ApplicationWindow {
               run: () => prompt.ask(qsTr("New Workspace"), qsTr("My Workspace"), (name) => { if (name.trim() !== "") Ui.saveWorkspaceAs(name.trim(), win.currentSizes()) }) },
             { id: "window.clipMixer", label: qsTr("Audio Clip Mixer"), category: qsTr("Window"), keys: ["Shift+9"], run: () => Ui.showPanel("clipMixer") },
             { id: "window.sound", label: qsTr("Essential Sound"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("sound") },
+            { id: "clip.frameHoldOptions", label: qsTr("Frame Hold Options…"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => timeline.clipIsVideo(id)), run: () => frameHoldDialog.openFor(timeline.selection) },
+            { id: "clip.addFrameHold", label: qsTr("Add Frame Hold"), category: qsTr("Clip"), keys: [], run: () => timeline.addFrameHold(program.position) },
+            { id: "clip.insertFrameHold", label: qsTr("Insert Frame Hold Segment"), category: qsTr("Clip"), keys: [], run: () => timeline.insertFrameHold(program.position, -1) },
+            { id: "clip.scaleToFrame", label: qsTr("Scale to Frame Size"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => timeline.clipIsVideo(id)),
+              run: () => {
+                  const ids = timeline.selection.filter(id => timeline.clipIsVideo(id))
+                  const c = timeline.clip(ids[0])
+                  const on = c.fit < 0 ? prefs.mediaScaling !== "none" : c.fit === 1
+                  timeline.setClipValue(ids, "fit", on ? 0 : 1)
+              } },
+            { id: "clip.setToFrame", label: qsTr("Set to Frame Size"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => timeline.clipIsVideo(id)), run: () => timeline.setToFrameSize(timeline.selection.filter(id => timeline.clipIsVideo(id))) },
             { id: "clip.breakoutMono", label: qsTr("Breakout to Mono"), category: qsTr("Clip"), keys: [],
               enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id)),
               run: () => { for (const id of timeline.selection.filter(id => !timeline.clipIsVideo(id))) timeline.breakoutToMono(id) } },
@@ -977,6 +991,16 @@ ApplicationWindow {
             }
             AppMenu {
                 title: qsTr("Video Options")
+                Cmd { command: "clip.frameHoldOptions" }
+                Cmd { command: "clip.addFrameHold" }
+                Cmd { command: "clip.insertFrameHold" }
+                PMenuSeparator {}
+                Cmd {
+                    command: "clip.scaleToFrame"
+                    checkable: true
+                    checked: { const id = timeline.selection.find(i => timeline.clipIsVideo(i)); if (!id) return false; const c = timeline.clip(id); return c.fit < 0 ? prefs.mediaScaling !== "none" : c.fit === 1 }
+                }
+                Cmd { command: "clip.setToFrame" }
                 AppMenu {
                     title: qsTr("Time Interpolation")
                     Repeater {
@@ -1451,6 +1475,7 @@ ApplicationWindow {
     ResetDialog { id: resetDialog }
     SequenceDialog { id: sequenceDialog }
     SpeedDialog { id: speedDialog }
+    FrameHoldDialog { id: frameHoldDialog }
     AudioGainDialog { id: audioGainDialog }
     LinkMediaDialog { id: linkDialog }
     Connections {

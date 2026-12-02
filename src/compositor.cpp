@@ -852,6 +852,14 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             double time = clip.sourceAt(edge.hold >= 0 ? edge.hold : double(frame));
             if (clip.sourceUs >= 0)
                 time = qBound(0.0, time, double(state->sourceFrames(clip) - 1));
+            // Frame Hold: the picture stays on one source frame; with Hold
+            // Filters the effects stop there too.
+            double pictureTime = time;
+            if (clip.holdAt >= 0) {
+                pictureTime = clip.sourceUs >= 0 ? qBound(0.0, clip.holdAt, double(state->sourceFrames(clip) - 1)) : clip.holdAt;
+                if (clip.holdFilters)
+                    time = pictureTime;
+            }
             const double opacity = clip.param("opacity", "opacity", time, 100) / 100.0 * edge.opacity;
 
             Layer layer;
@@ -924,7 +932,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     ok = false;
                 } else {
                     auto nested = std::make_shared<FrameLayers>();
-                    const qint64 innerFrame = inner->usToFrames(state->framesToUs(qint64(std::floor(time))));
+                    const qint64 innerFrame = inner->usToFrames(state->framesToUs(qint64(std::floor(pictureTime))));
                     // A multicam source shows only the clip's angle: its Nth video track.
                     int onlyTrack = -1;
                     if (inner->multicam) {
@@ -962,7 +970,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                         path = proxy;
                 }
                 VideoDecoder *decoder = forcedOffline(clip.path) ? nullptr : video(decoderKey(sequenceId, clip.id), path);
-                double us = time * 1e6 * state->fpsDen / state->fpsNum * MediaInfo::interpretation(clip.path);
+                double us = pictureTime * 1e6 * state->fpsDen / state->fpsNum * MediaInfo::interpretation(clip.path);
                 // An Optical Flow file runs at the sequence rate with the speed
                 // change baked in; aim half a frame late so the nearest of its
                 // frames is the one shown.
@@ -977,7 +985,8 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     layer.kind = Layer::Frame;
                     layer.frame = picture;
                     const QSizeF size = native.isValid() ? QSizeF(native) : QSizeF(picture->display);
-                    const double fit = m_options.fitToFrame ? qMin(W / size.width(), H / size.height()) : 1.0;
+                    const bool fitClip = clip.fit < 0 ? m_options.fitToFrame : clip.fit == 1;
+                    const double fit = fitClip ? qMin(W / size.width(), H / size.height()) : 1.0;
                     layer.size = size * fit * motionScale;
                 }
             }
@@ -1135,7 +1144,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 // Frame Blending: a speed change lands between source
                 // frames; lay the next one over at the fraction it's due.
                 // Optical Flow blends too until its render is ready.
-                if (clip.interpolation >= 1 && flowFactor <= 0 && clip.kind == "media" && layer.kind == Layer::Frame
+                if (clip.interpolation >= 1 && clip.holdAt < 0 && flowFactor <= 0 && clip.kind == "media" && layer.kind == Layer::Frame
                     && layer.frame && std::abs(clip.speed - 1) > 1e-6) {
                     const double whole = std::floor(time), fraction = time - whole;
                     if (fraction > 0.02 && fraction < 0.98) {

@@ -1459,6 +1459,12 @@ bool TimelineState::setClipValue(int id, const QString &key, const QVariant &val
         clip->channels = std::clamp(value.toInt(), 0, 4);
     else if (key == "interpolation")
         clip->interpolation = std::clamp(value.toInt(), 0, 2);
+    else if (key == "holdAt")
+        clip->holdAt = clip->video && value.toDouble() >= 0 ? value.toDouble() : -1;
+    else if (key == "holdFilters")
+        clip->holdFilters = value.toBool();
+    else if (key == "fit")
+        clip->fit = std::clamp(value.toInt(), -1, 1);
     else
         return false;
     return true;
@@ -1626,7 +1632,8 @@ QJsonObject TimelineState::toJson() const
             {"id", clip.id}, {"kind", clip.kind}, {"path", clip.path}, {"sequenceId", clip.sequenceId},
             {"name", clip.name}, {"track", clip.track}, {"start", double(clip.start)},
             {"duration", double(clip.duration)}, {"in", double(clip.in)}, {"sourceUs", double(clip.sourceUs)},
-            {"speed", clip.speed}, {"reverse", clip.reverse}, {"maintainPitch", clip.maintainPitch}, {"soundType", clip.soundType}, {"channels", clip.channels}, {"interpolation", clip.interpolation}, {"angle", clip.angle}, {"video", clip.video}, {"link", clip.link}, {"group", clip.group},
+            {"speed", clip.speed}, {"reverse", clip.reverse}, {"maintainPitch", clip.maintainPitch}, {"soundType", clip.soundType}, {"channels", clip.channels}, {"interpolation", clip.interpolation}, {"angle", clip.angle}, {"video", clip.video},
+            {"holdAt", clip.holdAt}, {"holdFilters", clip.holdFilters}, {"fit", clip.fit}, {"link", clip.link}, {"group", clip.group},
             {"label", clip.label}, {"enabled", clip.enabled}, {"effects", effectArray},
             {"transIn", double(clip.transIn)}, {"transOut", double(clip.transOut)},
             {"transInType", clip.transInType}, {"transOutType", clip.transOutType}});
@@ -1767,6 +1774,9 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         clip.channels = std::clamp(object.value("channels").toInt(), 0, 4);
         clip.interpolation = std::clamp(object.value("interpolation").toInt(), 0, 2);
         clip.angle = std::max(0, object.value("angle").toInt());
+        clip.holdAt = object.value("holdAt").toDouble(-1);
+        clip.holdFilters = object.value("holdFilters").toBool();
+        clip.fit = std::clamp(object.value("fit").toInt(-1), -1, 1);
         clip.video = object.value("video").toBool(true);
         clip.link = object.value("link").toInt();
         clip.group = qMax(0, object.value("group").toInt());

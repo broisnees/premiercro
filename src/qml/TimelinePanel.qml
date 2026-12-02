@@ -775,6 +775,33 @@ Item {
         PMenuSeparator {}
         PMenuItem { command: "clip.speed" }
         PMenuItem { command: "clip.audioGain" }
+        PMenuSeparator {}
+        PMenuItem { command: "clip.frameHoldOptions" }
+        PMenuItem { command: "clip.addFrameHold" }
+        PMenuItem { command: "clip.insertFrameHold" }
+        PMenu {
+            title: qsTr("Time Interpolation")
+            enabled: timeline.clipIsVideo(tl.menuClip)
+            Repeater {
+                model: [qsTr("Frame Sampling"), qsTr("Frame Blending"), qsTr("Optical Flow")]
+                PMenuItem {
+                    required property string modelData
+                    required property int index
+                    text: modelData
+                    checkable: true
+                    checked: (timeline.clip(tl.menuClip).interpolation || 0) === index
+                    onTriggered: timeline.setClipValue(timeline.selection.filter(i => timeline.clipIsVideo(i)), "interpolation", index)
+                }
+            }
+        }
+        PMenuItem {
+            command: "clip.scaleToFrame"
+            checkable: true
+            checked: { const c = timeline.clip(tl.menuClip); return c.fit === undefined ? false : c.fit < 0 ? prefs.mediaScaling !== "none" : c.fit === 1 }
+        }
+        PMenuItem { command: "clip.setToFrame" }
+        PMenuSeparator {}
+        PMenuItem { command: "sequence.makeSubsequence" }
         PMenuItem { command: "clip.removeTransitions" }
         PMenuItem { command: "clip.revealInProject" }
         PMenuItem { command: "clip.openInSource" }

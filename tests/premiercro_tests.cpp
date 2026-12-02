@@ -1420,6 +1420,28 @@ private slots:
         QVERIFY2(QColor(soft.pixel(55, 41)).red() > 15, qPrintable(QColor(soft.pixel(55, 41)).name()));
     }
 
+    void frameHoldOnBothRenderers()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(MediaInfo::probe(m_colors), -1, -1, 0, 0, 3, false, true, false).first();
+        // Frame 25 is blue; a hold on frame 5 keeps the clip red.
+        QVERIFY(state.setClipValue(id, "holdAt", 5));
+        Compositor compositor(RenderOptions{false});
+        const QColor cpu(Compositor::flatten(compositor.layers(state, 25, 1.0), QSize(64, 48)).pixel(32, 24));
+        QVERIFY2(cpu.red() > 180 && cpu.blue() < 80, qPrintable(cpu.name()));
+        QString renderer;
+        const QColor gpu(exported(state, 20, 30, "hold.mp4", &renderer).pixel(32, 24));
+        QVERIFY2(gpu.red() > 180 && gpu.blue() < 80, qPrintable(renderer + " " + gpu.name()));
+        // It saves and loads with the project.
+        const TimelineState loaded = TimelineState::fromJson(state.toJson());
+        QCOMPARE(loaded.find(id)->holdAt, 5.0);
+        QVERIFY(state.setClipValue(id, "holdAt", -1));
+        const QColor free(Compositor::flatten(compositor.layers(state, 25, 1.0), QSize(64, 48)).pixel(32, 24));
+        QVERIFY2(free.blue() > 180 && free.red() < 80, qPrintable(free.name()));
+    }
+
     void trackMatteKeyOnBothRenderers()
     {
         if (m_colors.isEmpty())

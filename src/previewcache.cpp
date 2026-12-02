@@ -111,7 +111,7 @@ QByteArray PreviewCache::signature(const SequenceSet &scene, qint64 from, qint64
             effects.append(effectToJson(effect));
         parts.append(QJsonObject{{"kind", clip.kind}, {"path", clip.path}, {"sequence", clip.sequenceId},
                                  {"track", clip.track}, {"start", double(clip.start)}, {"duration", double(clip.duration)},
-                                 {"in", double(clip.in)}, {"speed", clip.speed}, {"reverse", clip.reverse}, {"interpolation", clip.interpolation},
+                                 {"in", double(clip.in)}, {"speed", clip.speed}, {"reverse", clip.reverse}, {"interpolation", clip.interpolation}, {"holdAt", clip.holdAt}, {"holdFilters", clip.holdFilters}, {"fit", clip.fit},
                                  {"effects", effects}, {"transIn", double(clip.transIn)}, {"transOut", double(clip.transOut)},
                                  {"transInType", clip.transInType}, {"transOutType", clip.transOutType},
                                  {"modified", QFileInfo(clip.path).lastModified().toMSecsSinceEpoch()}});
