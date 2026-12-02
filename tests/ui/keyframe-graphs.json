@@ -38,5 +38,13 @@
  { "check": "!timeline.clip(timeline.clipAt(0, 10)).effects.some(e => e.type === 'blur')", "note": "Backspace removes the picked effect" },
  { "eval": "timeline.addEffect([timeline.clipAt(0, 10)], 'bw')" },
  { "run": "effectControls.removeEffects" },
- { "check": "!timeline.clip(timeline.clipAt(0, 10)).effects.some(e => e.type === 'bw') && timeline.clip(timeline.clipAt(0, 10)).effects.some(e => e.type === 'motion')", "note": "Remove Effects keeps the fixed ones" }
+ { "check": "!timeline.clip(timeline.clipAt(0, 10)).effects.some(e => e.type === 'bw') && timeline.clip(timeline.clipAt(0, 10)).effects.some(e => e.type === 'motion')", "note": "Remove Effects keeps the fixed ones" },
+ { "eval": "timeline.selectIds([timeline.clipAt(0, 10)]); program.seek(timeline.clip(timeline.clipAt(0, 10)).start + 5); timeline.addMarker(program.position)" },
+ { "wait": 200 },
+ { "check": "effectControlsPanel.laneMarkers.length === 1 && effectControlsPanel.laneMarkers[0].frame === program.position", "note": "a sequence marker inside the clip shows in the Effect Controls ruler" },
+ { "check": "effectControlsPanel.timelineView && effectControlsPanel.laneWidth > 0", "note": "the timeline view starts shown" },
+ { "run": "effectControls.timelineView" },
+ { "check": "!effectControlsPanel.timelineView && effectControlsPanel.laneWidth === 0 && effectControlsPanel.leftWidth > effectControlsPanel.width - 20", "note": "hiding it gives the properties the width" },
+ { "run": "effectControls.timelineView" },
+ { "check": "effectControlsPanel.laneWidth > 0", "note": "and showing it brings the lanes back" }
 ]

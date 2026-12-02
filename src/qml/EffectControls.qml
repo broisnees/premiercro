@@ -16,8 +16,12 @@ Item {
     property var audioClip: ({})
     property var collapsed: ({})
     property real split: 0.6
-    readonly property real leftWidth: Math.max(330, width * split)
-    readonly property real laneWidth: Math.max(40, width - leftWidth - 14)
+    // Show/Hide Timeline View: without it the properties take the width.
+    property bool timelineView: true
+    // The sequence markers that fall inside the clip, for the time ruler.
+    readonly property var laneMarkers: timeline.markers.filter(m => m.frame >= clipStart && m.frame < clipStart + clipLength)
+    readonly property real leftWidth: timelineView ? Math.max(330, width * split) : width - 14
+    readonly property real laneWidth: timelineView ? Math.max(40, width - leftWidth - 14) : 0
     readonly property var anyClip: videoId ? videoClip : audioClip
     // Pin to Clip (the panel menu): the lane spans the clip; unpinned, the
     // whole sequence, so keys line up with the timeline.
@@ -283,6 +287,24 @@ Item {
                     height: parent.height
                     color: Style.accent
                 }
+                // Sequence markers over the clip, as in Premiere's Effect
+                // Controls time ruler.
+                Repeater {
+                    model: controls.laneMarkers
+                    Item {
+                        required property var modelData
+                        objectName: "ecMarker"
+                        x: controls.laneX(modelData.frame) - 4
+                        y: 1
+                        width: Math.max(8, modelData.duration * controls.lanePxPerFrame + 8)
+                        height: 8
+                        z: 2
+                        Rectangle { width: Math.max(0, parent.width - 8); x: 4; y: 2; height: 4; visible: modelData.duration > 0; color: Qt.alpha(Style.markerColor(modelData.color), 0.6) }
+                        Rectangle { width: 7; height: 7; rotation: 45; color: Style.markerColor(modelData.color); border.color: "#111" }
+                        PTip { visible: markerHover.containsMouse && text !== ""; text: modelData.name || modelData.comment || "" }
+                        MouseArea { id: markerHover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
+                    }
+                }
                 MouseArea {
                     anchors.fill: parent
                     preventStealing: true
@@ -367,6 +389,13 @@ Item {
                     checked: controls.pinned
                     tip: qsTr("Pin to Clip")
                     onClicked: controls.pinned = !controls.pinned
+                }
+                IconButton {
+                    icon: "list"
+                    iconSize: 12
+                    checked: controls.timelineView
+                    tip: qsTr("Show/Hide Timeline View")
+                    onClicked: controls.timelineView = !controls.timelineView
                 }
                 IconButton {
                     icon: "magnet"

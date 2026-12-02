@@ -2071,7 +2071,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 #### 9.3 Effect Controls panel features
 
 - [~] Header: sequence name, clip name (Master/clip toggle for master clip effects)
-- [~] Show/Hide Timeline View button; mini timeline zoomed to clip In/Out when Pin to Clip is on
+- [x] Show/Hide Timeline View button; mini timeline zoomed to clip In/Out when Pin to Clip is on
 - [~] Current time display, Filter Properties (show only keyframed/edited properties), Play only the audio for this clip, Toggle looping audio playback
 - [~] Each effect: twirl, fx bypass toggle, Reset Effect, masks (Create ellipse mask, Create 4-point polygon mask, Free draw bezier)
 
@@ -2084,7 +2084,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Reset Parameter
 - [x] Expand property to see Value graph and Velocity graph; drag Bezier handles
 - [~] Summary keyframes on collapsed effect headings
-- [ ] Markers in Effect Controls time ruler
+- [x] Markers in Effect Controls time ruler
 
 **Mask controls**
 

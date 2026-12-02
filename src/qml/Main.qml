@@ -654,6 +654,7 @@ ApplicationWindow {
             { id: "effectControls.pinToClip", label: qsTr("Pin to Clip"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.pinned = !effectControlsPanel.pinned },
             { id: "effectControls.snap", label: qsTr("Snap"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.snapKeys = !effectControlsPanel.snapKeys },
             { id: "effectControls.audioUnits", label: qsTr("Show Audio Time Units"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.audioUnits = !effectControlsPanel.audioUnits },
+            { id: "effectControls.timelineView", label: qsTr("Show/Hide Timeline View"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.timelineView = !effectControlsPanel.timelineView },
             { id: "effectControls.filterKeyframed", label: qsTr("Show Only Keyframed Properties"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.onlyKeyframed = !effectControlsPanel.onlyKeyframed },
             { id: "captions.newTrack", label: qsTr("New Captions Track"), category: qsTr("Captions"), keys: [],
               run: () => prompt.ask(qsTr("New Captions Track"), qsTr("Subtitle %1").arg(timeline.captionTracks.length + 1), (text) => { timeline.addCaptionTrack(text); Ui.captionTrack = true }) },
