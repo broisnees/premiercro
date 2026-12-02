@@ -1,0 +1,17 @@
+[
+ { "run": "window.info" },
+ { "eval": "timeline.selectIds([timeline.clipAt(0, 10)])" },
+ { "wait": 300 },
+ { "check": "infoPanel.visible && infoPanel.clipData.name !== undefined", "note": "Info shows the selected clip" },
+ { "shot": "/tmp/claude-1000/-home-nees--t3-projects-premiercro/ca72ab31-7850-4bb7-8142-6400af9b29a8/scratchpad/info.png" },
+ { "eval": "Ui.selectedMedia = mediaPool.paths()[0]" },
+ { "run": "window.metadata" },
+ { "wait": 300 },
+ { "check": "metadataPanel.rows.length === 3", "note": "Metadata reads the project item" },
+ { "eval": "toast.show('Hello from the test')" },
+ { "run": "window.events" },
+ { "check": "Ui.events.length > 0 && Ui.events[0].text === 'Hello from the test'", "note": "Events keeps every message" },
+ { "run": "window.progress" },
+ { "check": "progressPanel.visible && progressPanel.running.length === 0", "note": "Progress is empty when idle" },
+ { "run": "workspace.reset" }
+]
