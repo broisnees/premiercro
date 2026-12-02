@@ -449,3 +449,371 @@ Item {
             }
         }
     }
+
+    // One property: stopwatch, label, value(s), keyframe navigator, reset;
+    // its keyframes on the lane.
+    component PropertyRow: Item {
+        id: propertyRow
+        property var row: ({})
+        property int clipId
+        property int effectIndex
+        property string effectType
+        property bool locked: false
+        readonly property var params: row.kind === "pair" ? row.params : row.param ? [row.param] : []
+        readonly property bool animatable: params.length > 0 && params[0] && params[0].animatable
+        readonly property bool animated: params.length > 0 && params[0] && params[0].animated
+        readonly property var keyFrames: {
+            const frames = []
+            for (const p of params)
+                if (p)
+                    for (const k of p.keys)
+                        if (!frames.some(f => Math.abs(f.frame - k.frame) < 0.5))
+                            frames.push({ frame: k.frame, interpolation: k.interpolation })
+            return frames
+        }
+        readonly property bool onKey: keyFrames.some(k => Math.abs(k.frame - program.position) < 0.5)
+        width: parent ? parent.width : 0
+        height: 22
+
+        function setAll(animated) {
+            for (const p of params)
+                timeline.setAnimated(clipId, effectIndex, p.key, animated, program.position)
+        }
+        function toggleKeyAll() {
+            for (const p of params)
+                timeline.toggleKey(clipId, effectIndex, p.key, program.position)
+        }
+        function signedFrames(frames) { return (frames < 0 ? "-" : "+") + timeline.timecode(Math.abs(Math.round(frames))) }
+        function resetAll() {
+            for (const p of params)
+                timeline.setParam(clipId, effectIndex, p.key, p.defaultValue, program.position)
+        }
+
+        // Fixed columns: stopwatch, label, values, then the keyframe
+        // navigator and reset pinned to the right edge of the left pane.
+        IconButton {
+            x: 20
+            anchors.verticalCenter: parent.verticalCenter
+            width: 22
+            opacity: propertyRow.animatable ? 1 : 0
+            enabled: propertyRow.animatable && !propertyRow.locked
+            icon: "stopwatch"
+            iconSize: 13
+            checked: propertyRow.animated
+            tint: Style.textFaint
+            tip: qsTr("Toggle animation")
+            onClicked: propertyRow.setAll(!propertyRow.animated)
+        }
+        Text {
+            x: propertyRow.row.kind === "heading" ? 26 : 46
+            anchors.verticalCenter: parent.verticalCenter
+            width: propertyRow.row.kind === "heading" ? 240 : 108
+            text: propertyRow.row.label || ""
+            color: propertyRow.row.kind === "heading" ? Style.textDim : propertyRow.row.disabled ? Style.textFaint : Style.text
+            font.pixelSize: propertyRow.row.kind === "heading" ? Style.small : Style.body
+            font.weight: propertyRow.row.kind === "heading" ? Font.DemiBold : Font.Normal
+            font.capitalization: propertyRow.row.kind === "heading" ? Font.AllUppercase : Font.MixedCase
+            elide: Text.ElideRight
+        }
+        Row {
+            x: 158
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 12
+            Repeater {
+                model: propertyRow.row.kind === "param" || propertyRow.row.kind === "pair" ? propertyRow.params.length : 0
+                HotNumber {
+                    required property int index
+                    readonly property var p: propertyRow.params[index]
+                    readonly property real offset: propertyRow.row.offset ? propertyRow.row.offset[index] : 0
+                    value: p ? p.value + offset : 0
+                    from: p ? p.min + offset : 0
+                    to: p ? p.max + offset : 0
+                    step: p ? p.step : 1
+                    decimals: p ? p.decimals : 1
+                    suffix: p ? p.suffix : ""
+                    enabled: !propertyRow.locked && !propertyRow.row.disabled
+                    onEdited: (v) => timeline.setParam(propertyRow.clipId, propertyRow.effectIndex, p.key, v - offset, program.position)
+                }
+            }
+            Row {
+                visible: propertyRow.row.kind === "maskTools"
+                spacing: 2
+                IconButton {
+                    icon: "ellipse"
+                    iconSize: 14
+                    checked: !!propertyRow.row.param && propertyRow.row.param.value === 1
+                    tip: qsTr("Create ellipse mask")
+                    onClicked: timeline.setParam(propertyRow.clipId, propertyRow.effectIndex, "maskShape", 1, program.position)
+                }
+                IconButton {
+                    icon: "rectangle"
+                    iconSize: 14
+                    checked: !!propertyRow.row.param && propertyRow.row.param.value === 2
+                    tip: qsTr("Create 4-point polygon mask")
+                    onClicked: timeline.setParam(propertyRow.clipId, propertyRow.effectIndex, "maskShape", 2, program.position)
+                }
+                IconButton {
+                    visible: !!propertyRow.row.param && propertyRow.row.param.value > 0
+                    icon: "trash"
+                    iconSize: 12
+                    tip: qsTr("Remove mask")
+                    onClicked: timeline.setParam(propertyRow.clipId, propertyRow.effectIndex, "maskShape", 0, program.position)
+                }
+            }
+            PCheckBox {
+                visible: propertyRow.row.kind === "check"
+                text: ""
+                checked: propertyRow.row.param ? propertyRow.row.param.value >= 0.5 : false
+                enabled: !propertyRow.locked
+                onToggled: timeline.setParam(propertyRow.clipId, propertyRow.effectIndex, propertyRow.row.param.key, checked ? 1 : 0, program.position)
+            }
+            PComboBox {
+                visible: propertyRow.row.kind === "choice"
+                width: Math.min(150, controls.leftWidth - 158 - 92)
+                sections: propertyRow.row.param && propertyRow.row.param.key === "blend" ? [2, 7, 12, 19, 23] : []
+                model: propertyRow.row.param ? propertyRow.row.param.choices : []
+                currentIndex: propertyRow.row.param ? Math.round(propertyRow.row.param.value) : 0
+                enabled: !propertyRow.locked
+                onActivated: (index) => timeline.setParam(propertyRow.clipId, propertyRow.effectIndex, propertyRow.row.param.key, index, program.position)
+            }
+        }
+        Row {
+            x: controls.leftWidth - 84
+            anchors.verticalCenter: parent.verticalCenter
+            opacity: propertyRow.animated ? 1 : 0
+            enabled: propertyRow.animated
+            IconButton { width: 18; icon: "chevronLeft"; iconSize: 9; tip: qsTr("Go to Previous Keyframe"); onClicked: program.seek(timeline.nextKey(propertyRow.clipId, program.position, false)) }
+            IconButton { width: 18; icon: "keyframe"; iconSize: 10; checked: propertyRow.onKey; tip: qsTr("Add/Remove Keyframe"); onClicked: propertyRow.toggleKeyAll() }
+            IconButton { width: 18; icon: "chevronRight"; iconSize: 9; tip: qsTr("Go to Next Keyframe"); onClicked: program.seek(timeline.nextKey(propertyRow.clipId, program.position, true)) }
+        }
+        IconButton {
+            x: controls.leftWidth - 28
+            anchors.verticalCenter: parent.verticalCenter
+            width: 22
+            visible: propertyRow.row.kind !== "check" && propertyRow.row.kind !== "maskTools"
+            icon: "undo"
+            iconSize: 11
+            tip: qsTr("Reset Parameter")
+            enabled: !propertyRow.locked
+            onClicked: propertyRow.resetAll()
+        }
+
+        // The lane: keyframes as diamonds (linear), circles (Bezier),
+        // half shapes (ease) or squares (hold); drag to move, right-click
+        // to change interpolation.
+        Item {
+            id: lane
+            x: controls.leftWidth
+            width: controls.laneWidth
+            height: parent.height
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 1; color: Style.line; visible: propertyRow.animated }
+            // Empty lane: click deselects keyframes, drag draws a marquee
+            // that can span rows; Shift or Ctrl adds to the selection.
+            MouseArea {
+                anchors.fill: parent
+                preventStealing: true
+                property point start
+                property bool additive
+                onPressed: (event) => {
+                    Ui.activePanel = "effectControls"
+                    additive = (event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
+                    if (!additive)
+                        Ui.selectedKeys = []
+                    start = mapToItem(controls, event.x, event.y)
+                    controls.keyMarquee = Qt.rect(start.x, start.y, 0, 0)
+                }
+                onPositionChanged: (event) => {
+                    const p = mapToItem(controls, event.x, event.y)
+                    controls.keyMarquee = Qt.rect(Math.min(start.x, p.x), Math.min(start.y, p.y), Math.abs(p.x - start.x), Math.abs(p.y - start.y))
+                }
+                onReleased: {
+                    const area = controls.keyMarquee
+                    controls.keyMarquee = Qt.rect(0, 0, 0, 0)
+                    if (area.width < 3 && area.height < 3)
+                        return
+                    const picks = []
+                    controls.keyMarqueeCommitted(area, picks)
+                    const seen = additive ? Ui.selectedKeys : []
+                    Ui.selectedKeys = seen.concat(picks.filter(e => !seen.some(k => k.clipId === e.clipId && k.index === e.index
+                                                                               && k.key === e.key && Math.abs(k.frame - e.frame) < 0.5)))
+                }
+                onCanceled: controls.keyMarquee = Qt.rect(0, 0, 0, 0)
+            }
+            Rectangle {
+                visible: program.position >= controls.clipStart && program.position < controls.clipStart + controls.clipLength
+                x: controls.laneX(program.position)
+                width: 1; height: parent.height
+                color: Qt.alpha(Style.accent, 0.7)
+            }
+            Repeater {
+                model: propertyRow.keyFrames
+                Item {
+                    id: keyItem
+                    required property var modelData
+                    readonly property bool current: Math.abs(modelData.frame - program.position) < 0.5
+                    readonly property bool picked: { Ui.selectedKeys; return propertyRow.params.some(p => p && Ui.isKeySelected(propertyRow.clipId, propertyRow.effectIndex, p.key, modelData.frame)) }
+                    // This keyframe as selection entries, one per parameter keyed here.
+                    function entries() {
+                        const list = []
+                        for (const p of propertyRow.params) {
+                            const k = p ? p.keys.find(k => Math.abs(k.frame - modelData.frame) < 0.5) : null
+                            if (k)
+                                list.push({ clipId: propertyRow.clipId, index: propertyRow.effectIndex, type: propertyRow.effectType,
+                                            key: p.key, frame: k.frame, value: k.value, interpolation: k.interpolation })
+                        }
+                        return list
+                    }
+                    readonly property real shownFrame: modelData.frame + (picked && controls.keyDragging ? controls.keyDrag : 0)
+                    x: controls.laneX(shownFrame) - width / 2
+                    width: 14
+                    height: propertyRow.height
+                    z: picked ? 2 : 1
+                    Connections {
+                        target: controls
+                        function onKeyMarqueeCommitted(area, picks) {
+                            const c = keyItem.mapToItem(controls, keyItem.width / 2, keyItem.height / 2)
+                            if (c.x >= area.x && c.x <= area.x + area.width && c.y >= area.y && c.y <= area.y + area.height)
+                                for (const e of keyItem.entries())
+                                    picks.push(e)
+                        }
+                    }
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: keyMouse.containsMouse || keyMouse.pressed ? 11 : 10
+                        height: width
+                        rotation: keyItem.modelData.interpolation === 1 ? 0 : 45
+                        radius: keyItem.modelData.interpolation === 2 || keyItem.modelData.interpolation === 5 ? width / 2 : 0
+                        antialiasing: true
+                        color: keyItem.picked ? Style.accent : keyMouse.containsMouse ? "white" : keyItem.current ? "#9cc8f5" : "#cfcfcf"
+                        border.color: keyItem.picked ? "white" : "#141414"
+                        border.width: 1
+                    }
+                    MouseArea {
+                        id: keyMouse
+                        anchors.fill: parent
+                        anchors.topMargin: -2
+                        anchors.bottomMargin: -2
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        preventStealing: true
+                        hoverEnabled: true
+                        cursorShape: pressed ? Qt.SizeHorCursor : Qt.PointingHandCursor
+                        property real pressFrame
+                        property bool toggled
+                        onPressed: (event) => {
+                            pressFrame = controls.frameAtLane(mapToItem(lane, event.x, 0).x)
+                            toggled = false
+                            Ui.activePanel = "effectControls"
+                            // Click picks this keyframe; Shift or Ctrl adds or removes it.
+                            if (event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) {
+                                toggled = true
+                                Ui.selectedKeys = keyItem.picked
+                                    ? Ui.selectedKeys.filter(k => !keyItem.entries().some(e => e.clipId === k.clipId && e.index === k.index && e.key === k.key && Math.abs(e.frame - k.frame) < 0.5))
+                                    : Ui.selectedKeys.concat(keyItem.entries())
+                            } else if (!keyItem.picked) {
+                                Ui.selectedKeys = keyItem.entries()
+                            }
+                            if (event.button === Qt.RightButton) {
+                                keyMenu.frame = keyItem.modelData.frame
+                                keyMenu.popup()
+                            }
+                        }
+                        onPositionChanged: (event) => {
+                            if (!pressed || (pressedButtons & Qt.RightButton) || !keyItem.picked)
+                                return
+                            const at = controls.frameAtLane(mapToItem(lane, event.x, 0).x)
+                            if (!controls.keyDragging && Math.abs(at - pressFrame) < 1)
+                                return
+                            // The grabbed key snaps to the playhead; the rest follow by the same amount.
+                            const landed = controls.snapKeyFrame(keyItem.modelData.frame + at - pressFrame)
+                            controls.keyDrag = landed - keyItem.modelData.frame
+                            controls.keyDragging = true
+                            controls.showKeyHint(timeline.timecode(Math.round(landed)) + "   " + propertyRow.signedFrames(controls.keyDrag),
+                                                 keyItem, keyItem.width / 2)
+                        }
+                        onReleased: controls.finishKeyDrag()
+                        onCanceled: { controls.keyDrag = 0; controls.keyDragging = false; controls.keyHint = "" }
+                        onDoubleClicked: program.seek(Math.round(keyItem.modelData.frame))
+                    }
+                }
+            }
+            PMenu {
+                id: keyMenu
+                property real frame
+                function set(kind) {
+                    for (const p of propertyRow.params)
+                        timeline.setKeyInterpolation(propertyRow.clipId, propertyRow.effectIndex, p.key, frame, kind)
+                }
+                PMenuItem { text: qsTr("Linear"); onTriggered: keyMenu.set(0) }
+                PMenuItem { text: qsTr("Bezier"); onTriggered: keyMenu.set(2) }
+                PMenuItem { text: qsTr("Auto Bezier"); onTriggered: keyMenu.set(5) }
+                PMenuItem { text: qsTr("Ease In"); onTriggered: keyMenu.set(3) }
+                PMenuItem { text: qsTr("Ease Out"); onTriggered: keyMenu.set(4) }
+                PMenuItem { text: qsTr("Hold"); onTriggered: keyMenu.set(1) }
+                PMenuSeparator {}
+                PMenuItem {
+                    text: qsTr("Clear")
+                    onTriggered: {
+                        for (const p of propertyRow.params)
+                            if (p.keys.some(k => Math.abs(k.frame - keyMenu.frame) < 0.5))
+                                timeline.toggleKey(propertyRow.clipId, propertyRow.effectIndex, p.key, Math.round(keyMenu.frame))
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: textEditor
+        ScrollView {
+            property var entry
+            property int clipId
+            property int effectIndex
+            height: 60
+            TextArea {
+                text: parent.parent.entry ? parent.parent.entry.value : ""
+                color: Style.text
+                font.pixelSize: Style.body
+                wrapMode: TextArea.Wrap
+                background: Rectangle { color: Style.field; border.color: parent.activeFocus ? Style.accent : Style.fieldBorder; radius: Style.radius }
+                onEditingFinished: timeline.setString(parent.parent.clipId, parent.parent.effectIndex, "text", text)
+                Keys.onEscapePressed: focus = false
+            }
+        }
+    }
+    Component {
+        id: colorEditor
+        Item {
+            id: colorRoot
+            property var entry
+            property int clipId
+            property int effectIndex
+            height: 20
+            ColorSwatch {
+                value: colorRoot.entry ? colorRoot.entry.value : "#ffffff"
+                onEdited: (v) => timeline.setString(colorRoot.clipId, colorRoot.effectIndex, colorRoot.entry.key, v)
+            }
+        }
+    }
+    Component {
+        id: fontEditor
+        PComboBox {
+            property var entry
+            property int clipId
+            property int effectIndex
+            model: Qt.fontFamilies()
+            currentIndex: Math.max(0, Qt.fontFamilies().indexOf(entry ? entry.value : ""))
+            onActivated: (index) => timeline.setString(clipId, effectIndex, "font", Qt.fontFamilies()[index])
+        }
+    }
+    Component {
+        id: choiceEditor
+        PComboBox {
+            property var entry
+            property int clipId
+            property int effectIndex
+            model: entry ? entry.choices : []
+            currentIndex: entry ? Math.max(0, entry.choices.indexOf(entry.value)) : 0
+            onActivated: (index) => timeline.setString(clipId, effectIndex, entry.key, entry.choices[index])
+        }
+    }
+}
