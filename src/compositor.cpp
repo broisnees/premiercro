@@ -403,3 +403,197 @@ QPainterPath layerPath(const Effect &e, double time, QRectF *background)
     }
     return path;
 }
+
+}
+
+QPointF Compositor::rollOffset(const Clip &clip, double framesIn, double time, QSizeF frame)
+{
+    const Effect *roll = clip.effect("roll");
+    if (!roll || !roll->enabled)
+        return {};
+    // The graphic's extent in the frame: every layer's box, transformed.
+    QRectF content;
+    for (const Effect &e : clip.effects) {
+        if (!e.enabled || !effects::isLayer(e.type))
+            continue;
+        QTransform t;
+        t.translate(frame.width() / 2 + e.param("x", time), frame.height() / 2 + e.param("y", time));
+        t.rotate(e.param("rotation", time));
+        t.scale(e.param("scale", time) / 100.0, e.param("scale", time) / 100.0);
+        content = content.united(t.mapRect(layerBox(e, time)));
+    }
+    if (content.isEmpty())
+        return {};
+    const int mode = int(roll->param("mode", 0));
+    const bool startOff = roll->param("startOff", 0) >= 0.5, endOff = roll->param("endOff", 0) >= 0.5;
+    double from = 0, to = 0;
+    if (mode == 0) { // up the screen
+        from = startOff ? frame.height() - content.top() : 0;
+        to = endOff ? -content.bottom() : std::min(0.0, frame.height() - content.bottom());
+    } else if (mode == 1) { // to the left
+        from = startOff ? frame.width() - content.left() : 0;
+        to = endOff ? -content.right() : std::min(0.0, frame.width() - content.right());
+    } else { // to the right
+        from = startOff ? -content.right() : 0;
+        to = endOff ? frame.width() - content.left() : std::max(0.0, -content.left());
+    }
+    const double preroll = roll->param("preroll", 0), postroll = roll->param("postroll", 0);
+    const double travel = std::max(1.0, clip.duration - preroll - postroll);
+    double u = std::clamp((framesIn - preroll) / travel, 0.0, 1.0);
+    // Ease in and out over the given frames, joining a constant speed.
+    const double easeIn = std::clamp(roll->param("easeIn", 0) / travel, 0.0, 0.5);
+    const double easeOut = std::clamp(roll->param("easeOut", 0) / travel, 0.0, 0.5);
+    if (easeIn > 0 || easeOut > 0) {
+        const double speed = 1.0 / (1.0 - easeIn / 2 - easeOut / 2);
+        if (u < easeIn)
+            u = speed * u * u / (2 * easeIn);
+        else if (u > 1 - easeOut)
+            u = 1 - speed * (1 - u) * (1 - u) / (2 * easeOut);
+        else
+            u = speed * (u - easeIn / 2);
+    }
+    const double offset = from + (to - from) * u;
+    return mode == 0 ? QPointF(0, offset) : QPointF(offset, 0);
+}
+
+QRectF Compositor::layerBox(const Effect &layer, double time)
+{
+    QRectF background;
+    const QPainterPath path = layerPath(layer, time, &background);
+    if (layer.type == "shape")
+        return path.boundingRect();
+    // The text's own block: the background box less its padding.
+    const double pad = qMax(1.0, layer.param("size", time)) * 0.3;
+    return background.adjusted(pad, pad * 0.6, -pad, -pad * 0.6);
+}
+
+QImage Compositor::renderGraphic(const QVector<Effect> &effectList, double time, double scale, QSize frame)
+{
+    QImage image((QSizeF(frame) * scale).toSize().expandedTo(QSize(1, 1)), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    for (const Effect &e : effectList) {
+        if (!e.enabled || !effects::isLayer(e.type))
+            continue;
+        const double opacity = e.param("opacity", time) / 100.0;
+        if (opacity <= 0.001)
+            continue;
+        QRectF background;
+        const QPainterPath path = layerPath(e, time, &background);
+        QTransform transform;
+        transform.scale(scale, scale);
+        transform.translate(frame.width() / 2.0 + e.param("x", time), frame.height() / 2.0 + e.param("y", time));
+        transform.rotate(e.param("rotation", time));
+        const double layerScale = e.param("scale", time) / 100.0;
+        transform.scale(layerScale, layerScale);
+
+        const bool stroke = e.param("strokeOn", time) >= 0.5 && e.param("outline", time) > 0;
+        const double strokeWidth = e.param("outline", time);
+        const QColor fill(e.strings.value("color", "#ffffff").toString());
+        const QColor strokeColor(e.strings.value("outlineColor", "#000000").toString());
+
+        // The drop shadow: the layer's silhouette, offset and blurred.
+        if (e.param("shadowOn", time) >= 0.5) {
+            QColor shadow(e.strings.value("shadowColor", "#000000").toString());
+            shadow.setAlphaF(qBound(0.0, e.param("shadowOpacity", time) / 100.0, 1.0));
+            const double angle = qDegreesToRadians(e.param("shadowAngle", time));
+            const double distance = e.param("shadowDistance", time);
+            QPainterPath silhouette = path;
+            if (stroke) {
+                QPainterPathStroker stroker;
+                stroker.setWidth(strokeWidth * 2);
+                stroker.setJoinStyle(Qt::RoundJoin);
+                silhouette = silhouette.united(stroker.createStroke(path));
+            }
+            const QPainterPath device = transform.map(silhouette);
+            const int blur = qMax(0, int(e.param("shadowSize", time) * scale * layerScale / 2));
+            const QRectF bounds = device.boundingRect().adjusted(-blur * 3 - 2, -blur * 3 - 2, blur * 3 + 2, blur * 3 + 2);
+            QImage shadowImage(bounds.size().toSize().expandedTo(QSize(1, 1)), QImage::Format_ARGB32_Premultiplied);
+            shadowImage.fill(Qt::transparent);
+            {
+                QPainter sp(&shadowImage);
+                sp.setRenderHint(QPainter::Antialiasing);
+                sp.translate(-bounds.topLeft());
+                sp.fillPath(device, shadow);
+            }
+            boxBlur(shadowImage, blur);
+            painter.save();
+            painter.setOpacity(opacity);
+            painter.drawImage(bounds.topLeft() + QPointF(std::sin(angle), -std::cos(angle)) * distance * scale * layerScale,
+                              shadowImage);
+            painter.restore();
+        }
+
+        painter.save();
+        painter.setOpacity(opacity);
+        painter.setTransform(transform);
+        if (e.type == "text" && e.param("bgOpacity", time) > 0) {
+            QColor bg(e.strings.value("bgColor", "#000000").toString());
+            bg.setAlphaF(qBound(0.0, e.param("bgOpacity", time) / 100.0, 1.0));
+            painter.fillRect(background, bg);
+        }
+        if (stroke) {
+            // Strokes sit outside the shape, as Premiere's default.
+            QPen pen(strokeColor, strokeWidth * 2);
+            pen.setJoinStyle(Qt::RoundJoin);
+            painter.strokePath(path, pen);
+        }
+        if (e.param("fillOn", time) >= 0.5)
+            painter.fillPath(path, fill);
+        else if (stroke)
+            painter.fillPath(path, Qt::transparent);
+        painter.restore();
+    }
+    return image;
+}
+
+QImage Compositor::renderTitle(const Effect &text, double time, double scale, QSizeF *size)
+{
+    const QString content = text.strings.value("text").toString();
+    const double pixels = qMax(1.0, text.param("size", time) * scale);
+    QFont font(text.strings.value("font", "Noto Sans").toString());
+    font.setPixelSize(qMax(1, int(std::lround(pixels))));
+    const QString weight = text.strings.value("weight", "Bold").toString();
+    font.setWeight(weight == "Black" ? QFont::Black : weight == "Bold" ? QFont::Bold : weight == "Medium" ? QFont::Medium : QFont::Normal);
+    font.setLetterSpacing(QFont::AbsoluteSpacing, text.param("tracking", time) * pixels / 1000.0);
+    const QFontMetricsF metrics(font);
+    const QStringList lines = content.split('\n');
+    double width = 1;
+    for (const QString &line : lines)
+        width = qMax(width, metrics.horizontalAdvance(line));
+    const double lineHeight = metrics.lineSpacing();
+    const double height = qMax(1.0, lineHeight * lines.size());
+    const double stroke = text.param("outline", time) * scale;
+    const double bgOpacity = text.param("bgOpacity", time) / 100.0;
+    const double pad = bgOpacity > 0 ? pixels * 0.3 : stroke + 2;
+
+    QImage image(qMax(1, int(std::ceil(width + 2 * pad))), qMax(1, int(std::ceil(height + 2 * pad))),
+                 QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    if (bgOpacity > 0) {
+        QColor bg(text.strings.value("bgColor", "#000000").toString());
+        bg.setAlphaF(qBound(0.0, bgOpacity, 1.0));
+        painter.fillRect(image.rect(), bg);
+    }
+    const QString align = text.strings.value("align", "Center").toString();
+    QPainterPath path;
+    for (int i = 0; i < lines.size(); ++i) {
+        const double lineWidth = metrics.horizontalAdvance(lines[i]);
+        const double x = pad + (align == "Left" ? 0 : align == "Right" ? width - lineWidth : (width - lineWidth) / 2);
+        path.addText(x, pad + i * lineHeight + metrics.ascent(), font, lines[i]);
+    }
+    if (stroke > 0) {
+        QPen pen(QColor(text.strings.value("outlineColor", "#000000").toString()), stroke * 2);
+        pen.setJoinStyle(Qt::RoundJoin);
+        painter.strokePath(path, pen);
+    }
+    painter.fillPath(path, QColor(text.strings.value("color", "#ffffff").toString()));
+    painter.end();
+    if (size)
+        *size = QSizeF(image.width() / scale, image.height() / scale);
+    return image;
+}
