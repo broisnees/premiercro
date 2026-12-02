@@ -5,6 +5,7 @@
 #include "timeline.h"
 
 #include <QFileInfo>
+#include <QRegularExpression>
 
 Session::Session(MediaPool *pool, Timeline *timeline, Player *program, Player *source, QObject *parent)
     : QObject(parent), m_pool(pool), m_timeline(timeline), m_program(program), m_source(source)
@@ -68,6 +69,14 @@ void Session::loadSource(const QString &path)
     }
     m_source->pause();
     m_sourcePath = info && info->valid ? path : QString();
+    qint64 timecodeStart = 0;
+    if (info && info->valid && m_useMediaTimecode && !info->startTimecode.isEmpty()) {
+        const QStringList parts = info->startTimecode.split(QRegularExpression("[:;.]"));
+        if (parts.size() == 4)
+            timecodeStart = state.framesFromTimecode(parts[0].toLongLong(), parts[1].toLongLong(), parts[2].toLongLong(),
+                                                     parts[3].toLongLong());
+    }
+    m_source->setTimecodeStart(timecodeStart);
     m_source->setState(state);
     const qint64 in = sourceIn();
     m_source->seek(in >= 0 ? in : 0);

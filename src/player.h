@@ -89,7 +89,11 @@ public:
     // Shift+J / Shift+L: slow shuttle, a quarter speed first, then half.
     Q_INVOKABLE void shuttleSlow(int direction);
     Q_INVOKABLE void playRange(qint64 from, qint64 to);
-    Q_INVOKABLE QString timecode(qint64 frame) const { return m_state.timecode(frame); }
+    Q_INVOKABLE QString timecode(qint64 frame) const { return m_state.timecode(frame + m_timecodeStart); }
+    // Frames the shown timecode counts from: a clip's own start timecode
+    // in the Source monitor, 0 otherwise.
+    void setTimecodeStart(qint64 frames) { m_timecodeStart = frames; }
+    qint64 timecodeStart() const { return m_timecodeStart; }
     // Export Frame: the current frame at full sequence size.
     Q_INVOKABLE bool saveFrame(const QString &path);
 
@@ -116,6 +120,7 @@ private:
     qint64 lastFrame() const;
     bool m_returnToStart = true;
     double m_audioOffset = 0;
+    qint64 m_timecodeStart = 0;
     bool m_backgroundVideo = true;
 
     // Shared with the render thread, under m_mutex.

@@ -25,6 +25,9 @@ public:
     qint64 sourceOut() const;
 
     Q_INVOKABLE void loadSource(const QString &path);
+    // Preferences > Media > Timecode: count from the media's own start
+    // timecode (true) or from zero.
+    void setUseMediaTimecode(bool on) { m_useMediaTimecode = on; }
     // Media Browser: show a file in the Source monitor before importing it.
     Q_INVOKABLE bool previewFile(const QString &path);
     Q_INVOKABLE void markSourceIn();
@@ -51,4 +54,5 @@ private:
     Player *m_program;
     Player *m_source;
     QString m_sourcePath;
+    bool m_useMediaTimecode = true;
 };

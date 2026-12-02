@@ -284,6 +284,7 @@ PDialog {
                 ColumnLayout { // Media
                     spacing: 10
                     Row2 { label: qsTr("Default media scaling:"); Choice { key: "mediaScaling"; values: ["fit", "none"]; labels: [qsTr("Scale to Frame Size"), qsTr("None (native pixels)")] } }
+                    Row2 { label: qsTr("Timecode:"); Choice { key: "mediaTimecode"; values: ["source", "generate"]; labels: [qsTr("Use Media Source"), qsTr("Generate (start at 00:00:00:00)")] } }
                     Row2 { label: ""; Check { key: "mediaCreateProxies"; text: qsTr("Create proxies on import") } }
                     Row2 { label: qsTr("Proxy resolution:"); Choice { key: "mediaProxyHeight"; values: [360, 540, 720, 1080]; labels: ["640 × 360", "960 × 540", "1280 × 720", "1920 × 1080"] } }
                     Row2 { label: qsTr("Proxy format:"); Choice { key: "mediaProxyCodec"; values: ["h264", "prores"]; labels: [qsTr("H.264 (small files)"), qsTr("Apple ProRes 422 Proxy (light to play)")] } }

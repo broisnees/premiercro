@@ -136,6 +136,7 @@ QVariantMap Settings::defaults()
         {"generalOpenProject", "dialog"},
         {"timelineFitClip", ""},
         {"transitionVideoDefault", "dissolve"},
+        {"mediaTimecode", "source"}, // "source" uses the file's start timecode, "generate" counts from zero
         {"transitionAudioDefault", "crossfade"}, // the Fit Clip answer to always use, "" asks
         {"generalLoadErrors", true},
         {"appearanceContrast", "normal"},

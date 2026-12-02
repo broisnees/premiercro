@@ -169,6 +169,7 @@ int main(int argc, char *argv[])
             player->setBackgroundVideo(prefs.get("playbackBackgroundVideo").toBool());
         }
         project.setAutosaveProject(prefs.get("autosaveSaveProject").toBool());
+        session.setUseMediaTimecode(prefs.get("mediaTimecode").toString() == "source");
     };
     applyEditPrefs();
     QObject::connect(&prefs, &Settings::changed, &app, applyEditPrefs);

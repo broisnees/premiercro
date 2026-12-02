@@ -2140,6 +2140,15 @@ private slots:
         QCOMPARE(timeline.parseTimecode("-100", 100), 70);
         QCOMPARE(timeline.parseTimecode(".150", 7), 150);         // absolute frame
         QCOMPARE(timeline.parseTimecode(".x", 7), 7);
+
+        // Media > Timecode: Use Media Source reads the file's own start.
+        if (!m_colors.isEmpty()) {
+            const QString stamped = m_media.filePath("stamped.mov");
+            QVERIFY(ffmpeg({"-f", "lavfi", "-i", "color=gray:s=64x48:r=25:d=1", "-c:v", "mpeg4", "-timecode", "01:00:10:05", stamped}));
+            const MediaInfo info = MediaInfo::probe(stamped);
+            QCOMPARE(info.startTimecode, QString("01:00:10:05"));
+            QVERIFY(MediaInfo::probe(m_colors).startTimecode.isEmpty());
+        }
         QVERIFY(!Exporter::Settings::fromMap({}).usePreviews);
     }
 
