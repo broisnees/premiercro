@@ -4,7 +4,8 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 
 # QMAKE picks the Qt to build with; otherwise the newest Qt 6 from
-# aqtinstall under ~/Qt, falling back to the system qmake6.
+# aqtinstall under ~/Qt, falling back to the system qmake6. JOBS sets
+# how many compiles run at once (all cores by default).
 if [ -z "${QMAKE:-}" ]; then
     QMAKE="$(ls -d "$HOME"/Qt/6.*/gcc_64/bin/qmake 2>/dev/null | sort -V | tail -n 1)"
     [ -n "$QMAKE" ] || QMAKE=qmake6
@@ -13,6 +14,6 @@ mkdir -p "$ROOT/build"
 cd "$ROOT/build"
 
 "$QMAKE" "$ROOT/premiercro.pro"
-make -j"$(nproc)"
+make -j"${JOBS:-$(nproc)}"
 
 echo "Built $ROOT/build/premiercro"
