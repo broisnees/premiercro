@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1259 working, 74 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1261 working, 72 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -1106,7 +1106,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] auto save triggers only when project changed
 - [x] runs regardless of manual saves
 - [x] forced after idle beyond interval
-- [~] Versions named `ProjectName-yyyy-mm-dd_hh-mm-ss.prproj` in an Auto-Save folder
+- [x] Versions named `ProjectName-yyyy-mm-dd_hh-mm-ss.prproj` in an Auto-Save folder (as .pcro)
 - [x] One emergency backup file per project
 - [x] no suffix
 - [x] overwritten each interval
@@ -1175,7 +1175,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Write XMP ID to files on import
 - [x] Write clip markers to XMP
 - [x] Enable clip and XMP metadata linking
-- [~] Show iXML metadata in audio clip headers and Source Monitor
+- [x] Show iXML metadata in audio clip headers and Source Monitor
 - [x] Include captions on import
 - [x] Enable proxies
 - [x] Allow duplicate media during project import

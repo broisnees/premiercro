@@ -41,6 +41,7 @@
 #include "theme.h"
 #include "timeline.h"
 #include "remix.h"
+#include "mediameta.h"
 #include "timelinestate.h"
 #include "translator.h"
 #include "keymap.h"
@@ -1203,6 +1204,36 @@ private slots:
             right = std::max(right, std::abs(audio[i * 2 + 1]));
         }
         QVERIFY2(std::abs(left - 0.3f) < 0.06f && std::abs(right - 0.4f) < 0.06f, qPrintable(QString("%1 %2").arg(left).arg(right)));
+    }
+
+    void ixmlChannelNames()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // A two-channel recording with a sound recorder's iXML at the end.
+        const QString wav = m_media.filePath("ixml.wav");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "sine=f=300:d=0.5", "-ac", "2", wav}));
+        QFile file(wav);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QByteArray xml = "<BWFXML><TRACK_LIST><TRACK_COUNT>2</TRACK_COUNT>"
+                         "<TRACK><CHANNEL_INDEX>1</CHANNEL_INDEX><INTERLEAVE_INDEX>1</INTERLEAVE_INDEX><NAME>BOOM</NAME></TRACK>"
+                         "<TRACK><CHANNEL_INDEX>2</CHANNEL_INDEX><INTERLEAVE_INDEX>2</INTERLEAVE_INDEX><NAME>LAV 1</NAME></TRACK>"
+                         "</TRACK_LIST></BWFXML>";
+        if (xml.size() % 2)
+            xml.append(' ');
+        file.seek(file.size());
+        const quint32 size = quint32(xml.size());
+        file.write("iXML");
+        file.write(reinterpret_cast<const char *>(&size), 4);
+        file.write(xml);
+        const quint32 riff = quint32(file.size() - 8);
+        file.seek(4);
+        file.write(reinterpret_cast<const char *>(&riff), 4);
+        file.close();
+        QCOMPARE(mediameta::ixmlTrackNames(wav), (QStringList{"BOOM", "LAV 1"}));
+        // The file still plays.
+        AudioDecoder decoder(wav);
+        QVERIFY(decoder.isOpen());
     }
 
     void submixesAndSends()

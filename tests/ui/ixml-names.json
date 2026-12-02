@@ -1,0 +1,6 @@
+[
+ { "eval": "prefs.set('mediaShowIxml', true)" },
+ { "wait": 400 },
+ { "check": "Ui.ixmlChannels(timeline.clipAt(timeline.tracks.find(t => !t.video).index, 10), timeline.clip(timeline.clipAt(timeline.tracks.find(t => !t.video).index, 10)).path) === ''", "note": "a file without iXML adds nothing to its clip's name" },
+ { "eval": "prefs.set('mediaShowIxml', false)" }
+]

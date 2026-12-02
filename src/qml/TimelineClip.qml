@@ -61,6 +61,10 @@ Item {
     readonly property real sourceFrames: sourceUs < 0 ? 1e12 : Math.floor(sourceUs * timeline.fps / 1e6 + 1e-6)
     readonly property real usPerFrame: 1e6 / timeline.fps
     readonly property bool modified: effectCount > 0 || keyframed
+    // Preferences > Media > Show iXML metadata: the recorder's channel
+    // names (BOOM, LAV 1...) beside an audio clip's name.
+    readonly property string ixmlName: !isVideo && kind === "media" && typeof prefs !== "undefined" && prefs.mediaShowIxml
+                                       ? Ui.ixmlChannels(clipId, path) : ""
     readonly property string labelKind: kind === "title" ? "title" : kind === "sequence" ? "sequence" : kind === "adjustment" ? "adjustment"
                                         : kind !== "media" ? "video" : sourceUs < 0 ? "still" : link !== 0 ? "movie" : isVideo ? "video" : "audio"
     readonly property int shownLabel: label >= 0 ? label : Style.defaultLabel(labelKind)
@@ -224,6 +228,7 @@ Item {
                       + (clipItem.kind === "media" && clipItem.link !== 0 ? (clipItem.isVideo ? " [V]" : " [A]") : "")
                       + (Math.abs(clipItem.speed - 1) > 1e-6 || clipItem.reverse
                          ? " [" + (clipItem.reverse ? "-" : "") + Math.round(clipItem.speed * 100) + "%]" : "")
+                      + (clipItem.ixmlName !== "" ? " · " + clipItem.ixmlName : "")
                 color: "#f2f4f7"
                 font.pixelSize: Style.body
                 font.weight: Font.Medium

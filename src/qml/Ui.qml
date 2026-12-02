@@ -494,6 +494,21 @@ QtObject {
 
     signal toast(string text)
     signal sourceTabRequested()
+    // The iXML track names an audio clip plays: the one it picks, a pair,
+    // or all of them for the whole file ("" when the file names none).
+    function ixmlChannels(clipId, path) {
+        const names = mediaMeta.channelNames(path)
+        if (!names || names.length === 0)
+            return ""
+        const c = timeline.clip(clipId).channels || 0
+        if (c >= 64)
+            return [names[2 * (c - 64)], names[2 * (c - 64) + 1]].filter(n => !!n).join(" + ")
+        if (c >= 16)
+            return names[c - 16] || ""
+        if (c === 1 || c === 2)
+            return names[c - 1] || ""
+        return names.join(", ")
+    }
     signal effectControlsRequested()
     // Double-clicking a counting leader re-opens its setup (Main's New Item dialog).
     signal leaderEditRequested(int id)

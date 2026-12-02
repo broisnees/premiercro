@@ -364,6 +364,17 @@ Item {
                     endUs: sourceWave.media ? sourceWave.media.durationUs : 1
                     color: "#3fbf73"
                 }
+                // Show iXML metadata: the file's channel names, top left.
+                Text {
+                    objectName: "sourceIxml"
+                    x: 6
+                    y: 4
+                    readonly property var names: sourceWave.visible && prefs.mediaShowIxml ? mediaMeta.channelNames(session.sourcePath) : []
+                    visible: names.length > 0
+                    text: names.map((n, i) => (i + 1) + ": " + n).join("   ")
+                    color: "#cfe8d8"
+                    font.pixelSize: Style.small
+                }
                 Rectangle {
                     visible: session.sourceIn >= 0 || session.sourceOut >= 0
                     x: Math.max(0, session.sourceIn) / Math.max(1, source.duration) * parent.width
