@@ -112,3 +112,112 @@ QVector<float> WaveformStore::compute(const QString &path)
         peaks.removeLast();
     return peaks;
 }
+
+QVector<float> WaveformStore::peaks(const QString &path)
+{
+    QMutexLocker lock(&m_mutex);
+    if (m_peaks.contains(path))
+        return m_peaks.value(path);
+    if (!m_running.contains(path)) {
+        m_running.insert(path);
+        QThreadPool::globalInstance()->start([this, path] {
+            const QVector<float> peaks = compute(path);
+            {
+                QMutexLocker lock(&m_mutex);
+                m_peaks.insert(path, peaks);
+                m_running.remove(path);
+            }
+            QMetaObject::invokeMethod(this, [this, path] { emit ready(path); }, Qt::QueuedConnection);
+        });
+    }
+    return {};
+}
+
+WaveformItem::WaveformItem(QQuickItem *parent)
+    : QQuickPaintedItem(parent)
+{
+    setAntialiasing(false);
+    connect(WaveformStore::instance(), &WaveformStore::ready, this, [this](const QString &path) {
+        if (path == m_path) {
+            m_peaks = WaveformStore::instance()->peaks(path);
+            update();
+        }
+    });
+}
+
+void WaveformItem::setPath(const QString &path)
+{
+    if (path == m_path)
+        return;
+    m_path = path;
+    m_peaks = path.isEmpty() ? QVector<float>() : WaveformStore::instance()->peaks(path);
+    emit changed();
+    update();
+}
+
+void WaveformItem::setStartUs(double us)
+{
+    if (qFuzzyCompare(us, m_startUs))
+        return;
+    m_startUs = us;
+    emit changed();
+    update();
+}
+
+void WaveformItem::setEndUs(double us)
+{
+    if (qFuzzyCompare(us, m_endUs))
+        return;
+    m_endUs = us;
+    emit changed();
+    update();
+}
+
+void WaveformItem::setColor(const QColor &color)
+{
+    if (color == m_color)
+        return;
+    m_color = color;
+    emit changed();
+    update();
+}
+
+void WaveformItem::setGain(double gain)
+{
+    if (qFuzzyCompare(gain, m_gain))
+        return;
+    m_gain = gain;
+    emit changed();
+    update();
+}
+
+void WaveformItem::paint(QPainter *painter)
+{
+    const int w = int(width()), h = int(height());
+    if (m_peaks.isEmpty() || w <= 0 || h <= 2 || m_endUs <= m_startUs)
+        return;
+    painter->setPen(m_color);
+    const double bucketsPerPixel = (m_endUs - m_startUs) / 1e6 * WaveformStore::kBucketsPerSecond / w;
+    const double first = m_startUs / 1e6 * WaveformStore::kBucketsPerSecond;
+    const double middle = h / 2.0;
+    for (int x = 0; x < w; ++x) {
+        const int from = int(first + x * bucketsPerPixel);
+        const int to = qMax(from + 1, int(first + (x + 1) * bucketsPerPixel));
+        float peak = 0;
+        for (int i = qMax(0, from); i < qMin(to, int(m_peaks.size())); ++i)
+            peak = qMax(peak, m_peaks[i]);
+        // Square root lifts quiet material so dialogue reads, as Premiere's
+        // logarithmic waveforms do.
+        const double level = std::sqrt(qMin(1.0, double(peak) * m_gain));
+        if (m_rectified) {
+            // Premiere draws rectified waveforms rising from the bottom.
+            const double top = h - level * (h - 1);
+            if (h - top >= 0.5)
+                painter->drawLine(QPointF(x + 0.5, top), QPointF(x + 0.5, h));
+        } else {
+            const double half = level * (middle - 1);
+            if (half >= 0.5)
+                painter->drawLine(QPointF(x + 0.5, middle - half), QPointF(x + 0.5, middle + half));
+        }
+    }
+}
