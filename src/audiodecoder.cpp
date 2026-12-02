@@ -1,5 +1,7 @@
 #include "audiodecoder.h"
 
+#include "conform.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -15,7 +17,11 @@ std::atomic<int> mixdownGeneration{0};
 AudioDecoder::AudioDecoder(const QString &path, int sampleRate)
     : m_rate(sampleRate)
 {
-    if (avformat_open_input(&m_format, path.toUtf8().constData(), nullptr, nullptr) < 0) {
+    // Compressed audio conformed earlier reads from its .cfa instead.
+    const QString conformed = conform::ready(path, sampleRate);
+    m_conformed = !conformed.isEmpty();
+    const QString file = m_conformed ? conformed : path;
+    if (avformat_open_input(&m_format, file.toUtf8().constData(), nullptr, nullptr) < 0) {
         m_format = nullptr;
         return;
     }
@@ -42,6 +48,10 @@ AudioDecoder::AudioDecoder(const QString &path, int sampleRate)
     m_packet = av_packet_alloc();
     m_frame = av_frame_alloc();
     m_open = m_packet && m_frame;
+    // Anything but plain PCM gets conformed in the background for next time.
+    const bool pcm = m_codec->codec_id >= AV_CODEC_ID_PCM_S16LE && m_codec->codec_id < AV_CODEC_ID_ADPCM_IMA_QT;
+    if (m_open && !m_conformed && !pcm && conform::enabled())
+        conform::request(path, sampleRate);
 }
 
 AudioDecoder::~AudioDecoder()

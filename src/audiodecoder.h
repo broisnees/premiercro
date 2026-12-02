@@ -39,6 +39,8 @@ public:
     void setPick(int channel, int right = -1);
     int pick() const { return m_pick; }
     // How many channels the stream has.
+    // Whether this reads the media's conformed audio (.cfa) rather than decoding it.
+    bool conformed() const { return m_conformed; }
     int channelCount() const { return m_codec ? m_codec->ch_layout.nb_channels : 0; }
 
 private:
@@ -50,6 +52,7 @@ private:
 
     int m_rate;
     bool m_open = false;
+    bool m_conformed = false;
     AVFormatContext *m_format = nullptr;
     AVCodecContext *m_codec = nullptr;
     AVPacket *m_packet = nullptr;

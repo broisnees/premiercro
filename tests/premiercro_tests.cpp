@@ -11,6 +11,7 @@
 #include "audioautotag.h"
 #include "audiopreview.h"
 #include "audiodecoder.h"
+#include "conform.h"
 #include "audiofeed.h"
 #include "audiofx.h"
 #include "audiorack.h"
@@ -1115,6 +1116,62 @@ private slots:
         QCOMPARE(timeline.duck({music}, 18, 3, {"sfx"}, 5), 1);
         QVERIFY2(levelAt(0.5) > -19 && levelAt(0.5) < -10 && levelAt(1.6) > -1,
                  qPrintable(QString("%1 %2").arg(levelAt(0.5)).arg(levelAt(1.6))));
+    }
+
+    void conformedAudio()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Six channels of AAC (5.1), a different tone on each, at 44.1 kHz.
+        const QString aac = m_media.filePath("conform-51.m4a");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i",
+                        "aevalsrc=0.5*sin(2*PI*220*t)|0.5*sin(2*PI*330*t)|0.5*sin(2*PI*440*t)|0.2*sin(2*PI*60*t)|0.5*sin(2*PI*550*t)|0.5*sin(2*PI*660*t):d=3:s=44100:c=5.1",
+                        "-c:a", "aac", aac}));
+        QTemporaryDir cache;
+        conform::setOptions(false, cache.path());
+        const QString cfa = conform::fileFor(aac, 48000);
+        QVERIFY(cfa.startsWith(cache.path() + "/conformed/"));
+        QVERIFY(conform::ready(aac, 48000).isEmpty());
+        {
+            AudioDecoder first(aac);
+            QVERIFY(first.isOpen() && !first.conformed());
+        }
+        conform::waitForAll();
+        QCOMPARE(conform::ready(aac, 48000), cfa);
+        QVERIFY(conform::ready(aac, 44100).isEmpty());
+
+        // The .cfa plays the same audio, sample for sample, folded the same
+        // way, and a single channel picked out matches too.
+        AudioDecoder direct(aac), conformed(aac);
+        QVERIFY(conformed.conformed());
+        QCOMPARE(conformed.channelCount(), 6);
+        const auto compare = [&](qint64 at) {
+            std::vector<float> a(4800 * 2), b(4800 * 2);
+            direct.read(at, 4800, a.data());
+            conformed.read(at, 4800, b.data());
+            double diff = 0, energy = 0;
+            for (size_t i = 0; i < a.size(); ++i) {
+                diff = std::max(diff, double(std::abs(a[i] - b[i])));
+                energy += a[i] * a[i];
+            }
+            return std::make_pair(diff, energy);
+        };
+        for (qint64 at : {qint64(0), qint64(48000), qint64(96000 + 123), qint64(24000)}) {
+            const auto [diff, energy] = compare(at);
+            QVERIFY2(diff < 1e-4, qPrintable(QString("at %1: %2").arg(at).arg(diff)));
+            QVERIFY(energy > 1);
+        }
+        direct.setPick(2);
+        conformed.setPick(2);
+        QVERIFY(compare(30000).first < 1e-4);
+
+        // A changed original is conformed again rather than read stale.
+        QFile touch(aac);
+        QVERIFY(touch.open(QIODevice::ReadWrite));
+        QVERIFY(touch.setFileTime(QDateTime::currentDateTime().addSecs(60), QFileDevice::FileModificationTime));
+        touch.close();
+        QVERIFY(conform::ready(aac, 48000).isEmpty());
+        conform::setOptions(false, QString());
     }
 
     void remixMusic()

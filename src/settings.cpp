@@ -439,7 +439,7 @@ bool Settings::clearCache(bool includeProxies)
 {
     // Only Premiercro's own cache folders, never anything else in there.
     bool ok = true;
-    for (const QString &sub : QStringList{"waveforms", "thumbnails"} + (includeProxies ? QStringList{"proxies"} : QStringList{})) {
+    for (const QString &sub : QStringList{"waveforms", "thumbnails", "conformed"} + (includeProxies ? QStringList{"proxies"} : QStringList{})) {
         QDir directory(cacheDirectory() + "/" + sub);
         if (directory.exists())
             ok &= directory.removeRecursively();
@@ -453,7 +453,7 @@ int Settings::pruneCache()
     if (mode == "never")
         return 0;
     QFileInfoList files;
-    for (const QString &sub : {QStringLiteral("waveforms"), QStringLiteral("thumbnails")}) {
+    for (const QString &sub : {QStringLiteral("waveforms"), QStringLiteral("thumbnails"), QStringLiteral("conformed")}) {
         QDirIterator it(cacheDirectory() + "/" + sub, QDir::Files, QDirIterator::Subdirectories);
         while (it.hasNext())
             files.append(it.nextFileInfo());
@@ -696,7 +696,7 @@ int Settings::deleteCacheFiles(bool unusedOnly, const QStringList &keep)
 {
     if (!unusedOnly) {
         int count = 0;
-        for (const QString &sub : {QStringLiteral("waveforms"), QStringLiteral("thumbnails"), QStringLiteral("analysis")}) {
+        for (const QString &sub : {QStringLiteral("waveforms"), QStringLiteral("thumbnails"), QStringLiteral("analysis"), QStringLiteral("conformed")}) {
             QDirIterator it(cacheDirectory() + "/" + sub, QDir::Files, QDirIterator::Subdirectories);
             while (it.hasNext())
                 if (QFile::remove(it.next()))
@@ -704,16 +704,17 @@ int Settings::deleteCacheFiles(bool unusedOnly, const QStringList &keep)
         }
         return count;
     }
-    // Waveform files are named by the media path's hash; keep those still used.
+    // Waveform and conformed files are named by the media path's hash
+    // (conformed ones add "-<rate>"); keep those still used.
     QSet<QString> used;
     for (const QString &path : keep)
         used.insert(QString::fromLatin1(QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha1).toHex().left(24)));
     int count = 0;
-    for (const QString &sub : {QStringLiteral("waveforms"), QStringLiteral("analysis")}) {
+    for (const QString &sub : {QStringLiteral("waveforms"), QStringLiteral("analysis"), QStringLiteral("conformed")}) {
         QDirIterator it(cacheDirectory() + "/" + sub, QDir::Files, QDirIterator::Subdirectories);
         while (it.hasNext()) {
             const QFileInfo file = it.nextFileInfo();
-            if (!used.contains(file.completeBaseName()) && QFile::remove(file.absoluteFilePath()))
+            if (!used.contains(file.completeBaseName().left(24)) && QFile::remove(file.absoluteFilePath()))
                 ++count;
         }
     }

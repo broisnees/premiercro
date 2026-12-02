@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1261 working, 72 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1262 working, 71 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -1199,7 +1199,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Cache contents**
 
-- [~] peak files (.pek), conformed audio (.cfa)
+- [x] peak files (.pek), conformed audio (.cfa)
 
 #### 5.15 Memory
 
