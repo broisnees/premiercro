@@ -198,3 +198,342 @@ Item {
                 bin.currentBin = 0
         }
     }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.margins: 6
+            Layout.bottomMargin: 4
+            spacing: 4
+            // Breadcrumbs: the project, then each bin down to the open one.
+            // Each is a drop target, so dragging items onto one moves them up.
+            Repeater {
+                model: [{ id: 0, name: project.title + ".pcro" }].concat(bin.binPath(bin.currentBin))
+                RowLayout {
+                    required property var modelData
+                    required property int index
+                    spacing: 4
+                    Icon { visible: index > 0; name: "chevronRight"; size: 9; color: Style.textFaint }
+                    Text {
+                        text: modelData.name
+                        color: crumbMouse.containsMouse || crumbDrop.containsDrag ? Style.text : (index === 0 && bin.currentBin === 0) || modelData.id === bin.currentBin ? Style.text : Style.textDim
+                        font.pixelSize: Style.small
+                        font.underline: crumbDrop.containsDrag
+                        elide: Text.ElideMiddle
+                        Layout.maximumWidth: 160
+                        MouseArea { id: crumbMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { bin.currentBin = modelData.id; bin.setSelection([]) } }
+                        DropArea { id: crumbDrop; anchors.fill: parent; anchors.margins: -4; keys: ["premiercro/media", "premiercro/bin"]; onDropped: bin.dropInto(modelData.id) }
+                    }
+                }
+            }
+            Item { Layout.fillWidth: true }
+            Text {
+                text: mediaPool.pending > 0 ? qsTr("Importing %1…").arg(mediaPool.pending)
+                    : proxies.busy ? qsTr("Building proxy %1%").arg(Math.round(proxies.progress * 100))
+                    : bin.selected.length > 1 ? qsTr("%1 of %n items selected", "", bin.rows.length).arg(bin.selected.length)
+                    : qsTr("%n items", "", bin.rows.length)
+                color: Style.textFaint
+                font.pixelSize: Style.small
+            }
+        }
+        PTextField {
+            Layout.fillWidth: true
+            Layout.leftMargin: 6
+            Layout.rightMargin: 6
+            placeholderText: qsTr("Search")
+            onTextChanged: bin.filter = text.toLowerCase()
+        }
+
+        // Column headers for the list view; click to sort, again to reverse.
+        Rectangle {
+            visible: bin.listMode
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            Layout.preferredHeight: 22
+            color: Style.header
+            Row {
+                anchors.fill: parent
+                anchors.leftMargin: 6
+                Head { width: list.nameWidth; key: "name"; text: qsTr("Name") }
+                Head { width: 80; key: "fps"; text: qsTr("Frame Rate") }
+                Head { width: 104; key: "duration"; text: qsTr("Media Duration") }
+                Head { width: 130; key: "video"; text: qsTr("Video Info") }
+                Head { width: 140; key: "audio"; text: qsTr("Audio Info") }
+            }
+        }
+
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.topMargin: bin.listMode ? 0 : 6
+
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onPressed: (event) => {
+                    bin.activate()
+                    bin.setSelection([])
+                    bin.renamingKey = ""
+                    if (event.button === Qt.RightButton)
+                        bin.showMenu(null)
+                }
+                onDoubleClicked: Ui.run("file.import")
+            }
+            // Dropping on empty space files the items in the open bin.
+            DropArea {
+                anchors.fill: parent
+                keys: ["premiercro/media", "premiercro/bin"]
+                onDropped: bin.dropInto(bin.currentBin)
+            }
+
+            Flickable {
+                id: list
+                anchors.fill: parent
+                anchors.margins: bin.listMode ? 0 : 6
+                clip: true
+                contentHeight: content.implicitHeight
+                contentWidth: bin.listMode ? Math.max(width, nameWidth + 454) : width
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                ScrollBar.horizontal: ScrollBar { visible: bin.listMode && list.contentWidth > list.width }
+                readonly property real nameWidth: Math.max(160, width - 454)
+                Flow {
+                    id: content
+                    width: bin.listMode ? list.contentWidth : list.width
+                    spacing: bin.listMode ? 0 : 10
+                    Repeater {
+                        model: bin.rows
+                        delegate: bin.listMode ? rowDelegate : tileDelegate
+                    }
+                }
+            }
+            Text {
+                visible: bin.rows.length === 0
+                anchors.centerIn: parent
+                width: parent.width - 40
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                text: bin.filter !== "" ? qsTr("Nothing matches.")
+                    : bin.currentBin !== 0 ? qsTr("This bin is empty. Drag items here, or import into it (Ctrl+I).")
+                    : qsTr("Import media to start (Ctrl+I), or drop files here.")
+                color: Style.textDim
+                font.pixelSize: Style.body
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 32
+            color: Style.header
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 4
+                anchors.rightMargin: 6
+                spacing: 2
+                IconButton { icon: "list"; tip: qsTr("List View (Ctrl+Page Up)"); checked: bin.listMode; onClicked: bin.listMode = true }
+                IconButton { icon: "grid"; tip: qsTr("Icon View (Ctrl+Page Down)"); checked: !bin.listMode; onClicked: bin.listMode = false }
+                PSlider {
+                    Layout.preferredWidth: 90
+                    visible: !bin.listMode
+                    from: 100
+                    to: 280
+                    value: bin.tileWidth
+                    onMoved: bin.tileWidth = value
+                }
+                Item { Layout.fillWidth: true }
+                IconButton { icon: "folder"; tip: qsTr("New Bin (Ctrl+/)"); onClicked: bin.newBin() }
+                IconButton { icon: "import"; tip: qsTr("Import (Ctrl+I)"); onClicked: Ui.run("file.import") }
+                IconButton { icon: "plus"; tip: qsTr("New Item"); onClicked: newItemMenu.popup(this, 0, -newItemMenu.implicitHeight) }
+                IconButton { icon: "trash"; tip: qsTr("Clear (Delete)"); enabled: bin.selected.length > 0; onClicked: Ui.run("project.removeItem") }
+            }
+        }
+    }
+
+    Connections {
+        target: Ui
+        function onNewBinRequested() { bin.newBin() }
+        function onProjectViewRequested(list) { bin.listMode = list }
+    }
+    // Files imported while a bin is open land in it (Main passes this on).
+    Component.onCompleted: Ui.projectBin = currentBin
+
+    component Head: Item {
+        property string key
+        property alias text: label.text
+        height: 22
+        Text {
+            id: label
+            anchors.verticalCenter: parent.verticalCenter
+            x: 4
+            width: parent.width - 18
+            elide: Text.ElideRight
+            color: bin.sortKey === parent.key ? Style.text : Style.textDim
+            font.pixelSize: Style.small
+        }
+        Icon {
+            visible: bin.sortKey === parent.key
+            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+            name: bin.sortAscending ? "chevronUp" : "chevronDown"
+            size: 8
+            color: Style.textDim
+        }
+        Rectangle { anchors.right: parent.right; width: 1; height: parent.height - 8; anchors.verticalCenter: parent.verticalCenter; color: Style.line }
+        MouseArea {
+            anchors.fill: parent
+            onClicked: {
+                if (bin.sortKey === parent.key)
+                    bin.sortAscending = !bin.sortAscending
+                else {
+                    bin.sortKey = parent.key
+                    bin.sortAscending = true
+                }
+            }
+        }
+    }
+
+    component ItemMouse: MouseArea {
+        required property var item
+        hoverEnabled: true
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        drag.target: Ui.dragProxy
+        drag.threshold: 6
+        onPositionChanged: (event) => { if (!pressed) Ui.placeDragProxy(this, event.x, event.y) }
+        onPressed: (event) => {
+            bin.activate()
+            if (bin.renamingKey !== item.path)
+                bin.renamingKey = ""
+            const mods = (event.modifiers & Qt.ControlModifier) ? 1 : (event.modifiers & Qt.ShiftModifier) ? 2 : 0
+            if (event.button === Qt.RightButton)
+                bin.showMenu(item)
+            else if (mods !== 0 || !bin.selected.includes(item.path))
+                bin.select(item, mods)
+            Ui.placeDragProxy(this, event.x, event.y)
+        }
+        onReleased: (event) => {
+            // A plain click inside a multi-selection narrows it, once it's
+            // clear the press didn't start a drag.
+            if (!drag.active && event.button === Qt.LeftButton && !(event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
+                    && bin.selected.length > 1)
+                bin.select(item, 0)
+        }
+        drag.onActiveChanged: {
+            if (drag.active)
+                Ui.beginMediaDrag(item, item.isBin ? ["premiercro/bin"] : ["premiercro/media"])
+            else
+                Ui.endMediaDrag()
+        }
+        onDoubleClicked: bin.openItem(item)
+    }
+
+    component RenameField: PTextField {
+        required property var item
+        Component.onCompleted: { text = item.name; forceActiveFocus(); selectAll() }
+        onAccepted: bin.finishRename(item, text)
+        onActiveFocusChanged: if (!activeFocus && bin.renamingKey === item.path) bin.finishRename(item, text)
+        onEscaped: bin.renamingKey = ""
+    }
+
+    Component {
+        id: tileDelegate
+        Item {
+            id: cell
+            required property var modelData
+            readonly property var item: modelData.item
+            readonly property bool chosen: bin.selected.includes(item.path)
+            readonly property string proxyState: { proxies.revision; return item.isSequence || item.isBin || item.isSubclip ? "none" : proxies.status(item.path) }
+            width: bin.tileWidth
+            height: bin.tileWidth * 9 / 16 + 28
+
+            Rectangle {
+                id: thumb
+                width: parent.width
+                height: parent.width * 9 / 16
+                radius: Style.radius
+                color: cell.item.isBin ? (tileDrop.containsDrag ? Qt.alpha(Style.accent, 0.25) : "#151515") : "#0d0d0d"
+                border.width: cell.chosen || tileDrop.containsDrag ? 2 : 1
+                border.color: cell.chosen || tileDrop.containsDrag ? Style.accent : "#2c2c2c"
+                clip: true
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: 1
+                    visible: cell.item.hasVideo && !cell.item.offline && !cell.item.isSequence
+                    asynchronous: true
+                    fillMode: Image.PreserveAspectFit
+                    sourceSize.width: 320
+                    source: visible ? "image://thumb/" + Math.round(cell.item.isStill ? 0 : cell.item.isSubclip ? cell.item.inUs : Math.min(1000000, cell.item.durationUs / 10)) + "/" + encodeURIComponent(cell.item.mediaPath || cell.item.path) : ""
+                }
+                Icon {
+                    visible: !cell.item.hasVideo || cell.item.offline || cell.item.isSequence
+                    anchors.centerIn: parent
+                    name: cell.item.isBin ? "folder" : cell.item.offline ? "close" : cell.item.isSequence ? "sequence" : "wave"
+                    size: 30
+                    color: cell.item.isBin ? "#b9a46a" : cell.item.offline ? Style.danger : cell.item.isSequence ? Style.sequenceClip : Style.audioClip
+                }
+                Text {
+                    visible: cell.item.isBin
+                    anchors { horizontalCenter: parent.horizontalCenter; top: parent.verticalCenter; topMargin: 20 }
+                    text: { bin.allItems; return qsTr("%n item(s)", "", bin.allItems.filter(i => i.bin === cell.item.binId).length + bin.allBins.filter(b => b.bin === cell.item.binId).length) }
+                    color: Style.textFaint
+                    font.pixelSize: Style.small
+                }
+                Rectangle {
+                    visible: cell.item.durationText !== ""
+                    anchors { right: parent.right; bottom: parent.bottom; margins: 4 }
+                    width: durationLabel.implicitWidth + 8
+                    height: durationLabel.implicitHeight + 2
+                    radius: 2
+                    color: "#cc000000"
+                    Text {
+                        id: durationLabel
+                        anchors.centerIn: parent
+                        text: cell.item.durationText
+                        color: "white"
+                        font.pixelSize: 10
+                        font.features: { "tnum": 1 }
+                    }
+                }
+                Rectangle {
+                    visible: cell.proxyState !== "none"
+                    anchors { left: parent.left; bottom: parent.bottom; margins: 4 }
+                    width: proxyLabel.implicitWidth + 8
+                    height: proxyLabel.implicitHeight + 2
+                    radius: 2
+                    color: cell.proxyState === "ready" ? "#cc1f6f3a" : "#cc7a5a10"
+                    Text { id: proxyLabel; anchors.centerIn: parent; text: cell.proxyState === "ready" ? qsTr("PROXY") : qsTr("…"); color: "white"; font.pixelSize: 9 }
+                }
+            }
+            Rectangle {
+                id: tileLabel
+                anchors { top: thumb.bottom; topMargin: 6; left: parent.left }
+                width: 9
+                height: 9
+                radius: 1
+                color: Style.labelColor(cell.item.label, cell.item.isBin ? "#b9a46a" : cell.item.isSequence ? Style.sequenceClip : cell.item.hasVideo ? Style.videoClip : "#3aa77a")
+            }
+            Text {
+                visible: bin.renamingKey !== cell.item.path
+                anchors { top: thumb.bottom; topMargin: 4; left: tileLabel.right; leftMargin: 5; right: parent.right }
+                text: cell.item.name
+                color: cell.item.offline ? Style.danger : Style.text
+                font.pixelSize: Style.small
+                elide: Text.ElideMiddle
+            }
+            ItemMouse { anchors.fill: parent; item: cell.item }
+            DropArea {
+                id: tileDrop
+                enabled: cell.item.isBin
+                anchors.fill: parent
+                keys: ["premiercro/media", "premiercro/bin"]
+                onEntered: (drag) => { if (Ui.dragMedia && Ui.dragMedia.path === cell.item.path) drag.accepted = false }
+                onDropped: bin.dropInto(cell.item.binId)
+            }
+            Loader {
+                active: bin.renamingKey === cell.item.path
+                anchors { top: thumb.bottom; topMargin: 1; left: parent.left; right: parent.right }
+                sourceComponent: RenameField { item: cell.item }
+            }
+        }
+    }
