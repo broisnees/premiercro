@@ -9,6 +9,15 @@ namespace {
 
 constexpr int kModeRgba = 0, kModeYuv = 1, kModeNv12 = 2, kModeSolid = 3, kModeBlur = 4, kModeComposite = 5;
 constexpr int kBlendReplace = 4;
+constexpr int kBlendTransition = 8; // normal blending, drawn by transition.frag
+
+// transition.frag's view of the uniform buffer: the vertex shader's two
+// matrices, then transitions::pack()'s numbers and where the frame sits.
+struct alignas(16) TransitionUniforms {
+    float mvp[16];
+    float model[16];
+    float values[32];
+};
 
 QShader loadShader(const QString &name)
 {
@@ -39,11 +48,12 @@ GpuRenderer::GpuRenderer(QRhi *rhi)
 {
     m_vertex = loadShader("quad.vert");
     m_fragment = loadShader("fx.frag");
+    m_transitionFragment = loadShader("transition.frag");
     if (!m_rhi) {
         m_error = "no graphics device";
         return;
     }
-    if (!m_vertex.isValid() || !m_fragment.isValid()) {
+    if (!m_vertex.isValid() || !m_fragment.isValid() || !m_transitionFragment.isValid()) {
         m_error = "the shaders are missing from this build";
         return;
     }
@@ -64,6 +74,7 @@ GpuRenderer::~GpuRenderer()
     }
     qDeleteAll(m_pipelines);
     qDeleteAll(m_stylePipelines);
+    qDeleteAll(m_fxPipelines);
     delete m_layout;
     delete m_layoutBuffer;
     delete m_dummy;
@@ -205,7 +216,8 @@ QRhiGraphicsPipeline *GpuRenderer::pipeline(QRhiRenderPassDescriptor *pass, int 
     }
     ps->setTargetBlends({b});
     ps->setTopology(QRhiGraphicsPipeline::TriangleStrip);
-    ps->setShaderStages({{QRhiShaderStage::Vertex, m_vertex}, {QRhiShaderStage::Fragment, m_fragment}});
+    ps->setShaderStages({{QRhiShaderStage::Vertex, m_vertex},
+                         {QRhiShaderStage::Fragment, blend == kBlendTransition ? m_transitionFragment : m_fragment}});
     QRhiVertexInputLayout layout;
     layout.setBindings({{2 * sizeof(float)}});
     layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float2, 0}});
@@ -463,7 +475,28 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
             scratch->used = true;
         }
     }
+    if (!layer.fx.isEmpty())
+        target = applyFx(cb, target, layer);
     return target;
+}
+
+std::array<GpuRenderer::Texture *, 3> GpuRenderer::prepareTransition(QRhiCommandBuffer *cb, const Layer &layer, QSize size)
+{
+    std::array<Texture *, 3> side{nullptr, nullptr, nullptr};
+    FrameLayers empty;
+    empty.transparent = true;
+    side[0] = renderNested(cb, layer.from ? *layer.from : empty, size);
+    side[1] = renderNested(cb, layer.to ? *layer.to : empty, size);
+    const QImage &gradient = layer.transition.gradient;
+    if (!gradient.isNull()) {
+        const QImage image = gradient.convertToFormat(QImage::Format_RGBA8888);
+        if ((side[2] = acquire(image.size(), QRhiTexture::RGBA8, false))) {
+            QRhiResourceUpdateBatch *updates = m_rhi->nextResourceUpdateBatch();
+            updates->uploadTexture(side[2]->texture, image);
+            cb->resourceUpdate(updates);
+        }
+    }
+    return side;
 }
 
 GpuRenderer::Texture *GpuRenderer::renderNested(QRhiCommandBuffer *cb, const FrameLayers &frame, QSize size)
@@ -483,8 +516,18 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
     Q_UNUSED(clearAll)
     const double scale = viewport.width() / qMax(1, frame.width);
     QVector<Texture *> prepared, mattes;
+    QVector<std::array<Texture *, 3>> sides(frame.layers.size(), {nullptr, nullptr, nullptr});
     prepared.reserve(frame.layers.size());
+    const QSize viewportSize = viewport.size().toSize().expandedTo(QSize(1, 1));
     for (const Layer &layer : frame.layers) {
+        if (layer.kind == Layer::Transition) {
+            // Both sides of a transition, drawn alone the size of the frame.
+            std::array<Texture *, 3> &side = sides[prepared.size()];
+            side = prepareTransition(cb, layer, viewportSize);
+            prepared.append(side[0] && side[1] ? side[1] : nullptr);
+            mattes.append(nullptr);
+            continue;
+        }
         prepared.append(prepare(cb, layer, scale));
         // A Track Matte Key's matte, drawn the size of this frame's viewport
         // so the composite can look it up by position.
@@ -501,6 +544,21 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
         const Layer &layer = frame.layers[index];
         Texture *texture = prepared[index];
         Draw *draw = nextDraw();
+        if (layer.kind == Layer::Transition) {
+            QMatrix4x4 model;
+            model.translate(float(viewport.center().x()), float(viewport.center().y()));
+            model.scale(float(viewport.width()), float(viewport.height()));
+            TransitionUniforms u{};
+            put(u.mvp, projection * model);
+            put(u.model, model);
+            const transitions::Packed packed = transitions::pack(layer.transition, QSizeF(frame.width, frame.height), viewport.size());
+            std::copy(packed.begin(), packed.end(), u.values);
+            put(u.values + 28, float(viewport.x()), float(viewport.y()), flipRt ? 1 : 0, 0);
+            updates->updateDynamicBuffer(draw->uniforms, 0, sizeof(TransitionUniforms), &u);
+            const std::array<Texture *, 3> &side = sides[index];
+            bind(draw, side[0]->texture, side[1]->texture, side[2] ? side[2]->texture : nullptr);
+            return draw;
+        }
         const int turn = layer.kind == Layer::Frame && layer.frame ? layer.frame->rotation : 0;
         const QSizeF unrotated = ((turn == 90 || turn == 270) ? layer.size.transposed() : layer.size)
                                  + QSizeF(2 * layer.pad, 2 * layer.pad);
@@ -517,7 +575,6 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
         } else {
             put(u.misc, kModeComposite, flipRt ? 1 : 0, float(layer.opacity), 0);
         }
-        put(u.wipe, layer.mask, float(layer.maskProgress), float(viewport.width()), 0);
         put(u.seq, float(viewport.x()), float(viewport.y()), float(viewport.width()), float(viewport.height()));
         Texture *matte = mattes[index];
         if (layer.matte)
@@ -549,6 +606,7 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
         return draw;
     };
     auto drawable = [&](int i) { return frame.layers[i].kind == Layer::Solid || prepared[i]; };
+    auto pipelineFor = [&](int i) { return frame.layers[i].kind == Layer::Transition ? kBlendTransition : 0; };
 
     bool advanced = false;
     for (int i = 0; i < frame.layers.size(); ++i)
@@ -562,7 +620,7 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
             draws.append({solidDraw(updates, viewport, Qt::black), kBlendReplace});
         for (int i = 0; i < frame.layers.size(); ++i)
             if (drawable(i))
-                draws.append({layerDraw(updates, i), 0});
+                draws.append({layerDraw(updates, i), pipelineFor(i)});
         for (const Overlay &overlay : overlays)
             draws.append({solidDraw(updates, overlay.rect, overlay.color), 0});
         cb->beginPass(target, background, {1.0f, 0}, updates);
@@ -611,7 +669,7 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
             continue;
         const Layer &layer = frame.layers[i];
         if (layer.blend == effects::Normal) {
-            run.append({layerDraw(runUpdates, i), 0});
+            run.append({layerDraw(runUpdates, i), pipelineFor(i)});
             continue;
         }
         flushRun();
@@ -619,7 +677,7 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
         QRhiResourceUpdateBatch *u1 = m_rhi->nextResourceUpdateBatch();
         Draw *alone = layerDraw(u1, i);
         cb->beginPass(single->target, Qt::transparent, {1.0f, 0}, u1);
-        drawQuad(cb, single->pass, 0, alone, targetSize);
+        drawQuad(cb, single->pass, pipelineFor(i), alone, targetSize);
         cb->endPass();
         QRhiResourceUpdateBatch *u2 = m_rhi->nextResourceUpdateBatch();
         Draw *mix = fullDraw(u2, 6, accumulate->texture, single->texture, layer.blend);

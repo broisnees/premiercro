@@ -201,8 +201,6 @@ void Compositor::burnIns(const TimelineState &state, const Clip &clip, double fr
         l.anchor = layer.anchor - offset;
         l.rotation = layer.rotation;
         l.opacity = layer.opacity;
-        l.mask = layer.mask;
-        l.maskProgress = layer.maskProgress;
         out->append(l);
     };
     auto alignment = [](double choice) {

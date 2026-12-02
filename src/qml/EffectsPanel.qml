@@ -9,7 +9,8 @@ Item {
     id: panel
     property string filter: ""
     property var openFolders: ({"Video Effects": true, "Video Transitions": true, "Audio Effects": true, "Audio Transitions": true, "Lumetri Presets": false})
-    readonly property var catalog: timeline.effectCatalog()
+    // Audio effects turned off in the Audio Plug-in Manager stay out.
+    readonly property var catalog: { const off = Array.from(prefs.audioDisabledEffects || []); return timeline.effectCatalog().filter(e => e.video !== false || e.transition || !off.includes(e.type)) }
 
     // Flattened tree rows: folders then their items.
     readonly property var rows: {

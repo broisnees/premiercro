@@ -102,6 +102,8 @@ ApplicationWindow {
         }
         else if (purpose === "effectFile")
             Ui.effectFileChosen(paths[0])
+        else if (purpose === "transitionGradient")
+            Ui.transitionGradientPicked(paths[0])
         else if (purpose === "keyboardImport") {
             const name = keymap.importFrom(paths[0])
             toast.show(name !== "" ? qsTr("Imported keyboard shortcuts “%1”").arg(name) : qsTr("That file isn't a keyboard shortcuts preset."))
@@ -681,6 +683,14 @@ ApplicationWindow {
               run: () => prompt.ask(qsTr("New Workspace"), qsTr("My Workspace"), (name) => { if (name.trim() !== "") Ui.saveWorkspaceAs(name.trim(), win.currentSizes()) }) },
             { id: "window.clipMixer", label: qsTr("Audio Clip Mixer"), category: qsTr("Window"), keys: ["Shift+9"], run: () => Ui.showPanel("clipMixer") },
             { id: "window.sound", label: qsTr("Essential Sound"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("sound") },
+            // Audio Track Mixer panel. Loop and Meter Input(s) Only share
+            // their keys with Unlink and Clear In, so they come in through
+            // panelKeys while the mixer is the active panel.
+            { id: "mixer.showHideTracks", label: qsTr("Show/Hide Tracks…"), category: qsTr("Audio Track Mixer"), keys: ["Ctrl+Alt+T"],
+              run: () => { Ui.showPanel("mixer"); mixerTracksDialog.open() } },
+            { id: "mixer.loop", label: qsTr("Loop"), category: qsTr("Audio Track Mixer"), keys: [], run: () => program.loop = !program.loop },
+            { id: "mixer.meterInputs", label: qsTr("Meter Input(s) Only"), category: qsTr("Audio Track Mixer"), keys: [],
+              run: () => prefs.set("audioMeterInputs", !prefs.audioMeterInputs) },
             { id: "clip.frameHoldOptions", label: qsTr("Frame Hold Options…"), category: qsTr("Clip"), keys: [],
               enabled: () => timeline.selection.some(id => timeline.clipIsVideo(id)), run: () => frameHoldDialog.openFor(timeline.selection) },
             { id: "clip.addFrameHold", label: qsTr("Add Frame Hold"), category: qsTr("Clip"), keys: [], run: () => timeline.addFrameHold(program.position) },
@@ -790,6 +800,13 @@ ApplicationWindow {
         }
         function label(id) { return byId[id] ? byId[id].label : id }
         function enabled(id) { const c = byId[id]; return !c || !c.enabled || c.enabled() }
+        // Panel shortcuts: a key bound to a global command does the panel's
+        // own command while that panel is active, as in Premiere.
+        readonly property var panelKeys: ({ mixer: { "clip.unlink": "mixer.loop", "markers.clearIn": "mixer.meterInputs" } })
+        function runKey(id) {
+            const own = panelKeys[Ui.activePanel]
+            run(own && own[id] ? own[id] : id)
+        }
         function run(id) {
             if (id === "internal.browseExport") {
                 win.saveFile("export", qsTr("Export Media"), exportDialog.outputPath.split("/").pop(), exportDialog.preset.kind === "audio" ? qsTr("Audio") : qsTr("Video"), ["*." + exporter.extensionFor(exportDialog.presetId)])
@@ -885,7 +902,7 @@ ApplicationWindow {
             context: Qt.ApplicationShortcut
             // Dialogs own the keyboard while they're open.
             enabled: !win.modalOpen
-            onActivated: commands.run(modelData.id)
+            onActivated: commands.runKey(modelData.id)
         }
     }
 
@@ -1627,6 +1644,7 @@ ApplicationWindow {
 
     ExportDialog { id: exportDialog }
     PreferencesDialog { id: preferencesDialog }
+    MixerTracksDialog { id: mixerTracksDialog; objectName: "mixerTracksDialog" }
     KeyboardDialog { id: keyboardDialog }
     ResetDialog { id: resetDialog }
     SequenceDialog { id: sequenceDialog }

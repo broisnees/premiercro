@@ -1,5 +1,6 @@
 #include "previewcache.h"
 
+#include "audiopreview.h"
 #include "compositor.h"
 #include "exporter.h"
 
@@ -114,6 +115,8 @@ QByteArray PreviewCache::signature(const SequenceSet &scene, qint64 from, qint64
                                  {"in", double(clip.in)}, {"speed", clip.speed}, {"reverse", clip.reverse}, {"interpolation", clip.interpolation}, {"holdAt", clip.holdAt}, {"holdFilters", clip.holdFilters}, {"fit", clip.fit},
                                  {"effects", effects}, {"transIn", double(clip.transIn)}, {"transOut", double(clip.transOut)},
                                  {"transInType", clip.transInType}, {"transOutType", clip.transOutType},
+                                 {"transInSettings", QJsonObject::fromVariantMap(clip.transInSettings)},
+                                 {"transOutSettings", QJsonObject::fromVariantMap(clip.transOutSettings)},
                                  {"modified", QFileInfo(clip.path).lastModified().toMSecsSinceEpoch()}});
         if (clip.kind == "sequence")
             collectNested(scene, clip.sequenceId, &nested);
@@ -168,6 +171,7 @@ void PreviewCache::setScene(const SequenceSet &scene)
         loadIndex();
     m_scene = scene;
     revalidate();
+    AudioPreviews::instance()->setScene(scene);
 }
 
 // The previews on disk are listed in an index beside them, so they're used
@@ -373,6 +377,10 @@ void PreviewCache::render(qint64 from, qint64 to)
             }
             if (!ok)
                 break;
+            // Render audio when rendering video: the stretch's mix as well.
+            if (AudioPreviews::instance()->enabled()
+                && !AudioPreviews::instance()->render(scene, run.from, run.to, folder, [this](double) { return !m_cancel.load(); }))
+                break;
             done += run.to - run.from;
             ++rendered;
             QMetaObject::invokeMethod(self, [self, run, key, path] {
@@ -399,6 +407,7 @@ void PreviewCache::render(qint64 from, qint64 to)
 
 void PreviewCache::deleteRange(qint64 from, qint64 to)
 {
+    AudioPreviews::instance()->remove(from, to);
     const qsizetype before = m_all.size();
     m_all.removeIf([&](const Segment &segment) {
         const bool overlaps = segment.from < to && segment.to > from;
@@ -418,6 +427,7 @@ void PreviewCache::deleteRange(qint64 from, qint64 to)
 void PreviewCache::deleteAll()
 {
     m_cancel = true;
+    AudioPreviews::instance()->removeAll();
     for (const Segment &segment : std::as_const(m_all))
         QFile::remove(segment.path);
     m_all.clear();

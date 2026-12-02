@@ -1,5 +1,8 @@
 // premiercro: a non-linear video editor in the shape of Premiere Pro.
 
+#include "audioautotag.h"
+#include "audiopreview.h"
+#include "audiodecoder.h"
 #include "cli.h"
 #include "exporter.h"
 #include "focusguard.h"
@@ -113,7 +116,28 @@ int main(int argc, char *argv[])
     Session session(&pool, &timeline, &program, &source);
     PresetLibrary library(&timeline);
 
+    AudioAutoTagger autoTagger(&timeline);
+    QObject::connect(&project, &Project::pathChanged, &autoTagger, &AudioAutoTagger::reset);
+
     // Preferences that reach into the engine.
+    auto applyAudio = [&] {
+        AudioOutputOptions audio;
+        audio.deviceId = prefs.get("audioDevice").toByteArray();
+        audio.bufferMs = prefs.get("audioBufferMs").toInt();
+        audio.extendBuffer = prefs.get("audioExtendBuffer").toBool();
+        audio.sampleRate = prefs.get("audioSampleRate").toInt();
+        audio.channels = prefs.get("audioOutputChannels").toInt();
+        audio.mapLeft = prefs.get("audioMapLeft").toInt();
+        audio.mapRight = prefs.get("audioMapRight").toInt();
+        audio.deviceClock = prefs.get("audioClock").toString() == "device";
+        audio.shuttlePitch = prefs.get("audioShuttlePitch").toBool();
+        program.setAudioOutput(audio);
+        // Sum multichannel outputs to mono: only the Source Monitor, and
+        // only for media with more than two channels.
+        const MediaInfo *sourceInfo = session.sourcePath().isEmpty() ? nullptr : pool.info(session.sourcePath());
+        audio.monoSum = prefs.get("audioSourceMono").toBool() && sourceInfo && sourceInfo->channels > 2;
+        source.setAudioOutput(audio);
+    };
     auto applyPrefs = [&] {
         RenderOptions options;
         options.hardwareDecode = prefs.get("graphicsHardwareDecode").toBool();
@@ -130,8 +154,15 @@ int main(int argc, char *argv[])
         source.setRenderOptions(sourceOptions);
         exporter.setRenderOptions(options);
         exporter.setPreferGpu(prefs.get("graphicsExportGpu").toBool());
-        program.setAudioOutput(prefs.get("audioDevice").toByteArray(), prefs.get("audioBufferMs").toInt());
-        source.setAudioOutput(prefs.get("audioDevice").toByteArray(), prefs.get("audioBufferMs").toInt());
+        applyAudio();
+        autoTagger.setEnabled(prefs.get("audioAutoTag").toBool());
+        AudioPreviews::instance()->setEnabled(prefs.get("audioRenderWithVideo").toBool());
+        autoTagger.setOverride(prefs.get("audioOverrideTags").toBool());
+        AudioDecoder::setMixdown(prefs.get("audioMixdown").toString());
+        voiceOver.setInputDevice(prefs.get("audioInputDevice").toByteArray());
+        voiceOver.setMonitorInput(!prefs.get("audioMuteInputRecording").toBool());
+        timeline.setAutomationThinning(prefs.get("audioThinLinear").toBool(),
+                                       prefs.get("audioThinInterval").toBool() ? prefs.get("audioThinIntervalMs").toInt() : 0);
         program.setPrefetch(prefs.get("memoryPrefetchFrames").toInt());
         program.setScrubAudio(prefs.get("audioScrub").toBool());
         source.setScrubAudio(prefs.get("audioScrub").toBool());
@@ -146,6 +177,7 @@ int main(int argc, char *argv[])
     };
     applyPrefs();
     QObject::connect(&prefs, &Settings::changed, &app, applyPrefs);
+    QObject::connect(&session, &Session::sourceChanged, &app, applyAudio);
     QObject::connect(&program, &Player::optionsChanged, &app, [&] {
         if (program.renderOptions().useProxies != program.useProxies())
             applyPrefs();
@@ -154,6 +186,12 @@ int main(int argc, char *argv[])
     QObject::connect(&pool, &MediaPool::imported, &proxies, [&](const QStringList &paths) {
         if (prefs.get("mediaCreateProxies").toBool())
             proxies.create(paths);
+        // Generate waveforms automatically during import: start each file's
+        // peaks now rather than when a clip of it first shows.
+        if (prefs.get("audioWaveformsOnImport").toBool())
+            for (const QString &path : paths)
+                if (const MediaInfo *info = pool.info(path); info && info->hasAudio)
+                    WaveformStore::instance()->peaks(path);
     });
 
     auto syncSequence = [&] {

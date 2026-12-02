@@ -648,9 +648,9 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 2.8 Audio Track Mixer panel
 
-- [ ] Show/Hide Tracks (Ctrl+Alt+T)
-- [ ] Loop (Ctrl+L)
-- [ ] Meter Input(s) Only (Ctrl+Shift+I)
+- [x] Show/Hide Tracks (Ctrl+Alt+T)
+- [x] Loop (Ctrl+L)
+- [x] Meter Input(s) Only (Ctrl+Shift+I)
 
 #### 2.9 History panel
 
@@ -1059,33 +1059,33 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 5.3 Audio
 
-- [ ] Automatch Time
-- [ ] 5.1 Mixdown Type
-- [ ] Sum multichannel outputs to mono in Source Monitor
+- [x] Automatch Time
+- [x] 5.1 Mixdown Type
+- [x] Sum multichannel outputs to mono in Source Monitor
 - [x] Play audio while scrubbing in Source and Program Monitors
-- [ ] Maintain pitch while shuttling
-- [ ] Mute input during timeline recording
-- [~] Generate waveforms automatically during import
-- [ ] Render audio when rendering video
-- [ ] Extend buffer for audio playback (fixes dropouts)
-- [ ] Auto-tag audio types in the timeline
-- [ ] Always override audio tags
-- [ ] Automation Keyframe Optimization: Linear keyframe thinning
-- [ ] Automation Keyframe Optimization: Minimum time interval thinning
-- [ ] Large Volume Adjustment
+- [x] Maintain pitch while shuttling
+- [~] Mute input during timeline recording
+- [x] Generate waveforms automatically during import
+- [x] Render audio when rendering video
+- [x] Extend buffer for audio playback (fixes dropouts)
+- [x] Auto-tag audio types in the timeline
+- [x] Always override audio tags
+- [x] Automation Keyframe Optimization: Linear keyframe thinning
+- [x] Automation Keyframe Optimization: Minimum time interval thinning
+- [x] Large Volume Adjustment
 - [-] Render Edit in Audition files to
-- [ ] Manage Audio Plug-ins
+- [~] Manage Audio Plug-ins
 
 #### 5.4 Audio Hardware
 
 - [~] Device Class (Windows: MME, ASIO; macOS: CoreAudio)
-- [ ] Default Input
+- [x] Default Input
 - [x] Default Output
-- [ ] Clock
+- [x] Clock
 - [x] Latency (Windows)
-- [ ] Sample Rate
+- [x] Sample Rate
 - [x] Settings
-- [ ] Output Mapping: Map Output for (Adobe Desktop Audio / DV / devices), channel to speaker mapping
+- [x] Output Mapping: Map Output for (Adobe Desktop Audio / DV / devices), channel to speaker mapping
 - [-] I/O Buffer Size (macOS)
 - [-] Clock Source (macOS)
 - [-] Attempt to force hardware to document sample rate (macOS)
@@ -1310,15 +1310,15 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [x] Extract
 - [x] Levels
-- [ ] Lighting Effects
+- [x] Lighting Effects
 - [x] ProcAmp. (Auto Color, Auto Contrast, Auto Levels, Convolution Kernel, Shadow/Highlight were in Obsolete by 25.x.)
 
 **Blur & Sharpen**
 
-- [ ] Camera Blur (Windows only)
+- [x] Camera Blur (Windows only in Premiere; here a bokeh lens blur everywhere)
 - [x] Directional Blur
 - [x] Gaussian Blur
-- [ ] Reduce Interlace Flicker
+- [x] Reduce Interlace Flicker
 - [x] Sharpen
 - [x] Unsharp Mask
 
@@ -1338,24 +1338,24 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Distort**
 
-- [ ] Corner Pin
+- [x] Corner Pin
 - [x] Lens Distortion
-- [ ] Magnify
+- [x] Magnify
 - [x] Mirror
-- [ ] Offset
-- [ ] Spherize
-- [ ] Turbulent Displace
-- [ ] Twirl
-- [ ] Wave Warp
-- [ ] Rolling Shutter Repair
+- [x] Offset
+- [x] Spherize
+- [x] Turbulent Displace
+- [x] Twirl
+- [x] Wave Warp
+- [x] Rolling Shutter Repair
 - [x] Warp Stabilizer
 
 **Generate**
 
-- [ ] 4-Color Gradient
-- [ ] Lens Flare
-- [ ] Lightning
-- [ ] Ramp. (Cell Pattern, Checkerboard, Circle, Ellipse, Eyedropper Fill, Grid, Paint Bucket, Write-on in Obsolete.)
+- [x] 4-Color Gradient
+- [x] Lens Flare
+- [x] Lightning
+- [x] Ramp. (Cell Pattern, Checkerboard, Circle, Ellipse, Eyedropper Fill, Grid, Paint Bucket, Write-on in Obsolete.)
 
 **Image Control**
 
@@ -1367,23 +1367,23 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Immersive Video**
 
-- [ ] VR Blur
-- [ ] VR Chromatic Aberrations
-- [ ] VR Color Gradients
-- [ ] VR De-Noise
-- [ ] VR Digital Glitch
-- [ ] VR Fractal Noise
-- [ ] VR Glow
-- [ ] VR Plane to Sphere
-- [ ] VR Projection
-- [ ] VR Rotate Sphere
-- [ ] VR Sharpen
+- [x] VR Blur
+- [x] VR Chromatic Aberrations
+- [x] VR Color Gradients
+- [x] VR De-Noise
+- [x] VR Digital Glitch
+- [x] VR Fractal Noise
+- [x] VR Glow
+- [x] VR Plane to Sphere
+- [x] VR Projection
+- [x] VR Rotate Sphere
+- [x] VR Sharpen
 
 **Keying**
 
-- [ ] Alpha Adjust
-- [ ] Color Key
-- [ ] Luma Key
+- [x] Alpha Adjust
+- [x] Color Key
+- [x] Luma Key
 - [x] Track Matte Key
 - [x] Ultra Key. (Difference Matte, Image Matte Key, Non Red Key, Remove Matte in Obsolete.)
 
@@ -1393,7 +1393,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Perspective**
 
-- [ ] Basic 3D
+- [x] Basic 3D
 - [x] Drop Shadow. (Bevel Alpha, Bevel Edges, Radial Shadow in Obsolete.)
 
 **Stylize**
@@ -1491,8 +1491,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **3D Motion**
 
-- [ ] Cube Spin
-- [ ] Flip Over
+- [x] Cube Spin
+- [x] Flip Over
 
 **Dissolve**
 
@@ -1502,72 +1502,72 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Dip to White
 - [x] Film Dissolve
 - [x] Morph Cut
-- [ ] Non-Additive Dissolve
+- [x] Non-Additive Dissolve
 
 **Immersive Video**
 
-- [ ] VR Chroma Leaks
-- [ ] VR Gradient Wipe
-- [ ] VR Iris Wipe
-- [ ] VR Light Leaks
-- [ ] VR Light Rays
-- [ ] VR Mobius Zoom
-- [ ] VR Random Blocks
-- [ ] VR Spherical Blur
+- [x] VR Chroma Leaks
+- [x] VR Gradient Wipe
+- [x] VR Iris Wipe
+- [x] VR Light Leaks
+- [x] VR Light Rays
+- [x] VR Mobius Zoom
+- [x] VR Random Blocks
+- [x] VR Spherical Blur
 
 **Iris**
 
 - [x] Iris Box
-- [ ] Iris Cross
-- [ ] Iris Diamond
+- [x] Iris Cross
+- [x] Iris Diamond
 - [x] Iris Round
 
 **Page Peel**
 
 - [x] Page Peel
-- [ ] Page Turn
+- [x] Page Turn
 
 **Slide**
 
-- [ ] Band Slide
-- [ ] Center Split
+- [x] Band Slide
+- [x] Center Split
 - [x] Push
 - [x] Slide
-- [ ] Split
-- [ ] Whip
+- [x] Split
+- [x] Whip
 
 **Wipe**
 
-- [ ] Band Wipe
+- [x] Band Wipe
 - [x] Barn Doors
-- [ ] Checker Wipe
-- [ ] CheckerBoard
+- [x] Checker Wipe
+- [x] CheckerBoard
 - [x] Clock Wipe
-- [ ] Gradient Wipe
-- [ ] Inset
-- [ ] Paint Splatter
-- [ ] Pinwheel
-- [ ] Radial Wipe
-- [ ] Random Blocks
-- [ ] Random Wipe
-- [ ] Spiral Boxes
-- [ ] Venetian Blinds
-- [ ] Wedge Wipe
+- [x] Gradient Wipe
+- [x] Inset
+- [x] Paint Splatter
+- [x] Pinwheel
+- [x] Radial Wipe
+- [x] Random Blocks
+- [x] Random Wipe
+- [x] Spiral Boxes
+- [x] Venetian Blinds
+- [x] Wedge Wipe
 - [x] Wipe
-- [ ] Zig-Zag Blocks
+- [x] Zig-Zag Blocks
 - [x] Zoom: Cross Zoom
 
 **Transition Effect Controls**
 
-- [~] Duration, Alignment (Center at Cut, Start at Cut, End at Cut, Custom Start), Start/End sliders with A/B previews, Show Actual Sources, Border Width, Border Color, Reverse, Anti-aliasing Quality, direction selector for directional transitions
+- [x] Duration, Alignment (Center at Cut, Start at Cut, End at Cut, Custom Start), Start/End sliders with A/B previews, Show Actual Sources, Border Width, Border Color, Reverse, Anti-aliasing Quality, direction selector for directional transitions
 
 **Dissolve semantics**
 
-- [ ] Additive adds B color to A then subtracts
-- [ ] Dip to Black affects lower tracks
-- [ ] Film Dissolve blends in linear (gamma 1.0) space
-- [~] Morph Cut uses face tracking and interpolation, needs analysis
-- [ ] Non-Additive avoids brightening
+- [x] Additive adds B color to A then subtracts
+- [x] Dip to Black affects lower tracks
+- [x] Film Dissolve blends in linear (gamma 1.0) space
+- [~] Morph Cut uses face tracking and interpolation, needs analysis (interpolation done: a background ffmpeg minterpolate render of the frames either side of the cut, with "Analyzing in background" and a held-frame cross-fade until it's ready; no face tracking)
+- [x] Non-Additive avoids brightening
 
 #### 6.3 Audio Effects (25.x)
 

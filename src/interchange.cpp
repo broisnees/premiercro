@@ -1,5 +1,7 @@
 #include "interchange.h"
 
+#include "transitions.h"
+
 #include "mediainfo.h"
 
 #include <QFileInfo>
@@ -15,17 +17,13 @@ namespace interchange {
 
 namespace {
 
+// Premiere's own (English) names; the legacy one-way wipes are its Wipe.
 QString transitionName(const QString &type)
 {
-    static const QHash<QString, QString> names{
-        {"dissolve", "Cross Dissolve"}, {"additive", "Additive Dissolve"}, {"film", "Film Dissolve"},
-        {"dipBlack", "Dip to Black"},   {"dipWhite", "Dip to White"},      {"wipe", "Wipe"},
-        {"wipeLeft", "Wipe"},           {"wipeUp", "Wipe"},                {"wipeDown", "Wipe"},
-        {"barnDoors", "Barn Doors"},    {"clockWipe", "Clock Wipe"},       {"irisRound", "Iris Round"},
-        {"irisBox", "Iris Box"},        {"push", "Push"},                  {"slide", "Slide"},
-        {"crossZoom", "Cross Zoom"},    {"pagePeel", "Page Peel"},         {"morphCut", "Morph Cut"},
-        {"crossfade", "Constant Gain"}, {"constantPower", "Constant Power"}, {"exponential", "Exponential Fade"}};
-    return names.value(type, "Cross Dissolve");
+    if (type.startsWith("wipe"))
+        return "Wipe";
+    const transitions::Info *info = transitions::find(type);
+    return info ? QString::fromLatin1(info->name) : QStringLiteral("Cross Dissolve");
 }
 
 QString clipName(const Clip &clip)

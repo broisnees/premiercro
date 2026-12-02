@@ -12,6 +12,8 @@
 #include "compositor.h"
 #include "mediapool.h"
 
+#include <QBuffer>
+#include <QJSValue>
 #include <QRegularExpression>
 #include <cmath>
 
@@ -1246,6 +1248,69 @@ bool Timeline::setClipTransition(int id, bool head, qint64 frames, const QString
                 frames > 0 ? QString("trans:%1:%2").arg(id).arg(head) : QString());
 }
 
+bool Timeline::setClipTransitionSetting(int id, bool head, const QString &key, const QVariant &value)
+{
+    const QVariant plain = value.canConvert<QJSValue>() ? value.value<QJSValue>().toVariant() : value;
+    return edit(tr("Transition Settings"),
+                [&](TimelineState &state) { state.setTransitionSetting(id, head, key, plain); },
+                QString("transSetting:%1:%2:%3").arg(id).arg(head).arg(key));
+}
+
+QVariantList Timeline::transitionSettings(const QString &type) const
+{
+    return transitions::settingsFor(type);
+}
+
+QString Timeline::transitionPreview(int id, bool head, double at, bool actual) const
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || !clip->video)
+        return {};
+    const QString type = head ? clip->transInType : clip->transOutType;
+    const QVariantMap settings = head ? clip->transInSettings : clip->transOutSettings;
+    const QSize size(160, qMax(1, int(std::lround(160.0 * m_state.height / qMax(1, m_state.width)))));
+    QImage from, to;
+    if (actual) {
+        // The clips' own pictures: the transition made a two-sided one for
+        // the moment, so the compositor hands both sides over separately.
+        SequenceSet scene = this->scene();
+        TimelineState &state = scene.sequences[scene.root];
+        if (Clip *copy = state.find(id)) {
+            (head ? copy->transInType : copy->transOutType) = "nonAdditive";
+            const Clip *neighbor = head ? state.adjacentBefore(*copy) : state.adjacentAfter(*copy);
+            if (Clip *other = neighbor ? state.find(neighbor->id) : nullptr)
+                (head ? other->transOutType : other->transInType) = "nonAdditive";
+            const qint64 length = qMax<qint64>(1, head ? copy->transIn : copy->transOut);
+            const qint64 lead = neighbor ? ::transitionLead(*copy, head) : head ? 0 : length;
+            const qint64 start = head ? copy->start - lead : copy->end() - lead;
+            const qint64 frame = start + qBound<qint64>(0, std::llround(at * (length - 1)), length - 1);
+            Compositor compositor(RenderOptions{false});
+            const FrameLayers layers = compositor.layers(scene, frame, double(size.width()) / qMax(1, state.width));
+            for (const Layer &layer : layers.layers)
+                if (layer.kind == Layer::Transition && layer.from && layer.to) {
+                    from = Compositor::flatten(*layer.from, size);
+                    to = Compositor::flatten(*layer.to, size);
+                }
+        }
+    }
+    if (from.isNull() || to.isNull()) {
+        from = transitions::letterPicture("A", QColor(52, 96, 160), size);
+        to = transitions::letterPicture("B", QColor(170, 70, 60), size);
+    }
+    const QImage image = transitions::preview(type, settings, at, from, to);
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64());
+}
+
+qint64 Timeline::transitionLead(int id, bool head) const
+{
+    const Clip *clip = m_state.find(id);
+    return clip ? ::transitionLead(*clip, head) : 0;
+}
+
 bool Timeline::removeTransitions()
 {
     const QList<int> ids(m_selection.begin(), m_selection.end());
@@ -1389,8 +1454,37 @@ bool Timeline::writeTrackAutomation(int track, const QString &key, double value,
         const double bounded = key == "volume" ? qBound(-96.0, value, 15.0) : qBound(-100.0, value, 100.0);
         if (!param.animated())
             param.value = key == "volume" ? t.volume : t.pan;
-        param.setKey(double(frame), bounded);
+        const double minFrames = m_thinIntervalMs > 0 ? m_thinIntervalMs / 1000.0 * state.fps() : 0;
+        writeThinned(param, double(frame), bounded, m_thinLinear, key == "volume" ? 0.05 : 0.25, minFrames);
     }, QString("automation:%1:%2").arg(track).arg(key));
+}
+
+void Timeline::writeThinned(Param &param, double frame, double value, bool linear, double tolerance, double minFrames)
+{
+    // Minimum time interval: a point too soon after the last one is left out
+    // (one already at this frame is still updated).
+    if (minFrames > 0)
+        for (const Keyframe &key : param.keys)
+            if (key.time < frame - 0.5 && frame - key.time < minFrames)
+                return;
+    param.setKey(frame, value);
+    if (!linear)
+        return;
+    // Linear thinning: the point before this one goes when it lies on the
+    // straight line from the one before it to this one, so a steady fader
+    // move leaves two points, not one per tick.
+    int at = -1;
+    for (int i = 0; i < param.keys.size(); ++i)
+        if (std::abs(param.keys[i].time - frame) < 0.5)
+            at = i;
+    if (at < 2)
+        return;
+    const Keyframe &a = param.keys[at - 2], &b = param.keys[at - 1], &c = param.keys[at];
+    if (a.interpolation != 0 || b.interpolation != 0 || c.time - a.time <= 0)
+        return;
+    const double expected = a.value + (c.value - a.value) * (b.time - a.time) / (c.time - a.time);
+    if (std::abs(expected - b.value) <= tolerance)
+        param.keys.removeAt(at - 1);
 }
 
 bool Timeline::clearTrackAutomation(int track)
@@ -3021,6 +3115,8 @@ QVariantMap Timeline::clip(int id, qint64 frame) const
             {"enabled", clip->enabled},    {"transIn", clip->transIn},
             {"transOut", clip->transOut},  {"transInType", clip->transInType},
             {"transOutType", clip->transOutType}, {"sourceUs", clip->sourceUs},
+            {"transInSettings", clip->transInSettings}, {"transOutSettings", clip->transOutSettings},
+            {"hasPrev", m_state.adjacentBefore(*clip) != nullptr}, {"hasNext", m_state.adjacentAfter(*clip) != nullptr},
             {"startTimecode", m_state.timecode(clip->start)},
             {"endTimecode", m_state.timecode(clip->end())},
             {"durationTimecode", m_state.timecode(clip->duration)},

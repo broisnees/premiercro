@@ -2,6 +2,8 @@
 
 #include <QAudioDevice>
 #include <QAudioInput>
+#include <QAudioOutput>
+#include <QAudioSource>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -10,6 +12,17 @@
 #include <QMediaFormat>
 #include <QMediaRecorder>
 #include <QUrl>
+#include <cmath>
+
+namespace {
+QAudioDevice inputFor(const QByteArray &id)
+{
+    for (const QAudioDevice &device : QMediaDevices::audioInputs())
+        if (!id.isEmpty() && device.id() == id)
+            return device;
+    return QMediaDevices::defaultAudioInput();
+}
+}
 
 VoiceOver::VoiceOver(QObject *parent)
     : QObject(parent)
@@ -20,13 +33,93 @@ VoiceOver::~VoiceOver()
 {
     if (m_recorder)
         m_recorder->stop();
+    if (m_meter)
+        m_meter->stop();
+}
+
+void VoiceOver::setInputDevice(const QByteArray &id)
+{
+    if (id == m_inputId)
+        return;
+    m_inputId = id;
+    // The meter reopens on the new input; a take in progress keeps its own.
+    m_meter.reset();
+    m_meterDevice = nullptr;
+    updateMeter();
+}
+
+void VoiceOver::setMetering(bool on)
+{
+    if (on == m_metering)
+        return;
+    m_metering = on;
+    updateMeter();
+    emit meteringChanged();
+}
+
+// A plain 16-bit source on the input while anything wants its level: the
+// mixer's Meter Input(s) Only, or a take being recorded.
+void VoiceOver::updateMeter()
+{
+    const bool want = m_metering || m_recording;
+    if (!want) {
+        if (m_meter)
+            m_meter->stop();
+        m_meter.reset();
+        m_meterDevice = nullptr;
+        if (m_level != 0) {
+            m_level = 0;
+            emit levelChanged();
+        }
+        return;
+    }
+    if (m_meter)
+        return;
+    const QAudioDevice device = inputFor(m_inputId);
+    if (device.isNull())
+        return;
+    QAudioFormat format;
+    format.setSampleRate(48000);
+    format.setChannelCount(1);
+    format.setSampleFormat(QAudioFormat::Int16);
+    if (!device.isFormatSupported(format))
+        format = device.preferredFormat();
+    if (format.sampleFormat() != QAudioFormat::Int16 && format.sampleFormat() != QAudioFormat::Float)
+        return;
+    m_meter = std::make_unique<QAudioSource>(device, format);
+    m_meter->setBufferSize(format.bytesForDuration(50'000));
+    m_meterDevice = m_meter->start();
+    if (!m_meterDevice) {
+        m_meter.reset();
+        return;
+    }
+    const bool isFloat = format.sampleFormat() == QAudioFormat::Float;
+    connect(m_meterDevice, &QIODevice::readyRead, this, [this, isFloat] {
+        if (!m_meterDevice)
+            return;
+        const QByteArray data = m_meterDevice->readAll();
+        float peak = 0;
+        if (isFloat) {
+            const auto *samples = reinterpret_cast<const float *>(data.constData());
+            for (qsizetype i = 0; i < data.size() / 4; ++i)
+                peak = std::max(peak, std::abs(samples[i]));
+        } else {
+            const auto *samples = reinterpret_cast<const qint16 *>(data.constData());
+            for (qsizetype i = 0; i < data.size() / 2; ++i)
+                peak = std::max(peak, std::abs(samples[i] / 32768.0f));
+        }
+        // Falls back about 20 dB a second, as the mixer's meters do.
+        m_level = std::max(double(peak), m_level * 0.9);
+        emit levelChanged();
+    });
 }
 
 bool VoiceOver::start(int track, qint64 frame, const QString &folder)
 {
     if (m_recording)
         return false;
-    if (QMediaDevices::defaultAudioInput().isNull()) {
+    const QAudioDevice device = inputFor(m_inputId);
+    if (device.isNull()) {
         emit message(tr("No microphone found; connect one to record a voice-over."));
         return false;
     }
@@ -35,10 +128,16 @@ bool VoiceOver::start(int track, qint64 frame, const QString &folder)
         return false;
     }
     m_session = std::make_unique<QMediaCaptureSession>();
-    m_input = std::make_unique<QAudioInput>(QMediaDevices::defaultAudioInput());
+    m_input = std::make_unique<QAudioInput>(device);
     m_recorder = std::make_unique<QMediaRecorder>();
     m_session->setAudioInput(m_input.get());
     m_session->setRecorder(m_recorder.get());
+    // Unless the input is muted while recording, it plays through.
+    m_output.reset();
+    if (m_monitor) {
+        m_output = std::make_unique<QAudioOutput>();
+        m_session->setAudioOutput(m_output.get());
+    }
     QMediaFormat format(QMediaFormat::Wave);
     format.setAudioCodec(QMediaFormat::AudioCodec::Wave);
     m_recorder->setMediaFormat(format);
@@ -50,6 +149,7 @@ bool VoiceOver::start(int track, qint64 frame, const QString &folder)
     connect(m_recorder.get(), &QMediaRecorder::errorOccurred, this, [this](QMediaRecorder::Error, const QString &error) {
         emit message(tr("Recording failed: %1").arg(error));
         m_recording = false;
+        updateMeter();
         emit recordingChanged();
     });
     connect(m_recorder.get(), &QMediaRecorder::recorderStateChanged, this, [this](QMediaRecorder::RecorderState state) {
@@ -66,6 +166,7 @@ bool VoiceOver::start(int track, qint64 frame, const QString &folder)
     m_frame = frame;
     m_recorder->record();
     m_recording = true;
+    updateMeter();
     emit recordingChanged();
     return true;
 }
@@ -77,5 +178,9 @@ void VoiceOver::stop()
     m_recording = false;
     if (m_recorder)
         m_recorder->stop();
+    if (m_session)
+        m_session->setAudioOutput(nullptr);
+    m_output.reset();
+    updateMeter();
     emit recordingChanged();
 }
