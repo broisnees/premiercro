@@ -705,3 +705,110 @@ Item {
             font.features: { "tnum": 1 }
         }
     }
+
+    property rect marquee: Qt.rect(0, 0, 0, 0)
+    property real menuFrame: 0
+    property int menuTrack: -1
+
+    PMenu {
+        id: clipMenu
+        PMenuItem { command: "edit.cut" }
+        PMenuItem { command: "edit.copy" }
+        PMenuItem { command: "edit.pasteAttributes" }
+        PMenuSeparator {}
+        PMenuItem { command: "edit.clear" }
+        PMenuItem { command: "edit.rippleDelete" }
+        PMenuSeparator {}
+        PMenuItem {
+            text: qsTr("Enable")
+            checkable: true
+            checked: timeline.clip(tl.menuClip).enabled === true
+            onTriggered: timeline.setClipValue(timeline.selection, "enabled", checked)
+        }
+        PMenuItem { command: "clip.unlink" }
+        PMenuItem { command: "clip.link" }
+        PMenu {
+            title: qsTr("Audio Channels")
+            enabled: !timeline.clipIsVideo(tl.menuClip)
+            Repeater {
+                model: [qsTr("Stereo"), qsTr("Left Channel Only"), qsTr("Right Channel Only"), qsTr("Mono (Mix Both)"), qsTr("Swap Channels")]
+                PMenuItem {
+                    required property string modelData
+                    required property int index
+                    text: modelData
+                    checkable: true
+                    checked: (timeline.clip(tl.menuClip).channels || 0) === index
+                    onTriggered: timeline.setClipValue(timeline.selection.filter(id => !timeline.clipIsVideo(id)), "channels", index)
+                }
+            }
+        }
+        PMenuItem { command: "clip.breakoutMono" }
+        PMenuItem { text: qsTr("Essential Sound…"); onTriggered: Ui.showPanel("sound") }
+        PMenuItem { command: "clip.group" }
+        PMenuItem { command: "clip.ungroup" }
+        PMenuItem { command: "edit.selectMatching" }
+        PMenuItem { command: "clip.nest" }
+        PMenuSeparator {}
+        PMenu {
+            title: qsTr("Label")
+            Repeater {
+                model: Style.labels
+                PMenuItem {
+                    required property var modelData
+                    required property int index
+                    text: modelData.name
+                    onTriggered: timeline.setClipValue(timeline.selection, "label", index)
+                }
+            }
+            PMenuSeparator {}
+            PMenuItem { text: qsTr("Default"); onTriggered: timeline.setClipValue(timeline.selection, "label", -1) }
+        }
+        PMenuSeparator {}
+        PMenuItem { command: "clip.speed" }
+        PMenuItem { command: "clip.audioGain" }
+        PMenuItem { command: "clip.removeTransitions" }
+        PMenuItem { command: "clip.revealInProject" }
+        PMenuItem { command: "clip.openInSource" }
+        PMenuSeparator {}
+        PMenuItem { command: "clip.rename" }
+        PMenuItem { command: "window.effectControls" }
+    }
+
+    PMenu {
+        id: laneMenu
+        PMenuItem {
+            text: qsTr("Ripple Delete")
+            onTriggered: timeline.rippleDeleteGap(tl.menuTrack, tl.menuFrame)
+        }
+        PMenuItem { text: qsTr("Paste"); enabled: timeline.hasClipboard(); onTriggered: timeline.paste(tl.menuFrame, false) }
+        PMenuItem { text: qsTr("Add Marker"); onTriggered: timeline.addMarker(tl.menuFrame) }
+        PMenuSeparator {}
+        PMenuItem { command: "sequence.addVideoTrack" }
+        PMenuItem { command: "sequence.addAudioTrack" }
+    }
+
+    function openSequenceMenu() { sequenceMenu.popup() }
+    PMenu {
+        id: sequenceMenu
+        PMenuItem { command: "sequence.settings" }
+        PMenuItem { command: "sequence.rename" }
+        PMenuItem { command: "sequence.duplicate" }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Close"); enabled: timeline.openSequences.length > 1; onTriggered: timeline.closeSequence(timeline.activeSequence) }
+    }
+
+    PMenu {
+        id: displayMenu
+        PMenuItem { text: qsTr("Show Video Thumbnails"); checkable: true; checked: prefs.timelineThumbnails !== "none"; onTriggered: prefs.set("timelineThumbnails", checked ? "head" : "none") }
+        PMenuItem { text: qsTr("Show Audio Waveforms"); checkable: true; checked: prefs.timelineWaveforms; onTriggered: prefs.set("timelineWaveforms", checked) }
+        PMenuItem { text: qsTr("Show Clip Names"); checkable: true; checked: prefs.timelineShowNames; onTriggered: prefs.set("timelineShowNames", checked) }
+        PMenuItem { text: qsTr("Show Video and Audio Keyframes"); checkable: true; checked: prefs.timelineBands; onTriggered: prefs.set("timelineBands", checked) }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Minimize All Tracks"); onTriggered: prefs.set("timelineTrackHeight", 30) }
+        PMenuItem { text: qsTr("Expand All Tracks"); onTriggered: prefs.set("timelineTrackHeight", 84) }
+        PMenuItem { text: qsTr("Default Track Height"); onTriggered: prefs.set("timelineTrackHeight", 52) }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Snap in Timeline"); checkable: true; checked: Ui.snapping; onTriggered: Ui.snapping = checked }
+        PMenuItem { text: qsTr("Linked Selection"); checkable: true; checked: timeline.linkedSelection; onTriggered: timeline.linkedSelection = checked }
+    }
+}
