@@ -69,6 +69,7 @@
  { "check": "sequenceToolsDialog.visible && sequenceToolsDialog.kind === 'reframe' && sequenceToolsDialog.frameSize()[0] === 1080 && sequenceToolsDialog.frameSize()[1] === 1920", "note": "Auto Reframe offers 9:16 from the short side" },
  { "eval": "sequenceToolsDialog.apply(); true" },
  { "check": "timeline.frameWidth === 1080 && timeline.frameHeight === 1920", "note": "and makes a vertical copy" },
+ { "check": "(() => { const v = []; for (const t of timeline.tracks) if (t.video) for (let f = 0; f < timeline.duration; f += 15) { const id = timeline.clipAt(t.index, f); if (id) v.push(id) } return v.length > 0 && v.every(id => { const c = timeline.clip(id); return c.kind !== 'media' || c.effects.some(e => e.type === 'autoReframe') }) })()", "note": "with Auto Reframe on its video clips, following the action" },
  { "run": "sequence.normalizeMaster" },
  { "wait": 200 },
  { "check": "prompt.visible", "note": "Normalize Master Track asks for the level" },

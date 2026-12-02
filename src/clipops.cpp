@@ -862,7 +862,7 @@ int ClipOps::simplifySequence(bool removeDisabled, bool closeGaps, bool removeEm
     return copy;
 }
 
-int ClipOps::autoReframe(int width, int height, const QString &name)
+int ClipOps::autoReframe(int width, int height, const QString &name, int motionPreset)
 {
     if (width < 16 || height < 16)
         return 0;
@@ -885,19 +885,25 @@ int ClipOps::autoReframe(int width, int height, const QString &name)
                 native = QSizeF(inner->width, inner->height);
             if (native.isEmpty())
                 continue;
-            // Fill the new frame (cropping the sides of a wide shot), centered.
+            // Media: the Auto Reframe effect, which fills the new frame and
+            // pans to follow the action (faces first), as Premiere applies.
+            if (clip.kind == "media") {
+                if (!clip.effect("autoReframe")) {
+                    Effect reframe;
+                    reframe.type = "autoReframe";
+                    reframe.params["preset"] = Param{double(motionPreset), {}};
+                    clip.effects.append(reframe);
+                }
+                continue;
+            }
+            // Nests: filled and centered (they have no one file to follow).
             const double cover = qMax(width / native.width(), height / native.height());
             const double fit = qMin(width / native.width(), height / native.height());
             for (Effect &effect : clip.effects)
                 if (effect.type == "motion") {
                     Param &scale = effect.params["scale"];
                     scale.keys.clear();
-                    if (clip.kind == "media") {
-                        clip.fit = 0;
-                        scale.value = cover * 100;
-                    } else {
-                        scale.value = cover / fit * 100; // nests are fitted already
-                    }
+                    scale.value = cover / fit * 100; // nests are fitted already
                 }
         }
     });

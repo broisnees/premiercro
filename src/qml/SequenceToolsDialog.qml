@@ -38,7 +38,7 @@ PDialog {
                 timeline.renameSequence(id, nameField.text.trim())
         } else {
             const size = frameSize()
-            id = clipOps.autoReframe(size[0], size[1], nameField.text)
+            id = clipOps.autoReframe(size[0], size[1], nameField.text, motionBox.currentIndex)
         }
         if (id > 0)
             mediaPool.moveToBin(["sequence://" + id], Ui.projectBin)
@@ -66,13 +66,22 @@ PDialog {
             Text { text: "x"; color: Style.textDim }
             PTextField { id: heightField; Layout.preferredWidth: 70; text: "1920" }
         }
+        Text { visible: dialog.kind === "reframe"; text: qsTr("Motion Tracking:"); color: Style.text; font.pixelSize: Style.body }
+        PComboBox {
+            id: motionBox
+            objectName: "reframeMotion"
+            visible: dialog.kind === "reframe"
+            Layout.fillWidth: true
+            model: [qsTr("Slower Motion"), qsTr("Default"), qsTr("Faster Motion")]
+            currentIndex: 1
+        }
         Text {
             Layout.columnSpan: 2
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: dialog.kind === "simplify"
                   ? qsTr("A copy of %1 is simplified; the original stays as it is.").arg(timeline.activeName)
-                  : qsTr("A copy at %1 x %2 with every video clip scaled to fill the frame, centered. Adjust Position in Effect Controls to follow the action.")
+                  : qsTr("A copy at %1 x %2 with Auto Reframe on every video clip: each fills the frame and pans to follow the action, faces first. Fine-tune with Reframe Offset in Effect Controls.")
                         .arg(dialog.frameSize()[0]).arg(dialog.frameSize()[1])
             color: Style.textDim
             font.pixelSize: Style.small

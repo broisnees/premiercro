@@ -4231,6 +4231,27 @@ private slots:
         }
     }
 
+    void autoReframeFollowsFaces()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // A face on the right, and a bright, busier block on the left that
+        // would draw the eye of plain saliency.
+        QImage still = drawnFace(QSize(640, 360), QRect(400, 70, 140, 180), true);
+        {
+            QPainter p(&still);
+            p.fillRect(QRect(30, 100, 160, 160), Qt::white);
+            p.fillRect(QRect(60, 130, 100, 100), Qt::black);
+        }
+        const QString png = m_media.filePath("reframe-face.png"), video = m_media.filePath("reframe-face.mp4");
+        QVERIFY(still.save(png));
+        QVERIFY(ffmpeg({"-loop", "1", "-i", png, "-t", "1", "-r", "10", "-c:v", "libx264", "-pix_fmt", "yuv420p", video}));
+        QVERIFY(reframe::ready(video, true));
+        const QPointF point = reframe::interest(video, 0.5, 1);
+        QVERIFY2(std::abs(point.x() - 470.0 / 640) < 0.05 && std::abs(point.y() - 0.4) < 0.12,
+                 qPrintable(QString("%1, %2").arg(point.x()).arg(point.y())));
+    }
+
     void maskOpacityAndRotation()
     {
         if (m_colors.isEmpty())

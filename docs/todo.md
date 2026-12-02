@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1238 working, 95 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1239 working, 94 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -329,7 +329,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Show Through Edits
 - [x] Normalize Master Track
 - [x] Make Subsequence (Shift+U)
-- [~] Auto Reframe Sequence (a copy at the new aspect with every clip scaled to fill, centered; no subject tracking)
+- [x] Auto Reframe Sequence (a copy at the new aspect with the Auto Reframe effect on every video clip: filled, and panned to follow the action, faces first; Motion Tracking preset)
 - [x] Simplify Sequence
 - [x] Scene Edit Detection
 - [x] Add Tracks

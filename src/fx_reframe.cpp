@@ -1,5 +1,7 @@
 #include "fx_reframe.h"
 
+#include "facefind.h"
+
 #include "compositor.h"
 #include "mediainfo.h"
 #include "videodecoder.h"
@@ -9,6 +11,7 @@
 #include <QMutex>
 #include <QSet>
 #include <QThreadPool>
+#include <algorithm>
 #include <cmath>
 
 // Auto Reframe: I look over the whole clip once, a few small frames a
@@ -16,7 +19,8 @@
 // difference from the frame before) weighted over what merely stands out
 // (distance from the frame's average color). The path is smoothed by the
 // Motion Tracking preset, then the clip is scaled to fill the sequence frame
-// and panned to keep that point as central as its edges allow.
+// and panned to keep that point as central as its edges allow. Faces win:
+// where facefind sees one, the largest is the interest.
 
 namespace {
 
@@ -47,9 +51,20 @@ std::shared_ptr<const Path> analyze(const QString &file)
     path->step = qMax(0.2, seconds / 600);
     QImage previous;
     for (double t = 0; t <= qMax(0.0, seconds - 0.001); t += path->step) {
-        QImage image = decoder.frameAt(qint64(t * 1e6), QSize(96, 96)).convertToFormat(QImage::Format_RGB32);
-        if (image.isNull())
+        const QImage larger = decoder.frameAt(qint64(t * 1e6), QSize(240, 240));
+        if (larger.isNull())
             break;
+        // A face is what a reframe should keep: the biggest one, if any.
+        const QVector<QRectF> faces = facefind::faces(larger);
+        QImage image = larger.scaled(96, 96, Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB32);
+        if (!faces.isEmpty()) {
+            const QRectF biggest = *std::max_element(faces.begin(), faces.end(), [](const QRectF &a, const QRectF &b) {
+                return a.width() * a.height() < b.width() * b.height();
+            });
+            path->points.append(biggest.center());
+            previous = image;
+            continue;
+        }
         const int w = image.width(), h = image.height();
         double mean[3] = {};
         for (int y = 0; y < h; ++y) {

@@ -102,7 +102,8 @@ public:
     // Sequence > Auto Reframe Sequence: a copy at width x height whose video
     // clips are scaled to fill it, centered, as a start for a vertical or
     // square cut. Returns its id.
-    Q_INVOKABLE int autoReframe(int width, int height, const QString &name);
+    // Motion Tracking preset: 0 slower, 1 default, 2 faster.
+    Q_INVOKABLE int autoReframe(int width, int height, const QString &name, int motionPreset = 1);
 
     Q_INVOKABLE void cancel();
 
