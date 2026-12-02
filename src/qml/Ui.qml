@@ -273,6 +273,9 @@ QtObject {
     signal effectControlsRequested()
     signal markerEditRequested(real frame)
     signal newBinRequested()
+    // Edit > Find (Ctrl+F) and Select Find Box (Shift+F): the Project
+    // panel's search field takes the keyboard.
+    signal findRequested()
     signal lookImported(string path)
     signal projectViewRequested(bool list)
     // "list", "icon" or "freeform"; and Freeform's "align" or "reset" to grid.

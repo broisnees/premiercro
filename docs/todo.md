@@ -173,7 +173,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] New > Sequence (Ctrl+N)
 - [x] New > Sequence From Clip
 - [x] New > Bin (Ctrl+/)
-- [ ] New > Bin From Selection
+- [x] New > Bin From Selection
 - [ ] New > Search Bin
 - [ ] New > Project Shortcut
 - [-] New > Linked Team Project / Team Project
@@ -190,17 +190,17 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [-] Open Production
 - [-] Open Team Project
 - [x] Open Recent
-- [~] Close (Ctrl+W)
+- [x] Close (Ctrl+W)
 - [x] Close Project (Ctrl+Shift+W)
 - [-] Close Production
-- [ ] Close All Projects
-- [ ] Close All Other Projects
-- [ ] Refresh All Projects
+- [x] Close All Projects
+- [-] Close All Other Projects (Premiercro has one project open at a time)
+- [-] Refresh All Projects (one project open at a time; it watches its own media)
 - [x] Save (Ctrl+S)
 - [x] Save As (Ctrl+Shift+S)
 - [x] Save a Copy (Ctrl+Alt+S)
-- [ ] Save All
-- [ ] Revert
+- [x] Save All
+- [x] Revert
 - [-] Capture (F5)
 - [-] Batch Capture (F6)
 - [x] Link Media
@@ -211,7 +211,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Project Manager
 - [ ] Import from Media Browser (Ctrl+Alt+I)
 - [x] Import (Ctrl+I)
-- [ ] Import Recent File
+- [x] Import Recent File
 - [x] Export > Media (Ctrl+M)
 - [ ] Export > Send to Media Encoder (Alt+Shift+M)
 - [ ] Export > Motion Graphics Template
@@ -224,7 +224,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [ ] Export > Avid Log Exchange
 - [x] Export > Final Cut Pro XML
 - [x] Export > Captions
-- [ ] Get Properties for > File... / Selection (Ctrl+Shift+H (Selection))
+- [x] Get Properties for > File... / Selection (Ctrl+Shift+H (Selection))
 - [x] Exit (Ctrl+Q)
 
 #### 1.2 Edit
@@ -236,20 +236,20 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Paste (Ctrl+V)
 - [x] Paste Insert (Ctrl+Shift+V)
 - [x] Paste Attributes (Ctrl+Alt+V)
-- [ ] Remove Attributes
+- [x] Remove Attributes
 - [x] Clear (Delete)
 - [x] Ripple Delete (Shift+Delete)
 - [x] Duplicate (Ctrl+Shift+/)
 - [x] Select All (Ctrl+A)
 - [x] Select All Matching
 - [x] Deselect All (Ctrl+Shift+A)
-- [ ] Find (Ctrl+F)
+- [x] Find (Ctrl+F)
 - [ ] Find Faces
-- [ ] Label > Select Label Group, plus one entry per label color
-- [ ] Remove Unused
+- [x] Label > Select Label Group, plus one entry per label color
+- [x] Remove Unused
 - [ ] Consolidate Duplicates
 - [-] Generate Media Intelligence
-- [ ] Edit Original (Ctrl+E)
+- [x] Edit Original (Ctrl+E)
 - [-] Edit in Adobe Audition > Clip / Sequence
 - [-] Edit in Adobe Photoshop
 - [x] Keyboard Shortcuts (Ctrl+Alt+K)
@@ -446,7 +446,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 1.9 Help
 
-- [ ] Premiere Pro Help (F1)
+- [x] Premiere Pro Help (F1)
 - [-] Premiere Pro Learn / Tutorials
 - [x] Keyboard
 - [-] What's New / Release Notes
@@ -454,7 +454,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [-] Updates
 - [-] Manage My Account... / Sign Out
 - [-] Provide Feedback
-- [ ] About Premiere Pro
+- [x] About Premiere Pro
 
 ### 2. Keyboard shortcuts not in menus
 
@@ -533,7 +533,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Trim Next Edit to Playhead (Ctrl+Alt+W)
 - [x] Select Camera 1..9 (1..9)
 - [x] Toggle Multi-Camera View (Shift+0)
-- [ ] Select Find Box (Shift+F)
+- [x] Select Find Box (Shift+F)
 - [x] Select Clip at Playhead (D)
 - [x] Select Next Clip (Ctrl+Down)
 - [x] Select Previous Clip (Ctrl+Up)

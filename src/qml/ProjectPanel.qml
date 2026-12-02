@@ -252,11 +252,18 @@ Item {
             }
         }
         PTextField {
+            id: searchField
+            objectName: "projectSearch"
             Layout.fillWidth: true
             Layout.leftMargin: 6
             Layout.rightMargin: 6
             placeholderText: qsTr("Search")
             onTextChanged: bin.filter = text.toLowerCase()
+            Keys.onEscapePressed: { text = ""; bin.forceActiveFocus() }
+            Connections {
+                target: Ui
+                function onFindRequested() { searchField.forceActiveFocus(); searchField.selectAll() }
+            }
         }
 
         // Column headers for the list view; click to sort, again to reverse.

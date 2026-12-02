@@ -65,8 +65,11 @@ ApplicationWindow {
         nativeSave.open()
     }
     function picked(purpose, paths) {
-        if (purpose === "import" || purpose === "importFolder")
+        if (purpose === "import" || purpose === "importFolder") {
             mediaPool.importFiles(paths, Ui.projectBin)
+            win.rememberImports(paths)
+        } else if (purpose === "properties")
+            propertiesDialog.openFor(paths[0])
         else if (purpose === "open")
             win.openPath(paths[0])
         else if (purpose === "save") {
@@ -135,6 +138,46 @@ ApplicationWindow {
                          "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif", "heic"])
             list.push("*." + p, "*." + p.toUpperCase())
         return list
+    }
+    // File > Import Recent File keeps the last ten files imported.
+    function rememberImports(paths) {
+        let list = (prefs.recentImports || []).slice()
+        for (const raw of paths) {
+            const path = String(raw).replace(/^file:\/\//, "")
+            list = [path].concat(list.filter(p => p !== path))
+        }
+        prefs.set("recentImports", list.slice(0, 10))
+    }
+    // Paths of the project items picked in the Project panel (media only).
+    function pickedMedia() {
+        const keys = Ui.projectSelection.length > 0 ? Ui.projectSelection : (Ui.selectedMedia !== "" ? [Ui.selectedMedia] : [])
+        return keys.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://"))
+    }
+    // Edit > Remove Unused: project media no sequence uses.
+    function removeUnused() {
+        const used = timeline.usedMedia()
+        const unused = mediaPool.paths().filter(p => !used.includes(p))
+        if (unused.length === 0) {
+            toast.show(qsTr("Every item in the project is used."))
+            return
+        }
+        confirm.ask(qsTr("Remove %n unused item(s)?", "", unused.length), qsTr("They leave the project; the files stay on disk."),
+                    qsTr("Remove"), () => {
+                        for (const p of unused)
+                            mediaPool.remove(p)
+                        Ui.projectSelection = []
+                        Ui.selectedMedia = ""
+                    })
+    }
+    // File > Close: the panel in front, or the sequence when it's the timeline.
+    function closeActive() {
+        if (Ui.activePanel === "timeline") {
+            if (timeline.openSequences.length > 1)
+                timeline.closeSequence(timeline.activeSequence)
+            return
+        }
+        Ui.closePanel(Ui.activePanel)
+        Ui.activePanel = "timeline"
     }
     function openPath(path) {
         if (project.open(path))
@@ -334,6 +377,27 @@ ApplicationWindow {
             { id: "file.export", label: qsTr("Export Media…"), category: qsTr("File"), keys: ["Ctrl+M"], run: () => exportDialog.open() },
             { id: "file.exportFrame", label: qsTr("Export Frame…"), category: qsTr("File"), keys: ["Ctrl+Shift+E"], enabled: () => timeline.duration > 0,
               run: () => win.saveFile("frame", qsTr("Export Frame"), timeline.activeName + " " + timeline.timecode(program.position).replace(/:/g, "-") + ".png", qsTr("PNG image"), ["*.png"]) },
+            { id: "file.close", label: qsTr("Close"), category: qsTr("File"), keys: ["Ctrl+W"], run: () => win.closeActive() },
+            { id: "file.closeAll", label: qsTr("Close All Projects"), category: qsTr("File"), keys: [],
+              run: () => win.guardUnsaved(() => { project.newProject(); session.loadSource(""); win.showHome = true }) },
+            { id: "file.saveAll", label: qsTr("Save All"), category: qsTr("File"), keys: [], run: () => win.saveProject(false) },
+            { id: "file.revert", label: qsTr("Revert"), category: qsTr("File"), keys: [], enabled: () => project.path !== "" && project.dirty,
+              run: () => confirm.ask(qsTr("Revert to the saved project?"), qsTr("Changes since the last save will be lost."), qsTr("Revert"), () => project.open(project.path)) },
+            { id: "file.newBinFromSelection", label: qsTr("Bin From Selection"), category: qsTr("File"), keys: [],
+              enabled: () => Ui.projectSelection.filter(k => !k.startsWith("bin:")).length > 0,
+              run: () => {
+                  const keys = Ui.projectSelection.filter(k => !k.startsWith("bin:"))
+                  const bin = mediaPool.newBin(qsTr("Bin %1").arg(keys.length > 0 ? keys[0].split("/").pop() : ""), Ui.projectBin)
+                  mediaPool.moveToBin(keys, bin)
+              } },
+            { id: "file.propertiesFile", label: qsTr("Get Properties for File…"), category: qsTr("File"), keys: [],
+              run: () => win.openFiles("properties", qsTr("Get Properties for"), false, qsTr("Media"), win.mediaPatterns) },
+            { id: "file.propertiesSelection", label: qsTr("Get Properties for Selection"), category: qsTr("File"), keys: ["Ctrl+Shift+H"],
+              enabled: () => win.pickedMedia().length > 0 || timeline.selection.some(id => timeline.clip(id).kind === "media"),
+              run: () => {
+                  const id = timeline.selection.find(id => timeline.clip(id).kind === "media")
+                  propertiesDialog.openFor(Ui.activePanel !== "timeline" && win.pickedMedia().length > 0 ? win.pickedMedia()[0] : id ? timeline.clip(id).path : win.pickedMedia()[0])
+              } },
             { id: "file.quit", label: qsTr("Exit"), category: qsTr("File"), keys: ["Ctrl+Q"], run: () => win.close() },
             // Edit
             { id: "edit.undo", label: qsTr("Undo"), category: qsTr("Edit"), keys: ["Ctrl+Z"], enabled: () => timeline.canUndo, run: () => timeline.undo() },
@@ -350,6 +414,28 @@ ApplicationWindow {
             { id: "edit.selectAll", label: qsTr("Select All"), category: qsTr("Edit"), keys: ["Ctrl+A"], run: () => timeline.selectAll() },
             { id: "edit.selectMatching", label: qsTr("Select All Matching"), category: qsTr("Edit"), keys: [], enabled: () => timeline.selection.length > 0, run: () => timeline.selectAllMatching() },
             { id: "edit.deselectAll", label: qsTr("Deselect All"), category: qsTr("Edit"), keys: ["Ctrl+Shift+A"], run: () => timeline.clearSelection() },
+            { id: "edit.removeAttributes", label: qsTr("Remove Attributes…"), category: qsTr("Edit"), keys: [], enabled: () => timeline.selection.length > 0,
+              run: () => removeAttributesDialog.openFor(timeline.selection) },
+            { id: "edit.find", label: qsTr("Find…"), category: qsTr("Edit"), keys: ["Ctrl+F"], run: () => { Ui.showPanel("project"); Ui.findRequested() } },
+            { id: "edit.selectFindBox", label: qsTr("Select Find Box"), category: qsTr("Application"), keys: ["Shift+F"], run: () => { Ui.showPanel("project"); Ui.findRequested() } },
+            { id: "edit.selectLabelGroup", label: qsTr("Select Label Group"), category: qsTr("Edit"), keys: [],
+              enabled: () => timeline.selection.length > 0 || Ui.projectSelection.length > 0,
+              run: () => {
+                  if (Ui.activePanel === "project" && Ui.projectSelection.length > 0) {
+                      const labels = Ui.projectSelection.map(k => mediaPool.labelOf(k))
+                      Ui.projectSelection = mediaPool.paths().filter(p => labels.includes(mediaPool.labelOf(p)))
+                  } else {
+                      timeline.selectLabelGroup()
+                  }
+              } },
+            { id: "edit.removeUnused", label: qsTr("Remove Unused"), category: qsTr("Edit"), keys: [], run: () => win.removeUnused() },
+            { id: "edit.editOriginal", label: qsTr("Edit Original"), category: qsTr("Edit"), keys: ["Ctrl+E"],
+              enabled: () => timeline.selection.some(id => timeline.clip(id).path !== "") || win.pickedMedia().length > 0,
+              run: () => {
+                  const id = timeline.selection.find(id => timeline.clip(id).kind === "media")
+                  const path = Ui.activePanel === "project" && win.pickedMedia().length > 0 ? win.pickedMedia()[0] : id ? timeline.clip(id).path : win.pickedMedia()[0]
+                  if (path) Qt.openUrlExternally("file://" + path)
+              } },
             { id: "edit.keyboard", label: qsTr("Keyboard Shortcuts…"), category: qsTr("Edit"), keys: ["Ctrl+Alt+K"], run: () => keyboardDialog.open() },
             { id: "edit.preferences", label: qsTr("Preferences…"), category: qsTr("Edit"), keys: ["Ctrl+,"], run: () => preferencesDialog.open(0) },
             { id: "edit.reset", label: qsTr("Reset Options…"), category: qsTr("Edit"), keys: [], run: () => resetDialog.open() },
@@ -674,7 +760,9 @@ ApplicationWindow {
             { id: "workspace.slot8", label: qsTr("Workspace 8"), category: qsTr("Workspaces"), keys: ["Alt+Shift+8"], run: () => win.workspaceSlot(7) },
             { id: "workspace.slot9", label: qsTr("Workspace 9"), category: qsTr("Workspaces"), keys: ["Alt+Shift+9"], run: () => win.workspaceSlot(8) },
             // Help
-            { id: "help.shortcuts", label: qsTr("Keyboard Shortcuts"), category: qsTr("Help"), keys: ["F1", "?"], run: () => keyboardDialog.open() },
+            { id: "help.shortcuts", label: qsTr("Keyboard"), category: qsTr("Help"), keys: ["?"], run: () => keyboardDialog.open() },
+            { id: "help.help", label: qsTr("Premiercro Help"), category: qsTr("Help"), keys: ["F1"], run: () => Qt.openUrlExternally("https://github.com/broisnees/premiercro#readme") },
+            { id: "help.about", label: qsTr("About Premiercro"), category: qsTr("Help"), keys: [], run: () => aboutDialog.open() },
             { id: "general.escape", label: qsTr("Deselect / Selection Tool"), category: qsTr("Application"), keys: ["Escape"],
               run: () => { if (Ui.maximizedPanel !== "") Ui.maximizedPanel = ""; else { Ui.tool = "select"; Ui.selectedGap = null; timeline.clearSelection() } } },
             { id: "project.newBin", label: qsTr("New Bin"), category: qsTr("Project"), keys: ["Ctrl+/"], run: () => { Ui.showPanel("project"); Ui.newBinRequested() } },
@@ -892,6 +980,7 @@ ApplicationWindow {
             Cmd { command: "file.newProject" }
             Cmd { command: "file.newSequence" }
             Cmd { command: "project.newBin" }
+            Cmd { command: "file.newBinFromSelection" }
             AppMenu {
                 title: qsTr("New Item")
                 Cmd { command: "graphics.newTitle" }
@@ -910,18 +999,39 @@ ApplicationWindow {
                     PMenuItem { required property string modelData; text: modelData.split("/").pop(); onTriggered: win.guardUnsaved(() => win.openPath(modelData)) }
                 }
             }
+            Cmd { command: "file.close" }
             Cmd { command: "file.closeProject" }
+            Cmd { command: "file.closeAll" }
             PMenuSeparator {}
             Cmd { command: "file.save" }
             Cmd { command: "file.saveAs" }
             Cmd { command: "file.saveCopy" }
+            Cmd { command: "file.saveAll" }
+            Cmd { command: "file.revert" }
             PMenuSeparator {}
             Cmd { command: "file.import" }
+            AppMenu {
+                title: qsTr("Import Recent File")
+                enabled: (prefs.recentImports || []).length > 0
+                Repeater {
+                    model: prefs.recentImports
+                    PMenuItem {
+                        required property string modelData
+                        text: modelData.split("/").pop()
+                        onTriggered: { mediaPool.importFiles([modelData], Ui.projectBin); win.rememberImports([modelData]) }
+                    }
+                }
+            }
             Cmd { command: "file.importFolder" }
             Cmd { command: "effects.importPremiere" }
             PMenuSeparator {}
             Cmd { command: "file.linkMedia" }
             Cmd { command: "file.projectManager" }
+            AppMenu {
+                title: qsTr("Get Properties for")
+                Cmd { command: "file.propertiesFile"; text: qsTr("File…") }
+                Cmd { command: "file.propertiesSelection"; text: qsTr("Selection") }
+            }
             AppMenu {
                 title: qsTr("Export")
                 Cmd { command: "file.export" }
@@ -945,12 +1055,36 @@ ApplicationWindow {
             Cmd { command: "edit.paste" }
             Cmd { command: "edit.pasteInsert" }
             Cmd { command: "edit.pasteAttributes" }
+            Cmd { command: "edit.removeAttributes" }
             Cmd { command: "edit.clear" }
             Cmd { command: "edit.rippleDelete" }
             Cmd { command: "edit.duplicate" }
             Cmd { command: "edit.selectAll" }
             Cmd { command: "edit.selectMatching" }
             Cmd { command: "edit.deselectAll" }
+            PMenuSeparator {}
+            Cmd { command: "edit.find" }
+            AppMenu {
+                title: qsTr("Label")
+                Cmd { command: "edit.selectLabelGroup" }
+                PMenuSeparator {}
+                Repeater {
+                    model: Style.labels
+                    PMenuItem {
+                        required property var modelData
+                        required property int index
+                        text: modelData.name
+                        onTriggered: {
+                            if (Ui.activePanel === "project" && Ui.projectSelection.length > 0)
+                                mediaPool.setLabel(Ui.projectSelection, index)
+                            else
+                                timeline.setClipValue(timeline.selection, "label", index)
+                        }
+                    }
+                }
+            }
+            Cmd { command: "edit.removeUnused" }
+            Cmd { command: "edit.editOriginal" }
             PMenuSeparator {}
             Cmd { command: "edit.keyboard" }
             AppMenu {
@@ -1210,7 +1344,10 @@ ApplicationWindow {
         }
         AppMenu {
             title: qsTr("&Help")
+            Cmd { command: "help.help" }
             Cmd { command: "help.shortcuts" }
+            PMenuSeparator {}
+            Cmd { command: "help.about" }
         }
         }
         // Project name in the middle, history, preferences and export on
@@ -1493,6 +1630,9 @@ ApplicationWindow {
     SequenceDialog { id: sequenceDialog }
     SpeedDialog { id: speedDialog }
     FrameHoldDialog { id: frameHoldDialog }
+    RemoveAttributesDialog { id: removeAttributesDialog }
+    PropertiesDialog { id: propertiesDialog }
+    AboutDialog { id: aboutDialog }
     AudioGainDialog { id: audioGainDialog }
     LinkMediaDialog { id: linkDialog }
     Connections {

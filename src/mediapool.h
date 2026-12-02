@@ -57,6 +57,8 @@ public:
     // Probes and adds one file right away (recordings), into `bin`.
     Q_INVOKABLE bool addNow(const QString &path, int bin = 0);
     Q_INVOKABLE QVariantMap get(const QString &path) const;
+    // Everything a probe of the file says, imported or not (Properties).
+    Q_INVOKABLE static QVariantMap probe(const QString &path);
     Q_INVOKABLE void setMarks(const QString &path, qint64 inUs, qint64 outUs);
     Q_INVOKABLE QStringList offlinePaths() const;
     // Replaces an item's file with another (Link Media), re-probing it.

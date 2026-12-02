@@ -244,6 +244,14 @@ public:
     Q_INVOKABLE bool cutSelection(bool ripple);
     Q_INVOKABLE bool paste(qint64 frame, bool insert);
     Q_INVOKABLE bool pasteAttributes();
+    // Edit > Remove Attributes: [{type, name, video}] the clips carry, and
+    // taking the chosen ones off (fixed effects go back to defaults).
+    Q_INVOKABLE QVariantList attributesOf(const QVariantList &ids) const;
+    Q_INVOKABLE bool removeAttributes(const QVariantList &ids, const QStringList &types);
+    // Media files any sequence uses, for Edit > Remove Unused.
+    Q_INVOKABLE QStringList usedMedia() const;
+    // Edit > Label > Select Label Group.
+    Q_INVOKABLE void selectLabelGroup();
     Q_INVOKABLE bool hasClipboard() const { return !m_clipboard.isEmpty(); }
     Q_INVOKABLE void undo() { m_undo.undo(); }
     Q_INVOKABLE void redo() { m_undo.redo(); }

@@ -197,6 +197,7 @@ int main(int argc, char *argv[])
     context->setContextProperty("mediaJobs", MediaJobs::instance());
     context->setContextProperty("library", &library);
     context->setContextProperty("platformName", QGuiApplication::platformName());
+    context->setContextProperty("qtVersion", QString::fromLatin1(qVersion()));
     // PREMIERCRO_RUN="edit.selectAll,window.effectControls" runs registered
     // commands once the window is up, for scripted checks and demos.
     context->setContextProperty("startupCommands", qEnvironmentVariable("PREMIERCRO_RUN").split(',', Qt::SkipEmptyParts));
@@ -219,12 +220,19 @@ int main(int argc, char *argv[])
 
     // PREMIERCRO_SCRIPT=steps.json replays input for interaction checks.
     if (const QString script = qEnvironmentVariable("PREMIERCRO_SCRIPT"); !script.isEmpty()) {
+        // A script that can't be read fails the run rather than passing
+        // with no steps.
         QFile file(script);
-        if (file.open(QIODevice::ReadOnly)) {
-            auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
-            auto *driver = new ScriptDriver(window, &engine, QJsonDocument::fromJson(file.readAll()).array(), &app);
-            driver->start();
+        QJsonParseError error{};
+        const QJsonDocument steps = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll(), &error) : QJsonDocument();
+        if (!steps.isArray()) {
+            qCritical("script: can't read %s (%s at %d)", qPrintable(script),
+                      qPrintable(file.isOpen() ? error.errorString() : file.errorString()), int(error.offset));
+            return 2;
         }
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        auto *driver = new ScriptDriver(window, &engine, steps.array(), &app);
+        driver->start();
     }
 
     // PREMIERCRO_SCREENSHOT=out.png saves the window once it has settled and

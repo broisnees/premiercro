@@ -2094,6 +2094,98 @@ bool Timeline::pasteAttributes()
     });
 }
 
+QVariantList Timeline::attributesOf(const QVariantList &ids) const
+{
+    // The effects Remove Attributes can take off: every added effect, and
+    // the fixed ones (Motion, Opacity, Volume, Panner...) once they differ
+    // from their defaults; Speed when a clip plays at another rate.
+    QStringList seen;
+    QVariantList list;
+    auto add = [&](const QString &type, const QString &name, bool video) {
+        if (seen.contains(type))
+            return;
+        seen.append(type);
+        list.append(QVariantMap{{"type", type}, {"name", name}, {"video", video}});
+    };
+    for (const int id : idList(ids)) {
+        const Clip *clip = m_state.find(id);
+        if (!clip)
+            continue;
+        if (std::abs(clip->speed - 1) > 1e-6 || clip->reverse)
+            add("speed", tr("Speed"), clip->video);
+        for (const Effect &effect : clip->effects) {
+            const EffectDef *def = effects::find(effect.type);
+            if (!def || effect.type == "text")
+                continue;
+            if (def->intrinsic && effect.params.isEmpty() && effect.strings.isEmpty() && effect.enabled)
+                continue;
+            add(effect.type, def->name, clip->video);
+        }
+    }
+    return list;
+}
+
+bool Timeline::removeAttributes(const QVariantList &ids, const QStringList &types)
+{
+    const QList<int> list = idList(ids);
+    return edit(tr("Remove Attributes"), [&](TimelineState &state) {
+        for (const int id : list) {
+            Clip *clip = state.find(id);
+            if (!clip || !state.editable(clip->track))
+                continue;
+            if (types.contains("speed") && (std::abs(clip->speed - 1) > 1e-6 || clip->reverse))
+                state.setSpeed({id}, 1, false, false);
+            QVector<Effect> kept;
+            for (Effect effect : clip->effects) {
+                const EffectDef *def = effects::find(effect.type);
+                if (!types.contains(effect.type) || !def) {
+                    kept.append(effect);
+                } else if (def->intrinsic) {
+                    // Fixed effects stay, back at their defaults.
+                    effect.params.clear();
+                    effect.strings.clear();
+                    effect.enabled = true;
+                    kept.append(effect);
+                }
+            }
+            clip->effects = kept;
+        }
+    });
+}
+
+void Timeline::selectLabelGroup()
+{
+    // Every clip wearing a label one of the selected clips wears (a clip
+    // without its own label wears its kind's default, told apart by -1).
+    QSet<int> labels;
+    for (const int id : m_selection)
+        if (const Clip *clip = m_state.find(id))
+            labels.insert(clip->label);
+    if (labels.isEmpty())
+        return;
+    QSet<int> ids;
+    for (const Clip &clip : m_state.clips)
+        if (labels.contains(clip.label) && (clip.label >= 0 || [&] {
+                for (const int id : m_selection)
+                    if (const Clip *picked = m_state.find(id); picked && picked->label < 0 && picked->kind == clip.kind
+                                                                && picked->video == clip.video)
+                        return true;
+                return false;
+            }()))
+            ids.insert(clip.id);
+    setSelection(ids);
+}
+
+QStringList Timeline::usedMedia() const
+{
+    QSet<QString> used;
+    for (const SequenceEntry &entry : library())
+        for (const Clip &clip : entry.state.clips)
+            if (!clip.path.isEmpty())
+                used.insert(clip.path);
+    return QStringList(used.begin(), used.end());
+}
+
 // ---- Effects ----------------------------------------------------------------------
 
 bool Timeline::addEffect(const QVariantList &ids, const QString &type)

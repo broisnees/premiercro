@@ -117,6 +117,7 @@ QVariantMap Settings::defaults()
         {"programSnapGuides", true},
         // State
         {"recentProjects", QStringList()},
+        {"recentImports", QStringList()},     // File > Import Recent File, newest first
         {"workspaceLayout", QVariantMap()},
     };
 }
