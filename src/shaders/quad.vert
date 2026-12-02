@@ -29,6 +29,11 @@ layout(std140, binding = 0) uniform Fx {
     vec4 mask2;
     vec4 fx5;
     vec4 fx6;
+    vec4 fx7;
+    vec4 fx8;
+    vec4 fx9;
+    vec4 fx10;
+    vec4 fx11;
 };
 
 void main()

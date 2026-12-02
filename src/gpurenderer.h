@@ -42,7 +42,9 @@ public:
     void render(QRhiCommandBuffer *cb, QRhiRenderTarget *target, const FrameLayers &frame, const QRectF &viewport,
                 const QColor &background, const QVector<Overlay> &overlays = {});
 
-    static QMatrix4x4 yuvMatrix(int colorspace, bool fullRange);
+    // YUV to R'G'B' for `bits`-deep samples read as fractions of their code
+    // range (0..1023 for 10-bit).
+    static QMatrix4x4 yuvMatrix(int colorspace, bool fullRange, int bits = 8);
 
 private:
     struct Texture {
@@ -82,6 +84,11 @@ private:
         float mask2[4];
         float fx5[4];
         float fx6[4];
+        float fx7[4];
+        float fx8[4];
+        float fx9[4];
+        float fx10[4];
+        float fx11[4];
     };
 
     bool ensureBase(QRhiResourceUpdateBatch *updates);
@@ -94,6 +101,7 @@ private:
     // Produces the texture a layer composites from, recording its passes.
     Texture *prepare(QRhiCommandBuffer *cb, const Layer &layer, double scale);
     Texture *renderNested(QRhiCommandBuffer *cb, const FrameLayers &frame, QSize size);
+    bool m_deepTextures = false; // R16 and RG16 sample on this backend
     void composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRhiRenderPassDescriptor *pass,
                    const FrameLayers &frame, const QRectF &viewport, const QColor &background, bool clearAll,
                    const QVector<Overlay> &overlays, QSize targetSize);

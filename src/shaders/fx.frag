@@ -1,7 +1,7 @@
 #version 440
 
 // Every pass of the renderer in one shader, picked by misc.x:
-// 0 RGBA source, 1 YUV 4:2:0, 2 NV12: convert, crop and grade into a layer
+// 0 RGBA source, 1 YUV 4:2:0, 2 NV12 (8 or 16-bit planes): convert, crop and grade into a layer
 // 3 solid color, 4 one direction of a Gaussian blur, 5 composite a layer,
 // 6 blend a layer onto the backdrop with one of Premiere's blend modes.
 
@@ -33,6 +33,11 @@ layout(std140, binding = 0) uniform Fx {
     vec4 mask2;     // mask x, y, width, height in uv
     vec4 fx5;       // mirror on, mirror center x, y (uv), mirror angle (radians)
     vec4 fx6;       // noise amount, noise in color, noise seed, lens curvature
+    vec4 fx7;       // unsharp amount (fraction), radius in source pixels, threshold (0..1)
+    vec4 fx8;       // track matte on, luma, reverse
+    vec4 fx9;       // transfer (0 SDR, 1 PQ, 2 HLG), sample scale for 16-bit planes
+    vec4 fx10;      // padding around the layer as a fraction of the texture (x, y), silhouette on
+    vec4 fx11;      // silhouette color rgb
 };
 
 layout(binding = 1) uniform sampler2D t0;
@@ -85,15 +90,54 @@ vec3 applyLut(vec3 c, float n)
     return mix(a, b, f);
 }
 
+// HDR to the Rec. 709 sequence. Keep in step with hdr::toSdr() in
+// videodecoder.cpp, the software path.
+float pqToNits(float e)
+{
+    float p = pow(clamp(e, 0.0, 1.0), 1.0 / 78.84375);
+    return 10000.0 * pow(max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), 1.0 / 0.1593017578125);
+}
+float hlgToScene(float e)
+{
+    e = clamp(e, 0.0, 1.0);
+    return e <= 0.5 ? e * e / 3.0 : (exp((e - 0.55991073) / 0.17883277) + 0.28466892) / 12.0;
+}
+vec3 toSdr(vec3 e, int transfer)
+{
+    vec3 l;
+    if (transfer == 1) {
+        l = vec3(pqToNits(e.r), pqToNits(e.g), pqToNits(e.b)) / 203.0;
+    } else {
+        l = vec3(hlgToScene(e.r), hlgToScene(e.g), hlgToScene(e.b));
+        float y = dot(l, vec3(0.2627, 0.6780, 0.0593));
+        l *= 1000.0 * pow(max(y, 1e-6), 0.2) / 203.0;
+    }
+    vec3 c = vec3(dot(l, vec3(1.6605, -0.5876, -0.0728)),
+                  dot(l, vec3(-0.1246, 1.1329, -0.0083)),
+                  dot(l, vec3(-0.0182, -0.1006, 1.1187)));
+    const float knee = 0.8;
+    const float white = (1000.0 / 203.0 - knee) / (1.0 - knee);
+    float m = max(c.r, max(c.g, c.b));
+    if (m > knee) {
+        float u = (m - knee) / (1.0 - knee);
+        float mapped = knee + (1.0 - knee) * u * (1.0 + u / (white * white)) / (1.0 + u);
+        c *= mapped / m;
+    }
+    return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.4));
+}
+
 vec4 sampleSource(int mode, vec2 uv)
 {
-    if (mode == 1) {
-        vec3 s = vec3(texture(t0, uv).r, texture(t1, uv).r, texture(t2, uv).r);
-        return vec4((yuv * vec4(s, 1.0)).rgb, 1.0);
-    }
-    if (mode == 2) {
-        vec2 chroma = texture(t1, uv).rg;
-        return vec4((yuv * vec4(texture(t0, uv).r, chroma, 1.0)).rgb, 1.0);
+    if (mode == 1 || mode == 2) {
+        vec3 s = mode == 1 ? vec3(texture(t0, uv).r, texture(t1, uv).r, texture(t2, uv).r)
+                           : vec3(texture(t0, uv).r, texture(t1, uv).rg);
+        if (fx9.y > 0.0)
+            s *= fx9.y;
+        vec3 rgb = (yuv * vec4(s, 1.0)).rgb;
+        int transfer = int(fx9.x + 0.5);
+        if (transfer > 0)
+            rgb = toSdr(clamp(rgb, 0.0, 1.0), transfer);
+        return vec4(rgb, 1.0);
     }
     vec4 c = texture(t0, uv);
     if (wipe.w > 0.5 && c.a > 0.0)
@@ -163,6 +207,30 @@ vec3 blendColor(int m, vec3 b, vec3 s)
     return s;
 }
 
+// Page Peel: the outgoing picture folds back from the top-left corner along
+// a line square to the diagonal that sweeps to the bottom-right. The incoming
+// clip draws what the fold uncovers (1) and the back of the folded flap (2),
+// a paper grey that darkens away from the fold, since this layer can't see
+// the outgoing picture. A flat fold, not Premiere's curl. Keep in step with
+// the software path in Compositor::flatten.
+int peel(vec2 p, out float shade)
+{
+    float aspect = seq.z / max(seq.w, 1.0);
+    vec2 P = vec2(p.x * aspect, p.y);
+    vec2 n = normalize(vec2(aspect, 1.0));
+    float reach = wipe.y * length(vec2(aspect, 1.0));
+    float d = dot(P, n) - reach;
+    shade = 0.0;
+    if (d < 0.0)
+        return 1;
+    vec2 q = P - 2.0 * d * n;
+    if (q.x >= 0.0 && q.y >= 0.0 && q.x <= aspect && q.y <= 1.0) {
+        shade = mix(0.93, 0.68, clamp(d / max(reach, 0.0001), 0.0, 1.0));
+        return 2;
+    }
+    return 0;
+}
+
 bool revealed(vec2 p)
 {
     int kind = int(wipe.x + 0.5);
@@ -223,15 +291,46 @@ void main()
         return;
     }
     if (mode == 5) {
-        if (wipe.x > 0.5 && !revealed((vPos - seq.xy) / max(seq.zw, vec2(1.0)))) {
+        vec2 sp = (vPos - seq.xy) / max(seq.zw, vec2(1.0));
+        vec4 c = texture(t0, uv);
+        if (wipe.x > 8.5) {
+            float shade;
+            int part = peel(sp, shade);
+            if (part == 0)
+                c = vec4(0.0);
+            else if (part == 2)
+                c = vec4(vec3(shade), 1.0);
+        } else if (wipe.x > 0.5 && !revealed(sp)) {
             fragColor = vec4(0.0);
             return;
         }
-        fragColor = texture(t0, uv) * misc.z;
+        if (fx8.x > 0.5) {
+            // Track Matte Key: the matte track's picture, rendered to a
+            // sequence-sized texture, sets how much of this layer shows.
+            vec2 mp = vec2(sp.x, misc.y > 0.5 ? 1.0 - sp.y : sp.y);
+            vec4 m = texture(t1, mp);
+            float k = fx8.y > 0.5 ? luma(m.rgb) : m.a;
+            if (sp.x < 0.0 || sp.y < 0.0 || sp.x > 1.0 || sp.y > 1.0)
+                k = 0.0;
+            c *= fx8.z > 0.5 ? 1.0 - k : k;
+        }
+        fragColor = c * misc.z;
         return;
     }
 
-    if (vUv.x < crop.x || vUv.y < crop.y || vUv.x > 1.0 - crop.z || vUv.y > 1.0 - crop.w) {
+    // A layer with room around it (a drop shadow's blur spreads into it):
+    // lv is the position inside the layer proper.
+    vec2 lv = vUv;
+    if (fx10.x > 0.0 || fx10.y > 0.0) {
+        vec2 inner = vec2(1.0) - 2.0 * fx10.xy;
+        lv = (vUv - fx10.xy) / inner;
+        uv = (uv - fx10.xy) / inner;
+        if (lv.x < 0.0 || lv.y < 0.0 || lv.x > 1.0 || lv.y > 1.0) {
+            fragColor = vec4(0.0);
+            return;
+        }
+    }
+    if (lv.x < crop.x || lv.y < crop.y || lv.x > 1.0 - crop.z || lv.y > 1.0 - crop.w) {
         fragColor = vec4(0.0);
         return;
     }
@@ -265,6 +364,24 @@ void main()
                     + sampleSource(mode, suv + vec2(0.0, texel.y)) + sampleSource(mode, suv - vec2(0.0, texel.y));
         color.rgb = color.rgb * (1.0 + 4.0 * fx1.w) - around.rgb * fx1.w;
     }
+    if (fx7.x > 0.0) {
+        // Unsharp Mask: push each pixel away from a Gaussian blur of its
+        // neighborhood, where the difference clears the threshold. A 7 x 7
+        // grid of taps 0.75 sigma apart; the software path takes the same taps.
+        float sigma = max(fx7.y, 0.1);
+        vec3 sum = vec3(0.0);
+        float total = 0.0;
+        for (int j = -3; j <= 3; ++j)
+            for (int i = -3; i <= 3; ++i) {
+                vec2 o = vec2(float(i), float(j)) * 0.75;
+                float w = exp(-0.5 * dot(o, o));
+                sum += sampleSource(mode, suv + o * sigma * fx4.yz).rgb * w;
+                total += w;
+            }
+        vec3 diff = color.rgb - sum / total;
+        if (abs(luma(diff)) > fx7.z)
+            color.rgb += diff * fx7.x;
+    }
     color.rgb = clamp(color.rgb, 0.0, 1.0);
     if (fx6.x > 0.0) {
         // Noise: per pixel and per frame, grey or colored.
@@ -295,18 +412,23 @@ void main()
     if (mask1.x > 0.5) {
         // Opacity mask: distance from the shape's edge, softened by feather.
         vec2 halfSize = max(mask2.zw * 0.5 + vec2(mask1.w), vec2(0.0001));
-        vec2 d = (vUv - (mask2.xy + mask2.zw * 0.5)) / halfSize;
+        vec2 d = (lv - (mask2.xy + mask2.zw * 0.5)) / halfSize;
         float edge = mask1.x < 1.5 ? length(d) : max(abs(d.x), abs(d.y));
         float soft = max(mask1.z / min(halfSize.x, halfSize.y), 0.0001);
         float inside = 1.0 - smoothstep(1.0 - soft, 1.0 + soft, edge);
         color.a *= mask1.y > 0.5 ? 1.0 - inside : inside;
+    }
+    if (fx10.z > 0.5) {
+        // A drop shadow's silhouette: the layer's shape in one color.
+        fragColor = vec4(fx11.rgb * color.a, color.a);
+        return;
     }
     if (misc.w > 0.5) {
         color.rgb = grade(color.rgb);
         if (tintWhite.a > 1.5)
             color.rgb = applyLut(color.rgb, tintWhite.a);
         if (fx3.z != 0.0) {
-            float d = length(vUv - 0.5) * 1.4142;
+            float d = length(lv - 0.5) * 1.4142;
             float edge = smoothstep(fx3.w, fx3.w + max(fx4.x, 0.02), d);
             color.rgb = clamp(color.rgb * (1.0 + fx3.z * edge), 0.0, 1.0);
         }
