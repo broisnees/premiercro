@@ -1657,3 +1657,236 @@ QJsonObject TimelineState::toJson() const
                        {"submixes", submixArray},
                        {"clips", clipArray}};
 }
+
+TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
+{
+    TimelineState state;
+    if (!json.value("tracks").isArray() || !json.value("clips").isArray()) {
+        if (error)
+            *error = QStringLiteral("The project has no sequence.");
+        return makeDefault();
+    }
+    const QJsonArray fps = json.value("fps").toArray();
+    state.fpsNum = fps.at(0).toInt(30);
+    state.fpsDen = fps.at(1).toInt(1);
+    const QJsonArray size = json.value("size").toArray();
+    state.width = size.at(0).toInt(1920);
+    state.height = size.at(1).toInt(1080);
+    state.formatSet = json.value("formatSet").toBool();
+    state.dropFrame = json.value("dropFrame").toBool(true);
+    state.multicam = json.value("multicam").toBool();
+    state.showCaptions = json.value("showCaptions").toBool(true);
+    for (const QJsonValue value : json.value("captions").toArray()) {
+        const QJsonObject o = value.toObject();
+        Caption c{o.value("id").toInt(), qint64(o.value("start").toDouble()), qint64(o.value("duration").toDouble()),
+                  o.value("text").toString()};
+        if (c.id > 0 && c.duration > 0 && c.start >= 0)
+            state.captions.append(c);
+    }
+    std::sort(state.captions.begin(), state.captions.end(), [](const Caption &a, const Caption &b) { return a.start < b.start; });
+    state.nextId = json.value("nextId").toInt(1);
+    state.nextLink = json.value("nextLink").toInt(1);
+    state.inPoint = qint64(json.value("in").toDouble(-1));
+    state.outPoint = qint64(json.value("out").toDouble(-1));
+    state.masterVolume = json.value("masterVolume").toDouble(0);
+    for (const QJsonValue value : json.value("markers").toArray()) {
+        Marker marker;
+        if (value.isObject()) {
+            const QJsonObject object = value.toObject();
+            marker.frame = qint64(object.value("frame").toDouble());
+            marker.duration = qint64(object.value("duration").toDouble());
+            marker.name = object.value("name").toString();
+            marker.comment = object.value("comment").toString();
+            marker.color = object.value("color").toInt();
+        } else {
+            marker.frame = qint64(value.toDouble()); // version 1: frames only
+        }
+        state.markers.append(marker);
+    }
+    auto readTrack = [](const QJsonObject &object) {
+        Track track;
+        track.video = object.value("video").toBool(true);
+        track.hidden = object.value("hidden").toBool();
+        track.muted = object.value("muted").toBool();
+        track.solo = object.value("solo").toBool();
+        track.locked = object.value("locked").toBool();
+        track.volume = object.value("volume").toDouble(0);
+        track.pan = object.value("pan").toDouble(0);
+        track.name = object.value("name").toString();
+        track.height = std::clamp(object.value("height").toInt(), 0, 400);
+        const QString mode = object.value("automation").toString("read");
+        track.automation = QStringList{"off", "read", "latch", "touch", "write"}.contains(mode) ? mode : QString("read");
+        track.volumeAuto = paramFromJson(object.value("volumeAuto"));
+        track.panAuto = paramFromJson(object.value("panAuto"));
+        for (const QJsonValue fx : object.value("effects").toArray())
+            if (track.effects.size() < 5)
+                track.effects.append(effectFromJson(fx.toObject()));
+        track.output = object.value("output").toInt(-1);
+        for (const QJsonValue send : object.value("sends").toArray())
+            if (track.sends.size() < 5) {
+                const QJsonObject o = send.toObject();
+                track.sends.append(Send{o.value("target").toInt(-1), std::clamp(o.value("level").toDouble(), -96.0, 15.0), o.value("pre").toBool()});
+            }
+        return track;
+    };
+    for (const QJsonValue value : json.value("tracks").toArray())
+        state.tracks.append(readTrack(value.toObject()));
+    for (const QJsonValue value : json.value("submixes").toArray()) {
+        Track submix = readTrack(value.toObject());
+        submix.video = false;
+        submix.output = -1; // submixes go to the Mix
+        submix.sends.clear();
+        if (state.submixes.size() < 16)
+            state.submixes.append(submix);
+    }
+    // Outputs and sends that name a submix that isn't there go to the Mix.
+    for (Track &track : state.tracks) {
+        if (track.output >= state.submixes.size())
+            track.output = -1;
+        for (Send &send : track.sends)
+            if (send.target >= state.submixes.size())
+                send.target = -1;
+    }
+    for (const QJsonValue value : json.value("clips").toArray()) {
+        const QJsonObject object = value.toObject();
+        Clip clip;
+        clip.id = object.value("id").toInt();
+        clip.kind = object.value("kind").toString("media");
+        clip.path = object.value("path").toString();
+        clip.sequenceId = object.value("sequenceId").toInt();
+        clip.name = object.value("name").toString();
+        clip.track = object.value("track").toInt(-1);
+        clip.start = qint64(object.value("start").toDouble());
+        clip.duration = qint64(object.value("duration").toDouble());
+        clip.in = qint64(object.value("in").toDouble());
+        clip.sourceUs = qint64(object.value("sourceUs").toDouble(-1));
+        clip.speed = object.value("speed").toDouble(1);
+        clip.reverse = object.value("reverse").toBool();
+        clip.maintainPitch = object.value("maintainPitch").toBool();
+        clip.soundType = object.value("soundType").toString();
+        clip.channels = std::clamp(object.value("channels").toInt(), 0, 4);
+        clip.interpolation = std::clamp(object.value("interpolation").toInt(), 0, 1);
+        clip.angle = std::max(0, object.value("angle").toInt());
+        clip.video = object.value("video").toBool(true);
+        clip.link = object.value("link").toInt();
+        clip.group = qMax(0, object.value("group").toInt());
+        clip.label = object.value("label").toInt(-1);
+        clip.enabled = object.value("enabled").toBool(true);
+        clip.transIn = qint64(object.value("transIn").toDouble());
+        clip.transOut = qint64(object.value("transOut").toDouble());
+        clip.transInType = object.value("transInType").toString("dissolve");
+        clip.transOutType = object.value("transOutType").toString("dissolve");
+        if (object.contains("effects")) {
+            for (const QJsonValue effect : object.value("effects").toArray())
+                clip.effects.append(effectFromJson(effect.toObject()));
+        } else {
+            // Version 1 projects kept Motion, Opacity and Volume as fields.
+            addDefaultEffects(clip);
+            if (clip.video) {
+                Effect *motion = clip.effect("motion");
+                motion->params["x"].value = object.value("x").toDouble();
+                motion->params["y"].value = object.value("y").toDouble();
+                motion->params["scale"].value = object.value("scale").toDouble(1) * 100;
+                motion->params["rotation"].value = object.value("rotation").toDouble();
+                clip.effect("opacity")->params["opacity"].value = object.value("opacity").toDouble(1) * 100;
+            } else {
+                const double linear = object.value("volume").toDouble(1);
+                clip.effect("volume")->params["level"].value = linear <= 0.0001 ? -96 : 20 * std::log10(linear);
+            }
+            if (!clip.video)
+                clip.transInType = clip.transOutType = "crossfade";
+        }
+        state.clips.append(clip);
+    }
+    state.sanitize();
+    return state;
+}
+
+void TimelineState::sanitize()
+{
+    if (fpsNum <= 0 || fpsDen <= 0 || fps() > 240 || fps() < 1) {
+        fpsNum = 30;
+        fpsDen = 1;
+    }
+    width = qBound(16, width & ~1, 16384);
+    height = qBound(16, height & ~1, 16384);
+    if (!std::isfinite(masterVolume))
+        masterVolume = 0;
+    masterVolume = qBound(-96.0, masterVolume, 15.0);
+
+    bool hasVideo = false, hasAudio = false;
+    for (Track &track : tracks) {
+        (track.video ? hasVideo : hasAudio) = true;
+        track.volume = std::isfinite(track.volume) ? qBound(-96.0, track.volume, 15.0) : 0;
+        track.pan = std::isfinite(track.pan) ? qBound(-100.0, track.pan, 100.0) : 0;
+    }
+    if (!hasVideo)
+        tracks.prepend(Track{});
+    if (!hasAudio) {
+        Track track;
+        track.video = false;
+        tracks.append(track);
+    }
+    while (tracks.size() > 64)
+        tracks.removeLast();
+
+    QSet<int> ids;
+    int maxId = 0, maxLink = 0;
+    for (int i = clips.size() - 1; i >= 0; --i) {
+        Clip &clip = clips[i];
+        static const QStringList synthetic{"title", "matte", "black", "transparent", "bars", "adjustment", "leader"};
+        const bool hasSource = synthetic.contains(clip.kind) || (clip.kind == "sequence" && clip.sequenceId > 0)
+                               || (clip.kind == "media" && !clip.path.isEmpty());
+        if (!validTrack(clip.track) || tracks[clip.track].video != clip.video || clip.duration <= 0 || clip.start < 0
+            || !hasSource || (clip.kind == "title" && !clip.video)) {
+            clips.removeAt(i);
+            continue;
+        }
+        clip.in = qMax<qint64>(0, clip.in);
+        clip.speed = std::isfinite(clip.speed) ? qBound(0.01, clip.speed, 100.0) : 1;
+        clip.transIn = qBound<qint64>(0, clip.transIn, clip.duration);
+        clip.transOut = qBound<qint64>(0, clip.transOut, clip.duration);
+        if (!effects::transitionTypes(clip.video).contains(clip.transInType))
+            clip.transInType = clip.video ? "dissolve" : "crossfade";
+        if (!effects::transitionTypes(clip.video).contains(clip.transOutType))
+            clip.transOutType = clip.video ? "dissolve" : "crossfade";
+        // Unknown or mismatched effects are dropped; the intrinsic ones are
+        // always present.
+        clip.effects.removeIf([&](const Effect &e) {
+            const EffectDef *def = effects::find(e.type);
+            return !def || def->video != clip.video;
+        });
+        const QStringList required = clip.video ? QStringList{"motion", "opacity"} : QStringList{"volume", "panner"};
+        for (const QString &type : required)
+            if (!clip.effect(type))
+                clip.effects.append(effects::make(type));
+        if (clip.kind != "title")
+            clip.effects.removeIf([](const Effect &e) { return effects::isLayer(e.type); });
+        if (clip.kind == "matte" && !clip.effect("matte"))
+            clip.effects.prepend(effects::make("matte"));
+        maxLink = qMax(maxLink, clip.link);
+    }
+    for (Clip &clip : clips) {
+        if (clip.id <= 0 || ids.contains(clip.id))
+            clip.id = 0;
+        else
+            ids.insert(clip.id);
+        maxId = qMax(maxId, clip.id);
+    }
+    nextId = qMax(nextId, maxId + 1);
+    for (Clip &clip : clips)
+        if (clip.id == 0)
+            clip.id = nextId++;
+    nextLink = qMax(nextLink, maxLink + 1);
+
+    markers.removeIf([](const Marker &m) { return m.frame < 0; });
+    std::sort(markers.begin(), markers.end(), [](const Marker &a, const Marker &b) { return a.frame < b.frame; });
+    markers.erase(std::unique(markers.begin(), markers.end(), [](const Marker &a, const Marker &b) { return a.frame == b.frame; }),
+                  markers.end());
+    for (Marker &m : markers) {
+        m.duration = qMax<qint64>(0, m.duration);
+        m.color = qBound(0, m.color, 7);
+    }
+    if (inPoint < -1) inPoint = -1;
+    if (outPoint < -1 || (inPoint >= 0 && outPoint >= 0 && outPoint <= inPoint)) outPoint = -1;
+}
