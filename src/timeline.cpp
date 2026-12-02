@@ -3264,6 +3264,18 @@ int firstEffect(const Clip &clip, const QString &type)
             return i;
     return -1;
 }
+
+// The effect whose mask a mask call means: `effect` when it has one, else
+// the Opacity.
+int maskEffect(const Clip &clip, int effect)
+{
+    if (effect >= 0 && effect < clip.effects.size()) {
+        const QString &type = clip.effects[effect].type;
+        if (type == "opacity" || type == "lumetri")
+            return effect;
+    }
+    return firstEffect(clip, "opacity");
+}
 }
 
 QVariantList Timeline::sharedProperties(const QVariantList &ids, qint64 frame) const
@@ -3386,10 +3398,10 @@ QVariantMap Timeline::layerGeometry(int id, qint64 frame) const
     return {};
 }
 
-QVariantMap Timeline::maskOutline(int id, qint64 frame, double w, double h) const
+QVariantMap Timeline::maskOutline(int id, qint64 frame, double w, double h, int effect) const
 {
     const Clip *clip = m_state.find(id);
-    const int index = clip ? firstEffect(*clip, "opacity") : -1;
+    const int index = clip ? maskEffect(*clip, effect) : -1;
     if (index < 0)
         return {};
     const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
@@ -3413,10 +3425,10 @@ QVariantMap Timeline::maskOutline(int id, qint64 frame, double w, double h) cons
                        {"center", QVariantMap{{"x", m.box.center().x() / layer.width()}, {"y", m.box.center().y() / layer.height()}}}};
 }
 
-bool Timeline::setMaskShape(int id, qint64 frame, int shape)
+bool Timeline::setMaskShape(int id, qint64 frame, int shape, int effect)
 {
     const Clip *clip = m_state.find(id);
-    const int index = clip ? firstEffect(*clip, "opacity") : -1;
+    const int index = clip ? maskEffect(*clip, effect) : -1;
     if (index < 0 || shape < 0 || shape > maskshape::Bezier)
         return false;
     const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
@@ -3428,10 +3440,10 @@ bool Timeline::setMaskShape(int id, qint64 frame, int shape)
     });
 }
 
-bool Timeline::setMaskPoints(int id, qint64 frame, const QVariantList &list, int shape)
+bool Timeline::setMaskPoints(int id, qint64 frame, const QVariantList &list, int shape, int effect)
 {
     const Clip *clip = m_state.find(id);
-    const int index = clip ? firstEffect(*clip, "opacity") : -1;
+    const int index = clip ? maskEffect(*clip, effect) : -1;
     if (index < 0 || list.size() < 3)
         return false;
     QVector<QPointF> points;
@@ -3456,10 +3468,10 @@ bool Timeline::setMaskPoints(int id, qint64 frame, const QVariantList &list, int
     });
 }
 
-bool Timeline::moveMaskPoint(int id, qint64 frame, int point, double u, double v, double w, double h)
+bool Timeline::moveMaskPoint(int id, qint64 frame, int point, double u, double v, double w, double h, int effect)
 {
     const Clip *clip = m_state.find(id);
-    const int index = clip ? firstEffect(*clip, "opacity") : -1;
+    const int index = clip ? maskEffect(*clip, effect) : -1;
     if (index < 0)
         return false;
     const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
@@ -3605,15 +3617,12 @@ QVariantMap Timeline::matchColor(int id, qint64 frame, const QString &referenceP
     return colormatch::wheelsToMatch(current, reference, faces);
 }
 
-bool Timeline::trackMask(int id, qint64 frame, int direction, bool all, int method)
+bool Timeline::trackMask(int id, qint64 frame, int direction, bool all, int method, int effect)
 {
     const Clip *clip = m_state.find(id);
     if (m_maskTracking || !clip || clip->kind != "media" || clip->path.isEmpty())
         return false;
-    int index = -1;
-    for (int i = 0; i < clip->effects.size(); ++i)
-        if (clip->effects[i].type == "opacity")
-            index = i;
+    const int index = maskEffect(*clip, effect);
     if (index < 0 || clip->effects[index].param("maskShape", 0) < 1)
         return false;
     const Effect &op = clip->effects[index];

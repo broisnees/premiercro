@@ -1,0 +1,11 @@
+[
+ { "eval": "const id = timeline.clipAt(timeline.videoTarget, 30); timeline.selectIds([id]); timeline.addEffect([id], 'lumetri'); Ui.transitionClipboard = { id: id, index: timeline.clip(id).effects.find(e => e.type === 'lumetri').index }; program.seek(30); Ui.showPanel('effectControls')" },
+ { "wait": 500 },
+ { "check": "(() => { const all = []; (function f(o) { if (!o) return; if (o.objectName === 'maskEllipse' && o.visible) all.push(o); for (const c of Array.from(o.children || [])) f(c) })(effectControlsPanel); return all.length >= 2 })()", "note": "Lumetri Color shows the mask tools in Effect Controls, beside Opacity's" },
+ { "eval": "Ui.pickMask(Ui.transitionClipboard.id, Ui.transitionClipboard.index); timeline.setMaskShape(Ui.transitionClipboard.id, 30, 3, Ui.transitionClipboard.index)" },
+ { "wait": 300 },
+ { "check": "(() => { const c = timeline.clip(Ui.transitionClipboard.id); const v = (fx, k) => fx.params.find(p => p.key === k).value; return v(c.effects[Ui.transitionClipboard.index], 'maskShape') === 3 && v(c.effects.find(e => e.type === 'opacity'), 'maskShape') === 0 })()", "note": "the polygon goes on Lumetri, not on Opacity" },
+ { "check": "(() => { const o = timeline.maskOutline(Ui.transitionClipboard.id, 30, 1000, 1000, Ui.transitionClipboard.index); return o.shape === 3 && o.points.length === 4 })()", "note": "its outline comes from the Lumetri mask" },
+ { "check": "(() => { const all = []; (function f(o) { if (!o) return; if (o.objectName === 'maskPoint' && o.visible) all.push(o); for (const c of Array.from(o.children || [])) f(c) })(programPanel); return all.length === 4 })()", "note": "the Program Monitor shows the Lumetri mask's points" },
+ { "eval": "timeline.undo(); timeline.undo()" }
+]

@@ -1625,6 +1625,23 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             }
             if (auto lut = lumetri::bakeStack(colorStack, time))
                 layer.color.lut = lut;
+            // A masked Lumetri keeps the grade to its mask (the first one
+            // masked: the stack is graded as one).
+            for (const Effect &effect : clip.effects)
+                if (effect.type == "lumetri" && effect.enabled && effect.param("maskShape", time) >= 1) {
+                    Layer::ColorMask &m = layer.colorMask;
+                    m.shape = int(effect.param("maskShape", time));
+                    const double w = effect.param("maskWidth", time) / 100, h = effect.param("maskHeight", time) / 100;
+                    m.rect = QRectF(effect.param("maskX", time) / 100 - w / 2, effect.param("maskY", time) / 100 - h / 2, w, h);
+                    m.feather = effect.param("maskFeather", time);
+                    m.expansion = effect.param("maskExpansion", time);
+                    m.opacity = std::clamp(effect.param("maskOpacity", time) / 100, 0.0, 1.0);
+                    m.rotation = effect.param("maskRotation", time);
+                    m.invert = effect.param("maskInvert", time) >= 0.5;
+                    if (m.shape >= maskshape::Polygon)
+                        m.points = maskshape::parsePoints(effect.strings.value("maskPoints").toString());
+                    break;
+                }
             if (const Effect *op = clip.effect("opacity"); op && op->enabled) {
                 layer.maskShape = int(op->param("maskShape", time));
                 if (layer.maskShape > 0) {
@@ -2422,8 +2439,34 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
             const double native = layer.kind == Layer::Frame && layer.frame ? double(layer.frame->display.width()) : double(source.width());
             processSource(source, layer.source, source.width() / std::max(1.0, native));
         }
-        if (layer.color.active && !layer.silhouette)
-            grade(source, layer.color);
+        if (layer.color.active && !layer.silhouette) {
+            if (layer.colorMask.shape > 0) {
+                // A Lumetri mask: graded inside, as it was outside.
+                const QImage before = source.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                grade(source, layer.color);
+                source = source.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                const Layer::ColorMask &m = layer.colorMask;
+                const QRectF box(m.rect.x() * layer.size.width(), m.rect.y() * layer.size.height(), m.rect.width() * layer.size.width(),
+                                 m.rect.height() * layer.size.height());
+                const QImage cover = maskshape::coverage(m.shape, box, m.rotation, m.expansion, m.feather, m.points, layer.size, source.size());
+                for (int y = 0; y < source.height(); ++y) {
+                    QRgb *out = reinterpret_cast<QRgb *>(source.scanLine(y));
+                    const QRgb *in = reinterpret_cast<const QRgb *>(before.constScanLine(y));
+                    const uchar *c = cover.constScanLine(y);
+                    for (int x = 0; x < source.width(); ++x) {
+                        double t = c[x] / 255.0;
+                        if (m.invert)
+                            t = 1 - t;
+                        t *= m.opacity;
+                        auto mix = [t](int a, int b) { return int(std::lround(a + (b - a) * t)); };
+                        out[x] = qRgba(mix(qRed(in[x]), qRed(out[x])), mix(qGreen(in[x]), qGreen(out[x])), mix(qBlue(in[x]), qBlue(out[x])),
+                                       qAlpha(in[x]));
+                    }
+                }
+            } else {
+                grade(source, layer.color);
+            }
+        }
         // Shadows too, so they take the shape the stylize passes leave.
         if (!layer.styles.isEmpty())
             stylize::apply(source, layer.styles);

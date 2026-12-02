@@ -100,6 +100,14 @@ struct Layer {
     double maskOpacity = 1;               // how much of the masked area shows
     double maskRotation = 0;              // degrees, about the mask's center
     QVector<QPointF> maskPoints;          // polygon and path points, relative to the mask's box
+    // A Lumetri Color mask: the grade only inside it (same fields as above).
+    struct ColorMask {
+        int shape = 0;
+        QRectF rect;
+        double feather = 0, expansion = 0, opacity = 1, rotation = 0;
+        bool invert = false;
+        QVector<QPointF> points;
+    } colorMask;
     double blur = 0;                      // radius in sequence pixels
     double blurAngle = -1;                // degrees for a directional blur; -1 blurs every way
     // Track Matte Key: another track's picture in sequence space (drawn on

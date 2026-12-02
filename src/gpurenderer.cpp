@@ -428,7 +428,10 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
     put(u.fx3, c.brightness, c.gamma, c.vignette, c.vignetteMid);
     const QSize sourceSize = layer.kind == Layer::Frame && layer.frame ? QSize(layer.frame->width, layer.frame->height)
                            : layer.kind == Layer::Image ? layer.image.size() : size;
-    put(u.fx4, c.vignetteFeather, 1.0f / qMax(1, sourceSize.width()), 1.0f / qMax(1, sourceSize.height()), 0);
+    // w: a Lumetri mask's opacity (negative inverted), 0 for none.
+    const Layer::ColorMask &colorMask = layer.colorMask;
+    const float colorMasked = colorMask.shape > 0 && c.active ? float(std::max(colorMask.opacity, 0.0001)) * (colorMask.invert ? -1 : 1) : 0;
+    put(u.fx4, c.vignetteFeather, 1.0f / qMax(1, sourceSize.width()), 1.0f / qMax(1, sourceSize.height()), colorMasked);
     put(u.fx5, sp.mirror ? 1 : 0, sp.mirrorX, sp.mirrorY, sp.mirrorAngle);
     put(u.fx6, sp.noise, sp.noiseColor ? 1 : 0, sp.noiseSeed, sp.lens);
     put(u.fx7, sp.unsharpAmount, sp.unsharpRadius, sp.unsharpThreshold, float(qDegreesToRadians(layer.maskRotation)));
@@ -448,13 +451,29 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
     }
     // Polygon and path masks: drawn on the CPU, feather included, and
     // sampled across the layer.
+    // Red: Opacity's polygon or path; green: a Lumetri mask of any shape.
     QRhiTexture *maskTexture = nullptr;
-    if (layer.maskShape >= maskshape::Polygon && !layer.size.isEmpty()) {
+    const bool opacityDrawn = layer.maskShape >= maskshape::Polygon;
+    if ((opacityDrawn || colorMasked != 0) && !layer.size.isEmpty()) {
         const QSize maskSize = layer.size.toSize().scaled(1024, 1024, Qt::KeepAspectRatio).boundedTo(layer.size.toSize()).expandedTo(QSize(8, 8));
-        const QRectF box(layer.maskRect.x() * layer.size.width(), layer.maskRect.y() * layer.size.height(),
-                         layer.maskRect.width() * layer.size.width(), layer.maskRect.height() * layer.size.height());
-        const QImage mask = maskshape::coverage(layer.maskShape, box, layer.maskRotation, layer.maskExpansion, layer.maskFeather, layer.maskPoints,
-                                                layer.size, maskSize).convertToFormat(QImage::Format_RGBA8888);
+        auto boxOf = [&](const QRectF &r) {
+            return QRectF(r.x() * layer.size.width(), r.y() * layer.size.height(), r.width() * layer.size.width(), r.height() * layer.size.height());
+        };
+        QImage mask(maskSize, QImage::Format_RGBA8888);
+        mask.fill(Qt::black);
+        const QImage red = opacityDrawn ? maskshape::coverage(layer.maskShape, boxOf(layer.maskRect), layer.maskRotation, layer.maskExpansion,
+                                                              layer.maskFeather, layer.maskPoints, layer.size, maskSize)
+                                        : QImage();
+        const QImage green = colorMasked != 0 ? maskshape::coverage(colorMask.shape, boxOf(colorMask.rect), colorMask.rotation, colorMask.expansion,
+                                                                    colorMask.feather, colorMask.points, layer.size, maskSize)
+                                              : QImage();
+        for (int y = 0; y < maskSize.height(); ++y) {
+            uchar *line = mask.scanLine(y);
+            for (int x = 0; x < maskSize.width(); ++x) {
+                line[x * 4] = red.isNull() ? 0 : red.constScanLine(y)[x];
+                line[x * 4 + 1] = green.isNull() ? 0 : green.constScanLine(y)[x];
+            }
+        }
         if (Texture *texture = acquire(mask.size(), QRhiTexture::RGBA8, false)) {
             updates->uploadTexture(texture->texture, mask);
             maskTexture = texture->texture;

@@ -4300,6 +4300,43 @@ private slots:
         QVERIFY2(differ <= 6, qPrintable(QString::number(differ)));
     }
 
+    void lumetriMask()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> ids = state.place(MediaInfo::probe(m_colors), -1, -1, 0, 0, 3, false);
+        Compositor compositor(RenderOptions{false});
+        const QImage plain = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        QVERIFY(state.addEffect(ids.first(), "lumetri"));
+        Clip *clip = state.find(ids.first());
+        Effect *lumetri = clip->effect("lumetri");
+        QVERIFY(lumetri);
+        // Darker by two stops, but only inside a centered ellipse.
+        for (const auto &[key, value] : std::initializer_list<std::pair<const char *, double>>{
+                 {"exposure", -2}, {"maskShape", 1}, {"maskWidth", 50}, {"maskHeight", 50}, {"maskFeather", 0}})
+            lumetri->params[key] = Param{value, {}};
+        auto brightness = [](const QImage &image, int x, int y) { return QColor(image.pixel(x, y)).valueF(); };
+        const QImage cpu = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        QVERIFY2(brightness(cpu, 32, 24) < brightness(plain, 32, 24) * 0.6, qPrintable(QString("%1 %2").arg(brightness(cpu, 32, 24)).arg(brightness(plain, 32, 24))));
+        QVERIFY(std::abs(brightness(cpu, 3, 3) - brightness(plain, 3, 3)) < 0.03);
+        QVERIFY(std::abs(brightness(cpu, 60, 44) - brightness(plain, 60, 44)) < 0.03);
+        // Inverted: the outside darkens instead.
+        lumetri->params["maskInvert"] = Param{1, {}};
+        const QImage inverted = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        QVERIFY(std::abs(brightness(inverted, 32, 24) - brightness(plain, 32, 24)) < 0.03);
+        QVERIFY(brightness(inverted, 3, 3) < brightness(plain, 3, 3) * 0.6 || brightness(plain, 3, 3) < 0.05);
+        lumetri->params["maskInvert"] = Param{0, {}};
+        // The GPU agrees.
+        QString renderer;
+        const QImage gpu = exported(state, 0, 10, "lumetri-mask.mp4", &renderer);
+        if (renderer != "GPU")
+            return;
+        for (const QPoint p : {QPoint(32, 24), QPoint(3, 3), QPoint(60, 44), QPoint(20, 24)})
+            QVERIFY2(std::abs(brightness(gpu, p.x(), p.y()) - brightness(cpu, p.x(), p.y())) < 0.12,
+                     qPrintable(QString("(%1, %2) gpu %3 cpu %4").arg(p.x()).arg(p.y()).arg(brightness(gpu, p.x(), p.y())).arg(brightness(cpu, p.x(), p.y()))));
+    }
+
     void maskOpacityAndRotation()
     {
         if (m_colors.isEmpty())

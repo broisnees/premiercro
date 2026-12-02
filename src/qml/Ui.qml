@@ -36,6 +36,11 @@ QtObject {
     // Free Draw Bezier: the clip whose mask the Program Monitor is drawing
     // (clicks add points), or 0.
     property int maskDrawClip: 0
+    // Whose mask the Program Monitor shows: the effect (index) last picked
+    // in Effect Controls on that clip; otherwise the clip's Opacity.
+    property int maskClip: 0
+    property int maskEffect: -1
+    function pickMask(clipId, effect) { maskClip = clipId; maskEffect = effect }
     property int projectBin: 0 // the bin open in the Project panel; imports land there  // Project panel keys: media paths, sequence://id, bin:id
     property var dragMedia: null
     // The transition picked on the timeline: { clipId, head }.

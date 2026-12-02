@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1240 working, 93 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1241 working, 92 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -2057,7 +2057,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Midpoint
 - [x] Roundness
 - [x] Feather
-- [~] Masks on the Lumetri effect via Effect Controls (ellipse, 4-point polygon, pen) with tracking
+- [x] Masks on the Lumetri effect via Effect Controls (ellipse, rectangle, 4-point polygon, pen) with tracking; the whole Lumetri stack is graded inside the first mask
 
 **Export**
 

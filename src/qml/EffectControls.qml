@@ -177,10 +177,8 @@ Item {
             rows.push({ kind: "pair", label: qsTr("Anchor Point"), params: [byKey.anchorX, byKey.anchorY], offset: [0, 0] })
             return rows
         }
-        if (fx.type === "opacity") {
-            rows.push({ kind: "maskTools", param: byKey.maskShape, label: "" })
-            rows.push({ kind: "param", param: byKey.opacity, label: byKey.opacity.label })
-            rows.push({ kind: "choice", param: byKey.blend, label: byKey.blend.label })
+        // The mask rows Opacity and Lumetri share.
+        const maskRows = () => {
             if (byKey.maskShape.value >= 1) {
                 rows.push({ kind: "maskPath", param: byKey.maskShape, label: qsTr("Mask Path") })
                 rows.push({ kind: "pair", label: qsTr("Mask Center"), params: [byKey.maskX, byKey.maskY], offset: [0, 0] })
@@ -193,9 +191,19 @@ Item {
                 rows.push({ kind: "param", param: byKey.maskExpansion, label: byKey.maskExpansion.label })
                 rows.push({ kind: "check", param: byKey.maskInvert, label: byKey.maskInvert.label })
             }
+        }
+        if (fx.type === "opacity") {
+            rows.push({ kind: "maskTools", param: byKey.maskShape, label: "" })
+            rows.push({ kind: "param", param: byKey.opacity, label: byKey.opacity.label })
+            rows.push({ kind: "choice", param: byKey.blend, label: byKey.blend.label })
+            maskRows()
             return rows
         }
         if (fx.type === "lumetri") {
+            if (byKey.maskShape) {
+                rows.push({ kind: "maskTools", param: byKey.maskShape, label: "" })
+                maskRows()
+            }
             // Premiere's Lumetri sections; curves and looks are edited in
             // the Lumetri Color panel.
             const section = (label, keys) => {
@@ -1191,7 +1199,7 @@ Item {
                     iconSize: 14
                     checked: !!propertyRow.row.param && propertyRow.row.param.value === 1
                     tip: qsTr("Create ellipse mask")
-                    onClicked: timeline.setMaskShape(propertyRow.clipId, program.position, 1)
+                    onClicked: { Ui.pickMask(propertyRow.clipId, propertyRow.effectIndex); timeline.setMaskShape(propertyRow.clipId, program.position, 1, propertyRow.effectIndex) }
                 }
                 IconButton {
                     objectName: "maskRectangle"
@@ -1199,7 +1207,7 @@ Item {
                     iconSize: 14
                     checked: !!propertyRow.row.param && propertyRow.row.param.value === 2
                     tip: qsTr("Create rectangle mask")
-                    onClicked: timeline.setMaskShape(propertyRow.clipId, program.position, 2)
+                    onClicked: { Ui.pickMask(propertyRow.clipId, propertyRow.effectIndex); timeline.setMaskShape(propertyRow.clipId, program.position, 2, propertyRow.effectIndex) }
                 }
                 IconButton {
                     objectName: "maskPolygon"
@@ -1207,22 +1215,22 @@ Item {
                     iconSize: 14
                     checked: !!propertyRow.row.param && propertyRow.row.param.value === 3
                     tip: qsTr("Create 4-point polygon mask (drag its points in the Program Monitor)")
-                    onClicked: timeline.setMaskShape(propertyRow.clipId, program.position, 3)
+                    onClicked: { Ui.pickMask(propertyRow.clipId, propertyRow.effectIndex); timeline.setMaskShape(propertyRow.clipId, program.position, 3, propertyRow.effectIndex) }
                 }
                 IconButton {
                     objectName: "maskPen"
                     icon: "pen"
                     iconSize: 14
-                    checked: Ui.maskDrawClip === propertyRow.clipId || (!!propertyRow.row.param && propertyRow.row.param.value === 4)
+                    checked: (Ui.maskDrawClip === propertyRow.clipId && Ui.maskEffect === propertyRow.effectIndex) || (!!propertyRow.row.param && propertyRow.row.param.value === 4)
                     tip: qsTr("Free draw Bezier: click points in the Program Monitor, then click the first one to close")
-                    onClicked: Ui.maskDrawClip = Ui.maskDrawClip === propertyRow.clipId ? 0 : propertyRow.clipId
+                    onClicked: { Ui.pickMask(propertyRow.clipId, propertyRow.effectIndex); Ui.maskDrawClip = Ui.maskDrawClip === propertyRow.clipId ? 0 : propertyRow.clipId }
                 }
                 IconButton {
                     visible: !!propertyRow.row.param && propertyRow.row.param.value > 0
                     icon: "trash"
                     iconSize: 12
                     tip: qsTr("Remove mask")
-                    onClicked: timeline.setMaskShape(propertyRow.clipId, program.position, 0)
+                    onClicked: timeline.setMaskShape(propertyRow.clipId, program.position, 0, propertyRow.effectIndex)
                 }
             }
             // Mask Path: track the mask back or forward a frame, or on to the
@@ -1233,22 +1241,22 @@ Item {
                 IconButton {
                     icon: "stepBack"; iconSize: 12; enabled: !timeline.maskTracking
                     tip: qsTr("Track selected mask backward one frame")
-                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, -1, false, prefs.maskTrackMethod || 0)
+                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, -1, false, prefs.maskTrackMethod || 0, propertyRow.effectIndex)
                 }
                 IconButton {
                     icon: "playBack"; iconSize: 12; enabled: !timeline.maskTracking
                     tip: qsTr("Track selected mask backward")
-                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, -1, true, prefs.maskTrackMethod || 0)
+                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, -1, true, prefs.maskTrackMethod || 0, propertyRow.effectIndex)
                 }
                 IconButton {
                     icon: "play"; iconSize: 12; enabled: !timeline.maskTracking
                     tip: qsTr("Track selected mask forward")
-                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, 1, true, prefs.maskTrackMethod || 0)
+                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, 1, true, prefs.maskTrackMethod || 0, propertyRow.effectIndex)
                 }
                 IconButton {
                     icon: "stepForward"; iconSize: 12; enabled: !timeline.maskTracking
                     tip: qsTr("Track selected mask forward one frame")
-                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, 1, false, prefs.maskTrackMethod || 0)
+                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, 1, false, prefs.maskTrackMethod || 0, propertyRow.effectIndex)
                 }
                 IconButton {
                     visible: timeline.maskTracking

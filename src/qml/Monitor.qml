@@ -877,6 +877,8 @@ Item {
                 readonly property int clipId: Ui.maskDrawClip > 0 ? Ui.maskDrawClip
                                             : timeline.selection.length > 0 ? timeline.objectMaskTarget(program.position) : 0
                 readonly property bool drawing: Ui.maskDrawClip > 0
+                readonly property int effect: Ui.maskClip === clipId ? Ui.maskEffect : -1
+                onEffectChanged: refresh()
                 property var geo: ({})
                 property var info: ({ shape: 0 })
                 property var drawn: []
@@ -890,7 +892,7 @@ Item {
                         return
                     }
                     geo = timeline.layerGeometry(clipId, program.position)
-                    info = geo.w ? timeline.maskOutline(clipId, program.position, geo.w, geo.h) : ({ shape: 0 })
+                    info = geo.w ? timeline.maskOutline(clipId, program.position, geo.w, geo.h, effect) : ({ shape: 0 })
                     canvas.requestPaint()
                 }
                 onClipIdChanged: refresh()
@@ -917,7 +919,7 @@ Item {
                 }
                 function finishDrawing() {
                     if (drawn.length >= 3)
-                        timeline.setMaskPoints(clipId, program.position, drawn.map(p => ({ x: p.x, y: p.y })), 4)
+                        timeline.setMaskPoints(clipId, program.position, drawn.map(p => ({ x: p.x, y: p.y })), 4, effect)
                     Ui.maskDrawClip = 0
                 }
                 Keys.onReturnPressed: finishDrawing()
@@ -1001,7 +1003,7 @@ Item {
                             onReleased: {
                                 const p = maskOverlay.toLayer(maskOverlay.dragAt.x, maskOverlay.dragAt.y)
                                 maskOverlay.dragPoint = -1
-                                timeline.moveMaskPoint(maskOverlay.clipId, program.position, pointHandle.index, p.x, p.y, maskOverlay.geo.w, maskOverlay.geo.h)
+                                timeline.moveMaskPoint(maskOverlay.clipId, program.position, pointHandle.index, p.x, p.y, maskOverlay.geo.w, maskOverlay.geo.h, maskOverlay.effect)
                             }
                         }
                     }
@@ -1025,7 +1027,8 @@ Item {
                         onReleased: {
                             const c = maskOverlay.toLayer(centerHandle.at.x + centerHandle.dragOffset.x, centerHandle.at.y + centerHandle.dragOffset.y)
                             centerHandle.dragOffset = Qt.point(0, 0)
-                            const fx = timeline.clip(maskOverlay.clipId).effects.find(e => e.type === "opacity")
+                            const all = timeline.clip(maskOverlay.clipId).effects
+                            const fx = maskOverlay.effect >= 0 && all[maskOverlay.effect] ? all[maskOverlay.effect] : all.find(e => e.type === "opacity")
                             if (fx)
                                 timeline.setParams(maskOverlay.clipId, fx.index, { maskX: c.x * 100, maskY: c.y * 100 }, program.position, qsTr("Move Mask"))
                         }

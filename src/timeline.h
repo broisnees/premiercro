@@ -426,15 +426,17 @@ public:
     // The Opacity mask's outline and handles in the layer's fractions:
     // {shape, outline: [{x, y}], points: [{x, y}], center: {x, y}}.
     // `w` and `h` are the layer's size (layerGeometry), so turns keep shape.
-    Q_INVOKABLE QVariantMap maskOutline(int id, qint64 frame, double w = 1000, double h = 1000) const;
+    Q_INVOKABLE QVariantMap maskOutline(int id, qint64 frame, double w = 1000, double h = 1000, int effect = -1) const;
     // Picks a mask shape (1 ellipse, 2 rectangle, 3 polygon, 4 path, 0
     // none), polygons and paths starting from the box's corners.
-    Q_INVOKABLE bool setMaskShape(int id, qint64 frame, int shape);
+    Q_INVOKABLE bool setMaskShape(int id, qint64 frame, int shape, int effect = -1);
     // A drawn path: `points` in the layer's fractions; the mask's box is
     // fitted around them. One undo step.
-    Q_INVOKABLE bool setMaskPoints(int id, qint64 frame, const QVariantList &points, int shape);
+    Q_INVOKABLE bool setMaskPoints(int id, qint64 frame, const QVariantList &points, int shape, int effect = -1);
     // Moves one polygon or path point to (u, v), layer fractions.
-    Q_INVOKABLE bool moveMaskPoint(int id, qint64 frame, int point, double u, double v, double w = 1000, double h = 1000);
+    Q_INVOKABLE bool moveMaskPoint(int id, qint64 frame, int point, double u, double v, double w = 1000, double h = 1000, int effect = -1);
+    // `effect` in the mask calls: the effect whose mask (an index; -1 for
+    // Opacity's). Lumetri Color has one too.
     // The clip the tool works on at `frame`: a selected video clip there,
     // else the topmost one. 0 if none.
     Q_INVOKABLE int objectMaskTarget(qint64 frame) const;
@@ -450,7 +452,7 @@ public:
     // (-1), by method 0 Location, 1 Location and Scale, 2 Location, Scale
     // and Rotation. Runs in the background and keys the mask's center (and
     // size and rotation) on every frame in one undo step.
-    Q_INVOKABLE bool trackMask(int id, qint64 frame, int direction, bool all, int method);
+    Q_INVOKABLE bool trackMask(int id, qint64 frame, int direction, bool all, int method, int effect = -1);
     Q_INVOKABLE void cancelMaskTracking() { *m_maskCancel = true; }
     bool maskTracking() const { return m_maskTracking; }
     double maskTrackProgress() const { return m_maskProgress; }

@@ -45,7 +45,7 @@ layout(binding = 1) uniform sampler2D t0;
 layout(binding = 2) uniform sampler2D t1;
 layout(binding = 3) uniform sampler2D t2;
 layout(binding = 4) uniform sampler2D t3; // Lumetri look: N slices of N x N, blue picks the slice
-layout(binding = 5) uniform sampler2D t4; // polygon and path masks: coverage across the layer
+layout(binding = 5) uniform sampler2D t4; // masks drawn across the layer: red Opacity's polygon or path, green Lumetri's
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
@@ -493,6 +493,7 @@ void main()
         return;
     }
     if (misc.w > 0.5) {
+        vec3 ungraded = color.rgb;
         color.rgb = grade(color.rgb);
         if (tintWhite.a > 1.5)
             color.rgb = fx9.z > 0.5 ? applyLutTetra(color.rgb, tintWhite.a) : applyLut(color.rgb, tintWhite.a);
@@ -500,6 +501,14 @@ void main()
             float d = length(lv - 0.5) * 1.4142;
             float edge = smoothstep(fx3.w, fx3.w + max(fx4.x, 0.02), d);
             color.rgb = clamp(color.rgb * (1.0 + fx3.z * edge), 0.0, 1.0);
+        }
+        if (fx4.w != 0.0) {
+            // A Lumetri mask: the grade only where it covers (green of the
+            // mask picture), by its Mask Opacity (negative inverted).
+            float covered = texture(t4, lv).g;
+            if (fx4.w < 0.0)
+                covered = 1.0 - covered;
+            color.rgb = mix(ungraded, color.rgb, covered * abs(fx4.w));
         }
     }
     fragColor = vec4(color.rgb * color.a, color.a);
