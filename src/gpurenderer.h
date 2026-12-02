@@ -103,7 +103,7 @@ private:
     Texture *renderNested(QRhiCommandBuffer *cb, const FrameLayers &frame, QSize size);
     // The layer's stylize passes (fx_stylize.h) over its prepared texture,
     // in gpustylize.cpp. Returns the texture holding the result.
-    Texture *stylize(QRhiCommandBuffer *cb, Texture *layerTexture, const Layer &layer);
+    Texture *stylize(QRhiCommandBuffer *cb, Texture *layerTexture, const Layer &layer, QSizeF padFraction);
     QShader m_styleVertex;
     QShader m_styleFragment;
     QHash<QByteArray, QRhiGraphicsPipeline *> m_stylePipelines;

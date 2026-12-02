@@ -14,6 +14,8 @@ layout(std140, binding = 0) uniform Style {
     vec4 p2;
     vec4 c1;
     vec4 c2;
+    vec4 pad;
+    vec4 tint;
 };
 
 void main()

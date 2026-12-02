@@ -17,6 +17,8 @@ layout(std140, binding = 0) uniform Style {
     vec4 p2;
     vec4 c1;
     vec4 c2;
+    vec4 pad;  // room around the layer in the texture, a fraction per side (x, y)
+    vec4 tint; // a drop shadow's color (rgb), on in w: its shape in that color
 };
 
 layout(binding = 1) uniform sampler2D t0; // the layer, premultiplied
@@ -26,6 +28,8 @@ float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
 vec4 S(vec2 p)
 {
+    // Passes draw just the layer, inside any padding a blur will spread into.
+    p = pad.xy + p * (vec2(1.0) - 2.0 * pad.xy);
     if (info.y > 0.5)
         p.y = 1.0 - p.y;
     return texture(t0, p);
@@ -202,6 +206,13 @@ float edgeDistance(vec2 lv, vec2 unit)
 
 void main()
 {
+    if (tint.w > 0.5) {
+        // Last for a drop shadow, so the passes saw the picture and not
+        // the shadow color, as in software.
+        vec4 c = S(vUv);
+        fragColor = vec4(tint.rgb * c.a, c.a);
+        return;
+    }
     int kind = int(info.x + 0.5);
     vec2 lv = vUv;
     vec2 texel = info.zw;

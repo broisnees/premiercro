@@ -1567,6 +1567,22 @@ private slots:
             const double difference = meanDifference(cpu, gpu);
             QVERIFY2(difference < 10, qPrintable(QString("%1 differs by %2 on %3").arg(c.type).arg(difference).arg(renderer)));
         }
+        // With room around the layer for a blur, and a drop shadow cast by
+        // what a wipe and a color key leave.
+        TimelineState state = stylizeState("linearWipe", {{"completion", 40}, {"feather", 4}});
+        const int id = state.clips.first().id;
+        setScale(state.find(id), 60);
+        for (const char *type : {"nonRedKey", "blur", "dropShadow"})
+            QVERIFY2(state.addEffect(id, type), type);
+        state.find(id)->effect("blur")->params["blurriness"] = Param{4, {}};
+        state.find(id)->effect("dropShadow")->params["distance"] = Param{8, {}};
+        state.find(id)->effect("dropShadow")->params["opacity"] = Param{100, {}};
+        const QImage cpu = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        QString renderer;
+        const QImage gpu = exported(state, 0, 10, "stylize-padded.mp4", &renderer);
+        QVERIFY(!gpu.isNull());
+        const double difference = meanDifference(cpu, gpu);
+        QVERIFY2(difference < 10, qPrintable(QString("padded differs by %1 on %2").arg(difference).arg(renderer)));
     }
 
     void stylizeEffectsLook()
@@ -1806,6 +1822,16 @@ private slots:
         check(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)), "cpu");
         QString renderer;
         check(exported(state, 0, 10, "radial-shadow.mp4", &renderer), "export " + renderer);
+        // A shadow takes the shape stylize passes leave: wiped away, the
+        // layer casts nothing.
+        QVERIFY(state.addEffect(id, "linearWipe"));
+        state.find(id)->effect("linearWipe")->params["completion"] = Param{100, {}};
+        auto gone = [](const QImage &image, const QString &what) {
+            const QColor away(image.pixel(50, 38));
+            QVERIFY2(away.red() < 60, qPrintable(what + " " + away.name()));
+        };
+        gone(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)), "cpu");
+        gone(exported(state, 0, 10, "radial-shadow-wiped.mp4", &renderer), "export " + renderer);
     }
 
     void autoReframeFollowsTheSubject()

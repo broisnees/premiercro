@@ -293,7 +293,6 @@ bool Compositor::radialShadow(const Clip &clip, double time, double motionScale,
     shadow.blurAngle = -1;
     shadow.pad = shadow.blur;
     shadow.color = ColorParams();
-    shadow.styles.clear();
     if (shadow.opacity > 0.001)
         out->append(shadow);
     return e->param("shadowOnly", time) >= 0.5;

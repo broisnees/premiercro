@@ -1893,7 +1893,8 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
         }
         if (layer.color.active && !layer.silhouette)
             grade(source, layer.color);
-        if (!layer.styles.isEmpty() && !layer.silhouette)
+        // Shadows too, so they take the shape the stylize passes leave.
+        if (!layer.styles.isEmpty())
             stylize::apply(source, layer.styles);
         const QRectF rect(-layer.size.width() / 2, -layer.size.height() / 2, layer.size.width(), layer.size.height());
         // The opacity mask in layer coordinates; software masks are

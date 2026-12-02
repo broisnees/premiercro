@@ -5,7 +5,9 @@
 
 // The stylize passes (fx_stylize.h) on the GPU: each one reads the layer's
 // texture (and another track's picture, for the kinds that use one) and
-// writes a fresh texture the same size, through shaders/stylize.frag.
+// writes a fresh texture the same size, through shaders/stylize.frag. With
+// padding around the layer (for a blur) they draw just the inside, and a
+// drop shadow gets its color in one more pass at the end.
 
 namespace {
 
@@ -15,6 +17,8 @@ struct alignas(16) StyleUniforms {
     float p[12];
     float c1[4];
     float c2[4];
+    float pad[4];
+    float tint[4];
 };
 
 QShader loadStyleShader(const QString &name)
@@ -25,7 +29,7 @@ QShader loadStyleShader(const QString &name)
 
 }
 
-GpuRenderer::Texture *GpuRenderer::stylize(QRhiCommandBuffer *cb, Texture *layerTexture, const Layer &layer)
+GpuRenderer::Texture *GpuRenderer::stylize(QRhiCommandBuffer *cb, Texture *layerTexture, const Layer &layer, QSizeF padFraction)
 {
     if (!m_styleVertex.isValid())
         m_styleVertex = loadStyleShader("stylize.vert");
@@ -34,17 +38,25 @@ GpuRenderer::Texture *GpuRenderer::stylize(QRhiCommandBuffer *cb, Texture *layer
     if (!m_styleVertex.isValid() || !m_styleFragment.isValid())
         return layerTexture;
     const QSize size = layerTexture->size;
+    // No padding comes as an empty, invalid size.
+    padFraction = QSizeF(qMax(0.0, padFraction.width()), qMax(0.0, padFraction.height()));
+    // The layer itself, inside the padding.
+    const QSizeF inner(size.width() * (1 - 2 * padFraction.width()), size.height() * (1 - 2 * padFraction.height()));
+    const QSize innerPixels = inner.toSize().expandedTo(QSize(1, 1));
     const bool flipRt = m_rhi->isYUpInFramebuffer();
     QMatrix4x4 projection = m_rhi->clipSpaceCorrMatrix();
     projection.ortho(0, size.width(), size.height(), 0, -1, 1);
     QMatrix4x4 model;
     model.translate(size.width() / 2.0f, size.height() / 2.0f);
-    model.scale(size.width(), size.height());
+    model.scale(float(inner.width()), float(inner.height()));
     const QMatrix4x4 mvp = projection * model;
 
     Texture *current = layerTexture;
-    for (const StyleOp &op : layer.styles) {
-        Texture *map = op.map ? renderNested(cb, *op.map, size) : nullptr;
+    const int passes = layer.styles.size() + (layer.silhouette ? 1 : 0);
+    for (int i = 0; i < passes; ++i) {
+        const bool tint = i == layer.styles.size();
+        const StyleOp op = tint ? StyleOp() : layer.styles[i];
+        Texture *map = op.map ? renderNested(cb, *op.map, innerPixels) : nullptr;
         Texture *out = acquire(size, QRhiTexture::RGBA8, true);
         if (!out)
             break;
@@ -75,8 +87,8 @@ GpuRenderer::Texture *GpuRenderer::stylize(QRhiCommandBuffer *cb, Texture *layer
         std::memcpy(u.mvp, mvp.constData(), sizeof(u.mvp));
         u.info[0] = float(op.kind);
         u.info[1] = flipRt ? 1 : 0;
-        u.info[2] = 1.0f / qMax(1, size.width());
-        u.info[3] = 1.0f / qMax(1, size.height());
+        u.info[2] = 1.0f / float(qMax(1.0, inner.width()));
+        u.info[3] = 1.0f / float(qMax(1.0, inner.height()));
         std::memcpy(u.p, op.p, sizeof(u.p));
         u.c1[0] = op.c1.redF();
         u.c1[1] = op.c1.greenF();
@@ -86,6 +98,12 @@ GpuRenderer::Texture *GpuRenderer::stylize(QRhiCommandBuffer *cb, Texture *layer
         u.c2[1] = op.c2.greenF();
         u.c2[2] = op.c2.blueF();
         u.c2[3] = 1;
+        u.pad[0] = float(padFraction.width());
+        u.pad[1] = float(padFraction.height());
+        u.tint[0] = layer.silhouetteColor.redF();
+        u.tint[1] = layer.silhouetteColor.greenF();
+        u.tint[2] = layer.silhouetteColor.blueF();
+        u.tint[3] = tint ? 1 : 0;
         Draw *draw = nextDraw();
         QRhiResourceUpdateBatch *updates = m_rhi->nextResourceUpdateBatch();
         updates->updateDynamicBuffer(draw->uniforms, 0, sizeof(StyleUniforms), &u);
