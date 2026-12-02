@@ -1641,7 +1641,8 @@ QJsonObject TimelineState::toJson() const
     QJsonArray markerArray;
     for (const Marker &marker : markers)
         markerArray.append(QJsonObject{{"frame", double(marker.frame)}, {"duration", double(marker.duration)},
-                                       {"name", marker.name}, {"comment", marker.comment}, {"color", marker.color}});
+                                       {"name", marker.name}, {"comment", marker.comment}, {"color", marker.color},
+                                       {"type", marker.type}, {"url", marker.url}, {"target", marker.target}});
     return QJsonObject{{"fps", QJsonArray{fpsNum, fpsDen}},
                        {"size", QJsonArray{width, height}},
                        {"formatSet", formatSet},
@@ -1705,6 +1706,9 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
             marker.name = object.value("name").toString();
             marker.comment = object.value("comment").toString();
             marker.color = object.value("color").toInt();
+            marker.type = object.value("type").toString();
+            marker.url = object.value("url").toString();
+            marker.target = object.value("target").toString();
         } else {
             marker.frame = qint64(value.toDouble()); // version 1: frames only
         }

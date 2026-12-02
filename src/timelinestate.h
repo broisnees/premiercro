@@ -53,6 +53,11 @@ struct Marker {
     QString name;
     QString comment;
     int color = 0; // 0 green, 1 red, 2 purple, 3 orange, 4 yellow, 5 white, 6 blue, 7 cyan
+    // Premiere's marker types: "" (Comment), "Chapter", "Segmentation",
+    // "Web Link" (url and a frame target) and "Flash Cue".
+    QString type;
+    QString url;
+    QString target;
     bool operator==(const Marker &) const = default;
 };
 

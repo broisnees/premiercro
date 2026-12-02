@@ -78,6 +78,8 @@ ApplicationWindow {
             proxies.attach(win.pendingProxyFor, paths[0])
         else if (purpose === "srt")
             timeline.importSrt(paths[0])
+        else if (purpose === "edl" || purpose === "xml" || purpose === "markers")
+            timeline.exportInterchange(purpose, paths[0]) ? toast.show(qsTr("Saved %1").arg(paths[0].split("/").pop())) : toast.show(qsTr("Couldn't save %1.").arg(paths[0].split("/").pop()))
         else if (purpose === "srtExport")
             timeline.exportSrt(paths[0]) ? toast.show(qsTr("Saved %1").arg(paths[0].split("/").pop())) : toast.show(qsTr("Couldn't save the captions."))
         else if (purpose === "export")
@@ -509,6 +511,8 @@ ApplicationWindow {
             { id: "markers.edit", label: qsTr("Edit Marker…"), category: qsTr("Markers"), keys: [], enabled: () => timeline.markerIndexAt(program.position) >= 0, run: () => Ui.editMarker(program.position) },
             { id: "markers.clear", label: qsTr("Clear Selected Marker"), category: qsTr("Markers"), keys: ["Ctrl+Alt+M"], enabled: () => timeline.markerIndexAt(program.position) >= 0, run: () => timeline.removeMarker(program.position) },
             { id: "markers.clearAll", label: qsTr("Clear All Markers"), category: qsTr("Markers"), keys: ["Ctrl+Alt+Shift+M"], enabled: () => timeline.markers.length > 0, run: () => timeline.clearMarkers() },
+            { id: "markers.addChapter", label: qsTr("Add Chapter Marker"), category: qsTr("Markers"), keys: [], run: () => timeline.addTypedMarker(program.position, "Chapter") },
+            { id: "markers.addFlashCue", label: qsTr("Add Flash Cue Marker"), category: qsTr("Markers"), keys: [], run: () => timeline.addTypedMarker(program.position, "Flash Cue") },
             { id: "markers.next", label: qsTr("Go to Next Marker"), category: qsTr("Markers"), keys: ["Shift+M"], run: () => program.seek(timeline.nextMarker(program.position)) },
             { id: "markers.previous", label: qsTr("Go to Previous Marker"), category: qsTr("Markers"), keys: ["Ctrl+Shift+M"], run: () => program.seek(timeline.previousMarker(program.position)) },
             // Graphics and Titles
@@ -647,6 +651,12 @@ ApplicationWindow {
               run: () => win.openFiles("srt", qsTr("Import Captions"), false, qsTr("SubRip captions"), ["*.srt", "*.SRT"]) },
             { id: "captions.export", label: qsTr("Export Captions (SRT)…"), category: qsTr("Captions"), keys: [], enabled: () => timeline.captions.length > 0,
               run: () => win.saveFile("srtExport", qsTr("Export Captions"), timeline.activeName + ".srt", qsTr("SubRip captions"), ["*.srt"]) },
+            { id: "file.exportEdl", label: qsTr("EDL…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
+              run: () => win.saveFile("edl", qsTr("Export EDL"), timeline.activeName + ".edl", qsTr("CMX 3600 EDL"), ["*.edl"]) },
+            { id: "file.exportXml", label: qsTr("Final Cut Pro XML…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
+              run: () => win.saveFile("xml", qsTr("Export Final Cut Pro XML"), timeline.activeName + ".xml", qsTr("Final Cut Pro XML"), ["*.xml"]) },
+            { id: "file.exportMarkers", label: qsTr("Markers…"), category: qsTr("File"), keys: [], enabled: () => timeline.markers.length > 0,
+              run: () => win.saveFile("markers", qsTr("Export Markers"), timeline.activeName + " markers.csv", qsTr("Markers (CSV or HTML)"), ["*.csv", "*.html"]) },
             { id: "captions.toggle", label: qsTr("Show Captions"), category: qsTr("Captions"), keys: [], run: () => timeline.showCaptions = !timeline.showCaptions },
             { id: "window.markers", label: qsTr("Markers"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("markers") },
             { id: "lumetri.browseLook", label: qsTr("Browse for a Look…"), category: qsTr("Color"), keys: [],
@@ -916,6 +926,11 @@ ApplicationWindow {
                 title: qsTr("Export")
                 Cmd { command: "file.export" }
                 Cmd { command: "file.exportFrame" }
+                PMenuSeparator {}
+                Cmd { command: "captions.export"; text: qsTr("Captions…") }
+                Cmd { command: "file.exportMarkers" }
+                Cmd { command: "file.exportEdl" }
+                Cmd { command: "file.exportXml" }
             }
             PMenuSeparator {}
             Cmd { command: "file.quit" }
@@ -1107,6 +1122,8 @@ ApplicationWindow {
             Cmd { command: "markers.clearInOut" }
             PMenuSeparator {}
             Cmd { command: "markers.add" }
+            Cmd { command: "markers.addChapter" }
+            Cmd { command: "markers.addFlashCue" }
             Cmd { command: "markers.next" }
             Cmd { command: "markers.previous" }
             PMenuSeparator {}

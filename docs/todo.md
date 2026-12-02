@@ -216,13 +216,13 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [ ] Export > Send to Media Encoder (Alt+Shift+M)
 - [ ] Export > Motion Graphics Template
 - [-] Export > Tape (DV/HDV)... / Tape (Serial Device)
-- [ ] Export > EDL
+- [x] Export > EDL
 - [ ] Export > OMF
-- [ ] Export > Markers
+- [x] Export > Markers
 - [ ] Export > Selection as Premiere Project
 - [ ] Export > AAF
 - [ ] Export > Avid Log Exchange
-- [ ] Export > Final Cut Pro XML
+- [x] Export > Final Cut Pro XML
 - [x] Export > Captions
 - [ ] Get Properties for > File... / Selection (Ctrl+Shift+H (Selection))
 - [x] Exit (Ctrl+Q)
@@ -357,8 +357,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Clear Selected Marker (Ctrl+Alt+M)
 - [x] Clear All Markers (Ctrl+Alt+Shift+M)
 - [x] Edit Marker
-- [ ] Add Chapter Marker
-- [ ] Add Flash Cue Marker
+- [x] Add Chapter Marker
+- [x] Add Flash Cue Marker
 - [ ] Ripple Sequence Markers
 - [ ] Copy Paste including Sequence Markers
 
@@ -1015,10 +1015,10 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 **Marker types**
 
 - [x] Comment
-- [ ] Chapter
-- [ ] Segmentation
-- [ ] Web Link
-- [ ] Flash Cue
+- [x] Chapter
+- [x] Segmentation
+- [x] Web Link
+- [x] Flash Cue
 
 **Marker dialog fields**
 
@@ -1026,8 +1026,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Duration
 - [x] Comments
 - [x] Color (8 colors)
-- [ ] type
-- [ ] URL/Frame target
+- [x] type
+- [x] URL/Frame target
 - [ ] Clip markers vs sequence markers
 - [ ] Ripple Sequence Markers option
 - [x] Markers panel lists them
@@ -1855,14 +1855,14 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [ ] AAF
 - [ ] BMP
 - [ ] DPX
-- [ ] EDL
+- [x] EDL
 - [x] JPEG
 - [ ] OMF
 - [x] PNG
 - [x] ProRes
 - [ ] TGA
 - [ ] TIFF
-- [ ] Final Cut Pro XML
+- [x] Final Cut Pro XML
 
 **Presets**
 

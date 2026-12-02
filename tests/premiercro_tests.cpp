@@ -17,6 +17,7 @@
 #include "mediainfo.h"
 #include "mediajobs.h"
 #include "gpurenderer.h"
+#include "interchange.h"
 #include "mediapool.h"
 #include "presetlibrary.h"
 #include "project.h"
@@ -1418,6 +1419,53 @@ private slots:
         const QImage soft = exported(state, 0, 10, "shadow-soft.mp4");
         QVERIFY2(QColor(soft.pixel(30, 24)).green() < 80 && QColor(soft.pixel(30, 24)).red() > 150, qPrintable(QColor(soft.pixel(30, 24)).name()));
         QVERIFY2(QColor(soft.pixel(55, 41)).red() > 15, qPrintable(QColor(soft.pixel(55, 41)).name()));
+    }
+
+    void interchangeExports()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> first = state.place(info, 0, 1'000'000, 0, 0, 3, false, true, true);
+        const QList<int> second = state.place(info, 1'000'000, 3'000'000, 10, 0, 3, false, true, true);
+        QVERIFY(state.setTransition(second.first(), true, 4, "dissolve"));
+        Marker chapter{5, 0, "Intro", "First, \"quoted\"", 1};
+        chapter.type = "Chapter";
+        state.markers.append(chapter);
+
+        // EDL: a cut, then a dissolve centered on the cut at frame 10 (two
+        // frames each side), and the sound as A events.
+        const QString edl = interchange::edl("Test", state);
+        QVERIFY2(edl.startsWith("TITLE: Test\nFCM: NON-DROP FRAME\n"), qPrintable(edl));
+        QVERIFY2(edl.contains("001  AX       V     C        00:00:00:00 00:00:00:08 00:00:00:00 00:00:00:08"), qPrintable(edl));
+        QVERIFY2(edl.contains("002  AX       V     D    004 00:00:00:08 00:00:03:00 00:00:00:08 00:00:03:00"), qPrintable(edl));
+        QVERIFY2(edl.contains("003  AX       A     C"), qPrintable(edl));
+        QVERIFY(edl.contains("* SOURCE FILE: " + m_colors));
+
+        // Final Cut Pro XML: both clips on V1 and A1, linked, and the dissolve.
+        const QString xml = interchange::fcpXml(SequenceSet{1, {{1, state}}}, 1, {{1, "Test"}});
+        QXmlStreamReader reader(xml);
+        int clipitems = 0, transitions = 0, links = 0, markers = 0;
+        while (!reader.atEnd()) {
+            if (reader.readNext() == QXmlStreamReader::StartElement) {
+                clipitems += reader.name() == u"clipitem";
+                transitions += reader.name() == u"transitionitem";
+                links += reader.name() == u"link";
+                markers += reader.name() == u"marker";
+            }
+        }
+        QVERIFY2(!reader.hasError(), qPrintable(reader.errorString()));
+        QCOMPARE(clipitems, 4);
+        QCOMPARE(transitions, 1);
+        QCOMPARE(links, 8); // each clip names both members of its link, itself included
+        QCOMPARE(markers, 1);
+
+        // Markers as CSV, with their type, and back through the project file.
+        const QString csv = interchange::markersCsv(state);
+        QVERIFY2(csv.contains("Intro,\"First, \"\"quoted\"\"\",00:00:00:05,00:00:00:05,00:00:00:00,Chapter"), qPrintable(csv));
+        QVERIFY(interchange::markersHtml("Test", state).contains("<td>Chapter</td>"));
+        QCOMPARE(TimelineState::fromJson(state.toJson()).markers.first().type, QString("Chapter"));
     }
 
     void frameHoldOnBothRenderers()

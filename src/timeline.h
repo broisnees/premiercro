@@ -93,6 +93,9 @@ public:
     Q_INVOKABLE bool removeCaption(int id);
     Q_INVOKABLE int importSrt(const QString &path);
     Q_INVOKABLE bool exportSrt(const QString &path) const;
+    // File > Export > EDL ("edl"), Final Cut Pro XML ("xml") or Markers
+    // ("markers", CSV or HTML by the file's extension) for the open sequence.
+    Q_INVOKABLE bool exportInterchange(const QString &kind, const QString &path) const;
     qint64 inPoint() const { return m_state.inPoint; }
     qint64 outPoint() const { return m_state.outPoint; }
     double masterVolume() const { return m_state.masterVolume; }
@@ -226,6 +229,11 @@ public:
     Q_INVOKABLE bool editMarker(qint64 frame, qint64 newFrame, qint64 duration, const QString &name,
                                 const QString &comment, int color);
     Q_INVOKABLE bool removeMarker(qint64 frame);
+    // Marker types (Comment, Chapter, Segmentation, Web Link, Flash Cue);
+    // a Web Link carries a URL and a frame target.
+    Q_INVOKABLE bool setMarkerType(qint64 frame, const QString &type, const QString &url, const QString &target);
+    // Add Chapter Marker, Add Flash Cue Marker: a marker of that type at frame.
+    Q_INVOKABLE bool addTypedMarker(qint64 frame, const QString &type);
     Q_INVOKABLE bool clearMarkers();
     Q_INVOKABLE int markerIndexAt(qint64 frame) const;
     Q_INVOKABLE bool setInPoint(qint64 frame);

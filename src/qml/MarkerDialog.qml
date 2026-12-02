@@ -11,6 +11,11 @@ PDialog {
     width: 500
     property real frame: -1
     property int color: 0
+    readonly property var types: ["Comment", "Chapter", "Segmentation", "Web Link", "Flash Cue"]
+    function typeName(type) {
+        return { "Comment": qsTr("Comment Marker"), "Chapter": qsTr("Chapter Marker"), "Segmentation": qsTr("Segmentation Marker"),
+                 "Web Link": qsTr("Web Link"), "Flash Cue": qsTr("Flash Cue Point") }[type] || type
+    }
 
     function openFor(at) {
         const marker = timeline.markers.find(m => m.frame === at)
@@ -28,12 +33,16 @@ PDialog {
         inField.text = timeline.timecode(marker.frame)
         durationField.text = timeline.timecode(marker.duration)
         commentField.text = marker.comment
+        typeBox.currentIndex = Math.max(0, types.indexOf(marker.type || "Comment"))
+        urlField.text = marker.url || ""
+        targetField.text = marker.target || ""
     }
     // Writes the fields back; returns the frame the marker now sits on.
     function save() {
         const at = Math.max(0, timeline.parseTimecode(inField.text, frame))
         const duration = Math.max(0, timeline.parseTimecode(durationField.text, 0))
         timeline.editMarker(frame, at, duration, nameField.text, commentField.text, color)
+        timeline.setMarkerType(at, types[typeBox.currentIndex], urlField.text, targetField.text)
         return at
     }
     function step(forward) {
@@ -88,6 +97,17 @@ PDialog {
                 }
             }
         }
+        Label { text: qsTr("Marker Type") }
+        PComboBox {
+            id: typeBox
+            objectName: "markerType"
+            Layout.preferredWidth: 200
+            model: dialog.types.map(t => dialog.typeName(t))
+        }
+        Label { text: qsTr("URL"); visible: typeBox.currentIndex === 3 }
+        PTextField { id: urlField; visible: typeBox.currentIndex === 3; Layout.fillWidth: true; implicitHeight: 26; placeholderText: "https://" }
+        Label { text: qsTr("Frame Target"); visible: typeBox.currentIndex === 3 }
+        PTextField { id: targetField; visible: typeBox.currentIndex === 3; Layout.fillWidth: true; implicitHeight: 26 }
         Label { text: qsTr("Color") }
         Row {
             spacing: 4

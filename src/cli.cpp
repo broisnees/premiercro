@@ -1,5 +1,7 @@
 #include "cli.h"
 
+#include "interchange.h"
+
 #include "compositor.h"
 #include "exporter.h"
 #include "mediainfo.h"
@@ -20,8 +22,8 @@
 
 namespace {
 
-const QStringList kCommands{"probe", "new", "info", "frame", "presets", "export", "skill", "help", "--help", "-h",
-                            "--version", "-v"};
+const QStringList kCommands{"probe", "new", "info", "frame", "presets", "export", "edl", "xml", "markers", "skill",
+                            "help", "--help", "-h", "--version", "-v"};
 
 struct Output {
     bool json = false;
@@ -88,7 +90,7 @@ qint64 parseFrame(const TimelineState &state, const QString &text, bool *ok)
 
 int usage(const Output &out)
 {
-    return out.ok({{"commands", QJsonArray::fromStringList(kCommands.mid(0, 7))}},
+    return out.ok({{"commands", QJsonArray::fromStringList(kCommands.mid(0, 10))}},
                   "Usage: premiercro [open] [FILE]\n"
                   "       premiercro probe FILE [--json]\n"
                   "       premiercro new PROJECT.pcro MEDIA... [--json]\n"
@@ -97,6 +99,9 @@ int usage(const Output &out)
                   "       premiercro presets [--json]\n"
                   "       premiercro export PROJECT.pcro OUT [--preset ID] [--in-out] [--size WxH] [--fps RATE]\n"
                   "                [--quality draft|good|high|best] [--bitrate MBPS] [--audio-bitrate KBPS] [--cpu] [--json]\n"
+                  "       premiercro edl PROJECT.pcro OUT.edl [--json]\n"
+                  "       premiercro xml PROJECT.pcro OUT.xml [--json]\n"
+                  "       premiercro markers PROJECT.pcro OUT.csv|OUT.html [--json]\n"
                   "       premiercro skill install");
 }
 
@@ -180,6 +185,32 @@ int run(int argc, char *argv[])
                        {"durationFrames", double(state.duration())}, {"media", QJsonArray::fromStringList(media)},
                        {"clips", clips}},
                       text.trimmed());
+    }
+
+    if (command == "edl" || command == "xml" || command == "markers") {
+        if (args.size() != 2)
+            return out.fail(command + " takes a project and an output file");
+        Project::Document document;
+        QString error;
+        if (!Project::readFile(args[0], &document, &error))
+            return out.fail(error);
+        SequenceSet scene;
+        QHash<int, QString> names;
+        for (const SequenceEntry &entry : document.sequences) {
+            scene.sequences.insert(entry.id, entry.state);
+            names.insert(entry.id, entry.name);
+        }
+        scene.root = scene.find(document.active) ? document.active : document.sequences.first().id;
+        const TimelineState &state = *scene.find(scene.root);
+        const QString output = args[1];
+        const QString text = command == "edl" ? interchange::edl(names.value(scene.root), state)
+                           : command == "xml" ? interchange::fcpXml(scene, scene.root, names)
+                           : output.endsWith(".html", Qt::CaseInsensitive) ? interchange::markersHtml(names.value(scene.root), state)
+                                                                          : interchange::markersCsv(state);
+        QSaveFile file(output);
+        if (!file.open(QIODevice::WriteOnly) || file.write(text.toUtf8()) < 0 || !file.commit())
+            return out.fail("couldn't write " + output);
+        return out.ok({{"output", output}, {"bytes", double(text.toUtf8().size())}}, "Wrote " + output);
     }
 
     if (command == "frame") {

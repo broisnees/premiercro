@@ -1,0 +1,15 @@
+[
+ { "eval": "program.seek(15)" },
+ { "run": "markers.addChapter" },
+ { "check": "timeline.markers.length === 1 && timeline.markers[0].type === 'Chapter'", "note": "Add Chapter Marker" },
+ { "run": "markers.edit" },
+ { "wait": 200 },
+ { "check": "markerDialog.visible", "note": "the Marker dialog shows its type" },
+ { "eval": "markerDialog.close()" },
+ { "eval": "program.seek(45)" },
+ { "run": "markers.addFlashCue" },
+ { "check": "timeline.markers[1].type === 'Flash Cue'", "note": "Add Flash Cue Marker" },
+ { "check": "timeline.exportInterchange('edl', project.path.replace('.pcro', '.edl'))", "note": "File > Export > EDL writes the file" },
+ { "check": "timeline.exportInterchange('xml', project.path.replace('.pcro', '.xml'))", "note": "Final Cut Pro XML" },
+ { "check": "timeline.exportInterchange('markers', project.path.replace('.pcro', '.csv'))", "note": "Markers as CSV" }
+]

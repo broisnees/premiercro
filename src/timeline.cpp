@@ -1,5 +1,7 @@
 #include "timeline.h"
 
+#include "interchange.h"
+
 #include <limits>
 #include <QFileInfo>
 #include <QFile>
@@ -821,12 +823,38 @@ bool Timeline::exportSrt(const QString &path) const
     return file.commit();
 }
 
+bool Timeline::exportInterchange(const QString &kind, const QString &path) const
+{
+    QString text;
+    if (kind == "edl") {
+        text = interchange::edl(activeName(), m_state, m_videoTarget);
+    } else if (kind == "xml") {
+        QHash<int, QString> names;
+        for (const SequenceEntry &entry : m_sequences)
+            names.insert(entry.id, entry.name);
+        text = interchange::fcpXml(scene(), m_active, names);
+    } else if (kind == "markers") {
+        text = path.endsWith(".html", Qt::CaseInsensitive) || path.endsWith(".htm", Qt::CaseInsensitive)
+                   ? interchange::markersHtml(activeName(), m_state)
+                   : interchange::markersCsv(m_state);
+    } else {
+        return false;
+    }
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    file.write(text.toUtf8());
+    return file.commit();
+}
+
 QVariantList Timeline::markers() const
 {
     QVariantList list;
     for (const Marker &marker : m_state.markers)
         list.append(QVariantMap{{"frame", marker.frame}, {"duration", marker.duration}, {"name", marker.name},
                                 {"comment", marker.comment}, {"color", marker.color},
+                                {"type", marker.type.isEmpty() ? QStringLiteral("Comment") : marker.type},
+                                {"url", marker.url}, {"target", marker.target},
                                 {"timecode", m_state.timecode(marker.frame)}});
     return list;
 }
@@ -1923,8 +1951,34 @@ bool Timeline::editMarker(qint64 frame, qint64 newFrame, qint64 duration, const 
 {
     return edit(tr("Edit Marker"), [&](TimelineState &state) {
         Marker marker{newFrame, duration, name, comment, color};
+        if (const int index = state.markerAt(frame); index >= 0) {
+            marker.type = state.markers[index].type;
+            marker.url = state.markers[index].url;
+            marker.target = state.markers[index].target;
+        }
         state.setMarker(frame, marker);
     }, QString("marker:%1").arg(frame));
+}
+
+bool Timeline::setMarkerType(qint64 frame, const QString &type, const QString &url, const QString &target)
+{
+    const int index = m_state.markerAt(frame);
+    if (index < 0)
+        return false;
+    return edit(tr("Edit Marker"), [&](TimelineState &state) {
+        Marker marker = state.markers[index];
+        marker.type = type == "Comment" ? QString() : type;
+        marker.url = marker.type == "Web Link" ? url : QString();
+        marker.target = marker.type == "Web Link" ? target : QString();
+        state.setMarker(frame, marker);
+    }, QString("marker:%1").arg(frame));
+}
+
+bool Timeline::addTypedMarker(qint64 frame, const QString &type)
+{
+    if (m_state.markerAt(frame) < 0 && !addMarker(frame))
+        return false;
+    return setMarkerType(frame, type, {}, {});
 }
 
 bool Timeline::removeMarker(qint64 frame)
