@@ -1334,3 +1334,223 @@ QVariantList Timeline::trackSends(int track) const
         list.append(QVariantMap{{"target", send.target}, {"level", send.level}, {"pre", send.preFader}});
     return list;
 }
+
+namespace {
+
+// RBJ biquad for K-weighting (high shelf +4 dB at 1.5 kHz, high-pass 38 Hz).
+struct Kfilter {
+    double b0, b1, b2, a1, a2, z1[2] = {0, 0}, z2[2] = {0, 0};
+    double run(double x, int c)
+    {
+        const double y = b0 * x + z1[c];
+        z1[c] = b1 * x - a1 * y + z2[c];
+        z2[c] = b2 * x - a2 * y;
+        return y;
+    }
+};
+Kfilter shelf(double rate)
+{
+    const double A = std::pow(10.0, 4.0 / 40), w = 2 * M_PI * 1500 / rate, cw = std::cos(w), sw = std::sin(w);
+    const double alpha = sw / 2 * std::sqrt(2.0), sa = 2 * std::sqrt(A) * alpha;
+    const double a0 = (A + 1) - (A - 1) * cw + sa;
+    return {A * ((A + 1) + (A - 1) * cw + sa) / a0, -2 * A * ((A - 1) + (A + 1) * cw) / a0,
+            A * ((A + 1) + (A - 1) * cw - sa) / a0, 2 * ((A - 1) - (A + 1) * cw) / a0, ((A + 1) - (A - 1) * cw - sa) / a0};
+}
+Kfilter highpass(double rate)
+{
+    const double w = 2 * M_PI * 38 / rate, cw = std::cos(w), alpha = std::sin(w) / (2 * 0.5);
+    const double a0 = 1 + alpha;
+    return {(1 + cw) / 2 / a0, -(1 + cw) / a0, (1 + cw) / 2 / a0, -2 * cw / a0, (1 - alpha) / a0};
+}
+
+}
+
+double Timeline::measureLoudness(int id)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || clip->video)
+        return -70;
+    // The clip alone, at unity: its effects count, its volume and the
+    // track's don't, since those are what matching will set.
+    SequenceSet set = scene();
+    TimelineState alone = m_state;
+    alone.clips = {*clip};
+    Clip &c = alone.clips.first();
+    if (Effect *volume = c.effect("volume"))
+        volume->params["level"] = Param{0, {}};
+    for (Track &t : alone.tracks) {
+        t.volume = 0;
+        t.automation = "off";
+        t.muted = false;
+        t.solo = false;
+        t.effects.clear();
+        t.output = -1;
+        t.sends.clear();
+    }
+    alone.masterVolume = 0;
+    set.sequences.insert(set.root, alone);
+    Compositor compositor;
+    const int rate = TimelineState::sampleRate;
+    const qint64 from = alone.framesToSamples(clip->start), to = alone.framesToSamples(clip->end());
+    const int block = rate * 4 / 10;
+    std::vector<float> buffer(size_t(block) * 2);
+    Kfilter k1 = shelf(rate), k2 = highpass(rate);
+    QVector<double> blocks;
+    for (qint64 at = from; at + block <= to; at += block) {
+        compositor.mixAudio(set, at, block, buffer.data());
+        double sum = 0;
+        for (int i = 0; i < block; ++i)
+            for (int ch = 0; ch < 2; ++ch) {
+                const double y = k2.run(k1.run(buffer[size_t(i) * 2 + ch], ch), ch);
+                sum += y * y;
+            }
+        blocks.append(sum / block);
+    }
+    auto loudness = [](double meanSquare) { return -0.691 + 10 * std::log10(std::max(meanSquare, 1e-12)); };
+    // Gates: absolute at -70 LUFS, then relative 10 LU under the result.
+    double total = 0;
+    int counted = 0;
+    for (double b : blocks)
+        if (loudness(b) > -70) { total += b; ++counted; }
+    if (!counted)
+        return -70;
+    const double relative = loudness(total / counted) - 10;
+    double gated = 0;
+    int kept = 0;
+    for (double b : blocks)
+        if (loudness(b) > -70 && loudness(b) > relative) { gated += b; ++kept; }
+    return kept ? loudness(gated / kept) : loudness(total / counted);
+}
+
+int Timeline::matchLoudness(const QVariantList &ids, double target)
+{
+    QHash<int, double> levels;
+    for (const int id : idList(ids)) {
+        const double measured = measureLoudness(id);
+        if (measured > -69)
+            levels.insert(id, qBound(-96.0, target - measured, 15.0));
+    }
+    if (levels.isEmpty()) {
+        emit message(tr("Nothing to match: the clips are silent."));
+        return 0;
+    }
+    edit(tr("Match Loudness"), [&](TimelineState &state) {
+        for (auto it = levels.begin(); it != levels.end(); ++it)
+            if (Clip *clip = state.find(it.key()); clip && state.editable(clip->track))
+                if (Effect *volume = clip->effect("volume")) {
+                    Param &level = volume->params["level"];
+                    // Keyframed volume keeps its shape, moved to the new level.
+                    const double shift = it.value() - (level.animated() ? level.keys.first().value : level.value);
+                    for (Keyframe &key : level.keys)
+                        key.value = qBound(-96.0, key.value + shift, 15.0);
+                    level.value = it.value();
+                }
+    });
+    emit message(tr("Matched %n clip(s) to %1 LUFS.", "", int(levels.size())).arg(target, 0, 'f', 0));
+    return int(levels.size());
+}
+
+int Timeline::duck(const QVariantList &ids, double reduceDb, int fadeFrames)
+{
+    const QList<int> targets = idList(ids);
+    // Where dialogue plays, merged.
+    QVector<QPair<qint64, qint64>> talk;
+    for (const Clip &clip : m_state.clips)
+        if (!clip.video && clip.soundType == "dialogue" && !targets.contains(clip.id))
+            talk.append({clip.start, clip.end()});
+    std::sort(talk.begin(), talk.end());
+    QVector<QPair<qint64, qint64>> merged;
+    for (const auto &span : talk) {
+        if (!merged.isEmpty() && span.first <= merged.last().second + fadeFrames * 2)
+            merged.last().second = std::max(merged.last().second, span.second);
+        else
+            merged.append(span);
+    }
+    if (merged.isEmpty()) {
+        emit message(tr("Tag some clips as Dialogue first; ducking dips under them."));
+        return 0;
+    }
+    int ducked = 0;
+    edit(tr("Duck"), [&](TimelineState &state) {
+        for (const int id : targets) {
+            Clip *clip = state.find(id);
+            if (!clip || clip->video || !state.editable(clip->track))
+                continue;
+            Effect *volume = clip->effect("volume");
+            if (!volume)
+                continue;
+            Param &level = volume->params["level"];
+            const double base = level.animated() ? level.keys.first().value : level.value;
+            level.keys.clear();
+            level.value = base;
+            bool any = false;
+            auto key = [&](double frame, double value) {
+                if (frame < clip->start || frame > clip->end() - 1)
+                    return;
+                level.setKey(clip->sourceAt(frame), value, 0);
+                any = true;
+            };
+            for (const auto &span : merged) {
+                if (span.second <= clip->start || span.first >= clip->end())
+                    continue;
+                key(std::max<double>(clip->start, span.first - fadeFrames), base);
+                key(std::max<double>(clip->start, span.first), base - reduceDb);
+                key(std::min<double>(clip->end() - 1, span.second), base - reduceDb);
+                key(std::min<double>(clip->end() - 1, span.second + fadeFrames), base);
+            }
+            if (any)
+                ++ducked;
+            else
+                level.keys.clear();
+        }
+    });
+    return ducked;
+}
+
+namespace {
+
+// A loudness envelope at 100 per second over the first two minutes, for
+// lining cameras up by sound.
+QVector<float> envelope(const QString &path, qint64 startUs)
+{
+    AudioDecoder decoder(path, 48000);
+    QVector<float> out;
+    if (!decoder.isOpen())
+        return out;
+    constexpr int hop = 480;
+    std::vector<float> buffer(hop * 2);
+    const qint64 first = startUs * 48 / 1000;
+    for (int i = 0; i < 12000; ++i) {
+        decoder.read(first + qint64(i) * hop, hop, buffer.data());
+        double sum = 0;
+        for (float v : buffer)
+            sum += double(v) * v;
+        out.append(float(std::sqrt(sum / buffer.size())));
+    }
+    // Rises only, so a clap stands out against steady sound.
+    for (int i = out.size() - 1; i > 0; --i)
+        out[i] = std::max(0.0f, out[i] - out[i - 1]);
+    return out;
+}
+
+// How far (in 1/100 s) `b` lags `a`, by cross-correlation within ±60 s.
+int lagBetween(const QVector<float> &a, const QVector<float> &b)
+{
+    int best = 0;
+    double bestScore = -1;
+    for (int lag = -6000; lag <= 6000; ++lag) {
+        double score = 0;
+        for (int i = 0; i < a.size(); i += 2) {
+            const int j = i + lag;
+            if (j >= 0 && j < b.size())
+                score += double(a[i]) * b[j];
+        }
+        if (score > bestScore) {
+            bestScore = score;
+            best = lag;
+        }
+    }
+    return best;
+}
+
+}
