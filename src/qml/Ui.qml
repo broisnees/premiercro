@@ -81,7 +81,7 @@ QtObject {
     // workspace until it is reset, as in Premiere.
     readonly property var allPanels: ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "program",
                                       "project", "effects", "graphics", "markers", "history", "text", "sound",
-                                      "info", "metadata", "events", "progress", "browser", "reference", "timecode", "properties"]
+                                      "info", "metadata", "events", "progress", "browser", "reference", "timecode", "properties", "templates"]
     readonly property var builtInWorkspaces: [
         { id: "editing", name: qsTr("Editing"),
           frames: { A: ["source", "effectControls", "mixer", "lumetri", "scopes"], B: ["program"], C: [],
@@ -104,7 +104,7 @@ QtObject {
                     D: ["project", "effects", "markers", "history", "graphics", "lumetri", "scopes"] },
           sizes: { a: 0.46, c: 0.22, d: 0.26, top: 0.55 } },
         { id: "graphics", name: qsTr("Graphics"),
-          frames: { A: ["source", "effectControls", "mixer"], B: ["program"], C: ["graphics", "text", "effects"],
+          frames: { A: ["source", "effectControls", "mixer"], B: ["program"], C: ["graphics", "text", "effects", "templates", "properties"],
                     D: ["project", "markers", "history", "lumetri", "scopes"] },
           sizes: { a: 0.3, c: 0.24, d: 0.24, top: 0.55 } },
         // The rest of Premiere 25's list, after the six the old shortcuts knew.
@@ -138,7 +138,7 @@ QtObject {
           sizes: { a: 0.44, c: 0.26, d: 0.3, top: 0.6 } },
         { id: "allPanels", name: qsTr("All Panels"),
           frames: { A: ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "metadata", "timecode"],
-                    B: ["program", "reference"], C: ["properties", "graphics", "sound", "text", "effects"],
+                    B: ["program", "reference"], C: ["properties", "templates", "graphics", "sound", "text", "effects"],
                     D: ["project", "browser", "markers", "history", "info", "events", "progress"] },
           sizes: { a: 0.34, c: 0.22, d: 0.28, top: 0.52 } }
     ]
@@ -279,6 +279,7 @@ QtObject {
         case "reference": return qsTr("Reference: %1").arg(timeline.activeName)
         case "timecode": return qsTr("Timecode")
         case "properties": return qsTr("Properties")
+        case "templates": return qsTr("Graphics Templates")
         }
         return id
     }

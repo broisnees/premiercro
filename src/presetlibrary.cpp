@@ -14,6 +14,7 @@
 #include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QUrl>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -286,6 +287,51 @@ int PresetLibrary::insertTemplate(const QString &path, qint64 frame)
     if (json.value("keySeconds").toBool())
         layers = scaleKeyTimes(layers, fps);
     return m_timeline->addGraphic(layers, frame, frames, json.value("name").toString());
+}
+
+QString PresetLibrary::templateThumbnail(const QString &path)
+{
+    const QFileInfo info(path);
+    if (!info.exists())
+        return {};
+    const TimelineState &sequence = m_timeline->state();
+    const QSize size = QSize(std::max(16, sequence.width), std::max(16, sequence.height)).scaled(320, 180, Qt::KeepAspectRatio);
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/premiercro/template-thumbs";
+    const QString key = QString::number(qHash(path + "|" + info.lastModified().toString(Qt::ISODateWithMs) + "|"
+                                              + QString::number(size.width()) + "x" + QString::number(size.height())), 16);
+    const QString file = dir + "/" + key + ".png";
+    if (QFileInfo::exists(file))
+        return QUrl::fromLocalFile(file).toString();
+    const QJsonObject json = readJson(path);
+    const double fps = sequence.fps() > 0 ? sequence.fps() : 30;
+    const qint64 frames = std::max<qint64>(1, std::llround(json.value("seconds").toDouble(5) * fps));
+    QJsonArray layers = json.value("layers").toArray();
+    if (json.value("keySeconds").toBool())
+        layers = scaleKeyTimes(layers, fps);
+    // The graphic alone on a sequence of the same shape, two thirds in
+    // (after most templates have animated on, before they leave).
+    TimelineState state = TimelineState::makeDefault(1, 0);
+    state.width = sequence.width;
+    state.height = sequence.height;
+    state.fpsNum = sequence.fpsNum;
+    state.fpsDen = sequence.fpsDen;
+    const int id = state.placeTitle(0, 0, frames, QString());
+    Clip *clip = state.find(id);
+    if (!clip)
+        return {};
+    clip->effects.removeIf([](const Effect &e) { return effects::isLayer(e.type); });
+    int at = 0;
+    for (const QJsonValue value : layers) {
+        const Effect effect = effectFromJson(value.toObject());
+        if (effects::isLayer(effect.type))
+            clip->effects.insert(at++, effect);
+    }
+    Compositor compositor(RenderOptions{false});
+    const QImage graphic = Compositor::flatten(compositor.layers(state, frames * 2 / 3, double(size.width()) / std::max(1, state.width)), size);
+    QDir().mkpath(dir);
+    if (graphic.isNull() || !graphic.save(file))
+        return {};
+    return QUrl::fromLocalFile(file).toString();
 }
 
 bool PresetLibrary::deleteTemplate(const QString &path)

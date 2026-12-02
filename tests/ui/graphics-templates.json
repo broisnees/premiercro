@@ -1,0 +1,17 @@
+[
+ { "eval": "Ui.showPanel('templates')" },
+ { "wait": 600 },
+ { "check": "templatesPanel.shown.length === library.templates.length && templatesPanel.shown.length >= 5", "note": "every template is listed" },
+ { "check": "(() => { const u = library.templateThumbnail(library.templates[0].path); return u.startsWith('file:') && u.endsWith('.png') })()", "note": "templates get a rendered thumbnail" },
+ { "check": "library.templateThumbnail(library.templates[0].path) === library.templateThumbnail(library.templates[0].path)", "note": "thumbnails are cached" },
+ { "eval": "templatesPanel.query = 'lower'" },
+ { "wait": 200 },
+ { "check": "templatesPanel.shown.length >= 1 && templatesPanel.shown.every(t => (t.name + (t.description || '')).toLowerCase().indexOf('lower') >= 0)", "note": "search narrows the list" },
+ { "eval": "templatesPanel.query = ''; templatesPanel.source = 2" },
+ { "wait": 200 },
+ { "check": "templatesPanel.shown.every(t => !t.builtIn)", "note": "My Templates leaves out the built-in ones" },
+ { "eval": "templatesPanel.source = 0; program.seek(10); Ui.transitionClipboard = { n: timeline.clipCount !== undefined ? timeline.clipCount : 0, id: templatesPanel.add(templatesPanel.shown[0].path) }" },
+ { "wait": 300 },
+ { "check": "Ui.transitionClipboard.id > 0 && timeline.clip(Ui.transitionClipboard.id).start === 10 && timeline.selection.indexOf(Ui.transitionClipboard.id) >= 0", "note": "adding puts the template at the playhead and selects it" },
+ { "check": "propertiesPanel.refresh(), propertiesPanel.groups.some(g => g.type === 'text' || g.type === 'shape')", "note": "the added graphic's layers show in Properties" }
+]

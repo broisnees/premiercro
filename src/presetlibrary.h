@@ -43,6 +43,10 @@ public:
     Q_INVOKABLE bool saveTemplate(const QString &name, int clipId);
     Q_INVOKABLE int insertTemplate(const QString &path, qint64 frame);
     Q_INVOKABLE bool deleteTemplate(const QString &path);
+    // Graphics Templates panel: a still of the template partway through, at
+    // the sequence's shape, as a file URL (cached by the template's path and
+    // date). Empty when it can't be drawn.
+    Q_INVOKABLE QString templateThumbnail(const QString &path);
     // Export As Motion Graphics Template: a graphic in Premiercro's own
     // template format (.pgt, JSON: layers with keyframes in seconds, the
     // fonts it needs), and Install Motion Graphics Template, which checks

@@ -1167,6 +1167,7 @@ ApplicationWindow {
             { id: "window.metadata", label: qsTr("Metadata"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("metadata") },
             { id: "window.events", label: qsTr("Events"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("events") },
             { id: "window.properties", label: qsTr("Properties"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("properties") },
+            { id: "window.graphicsTemplates", label: qsTr("Graphics Templates"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("templates") },
             { id: "window.progress", label: qsTr("Progress"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("progress") },
             { id: "window.text", label: qsTr("Text"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("text") },
             { id: "captions.add", label: qsTr("Add Caption"), category: qsTr("Captions"), keys: ["Ctrl+Alt+C"],
@@ -1997,6 +1998,7 @@ ApplicationWindow {
             Cmd { command: "window.project" }
             Cmd { command: "window.effects" }
             Cmd { command: "window.essentialGraphics" }
+            Cmd { command: "window.graphicsTemplates" }
             Cmd { command: "window.history" }
             Cmd { command: "window.markers" }
             Cmd { command: "window.text" }
@@ -2091,6 +2093,7 @@ ApplicationWindow {
         ReferenceMonitor { id: referencePanel }
         TimecodePanel { id: timecodePanel }
         PropertiesPanel { id: propertiesPanel }
+        GraphicsTemplatesPanel { id: templatesPanel }
         Component {
             id: binPanelComponent
             ProjectPanel {}
@@ -2102,7 +2105,7 @@ ApplicationWindow {
                               scopes: scopesPanel, program: programPanel, project: projectPanel, effects: effectsPanel,
                               graphics: graphicsPanel, markers: markersPanel, history: historyPanel, text: textPanel, sound: soundPanel,
                               info: infoPanel, metadata: metadataPanel, events: eventsPanel, progress: progressPanel, browser: browserPanel, reference: referencePanel,
-                              timecode: timecodePanel, properties: propertiesPanel }
+                              timecode: timecodePanel, properties: propertiesPanel, templates: templatesPanel }
             // Bin tabs and windows saved in the layout come back with it.
             win.restoreBinPanels()
         }
