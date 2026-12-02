@@ -122,3 +122,332 @@ QStringList blendModeNames()
             tr("Linear Light"), tr("Pin Light"), tr("Hard Mix"), tr("Difference"), tr("Exclusion"),
             tr("Subtract"), tr("Divide"), tr("Hue"), tr("Saturation"), tr("Color"), tr("Luminosity")};
 }
+
+const QVector<EffectDef> &catalog()
+{
+    static const QVector<EffectDef> list = [] {
+        QVector<EffectDef> d;
+        d.append({"motion", tr("Motion"), "", true, true,
+                  {{"x", tr("Position X"), 0, -20000, 20000, 1, 1, ""},
+                   {"y", tr("Position Y"), 0, -20000, 20000, 1, 1, ""},
+                   {"scale", tr("Scale"), 100, 0, 2000, 1, 1, " %"},
+                   {"scaleWidth", tr("Scale Width"), 100, 0, 2000, 1, 1, " %"},
+                   {"uniform", tr("Uniform Scale"), 1, 0, 1, 1, 0, "", {}, false},
+                   {"rotation", tr("Rotation"), 0, -36000, 36000, 1, 1, "°"},
+                   {"anchorX", tr("Anchor X"), 0, -20000, 20000, 1, 1, ""},
+                   {"anchorY", tr("Anchor Y"), 0, -20000, 20000, 1, 1, ""}},
+                  {}});
+        d.append({"opacity", tr("Opacity"), "", true, true,
+                  {{"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"},
+                   {"blend", tr("Blend Mode"), 0, 0, 26, 1, 0, "", blendModeNames(), false},
+                   {"maskShape", tr("Mask"), 0, 0, 2, 1, 0, "", {tr("None"), tr("Ellipse"), tr("Rectangle")}, false},
+                   {"maskX", tr("Mask Center X"), 50, -100, 200, 0.2, 1, " %"},
+                   {"maskY", tr("Mask Center Y"), 50, -100, 200, 0.2, 1, " %"},
+                   {"maskWidth", tr("Mask Width"), 50, 0, 300, 0.2, 1, " %"},
+                   {"maskHeight", tr("Mask Height"), 50, 0, 300, 0.2, 1, " %"},
+                   {"maskFeather", tr("Mask Feather"), 10, 0, 1000, 0.5, 1, ""},
+                   {"maskExpansion", tr("Mask Expansion"), 0, -1000, 1000, 0.5, 1, ""},
+                   {"maskInvert", tr("Inverted"), 0, 0, 1, 1, 0, "", {}, false}},
+                  {}});
+        // Graphic layers share a transform and Premiere's Appearance
+        // (fill, stroke, shadow), all keyframable.
+        const QVector<ParamDef> transform{
+            {"x", tr("Position X"), 0, -20000, 20000, 1, 1, ""},
+            {"y", tr("Position Y"), 0, -20000, 20000, 1, 1, ""},
+            {"scale", tr("Scale"), 100, 0, 5000, 1, 1, " %"},
+            {"rotation", tr("Rotation"), 0, -36000, 36000, 1, 1, "°"},
+            {"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"}};
+        const QVector<ParamDef> appearance{
+            {"fillOn", tr("Fill"), 1, 0, 1, 1, 0, "", {}, false},
+            {"strokeOn", tr("Stroke"), 0, 0, 1, 1, 0, "", {}, false},
+            {"outline", tr("Stroke Width"), 4, 0, 200, 0.5, 1, ""},
+            {"shadowOn", tr("Shadow"), 0, 0, 1, 1, 0, "", {}, false},
+            {"shadowOpacity", tr("Shadow Opacity"), 75, 0, 100, 0.5, 0, " %"},
+            {"shadowAngle", tr("Shadow Angle"), 135, -360, 360, 1, 0, "°"},
+            {"shadowDistance", tr("Shadow Distance"), 7, 0, 500, 0.5, 1, ""},
+            {"shadowSize", tr("Shadow Blur"), 10, 0, 300, 0.5, 1, ""}};
+        EffectDef text{"text", tr("Text"), "", true, false,
+                       transform + QVector<ParamDef>{{"size", tr("Font Size"), 96, 4, 1000, 1, 0, ""},
+                                                     {"tracking", tr("Tracking"), 0, -200, 1000, 1, 0, ""},
+                                                     {"leading", tr("Leading"), 0, -500, 500, 1, 0, ""},
+                                                     {"bgOpacity", tr("Background"), 0, 0, 100, 1, 0, " %"}} + appearance,
+                       {{"text", tr("Text"), tr("Title"), "text"},
+                        {"font", tr("Font"), "Noto Sans", "font"},
+                        {"weight", tr("Weight"), "Bold", "choice", {"Regular", "Medium", "Bold", "Black"}},
+                        {"style", tr("Style"), "Normal", "choice", {"Normal", "Italic"}},
+                        {"align", tr("Alignment"), "Center", "choice", {"Left", "Center", "Right"}},
+                        {"caps", tr("Case"), "Normal", "choice", {"Normal", "All Caps"}},
+                        {"color", tr("Fill Color"), "#ffffff", "color"},
+                        {"outlineColor", tr("Stroke Color"), "#000000", "color"},
+                        {"shadowColor", tr("Shadow Color"), "#000000", "color"},
+                        {"bgColor", tr("Background Color"), "#000000", "color"}}};
+        text.layer = true;
+        d.append(text);
+        EffectDef shape{"shape", tr("Shape"), "", true, false,
+                        transform + QVector<ParamDef>{{"width", tr("Width"), 600, 1, 20000, 1, 0, ""},
+                                                      {"height", tr("Height"), 120, 1, 20000, 1, 0, ""},
+                                                      {"corner", tr("Roundness"), 0, 0, 100, 0.5, 1, " %"}} + appearance,
+                        {{"shape", tr("Shape"), "Rectangle", "choice", {"Rectangle", "Ellipse"}},
+                         {"color", tr("Fill Color"), "#2d8ceb", "color"},
+                         {"outlineColor", tr("Stroke Color"), "#ffffff", "color"},
+                         {"shadowColor", tr("Shadow Color"), "#000000", "color"}}};
+        shape.layer = true;
+        d.append(shape);
+        d.append({"matte", tr("Color"), "", true, true, {}, {{"color", tr("Color"), "#3a6ea5", "color"}}});
+        d.append({"lumetri", tr("Lumetri Color"), "Video Effects/Color Correction", true, false,
+                  {{"exposure", tr("Exposure"), 0, -5, 5, 0.02, 2, ""},
+                   {"contrast", tr("Contrast"), 0, -100, 100, 0.5, 1, ""},
+                   {"highlights", tr("Highlights"), 0, -100, 100, 0.5, 1, ""},
+                   {"shadows", tr("Shadows"), 0, -100, 100, 0.5, 1, ""},
+                   {"whites", tr("Whites"), 0, -100, 100, 0.5, 1, ""},
+                   {"blacks", tr("Blacks"), 0, -100, 100, 0.5, 1, ""},
+                   {"temperature", tr("Temperature"), 0, -100, 100, 0.5, 1, ""},
+                   {"tint", tr("Tint"), 0, -100, 100, 0.5, 1, ""},
+                   {"saturation", tr("Saturation"), 100, 0, 200, 0.5, 1, ""},
+                   {"vibrance", tr("Vibrance"), 0, -100, 100, 0.5, 1, ""},
+                   // Creative
+                   {"lookIntensity", tr("Look Intensity"), 100, 0, 200, 0.5, 1, ""},
+                   {"fadedFilm", tr("Faded Film"), 0, 0, 100, 0.5, 1, ""},
+                   {"creativeSharpen", tr("Sharpen"), 0, 0, 100, 0.5, 1, ""},
+                   {"creativeVibrance", tr("Creative Vibrance"), 0, -100, 100, 0.5, 1, ""},
+                   {"creativeSaturation", tr("Creative Saturation"), 100, 0, 200, 0.5, 1, ""},
+                   {"shadowTintX", tr("Shadow Tint X"), 0, -1, 1, 0.005, 3, ""},
+                   {"shadowTintY", tr("Shadow Tint Y"), 0, -1, 1, 0.005, 3, ""},
+                   {"highlightTintX", tr("Highlight Tint X"), 0, -1, 1, 0.005, 3, ""},
+                   {"highlightTintY", tr("Highlight Tint Y"), 0, -1, 1, 0.005, 3, ""},
+                   {"tintBalance", tr("Tint Balance"), 0, -100, 100, 0.5, 1, ""},
+                   // Color Wheels
+                   {"liftX", tr("Shadows X"), 0, -1, 1, 0.005, 3, ""},
+                   {"liftY", tr("Shadows Y"), 0, -1, 1, 0.005, 3, ""},
+                   {"liftL", tr("Shadows Level"), 0, -100, 100, 0.5, 1, ""},
+                   {"gammaX", tr("Midtones X"), 0, -1, 1, 0.005, 3, ""},
+                   {"gammaY", tr("Midtones Y"), 0, -1, 1, 0.005, 3, ""},
+                   {"gammaL", tr("Midtones Level"), 0, -100, 100, 0.5, 1, ""},
+                   {"gainX", tr("Highlights X"), 0, -1, 1, 0.005, 3, ""},
+                   {"gainY", tr("Highlights Y"), 0, -1, 1, 0.005, 3, ""},
+                   {"gainL", tr("Highlights Level"), 0, -100, 100, 0.5, 1, ""},
+                   // HSL Secondary
+                   {"hslOn", tr("HSL Secondary"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"hslHue", tr("Key Hue"), 0, 0, 360, 1, 0, "°"},
+                   {"hslRange", tr("Key Hue Range"), 40, 1, 180, 0.5, 0, "°"},
+                   {"hslSoftness", tr("Key Softness"), 30, 0, 100, 0.5, 1, ""},
+                   {"hslSatMin", tr("Key Saturation Min"), 10, 0, 100, 0.5, 1, ""},
+                   {"hslLumMin", tr("Key Lightness Min"), 0, 0, 100, 0.5, 1, ""},
+                   {"hslLumMax", tr("Key Lightness Max"), 100, 0, 100, 0.5, 1, ""},
+                   {"hslHueShift", tr("Hue Shift"), 0, -180, 180, 0.5, 1, "°"},
+                   {"hslSaturation", tr("Key Saturation"), 100, 0, 200, 0.5, 1, ""},
+                   {"hslLuminance", tr("Key Lightness"), 0, -100, 100, 0.5, 1, ""},
+                   // Vignette
+                   {"vignetteAmount", tr("Vignette Amount"), 0, -3, 3, 0.01, 2, ""},
+                   {"vignetteMidpoint", tr("Vignette Midpoint"), 50, 0, 100, 0.5, 1, ""},
+                   {"vignetteFeather", tr("Vignette Feather"), 50, 0, 100, 0.5, 1, ""}},
+                  {{"look", tr("Look"), "", "look"},
+                   {"curveMaster", tr("RGB Curve"), "0,0;1,1", "curve"},
+                   {"curveRed", tr("Red Curve"), "0,0;1,1", "curve"},
+                   {"curveGreen", tr("Green Curve"), "0,0;1,1", "curve"},
+                   {"curveBlue", tr("Blue Curve"), "0,0;1,1", "curve"},
+                   {"curveHueSat", tr("Hue Saturation Curve"), "", "curve"}}});
+        d.append({"bw", tr("Black & White"), "Video Effects/Image Control", true, false,
+                  {{"amount", tr("Amount"), 100, 0, 100, 0.5, 1, " %"}}, {}});
+        d.append({"tint", tr("Tint"), "Video Effects/Image Control", true, false,
+                  {{"amount", tr("Amount to Tint"), 100, 0, 100, 0.5, 1, " %"}},
+                  {{"black", tr("Map Black To"), "#1a1030", "color"}, {"white", tr("Map White To"), "#ffe9c4", "color"}}});
+        d.append({"invert", tr("Invert"), "Video Effects/Channel", true, false,
+                  {{"amount", tr("Blend With Original"), 100, 0, 100, 0.5, 1, " %"}}, {}});
+        d.append({"crop", tr("Crop"), "Video Effects/Transform", true, false,
+                  {{"left", tr("Left"), 0, 0, 100, 0.2, 1, " %"},
+                   {"top", tr("Top"), 0, 0, 100, 0.2, 1, " %"},
+                   {"right", tr("Right"), 0, 0, 100, 0.2, 1, " %"},
+                   {"bottom", tr("Bottom"), 0, 0, 100, 0.2, 1, " %"}},
+                  {}});
+        d.append({"blur", tr("Gaussian Blur"), "Video Effects/Blur & Sharpen", true, false,
+                  {{"blurriness", tr("Blurriness"), 20, 0, 500, 0.5, 1, ""}}, {}});
+        d.append({"brightness", tr("Brightness & Contrast"), "Video Effects/Color Correction", true, false,
+                  {{"brightness", tr("Brightness"), 0, -100, 100, 0.5, 1, ""},
+                   {"contrast", tr("Contrast"), 0, -100, 100, 0.5, 1, ""}}, {}});
+        d.append({"gamma", tr("Gamma Correction"), "Video Effects/Image Control", true, false,
+                  {{"gamma", tr("Gamma"), 10, 1, 28, 0.1, 1, ""}}, {}});
+        d.append({"sharpen", tr("Sharpen"), "Video Effects/Blur & Sharpen", true, false,
+                  {{"amount", tr("Sharpen Amount"), 30, 0, 400, 1, 0, ""}}, {}});
+        d.append({"mosaic", tr("Mosaic"), "Video Effects/Stylize", true, false,
+                  {{"horizontal", tr("Horizontal Blocks"), 10, 1, 4000, 1, 0, ""},
+                   {"vertical", tr("Vertical Blocks"), 10, 1, 4000, 1, 0, ""}}, {}});
+        d.append({"flipH", tr("Horizontal Flip"), "Video Effects/Transform", true, false, {}, {}});
+        d.append({"flipV", tr("Vertical Flip"), "Video Effects/Transform", true, false, {}, {}});
+        // Premiere's Roll and Crawl for graphics (Essential Graphics,
+        // Responsive Design: Time): the whole graphic travels through the
+        // frame over the clip's length.
+        d.append({"roll", tr("Roll/Crawl"), "Video Effects/Generate", true, false,
+                  {{"mode", tr("Direction"), 0, 0, 2, 1, 0, "", {tr("Roll"), tr("Crawl Left"), tr("Crawl Right")}, false},
+                   {"startOff", tr("Start Off Screen"), 1, 0, 1, 1, 0, "", {}, false},
+                   {"endOff", tr("End Off Screen"), 1, 0, 1, 1, 0, "", {}, false},
+                   {"preroll", tr("Preroll"), 0, 0, 600, 1, 0, tr(" frames"), {}, false},
+                   {"postroll", tr("Postroll"), 0, 0, 600, 1, 0, tr(" frames"), {}, false},
+                   {"easeIn", tr("Ease In"), 0, 0, 600, 1, 0, tr(" frames"), {}, false},
+                   {"easeOut", tr("Ease Out"), 0, 0, 600, 1, 0, tr(" frames"), {}, false}}, {}});
+        d.append({"levels", tr("Levels"), "Video Effects/Adjust", true, false,
+                  {{"inBlack", tr("Input Black Level"), 0, 0, 255, 1, 0, ""},
+                   {"inWhite", tr("Input White Level"), 255, 0, 255, 1, 0, ""},
+                   {"gamma", tr("Gamma"), 100, 10, 1000, 1, 0, ""},
+                   {"outBlack", tr("Output Black Level"), 0, 0, 255, 1, 0, ""},
+                   {"outWhite", tr("Output White Level"), 255, 0, 255, 1, 0, ""}}, {}});
+        d.append({"colorBalance", tr("Color Balance"), "Video Effects/Color Correction", true, false,
+                  {{"shadowRed", tr("Shadow Red Balance"), 0, -100, 100, 0.5, 1, ""},
+                   {"shadowGreen", tr("Shadow Green Balance"), 0, -100, 100, 0.5, 1, ""},
+                   {"shadowBlue", tr("Shadow Blue Balance"), 0, -100, 100, 0.5, 1, ""},
+                   {"midRed", tr("Midtone Red Balance"), 0, -100, 100, 0.5, 1, ""},
+                   {"midGreen", tr("Midtone Green Balance"), 0, -100, 100, 0.5, 1, ""},
+                   {"midBlue", tr("Midtone Blue Balance"), 0, -100, 100, 0.5, 1, ""},
+                   {"highRed", tr("Highlight Red Balance"), 0, -100, 100, 0.5, 1, ""},
+                   {"highGreen", tr("Highlight Green Balance"), 0, -100, 100, 0.5, 1, ""},
+                   {"highBlue", tr("Highlight Blue Balance"), 0, -100, 100, 0.5, 1, ""},
+                   {"preserve", tr("Preserve Luminosity"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+        d.append({"changeColor", tr("Change to Color"), "Video Effects/Color Correction", true, false,
+                  {{"tolerance", tr("Hue Tolerance"), 15, 0, 100, 0.5, 1, " %"},
+                   {"softness", tr("Softness"), 10, 0, 100, 0.5, 1, " %"}},
+                  {{"from", tr("From"), "#d03030", "color"}, {"to", tr("To"), "#3060d0", "color"}}});
+        d.append({"posterize", tr("Posterize"), "Video Effects/Stylize", true, false,
+                  {{"levels", tr("Level"), 7, 2, 64, 1, 0, ""}}, {}});
+        d.append({"mirror", tr("Mirror"), "Video Effects/Distort", true, false,
+                  {{"x", tr("Reflection Center X"), 0, -8000, 8000, 1, 1, ""},
+                   {"y", tr("Reflection Center Y"), 0, -8000, 8000, 1, 1, ""},
+                   {"angle", tr("Reflection Angle"), 0, -360, 360, 0.5, 1, "°"}}, {}});
+        d.append({"lensDistortion", tr("Lens Distortion"), "Video Effects/Distort", true, false,
+                  {{"curvature", tr("Curvature"), -30, -100, 100, 0.5, 1, ""}}, {}});
+        d.append({"noise", tr("Noise"), "Video Effects/Noise & Grain", true, false,
+                  {{"amount", tr("Amount of Noise"), 10, 0, 100, 0.5, 1, " %"},
+                   {"color", tr("Use Color Noise"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+        d.append({"directionalBlur", tr("Directional Blur"), "Video Effects/Blur & Sharpen", true, false,
+                  {{"direction", tr("Direction"), 0, -360, 360, 0.5, 1, "°"},
+                   {"length", tr("Blur Length"), 10, 0, 500, 0.5, 1, ""}}, {}});
+        d.append({"vignette", tr("Vignette"), "Video Effects/Stylize", true, false,
+                  {{"amount", tr("Amount"), -40, -100, 100, 0.5, 1, ""},
+                   {"midpoint", tr("Midpoint"), 50, 0, 100, 0.5, 1, ""},
+                   {"feather", tr("Feather"), 50, 0, 100, 0.5, 1, ""}}, {}});
+        d.append({"ultraKey", tr("Ultra Key"), "Video Effects/Keying", true, false,
+                  {{"tolerance", tr("Tolerance"), 30, 0, 100, 0.5, 1, " %"},
+                   {"softness", tr("Softness"), 12, 0, 100, 0.5, 1, " %"},
+                   {"spill", tr("Spill Suppression"), 50, 0, 100, 0.5, 1, " %"}},
+                  {{"color", tr("Key Color"), "#00b140", "color"}}});
+        d.append({"transform", tr("Transform"), "Video Effects/Distort", true, false,
+                  {{"x", tr("Position X"), 0, -20000, 20000, 1, 1, ""},
+                   {"y", tr("Position Y"), 0, -20000, 20000, 1, 1, ""},
+                   {"scale", tr("Scale"), 100, 0, 2000, 1, 1, " %"},
+                   {"rotation", tr("Rotation"), 0, -36000, 36000, 1, 1, "°"},
+                   {"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"}}, {}});
+        d.append({"volume", tr("Volume"), "", false, true,
+                  {{"bypass", tr("Bypass"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"level", tr("Level"), 0, -96, 15, 0.1, 1, " dB"}}, {}});
+        d.append({"panner", tr("Panner"), "", false, true,
+                  {{"pan", tr("Balance"), 0, -100, 100, 0.5, 1, ""}}, {}});
+        d.append({"gain", tr("Amplify"), "Audio Effects/Amplitude and Compression", false, false,
+                  {{"gain", tr("Gain"), 6, -96, 30, 0.1, 1, " dB"}}, {}});
+        d.append({"compressor", tr("Dynamics Processing"), "Audio Effects/Amplitude and Compression", false, false,
+                  {{"threshold", tr("Threshold"), -20, -60, 0, 0.1, 1, " dB"},
+                   {"ratio", tr("Ratio"), 4, 1, 30, 0.1, 1, ":1"},
+                   {"attack", tr("Attack"), 10, 0.1, 500, 0.5, 1, " ms"},
+                   {"release", tr("Release"), 150, 1, 3000, 1, 0, " ms"},
+                   {"makeup", tr("Makeup Gain"), 0, 0, 30, 0.1, 1, " dB"}}, {}});
+        d.append({"multiband", tr("Multiband Compressor"), "Audio Effects/Amplitude and Compression", false, false,
+                  {{"low", tr("Low Crossover"), 120, 20, 1000, 1, 0, " Hz"},
+                   {"mid", tr("Mid Crossover"), 1000, 200, 8000, 1, 0, " Hz"},
+                   {"high", tr("High Crossover"), 5000, 1000, 18000, 1, 0, " Hz"},
+                   {"thresh1", tr("Band 1 Threshold"), -20, -60, 0, 0.1, 1, " dB"},
+                   {"gain1", tr("Band 1 Gain"), 0, -18, 18, 0.1, 1, " dB"},
+                   {"ratio1", tr("Band 1 Ratio"), 2, 1, 30, 0.1, 1, ":1"},
+                   {"attack1", tr("Band 1 Attack"), 1, 0, 500, 0.5, 1, " ms"},
+                   {"release1", tr("Band 1 Release"), 100, 1, 5000, 1, 0, " ms"},
+                   {"solo1", tr("Band 1 Solo"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"bypass1", tr("Band 1 Bypass"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"thresh2", tr("Band 2 Threshold"), -20, -60, 0, 0.1, 1, " dB"},
+                   {"gain2", tr("Band 2 Gain"), 0, -18, 18, 0.1, 1, " dB"},
+                   {"ratio2", tr("Band 2 Ratio"), 2, 1, 30, 0.1, 1, ":1"},
+                   {"attack2", tr("Band 2 Attack"), 1, 0, 500, 0.5, 1, " ms"},
+                   {"release2", tr("Band 2 Release"), 100, 1, 5000, 1, 0, " ms"},
+                   {"solo2", tr("Band 2 Solo"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"bypass2", tr("Band 2 Bypass"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"thresh3", tr("Band 3 Threshold"), -20, -60, 0, 0.1, 1, " dB"},
+                   {"gain3", tr("Band 3 Gain"), 0, -18, 18, 0.1, 1, " dB"},
+                   {"ratio3", tr("Band 3 Ratio"), 2, 1, 30, 0.1, 1, ":1"},
+                   {"attack3", tr("Band 3 Attack"), 1, 0, 500, 0.5, 1, " ms"},
+                   {"release3", tr("Band 3 Release"), 100, 1, 5000, 1, 0, " ms"},
+                   {"solo3", tr("Band 3 Solo"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"bypass3", tr("Band 3 Bypass"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"thresh4", tr("Band 4 Threshold"), -20, -60, 0, 0.1, 1, " dB"},
+                   {"gain4", tr("Band 4 Gain"), 0, -18, 18, 0.1, 1, " dB"},
+                   {"ratio4", tr("Band 4 Ratio"), 2, 1, 30, 0.1, 1, ":1"},
+                   {"attack4", tr("Band 4 Attack"), 1, 0, 500, 0.5, 1, " ms"},
+                   {"release4", tr("Band 4 Release"), 100, 1, 5000, 1, 0, " ms"},
+                   {"solo4", tr("Band 4 Solo"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"bypass4", tr("Band 4 Bypass"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"output", tr("Output Gain"), 0, -18, 18, 0.1, 1, " dB"},
+                   {"limitBypass", tr("Limiter Bypass"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"limitThresh", tr("Limiter Threshold"), -10, -30, 0, 0.1, 1, " dB"},
+                   {"margin", tr("Margin"), -0.1, -12, 0, 0.1, 1, " dB"},
+                   {"limitAttack", tr("Limiter Attack"), 5, 0, 100, 0.5, 1, " ms"},
+                   {"limitRelease", tr("Limiter Release"), 500, 1, 5000, 1, 0, " ms"},
+                   {"spectrumInput", tr("Spectrum on Input"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"brickwall", tr("Brickwall Limiter"), 1, 0, 1, 1, 0, "", {}, false},
+                   {"link", tr("Link Band Controls"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+        d.append({"limiter", tr("Hard Limiter"), "Audio Effects/Amplitude and Compression", false, false,
+                  {{"ceiling", tr("Maximum Amplitude"), -1, -30, 0, 0.1, 1, " dB"},
+                   {"inputBoost", tr("Input Boost"), 0, 0, 30, 0.1, 1, " dB"},
+                   {"release", tr("Release Time"), 80, 1, 1000, 1, 0, " ms"}}, {}});
+        d.append({"eq", tr("Simple Parametric EQ"), "Audio Effects/Filter and EQ", false, false,
+                  {{"low", tr("Low Gain"), 0, -24, 24, 0.1, 1, " dB"},
+                   {"lowFrequency", tr("Low Frequency"), 200, 20, 1000, 1, 0, " Hz"},
+                   {"mid", tr("Mid Gain"), 0, -24, 24, 0.1, 1, " dB"},
+                   {"midFrequency", tr("Mid Frequency"), 1000, 100, 10000, 5, 0, " Hz"},
+                   {"midQ", tr("Mid Q"), 1, 0.1, 10, 0.05, 2, ""},
+                   {"high", tr("High Gain"), 0, -24, 24, 0.1, 1, " dB"},
+                   {"highFrequency", tr("High Frequency"), 5000, 1000, 20000, 10, 0, " Hz"}}, {}});
+        d.append({"highpass", tr("Highpass"), "Audio Effects/Filter and EQ", false, false,
+                  {{"cutoff", tr("Cutoff"), 120, 20, 5000, 1, 0, " Hz"}}, {}});
+        d.append({"lowpass", tr("Lowpass"), "Audio Effects/Filter and EQ", false, false,
+                  {{"cutoff", tr("Cutoff"), 8000, 200, 20000, 10, 0, " Hz"}}, {}});
+        d.append({"reverb", tr("Studio Reverb"), "Audio Effects/Reverb", false, false,
+                  {{"roomSize", tr("Room Size"), 50, 0, 100, 0.5, 1, " %"},
+                   {"damping", tr("Damping"), 50, 0, 100, 0.5, 1, " %"},
+                   {"width", tr("Width"), 100, 0, 100, 0.5, 1, " %"},
+                   {"mix", tr("Mix"), 25, 0, 100, 0.5, 1, " %"}}, {}});
+        d.append({"denoise", tr("DeNoise"), "Audio Effects/Noise Reduction/Restoration", false, false,
+                  {{"amount", tr("Amount"), 40, 0, 100, 0.5, 0, " %"},
+                   {"focus", tr("Processing Focus"), 0, 0, 4, 1, 0, "",
+                    {tr("All Frequencies"), tr("Lower Frequencies"), tr("Middle Frequencies"), tr("Low and High Frequencies"), tr("Higher Frequencies")}, false},
+                   {"noiseOnly", tr("Output Noise Only"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"gain", tr("Gain"), 0, -24, 24, 0.1, 1, " dB"}}, {}});
+        d.append({"dehummer", tr("DeHummer"), "Audio Effects/Noise Reduction/Restoration", false, false,
+                  {{"frequency", tr("Frequency"), 1, 0, 1, 1, 0, "", {tr("50 Hz"), tr("60 Hz")}, false},
+                   {"harmonics", tr("Harmonics"), 4, 1, 8, 1, 0, ""},
+                   {"reduction", tr("Reduction"), 30, 0, 60, 0.5, 1, " dB"}}, {}});
+        d.append({"declick", tr("Automatic Click Remover"), "Audio Effects/Noise Reduction/Restoration", false, false,
+                  {{"sensitivity", tr("Sensitivity"), 50, 0, 100, 0.5, 0, ""}}, {}});
+        d.append({"deesser", tr("DeEsser"), "Audio Effects/Amplitude and Compression", false, false,
+                  {{"threshold", tr("Threshold"), -30, -60, 0, 0.5, 1, " dB"},
+                   {"frequency", tr("Center Frequency"), 6000, 3000, 12000, 50, 0, " Hz"},
+                   {"reduction", tr("Max Reduction"), 12, 0, 30, 0.5, 1, " dB"}}, {}});
+        d.append({"dereverb", tr("DeReverb"), "Audio Effects/Noise Reduction/Restoration", false, false,
+                  {{"amount", tr("Amount"), 40, 0, 100, 0.5, 0, " %"}}, {}});
+        d.append({"chorus", tr("Chorus/Flanger"), "Audio Effects/Modulation", false, false,
+                  {{"mode", tr("Mode"), 0, 0, 1, 1, 0, "", {tr("Chorus"), tr("Flanger")}, false},
+                   {"rate", tr("Speed"), 0.8, 0.05, 10, 0.05, 2, " Hz"},
+                   {"depth", tr("Depth"), 50, 0, 100, 0.5, 0, " %"},
+                   {"feedback", tr("Feedback"), 20, 0, 90, 0.5, 0, " %"},
+                   {"mix", tr("Mix"), 50, 0, 100, 0.5, 0, " %"}}, {}});
+        d.append({"stereo", tr("Stereo Expander"), "Audio Effects/Stereo Imagery", false, false,
+                  {{"width", tr("Stereo Width"), 100, 0, 300, 1, 0, " %"},
+                   {"center", tr("Center Channel Pan"), 0, -100, 100, 0.5, 0, ""}}, {}});
+        d.append({"distortion", tr("Distortion"), "Audio Effects/Special", false, false,
+                  {{"drive", tr("Drive"), 30, 0, 100, 0.5, 0, " %"},
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
+        d.append({"pitch", tr("Pitch Shifter"), "Audio Effects/Time and Pitch", false, false,
+                  {{"semitones", tr("Semitones"), 0, -12, 12, 1, 0, ""},
+                   {"cents", tr("Cents"), 0, -100, 100, 1, 0, ""}}, {}});
+        d.append({"delay", tr("Delay"), "Audio Effects/Delay and Echo", false, false,
+                  {{"time", tr("Delay"), 250, 1, 2000, 1, 0, " ms"},
+                   {"feedback", tr("Feedback"), 30, 0, 95, 0.5, 1, " %"},
+                   {"mix", tr("Mix"), 30, 0, 100, 0.5, 1, " %"}}, {}});
+        return d;
+    }();
+    return list;
+}
