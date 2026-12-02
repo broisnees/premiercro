@@ -1308,7 +1308,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Adjust**
 
-- [ ] Extract
+- [x] Extract
 - [x] Levels
 - [ ] Lighting Effects
 - [x] ProcAmp. (Auto Color, Auto Contrast, Auto Levels, Convolution Kernel, Shadow/Highlight were in Obsolete by 25.x.)
@@ -1333,7 +1333,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Color Balance
 - [x] Lumetri Color
 - [x] Tint
-- [ ] Video Limiter
+- [x] Video Limiter
 - [x] Broadcast Colors
 
 **Distort**
@@ -1432,7 +1432,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 **Video**
 
 - [ ] Metadata & Timecode Burn-in
-- [ ] SDR Conform
+- [x] SDR Conform
 - [ ] Simple Text. (Clip Name, Timecode in Obsolete.)
 
 **Obsolete**
@@ -1440,7 +1440,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [~] folder holding the older effects listed in parentheses above plus Change Color
 - [x] Change to Color
 - [ ] Channel Blur
-- [ ] Channel Mixer
+- [x] Channel Mixer
 - [ ] Compound Blur
 - [ ] Fast Blur
 - [x] Fast Color Corrector
