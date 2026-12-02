@@ -358,6 +358,18 @@ const QVector<EffectDef> &catalog()
                          {"shadowColor", tr("Shadow Color"), "#000000", "color"}}};
         shape.layer = true;
         d.append(shape);
+        // New Layer > From File: a still image as a layer of the graphic,
+        // at its own size, moved and faded like the others.
+        EffectDef image{"image", tr("Image"), "", true, false,
+                        transform + QVector<ParamDef>{{"shadowOn", tr("Shadow"), 0, 0, 1, 1, 0, "", {}, false},
+                                                      {"shadowOpacity", tr("Shadow Opacity"), 75, 0, 100, 0.5, 0, " %"},
+                                                      {"shadowAngle", tr("Shadow Angle"), 135, -360, 360, 1, 0, "°"},
+                                                      {"shadowDistance", tr("Shadow Distance"), 7, 0, 500, 0.5, 1, ""},
+                                                      {"shadowSize", tr("Shadow Blur"), 10, 0, 300, 0.5, 1, ""}},
+                        {{"path", tr("File"), "", "file"},
+                         {"shadowColor", tr("Shadow Color"), "#000000", "color"}}};
+        image.layer = true;
+        d.append(image);
         d.append({"matte", tr("Color"), "", true, true, {}, {{"color", tr("Color"), "#3a6ea5", "color"}}});
         d.append({"lumetri", tr("Lumetri Color"), "Video Effects/Color Correction", true, false,
                   {{"exposure", tr("Exposure"), 0, -5, 5, 0.02, 2, ""},

@@ -65,6 +65,16 @@ Item {
         }
         Ui.effectControlsRequested()
     }
+    // New Layer > From File, or an image layer's Replace in Effect Controls.
+    property var pendingReplace: null
+    function layerFromFile(path) {
+        const target = pendingReplace
+        pendingReplace = null
+        if (target)
+            timeline.setString(target.clipId, target.index, "path", path)
+        else
+            newLayer("image", { path: path })
+    }
     function arrange(how) {
         if (!graphicId || layerIndex < 0)
             return
@@ -85,7 +95,7 @@ Item {
         pickLayer(order[at < 0 ? (step > 0 ? 0 : order.length - 1) : (at + step + order.length) % order.length], false)
     }
     Connections { target: timeline; function onChanged() { panel.refresh() } }
-    readonly property var layers: (graphic.effects || []).filter(e => e.type === "text" || e.type === "shape").reverse()
+    readonly property var layers: (graphic.effects || []).filter(e => e.type === "text" || e.type === "shape" || e.type === "image").reverse()
 
     ColumnLayout {
         anchors.fill: parent
@@ -211,11 +221,12 @@ Item {
                                 onClicked: timeline.setEffectEnabled(panel.graphicId, modelData.index, !modelData.enabled)
                             }
                             readonly property string shapeKind: modelData.type === "shape" ? ((modelData.strings.find(s => s.key === "shape") || {}).value || "Rectangle") : ""
-                            Icon { name: modelData.type === "text" ? "type" : parent.shapeKind === "Ellipse" ? "ellipse" : "rectangle"; size: 12; color: Style.textDim }
+                            Icon { name: modelData.type === "text" ? "type" : modelData.type === "image" ? "film" : parent.shapeKind === "Ellipse" ? "ellipse" : "rectangle"; size: 12; color: Style.textDim }
                             Text {
                                 Layout.fillWidth: true
                                 text: modelData.type === "text"
                                       ? (modelData.strings.find(s => s.key === "text") || {}).value || qsTr("Text")
+                                      : modelData.type === "image" ? ((modelData.strings.find(s => s.key === "path") || {}).value || "").split("/").pop() || qsTr("Image")
                                       : parent.shapeKind === "Ellipse" ? qsTr("Ellipse") : parent.shapeKind === "Polygon" ? qsTr("Polygon") : qsTr("Rectangle")
                                 color: Style.text
                                 font.pixelSize: Style.body

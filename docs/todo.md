@@ -370,7 +370,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] New Layer > Rectangle (Ctrl+Alt+R)
 - [x] New Layer > Ellipse (Ctrl+Alt+E)
 - [x] New Layer > Polygon
-- [ ] New Layer > From File
+- [~] New Layer > From File (still images; video files go on a track of their own)
 - [x] Align > Left / Center horizontal / Right / Top / Center vertical / Bottom
 - [x] Arrange > Bring to Front (Ctrl+Shift+])
 - [x] Arrange > Bring Forward (Ctrl+])

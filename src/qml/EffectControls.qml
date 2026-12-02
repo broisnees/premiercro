@@ -535,6 +535,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.rightMargin: 10
                         sourceComponent: entry.kind === "text" ? textEditor : entry.kind === "color" ? colorEditor : entry.kind === "font" ? fontEditor
+                                       : entry.kind === "file" ? fileEditor
                                        : entry.kind === "curve" ? curveEditor : choiceEditor
                         onLoaded: { item.entry = Qt.binding(() => parent.entry); item.clipId = block.clipId; item.effectIndex = Qt.binding(() => block.fx.index) }
                     }
@@ -942,6 +943,31 @@ Item {
                 background: Rectangle { color: Style.field; border.color: parent.activeFocus ? Style.accent : Style.fieldBorder; radius: Style.radius }
                 onEditingFinished: timeline.setString(parent.parent.clipId, parent.parent.effectIndex, "text", text)
                 Keys.onEscapePressed: focus = false
+            }
+        }
+    }
+    // An image layer's file: its name, and Replace to pick another.
+    Component {
+        id: fileEditor
+        RowLayout {
+            id: fileRoot
+            property var entry
+            property int clipId
+            property int effectIndex
+            spacing: 6
+            Text {
+                Layout.fillWidth: true
+                text: fileRoot.entry && fileRoot.entry.value ? fileRoot.entry.value.split("/").pop() : qsTr("(none)")
+                color: Style.text
+                font.pixelSize: Style.body
+                elide: Text.ElideMiddle
+            }
+            PButton {
+                text: qsTr("Replace…")
+                onClicked: {
+                    graphicsPanel.pendingReplace = { clipId: fileRoot.clipId, index: fileRoot.effectIndex }
+                    Ui.run("graphics.newLayerFromFile")
+                }
             }
         }
     }

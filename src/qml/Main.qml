@@ -102,6 +102,8 @@ ApplicationWindow {
         }
         else if (purpose === "lumetriCube")
             lumetriPanel.saveCube(paths[0])
+        else if (purpose === "layerFile")
+            graphicsPanel.layerFromFile(paths[0])
         else if (purpose === "templateExport")
             library.exportTemplate(paths[0], graphicsPanel.graphicId)
         else if (purpose === "templateInstall") {
@@ -618,6 +620,8 @@ ApplicationWindow {
               run: () => graphicsPanel.newLayer("shape", { shape: "Rectangle" }) },
             { id: "graphics.newEllipse", label: qsTr("New Layer > Ellipse"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+Alt+E"],
               run: () => graphicsPanel.newLayer("shape", { shape: "Ellipse" }) },
+            { id: "graphics.newLayerFromFile", label: qsTr("New Layer > From File…"), category: qsTr("Graphics and Titles"), keys: [],
+              run: () => win.openFiles("layerFile", qsTr("New Layer from File"), false, qsTr("Images"), ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif", "*.tif", "*.tiff", "*.svg"]) },
             { id: "graphics.newPolygon", label: qsTr("New Layer > Polygon"), category: qsTr("Graphics and Titles"), keys: [],
               run: () => graphicsPanel.newLayer("shape", { shape: "Polygon" }) },
             { id: "graphics.alignLeft", label: qsTr("Align > Left"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.align("left") },
@@ -1334,6 +1338,7 @@ ApplicationWindow {
                 Cmd { command: "graphics.newRectangle" }
                 Cmd { command: "graphics.newEllipse" }
                 Cmd { command: "graphics.newPolygon" }
+                Cmd { command: "graphics.newLayerFromFile" }
             }
             PMenuSeparator {}
             AppMenu {

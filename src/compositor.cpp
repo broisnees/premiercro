@@ -10,6 +10,8 @@
 
 #include <QCryptographicHash>
 #include <QJsonDocument>
+#include <QDateTime>
+#include <QImageReader>
 #include <QDir>
 #include <QFileInfo>
 #include <QFont>
@@ -457,9 +459,37 @@ void gaussianBlur(QImage &image, double sigma)
 }
 
 // The outline of one layer in its own coordinates (centered on 0,0).
+// An image layer's picture, read once per file and kept while it doesn't change.
+QImage layerImage(const QString &path)
+{
+    static QMutex mutex;
+    static QHash<QString, QPair<QDateTime, QImage>> cache;
+    if (path.isEmpty())
+        return {};
+    const QDateTime modified = QFileInfo(path).lastModified();
+    QMutexLocker lock(&mutex);
+    auto it = cache.find(path);
+    if (it != cache.end() && it->first == modified)
+        return it->second;
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    QImage image = reader.read().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    if (cache.size() > 32)
+        cache.clear();
+    cache.insert(path, {modified, image});
+    return image;
+}
+
 QPainterPath layerPath(const Effect &e, double time, QRectF *background)
 {
     QPainterPath path;
+    if (e.type == "image") {
+        // Missing files keep a placeholder's size so the layer can be found.
+        const QImage image = layerImage(e.strings.value("path").toString());
+        const QSizeF size = image.isNull() ? QSizeF(320, 180) : QSizeF(image.size());
+        path.addRect(QRectF(QPointF(-size.width() / 2, -size.height() / 2), size));
+        return path;
+    }
     if (e.type == "shape") {
         const double w = e.param("width", time), h = e.param("height", time);
         const QRectF box(-w / 2, -h / 2, w, h);
@@ -634,7 +664,7 @@ QRectF Compositor::layerBox(const Effect &layer, double time)
 {
     QRectF background;
     const QPainterPath path = layerPath(layer, time, &background);
-    if (layer.type == "shape")
+    if (layer.type == "shape" || layer.type == "image")
         return path.boundingRect();
     // The text's own block: the background box less its padding.
     const double pad = qMax(1.0, layer.param("size", time)) * 0.3;
@@ -703,6 +733,18 @@ QImage Compositor::renderGraphic(const QVector<Effect> &effectList, double time,
         painter.save();
         painter.setOpacity(opacity);
         painter.setTransform(transform);
+        if (e.type == "image") {
+            const QImage picture = layerImage(e.strings.value("path").toString());
+            if (picture.isNull()) {
+                // Offline: a hatched box where the picture was.
+                painter.fillPath(path, QBrush(QColor(200, 60, 60, 160), Qt::BDiagPattern));
+                painter.strokePath(path, QPen(QColor(200, 60, 60), 2));
+            } else {
+                painter.drawImage(path.boundingRect(), picture);
+            }
+            painter.restore();
+            continue;
+        }
         if (e.type == "text" && e.param("bgOpacity", time) > 0) {
             QColor bg(e.strings.value("bgColor", "#000000").toString());
             bg.setAlphaF(qBound(0.0, e.param("bgOpacity", time) / 100.0, 1.0));

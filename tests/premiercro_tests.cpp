@@ -2291,6 +2291,29 @@ private slots:
         }
     }
 
+    void imageLayerFromFile()
+    {
+        QTemporaryDir dir;
+        QImage red(200, 100, QImage::Format_ARGB32);
+        red.fill(Qt::red);
+        const QString path = dir.filePath("logo.png");
+        QVERIFY(red.save(path));
+        Effect layer = effects::make("image");
+        layer.strings["path"] = path;
+        QCOMPARE(Compositor::layerBox(layer, 0).size(), QSizeF(200, 100));
+        const QImage frame = Compositor::renderGraphic({layer}, 0, 0.5, QSize(1920, 1080));
+        QCOMPARE(frame.pixelColor(480, 270), QColor(Qt::red));
+        QCOMPARE(frame.pixelColor(10, 10).alpha(), 0);
+        // A missing file keeps a box to find and relink it by.
+        layer.strings["path"] = dir.filePath("gone.png");
+        QCOMPARE(Compositor::layerBox(layer, 0).size(), QSizeF(320, 180));
+        const QImage offline = Compositor::renderGraphic({layer}, 0, 0.5, QSize(1920, 1080));
+        int marked = 0;
+        for (int x = 380; x < 580; ++x)
+            marked += offline.pixelColor(x, 270).alpha() > 0;
+        QVERIFY(marked > 5);
+    }
+
     void captionTracksAndStyles()
     {
         Timeline timeline;
