@@ -33,7 +33,7 @@ section is roughly the order I'm building it in.
 - [x] Duplicate / rename / delete sequences
 - [x] Bins (folders) in the Project panel: New Bin (Ctrl+/), nest, drag items and bins in, breadcrumbs, inline rename, delete keeps contents, saved in the project
 - [x] Project panel list view: tree with disclosure triangles, sortable columns (Name, Frame Rate, Media Duration, Video Info, Audio Info), label colors, multi-select (Ctrl/Shift)
-- [ ] Freeform view
+- [x] Freeform view: tiles anywhere on a canvas (drag one or a marquee selection, Alt-drag snaps, drag off the canvas to a sequence), Align to Grid, Reset to Grid, clip size slider and Ctrl+wheel, layout and size saved with the project
 - [x] New Item: Color Matte, Black Video, Bars and Tone, Adjustment Layer, Transparent Video
 - [x] Universal Counting Leader: 8 to 2 with the sweep, the 2-pop beep, then black
 - [x] Subclips (Make Subclip Ctrl+U, or from a project item): own name, bin and label, open on their stretch, drag to the timeline
@@ -41,7 +41,7 @@ section is roughly the order I'm building it in.
 - [x] Link Media dialog (locate file, search a folder), Project Manager collect files
 - [x] Make Offline: drawn offline and silent until Link Media brings it back
 - [x] Interpret Footage: assume another frame rate (picture and sound slow down or speed up), saved with the project
-- [ ] Interpret Footage: pixel aspect ratio, field order
+- [x] Interpret Footage: pixel aspect ratio (Square, D1/DV NTSC and PAL, widescreen, anamorphic 2:1, HD anamorphic, DVCPRO HD, or from the file) changes the fitted picture on both renderers; field order (from file, none, upper, lower) is kept and shown; saved with the project
 - [x] Media Browser panel (Shift+8): places, folders, preview in Source without importing, import files and folders, open projects
 - [x] Import Folder (Ctrl+Alt+I) and dropped folders become bins, with a bin per subfolder; imports land in the open bin
 
@@ -126,10 +126,10 @@ section is roughly the order I'm building it in.
 - [x] Source and Program monitors on the GPU, playback resolution, zoom levels, Hand panning
 - [x] Safe margins, loop, Export Frame, Toggle Proxies, Insert/Overwrite/Lift/Extract buttons
 - [x] J/K/L shuttle, Play In to Out, Play Around (preroll/postroll)
-- [ ] Button Editor (customize transport buttons)
+- [x] Button Editor (+ at the right of each transport): every transport button for that monitor, drag or click to add, drag to reorder, drag out to remove, spacers, Reset Layout, saved in Preferences
 - [x] Comparison View, Reference Monitor (gang to Program), audio waveform in the Source Monitor for sound files
 - [x] Drop-frame timecode for 29.97/59.94 (HH:MM:SS;FF), typed timecodes read the same way, Display Format in Sequence Settings
-- [ ] Rulers and guides
+- [x] Rulers and guides in the Program Monitor: Show Rulers, Show Guides (Ctrl+;), Add Guide…, Lock Guides, Clear Guides, Snap in Program Monitor (guides and the transform handles snap to guides and the frame's edges and center); drag guides out of the rulers and off the picture to remove; saved per sequence with the project
 
 ## Interface
 
@@ -146,12 +146,12 @@ section is roughly the order I'm building it in.
 - [x] Panel menus (≡): close, maximize, move, plus each panel's own commands
 - [x] Markers panel
 - [x] Info, Metadata, Events and Progress panels
-- [ ] Keyboard layout view in Keyboard Shortcuts, export/import keyboard presets
-- [ ] Translations
+- [x] Keyboard layout view in Keyboard Shortcuts (keys colored by application or tool command, modifier toggles, click a key to see and assign, drop a command on a key), named presets (Save As, Delete), export/import .json
+- [x] Translations: bin/i18n-extract collects every qsTr/tr string; menus, panels, dialogs and common controls in German, Spanish, French, Japanese and Nepali; Language in Preferences > General; missing strings fall back to English
 
 ## Platform and packaging
 
 - [x] Linux build (qmake), Arch PKGBUILD, desktop entry, icon
 - [x] macOS/Windows code paths (Metal/D3D11 export, VideoToolbox/D3D11VA decode, native file dialogs, lock-file recovery)
-- [ ] CMake build for Windows (MSVC) and macOS bundles; windeployqt / macdeployqt packaging scripts
-- [ ] CI builds on all three
+- [~] CMake build for Windows (MSVC) and macOS bundles; windeployqt / macdeployqt packaging scripts (CMake builds and passes the tests on Linux; Windows and macOS untested until CI runs)
+- [~] CI builds on all three (.github/workflows/build.yml written, not yet run)
