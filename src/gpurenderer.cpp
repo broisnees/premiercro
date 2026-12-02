@@ -63,6 +63,7 @@ GpuRenderer::~GpuRenderer()
         delete draw.uniforms;
     }
     qDeleteAll(m_pipelines);
+    qDeleteAll(m_fxPipelines);
     delete m_layout;
     delete m_layoutBuffer;
     delete m_dummy;
@@ -457,6 +458,8 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
             scratch->used = true;
         }
     }
+    if (!layer.fx.isEmpty())
+        target = applyFx(cb, target, layer);
     return target;
 }
 

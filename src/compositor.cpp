@@ -1088,6 +1088,20 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     src.unsharpAmount = float(effect.param("amount", time) / 100);
                     src.unsharpRadius = float(effect.param("radius", time));
                     src.unsharpThreshold = float(effect.param("threshold", time) / 255);
+                } else if (layerfx::handles(effect.type)) {
+                    // Effects with a pass of their own over the layer; points
+                    // and sizes are in the clip's frame before Motion's scale.
+                    layerfx::Context context;
+                    context.time = time;
+                    context.seconds = (frame - clip.start) / state->fps();
+                    context.frame = QSizeF(layer.size.width() / qMax(1e-6, motionScale * widthScale),
+                                           layer.size.height() / qMax(1e-6, motionScale));
+                    context.scale = scale;
+                    context.motionScale = motionScale;
+                    context.clip = &clip;
+                    context.fps = state->fps();
+                    context.background = m_options.backgroundJobs;
+                    layerfx::add(layer.fx, effect, context);
                 }
             }
             if (auto lut = lumetri::bakeStack(colorStack, time))
@@ -1855,9 +1869,10 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
             }
         }
         QRectF drawRect = rect;
-        if (layer.silhouette || layer.pad > 0) {
+        if (layer.silhouette || layer.pad > 0 || !layer.fx.isEmpty()) {
             // Crop and mask go into the picture itself here, before the
-            // blur spreads it into the padding, as the GPU's source pass does.
+            // blur spreads it into the padding or a layer effect moves it,
+            // as the GPU's source pass does.
             source = source.convertToFormat(QImage::Format_ARGB32_Premultiplied);
             if (!layer.crop.isNull() || layer.maskShape > 0) {
                 QImage keep(source.size(), QImage::Format_ARGB32_Premultiplied);
@@ -1919,12 +1934,20 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
             source = source.scaled(small, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
                          .scaled(source.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
         }
+        if (!layer.fx.isEmpty()) {
+            layerfx::apply(source, layer.fx);
+            if (layer.silhouette) {
+                QPainter sp(&source);
+                sp.setCompositionMode(QPainter::CompositionMode_SourceIn);
+                sp.fillRect(source.rect(), layer.silhouetteColor);
+            }
+        }
         p.save();
         p.scale(sx, sy);
         p.translate(layer.center + layer.anchor);
         p.rotate(layer.rotation);
         p.translate(-layer.anchor);
-        if (!(layer.silhouette || layer.pad > 0)) {
+        if (!(layer.silhouette || layer.pad > 0 || !layer.fx.isEmpty())) {
             if (!layer.crop.isNull())
                 p.setClipRect(rect.adjusted(rect.width() * layer.crop.left(), rect.height() * layer.crop.top(),
                                             -rect.width() * layer.crop.right(), -rect.height() * layer.crop.bottom()),

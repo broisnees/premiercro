@@ -254,6 +254,274 @@ const QVector<EffectDef> &catalog()
                   {{"black", tr("Map Black To"), "#1a1030", "color"}, {"white", tr("Map White To"), "#ffe9c4", "color"}}});
         d.append({"invert", tr("Invert"), "Video Effects/Channel", true, false,
                   {{"amount", tr("Blend With Original"), 100, 0, 100, 0.5, 1, " %"}}, {}});
+        // Layer effects with a pass of their own (layerfx.h). Points are in
+        // the clip's frame, origin top-left, with defaults for 1920 x 1080
+        // that layerfx::fitDefaults() moves to the sequence's frame.
+        {
+            const QStringList generatorModes{tr("None"), tr("Normal"), tr("Add"), tr("Multiply"), tr("Screen"), tr("Overlay"),
+                                             tr("Soft Light"), tr("Hard Light"), tr("Color Dodge"), tr("Color Burn"),
+                                             tr("Darken"), tr("Lighten"), tr("Difference"), tr("Exclusion")};
+            const QStringList pins{tr("None"), tr("Pin All"), tr("Pin Horizontal"), tr("Pin Vertical"), tr("Pin Left"),
+                                   tr("Pin Top"), tr("Pin Right"), tr("Pin Bottom")};
+            const QStringList frameLayouts{tr("Monoscopic"), tr("Stereoscopic - Over/Under"), tr("Stereoscopic - Side by Side")};
+            const ParamDef layout{"layout", tr("Frame Layout"), 0, 0, 2, 1, 0, "", frameLayouts, false};
+
+            QVector<ParamDef> lighting;
+            QVector<StringDef> lightColors;
+            for (int i = 1; i <= 5; ++i) {
+                const QString n = QString::number(i), light = tr("Light %1").arg(i);
+                lighting.append({"l" + n + "Type", light + " " + tr("Light Type"), i == 1 ? 3.0 : 0.0, 0, 3, 1, 0, "",
+                                 {tr("None"), tr("Directional"), tr("Omni"), tr("Spotlight")}, false});
+                lighting.append({"l" + n + "X", light + " " + tr("Center X"), 960, -20000, 20000, 1, 1, ""});
+                lighting.append({"l" + n + "Y", light + " " + tr("Center Y"), 540, -20000, 20000, 1, 1, ""});
+                lighting.append({"l" + n + "Major", light + " " + tr("Major Radius"), 50, 0, 100, 0.5, 1, ""});
+                lighting.append({"l" + n + "Minor", light + " " + tr("Minor Radius"), 35, 0, 100, 0.5, 1, ""});
+                lighting.append({"l" + n + "Angle", light + " " + tr("Angle"), 0, -36000, 36000, 1, 1, "°"});
+                lighting.append({"l" + n + "Intensity", light + " " + tr("Intensity"), 20, -100, 100, 0.5, 1, ""});
+                lighting.append({"l" + n + "Focus", light + " " + tr("Focus"), 40, -100, 100, 0.5, 1, ""});
+                lightColors.append({"l" + n + "Color", light + " " + tr("Light Color"), "#ffffff", "color"});
+            }
+            lighting += QVector<ParamDef>{{"ambientIntensity", tr("Ambience Intensity"), 20, -100, 100, 0.5, 1, ""},
+                                          {"surfaceGloss", tr("Surface Gloss"), 0, -100, 100, 0.5, 1, ""},
+                                          {"surfaceMaterial", tr("Surface Material"), 0, -100, 100, 0.5, 1, ""},
+                                          {"exposure", tr("Exposure"), 0, -100, 100, 0.5, 1, ""}};
+            lightColors.append({"ambientColor", tr("Ambience Light Color"), "#ffffff", "color"});
+            d.append({"lightingEffects", tr("Lighting Effects"), "Video Effects/Adjust", true, false, lighting, lightColors});
+
+            d.append({"cameraBlur", tr("Camera Blur"), "Video Effects/Blur & Sharpen", true, false,
+                      {{"percent", tr("Percent Blur"), 0, 0, 100, 0.5, 1, ""}}, {}});
+            d.append({"reduceFlicker", tr("Reduce Interlace Flicker"), "Video Effects/Blur & Sharpen", true, false,
+                      {{"softness", tr("Softness"), 1, 0, 10, 0.05, 2, ""}}, {}});
+
+            d.append({"cornerPin", tr("Corner Pin"), "Video Effects/Distort", true, false,
+                      {{"ulX", tr("Upper Left X"), 0, -20000, 20000, 1, 1, ""},
+                       {"ulY", tr("Upper Left Y"), 0, -20000, 20000, 1, 1, ""},
+                       {"urX", tr("Upper Right X"), 1920, -20000, 20000, 1, 1, ""},
+                       {"urY", tr("Upper Right Y"), 0, -20000, 20000, 1, 1, ""},
+                       {"llX", tr("Lower Left X"), 0, -20000, 20000, 1, 1, ""},
+                       {"llY", tr("Lower Left Y"), 1080, -20000, 20000, 1, 1, ""},
+                       {"lrX", tr("Lower Right X"), 1920, -20000, 20000, 1, 1, ""},
+                       {"lrY", tr("Lower Right Y"), 1080, -20000, 20000, 1, 1, ""}}, {}});
+            d.append({"magnify", tr("Magnify"), "Video Effects/Distort", true, false,
+                      {{"shape", tr("Shape"), 0, 0, 1, 1, 0, "", {tr("Circle"), tr("Square")}, false},
+                       {"centerX", tr("Center X"), 960, -20000, 20000, 1, 1, ""},
+                       {"centerY", tr("Center Y"), 540, -20000, 20000, 1, 1, ""},
+                       {"magnification", tr("Magnification"), 200, 100, 600, 1, 1, ""},
+                       {"link", tr("Link"), 0, 0, 2, 1, 0, "",
+                        {tr("None"), tr("Size To Magnification"), tr("Size & Feather To Magnification")}, false},
+                       {"size", tr("Size"), 200, 10, 4000, 1, 1, ""},
+                       {"feather", tr("Feather"), 0, 0, 2000, 0.5, 1, ""},
+                       {"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"},
+                       {"scaling", tr("Scaling"), 0, 0, 2, 1, 0, "", {tr("Standard"), tr("Soft"), tr("Scatter")}, false},
+                       {"blendMode", tr("Blending Mode"), 0, 0, 12, 1, 0, "", generatorModes.mid(1), false}}, {}});
+            d.append({"offset", tr("Offset"), "Video Effects/Distort", true, false,
+                      {{"shiftX", tr("Shift Center To X"), 960, -20000, 20000, 1, 1, ""},
+                       {"shiftY", tr("Shift Center To Y"), 540, -20000, 20000, 1, 1, ""},
+                       {"blend", tr("Blend With Original"), 0, 0, 100, 0.5, 1, " %"}}, {}});
+            d.append({"spherize", tr("Spherize"), "Video Effects/Distort", true, false,
+                      {{"radius", tr("Radius"), 0, 0, 2500, 1, 1, ""},
+                       {"centerX", tr("Center of Sphere X"), 960, -20000, 20000, 1, 1, ""},
+                       {"centerY", tr("Center of Sphere Y"), 540, -20000, 20000, 1, 1, ""}}, {}});
+            d.append({"turbulentDisplace", tr("Turbulent Displace"), "Video Effects/Distort", true, false,
+                      {{"displacement", tr("Displacement"), 0, 0, 8, 1, 0, "",
+                        {tr("Turbulent"), tr("Bulge"), tr("Twist"), tr("Turbulent Smoother"), tr("Bulge Smoother"),
+                         tr("Twist Smoother"), tr("Vertical Displacement"), tr("Horizontal Displacement"), tr("Cross Displacement")}, false},
+                       {"amount", tr("Amount"), 50, -1000, 1000, 0.5, 1, ""},
+                       {"size", tr("Size"), 100, 2, 1000, 0.5, 1, ""},
+                       {"offsetX", tr("Offset (Turbulence) X"), 960, -20000, 20000, 1, 1, ""},
+                       {"offsetY", tr("Offset (Turbulence) Y"), 540, -20000, 20000, 1, 1, ""},
+                       {"complexity", tr("Complexity"), 1, 1, 10, 0.1, 1, ""},
+                       {"evolution", tr("Evolution"), 0, -36000, 36000, 1, 1, "°"},
+                       {"cycle", tr("Cycle Evolution"), 0, 0, 1, 1, 0, "", {}, false},
+                       {"revolutions", tr("Cycle (in Revolutions)"), 1, 1, 1000, 1, 0, ""},
+                       {"seed", tr("Random Seed"), 0, 0, 10000, 1, 0, ""},
+                       {"pinning", tr("Pinning"), 0, 0, 7, 1, 0, "", pins, false}}, {}});
+            d.append({"twirl", tr("Twirl"), "Video Effects/Distort", true, false,
+                      {{"angle", tr("Angle"), 50, -36000, 36000, 1, 1, "°"},
+                       {"radius", tr("Twirl Radius"), 30, 0, 100, 0.5, 1, ""},
+                       {"centerX", tr("Twirl Center X"), 960, -20000, 20000, 1, 1, ""},
+                       {"centerY", tr("Twirl Center Y"), 540, -20000, 20000, 1, 1, ""}}, {}});
+            d.append({"waveWarp", tr("Wave Warp"), "Video Effects/Distort", true, false,
+                      {{"waveType", tr("Wave Type"), 0, 0, 8, 1, 0, "",
+                        {tr("Sine"), tr("Square"), tr("Triangle"), tr("Sawtooth"), tr("Circle"), tr("Semicircle"),
+                         tr("Uncircle"), tr("Noise"), tr("Smooth Noise")}, false},
+                       {"height", tr("Wave Height"), 10, -1000, 1000, 0.5, 0, ""},
+                       {"width", tr("Wave Width"), 40, 1, 1000, 0.5, 0, ""},
+                       {"direction", tr("Direction"), 90, -36000, 36000, 1, 1, "°"},
+                       {"speed", tr("Wave Speed"), 1, -10, 10, 0.05, 1, ""},
+                       {"pinning", tr("Pinning"), 0, 0, 8, 1, 0, "",
+                        {tr("None"), tr("All Edges"), tr("Center"), tr("Left Edge"), tr("Top Edge"), tr("Right Edge"),
+                         tr("Bottom Edge"), tr("Horizontal Edges"), tr("Vertical Edges")}, false},
+                       {"phase", tr("Phase"), 0, -36000, 36000, 1, 1, "°"}}, {}});
+            d.append({"rollingShutter", tr("Rolling Shutter Repair"), "Video Effects/Distort", true, false,
+                      {{"rate", tr("Rolling Shutter Rate"), 50, 0, 100, 0.5, 1, " %", {}, false},
+                       {"scan", tr("Scan Direction"), 0, 0, 3, 1, 0, "",
+                        {tr("Top → Bottom"), tr("Bottom → Top"), tr("Left → Right"), tr("Right → Left")}, false}}, {}});
+
+            d.append({"fourColorGradient", tr("4-Color Gradient"), "Video Effects/Generate", true, false,
+                      {{"p1X", tr("Point 1 X"), 192, -20000, 20000, 1, 1, ""},
+                       {"p1Y", tr("Point 1 Y"), 108, -20000, 20000, 1, 1, ""},
+                       {"p2X", tr("Point 2 X"), 1728, -20000, 20000, 1, 1, ""},
+                       {"p2Y", tr("Point 2 Y"), 108, -20000, 20000, 1, 1, ""},
+                       {"p3X", tr("Point 3 X"), 192, -20000, 20000, 1, 1, ""},
+                       {"p3Y", tr("Point 3 Y"), 972, -20000, 20000, 1, 1, ""},
+                       {"p4X", tr("Point 4 X"), 1728, -20000, 20000, 1, 1, ""},
+                       {"p4Y", tr("Point 4 Y"), 972, -20000, 20000, 1, 1, ""},
+                       {"blend", tr("Blend"), 100, 1, 1000, 0.5, 1, ""},
+                       {"jitter", tr("Jitter"), 0, 0, 100, 0.5, 1, " %"},
+                       {"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"},
+                       {"blendMode", tr("Blending Mode"), 0, 0, 13, 1, 0, "", generatorModes, false}},
+                      {{"color1", tr("Color 1"), "#ffff00", "color"}, {"color2", tr("Color 2"), "#00ff00", "color"},
+                       {"color3", tr("Color 3"), "#ff00ff", "color"}, {"color4", tr("Color 4"), "#0000ff", "color"}}});
+            d.append({"lensFlare", tr("Lens Flare"), "Video Effects/Generate", true, false,
+                      {{"centerX", tr("Flare Center X"), 480, -20000, 20000, 1, 1, ""},
+                       {"centerY", tr("Flare Center Y"), 270, -20000, 20000, 1, 1, ""},
+                       {"brightness", tr("Flare Brightness"), 100, 0, 300, 0.5, 1, " %"},
+                       {"lensType", tr("Lens Type"), 0, 0, 2, 1, 0, "",
+                        {tr("50-300mm Zoom"), tr("35mm Prime"), tr("105mm Prime")}, false},
+                       {"blend", tr("Blend With Original"), 0, 0, 100, 0.5, 1, " %"}}, {}});
+            d.append({"lightning", tr("Lightning"), "Video Effects/Generate", true, false,
+                      {{"startX", tr("Start Point X"), 480, -20000, 20000, 1, 1, ""},
+                       {"startY", tr("Start Point Y"), 108, -20000, 20000, 1, 1, ""},
+                       {"endX", tr("End Point X"), 1440, -20000, 20000, 1, 1, ""},
+                       {"endY", tr("End Point Y"), 972, -20000, 20000, 1, 1, ""},
+                       {"segments", tr("Segments"), 7, 1, 100, 1, 0, ""},
+                       {"amplitude", tr("Amplitude"), 10, 0, 100, 0.5, 1, ""},
+                       {"detailLevel", tr("Detail Level"), 2, 0, 6, 1, 0, ""},
+                       {"detailAmplitude", tr("Detail Amplitude"), 0.3, 0, 1, 0.01, 2, ""},
+                       {"branching", tr("Branching"), 0.25, 0, 1, 0.01, 2, ""},
+                       {"rebranching", tr("Rebranching"), 0, 0, 1, 0.01, 2, ""},
+                       {"branchAngle", tr("Branch Angle"), 20, -180, 180, 1, 1, "°"},
+                       {"branchSegLength", tr("Branch Seg. Length"), 0.5, 0, 1, 0.01, 2, ""},
+                       {"branchSegments", tr("Branch Segments"), 4, 1, 20, 1, 0, ""},
+                       {"branchWidth", tr("Branch Width"), 0.7, 0, 1, 0.01, 2, ""},
+                       {"speed", tr("Speed"), 10, 0, 100, 0.5, 1, ""},
+                       {"stability", tr("Stability"), 0.3, 0, 1, 0.01, 2, ""},
+                       {"fixedEndpoint", tr("Fixed Endpoint"), 1, 0, 1, 1, 0, "", {}, false},
+                       {"width", tr("Width"), 10, 0, 100, 0.5, 1, ""},
+                       {"widthVariation", tr("Width Variation"), 0, 0, 1, 0.01, 2, ""},
+                       {"coreWidth", tr("Core Width"), 0.4, 0, 1, 0.01, 2, ""},
+                       {"pullForce", tr("Pull Force"), 0, -100, 100, 0.5, 1, ""},
+                       {"pullDirection", tr("Pull Direction"), 0, -36000, 36000, 1, 1, "°"},
+                       {"seed", tr("Random Seed"), 1, 0, 10000, 1, 0, ""},
+                       {"blendMode", tr("Blending Mode"), 0, 0, 2, 1, 0, "", {tr("Normal"), tr("Add"), tr("Screen")}, false}},
+                      {{"outsideColor", tr("Outside Color"), "#6633ff", "color"}, {"insideColor", tr("Inside Color"), "#ffffff", "color"}}});
+            d.append({"ramp", tr("Ramp"), "Video Effects/Generate", true, false,
+                      {{"startX", tr("Start of Ramp X"), 960, -20000, 20000, 1, 1, ""},
+                       {"startY", tr("Start of Ramp Y"), 0, -20000, 20000, 1, 1, ""},
+                       {"endX", tr("End of Ramp X"), 960, -20000, 20000, 1, 1, ""},
+                       {"endY", tr("End of Ramp Y"), 1080, -20000, 20000, 1, 1, ""},
+                       {"shape", tr("Ramp Shape"), 0, 0, 1, 1, 0, "", {tr("Linear Ramp"), tr("Radial Ramp")}, false},
+                       {"scatter", tr("Ramp Scatter"), 0, 0, 256, 0.5, 1, ""},
+                       {"blend", tr("Blend With Original"), 0, 0, 100, 0.5, 1, " %"}},
+                      {{"startColor", tr("Start Color"), "#000000", "color"}, {"endColor", tr("End Color"), "#ffffff", "color"}}});
+
+            d.append({"vrBlur", tr("VR Blur"), "Video Effects/Immersive Video", true, false,
+                      {layout, {"blurriness", tr("Blurriness"), 10, 0, 1000, 0.5, 1, ""}}, {}});
+            d.append({"vrChroma", tr("VR Chromatic Aberrations"), "Video Effects/Immersive Video", true, false,
+                      {layout,
+                       {"red", tr("Chromatic Aberration (Red)"), 10, -100, 100, 0.5, 1, ""},
+                       {"green", tr("Chromatic Aberration (Green)"), 0, -100, 100, 0.5, 1, ""},
+                       {"blue", tr("Chromatic Aberration (Blue)"), -10, -100, 100, 0.5, 1, ""},
+                       {"centerX", tr("Center Point X"), 960, -20000, 20000, 1, 1, ""},
+                       {"centerY", tr("Center Point Y"), 540, -20000, 20000, 1, 1, ""},
+                       {"falloff", tr("Falloff Distance"), 50, 1, 100, 0.5, 1, ""},
+                       {"reverse", tr("Reverse Falloff"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+            {
+                QVector<ParamDef> gradient{layout, {"points", tr("Number of Points"), 4, 1, 5, 1, 0, "", {}, false}};
+                const double xs[5] = {240, 720, 1200, 1680, 960}, ys[5] = {540, 270, 810, 540, 100};
+                for (int i = 1; i <= 5; ++i) {
+                    const QString n = QString::number(i);
+                    gradient.append({"p" + n + "X", tr("Point %1 X").arg(i), xs[i - 1], -20000, 20000, 1, 1, ""});
+                    gradient.append({"p" + n + "Y", tr("Point %1 Y").arg(i), ys[i - 1], -20000, 20000, 1, 1, ""});
+                }
+                gradient += QVector<ParamDef>{{"power", tr("Gradient Power"), 2, 0.1, 10, 0.05, 2, ""},
+                                              {"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"},
+                                              {"blendMode", tr("Blend Mode"), 0, 0, 13, 1, 0, "", generatorModes, false},
+                                              {"grainAmount", tr("Grain Amount"), 0, 0, 100, 0.5, 1, ""},
+                                              {"grainSize", tr("Grain Size"), 1, 1, 20, 0.5, 1, ""}};
+                d.append({"vrGradients", tr("VR Color Gradients"), "Video Effects/Immersive Video", true, false, gradient,
+                          {{"color1", tr("Color 1"), "#ff5a36", "color"}, {"color2", tr("Color 2"), "#ffd23f", "color"},
+                           {"color3", tr("Color 3"), "#3bceac", "color"}, {"color4", tr("Color 4"), "#0ead69", "color"},
+                           {"color5", tr("Color 5"), "#540d6e", "color"}}});
+            }
+            d.append({"vrDenoise", tr("VR De-Noise"), "Video Effects/Immersive Video", true, false,
+                      {layout, {"amount", tr("Noise Level"), 25, 0, 100, 0.5, 1, ""}}, {}});
+            d.append({"vrGlitch", tr("VR Digital Glitch"), "Video Effects/Immersive Video", true, false,
+                      {layout,
+                       {"amplitude", tr("Master Amplitude"), 1, 0, 10, 0.05, 2, ""},
+                       {"speed", tr("Master Speed"), 1, 0, 10, 0.05, 2, ""},
+                       {"horizontal", tr("Horizontal Distortion"), 20, 0, 100, 0.5, 1, ""},
+                       {"colorSplit", tr("Color Distortion"), 30, 0, 100, 0.5, 1, ""},
+                       {"scanLines", tr("Scan Lines"), 0, 0, 100, 0.5, 1, ""},
+                       {"noise", tr("Noise"), 10, 0, 100, 0.5, 1, ""},
+                       {"rows", tr("Distortion Rows"), 24, 1, 200, 1, 0, ""},
+                       {"seed", tr("Random Seed"), 0, 0, 10000, 1, 0, ""}}, {}});
+            d.append({"vrFractalNoise", tr("VR Fractal Noise"), "Video Effects/Immersive Video", true, false,
+                      {layout,
+                       {"fractalType", tr("Fractal Type"), 0, 0, 3, 1, 0, "",
+                        {tr("Basic"), tr("Turbulent Smooth"), tr("Turbulent Basic"), tr("Turbulent Sharp")}, false},
+                       {"invert", tr("Invert"), 0, 0, 1, 1, 0, "", {}, false},
+                       {"contrast", tr("Contrast"), 100, 0, 1000, 0.5, 1, ""},
+                       {"brightness", tr("Brightness"), 0, -200, 200, 0.5, 1, ""},
+                       {"scale", tr("Scale"), 100, 10, 1000, 0.5, 1, ""},
+                       {"complexity", tr("Complexity"), 6, 1, 10, 0.1, 1, ""},
+                       {"evolution", tr("Evolution"), 0, -36000, 36000, 1, 1, "°"},
+                       {"seed", tr("Random Seed"), 0, 0, 10000, 1, 0, ""},
+                       {"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"},
+                       {"blendMode", tr("Blend Mode"), 0, 0, 13, 1, 0, "", generatorModes, false}}, {}});
+            d.append({"vrGlow", tr("VR Glow"), "Video Effects/Immersive Video", true, false,
+                      {layout,
+                       {"threshold", tr("Luminance Threshold"), 60, 0, 100, 0.5, 1, " %"},
+                       {"radius", tr("Glow Radius"), 50, 1, 1000, 0.5, 1, ""},
+                       {"brightness", tr("Glow Brightness"), 100, 0, 400, 0.5, 1, " %"},
+                       {"saturation", tr("Glow Saturation"), 100, 0, 100, 0.5, 1, " %"},
+                       {"useTint", tr("Use Tint Color"), 0, 0, 1, 1, 0, "", {}, false}},
+                      {{"tintColor", tr("Tint Color"), "#ffffff", "color"}}});
+            d.append({"vrPlaneToSphere", tr("VR Plane to Sphere"), "Video Effects/Immersive Video", true, false,
+                      {layout,
+                       {"pan", tr("Pan"), 0, -36000, 36000, 0.5, 1, "°"},
+                       {"tilt", tr("Tilt"), 0, -90, 90, 0.5, 1, "°"},
+                       {"roll", tr("Roll"), 0, -36000, 36000, 0.5, 1, "°"},
+                       {"fov", tr("Field of View"), 60, 1, 170, 0.5, 1, "°"},
+                       {"feather", tr("Feather"), 0, 0, 100, 0.5, 1, " %"}}, {}});
+            d.append({"vrProjection", tr("VR Projection"), "Video Effects/Immersive Video", true, false,
+                      {layout,
+                       {"hfov", tr("Captured Horizontal FOV"), 360, 1, 360, 1, 0, "°"},
+                       {"vfov", tr("Captured Vertical FOV"), 180, 1, 180, 1, 0, "°"},
+                       {"pan", tr("Pan"), 0, -36000, 36000, 0.5, 1, "°"},
+                       {"tilt", tr("Tilt"), 0, -36000, 36000, 0.5, 1, "°"},
+                       {"roll", tr("Roll"), 0, -36000, 36000, 0.5, 1, "°"},
+                       {"stretch", tr("Stretch to Fit Frame"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+            d.append({"vrRotateSphere", tr("VR Rotate Sphere"), "Video Effects/Immersive Video", true, false,
+                      {layout,
+                       {"tilt", tr("Tilt (X Axis)"), 0, -36000, 36000, 0.5, 1, "°"},
+                       {"pan", tr("Pan (Y Axis)"), 0, -36000, 36000, 0.5, 1, "°"},
+                       {"roll", tr("Roll (Z Axis)"), 0, -36000, 36000, 0.5, 1, "°"}}, {}});
+            d.append({"vrSharpen", tr("VR Sharpen"), "Video Effects/Immersive Video", true, false,
+                      {layout, {"amount", tr("Sharpen Amount"), 10, 0, 100, 0.5, 1, ""}}, {}});
+
+            d.append({"alphaAdjust", tr("Alpha Adjust"), "Video Effects/Keying", true, false,
+                      {{"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"},
+                       {"ignoreAlpha", tr("Ignore Alpha"), 0, 0, 1, 1, 0, "", {}, false},
+                       {"invertAlpha", tr("Invert Alpha"), 0, 0, 1, 1, 0, "", {}, false},
+                       {"maskOnly", tr("Mask Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+            d.append({"colorKey", tr("Color Key"), "Video Effects/Keying", true, false,
+                      {{"tolerance", tr("Color Tolerance"), 0, 0, 255, 1, 0, ""},
+                       {"edgeThin", tr("Edge Thin"), 0, -5, 5, 1, 0, ""},
+                       {"edgeFeather", tr("Edge Feather"), 0, 0, 10, 0.1, 1, ""}},
+                      {{"keyColor", tr("Key Color"), "#0000ff", "color"}}});
+            d.append({"lumaKey", tr("Luma Key"), "Video Effects/Keying", true, false,
+                      {{"threshold", tr("Threshold"), 0, 0, 100, 0.5, 1, " %"},
+                       {"cutoff", tr("Cutoff"), 0, 0, 100, 0.5, 1, " %"}}, {}});
+
+            d.append({"basic3D", tr("Basic 3D"), "Video Effects/Perspective", true, false,
+                      {{"swivel", tr("Swivel"), 0, -36000, 36000, 0.5, 1, "°"},
+                       {"tilt", tr("Tilt"), 0, -36000, 36000, 0.5, 1, "°"},
+                       {"distance", tr("Distance to Image"), 0, -90, 1000, 0.5, 1, ""},
+                       {"specular", tr("Specular Highlight"), 0, 0, 1, 1, 0, "", {}, false},
+                       {"wireframe", tr("Draw Preview Wireframe"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+        }
         d.append({"crop", tr("Crop"), "Video Effects/Transform", true, false,
                   {{"left", tr("Left"), 0, 0, 100, 0.2, 1, " %"},
                    {"top", tr("Top"), 0, 0, 100, 0.2, 1, " %"},

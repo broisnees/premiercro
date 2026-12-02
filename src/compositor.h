@@ -1,6 +1,7 @@
 #pragma once
 
 #include "colorlut.h"
+#include "layerfx.h"
 #include "timelinestate.h"
 #include "videodecoder.h"
 
@@ -101,6 +102,9 @@ struct Layer {
     // Drawn as its shape in one color: a drop shadow.
     bool silhouette = false;
     QColor silhouetteColor = Qt::black;
+    // Distortions, generators, keys and lights over the finished layer
+    // picture, in the clip's effect order (layerfx.h).
+    QVector<layerfx::Pass> fx;
 };
 
 struct FrameLayers {

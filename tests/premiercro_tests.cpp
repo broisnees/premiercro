@@ -1453,6 +1453,169 @@ private slots:
         QVERIFY(std::abs(QColor(held.pixel(30, 24)).red() - plain) <= 3);
     }
 
+    // ---- Layer effects (layerfx): distortions, generators, keys, lights,
+    // lens blur and Immersive Video -------------------------------------------
+
+    // A 96 x 54 card: grey, a white box in the top-left quarter and a red
+    // one in the bottom-right.
+    QString layerFxCard()
+    {
+        const QString card = m_media.filePath("fxcard.mp4");
+        if (!QFileInfo::exists(card))
+            ffmpeg({"-f", "lavfi", "-i",
+                    "color=gray:s=96x54:r=10:d=1,drawbox=x=0:y=0:w=48:h=27:color=white:t=fill,"
+                    "drawbox=x=48:y=27:w=48:h=27:color=red:t=fill",
+                    "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", card});
+        return card;
+    }
+
+    static double meanDifference(const QImage &a, const QImage &b)
+    {
+        if (a.size() != b.size())
+            return 1e9;
+        double sum = 0;
+        for (int y = 0; y < a.height(); ++y)
+            for (int x = 0; x < a.width(); ++x) {
+                const QColor p(a.pixel(x, y)), q(b.pixel(x, y));
+                sum += std::abs(p.red() - q.red()) + std::abs(p.green() - q.green()) + std::abs(p.blue() - q.blue());
+            }
+        return sum / (3.0 * a.width() * a.height());
+    }
+
+    // The card with one effect at these settings, rendered on the CPU.
+    QImage layerFxCpu(const QString &type, const QVariantMap &params, const QVariantMap &strings = {}, TimelineState *out = nullptr)
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(MediaInfo::probe(layerFxCard()), -1, -1, 0, 0, 3, false, true, false).first();
+        if (!state.addEffect(id, type))
+            return {};
+        Effect *effect = &state.find(id)->effects.last();
+        // Text values are colors and other strings.
+        for (auto it = params.begin(); it != params.end(); ++it)
+            if (it.value().typeId() == QMetaType::QString)
+                effect->strings[it.key()] = it.value();
+            else
+                effect->params[it.key()] = Param{it.value().toDouble(), {}};
+        for (auto it = strings.begin(); it != strings.end(); ++it)
+            effect->strings[it.key()] = it.value();
+        if (out)
+            *out = state;
+        Compositor compositor(RenderOptions{false});
+        return Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(96, 54));
+    }
+
+    void layerFxPictures()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        auto at = [](const QImage &image, int x, int y) { return QColor(image.pixel(x, y)); };
+        // Defaults land where Premiere puts them in this frame: Ramp runs
+        // from the top middle to the bottom middle.
+        TimelineState state;
+        const QImage ramp = layerFxCpu("ramp", {}, {}, &state);
+        const Effect &added = state.clips.first().effects.last();
+        QCOMPARE(added.param("endY", 0), 54.0);
+        QCOMPARE(added.param("startX", 0), 48.0);
+        QVERIFY2(at(ramp, 70, 3).red() < 30 && at(ramp, 20, 50).red() > 220, qPrintable(at(ramp, 70, 3).name()));
+        QVERIFY(std::abs(at(ramp, 10, 27).red() - 128) < 20);
+        // Corner Pin: the upper-left corner pulled to the middle leaves the
+        // top-left corner of the frame empty.
+        const QImage pinned = layerFxCpu("cornerPin", {{"ulX", 40}, {"ulY", 20}});
+        QVERIFY2(at(pinned, 4, 4).red() < 20, qPrintable(at(pinned, 4, 4).name()));
+        QVERIFY(at(pinned, 90, 50).red() > 200 && at(pinned, 90, 50).green() < 60);
+        // Offset: shifting the center to the top-left corner wraps the
+        // white box into the bottom-right quarter.
+        const QImage offset = layerFxCpu("offset", {{"shiftX", 0}, {"shiftY", 0}});
+        QVERIFY2(at(offset, 70, 40).green() > 220, qPrintable(at(offset, 70, 40).name()));
+        QVERIFY(at(offset, 20, 13).red() > 200 && at(offset, 20, 13).green() < 60);
+        // Color Key takes out the white; Luma Key takes out the grey and the
+        // red (dark) but leaves the white; Alpha Adjust's Invert Alpha
+        // leaves nothing.
+        const QImage keyed = layerFxCpu("colorKey", {{"tolerance", 40}}, {{"keyColor", "#ffffff"}});
+        QVERIFY(at(keyed, 20, 13).red() < 20 && std::abs(at(keyed, 70, 13).red() - 128) < 20);
+        const QImage luma = layerFxCpu("lumaKey", {{"threshold", 60}, {"cutoff", 5}});
+        QVERIFY(at(luma, 20, 13).red() > 220 && at(luma, 70, 13).red() < 20);
+        const QImage inverted = layerFxCpu("alphaAdjust", {{"invertAlpha", 1}});
+        QVERIFY(at(inverted, 20, 13).red() < 10 && at(inverted, 70, 40).red() < 10);
+        // Magnify: the white corner of the box blown up over the middle.
+        const QImage magnified = layerFxCpu("magnify", {{"centerX", 44}, {"centerY", 23}, {"magnification", 400}, {"size", 15}});
+        QVERIFY(at(magnified, 40, 20).green() > 220 && at(magnified, 52, 30).red() > 200);
+        QVERIFY(std::abs(at(magnified, 70, 13).red() - 128) < 20);
+        // Lighting Effects: the spotlight's middle is brighter than its edge.
+        const QImage lit = layerFxCpu("lightingEffects", {});
+        QVERIFY2(at(lit, 60, 27).red() > at(lit, 92, 5).red() + 30, qPrintable(at(lit, 60, 27).name() + at(lit, 92, 5).name()));
+        // Camera Blur softens the box's edge.
+        const QImage blurred = layerFxCpu("cameraBlur", {{"percent", 100}});
+        QVERIFY2(at(blurred, 47, 13).red() < 240 && at(blurred, 49, 13).red() > 135, qPrintable(at(blurred, 47, 13).name() + at(blurred, 49, 13).name()));
+        // VR Rotate Sphere turned half way round: the left quarter comes in
+        // from the right, wrapping around the sphere's back.
+        const QImage turned = layerFxCpu("vrRotateSphere", {{"pan", 180}});
+        QVERIFY2(at(turned, 70, 13).green() > 220, qPrintable(at(turned, 70, 13).name()));
+        // VR Blur wraps around the seam: the left edge (white at the top)
+        // bleeds into the right edge's grey.
+        const QImage vrBlurred = layerFxCpu("vrBlur", {{"blurriness", 12}});
+        QVERIFY2(at(vrBlurred, 95, 13).red() > 135, qPrintable(at(vrBlurred, 95, 13).name()));
+        // Lightning draws its bolt between its points.
+        const QImage bolt = layerFxCpu("lightning", {{"startX", 10}, {"startY", 40}, {"endX", 86}, {"endY", 40}, {"amplitude", 0}, {"detailLevel", 0}, {"branching", 0}});
+        QVERIFY2(at(bolt, 48, 40).blue() > 200, qPrintable(at(bolt, 48, 40).name()));
+    }
+
+    void layerFxOnBothRenderers()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Every layer effect with settings that change the picture: the GPU
+        // export must match the CPU picture as closely as the plain card does.
+        TimelineState plain = TimelineState::makeDefault();
+        plain.place(MediaInfo::probe(layerFxCard()), -1, -1, 0, 0, 3, false, true, false);
+        Compositor compositor(RenderOptions{false});
+        QString renderer;
+        const double baseline = meanDifference(Compositor::flatten(compositor.layers(plain, 5, 1.0), QSize(96, 54)),
+                                               exported(plain, 0, 10, "fx-plain.mp4", &renderer));
+        QVERIFY2(baseline < 8, qPrintable(QString::number(baseline)));
+        const QList<QPair<QString, QVariantMap>> cases{
+            {"cornerPin", {{"ulX", 30}, {"ulY", 15}, {"lrX", 80}}},
+            {"basic3D", {{"swivel", 30}, {"tilt", 10}, {"specular", 1}}},
+            {"magnify", {{"centerX", 44}, {"centerY", 23}, {"size", 20}, {"magnification", 300}}},
+            {"offset", {{"shiftX", 20}, {"shiftY", 10}}},
+            {"spherize", {{"radius", 25}, {"centerX", 48}, {"centerY", 27}}},
+            {"twirl", {{"angle", 180}, {"radius", 50}, {"centerX", 48}, {"centerY", 27}}},
+            {"waveWarp", {{"height", 4}, {"width", 20}}},
+            {"turbulentDisplace", {{"amount", 10}, {"size", 20}, {"complexity", 2}}},
+            {"turbulentDisplace", {{"amount", 10}, {"size", 20}, {"displacement", 2}}},
+            {"ramp", {{"shape", 1}}},
+            {"fourColorGradient", {}},
+            {"lensFlare", {{"centerX", 30}, {"centerY", 15}}},
+            {"lightning", {}},
+            {"alphaAdjust", {{"opacity", 50}}},
+            {"colorKey", {{"tolerance", 40}, {"edgeFeather", 2}, {"keyColor", QString("#ffffff")}}},
+            {"colorKey", {{"tolerance", 40}, {"edgeThin", 2}, {"keyColor", QString("#ffffff")}}},
+            {"lumaKey", {{"threshold", 60}, {"cutoff", 10}}},
+            {"lightingEffects", {}},
+            {"cameraBlur", {{"percent", 100}}},
+            {"reduceFlicker", {{"softness", 3}}},
+            {"vrBlur", {{"blurriness", 4}}},
+            {"vrChroma", {{"red", 50}, {"blue", -50}}},
+            {"vrGradients", {}},
+            {"vrDenoise", {{"amount", 50}}},
+            {"vrGlitch", {{"amplitude", 2}}},
+            {"vrFractalNoise", {}},
+            {"vrGlow", {{"threshold", 50}, {"radius", 10}}},
+            {"vrPlaneToSphere", {{"fov", 90}}},
+            {"vrProjection", {{"pan", 45}, {"hfov", 180}}},
+            {"vrRotateSphere", {{"pan", 90}, {"tilt", 20}}},
+            {"vrSharpen", {{"amount", 50}}},
+            {"rollingShutter", {}}};
+        for (const auto &c : cases) {
+            TimelineState state;
+            const QImage cpu = layerFxCpu(c.first, c.second, {}, &state);
+            QVERIFY2(!cpu.isNull(), qPrintable(c.first));
+            const QImage gpu = exported(state, 0, 10, "fx-" + c.first + ".mp4");
+            const double difference = meanDifference(cpu, gpu);
+            QVERIFY2(difference < baseline + 6, qPrintable(QString("%1: %2 against %3 (%4)").arg(c.first).arg(difference).arg(baseline).arg(renderer)));
+        }
+    }
+
     void dropShadowOnBothRenderers()
     {
         if (m_colors.isEmpty())

@@ -107,6 +107,13 @@ private:
                    const QVector<Overlay> &overlays, QSize targetSize);
     void drawQuad(QRhiCommandBuffer *cb, QRhiRenderPassDescriptor *pass, int blend, Draw *draw, QSize targetSize);
 
+    // Layer effects after the source pass (layerfx.h), one pass each with
+    // shaders/layerfx.frag; in gpurenderer_fx.cpp.
+    Texture *applyFx(QRhiCommandBuffer *cb, Texture *layerTexture, const Layer &layer);
+    QShader m_fxVertex;
+    QShader m_fxFragment;
+    QHash<QByteArray, QRhiGraphicsPipeline *> m_fxPipelines;
+
     QRhi *m_rhi;
     bool m_valid = false;
     bool m_baseReady = false;

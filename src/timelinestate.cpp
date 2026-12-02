@@ -2,6 +2,7 @@
 
 #include <QRegularExpression>
 
+#include "layerfx.h"
 #include "mediainfo.h"
 
 #include <QJsonArray>
@@ -1302,7 +1303,10 @@ bool TimelineState::addEffect(int id, const QString &type)
         clip->effects.insert(at, effects::make(type));
         return true;
     }
-    clip->effects.append(effects::make(type));
+    Effect added = effects::make(type);
+    // Points on the picture start where Premiere puts them in this frame size.
+    layerfx::fitDefaults(added, QSizeF(width, height));
+    clip->effects.append(added);
     return true;
 }
 
