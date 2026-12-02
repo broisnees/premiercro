@@ -1,0 +1,219 @@
+#include "exporter.h"
+
+#include "compositor.h"
+#include "gpurenderer.h"
+
+#include <memory>
+#if QT_CONFIG(vulkan)
+#include <QVulkanInstance>
+#include <QOffscreenSurface>
+#endif
+
+#include <QDir>
+#include <algorithm>
+#include <cstring>
+#include <QFile>
+#include <QFileInfo>
+#include <QPointer>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QTemporaryFile>
+#include <QCoreApplication>
+#include <QPainter>
+#include <QSaveFile>
+#include <QThread>
+#include <cmath>
+
+namespace {
+
+const QSet<QString> &encoderCache()
+{
+    // A function-local static: built once, safely, even when the start-up
+    // warm-up thread and the interface ask at the same time.
+    static const QSet<QString> encoders = [] {
+        QSet<QString> found;
+        QProcess process;
+        process.start("ffmpeg", {"-hide_banner", "-encoders"});
+        if (process.waitForFinished(10'000))
+            for (const QByteArray &line : process.readAllStandardOutput().split('\n')) {
+                const QList<QByteArray> parts = line.simplified().split(' ');
+                if (parts.size() >= 2 && parts[0].size() == 6)
+                    found.insert(QString::fromUtf8(parts[1]));
+            }
+        return found;
+    }();
+    return encoders;
+}
+
+// ffmpeg lists GPU encoders it was built with, not ones this GPU runs (an
+// RTX 20 card has no AV1 encoder), so each is tried once on a tiny clip. The
+// tries run side by side, so the check costs one encoder start-up.
+const QSet<QString> &workingHardwareEncoders()
+{
+    static const QSet<QString> working = [] {
+        QSet<QString> found;
+        const QStringList candidates{"h264_nvenc", "hevc_nvenc", "av1_nvenc"};
+        std::vector<std::unique_ptr<QProcess>> runs;
+        for (const QString &encoder : candidates) {
+            if (!encoderCache().contains(encoder))
+                continue;
+            auto process = std::make_unique<QProcess>();
+            process->setObjectName(encoder);
+            process->start("ffmpeg", {"-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=256x144:d=0.1",
+                                      "-c:v", encoder, "-f", "null", "-"});
+            runs.push_back(std::move(process));
+        }
+        for (auto &process : runs) {
+            if (process->waitForFinished(8'000) && process->exitStatus() == QProcess::NormalExit && process->exitCode() == 0)
+                found.insert(process->objectName());
+            else
+                process->kill();
+            process->waitForFinished(1'000);
+        }
+        return found;
+    }();
+    return working;
+}
+}
+
+Exporter::Exporter(QObject *parent)
+    : QObject(parent)
+{
+}
+
+Exporter::~Exporter()
+{
+    m_cancel = true;
+    if (m_thread) {
+        m_thread->wait();
+        delete m_thread;
+    }
+}
+
+QList<Exporter::Preset> Exporter::availablePresets()
+{
+    const QString video = tr("Video"), stills = tr("Image Sequences"), sound = tr("Audio Only");
+    const QList<Preset> all = {
+        {"h264_nvenc", tr("H.264 · NVIDIA GPU (MP4)"), "mp4", "h264_nvenc", true, "video", video},
+        {"hevc_nvenc", tr("H.265 · NVIDIA GPU (MP4)"), "mp4", "hevc_nvenc", true, "video", video},
+        {"av1_nvenc", tr("AV1 · NVIDIA GPU (MP4)"), "mp4", "av1_nvenc", true, "video", video},
+        {"h264", tr("H.264 (MP4)"), "mp4", "libx264", false, "video", video},
+        {"hevc", tr("H.265 (MP4)"), "mp4", "libx265", false, "video", video},
+        {"av1", tr("AV1 (MP4)"), "mp4", "libsvtav1", false, "video", video},
+        {"vp9", tr("VP9 (WebM)"), "webm", "libvpx-vp9", false, "video", video},
+        {"prores", tr("Apple ProRes 422 HQ (MOV)"), "mov", "prores_ks", false, "video", video},
+        {"prores_lt", tr("Apple ProRes 422 LT (MOV)"), "mov", "prores_ks", false, "video", video},
+        {"dnxhr", tr("DNxHR HQ (MOV)"), "mov", "dnxhd", false, "video", video},
+        {"gif", tr("Animated GIF"), "gif", "gif", false, "video", video},
+        {"png", tr("PNG Sequence"), "png", "png", false, "image", stills},
+        {"jpeg", tr("JPEG Sequence"), "jpg", "mjpeg", false, "image", stills},
+        {"wav", tr("Waveform Audio (WAV, 24-bit)"), "wav", "pcm_s24le", false, "audio", sound},
+        {"mp3", tr("MP3"), "mp3", "libmp3lame", false, "audio", sound},
+        {"aac", tr("AAC Audio (M4A)"), "m4a", "aac", false, "audio", sound},
+    };
+    QList<Preset> available;
+    const QSet<QString> &encoders = encoderCache();
+    const QSet<QString> &hardware = workingHardwareEncoders();
+    for (const Preset &preset : all)
+        if (encoders.contains(preset.encoder) && (!preset.hardware || hardware.contains(preset.encoder)))
+            available.append(preset);
+    return available;
+}
+
+Exporter::Settings Exporter::Settings::fromMap(const QVariantMap &map)
+{
+    Settings s;
+    s.width = map.value("width", 0).toInt() / 2 * 2; // 4:2:0 needs even sizes
+    s.height = map.value("height", 0).toInt() / 2 * 2;
+    s.fpsNum = map.value("fpsNum", 0).toInt();
+    s.fpsDen = qMax(1, map.value("fpsDen", 1).toInt());
+    s.quality = map.value("quality", "high").toString();
+    s.videoKbps = qMax(0, map.value("videoKbps", 0).toInt());
+    s.audioKbps = qBound(32, map.value("audioKbps", 320).toInt(), 512);
+    s.sidecarCaptions = map.value("sidecarCaptions", false).toBool();
+    return s;
+}
+
+QStringList Exporter::encodeArguments(const Preset &preset, const Settings &s)
+{
+    // Quality steps from Draft to Best, per encoder's own scale.
+    const int q = s.quality == "draft" ? 0 : s.quality == "good" ? 1 : s.quality == "best" ? 3 : 2;
+    const QString kbps = QString::number(s.videoKbps) + "k";
+    const QString maxrate = QString::number(s.videoKbps * 3 / 2) + "k", buffer = QString::number(s.videoKbps * 2) + "k";
+    const QString audioRate = QString::number(s.audioKbps) + "k";
+    const QString id = preset.id;
+    QStringList a;
+    auto rateOr = [&](const QStringList &byQuality) {
+        if (s.videoKbps > 0)
+            a += QStringList{"-b:v", kbps, "-maxrate", maxrate, "-bufsize", buffer};
+        else
+            a += byQuality;
+    };
+    if (id == "h264_nvenc" || id == "hevc_nvenc" || id == "av1_nvenc") {
+        const int cq[] = {30, 25, id == "h264_nvenc" ? 19 : 23, 16};
+        a += QStringList{"-c:v", preset.encoder, "-preset", q >= 2 ? "p5" : "p3", "-rc", "vbr"};
+        if (s.videoKbps > 0)
+            a += QStringList{"-b:v", kbps, "-maxrate", maxrate, "-bufsize", buffer};
+        else
+            a += QStringList{"-cq", QString::number(cq[q]), "-b:v", "0"};
+        a += QStringList{"-pix_fmt", "yuv420p"};
+        if (id == "hevc_nvenc")
+            a += QStringList{"-tag:v", "hvc1"};
+    } else if (id == "h264") {
+        const int crf[] = {28, 23, 18, 15};
+        a += QStringList{"-c:v", "libx264", "-preset", q == 3 ? "slow" : q == 0 ? "veryfast" : "medium"};
+        rateOr({"-crf", QString::number(crf[q])});
+        a += QStringList{"-pix_fmt", "yuv420p"};
+    } else if (id == "hevc") {
+        const int crf[] = {30, 26, 22, 18};
+        a += QStringList{"-c:v", "libx265", "-preset", q == 3 ? "slow" : q == 0 ? "veryfast" : "medium"};
+        rateOr({"-crf", QString::number(crf[q])});
+        a += QStringList{"-pix_fmt", "yuv420p", "-tag:v", "hvc1"};
+    } else if (id == "av1") {
+        const int crf[] = {42, 36, 30, 24};
+        a += QStringList{"-c:v", "libsvtav1", "-preset", q == 3 ? "5" : q == 0 ? "10" : "7"};
+        if (s.videoKbps > 0)
+            a += QStringList{"-b:v", kbps};
+        else
+            a += QStringList{"-crf", QString::number(crf[q])};
+        a += QStringList{"-pix_fmt", "yuv420p"};
+    } else if (id == "vp9") {
+        const int crf[] = {40, 35, 31, 24};
+        a += QStringList{"-c:v", "libvpx-vp9", "-row-mt", "1", "-deadline", q == 3 ? "good" : "realtime", "-cpu-used", q == 3 ? "2" : "5"};
+        if (s.videoKbps > 0)
+            a += QStringList{"-b:v", kbps};
+        else
+            a += QStringList{"-crf", QString::number(crf[q]), "-b:v", "0"};
+        a += QStringList{"-pix_fmt", "yuv420p"};
+    } else if (id == "prores" || id == "prores_lt") {
+        a += QStringList{"-c:v", "prores_ks", "-profile:v", id == "prores" ? "3" : "1", "-pix_fmt", "yuv422p10le"};
+    } else if (id == "dnxhr") {
+        a += QStringList{"-c:v", "dnxhd", "-profile:v", "dnxhr_hq", "-pix_fmt", "yuv422p"};
+    } else if (id == "gif") {
+        // One palette for the whole clip keeps colors steady.
+        a += QStringList{"-filter_complex", "[0:v]split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4",
+              "-loop", "0"};
+    } else if (id == "png") {
+        a += QStringList{"-c:v", "png", "-pix_fmt", "rgb24"};
+    } else if (id == "jpeg") {
+        const int quality[] = {8, 5, 3, 2};
+        a += QStringList{"-c:v", "mjpeg", "-q:v", QString::number(quality[q]), "-pix_fmt", "yuvj444p"};
+    }
+
+    // Sound, to fit the container.
+    if (preset.kind == "image" || id == "gif")
+        a += QStringList{"-an"};
+    else if (id == "wav")
+        a += QStringList{"-c:a", "pcm_s24le"};
+    else if (id == "mp3")
+        a += QStringList{"-c:a", "libmp3lame", "-b:a", audioRate};
+    else if (preset.extension == "webm")
+        a += QStringList{"-c:a", "libopus", "-b:a", QString::number(qMin(s.audioKbps, 256)) + "k"};
+    else if (preset.extension == "mov")
+        a += QStringList{"-c:a", "pcm_s16le"};
+    else
+        a += QStringList{"-c:a", "aac", "-b:a", audioRate};
+    if (preset.extension == "mp4" || preset.extension == "m4a" || preset.extension == "mov")
+        a += QStringList{"-movflags", "+faststart"};
+    return a;
+}
