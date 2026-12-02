@@ -2,9 +2,12 @@
 
 #include "timeline.h"
 
+#include <QElapsedTimer>
 #include <QLockFile>
 #include <QObject>
+#include <QElapsedTimer>
 #include <QTimer>
+#include <functional>
 #include <memory>
 
 class MediaPool;
@@ -78,7 +81,7 @@ public:
     // Free space on the disk holding `folder`, in bytes (-1 unknown).
     Q_INVOKABLE static double freeSpace(const QString &folder);
     // Where Auto Save puts versions (Scratch Disks > Project Auto Save).
-    QString versionsFolder() const;
+    Q_INVOKABLE QString versionsFolder() const;
 
     struct Document {
         QStringList media;
@@ -95,6 +98,12 @@ public:
     static bool writeFile(const QString &path, const Document &document, QString *error);
     static bool readFile(const QString &path, Document *document, QString *error);
     Document document() const;
+    // Whether playback or another long action is running, for auto-save.
+    void setBusyCheck(std::function<bool()> busy) { m_busy = std::move(busy); }
+    // Auto-save versions: true while one is waiting for a quiet moment.
+    Q_INVOKABLE bool versionPending() const { return m_pendingSince.isValid(); }
+    // Writes an auto-save version now, or when it's quiet (as the timer does).
+    Q_INVOKABLE void requestVersion() { saveVersion(); }
     void setAutosaveInterval(int seconds);
     // Premiere's Auto Save: numbered copies beside the project, every
     // `minutes`, keeping the newest `keep`.
@@ -136,10 +145,18 @@ private:
     QTimer m_autosaveTimer;
     std::unique_ptr<QLockFile> m_lock;
     QTimer m_versionTimer;
+    // Versions wait while I'm working (typing, dragging, playing) and are
+    // written once things go quiet, or anyway when a whole further interval
+    // has passed waiting.
+    QTimer m_retryTimer;
+    QElapsedTimer m_lastInput;
+    QElapsedTimer m_pendingSince;
+    std::function<bool()> m_busy;
     int m_keepVersions = 20;
     bool m_autosaveProject = false;
     QString m_backupFolder;
     void saveVersion();
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void applySettings(const QJsonObject &saved);
     QVariantMap m_settings = defaultSettings();
 };

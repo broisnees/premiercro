@@ -479,6 +479,9 @@ int main(int argc, char *argv[])
     qmlRegisterUncreatableType<FilePicker>("Premiercro", 1, 0, "FilePicker", "Pickers come from C++");
 
     app.installEventFilter(new FocusGuard(&app));
+    // Auto-save versions wait for a quiet moment (no input, no playback).
+    app.installEventFilter(&project);
+    project.setBusyCheck([&] { return program.playing() || source.playing(); });
     QQmlApplicationEngine engine;
     engine.addImageProvider("thumb", new ThumbnailProvider);
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);

@@ -12,6 +12,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocale>
+#include <QMouseEvent>
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
@@ -71,6 +72,9 @@ Project::Project(MediaPool *pool, Timeline *timeline, const QString &stateDirect
     }
     m_autosaveFile = directory.filePath(QString("autosave-%1.pcro").arg(pid));
 
+    m_retryTimer.setInterval(2000);
+    m_retryTimer.setSingleShot(true);
+    connect(&m_retryTimer, &QTimer::timeout, this, &Project::saveVersion);
     m_autosaveTimer.setInterval(30'000);
     connect(&m_autosaveTimer, &QTimer::timeout, this, &Project::autosave);
     m_autosaveTimer.start();
@@ -616,10 +620,41 @@ void Project::setVersions(bool enabled, int minutes, int keep)
     m_versionTimer.start();
 }
 
+bool Project::eventFilter(QObject *watched, QEvent *event)
+{
+    switch (event->type()) {
+    case QEvent::KeyPress:
+    case QEvent::MouseButtonPress:
+    case QEvent::Wheel:
+        m_lastInput.start();
+        break;
+    case QEvent::MouseMove:
+        if (static_cast<QMouseEvent *>(event)->buttons() != Qt::NoButton)
+            m_lastInput.start();
+        break;
+    default:
+        break;
+    }
+    return QObject::eventFilter(watched, event);
+}
+
 void Project::saveVersion()
 {
-    if (!dirty() || m_path.isEmpty())
+    if (!dirty() || m_path.isEmpty()) {
+        m_pendingSince.invalidate();
         return;
+    }
+    const bool busy = (m_busy && m_busy()) || (m_lastInput.isValid() && m_lastInput.elapsed() < 3000);
+    if (!m_pendingSince.isValid())
+        m_pendingSince.start();
+    const bool forced = m_pendingSince.elapsed() >= m_versionTimer.interval();
+    if (busy && !forced) {
+        if (!m_retryTimer.isActive())
+            m_retryTimer.start();
+        return;
+    }
+    m_retryTimer.stop();
+    m_pendingSince.invalidate();
     const QFileInfo info(m_path);
     QDir folder(versionsFolder());
     folder.mkpath(".");

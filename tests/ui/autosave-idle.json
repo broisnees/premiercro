@@ -1,0 +1,10 @@
+[
+ { "wait": 800 },
+ { "eval": "project.save('$SCRIPT_DIR/../../build/autosave-idle.pcro'); timeline.addMarker(12); project.dirty" },
+ { "eval": "program.seek(0); program.play(); project.requestVersion(); project.versionPending()" },
+ { "check": "project.versionPending()", "note": "an auto-save version waits while playback runs" },
+ { "eval": "program.pause(); true" },
+ { "wait": 4500 },
+ { "check": "!project.versionPending()", "note": "and is written once things are quiet" },
+ { "quit": 0 }
+]
