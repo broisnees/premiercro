@@ -86,3 +86,190 @@ PDialog {
         wrapMode: Text.Wrap
         renderType: Text.NativeRendering
     }
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 12
+        Rectangle {
+            Layout.preferredWidth: 190
+            Layout.fillHeight: true
+            color: Style.field
+            border.color: Style.fieldBorder
+            ListView {
+                anchors.fill: parent
+                anchors.margins: 1
+                model: dialog.categories
+                delegate: Rectangle {
+                    required property int index
+                    required property string modelData
+                    width: ListView.view.width
+                    height: 26
+                    color: index === dialog.category ? Style.accent : mouse.containsMouse ? Style.hover : "transparent"
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: 10
+                        text: modelData
+                        color: index === dialog.category ? "white" : Style.text
+                        font.family: Style.font
+                        font.pixelSize: Style.body
+                        renderType: Text.NativeRendering
+                    }
+                    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; onClicked: dialog.category = index }
+                }
+            }
+        }
+        ScrollView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            contentWidth: availableWidth
+            StackLayout {
+                width: parent.width
+                currentIndex: dialog.category
+
+                ColumnLayout { // General
+                    spacing: 10
+                    Row2 { label: qsTr("At startup:"); Choice { key: "generalStartup"; values: ["home", "recent", "new"]; labels: [qsTr("Show Home"), qsTr("Open Most Recent"), qsTr("New Project")] } }
+                    Row2 { label: qsTr("Bins, double-click:"); Choice { key: "generalBinDoubleClick"; values: ["source", "timeline"]; labels: [qsTr("Open in Source Monitor"), qsTr("Add to Timeline")] } }
+                    Row2 { label: ""; Check { key: "generalTooltips"; text: qsTr("Show Tool Tips") } }
+                    Row2 { label: ""; Check { key: "generalEventMessages"; text: qsTr("Show Event Indicator (status messages)") } }
+                }
+                ColumnLayout { // Appearance
+                    spacing: 10
+                    Row2 {
+                        label: qsTr("Brightness:")
+                        PSlider { Layout.preferredWidth: 220; from: -1; to: 2; stepSize: 1; value: prefs.appearanceBrightness; onMoved: prefs.set("appearanceBrightness", value) }
+                        Text { text: [qsTr("Darkest"), qsTr("Default"), qsTr("Lighter"), qsTr("Lightest")][prefs.appearanceBrightness + 1]; color: Style.textDim; renderType: Text.NativeRendering }
+                    }
+                    Row2 { label: qsTr("Interactive controls:"); Choice { key: "appearanceHighlight"; values: ["blue", "accent"]; labels: [qsTr("Premiere Blue"), qsTr("Omarchy Accent")] } }
+                    Row2 { label: qsTr("Interface font size:"); NumberField { key: "appearanceFontSize"; from: 10; to: 18; suffix: qsTr("px") } }
+                }
+                ColumnLayout { // Audio
+                    spacing: 10
+                    Row2 { label: qsTr("Default audio transition duration:"); NumberField { key: "audioTransitionFrames"; from: 1; to: 600; suffix: qsTr("frames") } }
+                    Row2 { label: ""; Check { key: "audioScrub"; text: qsTr("Play audio while scrubbing") } }
+                    Row2 { label: qsTr("Audio meter range:"); Choice { key: "audioMeterRange"; values: [48, 60, 96]; labels: ["48 dB", "60 dB", "96 dB"] } }
+                }
+                ColumnLayout { // Audio Hardware
+                    spacing: 10
+                    Row2 {
+                        label: qsTr("Default output:")
+                        PComboBox {
+                            Layout.preferredWidth: 320
+                            readonly property var outputs: prefs.audioOutputs()
+                            model: outputs.map(o => o.name)
+                            currentIndex: Math.max(0, outputs.findIndex(o => o.id === prefs.audioDevice))
+                            onActivated: (index) => prefs.set("audioDevice", outputs[index].id)
+                        }
+                    }
+                    Row2 { label: qsTr("Latency (buffer):"); NumberField { key: "audioBufferMs"; from: 20; to: 500; suffix: qsTr("ms") } }
+                    Note { text: qsTr("Smaller buffers keep picture and sound tighter; raise it if playback crackles.") }
+                }
+                ColumnLayout { // Auto Save
+                    spacing: 10
+                    Row2 { label: ""; Check { key: "autosaveEnabled"; text: qsTr("Automatically save projects") } }
+                    Row2 { label: qsTr("Automatically save every:"); NumberField { key: "autosaveMinutes"; from: 1; to: 240; suffix: qsTr("minutes") } }
+                    Row2 { label: qsTr("Maximum project versions:"); NumberField { key: "autosaveMaxVersions"; from: 1; to: 500 } }
+                    Note { text: qsTr("Versions go to a “Premiercro Auto-Save” folder next to the project.") }
+                    Row2 { label: qsTr("Crash recovery snapshot every:"); NumberField { key: "autosaveRecoverySeconds"; from: 10; to: 600; suffix: qsTr("seconds") } }
+                }
+                ColumnLayout { // Graphics
+                    spacing: 10
+                    Row2 { label: qsTr("Preview renderer:"); Text { text: qsTr("GPU (%1)").arg(platformName === "wayland" || platformName === "xcb" ? "Vulkan/OpenGL" : platformName); color: Style.text; renderType: Text.NativeRendering } }
+                    Row2 { label: ""; Check { key: "graphicsHardwareDecode"; text: qsTr("Hardware-accelerated decoding (NVDEC, VAAPI, VideoToolbox, D3D11)") } }
+                    Row2 { label: ""; Check { key: "graphicsExportGpu"; text: qsTr("Render exports on the GPU") } }
+                    Row2 {
+                        label: qsTr("Default export format:")
+                        PComboBox {
+                            Layout.preferredWidth: 280
+                            readonly property var presets: exporter.presets
+                            model: presets.map(p => p.label)
+                            currentIndex: Math.max(0, presets.findIndex(p => p.id === prefs.graphicsDefaultPreset))
+                            onActivated: (index) => prefs.set("graphicsDefaultPreset", presets[index].id)
+                        }
+                    }
+                }
+                ColumnLayout { // Labels
+                    spacing: 8
+                    Repeater {
+                        model: [["labelVideo", qsTr("Video:")], ["labelAudio", qsTr("Audio:")], ["labelTitle", qsTr("Titles:")], ["labelSequence", qsTr("Sequence:")]]
+                        Row2 {
+                            required property var modelData
+                            label: modelData[1]
+                            Rectangle { width: 16; height: 16; radius: 2; color: Style.labelColor(prefs[modelData[0]], "#888") }
+                            PComboBox {
+                                Layout.preferredWidth: 180
+                                model: Style.labels.map(l => l.name)
+                                currentIndex: prefs[modelData[0]]
+                                onActivated: (index) => prefs.set(modelData[0], index)
+                            }
+                        }
+                    }
+                }
+                ColumnLayout { // Media
+                    spacing: 10
+                    Row2 { label: qsTr("Default media scaling:"); Choice { key: "mediaScaling"; values: ["fit", "none"]; labels: [qsTr("Scale to Frame Size"), qsTr("None (native pixels)")] } }
+                    Row2 { label: ""; Check { key: "mediaCreateProxies"; text: qsTr("Create proxies on import") } }
+                    Row2 { label: qsTr("Proxy resolution:"); Choice { key: "mediaProxyHeight"; values: [360, 540, 720, 1080]; labels: ["640 × 360", "960 × 540", "1280 × 720", "1920 × 1080"] } }
+                    Row2 { label: qsTr("Proxy format:"); Choice { key: "mediaProxyCodec"; values: ["h264", "prores"]; labels: [qsTr("H.264 (small files)"), qsTr("Apple ProRes 422 Proxy (light to play)")] } }
+                    Row2 { label: ""; Check { key: "mediaImportFolders"; text: qsTr("Import the files inside dropped folders") } }
+                }
+                ColumnLayout { // Media Cache
+                    spacing: 10
+                    Row2 {
+                        label: qsTr("Media cache location:")
+                        PTextField { Layout.fillWidth: true; text: prefs.mediaCacheLocation; onEditingFinished: prefs.set("mediaCacheLocation", text) }
+                    }
+                    Row2 { label: qsTr("Cache size limit:"); NumberField { key: "mediaCacheMaxGb"; from: 1; to: 2000; suffix: "GB" } }
+                    Row2 {
+                        label: qsTr("In use:")
+                        Text { id: used; text: (prefs.cacheSize() / 1e9).toFixed(2) + " GB"; color: Style.text; renderType: Text.NativeRendering }
+                        PButton {
+                            text: qsTr("Delete Cache Files")
+                            onClicked: {
+                                prefs.clearCache(false)
+                                used.text = (prefs.cacheSize() / 1e9).toFixed(2) + " GB"
+                            }
+                        }
+                        PButton {
+                            text: qsTr("Delete Proxies Too")
+                            onClicked: {
+                                prefs.clearCache(true)
+                                used.text = (prefs.cacheSize() / 1e9).toFixed(2) + " GB"
+                            }
+                        }
+                    }
+                }
+                ColumnLayout { // Memory
+                    spacing: 10
+                    Row2 { label: qsTr("Open decoders kept in memory:"); NumberField { key: "memoryMaxDecoders"; from: 2; to: 64 } }
+                    Note { text: qsTr("Each open decoder holds frame buffers (and GPU surfaces with hardware decoding). More keeps cutting between many clips quick; fewer uses less RAM.") }
+                    Row2 { label: qsTr("Frames rendered ahead during playback:"); NumberField { key: "memoryPrefetchFrames"; from: 0; to: 60 } }
+                    Row2 { label: qsTr("Thumbnails kept in memory:"); NumberField { key: "memoryThumbnailCache"; from: 50; to: 5000 } }
+                }
+                ColumnLayout { // Playback
+                    spacing: 10
+                    Row2 { label: qsTr("Preroll:"); NumberField { key: "playbackPreroll"; from: 0; to: 30; suffix: qsTr("seconds") } }
+                    Row2 { label: qsTr("Postroll:"); NumberField { key: "playbackPostroll"; from: 0; to: 30; suffix: qsTr("seconds") } }
+                    Row2 { label: qsTr("Step forward/back many:"); NumberField { key: "playbackStepLarge"; from: 2; to: 100; suffix: qsTr("frames") } }
+                    Row2 { label: qsTr("Default playback resolution:"); Choice { key: "playbackResolution"; values: [1, 2, 4]; labels: [qsTr("Full"), qsTr("1/2"), qsTr("1/4")] } }
+                    Row2 { label: ""; Check { key: "playbackLoop"; text: qsTr("Loop playback") } }
+                }
+                ColumnLayout { // Timeline
+                    spacing: 10
+                    Row2 { label: qsTr("Video transition default duration:"); NumberField { key: "timelineVideoTransitionFrames"; from: 1; to: 600; suffix: qsTr("frames") } }
+                    Row2 { label: qsTr("Still image default duration:"); NumberField { key: "timelineStillSeconds"; from: 0.1; to: 600; decimals: 1; suffix: qsTr("seconds") } }
+                    Row2 { label: qsTr("Timeline playback auto-scrolling:"); Choice { key: "timelineScroll"; values: ["page", "smooth", "none"]; labels: [qsTr("Page Scroll"), qsTr("Smooth Scroll"), qsTr("No Scroll")] } }
+                    Row2 { label: qsTr("Default track height:"); NumberField { key: "timelineTrackHeight"; from: 24; to: 160; suffix: qsTr("px") } }
+                    Row2 { label: ""; Check { key: "timelineSnapPlayhead"; text: qsTr("Snap playhead in Timeline when Snap is enabled") } }
+                    Row2 { label: ""; Check { key: "timelineWaveforms"; text: qsTr("Show audio waveforms") } }
+                }
+                ColumnLayout { // Trim
+                    spacing: 10
+                    Row2 { label: qsTr("Large trim offset:"); NumberField { key: "trimLargeOffset"; from: 2; to: 100; suffix: qsTr("frames") } }
+                }
+            }
+        }
+    }
+    footerLeft: PButton { text: qsTr("Reset…"); onClicked: { dialog.close(); resetDialog.open() } }
+    buttons: PButton { text: qsTr("OK"); primary: true; onClicked: dialog.close() }
+}
