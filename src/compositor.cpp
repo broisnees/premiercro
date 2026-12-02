@@ -1,5 +1,7 @@
 #include "compositor.h"
 
+#include "fx_auto.h"
+
 #include "audiotap.h"
 #include "previewcache.h"
 
@@ -22,6 +24,7 @@
 #include <QStandardPaths>
 #include <algorithm>
 #include <cmath>
+#include <deque>
 
 namespace {
 
@@ -998,6 +1001,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             layer.size.setWidth(layer.size.width() * widthScale);
 
             QVector<const Effect *> colorStack; // baked into one table after the loop
+            std::deque<Effect> measured;        // the auto corrections' curves (fx_auto.cpp)
             for (const Effect &effect : clip.effects) {
                 if (!effect.enabled)
                     continue;
@@ -1108,6 +1112,16 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                         }
                     }
                     layer.styles += ops;
+                } else if (autofx::handles(effect.type)) {
+                    // Auto Color, Contrast and Levels, Equalize and
+                    // Shadow/Highlight read this picture, then grade it with
+                    // curves in the color table.
+                    Effect curves;
+                    if (autofx::curves(effect, time, layer, &curves)) {
+                        measured.push_back(curves);
+                        colorStack.append(&measured.back());
+                        c.active = true;
+                    }
                 } else if (effect.type == "fastBlur") {
                     // Fast Blur is Gaussian Blur with a choice of direction.
                     layer.blur += effect.param("blurriness", time);

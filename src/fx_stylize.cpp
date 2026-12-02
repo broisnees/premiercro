@@ -1,6 +1,7 @@
 #include "fx_stylize.h"
 
 #include "compositor.h"
+#include "fx_auto.h"
 #include "effects.h"
 
 #include <QCoreApplication>
@@ -674,6 +675,7 @@ void appendCatalog(QVector<EffectDef> &d)
                {"label", tr("Label Text"), 0, 0, 4, 1, 0, "", {tr("None"), tr("Auto"), "V1", "V2", "V3"}, false}}, {}});
 
     // ---- Obsolete: blurs, keys, adjustments and generators ----
+    autofx::appendCatalog(d);
     d.append({"channelBlur", tr("Channel Blur"), obsolete, true, false,
               {{"red", tr("Red Blurriness"), 0, 0, 500, 0.5, 1, ""},
                {"green", tr("Green Blurriness"), 0, 0, 500, 0.5, 1, ""},

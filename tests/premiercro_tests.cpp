@@ -1686,6 +1686,48 @@ private slots:
         QVERIFY(effects::find("metadataBurnIn") && effects::find("clipName"));
     }
 
+    void autoCorrections()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // A dull, dark, blue-cast ramp: levels from 40 to 120.
+        const QString dull = m_media.filePath("dull.mp4");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "gradients=s=64x48:r=10:d=1:c0=0x282838:c1=0x606078:speed=0.0001:x0=0:y0=0:x1=63:y1=0",
+                        "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", dull}));
+        const MediaInfo info = MediaInfo::probe(dull);
+        Compositor compositor(RenderOptions{false});
+        auto render = [&](const char *type, const QMap<QString, double> &params) {
+            TimelineState state = TimelineState::makeDefault();
+            state.width = 64;
+            state.height = 48;
+            const int id = state.place(info, -1, -1, 0, 0, 3, false, true, false).first();
+            if (type) {
+                state.addEffect(id, type);
+                for (auto it = params.begin(); it != params.end(); ++it)
+                    state.find(id)->effect(type)->params[it.key()] = Param{it.value(), {}};
+            }
+            return Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        };
+        const QImage plain = render(nullptr, {});
+        QVERIFY(QColor(plain.pixel(1, 24)).value() < 70 && QColor(plain.pixel(62, 24)).value() < 140);
+        // Auto Levels and Auto Contrast stretch the range to black and white.
+        for (const char *type : {"autoLevels", "autoContrast", "autoColor"}) {
+            const QImage image = render(type, {});
+            // The darkest channel reaches black and the brightest white.
+            QVERIFY2(QColor(image.pixel(1, 24)).red() < 25 && QColor(image.pixel(62, 24)).blue() > 225, type);
+        }
+        // Auto Levels per channel takes the blue cast out; Contrast keeps it.
+        const QColor levelled(render("autoLevels", {}).pixel(32, 24)), contrasted(render("autoContrast", {}).pixel(32, 24));
+        QVERIFY2(std::abs(levelled.red() - levelled.blue()) < 25, qPrintable(levelled.name()));
+        QVERIFY2(contrasted.blue() - contrasted.red() > 15, qPrintable(contrasted.name()));
+        // Blend With Original at 100% changes nothing.
+        QVERIFY(meanDifference(render("autoLevels", {{"blend", 100}}), plain) < 3);
+        // Equalize spreads the ramp out too; Shadow/Highlight lifts it.
+        QVERIFY(QColor(render("equalize", {}).pixel(62, 24)).value() > 200);
+        QVERIFY(QColor(render("shadowHighlight", {{"auto", 0}, {"shadow", 100}}).pixel(20, 24)).value()
+                > QColor(plain.pixel(20, 24)).value() + 10);
+    }
+
     void interchangeExports()
     {
         if (m_colors.isEmpty())
