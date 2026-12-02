@@ -413,6 +413,19 @@ bool Timeline::edit(const QString &label, Edit &&apply, const QString &mergeKey)
     return true;
 }
 
+bool Timeline::editWith(const QString &label, const std::function<void(TimelineState &)> &apply)
+{
+    return edit(label, apply);
+}
+
+const TimelineState *Timeline::sequenceState(int id) const
+{
+    if (id == m_active)
+        return &m_state;
+    const int index = entryIndex(id);
+    return index < 0 ? nullptr : &m_sequences[index].state;
+}
+
 bool Timeline::editLibrary(const QString &label, const QVector<SequenceEntry> &next, int active)
 {
     m_undo.push(new LibraryCommand(this, library(), m_active, next, active, label));
@@ -1810,7 +1823,7 @@ int Timeline::multicamClipAt(qint64 frame) const
 {
     const Clip *best = nullptr;
     for (const Clip &clip : m_state.clips) {
-        if (!clip.video || clip.kind != "sequence" || clip.start > frame || clip.end() <= frame)
+        if (!clip.video || clip.kind != "sequence" || clip.angle < 0 || clip.start > frame || clip.end() <= frame)
             continue;
         const int index = entryIndex(clip.sequenceId);
         if (index < 0 || !m_sequences[index].state.multicam)

@@ -1777,7 +1777,7 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         clip.soundType = object.value("soundType").toString();
         clip.channels = std::clamp(object.value("channels").toInt(), 0, 4);
         clip.interpolation = std::clamp(object.value("interpolation").toInt(), 0, 2);
-        clip.angle = std::max(0, object.value("angle").toInt());
+        clip.angle = std::max(-64, object.value("angle").toInt()); // below 0: Multi-Camera off, -(angle + 1)
         clip.holdAt = object.value("holdAt").toDouble(-1);
         clip.holdFilters = object.value("holdFilters").toBool();
         clip.fit = std::clamp(object.value("fit").toInt(-1), -1, 1);

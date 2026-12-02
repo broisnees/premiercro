@@ -1,0 +1,127 @@
+#pragma once
+
+#include "timelinestate.h"
+
+#include <QObject>
+#include <QVariant>
+#include <functional>
+
+class MediaPool;
+class QProcess;
+class Timeline;
+
+// The Clip and Sequence menu commands that need more than one edit or a
+// trip through ffmpeg: Replace With Clip, Synchronize, Multi-Camera Enable
+// and Flatten, Render and Replace / Restore Unrendered, Extract Audio,
+// Scene Edit Detection, Normalize Master Track, Simplify Sequence and Auto
+// Reframe Sequence. Each timeline change is one undo step.
+class ClipOps : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(QString task READ task NOTIFY busyChanged)
+
+public:
+    ClipOps(Timeline *timeline, MediaPool *pool, QObject *parent = nullptr);
+    ~ClipOps() override;
+
+    bool busy() const { return m_process != nullptr || m_measuring; }
+    QString task() const { return m_task; }
+
+    // Replace With Clip: the clips play `path` instead, lined up so the
+    // sequence frame `frame` shows source time `sourceUs` (frame -1: each
+    // clip's first frame does). Length, effects and links stay. False, with
+    // a message, when the media is too short to cover a clip.
+    Q_INVOKABLE bool replaceWithClip(const QVariantList &ids, const QString &path, qint64 sourceUs, qint64 frame = -1);
+
+    // Synchronize: the selected clips move so their sync points line up
+    // with the reference clip's (the one on the targeted video track, else
+    // the topmost): "start", "end", "timecode" (sources' own start
+    // timecodes, in `timecodes` as path -> seconds), or "audio" (sound).
+    Q_INVOKABLE bool synchronize(const QVariantList &ids, const QString &mode, const QVariantMap &timecodes = {});
+    // The offset in 1/100 s by which `b`'s sound lags `a`'s, each read from
+    // its own start (microseconds); 0 when either has no sound.
+    static int audioLag(const QString &a, qint64 aStartUs, const QString &b, qint64 bStartUs);
+
+    // Clip > Merge Clips: a video file and the sound recorded apart from it
+    // in a new sequence (the merged clip), lined up by In points ("in"),
+    // Out points ("out") or sound ("audio"); the camera's own sound stays
+    // on A1 unless `removeCameraAudio`. Returns the sequence's id.
+    Q_INVOKABLE int mergeClips(const QStringList &paths, const QString &name, const QString &mode, bool removeCameraAudio);
+
+    // Clip > Multi-Camera > Enable: off shows the multicam sequence whole,
+    // as any nest; on goes back to the camera it had.
+    Q_INVOKABLE bool setMulticamEnabled(const QVariantList &ids, bool enabled);
+    Q_INVOKABLE bool multicamEnabled(int id) const;
+    Q_INVOKABLE bool isMulticam(int id) const; // a nested multi-camera source sequence
+    Q_INVOKABLE int cameraCount(int id) const;
+    // Clip > Multi-Camera > Camera N: the whole clip shows that camera.
+    Q_INVOKABLE bool setMulticamAngle(const QVariantList &ids, int angle);
+    // Flatten: each multicam clip becomes the media of the camera it shows,
+    // split where that camera's clips change. Returns how many it flattened.
+    Q_INVOKABLE int flattenMulticam(const QVariantList &ids);
+
+    // Render and Replace: each media clip's stretch (with a second of
+    // handles) is transcoded into `folder` and the clip plays the new file;
+    // Restore Unrendered puts the original back, trims and all.
+    Q_INVOKABLE bool renderAndReplace(const QVariantList &ids, const QString &folder);
+    Q_INVOKABLE int restoreUnrendered(const QVariantList &ids);
+    Q_INVOKABLE bool isRendered(int id) const;
+
+    // Audio Options > Extract Audio: each file's sound as a WAV beside it
+    // (or in `fallbackFolder` when that folder can't be written), imported
+    // into `bin`.
+    Q_INVOKABLE bool extractAudio(const QStringList &paths, const QString &fallbackFolder, int bin);
+
+    // Scene Edit Detection on the selected video clips: cuts at every
+    // scene change, and/or subclips of each scene in `bin`, and/or
+    // sequence markers at the changes. `threshold` 0..1 (0.3 is ffmpeg's
+    // usual).
+    Q_INVOKABLE bool detectScenes(const QVariantList &ids, bool cut, bool subclips, bool markers, double threshold, int bin);
+    // Scene changes ffmpeg finds in a file between two times, in seconds
+    // from the file's start; runs synchronously (for tests and the CLI).
+    static QVector<double> sceneChanges(const QString &path, double fromSeconds, double toSeconds, double threshold);
+
+    // Sequence > Normalize Master Track: measures the mix's loudest sample
+    // (master at 0 dB) and sets the master so it peaks at `targetDb`.
+    Q_INVOKABLE bool normalizeMaster(double targetDb);
+    // The open sequence's mix peak in dB with its master at 0 dB.
+    double mixPeakDb() const;
+    static double peakOf(SequenceSet scene);
+
+    // Sequence > Simplify Sequence: a copy named "<name>_Simplified" without
+    // disabled clips, with gaps closed, without empty tracks and without
+    // clips on hidden or muted tracks, as chosen. Returns its id.
+    Q_INVOKABLE int simplifySequence(bool removeDisabled, bool closeGaps, bool removeEmptyTracks, bool removeMuted);
+    static void simplify(TimelineState &state, bool removeDisabled, bool closeGaps, bool removeEmptyTracks, bool removeMuted);
+
+    // Sequence > Auto Reframe Sequence: a copy at width x height whose video
+    // clips are scaled to fill it, centered, as a start for a vertical or
+    // square cut. Returns its id.
+    Q_INVOKABLE int autoReframe(int width, int height, const QString &name);
+
+    Q_INVOKABLE void cancel();
+
+signals:
+    void busyChanged();
+    void message(const QString &text);
+    void finished(const QString &task);
+
+private:
+    struct Job {
+        QString program;
+        QStringList arguments;
+        QString output;
+        std::function<void(bool ok, const QString &output, const QByteArray &log)> done;
+    };
+    void enqueue(const QString &task, const Job &job);
+    void runNext();
+    void finishJob(bool ok);
+
+    Timeline *m_timeline;
+    MediaPool *m_pool;
+    QProcess *m_process = nullptr;
+    QList<Job> m_queue;
+    Job m_current;
+    QString m_task;
+    bool m_measuring = false;
+};

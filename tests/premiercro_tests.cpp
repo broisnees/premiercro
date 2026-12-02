@@ -10,6 +10,7 @@
 #include "audiofx.h"
 #include "colorlut.h"
 #include "previewcache.h"
+#include "clipops.h"
 #include "programview.h"
 #include "proxymanager.h"
 #include "scopes.h"
@@ -2030,6 +2031,70 @@ private slots:
         QVERIFY(lit(4, 255 - 200));
         QVERIFY(lit(16 + 4, 255 - 128) && !lit(16 + 4, 255 - 200));
         QVERIFY(lit(32 + 4, 255 - 128));
+    }
+
+    void simplifySequenceDropsWhatIsUnused()
+    {
+        TimelineState state = TimelineState::makeDefault(3, 3);
+        const int v1 = state.trackOfKind(true, 1), a1 = state.trackOfKind(false, 1);
+        state.place(fakeMedia("/m/a.mp4", 4), -1, -1, 0, v1, a1, false);
+        const QList<int> later = state.place(fakeMedia("/m/b.mp4", 2), -1, -1, 300, v1, a1, false);
+        const QList<int> off = state.place(fakeMedia("/m/c.mp4", 2), -1, -1, 500, v1, a1, false);
+        for (const int id : off)
+            state.find(id)->enabled = false;
+        ClipOps::simplify(state, true, true, true, false);
+        QCOMPARE(state.clips.size(), 4);                    // the disabled pair is gone
+        QCOMPARE(state.find(later.first())->start, 120);   // the gap closed
+        int video = 0;
+        for (const Track &t : state.tracks)
+            video += t.video;
+        QCOMPARE(video, 1);                                 // empty tracks gone, one of each kind kept
+        QCOMPARE(state.tracks.size(), 2);
+    }
+
+    void clipOpsReplaceRenderAndScenes()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        Timeline timeline(&pool);
+        ClipOps ops(&timeline, &pool);
+        pool.load({m_colors, m_tone}, {});
+        const int first = timeline.placeMedia(m_colors, 0).first().toInt();
+        const int second = timeline.placeMedia(m_tone, 40).first().toInt();
+        QVERIFY(first > 0 && second > 0);
+        const qint64 oneSecond = timeline.state().usToFrames(1'000'000);
+
+        // Replace With Clip: the first clip, trimmed to two seconds, takes
+        // the colors again from one second in, keeping its length.
+        timeline.trimClip(first, false, -oneSecond, false);
+        QVERIFY(ops.replaceWithClip({first}, m_colors, 1'000'000, -1));
+        QCOMPARE(timeline.state().find(first)->in, oneSecond);
+        // Too short to cover from there: nothing changes.
+        QVERIFY(!ops.replaceWithClip({first}, m_colors, 2'500'000, -1));
+        // Match frame: source 1.5 s lands under frame 10.
+        QVERIFY(ops.replaceWithClip({first}, m_colors, 1'500'000, 10));
+        QCOMPARE(qRound64(timeline.state().find(first)->sourceAt(10)), timeline.state().usToFrames(1'500'000));
+        timeline.undo();
+
+        // Scene changes in red, green, blue: at one and two seconds.
+        const QVector<double> scenes = ClipOps::sceneChanges(m_colors, 0, 3, 0.3);
+        QVERIFY2(scenes.size() >= 2, qPrintable(QString::number(scenes.size())));
+        QVERIFY(std::any_of(scenes.begin(), scenes.end(), [](double s) { return std::abs(s - 1) < 0.15; }));
+        QVERIFY(std::any_of(scenes.begin(), scenes.end(), [](double s) { return std::abs(s - 2) < 0.15; }));
+
+        // Render and Replace, then Restore Unrendered back to the original.
+        QTemporaryDir folder;
+        const qint64 inBefore = timeline.state().find(first)->in;
+        QVERIFY(ops.renderAndReplace({first}, folder.path()));
+        QTRY_VERIFY_WITH_TIMEOUT(!ops.busy(), 30000);
+        const Clip *rendered = timeline.state().find(first);
+        QVERIFY(rendered->path.startsWith(folder.path()));
+        QVERIFY(ops.isRendered(first));
+        QVERIFY(QFileInfo::exists(rendered->path));
+        QCOMPARE(ops.restoreUnrendered({first}), 1);
+        QCOMPARE(timeline.state().find(first)->path, m_colors);
+        QCOMPARE(timeline.state().find(first)->in, inBefore);
     }
 
     void mediaLinksSurviveMovesAndCollect()

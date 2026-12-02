@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QElapsedTimer>
 #include <QUndoStack>
+#include <functional>
 
 class MediaPool;
 
@@ -77,6 +78,11 @@ public:
     QUndoStack *undoStack() { return &m_undo; }
     void applyState(int sequenceId, const TimelineState &state);
     void applyLibrary(const QVector<SequenceEntry> &sequences, int active);
+    // One undoable edit of the open sequence made outside this class (the
+    // Clip and Sequence menu commands in ClipOps); false if nothing changed.
+    bool editWith(const QString &label, const std::function<void(TimelineState &)> &apply);
+    MediaPool *pool() const { return m_pool; }
+    const TimelineState *sequenceState(int id) const;
 
     double fps() const { return m_state.fps(); }
     int frameWidth() const { return m_state.width; }

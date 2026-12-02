@@ -65,7 +65,9 @@ ApplicationWindow {
         nativeSave.open()
     }
     function picked(purpose, paths) {
-        if (purpose === "import" || purpose === "importFolder") {
+        if (purpose.startsWith("ops:")) {
+            ops.picked(purpose, paths)
+        } else if (purpose === "import" || purpose === "importFolder") {
             mediaPool.importFiles(paths, Ui.projectBin)
             win.rememberImports(paths)
         } else if (purpose === "properties")
@@ -445,6 +447,48 @@ ApplicationWindow {
             { id: "view.magnify150", label: qsTr("Magnification: 150%"), category: qsTr("View"), keys: [], run: () => ops.monitor().setZoom(1.5) },
             { id: "view.magnify200", label: qsTr("Magnification: 200%"), category: qsTr("View"), keys: [], run: () => ops.monitor().setZoom(2) },
             { id: "view.magnify400", label: qsTr("Magnification: 400%"), category: qsTr("View"), keys: [], run: () => ops.monitor().setZoom(4) },
+            // Clip
+            { id: "clip.replaceFootage", label: qsTr("Replace Footage…"), category: qsTr("Clip"), keys: [], enabled: () => ops.pickedMedia().length === 1,
+              run: () => win.openFiles("ops:replaceFootage:" + ops.pickedMedia()[0], qsTr("Replace Footage"), false, qsTr("Media"), win.mediaPatterns) },
+            { id: "clip.replaceFromSource", label: qsTr("From Source Monitor"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0 && session.sourcePath !== "",
+              run: () => ops.replaceFromSource(false) },
+            { id: "clip.replaceFromSourceMatch", label: qsTr("From Source Monitor, Match Frame"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0 && session.sourcePath !== "",
+              run: () => ops.replaceFromSource(true) },
+            { id: "clip.replaceFromBin", label: qsTr("From Bin"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0 && ops.pickedMedia().length > 0,
+              run: () => ops.replaceFromBin() },
+            { id: "clip.renderReplace", label: qsTr("Render and Replace…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.some(id => timeline.clip(id).kind === "media"),
+              run: () => clipOps.renderAndReplace(timeline.selection, ops.renderFolder()) },
+            { id: "clip.audioRenderReplace", label: qsTr("Render and Replace"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id) && timeline.clip(id).kind === "media"),
+              run: () => clipOps.renderAndReplace(timeline.selection.filter(id => !timeline.clipIsVideo(id)), ops.renderFolder()) },
+            { id: "clip.restoreUnrendered", label: qsTr("Restore Unrendered"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.some(id => clipOps.isRendered(id)),
+              run: () => clipOps.restoreUnrendered(timeline.selection) },
+            { id: "clip.extractAudio", label: qsTr("Extract Audio"), category: qsTr("Clip"), keys: [],
+              enabled: () => ops.pickedMedia().some(p => mediaPool.get(p).hasAudio === true) || timeline.selection.some(id => timeline.clip(id).kind === "media"),
+              run: () => {
+                  const paths = Ui.activePanel !== "timeline" && ops.pickedMedia().length > 0 ? ops.pickedMedia()
+                              : timeline.selection.map(id => timeline.clip(id).path).filter((p, i, all) => p && all.indexOf(p) === i)
+                  clipOps.extractAudio(paths, prefs.cacheDirectory + "/Extracted", Ui.projectBin)
+              } },
+            { id: "clip.synchronize", label: qsTr("Synchronize…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 1,
+              run: () => clipSyncDialog.openSync(timeline.selection) },
+            { id: "clip.mergeClips", label: qsTr("Merge Clips…"), category: qsTr("Clip"), keys: [], enabled: () => ops.pickedMedia().length > 1,
+              run: () => clipSyncDialog.openMerge(ops.pickedMedia()) },
+            { id: "multicam.enable", label: qsTr("Enable"), category: qsTr("Multi-Camera"), keys: [], enabled: () => ops.selectedMulticams().length > 0,
+              run: () => { const ids = ops.selectedMulticams(); clipOps.setMulticamEnabled(ids, !clipOps.multicamEnabled(ids[0])) } },
+            { id: "multicam.flatten", label: qsTr("Flatten"), category: qsTr("Multi-Camera"), keys: [], enabled: () => ops.selectedMulticams().length > 0,
+              run: () => clipOps.flattenMulticam(ops.selectedMulticams()) },
+            { id: "clip.sceneDetect", label: qsTr("Scene Edit Detection…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.some(id => timeline.clipIsVideo(id)),
+              run: () => sceneDetectDialog.openFor(timeline.selection) },
+            { id: "clip.editSubclip", label: qsTr("Edit Subclip…"), category: qsTr("Clip"), keys: [], enabled: () => ops.pickedSubclip() !== "",
+              run: () => editSubclipDialog.openFor(ops.pickedSubclip()) },
+            { id: "clip.modifyTimecode", label: qsTr("Timecode…"), category: qsTr("Clip"), keys: [], run: () => ops.modifyTimecode() },
+            // Sequence
+            { id: "sequence.normalizeMaster", label: qsTr("Normalize Master Track…"), category: qsTr("Sequence"), keys: [], enabled: () => timeline.duration > 0 && !clipOps.busy,
+              run: () => ops.normalizeMaster() },
+            { id: "sequence.simplify", label: qsTr("Simplify Sequence…"), category: qsTr("Sequence"), keys: [], enabled: () => timeline.duration > 0, run: () => sequenceToolsDialog.openSimplify() },
+            { id: "sequence.autoReframe", label: qsTr("Auto Reframe Sequence…"), category: qsTr("Sequence"), keys: [], enabled: () => timeline.duration > 0, run: () => sequenceToolsDialog.openReframe() },
+            { id: "sequence.sceneDetect", label: qsTr("Scene Edit Detection…"), category: qsTr("Sequence"), keys: [], enabled: () => timeline.duration > 0,
+              run: () => sceneDetectDialog.openFor(timeline.selection) },
             // ---- end of menus, project panel and workspaces ----
             { id: "edit.removeAttributes", label: qsTr("Remove Attributes…"), category: qsTr("Edit"), keys: [], enabled: () => timeline.selection.length > 0,
               run: () => removeAttributesDialog.openFor(timeline.selection) },
@@ -930,6 +974,7 @@ ApplicationWindow {
     Connections { target: previews; function onMessage(text) { toast.show(text) } }
     Connections { target: voiceOver; function onMessage(text) { toast.show(text) } }
     Connections { target: mediaJobs; function onMessage(text) { toast.show(text) } }
+    Connections { target: clipOps; function onMessage(text) { toast.show(text) } }
     Connections { target: program; function onPlayingChanged() { if (!program.playing && voiceOver.recording) voiceOver.stop() } }
     Connections {
         target: program
@@ -1133,15 +1178,37 @@ ApplicationWindow {
         AppMenu {
             title: qsTr("&Clip")
             Cmd { command: "clip.rename" }
+            Cmd { command: "clip.makeSubclip" }
+            Cmd { command: "clip.editSubclip" }
             Cmd { command: "clip.speed" }
             Cmd { command: "clip.audioGain" }
+            AppMenu {
+                title: qsTr("Audio Options")
+                Cmd { command: "clip.audioGain" }
+                Cmd { command: "clip.breakoutMono" }
+                Cmd { command: "clip.audioRenderReplace" }
+                Cmd { command: "clip.extractAudio" }
+            }
+            Cmd { command: "clip.sceneDetect" }
             PMenuSeparator {}
             Cmd { command: "clip.insert" }
             Cmd { command: "clip.overwrite" }
             PMenuSeparator {}
+            Cmd { command: "clip.replaceFootage" }
+            AppMenu {
+                title: qsTr("Replace With Clip")
+                Cmd { command: "clip.replaceFromSource" }
+                Cmd { command: "clip.replaceFromSourceMatch" }
+                Cmd { command: "clip.replaceFromBin" }
+            }
+            Cmd { command: "clip.renderReplace" }
+            Cmd { command: "clip.restoreUnrendered" }
+            PMenuSeparator {}
             Cmd { command: "clip.enable" }
             Cmd { command: "clip.link" }
             Cmd { command: "clip.unlink" }
+            Cmd { command: "clip.synchronize" }
+            Cmd { command: "clip.mergeClips" }
             AppMenu {
                 title: qsTr("Audio Channels")
                 Repeater {
@@ -1154,21 +1221,35 @@ ApplicationWindow {
                     }
                 }
             }
-            Cmd { command: "clip.breakoutMono" }
-            Cmd { command: "clip.makeSubclip" }
             Cmd { command: "clip.createMulticam" }
             AppMenu {
                 title: qsTr("Multi-Camera")
+                Cmd {
+                    command: "multicam.enable"
+                    checkable: true
+                    checked: { timeline.selection; const ids = ops.selectedMulticams(); return ids.length > 0 && clipOps.multicamEnabled(ids[0]) }
+                }
+                Cmd { command: "multicam.flatten" }
                 Cmd { command: "multicam.view"; checkable: true; checked: Ui.multicamView }
                 PMenuSeparator {}
-                Cmd { command: "multicam.angle1" }
-                Cmd { command: "multicam.angle2" }
-                Cmd { command: "multicam.angle3" }
-                Cmd { command: "multicam.angle4" }
+                // Camera N: the selected multicam clip shows that camera
+                // whole; without one, a cut at the playhead (the 1-9 keys).
+                Repeater {
+                    model: { timeline.selection; const ids = ops.selectedMulticams(); return Math.max(4, ids.length > 0 ? clipOps.cameraCount(ids[0]) : 4) }
+                    Cmd {
+                        required property int index
+                        shortcut: { keymap.bindings; return index < 9 ? keymap.shortcutText("multicam.angle" + (index + 1)) : "" }
+                        text: qsTr("Camera %1").arg(index + 1)
+                        checkable: ops.selectedMulticams().length > 0
+                        checked: { timeline.selection; const ids = ops.selectedMulticams(); return ids.length > 0 && timeline.clip(ids[0]).angle === index }
+                        onTriggered: { const ids = ops.selectedMulticams(); if (ids.length > 0) clipOps.setMulticamAngle(ids, index); else win.cutToAngle(index) }
+                    }
+                }
             }
             AppMenu {
                 title: qsTr("Modify")
                 Cmd { command: "clip.interpret" }
+                Cmd { command: "clip.modifyTimecode" }
             }
             AppMenu {
                 title: qsTr("Video Options")
@@ -1269,6 +1350,10 @@ ApplicationWindow {
             Cmd { command: "sequence.selectionFollowsPlayhead"; checkable: true; checked: Ui.selectionFollowsPlayhead }
             PMenuSeparator {}
             Cmd { command: "sequence.makeSubsequence" }
+            Cmd { command: "sequence.normalizeMaster" }
+            Cmd { command: "sequence.autoReframe" }
+            Cmd { command: "sequence.simplify" }
+            Cmd { command: "sequence.sceneDetect" }
             PMenuSeparator {}
             Cmd { command: "sequence.addVideoTrack" }
             Cmd { command: "sequence.addAudioTrack" }
@@ -1725,6 +1810,11 @@ ApplicationWindow {
         function onAddGuideRequested() { Ui.showPanel("program"); addGuideDialog.openFor(programPanel.guides) }
     }
     MulticamDialog { id: multicamDialog }
+    // Menus, project panel and workspaces
+    ClipSyncDialog { id: clipSyncDialog }
+    SceneDetectDialog { id: sceneDetectDialog }
+    SequenceToolsDialog { id: sequenceToolsDialog }
+    EditSubclipDialog { id: editSubclipDialog }
     TrackFxEditor { id: trackFxEditor; transientParent: win }
     Connections { target: Ui; function onTrackFxRequested(track, slot) { trackFxEditor.show(track, slot) } }
     Connections { target: Ui; function onMarkerEditRequested(frame) { markerDialog.openFor(frame) } }

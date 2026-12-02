@@ -575,6 +575,28 @@ bool MediaPool::removeSubclip(const QString &key)
     return true;
 }
 
+bool MediaPool::setSubclipRange(const QString &key, qint64 inUs, qint64 outUs)
+{
+    const int id = key.mid(QStringLiteral("subclip://").size()).toInt();
+    for (Subclip &sub : m_subclips) {
+        if (sub.id != id)
+            continue;
+        const MediaInfo *media = info(sub.path);
+        const qint64 length = media && media->durationUs > 0 ? media->durationUs : std::max(outUs, sub.outUs);
+        inUs = std::clamp<qint64>(inUs, 0, std::max<qint64>(0, length - 1));
+        outUs = std::clamp<qint64>(outUs, inUs + 1, length);
+        if (inUs == sub.inUs && outUs == sub.outUs)
+            return false;
+        sub.inUs = inUs;
+        sub.outUs = outUs;
+        emit organizationChanged();
+        emit edited();
+        bump();
+        return true;
+    }
+    return false;
+}
+
 bool MediaPool::renameSubclip(const QString &key, const QString &name)
 {
     const int id = key.mid(QStringLiteral("subclip://").size()).toInt();

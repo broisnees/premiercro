@@ -17,6 +17,7 @@
 #include "scopes.h"
 #include "keymap.h"
 #include "presetlibrary.h"
+#include "clipops.h"
 #include "project.h"
 #include "proxymanager.h"
 #include "mediajobs.h"
@@ -111,6 +112,7 @@ int main(int argc, char *argv[])
 #endif
     Session session(&pool, &timeline, &program, &source);
     PresetLibrary library(&timeline);
+    ClipOps clipOps(&timeline, &pool);
 
     // Preferences that reach into the engine.
     auto applyPrefs = [&] {
@@ -196,6 +198,7 @@ int main(int argc, char *argv[])
     context->setContextProperty("proxies", &proxies);
     context->setContextProperty("mediaJobs", MediaJobs::instance());
     context->setContextProperty("library", &library);
+    context->setContextProperty("clipOps", &clipOps);
     context->setContextProperty("platformName", QGuiApplication::platformName());
     context->setContextProperty("qtVersion", QString::fromLatin1(qVersion()));
     // PREMIERCRO_RUN="edit.selectAll,window.effectControls" runs registered

@@ -259,12 +259,12 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [x] Rename
 - [x] Make Subclip (Ctrl+U)
-- [ ] Edit Subclip
+- [x] Edit Subclip
 - [ ] Edit Offline
 - [ ] Source Settings
 - [x] Modify > Audio Channels (Shift+G)
 - [x] Modify > Interpret Footage
-- [ ] Modify > Timecode
+- [x] Modify > Timecode
 - [x] Video Options > Frame Hold Options
 - [x] Video Options > Add Frame Hold
 - [x] Video Options > Insert Frame Hold Segment
@@ -274,26 +274,26 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Video Options > Set to Frame Size
 - [x] Audio Options > Audio Gain (G)
 - [x] Audio Options > Breakout to Mono
-- [ ] Audio Options > Render and Replace
-- [ ] Audio Options > Extract Audio
+- [x] Audio Options > Render and Replace
+- [x] Audio Options > Extract Audio
 - [x] Speed/Duration (Ctrl+R)
-- [ ] Scene Edit Detection
+- [x] Scene Edit Detection
 - [-] Capture Settings > Set / Clear Capture Settings
 - [x] Insert (,)
 - [x] Overwrite
-- [ ] Replace Footage
-- [ ] Replace With Clip > From Source Monitor / From Source Monitor, Match Frame / From Bin
-- [ ] Render and Replace
-- [ ] Restore Unrendered
+- [x] Replace Footage
+- [x] Replace With Clip > From Source Monitor / From Source Monitor, Match Frame / From Bin
+- [~] Render and Replace (transcodes the media the clip uses, with handles, to ProRes; its effects stay live rather than baked in)
+- [x] Restore Unrendered
 - [x] Enable (Shift+E)
 - [x] Link / Unlink (Ctrl+L)
 - [x] Group (Ctrl+G)
 - [x] Ungroup (Ctrl+Shift+G)
-- [ ] Synchronize
-- [ ] Merge Clips
+- [~] Synchronize (Clip Start, Clip End, Timecode and Audio; Clip Marker waits for clip markers)
+- [x] Merge Clips
 - [x] Nest
 - [x] Create Multi-Camera Source Sequence
-- [ ] Multi-Camera > Enable / Flatten / Camera 1..n
+- [x] Multi-Camera > Enable / Flatten / Camera 1..n
 - [x] Label > (colors)
 
 #### 1.4 Sequence
@@ -326,11 +326,11 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Linked Selection
 - [x] Selection Follows Playhead
 - [ ] Show Through Edits
-- [ ] Normalize Master Track
+- [x] Normalize Master Track
 - [x] Make Subsequence (Shift+U)
-- [ ] Auto Reframe Sequence
-- [ ] Simplify Sequence
-- [ ] Scene Edit Detection
+- [~] Auto Reframe Sequence (a copy at the new aspect with every clip scaled to fill, centered; no subject tracking)
+- [x] Simplify Sequence
+- [x] Scene Edit Detection
 - [ ] Add Tracks
 - [ ] Delete Tracks
 - [~] Captions > Add New Caption Track (Ctrl+Alt+A)
