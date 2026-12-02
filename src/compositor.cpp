@@ -658,3 +658,303 @@ FrameLayers Compositor::layers(const SequenceSet &set, qint64 frame, double scal
     trim(m_tick > 4 ? m_tick - 4 : 0);
     return result;
 }
+
+void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, double scale, int depth, FrameLayers *out,
+                       int onlyTrack)
+{
+    const TimelineState *state = set.find(sequenceId);
+    if (!state || depth > 6)
+        return;
+    out->width = state->width;
+    out->height = state->height;
+    out->frame = frame;
+    const double W = state->width, H = state->height;
+
+    for (int track = 0; track < state->tracks.size(); ++track) {
+        const Track &t = state->tracks[track];
+        if (!t.video || t.hidden || (onlyTrack >= 0 && track != onlyTrack))
+            continue;
+        for (const int index : state->clipsOnTrack(track)) {
+            const Clip &clip = state->clips[index];
+            if (!clip.enabled || !clipSpan(*state, clip).active(frame))
+                continue;
+            const EdgeState edge = edgeState(*state, clip, frame, false);
+            double time = clip.sourceAt(frame);
+            if (clip.sourceUs >= 0)
+                time = qBound(0.0, time, double(state->sourceFrames(clip) - 1));
+            const double opacity = clip.param("opacity", "opacity", time, 100) / 100.0 * edge.opacity;
+
+            Layer layer;
+            layer.opacity = qBound(0.0, opacity, 1.0);
+            layer.blend = int(clip.param("opacity", "blend", time, 0));
+            const double motionScale = clip.param("motion", "scale", time, 100) / 100.0;
+            // Without Uniform Scale, Scale sets the height and Scale Width
+            // the width.
+            const double widthScale = clip.param("motion", "uniform", time, 1) >= 0.5
+                                      ? 1.0 : clip.param("motion", "scaleWidth", time, 100) / 100.0 / qMax(1e-6, motionScale);
+            layer.rotation = clip.param("motion", "rotation", time, 0);
+            layer.center = QPointF(W / 2 + clip.param("motion", "x", time, 0), H / 2 + clip.param("motion", "y", time, 0));
+            layer.anchor = QPointF(clip.param("motion", "anchorX", time, 0), clip.param("motion", "anchorY", time, 0));
+
+            bool ok = true;
+            if (clip.kind == "transparent") {
+                continue;
+            } else if (clip.kind == "matte" || clip.kind == "black") {
+                layer.kind = Layer::Solid;
+                layer.solid = clip.kind == "black" ? QColor(Qt::black) : QColor(clip.effect("matte") ? clip.effect("matte")->strings.value("color").toString() : "#3a6ea5");
+                layer.size = QSizeF(W, H) * motionScale;
+            } else if (clip.kind == "bars") {
+                layer.kind = Layer::Image;
+                layer.image = barsImage((QSizeF(W, H) * scale).toSize());
+                layer.size = QSizeF(W, H) * motionScale;
+            } else if (clip.kind == "leader") {
+                layer.kind = Layer::Image;
+                layer.image = leaderImage((QSizeF(W, H) * scale).toSize(), (frame - clip.start) / state->fps(), state->fps());
+                layer.size = QSizeF(W, H) * motionScale;
+            } else if (clip.kind == "adjustment") {
+                // An adjustment layer re-renders everything below it with
+                // its own effects on top, at its opacity.
+                auto below = std::make_shared<FrameLayers>();
+                below->layers = out->layers;
+                below->width = state->width;
+                below->height = state->height;
+                layer.kind = Layer::Nested;
+                layer.nested = below;
+                layer.size = QSizeF(W, H) * motionScale;
+            } else if (clip.kind == "title") {
+                // A graphic: every layer drawn into one frame-sized image,
+                // re-rendered only when a layer or its keyframed values change.
+                const qint64 key = decoderKey(sequenceId, clip.id);
+                QString cacheKey = QString::number(scale);
+                for (const Effect &e : clip.effects)
+                    if (effects::isLayer(e.type)) {
+                        cacheKey += QString::fromUtf8(QJsonDocument(effectToJson(e)).toJson(QJsonDocument::Compact));
+                        // Keyframed layers depend on time; still ones don't.
+                        for (const Param &p : e.params)
+                            if (p.animated()) {
+                                cacheKey += QString::number(time);
+                                break;
+                            }
+                    }
+                auto cached = m_titles.find(key);
+                if (cached != m_titles.end() && cached->second.key == cacheKey) {
+                    layer.image = cached->second.image;
+                } else {
+                    layer.image = renderGraphic(clip.effects, time, scale, QSize(state->width, state->height));
+                    m_titles[key] = {cacheKey, layer.image, QSizeF(W, H)};
+                }
+                layer.kind = Layer::Image;
+                layer.size = QSizeF(W, H) * motionScale;
+                layer.center += rollOffset(clip, frame - clip.start, time, QSizeF(W, H)) * motionScale;
+            } else if (clip.kind == "sequence") {
+                const TimelineState *inner = set.find(clip.sequenceId);
+                if (!inner || clip.sequenceId == sequenceId) {
+                    ok = false;
+                } else {
+                    auto nested = std::make_shared<FrameLayers>();
+                    const qint64 innerFrame = inner->usToFrames(state->framesToUs(qint64(std::floor(time))));
+                    // A multicam source shows only the clip's angle: its Nth video track.
+                    int onlyTrack = -1;
+                    if (inner->multicam) {
+                        int seen = 0;
+                        for (int t = 0; t < inner->tracks.size(); ++t)
+                            if (inner->tracks[t].video && seen++ == clip.angle)
+                                onlyTrack = t;
+                        if (onlyTrack < 0)
+                            onlyTrack = 0;
+                    }
+                    build(set, clip.sequenceId, innerFrame, scale, depth + 1, nested.get(), onlyTrack);
+                    layer.kind = Layer::Nested;
+                    layer.nested = nested;
+                    const double fit = qMin(W / inner->width, H / inner->height);
+                    layer.size = QSizeF(inner->width, inner->height) * fit * motionScale;
+                }
+            } else {
+                QString path = clip.path;
+                QSize native;
+                if (m_options.useProxies) {
+                    const QString proxy = proxyPathFor(clip.path);
+                    if (QFileInfo::exists(proxy)) {
+                        path = proxy;
+                        native = MediaInfo::knownDisplaySize(clip.path);
+                    }
+                }
+                VideoDecoder *decoder = forcedOffline(clip.path) ? nullptr : video(decoderKey(sequenceId, clip.id), path);
+                const VideoFramePtr picture = decoder && decoder->isOpen() ? decoder->frame(std::llround(time * 1e6 * state->fpsDen / state->fpsNum * MediaInfo::interpretation(clip.path))) : nullptr;
+                if (!picture) {
+                    layer.kind = Layer::Image;
+                    layer.size = QSizeF(W, H) * motionScale;
+                    layer.image = offlineImage(clip.path, (layer.size * scale).toSize());
+                } else {
+                    layer.kind = Layer::Frame;
+                    layer.frame = picture;
+                    const QSizeF size = native.isValid() ? QSizeF(native) : QSizeF(picture->display);
+                    const double fit = m_options.fitToFrame ? qMin(W / size.width(), H / size.height()) : 1.0;
+                    layer.size = size * fit * motionScale;
+                }
+            }
+            if (!ok)
+                continue;
+            layer.size.setWidth(layer.size.width() * widthScale);
+
+            QVector<const Effect *> colorStack; // baked into one table after the loop
+            for (const Effect &effect : clip.effects) {
+                if (!effect.enabled)
+                    continue;
+                ColorParams &c = layer.color;
+                SourceParams &src = layer.source;
+                if (lumetri::isColorEffect(effect.type)) {
+                    colorStack.append(&effect);
+                    c.active = true;
+                }
+                if (effect.type == "lumetri") {
+                    c.active = true;
+                    c.exposure += effect.param("exposure", time);
+                    c.contrast += effect.param("contrast", time);
+                    c.highlights += effect.param("highlights", time);
+                    c.shadows += effect.param("shadows", time);
+                    c.whites += effect.param("whites", time);
+                    c.blacks += effect.param("blacks", time);
+                    c.temperature += effect.param("temperature", time);
+                    c.tint += effect.param("tint", time);
+                    c.saturation = c.saturation * effect.param("saturation", time) / 100;
+                    c.vibrance += effect.param("vibrance", time);
+                    src.sharpen += effect.param("creativeSharpen", time) / 100;
+                    if (const double amount = effect.param("vignetteAmount", time); amount != 0) {
+                        c.vignette = float(amount / 3);
+                        c.vignetteMid = float(effect.param("vignetteMidpoint", time) / 100);
+                        c.vignetteFeather = float(effect.param("vignetteFeather", time) / 100);
+                    }
+                } else if (effect.type == "brightness") {
+                    c.active = true;
+                    c.brightness += effect.param("brightness", time) / 100;
+                    c.contrast += effect.param("contrast", time);
+                } else if (effect.type == "gamma") {
+                    c.active = true;
+                    c.gamma *= effect.param("gamma", time) / 10;
+                } else if (effect.type == "vignette") {
+                    c.active = true;
+                    c.vignette = effect.param("amount", time) / 100;
+                    c.vignetteMid = effect.param("midpoint", time) / 100;
+                    c.vignetteFeather = effect.param("feather", time) / 100;
+                } else if (effect.type == "bw") {
+                    c.active = true;
+                    c.bw = qMax(c.bw, float(effect.param("amount", time) / 100));
+                } else if (effect.type == "invert") {
+                    c.active = true;
+                    c.invert = qMax(c.invert, float(effect.param("amount", time) / 100));
+                } else if (effect.type == "tint") {
+                    c.active = true;
+                    c.tintAmount = float(effect.param("amount", time) / 100);
+                    c.tintBlack = QColor(effect.strings.value("black").toString());
+                    c.tintWhite = QColor(effect.strings.value("white").toString());
+                } else if (effect.type == "sharpen") {
+                    src.sharpen += effect.param("amount", time) / 100;
+                } else if (effect.type == "mosaic") {
+                    src.mosaicX = effect.param("horizontal", time);
+                    src.mosaicY = effect.param("vertical", time);
+                } else if (effect.type == "flipH") {
+                    src.flipH = !src.flipH;
+                } else if (effect.type == "flipV") {
+                    src.flipV = !src.flipV;
+                } else if (effect.type == "ultraKey") {
+                    src.key = true;
+                    src.keyColor = QColor(effect.strings.value("color", "#00b140").toString());
+                    src.keyTolerance = effect.param("tolerance", time) / 100;
+                    src.keySoftness = effect.param("softness", time) / 100;
+                    src.keySpill = effect.param("spill", time) / 100;
+                } else if (effect.type == "transform") {
+                    layer.center += QPointF(effect.param("x", time), effect.param("y", time));
+                    layer.size *= effect.param("scale", time) / 100;
+                    layer.rotation += effect.param("rotation", time);
+                    layer.opacity *= effect.param("opacity", time) / 100;
+                } else if (effect.type == "crop") {
+                    layer.crop = QMarginsF(effect.param("left", time) / 100, effect.param("top", time) / 100,
+                                           effect.param("right", time) / 100, effect.param("bottom", time) / 100);
+                } else if (effect.type == "blur") {
+                    layer.blur += effect.param("blurriness", time);
+                } else if (effect.type == "directionalBlur") {
+                    layer.blur += effect.param("length", time);
+                    layer.blurAngle = std::fmod(effect.param("direction", time) + 360.0, 180.0);
+                } else if (effect.type == "mirror") {
+                    src.mirror = true;
+                    src.mirrorX = float(0.5 + effect.param("x", time) / W);
+                    src.mirrorY = float(0.5 + effect.param("y", time) / H);
+                    src.mirrorAngle = float(qDegreesToRadians(effect.param("angle", time)));
+                } else if (effect.type == "noise") {
+                    src.noise = float(effect.param("amount", time) / 100);
+                    src.noiseColor = effect.param("color", time) >= 0.5;
+                    src.noiseSeed = float(frame % 997);
+                } else if (effect.type == "lensDistortion") {
+                    src.lens = float(effect.param("curvature", time) / 100);
+                }
+            }
+            if (auto lut = lumetri::bakeStack(colorStack, time))
+                layer.color.lut = lut;
+            if (const Effect *op = clip.effect("opacity"); op && op->enabled) {
+                layer.maskShape = int(op->param("maskShape", time));
+                if (layer.maskShape > 0) {
+                    const double w = op->param("maskWidth", time) / 100, h = op->param("maskHeight", time) / 100;
+                    layer.maskRect = QRectF(op->param("maskX", time) / 100 - w / 2, op->param("maskY", time) / 100 - h / 2, w, h);
+                    layer.maskFeather = op->param("maskFeather", time);
+                    layer.maskExpansion = op->param("maskExpansion", time);
+                    layer.maskInvert = op->param("maskInvert", time) >= 0.5;
+                }
+            }
+            layer.mask = edge.mask;
+            layer.maskProgress = edge.maskProgress;
+            layer.center.rx() += edge.shift * W;
+            layer.size *= edge.zoom;
+            if (edge.blend >= 0)
+                layer.blend = edge.blend;
+            if (layer.opacity > 0.001) {
+                out->layers.append(layer);
+                // Frame Blending: a speed change lands between source
+                // frames; lay the next one over at the fraction it's due.
+                if (clip.interpolation == 1 && clip.kind == "media" && layer.kind == Layer::Frame && layer.frame
+                    && std::abs(clip.speed - 1) > 1e-6) {
+                    const double whole = std::floor(time), fraction = time - whole;
+                    if (fraction > 0.02 && fraction < 0.98) {
+                        VideoDecoder *second = video(decoderKey(sequenceId, clip.id) | (qint64(1) << 61), clip.path);
+                        const double next = clip.reverse ? whole : whole + 1;
+                        const qint64 us = std::llround(next * 1e6 * state->fpsDen / state->fpsNum * MediaInfo::interpretation(clip.path));
+                        if (const VideoFramePtr picture = second->isOpen() ? second->frame(us) : nullptr) {
+                            Layer blended = layer;
+                            blended.frame = picture;
+                            blended.opacity = layer.opacity * (clip.reverse ? 1 - fraction : fraction);
+                            out->layers.append(blended);
+                        }
+                    }
+                }
+            }
+            if (edge.dip > 0.001) {
+                Layer dip;
+                dip.kind = Layer::Solid;
+                dip.solid = edge.dipColor;
+                dip.opacity = qBound(0.0, edge.dip, 1.0);
+                dip.size = QSizeF(W, H);
+                dip.center = QPointF(W / 2, H / 2);
+                out->layers.append(dip);
+            }
+        }
+    }
+}
+
+// ---- Audio ------------------------------------------------------------------------
+
+void Compositor::mixAudio(const TimelineState &state, qint64 startSample, int frames, float *out)
+{
+    SequenceSet set;
+    set.root = 0;
+    set.sequences.insert(0, state);
+    mixAudio(set, startSample, frames, out);
+}
+
+void Compositor::mixAudio(const SequenceSet &set, qint64 startSample, int frames, float *out, QVector<float> *trackPeaks)
+{
+    ++m_tick;
+    mix(set, set.root, startSample, frames, out, trackPeaks, 0);
+    for (int i = 0; i < frames * 2; ++i)
+        out[i] = std::clamp(out[i], -1.0f, 1.0f);
+    trim(m_tick > 4 ? m_tick - 4 : 0);
+}
