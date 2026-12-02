@@ -1914,7 +1914,8 @@ bool TimelineState::setClipValue(int id, const QString &key, const QVariant &val
     else if (key == "soundType")
         clip->soundType = QStringList{"", "dialogue", "music", "sfx", "ambience"}.contains(value.toString()) ? value.toString() : QString();
     else if (key == "channels")
-        clip->channels = value.toInt() >= Clip::PickChannel ? std::min(value.toInt(), Clip::PickChannel + 31) : std::clamp(value.toInt(), 0, 4);
+        clip->channels = value.toInt() >= Clip::PairChannel ? std::min(value.toInt(), Clip::PairChannel + 15)
+                       : value.toInt() >= Clip::PickChannel ? std::min(value.toInt(), Clip::PickChannel + 31) : std::clamp(value.toInt(), 0, 4);
     else if (key == "interpolation")
         clip->interpolation = std::clamp(value.toInt(), 0, 2);
     else if (key == "fieldMode")
@@ -2289,7 +2290,8 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         clip.stretchMode = std::clamp(object.value("stretchMode").toInt(), 0, 1);
         clip.soundType = object.value("soundType").toString();
         clip.item = object.value("item").toObject().toVariantMap();
-        clip.channels = object.value("channels").toInt() >= Clip::PickChannel ? std::min(object.value("channels").toInt(), Clip::PickChannel + 31)
+        clip.channels = object.value("channels").toInt() >= Clip::PairChannel ? std::min(object.value("channels").toInt(), Clip::PairChannel + 15)
+                      : object.value("channels").toInt() >= Clip::PickChannel ? std::min(object.value("channels").toInt(), Clip::PickChannel + 31)
                                                                                 : std::clamp(object.value("channels").toInt(), 0, 4);
         clip.sourceChannels = std::clamp(object.value("sourceChannels").toInt(), 0, 32);
         clip.interpolation = std::clamp(object.value("interpolation").toInt(), 0, 2);

@@ -1166,6 +1166,45 @@ private slots:
         QCOMPARE(total, qint64(28 * fps));
     }
 
+    void stereoPairsFromMultichannel()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Four mono channels, each its own level: 0.1, 0.2, 0.3, 0.4.
+        const QString quad = m_media.filePath("quad.wav");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i",
+                        "aevalsrc=0.1*sin(2*PI*500*t)|0.2*sin(2*PI*500*t)|0.3*sin(2*PI*500*t)|0.4*sin(2*PI*500*t):c=quad:d=1:s=48000", quad}));
+        MediaPool pool;
+        pool.load({quad}, {});
+        Timeline timeline(&pool);
+        EditPrefs prefs;
+        prefs.multiAsStereo = true;
+        timeline.setEditPrefs(prefs);
+        QVERIFY(!timeline.placeMedia(quad, 0).isEmpty());
+        QVector<const Clip *> parts;
+        for (const Clip &c : timeline.state().clips)
+            if (!c.video && c.path == quad)
+                parts.append(&c);
+        QCOMPARE(parts.size(), 2);
+        QCOMPARE(parts[0]->channels, Clip::PairChannel);
+        QCOMPARE(parts[1]->channels, Clip::PairChannel + 1);
+        QCOMPARE(parts[1]->layout(), 2);
+        QVERIFY(parts[0]->track != parts[1]->track);
+        // The second pair plays channel 3 on the left and 4 on the right.
+        TimelineState only = timeline.state();
+        const int keep = parts[1]->id;
+        only.clips.erase(std::remove_if(only.clips.begin(), only.clips.end(), [&](const Clip &c) { return c.id != keep; }), only.clips.end());
+        Compositor compositor;
+        std::vector<float> audio(4800 * 2);
+        compositor.mixAudio(only, 4800, 4800, audio.data());
+        float left = 0, right = 0;
+        for (int i = 0; i < 4800; ++i) {
+            left = std::max(left, std::abs(audio[i * 2]));
+            right = std::max(right, std::abs(audio[i * 2 + 1]));
+        }
+        QVERIFY2(std::abs(left - 0.3f) < 0.06f && std::abs(right - 0.4f) < 0.06f, qPrintable(QString("%1 %2").arg(left).arg(right)));
+    }
+
     void submixesAndSends()
     {
         if (m_tone.isEmpty())

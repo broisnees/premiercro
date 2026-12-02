@@ -29,9 +29,11 @@ struct EditPrefs {
     bool restoreOpen = true;    // reopen every sequence tab a project had
     bool mismatchWarning = true; // ask about a first clip unlike the sequence
     bool autoTracks = true;     // add the partner track an edit needs
-    bool stereoAsMono = false;  // Default Audio Tracks: stereo media as two mono clips
+    bool monoAsStereo = false;  // Default Audio Tracks: mono media as a stereo clip (both sides)
+    bool stereoAsMono = false;  // stereo media as two mono clips
     bool surroundAsMono = false;  // 5.1 media as six mono clips
     bool multiAsMono = false;     // other multichannel media as a mono clip per channel
+    bool multiAsStereo = false;   // ...or as stereo clips, channels paired 1+2, 3+4...
 };
 
 class Timeline : public QAbstractListModel {
@@ -318,6 +320,9 @@ public:
                          const QStringList &against = {"dialogue"}, double sensitivity = -1);
     // A stereo clip becomes two: left on its track, right on the next audio track.
     Q_INVOKABLE bool breakoutToMono(int id, int channels = 0);
+    // Multichannel mono media as stereo clips: channels 1+2, 3+4..., each
+    // pair on its own stereo track (an odd last channel stays mono).
+    Q_INVOKABLE bool breakoutToStereoPairs(int id, int channels);
     // Multi-camera: a source sequence from media, one camera per video track,
     // lined up by their In points or by their sound. Returns its id.
     Q_INVOKABLE int createMulticam(const QStringList &paths, const QString &name, bool syncByAudio);

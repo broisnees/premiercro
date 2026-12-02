@@ -87,7 +87,7 @@ bool AudioDecoder::setUpResampler(const AVFrame *frame)
     const int generation = mixdownGeneration.load();
     const bool same = m_swr && m_swrFormat == frame->format && m_swrRate == frame->sample_rate
                       && av_channel_layout_compare(&layout, &m_swrLayout) == 0 && m_swrMixdown == generation
-                      && m_swrPick == m_pick;
+                      && m_swrPick == m_pick && m_swrPickRight == m_pickRight;
     if (same) {
         av_channel_layout_uninit(&layout);
         return true;
@@ -97,10 +97,12 @@ bool AudioDecoder::setUpResampler(const AVFrame *frame)
     AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
     std::vector<double> matrix;
     if (m_pick >= 0 && m_pick < layout.nb_channels) {
-        // The picked channel, at full level, on both sides.
+        // The picked channel, at full level, on both sides; or a pair, one
+        // to each side.
         matrix.assign(size_t(layout.nb_channels) * 2, 0.0);
+        const int right = m_pickRight >= 0 && m_pickRight < layout.nb_channels ? m_pickRight : m_pick;
         matrix[size_t(m_pick)] = 1.0;
-        matrix[size_t(layout.nb_channels + m_pick)] = 1.0;
+        matrix[size_t(layout.nb_channels + right)] = 1.0;
     } else {
         matrix = mixdownMatrix(layout, mixdown());
     }
@@ -118,14 +120,16 @@ bool AudioDecoder::setUpResampler(const AVFrame *frame)
     m_swrRate = frame->sample_rate;
     m_swrMixdown = generation;
     m_swrPick = m_pick;
+    m_swrPickRight = m_pickRight;
     return true;
 }
 
-void AudioDecoder::setPick(int channel)
+void AudioDecoder::setPick(int channel, int right)
 {
-    if (channel == m_pick)
+    if (channel == m_pick && right == m_pickRight)
         return;
     m_pick = channel;
+    m_pickRight = right;
     // What's buffered was folded the old way: decode it again.
     if (m_open)
         seek(m_fifoStart);

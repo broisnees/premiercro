@@ -35,7 +35,8 @@ public:
 
     // One source channel alone on both sides (a clip broken out to mono
     // from 5.1 or multichannel media), or -1 for the stereo fold.
-    void setPick(int channel);
+    // A second channel makes a pair: `channel` on the left, `right` on the right.
+    void setPick(int channel, int right = -1);
     int pick() const { return m_pick; }
     // How many channels the stream has.
     int channelCount() const { return m_codec ? m_codec->ch_layout.nb_channels : 0; }
@@ -58,6 +59,8 @@ private:
     int m_swrRate = 0;
     int m_swrMixdown = -1; // the mixdown generation m_swr was built with
     int m_pick = -1;
+    int m_pickRight = -1;
+    int m_swrPickRight = -1;
     int m_swrPick = -1;
     AVChannelLayout m_swrLayout{};
 

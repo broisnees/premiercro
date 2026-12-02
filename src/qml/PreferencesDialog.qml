@@ -886,7 +886,7 @@ PDialog {
                     Row2 { label: qsTr("Mono Media:"); Choice { key: "timelineMonoMedia"; values: ["file", "mono", "stereo"]; labels: [qsTr("Use File"), qsTr("Mono"), qsTr("Stereo")] } }
                     Row2 { label: qsTr("Stereo Media:"); Choice { key: "timelineStereoMedia"; values: ["file", "mono", "stereo"]; labels: [qsTr("Use File"), qsTr("Mono"), qsTr("Stereo")] } }
                     Row2 { label: qsTr("5.1 Media:"); Choice { key: "timeline51Media"; values: ["file", "mono"]; labels: [qsTr("Use File"), qsTr("Mono")] } }
-                    Row2 { label: qsTr("Multichannel Mono Media:"); Choice { key: "timelineMultiMonoMedia"; values: ["file", "mono"]; labels: [qsTr("Use File"), qsTr("Mono")] } }
+                    Row2 { label: qsTr("Multichannel Mono Media:"); Choice { key: "timelineMultiMonoMedia"; values: ["file", "mono", "stereo"]; labels: [qsTr("Use File"), qsTr("Mono"), qsTr("Stereo")] } }
                     Note { text: qsTr("Mono breaks a clip's channels out to a mono clip each, on tracks of their own; Use File keeps them in one clip.") }
                     Row2 { label: qsTr("Default track height:"); NumberField { key: "timelineTrackHeight"; from: 24; to: 160; suffix: qsTr("px") } }
                     Row2 { label: ""; Check { key: "timelineFocusAfterEdit"; text: qsTr("Set focus on the Timeline when performing Insert/Overwrite edits") } }

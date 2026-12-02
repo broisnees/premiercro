@@ -149,12 +149,17 @@ struct Clip {
     QString soundType;          // Essential Sound: dialogue, music, sfx, ambience, or empty
     int channels = 0;           // 0 stereo, 1 left only, 2 right only, 3 mono mix, 4 swapped, PickChannel + n source channel n alone
     static constexpr int PickChannel = 16;
+    // PairChannel + n: source channels 2n and 2n+1 as left and right, a
+    // stereo pair from multichannel mono media.
+    static constexpr int PairChannel = 64;
     // How many channels the media has (0 unknown: taken as stereo), for the
     // track-type rules.
     int sourceChannels = 0;
     // The clip's audio layout: 1 mono, 2 stereo, 6 5.1, else that many.
     int layout() const
     {
+        if (channels >= PairChannel)
+            return 2;
         if ((channels >= 1 && channels <= 3) || channels >= PickChannel)
             return 1;
         return sourceChannels > 0 ? sourceChannels : 2;

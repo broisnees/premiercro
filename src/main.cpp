@@ -227,9 +227,11 @@ int main(int argc, char *argv[])
         timelinePrefs.restoreOpen = prefs.get("timelineRestoreSequences").toBool();
         timelinePrefs.mismatchWarning = prefs.get("timelineMismatchWarning").toBool();
         timelinePrefs.autoTracks = prefs.get("timelineAutoTracks").toBool();
+        timelinePrefs.monoAsStereo = prefs.get("timelineMonoMedia").toString() == "stereo";
         timelinePrefs.stereoAsMono = prefs.get("timelineStereoMedia").toString() == "mono";
         timelinePrefs.surroundAsMono = prefs.get("timeline51Media").toString() == "mono";
         timelinePrefs.multiAsMono = prefs.get("timelineMultiMonoMedia").toString() == "mono";
+        timelinePrefs.multiAsStereo = prefs.get("timelineMultiMonoMedia").toString() == "stereo";
         timeline.setEditPrefs(timelinePrefs);
         program.setReturnToStart(prefs.get("timelineReturnToStart").toBool());
         // Playback > Transmit offset: the external display's own delay, added

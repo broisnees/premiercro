@@ -1461,8 +1461,13 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
     const int sourceChannels = info.channels;
     const bool breakout = sourceChannels == 2 ? m_prefs.stereoAsMono
                         : sourceChannels == 6 ? m_prefs.surroundAsMono
-                        : sourceChannels > 2 && m_prefs.multiAsMono;
+                        : sourceChannels > 2 && (m_prefs.multiAsMono || m_prefs.multiAsStereo);
+    const bool pairs = sourceChannels > 2 && sourceChannels != 6 && m_prefs.multiAsStereo && !m_prefs.multiAsMono;
     if (breakout && info.channels > 2)
+        info.channels = 2;
+    // Mono media as Stereo: a stereo clip, the one channel on both sides,
+    // that goes on stereo tracks.
+    if (sourceChannels == 1 && m_prefs.monoAsStereo)
         info.channels = 2;
     const double stillSeconds = m_pool ? m_pool->property("stillSeconds").toDouble() : 0;
     const bool wasEmpty = m_state.clips.isEmpty();
@@ -1518,8 +1523,12 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
         emit clipMismatch(info.name, info.width, info.height, info.fpsNum, info.fpsDen);
     if (breakout)
         for (const int id : std::as_const(ids))
-            if (!clipIsVideo(id))
-                breakoutToMono(id, sourceChannels);
+            if (!clipIsVideo(id)) {
+                if (pairs)
+                    breakoutToStereoPairs(id, sourceChannels);
+                else
+                    breakoutToMono(id, sourceChannels);
+            }
     // The file's own captions (read on import) come along under the clip.
     if (captionSource() && !path.startsWith("sequence://")) {
         const QString srt = captionSource()(path);
@@ -2871,6 +2880,65 @@ bool Timeline::breakoutToMono(int id, int channels)
             }
             part.id = state.nextId++;
             part.track = track;
+            state.clips.append(part);
+        }
+    });
+}
+
+bool Timeline::breakoutToStereoPairs(int id, int channels)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || clip->video || channels < 3)
+        return false;
+    const int pairs = (channels + 1) / 2;
+    return edit(tr("Breakout to Stereo Pairs"), [&](TimelineState &state) {
+        const Clip base = *state.find(id);
+        QSet<int> used;
+        // Each pair after the first on the next audio track down that takes
+        // its layout and is free over the clip; tracks are added as needed.
+        auto trackFor = [&](int layout, int after) {
+            const QVector<int> order = state.displayOrder();
+            bool seen = after < 0;
+            for (const int track : order) {
+                if (track == after) {
+                    seen = true;
+                    continue;
+                }
+                if (!seen || used.contains(track) || state.tracks[track].video || !state.editable(track)
+                    || !state.kindAccepts(state.tracks[track].kind, layout))
+                    continue;
+                bool free = true;
+                for (const Clip &other : state.clips)
+                    if (other.track == track && other.id != id && other.start < base.end() && other.end() > base.start)
+                        free = false;
+                if (free)
+                    return track;
+            }
+            state.addTrack(false);
+            return int(state.tracks.size()) - 1;
+        };
+        int previous = base.track;
+        for (int pair = 0; pair < pairs; ++pair) {
+            Clip part = base;
+            part.sourceChannels = channels;
+            const bool single = 2 * pair + 1 >= channels;
+            part.channels = single ? Clip::PickChannel + 2 * pair : Clip::PairChannel + pair;
+            part.name = base.name + (single ? QStringLiteral(" (%1)").arg(2 * pair + 1)
+                                            : QStringLiteral(" (%1+%2)").arg(2 * pair + 1).arg(2 * pair + 2));
+            if (pair == 0 && state.kindAccepts(state.tracks[base.track].kind, 2)) {
+                *state.find(id) = part;
+                used.insert(base.track);
+                continue;
+            }
+            const int track = trackFor(single ? 1 : 2, previous);
+            used.insert(track);
+            previous = track;
+            part.track = track;
+            if (pair == 0) {
+                *state.find(id) = part;
+                continue;
+            }
+            part.id = state.nextId++;
             state.clips.append(part);
         }
     });

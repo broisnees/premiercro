@@ -1920,7 +1920,10 @@ void Compositor::readClipAudio(const SequenceSet &set, int sequenceId, const Tim
         return;
     AudioDecoder *decoder = audio(decoderKey(sequenceId, clip.id), clip.path);
     // A clip broken out of multichannel media hears one source channel.
-    decoder->setPick(clip.channels >= Clip::PickChannel ? clip.channels - Clip::PickChannel : -1);
+    if (clip.channels >= Clip::PairChannel)
+        decoder->setPick(2 * (clip.channels - Clip::PairChannel), 2 * (clip.channels - Clip::PairChannel) + 1);
+    else
+        decoder->setPick(clip.channels >= Clip::PickChannel ? clip.channels - Clip::PickChannel : -1);
     if (decoder->isOpen())
     {
         // Interpreted footage plays its sound at the same new speed.
