@@ -1126,3 +1126,211 @@ QVariantList Timeline::trackEffects(int track) const
     }
     return list;
 }
+
+bool Timeline::setTrackEffect(int track, int slot, const QString &type)
+{
+    if (!m_state.bus(track) || m_state.bus(track)->video || slot < 0 || slot >= 5)
+        return false;
+    if (!type.isEmpty()) {
+        const EffectDef *def = effects::find(type);
+        if (!def || def->video || def->intrinsic)
+            return false;
+    }
+    return edit(type.isEmpty() ? tr("Remove Track Effect") : tr("Track Effect"), [&](TimelineState &state) {
+        QVector<Effect> &fx = (*state.bus(track)).effects;
+        if (type.isEmpty()) {
+            if (slot < fx.size())
+                fx.removeAt(slot);
+        } else if (slot < fx.size()) {
+            fx[slot] = effects::make(type);
+        } else {
+            fx.append(effects::make(type));
+        }
+    });
+}
+
+bool Timeline::setTrackEffectEnabled(int track, int slot, bool enabled)
+{
+    if (!m_state.bus(track) || slot < 0 || slot >= m_state.bus(track)->effects.size())
+        return false;
+    return edit(tr("Track Effect"), [&](TimelineState &state) { (*state.bus(track)).effects[slot].enabled = enabled; });
+}
+
+bool Timeline::setTrackEffectParam(int track, int slot, const QString &key, double value)
+{
+    if (!m_state.bus(track) || slot < 0 || slot >= m_state.bus(track)->effects.size())
+        return false;
+    return edit(tr("Track Effect"), [&](TimelineState &state) {
+        Effect &e = (*state.bus(track)).effects[slot];
+        if (const EffectDef *def = effects::find(e.type))
+            for (const ParamDef &p : def->params)
+                if (p.key == key)
+                    e.params[key].value = qBound(p.min, value, p.max);
+    }, QString("trackfx:%1:%2:%3").arg(track).arg(slot).arg(key));
+}
+
+bool Timeline::setTrackAutomation(int track, const QString &mode)
+{
+    if (!m_state.bus(track) || !QStringList{"off", "read", "latch", "touch", "write"}.contains(mode))
+        return false;
+    return edit(tr("Automation Mode"), [&](TimelineState &state) { (*state.bus(track)).automation = mode; });
+}
+
+bool Timeline::writeTrackAutomation(int track, const QString &key, double value, qint64 frame)
+{
+    if (!m_state.bus(track) || (key != "volume" && key != "pan"))
+        return false;
+    return edit(tr("Write Automation"), [&](TimelineState &state) {
+        Track &t = *state.bus(track);
+        Param &param = key == "volume" ? t.volumeAuto : t.panAuto;
+        const double bounded = key == "volume" ? qBound(-96.0, value, 15.0) : qBound(-100.0, value, 100.0);
+        if (!param.animated())
+            param.value = key == "volume" ? t.volume : t.pan;
+        param.setKey(double(frame), bounded);
+    }, QString("automation:%1:%2").arg(track).arg(key));
+}
+
+bool Timeline::clearTrackAutomation(int track)
+{
+    if (!m_state.bus(track))
+        return false;
+    return edit(tr("Clear Automation"), [&](TimelineState &state) {
+        (*state.bus(track)).volumeAuto = Param{};
+        (*state.bus(track)).panAuto = Param{};
+    });
+}
+
+QVariantList Timeline::trackValues(qint64 frame) const
+{
+    QVariantList list;
+    for (int i = 0; i < m_state.tracks.size(); ++i) {
+        const Track &t = m_state.tracks[i];
+        list.append(QVariantMap{{"index", i}, {"volume", t.volumeAt(double(frame))}, {"pan", t.panAt(double(frame))},
+                                {"automated", t.volumeAuto.animated() || t.panAuto.animated()}});
+    }
+    for (int i = 0; i < m_state.submixes.size(); ++i) {
+        const Track &t = m_state.submixes[i];
+        list.append(QVariantMap{{"index", TimelineState::kSubmixBase + i}, {"volume", t.volumeAt(double(frame))},
+                                {"pan", t.panAt(double(frame))}, {"automated", t.volumeAuto.animated() || t.panAuto.animated()}});
+    }
+    return list;
+}
+
+QVariantList Timeline::submixes() const
+{
+    QVariantList list;
+    for (int i = 0; i < m_state.submixes.size(); ++i) {
+        const Track &t = m_state.submixes[i];
+        QStringList names;
+        for (const Effect &e : t.effects)
+            names.append(effects::find(e.type) ? effects::find(e.type)->name : e.type);
+        list.append(QVariantMap{{"index", TimelineState::kSubmixBase + i}, {"submix", i},
+                                {"name", t.name.isEmpty() ? tr("Submix %1").arg(i + 1) : t.name},
+                                {"label", QString("S%1").arg(i + 1)}, {"muted", t.muted}, {"solo", t.solo},
+                                {"volume", t.volume}, {"pan", t.pan}, {"automation", t.automation},
+                                {"effectCount", int(t.effects.size())}, {"effectNames", names}});
+    }
+    return list;
+}
+
+int Timeline::addSubmix()
+{
+    int index = -1;
+    edit(tr("Add Submix Track"), [&](TimelineState &state) {
+        Track submix;
+        submix.video = false;
+        state.submixes.append(submix);
+        index = state.submixes.size() - 1;
+    });
+    emit tracksChanged();
+    return index;
+}
+
+bool Timeline::removeSubmix(int index)
+{
+    if (index < 0 || index >= m_state.submixes.size())
+        return false;
+    const bool done = edit(tr("Delete Submix Track"), [&](TimelineState &state) {
+        state.submixes.removeAt(index);
+        // What fed it goes to the Mix; later submixes move down one.
+        for (Track &t : state.tracks) {
+            t.output = t.output == index ? -1 : t.output > index ? t.output - 1 : t.output;
+            for (Send &send : t.sends)
+                send.target = send.target == index ? -1 : send.target > index ? send.target - 1 : send.target;
+        }
+    });
+    emit tracksChanged();
+    return done;
+}
+
+QVariantMap Timeline::editPointAt(qint64 frame, int track) const
+{
+    if (track < 0)
+        track = m_videoTarget;
+    if (!m_state.validTrack(track))
+        return {};
+    qint64 best = -1, bestDistance = LLONG_MAX;
+    for (const Clip &clip : m_state.clips) {
+        if (clip.track != track)
+            continue;
+        for (const qint64 point : {clip.start, clip.end()}) {
+            const qint64 d = std::abs(point - frame);
+            if (d < bestDistance) {
+                bestDistance = d;
+                best = point;
+            }
+        }
+    }
+    if (best < 0)
+        return {};
+    int outgoing = 0, incoming = 0;
+    for (const Clip &clip : m_state.clips) {
+        if (clip.track != track)
+            continue;
+        if (clip.end() == best)
+            outgoing = clip.id;
+        if (clip.start == best)
+            incoming = clip.id;
+    }
+    return {{"frame", best}, {"outgoing", outgoing}, {"incoming", incoming}, {"track", track}};
+}
+
+bool Timeline::trimEdit(int outgoing, int incoming, const QString &mode, qint64 delta)
+{
+    if (delta == 0)
+        return false;
+    if (mode == "roll") {
+        if (outgoing)
+            return rollEdit(outgoing, false, delta);
+        return incoming ? rollEdit(incoming, true, delta) : false;
+    }
+    if (mode == "out" && outgoing)
+        return trimClip(outgoing, false, delta, true);
+    if (mode == "in" && incoming)
+        return trimClip(incoming, true, delta, true);
+    return false;
+}
+
+bool Timeline::setTrackSend(int track, int slot, int target, double level, bool preFader)
+{
+    if (track < 0 || track >= m_state.tracks.size() || m_state.tracks[track].video || slot < 0 || slot >= 5)
+        return false;
+    return edit(tr("Track Send"), [&](TimelineState &state) {
+        QVector<Send> &sends = state.tracks[track].sends;
+        while (sends.size() <= slot)
+            sends.append(Send{});
+        sends[slot] = Send{target >= 0 && target < state.submixes.size() ? target : -1, qBound(-96.0, level, 15.0), preFader};
+        while (!sends.isEmpty() && sends.last().target < 0)
+            sends.removeLast();
+    }, QString("send:%1:%2").arg(track).arg(slot));
+}
+
+QVariantList Timeline::trackSends(int track) const
+{
+    QVariantList list;
+    if (track < 0 || track >= m_state.tracks.size())
+        return list;
+    for (const Send &send : m_state.tracks[track].sends)
+        list.append(QVariantMap{{"target", send.target}, {"level", send.level}, {"pre", send.preFader}});
+    return list;
+}
