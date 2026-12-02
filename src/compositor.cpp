@@ -1189,6 +1189,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     out->layers.append(silhouette);
                 shadowOnly = shadow->param("shadowOnly", time) >= 0.5;
             }
+            shadowOnly = radialShadow(clip, time, motionScale, layer, QSizeF(W, H), &out->layers) || shadowOnly;
             if (layer.opacity > 0.001 && !shadowOnly) {
                 out->layers.append(layer);
                 // Frame Blending: a speed change lands between source

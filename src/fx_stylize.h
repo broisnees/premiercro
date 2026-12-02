@@ -22,7 +22,7 @@ struct StyleOp {
         None = 0, FindEdges, Emboss, ColorEmboss, Replicate, Strobe, AlphaGlow, BrushStrokes, RoughenEdges,
         Texturize, BlockDissolve, GradientWipe, LinearWipe, RadialWipe, VenetianBlinds, EdgeFeather, ChannelBlur,
         Convolution, Median, NoiseHls, Hold, BevelEdges, BevelAlpha, Checkerboard, Circle, Ellipse, Grid,
-        CellPattern, DifferenceMatte, NonRedKey, RemoveMatte, CompoundBlur
+        CellPattern, DifferenceMatte, NonRedKey, RemoveMatte, CompoundBlur, CameraView, NoiseAlpha
     };
     int kind = None;
     float p[12] = {};

@@ -269,3 +269,30 @@ void Compositor::burnIns(const TimelineState &state, const Clip &clip, double fr
         }
     }
 }
+
+bool Compositor::radialShadow(const Clip &clip, double time, double motionScale, const Layer &layer, QSizeF frame,
+                              QVector<Layer> *out)
+{
+    const Effect *e = clip.effect("radialShadow");
+    if (!e || !e->enabled || layer.opacity <= 0.001 || layer.kind == Layer::Solid)
+        return false;
+    // The clip's shape, enlarged away from the light by the projection
+    // distance, as a point light throws it onto a wall behind.
+    const QPointF light(frame.width() / 2 + e->param("x", time), frame.height() / 2 + e->param("y", time));
+    const double k = 1 + e->param("distance", time) / 100;
+    Layer shadow = layer;
+    shadow.silhouette = true;
+    shadow.silhouetteColor = QColor(e->strings.value("color", "#000000").toString());
+    shadow.opacity = layer.opacity * e->param("opacity", time) / 100;
+    shadow.center = light + (layer.center + layer.anchor - light) * k - layer.anchor * k;
+    shadow.anchor = layer.anchor * k;
+    shadow.size = layer.size * k;
+    shadow.blur = layer.blur + e->param("softness", time) * motionScale;
+    shadow.blurAngle = -1;
+    shadow.pad = shadow.blur;
+    shadow.color = ColorParams();
+    shadow.styles.clear();
+    if (shadow.opacity > 0.001)
+        out->append(shadow);
+    return e->param("shadowOnly", time) >= 0.5;
+}

@@ -515,6 +515,36 @@ V4 runPixel(const StyleOp &op, const Sampler &S, const Sampler *M, float u, floa
         }
         return sum * (1.0f / 24);
     }
+    case StyleOp::CameraView: {
+        struct V3 { float x, y, z; };
+        auto turn = [&](V3 v) {
+            v = {v.x * std::cos(p[0]) + v.z * std::sin(p[0]), v.y, -v.x * std::sin(p[0]) + v.z * std::cos(p[0])};
+            v = {v.x, v.y * std::cos(p[1]) - v.z * std::sin(p[1]), v.y * std::sin(p[1]) + v.z * std::cos(p[1])};
+            return V3{v.x * std::cos(p[2]) - v.y * std::sin(p[2]), v.x * std::sin(p[2]) + v.y * std::cos(p[2]), v.z};
+        };
+        auto dot = [](V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+        const V3 ax = turn({1, 0, 0}), ay = turn({0, 1, 0}), n = turn({0, 0, 1});
+        const float zoom = std::max(p[5], 0.001f);
+        const V3 r{(u - 0.5f) * p[6] / zoom, (v - 0.5f) * p[7] / zoom, p[3]};
+        const V3 c{0, 0, p[4]};
+        const float denom = dot(r, n);
+        if (std::abs(denom) <= 0.00001f)
+            return {};
+        const float t = dot(c, n) / denom;
+        const V3 hit{r.x * t - c.x, r.y * t - c.y, r.z * t - c.z};
+        const float qu = dot(hit, ax) / p[6] + 0.5f, qv = dot(hit, ay) / p[7] + 0.5f;
+        if (t > 0 && qu >= 0 && qv >= 0 && qu <= 1 && qv <= 1)
+            return S(qu, qv);
+        return {};
+    }
+    case StyleOp::NoiseAlpha: {
+        const float cu = std::floor(u / std::max(p[4], 0.000001f)), cv = std::floor(v / std::max(p[5], 0.000001f));
+        float n = hash12(cu + p[1] * 7, cv + 5);
+        if (p[3] > 0.5f)
+            n = n * n;
+        const float a = p[2] > 0.5f ? clamp01(orig.a + (n - 0.5f) * 2 * p[0]) : orig.a * (1 - p[0] * n);
+        return premultiplied(c.r, c.g, c.b, a);
+    }
     default:
         return orig;
     }
@@ -779,6 +809,27 @@ void appendCatalog(QVector<EffectDef> &d)
                {"cutoff", tr("Cutoff"), 10, 0, 100, 0.5, 1, " %"},
                {"defringe", tr("Defringing"), 0, 0, 2, 1, 0, "", {tr("None"), tr("Green"), tr("Blue")}, false},
                {"maskOnly", tr("Mask Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+    d.append({"radialShadow", tr("Radial Shadow"), obsolete, true, false,
+              {{"opacity", tr("Opacity"), 50, 0, 100, 0.5, 1, " %"},
+               {"x", tr("Light Source X"), -300, -8000, 8000, 1, 1, ""},
+               {"y", tr("Light Source Y"), -300, -8000, 8000, 1, 1, ""},
+               {"distance", tr("Projection Distance"), 10, 0, 500, 0.5, 1, ""},
+               {"softness", tr("Softness"), 0, 0, 1000, 0.5, 1, ""},
+               {"shadowOnly", tr("Shadow Only"), 0, 0, 1, 1, 0, "", {}, false}},
+              {{"color", tr("Shadow Color"), "#000000", "color"}}});
+    d.append({"cameraView", tr("Camera View"), obsolete, true, false,
+              {{"longitude", tr("Longitude"), 0, -36000, 36000, 1, 1, "°"},
+               {"latitude", tr("Latitude"), 0, -36000, 36000, 1, 1, "°"},
+               {"roll", tr("Roll"), 0, -36000, 36000, 1, 1, "°"},
+               {"focal", tr("Focal Length"), 500, 10, 10000, 1, 0, ""},
+               {"distance", tr("Distance"), 10, 1, 100, 0.1, 1, ""},
+               {"zoom", tr("Zoom"), 10, 1, 100, 0.1, 1, ""}}, {}});
+    d.append({"noiseAlpha", tr("Noise Alpha"), obsolete, true, false,
+              {{"noise", tr("Noise"), 0, 0, 1, 1, 0, "", {tr("Uniform Random"), tr("Squared Random")}, false},
+               {"amount", tr("Amount"), 0, 0, 100, 0.5, 1, " %"},
+               {"original", tr("Original Alpha"), 0, 0, 1, 1, 0, "", {tr("Scale"), tr("Add")}, false},
+               {"seed", tr("Random Seed"), 0, 0, 1000, 1, 0, ""},
+               {"animate", tr("Animate Noise"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
     d.append({"removeMatte", tr("Remove Matte"), obsolete, true, false,
               {{"matte", tr("Matte Type"), 0, 0, 1, 1, 0, "", {tr("Black"), tr("White")}, false}}, {}});
 }
@@ -790,7 +841,8 @@ bool handles(const QString &type)
                                      "blockDissolve", "gradientWipe", "linearWipe", "radialWipe", "venetianBlinds",
                                      "channelBlur", "compoundBlur", "convolutionKernel", "median", "dustScratches",
                                      "noiseHls", "noiseHlsAuto", "bevelAlpha", "bevelEdges", "cellPattern", "checkerboard",
-                                     "circle", "ellipse", "grid", "differenceMatte", "nonRedKey", "removeMatte"};
+                                     "circle", "ellipse", "grid", "differenceMatte", "nonRedKey", "removeMatte",
+                                     "cameraView", "noiseAlpha"};
     return types.contains(type);
 }
 
@@ -1072,6 +1124,27 @@ QVector<StyleOp> make(const Effect &e, double time, double frame, double fps, QS
         p[2] = int(P("defringe")) == 1 ? 1 : 0;
         p[3] = int(P("defringe")) == 2 ? 1 : 0;
         p[4] = P("maskOnly");
+    } else if (t == "cameraView") {
+        op.kind = StyleOp::CameraView;
+        p[0] = rad("longitude");
+        p[1] = rad("latitude");
+        p[2] = rad("roll");
+        p[3] = P("focal");
+        p[4] = P("focal") * P("distance") / 10;
+        p[5] = P("zoom") / 10;
+        p[6] = lw;
+        p[7] = lh;
+    } else if (t == "noiseAlpha") {
+        op.kind = StyleOp::NoiseAlpha;
+        p[0] = P("amount") / 100;
+        // Animated noise changes every frame; otherwise with its seed.
+        p[1] = P("seed") + (P("animate") >= 0.5 ? float(std::fmod(std::floor(frame), 997.0)) * 0.37f : 0.0f);
+        p[2] = P("original");
+        p[3] = P("noise");
+        p[4] = 1 / lw;
+        p[5] = 1 / lh;
+        if (p[0] <= 0)
+            return {};
     } else if (t == "removeMatte") {
         op.kind = StyleOp::RemoveMatte;
         p[0] = P("matte");

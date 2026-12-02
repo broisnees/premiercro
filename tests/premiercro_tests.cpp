@@ -1549,7 +1549,9 @@ private slots:
             {"horizontalHold", {{"offset", 25}}}, {"bevelEdges", {}}, {"checkerboard", {{"width", 8}, {"height", 8}, {"opacity", 70}}},
             {"circle", {{"radius", 12}, {"feather", 4}}}, {"ellipse", {{"width", 40}, {"height", 30}, {"thickness", 4}}},
             {"grid", {{"width", 10}, {"height", 10}}}, {"cellPattern", {{"size", 12}}}, {"nonRedKey", {}},
-            {"removeMatte", {{"matte", 1}}}, {"alphaGlow", {}}, {"bevelAlpha", {}}, {"fastBlur", {{"blurriness", 6}}}};
+            {"removeMatte", {{"matte", 1}}}, {"alphaGlow", {}}, {"bevelAlpha", {}}, {"fastBlur", {{"blurriness", 6}}},
+            {"cameraView", {{"longitude", 30}, {"latitude", -15}, {"roll", 10}}}, {"noiseAlpha", {{"amount", 60}}},
+            {"radialShadow", {{"x", -20}, {"y", -20}, {"distance", 30}}}};
         Compositor compositor(RenderOptions{false});
         for (const Case &c : cases) {
             const TimelineState state = stylizeState(c.type, c.params);
@@ -1613,6 +1615,10 @@ private slots:
         QCOMPARE(effects::find("findEdges")->category, QString("Video Effects/Stylize"));
         QCOMPARE(effects::find("linearWipe")->category, QString("Video Effects/Transition"));
         QCOMPARE(effects::find("venetianBlinds")->category, QString("Video Effects/Obsolete"));
+        // Camera View turned to the side narrows the picture into its frame.
+        image = render("cameraView", {{"longitude", 60}});
+        QVERIFY(QColor(image.pixel(1, 24)).value() < 10 && QColor(image.pixel(32, 24)).value() > 200);
+        QVERIFY(meanDifference(render("cameraView", {}), plain) < 2);
         QVERIFY(stylize::handles("roughenEdges") && !stylize::handles("blur"));
     }
 
@@ -1685,6 +1691,36 @@ private slots:
         QVERIFY(QColor(frame.pixel(80, 77)).red() < 150);
         QVERIFY(QColor(frame.pixel(80, 20)).red() > 150);
         QVERIFY(effects::find("metadataBurnIn") && effects::find("clipName"));
+    }
+
+    void radialShadowCastsAway()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString white = m_media.filePath("white.mp4");
+        if (!QFileInfo::exists(white))
+            QVERIFY(ffmpeg({"-f", "lavfi", "-i", "color=white:s=64x48:r=10:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", white}));
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(MediaInfo::probe(white), -1, -1, 0, 0, 3, false, true, false).first();
+        setScale(state.find(id), 50); // 16..48 by 12..36
+        QVERIFY(state.addEffect(id, "radialShadow"));
+        Effect *shadow = state.find(id)->effect("radialShadow");
+        shadow->params["x"] = Param{-32, {}}; // the light at the top-left corner
+        shadow->params["y"] = Param{-24, {}};
+        shadow->params["distance"] = Param{30, {}};
+        shadow->params["opacity"] = Param{100, {}};
+        shadow->strings["color"] = "#ff0000";
+        Compositor compositor(RenderOptions{false});
+        auto check = [](const QImage &image, const QString &what) {
+            const QColor away(image.pixel(50, 38)), toward(image.pixel(14, 10)), inside(image.pixel(32, 24));
+            const QString detail = what + " " + away.name() + " " + toward.name() + " " + inside.name();
+            QVERIFY2(away.red() > 150 && away.green() < 80, qPrintable(detail));
+            QVERIFY2(toward.red() < 60, qPrintable(detail));
+            QVERIFY2(inside.green() > 200, qPrintable(detail));
+        };
+        check(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)), "cpu");
+        QString renderer;
+        check(exported(state, 0, 10, "radial-shadow.mp4", &renderer), "export " + renderer);
     }
 
     void autoReframeFollowsTheSubject()

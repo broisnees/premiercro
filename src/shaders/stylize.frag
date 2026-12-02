@@ -133,6 +133,14 @@ vec3 hslToRgb(vec3 hsl)
     return vec3(hueChannel(p, q, hsl.x + 1.0 / 3.0), hueChannel(p, q, hsl.x), hueChannel(p, q, hsl.x - 1.0 / 3.0));
 }
 
+// Turns `v` by longitude (around y), latitude (around x), then roll.
+vec3 turn(vec3 v, vec3 a)
+{
+    v = vec3(v.x * cos(a.x) + v.z * sin(a.x), v.y, -v.x * sin(a.x) + v.z * cos(a.x));
+    v = vec3(v.x, v.y * cos(a.y) - v.z * sin(a.y), v.y * sin(a.y) + v.z * cos(a.y));
+    return vec3(v.x * cos(a.z) - v.y * sin(a.z), v.x * sin(a.z) + v.y * cos(a.z), v.z);
+}
+
 // Distance in from the layer's nearest side, in units of (u, v).
 float edgeDistance(vec2 lv, vec2 unit)
 {
@@ -456,6 +464,31 @@ void main()
             sum += S(lv + vec2(cos(a), sin(a)) * r * f);
         }
         result = sum / 24.0;
+    } else if (kind == 32) {
+        // Camera View: the layer as a card turned in 3D and seen through a
+        // lens, inside the layer's own frame.
+        vec2 size = vec2(p1.z, p1.w);
+        vec3 a = vec3(p0.x, p0.y, p0.z);
+        vec3 ax = turn(vec3(1.0, 0.0, 0.0), a), ay = turn(vec3(0.0, 1.0, 0.0), a), n = turn(vec3(0.0, 0.0, 1.0), a);
+        vec3 r = vec3((lv - 0.5) * size / max(p1.y, 0.001), p0.w);
+        vec3 c = vec3(0.0, 0.0, p1.x);
+        float denom = dot(r, n);
+        result = vec4(0.0);
+        if (abs(denom) > 0.00001) {
+            float t = dot(c, n) / denom;
+            vec3 hit = r * t - c;
+            vec2 q = vec2(dot(hit, ax), dot(hit, ay)) / size + 0.5;
+            if (t > 0.0 && q.x >= 0.0 && q.y >= 0.0 && q.x <= 1.0 && q.y <= 1.0)
+                result = S(q);
+        }
+    } else if (kind == 33) {
+        // Noise Alpha: grains of noise in the alpha channel.
+        vec2 cell = floor(lv / max(vec2(p1.x, p1.y), vec2(0.000001)));
+        float n = hash12(cell + vec2(p0.y * 7.0, 5.0));
+        if (p0.w > 0.5)
+            n = n * n;
+        float a = p0.z > 0.5 ? clamp(orig.a + (n - 0.5) * 2.0 * p0.x, 0.0, 1.0) : orig.a * (1.0 - p0.x * n);
+        result = vec4(straight(orig) * a, a);
     }
     fragColor = result;
 }

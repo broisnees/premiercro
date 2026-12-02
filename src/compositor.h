@@ -213,6 +213,10 @@ private:
               Layer *layer);
     static void burnIns(const TimelineState &state, const Clip &clip, double frame, double time, double scale,
                         const Layer &layer, QVector<Layer> *out);
+    // Radial Shadow's silhouette, cast away from its light; true when the
+    // clip itself shouldn't draw (Shadow Only).
+    static bool radialShadow(const Clip &clip, double time, double motionScale, const Layer &layer, QSizeF frame,
+                             QVector<Layer> *out);
     std::unordered_map<qint64, std::map<qint64, VideoFramePtr>> m_echoFrames;
     void trim(quint64 keepAfter);
 
