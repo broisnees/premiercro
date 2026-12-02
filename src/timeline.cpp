@@ -587,6 +587,20 @@ bool Timeline::remapMedia(const QHash<QString, QString> &moves, bool undoable)
     return true;
 }
 
+void Timeline::updateSourceLength(const QString &path, qint64 durationUs)
+{
+    QVector<SequenceEntry> next = library();
+    bool changed = false;
+    for (SequenceEntry &entry : next)
+        for (Clip &clip : entry.state.clips)
+            if (clip.kind == "media" && clip.path == path && clip.sourceUs >= 0 && clip.sourceUs != durationUs) {
+                clip.sourceUs = durationUs;
+                changed = true;
+            }
+    if (changed)
+        applyLibrary(next, m_active);
+}
+
 int Timeline::nestSelection()
 {
     if (m_selection.isEmpty()) {

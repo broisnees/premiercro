@@ -319,6 +319,10 @@ PDialog {
                     Row2 { label: qsTr("Proxy resolution:"); Choice { key: "mediaProxyHeight"; values: [360, 540, 720, 1080]; labels: ["640 × 360", "960 × 540", "1280 × 720", "1920 × 1080"] } }
                     Row2 { label: qsTr("Proxy format:"); Choice { key: "mediaProxyCodec"; values: ["h264", "prores"]; labels: [qsTr("H.264 (small files)"), qsTr("Apple ProRes 422 Proxy (light to play)")] } }
                     Row2 { label: ""; Check { key: "mediaImportFolders"; text: qsTr("Import the files inside dropped folders") } }
+                    Heading { text: qsTr("Growing Files") }
+                    Row2 { label: ""; Check { key: "mediaGrowingRefresh"; text: qsTr("Automatically refresh growing files") } }
+                    Row2 { label: qsTr("Refresh growing files every:"); enabled: prefs.mediaGrowingRefresh; NumberField { key: "mediaGrowingSeconds"; from: 1; to: 3600; suffix: qsTr("seconds") } }
+                    Row2 { label: ""; Check { key: "mediaGrowingResume"; text: qsTr("Automatically resume playback for growing files in Source monitor") } }
                 }
                 ColumnLayout { // Media Cache
                     spacing: 10

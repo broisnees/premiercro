@@ -2185,6 +2185,20 @@ private slots:
         options.backgroundPerLine = true;
         QCOMPARE(corner(), 0);
         options = saved;
+
+        // Growing files: a longer file is probed again and reported.
+        if (!m_tone.isEmpty()) {
+            const QString growing = m_media.filePath("growing.wav");
+            QVERIFY(ffmpeg({"-f", "lavfi", "-i", "sine=f=500:d=1", growing}));
+            MediaPool pool;
+            QVERIFY(pool.addNow(growing));
+            QCOMPARE(pool.refreshGrowing(), 0); // the first pass only notes sizes
+            QSignalSpy grown(&pool, &MediaPool::grown);
+            QVERIFY(ffmpeg({"-y", "-f", "lavfi", "-i", "sine=f=500:d=3", growing}));
+            QCOMPARE(pool.refreshGrowing(), 1);
+            QCOMPARE(grown.size(), 1);
+            QVERIFY(pool.info(growing)->durationUs > 2'500'000);
+        }
         QVERIFY(!Exporter::Settings::fromMap({}).usePreviews);
     }
 

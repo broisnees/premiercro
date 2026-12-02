@@ -157,6 +157,8 @@ public:
     Q_INVOKABLE qint64 reverseMatchFrame(const QString &path, qint64 sourceFrame) const;
     // Points clips at media that moved: {old path: new path}, in every sequence.
     bool remapMedia(const QHash<QString, QString> &moves, bool undoable);
+    // A growing file got longer: its clips may now trim out further.
+    void updateSourceLength(const QString &path, qint64 durationUs);
     Q_INVOKABLE QVariantMap sequenceInfo(int id) const;
 
     // Editing

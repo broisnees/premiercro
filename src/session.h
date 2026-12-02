@@ -28,6 +28,9 @@ public:
     // Preferences > Media > Timecode: count from the media's own start
     // timecode (true) or from zero.
     void setUseMediaTimecode(bool on) { m_useMediaTimecode = on; }
+    // The Source monitor's file grew: reload it where it was, playing on
+    // if it was playing (or, with `resume`, if it had stopped at the end).
+    void sourceGrew(const QString &path, bool resume);
     // Media Browser: show a file in the Source monitor before importing it.
     Q_INVOKABLE bool previewFile(const QString &path);
     Q_INVOKABLE void markSourceIn();

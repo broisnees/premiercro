@@ -84,6 +84,19 @@ void Session::loadSource(const QString &path)
     emit sourceMarksChanged();
 }
 
+void Session::sourceGrew(const QString &path, bool resume)
+{
+    if (path != m_sourcePath)
+        return;
+    const qint64 at = m_source->position();
+    const bool wasPlaying = m_source->playing();
+    const bool atEnd = at >= m_source->duration() - 1;
+    loadSource(path);
+    m_source->seek(at);
+    if (wasPlaying || (resume && atEnd))
+        m_source->play();
+}
+
 void Session::markSourceIn()
 {
     if (m_sourcePath.isEmpty())

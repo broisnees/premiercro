@@ -170,6 +170,7 @@ int main(int argc, char *argv[])
         }
         project.setAutosaveProject(prefs.get("autosaveSaveProject").toBool());
         session.setUseMediaTimecode(prefs.get("mediaTimecode").toString() == "source");
+        pool.setGrowingRefresh(prefs.get("mediaGrowingRefresh").toBool(), prefs.get("mediaGrowingSeconds").toInt());
         effects::GraphicsOptions graphics;
         auto join = [&](const char *key) { const QString v = prefs.get(key).toString(); return v == "miter" ? 0 : v == "bevel" ? 2 : 1; };
         auto cap = [&](const char *key) { const QString v = prefs.get(key).toString(); return v == "butt" ? 0 : v == "square" ? 2 : 1; };
@@ -208,6 +209,10 @@ int main(int argc, char *argv[])
             applyPrefs();
     });
     QObject::connect(&project, &Project::opened, &prefs, &Settings::addRecent);
+    QObject::connect(&pool, &MediaPool::grown, &app, [&](const QString &path, qint64 durationUs) {
+        timeline.updateSourceLength(path, durationUs);
+        session.sourceGrew(path, prefs.get("mediaGrowingResume").toBool());
+    });
     QObject::connect(&pool, &MediaPool::imported, &proxies, [&](const QStringList &paths) {
         if (prefs.get("mediaCreateProxies").toBool())
             proxies.create(paths);
