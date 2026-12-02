@@ -1528,6 +1528,8 @@ private slots:
         for (Clip &clip : state.clips)
             if (clip.video && clip.start == 100)
                 clip.transIn = 20;
+        state.toggleMarker(30);
+        state.setMarker(30, Marker{30, 0, "Intro", "check the mix", 0});
         const QByteArray file = avidexport::aaf("Cut", state);
 
         // A compound file: read its directory back and every stream by path.
@@ -1584,9 +1586,13 @@ private slots:
         const QString mobs = "Header-2/Content-3b03/Mobs-1901";
         QCOMPARE(qFromLittleEndian<quint32>(stream(mobs + " index").constData()), quint32(7));
         QCOMPARE(classOf(mobs + "{0}"), QByteArray("0101010d01010035060e2b3402060101")); // CompositionMob
-        // Timecode, V1-V3, and a mono track per side of A1-A3.
+        // Timecode, V1-V3, a mono track per side of A1-A3, and the markers.
         const QString tracks = mobs + "{0}/Slots-4403";
-        QCOMPARE(qFromLittleEndian<quint32>(stream(tracks + " index").constData()), quint32(10));
+        QCOMPARE(qFromLittleEndian<quint32>(stream(tracks + " index").constData()), quint32(11));
+        QCOMPARE(classOf(tracks + "{a}"), QByteArray("0101010d01010039060e2b3402060101")); // EventMobSlot
+        const QString intro = "Intro: check the mix";
+        QVERIFY(stream(tracks + "{a}/Segment-4803/Components-1001{0}/properties")
+                    .contains(QByteArray(reinterpret_cast<const char *>(intro.utf16()), intro.size() * 2)));
         QCOMPARE(classOf(tracks + "{0}/Segment-4803"), QByteArray("0101010d01010014060e2b3402060101")); // Timecode
         // V1 cuts from a to b through a dissolve: clip, transition, clip.
         const QString v1 = tracks + "{1}/Segment-4803/Components-1001";

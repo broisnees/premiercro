@@ -275,6 +275,8 @@ const char *kSequence = "0d010101-0101-0f00-060e-2b3402060101";
 const char *kFiller = "0d010101-0101-0900-060e-2b3402060101";
 const char *kSourceClip = "0d010101-0101-1100-060e-2b3402060101";
 const char *kTimecode = "0d010101-0101-1400-060e-2b3402060101";
+const char *kCommentMarker = "0d010101-0101-0800-060e-2b3402060101";
+const char *kEventMobSlot = "0d010101-0101-3900-060e-2b3402060101";
 const char *kTransition = "0d010101-0101-1700-060e-2b3402060101";
 const char *kOperationGroup = "0d010101-0101-0a00-060e-2b3402060101";
 const char *kOperationDefinition = "0d010101-0101-1c00-060e-2b3402060101";
@@ -289,6 +291,7 @@ const char *kFileKind4K = "0d010201-0200-0000-060e-2b3403020101";
 const char *kPicture = "01030202-0100-0000-060e-2b3404010101";
 const char *kSound = "01030202-0200-0000-060e-2b3404010101";
 const char *kTimecodeKind = "01030201-0100-0000-060e-2b3404010101";
+const char *kDescriptive = "01030201-1000-0000-060e-2b3404010101";
 
 // Effects.
 const char *kVideoDissolve = "0c3bea40-fc05-11d2-8a29-0050040ef7d2";
@@ -490,6 +493,26 @@ QByteArray aaf(const QString &title, const TimelineState &state)
                 mobSlots.append(slot(mobSlots.size() + 1, name, audio, state, track(i, channel)));
             }
         }
+    // Sequence markers become comment markers on an event slot, which
+    // Avid shows as locators.
+    if (!state.markers.isEmpty()) {
+        QVector<Object> markers;
+        for (const Marker &marker : state.markers) {
+            Object event = component(kCommentMarker, kDescriptive, qMax<qint64>(1, marker.duration));
+            const QString comment = marker.comment.isEmpty() ? marker.name : marker.name.isEmpty() ? marker.comment
+                                                                                                  : marker.name + ": " + marker.comment;
+            event.set(0x0601, i64(marker.frame)).set(0x0602, text(comment));
+            markers.append(event);
+        }
+        Object sequence = component(kSequence, kDescriptive, duration);
+        sequence.vector(0x1001, "Components", markers);
+        Object events(kEventMobSlot);
+        events.set(0x4801, u32(mobSlots.size() + 1))
+            .set(0x4802, text("Markers"))
+            .set(0x4901, rational(state.fpsNum, state.fpsDen))
+            .strong(0x4803, "Segment", sequence);
+        mobSlots.append(events);
+    }
     Object composition = mob(kCompositionMob, mobId(), title, now, mobSlots);
     composition.set(0x4408, auid("0d010102-0101-0700-060e-2b3404010101")); // Usage_TopLevel
     mobs.prepend(composition);
@@ -502,7 +525,8 @@ QByteArray aaf(const QString &title, const TimelineState &state)
     Object dictionary(kDictionary);
     dictionary.members(0x2605, "DataDefinitions",
                        {dataDefinition(kPicture, "DataDef_Picture", "Picture data"), dataDefinition(kSound, "DataDef_Sound", "Sound data"),
-                        dataDefinition(kTimecodeKind, "DataDef_Timecode", "Timecode data")},
+                        dataDefinition(kTimecodeKind, "DataDef_Timecode", "Timecode data"),
+                        dataDefinition(kDescriptive, "DataDef_DescriptiveMetadata", "Descriptive metadata")},
                        0x1b01);
     auto operation = [](const char *id, const char *kind, const QString &name, const QString &description) {
         Object object(kOperationDefinition);
