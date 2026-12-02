@@ -25,6 +25,12 @@ public:
 
     Q_INVOKABLE void define(const QString &id, const QString &label, const QString &category,
                             const QStringList &defaults);
+    // Every command at once ([{id, label, category, keys}]), telling QML
+    // once rather than per command.
+    Q_INVOKABLE void defineAll(const QVariantList &list);
+    // The same list as `commands`, as a plain copy: QML loops over the
+    // property re-read it for every element.
+    Q_INVOKABLE QVariantList commandList() const { return commands(); }
     Q_INVOKABLE QStringList keys(const QString &id) const;
     Q_INVOKABLE QString shortcutText(const QString &id) const; // for menus
     Q_INVOKABLE void setKeys(const QString &id, const QStringList &keys);

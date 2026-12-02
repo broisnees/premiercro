@@ -2,6 +2,10 @@
 # QML and shaders are picked up by name, so adding a file needs no edit here.
 INCLUDEPATH += $$PWD
 
+# The effect catalog is written as aggregates that leave trailing members at
+# their defaults on purpose.
+QMAKE_CXXFLAGS_WARN_ON += -Wno-missing-field-initializers
+
 # The desktop portal file chooser is a Linux thing; macOS and Windows use
 # Qt Quick's native dialogs.
 linux:!android {

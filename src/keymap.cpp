@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QKeySequence>
 #include <QSaveFile>
+#include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QRegularExpression>
 
@@ -66,6 +67,18 @@ int Keymap::indexOf(const QString &id) const
         if (m_commands[i].id == id)
             return i;
     return -1;
+}
+
+void Keymap::defineAll(const QVariantList &list)
+{
+    QSignalBlocker blocker(this);
+    for (const QVariant &entry : list) {
+        const QVariantMap map = entry.toMap();
+        define(map.value("id").toString(), map.value("label").toString(), map.value("category").toString(),
+               map.value("keys").toStringList());
+    }
+    blocker.unblock();
+    emit changed();
 }
 
 void Keymap::define(const QString &id, const QString &label, const QString &category, const QStringList &defaults)

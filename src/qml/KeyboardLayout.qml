@@ -39,7 +39,8 @@ Item {
     // key -> modifiers -> [{id, label, kind, sequence}]
     readonly property var index: {
         const map = {}
-        for (const c of keymap.commands)
+        keymap.bindings // re-run when keys change
+        for (const c of keymap.commandList())
             for (const sequence of c.keys) {
                 const p = parse(sequence)
                 map[p.key] = map[p.key] || {}

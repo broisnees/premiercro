@@ -375,6 +375,57 @@ void boxBlur(QImage &image, int radius)
     }
 }
 
+// A separable Gaussian with the given sigma in pixels, on premultiplied
+// ARGB, matching the GPU's blur pass (sigma = radius / 3). Wide blurs fall
+// back to three box blurs, which are close enough and much cheaper.
+void gaussianBlur(QImage &image, double sigma)
+{
+    if (sigma < 0.2 || image.isNull())
+        return;
+    if (sigma > 6) {
+        // Three box passes of radius r have a variance of r(r + 1).
+        boxBlur(image, qMax(1, int(std::lround((-1 + std::sqrt(1 + 4 * sigma * sigma)) / 2))));
+        return;
+    }
+    image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    const int reach = qMax(1, int(std::ceil(sigma * 3)));
+    std::vector<float> kernel(size_t(reach * 2 + 1));
+    float total = 0;
+    for (int i = -reach; i <= reach; ++i)
+        total += kernel[size_t(i + reach)] = float(std::exp(-0.5 * i * i / (sigma * sigma)));
+    for (float &k : kernel)
+        k /= total;
+    const int w = image.width(), h = image.height();
+    std::vector<quint32> line(size_t(qMax(w, h)));
+    auto pass = [&](bool horizontal) {
+        const int count = horizontal ? h : w, length = horizontal ? w : h;
+        for (int i = 0; i < count; ++i) {
+            auto at = [&](int j) -> quint32 & {
+                return horizontal ? reinterpret_cast<quint32 *>(image.scanLine(i))[j]
+                                  : reinterpret_cast<quint32 *>(image.scanLine(j))[i];
+            };
+            for (int j = 0; j < length; ++j)
+                line[size_t(j)] = at(j);
+            for (int j = 0; j < length; ++j) {
+                float sum[4] = {0, 0, 0, 0};
+                for (int k = -reach; k <= reach; ++k) {
+                    // Edges repeat, as the GPU's clamped sampler does.
+                    const quint32 p = line[size_t(qBound(0, j + k, length - 1))];
+                    const float weight = kernel[size_t(k + reach)];
+                    for (int c = 0; c < 4; ++c)
+                        sum[c] += weight * float((p >> (c * 8)) & 0xff);
+                }
+                quint32 out = 0;
+                for (int c = 0; c < 4; ++c)
+                    out |= quint32(qBound(0, int(sum[c] + 0.5f), 255)) << (c * 8);
+                at(j) = out;
+            }
+        }
+    };
+    pass(true);
+    pass(false);
+}
+
 // The outline of one layer in its own coordinates (centered on 0,0).
 QPainterPath layerPath(const Effect &e, double time, QRectF *background)
 {
@@ -616,7 +667,8 @@ QImage Compositor::renderTitle(const Effect &text, double time, double scale, QS
 
 Compositor::MediaSource Compositor::mediaSource(const TimelineState &state, const Clip &clip, QVector<MediaJob> *missing)
 {
-    MediaSource source{clip.path};
+    MediaSource source;
+    source.path = clip.path;
     if (clip.kind != "media" || clip.sourceUs < 0 || clip.path.isEmpty() || forcedOffline(clip.path))
         return source;
     const Effect *warp = clip.effect("warpStabilizer");
@@ -1834,9 +1886,25 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
                 source = padded;
             }
         }
-        if (layer.blur > 0.5) {
-            // A box downscale and smooth upscale is close enough to a
-            // Gaussian for the software path.
+        if (layer.blur > 0.5 && layer.blurAngle < 0) {
+            // Blurriness is in sequence pixels; the picture may be larger
+            // or smaller than it's drawn, so the sigma follows its pixels.
+            // Very wide blurs work on a smaller copy to stay fast.
+            const double perUnit = source.width() / qMax(1.0, drawRect.width());
+            double sigma = layer.blur / 3 * perUnit;
+            const double shrink = qMax(1.0, sigma / 4);
+            if (shrink > 1.5) {
+                const QSize full = source.size();
+                source = source.scaled((QSizeF(full) / shrink).toSize().expandedTo(QSize(1, 1)), Qt::IgnoreAspectRatio,
+                                       Qt::SmoothTransformation);
+                gaussianBlur(source, sigma / shrink);
+                source = source.scaled(full, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            } else {
+                gaussianBlur(source, sigma);
+            }
+        } else if (layer.blur > 0.5) {
+            // Directional Blur: a box downscale along any angle is close
+            // enough for the software path.
             const double factor = qMax(1.0, layer.blur * sx / 2);
             const QSize small = (QSizeF(source.size()) / factor).toSize().expandedTo(QSize(1, 1));
             source = source.scaled(small, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)

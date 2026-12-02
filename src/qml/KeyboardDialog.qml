@@ -21,7 +21,8 @@ PDialog {
     property alias modifiers: board.modifiers
 
     readonly property var rows: {
-        const list = keymap.commands.filter(c => filter === "" || c.label.toLowerCase().indexOf(filter) >= 0
+        keymap.bindings // re-run when keys change
+        const list = keymap.commandList().filter(c => filter === "" || c.label.toLowerCase().indexOf(filter) >= 0
                                              || c.display.join(" ").toLowerCase().indexOf(filter) >= 0)
         list.sort((a, b) => a.category === b.category ? 0 : a.category < b.category ? -1 : 1)
         return list

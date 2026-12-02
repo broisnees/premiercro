@@ -22,11 +22,20 @@ v[0]["transOut"] = 30; v[1]["transIn"] = 30
 json.dump(d, open(p, "w"))
 PY
 
+# Under Xvfb the monitors get a real (Mesa) GPU and draw pictures; without
+# it the offscreen platform still runs every script, with blank monitors.
+PLATFORM=offscreen
+wrap() { "$@"; }
+if command -v xvfb-run >/dev/null 2>&1; then
+    PLATFORM=xcb
+    wrap() { xvfb-run -a -s "-screen 0 1920x1200x24" "$@"; }
+fi
+
 status=0
 for script in "$ROOT"/tests/ui/*.json; do
     echo "== $(basename "$script")"
-    if ! HOME="$WORK" XDG_STATE_HOME="$WORK/state" XDG_CONFIG_HOME="$WORK/config" QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1 \
-         PREMIERCRO_SCRIPT="$script" timeout 120 "$ROOT/build/premiercro" "$WORK/ui.pcro" 2>>"${UITEST_LOG:-/dev/null}" | grep -E "pass|FAIL|error|script:"; then
+    if ! HOME="$WORK" XDG_STATE_HOME="$WORK/state" XDG_CONFIG_HOME="$WORK/config" QT_QPA_PLATFORM=$PLATFORM QT_FORCE_STDERR_LOGGING=1 \
+         PREMIERCRO_SCRIPT="$script" wrap timeout 120 "$ROOT/build/premiercro" "$WORK/ui.pcro" 2>>"${UITEST_LOG:-/dev/null}" | grep -E "pass|FAIL|error|script:"; then
         status=1
     fi
 done

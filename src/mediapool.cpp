@@ -1,5 +1,7 @@
 #include "mediapool.h"
 
+#include <QJSValue>
+
 #include "compositor.h"
 
 #include <QDir>
@@ -736,7 +738,10 @@ void MediaPool::resetFreeformToGrid(const QStringList &keys, int columns, double
 
 void MediaPool::setViewState(const QString &key, const QVariant &value)
 {
-    const QJsonValue next = QJsonValue::fromVariant(value);
+    // JS arrays and objects arrive wrapped in a QJSValue, which
+    // QJsonValue doesn't read; unwrap them first.
+    const QVariant plain = value.metaType() == QMetaType::fromType<QJSValue>() ? value.value<QJSValue>().toVariant() : value;
+    const QJsonValue next = QJsonValue::fromVariant(plain);
     if (m_viewState.value(key) == next)
         return;
     if (next.isNull() || next.isUndefined())

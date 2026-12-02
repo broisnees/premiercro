@@ -88,9 +88,9 @@ void AudioFx::process(const QVector<Effect> &effects, double time, float *sample
         }
         Biquad &f = m_filters[filter];
         double *was = &m_designed[filter * 4];
-        if (was[0] != shape || was[1] != frequency || was[2] != gain || was[3] != q) {
+        if (was[0] != double(shape) || was[1] != frequency || was[2] != gain || was[3] != q) {
             design(f, shape, frequency, gain, q, rate);
-            was[0] = shape; was[1] = frequency; was[2] = gain; was[3] = q;
+            was[0] = double(shape); was[1] = frequency; was[2] = gain; was[3] = q;
         }
         ++filter;
         return f;
