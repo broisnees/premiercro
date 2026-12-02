@@ -1,0 +1,136 @@
+#pragma once
+
+#include "mediainfo.h"
+
+#include <QAbstractListModel>
+#include <QJsonObject>
+#include <QSet>
+
+// The Project panel's bin: every imported file with its probed details and
+// the In and Out marks set on it in the Source monitor. Probing runs on the
+// thread pool so a folder of footage doesn't freeze the window.
+class MediaPool : public QAbstractListModel {
+    Q_OBJECT
+    Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(int pending READ pending NOTIFY pendingChanged)
+    Q_PROPERTY(double stillSeconds MEMBER m_stillSeconds NOTIFY countChanged)
+    // Importing a folder brings its media in as a bin of the same name,
+    // with a bin for each folder inside, as Premiere does.
+    Q_PROPERTY(bool importFolders MEMBER m_importFolders NOTIFY countChanged)
+    // Bins as [{id, name, parent}], in creation order.
+    Q_PROPERTY(QVariantList bins READ bins NOTIFY organizationChanged)
+    // Subclips: a named stretch of a file, a project item of its own.
+    Q_PROPERTY(QVariantList subclips READ subclips NOTIFY organizationChanged)
+    // Bumps on any change to items, bins, placement or labels, so views
+    // that build their own rows know to rebuild.
+    Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
+
+public:
+    enum Role {
+        PathRole = Qt::UserRole + 1, NameRole, DurationUsRole, DurationTextRole, HasVideoRole, HasAudioRole,
+        StillRole, WidthRole, HeightRole, FpsRole, SummaryRole, OfflineRole, InUsRole, OutUsRole, CodecRole,
+        VideoInfoRole, AudioInfoRole, BinRole, LabelRole
+    };
+
+    explicit MediaPool(QObject *parent = nullptr);
+
+    int rowCount(const QModelIndex &parent = {}) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    int count() const { return m_items.size(); }
+    int pending() const { return m_pending; }
+    const MediaInfo *info(const QString &path) const;
+    Q_INVOKABLE QStringList paths() const;
+    QHash<QString, QPair<qint64, qint64>> marks() const;
+
+    // Used when opening a project: probes synchronously so the timeline can
+    // be placed right after.
+    void load(const QStringList &paths, const QHash<QString, QPair<qint64, qint64>> &marks);
+    void clear();
+
+    Q_INVOKABLE void importFiles(const QVariantList &pathsOrUrls, int bin = 0);
+    Q_INVOKABLE void remove(const QString &path);
+    // Probes and adds one file right away (recordings), into `bin`.
+    Q_INVOKABLE bool addNow(const QString &path, int bin = 0);
+    Q_INVOKABLE QVariantMap get(const QString &path) const;
+    Q_INVOKABLE void setMarks(const QString &path, qint64 inUs, qint64 outUs);
+    Q_INVOKABLE QStringList offlinePaths() const;
+    // Replaces an item's file with another (Link Media), re-probing it.
+    bool relink(const QString &from, const QString &to);
+    Q_INVOKABLE static QString formatDuration(qint64 us, double fps);
+    Q_INVOKABLE QVariantList items() const; // every item as get() returns it
+
+    // ---- Bins and labels ----
+    // Items are keyed by media path, or "sequence:<id>" for sequences.
+    QVariantList bins() const;
+    int revision() const { return m_revision; }
+    Q_INVOKABLE int newBin(const QString &name, int parent = 0);
+    Q_INVOKABLE bool renameBin(int id, const QString &name);
+    // Deleting a bin moves what's inside to its parent; nothing is lost.
+    Q_INVOKABLE bool deleteBin(int id);
+    Q_INVOKABLE bool moveToBin(const QStringList &keys, int bin);
+    Q_INVOKABLE bool moveBin(int id, int parent);
+    Q_INVOKABLE int binOf(const QString &key) const { return m_binOf.value(key, 0); }
+    Q_INVOKABLE QString binName(int id) const;
+    Q_INVOKABLE int binParent(int id) const;
+    Q_INVOKABLE bool isInside(int bin, int ancestor) const;
+    Q_INVOKABLE int labelOf(const QString &key) const { return m_labelOf.value(key, -1); }
+    Q_INVOKABLE void setLabel(const QStringList &keys, int label);
+    QVariantList subclips() const; // [{key, id, name, path, inUs, outUs}]
+    Q_INVOKABLE QString makeSubclip(const QString &path, const QString &name, qint64 inUs, qint64 outUs, int bin = 0);
+    Q_INVOKABLE bool removeSubclip(const QString &key);
+    Q_INVOKABLE bool renameSubclip(const QString &key, const QString &name);
+    // Make Offline: the file is left alone but the project stops using it
+    // until it's linked again.
+    Q_INVOKABLE void makeOffline(const QStringList &paths);
+    // Interpret Footage: num 0 goes back to the file's own rate.
+    Q_INVOKABLE void interpret(const QStringList &paths, int num, int den);
+    Q_INVOKABLE QVariantMap interpretation(const QString &path) const; // {num, den, nativeNum, nativeDen}
+    Q_INVOKABLE bool isForcedOffline(const QString &path) const { return m_forcedOffline.contains(path); }
+    QJsonObject organization() const;
+    void setOrganization(const QJsonObject &json);
+    // Rewrites keys after files move (Link Media, Project Manager).
+    static QJsonObject remapOrganization(const QJsonObject &json, const QHash<QString, QString> &paths);
+
+signals:
+    void countChanged();
+    void pendingChanged();
+    void imported(const QStringList &paths);
+    void edited(); // anything a save should keep
+    void message(const QString &text);
+    void organizationChanged();
+    void revisionChanged();
+
+private:
+    struct Item {
+        MediaInfo info;
+        qint64 inUs = -1;
+        qint64 outUs = -1;
+    };
+    void add(const MediaInfo &info);
+    int rowOf(const QString &path) const;
+
+    void bump();
+    struct Bin {
+        int id = 0;
+        QString name;
+        int parent = 0;
+    };
+    QVector<Bin> m_bins;
+    QHash<QString, int> m_binOf;
+    QHash<QString, int> m_labelOf;
+    int m_revision = 0;
+    struct Subclip { int id; QString name; QString path; qint64 inUs; qint64 outUs; };
+    QVector<Subclip> m_subclips;
+    QSet<QString> m_forcedOffline;
+    QHash<QString, QPair<int, int>> m_interpreted;
+    void publishOffline();
+    bool m_importFolders = true;
+    QHash<QString, int> m_arrivingBin; // files on their way in, and the bin they go to
+    void collectFolder(const QString &folder, int bin, QStringList *files, int depth);
+    QVector<Item> m_items;
+    QSet<QString> m_inFlight;
+    int m_pending = 0;
+    double m_stillSeconds = 5;
+};
