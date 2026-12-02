@@ -422,3 +422,214 @@ int TimelineState::trackOfKind(bool video, int number) const
         }
     return last;
 }
+
+// ---- Edits ----------------------------------------------------------------------
+
+void TimelineState::adoptFormat(const MediaInfo &info)
+{
+    if (!info.hasVideo || info.isStill)
+        return;
+    if (info.fpsNum > 0 && info.fpsDen > 0) {
+        fpsNum = info.fpsNum;
+        fpsDen = info.fpsDen;
+    }
+    width = qBound(16, info.width & ~1, 16384);
+    height = qBound(16, info.height & ~1, 16384);
+    formatSet = true;
+}
+
+void TimelineState::setFormat(int w, int h, int num, int den)
+{
+    if (num <= 0 || den <= 0)
+        return;
+    width = qBound(16, w & ~1, 16384);
+    height = qBound(16, h & ~1, 16384);
+    formatSet = true;
+    if (qint64(num) * fpsDen == qint64(fpsNum) * den)
+        return;
+    // Keep every edit at the same time in seconds.
+    const double factor = (double(num) / den) / fps();
+    auto scale = [factor](qint64 v) { return v < 0 ? v : qint64(std::llround(v * factor)); };
+    for (Clip &clip : clips) {
+        const qint64 end = scale(clip.end());
+        clip.start = scale(clip.start);
+        clip.duration = qMax<qint64>(1, end - clip.start);
+        clip.in = scale(clip.in);
+        clip.transIn = qMin(scale(clip.transIn), clip.duration);
+        clip.transOut = qMin(scale(clip.transOut), clip.duration);
+        for (Effect &effect : clip.effects)
+            for (Param &param : effect.params)
+                for (Keyframe &key : param.keys)
+                    key.time *= factor;
+    }
+    for (Marker &marker : markers) {
+        marker.frame = scale(marker.frame);
+        marker.duration = scale(marker.duration);
+    }
+    for (Caption &caption : captions) {
+        caption.start = scale(caption.start);
+        caption.duration = qMax<qint64>(1, scale(caption.duration));
+    }
+    inPoint = scale(inPoint);
+    outPoint = scale(outPoint);
+    fpsNum = num;
+    fpsDen = den;
+}
+
+void TimelineState::clearRange(int track, qint64 from, qint64 to, const QSet<int> &keep, QHash<int, int> *links)
+{
+    if (!validTrack(track) || to <= from)
+        return;
+    QVector<Clip> pieces;
+    for (int i = clips.size() - 1; i >= 0; --i) {
+        Clip &clip = clips[i];
+        if (clip.track != track || keep.contains(clip.id) || clip.end() <= from || clip.start >= to)
+            continue;
+        if (clip.start >= from && clip.end() <= to) {
+            clips.removeAt(i);
+        } else if (clip.start < from && clip.end() > to) {
+            Clip right = clip;
+            right.id = nextId++;
+            right.link = mapLink(*this, clip.link, links);
+            applyRange(right, to, clip.end());
+            right.transIn = 0;
+            applyRange(clip, clip.start, from);
+            clip.transOut = 0;
+            pieces.append(right);
+        } else if (clip.start < from) {
+            applyRange(clip, clip.start, from);
+            clip.transOut = 0;
+        } else {
+            applyRange(clip, to, clip.end());
+            clip.transIn = 0;
+        }
+    }
+    clips += pieces;
+}
+
+void TimelineState::openGap(qint64 at, qint64 length)
+{
+    if (length <= 0)
+        return;
+    QHash<int, int> links;
+    for (int i = clips.size() - 1; i >= 0; --i)
+        if (editable(clips[i].track) && clips[i].start < at && at < clips[i].end())
+            splitClip(*this, i, at, &links);
+    for (Clip &clip : clips)
+        if (editable(clip.track) && clip.start >= at)
+            clip.start += length;
+}
+
+QList<int> TimelineState::place(const MediaInfo &info, qint64 inUs, qint64 outUs, qint64 at, int videoTrack,
+                                int audioTrack, bool insert, bool wantVideo, bool wantAudio, double stillSeconds)
+{
+    QList<int> ids;
+    const bool video = wantVideo && info.valid && info.hasVideo && editable(videoTrack) && tracks[videoTrack].video;
+    const bool audio = wantAudio && info.valid && info.hasAudio && editable(audioTrack) && !tracks[audioTrack].video;
+    if (!video && !audio)
+        return ids;
+    if (video && !formatSet && clips.isEmpty())
+        adoptFormat(info);
+
+    qint64 in = 0, length = 0;
+    if (info.isStill) {
+        length = (inUs >= 0 && outUs > inUs) ? usToFrames(outUs - inUs) : std::llround(stillSeconds * fps());
+    } else {
+        const qint64 source = qMax<qint64>(1, usToFrames(info.durationUs));
+        in = qBound<qint64>(0, usToFrames(qMax<qint64>(0, inUs)), source - 1);
+        const qint64 out = outUs > 0 ? qBound<qint64>(in + 1, usToFrames(outUs), source) : source;
+        length = out - in;
+    }
+    length = qMax<qint64>(1, length);
+    at = qMax<qint64>(0, at);
+
+    if (insert)
+        openGap(at, length);
+    const int link = video && audio ? nextLink++ : 0;
+    const bool sequence = info.path.startsWith("sequence://");
+    auto add = [&](bool isVideo, int track) {
+        clearRange(track, at, at + length);
+        Clip clip;
+        clip.id = nextId++;
+        clip.kind = sequence ? "sequence" : "media";
+        clip.path = info.path;
+        clip.sequenceId = sequence ? info.path.mid(11).toInt() : 0;
+        clip.name = info.name;
+        clip.track = track;
+        clip.start = at;
+        clip.duration = length;
+        clip.in = in;
+        clip.sourceUs = info.isStill ? -1 : info.durationUs;
+        clip.video = isVideo;
+        clip.link = link;
+        addDefaultEffects(clip);
+        clips.append(clip);
+        ids.append(clip.id);
+    };
+    if (video)
+        add(true, videoTrack);
+    if (audio)
+        add(false, audioTrack);
+    return ids;
+}
+
+int TimelineState::placeTitle(qint64 at, int track, qint64 length, const QString &text)
+{
+    if (!editable(track) || !tracks[track].video)
+        return 0;
+    at = qMax<qint64>(0, at);
+    length = qMax<qint64>(1, length);
+    clearRange(track, at, at + length);
+    Clip clip;
+    clip.id = nextId++;
+    clip.kind = "title";
+    clip.name = text.isEmpty() ? QStringLiteral("Graphic") : text.left(40);
+    clip.track = track;
+    clip.start = at;
+    clip.duration = length;
+    clip.video = true;
+    addDefaultEffects(clip);
+    Effect title = effects::make("text");
+    if (!text.isEmpty())
+        title.strings["text"] = text;
+    clip.effects.prepend(title);
+    clips.append(clip);
+    return clip.id;
+}
+
+QList<int> TimelineState::placeSynthetic(const QString &kind, qint64 at, int videoTrack, int audioTrack, qint64 length)
+{
+    QList<int> ids;
+    static const QStringList kinds{"matte", "black", "transparent", "bars", "adjustment", "leader"};
+    if (!kinds.contains(kind) || !editable(videoTrack) || !tracks[videoTrack].video)
+        return ids;
+    at = qMax<qint64>(0, at);
+    length = qMax<qint64>(1, length);
+    const bool tone = (kind == "bars" || kind == "leader") && editable(audioTrack) && !tracks[audioTrack].video;
+    const int link = tone ? nextLink++ : 0;
+    auto add = [&](bool video, int track) {
+        clearRange(track, at, at + length);
+        Clip clip;
+        clip.id = nextId++;
+        clip.kind = kind;
+        clip.name = kind == "matte" ? QStringLiteral("Color Matte") : kind == "black" ? QStringLiteral("Black Video")
+                  : kind == "transparent" ? QStringLiteral("Transparent Video") : kind == "bars" ? QStringLiteral("Bars and Tone")
+                  : kind == "leader" ? QStringLiteral("Universal Counting Leader") : QStringLiteral("Adjustment Layer");
+        clip.track = track;
+        clip.start = at;
+        clip.duration = length;
+        clip.video = video;
+        clip.link = link;
+        addDefaultEffects(clip);
+        if (kind == "matte")
+            clip.effects.prepend(effects::make("matte"));
+        if (!video && kind == "bars")
+            clip.effect("volume")->params["level"].value = -20; // tone at -20 dB, as Premiere's
+        clips.append(clip);
+        ids.append(clip.id);
+    };
+    add(true, videoTrack);
+    if (tone)
+        add(false, audioTrack);
+    return ids;
+}
