@@ -98,6 +98,33 @@ Item {
         list.push({ name: name, type: type, fx: fx })
         prefs.set("soundPresets", JSON.stringify(list))
     }
+    // Clarity's EQ: the picked preset with its gains scaled by an amount
+    // (0-10, 5 as the preset has them).
+    property int eqPreset: 0
+    property real eqAmount: 5
+    function eqValues(index, amount) {
+        const v = Object.assign({}, eqPresets[index].v)
+        for (const key of ["low", "mid", "high"])
+            v[key] = Math.round(v[key] * amount / 5 * 10) / 10
+        return v
+    }
+    // Enhance Speech: noise, room and rumble out, voice evened and brought
+    // forward, all from one Mix Amount (0-10).
+    property real enhanceMix: 7
+    readonly property bool enhanced: has("denoise") && has("dereverb") && has("highpass") && has("compressor") && has("eq")
+    function enhance(mix) {
+        const m = Math.max(0, Math.min(10, mix)) / 10
+        set("denoise", { amount: Math.round(20 + 60 * m) })
+        set("dereverb", { amount: Math.round(15 + 55 * m) })
+        set("highpass", { cutoff: Math.round(60 + 40 * m) })
+        set("compressor", { threshold: Math.round(-14 - 12 * m), ratio: Math.round((2 + 2 * m) * 10) / 10, makeup: Math.round(2 + 4 * m) })
+        set("eq", { low: -Math.round(2 * m * 10) / 10, lowFrequency: 150, mid: Math.round(3 * m * 10) / 10, midFrequency: 3000, midQ: 1,
+                    high: Math.round(1.5 * m * 10) / 10, highFrequency: 8000 })
+    }
+    function unenhance() {
+        for (const type of ["denoise", "dereverb", "highpass", "compressor", "eq"])
+            remove(type)
+    }
     // Duration: Remix (0) or Stretch (1) the one selected music clip to `frames`.
     function applyDuration(method, frames) {
         const clip = first
@@ -291,6 +318,35 @@ Item {
                 }
             }
 
+            // Enhance Speech (Premiere 24's one button): clean, dry, even
+            // speech from the repair effects together, scaled by Mix Amount.
+            Section {
+                visible: panel.type === "dialogue"
+                title: qsTr("Enhance Speech")
+                RowLayout {
+                    x: 12
+                    width: parent.width - 24
+                    height: 28
+                    spacing: 8
+                    PButton {
+                        objectName: "enhanceSpeech"
+                        text: panel.enhanced ? qsTr("Enhanced") : qsTr("Enhance")
+                        primary: panel.enhanced
+                        compact: true
+                        onClicked: panel.enhanced ? panel.unenhance() : panel.enhance(panel.enhanceMix)
+                    }
+                    Text { text: qsTr("Mix Amount"); color: Style.text; font.pixelSize: Style.body }
+                    PSlider {
+                        objectName: "enhanceMix"
+                        Layout.fillWidth: true
+                        from: 0; to: 10
+                        value: panel.enhanceMix
+                        onMoved: { panel.enhanceMix = Math.round(value * 10) / 10; if (panel.enhanced) panel.enhance(panel.enhanceMix) }
+                    }
+                    Text { Layout.preferredWidth: 28; text: panel.enhanceMix.toFixed(1); color: Style.accent; font.pixelSize: Style.small; horizontalAlignment: Text.AlignRight }
+                }
+            }
+
             Section {
                 visible: panel.type === "dialogue"
                 title: qsTr("Repair")
@@ -333,14 +389,31 @@ Item {
                     x: 12
                     width: parent.width - 24
                     height: 26
-                    PCheckBox { text: qsTr("EQ"); Layout.preferredWidth: 130; checked: panel.has("eq"); onToggled: panel.toggle("eq", checked, panel.eqPresets[0].v) }
+                    PCheckBox { text: qsTr("EQ"); Layout.preferredWidth: 130; checked: panel.has("eq"); onToggled: panel.toggle("eq", checked, panel.eqValues(panel.eqPreset, panel.eqAmount)) }
                     PComboBox {
                         enabled: panel.has("eq")
                         Layout.fillWidth: true
                         boxed: true
                         model: panel.eqPresets.map(p => p.name)
-                        onActivated: (index) => panel.set("eq", panel.eqPresets[index].v)
+                        currentIndex: panel.eqPreset
+                        onActivated: (index) => { panel.eqPreset = index; panel.set("eq", panel.eqValues(index, panel.eqAmount)) }
                     }
+                }
+                // How much of the preset: its gains scaled, 5 as designed.
+                RowLayout {
+                    x: 12
+                    width: parent.width - 24
+                    height: 26
+                    Text { Layout.preferredWidth: 130; leftPadding: 24; text: qsTr("Amount"); color: panel.has("eq") ? Style.text : Style.textFaint; font.pixelSize: Style.body }
+                    PSlider {
+                        objectName: "eqAmount"
+                        Layout.fillWidth: true
+                        enabled: panel.has("eq")
+                        from: 0; to: 10
+                        value: panel.eqAmount
+                        onMoved: { panel.eqAmount = Math.round(value * 10) / 10; panel.set("eq", panel.eqValues(panel.eqPreset, panel.eqAmount)) }
+                    }
+                    Text { Layout.preferredWidth: 28; text: panel.eqAmount.toFixed(1); color: panel.has("eq") ? Style.accent : Style.textFaint; font.pixelSize: Style.small; horizontalAlignment: Text.AlignRight }
                 }
                 RowLayout {
                     x: 12
