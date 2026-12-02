@@ -736,6 +736,23 @@ Item {
             topPadding: 2
             bottomPadding: 4
 
+            // Audio effects open their editor from Custom Setup, as in Premiere.
+            RowLayout {
+                visible: block.clipId === controls.audioId && block.fx.intrinsic === false
+                width: controls.leftWidth
+                height: 26
+                spacing: 6
+                Item { Layout.preferredWidth: 40 }
+                Text { Layout.preferredWidth: 108; text: qsTr("Custom Setup"); color: Style.text; font.pixelSize: Style.body }
+                PButton {
+                    objectName: "customSetup"
+                    implicitHeight: 20
+                    text: qsTr("Edit…")
+                    onClicked: Ui.openClipFx(block.clipId, block.fx.index)
+                }
+                Item { Layout.fillWidth: true }
+            }
+
             // Text, colors and choices (titles, tints, keys).
             Repeater {
                 id: stringRows
@@ -1168,30 +1185,6 @@ Item {
     }
     // An image layer's file: its name, and Replace to pick another.
     Component {
-        id: fileEditor
-        RowLayout {
-            id: fileRoot
-            property var entry
-            property int clipId
-            property int effectIndex
-            spacing: 6
-            Text {
-                Layout.fillWidth: true
-                text: fileRoot.entry && fileRoot.entry.value ? fileRoot.entry.value.split("/").pop() : qsTr("(none)")
-                color: Style.text
-                font.pixelSize: Style.body
-                elide: Text.ElideMiddle
-            }
-            PButton {
-                text: qsTr("Replace…")
-                onClicked: {
-                    graphicsPanel.pendingReplace = { clipId: fileRoot.clipId, index: fileRoot.effectIndex }
-                    Ui.run("graphics.newLayerFromFile")
-                }
-            }
-        }
-    }
-    Component {
         id: colorEditor
         Item {
             id: colorRoot
@@ -1207,40 +1200,6 @@ Item {
     }
     // A file the effect reads (Image Matte Key's matte): its name and a
     // button that opens the file picker.
-    Component {
-        id: fileEditor
-        RowLayout {
-            id: fileRoot
-            property var entry
-            property int clipId
-            property int effectIndex
-            property bool waiting: false
-            height: 22
-            spacing: 6
-            Text {
-                Layout.fillWidth: true
-                text: fileRoot.entry && fileRoot.entry.value ? fileRoot.entry.value.split("/").pop() : qsTr("None")
-                color: fileRoot.entry && fileRoot.entry.value ? Style.text : Style.textDim
-                elide: Text.ElideMiddle
-                font.pixelSize: Style.body
-            }
-            PButton {
-                text: qsTr("Browse…")
-                onClicked: {
-                    fileRoot.waiting = true
-                    win.openFiles("effectFile", fileRoot.entry.label, false, qsTr("Images"), ["*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.bmp", "*.webp"])
-                }
-            }
-            Connections {
-                target: Ui
-                enabled: fileRoot.waiting
-                function onEffectFileChosen(path) {
-                    fileRoot.waiting = false
-                    timeline.setString(fileRoot.clipId, fileRoot.effectIndex, fileRoot.entry.key, path)
-                }
-            }
-        }
-    }
     Component {
         id: curveEditor
         Item {
@@ -1268,6 +1227,44 @@ Item {
             model: Qt.fontFamilies()
             currentIndex: Math.max(0, Qt.fontFamilies().indexOf(entry ? entry.value : ""))
             onActivated: (index) => timeline.setString(clipId, effectIndex, "font", Qt.fontFamilies()[index])
+        }
+    }
+    // A file the effect or layer reads: a graphic's image (replaced through
+    // Essential Graphics), Convolution Reverb's impulse, or a matte image.
+    // Main's picked() stores the answer.
+    Component {
+        id: fileEditor
+        RowLayout {
+            id: fileRoot
+            property var entry
+            property int clipId
+            property int effectIndex
+            readonly property string key: entry ? entry.key : ""
+            height: 22
+            spacing: 6
+            Text {
+                Layout.fillWidth: true
+                text: fileRoot.entry && fileRoot.entry.value ? String(fileRoot.entry.value).split("/").pop() : qsTr("None")
+                color: fileRoot.entry && fileRoot.entry.value ? Style.text : Style.textFaint
+                font.pixelSize: Style.body
+                elide: Text.ElideMiddle
+            }
+            PButton {
+                implicitHeight: 20
+                text: fileRoot.key === "path" ? qsTr("Replace…") : qsTr("Browse…")
+                onClicked: {
+                    if (fileRoot.key === "path") {
+                        graphicsPanel.pendingReplace = { clipId: fileRoot.clipId, index: fileRoot.effectIndex }
+                        Ui.run("graphics.newLayerFromFile")
+                    } else if (fileRoot.key === "impulseFile") {
+                        win.openFiles("effectFile:" + fileRoot.clipId + ":" + fileRoot.effectIndex + ":" + fileRoot.key, qsTr("Load Impulse"), false,
+                                      qsTr("Audio files"), ["*.wav", "*.aif", "*.aiff", "*.flac", "*.mp3", "*.ogg"])
+                    } else {
+                        win.openFiles("effectFile:" + fileRoot.clipId + ":" + fileRoot.effectIndex + ":" + fileRoot.key, fileRoot.entry.label, false,
+                                      qsTr("Images"), ["*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.bmp", "*.webp"])
+                    }
+                }
+            }
         }
     }
     Component {

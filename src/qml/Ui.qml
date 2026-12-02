@@ -123,6 +123,8 @@ QtObject {
     signal captionEditRequested(int id)
     signal trackFxRequested(int track, int slot)
     function openTrackFx(track, slot) { trackFxRequested(track, slot) }
+    signal clipFxRequested(int clipId, int index) // an audio clip effect's Custom Setup
+    function openClipFx(clipId, index) { clipFxRequested(clipId, index) }
     function isKeySelected(clipId, index, key, frame) {
         return selectedKeys.some(k => k.clipId === clipId && k.index === index && k.key === key && Math.abs(k.frame - frame) < 0.5)
     }
@@ -293,8 +295,6 @@ QtObject {
     // panel's search field takes the keyboard.
     signal findRequested()
     signal lookImported(string path)
-    // A picture chosen for an effect's file field (Image Matte Key).
-    signal effectFileChosen(string path)
     signal transitionGradientPicked(string path)
     signal projectViewRequested(bool list)
     // "list", "icon" or "freeform"; and Freeform's "align" or "reset" to grid.

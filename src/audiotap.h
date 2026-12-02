@@ -3,6 +3,7 @@
 #include <QMutex>
 #include <QObject>
 #include <QVariantList>
+#include <QVariantMap>
 #include <array>
 #include <atomic>
 #include <vector>
@@ -26,6 +27,11 @@ public:
     Q_INVOKABLE QVariantList spectrum(bool input, int bands = 96) const;
     Q_INVOKABLE QVariantList reduction() const;      // per multiband band, dB
     Q_INVOKABLE QVariantList levels(bool input) const; // [left, right] peak in dB
+    // Loudness meter readings by key ("c<clip>:<index>" or "t<bus>:<slot>"),
+    // and an EQ's response at `hz` for the editors' curves (audiorack.cpp).
+    Q_INVOKABLE QVariantMap loudness(const QString &key) const;
+    Q_INVOKABLE void resetLoudness(const QString &key);
+    Q_INVOKABLE QVariantList response(const QString &type, const QVariantMap &values, const QVariantList &hz) const;
 
 signals:
     void trackChanged();

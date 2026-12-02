@@ -1,0 +1,650 @@
+// Filter and EQ effects: Bass, Treble, Bandpass, Simple Notch Filter, Notch
+// Filter, Parametric Equalizer, Graphic Equalizer (10, 20 and 30 bands),
+// Scientific Filter and FFT Filter.
+#include "audiorack.h"
+
+#include <QStringList>
+#include <complex>
+
+using namespace Qt::StringLiterals;
+using namespace dsp;
+
+namespace {
+
+using cplx = std::complex<double>;
+
+using Band = SmoothFilter;
+
+// Runs bands over the block in 32-sample steps, smoothing between steps.
+template <typename Bands>
+void runBands(Bands &&bands, int count, float *samples, int frames, int rate)
+{
+    const double k = SmoothFilter::glide(32, rate);
+    for (int start = 0; start < frames; start += 32) {
+        const int end = std::min(frames, start + 32);
+        for (int b = 0; b < count; ++b) {
+            Band &band = bands[b];
+            band.step(k, rate);
+            if (!band.on)
+                continue;
+            for (int i = start; i < end; ++i) {
+                samples[i * 2] = band.filter.run(samples[i * 2], 0);
+                samples[i * 2 + 1] = band.filter.run(samples[i * 2 + 1], 1);
+            }
+        }
+    }
+}
+
+// A gain that glides, applied per sample.
+void applyGain(Smoothed &gain, float *samples, int frames, int rate)
+{
+    const double k = std::exp(-1.0 / (0.01 * rate));
+    if (gain.settled() && std::abs(gain.target - 1) < 1e-9)
+        return;
+    for (int i = 0; i < frames; ++i) {
+        const float g = float(gain.next(k));
+        samples[i * 2] *= g;
+        samples[i * 2 + 1] *= g;
+    }
+}
+
+// Butterworth sections for a 6..48 dB/octave high or low pass.
+int butterworthQs(int order, double *qs)
+{
+    int n = 0;
+    for (int k = 1; k <= order / 2; ++k)
+        qs[n++] = 1 / (2 * std::cos(M_PI * (2 * k - 1) / (2.0 * order)));
+    if (order % 2)
+        qs[n++] = -1; // a first-order section
+    return n;
+}
+
+const int kSlopes[6] = {1, 2, 3, 4, 6, 8};
+
+// Graphic EQ band centers: octaves, half octaves, ISO third octaves.
+const std::vector<double> &graphicBands(int count)
+{
+    static const std::vector<double> ten{31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
+    static const std::vector<double> twenty{31, 44, 63, 88, 125, 180, 250, 355, 500, 710, 1000, 1400, 2000, 2800, 4000, 5600, 8000, 11000, 16000, 20000};
+    static const std::vector<double> thirty{25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250,
+                                            1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000};
+    return count == 10 ? ten : count == 20 ? twenty : thirty;
+}
+// Q for a band an octave, half or third of an octave wide.
+double graphicQ(int count) { return count == 10 ? 1.41 : count == 20 ? 2.87 : 4.32; }
+
+// Keys for numbered parameters, made up front.
+struct Keys {
+    std::vector<QString> list;
+    Keys(const char *stem, int count)
+    {
+        for (int i = 1; i <= count; ++i)
+            list.push_back(QString::fromLatin1(stem) + QString::number(i));
+    }
+    const QString &operator[](int i) const { return list[size_t(i)]; }
+};
+
+// ---- Simple shelves and band filters ---------------------------------------------------
+
+class SimpleNode : public AudioNode {
+public:
+    explicit SimpleNode(QString type) : m_type(std::move(type)) {}
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        configure(e, time, m_band);
+        runBands(&m_band, 1, samples, frames, rate);
+    }
+    void reset() override { m_band.reset(); }
+    // Also used for the response curve.
+    void configure(const Effect &e, double time, Band &band) const
+    {
+        if (m_type == "bass")
+            band.set(LowShelf, 200, e.param(u"boost"_s, time), 0.707);
+        else if (m_type == "treble")
+            band.set(HighShelf, 4000, e.param(u"boost"_s, time), 0.707);
+        else if (m_type == "bandpass")
+            band.set(BandPass, e.param(u"center"_s, time), 0, e.param(u"q"_s, time));
+        else
+            band.set(Notch, e.param(u"center"_s, time), 0, e.param(u"q"_s, time));
+    }
+
+private:
+    QString m_type;
+    Band m_band;
+};
+
+// ---- Notch Filter: up to six notches -------------------------------------------------
+
+class NotchNode : public AudioNode {
+public:
+    static void configure(const Effect &e, double time, Band *bands)
+    {
+        static const Keys on("notch", 6), freq("frequency", 6), gain("gain", 6);
+        static const double widths[3] = {16, 40, 100};
+        const double q = widths[std::clamp(int(e.param(u"width"_s, time)), 0, 2)];
+        for (int i = 0; i < 6; ++i)
+            bands[i].set(Peak, e.param(freq[i], time), e.param(gain[i], time), q, e.param(on[i], time) >= 0.5);
+    }
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        configure(e, time, m_bands);
+        runBands(m_bands, 6, samples, frames, rate);
+        m_output.set(dbToGain(e.param(u"output"_s, time)));
+        applyGain(m_output, samples, frames, rate);
+    }
+    void reset() override
+    {
+        for (Band &b : m_bands)
+            b.reset();
+        m_output.reset();
+    }
+
+private:
+    Band m_bands[6];
+    Smoothed m_output;
+};
+
+// ---- Parametric Equalizer --------------------------------------------------------------
+// Audition's layout: a high pass, a low shelf, five peaks, a high shelf and
+// a low pass, plus master gain.
+
+class ParametricNode : public AudioNode {
+public:
+    static constexpr int kBands = 7 + 8 + 8; // shelves and peaks, then up to 8 sections each pass
+    static int configure(const Effect &e, double time, Band *bands)
+    {
+        static const Keys on("band", 5), freq("frequency", 5), gain("gain", 5), q("q", 5);
+        int n = 0;
+        bands[n++].set(LowShelf, e.param(u"lowFrequency"_s, time), e.param(u"lowGain"_s, time), e.param(u"lowQ"_s, time),
+                       e.param(u"lowOn"_s, time) >= 0.5);
+        for (int i = 0; i < 5; ++i)
+            bands[n++].set(Peak, e.param(freq[i], time), e.param(gain[i], time), e.param(q[i], time), e.param(on[i], time) >= 0.5);
+        bands[n++].set(HighShelf, e.param(u"highFrequency"_s, time), e.param(u"highGain"_s, time), e.param(u"highQ"_s, time),
+                       e.param(u"highOn"_s, time) >= 0.5);
+        // The passes always fill eight sections each (unused ones off), so a
+        // slope change keeps the other bands' state where it is.
+        for (int pass = 0; pass < 2; ++pass) {
+            const bool high = pass == 0;
+            const bool enabled = e.param(high ? u"hpOn"_s : u"lpOn"_s, time) >= 0.5;
+            const double hz = e.param(high ? u"hpFrequency"_s : u"lpFrequency"_s, time);
+            double qs[8];
+            const int sections = butterworthQs(kSlopes[std::clamp(int(e.param(high ? u"hpSlope"_s : u"lpSlope"_s, time)), 0, 5)], qs);
+            for (int s = 0; s < 8; ++s) {
+                if (s < sections && qs[s] < 0)
+                    bands[n++].set(high ? HighPass1 : LowPass1, hz, 0, 0.707, enabled);
+                else
+                    bands[n++].set(high ? HighPass : LowPass, hz, 0, s < sections ? qs[s] : 0.707, enabled && s < sections);
+            }
+        }
+        return n;
+    }
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const int n = configure(e, time, m_bands);
+        runBands(m_bands, n, samples, frames, rate);
+        m_master.set(dbToGain(e.param(u"master"_s, time)));
+        applyGain(m_master, samples, frames, rate);
+    }
+    void reset() override
+    {
+        for (Band &b : m_bands)
+            b.reset();
+        m_master.reset();
+    }
+
+private:
+    Band m_bands[kBands];
+    Smoothed m_master;
+};
+
+// ---- Graphic Equalizer -----------------------------------------------------------------
+
+class GraphicNode : public AudioNode {
+public:
+    explicit GraphicNode(int count) : m_count(count), m_bands(size_t(count)) {}
+    static void configure(const Effect &e, double time, int count, Band *bands)
+    {
+        static const Keys keys("band", 30);
+        const std::vector<double> &centers = graphicBands(count);
+        const double q = graphicQ(count);
+        // Range scales the sliders, as Audition's Range does (48 dB is 1:1).
+        const double scale = e.param(u"range"_s, time) / 48.0;
+        for (int i = 0; i < count; ++i)
+            bands[i].set(Peak, centers[size_t(i)], e.param(keys[i], time) * scale, q);
+    }
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        configure(e, time, m_count, m_bands.data());
+        runBands(m_bands, m_count, samples, frames, rate);
+        m_master.set(dbToGain(e.param(u"master"_s, time)));
+        applyGain(m_master, samples, frames, rate);
+    }
+    void reset() override
+    {
+        for (Band &b : m_bands)
+            b.reset();
+        m_master.reset();
+    }
+
+private:
+    int m_count;
+    std::vector<Band> m_bands;
+    Smoothed m_master;
+};
+
+// ---- Scientific Filter -----------------------------------------------------------------
+// Bessel, Butterworth, Chebyshev and elliptic designs from their analog
+// prototypes, moved to low, high, band pass or band stop, then to digital
+// through the bilinear transform and run as biquads.
+
+// Jacobi elliptic functions by Landen transformations (Orfanidis,
+// "Lecture Notes on Elliptic Filter Design").
+std::vector<double> landen(double k)
+{
+    std::vector<double> v;
+    for (int i = 0; i < 12 && k > 1e-15; ++i) {
+        k = std::pow(k / (1 + std::sqrt(1 - k * k)), 2);
+        v.push_back(k);
+    }
+    return v;
+}
+cplx cde(cplx u, double k)
+{
+    const std::vector<double> v = landen(k);
+    cplx w = std::cos(u * M_PI / 2.0);
+    for (auto it = v.rbegin(); it != v.rend(); ++it)
+        w = (1 + *it) * w / (1.0 + *it * w * w);
+    return w;
+}
+cplx sne(cplx u, double k)
+{
+    const std::vector<double> v = landen(k);
+    cplx w = std::sin(u * M_PI / 2.0);
+    for (auto it = v.rbegin(); it != v.rend(); ++it)
+        w = (1 + *it) * w / (1.0 + *it * w * w);
+    return w;
+}
+cplx asne(cplx w, double k)
+{
+    const std::vector<double> v = landen(k);
+    double previous = k;
+    for (double vn : v) {
+        w = w / (1.0 + std::sqrt(1.0 - w * w * previous * previous)) * 2.0 / (1 + vn);
+        previous = vn;
+    }
+    return 1.0 - 2.0 / M_PI * std::acos(w);
+}
+
+struct Prototype {
+    std::vector<cplx> poles, zeros; // analog, passband edge (or -3 dB) at 1 rad/s
+    double dcGain = 1;              // |H(0)| wanted
+};
+
+Prototype prototype(int type, int order, double rippleDb, double stopDb)
+{
+    Prototype p;
+    const int n = order;
+    if (type == 1) { // Butterworth
+        for (int k = 0; k < n; ++k)
+            p.poles.push_back(std::polar(1.0, M_PI * (2 * k + n + 1) / (2.0 * n)));
+    } else if (type == 2) { // Chebyshev (type I)
+        const double eps = std::sqrt(std::pow(10.0, rippleDb / 10) - 1);
+        const double mu = std::asinh(1 / eps) / n;
+        for (int k = 1; k <= n; ++k) {
+            const double theta = M_PI * (2 * k - 1) / (2.0 * n);
+            p.poles.push_back({-std::sinh(mu) * std::sin(theta), std::cosh(mu) * std::cos(theta)});
+        }
+        p.dcGain = n % 2 ? 1 : 1 / std::sqrt(1 + eps * eps);
+    } else if (type == 3) { // Elliptic
+        const double ep = std::sqrt(std::pow(10.0, rippleDb / 10) - 1), es = std::sqrt(std::pow(10.0, stopDb / 10) - 1);
+        const double k1 = ep / es, k1p = std::sqrt(1 - k1 * k1);
+        const int half = n / 2;
+        double product = 1;
+        for (int i = 1; i <= half; ++i)
+            product *= sne((2.0 * i - 1) / n, k1p).real();
+        const double kp = std::pow(k1p, n) * std::pow(product, 4);
+        const double k = std::sqrt(1 - kp * kp);
+        const cplx v0 = -cplx(0, 1) * asne(cplx(0, 1) / ep, k1) / double(n);
+        for (int i = 1; i <= half; ++i) {
+            const double ui = (2.0 * i - 1) / n;
+            const cplx zeta = cde(ui, k);
+            const cplx zero = cplx(0, 1) / (k * zeta);
+            p.zeros.push_back(zero);
+            p.zeros.push_back(std::conj(zero));
+            const cplx pole = cplx(0, 1) * cde(ui - cplx(0, 1) * v0, k);
+            p.poles.push_back(pole);
+            p.poles.push_back(std::conj(pole));
+        }
+        if (n % 2)
+            p.poles.push_back(cplx(0, 1) * sne(cplx(0, 1) * v0, k));
+        p.dcGain = n % 2 ? 1 : 1 / std::sqrt(1 + ep * ep);
+    } else { // Bessel: roots of the reverse Bessel polynomial, scaled to -3 dB at 1
+        std::vector<double> a(size_t(n) + 1);
+        auto factorial = [](int x) { double f = 1; for (int i = 2; i <= x; ++i) f *= i; return f; };
+        for (int k = 0; k <= n; ++k)
+            a[size_t(k)] = factorial(2 * n - k) / (std::pow(2.0, n - k) * factorial(k) * factorial(n - k));
+        auto poly = [&](cplx s) { cplx y = 0; for (int k = n; k >= 0; --k) y = y * s + a[size_t(k)]; return y; };
+        // Durand-Kerner on the monic polynomial.
+        std::vector<cplx> roots(static_cast<size_t>(n));
+        for (int i = 0; i < n; ++i)
+            roots[size_t(i)] = std::pow(cplx(0.4, 0.9), i) * 2.0;
+        for (int iteration = 0; iteration < 500; ++iteration) {
+            double moved = 0;
+            for (int i = 0; i < n; ++i) {
+                cplx denominator = a[size_t(n)];
+                for (int j = 0; j < n; ++j)
+                    if (j != i)
+                        denominator *= roots[size_t(i)] - roots[size_t(j)];
+                const cplx delta = poly(roots[size_t(i)]) / denominator;
+                roots[size_t(i)] -= delta;
+                moved = std::max(moved, std::abs(delta));
+            }
+            if (moved < 1e-14)
+                break;
+        }
+        auto magnitude = [&](double w) { return std::abs(a[0] / poly(cplx(0, w))); };
+        double lo = 0.01, hi = 100;
+        for (int i = 0; i < 100; ++i) {
+            const double mid = std::sqrt(lo * hi);
+            (magnitude(mid) > M_SQRT1_2 ? lo : hi) = mid;
+        }
+        for (cplx r : roots)
+            p.poles.push_back(r / lo);
+    }
+    return p;
+}
+
+class ScientificNode : public AudioNode {
+public:
+    // Designs into `sections`; returns how many.
+    static int design(const Effect &e, double time, double rate, Biquad *sections, int capacity)
+    {
+        const int type = std::clamp(int(e.param(u"type"_s, time)), 0, 3);
+        const int mode = std::clamp(int(e.param(u"mode"_s, time)), 0, 3);
+        const int order = std::clamp(int(e.param(u"order"_s, time)), 1, 12);
+        const double ripple = std::max(0.01, e.param(u"ripple"_s, time)), stop = std::max(ripple + 1, e.param(u"attenuation"_s, time));
+        double low = std::clamp(e.param(u"cutoff"_s, time), 10.0, rate * 0.45);
+        double high = std::clamp(e.param(u"highCutoff"_s, time), 10.0, rate * 0.45);
+        if (mode >= 2 && high < low * 1.01)
+            high = low * 1.01;
+        const Prototype proto = prototype(type, order, ripple, stop);
+        auto warp = [rate](double hz) { return 2 * rate * std::tan(M_PI * hz / rate); };
+        const double wl = warp(low), wh = warp(high), w0 = std::sqrt(wl * wh), bw = wh - wl;
+
+        // Analog poles and zeros after the frequency transform; zeros left
+        // over go to infinity (z = -1) or to the origin (z = +1).
+        std::vector<cplx> poles, zeros;
+        int atInfinity = 0, atOrigin = 0;
+        const int extra = int(proto.poles.size() - proto.zeros.size());
+        auto quadratic = [](cplx b, cplx c, std::vector<cplx> &into) { // roots of s^2 + b s + c
+            const cplx d = std::sqrt(b * b - 4.0 * c);
+            into.push_back((-b + d) / 2.0);
+            into.push_back((-b - d) / 2.0);
+        };
+        if (mode == 0) {
+            for (cplx p : proto.poles) poles.push_back(p * wl);
+            for (cplx z : proto.zeros) zeros.push_back(z * wl);
+            atInfinity = extra;
+        } else if (mode == 1) {
+            for (cplx p : proto.poles) poles.push_back(wl / p);
+            for (cplx z : proto.zeros) zeros.push_back(wl / z);
+            atOrigin = extra;
+        } else if (mode == 2) {
+            for (cplx p : proto.poles) quadratic(-p * bw, w0 * w0, poles);
+            for (cplx z : proto.zeros) quadratic(-z * bw, w0 * w0, zeros);
+            atOrigin = extra;
+            atInfinity = extra;
+        } else {
+            for (cplx p : proto.poles) quadratic(-bw / p, w0 * w0, poles);
+            for (cplx z : proto.zeros) quadratic(-bw / z, w0 * w0, zeros);
+            for (int i = 0; i < extra; ++i) {
+                zeros.push_back(cplx(0, w0));
+                zeros.push_back(cplx(0, -w0));
+            }
+        }
+        // Bilinear transform.
+        auto toZ = [rate](cplx s) { return (2 * rate + s) / (2 * rate - s); };
+        std::vector<cplx> zp, zz;
+        for (cplx p : poles) zp.push_back(toZ(p));
+        for (cplx z : zeros) zz.push_back(toZ(z));
+        for (int i = 0; i < atInfinity; ++i) zz.push_back(-1);
+        for (int i = 0; i < atOrigin; ++i) zz.push_back(1);
+
+        // Pair each set into second-order factors: conjugate pairs, then the
+        // real ones two at a time.
+        auto pairUp = [](std::vector<cplx> roots) {
+            std::vector<std::pair<cplx, cplx>> pairs;
+            std::vector<cplx> real;
+            std::sort(roots.begin(), roots.end(), [](cplx a, cplx b) { return std::abs(a) > std::abs(b); });
+            std::vector<bool> used(roots.size(), false);
+            for (size_t i = 0; i < roots.size(); ++i) {
+                if (used[i])
+                    continue;
+                if (std::abs(roots[i].imag()) < 1e-9) {
+                    real.push_back(roots[i].real());
+                    used[i] = true;
+                    continue;
+                }
+                size_t best = i;
+                double bestDistance = 1e300;
+                for (size_t j = i + 1; j < roots.size(); ++j)
+                    if (!used[j] && std::abs(roots[j] - std::conj(roots[i])) < bestDistance) {
+                        best = j;
+                        bestDistance = std::abs(roots[j] - std::conj(roots[i]));
+                    }
+                used[i] = used[best] = true;
+                pairs.push_back({roots[i], std::conj(roots[i])});
+            }
+            for (size_t i = 0; i < real.size(); i += 2)
+                pairs.push_back({real[i], i + 1 < real.size() ? real[i + 1] : cplx(0, 0)});
+            return pairs;
+        };
+        const auto polePairs = pairUp(zp), zeroPairs = pairUp(zz);
+        // A lone real root pairs with 0, which is "no root" for the first-order
+        // section; zero pairs line up with pole pairs.
+        const int count = std::min<int>(capacity, int(polePairs.size()));
+        for (int s = 0; s < count; ++s) {
+            Biquad &b = sections[s];
+            const auto [p1, p2] = polePairs[size_t(s)];
+            b.a1 = -(p1 + p2).real();
+            b.a2 = (p1 * p2).real();
+            if (size_t(s) < zeroPairs.size()) {
+                const auto [z1, z2] = zeroPairs[size_t(s)];
+                b.b0 = 1;
+                b.b1 = -(z1 + z2).real();
+                b.b2 = (z1 * z2).real();
+            } else {
+                b.b0 = 1; b.b1 = 0; b.b2 = 0;
+            }
+        }
+        // Gain: the prototype's DC gain where the prototype's DC lands.
+        double reference = 0;
+        if (mode == 1)
+            reference = rate / 2;
+        else if (mode == 2)
+            reference = rate / M_PI * std::atan(w0 / (2 * rate));
+        double totalDb = 0;
+        for (int s = 0; s < count; ++s)
+            totalDb += sections[s].responseDb(reference, rate);
+        const double scale = proto.dcGain / dbToGain(totalDb) * dbToGain(e.param(u"gain"_s, time));
+        if (count > 0) {
+            sections[0].b0 *= scale; sections[0].b1 *= scale; sections[0].b2 *= scale;
+        }
+        return count;
+    }
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        static const QString keys[] = {u"type"_s, u"mode"_s, u"order"_s, u"ripple"_s, u"attenuation"_s, u"cutoff"_s, u"highCutoff"_s, u"gain"_s};
+        double now[8];
+        bool changed = m_count < 0;
+        for (int i = 0; i < 8; ++i) {
+            now[i] = e.param(keys[i], time);
+            changed |= now[i] != m_designed[i];
+        }
+        if (changed) {
+            // Keep the running state of sections that stay.
+            Biquad fresh[kMax];
+            const int count = design(e, time, rate, fresh, kMax);
+            for (int s = 0; s < count; ++s) {
+                fresh[s].z1 = m_sections[s].z1;
+                fresh[s].z2 = m_sections[s].z2;
+                m_sections[s] = fresh[s];
+            }
+            if (count != m_count)
+                for (int s = 0; s < kMax; ++s)
+                    m_sections[s].clear();
+            m_count = count;
+            std::copy(now, now + 8, m_designed);
+        }
+        for (int i = 0; i < frames; ++i)
+            for (int c = 0; c < 2; ++c) {
+                float x = samples[i * 2 + c];
+                for (int s = 0; s < m_count; ++s)
+                    x = m_sections[s].run(x, c);
+                samples[i * 2 + c] = std::isfinite(x) ? x : 0.0f;
+            }
+    }
+    void reset() override
+    {
+        for (Biquad &b : m_sections)
+            b.clear();
+    }
+    static constexpr int kMax = 24;
+
+private:
+    Biquad m_sections[kMax];
+    int m_count = -1;
+    double m_designed[8] = {};
+};
+
+// ---- FFT Filter ------------------------------------------------------------------------
+// A drawn curve over eight points (log-spaced), applied bin by bin.
+
+const double kFftPoints[8] = {30, 80, 200, 500, 1200, 3000, 7000, 16000};
+
+double fftCurveDb(const double *gains, double hz)
+{
+    const double x = std::log(std::max(hz, 1.0));
+    if (x <= std::log(kFftPoints[0]))
+        return gains[0];
+    for (int i = 0; i < 7; ++i) {
+        const double a = std::log(kFftPoints[i]), b = std::log(kFftPoints[i + 1]);
+        if (x <= b) {
+            // Cosine between the points, so the curve has no corners.
+            const double t = (x - a) / (b - a), s = 0.5 - 0.5 * std::cos(M_PI * t);
+            return gains[i] + (gains[i + 1] - gains[i]) * s;
+        }
+    }
+    return gains[7];
+}
+
+class FftFilterNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        static const Keys keys("point", 8);
+        static const int sizes[4] = {1024, 2048, 4096, 8192};
+        const int size = sizes[std::clamp(int(e.param(u"fftSize"_s, time)), 0, 3)];
+        if (size != m_stft.size()) {
+            m_stft.setup(size);
+            m_gains.assign(size_t(size) / 2 + 1, 1.0f);
+            m_designedDb[0] = NAN;
+        }
+        double db[8];
+        bool changed = false;
+        for (int i = 0; i < 8; ++i) {
+            db[i] = e.param(keys[i], time);
+            changed |= db[i] != m_designedDb[i];
+        }
+        if (changed) {
+            for (size_t k = 0; k < m_gains.size(); ++k)
+                m_gains[k] = float(dbToGain(fftCurveDb(db, double(k) * rate / size)));
+            std::copy(db, db + 8, m_designedDb);
+        }
+        m_stft.process(samples, frames, [this](int, std::complex<float> *bins) {
+            for (size_t k = 0; k < m_gains.size(); ++k)
+                bins[k] *= m_gains[k];
+        });
+    }
+    void reset() override { m_stft.clear(); }
+
+private:
+    Stft m_stft;
+    std::vector<float> m_gains;
+    double m_designedDb[8] = {NAN};
+};
+
+}
+
+std::unique_ptr<AudioNode> makeEqNode(const QString &type)
+{
+    if (type == "bass" || type == "treble" || type == "bandpass" || type == "simpleNotch")
+        return std::make_unique<SimpleNode>(type);
+    if (type == "notch")
+        return std::make_unique<NotchNode>();
+    if (type == "parametricEq")
+        return std::make_unique<ParametricNode>();
+    if (type == "graphicEq10")
+        return std::make_unique<GraphicNode>(10);
+    if (type == "graphicEq20")
+        return std::make_unique<GraphicNode>(20);
+    if (type == "graphicEq30")
+        return std::make_unique<GraphicNode>(30);
+    if (type == "scientificFilter")
+        return std::make_unique<ScientificNode>();
+    if (type == "fftFilter")
+        return std::make_unique<FftFilterNode>();
+    return nullptr;
+}
+
+double eqResponseDb(const Effect &e, double hz, double rate)
+{
+    // Settled bands (no smoothing), summed in dB.
+    auto total = [&](Band *bands, int count) {
+        double db = 0;
+        for (int i = 0; i < count; ++i) {
+            bands[i].step(0, rate);
+            if (bands[i].on)
+                db += bands[i].filter.responseDb(hz, rate);
+        }
+        return db;
+    };
+    const QString &type = e.type;
+    if (type == "bass" || type == "treble" || type == "bandpass" || type == "simpleNotch") {
+        Band band;
+        SimpleNode(type).configure(e, 0, band);
+        return total(&band, 1);
+    }
+    if (type == "notch") {
+        Band bands[6];
+        NotchNode::configure(e, 0, bands);
+        return total(bands, 6) + e.param(u"output"_s, 0);
+    }
+    if (type == "parametricEq") {
+        Band bands[ParametricNode::kBands];
+        const int n = ParametricNode::configure(e, 0, bands);
+        return total(bands, n) + e.param(u"master"_s, 0);
+    }
+    if (type.startsWith("graphicEq")) {
+        const int count = type.mid(9).toInt();
+        Band bands[30];
+        GraphicNode::configure(e, 0, count, bands);
+        return total(bands, count) + e.param(u"master"_s, 0);
+    }
+    if (type == "scientificFilter") {
+        Biquad sections[ScientificNode::kMax];
+        const int n = ScientificNode::design(e, 0, rate, sections, ScientificNode::kMax);
+        double db = 0;
+        for (int s = 0; s < n; ++s)
+            db += sections[s].responseDb(hz, rate);
+        return db;
+    }
+    if (type == "fftFilter") {
+        static const Keys keys("point", 8);
+        double db[8];
+        for (int i = 0; i < 8; ++i)
+            db[i] = e.param(keys[i], 0);
+        return fftCurveDb(db, hz);
+    }
+    return NAN;
+}

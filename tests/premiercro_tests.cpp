@@ -12,6 +12,7 @@
 #include "audiodecoder.h"
 #include "audiofeed.h"
 #include "audiofx.h"
+#include "audiorack.h"
 #include "colorlut.h"
 #include "previewcache.h"
 #include "proxymanager.h"
@@ -1258,6 +1259,375 @@ private slots:
         previews->removeAll();
         QCOMPARE(previews->validCount(), 0);
         Compositor::setCacheDirectory(previous);
+    }
+
+    // ---- The rack's audio effects (audiofx_*.cpp) ----------------------------------------
+
+    // Runs `chain` over a stereo sine and gives the output level in dB over
+    // its last half second (a second and a half of tone in all).
+private:
+    static double toneThrough(const QVector<Effect> &chain, double hz, double amplitude = 0.25, bool right = false)
+    {
+        AudioFx fx;
+        const int rate = 48000, frames = rate * 3 / 2;
+        std::vector<float> buffer(size_t(frames) * 2);
+        for (int i = 0; i < frames; ++i)
+            buffer[size_t(i) * 2] = buffer[size_t(i) * 2 + 1] = float(amplitude * std::sin(2 * M_PI * hz * i / rate));
+        // In chunks, as the mixer runs it.
+        for (int at = 0; at < frames; at += 1024)
+            fx.process(chain, 0, buffer.data() + size_t(at) * 2, std::min(1024, frames - at), rate);
+        double sum = 0;
+        for (int i = frames - rate / 2; i < frames; ++i)
+            sum += double(buffer[size_t(i) * 2 + (right ? 1 : 0)]) * buffer[size_t(i) * 2 + (right ? 1 : 0)];
+        return 10 * std::log10(std::max(sum / (rate / 2), 1e-20)) - 10 * std::log10(amplitude * amplitude / 2);
+    }
+    static Effect rackEffect(const QString &type, const QVariantMap &values = {})
+    {
+        Effect e = effects::make(type);
+        for (auto it = values.begin(); it != values.end(); ++it)
+            e.params[it.key()] = Param{it.value().toDouble(), {}};
+        return e;
+    }
+
+private slots:
+
+    void rackFiltersShapeTheSpectrum()
+    {
+        auto near = [](double value, double wanted, double tolerance) {
+            return std::abs(value - wanted) <= tolerance;
+        };
+        // Bass and Treble shelve their ends and leave the other alone.
+        QVector<Effect> bass{rackEffect("bass", {{"boost", 12}})};
+        QVERIFY(near(toneThrough(bass, 40), 12, 1));
+        QVERIFY(near(toneThrough(bass, 8000), 0, 0.5));
+        QVector<Effect> treble{rackEffect("treble", {{"boost", -12}})};
+        QVERIFY(near(toneThrough(treble, 15000), -12, 1));
+        QVERIFY(near(toneThrough(treble, 100), 0, 0.5));
+        // Bandpass keeps its center, Simple Notch takes out its own.
+        QVector<Effect> band{rackEffect("bandpass", {{"center", 1000}, {"q", 2}})};
+        QVERIFY(near(toneThrough(band, 1000), 0, 0.5));
+        QVERIFY(toneThrough(band, 100) < -20);
+        QVector<Effect> notch{rackEffect("simpleNotch", {{"center", 60}, {"q", 10}})};
+        QVERIFY(toneThrough(notch, 60) < -30);
+        QVERIFY(near(toneThrough(notch, 1000), 0, 0.5));
+        // Notch Filter: the first notch is on at 60 Hz, -30 dB.
+        QVector<Effect> notches{rackEffect("notch")};
+        QVERIFY(near(toneThrough(notches, 60), -30, 2));
+        QVERIFY2(near(toneThrough(notches, 120), 0, 0.5), qPrintable(QString::number(toneThrough(notches, 120))));
+
+        // Parametric Equalizer: band 3 up 9 dB at 1 kHz, the curve the
+        // editor draws agrees, and the 48 dB/octave high pass cuts deep.
+        QVector<Effect> para{rackEffect("parametricEq", {{"gain3", 9}, {"q3", 4}, {"hpOn", 1}, {"hpFrequency", 400}, {"hpSlope", 5}})};
+        QVERIFY(near(toneThrough(para, 1000), 9, 0.6));
+        QVERIFY(toneThrough(para, 100) < -40);
+        const QVariantList curve = audiorack::response("parametricEq", {{"gain3", 9}, {"q3", 4}}, {1000, 3000});
+        QCOMPARE(curve.size(), 2);
+        QVERIFY(near(curve[0].toDouble(), 9, 0.2));
+        QVERIFY(near(curve[1].toDouble(), 0, 1));
+
+        // Graphic Equalizers: a band moves its own center most.
+        for (int count : {10, 20, 30}) {
+            const QString type = QString("graphicEq%1").arg(count);
+            const int band = count == 10 ? 6 : count == 20 ? 11 : 17; // 1 kHz
+            QVector<Effect> graphic{rackEffect(type, {{QString("band%1").arg(band), 6}})};
+            const double at = toneThrough(graphic, 1000);
+            QVERIFY2(near(at, 6, 1), qPrintable(type + " " + QString::number(at)));
+            QVERIFY(std::abs(toneThrough(graphic, 100)) < 0.5);
+        }
+
+        // Scientific Filter: each type's 6th order low pass at 1 kHz passes
+        // 200 Hz and is far down two octaves up; the other modes do their thing.
+        for (int type = 0; type < 4; ++type) {
+            QVector<Effect> science{rackEffect("scientificFilter", {{"type", type}, {"order", 6}, {"cutoff", 1000}})};
+            const double pass = toneThrough(science, 200), stop = toneThrough(science, 4000);
+            QVERIFY2(std::abs(pass) < 1.5, qPrintable(QString("type %1 pass %2").arg(type).arg(pass)));
+            QVERIFY2(stop < (type == 0 ? -25 : -50), qPrintable(QString("type %1 stop %2").arg(type).arg(stop)));
+        }
+        QVector<Effect> highPass{rackEffect("scientificFilter", {{"mode", 1}, {"cutoff", 1000}})};
+        QVERIFY(toneThrough(highPass, 200) < -40);
+        QVERIFY(std::abs(toneThrough(highPass, 5000)) < 0.5);
+        QVector<Effect> bandPass{rackEffect("scientificFilter", {{"mode", 2}, {"cutoff", 1000}, {"highCutoff", 4000}})};
+        QVERIFY(std::abs(toneThrough(bandPass, 2000)) < 0.5);
+        QVERIFY(toneThrough(bandPass, 200) < -30);
+        QVERIFY(toneThrough(bandPass, 15000) < -30);
+        QVector<Effect> bandStop{rackEffect("scientificFilter", {{"mode", 3}, {"cutoff", 1000}, {"highCutoff", 4000}})};
+        QVERIFY(toneThrough(bandStop, 2000) < -30);
+        QVERIFY(std::abs(toneThrough(bandStop, 100)) < 0.5);
+
+        // FFT Filter: the curve's point at 3 kHz down 40 dB.
+        QVector<Effect> fft{rackEffect("fftFilter", {{"point6", -40}})};
+        QVERIFY(toneThrough(fft, 3000) < -35);
+        QVERIFY(std::abs(toneThrough(fft, 200)) < 0.5);
+    }
+
+    void rackDynamicsAndChannels()
+    {
+        // Single-band Compressor: 0.5 peak (-6 dB) at -20 threshold, 4:1,
+        // comes down by 14 * 3/4 = 10.5 dB.
+        QVector<Effect> single{rackEffect("singleBand", {{"threshold", -20}, {"ratio", 4}})};
+        const double squeezed = toneThrough(single, 1000, 0.5);
+        QVERIFY2(std::abs(squeezed + 10.5) < 1.5, qPrintable(QString::number(squeezed)));
+        QVERIFY(std::abs(toneThrough(single, 1000, 0.01)) < 0.5); // under the threshold
+        QVector<Effect> tube{rackEffect("tubeCompressor", {{"threshold", -30}, {"ratio", 8}})};
+        QVERIFY(toneThrough(tube, 1000, 0.5) < -10);
+        // Dynamics: the gate shuts a quiet tone, the compressor squeezes a loud one.
+        QVector<Effect> gate{rackEffect("dynamics", {{"gateOn", 1}, {"gateThreshold", -30}, {"compOn", 0}})};
+        QVERIFY(toneThrough(gate, 1000, 0.005) < -40);
+        QVERIFY(std::abs(toneThrough(gate, 1000, 0.5)) < 0.5);
+        QVector<Effect> comp{rackEffect("dynamics", {{"compThreshold", -30}, {"compRatio", 8}})};
+        QVERIFY(toneThrough(comp, 1000, 0.5) < -15);
+        QVector<Effect> limit{rackEffect("dynamics", {{"compOn", 0}, {"limOn", 1}, {"limThreshold", -12}})};
+        QVERIFY(toneThrough(limit, 1000, 1.0) < -9);
+
+        // Channels: a left-only signal, moved about.
+        auto run = [](const QString &type, const QVariantMap &values) {
+            AudioFx fx;
+            QVector<Effect> chain{rackEffect(type, values)};
+            std::vector<float> buffer(4800 * 2);
+            for (int i = 0; i < 4800; ++i)
+                buffer[size_t(i) * 2] = 0.5f;
+            fx.process(chain, 0, buffer.data(), 4800, 48000);
+            return std::pair<float, float>(buffer[4799 * 2], buffer[4799 * 2 + 1]);
+        };
+        QCOMPARE(run("fillRight", {}), (std::pair<float, float>(0.5f, 0.5f)));
+        QCOMPARE(run("fillLeft", {}), (std::pair<float, float>(0.0f, 0.0f)));
+        QCOMPARE(run("invert", {}), (std::pair<float, float>(-0.5f, -0.0f)));
+        const auto swapped = run("channelMixer", {{"ll", 0}, {"lr", 100}, {"rl", 100}, {"rr", 0}});
+        QVERIFY(std::abs(swapped.first) < 1e-4 && std::abs(swapped.second - 0.5f) < 1e-4);
+        const auto quieter = run("channelVolume", {{"left", -6.0206}});
+        QVERIFY(std::abs(quieter.first - 0.25f) < 1e-3);
+        QVERIFY(std::abs(run("channelVolume", {{"left", -20}, {"bypass", 1}}).first - 0.5f) < 1e-4);
+    }
+
+    void rackDelaysAndModulation()
+    {
+        // A click through a delay comes back after its time.
+        auto echo = [](const Effect &effect, int frames) {
+            AudioFx fx;
+            QVector<Effect> chain{effect};
+            std::vector<float> buffer(size_t(frames) * 2, 0.0f);
+            buffer[0] = buffer[1] = 1.0f;
+            for (int at = 0; at < frames; at += 512)
+                fx.process(chain, 0, buffer.data() + size_t(at) * 2, std::min(512, frames - at), 48000);
+            return buffer;
+        };
+        auto loudestAfter = [](const std::vector<float> &b, int from) {
+            int at = from;
+            for (int i = from; i < int(b.size() / 2); ++i)
+                if (std::abs(b[size_t(i) * 2]) > std::abs(b[size_t(at) * 2]))
+                    at = i;
+            return at;
+        };
+        const std::vector<float> taps = echo(rackEffect("multitapDelay"), 48000 * 2);
+        QVERIFY(std::abs(loudestAfter(taps, 100) - 24000) < 4); // Delay 1, 0.5 s, the loudest tap
+        QVERIFY(std::abs(taps[size_t(48000) * 2]) > 0.01f);    // Delay 2 at 1 s
+        const std::vector<float> analog = echo(rackEffect("analogDelay", {{"delay", 200}, {"mode", 2}}), 48000);
+        const int repeat = loudestAfter(analog, 100);
+        QVERIFY2(std::abs(repeat - 9600) < 60, qPrintable(QString::number(repeat)));
+
+        // Phaser and Flanger comb the spectrum: some tones come through
+        // much quieter than others.
+        for (const QString &type : {QString("phaser"), QString("flanger")}) {
+            QVector<Effect> chain{rackEffect(type, {{"rate", 0.01}, {"mix", 100}, {"depth", 0}, {"intensity", 100}})};
+            double lowest = 0, highest = -100;
+            for (double hz : {300.0, 700.0, 1500.0, 2200.0, 3000.0, 4500.0, 6000.0, 9000.0}) {
+                const double level = toneThrough(chain, hz);
+                lowest = std::min(lowest, level);
+                highest = std::max(highest, level);
+            }
+            QVERIFY2(highest - lowest > 6, qPrintable(type + QString(" %1 %2").arg(lowest).arg(highest)));
+        }
+    }
+
+    void rackReverbsAndSpecials()
+    {
+        // Both reverbs ring on after a click.
+        for (const QString &type : {QString("convolutionReverb"), QString("surroundReverb")}) {
+            AudioFx fx;
+            QVector<Effect> chain{rackEffect(type)};
+            std::vector<float> buffer(48000 * 2, 0.0f);
+            buffer[0] = buffer[1] = 1.0f;
+            for (int at = 0; at < 48000; at += 480)
+                fx.process(chain, 0, buffer.data() + size_t(at) * 2, 480, 48000);
+            double tail = 0;
+            for (int i = 12000; i < 24000; ++i)
+                tail = std::max(tail, double(std::abs(buffer[size_t(i) * 2])));
+            QVERIFY2(tail > 1e-4 && tail < 1, qPrintable(type + " " + QString::number(tail)));
+        }
+        // Mastering's maximizer makes a quiet tone louder but holds the peak.
+        QVector<Effect> master{rackEffect("mastering", {{"maximizer", 100}})};
+        QVERIFY(toneThrough(master, 1000, 0.1) > 8);
+        QVERIFY2(toneThrough(master, 1000, 0.9) < 1, qPrintable(QString::number(toneThrough(master, 1000, 0.9))));
+        // Vocal Enhancer's high tone lifts presence over the mud.
+        QVector<Effect> vocal{rackEffect("vocalEnhancer", {{"mode", 1}})};
+        QVERIFY(toneThrough(vocal, 5000, 0.05) - toneThrough(vocal, 350, 0.05) > 4);
+        // Guitar Suite distorts: a clean sine gains harmonics, so a notch on
+        // the fundamental leaves plenty.
+        QVector<Effect> guitar{rackEffect("guitarSuite", {{"amp", 0}, {"compressor", 0}, {"distortion", 80}}),
+                               rackEffect("simpleNotch", {{"center", 440}, {"q", 2}})};
+        QVERIFY(toneThrough(guitar, 440) > -25);
+        // Adaptive Noise Reduction learns steady hiss and takes it down.
+        AudioFx denoise;
+        QVector<Effect> chain{rackEffect("adaptiveNoise", {{"reduce", 20}})};
+        std::vector<float> hiss(48000 * 2 * 4);
+        quint32 seed = 11;
+        for (float &v : hiss) {
+            seed = seed * 1664525u + 1013904223u;
+            v = (float(seed >> 8) / float(1u << 24) - 0.5f) * 0.02f;
+        }
+        for (int at = 0; at < 48000 * 4; at += 1024)
+            denoise.process(chain, 0, hiss.data() + size_t(at) * 2, std::min(1024, 48000 * 4 - at), 48000);
+        double after = 0;
+        for (size_t i = 48000 * 2 * 3; i < hiss.size(); ++i)
+            after += hiss[i] * hiss[i];
+        const double before = (0.02 * 0.02 / 12) * 48000 * 2;
+        QVERIFY2(after < before * 0.2, qPrintable(QString("%1 %2").arg(after).arg(before)));
+    }
+
+    void binauralPlacesSources()
+    {
+        // Panned hard left, the left ear hears a high tone louder and sooner.
+        auto ears = [](const Effect &effect, double hz) {
+            AudioFx fx;
+            QVector<Effect> chain{effect};
+            const int frames = 24000;
+            std::vector<float> buffer(size_t(frames) * 2);
+            for (int i = 0; i < frames; ++i)
+                buffer[size_t(i) * 2] = buffer[size_t(i) * 2 + 1] = float(0.25 * std::sin(2 * M_PI * hz * i / 48000));
+            fx.process(chain, 0, buffer.data(), frames, 48000);
+            double left = 0, right = 0;
+            for (int i = frames / 2; i < frames; ++i) {
+                left += buffer[size_t(i) * 2] * buffer[size_t(i) * 2];
+                right += buffer[size_t(i) * 2 + 1] * buffer[size_t(i) * 2 + 1];
+            }
+            return 10 * std::log10(left / right);
+        };
+        const double panned = ears(rackEffect("pannerAmbisonics", {{"pan", 90}, {"spread", 0}}), 4000);
+        QVERIFY2(panned > 6, qPrintable(QString::number(panned)));
+        QVERIFY(ears(rackEffect("pannerAmbisonics", {{"pan", -90}, {"spread", 0}}), 4000) < -6);
+        QVERIFY(std::abs(ears(rackEffect("pannerAmbisonics", {{"pan", 0}, {"spread", 0}}), 4000)) < 0.5);
+        // Binauralizer turned a quarter left puts the field on the left ear.
+        QVERIFY(ears(rackEffect("binauralizer", {{"pan", 90}}), 4000) > 4);
+    }
+
+    void rackEffectsStayFinite()
+    {
+        // Every rack effect at its defaults, every minimum and every
+        // maximum: no NaNs or infinities, nothing running away.
+        for (const EffectDef &def : effects::catalog()) {
+            if (def.video || !audiorack::make(def.type))
+                continue;
+            for (int setting = 0; setting < 3; ++setting) {
+                Effect e = effects::make(def.type);
+                for (const ParamDef &p : def.params)
+                    if (setting > 0)
+                        e.params[p.key] = Param{setting == 1 ? p.min : p.max, {}};
+                AudioFx fx;
+                QVector<Effect> chain{e};
+                std::vector<float> buffer(48000 * 2);
+                quint32 seed = 3;
+                for (size_t i = 0; i < buffer.size(); ++i) {
+                    seed = seed * 1664525u + 1013904223u;
+                    buffer[i] = float(0.5 * std::sin(2 * M_PI * 440 * double(i / 2) / 48000) + (double(seed >> 8) / (1u << 24) - 0.5) * 0.2);
+                }
+                for (int at = 0; at < 48000; at += 700)
+                    fx.process(chain, 0, buffer.data() + size_t(at) * 2, std::min(700, 48000 - at), 48000);
+                float peak = 0;
+                bool finite = true;
+                for (float v : buffer) {
+                    finite &= std::isfinite(v);
+                    peak = std::max(peak, std::abs(v));
+                }
+                // At every maximum the EQs stack +30 dB bands on purpose.
+                QVERIFY2(finite && (setting == 2 || peak < 50), qPrintable(QString("%1 setting %2 peak %3").arg(def.type).arg(setting).arg(peak)));
+            }
+        }
+    }
+
+    void convolutionHasNoLatencyAndReadsFiles()
+    {
+        // A click through Convolution Reverb, wet only.
+        auto through = [](const Effect &effect) {
+            AudioFx fx;
+            QVector<Effect> chain{effect};
+            std::vector<float> buffer(48000 * 2, 0.0f);
+            buffer[0] = buffer[1] = 1.0f;
+            for (int at = 0; at < 48000; at += 333)
+                fx.process(chain, 0, buffer.data() + size_t(at) * 2, std::min(333, 48000 - at), 48000);
+            return buffer;
+        };
+        // The built-in room answers within its first reflections, well
+        // before a 1024-sample block could have.
+        const std::vector<float> room = through(rackEffect("convolutionReverb", {{"impulse", 0}, {"mix", 100}, {"preDelay", 0}}));
+        float early = 0;
+        for (int i = 0; i < 400; ++i)
+            early = std::max(early, std::abs(room[size_t(i) * 2]));
+        QVERIFY2(early > 1e-3f, qPrintable(QString::number(early)));
+
+        // An impulse file with one tap 0.1 s in and one 0.5 s in: the click
+        // comes back exactly there, through each of the three stages.
+        QTemporaryDir dir;
+        const QString path = dir.filePath("taps.wav");
+        {
+            const int frames = 48000;
+            std::vector<qint16> pcm(size_t(frames) * 2, 0);
+            pcm[size_t(30) * 2] = pcm[size_t(30) * 2 + 1] = 16000;     // the direct head
+            pcm[size_t(300) * 2] = pcm[size_t(300) * 2 + 1] = 16000;   // the small partitions
+            pcm[size_t(4800) * 2] = pcm[size_t(4800) * 2 + 1] = 16000; // the large ones
+            pcm[size_t(24000) * 2] = pcm[size_t(24000) * 2 + 1] = 8000;
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QDataStream out(&file);
+            out.setByteOrder(QDataStream::LittleEndian);
+            const quint32 bytes = quint32(pcm.size() * 2);
+            out.writeRawData("RIFF", 4); out << quint32(36 + bytes); out.writeRawData("WAVEfmt ", 8);
+            out << quint32(16) << quint16(1) << quint16(2) << quint32(48000) << quint32(48000 * 4) << quint16(4) << quint16(16);
+            out.writeRawData("data", 4); out << bytes;
+            for (qint16 v : pcm)
+                out << v;
+        }
+        Effect custom = rackEffect("convolutionReverb", {{"impulse", 6}, {"mix", 100}, {"preDelay", 0}, {"dampHigh", 0}, {"width", 100}});
+        custom.strings["impulseFile"] = path;
+        const std::vector<float> taps = through(custom);
+        auto loudest = [&](int from, int to) {
+            int at = from;
+            for (int i = from; i < to; ++i)
+                if (std::abs(taps[size_t(i) * 2]) > std::abs(taps[size_t(at) * 2]))
+                    at = i;
+            return at;
+        };
+        QCOMPARE(loudest(1, 200), 30);
+        QCOMPARE(loudest(200, 1000), 300);
+        QCOMPARE(loudest(1000, 10000), 4800);
+        QCOMPARE(loudest(10000, 48000), 24000);
+        QVERIFY(std::abs(taps[size_t(4800) * 2]) > 2 * std::abs(taps[size_t(24000) * 2]) * 0.9);
+    }
+
+    void loudnessMeasuresToTheStandard()
+    {
+        // EBU Tech 3341: a 1 kHz stereo sine at -23 dBFS reads -23 LUFS.
+        dsp::LoudnessMeter meter;
+        meter.setup(48000);
+        const double amplitude = std::pow(10.0, -23.0 / 20);
+        std::vector<float> buffer(48000 * 2 * 20);
+        for (size_t i = 0; i < buffer.size() / 2; ++i)
+            buffer[i * 2] = buffer[i * 2 + 1] = float(amplitude * std::sin(2 * M_PI * 1000 * double(i) / 48000));
+        meter.run(buffer.data(), int(buffer.size() / 2));
+        QVERIFY2(std::abs(meter.integrated() + 23) < 0.2, qPrintable(QString::number(meter.integrated())));
+        QVERIFY(std::abs(meter.momentary() + 23) < 0.2);
+        QVERIFY(std::abs(meter.shortTerm() + 23) < 0.2);
+        QVERIFY(meter.range() < 1);
+        QVERIFY(std::abs(meter.truePeakDb() + 23) < 0.3);
+        // Loudness Radar publishes through the board under its key.
+        AudioFx fx;
+        fx.setTag("t7");
+        QVector<Effect> chain{effects::make("volume"), rackEffect("loudnessRadar")};
+        fx.process(chain, 0, buffer.data(), 48000 * 5, 48000);
+        const QVariantMap reading = LoudnessBoard::instance().reading("t7:1");
+        QVERIFY(std::abs(reading.value("integrated").toDouble() + 23) < 0.2);
+        LoudnessBoard::instance().askReset("t7:1");
+        fx.process(chain, 0, buffer.data(), 4800 * 5, 48000);
+        QVERIFY(LoudnessBoard::instance().reading("t7:1").value("seconds").toDouble() < 0.6);
     }
 
     void reverbAndDenoise()

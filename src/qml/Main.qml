@@ -100,8 +100,6 @@ ApplicationWindow {
             if (look !== "")
                 Ui.lookImported(look)
         }
-        else if (purpose === "effectFile")
-            Ui.effectFileChosen(paths[0])
         else if (purpose === "transitionGradient")
             Ui.transitionGradientPicked(paths[0])
         else if (purpose === "lumetriCube")
@@ -120,6 +118,21 @@ ApplicationWindow {
         }
         else if (purpose === "keyboardExport")
             keymap.exportTo(paths[0]) ? toast.show(qsTr("Saved %1").arg(paths[0].split("/").pop())) : toast.show(qsTr("Couldn't save the keyboard shortcuts."))
+        else if (purpose.startsWith("effectFile:")) {
+            // An effect's file (Convolution Reverb's impulse, a matte image)
+            // on a clip or a track ("t" before the track): store it and switch the effect
+            // over to it.
+            const [, id, index, key] = purpose.split(":")
+            if (id.startsWith("t")) {
+                timeline.setTrackEffectString(Number(id.substring(1)), Number(index), key, paths[0])
+                if (key === "impulseFile")
+                    timeline.setTrackEffectParam(Number(id.substring(1)), Number(index), "impulse", 6)
+            } else {
+                timeline.setString(Number(id), Number(index), key, paths[0])
+                if (key === "impulseFile")
+                    timeline.setParam(Number(id), Number(index), "impulse", 6, program.position)
+            }
+        }
         else if (purpose === "frame")
             program.saveFrame(paths[0]) ? toast.show(qsTr("Saved %1").arg(paths[0].split("/").pop())) : toast.show(qsTr("Couldn't save the frame."))
     }
@@ -1781,6 +1794,7 @@ ApplicationWindow {
     MulticamDialog { id: multicamDialog }
     TrackFxEditor { id: trackFxEditor; transientParent: win }
     Connections { target: Ui; function onTrackFxRequested(track, slot) { trackFxEditor.show(track, slot) } }
+    Connections { target: Ui; function onClipFxRequested(clipId, index) { trackFxEditor.showClip(clipId, index) } }
     Connections { target: Ui; function onMarkerEditRequested(frame) { markerDialog.openFor(frame) } }
     ConfirmDialog { id: confirm }
 }
