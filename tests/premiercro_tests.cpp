@@ -2091,6 +2091,45 @@ private slots:
         QVERIFY(!prefs.loadLabelPreset(dir.path() + "/preferences.json"));
     }
 
+    void continuousBezierAndDefaultTransitions()
+    {
+        // 0 → 10 → 10: Auto Bezier overshoots past 10 between the last two
+        // keys; Continuous Bezier stays flat there and smooth before.
+        Param param;
+        param.keys = {{0, 0, 5}, {10, 10, 5}, {20, 10, 5}};
+        QVERIFY(param.at(15) > 10.01);
+        for (Keyframe &key : param.keys)
+            key.interpolation = 6;
+        QCOMPARE(param.at(15), 10.0);
+        QVERIFY(param.at(5) > 0 && param.at(5) < 10);
+        QVERIFY(std::abs(param.at(9.9) - 10) < 0.1);
+
+        TimelineState state = TimelineState::makeDefault();
+        Clip a;
+        a.id = 1;
+        a.track = 0;
+        a.start = 0;
+        a.duration = 60;
+        a.video = true;
+        a.path = "a.mp4";
+        a.sourceUs = 10'000'000;
+        Clip b = a;
+        b.id = 2;
+        b.start = 60;
+        state.clips = {a, b};
+        TimelineState::EditOptions saved = TimelineState::editOptions();
+        TimelineState::editOptions().videoTransition = "wipe";
+        QVERIFY(state.setTransition(2, true, 20, ""));
+        QCOMPARE(state.find(2)->transInType, QString("wipe"));
+        QVERIFY(state.setTransition(2, true, 10, ""));
+        QCOMPARE(state.find(2)->transInType, QString("wipe")); // kept, not reset
+        TimelineState::editOptions().videoTransition = "nonsense";
+        QVERIFY(state.setTransition(1, false, 0, ""));
+        QVERIFY(state.setTransition(1, true, 10, ""));
+        QCOMPARE(state.find(1)->transInType, QString("dissolve"));
+        TimelineState::editOptions() = saved;
+    }
+
     void groupsAndCloseGap()
     {
         TimelineState state = TimelineState::makeDefault();

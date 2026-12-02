@@ -746,7 +746,28 @@ Item {
         }
         PMenu {
             id: transitionMenu
-            PMenuItem { text: qsTr("Set Transition Duration…"); onTriggered: Ui.run("internal.transitionDuration") }
+            readonly property bool isDefault: box.type === (clipItem.isVideo ? prefs.transitionVideoDefault : prefs.transitionAudioDefault)
+            PMenuItem {
+                text: qsTr("Set Selected as Default Transition")
+                enabled: !transitionMenu.isDefault
+                onTriggered: prefs.set(clipItem.isVideo ? "transitionVideoDefault" : "transitionAudioDefault", box.type)
+            }
+            PMenuItem { text: qsTr("Set Duration…"); onTriggered: Ui.run("internal.transitionDuration") }
+            PMenuSeparator {}
+            PMenuItem {
+                text: qsTr("Cut")
+                onTriggered: {
+                    Ui.transitionClipboard = { video: clipItem.isVideo, type: box.type, frames: box.frames }
+                    timeline.setClipTransition(clipItem.clipId, box.head, 0, "")
+                    Ui.selectedTransition = null
+                }
+            }
+            PMenuItem { text: qsTr("Copy"); onTriggered: Ui.transitionClipboard = { video: clipItem.isVideo, type: box.type, frames: box.frames } }
+            PMenuItem {
+                text: qsTr("Paste")
+                enabled: !!Ui.transitionClipboard && Ui.transitionClipboard.video === clipItem.isVideo
+                onTriggered: timeline.setClipTransition(clipItem.clipId, box.head, Ui.transitionClipboard.frames, Ui.transitionClipboard.type)
+            }
             PMenu {
                 title: qsTr("Replace With")
                 Repeater {

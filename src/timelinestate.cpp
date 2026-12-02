@@ -1251,8 +1251,11 @@ bool TimelineState::setTransition(int id, bool head, qint64 frames, const QStrin
     const Clip *neighbor = head ? adjacentBefore(*clip) : adjacentAfter(*clip);
     const int neighborId = neighbor ? neighbor->id : 0;
     QString kind = type;
-    if (kind.isEmpty())
+    // No type keeps the one there, or a new transition gets the default.
+    if (kind.isEmpty() && (head ? clip->transIn : clip->transOut) > 0)
         kind = head ? clip->transInType : clip->transOutType;
+    if (!effects::transitionTypes(clip->video).contains(kind))
+        kind = clip->video ? editOptions().videoTransition : editOptions().audioTransition;
     if (!effects::transitionTypes(clip->video).contains(kind))
         kind = clip->video ? "dissolve" : "crossfade";
     (head ? clip->transIn : clip->transOut) = frames;

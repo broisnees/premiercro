@@ -684,7 +684,7 @@ Item {
                         width: keyMouse.containsMouse || keyMouse.pressed ? 11 : 10
                         height: width
                         rotation: keyItem.modelData.interpolation === 1 ? 0 : 45
-                        radius: keyItem.modelData.interpolation === 2 || keyItem.modelData.interpolation === 5 ? width / 2 : 0
+                        radius: keyItem.modelData.interpolation === 2 || keyItem.modelData.interpolation >= 5 ? width / 2 : 0
                         antialiasing: true
                         color: keyItem.picked ? Style.accent : keyMouse.containsMouse ? "white" : keyItem.current ? "#9cc8f5" : "#cfcfcf"
                         border.color: keyItem.picked ? "white" : "#141414"
@@ -748,6 +748,7 @@ Item {
                 PMenuItem { text: qsTr("Linear"); onTriggered: keyMenu.set(0) }
                 PMenuItem { text: qsTr("Bezier"); onTriggered: keyMenu.set(2) }
                 PMenuItem { text: qsTr("Auto Bezier"); onTriggered: keyMenu.set(5) }
+                PMenuItem { text: qsTr("Continuous Bezier"); onTriggered: keyMenu.set(6) }
                 PMenuItem { text: qsTr("Ease In"); onTriggered: keyMenu.set(3) }
                 PMenuItem { text: qsTr("Ease Out"); onTriggered: keyMenu.set(4) }
                 PMenuItem { text: qsTr("Hold"); onTriggered: keyMenu.set(1) }

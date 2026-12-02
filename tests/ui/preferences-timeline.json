@@ -40,5 +40,13 @@
  { "eval": "timeline.addTracks(1, 99, 0, 99, 0)" },
  { "eval": "timeline.placeMedia(timeline.clip(timeline.clipAt(0, 30)).path, 600, timeline.tracks.find(t => t.name === 'V4').index, false)" },
  { "check": "timeline.tracks.filter(t => !t.video).length === 3", "note": "with it off no track is added" },
- { "eval": "timeline.undo(); timeline.undo(); prefs.set('timelineAutoTracks', true)" }
+ { "eval": "timeline.undo(); timeline.undo(); prefs.set('timelineAutoTracks', true)" },
+
+ { "eval": "prefs.set('transitionVideoDefault', 'wipe'); program.seek(300)" },
+ { "wait": 100 },
+ { "run": "sequence.videoTransition" },
+ { "check": "timeline.clip(timeline.clipAt(0, 310)).transInType === 'wipe'", "note": "Apply Video Transition uses the default set from the transition menu" },
+ { "eval": "Ui.transitionClipboard = { video: true, type: 'dipBlack', frames: 12 }; timeline.setClipTransition(timeline.clipAt(0, 310), true, Ui.transitionClipboard.frames, Ui.transitionClipboard.type)" },
+ { "check": "timeline.clip(timeline.clipAt(0, 310)).transInType === 'dipBlack' && timeline.clip(timeline.clipAt(0, 310)).transIn === 12", "note": "a copied transition pastes onto another edit" },
+ { "eval": "timeline.undo(); timeline.undo(); prefs.set('transitionVideoDefault', 'dissolve')" }
 ]

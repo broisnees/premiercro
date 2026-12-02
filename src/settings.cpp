@@ -134,7 +134,9 @@ QVariantMap Settings::defaults()
         {"labelNames", QStringList()},
         // General, Appearance, Auto Save, Media Cache, Memory and Playback.
         {"generalOpenProject", "dialog"},
-        {"timelineFitClip", ""}, // the Fit Clip answer to always use, "" asks
+        {"timelineFitClip", ""},
+        {"transitionVideoDefault", "dissolve"},
+        {"transitionAudioDefault", "crossfade"}, // the Fit Clip answer to always use, "" asks
         {"generalLoadErrors", true},
         {"appearanceContrast", "normal"},
         {"autosaveSaveProject", false},

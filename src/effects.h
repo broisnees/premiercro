@@ -14,7 +14,7 @@ struct Keyframe {
     double time = 0;
     double value = 0;
     // 0 linear, 1 hold, 2 ease in and out (Bezier), 3 ease in, 4 ease out,
-    // 5 auto Bezier. A key's easing shapes how the value arrives at it (in)
+    // 5 auto Bezier, 6 continuous Bezier. A key's easing shapes how the value arrives at it (in)
     // and leaves it (out), as Premiere's temporal interpolation does.
     int interpolation = 0;
     bool operator==(const Keyframe &) const = default;

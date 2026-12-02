@@ -155,6 +155,8 @@ int main(int argc, char *argv[])
         edits.rippleMarkers = prefs.get("markersRipple").toBool();
         edits.shiftOverlapping = prefs.get("trimShiftOverlapping").toBool();
         edits.addEdits = prefs.get("trimAddEdits").toBool();
+        edits.videoTransition = prefs.get("transitionVideoDefault").toString();
+        edits.audioTransition = prefs.get("transitionAudioDefault").toString();
         EditPrefs timelinePrefs;
         timelinePrefs.restoreOpen = prefs.get("timelineRestoreSequences").toBool();
         timelinePrefs.mismatchWarning = prefs.get("timelineMismatchWarning").toBool();

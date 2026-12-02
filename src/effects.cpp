@@ -35,6 +35,21 @@ double Param::at(double time) const
             return 0.5 * (2 * a.value + (b.value - p0) * t + (2 * p0 - 5 * a.value + 4 * b.value - p3) * t2
                           + (3 * a.value - p0 - 3 * b.value + p3) * t3);
         }
+        // Continuous Bezier: one smooth tangent through each key, flattened
+        // where the motion turns so the curve never overshoots its keys.
+        if (a.interpolation == 6 || b.interpolation == 6) {
+            auto slope = [&](int k) {
+                if (k <= 0 || k + 1 >= keys.size())
+                    return 0.0;
+                const double before = (keys[k].value - keys[k - 1].value) / qMax(1e-9, keys[k].time - keys[k - 1].time);
+                const double after = (keys[k + 1].value - keys[k].value) / qMax(1e-9, keys[k + 1].time - keys[k].time);
+                return before * after <= 0 ? 0.0 : 2.0 / (1.0 / before + 1.0 / after);
+            };
+            const double span = b.time - a.time;
+            const double m0 = slope(i) * span, m1 = slope(i + 1) * span;
+            const double t2 = t * t, t3 = t2 * t;
+            return (2 * t3 - 3 * t2 + 1) * a.value + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * b.value + (t3 - t2) * m1;
+        }
         // Easing changes the speed along the segment, never its ends.
         const bool slowStart = easesOut(a.interpolation), slowEnd = easesIn(b.interpolation);
         if (slowStart && slowEnd)

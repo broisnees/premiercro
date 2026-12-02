@@ -182,6 +182,8 @@ struct TimelineState {
         bool rippleMarkers = false;    // sequence markers move with ripples and inserts
         bool shiftOverlapping = false; // ripple trims shift clips that straddle the trim point
         bool addEdits = false;         // ripple trims cut straddling clips to keep sync
+        QString videoTransition = "dissolve"; // Set Selected as Default Transition
+        QString audioTransition = "crossfade";
     };
     static EditOptions &editOptions();
 
