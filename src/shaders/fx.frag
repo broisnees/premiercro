@@ -1,0 +1,315 @@
+#version 440
+
+// Every pass of the renderer in one shader, picked by misc.x:
+// 0 RGBA source, 1 YUV 4:2:0, 2 NV12: convert, crop and grade into a layer
+// 3 solid color, 4 one direction of a Gaussian blur, 5 composite a layer,
+// 6 blend a layer onto the backdrop with one of Premiere's blend modes.
+
+layout(location = 0) in vec2 vUv;
+layout(location = 1) in vec2 vPos;
+layout(location = 0) out vec4 fragColor;
+
+layout(std140, binding = 0) uniform Fx {
+    mat4 mvp;
+    mat4 model;
+    mat4 yuv;       // YUV to RGB, offsets in the last column
+    vec4 crop;      // left, top, right, bottom as fractions
+    vec4 c1;        // exposure, contrast, highlights, shadows
+    vec4 c2;        // whites, blacks, temperature, tint
+    vec4 c3;        // saturation, vibrance, black & white, invert
+    vec4 tintBlack; // rgb, amount
+    vec4 tintWhite; // rgb, size of the Lumetri look table in t3 (0 for none)
+    vec4 misc;      // mode, flip y, opacity, grade on
+    vec4 wipe;      // on, progress, sequence width, premultiplied source
+    vec4 solid;     // rgba
+    vec4 blur;      // step x, step y, radius in texels
+    vec4 seq;       // viewport x, y, width, height in target pixels
+    vec4 fx1;       // mosaic x, mosaic y, flips (1 h, 2 v), sharpen
+    vec4 fx2;       // key on, tolerance, softness, spill
+    vec4 keyColor;  // rgb, dominant channel
+    vec4 fx3;       // brightness, gamma, vignette amount, vignette midpoint
+    vec4 fx4;       // vignette feather, source texel width and height, blend mode
+    vec4 mask1;     // mask shape, invert, feather and expansion in uv
+    vec4 mask2;     // mask x, y, width, height in uv
+    vec4 fx5;       // mirror on, mirror center x, y (uv), mirror angle (radians)
+    vec4 fx6;       // noise amount, noise in color, noise seed, lens curvature
+};
+
+layout(binding = 1) uniform sampler2D t0;
+layout(binding = 2) uniform sampler2D t1;
+layout(binding = 3) uniform sampler2D t2;
+layout(binding = 4) uniform sampler2D t3; // Lumetri look: N slices of N x N, blue picks the slice
+
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// Keep in step with gradePixel() in compositor.cpp, the software path.
+vec3 grade(vec3 c)
+{
+    c *= exp2(c1.x);
+    float l = luma(c);
+    c += c1.z * 0.005 * smoothstep(0.4, 1.0, l);
+    c += c1.w * 0.005 * (1.0 - smoothstep(0.0, 0.6, l));
+    c = (c - 0.5) * (1.0 + c1.y * 0.01) + 0.5;
+    c = c * (1.0 + c2.x * 0.005) + c2.y * 0.005;
+    c.r += c2.z * 0.003;
+    c.b -= c2.z * 0.003;
+    c.g -= c2.w * 0.003;
+    l = luma(c);
+    c = vec3(l) + (c - vec3(l)) * (c3.x * 0.01);
+    float mx = max(c.r, max(c.g, c.b));
+    float mn = min(c.r, min(c.g, c.b));
+    c = vec3(l) + (c - vec3(l)) * (1.0 + c3.y * 0.01 * (1.0 - clamp(mx - mn, 0.0, 1.0)));
+    c += (vec3(l) - c) * c3.z;
+    c += (vec3(1.0) - 2.0 * c) * c3.w;
+    if (tintBlack.a > 0.0) {
+        vec3 mapped = mix(tintBlack.rgb, tintWhite.rgb, clamp(l, 0.0, 1.0));
+        c += (mapped - c) * tintBlack.a;
+    }
+    c += vec3(fx3.x);
+    if (abs(fx3.y - 1.0) > 0.0001)
+        c = pow(max(c, vec3(0.0)), vec3(1.0 / max(fx3.y, 0.01)));
+    return clamp(c, 0.0, 1.0);
+}
+
+// Trilinear lookup in the 3D table laid out flat in t3: bilinear inside
+// two neighboring blue slices, then mixed between them.
+vec3 applyLut(vec3 c, float n)
+{
+    c = clamp(c, 0.0, 1.0) * (n - 1.0);
+    float slice = floor(c.b);
+    float next = min(slice + 1.0, n - 1.0);
+    float f = c.b - slice;
+    vec2 inSlice = vec2((c.r + 0.5) / (n * n), (c.g + 0.5) / n);
+    vec3 a = texture(t3, inSlice + vec2(slice / n, 0.0)).rgb;
+    vec3 b = texture(t3, inSlice + vec2(next / n, 0.0)).rgb;
+    return mix(a, b, f);
+}
+
+vec4 sampleSource(int mode, vec2 uv)
+{
+    if (mode == 1) {
+        vec3 s = vec3(texture(t0, uv).r, texture(t1, uv).r, texture(t2, uv).r);
+        return vec4((yuv * vec4(s, 1.0)).rgb, 1.0);
+    }
+    if (mode == 2) {
+        vec2 chroma = texture(t1, uv).rg;
+        return vec4((yuv * vec4(texture(t0, uv).r, chroma, 1.0)).rgb, 1.0);
+    }
+    vec4 c = texture(t0, uv);
+    if (wipe.w > 0.5 && c.a > 0.0)
+        c.rgb /= c.a;
+    return c;
+}
+
+// Blend modes, after the W3C Compositing and Blending spec.
+float lumOf(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
+vec3 clipColor(vec3 c)
+{
+    float l = lumOf(c);
+    float n = min(c.r, min(c.g, c.b));
+    float x = max(c.r, max(c.g, c.b));
+    if (n < 0.0) c = vec3(l) + (c - vec3(l)) * l / max(l - n, 0.0001);
+    if (x > 1.0) c = vec3(l) + (c - vec3(l)) * (1.0 - l) / max(x - l, 0.0001);
+    return c;
+}
+vec3 setLum(vec3 c, float l) { return clipColor(c + vec3(l - lumOf(c))); }
+float satOf(vec3 c) { return max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)); }
+vec3 setSat(vec3 c, float s)
+{
+    float mx = max(c.r, max(c.g, c.b));
+    float mn = min(c.r, min(c.g, c.b));
+    return mx > mn ? (c - vec3(mn)) * s / (mx - mn) : vec3(0.0);
+}
+float burn(float b, float s) { return b >= 1.0 ? 1.0 : (s <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - b) / s)); }
+float dodge(float b, float s) { return b <= 0.0 ? 0.0 : (s >= 1.0 ? 1.0 : min(1.0, b / (1.0 - s))); }
+float hard(float b, float s) { return s <= 0.5 ? 2.0 * b * s : 1.0 - 2.0 * (1.0 - b) * (1.0 - s); }
+float soft(float b, float s)
+{
+    if (s <= 0.5)
+        return b - (1.0 - 2.0 * s) * b * (1.0 - b);
+    float d = b <= 0.25 ? ((16.0 * b - 12.0) * b + 4.0) * b : sqrt(b);
+    return b + (2.0 * s - 1.0) * (d - b);
+}
+float vivid(float b, float s) { return s <= 0.5 ? burn(b, 2.0 * s) : dodge(b, 2.0 * s - 1.0); }
+float pin(float b, float s) { return s <= 0.5 ? min(b, 2.0 * s) : max(b, 2.0 * s - 1.0); }
+float divideBy(float b, float s) { return s <= 0.0 ? 1.0 : min(1.0, b / s); }
+vec3 blendColor(int m, vec3 b, vec3 s)
+{
+    if (m == 2) return min(b, s);
+    if (m == 3) return b * s;
+    if (m == 4) return vec3(burn(b.r, s.r), burn(b.g, s.g), burn(b.b, s.b));
+    if (m == 5) return max(b + s - vec3(1.0), vec3(0.0));
+    if (m == 6) return lumOf(s) < lumOf(b) ? s : b;
+    if (m == 7) return max(b, s);
+    if (m == 8) return b + s - b * s;
+    if (m == 9) return vec3(dodge(b.r, s.r), dodge(b.g, s.g), dodge(b.b, s.b));
+    if (m == 10) return min(b + s, vec3(1.0));
+    if (m == 11) return lumOf(s) > lumOf(b) ? s : b;
+    if (m == 12) return vec3(hard(s.r, b.r), hard(s.g, b.g), hard(s.b, b.b));
+    if (m == 13) return vec3(soft(b.r, s.r), soft(b.g, s.g), soft(b.b, s.b));
+    if (m == 14) return vec3(hard(b.r, s.r), hard(b.g, s.g), hard(b.b, s.b));
+    if (m == 15) return vec3(vivid(b.r, s.r), vivid(b.g, s.g), vivid(b.b, s.b));
+    if (m == 16) return clamp(b + 2.0 * s - vec3(1.0), 0.0, 1.0);
+    if (m == 17) return vec3(pin(b.r, s.r), pin(b.g, s.g), pin(b.b, s.b));
+    if (m == 18) return step(vec3(1.0), b + s);
+    if (m == 19) return abs(b - s);
+    if (m == 20) return b + s - 2.0 * b * s;
+    if (m == 21) return max(b - s, vec3(0.0));
+    if (m == 22) return vec3(divideBy(b.r, s.r), divideBy(b.g, s.g), divideBy(b.b, s.b));
+    if (m == 23) return setLum(setSat(s, satOf(b)), lumOf(b));
+    if (m == 24) return setLum(setSat(b, satOf(s)), lumOf(b));
+    if (m == 25) return setLum(s, lumOf(b));
+    if (m == 26) return setLum(b, lumOf(s));
+    return s;
+}
+
+bool revealed(vec2 p)
+{
+    int kind = int(wipe.x + 0.5);
+    float t = wipe.y;
+    float aspect = seq.z / max(seq.w, 1.0);
+    if (kind == 1) return p.x <= t;
+    if (kind == 2) return abs(p.x - 0.5) <= t * 0.5;
+    if (kind == 3) return length((p - 0.5) * vec2(aspect, 1.0)) <= t * length(vec2(aspect, 1.0)) * 0.5;
+    if (kind == 4) return abs(p.x - 0.5) <= t * 0.5 && abs(p.y - 0.5) <= t * 0.5;
+    if (kind == 5) {
+        float angle = atan(p.x - 0.5, 0.5 - p.y) / 6.28318530718;
+        return fract(angle + 1.0) <= t;
+    }
+    if (kind == 6) return p.y >= 1.0 - t;
+    if (kind == 7) return p.y <= t;
+    if (kind == 8) return p.x >= 1.0 - t;
+    return true;
+}
+
+void main()
+{
+    int mode = int(misc.x + 0.5);
+    vec2 uv = vUv;
+    if (misc.y > 0.5)
+        uv.y = 1.0 - uv.y;
+
+    if (mode == 3) {
+        fragColor = vec4(solid.rgb * solid.a, solid.a) * misc.z;
+        return;
+    }
+    if (mode == 4) {
+        float radius = max(blur.z, 0.001);
+        float sigma = radius / 3.0;
+        vec4 sum = vec4(0.0);
+        float total = 0.0;
+        for (int i = -16; i <= 16; ++i) {
+            float x = float(i) * radius / 16.0;
+            float w = exp(-0.5 * x * x / (sigma * sigma));
+            sum += texture(t0, uv + blur.xy * x) * w;
+            total += w;
+        }
+        fragColor = sum / total;
+        return;
+    }
+    if (mode == 6) {
+        // Blend a rendered layer (t1) onto the backdrop (t0).
+        vec4 back = texture(t0, uv);
+        vec4 src = texture(t1, uv);
+        vec3 cb = back.a > 0.0 ? back.rgb / back.a : vec3(0.0);
+        vec3 cs = src.a > 0.0 ? src.rgb / src.a : vec3(0.0);
+        int m = int(fx4.w + 0.5);
+        if (m == 1) {
+            float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+            fragColor = vec4(n < src.a ? cs : cb, 1.0);
+            return;
+        }
+        fragColor = vec4(mix(cb, clamp(blendColor(m, cb, cs), 0.0, 1.0), src.a), 1.0);
+        return;
+    }
+    if (mode == 5) {
+        if (wipe.x > 0.5 && !revealed((vPos - seq.xy) / max(seq.zw, vec2(1.0)))) {
+            fragColor = vec4(0.0);
+            return;
+        }
+        fragColor = texture(t0, uv) * misc.z;
+        return;
+    }
+
+    if (vUv.x < crop.x || vUv.y < crop.y || vUv.x > 1.0 - crop.z || vUv.y > 1.0 - crop.w) {
+        fragColor = vec4(0.0);
+        return;
+    }
+    // Source-space effects: lens distortion, mirror, flips, mosaic, sharpen.
+    vec2 suv = uv;
+    if (fx6.w != 0.0) {
+        // Barrel (positive) or pincushion (negative), from the center.
+        vec2 d = suv - 0.5;
+        suv = 0.5 + d * (1.0 + fx6.w * dot(d, d) * 1.6);
+        if (suv.x < 0.0 || suv.y < 0.0 || suv.x > 1.0 || suv.y > 1.0) {
+            fragColor = vec4(0.0);
+            return;
+        }
+    }
+    if (fx5.x > 0.5) {
+        // Reflect what lies past the line through the center at the angle.
+        vec2 n = vec2(cos(fx5.w), sin(fx5.w));
+        float side = dot(suv - fx5.yz, n);
+        if (side > 0.0)
+            suv -= 2.0 * side * n;
+    }
+    int flips = int(fx1.z + 0.5);
+    if (flips == 1 || flips == 3) suv.x = 1.0 - suv.x;
+    if (flips >= 2) suv.y = 1.0 - suv.y;
+    if (fx1.x > 0.5 && fx1.y > 0.5)
+        suv = (floor(suv * fx1.xy) + 0.5) / fx1.xy;
+    vec4 color = sampleSource(mode, suv);
+    if (fx1.w > 0.0) {
+        vec2 texel = fx4.yz;
+        vec4 around = sampleSource(mode, suv + vec2(texel.x, 0.0)) + sampleSource(mode, suv - vec2(texel.x, 0.0))
+                    + sampleSource(mode, suv + vec2(0.0, texel.y)) + sampleSource(mode, suv - vec2(0.0, texel.y));
+        color.rgb = color.rgb * (1.0 + 4.0 * fx1.w) - around.rgb * fx1.w;
+    }
+    color.rgb = clamp(color.rgb, 0.0, 1.0);
+    if (fx6.x > 0.0) {
+        // Noise: per pixel and per frame, grey or colored.
+        vec2 p = gl_FragCoord.xy + vec2(fx6.z * 17.0, fx6.z * 31.0);
+        float n1 = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+        vec3 n = vec3(n1);
+        if (fx6.y > 0.5) {
+            n.g = fract(sin(dot(p, vec2(39.3468, 11.1353))) * 24634.6345) - 0.5;
+            n.b = fract(sin(dot(p, vec2(73.156, 52.235))) * 31415.9265) - 0.5;
+        }
+        color.rgb = clamp(color.rgb + n * fx6.x, 0.0, 1.0);
+    }
+    if (fx2.x > 0.5) {
+        // Ultra Key: distance in chroma from the key color sets alpha.
+        float cb = dot(color.rgb, vec3(-0.1146, -0.3854, 0.5));
+        float cr = dot(color.rgb, vec3(0.5, -0.4542, -0.0458));
+        float kcb = dot(keyColor.rgb, vec3(-0.1146, -0.3854, 0.5));
+        float kcr = dot(keyColor.rgb, vec3(0.5, -0.4542, -0.0458));
+        float d = length(vec2(cb - kcb, cr - kcr)) * 2.0;
+        float keep = smoothstep(fx2.y, fx2.y + max(fx2.z, 0.001), d);
+        int dominant = int(keyColor.a + 0.5);
+        vec3 c = color.rgb;
+        if (dominant == 0) c.r -= max(0.0, c.r - max(c.g, c.b)) * fx2.w;
+        else if (dominant == 1) c.g -= max(0.0, c.g - max(c.r, c.b)) * fx2.w;
+        else c.b -= max(0.0, c.b - max(c.r, c.g)) * fx2.w;
+        color = vec4(c, color.a * keep);
+    }
+    if (mask1.x > 0.5) {
+        // Opacity mask: distance from the shape's edge, softened by feather.
+        vec2 halfSize = max(mask2.zw * 0.5 + vec2(mask1.w), vec2(0.0001));
+        vec2 d = (vUv - (mask2.xy + mask2.zw * 0.5)) / halfSize;
+        float edge = mask1.x < 1.5 ? length(d) : max(abs(d.x), abs(d.y));
+        float soft = max(mask1.z / min(halfSize.x, halfSize.y), 0.0001);
+        float inside = 1.0 - smoothstep(1.0 - soft, 1.0 + soft, edge);
+        color.a *= mask1.y > 0.5 ? 1.0 - inside : inside;
+    }
+    if (misc.w > 0.5) {
+        color.rgb = grade(color.rgb);
+        if (tintWhite.a > 1.5)
+            color.rgb = applyLut(color.rgb, tintWhite.a);
+        if (fx3.z != 0.0) {
+            float d = length(vUv - 0.5) * 1.4142;
+            float edge = smoothstep(fx3.w, fx3.w + max(fx4.x, 0.02), d);
+            color.rgb = clamp(color.rgb * (1.0 + fx3.z * edge), 0.0, 1.0);
+        }
+    }
+    fragColor = vec4(color.rgb * color.a, color.a);
+}
