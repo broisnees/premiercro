@@ -564,6 +564,9 @@ ApplicationWindow {
             ops.panelCommand("browser", qsTr("Media Browser Panel"), "down", qsTr("Move Down"), ["Down"]),
             ops.panelCommand("browser", qsTr("Media Browser Panel"), "open", qsTr("Open or Import"), ["Return", "Enter"]),
             ops.panelCommand("browser", qsTr("Media Browser Panel"), "openInSource", qsTr("Open in Source Monitor"), ["Shift+O"]),
+            ops.panelCommand("browser", qsTr("Media Browser Panel"), "import", qsTr("Import from Media Browser"), ["Ctrl+Alt+I"]),
+            { id: "file.importFromBrowser", label: qsTr("Import from Media Browser"), category: qsTr("File"), keys: [],
+              enabled: () => browserPanel.picked.length > 0, run: () => browserPanel.command("import") },
             ops.panelCommand("metadata", qsTr("Metadata Panel"), "play", qsTr("Play"), ["Space"]),
             ops.panelCommand("metadata", qsTr("Metadata Panel"), "loop", qsTr("Loop"), ["Ctrl+L"]),
             { id: "window.timecode", label: qsTr("Timecode"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("timecode") },
@@ -1192,6 +1195,7 @@ ApplicationWindow {
                 }
             }
             Cmd { command: "file.importFolder" }
+            Cmd { command: "file.importFromBrowser" }
             Cmd { command: "effects.importPremiere" }
             PMenuSeparator {}
             Cmd { command: "file.linkMedia" }

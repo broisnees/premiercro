@@ -75,6 +75,7 @@ Item {
                     mediaPool.importFiles([path], Ui.projectBin)
             }
             break
+        case "import": importPicked(); break
         case "openInSource":
             if (picked.length > 0 && !picked[0].endsWith(".pcro")) {
                 session.previewFile(picked[0])

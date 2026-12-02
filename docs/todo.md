@@ -209,7 +209,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [ ] Project Settings > General / Scratch Disks / Ingest Settings
 - [-] Production Settings >
 - [x] Project Manager
-- [ ] Import from Media Browser (Ctrl+Alt+I)
+- [x] Import from Media Browser (Ctrl+Alt+I)
 - [x] Import (Ctrl+I)
 - [x] Import Recent File
 - [x] Export > Media (Ctrl+M)
