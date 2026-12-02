@@ -17,9 +17,9 @@ section is roughly the order I'm building it in.
 - [x] Export formats: H.264/H.265 (NVENC, x264, x265), AV1 (SVT, NVENC when the GPU has it), VP9 WebM, ProRes 422 HQ/LT, DNxHR HQ, animated GIF, PNG and JPEG sequences, WAV, MP3, AAC; GPU encoders are tried before they are listed
 - [x] Export Settings: Match Sequence Settings, frame size presets or custom (letterboxed), frame rate, quality (Draft to Best) or target bitrate, audio bitrate, size estimate; the same options on the command line
 - [x] Render previews: render bar (red heavy, yellow live, green rendered), Render In to Out (Enter), Stop Rendering, Delete Render Files (all or In to Out); previews are keyed by what shapes their frames, survive restarts, and fall out of date only when something inside them changes
-- [ ] 10-bit and HDR (P010 upload, Rec.2020 PQ/HLG tone mapping)
+- [x] 10-bit and HDR: 10/12-bit 4:2:0 and P010 go to the GPU as 16-bit textures, Rec.2020 PQ and HLG detected on import and tone-mapped to the Rec.709 sequence in the shader and the software path
 - [x] Frame Blending for speed changes (Clip > Video Options > Time Interpolation)
-- [ ] Optical Flow interpolation
+- [x] Optical Flow interpolation (Clip > Video Options > Time Interpolation): ffmpeg minterpolate renders a cached file per clip speed in the background, Frame Blending stands in until it is ready, export makes it first
 - [x] Maintain Audio Pitch for speed changes (windowed overlap-add on a fixed grain grid), in Speed/Duration
 - [x] Proxies: build in background, toggle per monitor, export uses originals
 - [x] Proxies: Attach Proxy (link a file made elsewhere), ingest format (H.264 or ProRes 422 Proxy) and size in Preferences
@@ -88,8 +88,8 @@ section is roughly the order I'm building it in.
 - [x] Select keyframes (click, Shift/Ctrl to add), Copy, Paste at the playhead keeping their spacing, Delete
 - [x] Video effects: Transform, Sharpen, Brightness & Contrast, Gamma, Ultra Key, Mosaic, Vignette, Horizontal/Vertical Flip
 - [x] Video effects: Levels, Color Balance, Change to Color, Posterize (folded into the GPU color table), Mirror, Lens Distortion, Noise, Directional Blur
-- [ ] Video effects: Unsharp Mask, Track Matte Key, Drop Shadow, Warp Stabilizer
-- [ ] Transitions: Morph Cut, Page Peel
+- [x] Video effects: Unsharp Mask, Track Matte Key (alpha or luma, reverse, the matte track hides), Drop Shadow (color, opacity, direction, distance, softness, shadow only), Warp Stabilizer (vid.stab analysis and stabilize in the background into the cache, "Analyzing" banner on the monitors and a Progress panel row; three of Premiere's four framings)
+- [x] Transitions: Page Peel (a flat fold, not a curl), Morph Cut (held frames either side of the cut, eased cross-fade with a slight push in; no face tracking)
 - [x] Audio effects: Parametric EQ, High/Low Pass, Compressor, Hard Limiter, Delay, Gain
 - [x] Audio effects: Studio Reverb (Freeverb), DeNoise (learned noise floor, hiss softening)
 - [x] Lumetri Color panel: Basic Correction, Creative (8 built-in looks, import .cube LUTs, faded film, tints), RGB and Hue vs Saturation curves, three color wheels with levels, HSL Secondary, Vignette; baked into one 3D LUT on the GPU and the CPU path
