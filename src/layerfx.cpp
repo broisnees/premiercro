@@ -375,11 +375,20 @@ struct Runner {
         } else if (kind == WaveWarp) {
             const V2 dir{std::sin(pf(0, 3)), -std::cos(pf(0, 3))};
             const V2 across{-dir.y, dir.x};
-            const float s = dot(P, dir);
-            float offset = pf(0, 1) * waveShape(int(pf(0, 0) + 0.5f), s / std::max(pf(0, 2), 1e-4f) - pf(1, 0) / (2 * PI));
-            offset *= pinning(int(pf(1, 1) + 0.5f), uv);
-            const V2 q = P - across * offset;
-            outc = src({q.x / aspect, q.y});
+            const int samples = std::max(1, int(pf(1, 2) + 0.5f));
+            outc = {};
+            for (int i = 0; i < std::min(samples, 4); ++i) {
+                V2 o = samples <= 1 ? V2{} : V2{i == 0 || i == 3 ? -0.25f : 0.25f, i < 2 ? -0.25f : 0.25f};
+                if (samples == 2)
+                    o = i == 0 ? V2{-0.25f, -0.25f} : V2{0.25f, 0.25f};
+                const V2 at = uv + o * texel;
+                const V2 Q{at.x * aspect, at.y};
+                float offset = pf(0, 1) * waveShape(int(pf(0, 0) + 0.5f), dot(Q, dir) / std::max(pf(0, 2), 1e-4f) - pf(1, 0) / (2 * PI));
+                offset *= pinning(int(pf(1, 1) + 0.5f), at);
+                const V2 q = Q - across * offset;
+                outc = outc + src({q.x / aspect, q.y});
+            }
+            outc = outc / float(std::min(samples, 4));
         } else if (kind == Turbulent) {
             const int type = int(pf(0, 0) + 0.5f);
             const float size = std::max(pf(0, 2), 1e-4f);
@@ -415,6 +424,11 @@ struct Runner {
             disp = disp * (pf(0, 1) * pinning(int(pf(2, 0) + 0.5f), uv));
             const V2 q = P + disp;
             outc = src({q.x / aspect, q.y});
+            if (pf(2, 3) > 0.5f) {
+                const V2 c{q.x / aspect, q.y};
+                outc = (src(c + V2{-0.25f, -0.25f} * texel) + src(c + V2{0.25f, -0.25f} * texel)
+                        + src(c + V2{-0.25f, 0.25f} * texel) + src(c + V2{0.25f, 0.25f} * texel)) * 0.25f;
+            }
         } else if (kind == Ramp) {
             const V2 S{pf(0, 0), pf(0, 1)}, E{pf(0, 2), pf(0, 3)};
             const V2 se = E - S;
@@ -1079,14 +1093,16 @@ void add(QVector<Pass> &passes, const Effect &e, const Context &c)
         const double phase = qDegreesToRadians(p("phase") + p("speed") * c.seconds * 360);
         put(pass, 0, float(p("waveType")), float(p("height") / H), float(std::max(1.0, p("width")) / H),
             float(qDegreesToRadians(p("direction"))));
-        put(pass, 1, float(phase), float(p("pinning")));
+        static const float samples[3] = {1, 2, 4};
+        put(pass, 1, float(phase), float(p("pinning")), samples[qBound(0, int(p("antialiasing")), 2)]);
     } else if (type == "turbulentDisplace") {
         pass.kind = Turbulent;
         static const int pins[8] = {0, 1, 7, 8, 3, 4, 5, 6};
         const QPointF offset = units("offsetX", "offsetY");
         put(pass, 0, float(p("displacement")), float(p("amount") / H), float(std::max(1.0, p("size")) / H), float(p("complexity")));
         put(pass, 1, float(offset.x() - W / H / 2), float(offset.y() - 0.5), float(p("evolution") / 360), float(p("seed")));
-        put(pass, 2, float(pins[qBound(0, int(p("pinning")), 7)]), p("cycle") >= 0.5 ? 1 : 0, float(std::max(1.0, p("revolutions"))));
+        put(pass, 2, float(pins[qBound(0, int(p("pinning")), 7)]), p("cycle") >= 0.5 ? 1 : 0, float(std::max(1.0, p("revolutions"))),
+            p("antialiasing") >= 0.5 ? 1 : 0);
     } else if (type == "ramp") {
         pass.kind = Ramp;
         const QPointF s = units("startX", "startY"), end = units("endX", "endY");

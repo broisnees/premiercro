@@ -289,14 +289,26 @@ void main()
             outc = src(p[0].xy + vec2(d.x / aspect, d.y));
         }
     } else if (kind == 7) {
-        // Wave Warp: type, height, width, direction; phase, pinning.
+        // Wave Warp: type, height, width, direction; phase, pinning,
+        // samples per pixel (Antialiasing).
         vec2 dir = vec2(sin(p[0].w), -cos(p[0].w));
         vec2 across = vec2(-dir.y, dir.x);
-        float s = dot(P, dir);
-        float offset = p[0].y * waveShape(int(p[0].x + 0.5), s / max(p[0].z, 1e-4) - p[1].x / (2.0 * PI));
-        offset *= pinning(int(p[1].y + 0.5), uv);
-        vec2 q = P - across * offset;
-        outc = src(vec2(q.x / aspect, q.y));
+        int samples = int(p[1].z + 0.5);
+        outc = vec4(0.0);
+        for (int i = 0; i < 4; ++i) {
+            if (i >= max(samples, 1))
+                break;
+            vec2 o = samples <= 1 ? vec2(0.0) : vec2(i == 0 || i == 3 ? -0.25 : 0.25, i < 2 ? -0.25 : 0.25);
+            if (samples == 2)
+                o = i == 0 ? vec2(-0.25) : vec2(0.25);
+            vec2 at = uv + o * info.zw;
+            vec2 Q = vec2(at.x * aspect, at.y);
+            float offset = p[0].y * waveShape(int(p[0].x + 0.5), dot(Q, dir) / max(p[0].z, 1e-4) - p[1].x / (2.0 * PI));
+            offset *= pinning(int(p[1].y + 0.5), at);
+            vec2 q = Q - across * offset;
+            outc += src(vec2(q.x / aspect, q.y));
+        }
+        outc /= float(max(samples, 1));
     } else if (kind == 8) {
         // Turbulent Displace: type, amount, size, complexity; offset,
         // evolution (turns), seed; pinning, cycle on, cycle length.
@@ -335,6 +347,12 @@ void main()
         disp *= p[0].y * pinning(int(p[2].x + 0.5), uv);
         vec2 q = P + disp;
         outc = src(vec2(q.x / aspect, q.y));
+        if (p[2].w > 0.5) {
+            // Antialiasing High: four reads a quarter pixel around.
+            vec2 c = vec2(q.x / aspect, q.y);
+            outc = (src(c + vec2(-0.25, -0.25) * info.zw) + src(c + vec2(0.25, -0.25) * info.zw)
+                  + src(c + vec2(-0.25, 0.25) * info.zw) + src(c + vec2(0.25, 0.25) * info.zw)) * 0.25;
+        }
     } else if (kind == 9) {
         // Ramp: start and end (frame units), colors, linear or radial,
         // scatter, blend with original.

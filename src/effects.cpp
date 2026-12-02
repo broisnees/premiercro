@@ -344,7 +344,8 @@ const QVector<EffectDef> &catalog()
                        {"cycle", tr("Cycle Evolution"), 0, 0, 1, 1, 0, "", {}, false},
                        {"revolutions", tr("Cycle (in Revolutions)"), 1, 1, 1000, 1, 0, ""},
                        {"seed", tr("Random Seed"), 0, 0, 10000, 1, 0, ""},
-                       {"pinning", tr("Pinning"), 0, 0, 7, 1, 0, "", pins, false}}, {}});
+                       {"pinning", tr("Pinning"), 0, 0, 7, 1, 0, "", pins, false},
+                       {"antialiasing", tr("Antialiasing for Best Quality"), 0, 0, 1, 1, 0, "", {tr("Low"), tr("High")}, false}}, {}});
             d.append({"twirl", tr("Twirl"), "Video Effects/Distort", true, false,
                       {{"angle", tr("Angle"), 50, -36000, 36000, 1, 1, "°"},
                        {"radius", tr("Twirl Radius"), 30, 0, 100, 0.5, 1, ""},
@@ -361,7 +362,8 @@ const QVector<EffectDef> &catalog()
                        {"pinning", tr("Pinning"), 0, 0, 8, 1, 0, "",
                         {tr("None"), tr("All Edges"), tr("Center"), tr("Left Edge"), tr("Top Edge"), tr("Right Edge"),
                          tr("Bottom Edge"), tr("Horizontal Edges"), tr("Vertical Edges")}, false},
-                       {"phase", tr("Phase"), 0, -36000, 36000, 1, 1, "°"}}, {}});
+                       {"phase", tr("Phase"), 0, -36000, 36000, 1, 1, "°"},
+                       {"antialiasing", tr("Antialiasing (Best Quality)"), 0, 0, 2, 1, 0, "", {tr("Low"), tr("Medium"), tr("High")}, false}}, {}});
             d.append({"rollingShutter", tr("Rolling Shutter Repair"), "Video Effects/Distort", true, false,
                       {{"rate", tr("Rolling Shutter Rate"), 50, 0, 100, 0.5, 1, " %", {}, false},
                        {"scan", tr("Scan Direction"), 0, 0, 3, 1, 0, "",
