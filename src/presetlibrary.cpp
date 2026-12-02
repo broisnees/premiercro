@@ -220,3 +220,222 @@ int PresetLibrary::insertTemplate(const QString &path, qint64 frame)
     }
     return m_timeline->addGraphic(layers, frame, frames, json.value("name").toString());
 }
+
+bool PresetLibrary::deleteTemplate(const QString &path)
+{
+    const bool ok = !path.startsWith(":") && QFile::remove(path);
+    emit changed();
+    return ok;
+}
+
+// ---- Premiere .prfpst -------------------------------------------------------------
+//
+// A .prfpst is Premiere's XML project serialization cut down to filters:
+// <FilterPreset>s hold a component (<VideoFilterComponent> and friends) with
+// a <MatchName> and <Param Index="n" ObjectRef="id"/> references; the params
+// themselves are elements elsewhere with that ObjectID, carrying <Name>,
+// <StartKeyframe> ("ticks,value,...") or <CurrentValue>, and <Keyframes>
+// ("ticks,value,...;ticks,value,..."). Premiere's clock has 254016000000
+// ticks a second.
+
+namespace {
+
+constexpr double kTicksPerSecond = 254016000000.0;
+
+struct ParamValue {
+    QString name;
+    double value = 0;
+    bool hasValue = false;
+    QString text; // points ("0.5:0.5") and colors
+    QVector<QPair<double, double>> keys; // seconds, value
+};
+
+double firstNumber(const QString &text, bool *ok)
+{
+    // StartKeyframe looks like "-91445760000000000,15.,0,0,0,0,0,0": the
+    // value is the second field.
+    const QStringList parts = text.split(',');
+    const QString field = parts.size() > 1 ? parts[1] : parts.value(0);
+    return field.trimmed().toDouble(ok);
+}
+
+}
+
+QList<PresetLibrary::Imported> PresetLibrary::parsePremierePresets(const QByteArray &xml, double fps)
+{
+    Q_UNUSED(fps)
+    // Pass 1: every element with an ObjectID, as name and value.
+    QHash<QString, ParamValue> params;
+    struct Component { QString match; QString display; QStringList refs; };
+    struct Preset { QString name; QStringList componentRefs; };
+    QHash<QString, Component> components;
+    QList<Preset> presetList;
+
+    QXmlStreamReader reader(xml);
+    QStringList idStack;
+    QStringList nameStack;
+    QString currentPresetName;
+    Preset *currentPreset = nullptr;
+    while (!reader.atEnd()) {
+        reader.readNext();
+        if (reader.isStartElement()) {
+            const QString element = reader.name().toString();
+            const QString id = reader.attributes().value("ObjectID").toString();
+            const QString ref = reader.attributes().value("ObjectRef").toString();
+            idStack.append(id);
+            nameStack.append(element);
+            // A preset item wraps a FilterPreset; either alone starts one.
+            const bool insideItem = nameStack.mid(0, nameStack.size() - 1).contains("PresetFilterPresetItem");
+            if (element == "PresetFilterPresetItem" || (element == "FilterPreset" && !insideItem)) {
+                presetList.append({reader.attributes().value("PresetName").toString(), {}});
+                currentPreset = &presetList.last();
+            }
+            // Find the nearest enclosing object id for leaf values.
+            QString owner;
+            for (int i = idStack.size() - 1; i >= 0; --i)
+                if (!idStack[i].isEmpty()) {
+                    owner = idStack[i];
+                    break;
+                }
+            if (element == "Param" && !ref.isEmpty() && !owner.isEmpty())
+                components[owner].refs.append(ref);
+            if ((element == "FilterComponent" || element == "Component" || element.endsWith("FilterComponent")) && !ref.isEmpty()
+                && currentPreset)
+                currentPreset->componentRefs.append(ref);
+            if (element == "MatchName" && !owner.isEmpty())
+                components[owner].match = reader.readElementText(), idStack.removeLast(), nameStack.removeLast();
+            else if (element == "DisplayName" && !owner.isEmpty())
+                components[owner].display = reader.readElementText(), idStack.removeLast(), nameStack.removeLast();
+            else if (element == "Name" && !owner.isEmpty() && !params[owner].hasValue && params[owner].name.isEmpty()) {
+                params[owner].name = reader.readElementText();
+                idStack.removeLast();
+                nameStack.removeLast();
+                if (currentPreset && currentPreset->name.isEmpty() && nameStack.contains("FilterPreset"))
+                    currentPreset->name = params[owner].name;
+            } else if ((element == "StartKeyframe" || element == "CurrentValue") && !owner.isEmpty()) {
+                const QString text = reader.readElementText();
+                idStack.removeLast();
+                nameStack.removeLast();
+                bool ok = false;
+                const double v = element == "CurrentValue" ? text.toDouble(&ok) : firstNumber(text, &ok);
+                ParamValue &p = params[owner];
+                if (ok) {
+                    p.value = v;
+                    p.hasValue = true;
+                } else {
+                    const QStringList parts = text.split(',');
+                    p.text = element == "CurrentValue" ? text : parts.value(1);
+                }
+            } else if (element == "Keyframes" && !owner.isEmpty()) {
+                const QString text = reader.readElementText();
+                idStack.removeLast();
+                nameStack.removeLast();
+                for (const QString &key : text.split(';', Qt::SkipEmptyParts)) {
+                    const QStringList parts = key.split(',');
+                    bool tOk = false, vOk = false;
+                    const double ticks = parts.value(0).toDouble(&tOk);
+                    const double v = parts.value(1).toDouble(&vOk);
+                    if (tOk && vOk)
+                        params[owner].keys.append({ticks / kTicksPerSecond, v});
+                }
+            }
+        } else if (reader.isEndElement() && !idStack.isEmpty()) {
+            idStack.removeLast();
+            nameStack.removeLast();
+        }
+    }
+
+    // Pass 2: map Premiere's effects (by match name) and params (by name).
+    struct Mapping { QString type; QHash<QString, QPair<QString, double>> params; }; // name -> (our key, scale)
+    const QHash<QString, Mapping> mappings{
+        {"AE.ADBE Motion", {"motion", {{"Scale", {"scale", 1}}, {"Scale Width", {"scaleWidth", 1}},
+                                       {"Rotation", {"rotation", 1}}, {"Uniform Scale", {"uniform", 1}}}}},
+        {"AE.ADBE Opacity", {"opacity", {{"Opacity", {"opacity", 1}}, {"Blend Mode", {"blend", 1}}}}},
+        {"AE.ADBE Gaussian Blur 2", {"blur", {{"Blurriness", {"blurriness", 1}}}}},
+        {"AE.ADBE Gaussian Blur", {"blur", {{"Blurriness", {"blurriness", 1}}}}},
+        {"AE.ADBE Crop", {"crop", {{"Left", {"left", 1}}, {"Top", {"top", 1}}, {"Right", {"right", 1}}, {"Bottom", {"bottom", 1}}}}},
+        {"AE.ADBE Tint", {"tint", {{"Amount to Tint", {"amount", 1}}}}},
+        {"AE.ADBE Black&White", {"bw", {}}},
+        {"AE.ADBE Invert", {"invert", {}}},
+        {"AE.ADBE Brightness & Contrast 2", {"brightness", {{"Brightness", {"brightness", 1}}, {"Contrast", {"contrast", 1}}}}},
+        {"AE.ADBE Mosaic", {"mosaic", {{"Horizontal Blocks", {"horizontal", 1}}, {"Vertical Blocks", {"vertical", 1}}}}},
+        {"AE.ADBE Sharpen", {"sharpen", {{"Sharpen Amount", {"amount", 1}}}}},
+        {"AE.ADBE Horizontal Flip", {"flipH", {}}},
+        {"AE.ADBE Vertical Flip", {"flipV", {}}},
+        {"AE.ADBE Gamma Correction", {"gamma", {{"Gamma", {"gamma", 1}}}}},
+        {"AE.ADBE Lumetri", {"lumetri", {{"Exposure", {"exposure", 1}}, {"Contrast", {"contrast", 1}},
+                                         {"Highlights", {"highlights", 1}}, {"Shadows", {"shadows", 1}},
+                                         {"Whites", {"whites", 1}}, {"Blacks", {"blacks", 1}},
+                                         {"Temperature", {"temperature", 1}}, {"Tint", {"tint", 1}},
+                                         {"Saturation", {"saturation", 1}}, {"Vibrance", {"vibrance", 1}}}}},
+        {"AE.ADBE Ultra Key", {"ultraKey", {}}},
+        {"audio.Volume", {"volume", {{"Level", {"level", 1}}}}},
+        {"audio.Balance", {"panner", {{"Balance", {"pan", 1}}}}},
+    };
+
+    QList<Imported> result;
+    for (const Preset &preset : presetList) {
+        Imported imported;
+        imported.name = preset.name.isEmpty() ? QStringLiteral("Imported Preset") : preset.name;
+        QStringList refs = preset.componentRefs;
+        if (refs.isEmpty()) // some files list components only by containment
+            for (auto it = components.begin(); it != components.end(); ++it)
+                if (!it->match.isEmpty())
+                    refs.append(it.key());
+        for (const QString &ref : refs) {
+            const Component component = components.value(ref);
+            if (component.match.isEmpty())
+                continue;
+            const auto mapping = mappings.find(component.match);
+            if (mapping == mappings.end()) {
+                imported.skipped.append(component.display.isEmpty() ? component.match : component.display);
+                continue;
+            }
+            Effect effect = effects::make(mapping->type);
+            for (const QString &paramRef : component.refs) {
+                const ParamValue p = params.value(paramRef);
+                if (component.match == "AE.ADBE Motion" && (p.name == "Position" || p.name == "Anchor Point")) {
+                    // Points are fractions of the frame; ours are pixel offsets
+                    // from the center, filled in when applied. Keep centered.
+                    continue;
+                }
+                const auto target = mapping->params.find(p.name);
+                if (target == mapping->params.end() || !p.hasValue)
+                    continue;
+                Param &param = effect.params[target->first];
+                param.value = p.value * target->second;
+                for (const auto &[seconds, value] : p.keys)
+                    param.keys.append({seconds * fps, value * target->second, 0});
+            }
+            imported.effects.append(effectToJson(effect));
+        }
+        if (!imported.effects.isEmpty() || !imported.skipped.isEmpty())
+            result.append(imported);
+    }
+    return result;
+}
+
+QString PresetLibrary::importPremierePresets(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return tr("Couldn't open %1.").arg(QFileInfo(path).fileName());
+    const QList<Imported> list = parsePremierePresets(file.readAll(), m_timeline ? m_timeline->fps() : 30);
+    int saved = 0;
+    QStringList skipped;
+    for (const Imported &item : list) {
+        if (!item.effects.isEmpty()) {
+            writeJson(fileNameFor(presetDir(), item.name),
+                      QJsonObject{{"name", item.name}, {"kind", "effects"}, {"source", "Premiere Pro"}, {"effects", item.effects}});
+            ++saved;
+        }
+        skipped += item.skipped;
+    }
+    skipped.removeDuplicates();
+    emit changed();
+    QString report = tr("Imported %n preset(s) from %1.", "", saved).arg(QFileInfo(path).fileName());
+    if (!skipped.isEmpty())
+        report += " " + tr("Not supported yet: %1.").arg(skipped.join(", "));
+    emit message(report);
+    return report;
+}
