@@ -1050,3 +1050,357 @@ Alt+Shift preselects both preferences and plugin cache. Buttons: Continue (apply
 
 ---
 
+## 6. Effects and transitions (Effects panel, 24.x/25.x)
+
+Top-level folders: Presets, Lumetri Presets, Audio Effects, Audio Transitions, Video Effects, Video Transitions [U for exact order]. Lumetri Presets subfolders [U]: Cinematic, Creative, Filmstocks, SpeedLooks, Technical.
+
+### 6.1 Video Effects (25.x categories)
+
+Category membership confirmed by the Adobe per-category pages [D] unless marked.
+
+- **Adjust**: Extract, Levels, Lighting Effects, ProcAmp. (Auto Color, Auto Contrast, Auto Levels, Convolution Kernel, Shadow/Highlight were in Obsolete by 25.x [D: later removed].)
+- **Blur & Sharpen**: Camera Blur (Windows only), Directional Blur, Gaussian Blur, Reduce Interlace Flicker, Sharpen, Unsharp Mask.
+- **Channel**: Invert. (Arithmetic, Blend, Calculations, Compound Arithmetic, Set Matte, Solid Composite in Obsolete [D removed list].)
+- **Color Correction**: ASC CDL, Brightness & Contrast, Color Balance, Lumetri Color, Tint, Video Limiter, Broadcast Colors [U, page did not list items; Color Balance and Video Limiter confirmed as later-obsoleted/legacy items].
+- **Distort**: Corner Pin, Lens Distortion, Magnify, Mirror, Offset, Spherize, Turbulent Displace, Twirl, Wave Warp, Rolling Shutter Repair, Warp Stabilizer.
+- **Generate**: 4-Color Gradient, Lens Flare, Lightning, Ramp. (Cell Pattern, Checkerboard, Circle, Ellipse, Eyedropper Fill, Grid, Paint Bucket, Write-on in Obsolete [D removed list].)
+- **Image Control**: Black & White, Color Balance (RGB) [U], Color Pass, Color Replace, Gamma Correction.
+- **Immersive Video**: VR Blur, VR Chromatic Aberrations, VR Color Gradients, VR De-Noise, VR Digital Glitch, VR Fractal Noise, VR Glow, VR Plane to Sphere, VR Projection, VR Rotate Sphere, VR Sharpen.
+- **Keying**: Alpha Adjust, Color Key, Luma Key, Track Matte Key, Ultra Key. (Difference Matte, Image Matte Key, Non Red Key, Remove Matte in Obsolete.)
+- **Noise & Grain**: Noise. (Dust & Scratches, Median, Noise Alpha, Noise HLS, Noise HLS Auto in Obsolete.)
+- **Perspective**: Basic 3D, Drop Shadow. (Bevel Alpha, Bevel Edges, Radial Shadow in Obsolete.)
+- **Stylize**: Alpha Glow, Brush Strokes, Color Emboss, Find Edges, Mosaic, Posterize, Replicate, Roughen Edges, Strobe Light. (Emboss, Solarize, Texturize, Threshold in Obsolete.)
+- **Time**: Echo, Posterize Time.
+- **Transform**: Auto Reframe, Crop, Edge Feather, Horizontal Flip, Transform, Vertical Flip. (Camera View, Horizontal Hold, Vertical Hold in Obsolete.)
+- **Transition**: Block Dissolve, Gradient Wipe, Linear Wipe. (Radial Wipe, Venetian Blinds in Obsolete [U for Venetian Blinds].)
+- **Utility**: Cineon Converter.
+- **Video**: Metadata & Timecode Burn-in, SDR Conform, Simple Text. (Clip Name, Timecode in Obsolete [D removed list].)
+- **Obsolete**: folder holding the older effects listed in parentheses above plus Change Color, Change to Color, Channel Blur, Channel Mixer, Compound Blur, Fast Blur, Fast Color Corrector, Ghosting, Leave Color, Luma Corrector, Luma Curves, RGB Color Corrector, RGB Curves, Three-Way Color Corrector, Equalize [D: these names appear on Adobe's 26.0 removed list].
+
+Fixed (intrinsic) video effects on every clip [D]: Motion (Position, Scale, Scale Width, Uniform Scale, Rotation, Anchor Point, Anti-flicker Filter [U for sub-params]), Opacity (Opacity, Blend Mode, masks), Time Remapping (Speed).
+
+Blend modes [U]: Normal, Dissolve, Darken, Multiply, Color Burn, Linear Burn, Darker Color, Lighten, Screen, Color Dodge, Linear Dodge (Add), Lighter Color, Overlay, Soft Light, Hard Light, Vivid Light, Linear Light, Pin Light, Hard Mix, Difference, Exclusion, Subtract, Divide, Hue, Saturation, Color, Luminosity.
+
+26.0 changes [D]: Legacy folder (Alpha Glow, Block Dissolve, Camera Blur, Color Emboss, Crop, Edge Feather, Gaussian Blur, Gradient Wipe, Linear Wipe, Magnify, Mosaic, Noise, Posterize, Ramp, Replicate, Twirl get "(Legacy)" suffix); renamed Motion Tile (was Clone To Transform), Color Mixer (was Channel Mix); hidden Obsolete (Advanced Lightning, Color Balance, Directional Blur, Lens Flare, Lightning, Rolling Shutter Repair, Echo, SDR Conform); removed list as above.
+
+### 6.2 Video Transitions (25.x)
+
+[D] from Adobe's list of video transitions, plus 3D Motion [D: appear in the 26.0 removed list].
+
+- **3D Motion**: Cube Spin, Flip Over.
+- **Dissolve**: Additive Dissolve, Cross Dissolve (default transition), Dip to Black, Dip to White, Film Dissolve, Morph Cut, Non-Additive Dissolve.
+- **Immersive Video**: VR Chroma Leaks, VR Gradient Wipe, VR Iris Wipe, VR Light Leaks, VR Light Rays, VR Mobius Zoom, VR Random Blocks, VR Spherical Blur.
+- **Iris**: Iris Box, Iris Cross, Iris Diamond, Iris Round.
+- **Page Peel**: Page Peel, Page Turn.
+- **Slide**: Band Slide, Center Split, Push, Slide, Split, Whip.
+- **Wipe**: Band Wipe, Barn Doors, Checker Wipe, CheckerBoard, Clock Wipe, Gradient Wipe, Inset, Paint Splatter, Pinwheel, Radial Wipe, Random Blocks, Random Wipe, Spiral Boxes, Venetian Blinds, Wedge Wipe, Wipe, Zig-Zag Blocks.
+- **Zoom**: Cross Zoom.
+
+Transition Effect Controls [U]: Duration, Alignment (Center at Cut, Start at Cut, End at Cut, Custom Start), Start/End sliders with A/B previews, Show Actual Sources, Border Width, Border Color, Reverse, Anti-aliasing Quality, direction selector for directional transitions.
+
+Dissolve semantics [D]: Additive adds B color to A then subtracts; Dip to Black affects lower tracks; Film Dissolve blends in linear (gamma 1.0) space; Morph Cut uses face tracking and interpolation, needs analysis; Non-Additive avoids brightening.
+
+### 6.3 Audio Effects (25.x)
+
+[D] from Adobe's Audio effects library page.
+
+- **Amplitude and Compression**: Amplify, Channel Mixer, Channel Volume, DeEsser, Dynamics, Dynamics Processing, Hard Limiter, Multiband Compressor, Single-band Compressor, Tube-modeled Compressor.
+- **Delay and Echo**: Analog Delay, Delay, Multitap Delay.
+- **Filter and EQ**: Bandpass, Bass, FFT Filter, Graphic Equalizer (10, 20, 30 bands [U]), Highpass, Lowpass, Notch Filter, Parametric Equalizer, Scientific Filter, Simple Parametric EQ [U], Simple Notch Filter [U], Treble.
+- **Modulation**: Chorus/Flanger, Flanger, Phaser.
+- **Noise Reduction/Restoration**: Automatic Click Remover, DeHummer, DeNoise, DeReverb, Adaptive Noise Reduction [U].
+- **Reverb**: Convolution Reverb, Studio Reverb, Surround Reverb.
+- **Special**: Distortion, Fill Left with Right, Fill Right with Left, Guitar Suite, Invert, Loudness Radar, Mastering, Swap Channels, Vocal Enhancer, Binauralizer - Ambisonics [U], Panner - Ambisonics [U], Loudness Meter [D topic].
+- **Stereo Imagery**: Stereo Expander, Balance [U].
+- **Time and Pitch**: Pitch Shifter.
+- Uncategorized at top level [U]: Balance, Mute, Volume.
+- **Obsolete Audio Effects**: prompt to replace when opening projects [D].
+
+Fixed audio effects on every clip [D]: Volume (Bypass, Level), Channel Volume, Panner (Balance/Pan).
+
+Each audio effect has a Custom Setup UI (opens editor) and Individual Parameters, plus built-in presets [U].
+
+### 6.4 Audio Transitions
+
+[U, standard set]: **Crossfade**: Constant Gain, Constant Power (default), Exponential Fade.
+
+---
+
+## 7. Sequence settings and export
+
+### 7.1 New Sequence dialog
+
+Tabs [D]: Sequence Presets, Settings (labeled "General" in some docs), Tracks, VR Video [U].
+
+**Sequence Presets tab** [D]: tree of preset groups: ARRI [U], AVC-Intra, AVCHD, Canon XF [U], Digital SLR, DNxHD/DNxHR [U], DV-24p, DV-NTSC, DV-PAL, DVCPRO50, DVCPROHD, HDV [U], Mobile and devices, RED [U], Social Media [U], XDCAM EX, XDCAM HD422, XDCAM HD; Custom folder for saved presets; description box on the right; Delete Preset, Import presets [U]. Sequence name field at bottom.
+
+**Settings tab** [D]:
+
+| Field | Type | Notes |
+|---|---|---|
+| Editing Mode | DD | Custom unlocks all fields |
+| Timebase | DD | 10, 12, 12.5, 15, 23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 100, 119.88, 120 fps [U list] |
+| Video: Frame Size H x V | NUM x NUM | max 10240 x 8192 [D] |
+| Video: Pixel Aspect Ratio | DD | Square Pixels (1.0), D1/DV NTSC (0.9091), D1/DV NTSC Widescreen 16:9 (1.2121), D1/DV PAL (1.0940), D1/DV PAL Widescreen 16:9 (1.4587), Anamorphic 2:1 (2.0), HD Anamorphic 1080 (1.333), DVCPRO HD (1.5) [U list] |
+| Video: Fields | DD | No Fields (Progressive Scan), Upper Field First, Lower Field First |
+| Video: Display Format | DD | 30 fps Drop-Frame Timecode, 30 fps Non Drop-Frame Timecode, Frames, Feet + Frames 16mm, Feet + Frames 35mm [U list]; changing it does not change frame rate [D] |
+| Video: Working Color Space | DD | Rec. 709, Rec. 2100 HLG, Rec. 2100 PQ [U list] |
+| Video: Auto Tone Map Media | CB | [D] |
+| Scale motion effects proportionally when changing frame size | CB | Sequence Settings only [D] |
+| Audio: Sample Rate | DD | 32000, 44100, 48000, 88200, 96000 Hz [U list] |
+| Audio: Display Format | DD | Audio Samples / Milliseconds [D] |
+| Video Previews: Preview File Format | DD | e.g. QuickTime; I-Frame Only MPEG [U] |
+| Video Previews: Codec | DD | e.g. Apple ProRes 422 LT [D] |
+| Video Previews: Width / Height | NUM + Reset | [D] |
+| Maximum Bit Depth | CB | [D] |
+| Maximum Render Quality | CB | [D] |
+| Composite in Linear Color (requires GPU or max render quality) | CB | [D] |
+| Save Preset... | BTN | name and description [D] |
+
+**Tracks tab** [U fields]: Video: number of tracks (default 3 [U]); Audio: Mix (Stereo, 5.1, Multichannel, Mono), number of channels for multichannel; audio track table (Track Name, Track Type: Standard / Mono / Adaptive / 5.1, Pan/Balance); Add, Delete; default 3 Standard audio tracks [U]; Save Preset.
+
+**VR Video tab** [U]: Projection (None / Equirectangular), Layout (Monoscopic / Stereoscopic Over/Under / Stereoscopic Side by Side), Captured View horizontal and vertical degrees.
+
+### 7.2 Export mode (File > Export > Media, Ctrl+M)
+
+Layout (22.x+) [D for listed parts; U for layout detail]:
+- Left column: Destinations list with toggles (Media File, plus social: YouTube, Vimeo, X, TikTok, Facebook, Behance, FTP, Frame.io) [U for list]; Quick Export from header bar [D].
+- Settings: File Name, Location, Preset (with Preset Manager, More presets, Save preset) [D topics], Format.
+- Collapsible sections: Video, Audio, Multiplexer, Captions, Effects, Metadata, General [D].
+- Right: Preview player with Range dropdown (Entire Source, Source In/Out, Work Area, Custom) [U, Custom and Entire Sequence confirmed in Media Encoder doc], Scaling dropdown (Scale To Fit, Scale To Fill, Stretch To Fill) [U], Estimated file size [U].
+- Buttons: Send to Media Encoder, Export [D].
+
+**Video section** [D]:
+
+| Field | Type | Notes |
+|---|---|---|
+| Match Source | BTN/CB | Supported for Animated GIF, BMP, Apple ProRes MXF OP1a, DPX, GIF, H.264, HEVC, JPEG, JPEG 2000 MXF OP1a, MPEG-2, OpenEXR, PNG, QuickTime, Targa, TIFF |
+| Frame Size | DD | 4K, UHD, Quad HD, Full HD, HD, SD NTSC Wide, SD NTSC, Custom (W, H, lock aspect) |
+| Frame Rate | DD | |
+| Field Order | DD | Progressive, Upper First, Lower First |
+| Aspect | DD | pixel aspect ratio |
+| Render at Maximum Depth | CB | 32-bit float processing |
+| Transparency (GIF) | DD | None, Dithered, Hard Edges |
+| Performance (H.264/HEVC) | DD | Hardware Encoding (default), Software Encoding |
+| Profile | DD | Baseline, Main, High, High10 (H.264); Main, Main10 (HEVC) |
+| Level | DD | |
+| Export Color Space | DD | Rec. 709 default; more options with High10/Main10 or ProRes max depth |
+| HDR Graphics White (Nits) | DD | |
+| Include HDR10 Metadata | CB | Color Primaries (Rec.709, P3D65 default, Rec. 2020), Luminance Min (default 0.0050, 0.0005 to 0.05), Luminance Max (default 1000, 100 to 4000), Content Light Level Maximum, Average |
+| Bitrate Encoding | DD | CBR, VBR 1 pass, VBR 2 pass |
+| Target Bitrate [Mbps] / Maximum Bitrate | SLIDER/NUM | |
+| Key Frame Distance | CB + NUM | |
+| Use Maximum Render Quality | CB | auto on with GPU renderer |
+| Render Alpha Channel Only | CB | |
+| Time Interpolation | DD | Frame Sampling, Frame Blending, Optical Flow |
+| VR: Video Is VR, Frame Layout, Horizontal/Vertical Field of View | CB + DD | |
+
+**Audio section** [D]: Audio Format (for H.264/HEVC/MPEG: AAC, Dolby Digital, MPEG), Audio Codec, Sample Rate, Channels (Mono, Stereo, 5.1; downmix only for 5.1 to stereo and stereo to mono), Audio Quality [U], Bitrate [kbps], Precedence (Bitrate / Sample Rate) [U].
+
+**Multiplexer** [D]: Multiplexer (MP4, None for separate streams, MPEG standards), Stream Compatibility (Standard default).
+
+**Captions** [D]: Export Options (None, Create Sidecar File, Burn Captions Into Video, Embed In Output File), File Format for sidecar (.scc, .mcc, .xml Timed Text, .stl EBU N19, .srt), Frame Rate.
+
+**Effects** [D for section; U for list]: Lumetri Look/LUT, SDR Conform, Image Overlay, Name Overlay, Timecode Overlay, Time Tuner, Video Limiter, Loudness Normalization; Export Tone Mapping (three methods); master on/off switch on section header [D].
+
+**Metadata** [D]: Export Options (Create Sidecar File, Embed in Output File, Embed and Create Sidecar, Minimum required, None [U]), Export Template (New, Edit), Include markers, Set Start Timecode, Metadata dialog button.
+
+**General** [D]: Import into Project, Use Previews, Use Proxies (default off), Export Content Credentials (25.x+).
+
+**Formats** [U for full list; D for direct-only items]: AAC Audio, AIFF, Animated GIF, Apple ProRes MXF OP1a, AS-10, AS-11, AV1 [unsure, recent builds], BMP (Windows), DNxHR/DNxHD MXF OP1a, DPX, GIF, H.264, H.264 Blu-ray, HEVC (H.265), JPEG, JPEG 2000 MXF OP1a, MP3, MPEG2, MPEG2 Blu-ray, MPEG2-DVD, MPEG4, MXF OP1a, OpenEXR, P2 Movie, PNG, QuickTime, Targa, TIFF, Waveform Audio, Windows Media, Wraptor DCP. Direct export (not via AME) [D]: AAF, BMP, DPX, EDL, JPEG, OMF, PNG, ProRes, TGA, TIFF, Final Cut Pro XML.
+
+**Presets** [D]: Match Source - Adaptive High/Medium/Low Bitrate (H.264); Match Source (Rewrap) for MXF OP1a, QuickTime, DNxHR. Format-specific presets per destination [U].
+
+Still frame export (camera button in Program/Source Monitor) [D topic]: name, format (BMP, DPX, JPEG, OpenEXR, PNG, Targa, TIFF), path, Import into Project [U].
+
+---
+
+## 8. Project panel
+
+### 8.1 Views [D]
+
+- **List View**: sortable columns, editable fields, Name column cannot be removed. Icon/label colors, nested bin twirl-downs.
+- **Icon View**: thumbnails with hover scrub (Shift+H toggles, Shift held to enable temporarily), poster frame (Shift+P, clear Ctrl+Shift+P), usage badge with context menu to jump to sequence uses, drag to reorder, J/K/L and I/O on the thumbnail slider, Sort Icons menu (User Order, List View Sort, Metadata Sort ascending/descending).
+- **Freeform View** (2023+): free placement, Alt+wheel or +/- zoom, Alt-drag snap edges, Align to Grid, Clip Size (Small/Medium default/Large/...), stacks, hover scrub, save/restore/delete layouts, metadata display customization.
+- Bottom bar: Project writable/read-only lock, List, Icon, Freeform, zoom slider, Sort Icons (icon view), Automate to Sequence, Find (search bin), New Bin, New Item, Clear [D].
+
+### 8.2 List View columns
+
+[D for listed definitions; others U]: Name, Label, Frame Rate, Media Start, Media End, Media Duration, Video In Point, Video Out Point, Video Duration, Audio In Point, Audio Out Point, Audio Duration, Video Info, Video Usage, Audio Usage, Tape Name, Description, Comment, Log Note, Capture Settings, Status, Offline Properties, Scene, Shot, Client, Good, Media File Path, Media Type, Captured, Audio Info, Proxy, Proxy Media File Path, Color Space? (unsure), Subclip start/end [U]. Column chooser: panel menu > Metadata Display.
+
+### 8.3 New Item menu [D for Bars and Tone, Color Matte, Universal Counting Leader, Adjustment Layer; U for rest]
+
+- Sequence...
+- Shared Project... [U]
+- Offline File...
+- Adjustment Layer... (Video Settings dialog: Width, Height, Timebase, Pixel Aspect Ratio)
+- Bars and Tone... (dialog: Width, Height, Timebase, PAR, Audio sample rate [U]; default tone 1 kHz at -12 dB referenced to 0 dBFS [D])
+- HD Bars and Tone... [U]
+- Black Video...
+- Captions... (format: CEA-608, CEA-708, Teletext, Open Subtitling, Australian OP-47, Subtitle [U])
+- Color Matte... (size/timebase/PAR, then Color Picker, then name) [D]
+- Universal Counting Leader... (size/timebase/PAR/sample rate, then setup: Wipe Color, Background Color, Line Color, Target Color, Numeral Color, Cue Blip on Out, Cue Blip on 2, Cue Blip at all Second Starts; 11 seconds long; double-click to re-edit) [D]
+- Transparent Video...
+
+### 8.4 Bins and organization [D topics]
+
+New Bin (Ctrl+B), Bin from selection, Search Bin (saved query), Project Shortcut, open bin in place/new tab/new window (per General prefs), label colors, Find, Remove Unused, Consolidate Duplicates, Automate to Sequence dialog (Ordering: Sort Order / Selection Order; Placement: Sequentially / At Unnumbered Markers; Method: Insert Edit / Overwrite Edit; Clip Overlap N frames; Still Clip Duration: Use In/Out range or N frames per still; Apply Default Audio/Video Transition; Ignore Audio; Ignore Video [U for field list]).
+
+### 8.5 Project panel context and panel menu [U]
+
+New Bin, New Search Bin, New Item >, Import..., Find..., Rename, Make Subclip, Edit Subclip, Edit Offline, Label >, Speed/Duration, Audio Gain, Modify > (Audio Channels, Interpret Footage, Timecode), Proxy > (Create Proxies, Attach Proxies, Reconnect Full Resolution Media), Make Offline, Link Media, Replace Footage, Merge Clips, Create Multi-Camera Source Sequence, Disable Masterclip Effects, Reveal in Explorer, Properties, New Sequence From Clip, Sequence Settings (on sequences), Duplicate, Set Poster Frame, Clear Poster Frame. Panel menu adds: Close Panel, Undock, View > List/Icon/Freeform, Thumbnails, Hover Scrub, Refresh Sort, Metadata Display..., Font Size, Preview Area.
+
+---
+
+## 9. Color, graphics, effect controls
+
+### 9.1 Lumetri Color panel (24.x/25.x)
+
+Sections, top to bottom. Section names [D for Lumetri effect existence and scopes; U for control lists]. The panel was retired in 27.0 and its controls moved to Properties [D].
+
+Header: target clip name, Lumetri effect instance dropdown (multiple Lumetri effects per clip, rename, add new) [D topic], on/off checkbox per section.
+
+**Basic Correction** [U]:
+- Input LUT (dropdown, Browse) (moved to Settings/Color Management in 25.2+ [U])
+- HDR White (when HDR)
+- White Balance: WB Selector eyedropper, Temperature, Tint
+- Tone: Exposure, Contrast, Highlights, Shadows, Whites, Blacks, HDR Specular
+- Auto, Reset buttons
+- Saturation
+
+**Creative** [U]:
+- Look (dropdown, Browse, thumbnail preview with arrows), Intensity
+- Adjustments: Faded Film, Sharpen, Vibrance, Saturation, Shadow Tint wheel, Highlight Tint wheel, Tint Balance
+
+**Curves** [U]:
+- RGB Curves: master (white) plus Red, Green, Blue channel buttons; click to add points, Ctrl-click delete, HDR Range slider
+- Hue Saturation Curves: Hue vs Saturation, Hue vs Hue, Hue vs Luma, Luma vs Saturation, Saturation vs Saturation, each with eyedropper and reset
+
+**Color Wheels & Match** [U]:
+- Comparison View toggle, Apply Match, Face Detection checkbox
+- Shadows, Midtones, Highlights wheels each with brightness slider; HDR Range
+
+**HSL Secondary** [U]:
+- Key: Set color eyedropper, add color, remove color; H, S, L range sliders with feather; Color/Gray toggle (preview mode: Color/Gray, Color/Black, White/Black); Invert Mask; Reset
+- Refine: Denoise, Blur
+- Correction: single wheel or three-way (Shadows/Midtones/Highlights) toggle, Temperature, Tint, Contrast, Sharpen, Saturation
+
+**Vignette** [U]: Amount, Midpoint, Roundness, Feather.
+
+Masks on the Lumetri effect via Effect Controls (ellipse, 4-point polygon, pen) with tracking [D topic].
+
+Export: Save .cube / .look from the Lumetri panel menu [D topic].
+
+### 9.2 Lumetri Scopes
+
+[D]: Vectorscope YUV (saturation radial, hue angular, color target boxes), Histogram (per channel, min/max values), Parade (RGB, plus YUV variants via Parade Type), Waveform (RGB, Luma IRE -20 to 120, YC, YC No Chroma).
+[U]: Vectorscope HLS, presets menu, colorspace (Automatic, Rec. 601, Rec. 709, Rec. 2100), 8-bit / Float / HDR scale, brightness slider, Clamp Signal, multiple scopes at once.
+
+Program Monitor Display Mode also shows legacy scopes (YC Waveform, Vectorscope, YCbCr Parade, RGB Parade) [U].
+
+### 9.3 Effect Controls panel features
+
+[D]:
+- Header: sequence name, clip name (Master/clip toggle for master clip effects [U])
+- Show/Hide Timeline View button; mini timeline zoomed to clip In/Out when Pin to Clip is on
+- Current time display, Filter Properties (show only keyframed/edited properties), Play only the audio for this clip, Toggle looping audio playback
+- Each effect: twirl, fx bypass toggle, Reset Effect, masks (Create ellipse mask, Create 4-point polygon mask, Free draw bezier)
+- Each property: stopwatch (Toggle Animation), value hot-text (drag or type), Add/Remove Keyframe, Go to Previous/Next Keyframe, Reset Parameter
+- Expand property to see Value graph and Velocity graph; drag Bezier handles
+- Summary keyframes on collapsed effect headings
+- Markers in Effect Controls time ruler [D topic]
+
+Mask controls [D topics]: Mask Path (track backward/forward one frame, track backward/forward; tracking method Location, Location and Scale, Location Scale and Rotation; Preview toggle), Mask Feather, Mask Opacity, Mask Expansion, Inverted.
+
+Keyframe interpolation [D]:
+
+| Type | Behavior |
+|---|---|
+| Linear | Uniform rate of change; abrupt start/stop |
+| Bezier | Manual handles, independent per side (can make a corner) |
+| Auto Bezier | Smooth, handles update automatically when value changes; default spatial method |
+| Continuous Bezier | Smooth, manual handles locked together on both sides |
+| Hold | Value jumps at next keyframe; temporal only; graph is a flat line |
+| Ease In | Slows the approach into a keyframe |
+| Ease Out | Accelerates leaving a keyframe |
+
+Temporal vs spatial interpolation are set separately; spatial applies to Position-like properties with a motion path in the Program Monitor [D]. Ctrl-click a keyframe toggles Linear and Auto Bezier [D]. Copy/paste keyframes, delete, select (Shift, marquee), move playhead to keyframe, snap keyframes to playhead [D topics].
+
+Panel menu [U]: Pin to Clip, Snap, Show Audio Time Units, Loop, Audio Playback, Effect Enabled, Remove Effects..., Save Preset..., Undock, Close.
+
+Effect presets [D topics]: Save Preset dialog with type Scale / Anchor to In Point / Anchor to Out Point; presets appear in Presets bin.
+
+### 9.4 Essential Sound panel
+
+[D for types and goals; U for control list]
+- Assign type: Dialogue, Music, SFX, Ambience; Clear Audio Type; preset dropdown; Save preset.
+- Dialogue: Loudness (Auto-Match), Repair (Reduce Noise, Reduce Rumble, DeHum 50/60 Hz, DeEss, Reduce Reverb), Clarity (Dynamics, EQ preset + amount, Enhance Speech male/female tone; 24.x AI Enhance Speech), Creative (Reverb preset + amount), Clip Volume (Level, Mute).
+- Music: Loudness, Duration (Remix: target duration, Stretch), Ducking (duck against Dialogue/Music/SFX/Ambience/Unknown, Sensitivity, Reduce by, Fades, Generate Keyframes), Clip Volume.
+- SFX: Loudness, Creative (Reverb), Pan, Clip Volume.
+- Ambience: Loudness, Creative (Reverb, Stereo Width), Ducking, Clip Volume.
+
+### 9.5 Essential Graphics (24.x) and Properties text controls (25.x)
+
+24.x Essential Graphics: **Browse** tab (My Templates, Adobe Stock, local MOGRT folders, search, install) and **Edit** tab [D for existence; U for details]:
+- Layer list (text, shape, clip layers, groups), new layer button, show/hide, reorder, responsive design
+- Responsive Design - Position (pin to video frame or another layer, edges)
+- Align and Transform: align buttons (left/center/right/top/middle/bottom, distribute), Position, Anchor Point, Scale (lock), Rotation, Opacity
+- Styles: Track Style / Linked Style / Master Style dropdown, create, push, sync [D topics]
+- Text: Font family, Font style, Size, alignment (left/center/right, justify last line left/center/right/all), Tracking, Kerning, Leading, Baseline Shift, Tsume, Tab widths, Faux Bold, Faux Italic, All Caps, Small Caps, Superscript, Subscript, Underline
+- Appearance: Fill (solid, gradient linear/radial in 24.x [U]), Stroke (multiple, Outer/Inner/Center, width), Background (opacity, size, corner radius), Shadow (multiple; color, opacity, angle, distance, size, blur), Mask with Text
+- Responsive Design - Time: Intro Duration, Outro Duration, Roll (Start off screen, End off screen, Preroll, Postroll, Ease In, Ease Out)
+
+Graphics preferences that seed new layers: section 5.11.
+
+25.x [D]: editing moved to **Properties** panel (multi-select edits shared properties, dashes for mixed values), template browsing moved to **Graphics Templates** panel.
+
+Captions styling [D topics]: caption tracks, styles for captions, single-word captions, translate captions, import .srt/.scc etc., upgrade caption to graphic.
+
+---
+
+## Gaps and uncertainty
+
+- Adobe does not publish a full menu reference. Section 1 is my 25.x knowledge, cross-checked only where the shortcut doc names a command. The 26.0 menu reorganization moved many items into submenus.
+- Most preference defaults are undocumented; I marked them [U] or "not documented". The doc states Auto Save "every five minutes" while the field default I remember is 15 minutes; verify in the app.
+- Color Correction video effect category contents were not listed on the fetched page.
+- Lumetri Color panel and Essential Graphics control lists are [U]; the 2024/2025 versions of those Adobe pages were not retrievable (Adobe now serves 26.x/27.x content, and the Wayback copy was missing).
+- Device Control and Capture preferences may no longer exist in 25.x.
+- Sync Settings preferences not fetched.
+- Tool keys for Rolling Edit (N), Rate Stretch (R), Slide (U), Zoom (Z) come from older Adobe tables and third-party lists.
+
+## Sources
+
+- https://helpx.adobe.com/premiere-pro/using/default-keyboard-shortcuts.html (Wayback copy, updated Jun 9 2025)
+- https://helpx.adobe.com/premiere/desktop/get-started/keyboard-shortcuts/default-keyboard-shortcuts.html
+- https://helpx.adobe.com/premiere-pro/using/preferences.html (Wayback copy, updated Oct 23 2024)
+- https://helpx.adobe.com/premiere/desktop/get-started/preferences-and-settings/preferences-overview.html and the per-category pages under the same folder (general, appearance, audio, audio-hardware, auto-save, collaboration, color, control-surface, graphics, labels, media, memory, playback, timeline, transcription, trim, ai-models)
+- https://helpx.adobe.com/premiere/desktop/troubleshooting/preferences-and-settings-issues/reset-preferences-at-launch.html
+- https://helpx.adobe.com/premiere/desktop/troubleshooting/media-issues/clear-media-cache-using-preferences.html
+- https://community.adobe.com/t5/premiere-pro-beta-discussions/discuss-reset-options-at-launch/td-p/13345073
+- https://community.adobe.com/t5/premiere-pro-beta-discussions/now-in-beta-cleaner-more-organized-menus-across-premiere-pro/td-p/15471699
+- https://helpx.adobe.com/premiere/desktop/add-video-effects/effects-and-transitions-library/list-of-effects-and-transitions.html
+- https://helpx.adobe.com/premiere/desktop/add-video-effects/effects-and-transitions-library/effects-and-transitions-reorganization.html
+- https://helpx.adobe.com/premiere/desktop/add-video-effects/effects-and-transitions-library/ (adjust, blur-and-sharpen, channel, color-correction, distort, generate, image-control, immersive-video, keying, noise-and-grain, perspective, stylize, time, transform, transition, utility, video-effects, list-of-video-transitions, list-of-video-dissolve-transitions)
+- https://helpx.adobe.com/premiere/desktop/add-audio-effects/apply-audio-effects/audio-effects-library.html
+- https://helpx.adobe.com/premiere-pro/using/workspaces.html (Wayback copy, updated Oct 14 2024)
+- https://helpx.adobe.com/premiere/desktop/get-started/tour-the-workspace/what-are-workspaces.html
+- https://helpx.adobe.com/premiere/desktop/get-started/tour-the-workspace/tools-panel-and-options-panel.html
+- https://helpx.adobe.com/premiere/desktop/get-started/tour-the-workspace/change-create-reset-workspaces.html
+- https://helpx.adobe.com/premiere/desktop/get-started/tour-the-workspace/clip-details-in-the-info-panel.html
+- https://helpx.adobe.com/premiere-pro/using/creating-changing-sequences.html (Wayback copy)
+- https://helpx.adobe.com/premiere/desktop/edit-projects/change-clip-sequence/ (sequence-settings-reference, sequence-presets-and-settings, change-sequence-settings, edit-track-appearance, snap-clips, navigation-controls-in-the-timeline, sync-lock-to-prevent-changes)
+- https://helpx.adobe.com/premiere/desktop/edit-projects/intro-to-editing/ (work-with-clips-on-the-timeline-using-track-targeting, add-media-to-the-timeline-using-source-patching)
+- https://helpx.adobe.com/premiere/desktop/edit-projects/change-clip-speed/change-clip-speed-using-the-speedduration-option.html
+- https://helpx.adobe.com/premiere/desktop/render-and-export/render-sequences-for-playback/ (render-a-section-of-a-sequence, use-preview-files-when-rendering)
+- https://helpx.adobe.com/premiere/desktop/render-and-export/export-files/ (overview-of-export-settings, basic-video-settings, video-encoding-settings, export-video-and-audio-files, export-options-in-premiere, supported-export-file-formats)
+- https://helpx.adobe.com/premiere/desktop/add-video-effects/control-effects-and-transitions-using-keyframes/ (change-keyframe-interpolation-method, control-effect-changes-using-keyframe-interpolation, view-keyframes-in-the-effect-controls-panel)
+- https://helpx.adobe.com/premiere/desktop/add-video-effects/apply-video-effects/ (about-effect-controls-panel, create-adjustment-layers)
+- https://helpx.adobe.com/premiere/desktop/add-video-effects/commonly-used-effects/ (calibrate-audio-and-video-using-bars-and-tone, create-a-counting-leader, create-color-matte-clips, apply-motion-effect)
+- https://helpx.adobe.com/premiere/desktop/correct-color/color-mode-fundamentals/lumetri-color.html
+- https://helpx.adobe.com/premiere/desktop/correct-color/add-color-effects/available-lumetri-scopes.html
+- https://helpx.adobe.com/premiere/desktop/get-started/customize-the-project-panel/ (list-view-columns, customization-options-for-the-project-panel, customize-icon-view-in-project-panel, customize-freeform-view-in-project-panel)
+- https://helpx.adobe.com/premiere/desktop/get-started/source-and-program-monitor-adjustments/ (about-source-monitor-and-program-monitor, display-controls-in-the-source-and-program-monitors)
+- https://helpx.adobe.com/premiere/desktop/add-audio-effects/adjust-volume-and-levels/audio-editing-with-essential-sound-panel.html
+- https://helpx.adobe.com/premiere/desktop/add-audio-effects/advanced-audio-techniques/about-audio-track-mixer.html
+- https://helpx.adobe.com/premiere/desktop/add-text-images/stylize-text/about-properties-panel.html
+- https://nhtraining.syr.edu/premiere-hotkeys-shortcuts/ (tool keys)
