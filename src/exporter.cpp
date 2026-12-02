@@ -381,3 +381,268 @@ private:
 };
 
 }
+
+bool Exporter::run(const SequenceSet &scene, qint64 from, qint64 to, const QString &path, const QString &presetId,
+                   const std::function<bool(double)> &progress, QString *error, bool preferGpu,
+                   const RenderOptions &options, QString *rendererName, const Settings &settings)
+{
+    const TimelineState *root = scene.find(scene.root);
+    if (!root)
+        return false;
+    const TimelineState &state = *root;
+    auto fail = [error](const QString &message) {
+        if (error)
+            *error = message;
+        return false;
+    };
+    if (to <= from)
+        return fail(tr("The sequence is empty."));
+    if (QStandardPaths::findExecutable("ffmpeg").isEmpty())
+        return fail(tr("ffmpeg isn't installed; install it to export."));
+    const QList<Preset> presets = availablePresets();
+    const auto preset = std::find_if(presets.begin(), presets.end(), [&](const Preset &p) { return p.id == presetId; });
+    if (preset == presets.end())
+        return fail(tr("This ffmpeg can't encode %1.").arg(presetId));
+
+    const QFileInfo target(path);
+    if (!target.dir().exists())
+        return fail(tr("The folder %1 doesn't exist.").arg(target.absolutePath()));
+    const QString partial = target.dir().filePath("." + target.fileName() + ".partial");
+
+    // Audio first, mixed to a temporary file the encoder reads alongside the
+    // piped video.
+    QTemporaryFile audio(QDir::tempPath() + "/premiercro-audio-XXXXXX.raw");
+    if (!audio.open())
+        return fail(tr("Can't write the temporary audio file: %1").arg(audio.errorString()));
+    {
+        Compositor compositor(options);
+        const qint64 first = state.framesToSamples(from), last = state.framesToSamples(to);
+        constexpr int kChunk = 8192;
+        std::vector<float> mix(kChunk * 2);
+        std::vector<qint16> pcm(kChunk * 2);
+        for (qint64 at = first; at < last; at += kChunk) {
+            const int count = int(qMin<qint64>(kChunk, last - at));
+            compositor.mixAudio(scene, at, count, mix.data());
+            for (int i = 0; i < count * 2; ++i)
+                pcm[i] = qint16(std::lround(mix[i] * 32767));
+            if (audio.write(reinterpret_cast<const char *>(pcm.data()), qint64(count) * 4) != qint64(count) * 4)
+                return fail(tr("Can't write the temporary audio file: %1").arg(audio.errorString()));
+            if (!progress(0.1 * double(at - first) / qMax<qint64>(1, last - first)))
+                return fail(tr("Export canceled."));
+        }
+        audio.flush();
+    }
+
+    // Output size and rate: the sequence's unless Export Settings say
+    // otherwise. A different shape letterboxes rather than stretching.
+    const int width = settings.width > 0 ? settings.width : state.width;
+    const int height = settings.height > 0 ? settings.height : state.height;
+    const int fpsNum = settings.fpsNum > 0 ? settings.fpsNum : state.fpsNum;
+    const int fpsDen = settings.fpsNum > 0 ? settings.fpsDen : state.fpsDen;
+    const double fit = std::min(double(width) / qMax(1, state.width), double(height) / qMax(1, state.height));
+    const QSizeF fitted(state.width * fit, state.height * fit);
+    const QRectF viewport(QPointF((width - fitted.width()) / 2, (height - fitted.height()) / 2), fitted);
+    const double sequenceRate = double(state.fpsNum) / qMax(1, state.fpsDen);
+    const double outputRate = double(fpsNum) / qMax(1, fpsDen);
+    const qint64 outputFrames = qMax<qint64>(1, std::llround((to - from) / sequenceRate * outputRate));
+
+    const bool audioOnly = preset->kind == "audio";
+    const bool imageSequence = preset->kind == "image";
+    // Numbered frames go into a folder named after the output, built under a
+    // hidden name and renamed into place when done, like single files.
+    const QString folder = target.dir().filePath(target.completeBaseName());
+    const QString partialFolder = target.dir().filePath("." + target.completeBaseName() + ".partial");
+    if (imageSequence) {
+        QDir(partialFolder).removeRecursively();
+        if (!QDir().mkpath(partialFolder))
+            return fail(tr("Couldn't create %1.").arg(partialFolder));
+    }
+    const QString output = imageSequence ? QDir(partialFolder).filePath(target.completeBaseName() + "_%05d." + preset->extension) : partial;
+    const QString muxer = preset->extension == "mov" ? "mov" : preset->extension == "webm" ? "webm"
+                        : preset->extension == "gif" ? "gif" : preset->extension == "wav" ? "wav"
+                        : preset->extension == "mp3" ? "mp3" : preset->extension == "m4a" ? "ipod"
+                        : imageSequence ? "image2" : "mp4";
+
+    QStringList arguments{"-hide_banner", "-loglevel", "error", "-y"};
+    if (!audioOnly)
+        arguments += {"-f", "rawvideo", "-pix_fmt", "rgba", "-s", QString("%1x%2").arg(width).arg(height),
+                      "-framerate", QString("%1/%2").arg(fpsNum).arg(fpsDen), "-i", "pipe:0"};
+    arguments += {"-f", "s16le", "-ar", QString::number(TimelineState::sampleRate), "-ac", "2", "-i", audio.fileName()};
+    if (audioOnly)
+        arguments += {"-map", "0:a"};
+    else if (!imageSequence && presetId != "gif")
+        arguments += {"-map", "0:v", "-map", "1:a"};
+    else if (presetId != "gif")
+        arguments += {"-map", "0:v"};
+    arguments += encodeArguments(*preset, settings);
+    arguments += {"-f", muxer, output};
+
+    auto cleanup = [&] {
+        QFile::remove(partial);
+        if (imageSequence)
+            QDir(partialFolder).removeRecursively();
+    };
+    QProcess ffmpeg;
+    ffmpeg.setProcessChannelMode(QProcess::SeparateChannels);
+    ffmpeg.start("ffmpeg", arguments);
+    if (!ffmpeg.waitForStarted(10'000)) {
+        cleanup();
+        return fail(tr("Couldn't start ffmpeg: %1").arg(ffmpeg.errorString()));
+    }
+    auto abort = [&](const QString &message) {
+        ffmpeg.kill();
+        ffmpeg.waitForFinished(5'000);
+        cleanup();
+        return fail(message);
+    };
+
+    if (!audioOnly) {
+        RenderOptions renderOptions = options;
+        renderOptions.useProxies = false; // exports always use the originals
+        Compositor compositor(renderOptions);
+        std::unique_ptr<OffscreenGpu> gpu;
+        QString gpuError;
+        if (preferGpu) {
+            gpu = std::make_unique<OffscreenGpu>();
+            if (!gpu->init(&gpuError)) {
+                qWarning("GPU export unavailable, rendering on the CPU: %s", qPrintable(gpuError));
+                gpu.reset();
+            }
+        }
+        if (rendererName)
+            *rendererName = gpu ? QStringLiteral("GPU") : QStringLiteral("CPU");
+        QByteArray rgba;
+        for (qint64 index = 0; index < outputFrames; ++index) {
+            if (!progress(0.1 + 0.9 * double(index) / outputFrames))
+                return abort(tr("Export canceled."));
+            // The sequence frame on screen at this output frame's time.
+            const qint64 frame = qMin(to - 1, from + qint64(std::floor(index * sequenceRate / outputRate + 1e-6)));
+            const FrameLayers layers = compositor.layers(scene, frame, fit);
+            if (!gpu || !gpu->render(layers, QSize(width, height), viewport, &rgba)) {
+                gpu.reset();
+                QImage canvas(width, height, QImage::Format_RGBA8888);
+                canvas.fill(Qt::black);
+                {
+                    QPainter painter(&canvas);
+                    painter.drawImage(viewport.topLeft(), Compositor::flatten(layers, viewport.size().toSize()));
+                }
+                rgba.resize(qsizetype(width) * height * 4);
+                for (int y = 0; y < height; ++y)
+                    std::memcpy(rgba.data() + qsizetype(y) * width * 4, canvas.constScanLine(y), size_t(width) * 4);
+            }
+            ffmpeg.write(rgba.constData(), qint64(width) * height * 4);
+            while (ffmpeg.bytesToWrite() > 64 * 1024 * 1024)
+                if (!ffmpeg.waitForBytesWritten(30'000) || ffmpeg.state() != QProcess::Running)
+                    break;
+            if (ffmpeg.state() != QProcess::Running) {
+                const QString log = QString::fromUtf8(ffmpeg.readAllStandardError()).trimmed();
+                return abort(tr("ffmpeg stopped: %1").arg(log.isEmpty() ? ffmpeg.errorString() : log.right(400)));
+            }
+        }
+        while (ffmpeg.bytesToWrite() > 0 && ffmpeg.state() == QProcess::Running)
+            ffmpeg.waitForBytesWritten(30'000);
+        ffmpeg.closeWriteChannel();
+    } else {
+        if (rendererName)
+            *rendererName = tr("audio");
+        ffmpeg.closeWriteChannel();
+        progress(0.5);
+    }
+    ffmpeg.waitForFinished(-1);
+    if (ffmpeg.exitStatus() != QProcess::NormalExit || ffmpeg.exitCode() != 0) {
+        const QString log = QString::fromUtf8(ffmpeg.readAllStandardError()).trimmed();
+        cleanup();
+        return fail(tr("ffmpeg failed: %1").arg(log.isEmpty() ? tr("exit code %1").arg(ffmpeg.exitCode()) : log.right(400)));
+    }
+    if (imageSequence) {
+        QDir(folder).removeRecursively();
+        if (!QDir().rename(partialFolder, folder)) {
+            cleanup();
+            return fail(tr("Couldn't move the frames into place at %1.").arg(folder));
+        }
+    } else {
+        QFile::remove(path);
+        if (!QFile::rename(partial, path)) {
+            cleanup();
+            return fail(tr("Couldn't move the export into place at %1.").arg(path));
+        }
+    }
+    if (settings.sidecarCaptions && !state.captions.isEmpty()) {
+        // The exported stretch's captions, timed from its first frame.
+        TimelineState timed = state;
+        timed.captions.clear();
+        for (Caption c : state.captions) {
+            if (c.end() <= from || c.start >= to)
+                continue;
+            const qint64 start = std::max(c.start, from), end = std::min(c.end(), to);
+            c.start = start - from;
+            c.duration = end - start;
+            timed.captions.append(c);
+        }
+        QSaveFile srt(target.dir().filePath(target.completeBaseName() + ".srt"));
+        if (srt.open(QIODevice::WriteOnly)) {
+            srt.write(timed.toSrt().toUtf8());
+            srt.commit();
+        }
+    }
+    progress(1.0);
+    return true;
+}
+
+void Exporter::start(const QString &path, const QString &presetId, bool useInOut, const QVariantMap &settingsMap)
+{
+    if (m_running)
+        return;
+    if (m_thread) {
+        m_thread->wait();
+        delete m_thread;
+        m_thread = nullptr;
+    }
+    const SequenceSet scene = m_scene;
+    const TimelineState state = scene.find(scene.root) ? *scene.find(scene.root) : TimelineState::makeDefault();
+    const RenderOptions options = m_options;
+    const bool preferGpu = m_preferGpu;
+    const Settings settings = Settings::fromMap(settingsMap);
+    qint64 from = 0, to = state.duration();
+    if (useInOut) {
+        if (state.inPoint >= 0)
+            from = state.inPoint;
+        if (state.outPoint >= 0)
+            to = qMin(to, state.outPoint);
+    }
+    m_cancel = false;
+    m_running = true;
+    m_progress = 0;
+    m_status = tr("Rendering");
+    emit runningChanged();
+    emit progressChanged();
+
+    QPointer<Exporter> self(this);
+    m_thread = QThread::create([self, scene, options, preferGpu, from, to, path, presetId, settings, this] {
+        QString error;
+        double last = -1;
+        QString renderer;
+        const bool ok = run(scene, from, to, path, presetId, [&](double value) {
+            if (value - last >= 0.002 || value >= 1.0) {
+                last = value;
+                QMetaObject::invokeMethod(self, [self, value] {
+                    if (!self)
+                        return;
+                    self->m_progress = value;
+                    emit self->progressChanged();
+                }, Qt::QueuedConnection);
+            }
+            return !m_cancel.load();
+        }, &error, preferGpu, options, &renderer, settings);
+        QMetaObject::invokeMethod(self, [self, ok, path, error, renderer] {
+            if (!self)
+                return;
+            self->m_running = false;
+            self->m_status = ok ? tr("Done") : error;
+            emit self->runningChanged();
+            emit self->progressChanged();
+            emit self->finished(ok, path, ok ? tr("Exported %1 (%2 render)").arg(QFileInfo(path).fileName(), renderer) : error);
+        }, Qt::QueuedConnection);
+    });
+    m_thread->start();
+}
