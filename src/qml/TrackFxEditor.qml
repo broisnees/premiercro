@@ -292,3 +292,373 @@ Window {
             }
         }
     }
+
+    // ---- DeNoise -------------------------------------------------------------------------
+    Component {
+        id: denoisePanel
+        RowLayout {
+            spacing: 14
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 10
+                Spectrum {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.rightMargin: 24
+                    Layout.bottomMargin: 14
+                }
+                RowLayout {
+                    spacing: 6
+                    Text { text: qsTr("Processing Focus:"); color: Style.textDim; font.pixelSize: Style.body }
+                    // All, lower, middle, low and high, higher: drawn as their curves.
+                    Repeater {
+                        model: [{ tip: qsTr("Focus on all frequencies"), path: "M2 9 H22" },
+                                { tip: qsTr("Focus on lower frequencies"), path: "M2 4 H9 C12 4 12 14 15 14 H22" },
+                                { tip: qsTr("Focus on middle frequencies"), path: "M2 14 C8 14 8 4 12 4 C16 4 16 14 22 14" },
+                                { tip: qsTr("Focus on low and high frequencies"), path: "M2 4 C8 4 8 14 12 14 C16 14 16 4 22 4" },
+                                { tip: qsTr("Focus on higher frequencies"), path: "M2 14 H9 C12 14 12 4 15 4 H22" }]
+                        Rectangle {
+                            required property var modelData
+                            required property int index
+                            width: 30
+                            height: 22
+                            radius: 3
+                            color: editor.value("focus") === index ? Qt.alpha(Style.accent, 0.25) : focusMouse.containsMouse ? Style.hover : "transparent"
+                            Canvas {
+                                anchors.centerIn: parent
+                                width: 24; height: 18
+                                property bool on: editor.value("focus") === index
+                                onOnChanged: requestPaint()
+                                onPaint: {
+                                    const ctx = getContext("2d")
+                                    ctx.reset()
+                                    ctx.strokeStyle = on ? Style.accent : "#cfcfcf"
+                                    ctx.lineWidth = 2
+                                    ctx.path = modelData.path
+                                    ctx.stroke()
+                                }
+                            }
+                            MouseArea { id: focusMouse; anchors.fill: parent; hoverEnabled: true; onClicked: editor.set("focus", index) }
+                            PTip { text: modelData.tip; visible: focusMouse.containsMouse }
+                        }
+                    }
+                }
+                RowLayout {
+                    spacing: 8
+                    Text { text: qsTr("Amount:"); color: Style.textDim; font.pixelSize: Style.body }
+                    Item {
+                        Layout.fillWidth: true
+                        height: 30
+                        PSlider {
+                            id: amountSlider
+                            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                            from: 0; to: 100
+                            value: editor.value("amount")
+                            onMoved: editor.set("amount", Math.round(value))
+                        }
+                        Repeater {
+                            model: [0, 50, 100]
+                            Text {
+                                required property real modelData
+                                x: amountSlider.leftPadding + (amountSlider.availableWidth - 11) * modelData / 100 + 5.5 - width / 2
+                                y: 0
+                                text: modelData
+                                color: Style.textFaint
+                                font.pixelSize: 9
+                            }
+                        }
+                    }
+                    HotNumber {
+                        value: editor.value("amount")
+                        from: 0; to: 100; decimals: 0; suffix: " %"
+                        onEdited: (v) => editor.set("amount", v)
+                    }
+                }
+            }
+            ColumnLayout {
+                Layout.preferredWidth: 130
+                Layout.fillHeight: true
+                spacing: 8
+                PCheckBox {
+                    text: qsTr("Output Noise Only")
+                    checked: editor.value("noiseOnly") >= 0.5
+                    onToggled: editor.set("noiseOnly", checked ? 1 : 0)
+                }
+                GainFader {
+                    Layout.fillHeight: true
+                    Layout.alignment: Qt.AlignHCenter
+                    key: "gain"
+                    from: -24; to: 24
+                    levels: editor.outputLevels
+                }
+            }
+        }
+    }
+
+    // ---- Multiband Compressor ----------------------------------------------------------
+    Component {
+        id: multibandPanel
+        ColumnLayout {
+            id: mb
+            spacing: 8
+            readonly property var bandColors: ["#2f7d95", "#c8811f", "#6e9a2c", "#9a43a8"]
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 210
+                spacing: 12
+                Spectrum {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.rightMargin: 24
+                    Layout.bottomMargin: 14
+                    crossovers: [editor.value("low"), editor.value("mid"), editor.value("high")]
+                    colors: mb.bandColors
+                    onCrossoverMoved: (index, hz) => {
+                        const keys = ["low", "mid", "high"]
+                        const limits = [[20, editor.value("mid") - 10], [editor.value("low") + 10, editor.value("high") - 10], [editor.value("mid") + 10, 18000]]
+                        editor.set(keys[index], Math.max(limits[index][0], Math.min(limits[index][1], hz)))
+                    }
+                }
+                ColumnLayout {
+                    Layout.preferredWidth: 110
+                    Layout.fillHeight: true
+                    Text { text: qsTr("Output Gain"); color: Style.textDim; font.pixelSize: Style.small }
+                    GainFader { Layout.fillHeight: true; Layout.minimumHeight: 150; key: "output"; levels: editor.outputLevels }
+                }
+            }
+            RowLayout {
+                spacing: 8
+                Text { text: qsTr("Crossover:"); color: Style.textDim; font.pixelSize: Style.body }
+                Repeater {
+                    model: [["low", qsTr("Low:")], ["mid", qsTr("Mid:")], ["high", qsTr("High:")]]
+                    RowLayout {
+                        required property var modelData
+                        spacing: 3
+                        Text { text: modelData[1]; color: Style.textDim; font.pixelSize: Style.body }
+                        HotNumber {
+                            value: editor.value(modelData[0])
+                            from: editor.param(modelData[0]) ? editor.param(modelData[0]).min : 20
+                            to: editor.param(modelData[0]) ? editor.param(modelData[0]).max : 20000
+                            decimals: 0; step: 5; suffix: " Hz"
+                            onEdited: (v) => editor.set(modelData[0], v)
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 6
+                Repeater {
+                    model: 4
+                    Rectangle {
+                        id: band
+                        required property int index
+                        readonly property string n: String(index + 1)
+                        readonly property bool linked: editor.value("link") >= 0.5
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        color: Style.panelAlt
+                        border.color: Style.line
+                        // Sets this band's value, or every band's when linked.
+                        function setBand(key, v) {
+                            if (linked)
+                                for (let b = 1; b <= 4; ++b)
+                                    editor.set(key + b, v)
+                            else
+                                editor.set(key + n, v)
+                        }
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 4
+                            spacing: 4
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 20
+                                color: mb.bandColors[band.index]
+                                opacity: editor.value("bypass" + band.n) >= 0.5 ? 0.4 : 1
+                                Row {
+                                    anchors { right: parent.right; rightMargin: 2; verticalCenter: parent.verticalCenter }
+                                    spacing: 1
+                                    IconButton { implicitWidth: 18; height: 16; text: "S"; flat: false; checked: editor.value("solo" + band.n) >= 0.5; tip: qsTr("Solo Band"); onClicked: editor.set("solo" + band.n, checked ? 0 : 1) }
+                                    IconButton { implicitWidth: 18; height: 16; text: "B"; flat: false; checked: editor.value("bypass" + band.n) >= 0.5; tip: qsTr("Bypass Band"); onClicked: editor.set("bypass" + band.n, checked ? 0 : 1) }
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillHeight: true
+                                Layout.alignment: Qt.AlignHCenter
+                                spacing: 6
+                                // Level in the band and its gain reduction.
+                                DbMeter {
+                                    Layout.fillHeight: true
+                                    level: {
+                                        const s = editor.spectrum
+                                        if (!s || !s.length)
+                                            return -90
+                                        const lo = band.index === 0 ? 20 : editor.value(["low", "mid", "high"][band.index - 1])
+                                        const hi = band.index === 3 ? 20000 : editor.value(["low", "mid", "high"][band.index])
+                                        let peak = -90
+                                        for (let i = 0; i < s.length; ++i) {
+                                            const hz = 20 * Math.pow(1000, (i + 0.5) / s.length)
+                                            if (hz >= lo && hz < hi)
+                                                peak = Math.max(peak, s[i])
+                                        }
+                                        return peak
+                                    }
+                                }
+                                Slider {
+                                    id: threshSlider
+                                    orientation: Qt.Vertical
+                                    Layout.fillHeight: true
+                                    from: -60; to: 0
+                                    value: editor.value("thresh" + band.n)
+                                    onMoved: band.setBand("thresh", Math.round(value * 10) / 10)
+                                    handle: Rectangle {
+                                        x: threshSlider.leftPadding + threshSlider.availableWidth / 2 - width / 2
+                                        y: threshSlider.topPadding + threshSlider.visualPosition * (threshSlider.availableHeight - height)
+                                        width: 12; height: 12; radius: 6
+                                        color: threshSlider.pressed ? "white" : "#cfcfcf"
+                                    }
+                                    background: Rectangle {
+                                        x: threshSlider.leftPadding + threshSlider.availableWidth / 2 - 1
+                                        y: threshSlider.topPadding
+                                        width: 2; height: threshSlider.availableHeight
+                                        color: "#3a3a3a"
+                                    }
+                                }
+                                // Gain reduction, hanging down from the top.
+                                Rectangle {
+                                    Layout.fillHeight: true
+                                    width: 6
+                                    color: "#0b0b0b"
+                                    Rectangle {
+                                        width: parent.width
+                                        height: parent.height * Math.min(1, (editor.reduction[band.index] || 0) / 24)
+                                        color: "#e8c341"
+                                    }
+                                }
+                            }
+                            GridLayout {
+                                columns: 2
+                                rowSpacing: 0
+                                columnSpacing: 4
+                                Layout.alignment: Qt.AlignHCenter
+                                Repeater {
+                                    model: [["thresh", qsTr("Thresh:"), " dB", 1], ["gain", qsTr("Gain:"), " dB", 1], ["ratio", qsTr("Ratio:"), ":1", 1],
+                                            ["attack", qsTr("Attack:"), " ms", 0], ["release", qsTr("Release:"), " ms", 0]]
+                                    Item {
+                                        id: cell
+                                        required property var modelData
+                                        Layout.columnSpan: 2
+                                        implicitWidth: 112
+                                        implicitHeight: 18
+                                        Text { anchors.right: number.left; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter; text: cell.modelData[1]; color: Style.textDim; font.pixelSize: Style.small }
+                                        HotNumber {
+                                            id: number
+                                            x: 58
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            readonly property var def: editor.param(cell.modelData[0] + band.n)
+                                            value: editor.value(cell.modelData[0] + band.n)
+                                            from: def ? def.min : 0; to: def ? def.max : 100
+                                            decimals: cell.modelData[3]; suffix: cell.modelData[2]
+                                            step: def ? def.step : 1
+                                            onEdited: (v) => band.setBand(cell.modelData[0], v)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Limiter and options.
+                ColumnLayout {
+                    Layout.preferredWidth: 126
+                    Layout.fillHeight: true
+                    spacing: 3
+                    Text { text: qsTr("Limiter"); color: Style.textDim; font.pixelSize: Style.small }
+                    IconButton {
+                        implicitWidth: 22; text: "B"; flat: false
+                        checked: editor.value("limitBypass") >= 0.5
+                        tip: qsTr("Bypass Limiter")
+                        onClicked: editor.set("limitBypass", checked ? 0 : 1)
+                    }
+                    Repeater {
+                        model: [["limitThresh", qsTr("Thresh:"), " dB", 1], ["margin", qsTr("Margin:"), " dB", 1],
+                                ["limitAttack", qsTr("Attack:"), " ms", 0], ["limitRelease", qsTr("Release:"), " ms", 0]]
+                        RowLayout {
+                            required property var modelData
+                            spacing: 4
+                            Text { Layout.preferredWidth: 52; horizontalAlignment: Text.AlignRight; text: modelData[1]; color: Style.textDim; font.pixelSize: Style.small }
+                            HotNumber {
+                                readonly property var def: editor.param(modelData[0])
+                                value: editor.value(modelData[0])
+                                from: def ? def.min : 0; to: def ? def.max : 100
+                                decimals: modelData[3]; suffix: modelData[2]; step: def ? def.step : 1
+                                onEdited: (v) => editor.set(modelData[0], v)
+                            }
+                        }
+                    }
+                    Text { Layout.topMargin: 8; text: qsTr("Options"); color: Style.textDim; font.pixelSize: Style.small }
+                    PCheckBox { text: qsTr("Spectrum on Input"); checked: editor.value("spectrumInput") >= 0.5; onToggled: editor.set("spectrumInput", checked ? 1 : 0) }
+                    PCheckBox { text: qsTr("Brickwall Limiter"); checked: editor.value("brickwall") >= 0.5; onToggled: editor.set("brickwall", checked ? 1 : 0) }
+                    PCheckBox { text: qsTr("Link Band Controls"); checked: editor.value("link") >= 0.5; onToggled: editor.set("link", checked ? 1 : 0) }
+                    Item { Layout.fillHeight: true }
+                }
+            }
+        }
+    }
+
+    // ---- Every other effect: its controls in rows -------------------------------------
+    Component {
+        id: genericPanel
+        Flickable {
+            clip: true
+            contentHeight: rows.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            Column {
+                id: rows
+                width: parent.width
+                spacing: 4
+                Repeater {
+                    model: editor.fx ? editor.fx.params : []
+                    RowLayout {
+                        required property var modelData
+                        width: rows.width
+                        height: 26
+                        spacing: 8
+                        Text { Layout.preferredWidth: 140; text: modelData.label; color: Style.text; font.pixelSize: Style.body; elide: Text.ElideRight }
+                        PComboBox {
+                            visible: modelData.choices.length > 0
+                            Layout.fillWidth: true
+                            boxed: true
+                            model: modelData.choices
+                            currentIndex: modelData.value
+                            onActivated: (index) => editor.set(modelData.key, index)
+                        }
+                        PCheckBox {
+                            visible: modelData.choices.length === 0 && !modelData.animatable && modelData.min === 0 && modelData.max === 1
+                            checked: modelData.value >= 0.5
+                            onToggled: editor.set(modelData.key, checked ? 1 : 0)
+                        }
+                        PSlider {
+                            visible: modelData.choices.length === 0 && (modelData.animatable || modelData.max - modelData.min > 1)
+                            Layout.fillWidth: true
+                            from: modelData.min; to: modelData.max
+                            value: modelData.value
+                            onMoved: editor.set(modelData.key, Math.round(value / modelData.step) * modelData.step)
+                        }
+                        HotNumber {
+                            visible: modelData.choices.length === 0 && (modelData.animatable || modelData.max - modelData.min > 1)
+                            Layout.preferredWidth: 64
+                            value: modelData.value
+                            from: modelData.min; to: modelData.max
+                            decimals: modelData.decimals; step: modelData.step; suffix: modelData.suffix
+                            onEdited: (v) => editor.set(modelData.key, v)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
