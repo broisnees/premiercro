@@ -22,6 +22,8 @@
 #include "timeline.h"
 #include "timelinestate.h"
 #include "translator.h"
+#include "keymap.h"
+#include "settings.h"
 #include "videodecoder.h"
 
 namespace {
@@ -1607,6 +1609,231 @@ private slots:
         Translator translator(dir.path() + "/language", dir.path());
         QCOMPARE(translator.translate("Main", "%n clips", nullptr, 21), QString("%n клип"));
         QCOMPARE(translator.translate("Main", "%n clips", nullptr, 25), QString("%n клипов"));
+    }
+
+    // ---- Interpret Footage: pixel aspect and field order ----------------------
+
+    void interpretPixelAspectAndFieldOrder()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        QCOMPARE(pool.info(m_colors)->width, 64);
+        QCOMPARE(pool.info(m_colors)->nativePixelAspect, 1.0);
+        // Anamorphic 2:1 doubles the picture's width wherever it's fitted.
+        pool.interpretFormat({m_colors}, 2.0, "upper");
+        QCOMPARE(pool.info(m_colors)->width, 128);
+        QCOMPARE(pool.info(m_colors)->height, 48);
+        QCOMPARE(MediaInfo::knownDisplaySize(m_colors), QSize(128, 48));
+        QCOMPARE(pool.info(m_colors)->fieldOrder, QString("upper"));
+        QCOMPARE(pool.get(m_colors).value("videoInfo").toString(), QString("64 x 48 (2.0000) (h264)"));
+        const QVariantMap described = pool.interpretation(m_colors);
+        QCOMPARE(described.value("pixelAspect").toDouble(), 2.0);
+        QCOMPARE(described.value("nativeFieldOrder").toString(), QString("none"));
+        // D1/DV NTSC narrows it.
+        pool.interpretFormat({m_colors}, 0.9091, "");
+        QCOMPARE(pool.info(m_colors)->width, 58);
+        QCOMPARE(pool.info(m_colors)->fieldOrder, QString("none"));
+        // Saved with the project and back on open.
+        const QJsonObject saved = pool.organization();
+        QCOMPARE(saved.value("pixelAspect").toObject().value(m_colors).toDouble(), 0.9091);
+        pool.interpretFormat({m_colors}, 0, "");
+        QCOMPARE(pool.info(m_colors)->width, 64);
+        QCOMPARE(MediaInfo::knownDisplaySize(m_colors), QSize(64, 48));
+        MediaPool reopened;
+        reopened.load({m_colors}, {});
+        reopened.setOrganization(saved);
+        QCOMPARE(reopened.info(m_colors)->width, 58);
+        // Both renderers fit the picture by its display size: anamorphic 2:1
+        // in a 64 x 48 sequence letterboxes to 64 x 24, black above and below.
+        {
+            MediaPool squeezed;
+            squeezed.load({m_colors}, {});
+            Timeline timeline(&squeezed);
+            timeline.placeMedia(m_colors, 0);
+            squeezed.interpretFormat({m_colors}, 2.0, "");
+            Compositor compositor(RenderOptions{false});
+            const QImage frame = Compositor::flatten(compositor.layers(timeline.state(), 2, 1.0), QSize(64, 48));
+            QVERIFY2(frame.pixelColor(32, 3).red() < 40, qPrintable(frame.pixelColor(32, 3).name()));
+            QVERIFY2(frame.pixelColor(32, 24).red() > 150, qPrintable(frame.pixelColor(32, 24).name()));
+            squeezed.interpretFormat({m_colors}, 0, "");
+            const QImage full = Compositor::flatten(compositor.layers(timeline.state(), 3, 1.0), QSize(64, 48));
+            QVERIFY2(full.pixelColor(32, 3).red() > 150, qPrintable(full.pixelColor(32, 3).name()));
+        }
+        // A new project forgets it.
+        reopened.clear();
+        QCOMPARE(MediaInfo::probe(m_colors).width, 64);
+        // Paths move with the files.
+        const QJsonObject moved = MediaPool::remapOrganization(saved, {{m_colors, "/elsewhere/colors.mp4"}});
+        QVERIFY(moved.value("pixelAspect").toObject().contains("/elsewhere/colors.mp4"));
+    }
+
+    // ---- Project panel Freeform view ---------------------------------------------
+
+    void freeformPositionsAlignAndSave()
+    {
+        MediaPool pool;
+        pool.setFreeformPositions({{"a", QVariantMap{{"x", 1.2}, {"y", 0.1}}},
+                                   {"b", QVariantMap{{"x", 1.4}, {"y", 0.0}}},
+                                   {"c", QVariantMap{{"x", -3.0}, {"y", 2.6}}}});
+        QVariantMap at = pool.freeformPositions();
+        QCOMPARE(at.value("c").toMap().value("x").toDouble(), 0.0); // kept on the canvas
+        // Align to Grid: b is higher so it takes the cell; a moves along.
+        pool.alignFreeformToGrid({"a", "b", "c"}, 1.0, 1.0);
+        at = pool.freeformPositions();
+        QCOMPARE(at.value("b").toMap().value("x").toDouble(), 1.0);
+        QCOMPARE(at.value("a").toMap().value("x").toDouble(), 2.0);
+        QCOMPARE(at.value("a").toMap().value("y").toDouble(), 0.0);
+        QCOMPARE(at.value("c").toMap().value("y").toDouble(), 3.0);
+        // Reset to Grid: in the order given, two to a row.
+        pool.resetFreeformToGrid({"c", "a", "b"}, 2, 1.5, 1.0);
+        at = pool.freeformPositions();
+        QCOMPARE(at.value("c").toMap().value("x").toDouble(), 0.0);
+        QCOMPARE(at.value("a").toMap().value("x").toDouble(), 1.5);
+        QCOMPARE(at.value("b").toMap().value("y").toDouble(), 1.0);
+        pool.setFreeformTileSize(220);
+        pool.setViewState("guides:1", QVariantMap{{"vertical", QVariantList{0.25}}});
+        // Saved with the project, remapped when files move, gone on New Project.
+        const QJsonObject saved = pool.organization();
+        MediaPool reopened;
+        reopened.setOrganization(saved);
+        QCOMPARE(reopened.freeformTileSize(), 220.0);
+        QCOMPARE(reopened.freeformPositions().value("a").toMap().value("x").toDouble(), 1.5);
+        QCOMPARE(reopened.viewState("guides:1").toMap().value("vertical").toList().value(0).toDouble(), 0.25);
+        const QJsonObject moved = MediaPool::remapOrganization(saved, {{"a", "/new/a"}});
+        QVERIFY(moved.value("freeform").toObject().value("positions").toObject().contains("/new/a"));
+        reopened.clearFreeformPositions({"a"});
+        QVERIFY(!reopened.freeformPositions().contains("a"));
+        reopened.clear();
+        QVERIFY(reopened.freeformPositions().isEmpty());
+        QCOMPARE(reopened.freeformTileSize(), 150.0);
+        QVERIFY(!reopened.viewState("guides:1").isValid());
+    }
+
+    // ---- Keyboard presets -----------------------------------------------------------
+
+    void keyboardPresetsSaveLoadExportImport()
+    {
+        QTemporaryDir dir;
+        Keymap keymap(dir.path() + "/keyboard.json");
+        keymap.define("edit.undo", "Undo", "Edit", {"Ctrl+Z"});
+        keymap.define("tool.razor", "Razor Tool", "Tools", {"C"});
+        QCOMPARE(keymap.currentPreset(), Keymap::defaultPresetName());
+        keymap.addKey("tool.razor", "Ctrl+Z"); // takes it from Undo
+        QCOMPARE(keymap.currentPreset(), QString());
+        QVERIFY(keymap.savePreset("Mine"));
+        QCOMPARE(keymap.presets(), QStringList({Keymap::defaultPresetName(), "Mine"}));
+        QVERIFY(keymap.loadPreset(Keymap::defaultPresetName()));
+        QCOMPARE(keymap.keys("edit.undo"), QStringList{"Ctrl+Z"});
+        QVERIFY(keymap.loadPreset("Mine"));
+        QCOMPARE(keymap.keys("tool.razor"), QStringList({"C", "Ctrl+Z"}));
+        QVERIFY(keymap.keys("edit.undo").isEmpty());
+        QCOMPARE(keymap.currentPreset(), QString("Mine"));
+        // The preset in use survives a restart.
+        {
+            Keymap again(dir.path() + "/keyboard.json");
+            again.define("edit.undo", "Undo", "Edit", {"Ctrl+Z"});
+            QCOMPARE(again.currentPreset(), QString("Mine"));
+            QVERIFY(again.keys("edit.undo").isEmpty());
+        }
+        // Export, then import into a fresh keyboard elsewhere.
+        const QString file = dir.path() + "/out/editor.json";
+        QVERIFY(keymap.exportTo(file, "Editor"));
+        QTemporaryDir other;
+        Keymap fresh(other.path() + "/keyboard.json");
+        fresh.define("edit.undo", "Undo", "Edit", {"Ctrl+Z"});
+        fresh.define("tool.razor", "Razor Tool", "Tools", {"C"});
+        QCOMPARE(fresh.importFrom(file), QString("Editor"));
+        QCOMPARE(fresh.commandFor("Ctrl+Z"), QString("tool.razor"));
+        QCOMPARE(fresh.currentPreset(), QString("Editor"));
+        QVERIFY(fresh.presets().contains("Editor"));
+        // Something that isn't a preset changes nothing.
+        write(other.path() + "/junk.json", R"({"nothing": "here"})");
+        QCOMPARE(fresh.importFrom(other.path() + "/junk.json"), QString());
+        QCOMPARE(fresh.commandFor("Ctrl+Z"), QString("tool.razor"));
+        QVERIFY(fresh.deletePreset("Editor"));
+        QVERIFY(!fresh.presets().contains("Editor"));
+        QVERIFY(!fresh.deletePreset(Keymap::defaultPresetName()));
+    }
+
+    // ---- Translations -------------------------------------------------------------------
+
+    void translatorLanguageOverride()
+    {
+        QTemporaryDir dir;
+        write(dir.path() + "/language", "fr\n");
+        write(dir.path() + "/de.json", R"({"Save": "Speichern"})");
+        Translator translator(dir.path() + "/language", dir.path());
+        QCOMPARE(translator.language(), QString("fr"));
+        QVERIFY(translator.translate("Main", "Save").isNull()); // no French catalog: English
+        translator.setLanguageOverride("de");
+        QCOMPARE(translator.language(), QString("de"));
+        QCOMPARE(translator.translate("Main", "Save"), QString("Speichern"));
+        QVERIFY(translator.translate("Main", "Open").isNull()); // missing string: English
+        translator.setLanguageOverride("");
+        QCOMPARE(translator.language(), QString("fr"));
+        translator.setLanguageOverride("../etc"); // not a language code
+        QCOMPARE(translator.languageOverride(), QString());
+    }
+
+    void bundledCatalogsTranslateAndKeepPlaceholders()
+    {
+        Translator translator({}, ":/i18n");
+        const QStringList codes{"de", "es", "fr", "ja", "ne"};
+        QStringList available;
+        for (const QVariant &entry : translator.languages())
+            available.append(entry.toMap().value("code").toString());
+        for (const QString &code : codes)
+            QVERIFY2(available.contains(code), qPrintable(code));
+        static const QRegularExpression placeholder("%(\\d|n)");
+        for (const QString &code : codes) {
+            QFile file(":/i18n/" + code + ".json");
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QJsonParseError error;
+            const QJsonObject catalog = QJsonDocument::fromJson(file.readAll(), &error).object();
+            QVERIFY2(error.error == QJsonParseError::NoError, qPrintable(code + ": " + error.errorString()));
+            QVERIFY2(catalog.size() > 300, qPrintable(code));
+            for (const char *core : {"Save", "Open Project…", "Interpret Footage", "Keyboard Shortcuts", "Preferences", "Freeform View"})
+                QVERIFY2(!catalog.value(core).toString().isEmpty(), qPrintable(code + ": " + core));
+            // A translation must keep every %1 and %n its English has, or
+            // the app shows the wrong numbers or none.
+            for (auto it = catalog.begin(); it != catalog.end(); ++it) {
+                auto marks = [](const QString &text) {
+                    QStringList found;
+                    for (auto m = placeholder.globalMatch(text); m.hasNext();)
+                        found.append(m.next().captured());
+                    found.sort();
+                    found.removeDuplicates();
+                    return found;
+                };
+                const QStringList expected = marks(it.key());
+                const QStringList forms = it.value().isObject() ? QStringList{it.value().toObject().value("other").toString()}
+                                                               : QStringList{it.value().toString()};
+                for (const QString &form : forms)
+                    if (!form.isEmpty())
+                        QVERIFY2(marks(form) == expected, qPrintable(code + ": " + it.key() + " -> " + form));
+            }
+        }
+        translator.setLanguageOverride("de");
+        QVERIFY(!translator.translate("Main", "Save").isEmpty());
+        // A string no catalog has falls back to English (Qt shows the source).
+        QVERIFY(translator.translate("Main", "A sentence nobody translated").isNull());
+    }
+
+    void settingsHaveMonitorButtonsAndLanguage()
+    {
+        const QVariantMap defaults = Settings::defaults();
+        QVERIFY(defaults.value("monitorSourceButtons").toStringList().contains("insert"));
+        QVERIFY(defaults.value("monitorProgramButtons").toStringList().contains("lift"));
+        QCOMPARE(defaults.value("generalLanguage").toString(), QString());
+        QTemporaryDir dir;
+        {
+            Settings prefs(dir.path() + "/preferences.json");
+            prefs.set("monitorProgramButtons", QStringList{"play", "spacer", "addMarker"});
+        }
+        Settings reopened(dir.path() + "/preferences.json");
+        QCOMPARE(reopened.get("monitorProgramButtons").toStringList(), QStringList({"play", "spacer", "addMarker"}));
     }
 
 private:
