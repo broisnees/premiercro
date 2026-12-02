@@ -1415,3 +1415,208 @@ private slots:
         QVERIFY(timeline.state().find(other[0].toInt())->effect("blur"));
     }
 
+    void importsPremierePresets()
+    {
+        // The shape of a Premiere .prfpst: presets reference components,
+        // components reference params by ObjectRef.
+        const QByteArray xml = R"(<?xml version="1.0" encoding="UTF-8"?>
+<PremiereData Version="3">
+ <PresetFilterPresetItem ObjectID="1" ClassID="a" Version="1" PresetName="Dreamy Blur">
+  <FilterPreset Version="1"><Component ObjectRef="2"/><Component ObjectRef="5"/><Component ObjectRef="7"/></FilterPreset>
+ </PresetFilterPresetItem>
+ <VideoFilterComponent ObjectID="2" ClassID="b" Version="9">
+  <Component Version="7"><Params Version="1"><Param Index="0" ObjectRef="3"/></Params><DisplayName>Gaussian Blur</DisplayName></Component>
+  <MatchName>AE.ADBE Gaussian Blur 2</MatchName>
+ </VideoFilterComponent>
+ <VideoComponentParam ObjectID="3" ClassID="c" Version="10">
+  <Name>Blurriness</Name>
+  <StartKeyframe>-91445760000000000,15.,0,0,0,0,0,0</StartKeyframe>
+  <Keyframes>0,10.,0,0;254016000000,40.,0,0;</Keyframes>
+ </VideoComponentParam>
+ <VideoFilterComponent ObjectID="5" ClassID="b" Version="9">
+  <Component Version="7"><Params Version="1"><Param Index="0" ObjectRef="6"/></Params><DisplayName>Tint</DisplayName></Component>
+  <MatchName>AE.ADBE Tint</MatchName>
+ </VideoFilterComponent>
+ <VideoComponentParam ObjectID="6" ClassID="c" Version="10"><Name>Amount to Tint</Name><StartKeyframe>-1,60.,0</StartKeyframe></VideoComponentParam>
+ <VideoFilterComponent ObjectID="7" ClassID="b" Version="9">
+  <Component Version="7"><DisplayName>Warp Stabilizer</DisplayName></Component>
+  <MatchName>AE.ADBE SubspaceStabilizer</MatchName>
+ </VideoFilterComponent>
+</PremiereData>)";
+        const auto presets = PresetLibrary::parsePremierePresets(xml, 30);
+        QCOMPARE(presets.size(), 1);
+        QCOMPARE(presets[0].name, QString("Dreamy Blur"));
+        QCOMPARE(presets[0].effects.size(), 2);
+        const Effect blur = effectFromJson(presets[0].effects[0].toObject());
+        QCOMPARE(blur.type, QString("blur"));
+        QCOMPARE(blur.params["blurriness"].keys.size(), 2);
+        QCOMPARE(blur.params["blurriness"].keys[1].time, 30.0); // one second at 30 fps
+        QCOMPARE(blur.params["blurriness"].keys[1].value, 40.0);
+        QCOMPARE(effectFromJson(presets[0].effects[1].toObject()).params["amount"].value, 60.0);
+        QCOMPARE(presets[0].skipped, QStringList{"Warp Stabilizer"});
+    }
+
+    void markersCarryNameColorAndMigrate()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        QVERIFY(state.toggleMarker(30));
+        Marker edited{45, 15, "Intro", "cold open", 3};
+        QVERIFY(state.setMarker(30, edited));
+        QCOMPARE(state.markers.size(), 1);
+        const TimelineState back = TimelineState::fromJson(state.toJson());
+        QCOMPARE(back.markers[0], edited);
+        QJsonObject old = state.toJson();
+        old["markers"] = QJsonArray{12, 60};
+        const TimelineState v1 = TimelineState::fromJson(old);
+        QCOMPARE(v1.markers.size(), 2);
+        QCOMPARE(v1.markers[1].frame, 60);
+        QCOMPARE(v1.markers[1].color, 0);
+        QVERIFY(state.removeMarker(45));
+        QVERIFY(state.markers.isEmpty());
+    }
+
+    void groupsAndCloseGap()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> a = state.place(fakeMedia("a", 3), -1, -1, 0, 0, 3, false);
+        const QList<int> b = state.place(fakeMedia("b", 1), -1, -1, 150, 0, 3, false);
+        QVERIFY(state.group({a[0], b[0]}, true));
+        QCOMPARE(state.withGroups({a[0]}).size(), 2);
+        QCOMPARE(TimelineState::fromJson(state.toJson()).withGroups({b[0]}).size(), 2);
+        QCOMPARE(state.gaps().size(), 1);
+        QCOMPARE(state.gaps()[0], qMakePair(qint64(90), qint64(150)));
+        state.toggleMarker(160);
+        QVERIFY(state.closeGaps());
+        QCOMPARE(state.find(b[0])->start, 90);
+        QCOMPARE(state.find(b[1])->start, 90); // its audio stays in sync
+        QCOMPARE(state.markers[0].frame, 100);
+        QVERIFY(state.gaps().isEmpty());
+        QVERIFY(state.group({a[0]}, false));
+        QCOMPARE(state.withGroups({a[0]}).size(), 1);
+    }
+
+    void keyframeInterpolation()
+    {
+        Param p;
+        p.keys = {{0, 0, 0}, {10, 100, 0}};
+        QCOMPARE(p.at(5), 50.0);
+        p.keys[0].interpolation = 4; // ease out of the first key: slow start
+        QVERIFY(p.at(2) < 20);
+        p.keys[0].interpolation = 1; // hold
+        QCOMPARE(p.at(9), 0.0);
+        p.keys = {{0, 0, 5}, {10, 100, 5}, {20, 0, 5}};
+        QVERIFY(p.at(10) == 100 && p.at(9) > 90); // auto Bezier passes through keys smoothly
+        QVERIFY(p.moveKey(10, 12, 80));
+        QCOMPARE(p.keys[1].time, 12.0);
+        QCOMPARE(p.keys[1].value, 80.0);
+    }
+
+    void mediaLinksSurviveMovesAndCollect()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        QTemporaryDir work, state;
+        QDir(work.path()).mkpath("job/footage");
+        const QString media = work.filePath("job/footage/clip.mp4");
+        QVERIFY(QFile::copy(m_colors, media));
+        {
+            MediaPool pool;
+            Timeline timeline(&pool);
+            Project project(&pool, &timeline, state.path());
+            pool.load({media}, {});
+            timeline.placeMedia(media, 0);
+            const int footage = pool.newBin("Footage");
+            QVERIFY(pool.moveToBin({media}, footage));
+            pool.setLabel({media}, 2);
+            QCOMPARE(pool.newBin("Footage"), footage + 1);
+            QCOMPARE(pool.binName(footage + 1), QString("Footage 01"));
+            QVERIFY(project.save(work.filePath("job/edit.pcro")));
+        }
+        // Move the whole job folder: links follow, relative to the project.
+        QVERIFY(QDir(work.path()).rename("job", "moved"));
+        {
+            MediaPool pool;
+            Timeline timeline(&pool);
+            Project project(&pool, &timeline, state.path());
+            QVERIFY(project.open(work.filePath("moved/edit.pcro")));
+            QVERIFY(pool.offlinePaths().isEmpty());
+            QCOMPARE(timeline.state().clips.first().path, work.filePath("moved/footage/clip.mp4"));
+            // Bins and labels follow the relinked file.
+            const QString moved = work.filePath("moved/footage/clip.mp4");
+            QCOMPARE(pool.binName(pool.binOf(moved)), QString("Footage"));
+            QCOMPARE(pool.labelOf(moved), 2);
+            QCOMPARE(pool.bins().size(), 2);
+        }
+        // Media moved on its own: Link Media finds it by name in a folder.
+        QDir(work.path()).mkpath("elsewhere");
+        QVERIFY(QFile::rename(work.filePath("moved/footage/clip.mp4"), work.filePath("elsewhere/clip.mp4")));
+        MediaPool pool;
+        Timeline timeline(&pool);
+        Project project(&pool, &timeline, state.path());
+        QVERIFY(project.open(work.filePath("moved/edit.pcro")));
+        QCOMPARE(pool.offlinePaths().size(), 1);
+        QCOMPARE(project.relinkFromFolder(work.path()), 1);
+        QVERIFY(pool.offlinePaths().isEmpty());
+        QCOMPARE(timeline.state().clips.first().path, work.filePath("elsewhere/clip.mp4"));
+        // Project Manager: everything into one folder.
+        project.collectFiles(work.filePath("collected"));
+        QVERIFY(QFile::exists(work.filePath("collected/Media/clip.mp4")));
+        Project::Document copy;
+        QString error;
+        QVERIFY(Project::readFile(work.filePath("collected/edit.pcro"), &copy, &error));
+        QCOMPARE(copy.sequences.first().state.clips.first().path, work.filePath("collected/Media/clip.mp4"));
+    }
+
+    // ---- Theme and language ------------------------------------------------------
+
+    void themeFallsBack()
+    {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QCOMPARE(theme.accent(), QString("#FFD60A"));
+        QCOMPARE(theme.accentForeground(), QString("black"));
+    }
+
+    void themeReadsAccent()
+    {
+        QTemporaryDir dir;
+        QDir(dir.path()).mkpath("theme");
+        QFile colors(dir.path() + "/theme/colors.toml");
+        QVERIFY(colors.open(QIODevice::WriteOnly));
+        colors.write("accent = \"#112233\"\n");
+        colors.close();
+        Theme theme(dir.path());
+        QCOMPARE(theme.accent(), QString("#112233"));
+        QCOMPARE(theme.accentForeground(), QString("white"));
+    }
+
+    void translatorFallsBackToEnglish()
+    {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language", dir.path());
+        QCOMPARE(translator.language(), QString("en"));
+        QVERIFY(translator.translate("Main", "Save").isNull());
+    }
+
+    void translatorPicksPluralForms()
+    {
+        QTemporaryDir dir;
+        write(dir.path() + "/language", "ru\n");
+        write(dir.path() + "/en.json", R"({"%n clips": {"one": "%n clip", "other": "%n clips"}})");
+        write(dir.path() + "/ru.json", R"({"%n clips": {"one": "%n клип", "few": "%n клипа", "many": "%n клипов", "other": "%n клипа"}})");
+        Translator translator(dir.path() + "/language", dir.path());
+        QCOMPARE(translator.translate("Main", "%n clips", nullptr, 21), QString("%n клип"));
+        QCOMPARE(translator.translate("Main", "%n clips", nullptr, 25), QString("%n клипов"));
+    }
+
+private:
+    static void write(const QString &path, const QByteArray &contents)
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(contents);
+    }
+};
+
+QTEST_MAIN(PremiercroTests)
+#include "premiercro_tests.moc"
