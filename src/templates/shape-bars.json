@@ -1,0 +1,67 @@
+{
+ "name": "Highlight Bars",
+ "description": "Two colored bars that wipe in, for text highlights",
+ "seconds": 4,
+ "layers": [
+  {
+   "type": "shape",
+   "enabled": true,
+   "params": {
+    "x": -380,
+    "y": -60,
+    "width": {
+     "value": 560,
+     "keys": [
+      [
+       0,
+       1,
+       2
+      ],
+      [
+       0.4,
+       560,
+       2
+      ]
+     ]
+    },
+    "height": 60,
+    "fillOn": 1
+   },
+   "strings": {
+    "shape": "Rectangle",
+    "color": "#f2c418"
+   }
+  },
+  {
+   "type": "shape",
+   "enabled": true,
+   "params": {
+    "x": -300,
+    "y": 10,
+    "width": {
+     "value": 760,
+     "keys": [
+      [
+       0.15,
+       1,
+       2
+      ],
+      [
+       0.55,
+       760,
+       2
+      ]
+     ]
+    },
+    "height": 70,
+    "fillOn": 1
+   },
+   "strings": {
+    "shape": "Rectangle",
+    "color": "#1ea7f5"
+   }
+  }
+ ],
+ "kind": "graphic",
+ "keySeconds": true
+}

@@ -1,0 +1,85 @@
+{
+ "name": "Subscribe Banner",
+ "description": "Rounded call-to-action that pops in at the corner",
+ "seconds": 4,
+ "layers": [
+  {
+   "type": "shape",
+   "enabled": true,
+   "params": {
+    "x": 640,
+    "y": 400,
+    "width": 460,
+    "height": 110,
+    "corner": 100,
+    "scale": {
+     "value": 100,
+     "keys": [
+      [
+       0,
+       0,
+       2
+      ],
+      [
+       0.35,
+       110,
+       2
+      ],
+      [
+       0.5,
+       100,
+       2
+      ]
+     ]
+    },
+    "fillOn": 1,
+    "shadowOn": 1,
+    "shadowOpacity": 45
+   },
+   "strings": {
+    "shape": "Rectangle",
+    "color": "#e02b2b"
+   }
+  },
+  {
+   "type": "text",
+   "enabled": true,
+   "params": {
+    "x": 640,
+    "y": 400,
+    "size": 52,
+    "scale": {
+     "value": 100,
+     "keys": [
+      [
+       0,
+       0,
+       2
+      ],
+      [
+       0.35,
+       110,
+       2
+      ],
+      [
+       0.5,
+       100,
+       2
+      ]
+     ]
+    },
+    "fillOn": 1,
+    "tracking": 60
+   },
+   "strings": {
+    "text": "SUBSCRIBE",
+    "font": "Noto Sans",
+    "weight": "Black",
+    "align": "Center",
+    "color": "#ffffff"
+   }
+  }
+ ],
+ "kind": "graphic",
+ "keySeconds": true
+}

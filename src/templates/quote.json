@@ -1,0 +1,103 @@
+{
+ "name": "Quote",
+ "description": "A pull quote with attribution over a soft panel",
+ "seconds": 6,
+ "layers": [
+  {
+   "type": "shape",
+   "enabled": true,
+   "params": {
+    "width": 1300,
+    "height": 420,
+    "corner": 4,
+    "opacity": {
+     "value": 80,
+     "keys": [
+      [
+       0,
+       0,
+       2
+      ],
+      [
+       0.6,
+       80,
+       2
+      ]
+     ]
+    },
+    "fillOn": 1
+   },
+   "strings": {
+    "shape": "Rectangle",
+    "color": "#0c0c0c"
+   }
+  },
+  {
+   "type": "text",
+   "enabled": true,
+   "params": {
+    "y": -40,
+    "size": 64,
+    "opacity": {
+     "value": 100,
+     "keys": [
+      [
+       0.3,
+       0,
+       2
+      ],
+      [
+       1.0,
+       100,
+       2
+      ]
+     ]
+    },
+    "fillOn": 1,
+    "leading": 10
+   },
+   "strings": {
+    "text": "“Simple can be harder than complex.”",
+    "font": "Noto Serif",
+    "weight": "Regular",
+    "style": "Italic",
+    "align": "Center",
+    "color": "#ffffff"
+   }
+  },
+  {
+   "type": "text",
+   "enabled": true,
+   "params": {
+    "y": 110,
+    "size": 34,
+    "opacity": {
+     "value": 100,
+     "keys": [
+      [
+       0.8,
+       0,
+       2
+      ],
+      [
+       1.4,
+       100,
+       2
+      ]
+     ]
+    },
+    "fillOn": 1,
+    "tracking": 80
+   },
+   "strings": {
+    "text": "AUTHOR NAME",
+    "font": "Noto Sans",
+    "weight": "Medium",
+    "align": "Center",
+    "color": "#9a9a9a"
+   }
+  }
+ ],
+ "kind": "graphic",
+ "keySeconds": true
+}
