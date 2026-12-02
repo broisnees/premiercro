@@ -1508,6 +1508,40 @@ private slots:
         QVERIFY(ears(rackEffect("binauralizer", {{"pan", 90}}), 4000) > 4);
     }
 
+    void rackEffectsStayFinite()
+    {
+        // Every rack effect at its defaults, every minimum and every
+        // maximum: no NaNs or infinities, nothing running away.
+        for (const EffectDef &def : effects::catalog()) {
+            if (def.video || !audiorack::make(def.type))
+                continue;
+            for (int setting = 0; setting < 3; ++setting) {
+                Effect e = effects::make(def.type);
+                for (const ParamDef &p : def.params)
+                    if (setting > 0)
+                        e.params[p.key] = Param{setting == 1 ? p.min : p.max, {}};
+                AudioFx fx;
+                QVector<Effect> chain{e};
+                std::vector<float> buffer(48000 * 2);
+                quint32 seed = 3;
+                for (size_t i = 0; i < buffer.size(); ++i) {
+                    seed = seed * 1664525u + 1013904223u;
+                    buffer[i] = float(0.5 * std::sin(2 * M_PI * 440 * double(i / 2) / 48000) + (double(seed >> 8) / (1u << 24) - 0.5) * 0.2);
+                }
+                for (int at = 0; at < 48000; at += 700)
+                    fx.process(chain, 0, buffer.data() + size_t(at) * 2, std::min(700, 48000 - at), 48000);
+                float peak = 0;
+                bool finite = true;
+                for (float v : buffer) {
+                    finite &= std::isfinite(v);
+                    peak = std::max(peak, std::abs(v));
+                }
+                // At every maximum the EQs stack +30 dB bands on purpose.
+                QVERIFY2(finite && (setting == 2 || peak < 50), qPrintable(QString("%1 setting %2 peak %3").arg(def.type).arg(setting).arg(peak)));
+            }
+        }
+    }
+
     void loudnessMeasuresToTheStandard()
     {
         // EBU Tech 3341: a 1 kHz stereo sine at -23 dBFS reads -23 LUFS.
