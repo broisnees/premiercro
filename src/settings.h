@@ -22,6 +22,8 @@ public:
     Q_INVOKABLE void set(const QString &key, const QVariant &value);
     Q_INVOKABLE void resetAll();
     Q_INVOKABLE void resetKeys(const QStringList &keys);
+    // A key's built-in value, for "Reset" buttons that work on a draft.
+    Q_INVOKABLE static QVariant defaultValue(const QString &key) { return defaults().value(key); }
     Q_INVOKABLE void addRecent(const QString &path);
     Q_INVOKABLE void removeRecent(const QString &path);
     Q_INVOKABLE qint64 cacheSize() const;

@@ -100,6 +100,18 @@ QVariantMap Settings::defaults()
         {"workspaceCustom", "[]"},
         // Trim
         {"trimLargeOffset", 5},
+        // Language: a catalog code, or empty to follow Omarchy and the system.
+        {"generalLanguage", ""},
+        // Monitor transport buttons (Button Editor), in order; "spacer" is a gap.
+        {"monitorSourceButtons", QStringList{"markIn", "markOut", "spacer", "goIn", "stepBack", "play", "stepForward", "goOut",
+                                             "spacer", "insert", "overwrite", "loop", "proxy"}},
+        {"monitorProgramButtons", QStringList{"markIn", "markOut", "spacer", "goIn", "stepBack", "play", "stepForward", "goOut",
+                                              "spacer", "lift", "extract", "exportFrame", "loop", "safe", "proxy"}},
+        // Program Monitor rulers and guides (View menu).
+        {"programRulers", false},
+        {"programGuides", true},
+        {"programGuidesLocked", false},
+        {"programSnapGuides", true},
         // State
         {"recentProjects", QStringList()},
         {"workspaceLayout", QVariantMap()},

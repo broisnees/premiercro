@@ -14,6 +14,8 @@ Item {
     readonly property real markOut: isSource ? session.sourceOut : timeline.outPoint
     readonly property bool empty: isSource ? session.sourcePath === "" : timeline.duration === 0
     property alias textEditor: textEditor
+    property alias transport: transportRow
+    property alias guides: guideLayer
 
     function activate() {
         Ui.activeMonitor = role
@@ -561,6 +563,15 @@ Item {
                 }
             }
 
+            // Rulers and guides (View menu), under the transform handles.
+            MonitorGuides {
+                id: guideLayer
+                anchors.fill: parent
+                z: 40
+                visible: !monitor.isSource && !Ui.trimMode
+                picture: view
+            }
+
             // Transform handles for the selected video clip (Motion).
             Item {
                 id: overlay
@@ -619,8 +630,10 @@ Item {
                     }
                     onPositionChanged: (event) => {
                         const p = mapToItem(monitor, event.x, event.y)
-                        overlay.set("x", startX + (p.x - start.x) / overlay.s)
-                        overlay.set("y", startY + (p.y - start.y) / overlay.s)
+                        // Snap in Program Monitor: edges and center onto guides.
+                        const to = guideLayer.snapMotion(overlay.bounds, startX + (p.x - start.x) / overlay.s, startY + (p.y - start.y) / overlay.s)
+                        overlay.set("x", to.x)
+                        overlay.set("y", to.y)
                     }
                     // Double-click a title's text to type into it, as in Premiere.
                     onDoubleClicked: (event) => {
@@ -735,34 +748,7 @@ Item {
             onScrubbed: monitor.activate()
         }
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 2
-            Item { Layout.fillWidth: true }
-            IconButton { icon: "markIn"; tip: qsTr("Mark In (I)"); onClicked: { monitor.activate(); Ui.run("markers.in") } }
-            IconButton { icon: "markOut"; tip: qsTr("Mark Out (O)"); onClicked: { monitor.activate(); Ui.run("markers.out") } }
-            Item { width: 8; height: 1 }
-            IconButton { icon: "goIn"; tip: qsTr("Go to In (Shift+I)"); enabled: monitor.markIn >= 0; onClicked: monitor.player.seek(monitor.markIn) }
-            IconButton { icon: "stepBack"; tip: qsTr("Step Back 1 Frame (Left)"); onClicked: monitor.player.step(-1) }
-            IconButton {
-                icon: monitor.player.playing ? "pause" : "play"
-                iconSize: 19
-                tip: qsTr("Play/Stop (Space)")
-                onClicked: { monitor.activate(); monitor.player.togglePlay() }
-            }
-            IconButton { icon: "stepForward"; tip: qsTr("Step Forward 1 Frame (Right)"); onClicked: monitor.player.step(1) }
-            IconButton { icon: "goOut"; tip: qsTr("Go to Out (Shift+O)"); enabled: monitor.markOut >= 0; onClicked: monitor.player.seek(Math.max(0, monitor.markOut - 1)) }
-            Item { width: 8; height: 1 }
-            IconButton { visible: monitor.isSource; icon: "insert"; tip: qsTr("Insert (,)"); enabled: !monitor.empty; onClicked: session.editSource(false) }
-            IconButton { visible: monitor.isSource; icon: "overwrite"; tip: qsTr("Overwrite (.)"); enabled: !monitor.empty; onClicked: session.editSource(true) }
-            IconButton { visible: !monitor.isSource; icon: "lift"; tip: qsTr("Lift (;)"); onClicked: timeline.liftInOut(false) }
-            IconButton { visible: !monitor.isSource; icon: "extract"; tip: qsTr("Extract (')"); onClicked: timeline.liftInOut(true) }
-            IconButton { visible: !monitor.isSource; icon: "camera"; tip: qsTr("Export Frame (Ctrl+Shift+E)"); onClicked: Ui.run("file.exportFrame") }
-            IconButton { icon: "loop"; tip: qsTr("Loop Playback"); checked: monitor.player.loop; onClicked: monitor.player.loop = !monitor.player.loop }
-            IconButton { visible: !monitor.isSource; icon: "safe"; tip: qsTr("Safe Margins"); checked: Ui.safeMargins; onClicked: Ui.safeMargins = !Ui.safeMargins }
-            IconButton { icon: "proxy"; tip: qsTr("Toggle Proxies"); checked: monitor.player.useProxies; onClicked: monitor.player.useProxies = !monitor.player.useProxies }
-            Item { Layout.fillWidth: true }
-        }
+        MonitorTransport { id: transportRow; Layout.fillWidth: true; host: monitor }
     }
 
     PMenu {
@@ -792,6 +778,15 @@ Item {
         PMenuItem { text: qsTr("Loop"); checkable: true; checked: monitor.player.loop; onTriggered: monitor.player.loop = checked }
         PMenuItem { text: qsTr("Safe Margins"); checkable: true; checked: Ui.safeMargins; onTriggered: Ui.safeMargins = checked; visible: !monitor.isSource }
         PMenuItem { text: qsTr("Toggle Proxies"); checkable: true; checked: monitor.player.useProxies; onTriggered: monitor.player.useProxies = checked }
+        PMenuSeparator { visible: !monitor.isSource; height: visible ? implicitHeight : 0 }
+        PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "view.rulers"; checkable: true; checked: prefs.programRulers === true }
+        PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "view.guides"; checkable: true; checked: prefs.programGuides === true }
+        PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "view.addGuide" }
+        PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "view.lockGuides"; checkable: true; checked: prefs.programGuidesLocked === true }
+        PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "view.clearGuides" }
+        PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "view.snapGuides"; checkable: true; checked: prefs.programSnapGuides === true }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Button Editor…"); onTriggered: Ui.buttonEditorRequested(monitor.role) }
         PMenuSeparator {}
         PMenuItem { command: "file.exportFrame"; visible: !monitor.isSource }
         PMenuItem { command: "markers.in" }
