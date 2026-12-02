@@ -245,3 +245,214 @@ bool VideoDecoder::decodeInto(AVFrame *frame, qint64 *us)
     m_eof = true;
     return false;
 }
+
+bool VideoDecoder::position(qint64 us)
+{
+    if (!m_open || !m_codec)
+        return false;
+
+    if (m_still) {
+        if (!m_hasCur) {
+            seek(0);
+            qint64 at = 0;
+            m_hasCur = decodeInto(m_cur, &at);
+            m_curUs = 0;
+        }
+        return m_hasCur;
+    }
+
+    us = qMax<qint64>(0, us);
+    const bool before = m_hasCur && us < m_curUs && !(m_promoted && us >= m_seekUs);
+    const bool farAhead = m_hasCur && us > m_curUs + kForwardDecodeLimitUs && !(m_eof && !m_hasNext);
+    if ((!m_hasCur && !m_hasNext) || before || farAhead)
+        seek(us);
+
+    for (int i = 0; i < kMaxFramesPerRequest && m_open; ++i) {
+        if (!m_hasNext) {
+            if (m_eof)
+                break;
+            qint64 at = 0;
+            if (!decodeInto(m_next, &at)) {
+                if (!m_open)
+                    return false;
+                if (!m_eof) // fell back to software, which reseeked
+                    continue;
+                break;
+            }
+            m_hasNext = true;
+            m_nextUs = at;
+        }
+        if (m_nextUs <= us) {
+            av_frame_unref(m_cur);
+            av_frame_move_ref(m_cur, m_next);
+            m_hasCur = true;
+            m_hasNext = false;
+            m_promoted = false;
+            m_curUs = m_nextUs;
+            continue;
+        }
+        break;
+    }
+    if (!m_hasCur && m_hasNext) {
+        // Asked for a time before the first frame (or the seek landed late):
+        // show the first frame we have.
+        av_frame_unref(m_cur);
+        av_frame_move_ref(m_cur, m_next);
+        m_hasCur = true;
+        m_hasNext = false;
+        m_promoted = true;
+        m_curUs = m_nextUs;
+    }
+    return m_hasCur;
+}
+
+QImage VideoDecoder::frameAt(qint64 us, QSize maxSize)
+{
+    if (!position(us))
+        return m_image;
+    return convert(m_cur, m_still ? 0 : m_curUs, maxSize);
+}
+
+VideoFramePtr VideoDecoder::frame(qint64 us)
+{
+    if (!position(us))
+        return m_frame;
+    const qint64 at = m_still ? 0 : m_curUs;
+    if (m_frame && m_frameUs == at)
+        return m_frame;
+    VideoFramePtr normalized = normalize();
+    if (normalized) {
+        m_frame = normalized;
+        m_frameUs = at;
+    }
+    return m_frame;
+}
+
+VideoFramePtr VideoDecoder::normalize()
+{
+    const AVFrame *src = m_cur;
+    if (src->width <= 0 || src->height <= 0 || src->format < 0)
+        return nullptr;
+    auto result = std::make_shared<VideoFrame>();
+    result->width = src->width;
+    result->height = src->height;
+    result->rotation = m_rotation;
+    result->display = m_display;
+    switch (src->colorspace) {
+    case AVCOL_SPC_BT470BG:
+    case AVCOL_SPC_SMPTE170M:
+        result->colorspace = 601;
+        break;
+    case AVCOL_SPC_BT2020_NCL:
+    case AVCOL_SPC_BT2020_CL:
+        result->colorspace = 2020;
+        break;
+    case AVCOL_SPC_BT709:
+        result->colorspace = 709;
+        break;
+    default:
+        result->colorspace = src->height >= 720 ? 709 : 601;
+    }
+    const AVPixelFormat format = AVPixelFormat(src->format);
+    result->fullRange = src->color_range == AVCOL_RANGE_JPEG || format == AV_PIX_FMT_YUVJ420P;
+
+    auto shared = [](AVFrame *frame) { return std::shared_ptr<AVFrame>(frame, [](AVFrame *f) { av_frame_free(&f); }); };
+    if (format == AV_PIX_FMT_YUV420P || format == AV_PIX_FMT_YUVJ420P || format == AV_PIX_FMT_NV12) {
+        AVFrame *copy = av_frame_clone(src);
+        if (!copy)
+            return nullptr;
+        result->format = format == AV_PIX_FMT_NV12 ? VideoFrame::NV12 : VideoFrame::YUV420P;
+        result->frame = shared(copy);
+        return result;
+    }
+
+    // Everything else is converted once on the CPU: RGB and alpha sources to
+    // RGBA, other YUV layouts (10-bit, 4:2:2, 4:4:4) to 8-bit 4:2:0.
+    const AVPixFmtDescriptor *descriptor = av_pix_fmt_desc_get(format);
+    const bool rgba = descriptor && (descriptor->flags & (AV_PIX_FMT_FLAG_RGB | AV_PIX_FMT_FLAG_ALPHA | AV_PIX_FMT_FLAG_PAL));
+    const AVPixelFormat target = rgba ? AV_PIX_FMT_RGBA : AV_PIX_FMT_YUV420P;
+    m_normalizeSws = sws_getCachedContext(m_normalizeSws, src->width, src->height, format, src->width, src->height,
+                                          target, SWS_BILINEAR, nullptr, nullptr, nullptr);
+    if (!m_normalizeSws)
+        return nullptr;
+    AVFrame *out = av_frame_alloc();
+    if (!out)
+        return nullptr;
+    out->format = target;
+    out->width = src->width;
+    out->height = src->height;
+    if (av_frame_get_buffer(out, 32) < 0
+        || sws_scale(m_normalizeSws, src->data, src->linesize, 0, src->height, out->data, out->linesize) <= 0) {
+        av_frame_free(&out);
+        return nullptr;
+    }
+    result->format = rgba ? VideoFrame::RGBA : VideoFrame::YUV420P;
+    result->fullRange = rgba ? true : result->fullRange;
+    result->frame = shared(out);
+    return result;
+}
+
+QImage VideoFrame::toImage(QSize maxSize) const
+{
+    if (!frame)
+        return {};
+    QSize target = display.isValid() ? display : QSize(width, height);
+    if (maxSize.isValid() && (target.width() > maxSize.width() || target.height() > maxSize.height()))
+        target = target.scaled(maxSize, Qt::KeepAspectRatio);
+    target = target.expandedTo(QSize(2, 2));
+    const QSize scaled = (rotation == 90 || rotation == 270) ? target.transposed() : target;
+    const AVPixelFormat source = format == RGBA ? AV_PIX_FMT_RGBA : format == NV12 ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
+    SwsContext *sws = sws_getContext(width, height, source, scaled.width(), scaled.height(), AV_PIX_FMT_RGBA,
+                                     SWS_BILINEAR, nullptr, nullptr, nullptr);
+    if (!sws)
+        return {};
+    if (format != RGBA) {
+        const int *coefficients = sws_getCoefficients(colorspace == 601 ? SWS_CS_ITU601 : colorspace == 2020 ? SWS_CS_BT2020 : SWS_CS_ITU709);
+        sws_setColorspaceDetails(sws, coefficients, fullRange ? 1 : 0, sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
+    }
+    QImage image(scaled, QImage::Format_RGBA8888);
+    uint8_t *planes[4] = {image.bits(), nullptr, nullptr, nullptr};
+    int strides[4] = {int(image.bytesPerLine()), 0, 0, 0};
+    sws_scale(sws, frame->data, frame->linesize, 0, height, planes, strides);
+    sws_freeContext(sws);
+    if (rotation)
+        image = image.transformed(QTransform().rotate(rotation));
+    return image;
+}
+
+QImage VideoDecoder::convert(const AVFrame *frame, qint64 us, QSize maxSize)
+{
+    QSize target = m_display;
+    if (maxSize.isValid() && (target.width() > maxSize.width() || target.height() > maxSize.height()))
+        target = target.scaled(maxSize, Qt::KeepAspectRatio);
+    target = target.expandedTo(QSize(2, 2));
+    if (us == m_imageUs && target == m_imageSize && !m_image.isNull())
+        return m_image;
+    if (frame->width <= 0 || frame->height <= 0 || frame->format < 0)
+        return m_image;
+
+    const QSize scaled = (m_rotation == 90 || m_rotation == 270) ? target.transposed() : target;
+#if Q_BYTE_ORDER == Q_LITTLE_ENDIAN
+    constexpr AVPixelFormat outFormat = AV_PIX_FMT_BGRA;
+#else
+    constexpr AVPixelFormat outFormat = AV_PIX_FMT_ARGB;
+#endif
+    m_sws = sws_getCachedContext(m_sws, frame->width, frame->height, AVPixelFormat(frame->format), scaled.width(),
+                                 scaled.height(), outFormat, SWS_BILINEAR, nullptr, nullptr, nullptr);
+    if (!m_sws)
+        return m_image;
+    QImage image(scaled, QImage::Format_ARGB32);
+    if (image.isNull())
+        return m_image;
+    uint8_t *planes[4] = {image.bits(), nullptr, nullptr, nullptr};
+    int strides[4] = {int(image.bytesPerLine()), 0, 0, 0};
+    if (sws_scale(m_sws, frame->data, frame->linesize, 0, frame->height, planes, strides) <= 0)
+        return m_image;
+    if (m_rotation)
+        image = image.transformed(QTransform().rotate(m_rotation));
+
+    m_image = image;
+    m_imageUs = us;
+    m_imageSize = target;
+    return m_image;
+}
