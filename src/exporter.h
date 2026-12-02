@@ -103,6 +103,14 @@ public:
         double tuneSeconds = 0;   // Time Tuner: the output's length, within 10% of the source
         bool videoLimiter = false;
         double limiterLevel = 100; // percent of white, 100 to 109
+        // Tone Mapping: how HDR media fits an SDR export; "" keeps each
+        // sequence's Auto Tone Map Media, else clip, neutral or filmic.
+        QString toneMapping;
+        // SDR Conform: HDR media brought down to SDR with this brightness and
+        // contrast (-100..100) and soft knee (percent of white where the
+        // roll-off starts).
+        bool sdrConform = false;
+        double sdrBrightness = 0, sdrContrast = 0, sdrKnee = 80;
         bool loudness = false;
         double loudnessTarget = -23; // LUFS
         double loudnessTolerance = 2; // LU either side left alone

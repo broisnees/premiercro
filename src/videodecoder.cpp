@@ -462,7 +462,7 @@ float hlgToScene(float e)
 }
 }
 
-void toSdr(float rgb[3], int transfer)
+void toSdr(float rgb[3], int transfer, const ToneMap &map)
 {
     if (transfer >= colorpipe::SLog3) {
         colorpipe::logToSdr(rgb, transfer);
@@ -488,17 +488,33 @@ void toSdr(float rgb[3], int transfer)
     float c[3] = {1.6605f * l[0] - 0.5876f * l[1] - 0.0728f * l[2],
                   -0.1246f * l[0] + 1.1329f * l[1] - 0.0083f * l[2],
                   -0.0182f * l[0] - 0.1006f * l[1] + 1.1187f * l[2]};
-    // Highlights roll off on the brightest channel, so hues hold: linear up
-    // to the knee, then an extended Reinhard curve that reaches 1 at the peak.
-    constexpr float knee = 0.8f;
-    const float white = std::max(1.01f, (kPeak / kReferenceWhite - knee) / (1.0f - knee));
-    const float m = std::max({c[0], c[1], c[2]});
-    if (m > knee) {
-        const float u = (m - knee) / (1.0f - knee);
-        const float mapped = knee + (1.0f - knee) * u * (1.0f + u / (white * white)) / (1.0f + u);
-        for (float &v : c)
-            v *= mapped / m;
+    // SDR Conform: brightness as a gain, contrast as a power around mid grey.
+    for (float &v : c) {
+        v = std::max(v, 0.0f) * map.gain;
+        if (map.contrast != 0)
+            v = 0.18f * std::pow(v / 0.18f, 1.0f + map.contrast);
     }
+    if (map.method == ToneMap::Filmic) {
+        // A filmic curve on each channel (Narkowicz's ACES fit): a toe, a
+        // shoulder, and bright colors run toward white.
+        for (float &v : c) {
+            const float x = v * 0.6f;
+            v = x * (2.51f * x + 0.03f) / (x * (2.43f * x + 0.59f) + 0.14f);
+        }
+    } else if (map.method == ToneMap::Neutral) {
+        // Highlights roll off on the brightest channel, so hues hold: linear
+        // up to the knee, then an extended Reinhard curve that reaches 1 at
+        // the peak.
+        const float knee = std::clamp(map.knee, 0.3f, 0.98f);
+        const float white = std::max(1.01f, (kPeak / kReferenceWhite - knee) / (1.0f - knee));
+        const float m = std::max({c[0], c[1], c[2]});
+        if (m > knee) {
+            const float u = (m - knee) / (1.0f - knee);
+            const float mapped = knee + (1.0f - knee) * u * (1.0f + u / (white * white)) / (1.0f + u);
+            for (float &v : c)
+                v *= mapped / m;
+        }
+    } // Clip: whatever passes white is cut there.
     // Display-referred Rec. 709 (BT.1886, gamma 2.4).
     for (int i = 0; i < 3; ++i)
         rgb[i] = std::pow(std::clamp(c[i], 0.0f, 1.0f), 1.0f / 2.4f);
@@ -506,7 +522,7 @@ void toSdr(float rgb[3], int transfer)
 
 }
 
-QImage VideoFrame::toImage(QSize maxSize) const
+QImage VideoFrame::toImage(QSize maxSize, const hdr::ToneMap &map) const
 {
     if (!frame)
         return {};
@@ -542,7 +558,7 @@ QImage VideoFrame::toImage(QSize maxSize) const
             uchar *out = sdr.scanLine(y);
             for (int x = 0; x < image.width(); ++x, in += 4, out += 4) {
                 float rgb[3] = {in[0] / 65535.0f, in[1] / 65535.0f, in[2] / 65535.0f};
-                hdr::toSdr(rgb, transfer);
+                hdr::toSdr(rgb, transfer, map);
                 out[0] = uchar(std::lround(rgb[0] * 255));
                 out[1] = uchar(std::lround(rgb[1] * 255));
                 out[2] = uchar(std::lround(rgb[2] * 255));

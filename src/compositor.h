@@ -11,6 +11,8 @@
 #include <QImage>
 #include <QMarginsF>
 #include <QPointF>
+
+#include <optional>
 #include <QSizeF>
 #include <QVector>
 #include <map>
@@ -84,6 +86,7 @@ struct Layer {
     int blend = 0;                        // effects::Blend
     ColorParams color;
     SourceParams source;
+    hdr::ToneMap toneMap;                 // how an HDR frame fits the SDR sequence
     QMarginsF crop;                       // fractions of each side, 0..1
     // Opacity mask in the layer's own space: shape 1 ellipse, 2 rectangle;
     // center and size as fractions of the layer; feather and expansion in
@@ -136,6 +139,9 @@ struct RenderOptions {
     // banner clips still being analyzed (the monitors). Export runs them
     // first instead.
     bool backgroundJobs = false;
+    // Export > Tone Mapping and SDR Conform: replaces each sequence's own
+    // tone mapping for HDR media.
+    std::optional<hdr::ToneMap> toneMap;
 };
 
 struct MediaJob;
@@ -220,6 +226,9 @@ public:
     static QVector<MediaJob> missingJobs(const SequenceSet &scene, qint64 from, qint64 to);
 
 private:
+    // How HDR frames in `state` fit SDR: the export's override, else the
+    // sequence's Auto Tone Map Media.
+    hdr::ToneMap toneMapFor(const TimelineState &state) const;
     // `matteSource` builds a track only to serve as a track matte: it draws
     // even when its output is off, as Premiere's matte tracks do.
     void build(const SequenceSet &set, int sequenceId, qint64 frame, double scale, int depth, FrameLayers *out,

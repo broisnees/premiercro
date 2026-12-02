@@ -15,6 +15,10 @@ struct SequenceSettings {
     double pixelAspect = 1;             // a pixel's width over its height
     QString fieldOrder = "progressive"; // progressive, upper, lower
     QString workingColorSpace = "rec709";
+    // Auto Tone Map Media: HDR clips fit into SDR (by toneMapMethod: clip,
+    // neutral or filmic); off, they're cut at white.
+    bool autoToneMap = true;
+    QString toneMapMethod = "neutral";
     int audioRate = 48000;              // what exports default to
     bool audioSamples = false;          // show audio time in samples rather than frames
     QString previewFormat = "auto";     // auto, prores, dnxhr, h264

@@ -297,7 +297,7 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
         // software renderer does it.
         const VideoFrame &frame = *layer.frame;
         turned = frame.rotation == 90 || frame.rotation == 270;
-        QImage image = frame.toImage();
+        QImage image = frame.toImage({}, layer.toneMap);
         if (turned) // toImage() turns the picture; the composite turns it again
             image = image.transformed(QTransform().rotate(-frame.rotation));
         const QSizeF unrotatedShown = turned ? shown.transposed() : shown;
@@ -434,6 +434,7 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
     const bool tintNow = layer.silhouette && layer.styles.isEmpty();
     put(u.fx10, float(padFraction.width()), float(padFraction.height()), tintNow ? 1 : 0, colorpipe::options().linearEffects ? 1 : 0);
     put(u.fx11, layer.silhouetteColor.redF(), layer.silhouetteColor.greenF(), layer.silhouetteColor.blueF(), sp.fields);
+    put(u.fx12, layer.toneMap.method, layer.toneMap.gain, layer.toneMap.contrast, layer.toneMap.knee);
     if (layer.maskShape > 0) {
         // Feather and expansion are in layer pixels; the shader works in uv.
         const double w = qMax(1.0, layer.size.width()), h = qMax(1.0, layer.size.height());

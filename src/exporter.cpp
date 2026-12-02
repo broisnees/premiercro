@@ -209,6 +209,25 @@ QString filterPath(QString path)
     return "'" + path + "'";
 }
 
+// Export > Effects Tone Mapping and SDR Conform, as the compositor's
+// override for HDR media; none when both are off.
+std::optional<hdr::ToneMap> exportToneMap(const Exporter::Settings &s, const SequenceSettings &sequence)
+{
+    const bool method = !s.toneMapping.isEmpty();
+    if (!s.effects || (!method && !s.sdrConform))
+        return std::nullopt;
+    hdr::ToneMap map;
+    const QString name = method ? s.toneMapping : sequence.autoToneMap ? sequence.toneMapMethod : QString("clip");
+    map.method = name == "clip" ? hdr::ToneMap::Clip : name == "filmic" ? hdr::ToneMap::Filmic
+                                                                                             : hdr::ToneMap::Neutral;
+    if (s.sdrConform) {
+        map.gain = float(std::pow(2.0, std::clamp(s.sdrBrightness, -100.0, 100.0) / 50.0));
+        map.contrast = float(std::clamp(s.sdrContrast, -100.0, 100.0) / 200.0);
+        map.knee = float(std::clamp(s.sdrKnee, 30.0, 98.0) / 100.0);
+    }
+    return map;
+}
+
 // Field table for Settings <-> QVariantMap, so the two stay in step.
 using Member = std::variant<int Exporter::Settings::*, double Exporter::Settings::*, bool Exporter::Settings::*,
                             QString Exporter::Settings::*>;
@@ -239,6 +258,8 @@ const std::vector<Field> &fields()
         {"nameOpacity", &S::nameOpacity}, {"timecodeOverlay", &S::timecodeOverlay}, {"timecodePosition", &S::timecodePosition},
         {"timecodeSize", &S::timecodeSize}, {"timecodeOpacity", &S::timecodeOpacity}, {"timecodeSource", &S::timecodeSource},
         {"tuneSeconds", &S::tuneSeconds}, {"videoLimiter", &S::videoLimiter}, {"limiterLevel", &S::limiterLevel},
+        {"toneMapping", &S::toneMapping}, {"sdrConform", &S::sdrConform}, {"sdrBrightness", &S::sdrBrightness},
+        {"sdrContrast", &S::sdrContrast}, {"sdrKnee", &S::sdrKnee},
         {"loudness", &S::loudness}, {"loudnessTarget", &S::loudnessTarget}, {"loudnessTolerance", &S::loudnessTolerance},
         {"truePeak", &S::truePeak}, {"metadata", &S::metadata}, {"title", &S::title}, {"author", &S::author},
         {"copyright", &S::copyright}, {"description", &S::description}, {"markers", &S::markers},
@@ -1608,6 +1629,8 @@ bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const 
     // Each pass renders the frames again; the first pass only analyzes.
     RenderOptions renderOptions = options;
     renderOptions.useProxies = settings.useProxies;
+    if (const auto map = exportToneMap(settings, root->settings))
+        renderOptions.toneMap = map;
     // Use Previews: rendered previews stand in for their stretch, but only
     // at the sequence's own size and rate, where they match pixel for pixel.
     renderOptions.usePreviews = settings.usePreviews && settings.fpsNum <= 0

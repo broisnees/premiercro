@@ -7,6 +7,26 @@
 #include <QString>
 #include <memory>
 
+// HDR to the Rec. 709 sequence, the same math as toSdr() in shaders/fx.frag.
+// `rgb` holds non-linear Rec. 2020 R'G'B' (PQ or HLG encoded); it comes back
+// as display-referred Rec. 709 in 0..1. HDR reference white (203 nits, BT.2408)
+// lands near SDR white and highlights up to the 1000 nit peak roll off into it.
+namespace hdr {
+constexpr float kReferenceWhite = 203.0f;
+constexpr float kPeak = 1000.0f;
+// How HDR fits into SDR: the sequence's Auto Tone Map Media and method, and
+// at export Tone Mapping and SDR Conform.
+struct ToneMap {
+    enum Method { Clip, Neutral, Filmic };
+    int method = Neutral; // Clip cuts at white; Neutral rolls the brightest channel off (hues hold); Filmic curves each channel
+    float gain = 1;       // SDR Conform brightness, on linear light
+    float contrast = 0;   // SDR Conform contrast, -1..1 around mid grey
+    float knee = 0.8f;    // SDR Conform soft knee: where Neutral starts rolling off
+    bool operator==(const ToneMap &) const = default;
+};
+void toSdr(float rgb[3], int transfer, const ToneMap &map = {});
+}
+
 // A decoded picture ready for the GPU: 8-bit YUV 4:2:0 planes, NV12 (from
 // hardware decoders) or RGBA for sources with alpha or RGB content. Sources
 // deeper than 8 bits keep their precision as 16-bit samples: 4:2:0 planes
@@ -32,19 +52,10 @@ struct VideoFrame {
     std::shared_ptr<AVFrame> frame;
     const uint8_t *data(int plane) const { return frame->data[plane]; }
     int stride(int plane) const { return frame->linesize[plane]; }
-    QImage toImage(QSize maxSize = {}) const;
+    QImage toImage(QSize maxSize = {}, const hdr::ToneMap &map = {}) const;
 };
 using VideoFramePtr = std::shared_ptr<const VideoFrame>;
 
-// HDR to the Rec. 709 sequence, the same math as toSdr() in shaders/fx.frag.
-// `rgb` holds non-linear Rec. 2020 R'G'B' (PQ or HLG encoded); it comes back
-// as display-referred Rec. 709 in 0..1. HDR reference white (203 nits, BT.2408)
-// lands near SDR white and highlights up to the 1000 nit peak roll off into it.
-namespace hdr {
-constexpr float kReferenceWhite = 203.0f;
-constexpr float kPeak = 1000.0f;
-void toSdr(float rgb[3], int transfer);
-}
 
 // Decodes one video file for one reader. Sequential requests decode forward;
 // anything else seeks to the keyframe before it. Frames come back as QImage

@@ -49,7 +49,7 @@ bool measure(const Layer &layer, Stats *stats)
 {
     QImage image;
     if (layer.kind == Layer::Frame && layer.frame)
-        image = layer.frame->toImage(QSize(96, 96));
+        image = layer.frame->toImage(QSize(96, 96), layer.toneMap);
     else if (layer.kind == Layer::Image && !layer.image.isNull())
         image = layer.image.scaled(96, 96, Qt::KeepAspectRatio, Qt::FastTransformation);
     if (image.isNull())
@@ -237,7 +237,7 @@ bool paintBucket(const Effect &e, double time, const Layer &layer, QSizeF size, 
     // Filled on a copy no bigger than 480 pixels across, then stretched.
     QImage image;
     if (layer.kind == Layer::Frame && layer.frame)
-        image = layer.frame->toImage(QSize(480, 480));
+        image = layer.frame->toImage(QSize(480, 480), layer.toneMap);
     else if (layer.kind == Layer::Image && !layer.image.isNull())
         image = layer.image.scaled(480, 480, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     if (image.isNull() || size.isEmpty())

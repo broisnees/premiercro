@@ -32,7 +32,7 @@ PDialog {
     property var originalSize: [0, 0]
     function blank() {
         return { width: 1920, height: 1080, fpsNum: 30, fpsDen: 1, dropFrame: true, videoTracks: 3,
-                 settings: { editingMode: "Custom", pixelAspect: 1, fieldOrder: "progressive", workingColorSpace: "rec709", audioRate: 48000,
+                 settings: { editingMode: "Custom", pixelAspect: 1, fieldOrder: "progressive", workingColorSpace: "rec709", autoToneMap: true, toneMapMethod: "neutral", audioRate: 48000,
                              previewFormat: "auto", previewWidth: 0, previewHeight: 0, maxBitDepth: false, maxRenderQuality: false,
                              audioMix: "stereo", audioChannels: 2, vrProjection: "none", vrLayout: "mono", vrHorizontal: 360, vrVertical: 180 },
                  audioTracks: [{ name: "", kind: "", pan: 0 }, { name: "", kind: "", pan: 0 }, { name: "", kind: "", pan: 0 }],
@@ -332,6 +332,26 @@ PDialog {
                         model: ["Rec. 709", "Rec. 2100 PQ", "Rec. 2100 HLG"]
                         currentIndex: Math.max(0, values.indexOf(dialog.form.settings.workingColorSpace))
                         onActivated: (index) => dialog.setS("workingColorSpace", values[index])
+                    }
+                    Label { text: "" }
+                    RowLayout {
+                        spacing: 8
+                        PCheckBox {
+                            objectName: "autoToneMap"
+                            text: qsTr("Auto Tone Map Media")
+                            checked: dialog.form.settings.autoToneMap !== false
+                            onToggled: dialog.setS("autoToneMap", checked)
+                        }
+                        PComboBox {
+                            objectName: "toneMapMethod"
+                            Layout.preferredWidth: 150
+                            boxed: true
+                            enabled: dialog.form.settings.autoToneMap !== false
+                            readonly property var values: ["clip", "neutral", "filmic"]
+                            model: [qsTr("Clip"), qsTr("Neutral"), qsTr("Filmic")]
+                            currentIndex: Math.max(0, values.indexOf(dialog.form.settings.toneMapMethod || "neutral"))
+                            onActivated: (index) => dialog.setS("toneMapMethod", values[index])
+                        }
                     }
                     Label { text: ""; visible: dialog.settingsMode }
                     PCheckBox {

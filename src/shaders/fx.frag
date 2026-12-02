@@ -38,6 +38,7 @@ layout(std140, binding = 0) uniform Fx {
     vec4 fx9;       // transfer (0 SDR, 1 PQ, 2 HLG), sample scale for 16-bit planes, LUT tetrahedral, HDR graphics white (nits)
     vec4 fx10;      // padding around the layer as a fraction of the texture (x, y), silhouette on, exposure in linear light
     vec4 fx11;      // silhouette color rgb, Field Options (1 keep upper field, 2 keep lower, 3 flicker removal)
+    vec4 fx12;      // HDR tone mapping: method (0 clip, 1 neutral, 2 filmic), SDR Conform gain, contrast, knee
 };
 
 layout(binding = 1) uniform sampler2D t0;
@@ -194,13 +195,22 @@ vec3 toSdr(vec3 e, int transfer)
     vec3 c = vec3(dot(l, vec3(1.6605, -0.5876, -0.0728)),
                   dot(l, vec3(-0.1246, 1.1329, -0.0083)),
                   dot(l, vec3(-0.0182, -0.1006, 1.1187)));
-    const float knee = 0.8;
-    float white = max(1.01, (1000.0 / refWhite - knee) / (1.0 - knee));
-    float m = max(c.r, max(c.g, c.b));
-    if (m > knee) {
-        float u = (m - knee) / (1.0 - knee);
-        float mapped = knee + (1.0 - knee) * u * (1.0 + u / (white * white)) / (1.0 + u);
-        c *= mapped / m;
+    c = max(c, vec3(0.0)) * fx12.y;
+    if (fx12.z != 0.0)
+        c = 0.18 * pow(c / 0.18, vec3(1.0 + fx12.z));
+    int method = int(fx12.x + 0.5);
+    if (method == 2) {
+        vec3 x = c * 0.6;
+        c = x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14);
+    } else if (method == 1) {
+        float knee = clamp(fx12.w, 0.3, 0.98);
+        float white = max(1.01, (1000.0 / refWhite - knee) / (1.0 - knee));
+        float m = max(c.r, max(c.g, c.b));
+        if (m > knee) {
+            float u = (m - knee) / (1.0 - knee);
+            float mapped = knee + (1.0 - knee) * u * (1.0 + u / (white * white)) / (1.0 + u);
+            c *= mapped / m;
+        }
     }
     return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.4));
 }

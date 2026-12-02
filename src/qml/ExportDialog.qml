@@ -741,6 +741,24 @@ PDialog {
                         }
                     }
                     Row2 {
+                        label: qsTr("SDR Conform")
+                        visible: dialog.hasVideo
+                        Toggle { key: "sdrConform"; text: "" }
+                        Label { visible: !!dialog.opts.sdrConform; text: qsTr("Brightness"); dim: true }
+                        NumberField { key: "sdrBrightness"; visible: !!dialog.opts.sdrConform; low: -100; high: 100 }
+                        Label { visible: !!dialog.opts.sdrConform; text: qsTr("Contrast"); dim: true }
+                        NumberField { key: "sdrContrast"; visible: !!dialog.opts.sdrConform; low: -100; high: 100 }
+                        Label { visible: !!dialog.opts.sdrConform; text: qsTr("Soft Knee"); dim: true }
+                        NumberField { key: "sdrKnee"; visible: !!dialog.opts.sdrConform; low: 30; high: 98; suffix: "%" }
+                    }
+                    Row2 {
+                        label: qsTr("Tone Mapping")
+                        visible: dialog.hasVideo
+                        Choice { key: "toneMapping"; fieldWidth: 220
+                                 options: [{ value: "", label: qsTr("As the sequence (Auto Tone Map)") }, { value: "clip", label: qsTr("Clip") },
+                                           { value: "neutral", label: qsTr("Neutral (hues hold)") }, { value: "filmic", label: qsTr("Filmic") }] }
+                    }
+                    Row2 {
                         label: qsTr("Video Limiter")
                         visible: dialog.hasVideo
                         Toggle { key: "videoLimiter"; text: "" }

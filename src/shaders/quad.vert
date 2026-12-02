@@ -34,6 +34,7 @@ layout(std140, binding = 0) uniform Fx {
     vec4 fx9;
     vec4 fx10;
     vec4 fx11;
+    vec4 fx12;
 };
 
 void main()

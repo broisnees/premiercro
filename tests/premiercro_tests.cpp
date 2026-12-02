@@ -3946,6 +3946,40 @@ private slots:
             QVERIFY2(std::abs(gpu.green() - expected) <= 6,
                      qPrintable(trc + QString(" gpu %1 expected %2 ").arg(gpu.green()).arg(expected) + renderer));
         }
+        // Auto Tone Map Media and its methods. This grey is about 290 nits,
+        // past SDR white: off (clip) it's cut at white, Neutral rolls it off
+        // below, Filmic curves it lower still.
+        {
+            const QString clip = m_media.filePath("grey10-smpte2084.mkv");
+            TimelineState state = TimelineState::makeDefault();
+            state.place(MediaInfo::probe(clip), -1, -1, 0, 0, 3, false, true, false);
+            auto cpuGreen = [&](const RenderOptions &options) {
+                Compositor compositor(options);
+                return QColor(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)).pixel(32, 24)).green();
+            };
+            const int neutral = cpuGreen(RenderOptions{false});
+            state.settings.toneMapMethod = "filmic";
+            const int filmic = cpuGreen(RenderOptions{false});
+            state.settings.toneMapMethod = "neutral";
+            state.settings.autoToneMap = false;
+            const int clipped = cpuGreen(RenderOptions{false});
+            QVERIFY2(clipped >= 254 && neutral < clipped - 4 && filmic < neutral - 4,
+                     qPrintable(QString("clip %1 neutral %2 filmic %3").arg(clipped).arg(neutral).arg(filmic)));
+            // The export's Tone Mapping and SDR Conform replace the sequence's.
+            RenderOptions conform{false};
+            conform.toneMap = hdr::ToneMap{hdr::ToneMap::Neutral, 0.5f, 0, 0.8f};
+            const int darker = cpuGreen(conform);
+            QVERIFY2(darker < neutral - 20, qPrintable(QString("conform %1 neutral %2").arg(darker).arg(neutral)));
+            Exporter::Settings settings;
+            settings.effects = true;
+            settings.toneMapping = "filmic";
+            const QString out = m_media.filePath("hdr-filmic.mp4");
+            QString error;
+            QVERIFY2(Exporter::run(single(state), 0, 10, out, "h264", [](double) { return true; }, &error, true, {}, nullptr, settings),
+                     qPrintable(error));
+            const int gpu = QColor(VideoDecoder(out, false).frameAt(state.framesToUs(5) + 1000).pixel(32, 24)).green();
+            QVERIFY2(std::abs(gpu - filmic) <= 6, qPrintable(QString("export filmic %1 cpu %2").arg(gpu).arg(filmic)));
+        }
         // PQ reference white lands near SDR white; the 1000 nit peak at it.
         float white[3] = {0.5807f, 0.5807f, 0.5807f};
         hdr::toSdr(white, VideoFrame::Pq);

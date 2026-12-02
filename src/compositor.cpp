@@ -1152,6 +1152,18 @@ QImage Compositor::banner(const QString &text, QSize size)
     return image;
 }
 
+hdr::ToneMap Compositor::toneMapFor(const TimelineState &state) const
+{
+    if (m_options.toneMap)
+        return *m_options.toneMap;
+    hdr::ToneMap map;
+    const QString &method = state.settings.toneMapMethod;
+    map.method = !state.settings.autoToneMap || method == "clip" ? hdr::ToneMap::Clip
+               : method == "filmic"                              ? hdr::ToneMap::Filmic
+                                                                 : hdr::ToneMap::Neutral;
+    return map;
+}
+
 FrameLayers Compositor::layers(const TimelineState &state, qint64 frame, double scale)
 {
     SequenceSet set;
@@ -1420,6 +1432,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 } else {
                     layer.kind = Layer::Frame;
                     layer.frame = picture;
+                    layer.toneMap = toneMapFor(*state);
                     const QSizeF size = native.isValid() ? QSizeF(native) : QSizeF(picture->display);
                     const bool fitClip = clip.fit < 0 ? m_options.fitToFrame : clip.fit == 1;
                     const double fit = fitClip ? qMin(W / size.width(), H / size.height()) : 1.0;
@@ -2097,7 +2110,7 @@ QImage sourceImage(const Layer &layer, QSize pixels)
 {
     switch (layer.kind) {
     case Layer::Frame:
-        return layer.frame ? layer.frame->toImage(pixels).convertToFormat(QImage::Format_RGBA8888) : QImage();
+        return layer.frame ? layer.frame->toImage(pixels, layer.toneMap).convertToFormat(QImage::Format_RGBA8888) : QImage();
     case Layer::Image:
         return layer.image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     case Layer::Nested:

@@ -1,0 +1,22 @@
+[
+ { "check": "timeline.sequenceSettings.autoToneMap === true && timeline.sequenceSettings.toneMapMethod === 'neutral'", "note": "sequences tone-map HDR media by default (Neutral)" },
+ { "run": "sequence.settings" },
+ { "wait": 300 },
+ { "check": "(function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(sequenceDialog, 'autoToneMap').checked && (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(sequenceDialog, 'toneMapMethod').currentIndex === 1", "note": "Sequence Settings shows Auto Tone Map Media and its method" },
+ { "eval": "(function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(sequenceDialog, 'toneMapMethod').activated(2)" },
+ { "eval": "sequenceDialog.buttons[1].clicked()" },
+ { "wait": 200 },
+ { "check": "timeline.sequenceSettings.toneMapMethod === 'filmic'", "note": "the method is kept with the sequence" },
+ { "run": "sequence.settings" },
+ { "wait": 300 },
+ { "eval": "(function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(sequenceDialog, 'autoToneMap').toggle(); (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(sequenceDialog, 'autoToneMap').toggled()" },
+ { "check": "!(function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(sequenceDialog, 'toneMapMethod').enabled", "note": "turned off, there's no method to pick" },
+ { "eval": "sequenceDialog.buttons[1].clicked()" },
+ { "wait": 200 },
+ { "check": "timeline.sequenceSettings.autoToneMap === false", "note": "Auto Tone Map Media off" },
+ { "run": "file.export" },
+ { "wait": 300 },
+ { "eval": "exportDialog.set('sdrConform', true); exportDialog.set('sdrBrightness', -20); exportDialog.set('toneMapping', 'clip')" },
+ { "check": "exportDialog.opts.sdrConform === true && exportDialog.opts.sdrKnee === 80 && exportDialog.opts.toneMapping === 'clip'", "note": "Export > Effects has SDR Conform and Tone Mapping" },
+ { "key": "Escape" }
+]
