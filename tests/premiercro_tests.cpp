@@ -1733,6 +1733,94 @@ private slots:
         rhi.reset();
     }
 
+    // The dissolves' promises, from two solid pictures: Non-Additive never
+    // brightens past the brighter side, Additive adds and clips, Film mixes
+    // in linear light.
+    void dissolveSemantics()
+    {
+        auto solid = [](QColor color) {
+            QImage image(8, 8, QImage::Format_ARGB32_Premultiplied);
+            image.fill(color);
+            return image;
+        };
+        const QImage a = solid(QColor(200, 40, 120)), b = solid(QColor(60, 180, 120));
+        auto at = [&](const QString &type, double t, const QImage &from, const QImage &to) {
+            return QColor(transitions::render(from, to, transitions::paramsFor(type, {}, t), QSizeF(8, 8)).pixel(4, 4));
+        };
+        for (const double t : {0.1, 0.3, 0.5, 0.7, 0.9}) {
+            const QColor c = at("nonAdditive", t, a, b);
+            QVERIFY2(c.red() <= 200 && c.green() <= 180 && c.blue() <= 120, qPrintable(c.name()));
+        }
+        // Half way both sides are at full strength: the brighter of each.
+        QCOMPARE(at("nonAdditive", 0.5, a, b), QColor(200, 180, 120));
+        QCOMPARE(at("additive", 0.5, a, b), QColor(255, 220, 240));
+        const QColor quarter = at("additive", 0.25, a, b); // all of A, half of B
+        QVERIFY(std::abs(quarter.red() - 230) <= 1 && std::abs(quarter.green() - 130) <= 1);
+        // Film Dissolve: black to white half way is 0.5 in linear light,
+        // which is lighter than the 128 a gamma-space mix gives.
+        const QColor film = at("film", 0.5, solid(Qt::black), solid(Qt::white));
+        QVERIFY2(std::abs(film.red() - 186) <= 2, qPrintable(film.name()));
+    }
+
+    // Two-sided transitions on the timeline: the clips either side fold into
+    // one layer, the settings steer it, a free end runs into what's below,
+    // and the settings survive saving.
+    void transitionsOnTheTimeline()
+    {
+        TimelineState state = TimelineState::makeDefault();
+        const int red = state.placeSynthetic("matte", 0, 0, -1, 10).first();
+        const int blue = state.placeSynthetic("matte", 10, 0, -1, 10).first();
+        state.find(red)->effect("matte")->strings["color"] = "#ff0000";
+        state.find(blue)->effect("matte")->strings["color"] = "#0000ff";
+        QVERIFY(state.setTransition(blue, true, 6, "push"));
+        QCOMPARE(state.find(red)->transOutType, QString("push"));
+        Compositor compositor(RenderOptions{false});
+        FrameLayers layers = compositor.layers(state, 10, 1.0);
+        QCOMPARE(layers.layers.size(), 1);
+        QCOMPARE(int(layers.layers[0].kind), int(Layer::Transition));
+        QCOMPARE(layers.layers[0].from->layers.size(), 1);
+        QCOMPARE(layers.layers[0].to->layers.size(), 1);
+        // Frame 10 of a push from the right centered on the cut: 58% done.
+        auto colorAt = [&](int x) { return QColor(Compositor::flatten(compositor.layers(state, 10, 1.0), QSize(64, 48)).pixel(x, 24)); };
+        QVERIFY(colorAt(5).red() > 200 && colorAt(60).blue() > 200);
+        QVERIFY(state.setTransitionSetting(blue, true, "direction", 1)); // from the left
+        QCOMPARE(state.find(red)->transOutSettings.value("direction").toInt(), 1);
+        QVERIFY(colorAt(5).blue() > 200 && colorAt(60).red() > 200);
+        QVERIFY(state.setTransitionSetting(blue, true, "reverse", true)); // back to the right
+        QVERIFY(colorAt(5).red() > 200 && colorAt(60).blue() > 200);
+        // Outside the transition each clip draws as itself.
+        QCOMPARE(int(compositor.layers(state, 2, 1.0).layers[0].kind), int(Layer::Solid));
+
+        // Saved and opened again with its settings.
+        const TimelineState reopened = TimelineState::fromJson(state.toJson());
+        QCOMPARE(reopened.find(blue)->transInSettings.value("direction").toInt(), 1);
+        QCOMPARE(reopened.find(blue)->transInSettings.value("reverse").toBool(), true);
+        // Another transition starts from its defaults.
+        QVERIFY(state.setTransition(blue, true, 6, "irisRound"));
+        QVERIFY(state.find(blue)->transInSettings.isEmpty() && state.find(red)->transOutSettings.isEmpty());
+        QCOMPARE(QColor(Compositor::flatten(compositor.layers(state, 10, 1.0), QSize(64, 48)).pixel(32, 24)).blue(), 255);
+
+        // A free end on V2 runs into V1 below: an iris closing on the
+        // white matte shows the red underneath at the edges.
+        QVERIFY(state.setTransition(blue, true, 0));
+        const int top = state.placeSynthetic("matte", 0, 1, -1, 10).first();
+        state.find(top)->effect("matte")->strings["color"] = "#ffffff";
+        QVERIFY(state.setTransition(top, false, 6, "irisRound"));
+        QVERIFY(state.setTransitionSetting(top, false, "reverse", true));
+        const QImage closing = Compositor::flatten(compositor.layers(state, 7, 1.0), QSize(64, 48));
+        QCOMPARE(QColor(closing.pixel(32, 24)), QColor(Qt::white));
+        QVERIFY(QColor(closing.pixel(1, 1)).red() == 255 && QColor(closing.pixel(1, 1)).green() == 0);
+
+        // Dip to Black on an upper track darkens the tracks below too.
+        TimelineState dip = TimelineState::makeDefault();
+        const int under = dip.placeSynthetic("matte", 0, 0, -1, 20).first();
+        dip.find(under)->effect("matte")->strings["color"] = "#ffffff";
+        const int over = dip.placeSynthetic("matte", 10, 1, -1, 10).first();
+        QVERIFY(dip.setTransition(over, true, 6, "dipBlack"));
+        const QColor dark(Compositor::flatten(compositor.layers(dip, 11, 1.0), QSize(64, 48)).pixel(32, 24));
+        QVERIFY2(dark.value() < 120, qPrintable(dark.name()));
+    }
+
     void pagePeelAndMorphCut()
     {
         if (m_colors.isEmpty())
