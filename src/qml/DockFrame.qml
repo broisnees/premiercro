@@ -1,0 +1,157 @@
+import QtQuick
+import QtQuick.Layouts
+
+// One frame of the workspace. Its tabs are the panels Ui.layout puts in
+// this slot; the panels themselves are single Items that move between
+// frames, so a monitor keeps its state wherever it docks. Drag a tab onto
+// another frame to move it there, right-click a tab or use the panel menu
+// to close, move or maximize it.
+Rectangle {
+    id: frame
+    property string slot
+    // The maximized view shows another frame's panels without being in the
+    // layout itself.
+    property string showSlot: slot
+    readonly property var panels: (Ui.layout.frames || {})[showSlot] || []
+    readonly property string currentId: { Ui.layout; return Ui.currentOf(showSlot) }
+    readonly property string panelId: currentId
+
+    color: Style.panel
+    radius: Style.radius
+    border.width: 1
+    border.color: Ui.activePanel === currentId && currentId !== "" ? Style.accent : Style.border
+    clip: true
+
+    HoverHandler {
+        onHoveredChanged: if (hovered && frame.currentId !== "") Ui.hoveredPanel = frame.currentId
+    }
+
+    // ---- Owning the panel Items -------------------------------------------------
+    // A visible frame takes its current panel into `holder` and returns the
+    // one it showed before to the pool. Hidden frames (behind a maximized
+    // panel) leave things alone.
+    function claim() {
+        if (!visible || !holder)
+            return
+        const item = Ui.panelItems[currentId]
+        for (let i = holder.children.length - 1; i >= 0; --i) {
+            const child = holder.children[i]
+            if (child !== item && Ui.panelPool)
+                child.parent = Ui.panelPool
+        }
+        if (item && item.parent !== holder) {
+            item.parent = holder
+            item.anchors.fill = holder
+        }
+    }
+    onCurrentIdChanged: Qt.callLater(claim)
+    onVisibleChanged: Qt.callLater(claim)
+    Component.onCompleted: Qt.callLater(claim)
+    Connections {
+        target: Ui
+        function onPanelItemsChanged() { Qt.callLater(frame.claim) }
+        function onLayoutApplied() { Qt.callLater(frame.claim) }
+    }
+
+    Rectangle {
+        id: header
+        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 1 }
+        height: 24
+        color: headerDrop.containsDrag ? Qt.alpha(Style.accent, 0.25) : Style.header
+
+        Row {
+            id: tabRow
+            anchors { left: parent.left; leftMargin: 4; top: parent.top; bottom: parent.bottom }
+            spacing: 0
+            Repeater {
+                model: frame.panels
+                Item {
+                    id: tab
+                    required property string modelData
+                    required property int index
+                    readonly property bool current: modelData === frame.currentId
+                    width: tabLabel.implicitWidth + 22
+                    height: parent.height
+                    Text {
+                        id: tabLabel
+                        x: 11
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: Ui.panelTitle(tab.modelData)
+                        color: tab.current ? "white" : tabMouse.containsMouse ? Style.text : Style.textDim
+                        font.family: Style.font
+                        font.pixelSize: Style.body
+                        font.weight: tab.current ? Font.DemiBold : Font.Normal
+                        renderType: Text.NativeRendering
+                    }
+                    Rectangle {
+                        visible: tab.current
+                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 8; rightMargin: 8 }
+                        height: 2
+                        color: Ui.activePanel === tab.modelData ? Style.accent : "#8a8a8a"
+                    }
+                    MouseArea {
+                        id: tabMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        drag.target: Ui.dragProxy
+                        drag.threshold: 10
+                        onPositionChanged: (event) => { if (!pressed) Ui.placeDragProxy(this, event.x, event.y) }
+                        onPressed: (event) => {
+                            Ui.placeDragProxy(this, event.x, event.y)
+                            Ui.setCurrent(frame.showSlot, tab.modelData)
+                            Ui.activePanel = tab.modelData
+                            if (event.button === Qt.RightButton) {
+                                frame.menuPanel = tab.modelData
+                                panelMenu.popup()
+                            }
+                        }
+                        drag.onActiveChanged: {
+                            if (drag.active) {
+                                Ui.dragPanel = tab.modelData
+                                Ui.dragProxy.label = Ui.panelTitle(tab.modelData)
+                                Ui.dragProxy.Drag.keys = ["premiercro/panel"]
+                                Ui.dragProxy.Drag.active = true
+                            } else {
+                                if (Ui.dragProxy.Drag.active)
+                                    Ui.dragProxy.Drag.drop()
+                                Ui.dragProxy.Drag.active = false
+                                Ui.dragPanel = ""
+                            }
+                        }
+                        onDoubleClicked: Ui.maximizedPanel = Ui.maximizedPanel === tab.modelData ? "" : tab.modelData
+                    }
+                }
+            }
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 22
+                icon: "list"
+                iconSize: 12
+                visible: frame.currentId !== ""
+                tip: qsTr("Panel menu")
+                onClicked: {
+                    frame.menuPanel = frame.currentId
+                    panelMenu.popup(this, 0, height)
+                }
+            }
+        }
+        // Drop a dragged tab on the tab bar to move the panel here.
+        DropArea {
+            id: headerDrop
+            anchors.fill: parent
+            keys: ["premiercro/panel"]
+            onDropped: (drop) => {
+                let index = frame.panels.length
+                let x = tabRow.x
+                for (let i = 0; i < tabRow.children.length; ++i) {
+                    const child = tabRow.children[i]
+                    if (child.modelData !== undefined && drop.x < child.x + tabRow.x + child.width / 2) {
+                        index = child.index
+                        break
+                    }
+                }
+                Ui.movePanel(Ui.dragPanel, frame.showSlot, index)
+            }
+        }
+    }
