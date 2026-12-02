@@ -217,3 +217,167 @@ QStringList Exporter::encodeArguments(const Preset &preset, const Settings &s)
         a += QStringList{"-movflags", "+faststart"};
     return a;
 }
+
+QString Exporter::summary(const QString &presetId, const QVariantMap &map, double seconds) const
+{
+    const QList<Preset> presets = availablePresets();
+    const auto preset = std::find_if(presets.begin(), presets.end(), [&](const Preset &p) { return p.id == presetId; });
+    if (preset == presets.end())
+        return {};
+    const Settings s = Settings::fromMap(map);
+    QStringList parts;
+    if (preset->kind != "audio") {
+        if (s.width > 0)
+            parts.append(QString("%1 × %2").arg(s.width).arg(s.height));
+        if (s.fpsNum > 0)
+            parts.append(tr("%1 fps").arg(double(s.fpsNum) / s.fpsDen, 0, 'f', s.fpsDen == 1 ? 0 : 3));
+    }
+    if (preset->kind == "image") {
+        parts.append(tr("numbered frames in a folder"));
+    } else if (s.videoKbps > 0 && preset->kind == "video") {
+        const double megabytes = (s.videoKbps + s.audioKbps) * seconds / 8 / 1000;
+        parts.append(tr("%1 Mbps").arg(s.videoKbps / 1000.0, 0, 'f', 1));
+        parts.append(tr("about %1 MB").arg(megabytes, 0, 'f', megabytes < 10 ? 1 : 0));
+    } else if (preset->kind == "audio" && presetId != "wav") {
+        parts.append(tr("%1 kbps").arg(s.audioKbps));
+        parts.append(tr("about %1 MB").arg(s.audioKbps * seconds / 8 / 1000, 0, 'f', 1));
+    }
+    return parts.join("  ·  ");
+}
+
+QVariantList Exporter::presets() const
+{
+    QVariantList list;
+    for (const Preset &preset : availablePresets())
+        list.append(QVariantMap{{"id", preset.id}, {"label", preset.label}, {"extension", preset.extension},
+                                {"hardware", preset.hardware}, {"kind", preset.kind}, {"group", preset.group}});
+    return list;
+}
+
+QString Exporter::extensionFor(const QString &presetId) const
+{
+    for (const Preset &preset : availablePresets())
+        if (preset.id == presetId)
+            return preset.extension;
+    return "mp4";
+}
+
+QString Exporter::defaultPreset() const
+{
+    const QList<Preset> presets = availablePresets();
+    return presets.isEmpty() ? QString() : presets.first().id;
+}
+
+namespace {
+
+// An offscreen GPU device that renders a frame with GpuRenderer and reads it
+// back: Metal on macOS, Direct3D 11 on Windows, Vulkan elsewhere. None of
+// them, unlike OpenGL, needs a window or the GUI thread.
+class OffscreenGpu {
+public:
+    bool init(QString *error)
+    {
+#if defined(Q_OS_MACOS)
+        QRhiMetalInitParams params;
+        m_rhi.reset(QRhi::create(QRhi::Metal, &params));
+#elif defined(Q_OS_WIN)
+        QRhiD3D11InitParams params;
+        m_rhi.reset(QRhi::create(QRhi::D3D11, &params));
+#elif QT_CONFIG(vulkan)
+        m_instance = std::make_unique<QVulkanInstance>();
+        m_instance->setExtensions(QRhiVulkanInitParams::preferredInstanceExtensions());
+        if (m_instance->create()) {
+            QRhiVulkanInitParams params;
+            params.inst = m_instance.get();
+            m_rhi.reset(QRhi::create(QRhi::Vulkan, &params));
+        } else {
+            m_instance.reset();
+        }
+#endif
+#if QT_CONFIG(opengl) && !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+        // Without a windowing system (a server, the offscreen platform) Qt
+        // can't host Vulkan; OpenGL through EGL often still works there.
+        // The fallback surface is a window-system object, so this only works
+        // on the main thread; export threads there fall back to the CPU.
+        if (!m_rhi && QThread::currentThread() == QCoreApplication::instance()->thread()) {
+            m_surface.reset(QRhiGles2InitParams::newFallbackSurface());
+            QRhiGles2InitParams params;
+            params.fallbackSurface = m_surface.get();
+            if (m_surface)
+                m_rhi.reset(QRhi::create(QRhi::OpenGLES2, &params));
+        }
+#endif
+        if (!m_rhi) {
+            *error = QStringLiteral("no GPU device for rendering");
+            return false;
+        }
+        m_renderer = std::make_unique<GpuRenderer>(m_rhi.get());
+        if (!m_renderer->isValid()) {
+            *error = m_renderer->error();
+            return false;
+        }
+        return true;
+    }
+
+    ~OffscreenGpu()
+    {
+        m_renderer.reset();
+        delete m_target;
+        delete m_pass;
+        delete m_texture;
+        m_rhi.reset();
+    }
+
+    bool render(const FrameLayers &frame, QSize size, const QRectF &viewport, QByteArray *rgba)
+    {
+        if (!m_texture || m_texture->pixelSize() != size) {
+            delete m_target;
+            delete m_pass;
+            delete m_texture;
+            m_texture = m_rhi->newTexture(QRhiTexture::RGBA8, size, 1,
+                                          QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource);
+            if (!m_texture->create())
+                return false;
+            m_target = m_rhi->newTextureRenderTarget({QRhiColorAttachment(m_texture)});
+            m_pass = m_target->newCompatibleRenderPassDescriptor();
+            m_target->setRenderPassDescriptor(m_pass);
+            if (!m_target->create())
+                return false;
+        }
+        QRhiCommandBuffer *cb = nullptr;
+        if (m_rhi->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess)
+            return false;
+        m_renderer->render(cb, m_target, frame, viewport, Qt::black);
+        QRhiReadbackResult result;
+        QRhiResourceUpdateBatch *readback = m_rhi->nextResourceUpdateBatch();
+        readback->readBackTexture({m_texture}, &result);
+        cb->resourceUpdate(readback);
+        if (m_rhi->endOffscreenFrame() != QRhi::FrameOpSuccess)
+            return false;
+        if (result.data.size() < qsizetype(size.width()) * size.height() * 4)
+            return false;
+        *rgba = result.data;
+        if (m_rhi->isYUpInFramebuffer()) {
+            const int stride = size.width() * 4;
+            for (int y = 0; y < size.height() / 2; ++y)
+                std::swap_ranges(rgba->data() + y * stride, rgba->data() + (y + 1) * stride,
+                                 rgba->data() + (size.height() - 1 - y) * stride);
+        }
+        return true;
+    }
+
+private:
+#if QT_CONFIG(vulkan) && !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+    std::unique_ptr<QVulkanInstance> m_instance;
+#if QT_CONFIG(opengl)
+    std::unique_ptr<QOffscreenSurface> m_surface;
+#endif
+#endif
+    std::unique_ptr<QRhi> m_rhi;
+    std::unique_ptr<GpuRenderer> m_renderer;
+    QRhiTexture *m_texture = nullptr;
+    QRhiTextureRenderTarget *m_target = nullptr;
+    QRhiRenderPassDescriptor *m_pass = nullptr;
+};
+
+}
