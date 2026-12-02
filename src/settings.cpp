@@ -121,3 +121,117 @@ void Settings::load()
         insert(it.key(), value);
     }
 }
+
+void Settings::save()
+{
+    const QVariantMap base = defaults();
+    QJsonObject object;
+    for (const QString &key : keys())
+        if (value(key) != base.value(key))
+            object.insert(key, QJsonValue::fromVariant(value(key)));
+    QDir().mkpath(QFileInfo(m_file).absolutePath());
+    QSaveFile file(m_file);
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(QJsonDocument(object).toJson());
+        file.commit();
+    }
+}
+
+QVariant Settings::updateValue(const QString &key, const QVariant &input)
+{
+    m_saveTimer.start();
+    QMetaObject::invokeMethod(this, [this, key] {
+        emit changed(key);
+        if (key == "mediaCacheLocation")
+            emit cacheDirectoryChanged();
+    }, Qt::QueuedConnection);
+    return input;
+}
+
+void Settings::set(const QString &key, const QVariant &v)
+{
+    if (value(key) == v)
+        return;
+    insert(key, v);
+    updateValue(key, v);
+}
+
+void Settings::resetAll()
+{
+    const QVariantMap base = defaults();
+    for (auto it = base.begin(); it != base.end(); ++it)
+        if (it.key() != "recentProjects")
+            set(it.key(), it.value());
+}
+
+void Settings::resetKeys(const QStringList &keyList)
+{
+    const QVariantMap base = defaults();
+    for (const QString &key : keyList)
+        if (base.contains(key))
+            set(key, base.value(key));
+}
+
+void Settings::addRecent(const QString &path)
+{
+    QStringList list = value("recentProjects").toStringList();
+    list.removeAll(path);
+    list.prepend(path);
+    set("recentProjects", list.mid(0, 12));
+}
+
+void Settings::removeRecent(const QString &path)
+{
+    QStringList list = value("recentProjects").toStringList();
+    list.removeAll(path);
+    set("recentProjects", list);
+}
+
+QString Settings::cacheDirectory() const
+{
+    return value("mediaCacheLocation").toString();
+}
+
+qint64 Settings::cacheSize() const
+{
+    qint64 total = 0;
+    QDirIterator it(cacheDirectory(), QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext())
+        total += it.nextFileInfo().size();
+    return total;
+}
+
+bool Settings::clearCache(bool includeProxies)
+{
+    // Only Premiercro's own cache folders, never anything else in there.
+    bool ok = true;
+    for (const QString &sub : QStringList{"waveforms", "thumbnails"} + (includeProxies ? QStringList{"proxies"} : QStringList{})) {
+        QDir directory(cacheDirectory() + "/" + sub);
+        if (directory.exists())
+            ok &= directory.removeRecursively();
+    }
+    return ok;
+}
+
+QVariantList Settings::audioOutputs() const
+{
+    QVariantList list{QVariantMap{{"id", ""}, {"name", tr("System Default")}}};
+    for (const QAudioDevice &device : QMediaDevices::audioOutputs())
+        list.append(QVariantMap{{"id", QString::fromUtf8(device.id())}, {"name", device.description()}});
+    return list;
+}
+
+QVariantMap Settings::fileDetails(const QString &path)
+{
+    const QFileInfo info(path);
+    if (!info.exists())
+        return {};
+    return {{"size", double(info.size())}, {"modified", info.lastModified().toString("yyyy-MM-dd HH:mm")},
+            {"created", info.birthTime().isValid() ? info.birthTime().toString("yyyy-MM-dd HH:mm") : QString()},
+            {"folder", info.absolutePath()}, {"name", info.fileName()}};
+}
+
+bool Settings::fileExists(const QString &path)
+{
+    return QFileInfo::exists(path);
+}
