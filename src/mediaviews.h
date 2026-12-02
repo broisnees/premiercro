@@ -1,0 +1,74 @@
+#pragma once
+
+#include <QCache>
+#include <QHash>
+#include <QMutex>
+#include <QQuickAsyncImageProvider>
+#include <QQuickPaintedItem>
+#include <QSet>
+#include <QVector>
+
+// image://thumb/<microseconds>/<percent-encoded path>: one frame of a file,
+// decoded on the thread pool for bin tiles and clip heads.
+class ThumbnailProvider : public QQuickAsyncImageProvider {
+public:
+    QQuickImageResponse *requestImageResponse(const QString &id, const QSize &requestedSize) override;
+    static QImage render(const QString &path, qint64 us, QSize size);
+};
+
+// Peak envelopes for audio, 100 buckets a second, computed once per file in
+// the background and shared by every clip that shows it.
+class WaveformStore : public QObject {
+    Q_OBJECT
+public:
+    static WaveformStore *instance();
+    // Returns the peaks if ready, otherwise starts computing them.
+    QVector<float> peaks(const QString &path);
+    static QVector<float> compute(const QString &path);
+    static constexpr int kBucketsPerSecond = 100;
+
+signals:
+    void ready(const QString &path);
+
+private:
+    QMutex m_mutex;
+    QHash<QString, QVector<float>> m_peaks;
+    QSet<QString> m_running;
+};
+
+class WaveformItem : public QQuickPaintedItem {
+    Q_OBJECT
+    Q_PROPERTY(QString path READ path WRITE setPath NOTIFY changed)
+    Q_PROPERTY(double startUs READ startUs WRITE setStartUs NOTIFY changed)
+    Q_PROPERTY(double endUs READ endUs WRITE setEndUs NOTIFY changed)
+    Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY changed)
+    Q_PROPERTY(double gain READ gain WRITE setGain NOTIFY changed)
+    Q_PROPERTY(bool rectified MEMBER m_rectified NOTIFY changed)
+
+public:
+    explicit WaveformItem(QQuickItem *parent = nullptr);
+    void paint(QPainter *painter) override;
+
+    QString path() const { return m_path; }
+    void setPath(const QString &path);
+    double startUs() const { return m_startUs; }
+    void setStartUs(double us);
+    double endUs() const { return m_endUs; }
+    void setEndUs(double us);
+    QColor color() const { return m_color; }
+    void setColor(const QColor &color);
+    double gain() const { return m_gain; }
+    void setGain(double gain);
+
+signals:
+    void changed();
+
+private:
+    QString m_path;
+    double m_startUs = 0;
+    double m_endUs = 0;
+    QColor m_color{"#9fe2b0"};
+    double m_gain = 1;
+    bool m_rectified = true;
+    QVector<float> m_peaks;
+};
