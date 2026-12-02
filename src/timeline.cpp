@@ -1,4 +1,6 @@
 #include "timeline.h"
+
+#include <limits>
 #include <QFileInfo>
 #include <QFile>
 #include <QSaveFile>
@@ -537,7 +539,11 @@ int Timeline::nestSelection()
     nested.state = TimelineState::makeDefault(0, 0);
     nested.state.tracks = m_state.tracks;
     for (Track &track : nested.state.tracks)
-        track = Track{track.video};
+        {
+        Track fresh;
+        fresh.video = track.video;
+        track = fresh;
+    }
     nested.state.setFormat(m_state.width, m_state.height, m_state.fpsNum, m_state.fpsDen);
     nested.state.nextId = m_state.nextId;
     nested.state.nextLink = m_state.nextLink;
@@ -560,6 +566,72 @@ int Timeline::nestSelection()
     editLibrary(tr("Nest"), next, m_active);
     setSelection(QSet<int>(ids.begin(), ids.end()));
     return nested.id;
+}
+
+int Timeline::makeSubsequence()
+{
+    if (m_selection.isEmpty()) {
+        emit message(tr("Select clips to make a subsequence from."));
+        return 0;
+    }
+    qint64 first = std::numeric_limits<qint64>::max();
+    for (const Clip &clip : m_state.clips)
+        if (m_selection.contains(clip.id))
+            first = qMin(first, clip.start);
+    // A copy of the selected clips on the same tracks in a sequence of
+    // their own; the open sequence keeps them, unlike Nest.
+    SequenceEntry sub;
+    sub.id = m_nextSequence++;
+    int count = 1;
+    for (const SequenceEntry &entry : m_sequences)
+        if (entry.name.startsWith(activeName() + tr("_Sub_")))
+            ++count;
+    sub.name = activeName() + tr("_Sub_") + QString("%1").arg(count, 2, 10, QChar('0'));
+    sub.state = TimelineState::makeDefault(0, 0);
+    for (const Track &track : m_state.tracks) {
+        Track fresh = track;
+        fresh.height = 0;
+        fresh.volumeAuto = Param();
+        fresh.panAuto = Param();
+        sub.state.tracks.append(fresh);
+    }
+    sub.state.setFormat(m_state.width, m_state.height, m_state.fpsNum, m_state.fpsDen);
+    sub.state.dropFrame = m_state.dropFrame;
+    sub.state.nextId = m_state.nextId;
+    sub.state.nextLink = m_state.nextLink;
+    for (const Clip &clip : m_state.clips)
+        if (m_selection.contains(clip.id)) {
+            Clip copy = clip;
+            copy.start -= first;
+            sub.state.clips.append(copy);
+        }
+    QVector<SequenceEntry> next = library();
+    next.append(sub);
+    editLibrary(tr("Make Subsequence"), next, m_active);
+    emit message(tr("Made %1").arg(sub.name));
+    return sub.id;
+}
+
+qint64 Timeline::reverseMatchFrame(const QString &path, qint64 sourceFrame) const
+{
+    // The sequence frame showing that source frame: the targeted video
+    // track first, then any track, earliest use first.
+    const Clip *best = nullptr;
+    for (const Clip &clip : m_state.clips) {
+        if (clip.path != path || clip.kind != "media")
+            continue;
+        const double offset = (sourceFrame - clip.in) / clip.speed;
+        if (offset < 0 || offset >= clip.duration)
+            continue;
+        const bool targeted = clip.track == m_videoTarget || clip.track == m_audioTarget;
+        const bool bestTargeted = best && (best->track == m_videoTarget || best->track == m_audioTarget);
+        if (!best || (targeted && !bestTargeted) || (targeted == bestTargeted && clip.start < best->start))
+            best = &clip;
+    }
+    if (!best)
+        return -1;
+    const double offset = (sourceFrame - best->in) / best->speed;
+    return best->reverse ? best->end() - 1 - qint64(offset) : best->start + qint64(offset);
 }
 
 // ---- Properties ---------------------------------------------------------------------
@@ -2509,6 +2581,103 @@ qint64 Timeline::previousGap(qint64 frame) const
         if (it->first < frame)
             return it->first;
     return frame;
+}
+
+qint64 Timeline::gapOnTrack(int track, qint64 frame, bool forward) const
+{
+    if (!m_state.validTrack(track))
+        return frame;
+    // Gap starts on this track: 0 when the first clip starts late, and
+    // every clip end that isn't followed straight away by another clip.
+    QVector<const Clip *> list;
+    for (const Clip &clip : m_state.clips)
+        if (clip.track == track)
+            list.append(&clip);
+    std::sort(list.begin(), list.end(), [](const Clip *a, const Clip *b) { return a->start < b->start; });
+    QVector<qint64> starts;
+    qint64 reached = 0;
+    for (const Clip *clip : list) {
+        if (clip->start > reached)
+            starts.append(reached);
+        reached = qMax(reached, clip->end());
+    }
+    if (forward) {
+        for (const qint64 at : starts)
+            if (at > frame)
+                return at;
+    } else {
+        for (auto it = starts.crbegin(); it != starts.crend(); ++it)
+            if (*it < frame)
+                return *it;
+    }
+    return frame;
+}
+
+bool Timeline::selectAtPlayhead(qint64 frame)
+{
+    QList<int> ids;
+    for (const int track : {m_videoTarget, m_audioTarget})
+        if (const Clip *clip = m_state.clipAt(track, frame))
+            ids.append(clip->id);
+    if (ids.isEmpty())
+        return false;
+    const QList<int> list = expand(ids);
+    setSelection(QSet<int>(list.begin(), list.end()));
+    return true;
+}
+
+bool Timeline::selectAdjacent(qint64 frame, bool forward)
+{
+    if (m_selection.isEmpty())
+        return selectAtPlayhead(frame);
+    // One step per track that has a selected clip: from its last (or
+    // first) selected clip to the next (or previous) clip there.
+    QHash<int, const Clip *> edge;
+    for (const int id : m_selection) {
+        const Clip *clip = m_state.find(id);
+        if (!clip)
+            continue;
+        const Clip *&best = edge[clip->track];
+        if (!best || (forward ? clip->start > best->start : clip->start < best->start))
+            best = clip;
+    }
+    QList<int> next;
+    for (auto it = edge.cbegin(); it != edge.cend(); ++it) {
+        const Clip *from = it.value(), *pick = nullptr;
+        for (const Clip &clip : m_state.clips) {
+            if (clip.track != from->track || clip.id == from->id)
+                continue;
+            if (forward ? clip.start > from->start : clip.start < from->start) {
+                if (!pick || (forward ? clip.start < pick->start : clip.start > pick->start))
+                    pick = &clip;
+            }
+        }
+        if (pick)
+            next.append(pick->id);
+    }
+    if (next.isEmpty())
+        return false;
+    const QList<int> list = expand(next);
+    setSelection(QSet<int>(list.begin(), list.end()));
+    return true;
+}
+
+qint64 Timeline::nextTargetedEdit(qint64 frame, bool forward) const
+{
+    qint64 best = forward ? std::numeric_limits<qint64>::max() : -1;
+    for (const Clip &clip : m_state.clips) {
+        if (clip.track != m_videoTarget && clip.track != m_audioTarget)
+            continue;
+        for (const qint64 edge : {clip.start, clip.end()}) {
+            if (forward && edge > frame)
+                best = qMin(best, edge);
+            else if (!forward && edge < frame)
+                best = qMax(best, edge);
+        }
+    }
+    if (forward)
+        return best == std::numeric_limits<qint64>::max() ? frame : best;
+    return best < 0 ? 0 : best;
 }
 
 void Timeline::selectRange(qint64 from, qint64 to, int rowFrom, int rowTo, bool additive)

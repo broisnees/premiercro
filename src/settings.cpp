@@ -1,4 +1,6 @@
 #include "settings.h"
+
+#include <QJSValue>
 #include <QDateTime>
 
 #include <QAudioDevice>
@@ -47,6 +49,7 @@ QVariantMap Settings::defaults()
         {"audioTransitionFrames", 30},
         {"audioScrub", true},
         {"audioMeterRange", 60},
+        {"audioLargeVolumeStep", 6}, // dB for Shift+[ and Shift+]
         // Audio hardware
         {"audioDevice", ""},
         {"audioBufferMs", 80},
@@ -160,8 +163,11 @@ QVariant Settings::updateValue(const QString &key, const QVariant &input)
     return input;
 }
 
-void Settings::set(const QString &key, const QVariant &v)
+void Settings::set(const QString &key, const QVariant &input)
 {
+    // JS arrays and objects come wrapped in a QJSValue; store plain values
+    // so they save to JSON and compare.
+    const QVariant v = input.metaType() == QMetaType::fromType<QJSValue>() ? input.value<QJSValue>().toVariant() : input;
     if (value(key) == v)
         return;
     insert(key, v);

@@ -537,6 +537,27 @@ void Player::shuttle(int direction)
     startPlayback();
 }
 
+void Player::shuttleSlow(int direction)
+{
+    if (direction == 0) {
+        pause();
+        return;
+    }
+    if (m_state.duration() <= 0)
+        return;
+    const double sign = direction > 0 ? 1 : -1;
+    const double speed = std::abs(m_rate);
+    // A quarter, then a half; another press keeps half speed.
+    if (!m_playing || (m_rate > 0) != (sign > 0) || speed >= 1)
+        m_rate = 0.25 * sign;
+    else
+        m_rate = qMin(0.5, speed * 2) * sign;
+    m_stopAt = -1;
+    if (m_rate > 0 && m_position >= lastFrame())
+        m_position = 0;
+    startPlayback();
+}
+
 void Player::startPlayback()
 {
     const bool was = m_playing;

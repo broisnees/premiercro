@@ -165,7 +165,10 @@ ApplicationWindow {
             return which === "in" ? session.sourceIn : session.sourceOut
         return which === "in" ? timeline.inPoint : timeline.outPoint
     }
-    function rippleTrimToPlayhead(head) {
+    // Q and W ripple; Ctrl+Alt+Q and W trim without rippling, leaving a gap.
+    function rippleTrimToPlayhead(head, ripple) {
+        if (ripple === undefined)
+            ripple = true
         const at = program.position
         let id = timeline.clipAt(timeline.videoTarget, at)
         if (!id)
@@ -174,11 +177,52 @@ ApplicationWindow {
             return
         const clip = timeline.clip(id)
         if (head) {
-            if (timeline.trimClip(id, true, at - clip.start, true))
+            if (timeline.trimClip(id, true, at - clip.start, ripple) && ripple)
                 program.seek(clip.start)
         } else {
-            timeline.trimClip(id, false, at - (clip.start + clip.length), true)
+            timeline.trimClip(id, false, at - (clip.start + clip.length), ripple)
         }
+    }
+    // Alt+, and Alt+.: slide each selected clip (once per link) by frames.
+    function slideSelection(frames) {
+        const seen = {}
+        for (const id of timeline.selection) {
+            const c = timeline.clip(id)
+            if (c.link && seen[c.link])
+                continue
+            seen[c.link || ("c" + id)] = true
+            timeline.slideClip(id, frames)
+        }
+    }
+    function selectAdjacentClip(forward) {
+        timeline.selectAdjacent(program.position, forward)
+        const ids = timeline.selection
+        if (ids.length > 0) {
+            program.pause()
+            program.seek(Math.min(...ids.map(id => timeline.clip(id).start)))
+        }
+    }
+    // Ctrl/Alt with = and -: every video or audio track a step taller or shorter.
+    function scaleTrackHeights(video, factor) {
+        for (const t of timeline.tracks.filter(t => t.video === video)) {
+            const now = t.height > 0 ? t.height : prefs.timelineTrackHeight
+            timeline.setTrackHeight(t.index, Math.round(factor > 1 ? Math.max(now + 4, now * factor) : Math.min(now - 4, now * factor)))
+        }
+    }
+    // [ and ]: the selected audio clips' Volume, a dB at a time (Shift: the
+    // Large Volume Adjustment from Preferences > Audio).
+    function nudgeClipVolume(db) {
+        const ids = timeline.selection.filter(id => !timeline.clipIsVideo(id))
+        if (ids.length === 0) {
+            toast.show(qsTr("Select an audio clip to change its volume."))
+            return
+        }
+        timeline.setAudioLevel(ids, db, true)
+    }
+    function workspaceSlot(index) {
+        const all = Ui.builtInWorkspaces.concat(Ui.customWorkspaces)
+        if (index < all.length)
+            win.switchWorkspace(all[index].id)
     }
     // Copy and Paste work on keyframes while Effect Controls is in front
     // with keyframes picked, on clips otherwise.
@@ -394,6 +438,60 @@ ApplicationWindow {
             { id: "sequence.nudgeRightMany", label: qsTr("Nudge Clip Selection Right Five Frames"), category: qsTr("Sequence"), keys: ["Alt+Shift+Right"], run: () => timeline.nudgeSelection(prefs.trimLargeOffset) },
             { id: "sequence.rippleTrimPrevious", label: qsTr("Ripple Trim Previous Edit to Playhead"), category: qsTr("Sequence"), keys: ["Q"], run: () => win.rippleTrimToPlayhead(true) },
             { id: "sequence.rippleTrimNext", label: qsTr("Ripple Trim Next Edit to Playhead"), category: qsTr("Sequence"), keys: ["W"], run: () => win.rippleTrimToPlayhead(false) },
+            { id: "sequence.trimPrevious", label: qsTr("Trim Previous Edit to Playhead"), category: qsTr("Sequence"), keys: ["Ctrl+Alt+Q"], run: () => win.rippleTrimToPlayhead(true, false) },
+            { id: "sequence.trimNext", label: qsTr("Trim Next Edit to Playhead"), category: qsTr("Sequence"), keys: ["Ctrl+Alt+W"], run: () => win.rippleTrimToPlayhead(false, false) },
+            { id: "sequence.slideLeft", label: qsTr("Slide Clip Selection Left One Frame"), category: qsTr("Sequence"), keys: ["Alt+,"], run: () => win.slideSelection(-1) },
+            { id: "sequence.slideRight", label: qsTr("Slide Clip Selection Right One Frame"), category: qsTr("Sequence"), keys: ["Alt+."], run: () => win.slideSelection(1) },
+            { id: "sequence.slideLeftMany", label: qsTr("Slide Clip Selection Left Five Frames"), category: qsTr("Sequence"), keys: ["Alt+Shift+,"], run: () => win.slideSelection(-prefs.trimLargeOffset) },
+            { id: "sequence.slideRightMany", label: qsTr("Slide Clip Selection Right Five Frames"), category: qsTr("Sequence"), keys: ["Alt+Shift+."], run: () => win.slideSelection(prefs.trimLargeOffset) },
+            { id: "sequence.slipLeft", label: qsTr("Slip Clip Selection Left One Frame"), category: qsTr("Sequence"), keys: ["Ctrl+Alt+Left"], enabled: () => timeline.selection.length > 0, run: () => timeline.slipClips(timeline.selection, 1) },
+            { id: "sequence.slipRight", label: qsTr("Slip Clip Selection Right One Frame"), category: qsTr("Sequence"), keys: ["Ctrl+Alt+Right"], enabled: () => timeline.selection.length > 0, run: () => timeline.slipClips(timeline.selection, -1) },
+            { id: "sequence.slipLeftMany", label: qsTr("Slip Clip Selection Left Five Frames"), category: qsTr("Sequence"), keys: ["Ctrl+Alt+Shift+Left"], enabled: () => timeline.selection.length > 0, run: () => timeline.slipClips(timeline.selection, prefs.trimLargeOffset) },
+            { id: "sequence.slipRightMany", label: qsTr("Slip Clip Selection Right Five Frames"), category: qsTr("Sequence"), keys: ["Ctrl+Alt+Shift+Right"], enabled: () => timeline.selection.length > 0, run: () => timeline.slipClips(timeline.selection, -prefs.trimLargeOffset) },
+            { id: "sequence.videoTracksTaller", label: qsTr("Increase Video Tracks Height"), category: qsTr("Sequence"), keys: ["Ctrl+="], run: () => win.scaleTrackHeights(true, 1.25) },
+            { id: "sequence.videoTracksShorter", label: qsTr("Decrease Video Tracks Height"), category: qsTr("Sequence"), keys: ["Ctrl+-"], run: () => win.scaleTrackHeights(true, 0.8) },
+            { id: "sequence.audioTracksTaller", label: qsTr("Increase Audio Tracks Height"), category: qsTr("Sequence"), keys: ["Alt+="], run: () => win.scaleTrackHeights(false, 1.25) },
+            { id: "sequence.audioTracksShorter", label: qsTr("Decrease Audio Tracks Height"), category: qsTr("Sequence"), keys: ["Alt+-"], run: () => win.scaleTrackHeights(false, 0.8) },
+            { id: "sequence.nextScreen", label: qsTr("Show Next Screen"), category: qsTr("Sequence"), keys: ["PgDown"], run: () => timelinePanel.pageBy(1) },
+            { id: "sequence.previousScreen", label: qsTr("Show Previous Screen"), category: qsTr("Sequence"), keys: ["PgUp"], run: () => timelinePanel.pageBy(-1) },
+            { id: "sequence.selectAtPlayhead", label: qsTr("Select Clip at Playhead"), category: qsTr("Sequence"), keys: ["D"], run: () => timeline.selectAtPlayhead(program.position) },
+            { id: "sequence.selectNextClip", label: qsTr("Select Next Clip"), category: qsTr("Sequence"), keys: ["Ctrl+Down"], run: () => win.selectAdjacentClip(true) },
+            { id: "sequence.selectPreviousClip", label: qsTr("Select Previous Clip"), category: qsTr("Sequence"), keys: ["Ctrl+Up"], run: () => win.selectAdjacentClip(false) },
+            { id: "sequence.nextGapTrack", label: qsTr("Go to Next Gap in Track"), category: qsTr("Sequence"), keys: [],
+              run: () => program.seek(timeline.gapOnTrack(timeline.videoTarget, program.position, true)) },
+            { id: "sequence.previousGapTrack", label: qsTr("Go to Previous Gap in Track"), category: qsTr("Sequence"), keys: [],
+              run: () => program.seek(timeline.gapOnTrack(timeline.videoTarget, program.position, false)) },
+            { id: "sequence.selectionFollowsPlayhead", label: qsTr("Selection Follows Playhead"), category: qsTr("Sequence"), keys: [],
+              run: () => { Ui.selectionFollowsPlayhead = !Ui.selectionFollowsPlayhead; if (Ui.selectionFollowsPlayhead) timeline.selectAtPlayhead(program.position) } },
+            { id: "sequence.makeSubsequence", label: qsTr("Make Subsequence"), category: qsTr("Sequence"), keys: ["Shift+U"], enabled: () => timeline.selection.length > 0, run: () => timeline.makeSubsequence() },
+            { id: "sequence.reverseMatchFrame", label: qsTr("Reverse Match Frame"), category: qsTr("Sequence"), keys: ["Shift+R"], enabled: () => session.sourcePath !== "",
+              run: () => {
+                  const frame = timeline.reverseMatchFrame(session.sourcePath, source.position)
+                  if (frame < 0) { toast.show(qsTr("The Source Monitor's frame isn't in this sequence.")); return }
+                  program.pause(); program.seek(frame); Ui.activeMonitor = "program"; Ui.showPanel("program")
+              } },
+            { id: "sequence.revealNested", label: qsTr("Reveal Nested Sequence"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+F"],
+              enabled: () => timeline.selection.some(id => timeline.clip(id).kind === "sequence"),
+              run: () => {
+                  const clip = timeline.clip(timeline.selection.find(id => timeline.clip(id).kind === "sequence"))
+                  const inside = Math.max(0, Math.round(clip.inPoint + (Math.max(clip.start, Math.min(program.position, clip.start + clip.length - 1)) - clip.start) * clip.speed))
+                  timeline.openSequence(clip.sequenceId)
+                  program.seek(inside)
+              } },
+            { id: "sequence.nextCaption", label: qsTr("Go to Next Caption Segment"), category: qsTr("Captions"), keys: ["Ctrl+Alt+Down"], enabled: () => timeline.captions.length > 0,
+              run: () => { const c = timeline.captions.find(c => c.start > program.position); if (c) { program.seek(c.start); Ui.selectedCaption = c.id } } },
+            { id: "sequence.previousCaption", label: qsTr("Go to Previous Caption Segment"), category: qsTr("Captions"), keys: ["Ctrl+Alt+Up"], enabled: () => timeline.captions.length > 0,
+              run: () => { const list = timeline.captions.filter(c => c.start < program.position); if (list.length) { const c = list[list.length - 1]; program.seek(c.start); Ui.selectedCaption = c.id } } },
+            { id: "clip.volumeUp", label: qsTr("Increase Clip Volume"), category: qsTr("Clip"), keys: ["]"], run: () => win.nudgeClipVolume(1) },
+            { id: "clip.volumeDown", label: qsTr("Decrease Clip Volume"), category: qsTr("Clip"), keys: ["["], run: () => win.nudgeClipVolume(-1) },
+            { id: "clip.volumeUpMany", label: qsTr("Increase Clip Volume Many"), category: qsTr("Clip"), keys: ["Shift+]", "}"], run: () => win.nudgeClipVolume(prefs.audioLargeVolumeStep) },
+            { id: "clip.volumeDownMany", label: qsTr("Decrease Clip Volume Many"), category: qsTr("Clip"), keys: ["Shift+[", "{"], run: () => win.nudgeClipVolume(-prefs.audioLargeVolumeStep) },
+            { id: "markers.selection", label: qsTr("Mark Selection"), category: qsTr("Markers"), keys: ["/"], enabled: () => timeline.selection.length > 0,
+              run: () => {
+                  const clips = timeline.selection.map(id => timeline.clip(id))
+                  const from = Math.min(...clips.map(c => c.start)), to = Math.max(...clips.map(c => c.start + c.length))
+                  timeline.setInPoint(from); timeline.setOutPoint(to)
+              } },
             // Markers
             { id: "markers.in", label: qsTr("Mark In"), category: qsTr("Markers"), keys: ["I"], run: () => win.markIn() },
             { id: "markers.out", label: qsTr("Mark Out"), category: qsTr("Markers"), keys: ["O"], run: () => win.markOut() },
@@ -425,12 +523,29 @@ ApplicationWindow {
             { id: "play.stepForward", label: qsTr("Step Forward 1 Frame"), category: qsTr("Playback"), keys: ["Right"], run: () => Ui.player().step(1) },
             { id: "play.stepBackMany", label: qsTr("Step Back Many Frames"), category: qsTr("Playback"), keys: ["Shift+Left"], run: () => Ui.player().step(-prefs.playbackStepLarge) },
             { id: "play.stepForwardMany", label: qsTr("Step Forward Many Frames"), category: qsTr("Playback"), keys: ["Shift+Right"], run: () => Ui.player().step(prefs.playbackStepLarge) },
-            { id: "play.previousEdit", label: qsTr("Go to Previous Edit Point"), category: qsTr("Playback"), keys: ["Up"], run: () => { program.pause(); program.seek(timeline.previousEdit(program.position)) } },
-            { id: "play.nextEdit", label: qsTr("Go to Next Edit Point"), category: qsTr("Playback"), keys: ["Down"], run: () => { program.pause(); program.seek(timeline.nextEdit(program.position)) } },
+            { id: "play.previousEdit", label: qsTr("Go to Previous Edit Point"), category: qsTr("Playback"), keys: ["Up"], run: () => { program.pause(); program.seek(timeline.nextTargetedEdit(program.position, false)) } },
+            { id: "play.nextEdit", label: qsTr("Go to Next Edit Point"), category: qsTr("Playback"), keys: ["Down"], run: () => { program.pause(); program.seek(timeline.nextTargetedEdit(program.position, true)) } },
             { id: "play.start", label: qsTr("Go to Sequence-Clip Start"), category: qsTr("Playback"), keys: ["Home"], run: () => Ui.player().seek(0) },
             { id: "play.end", label: qsTr("Go to Sequence-Clip End"), category: qsTr("Playback"), keys: ["End"], run: () => Ui.player().seek(Ui.player().duration) },
             { id: "play.inToOut", label: qsTr("Play In to Out"), category: qsTr("Playback"), keys: ["Ctrl+Shift+Space"],
               run: () => { const a = win.markOf("in"), b = win.markOf("out"); Ui.player().playRange(Math.max(0, a), b >= 0 ? b : Ui.player().duration) } },
+            { id: "play.shuttleSlowLeft", label: qsTr("Shuttle Slow Left"), category: qsTr("Playback"), keys: ["Shift+J"], run: () => Ui.player().shuttleSlow(-1) },
+            { id: "play.shuttleSlowRight", label: qsTr("Shuttle Slow Right"), category: qsTr("Playback"), keys: ["Shift+L"], run: () => Ui.player().shuttleSlow(1) },
+            { id: "play.inToOutRoll", label: qsTr("Play In to Out with Preroll/Postroll"), category: qsTr("Playback"), keys: ["Shift+Space"],
+              run: () => {
+                  const p = Ui.player(), f = Math.round(p.fps), a = win.markOf("in"), b = win.markOf("out")
+                  p.playRange(Math.max(0, Math.max(0, a) - prefs.playbackPreroll * f), Math.min(p.duration, (b >= 0 ? b : p.duration) + prefs.playbackPostroll * f))
+              } },
+            { id: "play.toOut", label: qsTr("Play from Playhead to Out Point"), category: qsTr("Playback"), keys: ["Ctrl+Space"],
+              run: () => { const p = Ui.player(), b = win.markOf("out"); p.playRange(p.position, b > p.position ? b : p.duration) } },
+            { id: "play.nextEditAny", label: qsTr("Go to Next Edit Point on Any Track"), category: qsTr("Playback"), keys: ["Shift+Down"], run: () => { program.pause(); program.seek(timeline.nextEdit(program.position)) } },
+            { id: "play.previousEditAny", label: qsTr("Go to Previous Edit Point on Any Track"), category: qsTr("Playback"), keys: ["Shift+Up"], run: () => { program.pause(); program.seek(timeline.previousEdit(program.position)) } },
+            { id: "play.clipStart", label: qsTr("Go to Selected Clip Start"), category: qsTr("Playback"), keys: ["Shift+Home"], enabled: () => timeline.selection.length > 0,
+              run: () => { program.pause(); program.seek(Math.min(...timeline.selection.map(id => timeline.clip(id).start))) } },
+            { id: "play.clipEnd", label: qsTr("Go to Selected Clip End"), category: qsTr("Playback"), keys: ["Shift+End"], enabled: () => timeline.selection.length > 0,
+              run: () => { program.pause(); program.seek(Math.max(...timeline.selection.map(id => { const c = timeline.clip(id); return c.start + c.length })) - 1) } },
+            { id: "play.toggleScrubAudio", label: qsTr("Toggle Audio During Scrubbing"), category: qsTr("Playback"), keys: ["Shift+S"],
+              run: () => { prefs.set("audioScrub", !prefs.audioScrub); toast.show(prefs.audioScrub ? qsTr("Audio plays while scrubbing") : qsTr("Scrubbing is silent")) } },
             { id: "play.around", label: qsTr("Play Around"), category: qsTr("Playback"), keys: ["Shift+K"],
               run: () => { const p = Ui.player(), f = Math.round(p.fps); p.playRange(Math.max(0, p.position - prefs.playbackPreroll * f), p.position + prefs.playbackPostroll * f) } },
             // Tools
@@ -527,6 +642,13 @@ ApplicationWindow {
             { id: "effects.importPremiere", label: qsTr("Import Premiere Pro Presets…"), category: qsTr("File"), keys: [],
               run: () => win.openFiles("presets", qsTr("Import Premiere Pro Presets"), true, qsTr("Premiere Pro presets"), ["*.prfpst", "*.PRFPST"]) },
             { id: "window.home", label: qsTr("Home"), category: qsTr("Window"), keys: [], run: () => win.showHome = true },
+            { id: "window.fullScreen", label: qsTr("Toggle Full Screen"), category: qsTr("Window"), keys: ["Ctrl+`"],
+              run: () => win.visibility = win.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen },
+            { id: "window.nextPanel", label: qsTr("Select Next Panel"), category: qsTr("Window"), keys: ["Ctrl+Shift+."], run: () => Ui.cyclePanel(1) },
+            { id: "window.previousPanel", label: qsTr("Select Previous Panel"), category: qsTr("Window"), keys: ["Ctrl+Shift+,"], run: () => Ui.cyclePanel(-1) },
+            { id: "workspace.slot7", label: qsTr("Workspace 7"), category: qsTr("Workspaces"), keys: ["Alt+Shift+7"], run: () => win.workspaceSlot(6) },
+            { id: "workspace.slot8", label: qsTr("Workspace 8"), category: qsTr("Workspaces"), keys: ["Alt+Shift+8"], run: () => win.workspaceSlot(7) },
+            { id: "workspace.slot9", label: qsTr("Workspace 9"), category: qsTr("Workspaces"), keys: ["Alt+Shift+9"], run: () => win.workspaceSlot(8) },
             // Help
             { id: "help.shortcuts", label: qsTr("Keyboard Shortcuts"), category: qsTr("Help"), keys: ["F1", "?"], run: () => keyboardDialog.open() },
             { id: "general.escape", label: qsTr("Deselect / Selection Tool"), category: qsTr("Application"), keys: ["Escape"],
@@ -635,8 +757,7 @@ ApplicationWindow {
                 c.run()
         }
         Component.onCompleted: {
-            for (const c of list)
-                keymap.define(c.id, c.label, c.category, c.keys)
+            keymap.defineAll(list.map(c => ({ id: c.id, label: c.label, category: c.category, keys: c.keys })))
             Ui.registry = commands
         }
     }
@@ -666,6 +787,11 @@ ApplicationWindow {
     Connections { target: voiceOver; function onMessage(text) { toast.show(text) } }
     Connections { target: mediaJobs; function onMessage(text) { toast.show(text) } }
     Connections { target: program; function onPlayingChanged() { if (!program.playing && voiceOver.recording) voiceOver.stop() } }
+    Connections {
+        target: program
+        enabled: Ui.selectionFollowsPlayhead
+        function onPositionChanged() { timeline.selectAtPlayhead(program.position) }
+    }
     Connections {
         target: timeline
         function onSelectionChanged() { Ui.selectedKeys = []; if (timeline.selection.length > 0) Ui.selectedGap = null }
@@ -880,6 +1006,8 @@ ApplicationWindow {
             AppMenu {
                 title: qsTr("Captions")
                 Cmd { command: "captions.add" }
+                Cmd { command: "sequence.nextCaption" }
+                Cmd { command: "sequence.previousCaption" }
                 Cmd { command: "captions.import" }
                 Cmd { command: "captions.export" }
                 PMenuSeparator {}
@@ -899,6 +1027,9 @@ ApplicationWindow {
             Cmd { command: "sequence.audioTransition" }
             Cmd { command: "sequence.defaultTransitions" }
             PMenuSeparator {}
+            Cmd { command: "sequence.reverseMatchFrame" }
+            Cmd { command: "sequence.revealNested" }
+            PMenuSeparator {}
             Cmd { command: "sequence.lift" }
             Cmd { command: "sequence.extract" }
             Cmd { command: "sequence.closeGap" }
@@ -909,12 +1040,19 @@ ApplicationWindow {
                 Cmd { command: "trim.forward" }
                 Cmd { command: "trim.backwardMany" }
                 Cmd { command: "trim.forwardMany" }
+                PMenuSeparator {}
+                Cmd { command: "sequence.rippleTrimPrevious" }
+                Cmd { command: "sequence.rippleTrimNext" }
+                Cmd { command: "sequence.trimPrevious" }
+                Cmd { command: "sequence.trimNext" }
             }
             Cmd { command: "sequence.addSubmix" }
             PMenu {
                 title: qsTr("Go to Gap")
                 Cmd { command: "sequence.nextGap" }
                 Cmd { command: "sequence.previousGap" }
+                Cmd { command: "sequence.nextGapTrack" }
+                Cmd { command: "sequence.previousGapTrack" }
             }
             PMenuSeparator {}
             Cmd { command: "sequence.zoomIn" }
@@ -923,6 +1061,9 @@ ApplicationWindow {
             PMenuSeparator {}
             Cmd { command: "sequence.snap"; checkable: true; checked: Ui.snapping }
             Cmd { command: "sequence.linkedSelection"; checkable: true; checked: timeline.linkedSelection }
+            Cmd { command: "sequence.selectionFollowsPlayhead"; checkable: true; checked: Ui.selectionFollowsPlayhead }
+            PMenuSeparator {}
+            Cmd { command: "sequence.makeSubsequence" }
             PMenuSeparator {}
             Cmd { command: "sequence.addVideoTrack" }
             Cmd { command: "sequence.addAudioTrack" }
@@ -932,6 +1073,7 @@ ApplicationWindow {
             Cmd { command: "markers.in" }
             Cmd { command: "markers.out" }
             Cmd { command: "markers.clip" }
+            Cmd { command: "markers.selection" }
             PMenuSeparator {}
             Cmd { command: "markers.goIn" }
             Cmd { command: "markers.goOut" }
@@ -1001,6 +1143,7 @@ ApplicationWindow {
             PMenuSeparator {}
             Cmd { command: "window.maximize" }
             Cmd { command: "window.maximizeActive" }
+            Cmd { command: "window.fullScreen"; checkable: true; checked: win.visibility === Window.FullScreen }
             PMenuSeparator {}
             Cmd { command: "window.project" }
             Cmd { command: "window.effects" }

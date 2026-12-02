@@ -120,6 +120,12 @@ public:
     Q_INVOKABLE int duplicateSequence(int id);
     Q_INVOKABLE bool setSequenceFormat(int width, int height, int fpsNum, int fpsDen);
     Q_INVOKABLE int nestSelection();
+    // Make Subsequence (Shift+U): the selected clips copied into a new
+    // sequence; the open one doesn't change.
+    Q_INVOKABLE int makeSubsequence();
+    // Reverse Match Frame (Shift+R): the sequence frame where a source
+    // frame of `path` plays, or -1.
+    Q_INVOKABLE qint64 reverseMatchFrame(const QString &path, qint64 sourceFrame) const;
     // Points clips at media that moved: {old path: new path}, in every sequence.
     bool remapMedia(const QHash<QString, QString> &moves, bool undoable);
     Q_INVOKABLE QVariantMap sequenceInfo(int id) const;
@@ -275,6 +281,18 @@ public:
     Q_INVOKABLE bool closeGaps();
     Q_INVOKABLE qint64 nextGap(qint64 frame) const;
     Q_INVOKABLE qint64 previousGap(qint64 frame) const;
+    // Go to Gap > Next/Previous in Track: the next start of an empty span on
+    // one track (the targeted one), between clips or before its first.
+    Q_INVOKABLE qint64 gapOnTrack(int track, qint64 frame, bool forward) const;
+    // Select Clip at Playhead (D): the clips under the playhead on the
+    // targeted tracks, with their links.
+    Q_INVOKABLE bool selectAtPlayhead(qint64 frame);
+    // Select Next/Previous Clip (Ctrl+Down/Up): moves the selection to the
+    // clip after or before it on the same track, or selects at the playhead.
+    Q_INVOKABLE bool selectAdjacent(qint64 frame, bool forward);
+    // Edit points on the targeted tracks only (Up/Down); nextEdit and
+    // previousEdit look at every track (Shift+Up/Down).
+    Q_INVOKABLE qint64 nextTargetedEdit(qint64 frame, bool forward) const;
     Q_INVOKABLE void selectAll();
     // Marquee: clips overlapping frames [from, to) on display rows [rowFrom, rowTo].
     Q_INVOKABLE void selectRange(qint64 from, qint64 to, int rowFrom, int rowTo, bool additive);

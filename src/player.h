@@ -79,6 +79,8 @@ public:
     Q_INVOKABLE void pause();
     Q_INVOKABLE void togglePlay();
     Q_INVOKABLE void shuttle(int direction); // J, K, L
+    // Shift+J / Shift+L: slow shuttle, a quarter speed first, then half.
+    Q_INVOKABLE void shuttleSlow(int direction);
     Q_INVOKABLE void playRange(qint64 from, qint64 to);
     Q_INVOKABLE QString timecode(qint64 frame) const { return m_state.timecode(frame); }
     // Export Frame: the current frame at full sequence size.

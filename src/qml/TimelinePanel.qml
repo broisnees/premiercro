@@ -84,6 +84,15 @@ Item {
         Ui.pxPerFrame = Math.max(0.01, Math.min(80, ppf * factor))
         lanes.contentX = Math.max(0, frame * Ui.pxPerFrame - ax)
     }
+    // Page Up / Page Down: a screen of time back or forward; the playhead
+    // goes to the left edge of the new view, as in Premiere.
+    function pageBy(direction) {
+        const frames = Math.max(1, Math.floor(lanes.width / ppf))
+        const target = Math.max(0, Math.round(lanes.contentX / ppf) + direction * frames)
+        lanes.contentX = target * ppf
+        program.pause()
+        program.seek(target)
+    }
     function zoomToFit() {
         Ui.pxPerFrame = Math.max(0.01, Math.min(80, (lanes.width - 60) / Math.max(1, timeline.duration)))
         lanes.contentX = 0

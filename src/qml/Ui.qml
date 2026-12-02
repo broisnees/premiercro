@@ -7,6 +7,9 @@ import QtQuick
 QtObject {
     property string tool: "select"
     property bool snapping: true
+    // Sequence > Selection Follows Playhead: the clips under the playhead on
+    // the targeted tracks are picked as it moves.
+    property bool selectionFollowsPlayhead: false
     property bool safeMargins: false
     property string activeMonitor: "program"
     property string activePanel: "timeline"
@@ -184,6 +187,16 @@ QtObject {
         activePanel = id
         if (maximizedPanel !== "" && maximizedPanel !== id)
             maximizedPanel = ""
+    }
+    // Ctrl+Shift+. and Ctrl+Shift+,: the panels in front of each frame, in
+    // reading order with the timeline after the top row.
+    function cyclePanel(step) {
+        const order = [currentOf("A"), currentOf("B"), currentOf("C"), "timeline", currentOf("D")].filter(p => p !== "")
+        const at = order.indexOf(activePanel)
+        const next = order[((at < 0 ? 0 : at + step) % order.length + order.length) % order.length]
+        activePanel = next
+        if (next === "program" || next === "source")
+            activeMonitor = next
     }
     function movePanel(id, slot, index) {
         const from = frameOf(id)

@@ -306,7 +306,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Delete Render Files
 - [x] Delete Render Files In to Out
 - [x] Match Frame (F)
-- [ ] Reverse Match Frame (Shift+R)
+- [x] Reverse Match Frame (Shift+R)
 - [x] Add Edit (Ctrl+K)
 - [x] Add Edit to All Tracks (Ctrl+Shift+K)
 - [x] Trim Edit (Shift+T)
@@ -321,13 +321,13 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Close Gap
 - [x] Go to Gap > Next in Sequence (Shift+;)
 - [x] Go to Gap > Previous in Sequence (Ctrl+Shift+;)
-- [ ] Go to Gap > Next in Track / Previous in Track
+- [x] Go to Gap > Next in Track / Previous in Track
 - [x] Snap in Timeline (S)
 - [x] Linked Selection
-- [ ] Selection Follows Playhead
+- [x] Selection Follows Playhead
 - [ ] Show Through Edits
 - [ ] Normalize Master Track
-- [ ] Make Subsequence (Shift+U)
+- [x] Make Subsequence (Shift+U)
 - [ ] Auto Reframe Sequence
 - [ ] Simplify Sequence
 - [ ] Scene Edit Detection
@@ -335,15 +335,15 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [ ] Delete Tracks
 - [~] Captions > Add New Caption Track (Ctrl+Alt+A)
 - [x] Captions > Add Caption at Playhead (Ctrl+Alt+C)
-- [ ] Captions > Go to Next Caption Segment (Ctrl+Alt+Down)
-- [ ] Captions > Go to Previous Caption Segment (Ctrl+Alt+Up)
+- [x] Captions > Go to Next Caption Segment (Ctrl+Alt+Down)
+- [x] Captions > Go to Previous Caption Segment (Ctrl+Alt+Up)
 
 #### 1.5 Markers
 
 - [x] Mark In (I)
 - [x] Mark Out (O)
 - [x] Mark Clip (X)
-- [ ] Mark Selection (/)
+- [x] Mark Selection (/)
 - [ ] Mark Split > Video In / Video Out / Audio In / Audio Out
 - [x] Go to In (Shift+I)
 - [x] Go to Out (Shift+O)
@@ -500,59 +500,59 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Shuttle Left (J)
 - [x] Shuttle Stop (K)
 - [x] Shuttle Right (L)
-- [ ] Shuttle Slow Left (Shift+J)
-- [ ] Shuttle Slow Right (Shift+L)
+- [x] Shuttle Slow Left (Shift+J)
+- [x] Shuttle Slow Right (Shift+L)
 - [x] Play Around (Shift+K)
 - [x] Play In to Out (Ctrl+Shift+Space)
-- [ ] Play In to Out with Preroll/Postroll (Shift+Space)
-- [ ] Play from Playhead to Out Point (Ctrl+Space)
+- [x] Play In to Out with Preroll/Postroll (Shift+Space)
+- [x] Play from Playhead to Out Point (Ctrl+Space)
 - [x] Step Back (Left)
 - [x] Step Forward (Right)
 - [x] Step Back Five Frames (Units) (Shift+Left)
 - [x] Step Forward Five Frames (Units) (Shift+Right)
 - [x] Go to Next Edit Point (Down)
 - [x] Go to Previous Edit Point (Up)
-- [ ] Go to Next Edit Point on Any Track (Shift+Down)
-- [ ] Go to Previous Edit Point on Any Track (Shift+Up)
-- [ ] Go to Selected Clip Start (Shift+Home)
-- [ ] Go to Selected Clip End (Shift+End)
+- [x] Go to Next Edit Point on Any Track (Shift+Down)
+- [x] Go to Previous Edit Point on Any Track (Shift+Up)
+- [x] Go to Selected Clip Start (Shift+Home)
+- [x] Go to Selected Clip End (Shift+End)
 - [x] Go to Sequence-Clip Start (Home)
 - [x] Go to Sequence-Clip End (End)
-- [ ] Increase Clip Volume (])
-- [ ] Increase Clip Volume Many (Shift+])
-- [ ] Decrease Clip Volume / Many ([ and Shift+[)
+- [x] Increase Clip Volume (])
+- [x] Increase Clip Volume Many (Shift+])
+- [x] Decrease Clip Volume / Many ([ and Shift+[)
 - [x] Maximize or Restore Frame Under Cursor (`)
 - [x] Maximize or Restore Active Frame (Shift+`)
-- [ ] Toggle Full Screen (Ctrl+`)
+- [x] Toggle Full Screen (Ctrl+`)
 - [x] Minimize All Tracks (Shift+-)
 - [x] Expand All Tracks (Shift+=)
-- [ ] Reveal Nested Sequence (Ctrl+Shift+F)
+- [x] Reveal Nested Sequence (Ctrl+Shift+F)
 - [x] Ripple Trim Previous Edit to Playhead (Q)
 - [x] Ripple Trim Next Edit to Playhead (W)
-- [ ] Trim Previous Edit to Playhead (Ctrl+Alt+Q)
-- [ ] Trim Next Edit to Playhead (Ctrl+Alt+W)
+- [x] Trim Previous Edit to Playhead (Ctrl+Alt+Q)
+- [x] Trim Next Edit to Playhead (Ctrl+Alt+W)
 - [x] Select Camera 1..9 (1..9)
 - [x] Toggle Multi-Camera View (Shift+0)
 - [ ] Select Find Box (Shift+F)
-- [ ] Select Clip at Playhead (D)
-- [ ] Select Next Clip (Ctrl+Down)
-- [ ] Select Previous Clip (Ctrl+Up)
-- [ ] Select Next Panel (Ctrl+Shift+)
-- [ ] Select Previous Panel (Ctrl+Shift+,)
+- [x] Select Clip at Playhead (D)
+- [x] Select Next Clip (Ctrl+Down)
+- [x] Select Previous Clip (Ctrl+Up)
+- [x] Select Next Panel (Ctrl+Shift+)
+- [x] Select Previous Panel (Ctrl+Shift+,)
 - [ ] Set Poster Frame (Shift+P)
 - [ ] Clear Poster Frame (Ctrl+Shift+P (proj-icon doc))
 - [ ] Toggle All Audio Targets (Ctrl+9)
 - [ ] Toggle All Video Targets (Ctrl+0)
 - [ ] Toggle All Source Audio (Ctrl+Alt+9)
 - [ ] Toggle All Source Video (Ctrl+Alt+0)
-- [ ] Toggle Audio During Scrubbing (Shift+S)
+- [x] Toggle Audio During Scrubbing (Shift+S)
 - [-] Toggle Control Surface Clip Mixer Mode
 - [x] Toggle Trim Type (Shift+T)
 - [x] Trim Backward (Ctrl+Left)
 - [x] Trim Backward Many (Ctrl+Shift+Left)
 - [x] Trim Forward (Ctrl+Right)
 - [x] Trim Forward Many (Ctrl+Shift+Right)
-- [ ] Workspaces 1..9 (Alt+Shift+1..9)
+- [x] Workspaces 1..9 (Alt+Shift+1..9)
 - [x] Reset to Saved Layout (Alt+Shift+0)
 - [x] "Many" step counts come from Playback preference "Step forward/back many" (default 10 frames, although the Shift+arrow command names say Five Frames)
 - [x] Trim "Many" uses Trim preference "Large Trim Offset"
@@ -565,22 +565,22 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Nudge Clip Selection Right One Frame (Alt+Right)
 - [x] Nudge Clip Selection Left Five Frames (Alt+Shift+Left)
 - [x] Nudge Clip Selection Right Five Frames (Alt+Shift+Right)
-- [ ] Slide Clip Selection Left One Frame (Alt+,)
-- [ ] Slide Clip Selection Right One Frame (Alt+)
-- [ ] Slide Clip Selection Left Five Frames (Alt+Shift+,)
-- [ ] Slide Clip Selection Right Five Frames (Alt+Shift+)
-- [ ] Slip Clip Selection Left One Frame (Ctrl+Alt+Left)
-- [ ] Slip Clip Selection Right One Frame (Ctrl+Alt+Right)
-- [ ] Slip Clip Selection Left Five Frames (Ctrl+Alt+Shift+Left)
-- [ ] Slip Clip Selection Right Five Frames (Ctrl+Alt+Shift+Right)
-- [ ] Increase Video Tracks Height (Ctrl+=)
-- [ ] Decrease Video Tracks Height (Ctrl+-)
-- [ ] Increase Audio Tracks Height (Alt+=)
-- [ ] Decrease Audio Tracks Height (Alt+-)
+- [x] Slide Clip Selection Left One Frame (Alt+,)
+- [x] Slide Clip Selection Right One Frame (Alt+)
+- [x] Slide Clip Selection Left Five Frames (Alt+Shift+,)
+- [x] Slide Clip Selection Right Five Frames (Alt+Shift+)
+- [x] Slip Clip Selection Left One Frame (Ctrl+Alt+Left)
+- [x] Slip Clip Selection Right One Frame (Ctrl+Alt+Right)
+- [x] Slip Clip Selection Left Five Frames (Ctrl+Alt+Shift+Left)
+- [x] Slip Clip Selection Right Five Frames (Ctrl+Alt+Shift+Right)
+- [x] Increase Video Tracks Height (Ctrl+=)
+- [x] Decrease Video Tracks Height (Ctrl+-)
+- [x] Increase Audio Tracks Height (Alt+=)
+- [x] Decrease Audio Tracks Height (Alt+-)
 - [ ] Set Work Area Bar In Point (Alt+[)
 - [ ] Set Work Area Bar Out Point (Alt+])
-- [ ] Show Next Screen (Page Down)
-- [ ] Show Previous Screen (Page Up)
+- [x] Show Next Screen (Page Down)
+- [x] Show Previous Screen (Page Up)
 - [x] Zoom to sequence (toggle) (\ (doc says Roman and Russian keyboards))
 - [x] Click: Toggle selected state (patching), Toggle selected state (targeting)
 - [ ] Ctrl+Drag: Toggle on/off while dragging, based on first track (patching), Same (targeting)
@@ -841,7 +841,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] header width draggable (about 2x minimum max)
 - [x] Shift+wheel all tracks
 - [~] Alt+wheel single track
-- [ ] Ctrl/Alt +/- keyboard
+- [x] Ctrl/Alt +/- keyboard
 
 **Add Tracks dialog**
 
@@ -855,7 +855,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [x] decides tracks used by Paste/Paste Insert (lowest targeted track)
 - [x] Match Frame (highest targeted)
-- [~] Up/Down edit navigation
+- [x] Up/Down edit navigation
 - [x] Add Edit
 
 **Sync Lock**
@@ -969,7 +969,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 #### 4.9 Nesting, subsequences, adjustment layers
 
 - [~] Nest (Clip menu) replaces selection with a nested sequence clip; double-click to open; "Insert and overwrite sequences as nests or individual clips" button controls drop behavior. Reveal Nested Sequence Ctrl+Shift+F. Ctrl-double-click a nest opens it in Source Monitor
-- [ ] Make Subsequence (Shift+U)
+- [x] Make Subsequence (Shift+U)
 - [x] Adjustment layer: File > New > Adjustment Layer, Video Settings dialog (width, height, timebase, PAR), place above clips; effects apply to all tracks below
 
 #### 4.10 Speed and time
@@ -1007,7 +1007,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Ctrl+Left/Right trims by one
 - [x] Ctrl+Shift by Large Trim Offset
 - [ ] loop playback around edit
-- [~] Q/W ripple trim to playhead, Ctrl+Alt+Q/W trim to playhead without ripple, E extend edit
+- [x] Q/W ripple trim to playhead, Ctrl+Alt+Q/W trim to playhead without ripple, E extend edit
 - [x] Trimming actions are logged in History
 
 #### 4.13 Markers
