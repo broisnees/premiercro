@@ -1554,3 +1554,241 @@ int lagBetween(const QVector<float> &a, const QVector<float> &b)
 }
 
 }
+
+int Timeline::createMulticam(const QStringList &paths, const QString &name, bool syncByAudio)
+{
+    QVector<MediaInfo> cameras;
+    QVector<qint64> ins;
+    for (const QString &path : paths)
+        if (const MediaInfo *info = m_pool->info(path); info && info->valid && info->hasVideo) {
+            cameras.append(*info);
+            ins.append(std::max<qint64>(0, m_pool->get(path).value("inUs").toLongLong()));
+        }
+    if (cameras.size() < 2) {
+        emit message(tr("Pick two or more video clips for a multi-camera source sequence."));
+        return 0;
+    }
+    // Where each camera starts in the sequence, in microseconds.
+    QVector<qint64> starts(cameras.size(), 0);
+    if (syncByAudio) {
+        const QVector<float> reference = envelope(cameras[0].path, ins[0]);
+        for (int i = 1; i < cameras.size(); ++i)
+            if (cameras[i].hasAudio && cameras[0].hasAudio)
+                starts[i] = -qint64(lagBetween(reference, envelope(cameras[i].path, ins[i]))) * 10'000;
+    }
+    const qint64 earliest = *std::min_element(starts.begin(), starts.end());
+    TimelineState state = TimelineState::makeDefault(int(cameras.size()), int(cameras.size()));
+    state.setFormat(cameras[0].width, cameras[0].height, cameras[0].fpsNum, cameras[0].fpsDen);
+    state.multicam = true;
+    const QVector<int> order = state.displayOrder();
+    QVector<int> videoTracks, audioTracks;
+    for (int t = 0; t < state.tracks.size(); ++t)
+        (state.tracks[t].video ? videoTracks : audioTracks).append(t);
+    for (int i = 0; i < cameras.size(); ++i) {
+        const qint64 at = state.usToFrames(starts[i] - earliest);
+        state.place(cameras[i], ins[i], -1, at, videoTracks[i], audioTracks[i], false);
+        state.tracks[videoTracks[i]].name = QFileInfo(cameras[i].path).completeBaseName();
+        // One camera's sound, as Premiere's default "Camera 1" audio.
+        if (i > 0)
+            state.tracks[audioTracks[i]].muted = true;
+    }
+    Q_UNUSED(order)
+    SequenceEntry entry;
+    entry.id = m_nextSequence++;
+    entry.name = name.trimmed().isEmpty() ? QFileInfo(cameras[0].path).completeBaseName() + tr(" Multicam") : name.trimmed();
+    entry.state = state;
+    QVector<SequenceEntry> next = library();
+    next.append(entry);
+    editLibrary(tr("Create Multi-Camera Source Sequence"), next, m_active);
+    return entry.id;
+}
+
+int Timeline::multicamClipAt(qint64 frame) const
+{
+    const Clip *best = nullptr;
+    for (const Clip &clip : m_state.clips) {
+        if (!clip.video || clip.kind != "sequence" || clip.start > frame || clip.end() <= frame)
+            continue;
+        const int index = entryIndex(clip.sequenceId);
+        if (index < 0 || !m_sequences[index].state.multicam)
+            continue;
+        if (!best || clip.track == m_videoTarget || (best->track != m_videoTarget && clip.track > best->track))
+            best = &clip;
+    }
+    return best ? best->id : 0;
+}
+
+QVariantList Timeline::multicamAngles(int id, qint64 frame) const
+{
+    QVariantList list;
+    const Clip *clip = m_state.find(id);
+    if (!clip || clip->kind != "sequence")
+        return list;
+    const int index = entryIndex(clip->sequenceId);
+    if (index < 0)
+        return list;
+    const TimelineState &inner = m_sequences[index].state;
+    const qint64 innerFrame = inner.usToFrames(m_state.framesToUs(qint64(std::floor(clip->sourceAt(double(frame))))));
+    int angle = 0;
+    for (int t = 0; t < inner.tracks.size(); ++t) {
+        if (!inner.tracks[t].video)
+            continue;
+        QVariantMap entry{{"angle", angle}, {"name", inner.tracks[t].name.isEmpty() ? tr("Camera %1").arg(angle + 1) : inner.tracks[t].name},
+                          {"path", QString()}, {"us", -1}};
+        if (const Clip *camera = inner.clipAt(t, innerFrame); camera && camera->kind == "media") {
+            entry["path"] = camera->path;
+            entry["us"] = inner.framesToUs(qint64(camera->sourceAt(double(innerFrame))));
+        }
+        list.append(entry);
+        ++angle;
+    }
+    return list;
+}
+
+bool Timeline::switchAngle(int id, qint64 frame, int angle)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || clip->kind != "sequence" || frame < clip->start || frame >= clip->end())
+        return false;
+    return edit(tr("Switch Camera"), [&](TimelineState &state) {
+        if (frame > clip->start)
+            state.split({id}, frame);
+        // The part that now starts at `frame` (or the whole clip) switches.
+        for (Clip &c : state.clips)
+            if (c.kind == "sequence" && c.track == clip->track && c.start == frame)
+                c.angle = std::max(0, angle);
+    });
+}
+
+bool Timeline::breakoutToMono(int id)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || clip->video)
+        return false;
+    // The audio track under it (in the timeline's order), free over the clip.
+    const QVector<int> order = m_state.displayOrder();
+    int below = -1;
+    bool seen = false;
+    for (const int track : order) {
+        if (track == clip->track) {
+            seen = true;
+            continue;
+        }
+        if (seen && !m_state.tracks[track].video && m_state.editable(track)) {
+            bool free = true;
+            for (const Clip &other : m_state.clips)
+                if (other.track == track && other.start < clip->end() && other.end() > clip->start)
+                    free = false;
+            if (free) {
+                below = track;
+                break;
+            }
+        }
+    }
+    return edit(tr("Breakout to Mono"), [&](TimelineState &state) {
+        int target = below;
+        if (target < 0) {
+            state.addTrack(false);
+            target = state.tracks.size() - 1;
+        }
+        Clip *original = state.find(id);
+        Clip right = *original;
+        right.id = state.nextId++;
+        right.track = target;
+        right.channels = 2;
+        right.name = original->name + QStringLiteral(" (R)");
+        original->channels = 1;
+        original->name = original->name + QStringLiteral(" (L)");
+        state.clips.append(right);
+    });
+}
+
+QVariantList Timeline::audioEffectCatalog() const
+{
+    QVariantList list;
+    for (const EffectDef &def : effects::catalog())
+        if (!def.video && !def.intrinsic)
+            list.append(QVariantMap{{"type", def.type}, {"name", def.name},
+                                    {"category", def.category.mid(QStringLiteral("Audio Effects/").size())}});
+    return list;
+}
+
+void Timeline::setTrackHeights(int kind, int height)
+{
+    for (int track = 0; track < m_state.tracks.size(); ++track)
+        if (kind == 2 || m_state.tracks[track].video == (kind == 0))
+            setTrackHeight(track, height);
+}
+
+bool Timeline::setMasterVolume(double db)
+{
+    return edit(tr("Master Volume"), [&](TimelineState &state) { state.masterVolume = qBound(-96.0, db, 15.0); },
+                "master");
+}
+
+bool Timeline::addTrack(bool video)
+{
+    return edit(video ? tr("Add Video Track") : tr("Add Audio Track"), [&](TimelineState &state) { state.addTrack(video); });
+}
+
+bool Timeline::removeTrack(int track)
+{
+    const bool done = edit(tr("Delete Track"), [&](TimelineState &state) { state.removeTrack(track); });
+    if (!done)
+        emit message(tr("Only an empty track can be deleted, and one of each kind stays."));
+    return done;
+}
+
+bool Timeline::toggleMarker(qint64 frame)
+{
+    return edit(tr("Marker"), [&](TimelineState &state) { state.toggleMarker(frame); });
+}
+
+bool Timeline::editMarker(qint64 frame, qint64 newFrame, qint64 duration, const QString &name, const QString &comment, int color)
+{
+    return edit(tr("Edit Marker"), [&](TimelineState &state) {
+        Marker marker{newFrame, duration, name, comment, color};
+        state.setMarker(frame, marker);
+    }, QString("marker:%1").arg(frame));
+}
+
+bool Timeline::removeMarker(qint64 frame)
+{
+    return edit(tr("Clear Marker"), [&](TimelineState &state) { state.removeMarker(frame); });
+}
+
+bool Timeline::clearMarkers()
+{
+    return edit(tr("Clear All Markers"), [&](TimelineState &state) { state.markers.clear(); });
+}
+
+bool Timeline::addMarker(qint64 frame)
+{
+    if (m_state.markerAt(frame) >= 0)
+        return false;
+    return edit(tr("Add Marker"), [&](TimelineState &state) { state.toggleMarker(frame); });
+}
+
+int Timeline::markerIndexAt(qint64 frame) const
+{
+    return m_state.markerAt(frame);
+}
+
+bool Timeline::setInPoint(qint64 frame)
+{
+    return edit(tr("Mark In"), [&](TimelineState &state) {
+        state.setInOut(frame, state.outPoint > frame ? state.outPoint : -1);
+    });
+}
+
+bool Timeline::setOutPoint(qint64 frame)
+{
+    return edit(tr("Mark Out"), [&](TimelineState &state) {
+        state.setInOut(state.inPoint >= 0 && state.inPoint < frame ? state.inPoint : -1, frame);
+    });
+}
+
+bool Timeline::clearInOut()
+{
+    return edit(tr("Clear In and Out"), [&](TimelineState &state) { state.setInOut(-1, -1); });
+}
