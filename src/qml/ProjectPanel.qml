@@ -781,9 +781,17 @@ Item {
                  fps: 0, videoInfo: "", audioInfo: "", durationUs: -1 }
     }
 
+    // View Hidden: hidden items show (dimmed) instead of dropping out.
+    property bool viewHidden: false
     readonly property var allItems: {
         mediaPool.revision
-        return timeline.sequences.map(describe).concat(mediaPool.items().map(describe)).concat(mediaPool.subclips.map(describeSubclip))
+        const all = timeline.sequences.map(describe).concat(mediaPool.items().map(describe)).concat(mediaPool.subclips.map(describeSubclip))
+        for (const i of all)
+            i.hidden = mediaPool.isHidden(i.path)
+        return viewHidden ? all : all.filter(i => !i.hidden)
+    }
+    function hideSelected(hidden) {
+        mediaPool.setHidden(selected.filter(k => !k.startsWith("bin:") && !k.startsWith("search:")), hidden)
     }
     // A subclip: its own key for bins and labels, the file's path to play.
     function describeSubclip(sub) {
@@ -1362,6 +1370,7 @@ Item {
             property real tileSize: bin.tileWidth
             property bool freeform: false
             readonly property var item: modelData.item
+            opacity: item.hidden ? 0.45 : 1
             readonly property bool chosen: bin.selected.includes(item.path)
             readonly property string proxyState: { proxies.revision; return item.isSequence || item.isBin || item.isSubclip ? "none" : proxies.status(item.path) }
             width: tileSize
@@ -1553,6 +1562,7 @@ Item {
             id: line
             required property var modelData
             readonly property var item: modelData.item
+            opacity: item.hidden ? 0.45 : 1
             readonly property bool chosen: bin.selected.includes(item.path)
             width: content.width
             height: bin.rowHeight
@@ -1890,6 +1900,8 @@ Item {
         PMenuItem { text: qsTr("Rename"); onTriggered: bin.renamingKey = bin.menuItem.path }
         LabelMenu {}
         PMenuSeparator {}
+        PMenuItem { text: bin.menuItem && bin.menuItem.hidden ? qsTr("Unhide") : qsTr("Hide"); onTriggered: bin.hideSelected(!(bin.menuItem && bin.menuItem.hidden)) }
+        PMenuItem { text: qsTr("View Hidden"); checkable: true; checked: bin.viewHidden; onTriggered: bin.viewHidden = !bin.viewHidden }
         PMenuItem { text: qsTr("Clear"); onTriggered: Ui.run("project.removeItem") }
     }
     PMenu {
@@ -2002,6 +2014,8 @@ Item {
         LabelMenu {}
         PMenuItem { text: qsTr("New Bin from Selection"); onTriggered: { const keys = bin.selected; const id = mediaPool.newBin("", bin.currentBin); mediaPool.moveToBin(keys, id); bin.setSelection(["bin:" + id]); bin.renamingKey = "bin:" + id } }
         PMenuSeparator {}
+        PMenuItem { text: bin.menuItem && bin.menuItem.hidden ? qsTr("Unhide") : qsTr("Hide"); onTriggered: bin.hideSelected(!(bin.menuItem && bin.menuItem.hidden)) }
+        PMenuItem { text: qsTr("View Hidden"); checkable: true; checked: bin.viewHidden; onTriggered: bin.viewHidden = !bin.viewHidden }
         PMenuItem { text: qsTr("Delete"); enabled: timeline.sequences.length > 1; onTriggered: timeline.deleteSequence(bin.menuItem.sequenceId) }
     }
     PMenu {
@@ -2024,6 +2038,7 @@ Item {
         }
         PMenuSeparator {}
         PMenuItem { text: qsTr("Create Proxies for All Media"); onTriggered: proxies.create(mediaPool.paths()) }
+        PMenuItem { text: qsTr("View Hidden"); checkable: true; checked: bin.viewHidden; onTriggered: bin.viewHidden = !bin.viewHidden }
         PMenuSeparator { visible: bin.freeformMode; height: visible ? implicitHeight : 0 }
         PMenuItem { visible: bin.freeformMode; height: visible ? implicitHeight : 0; command: "project.alignToGrid" }
         PMenuItem { visible: bin.freeformMode; height: visible ? implicitHeight : 0; command: "project.resetToGrid" }

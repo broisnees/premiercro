@@ -172,6 +172,9 @@ public:
     Q_INVOKABLE bool renameSequence(int id, const QString &name);
     Q_INVOKABLE bool deleteSequence(int id);
     Q_INVOKABLE int duplicateSequence(int id);
+    // Import Project: another project's sequences join this one under new
+    // ids, nests pointing at their new ids. Returns old id -> new id.
+    QHash<int, int> addSequences(const QVector<SequenceEntry> &entries, const QString &undoText);
     Q_INVOKABLE bool setSequenceFormat(int width, int height, int fpsNum, int fpsDen);
     // New Sequence > Settings beyond size and rate (SequenceSettings) as a
     // map, and Sequence Settings changing them with the format in one undo

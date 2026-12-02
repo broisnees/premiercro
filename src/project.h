@@ -41,6 +41,13 @@ public:
     Q_INVOKABLE bool restoreRecovery();
     Q_INVOKABLE void discardRecovery();
     Q_INVOKABLE void openOrImport(const QVariantList &pathsOrUrls);
+    // File > Import of a project: its bins, media, subclips and sequences
+    // come into this one, under `bin`. With `folder` they land in a new bin
+    // named after the project; without `duplicates` media already here is
+    // reused rather than added again (as a full-length subclip); with
+    // `hideDependent` the media only the imported sequences use is hidden.
+    // Returns how many items came in, or -1 when the file can't be read.
+    Q_INVOKABLE int importProject(const QString &path, int bin, bool folder, bool duplicates, bool hideDependent);
     Q_INVOKABLE static bool isProjectFile(const QString &path);
     // Link Media: looks through `folder` (and below) for offline files by
     // name, preferring the same size; returns how many were relinked.

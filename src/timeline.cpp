@@ -662,6 +662,33 @@ int Timeline::duplicateSequence(int id)
     return copy.id;
 }
 
+QHash<int, int> Timeline::addSequences(const QVector<SequenceEntry> &entries, const QString &undoText)
+{
+    QHash<int, int> ids;
+    if (entries.isEmpty())
+        return ids;
+    for (const SequenceEntry &entry : entries)
+        ids.insert(entry.id, m_nextSequence++);
+    QVector<SequenceEntry> next = library();
+    QSet<QString> names;
+    for (const SequenceEntry &entry : next)
+        names.insert(entry.name);
+    for (SequenceEntry entry : entries) {
+        entry.id = ids.value(entry.id);
+        // Same-named sequences get a number, as a second import would.
+        const QString base = entry.name;
+        for (int n = 2; names.contains(entry.name); ++n)
+            entry.name = QString("%1 (%2)").arg(base).arg(n);
+        names.insert(entry.name);
+        for (Clip &clip : entry.state.clips)
+            if (clip.kind == "sequence")
+                clip.sequenceId = ids.value(clip.sequenceId, 0);
+        next.append(entry);
+    }
+    editLibrary(undoText, next, m_active);
+    return ids;
+}
+
 bool Timeline::setSequenceFormat(int width, int height, int fpsNum, int fpsDen)
 {
     return edit(tr("Sequence Settings"), [&](TimelineState &state) { state.setFormat(width, height, fpsNum, fpsDen); });

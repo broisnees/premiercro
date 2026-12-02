@@ -511,6 +511,78 @@ void Project::openOrImport(const QVariantList &pathsOrUrls)
         m_pool->importFiles(media);
 }
 
+int Project::importProject(const QString &path, int bin, bool folder, bool duplicates, bool hideDependent)
+{
+    Document doc;
+    QString error;
+    if (!readFile(path, &doc, &error)) {
+        emit message(tr("Couldn't import %1: %2").arg(QFileInfo(path).fileName(), error));
+        return -1;
+    }
+    int count = 0;
+    const int root = folder ? m_pool->newBin(QFileInfo(path).completeBaseName(), bin) : bin;
+    // The project's bins, rebuilt under the root (parents before children).
+    QHash<int, int> bins;
+    QList<QJsonObject> pending;
+    for (const QJsonValue value : doc.organization.value("bins").toArray())
+        pending.append(value.toObject());
+    for (int guard = 0; !pending.isEmpty() && guard <= pending.size() + 1; ++guard) {
+        for (int i = 0; i < pending.size();) {
+            const QJsonObject b = pending[i];
+            const int parent = b.value("parent").toInt();
+            if (parent && !bins.contains(parent)) {
+                ++i;
+                continue;
+            }
+            bins.insert(b.value("id").toInt(), m_pool->newBin(b.value("name").toString(), parent ? bins.value(parent) : root));
+            pending.removeAt(i);
+        }
+    }
+    const QJsonObject placement = doc.organization.value("placement").toObject();
+    auto binFor = [&](const QString &key) { return bins.value(placement.value(key).toInt(), root); };
+
+    // Media the imported sequences use, for Hide Dependent Clips.
+    QSet<QString> used;
+    for (const SequenceEntry &entry : doc.sequences)
+        for (const Clip &clip : entry.state.clips)
+            if (!clip.path.isEmpty())
+                used.insert(clip.path);
+    QStringList hide;
+    for (const QString &file : doc.media) {
+        if (m_pool->info(file)) {
+            if (duplicates) {
+                const MediaInfo *info = m_pool->info(file);
+                const QString key = m_pool->makeSubclip(file, QFileInfo(file).completeBaseName(), 0,
+                                                        info->durationUs > 0 ? info->durationUs : 1, binFor(file));
+                if (!key.isEmpty())
+                    ++count;
+            }
+            continue;
+        }
+        if (!m_pool->addNow(file, binFor(file)))
+            continue;
+        ++count;
+        if (hideDependent && used.contains(file))
+            hide.append(file);
+    }
+    for (const QJsonValue value : doc.organization.value("subclips").toArray()) {
+        const QJsonObject o = value.toObject();
+        const QString key = QString("subclip://%1").arg(o.value("id").toInt());
+        if (!m_pool->makeSubclip(o.value("path").toString(), o.value("name").toString(), qint64(o.value("in").toDouble()),
+                                 qint64(o.value("out").toDouble()), binFor(key)).isEmpty())
+            ++count;
+    }
+    const QHash<int, int> ids = m_timeline->addSequences(doc.sequences, tr("Import Project"));
+    for (auto it = ids.cbegin(); it != ids.cend(); ++it) {
+        m_pool->moveToBin({QString("sequence://%1").arg(it.value())}, binFor(QString("sequence://%1").arg(it.key())));
+        ++count;
+    }
+    if (!hide.isEmpty())
+        m_pool->setHidden(hide, true);
+    emit message(tr("Imported %n item(s) from %1.", "", count).arg(QFileInfo(path).fileName()));
+    return count;
+}
+
 void Project::autosave()
 {
     if (!dirty())

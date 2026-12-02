@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1180 working, 101 partial, 52 not built, 90 not planned, out of 1423.
+**Count.** 1183 working, 101 partial, 49 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -1177,9 +1177,9 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [~] Show iXML metadata in audio clip headers and Source Monitor
 - [x] Include captions on import
 - [x] Enable proxies
-- [ ] Allow duplicate media during project import
-- [ ] Create folder for imported projects
-- [ ] Automatically Hide Dependent Clips
+- [x] Allow duplicate media during project import
+- [x] Create folder for imported projects
+- [x] Automatically Hide Dependent Clips
 - [x] Growing Files: Automatically refresh growing files
 - [x] Growing Files: Refresh growing files every N seconds
 - [x] Growing Files: Automatically resume playback for growing files in Source monitor

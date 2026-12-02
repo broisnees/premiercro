@@ -83,6 +83,11 @@ public:
     Q_INVOKABLE bool isInside(int bin, int ancestor) const;
     Q_INVOKABLE int labelOf(const QString &key) const { return m_labelOf.value(key, -1); }
     Q_INVOKABLE void setLabel(const QStringList &keys, int label);
+    // Project panel Hide / View Hidden: hidden items stay in the project
+    // but drop out of the bins until View Hidden is on.
+    Q_INVOKABLE bool isHidden(const QString &key) const { return m_hidden.contains(key); }
+    Q_INVOKABLE void setHidden(const QStringList &keys, bool hidden);
+    Q_INVOKABLE int hiddenCount() const { return int(m_hidden.size()); }
     QVariantList subclips() const; // [{key, id, name, path, inUs, outUs}]
     Q_INVOKABLE QString makeSubclip(const QString &path, const QString &name, qint64 inUs, qint64 outUs, int bin = 0);
     Q_INVOKABLE bool removeSubclip(const QString &key);
@@ -170,6 +175,7 @@ private:
     struct Subclip { int id; QString name; QString path; qint64 inUs; qint64 outUs; };
     QVector<Subclip> m_subclips;
     QSet<QString> m_forcedOffline;
+    QSet<QString> m_hidden;
     QHash<QString, QPair<int, int>> m_interpreted;
     QHash<QString, double> m_aspects;      // Interpret Footage pixel aspect
     QHash<QString, QString> m_fieldOrders; // Interpret Footage field order

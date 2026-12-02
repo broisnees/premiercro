@@ -651,8 +651,8 @@ PDialog {
                     Heading { text: qsTr("Import") }
                     Row2 { label: ""; Check { key: "mediaImportFolders"; text: qsTr("Import the files inside dropped folders") } }
                     Row2 { label: ""; Check { key: "mediaAllowDuplicates"; text: qsTr("Allow duplicate media during project import") } }
-                    Row2 { label: ""; Check { key: "mediaProjectFolder"; text: qsTr("Create folder for imported project items") } }
-                    Row2 { label: ""; Check { key: "mediaHideDependent"; text: qsTr("Hide dependent media (sidecars and audio of image sequences)") } }
+                    Row2 { label: ""; Check { key: "mediaProjectFolder"; text: qsTr("Create folder for imported projects") } }
+                    Row2 { label: ""; Check { key: "mediaHideDependent"; text: qsTr("Automatically hide dependent clips") } }
                     Row2 { label: ""; Check { key: "mediaProresHardware"; text: qsTr("Enable hardware accelerated ProRes encoding when available") } }
                     Heading { text: qsTr("Growing Files") }
                     Row2 { label: ""; Check { key: "mediaGrowingRefresh"; text: qsTr("Automatically refresh growing files") } }

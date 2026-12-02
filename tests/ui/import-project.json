@@ -1,0 +1,73 @@
+[
+ {
+  "wait": 1000
+ },
+ {
+  "eval": "Ui.transitionClipboard = { seqs: timeline.sequences.length, media: mediaPool.items().length, subs: mediaPool.subclips.length, bins: mediaPool.bins.length }; project.saveCopy('$SCRIPT_DIR/../../build/import-other.pcro') + ' ' + JSON.stringify(Ui.transitionClipboard)"
+ },
+ {
+  "eval": "project.importProject('$SCRIPT_DIR/../../build/import-other.pcro', 0, true, false, true)"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "timeline.sequences.length === 2 * Ui.transitionClipboard.seqs && mediaPool.items().length === Ui.transitionClipboard.media",
+  "note": "importing a project brings its sequences in and reuses media already here"
+ },
+ {
+  "check": "(() => { const b = mediaPool.bins.find(b => b.name === 'import-other'); return b && timeline.sequences.slice(Ui.transitionClipboard.seqs).every(s => mediaPool.binOf(s.path) === b.id) })()",
+  "note": "with Create Folder, the items land in a bin named after the project"
+ },
+ {
+  "check": "timeline.sequences.slice(Ui.transitionClipboard.seqs).every(s => s.name.indexOf('(2)') > 0)",
+  "note": "same-named sequences are numbered"
+ },
+ {
+  "eval": "timeline.undo(); timeline.sequences.length"
+ },
+ {
+  "check": "timeline.sequences.length === Ui.transitionClipboard.seqs",
+  "note": "the sequences come out again with one undo"
+ },
+ {
+  "eval": "project.importProject('$SCRIPT_DIR/../../build/import-other.pcro', 0, false, true, false)"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "mediaPool.subclips.length === Ui.transitionClipboard.subs + Ui.transitionClipboard.media",
+  "note": "Allow Duplicates adds a second item for each file already here"
+ },
+ {
+  "eval": "const k = mediaPool.items()[0].path; Ui.transitionClipboard.key = k; mediaPool.setHidden([k], true); projectPanel.allItems.some(i => i.path === k)"
+ },
+ {
+  "check": "!projectPanel.allItems.some(i => i.path === Ui.transitionClipboard.key)",
+  "note": "a hidden item drops out of the Project panel"
+ },
+ {
+  "eval": "projectPanel.viewHidden = true"
+ },
+ {
+  "check": "projectPanel.allItems.some(i => i.path === Ui.transitionClipboard.key && i.hidden)",
+  "note": "View Hidden shows it again, marked hidden"
+ },
+ {
+  "eval": "projectPanel.viewHidden = false; mediaPool.setHidden([Ui.transitionClipboard.key], false)"
+ },
+ {
+  "eval": "project.newProject(); project.importProject('$SCRIPT_DIR/../../build/import-other.pcro', 0, false, false, true)"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "mediaPool.items().length > 0 && mediaPool.hiddenCount() > 0 && !projectPanel.allItems.some(i => mediaPool.isHidden(i.path))",
+  "note": "Hide Dependent Clips hides the media the imported sequences use"
+ },
+ {
+  "quit": 0
+ }
+]

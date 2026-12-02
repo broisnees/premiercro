@@ -80,7 +80,13 @@ ApplicationWindow {
         } else if (purpose.startsWith("ops:")) {
             ops.picked(purpose, paths)
         } else if (purpose === "import" || purpose === "importFolder") {
-            mediaPool.importFiles(paths, Ui.projectBin)
+            // A project file imports its bins, media and sequences into this one.
+            const projects = paths.filter(p => project.isProjectFile(p))
+            for (const p of projects)
+                project.importProject(p, Ui.projectBin, prefs.mediaProjectFolder === true, prefs.mediaAllowDuplicates === true, prefs.mediaHideDependent === true)
+            const media = paths.filter(p => !project.isProjectFile(p))
+            if (media.length)
+                mediaPool.importFiles(media, Ui.projectBin)
             win.rememberImports(paths)
         } else if (purpose === "properties")
             propertiesDialog.openFor(paths[0])
@@ -189,7 +195,7 @@ ApplicationWindow {
         const list = []
         for (const p of ["mp4", "mov", "mkv", "webm", "avi", "m4v", "mts", "m2ts", "mxf", "mpg", "mpeg", "wmv", "flv", "3gp",
                          "mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "aif", "aiff",
-                         "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif", "heic"])
+                         "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif", "heic", "pcro"])
             list.push("*." + p, "*." + p.toUpperCase())
         return list
     }

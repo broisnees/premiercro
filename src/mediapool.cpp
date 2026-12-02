@@ -152,6 +152,7 @@ void MediaPool::clear()
     m_items.clear();
     m_subclips.clear();
     m_forcedOffline.clear();
+    m_hidden.clear();
     m_offlineFiles.clear();
     publishOffline();
     clearInterpretations();
@@ -586,6 +587,18 @@ void MediaPool::setLabel(const QStringList &keys, int label)
     }
 }
 
+void MediaPool::setHidden(const QStringList &keys, bool hidden)
+{
+    bool changed = false;
+    for (const QString &key : keys)
+        changed |= hidden ? (m_hidden.contains(key) ? false : (m_hidden.insert(key), true)) : m_hidden.remove(key);
+    if (changed) {
+        emit organizationChanged();
+        emit edited();
+        bump();
+    }
+}
+
 QVariantList MediaPool::subclips() const
 {
     QVariantList list;
@@ -874,6 +887,9 @@ QJsonObject MediaPool::organization() const
     QJsonArray offline;
     for (const QString &path : m_forcedOffline)
         offline.append(path);
+    QJsonArray hidden;
+    for (const QString &key : m_hidden)
+        hidden.append(key);
     QJsonObject interpret;
     for (auto it = m_interpreted.begin(); it != m_interpreted.end(); ++it)
         interpret.insert(it.key(), QJsonArray{it->first, it->second});
@@ -885,7 +901,7 @@ QJsonObject MediaPool::organization() const
     QJsonObject positions;
     for (auto it = m_freeform.begin(); it != m_freeform.end(); ++it)
         positions.insert(it.key(), QJsonArray{it->x(), it->y()});
-    return QJsonObject{{"bins", binArray}, {"placement", placement}, {"labels", labels},
+    return QJsonObject{{"bins", binArray}, {"placement", placement}, {"labels", labels}, {"hidden", hidden},
                        {"subclips", subclipArray}, {"offline", offline}, {"interpret", interpret},
                        {"pixelAspect", aspects}, {"fieldOrder", fields},
                        {"freeform", QJsonObject{{"positions", positions}, {"tileSize", m_freeformTileSize}}},
@@ -937,6 +953,9 @@ void MediaPool::setOrganization(const QJsonObject &json)
     m_forcedOffline.clear();
     for (const QJsonValue value : json.value("offline").toArray())
         m_forcedOffline.insert(value.toString());
+    m_hidden.clear();
+    for (const QJsonValue value : json.value("hidden").toArray())
+        m_hidden.insert(value.toString());
     publishOffline();
     QSet<QString> reprobe;
     for (auto it = m_aspects.begin(); it != m_aspects.end(); ++it)
