@@ -1,0 +1,152 @@
+#pragma once
+
+#include "compositor.h"
+#include "timelinestate.h"
+
+#include <QElapsedTimer>
+#include <QObject>
+#include <QSizeF>
+#include <QTimer>
+#include <condition_variable>
+#include <map>
+#include <mutex>
+#include <thread>
+
+class AudioFeed;
+class QAudioSink;
+
+// Plays a timeline state: decodes and composes frames on its own thread,
+// keeps a few frames ahead while playing, and feeds the mixed sound to the
+// audio device. The program and source monitors each own one.
+class Player : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(qint64 position READ position NOTIFY positionChanged)
+    Q_PROPERTY(bool playing READ playing NOTIFY playingChanged)
+    Q_PROPERTY(double rate READ rate NOTIFY playingChanged)
+    Q_PROPERTY(qint64 duration READ duration NOTIFY durationChanged)
+    Q_PROPERTY(double fps READ fps NOTIFY durationChanged)
+    Q_PROPERTY(int frameWidth READ frameWidth NOTIFY durationChanged)
+    Q_PROPERTY(int frameHeight READ frameHeight NOTIFY durationChanged)
+    Q_PROPERTY(int resolution READ resolution WRITE setResolution NOTIFY resolutionChanged)
+    Q_PROPERTY(double levelLeft READ levelLeft NOTIFY levelsChanged)
+    Q_PROPERTY(double levelRight READ levelRight NOTIFY levelsChanged)
+    Q_PROPERTY(QString audioError READ audioError NOTIFY audioErrorChanged)
+    Q_PROPERTY(bool loop READ loop WRITE setLoop NOTIFY loopChanged)
+    Q_PROPERTY(QVariantList trackLevels READ trackLevels NOTIFY levelsChanged)
+    Q_PROPERTY(bool useProxies READ useProxies WRITE setUseProxies NOTIFY optionsChanged)
+
+public:
+    explicit Player(QObject *parent = nullptr);
+    ~Player() override;
+
+    void setState(const TimelineState &state);
+    void setScene(const SequenceSet &scene);
+    const TimelineState &state() const { return m_state; }
+    const SequenceSet &scene() const { return m_scene; }
+    void setRenderOptions(const RenderOptions &options);
+    RenderOptions renderOptions() const { return m_options; }
+    bool useProxies() const { return m_options.useProxies; }
+    void setUseProxies(bool on);
+    QVariantList trackLevels() const;
+    // Audio output: an empty id is the system default.
+    void setAudioOutput(const QByteArray &deviceId, int bufferMs);
+    void setPrefetch(int frames);
+    void setViewSize(QSizeF pixels);
+    FrameLayers frame() const;
+
+    qint64 position() const { return m_position; }
+    bool playing() const { return m_playing; }
+    double rate() const { return m_playing ? m_rate : 0; }
+    qint64 duration() const { return m_state.duration(); }
+    double fps() const { return m_state.fps(); }
+    int frameWidth() const { return m_state.width; }
+    int frameHeight() const { return m_state.height; }
+    int resolution() const { return m_resolution; }
+    void setResolution(int divisor);
+    double levelLeft() const { return m_levels[0]; }
+    double levelRight() const { return m_levels[1]; }
+    QString audioError() const { return m_audioError; }
+    bool loop() const { return m_loop; }
+    void setLoop(bool loop);
+
+    Q_INVOKABLE void seek(qint64 frame);
+    // A seek from dragging the playhead: also plays a few milliseconds of
+    // sound at the new spot when audio scrubbing is on.
+    Q_INVOKABLE void scrub(qint64 frame);
+    void setScrubAudio(bool on) { m_scrubAudio = on; }
+    Q_INVOKABLE void step(int frames);
+    Q_INVOKABLE void play();
+    Q_INVOKABLE void pause();
+    Q_INVOKABLE void togglePlay();
+    Q_INVOKABLE void shuttle(int direction); // J, K, L
+    Q_INVOKABLE void playRange(qint64 from, qint64 to);
+    Q_INVOKABLE QString timecode(qint64 frame) const { return m_state.timecode(frame); }
+    // Export Frame: the current frame at full sequence size.
+    Q_INVOKABLE bool saveFrame(const QString &path);
+
+signals:
+    void positionChanged();
+    void playingChanged();
+    void durationChanged();
+    void resolutionChanged();
+    void levelsChanged();
+    void audioErrorChanged();
+    void loopChanged();
+    void frameReady();
+    void optionsChanged();
+
+private:
+    void startPlayback();
+    void tick();
+    void requestRender();
+    void renderLoop();
+    void startAudio();
+    void stopAudio();
+    void setAudioError(const QString &error);
+    double previewScale() const;
+    qint64 lastFrame() const;
+
+    // Shared with the render thread, under m_mutex.
+    mutable std::mutex m_mutex;
+    std::condition_variable m_wake;
+    std::thread m_thread;
+    bool m_quit = false;
+    SequenceSet m_renderScene;
+    RenderOptions m_renderOptions;
+    bool m_optionsDirty = false;
+    quint64 m_generation = 1;
+    qint64 m_wantFrame = 0;
+    double m_wantScale = 0.5;
+    bool m_wantPending = false;
+    bool m_prefetch = false;
+    qint64 m_prefetchLimit = 0;
+    FrameLayers m_frame;
+    std::map<qint64, FrameLayers> m_ahead;
+    int m_prefetchFrames = 6;
+
+    // GUI thread only.
+    TimelineState m_state;
+    SequenceSet m_scene;
+    RenderOptions m_options;
+    QVector<float> m_trackLevels;
+    QByteArray m_deviceId;
+    int m_bufferMs = 80;
+    qint64 m_position = 0;
+    bool m_playing = false;
+    double m_rate = 1;
+    qint64 m_playFrom = 0;
+    qint64 m_stopAt = -1;
+    bool m_loop = false;
+    int m_resolution = 1;
+    QSizeF m_viewSize{960, 540};
+    QTimer m_timer;
+    QTimer m_scrubIdle;
+    bool m_scrubAudio = true;
+    bool ensureAudio();
+    QElapsedTimer m_clock;
+    double m_latency = 0;
+    double m_levels[2] = {0, 0};
+    QString m_audioError;
+    QAudioSink *m_sink = nullptr;
+    AudioFeed *m_feed = nullptr;
+};
