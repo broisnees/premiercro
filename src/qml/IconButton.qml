@@ -1,28 +1,50 @@
 import QtQuick
 
+// Premiere's icon button. Flat by default: the glyph alone, lit on hover and
+// blue when checked. `chip` gives the rounded square of the Timeline's
+// toggles (Insert as Nest, Snap, Linked Selection): grey at rest, filled
+// light with a dark glyph while on. `flat: false` is a bordered push button.
 Item {
     id: button
     property string icon
     property string text
     property string tip
+    property string shortcut // shown after the tip when rich tooltips are on
     property bool checked: false
-    property real iconSize: 14
-    property color tint: Style.textDim
+    property real iconSize: 16
+    property color tint: Style.text
     property bool flat: true
+    property bool chip: false
+    property bool selected: false // filled blue, as the active tool
     property int clickModifiers: 0 // the keys held for the last click, for Shift-click
+    readonly property bool hovered: mouse.containsMouse
+    readonly property bool pressed: mouse.pressed
     signal clicked()
     signal rightClicked()
+    signal pressAndHold()
 
-    implicitWidth: text ? label.implicitWidth + (icon ? iconSize + 14 : 14) : 26
-    implicitHeight: 22
+    implicitWidth: text ? label.implicitWidth + (icon ? iconSize + 16 : 16) : (chip ? 28 : 26)
+    implicitHeight: chip ? 28 : 24
     opacity: enabled ? 1 : 0.35
+
+    readonly property color ink: selected ? Style.accentText
+                               : chip && checked ? (Style.light ? "white" : "#1e1e1e")
+                               : checked ? Style.accent
+                               : mouse.containsMouse ? Style.strong : tint
 
     Rectangle {
         anchors.fill: parent
-        radius: Style.radius
-        color: mouse.pressed ? Style.pressed : mouse.containsMouse ? Style.hover : button.flat ? "transparent" : Style.raised
-        border.width: button.flat ? 0 : 1
+        radius: button.chip || button.selected ? 6 : Math.max(3, Style.radius)
+        color: button.selected ? (mouse.pressed ? Qt.darker(Style.accent, 1.15) : mouse.containsMouse ? Qt.lighter(Style.accent, 1.12) : Style.accent)
+               : button.chip
+               ? (button.checked ? (mouse.pressed ? Style.gray(0.70) : mouse.containsMouse ? Style.gray(0.90) : Style.gray(0.82))
+                                 : (mouse.pressed ? Style.pressed : mouse.containsMouse ? Style.gray(0.30) : Style.gray(0.235)))
+               : mouse.pressed ? Style.pressed
+               : mouse.containsMouse ? Style.hover
+               : button.flat ? "transparent" : Style.raised
+        border.width: button.flat || button.chip ? 0 : 1
         border.color: Style.fieldBorder
+        Behavior on color { ColorAnimation { duration: 80 } }
     }
     Row {
         anchors.centerIn: parent
@@ -32,14 +54,14 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             name: button.icon
             size: button.iconSize
-            color: button.checked ? Style.accent : mouse.containsMouse ? "white" : button.tint
+            color: button.ink
         }
         Text {
             id: label
             visible: button.text !== ""
             anchors.verticalCenter: parent.verticalCenter
             text: button.text
-            color: button.checked ? Style.accent : mouse.containsMouse ? "white" : button.tint
+            color: button.ink
             font.family: Style.font
             font.pixelSize: Style.body
             renderType: Text.NativeRendering
@@ -50,13 +72,27 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
+        pressAndHoldInterval: 350
+        property bool held: false
+        onPressed: (event) => {
+            held = false
+            // Right-click menus open on press, as native ones do.
+            if (event.button === Qt.RightButton) {
+                button.clickModifiers = event.modifiers
+                button.rightClicked()
+            }
+        }
+        onPressAndHold: { held = true; button.pressAndHold() }
         onClicked: (event) => {
+            if (held)
+                return
             button.clickModifiers = event.modifiers
-            event.button === Qt.RightButton ? button.rightClicked() : button.clicked()
+            if (event.button !== Qt.RightButton)
+                button.clicked()
         }
     }
     PTip {
-        visible: mouse.containsMouse && button.tip !== "" && (typeof prefs === "undefined" || prefs.generalTooltips)
-        text: button.tip
+        visible: mouse.containsMouse && !mouse.pressed && button.tip !== "" && (typeof prefs === "undefined" || prefs.generalTooltips)
+        text: button.tip + (button.shortcut !== "" && typeof prefs !== "undefined" && prefs.generalRichTooltips ? " (" + button.shortcut + ")" : "")
     }
 }

@@ -79,7 +79,8 @@ Rectangle {
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onClicked: (event) => { if (event.button === Qt.RightButton) trackMenu.popup() }
+        // The menu opens on press, as native context menus do.
+        onPressed: (event) => { if (event.button === Qt.RightButton) trackMenu.popup() }
         // Double-click the header's empty space to expand or collapse it.
         onDoubleClicked: (event) => {
             if (event.button === Qt.LeftButton)
@@ -172,33 +173,35 @@ Rectangle {
     }
     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
 
-    RowLayout {
-        id: topRow
-        // Controls keep to the top row when the track is taller.
-        anchors { left: parent.left; right: parent.right; top: parent.top }
-        height: Math.min(parent.height, header.baseHeight)
-        anchors.leftMargin: 3
-        anchors.rightMargin: 4
-        spacing: 1
-
+    // Premiere's tall rounded cells, as high as the track: the source patch,
+    // the lock between them, then the track target.
+    readonly property color cellBlue: Style.light ? Qt.lighter(Style.accent, 1.05) : "#2f68d8"
+    readonly property real cellHeight: Math.max(18, height - 7)
+    readonly property bool lockFirst: buttons.indexOf("lock") >= 0
+    Row {
+        id: cells
+        x: 4
+        y: 3
+        spacing: 3
         // Source patch: where Insert and Overwrite put the Source clip.
         // Click moves it here (or switches it off and on); Alt-click
         // leaves the kind out of the next edit; drag it to another track.
         Rectangle {
             id: patchCell
             objectName: "patch"
-            Layout.preferredWidth: 22
-            Layout.preferredHeight: 20
-            radius: 2
-            color: header.isTarget && header.patched ? "#1d5a99" : "transparent"
+            width: 26
+            height: header.cellHeight
+            radius: 5
+            color: header.isTarget && header.patched ? header.cellBlue : targetMouse.containsMouse ? Style.hover : "transparent"
             border.width: header.isTarget && !header.patched ? 1 : 0
-            border.color: "#1d5a99"
+            border.color: header.cellBlue
             Text {
                 anchors.centerIn: parent
                 visible: header.isTarget
                 text: (header.track.video ? "V" : "A") + (header.track.name || "").slice(1)
                 color: header.patched ? "white" : Style.textDim
-                font.pixelSize: Style.small
+                font.family: Style.font
+                font.pixelSize: Style.body
             }
             MouseArea {
                 id: targetMouse
@@ -231,29 +234,56 @@ Rectangle {
             }
             PTip { visible: targetMouse.containsMouse; text: qsTr("Source patching: Insert and Overwrite land here. Click to switch off, Alt-click to leave a gap, drag to another track") }
         }
+        Loader {
+            y: Math.min(header.baseHeight, header.height) / 2 - 3 - height / 2
+            active: header.lockFirst
+            sourceComponent: lockButton
+        }
         // Track target: Paste, Match Frame and Up/Down edits use it.
         Rectangle {
-            Layout.preferredWidth: 26
-            Layout.preferredHeight: 20
-            radius: 2
+            id: targetCell
+            width: 28
+            height: header.cellHeight
+            radius: 5
             objectName: "target"
-            color: header.targeted ? "#1d5a99" : "transparent"
-            border.width: header.targeted ? 0 : 1
-            border.color: "#3c3c3c"
-            Text { anchors.centerIn: parent; text: header.track.name || ""; color: header.targeted ? "white" : Style.textDim; font.pixelSize: Style.small }
+            color: header.targeted ? header.cellBlue : targetCellMouse.containsMouse ? Style.hover : "transparent"
+            Text {
+                anchors.centerIn: parent
+                text: header.track.name || ""
+                color: header.targeted ? "white" : Style.text
+                font.family: Style.font
+                font.pixelSize: Style.body
+            }
             // Clicking the lit target switches targeting off for the kind.
-            MouseArea { anchors.fill: parent; onClicked: header.targeted ? timeline.setTargeted(header.track.video, false) : timeline.setTarget(header.track.index) }
+            MouseArea {
+                id: targetCellMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                onClicked: header.targeted ? timeline.setTargeted(header.track.video, false) : timeline.setTarget(header.track.index)
+            }
+            PTip { visible: targetCellMouse.containsMouse; text: qsTr("Track targeting: Paste, Match Frame and Up/Down edits use the lit tracks") }
         }
+    }
+
+    RowLayout {
+        id: topRow
+        // Controls keep to the top row when the track is taller.
+        anchors { left: cells.right; right: parent.right; top: parent.top }
+        height: Math.min(parent.height, header.baseHeight)
+        anchors.leftMargin: 3
+        anchors.rightMargin: 4
+        spacing: 2
+
         Repeater {
             model: header.buttons
             delegate: Loader {
                 required property string modelData
                 Layout.preferredWidth: item ? item.implicitWidth : 0
                 Layout.fillWidth: modelData === "name"
-                Layout.preferredHeight: 20
+                Layout.preferredHeight: 24
                 visible: item !== null
                 sourceComponent: ({
-                    syncLock: syncLockButton, lock: lockButton, output: outputButton, mute: muteButton, solo: soloButton,
+                    syncLock: syncLockButton, lock: null, output: outputButton, mute: muteButton, solo: soloButton,
                     voiceOver: voiceOverButton, keyframes: keyframesButton, prevKey: prevKeyButton, addKey: addKeyButton,
                     nextKey: nextKeyButton, name: nameLabel, volume: header.expanded ? null : volumeKnob,
                     pan: header.expanded ? null : panKnob, meter: header.expanded ? null : meterBar
@@ -266,14 +296,18 @@ Rectangle {
     // Expanded: the editable name, and for audio the knobs and meter.
     ColumnLayout {
         visible: header.expanded
-        anchors { left: parent.left; right: parent.right; top: topRow.bottom; leftMargin: 8; rightMargin: 6 }
+        anchors { left: cells.right; right: parent.right; top: topRow.bottom; leftMargin: 6; rightMargin: 6 }
         spacing: 4
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
         TextInput {
             id: nameField
             Layout.fillWidth: true
             text: header.track.label || ""
-            color: activeFocus ? "white" : Style.textDim
-            font.pixelSize: Style.small
+            color: activeFocus ? Style.strong : Style.text
+            font.family: Style.font
+            font.pixelSize: Style.body + 1
             selectByMouse: true
             readOnly: !activeFocus
             function edit() {
@@ -290,6 +324,33 @@ Rectangle {
             onActiveFocusChanged: if (!activeFocus) text = Qt.binding(() => header.track.label || "")
             MouseArea { anchors.fill: parent; enabled: !nameField.activeFocus; onDoubleClicked: nameField.edit() }
         }
+        // Enable for recording: the microphone buttons record onto the
+        // armed track, and its meter follows the input.
+        Rectangle {
+            id: armButton
+            objectName: "recordArm"
+            visible: header.track.video === false
+            readonly property bool armed: voiceOver.armedTrack === header.track.index
+            Layout.preferredWidth: 26
+            Layout.preferredHeight: 24
+            radius: 5
+            color: armed ? (armMouse.containsMouse ? "#f0705f" : "#e45a49") : armMouse.containsMouse ? Style.hover : Style.raised
+            Text {
+                anchors.centerIn: parent
+                text: "R"
+                color: armButton.armed ? "white" : Style.text
+                font.family: Style.font
+                font.pixelSize: Style.body
+            }
+            MouseArea {
+                id: armMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                onClicked: voiceOver.armedTrack = armButton.armed ? -1 : header.track.index
+            }
+            PTip { visible: armMouse.containsMouse; text: qsTr("Enable Track for Recording") }
+        }
+        }
         RowLayout {
             visible: header.track.video === false
             spacing: 8
@@ -304,9 +365,10 @@ Rectangle {
         IconButton {
             objectName: "syncLock"
             icon: "syncLock"
-            iconSize: 12
-            width: 22
-            checked: header.track.syncLock !== false
+            iconSize: 15
+            width: 24
+            tint: header.track.syncLock !== false ? Style.text : Style.textFaint
+            opacity: header.track.syncLock !== false ? 1 : 0.6
             tip: qsTr("Toggle Sync Lock (Shift-click: every %1 track)").arg(header.track.video ? qsTr("video") : qsTr("audio"))
             onClicked: {
                 if (clickModifiers & Qt.ShiftModifier)
@@ -320,9 +382,9 @@ Rectangle {
         id: lockButton
         IconButton {
             icon: header.track.locked ? "lock" : "unlock"
-            iconSize: 12
-            width: 22
-            tint: header.track.locked ? Style.accent : Style.textDim
+            iconSize: 15
+            width: 24
+            tint: header.track.locked ? Style.accent : Style.text
             tip: qsTr("Toggle Track Lock")
             onClicked: {
                 if (clickModifiers & Qt.ShiftModifier)
@@ -336,9 +398,9 @@ Rectangle {
         id: outputButton
         IconButton {
             icon: header.track.hidden ? "eyeOff" : "eye"
-            iconSize: 13
-            width: 22
-            tint: header.track.hidden ? Style.danger : Style.textDim
+            iconSize: 17
+            width: 24
+            tint: header.track.hidden ? Style.danger : Style.text
             tip: qsTr("Toggle Track Output (Shift-click: every video track)")
             onClicked: {
                 if (clickModifiers & Qt.ShiftModifier)
@@ -352,7 +414,7 @@ Rectangle {
         id: muteButton
         IconButton {
             text: "M"
-            width: 20
+            width: 22
             checked: header.track.muted === true
             tip: qsTr("Mute Track (Shift-click: every audio track)")
             onClicked: {
@@ -367,7 +429,7 @@ Rectangle {
         id: soloButton
         IconButton {
             text: "S"
-            width: 20
+            width: 22
             checked: header.track.solo === true
             tip: qsTr("Solo Track (Shift-click: every audio track)")
             onClicked: {
@@ -385,16 +447,16 @@ Rectangle {
         IconButton {
             readonly property bool live: voiceOver.recording && voiceOver.track === header.track.index
             icon: "mic"
-            iconSize: 12
-            width: 20
+            iconSize: 15
+            width: 22
             checked: live
-            tint: live ? Style.danger : Style.textDim
+            tint: live ? Style.danger : Style.text
             tip: live ? qsTr("Stop Voice-over Recording") : qsTr("Voice-over Record")
             onClicked: {
                 if (voiceOver.recording) {
                     voiceOver.stop()
                     program.pause()
-                } else if (voiceOver.start(header.track.index, program.position, project.recordingsFolder())) {
+                } else if (voiceOver.start(voiceOver.armedTrack >= 0 ? voiceOver.armedTrack : header.track.index, program.position, project.recordingsFolder())) {
                     program.play()
                 }
             }
@@ -404,8 +466,8 @@ Rectangle {
         id: keyframesButton
         IconButton {
             icon: "keyframe"
-            iconSize: 12
-            width: 20
+            iconSize: 15
+            width: 22
             checked: header.keyframeMode !== "none"
             tip: qsTr("Show Keyframes: clip, track or none")
             onClicked: keyframeMenu.popup()
@@ -413,15 +475,15 @@ Rectangle {
     }
     Component {
         id: prevKeyButton
-        IconButton { icon: "chevronLeft"; iconSize: 11; width: 16; tip: qsTr("Go to Previous Keyframe"); onClicked: header.goToKey(false) }
+        IconButton { icon: "chevronLeft"; iconSize: 13; width: 18; tip: qsTr("Go to Previous Keyframe"); onClicked: header.goToKey(false) }
     }
     Component {
         id: addKeyButton
-        IconButton { icon: "dot"; iconSize: 11; width: 16; tip: qsTr("Add-Remove Keyframe"); onClicked: header.toggleKey() }
+        IconButton { icon: "keyframeOutline"; iconSize: 12; width: 18; tip: qsTr("Add-Remove Keyframe"); onClicked: header.toggleKey() }
     }
     Component {
         id: nextKeyButton
-        IconButton { icon: "chevronRight"; iconSize: 11; width: 16; tip: qsTr("Go to Next Keyframe"); onClicked: header.goToKey(true) }
+        IconButton { icon: "chevronRight"; iconSize: 13; width: 18; tip: qsTr("Go to Next Keyframe"); onClicked: header.goToKey(true) }
     }
     Component {
         id: nameLabel
@@ -433,7 +495,9 @@ Rectangle {
                 horizontalAlignment: Text.AlignRight
                 verticalAlignment: Text.AlignVCenter
                 text: header.expanded ? "" : (header.track.label || "")
-                color: Style.textFaint
+                // Only when the whole name fits; a stub like "Vi…" says nothing.
+                visible: implicitWidth <= width
+                color: Style.textDim
                 font.pixelSize: Style.small
                 elide: Text.ElideRight
             }
@@ -469,7 +533,7 @@ Rectangle {
         Item {
             implicitWidth: 34
             implicitHeight: 8
-            readonly property real level: program.trackLevels[header.track.index] || 0
+            readonly property real level: voiceOver.armedTrack === header.track.index ? voiceOver.level : program.trackLevels[header.track.index] || 0
             readonly property real fraction: level <= 0 ? 0 : Math.max(0, Math.min(1, 1 + 20 * Math.log10(level) / prefs.audioMeterRange))
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 6; color: "#141414"; border.color: "#2a2a2a" }
             Rectangle {

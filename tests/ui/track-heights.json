@@ -1,6 +1,6 @@
 [
  { "eval": "timeline.tracks.map(t => t.label + ':' + t.height).join(' ')" },
- { "drag": [560, 757, 560, 817] },
+ { "drag": [560, 789, 560, 849] },
  { "wait": 200 },
  { "eval": "timeline.tracks.map(t => t.label + ':' + t.height).join(' ')" },
  { "check": "timeline.tracks.some(t => t.height >= 90)", "note": "dragging a header's bottom edge makes the track taller" },

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 
 ListView {
+    WheelScroller {}
     id: list
     clip: true
     model: timeline.history

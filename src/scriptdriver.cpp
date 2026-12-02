@@ -12,6 +12,7 @@
 #include <QQmlExpression>
 #include <QQuickItem>
 #include <QTextStream>
+#include <QWheelEvent>
 #include <QTimer>
 #include <qpa/qwindowsysteminterface.h>
 
@@ -62,6 +63,30 @@ void ScriptDriver::next()
         mouse(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
         mouse(QEvent::MouseButtonDblClick, at, Qt::LeftButton, Qt::LeftButton);
         mouse(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+    } else if (step.contains("wheel")) {
+        // [x, y, dy, dx, "pixel"|"", modifier]: a mouse wheel's angle delta
+        // (120 a notch), or with "pixel" a trackpad's pixel delta.
+        const QJsonArray a = step.value("wheel").toArray();
+        const QPointF at(a.at(0).toDouble(), a.at(1).toDouble());
+        const QPoint delta(a.at(3).toInt(), a.at(2).toInt());
+        const bool pixel = a.at(4).toString() == "pixel";
+        const Qt::KeyboardModifiers mods = a.at(5).toString() == "ctrl" ? Qt::ControlModifier
+                                         : a.at(5).toString() == "shift" ? Qt::ShiftModifier
+                                         : a.at(5).toString() == "alt" ? Qt::AltModifier : Qt::NoModifier;
+        mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton, mods);
+        // A trackpad swipe comes as begin, update and end phases.
+        const auto send = [&](QPoint pixels, QPoint angle, Qt::ScrollPhase phase) {
+            QWheelEvent event(at, m_window->mapToGlobal(at), pixels, angle, Qt::NoButton, mods, phase, false);
+            QCoreApplication::sendEvent(m_window, &event);
+        };
+        if (pixel) {
+            send({}, {}, Qt::ScrollBegin);
+            send(delta, delta, Qt::ScrollUpdate);
+            send({}, {}, Qt::ScrollEnd);
+        } else {
+            send({}, delta, Qt::NoScrollPhase);
+        }
+        delay = 250;
     } else if (step.contains("drag")) {
         // A drag in small steps, as a hand would move, so thresholds and
         // snapping behave as they do for people.

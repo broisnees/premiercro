@@ -152,6 +152,7 @@ Item {
 
         // Browse: templates, built in and saved.
         GridView {
+            WheelScroller {}
             visible: panel.tab === 0
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -236,6 +237,7 @@ Item {
                 color: Style.field
                 border.color: Style.fieldBorder
                 ListView {
+                    WheelScroller {}
                     anchors.fill: parent
                     anchors.margins: 2
                     clip: true

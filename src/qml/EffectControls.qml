@@ -104,8 +104,10 @@ Item {
         keyHint = text
     }
     function frameAtLane(x) { return Math.round(clipStart + Math.max(0, Math.min(1, x / laneWidth)) * (clipLength - 1)) }
-    // The playhead as the panel's time display shows it: timecode, or audio
-    // samples at 48 kHz with Show Audio Time Units.
+    // The playhead as the panel's time display shows it: the project's
+    // display format, or with Show Audio Time Units the seconds then audio
+    // samples at 48 kHz or milliseconds (Project Settings > Audio Display
+    // Format).
     function timeText(frame) {
         if (!audioUnits)
             return timeline.timecode(frame)
@@ -237,6 +239,7 @@ Item {
         function valueOf(entry) { return values[entry.key] !== undefined ? values[entry.key] : entry.defaultValue }
         function set(key, value) { timeline.setClipTransitionSetting(controls.transitionPick.clipId, head, key, value) }
         Flickable {
+            WheelScroller {}
             anchors.fill: parent
             anchors.margins: 12
             contentHeight: transitionColumn.height
@@ -447,16 +450,61 @@ Item {
         // Header: clip name on the left, the clip's span and playhead on the lane.
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 26
+            Layout.preferredHeight: 34
             color: Style.panelAlt
-            Text {
-                x: 10
-                width: controls.leftWidth - 20
+            // Premiere's two chips: the master clip (opens it in the Source
+            // Monitor) and the clip in the sequence, whose effects show here.
+            Row {
+                x: 6
                 anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("Source · %1").arg(controls.anyClip.name || "")
-                color: Style.textDim
-                font.pixelSize: Style.small
-                elide: Text.ElideRight
+                spacing: 6
+                component Chip: Rectangle {
+                    id: chip
+                    property string icon
+                    property string label
+                    property bool current: false
+                    signal clicked()
+                    TextMetrics { id: chipMetrics; font.family: Style.font; font.pixelSize: Style.body; text: chip.label }
+                    width: Math.min(chipMetrics.advanceWidth + 15 + 6 + 20, (controls.leftWidth - 24) / 2)
+                    height: 26
+                    radius: 6
+                    color: current ? (chipMouse.containsMouse ? Style.strong : Style.gray(0.84)) : chipMouse.containsMouse ? Style.hover : Style.gray(0.115)
+                    border.width: current ? 0 : 1
+                    border.color: Style.gray(0.38)
+                    readonly property color ink: current ? (Style.light ? "white" : "#1b1b1b") : Style.text
+                    Row {
+                        id: chipRow
+                        x: 9
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 6
+                        Icon { id: chipIcon; anchors.verticalCenter: parent.verticalCenter; name: chip.icon; size: 15; color: chip.ink }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: chip.width - 18 - chipIcon.width - 6
+                            text: chip.label
+                            color: chip.ink
+                            font.family: Style.font
+                            font.pixelSize: Style.body
+                            elide: Text.ElideRight
+                        }
+                    }
+                    MouseArea { id: chipMouse; anchors.fill: parent; hoverEnabled: true; onClicked: chip.clicked() }
+                }
+                Chip {
+                    objectName: "ecSourceChip"
+                    icon: "film"
+                    label: qsTr("Source · %1").arg(controls.anyClip.name || "")
+                    onClicked: Ui.run("clip.openInSource")
+                    PTip { visible: parent.hovered; text: qsTr("Open the master clip in the Source Monitor") }
+                    readonly property bool hovered: chipHover.hovered
+                    HoverHandler { id: chipHover }
+                }
+                Chip {
+                    objectName: "ecSequenceChip"
+                    current: true
+                    icon: "insertNest"
+                    label: ((timeline.openSequences.find(s => s.id === timeline.activeSequence) || {}).name || qsTr("Sequence")) + " · " + (controls.anyClip.name || "")
+                }
             }
             Item {
                 id: laneHeader
@@ -466,8 +514,8 @@ Item {
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width
-                    height: 16
-                    radius: 2
+                    height: 20
+                    radius: 3
                     color: Style.videoClip
                     Text { x: 4; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 8; text: controls.anyClip.name || ""; color: "#0e1a2c"; font.pixelSize: Style.small; elide: Text.ElideRight }
                 }
@@ -506,6 +554,7 @@ Item {
         }
 
         Flickable {
+            WheelScroller {}
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -632,9 +681,11 @@ Item {
     component SectionHeader: Rectangle {
         property alias text: label.text
         width: parent ? parent.width : 0
-        height: 22
-        color: Style.header
-        Text { id: label; x: 8; anchors.verticalCenter: parent.verticalCenter; color: "white"; font.pixelSize: Style.body; font.weight: Font.DemiBold }
+        height: 28
+        color: Style.panelAlt
+        Text { id: label; x: 10; anchors.verticalCenter: parent.verticalCenter; color: Style.strong; font.family: Style.font; font.pixelSize: Style.body + 1 }
+        Icon { x: controls.leftWidth - 26; anchors.verticalCenter: parent.verticalCenter; name: "cornerUp"; size: 12; color: Style.text }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
     }
 
     component BlockHeader: Rectangle {
@@ -651,8 +702,8 @@ Item {
         signal removed()
         signal pickedRequested()
         width: parent ? parent.width : 0
-        height: 22
-        color: picked ? Qt.alpha(Style.accent, 0.25) : Style.raised
+        height: 28
+        color: picked ? Qt.alpha(Style.accent, 0.25) : Style.panel
         // A click on the heading picks the effect for Remove Selected
         // Effect (Backspace) and Effect Enabled.
         MouseArea {
@@ -665,9 +716,9 @@ Item {
             x: 2
             spacing: 0
             IconButton {
-                width: 20
+                width: 24
                 icon: controls.collapsed[blockHeader.clipId + ":" + blockHeader.blockKey] ? "chevronRight" : "chevronDown"
-                iconSize: 10
+                iconSize: 14
                 onClicked: {
                     const next = Object.assign({}, controls.collapsed)
                     const key = blockHeader.clipId + ":" + blockHeader.blockKey
@@ -676,29 +727,29 @@ Item {
                 }
             }
             IconButton {
-                width: 24
+                width: 28
                 icon: "fx"
-                iconSize: 13
+                iconSize: 17
                 enabled: blockHeader.canToggle
-                checked: blockHeader.fxEnabled
-                tint: Style.textFaint
+                tint: blockHeader.fxEnabled ? Style.text : Style.textFaint
                 tip: qsTr("Toggle the effect on or off")
                 onClicked: blockHeader.toggled()
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                leftPadding: 4
                 text: blockHeader.title
-                color: blockHeader.fxEnabled ? "white" : Style.textFaint
-                font.pixelSize: Style.body
-                font.weight: Font.DemiBold
+                color: blockHeader.fxEnabled ? Style.strong : Style.textFaint
+                font.family: Style.font
+                font.pixelSize: Style.body + 1
             }
         }
         Row {
             x: controls.leftWidth - width - 4
             anchors.verticalCenter: parent.verticalCenter
-            IconButton { visible: blockHeader.canToggle; icon: "star"; iconSize: 11; tip: qsTr("Save Preset…"); onClicked: Ui.run("internal.savePreset:" + blockHeader.clipId + ":" + blockHeader.blockKey) }
-            IconButton { visible: blockHeader.canToggle; icon: "undo"; iconSize: 12; tip: qsTr("Reset Effect"); onClicked: blockHeader.reset() }
-            IconButton { visible: blockHeader.removable; icon: "trash"; iconSize: 12; tip: qsTr("Remove Effect"); onClicked: blockHeader.removed() }
+            IconButton { visible: blockHeader.canToggle; icon: "star"; iconSize: 14; tip: qsTr("Save Preset…"); onClicked: Ui.run("internal.savePreset:" + blockHeader.clipId + ":" + blockHeader.blockKey) }
+            IconButton { visible: blockHeader.removable; icon: "trash"; iconSize: 15; tip: qsTr("Remove Effect"); onClicked: blockHeader.removed() }
+            IconButton { visible: blockHeader.canToggle; icon: "resetArrow"; iconSize: 17; tip: qsTr("Reset Effect"); onClicked: blockHeader.reset() }
         }
     }
 
@@ -795,7 +846,28 @@ Item {
                     }
                     // Twirled open: the Value and Velocity graphs.
                     Loader {
-                        active: propertyRow.open
+                        active: propertyRow.open && !propertyRow.animated
+                        visible: active
+                        width: controls.leftWidth
+                        height: active ? 28 : 0
+                        sourceComponent: Item {
+                            readonly property var p: propertyRow.params[0]
+                            PSlider {
+                                objectName: "ecSlider"
+                                x: 164
+                                width: Math.max(60, controls.leftWidth - 164 - 40)
+                                anchors.verticalCenter: parent.verticalCenter
+                                from: parent.p ? parent.p.min : 0
+                                to: parent.p ? parent.p.max : 1
+                                value: parent.p ? parent.p.value : 0
+                                centered: from < 0 && to > 0
+                                enabled: !propertyRow.locked
+                                onMoved: timeline.setParam(propertyRow.clipId, propertyRow.effectIndex, parent.p.key, value, program.position)
+                            }
+                        }
+                    }
+                    Loader {
+                        active: propertyRow.open && propertyRow.animated
                         visible: active
                         width: parent.width
                         sourceComponent: KeyframeGraph {
@@ -837,19 +909,22 @@ Item {
         }
         readonly property bool onKey: keyFrames.some(k => Math.abs(k.frame - program.position) < 0.5)
         readonly property string expandKey: clipId + ":" + effectIndex + ":" + params.map(p => p ? p.key : "").join(",")
-        readonly property bool open: animated && controls.expanded[expandKey] === true
+        // Twirled open: the graphs when keyframed, otherwise a slider (one value).
+        readonly property bool twirls: row.kind === "param" && params.length === 1 && !!params[0] && isFinite(params[0].min) && isFinite(params[0].max) && params[0].max > params[0].min
+        readonly property bool open: (animated || twirls) && controls.expanded[expandKey] === true
         width: parent ? parent.width : 0
-        height: 22
+        height: 26
 
-        // Twirl a keyframed property open to see its graphs.
+        // Twirl a property open: its graphs when keyframed, else a slider.
         IconButton {
-            x: 2
+            x: 4
             anchors.verticalCenter: parent.verticalCenter
-            width: 18
-            visible: propertyRow.animated && (propertyRow.row.kind === "param" || propertyRow.row.kind === "pair")
+            width: 20
+            visible: (propertyRow.animated && (propertyRow.row.kind === "param" || propertyRow.row.kind === "pair")) || propertyRow.twirls
             icon: propertyRow.open ? "chevronDown" : "chevronRight"
-            iconSize: 9
-            tip: qsTr("Show the value and velocity graphs")
+            iconSize: 13
+            tint: Style.text
+            tip: propertyRow.animated ? qsTr("Show the value and velocity graphs") : qsTr("Show the slider")
             onClicked: controls.toggleExpanded(propertyRow.expandKey)
         }
 
@@ -870,33 +945,34 @@ Item {
         // Fixed columns: stopwatch, label, values, then the keyframe
         // navigator and reset pinned to the right edge of the left pane.
         IconButton {
-            x: 20
+            x: 25
             anchors.verticalCenter: parent.verticalCenter
-            width: 22
+            width: 24
             opacity: propertyRow.animatable ? 1 : 0
             enabled: propertyRow.animatable && !propertyRow.locked
-            icon: "stopwatch"
-            iconSize: 13
+            icon: propertyRow.animated ? "stopwatchOn" : "stopwatch"
+            iconSize: 17
             checked: propertyRow.animated
-            tint: Style.textFaint
+            tint: Style.text
             tip: qsTr("Toggle animation")
             onClicked: propertyRow.setAll(!propertyRow.animated)
         }
         Text {
-            x: propertyRow.row.kind === "heading" ? 26 : 46
+            x: propertyRow.row.kind === "heading" ? 26 : 52
             anchors.verticalCenter: parent.verticalCenter
             width: propertyRow.row.kind === "heading" ? 240 : 108
             text: propertyRow.row.label || ""
             color: propertyRow.row.kind === "heading" ? Style.textDim : propertyRow.row.disabled ? Style.textFaint : Style.text
-            font.pixelSize: propertyRow.row.kind === "heading" ? Style.small : Style.body
+            font.family: Style.font
+            font.pixelSize: propertyRow.row.kind === "heading" ? Style.small : Style.body + 1
             font.weight: propertyRow.row.kind === "heading" ? Font.DemiBold : Font.Normal
             font.capitalization: propertyRow.row.kind === "heading" ? Font.AllUppercase : Font.MixedCase
             elide: Text.ElideRight
         }
         Row {
-            x: 158
+            x: 164
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 12
+            spacing: 14
             Repeater {
                 model: propertyRow.row.kind === "param" || propertyRow.row.kind === "pair" ? propertyRow.params.length : 0
                 HotNumber {
@@ -956,21 +1032,22 @@ Item {
             }
         }
         Row {
-            x: controls.leftWidth - 84
+            x: controls.leftWidth - 88
             anchors.verticalCenter: parent.verticalCenter
             opacity: propertyRow.animated ? 1 : 0
             enabled: propertyRow.animated
-            IconButton { width: 18; icon: "chevronLeft"; iconSize: 9; tip: qsTr("Go to Previous Keyframe"); onClicked: program.seek(timeline.nextKey(propertyRow.clipId, program.position, false)) }
-            IconButton { width: 18; icon: "keyframe"; iconSize: 10; checked: propertyRow.onKey; tip: qsTr("Add/Remove Keyframe"); onClicked: propertyRow.toggleKeyAll() }
-            IconButton { width: 18; icon: "chevronRight"; iconSize: 9; tip: qsTr("Go to Next Keyframe"); onClicked: program.seek(timeline.nextKey(propertyRow.clipId, program.position, true)) }
+            IconButton { width: 18; icon: "chevronLeft"; iconSize: 12; tip: qsTr("Go to Previous Keyframe"); onClicked: program.seek(timeline.nextKey(propertyRow.clipId, program.position, false)) }
+            IconButton { width: 18; icon: propertyRow.onKey ? "keyframe" : "keyframeOutline"; iconSize: 13; checked: propertyRow.onKey; tip: qsTr("Add/Remove Keyframe"); onClicked: propertyRow.toggleKeyAll() }
+            IconButton { width: 18; icon: "chevronRight"; iconSize: 12; tip: qsTr("Go to Next Keyframe"); onClicked: program.seek(timeline.nextKey(propertyRow.clipId, program.position, true)) }
         }
         IconButton {
-            x: controls.leftWidth - 28
+            x: controls.leftWidth - 30
             anchors.verticalCenter: parent.verticalCenter
-            width: 22
-            visible: propertyRow.row.kind !== "check" && propertyRow.row.kind !== "maskTools"
-            icon: "undo"
-            iconSize: 11
+            width: 26
+            visible: propertyRow.row.kind !== "maskTools" && propertyRow.row.kind !== "heading"
+            icon: "resetArrow"
+            iconSize: 17
+            tint: Style.text
             tip: qsTr("Reset Parameter")
             enabled: !propertyRow.locked
             onClicked: propertyRow.resetAll()

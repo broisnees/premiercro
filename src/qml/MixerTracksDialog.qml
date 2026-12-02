@@ -47,6 +47,7 @@ PDialog {
             color: Style.field
             border.color: Style.fieldBorder
             ListView {
+                WheelScroller {}
                 objectName: "mixerTrackList"
                 anchors.fill: parent
                 anchors.margins: 4

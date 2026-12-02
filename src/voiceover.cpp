@@ -57,11 +57,21 @@ void VoiceOver::setMetering(bool on)
     emit meteringChanged();
 }
 
+void VoiceOver::setArmedTrack(int track)
+{
+    track = qMax(-1, track);
+    if (track == m_armed)
+        return;
+    m_armed = track;
+    updateMeter();
+    emit armedTrackChanged();
+}
+
 // A plain 16-bit source on the input while anything wants its level: the
-// mixer's Meter Input(s) Only, or a take being recorded.
+// mixer's Meter Input(s) Only, an armed track, or a take being recorded.
 void VoiceOver::updateMeter()
 {
-    const bool want = m_metering || m_recording;
+    const bool want = m_metering || m_recording || m_armed >= 0;
     if (!want) {
         if (m_meter)
             m_meter->stop();

@@ -62,6 +62,7 @@ Item {
             }
         }
         ListView {
+            WheelScroller {}
             id: list
             Layout.fillWidth: true
             Layout.fillHeight: true

@@ -1,40 +1,102 @@
 import QtQuick
 
+// Premiere's Tools panel: rounded buttons that wrap into as many columns as
+// the panel is wide, the active tool filled blue. Tools that share a slot
+// (Track Select Forward and Backward, Ripple, Rolling and Rate Stretch, Slip
+// and Slide, Hand and Zoom) carry a small corner triangle; press and hold,
+// or right-click, to pick another, and the slot keeps showing the last one
+// used, as in Premiere.
 Rectangle {
+    id: panel
     color: Style.panel
     radius: Style.radius
     border.color: Style.border
 
-    readonly property var tools: [
-        { id: "select", icon: "select", tip: qsTr("Selection Tool (V)") },
-        { id: "trackForward", icon: "trackForward", tip: qsTr("Track Select Forward Tool (A)") },
-        { id: "trackBackward", icon: "trackBackward", tip: qsTr("Track Select Backward Tool (Shift+A)") },
-        { id: "ripple", icon: "ripple", tip: qsTr("Ripple Edit Tool (B)") },
-        { id: "roll", icon: "roll", tip: qsTr("Rolling Edit Tool (N)") },
-        { id: "razor", icon: "razor", tip: qsTr("Razor Tool (C)") },
-        { id: "slip", icon: "slip", tip: qsTr("Slip Tool (Y)") },
-        { id: "slide", icon: "slide", tip: qsTr("Slide Tool (U)") },
-        { id: "rateStretch", icon: "rateStretch", tip: qsTr("Rate Stretch Tool (R)") },
-        { id: "pen", icon: "pen", tip: qsTr("Pen Tool (P): click a rubber band to add a keyframe") },
-        { id: "hand", icon: "hand", tip: qsTr("Hand Tool (H)") },
-        { id: "zoom", icon: "zoom", tip: qsTr("Zoom Tool (Z): click to zoom in, Alt-click to zoom out") },
-        { id: "type", icon: "type", tip: qsTr("Type Tool (T): click in the Program Monitor") }
+    readonly property var tools: ({
+        select: { icon: "select", tip: qsTr("Selection Tool"), key: "V" },
+        trackForward: { icon: "trackForward", tip: qsTr("Track Select Forward Tool"), key: "A" },
+        trackBackward: { icon: "trackBackward", tip: qsTr("Track Select Backward Tool"), key: "Shift+A" },
+        ripple: { icon: "ripple", tip: qsTr("Ripple Edit Tool"), key: "B" },
+        roll: { icon: "roll", tip: qsTr("Rolling Edit Tool"), key: "N" },
+        rateStretch: { icon: "rateStretch", tip: qsTr("Rate Stretch Tool"), key: "R" },
+        razor: { icon: "razor", tip: qsTr("Razor Tool"), key: "C" },
+        slip: { icon: "slip", tip: qsTr("Slip Tool"), key: "Y" },
+        slide: { icon: "slide", tip: qsTr("Slide Tool"), key: "U" },
+        pen: { icon: "pen", tip: qsTr("Pen Tool: click a rubber band to add a keyframe"), key: "P" },
+        hand: { icon: "hand", tip: qsTr("Hand Tool"), key: "H" },
+        zoom: { icon: "zoom", tip: qsTr("Zoom Tool: click to zoom in, Alt-click to zoom out"), key: "Z" },
+        type: { icon: "type", tip: qsTr("Type Tool: click in the Program Monitor"), key: "T" }
+    })
+    readonly property var groups: [
+        ["select"], ["trackForward", "trackBackward"], ["ripple", "roll", "rateStretch"],
+        ["razor"], ["slip", "slide"], ["pen"], ["hand", "zoom"], ["type"]
     ]
+    // The tool each grouped slot shows: the last one picked from it.
+    property var shown: ({})
+    function front(group) {
+        if (group.indexOf(Ui.tool) >= 0)
+            return Ui.tool
+        return shown[group[0]] || group[0]
+    }
+    function pick(group, id) {
+        const next = Object.assign({}, shown)
+        next[group[0]] = id
+        shown = next
+        Ui.tool = id
+    }
 
-    Column {
+    readonly property int cell: 34
+    readonly property int columns: Math.max(1, Math.floor((width - 8) / (cell + 4)))
+
+    Flow {
         anchors { top: parent.top; topMargin: 8; horizontalCenter: parent.horizontalCenter }
-        spacing: 3
+        width: panel.columns * (panel.cell + 4) - 4
+        spacing: 4
         Repeater {
-            model: parent.parent.tools
+            model: panel.groups
             IconButton {
+                id: slot
                 required property var modelData
-                width: 30
-                height: 30
-                icon: modelData.icon
-                iconSize: 17
-                tip: modelData.tip
-                checked: Ui.tool === modelData.id
-                onClicked: Ui.tool = modelData.id
+                readonly property string toolId: panel.front(modelData)
+                readonly property var tool: panel.tools[toolId]
+                readonly property bool active: Ui.tool === toolId
+                objectName: "tool-" + modelData[0]
+                width: panel.cell
+                height: panel.cell
+                icon: tool.icon
+                iconSize: 19
+                tip: tool.tip
+                shortcut: tool.key
+                selected: active
+                onClicked: Ui.tool = toolId
+                onPressAndHold: if (modelData.length > 1) groupMenu.popup(slot, slot.width, 0)
+                onRightClicked: if (modelData.length > 1) groupMenu.popup(slot, slot.width, 0)
+                // The corner triangle of a slot holding several tools.
+                Icon {
+                    visible: slot.modelData.length > 1
+                    anchors { right: parent.right; bottom: parent.bottom; margins: 1 }
+                    name: "cornerTriangle"
+                    size: 8
+                    color: slot.active ? "white" : Style.textDim
+                }
+                PMenu {
+                    id: groupMenu
+                    implicitWidth: 260
+                    Instantiator {
+                        model: slot.modelData.length > 1 ? slot.modelData : []
+                        onObjectAdded: (index, object) => groupMenu.insertItem(index, object)
+                        onObjectRemoved: (index, object) => groupMenu.removeItem(object)
+                        delegate: PMenuItem {
+                            readonly property string toolId: modelData
+                            text: panel.tools[toolId].tip.split(":")[0]
+                            shortcut: panel.tools[toolId].key
+                            checkable: true
+                            bullet: true
+                            checked: Ui.tool === toolId
+                            onTriggered: panel.pick(slot.modelData, toolId)
+                        }
+                    }
+                }
             }
         }
     }

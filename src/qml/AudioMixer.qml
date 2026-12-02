@@ -128,17 +128,26 @@ Item {
         }
     }
 
+    component Bracket: Item {
+        property string glyph
+        width: 18
+        Rectangle { x: 9; width: 1; height: parent.height / 2 - 9; color: Style.textDim }
+        Rectangle { x: 9; y: parent.height / 2 + 9; width: 1; height: parent.height / 2 - 9; color: Style.textDim }
+        Rectangle { x: 9; y: parent.height - 1; width: 4; height: 1; color: Style.textDim }
+        Icon { anchors.centerIn: parent; name: parent.glyph; size: 14; color: Style.text }
+    }
+
     // Pan knob: drag up or down to turn; double-click to center.
     component PanKnob: Item {
         id: knob
         property real value
         signal edited(real value)
-        width: 44
-        height: 46
+        width: 52
+        height: 56
         Canvas {
             id: dial
-            width: 28
-            height: 28
+            width: 38
+            height: 38
             anchors.horizontalCenter: parent.horizontalCenter
             property real v: knob.value
             onVChanged: requestPaint()
@@ -146,8 +155,8 @@ Item {
                 const ctx = getContext("2d")
                 ctx.reset()
                 const c = width / 2, r = width / 2 - 3
-                ctx.lineWidth = 1.5
-                ctx.strokeStyle = "#d6d6d6"
+                ctx.lineWidth = 2
+                ctx.strokeStyle = Style.textDim
                 ctx.beginPath()
                 ctx.arc(c, c, r, 0, Math.PI * 2)
                 ctx.stroke()
@@ -160,10 +169,10 @@ Item {
                     ctx.stroke()
                 }
                 const angle = -Math.PI / 2 + v / 100 * Math.PI * 0.75
-                ctx.strokeStyle = "white"
+                ctx.strokeStyle = Style.strong
                 ctx.lineWidth = 2
                 ctx.beginPath()
-                ctx.moveTo(c, c)
+                ctx.moveTo(c + Math.cos(angle) * r * 0.15, c + Math.sin(angle) * r * 0.15)
                 ctx.lineTo(c + Math.cos(angle) * r, c + Math.sin(angle) * r)
                 ctx.stroke()
             }
@@ -179,8 +188,8 @@ Item {
                 onWheel: (w) => knob.edited(Math.max(-100, Math.min(100, knob.value + (w.angleDelta.y > 0 ? 5 : -5))))
             }
         }
-        Text { x: 2; y: 20; text: qsTr("L"); color: Style.accent; font.pixelSize: 8 }
-        Text { x: knob.width - 7; y: 20; text: qsTr("R"); color: Style.accent; font.pixelSize: 8 }
+        Text { x: 0; y: 26; text: qsTr("L"); color: Style.textDim; font.pixelSize: 9 }
+        Text { x: knob.width - 6; y: 26; text: qsTr("R"); color: Style.textDim; font.pixelSize: 9 }
         HotNumber {
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
             value: knob.value
@@ -277,22 +286,23 @@ Item {
         property var options: []      // display names
         property int current: 0
         signal picked(int index)
-        implicitHeight: 16
-        radius: 2
-        color: comboMouse.containsMouse ? "#2e2e2e" : "#232323"
-        border.color: "#3c3c3c"
+        implicitHeight: 20
+        radius: 4
+        color: comboMouse.containsMouse ? Style.hover : Style.gray(0.115)
+        border.color: comboMouse.containsMouse ? Style.gray(0.50) : Style.gray(0.38)
         Text {
-            x: 4
+            x: 6
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - 16
+            width: parent.width - 22
             text: combo.options[combo.current] || ""
             color: Style.text
-            font.pixelSize: 9
+            font.family: Style.font
+            font.pixelSize: Style.small
             elide: Text.ElideRight
         }
         Icon {
-            anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter }
-            name: "chevronDown"; size: 7; color: Style.textDim
+            anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
+            name: "chevronDown"; size: 12; color: Style.text
         }
         MouseArea { id: comboMouse; anchors.fill: parent; hoverEnabled: true; onClicked: comboMenu.popup(combo, 0, combo.height) }
         PMenu {
@@ -317,12 +327,12 @@ Item {
         property string tip
         property color onColor: Style.accent
         signal clicked()
-        width: 16
-        height: 14
-        radius: 2
-        color: on ? onColor : toggleMouse.containsMouse ? "#333" : "#1e1e1e"
-        border.color: on ? onColor : "#4a4a4a"
-        Text { anchors.centerIn: parent; text: toggle.label; color: toggle.on ? "white" : Style.textDim; font.pixelSize: 8; font.weight: Font.DemiBold }
+        width: 20
+        height: 18
+        radius: 4
+        color: on ? onColor : toggleMouse.containsMouse ? Style.hover : Style.gray(0.115)
+        border.color: on ? onColor : Style.gray(0.38)
+        Text { anchors.centerIn: parent; text: toggle.label; color: toggle.on ? "white" : Style.text; font.family: Style.font; font.pixelSize: 10; font.weight: Font.DemiBold }
         MouseArea { id: toggleMouse; anchors.fill: parent; hoverEnabled: true; onClicked: toggle.clicked() }
         PTip { text: toggle.tip; visible: toggleMouse.containsMouse && toggle.tip !== "" }
     }
@@ -437,9 +447,15 @@ Item {
             Rectangle {
                 visible: mixer.showEffects && !mixer.clipMixer
                 Layout.fillWidth: true
-                Layout.preferredHeight: 5 * 14 + 4 + (strip.master || strip.submix ? 0 : 2 * 14 + 3)
-                radius: 2
-                color: "#c4c4c4"
+                Layout.preferredHeight: 5 * 16 + 4 + (strip.master || strip.submix ? 0 : 2 * 16 + 3)
+                radius: 5
+                border.color: "#8a8a8a"
+                gradient: Gradient {
+                    GradientStop { position: 0; color: "#b4b4b4" }
+                    GradientStop { position: 0.04; color: "#c6c6c6" }
+                    GradientStop { position: 0.96; color: "#bdbdbd" }
+                    GradientStop { position: 1; color: "#9c9c9c" }
+                }
                 opacity: strip.master ? 0.35 : 1
                 Column {
                     anchors.fill: parent
@@ -451,22 +467,23 @@ Item {
                             required property int index
                             readonly property string effect: strip.master ? "" : ((strip.trackInfo.effectNames || [])[index] || "")
                             width: parent.width
-                            height: 14
-                            Rectangle { visible: slot.index < 4; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#b2b2b2" }
+                            height: 16
+                            Rectangle { visible: slot.index < 4; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#afafaf" }
                             Text {
                                 x: 3
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width - 14
                                 text: slot.effect
                                 color: "#111"
-                                font.pixelSize: 8
+                                font.family: Style.font
+                                font.pixelSize: 9
                                 elide: Text.ElideRight
                             }
                             Icon {
                                 visible: !strip.master
-                                anchors { right: parent.right; rightMargin: 1; verticalCenter: parent.verticalCenter }
-                                name: "chevronDown"
-                                size: 6
+                                anchors { right: parent.right; rightMargin: 2; verticalCenter: parent.verticalCenter }
+                                name: "cornerDown"
+                                size: 9
                                 color: "#6a6a6a"
                             }
                             MouseArea {
@@ -489,13 +506,13 @@ Item {
                 // Sends: under the inserts, as in Premiere's box.
                 Rectangle {
                     visible: !strip.master && !strip.submix
-                    x: 2; y: 5 * 14 + 3
-                    width: parent.width - 4; height: 1
-                    color: "#8f8f8f"
+                    x: 0; y: 5 * 16 + 3
+                    width: parent.width; height: 1
+                    color: "#5a5a5a"
                 }
                 Column {
                     visible: !strip.master && !strip.submix
-                    x: 2; y: 5 * 14 + 5
+                    x: 2; y: 5 * 16 + 5
                     width: parent.width - 4
                     Repeater {
                         model: 2
@@ -505,14 +522,15 @@ Item {
                             readonly property var send: (strip.sends || [])[index] || ({ target: -1, level: 0, pre: false })
                             readonly property string targetName: send.target >= 0 && timeline.submixes[send.target] ? timeline.submixes[send.target].name : ""
                             width: parent.width
-                            height: 14
+                            height: 16
                             Text {
                                 x: 2
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width - 34
                                 text: sendRow.targetName !== "" ? (sendRow.send.pre ? "› " : "") + sendRow.targetName : ""
                                 color: "#111"
-                                font.pixelSize: 8
+                                font.family: Style.font
+                                font.pixelSize: 9
                                 elide: Text.ElideRight
                             }
                             Text {
@@ -520,11 +538,11 @@ Item {
                                 anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
                                 text: Number(sendRow.send.level).toFixed(1)
                                 color: "#174a8a"
-                                font.pixelSize: 8
+                                font.pixelSize: 9
                             }
                             Icon {
                                 anchors { right: parent.right; rightMargin: 1; verticalCenter: parent.verticalCenter }
-                                name: "chevronDown"; size: 6; color: "#6a6a6a"
+                                name: "cornerDown"; size: 9; color: "#6a6a6a"
                             }
                             MouseArea {
                                 id: sendMouse
@@ -740,16 +758,20 @@ Item {
                 color: Style.panelAlt
                 visible: !mixer.clipMixer
                 IconButton {
-                    y: 6
+                    y: 2
                     width: 18
+                    implicitHeight: 18
                     icon: mixer.showEffects ? "chevronDown" : "chevronRight"
-                    iconSize: 9
-                    tip: qsTr("Show/Hide Effects")
+                    iconSize: 12
+                    tip: qsTr("Show/Hide Effects and Sends")
                     onClicked: mixer.showEffects = !mixer.showEffects
                 }
-                Text { y: 32; x: 5; text: "fx"; color: Style.textDim; font.pixelSize: 10; font.italic: true }
+                // Brackets beside the inserts and the sends, as in Premiere.
+                Bracket { visible: mixer.showEffects; y: 22; height: 5 * 16 - 16; glyph: "fx" }
+                Bracket { visible: mixer.showEffects; y: 22 + 5 * 16 - 12; height: 2 * 16 + 6; glyph: "sends" }
             }
             Flickable {
+                WheelScroller {}
                 id: stripView
                 MouseArea {
                     width: Math.max(stripView.width, stripView.contentWidth)

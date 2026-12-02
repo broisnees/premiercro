@@ -64,12 +64,50 @@ Rectangle {
     Rectangle {
         id: header
         anchors { left: parent.left; right: parent.right; top: parent.top; margins: 1 }
-        height: 24
+        height: 28
         color: headerDrop.containsDrag ? Qt.alpha(Style.accent, 0.25) : Style.header
 
+        // The tabs scroll sideways when they don't fit: the wheel or a
+        // trackpad swipe moves them, and the current one is kept in view.
+        // Each tab is as wide as its bold label, so picking one never shifts
+        // its neighbours.
+        Flickable {
+            id: tabStrip
+            anchors { left: parent.left; leftMargin: 4; top: parent.top; bottom: parent.bottom; right: tabTools.left }
+            contentWidth: tabRow.width
+            contentHeight: height
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: false // tabs drag panels; the wheel and trackpad scroll
+            clip: true
+            function ensureVisible(item) {
+                if (!item || contentWidth <= width)
+                    return
+                if (item.x < contentX)
+                    scrollTo(item.x)
+                else if (item.x + item.width > contentX + width)
+                    scrollTo(item.x + item.width - width)
+            }
+            function scrollTo(x) {
+                scrollAnim.stop()
+                scrollAnim.to = Math.max(0, Math.min(contentWidth - width, x))
+                scrollAnim.start()
+            }
+            NumberAnimation { id: scrollAnim; target: tabStrip; property: "contentX"; duration: 140; easing.type: Easing.OutCubic }
+            onWidthChanged: if (contentX > Math.max(0, contentWidth - width)) contentX = Math.max(0, contentWidth - width)
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: (event) => {
+                    const pixel = event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0
+                    const d = pixel ? (Math.abs(event.pixelDelta.x) > Math.abs(event.pixelDelta.y) ? -event.pixelDelta.x : -event.pixelDelta.y)
+                                    : -(Math.abs(event.angleDelta.x) > Math.abs(event.angleDelta.y) ? event.angleDelta.x : event.angleDelta.y) / 2
+                    scrollAnim.stop()
+                    tabStrip.contentX = Math.max(0, Math.min(tabStrip.contentWidth - tabStrip.width, tabStrip.contentX + d))
+                }
+            }
         Row {
             id: tabRow
-            anchors { left: parent.left; leftMargin: 4; top: parent.top; bottom: parent.bottom }
+            height: tabStrip.height
             spacing: 0
             Repeater {
                 model: frame.panels
@@ -78,14 +116,15 @@ Rectangle {
                     required property string modelData
                     required property int index
                     readonly property bool current: modelData === frame.currentId
-                    width: tabLabel.implicitWidth + 22
+                    onCurrentChanged: if (current) Qt.callLater(tabStrip.ensureVisible, tab)
+                    TextMetrics { id: boldMetrics; font.family: Style.font; font.pixelSize: Style.body; font.weight: Font.DemiBold; text: tabLabel.text }
+                    width: Math.ceil(boldMetrics.advanceWidth) + 22
                     height: parent.height
                     Text {
                         id: tabLabel
-                        x: 11
-                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.centerIn: parent
                         text: Ui.panelTitle(tab.modelData)
-                        color: tab.current ? "white" : tabMouse.containsMouse ? Style.text : Style.textDim
+                        color: tab.current ? Style.strong : tabMouse.containsMouse ? Style.text : Style.textDim
                         font.family: Style.font
                         font.pixelSize: Style.body
                         font.weight: tab.current ? Font.DemiBold : Font.Normal
@@ -95,7 +134,8 @@ Rectangle {
                         visible: tab.current
                         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 8; rightMargin: 8 }
                         height: 2
-                        color: Ui.activePanel === tab.modelData ? Style.accent : "#8a8a8a"
+                        radius: 1
+                        color: Ui.activePanel === tab.modelData ? Style.accent : Style.gray(0.55)
                     }
                     MouseArea {
                         id: tabMouse
@@ -139,11 +179,54 @@ Rectangle {
                     }
                 }
             }
+        }
+        }
+        // The edge fade, the >> list of every tab when some are scrolled
+        // away, and the panel menu.
+        Rectangle {
+            visible: tabStrip.contentX > 1
+            anchors { left: tabStrip.left; top: tabStrip.top; bottom: tabStrip.bottom }
+            width: 18
+            gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Style.header } GradientStop { position: 1; color: Qt.alpha(Style.header, 0) } }
+        }
+        Rectangle {
+            visible: tabStrip.contentX < tabStrip.contentWidth - tabStrip.width - 1
+            anchors { right: tabStrip.right; top: tabStrip.top; bottom: tabStrip.bottom }
+            width: 18
+            gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Qt.alpha(Style.header, 0) } GradientStop { position: 1; color: Style.header } }
+        }
+        Row {
+            id: tabTools
+            anchors { right: parent.right; rightMargin: 2; verticalCenter: parent.verticalCenter }
             IconButton {
-                anchors.verticalCenter: parent.verticalCenter
+                objectName: "tabOverflow"
                 width: 22
-                icon: "list"
-                iconSize: 12
+                implicitHeight: 22
+                visible: tabStrip.contentWidth > tabStrip.width + 1
+                icon: "chevronsRight"
+                iconSize: 13
+                tip: qsTr("All Panels in Group")
+                onClicked: tabListMenu.popup(this, 0, height)
+                PMenu {
+                    id: tabListMenu
+                    Instantiator {
+                        model: frame.panels
+                        onObjectAdded: (index, object) => tabListMenu.insertItem(index, object)
+                        onObjectRemoved: (index, object) => tabListMenu.removeItem(object)
+                        delegate: PMenuItem {
+                            text: Ui.panelTitle(modelData)
+                            checkable: true
+                            checked: modelData === frame.currentId
+                            onTriggered: { Ui.setCurrent(frame.showSlot, modelData); Ui.activePanel = modelData }
+                        }
+                    }
+                }
+            }
+            IconButton {
+                width: 22
+                implicitHeight: 22
+                icon: "hamburger"
+                iconSize: 14
                 visible: frame.currentId !== ""
                 tip: qsTr("Panel menu")
                 onClicked: {
@@ -159,10 +242,10 @@ Rectangle {
             keys: ["premiercro/panel"]
             onDropped: (drop) => {
                 let index = frame.panels.length
-                let x = tabRow.x
+                const x = drop.x - tabStrip.x + tabStrip.contentX
                 for (let i = 0; i < tabRow.children.length; ++i) {
                     const child = tabRow.children[i]
-                    if (child.modelData !== undefined && drop.x < child.x + tabRow.x + child.width / 2) {
+                    if (child.modelData !== undefined && x < child.x + child.width / 2) {
                         index = child.index
                         break
                     }

@@ -9,7 +9,7 @@
  {"wait": 600},
  {"check": "(() => { const find = (item) => { if (item.objectName === 'effectPoints') return item; for (const c of item.children) { const f = find(c); if (f) return f } return null }; const pts = find(win.contentItem); return pts && pts.visible && pts.handles.length === 5 })()", "note": "the Program Monitor shows four corner handles and the flare's center"},
  {"check": "(() => { const find = (item) => { if (item.objectName === 'effectPoints') return item; for (const c of item.children) { const f = find(c); if (f) return f } return null }; const pts = find(win.contentItem); const h = pts.handles.find(x => x.xKey === 'ulX'); return Math.abs(h.x - 400) < 0.01 && Math.abs(h.y - 200) < 0.01 })()", "note": "the upper-left handle follows its numbers"},
- {"drag": [996, 133, 1031, 168]},
+ {"drag": [1009, 128, 1041, 161]},
  {"wait": 200},
  {"check": "(() => { const fx = timeline.clip(timeline.clipAt(0, 60)).effects.find(e => e.type === 'cornerPin'); const p = k => fx.params.find(x => x.key === k).value; return p('ulX') > 470 && p('ulX') < 530 && p('ulY') > 270 && p('ulY') < 330 })()", "note": "dragging the upper-left handle moves that corner"},
  {"eval": "(() => { const id = timeline.clipAt(0, 60); for (let i = 0; i < 80 && timeline.clip(id).effects.find(e => e.type === 'cornerPin').params[0].value > 401; ++i) timeline.undo() })()"},

@@ -749,6 +749,7 @@ Window {
     Component {
         id: genericPanel
         Flickable {
+            WheelScroller {}
             clip: true
             contentHeight: rows.implicitHeight
             boundsBehavior: Flickable.StopAtBounds

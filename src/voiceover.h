@@ -22,6 +22,9 @@ class VoiceOver : public QObject {
     Q_PROPERTY(int track READ track NOTIFY recordingChanged)
     Q_PROPERTY(double level READ level NOTIFY levelChanged)
     Q_PROPERTY(bool metering READ metering WRITE setMetering NOTIFY meteringChanged)
+    // The audio track whose header R button is lit (-1 for none): the
+    // microphone buttons record onto it, and its meter shows the input.
+    Q_PROPERTY(int armedTrack READ armedTrack WRITE setArmedTrack NOTIFY armedTrackChanged)
 
 public:
     explicit VoiceOver(QObject *parent = nullptr);
@@ -32,6 +35,8 @@ public:
     double level() const { return m_level; } // linear peak, decaying
     bool metering() const { return m_metering; }
     void setMetering(bool on);
+    int armedTrack() const { return m_armed; }
+    void setArmedTrack(int track);
     // Audio Hardware > Default Input; empty is the system's.
     void setInputDevice(const QByteArray &id);
     // Audio > Mute input during timeline recording, inverted: when on, the
@@ -46,6 +51,7 @@ signals:
     void recordingChanged();
     void levelChanged();
     void meteringChanged();
+    void armedTrackChanged();
     // The take, ready to import and place.
     void recorded(const QString &path, int track, qint64 frame);
     void message(const QString &text);
@@ -63,6 +69,7 @@ private:
     bool m_metering = false;
     bool m_monitor = false;
     int m_track = -1;
+    int m_armed = -1;
     qint64 m_frame = 0;
     QString m_path;
     double m_level = 0;

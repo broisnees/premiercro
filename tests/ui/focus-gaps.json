@@ -3,6 +3,9 @@
   "run": "workspace.editing"
  },
  {
+  "eval": "prefs.set('generalWorkspaceResetWarning', false)"
+ },
+ {
   "run": "workspace.reset"
  },
  {
@@ -23,8 +26,8 @@
  },
  {
   "click": [
-   1300,
-   666
+   1332,
+   698
   ]
  },
  {
@@ -51,8 +54,8 @@
  },
  {
   "click": [
-   1131,
-   737
+   1163,
+   769
   ]
  },
  {

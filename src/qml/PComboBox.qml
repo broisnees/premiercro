@@ -1,21 +1,22 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-// Premiere's dropdown: flat text and a chevron that only shows a box on
-// hover; the list can be grouped with dividers (`sections` holds the
-// indexes that start a new group).
+// Premiere's dropdown: a rounded, outlined box with a large chevron, the
+// list grouped with dividers (`sections` holds the indexes that start a new
+// group) and a check beside the current entry. `boxed: false` drops the
+// outline until hover, for dropdowns sitting inside dense rows.
 ComboBox {
     id: box
     property var sections: []
-    property bool boxed: false
-    implicitHeight: 22
+    property bool boxed: true
+    implicitHeight: 24
     implicitWidth: 140
     font.family: Style.font
     font.pixelSize: Style.body
     focusPolicy: Qt.TabFocus
     contentItem: Text {
-        leftPadding: 6
-        rightPadding: 18
+        leftPadding: 8
+        rightPadding: 24
         text: box.displayText
         font: box.font
         color: box.enabled ? Style.text : Style.textFaint
@@ -23,24 +24,18 @@ ComboBox {
         elide: Text.ElideRight
     }
     indicator: Icon {
-        x: box.width - width - 5
+        x: box.width - width - 6
         anchors.verticalCenter: parent.verticalCenter
         name: "chevronDown"
-        size: 10
-        color: box.hovered ? Style.text : Style.textDim
+        size: 14
+        color: box.enabled ? (box.hovered ? Style.strong : Style.text) : Style.textFaint
     }
     background: Rectangle {
-        radius: 2
-        color: box.down ? Style.pressed : (box.hovered || box.boxed) ? Style.field : "transparent"
+        radius: 4
+        color: box.down ? Style.pressed : box.hovered ? Style.hover : box.boxed ? Style.gray(0.115) : "transparent"
         border.width: box.hovered || box.boxed || box.visualFocus ? 1 : 0
-        border.color: box.visualFocus ? Style.accent : Style.fieldBorder
-        Rectangle {
-            visible: !box.hovered && !box.boxed
-            anchors.bottom: parent.bottom
-            width: parent.width
-            height: 1
-            color: "#4a4a4a"
-        }
+        border.color: box.visualFocus ? Style.accent : box.hovered ? Style.gray(0.50) : Style.gray(0.38)
+        opacity: box.enabled ? 1 : 0.5
     }
     delegate: ItemDelegate {
         id: option
@@ -48,20 +43,20 @@ ComboBox {
         required property var modelData
         readonly property bool divided: box.sections.indexOf(index) >= 0
         width: ListView.view ? ListView.view.width : box.width
-        height: 22 + (divided ? 7 : 0)
+        height: 24 + (divided ? 7 : 0)
         highlighted: box.highlightedIndex === index
         padding: 0
         contentItem: Item {
-            Rectangle { visible: option.divided; y: 3; x: 6; width: parent.width - 12; height: 1; color: "#4a4a4a" }
+            Rectangle { visible: option.divided; y: 3; x: 6; width: parent.width - 12; height: 1; color: Style.line }
             Row {
                 y: option.divided ? 7 : 0
-                height: 22
-                spacing: 4
-                Item { width: 6; height: 1 }
+                height: 24
+                spacing: 6
+                Item { width: 4; height: 1 }
                 Icon {
                     anchors.verticalCenter: parent.verticalCenter
                     name: "check"
-                    size: 11
+                    size: 12
                     color: option.highlighted ? "white" : Style.text
                     opacity: box.currentIndex === option.index ? 1 : 0
                 }
@@ -74,8 +69,11 @@ ComboBox {
             }
         }
         background: Rectangle {
+            x: 2
             y: option.divided ? 7 : 0
-            height: 22
+            width: parent.width - 4
+            height: 24
+            radius: 4
             color: option.highlighted ? Style.accent : "transparent"
         }
     }
@@ -83,7 +81,7 @@ ComboBox {
         y: box.height + 1
         width: Math.max(box.width, 170)
         implicitHeight: Math.min(contentItem.implicitHeight + 6, 520)
-        padding: 3
+        padding: 4
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight
@@ -93,8 +91,8 @@ ComboBox {
         }
         background: Rectangle {
             color: Style.menu
-            border.color: "#484848"
-            radius: 2
+            border.color: Style.tipBorder
+            radius: 6
         }
     }
 }

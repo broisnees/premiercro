@@ -15,6 +15,7 @@ Item {
             PButton { text: qsTr("Clear"); enabled: Ui.events.length > 0; onClicked: Ui.events = [] }
         }
         ListView {
+            WheelScroller {}
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true

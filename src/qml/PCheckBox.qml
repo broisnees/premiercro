@@ -11,17 +11,21 @@ CheckBox {
     indicator: Rectangle {
         x: box.leftPadding
         anchors.verticalCenter: parent.verticalCenter
-        implicitWidth: 15
-        implicitHeight: 15
-        radius: 2
-        color: box.checked ? Style.accent : Style.field
-        border.color: box.checked ? Style.accent : box.hovered ? "#8a8a8a" : "#6a6a6a"
+        // Premiere's checkbox: an outlined rounded square that fills light
+        // grey with a dark tick when on.
+        implicitWidth: 16
+        implicitHeight: 16
+        radius: 3
+        color: box.checked ? (box.hovered ? Style.strong : Style.gray(0.84)) : box.hovered ? Style.hover : "transparent"
+        border.width: box.checked ? 0 : 2
+        border.color: box.visualFocus ? Style.accent : box.hovered ? Style.gray(0.75) : Style.gray(0.62)
+        opacity: box.enabled ? 1 : 0.45
         Icon {
             anchors.centerIn: parent
             visible: box.checked
             name: "check"
-            size: 12
-            color: "white"
+            size: 13
+            color: Style.light ? "white" : "#1b1b1b"
         }
     }
     contentItem: Text {

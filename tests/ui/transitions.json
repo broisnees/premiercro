@@ -12,7 +12,7 @@
  { "key": "b" },
  { "key": "e" },
  { "wait": 300 },
- { "drag": [  96,  677,  1400,  740 ] },
+ { "drag": [  96,  677,  1432,  772 ] },
  { "wait": 300 },
  { "check": "timeline.clip(timeline.clipAt(0, 200)).transInType === 'cubeSpin' && timeline.clip(timeline.clipAt(0, 100)).transOutType === 'cubeSpin'", "note": "Cube Spin dragged from the Effects panel onto the cut replaces the dissolve" },
  { "key": "Esc" },

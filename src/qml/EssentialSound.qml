@@ -134,6 +134,7 @@ Item {
     }
 
     Flickable {
+        WheelScroller {}
         anchors.fill: parent
         visible: panel.ids.length > 0
         clip: true

@@ -7,45 +7,48 @@ import QtQuick.Layouts
 MenuItem {
     id: item
     property string command
+    // A dot instead of a check, for the one-of-many rows (the open sequence
+    // in a mixer's menu, a radio group).
+    property bool bullet: false
     property string shortcut: command ? keymapText : ""
     readonly property string keymapText: { keymap.bindings; return command ? keymap.shortcutText(command) : "" }
     // A submenu row follows its menu's title, which may arrive after the row exists.
     text: command ? Ui.commandLabel(command) : subMenu ? subMenu.title : ""
     enabled: command ? Ui.commandEnabled(command) : true
     onTriggered: if (command) Ui.run(command)
-    implicitHeight: 24
+    implicitHeight: 28
     implicitWidth: 290
     font.family: Style.font
-    font.pixelSize: Style.body
+    font.pixelSize: Style.body + 1
     arrow: Icon {
         x: item.width - width - 8
         anchors.verticalCenter: parent.verticalCenter
         visible: item.subMenu
         name: "chevronRight"
-        size: 11
-        color: item.highlighted ? "white" : Style.textDim
+        size: 13
+        color: item.highlighted ? "white" : Style.text
     }
     indicator: Icon {
         x: 8
         anchors.verticalCenter: parent.verticalCenter
         visible: item.checkable && item.checked
-        name: "check"
-        size: 12
+        name: item.bullet ? "dot" : "check"
+        size: item.bullet ? 16 : 13
         color: item.highlighted ? "white" : Style.text
     }
     contentItem: RowLayout {
         spacing: 24
         Text {
             Layout.fillWidth: true
-            leftPadding: 20
+            leftPadding: 24
             text: item.text
             font: item.font
-            color: !item.enabled ? Style.textFaint : item.highlighted ? "white" : Style.text
+            color: !item.enabled ? Style.textFaint : item.highlighted ? "white" : Style.strong
             elide: Text.ElideRight
             renderType: Text.NativeRendering
         }
         Text {
-            rightPadding: item.subMenu ? 16 : 6
+            rightPadding: item.subMenu ? 20 : 8
             text: item.shortcut
             font.family: Style.font
             font.pixelSize: Style.small
@@ -55,6 +58,6 @@ MenuItem {
     }
     background: Rectangle {
         color: item.highlighted && item.enabled ? Style.accent : "transparent"
-        radius: Math.min(4, Math.max(2, theme.radius))
+        radius: 5
     }
 }

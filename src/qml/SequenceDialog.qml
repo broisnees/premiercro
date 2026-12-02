@@ -168,6 +168,7 @@ PDialog {
                         color: Style.field
                         border.color: Style.fieldBorder
                         ListView {
+                            WheelScroller {}
                             id: presetList
                             anchors.fill: parent
                             anchors.margins: 1
@@ -441,6 +442,7 @@ PDialog {
                     color: Style.field
                     border.color: Style.fieldBorder
                     ListView {
+                        WheelScroller {}
                         id: trackList
                         anchors.fill: parent
                         anchors.margins: 1

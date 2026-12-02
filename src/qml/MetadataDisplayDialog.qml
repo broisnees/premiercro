@@ -28,6 +28,7 @@ PDialog {
         spacing: 6
         Text { text: qsTr("Premiere Pro Project Metadata"); color: Style.text; font.pixelSize: Style.body; font.weight: Font.DemiBold }
         Flickable {
+            WheelScroller {}
             Layout.fillWidth: true
             Layout.preferredHeight: 320
             clip: true

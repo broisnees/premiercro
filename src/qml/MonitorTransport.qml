@@ -50,11 +50,6 @@ RowLayout {
     function find(id) { return catalog.find(b => b.id === id) || null }
     function allowed(button) { return button !== null && (!button.where || button.where === host.role) }
     function label(button) { return button.label || Ui.commandLabel(button.command) }
-    function tip(button) {
-        keymap.bindings
-        const key = button.command ? keymap.shortcutText(button.command) : ""
-        return label(button) + (key ? " (" + key + ")" : "")
-    }
     // On or off for the buttons that toggle something.
     function checked(id) {
         switch (id) {
@@ -86,24 +81,43 @@ RowLayout {
             Ui.run(button.command)
     }
 
+    // Premiere's overflow: the buttons that don't fit the monitor's width
+    // move into the >> menu, from the right end inward.
+    readonly property int slotWidth: 30
+    readonly property int spacerWidth: 12
+    readonly property var shownIds: layout.filter(id => id === "spacer" || allowed(find(id)))
+    readonly property int fitCount: {
+        const room = width - 30 - 30 - 8
+        let used = 0
+        for (let i = 0; i < shownIds.length; ++i) {
+            used += shownIds[i] === "spacer" ? spacerWidth : slotWidth + spacing
+            if (used > room)
+                return i
+        }
+        return shownIds.length
+    }
+    readonly property var overflow: shownIds.slice(fitCount).filter(id => id !== "spacer")
+
     Item { Layout.fillWidth: true }
     Repeater {
-        model: transport.layout
+        model: transport.shownIds
         Item {
             id: slot
             required property string modelData
+            required property int index
             readonly property var button: transport.find(modelData)
             readonly property bool spacer: modelData === "spacer"
-            visible: spacer || transport.allowed(button)
-            implicitWidth: spacer ? 8 : 26
-            implicitHeight: 22
+            visible: index < transport.fitCount
+            implicitWidth: spacer ? transport.spacerWidth : transport.slotWidth
+            implicitHeight: 28
             IconButton {
                 anchors.fill: parent
                 visible: !slot.spacer && slot.button !== null
                 objectName: "transport-" + slot.modelData
                 icon: slot.spacer || !slot.button ? "" : slot.modelData === "play" && transport.host.player.playing ? "pause" : slot.button.icon
-                iconSize: slot.modelData === "play" ? 19 : 14
-                tip: slot.button ? transport.tip(slot.button) : ""
+                iconSize: slot.modelData === "play" ? 18 : 17
+                tip: slot.button ? transport.label(slot.button) : ""
+                shortcut: slot.button && slot.button.command ? (keymap.bindings, keymap.shortcutText(slot.button.command)) : ""
                 checked: transport.checked(slot.modelData)
                 enabled: transport.isEnabled(slot.modelData)
                 onClicked: if (slot.button) transport.trigger(slot.button)
@@ -112,9 +126,37 @@ RowLayout {
     }
     Item { Layout.fillWidth: true }
     IconButton {
+        objectName: "transportOverflow"
+        visible: transport.overflow.length > 0
+        icon: "chevronsRight"
+        iconSize: 15
+        implicitWidth: 26
+        tip: qsTr("More Buttons")
+        onClicked: overflowMenu.popup(this, 0, -overflowMenu.implicitHeight)
+        PMenu {
+            id: overflowMenu
+            implicitWidth: 260
+            Instantiator {
+                model: transport.overflow
+                onObjectAdded: (index, object) => overflowMenu.insertItem(index, object)
+                onObjectRemoved: (index, object) => overflowMenu.removeItem(object)
+                delegate: PMenuItem {
+                    readonly property var button: transport.find(modelData)
+                    text: transport.label(button)
+                    shortcut: button.command ? (keymap.bindings, keymap.shortcutText(button.command)) : ""
+                    checkable: transport.checked(modelData)
+                    checked: transport.checked(modelData)
+                    enabled: transport.isEnabled(modelData)
+                    onTriggered: transport.trigger(button)
+                }
+            }
+        }
+    }
+    IconButton {
         objectName: "buttonEditorButton"
         icon: "plus"
-        iconSize: 12
+        iconSize: 16
+        implicitWidth: 26
         tip: qsTr("Button Editor")
         onClicked: { transport.host.activate(); Ui.buttonEditorRequested(transport.host.role) }
     }

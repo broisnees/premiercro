@@ -24,6 +24,7 @@ Item {
     component Heading: Text { topPadding: 8; color: Style.text; font.pixelSize: Style.body; font.weight: Font.DemiBold }
 
     Flickable {
+        WheelScroller {}
         anchors.fill: parent
         anchors.margins: 8
         clip: true

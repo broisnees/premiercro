@@ -307,6 +307,7 @@ PDialog {
                 color: Style.field
                 border.color: Style.fieldBorder
                 ListView {
+                    WheelScroller {}
                     id: queueList
                     anchors.fill: parent
                     anchors.margins: 1
