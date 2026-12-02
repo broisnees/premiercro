@@ -837,3 +837,217 @@ bool TimelineState::trim(int id, bool head, qint64 delta, bool ripple)
     }
     return true;
 }
+
+bool TimelineState::roll(int id, bool head, qint64 delta)
+{
+    if (!find(id) || delta == 0)
+        return false;
+    QVector<QPair<int, int>> pairs;
+    for (const int memberId : withLinked({id})) {
+        const Clip &clip = *find(memberId);
+        const Clip *neighbor = head ? adjacentBefore(clip) : adjacentAfter(clip);
+        if (!neighbor || !editable(clip.track))
+            continue;
+        pairs.append(head ? qMakePair(neighbor->id, clip.id) : qMakePair(clip.id, neighbor->id));
+    }
+    if (pairs.isEmpty())
+        return false;
+
+    qint64 low = -kHuge, high = kHuge;
+    for (const auto &[leftId, rightId] : pairs) {
+        const Clip &left = *find(leftId);
+        const Clip &right = *find(rightId);
+        low = std::max({low, 1 - left.duration, -roomBefore(right)});
+        high = std::min({high, roomAfter(left), right.duration - 1});
+    }
+    if (low > high)
+        return false;
+    const qint64 d = qBound(low, delta, high);
+    if (d == 0)
+        return false;
+    for (const auto &[leftId, rightId] : pairs) {
+        Clip &left = *find(leftId);
+        applyRange(left, left.start, left.end() + d);
+        Clip &right = *find(rightId);
+        applyRange(right, right.start + d, right.end());
+    }
+    return true;
+}
+
+bool TimelineState::slip(const QList<int> &ids, qint64 delta)
+{
+    const QList<int> group = withLinked(ids);
+    if (group.isEmpty() || delta == 0)
+        return false;
+    qint64 low = -kHuge, high = kHuge;
+    for (const int id : group) {
+        const Clip &clip = *find(id);
+        if (!editable(clip.track) || clip.sourceUs < 0)
+            return false;
+        low = qMax(low, -clip.in);
+        high = qMin(high, sourceFrames(clip) - clip.in - qint64(std::ceil(clip.duration * clip.speed)));
+    }
+    const qint64 d = qBound(low, delta, high);
+    if (d == 0 || low > high)
+        return false;
+    for (const int id : group)
+        find(id)->in += d;
+    return true;
+}
+
+QList<int> TimelineState::split(const QList<int> &ids, qint64 frame)
+{
+    QList<int> created;
+    QHash<int, int> links;
+    for (const int id : ids) {
+        const int index = indexOf(id);
+        if (index < 0)
+            continue;
+        const Clip &clip = clips[index];
+        if (editable(clip.track) && clip.start < frame && frame < clip.end())
+            created.append(splitClip(*this, index, frame, &links));
+    }
+    return created;
+}
+
+bool TimelineState::remove(const QList<int> &ids, bool ripple)
+{
+    QVector<Clip> removed;
+    for (const int id : ids) {
+        const int index = indexOf(id);
+        if (index >= 0 && editable(clips[index].track)) {
+            removed.append(clips[index]);
+            clips.removeAt(index);
+        }
+    }
+    if (removed.isEmpty())
+        return false;
+    if (ripple) {
+        std::sort(removed.begin(), removed.end(), [](const Clip &a, const Clip &b) { return a.start > b.start; });
+        for (const Clip &gone : removed)
+            for (Clip &clip : clips)
+                if (clip.track == gone.track && clip.start >= gone.end())
+                    clip.start -= gone.duration;
+    }
+    return true;
+}
+
+bool TimelineState::lift(qint64 from, qint64 to, bool extract)
+{
+    if (to <= from || from < 0)
+        return false;
+    const TimelineState before = *this;
+    QHash<int, int> links;
+    for (int track = 0; track < tracks.size(); ++track)
+        if (editable(track))
+            clearRange(track, from, to, {}, &links);
+    if (extract)
+        for (Clip &clip : clips)
+            if (editable(clip.track) && clip.start >= to)
+                clip.start -= to - from;
+    return !(*this == before);
+}
+
+bool TimelineState::setSpeed(const QList<int> &ids, double speed, bool reverse, bool ripple)
+{
+    if (ids.isEmpty() || !std::isfinite(speed))
+        return false;
+    speed = qBound(0.01, speed, 100.0);
+    const QSet<int> members(ids.begin(), ids.end());
+    // One new length for the whole group so linked picture and sound stay in sync.
+    qint64 length = kHuge;
+    for (const int id : ids) {
+        const Clip *clip = find(id);
+        if (!clip || !editable(clip->track) || clip->kind == "title")
+            return false;
+        qint64 wanted = qMax<qint64>(1, std::llround(clip->duration * clip->speed / speed));
+        if (clip->sourceUs >= 0)
+            wanted = qMin(wanted, qMax<qint64>(1, qint64(std::floor((sourceFrames(*clip) - clip->in) / speed))));
+        if (!ripple) {
+            qint64 nextStart = kHuge;
+            for (const Clip &other : clips)
+                if (other.track == clip->track && !members.contains(other.id) && other.start >= clip->end())
+                    nextStart = qMin(nextStart, other.start);
+            wanted = qMin(wanted, nextStart - clip->start);
+        }
+        length = qMin(length, wanted);
+    }
+    for (const int id : ids) {
+        Clip &clip = *find(id);
+        const qint64 oldEnd = clip.end();
+        clip.speed = speed;
+        clip.reverse = reverse;
+        clip.duration = length;
+        clip.transIn = qMin(clip.transIn, length);
+        clip.transOut = qMin(clip.transOut, length);
+        const qint64 shift = clip.end() - oldEnd;
+        if (ripple && shift)
+            for (Clip &other : clips)
+                if (other.track == clip.track && !members.contains(other.id) && other.start >= oldEnd)
+                    other.start += shift;
+    }
+    return true;
+}
+
+bool TimelineState::setTransition(int id, bool head, qint64 frames, const QString &type)
+{
+    Clip *clip = find(id);
+    if (!clip || !editable(clip->track))
+        return false;
+    frames = qBound<qint64>(0, frames, clip->duration);
+    const Clip *neighbor = head ? adjacentBefore(*clip) : adjacentAfter(*clip);
+    const int neighborId = neighbor ? neighbor->id : 0;
+    QString kind = type;
+    if (kind.isEmpty())
+        kind = head ? clip->transInType : clip->transOutType;
+    if (!effects::transitionTypes(clip->video).contains(kind))
+        kind = clip->video ? "dissolve" : "crossfade";
+    (head ? clip->transIn : clip->transOut) = frames;
+    (head ? clip->transInType : clip->transOutType) = kind;
+    if (Clip *other = neighborId ? find(neighborId) : nullptr) {
+        (head ? other->transOut : other->transIn) = qMin(frames, other->duration);
+        (head ? other->transOutType : other->transInType) = kind;
+    }
+    return true;
+}
+
+bool TimelineState::group(const QList<int> &ids, bool grouped)
+{
+    if (grouped) {
+        if (ids.size() < 2)
+            return false;
+        int next = 1;
+        for (const Clip &clip : clips)
+            next = qMax(next, clip.group + 1);
+        for (const int id : ids)
+            if (Clip *clip = find(id))
+                clip->group = next;
+        return true;
+    }
+    bool changed = false;
+    for (const int id : withGroups(ids))
+        if (Clip *clip = find(id); clip && clip->group) {
+            clip->group = 0;
+            changed = true;
+        }
+    return changed;
+}
+
+QList<int> TimelineState::withGroups(const QList<int> &ids) const
+{
+    QList<int> result;
+    QSet<int> groups;
+    for (const int id : ids)
+        if (const Clip *clip = find(id)) {
+            if (!result.contains(id))
+                result.append(id);
+            if (clip->group)
+                groups.insert(clip->group);
+        }
+    if (groups.isEmpty())
+        return result;
+    for (const Clip &clip : clips)
+        if (clip.group && groups.contains(clip.group) && !result.contains(clip.id))
+            result.append(clip.id);
+    return result;
+}
