@@ -54,6 +54,53 @@ Item {
     function toggle(type, on, values) { if (on) set(type, values); else remove(type) }
     function setType(kind) { timeline.setClipValue(ids, "soundType", kind) }
     readonly property var targets: ({ dialogue: -23, music: -25, sfx: -23, ambience: -28 })
+    property var duckAgainst: ["dialogue"]
+
+    // ---- Presets ---------------------------------------------------------------------
+    // A preset is the panel's effects and their settings for one audio type:
+    // {name, type, fx: {effectType: {param: value}}}. Applying one replaces
+    // the panel's effects on the clips with its own.
+    readonly property var managed: ["denoise", "highpass", "dehummer", "deesser", "dereverb", "compressor", "eq", "reverb", "stereo"]
+    readonly property var builtInPresets: [
+        { name: qsTr("Balanced Male Voice"), type: "dialogue", fx: { highpass: { cutoff: 80 }, compressor: { threshold: -22, ratio: 3, makeup: 4 },
+              eq: { low: 1, lowFrequency: 150, mid: 3.5, midFrequency: 2600, midQ: 1.2, high: 1, highFrequency: 8000 } } },
+        { name: qsTr("Balanced Female Voice"), type: "dialogue", fx: { highpass: { cutoff: 120 }, compressor: { threshold: -22, ratio: 3, makeup: 4 },
+              eq: { low: -1, lowFrequency: 180, mid: 3.5, midFrequency: 3200, midQ: 1.2, high: 1.5, highFrequency: 9000 } } },
+        { name: qsTr("Clean Up Noisy Dialogue"), type: "dialogue", fx: { denoise: { amount: 60 }, highpass: { cutoff: 100 }, dehummer: { frequency: 1 } } },
+        { name: qsTr("From Telephone"), type: "dialogue", fx: { eq: { low: -24, lowFrequency: 400, mid: 6, midFrequency: 1500, midQ: 0.7, high: -24, highFrequency: 3400 } } },
+        { name: qsTr("From Inside"), type: "dialogue", fx: { reverb: { mix: 20, roomSize: 25, damping: 60 } } },
+        { name: qsTr("Background Music"), type: "music", fx: { eq: { low: 0, lowFrequency: 150, mid: -3, midFrequency: 2500, midQ: 0.8, high: 0, highFrequency: 8000 } } },
+        { name: qsTr("Wide Ambience"), type: "ambience", fx: { stereo: { width: 160 } } },
+        { name: qsTr("Large Room"), type: "ambience", fx: { reverb: { mix: 30, roomSize: 90, damping: 30 }, stereo: { width: 140 } } },
+        { name: qsTr("Outdoor Effect"), type: "sfx", fx: { reverb: { mix: 15, roomSize: 40, damping: 85 } } }
+    ]
+    readonly property var userPresets: { try { return JSON.parse(prefs.soundPresets) } catch (e) { return [] } }
+    readonly property var presets: builtInPresets.concat(userPresets).filter(p => p.type === type)
+    function applyPreset(preset) {
+        for (const fxType of managed)
+            if (!(fxType in preset.fx))
+                remove(fxType)
+        for (const fxType in preset.fx)
+            set(fxType, preset.fx[fxType])
+    }
+    function capturePreset(name) {
+        const fx = {}
+        for (const fxType of managed) {
+            const effect = fxOf(fxType)
+            if (!effect)
+                continue
+            const values = {}
+            for (const p of effect.params)
+                values[p.key] = p.value
+            fx[fxType] = values
+        }
+        const list = userPresets.filter(p => !(p.name === name && p.type === type))
+        list.push({ name: name, type: type, fx: fx })
+        prefs.set("soundPresets", JSON.stringify(list))
+    }
+    function deletePreset(name) {
+        prefs.set("soundPresets", JSON.stringify(userPresets.filter(p => !(p.name === name && p.type === type))))
+    }
     readonly property var eqPresets: [
         { name: qsTr("Subtle Voice Enhance"), v: { low: -2, lowFrequency: 120, mid: 2, midFrequency: 3000, midQ: 1, high: 1, highFrequency: 8000 } },
         { name: qsTr("Podcast Voice"), v: { low: -4, lowFrequency: 150, mid: 3, midFrequency: 2500, midQ: 0.8, high: 2, highFrequency: 9000 } },
@@ -174,8 +221,43 @@ Item {
                     RowLayout {
                         visible: panel.type !== ""
                         width: parent.width
-                        PButton { text: qsTr("Clear Audio Type"); onClicked: panel.setType("") }
-                        Item { Layout.fillWidth: true }
+                        spacing: 6
+                        PButton { text: qsTr("Clear Audio Type"); compact: true; onClicked: panel.setType("") }
+                        // Preset: apply one, or keep these settings as one.
+                        PComboBox {
+                            id: presetBox
+                            objectName: "soundPreset"
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 80
+                            Layout.minimumWidth: 60
+                            boxed: true
+                            displayText: qsTr("Preset")
+                            model: panel.presets.map(p => p.name)
+                            onActivated: (index) => panel.applyPreset(panel.presets[index])
+                        }
+                        IconButton {
+                            objectName: "soundPresetSave"
+                            icon: "save"
+                            iconSize: 13
+                            tip: qsTr("Save Preset")
+                            onClicked: savePopup.open()
+                            Popup {
+                                id: savePopup
+                                y: parent.height + 2
+                                x: parent.width - width
+                                width: 220
+                                padding: 8
+                                background: Rectangle { color: Style.panel; border.color: Style.border; radius: 4 }
+                                onOpened: { presetName.text = ""; presetName.forceActiveFocus() }
+                                PTextField {
+                                    id: presetName
+                                    objectName: "soundPresetName"
+                                    width: parent.width
+                                    placeholderText: qsTr("Preset name")
+                                    onAccepted: { if (text.trim() !== "") panel.capturePreset(text.trim()); savePopup.close() }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -276,7 +358,39 @@ Item {
                 visible: panel.type === "music" || panel.type === "ambience"
                 title: qsTr("Ducking")
                 Text { x: 12; width: parent.width - 24; wrapMode: Text.WordWrap; color: Style.textFaint; font.pixelSize: Style.small
-                       text: qsTr("Dips these clips wherever a Dialogue clip plays, with volume keyframes you can edit.") }
+                       text: qsTr("Dips these clips wherever the types below play, with volume keyframes you can edit.") }
+                // Duck against: which tagged clips push these down.
+                Flow {
+                    x: 12
+                    width: parent.width - 24
+                    spacing: 4
+                    Text { width: 90; height: 24; verticalAlignment: Text.AlignVCenter; text: qsTr("Duck Against"); color: Style.text; font.pixelSize: Style.body }
+                    Repeater {
+                        model: [{ id: "dialogue", name: qsTr("Dialogue") }, { id: "music", name: qsTr("Music") }, { id: "sfx", name: qsTr("SFX") },
+                                { id: "ambience", name: qsTr("Ambience") }, { id: "", name: qsTr("Unknown") }]
+                        PButton {
+                            required property var modelData
+                            objectName: "duckAgainst_" + (modelData.id || "unknown")
+                            text: modelData.name
+                            compact: true
+                            implicitWidth: Math.max(56, contentItem.implicitWidth + 16)
+                            readonly property bool isOn: panel.duckAgainst.includes(modelData.id)
+                            primary: isOn
+                            onClicked: {
+                                const list = panel.duckAgainst.filter(t => t !== modelData.id)
+                                panel.duckAgainst = isOn ? list : list.concat([modelData.id])
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    x: 12
+                    width: parent.width - 24
+                    height: 26
+                    Text { Layout.preferredWidth: 90; text: qsTr("Sensitivity"); color: Style.text; font.pixelSize: Style.body }
+                    PSlider { id: sensitivity; objectName: "duckSensitivity"; Layout.fillWidth: true; from: 0; to: 10; value: 6 }
+                    Text { text: sensitivity.value.toFixed(1); color: Style.accent; font.pixelSize: Style.small }
+                }
                 RowLayout {
                     x: 12
                     width: parent.width - 24
@@ -297,9 +411,10 @@ Item {
                     x: 12
                     text: qsTr("Generate Keyframes")
                     onClicked: {
-                        const n = timeline.duck(panel.ids, Math.round(reduceBy.value), Math.round(fades.value / 1000 * timeline.fps))
+                        const n = timeline.duck(panel.ids, Math.round(reduceBy.value), Math.round(fades.value / 1000 * timeline.fps),
+                                                panel.duckAgainst, Math.round(sensitivity.value * 10) / 10)
                         if (n > 0)
-                            Ui.toast(qsTr("Ducked %n clip(s) under dialogue.", "", n))
+                            Ui.toast(qsTr("Ducked %n clip(s).", "", n))
                     }
                 }
             }

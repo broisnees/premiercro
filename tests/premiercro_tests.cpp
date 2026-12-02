@@ -1046,6 +1046,44 @@ private slots:
         Q_UNUSED(talk)
     }
 
+    void duckAgainstTypesAndSensitivity()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // A clip that sounds for a second, falls silent for one, then sounds again.
+        const QString gap = m_media.filePath("gap.wav");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "aevalsrc=if(between(t\\,1\\,2)\\,0\\,0.5*sin(2*PI*300*t)):d=3:s=48000", gap}));
+        MediaPool pool;
+        pool.load({m_tone, gap}, {});
+        Timeline timeline(&pool);
+        auto audioOf = [&](const QVariantList &ids) {
+            for (const QVariant &id : ids)
+                if (const Clip *c = timeline.state().find(id.toInt()); c && !c->video)
+                    return id.toInt();
+            return 0;
+        };
+        const int music = audioOf(timeline.placeMedia(m_tone, 0));
+        QVERIFY(music);
+        const int sfx = audioOf(timeline.placeMedia(gap, 0, timeline.state().find(music)->track + 1));
+        QVERIFY(sfx);
+        QVERIFY(timeline.setClipValue({music}, "soundType", "music"));
+        QVERIFY(timeline.setClipValue({sfx}, "soundType", "sfx"));
+        // Against dialogue only there's nothing to duck under.
+        QCOMPARE(timeline.duck({music}, 18, 3), 0);
+        // Against SFX, the whole clip without a sensitivity...
+        QCOMPARE(timeline.duck({music}, 18, 3, {"sfx"}), 1);
+        const double fps = timeline.state().fps();
+        auto levelAt = [&](double seconds) {
+            const Clip *m = timeline.state().find(music);
+            return m->effect("volume")->params["level"].at(m->sourceAt(seconds * fps));
+        };
+        QVERIFY(levelAt(1.5) < -10);
+        // ...and listening, only where it sounds: up again in its silent second.
+        QCOMPARE(timeline.duck({music}, 18, 3, {"sfx"}, 5), 1);
+        QVERIFY2(levelAt(0.5) > -19 && levelAt(0.5) < -10 && levelAt(1.6) > -1,
+                 qPrintable(QString("%1 %2").arg(levelAt(0.5)).arg(levelAt(1.6))));
+    }
+
     void submixesAndSends()
     {
         if (m_tone.isEmpty())

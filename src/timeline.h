@@ -301,7 +301,12 @@ public:
     Q_INVOKABLE int matchLoudness(const QVariantList &ids, double target);
     // Music and ambience dip under dialogue: volume keyframes `reduceDb`
     // down wherever a dialogue clip plays, fading over `fadeFrames`.
-    Q_INVOKABLE int duck(const QVariantList &ids, double reduceDb, int fadeFrames);
+    // Essential Sound's Ducking: dips the clips' volume wherever a clip of
+    // a type in `against` plays ("dialogue", "music", "sfx", "ambience",
+    // "" for untagged). With a sensitivity (0-10) it listens to them and
+    // dips only where they're loud enough, more often the higher it is.
+    Q_INVOKABLE int duck(const QVariantList &ids, double reduceDb, int fadeFrames,
+                         const QStringList &against = {"dialogue"}, double sensitivity = -1);
     // A stereo clip becomes two: left on its track, right on the next audio track.
     Q_INVOKABLE bool breakoutToMono(int id, int channels = 0);
     // Multi-camera: a source sequence from media, one camera per video track,

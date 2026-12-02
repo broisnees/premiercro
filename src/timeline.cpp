@@ -2394,14 +2394,51 @@ int Timeline::matchLoudness(const QVariantList &ids, double target)
     return int(levels.size());
 }
 
-int Timeline::duck(const QVariantList &ids, double reduceDb, int fadeFrames)
+// The stretches of `clip` louder than `thresholdDb`, in timeline frames.
+static QVector<QPair<qint64, qint64>> loudSpans(const Clip &clip, double fps, double thresholdDb)
+{
+    AudioDecoder decoder(clip.path, 48000);
+    if (!decoder.isOpen())
+        return {{clip.start, clip.end()}};
+    const int perFrame = std::max(1, int(48000 / fps));
+    std::vector<float> buffer(size_t(perFrame) * 2);
+    const double threshold = std::pow(10.0, thresholdDb / 20);
+    QVector<QPair<qint64, qint64>> spans;
+    qint64 runStart = -1;
+    for (qint64 f = clip.start; f <= clip.end(); ++f) {
+        bool loud = false;
+        if (f < clip.end()) {
+            decoder.read(std::llround(clip.sourceAt(double(f)) / fps * 48000), perFrame, buffer.data());
+            double sum = 0;
+            for (float v : buffer)
+                sum += double(v) * v;
+            loud = std::sqrt(sum / buffer.size()) > threshold;
+        }
+        if (loud && runStart < 0)
+            runStart = f;
+        else if (!loud && runStart >= 0) {
+            spans.append({runStart, f});
+            runStart = -1;
+        }
+    }
+    return spans;
+}
+
+int Timeline::duck(const QVariantList &ids, double reduceDb, int fadeFrames, const QStringList &against, double sensitivity)
 {
     const QList<int> targets = idList(ids);
-    // Where dialogue plays, merged.
+    // Where the clips to duck against play (or, with a sensitivity, are
+    // loud: -20 dBFS at 0 down to -60 at 10), merged.
     QVector<QPair<qint64, qint64>> talk;
-    for (const Clip &clip : m_state.clips)
-        if (!clip.video && clip.soundType == "dialogue" && !targets.contains(clip.id))
+    for (const Clip &clip : m_state.clips) {
+        if (clip.video || targets.contains(clip.id) || !against.contains(clip.soundType) || !clip.enabled
+            || (clip.track >= 0 && clip.track < m_state.tracks.size() && m_state.tracks[clip.track].muted))
+            continue;
+        if (sensitivity >= 0)
+            talk += loudSpans(clip, m_state.fps(), -20 - std::clamp(sensitivity, 0.0, 10.0) * 4);
+        else
             talk.append({clip.start, clip.end()});
+    }
     std::sort(talk.begin(), talk.end());
     QVector<QPair<qint64, qint64>> merged;
     for (const auto &span : talk) {
@@ -2411,7 +2448,8 @@ int Timeline::duck(const QVariantList &ids, double reduceDb, int fadeFrames)
             merged.append(span);
     }
     if (merged.isEmpty()) {
-        emit message(tr("Tag some clips as Dialogue first; ducking dips under them."));
+        emit message(against == QStringList{"dialogue"} ? tr("Tag some clips as Dialogue first; ducking dips under them.")
+                                                         : tr("Nothing to duck against: no clips of those types play."));
         return 0;
     }
     int ducked = 0;
@@ -2424,7 +2462,9 @@ int Timeline::duck(const QVariantList &ids, double reduceDb, int fadeFrames)
             if (!volume)
                 continue;
             Param &level = volume->params["level"];
-            const double base = level.animated() ? level.keys.first().value : level.value;
+            // The level under the keys: ducking keeps it there, so ducking
+            // again replaces the dips rather than adding to them.
+            const double base = level.value;
             level.keys.clear();
             level.value = base;
             bool any = false;
@@ -2437,10 +2477,14 @@ int Timeline::duck(const QVariantList &ids, double reduceDb, int fadeFrames)
             for (const auto &span : merged) {
                 if (span.second <= clip->start || span.first >= clip->end())
                     continue;
-                key(std::max<double>(clip->start, span.first - fadeFrames), base);
+                // A dip already under way where the clip starts, or still
+                // down where it ends, has no fade on that side.
+                if (span.first > clip->start)
+                    key(std::max<double>(clip->start, span.first - fadeFrames), base);
                 key(std::max<double>(clip->start, span.first), base - reduceDb);
                 key(std::min<double>(clip->end() - 1, span.second), base - reduceDb);
-                key(std::min<double>(clip->end() - 1, span.second + fadeFrames), base);
+                if (span.second < clip->end() - 1)
+                    key(std::min<double>(clip->end() - 1, span.second + fadeFrames), base);
             }
             if (any)
                 ++ducked;
