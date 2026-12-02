@@ -2472,3 +2472,225 @@ bool Timeline::groupSelection(bool grouped)
     }
     return edit(grouped ? tr("Group") : tr("Ungroup"), [&](TimelineState &state) { state.group(ids, grouped); });
 }
+
+bool Timeline::selectionGrouped() const
+{
+    for (const int id : m_selection)
+        if (const Clip *clip = m_state.find(id); clip && clip->group)
+            return true;
+    return false;
+}
+
+bool Timeline::closeGaps()
+{
+    const qint64 from = qMax<qint64>(0, m_state.inPoint);
+    const qint64 to = m_state.outPoint;
+    TimelineState probe = m_state;
+    if (!probe.closeGaps(from, to)) {
+        emit message(m_state.gaps().isEmpty() ? tr("There are no gaps in this sequence.")
+                                              : tr("Gaps before clips on locked tracks stay open."));
+        return false;
+    }
+    return edit(tr("Close Gap"), [&](TimelineState &state) { state.closeGaps(from, to); });
+}
+
+qint64 Timeline::nextGap(qint64 frame) const
+{
+    for (const auto &gap : m_state.gaps())
+        if (gap.first > frame)
+            return gap.first;
+    return frame;
+}
+
+qint64 Timeline::previousGap(qint64 frame) const
+{
+    const auto holes = m_state.gaps();
+    for (auto it = holes.crbegin(); it != holes.crend(); ++it)
+        if (it->first < frame)
+            return it->first;
+    return frame;
+}
+
+void Timeline::selectRange(qint64 from, qint64 to, int rowFrom, int rowTo, bool additive)
+{
+    if (to < from)
+        std::swap(from, to);
+    if (rowTo < rowFrom)
+        std::swap(rowFrom, rowTo);
+    QSet<int> ids = additive ? m_selection : QSet<int>{};
+    for (const Clip &clip : m_state.clips) {
+        const int row = m_state.displayRow(clip.track);
+        if (row >= rowFrom && row <= rowTo && clip.start < to && clip.end() > from)
+            ids.insert(clip.id);
+    }
+    const QList<int> list = expand(QList<int>(ids.begin(), ids.end()));
+    setSelection(QSet<int>(list.begin(), list.end()));
+}
+
+void Timeline::selectAll()
+{
+    QSet<int> ids;
+    for (const Clip &clip : m_state.clips)
+        ids.insert(clip.id);
+    setSelection(ids);
+}
+
+void Timeline::clearSelection()
+{
+    setSelection({});
+}
+
+QVariantList Timeline::dragGroup(int id) const
+{
+    QList<int> ids = m_selection.contains(id) ? QList<int>(m_selection.begin(), m_selection.end()) : expand({id});
+    ids.removeAll(id);
+    ids.prepend(id);
+    QVariantList list;
+    for (const int member : ids)
+        list.append(member);
+    return list;
+}
+
+// ---- Queries ----------------------------------------------------------------------
+
+QVariantMap Timeline::clip(int id, qint64 frame) const
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip)
+        return {};
+    const double time = keyTime(*clip, frame < 0 ? clip->start : frame);
+    auto keyFrame = [clip](double keyTime) {
+        const double offset = (keyTime - clip->in) / clip->speed;
+        return clip->reverse ? double(clip->end() - 1) - offset : clip->start + offset;
+    };
+    QVariantList effectList;
+    for (int i = 0; i < clip->effects.size(); ++i) {
+        const Effect &effect = clip->effects[i];
+        const EffectDef *def = effects::find(effect.type);
+        if (!def)
+            continue;
+        QVariantList params;
+        for (const ParamDef &p : def->params) {
+            const Param param = effect.params.value(p.key, Param{p.defaultValue, {}});
+            QVariantList keys;
+            for (const Keyframe &key : param.keys)
+                keys.append(QVariantMap{{"frame", keyFrame(key.time)}, {"value", key.value}, {"interpolation", key.interpolation}});
+            params.append(QVariantMap{{"key", p.key}, {"label", p.label}, {"value", param.at(time)},
+                                      {"defaultValue", p.defaultValue}, {"min", p.min}, {"max", p.max},
+                                      {"step", p.step}, {"decimals", p.decimals}, {"suffix", p.suffix},
+                                      {"choices", p.choices}, {"animatable", p.animatable},
+                                      {"animated", param.animated()}, {"keys", keys}});
+        }
+        QVariantList strings;
+        for (const StringDef &s : def->strings)
+            strings.append(QVariantMap{{"key", s.key}, {"label", s.label}, {"kind", s.kind}, {"choices", s.choices},
+                                       {"value", effect.strings.value(s.key, s.defaultValue)}});
+        effectList.append(QVariantMap{{"index", i}, {"type", effect.type}, {"name", def->name},
+                                      {"enabled", effect.enabled}, {"intrinsic", def->intrinsic},
+                                      {"params", params}, {"strings", strings}});
+    }
+    return {{"clipId", clip->id},          {"name", clip->name},
+            {"kind", clip->kind},          {"path", clip->path},
+            {"track", clip->track},        {"trackName", m_state.trackName(clip->track)},
+            {"start", clip->start},        {"length", clip->duration},
+            {"inPoint", clip->in},         {"isVideo", clip->video},
+            {"link", clip->link}, {"group", clip->group}, {"speed", clip->speed},
+            {"reverse", clip->reverse},    {"label", clip->label}, {"maintainPitch", clip->maintainPitch},
+            {"soundType", clip->soundType}, {"channels", clip->channels}, {"interpolation", clip->interpolation}, {"angle", clip->angle},
+            {"enabled", clip->enabled},    {"transIn", clip->transIn},
+            {"transOut", clip->transOut},  {"transInType", clip->transInType},
+            {"transOutType", clip->transOutType}, {"sourceUs", clip->sourceUs},
+            {"startTimecode", m_state.timecode(clip->start)},
+            {"endTimecode", m_state.timecode(clip->end())},
+            {"durationTimecode", m_state.timecode(clip->duration)},
+            {"locked", m_state.validTrack(clip->track) && m_state.tracks[clip->track].locked},
+            {"effects", effectList}};
+}
+
+qint64 Timeline::snap(qint64 frame, qint64 threshold, const QVariantList &exclude, qint64 playhead) const
+{
+    QSet<int> ids;
+    for (const QVariant &id : exclude)
+        ids.insert(id.toInt());
+    return m_state.snap(frame, threshold, ids, playhead);
+}
+
+qint64 Timeline::nextMarker(qint64 frame) const
+{
+    for (const Marker &marker : m_state.markers)
+        if (marker.frame > frame)
+            return marker.frame;
+    return frame;
+}
+
+qint64 Timeline::previousMarker(qint64 frame) const
+{
+    for (auto it = m_state.markers.crbegin(); it != m_state.markers.crend(); ++it)
+        if (it->frame < frame)
+            return it->frame;
+    return frame;
+}
+
+qint64 Timeline::parseTimecode(const QString &text, qint64 fallback) const
+{
+    // 00:01:02:03 with any separators, bare digits read from the right in
+    // pairs as Premiere does, or +/- a number of frames from `fallback`.
+    QString digits = text.trimmed();
+    if (digits.isEmpty())
+        return fallback;
+    if (digits.startsWith('+') || digits.startsWith('-')) {
+        bool ok = false;
+        const qint64 delta = parseTimecode(digits.mid(1), -1);
+        ok = delta >= 0;
+        return ok ? qMax<qint64>(0, fallback + (digits.startsWith('-') ? -delta : delta)) : fallback;
+    }
+    QStringList parts = digits.split(QRegularExpression("[:;.,]"), Qt::SkipEmptyParts);
+    if (parts.size() == 1) {
+        const QString run = parts.first();
+        if (!QRegularExpression("^\\d{1,8}$").match(run).hasMatch())
+            return fallback;
+        parts.clear();
+        for (int end = run.size(); end > 0; end -= 2)
+            parts.prepend(run.mid(qMax(0, end - 2), end - qMax(0, end - 2)));
+    }
+    if (parts.size() > 4)
+        return fallback;
+    qint64 fields[4] = {0, 0, 0, 0}; // hours, minutes, seconds, frames
+    for (int i = 0; i < parts.size(); ++i) {
+        bool ok = false;
+        const qint64 value = parts[i].toLongLong(&ok);
+        if (!ok || value < 0)
+            return fallback;
+        fields[4 - parts.size() + i] = value;
+    }
+    return m_state.framesFromTimecode(fields[0], fields[1], fields[2], fields[3]);
+}
+
+void Timeline::setDropFrame(bool on)
+{
+    if (on == m_state.dropFrame)
+        return;
+    edit(on ? tr("Drop-Frame Timecode") : tr("Non Drop-Frame Timecode"), [&](TimelineState &state) { state.dropFrame = on; });
+    emit formatChanged();
+}
+
+int Timeline::trackAtRow(int row) const
+{
+    const QVector<int> order = m_state.displayOrder();
+    return row >= 0 && row < order.size() ? order[row] : -1;
+}
+
+int Timeline::topVideoClipAt(qint64 frame) const
+{
+    const Clip *best = nullptr;
+    for (const Clip &clip : m_state.clips)
+        if (clip.video && clip.enabled && clip.start <= frame && clip.end() > frame && (!best || clip.track > best->track))
+            best = &clip;
+    return best ? best->id : 0;
+}
+
+int Timeline::clipAt(int track, qint64 frame) const
+{
+    const Clip *clip = m_state.clipAt(track, frame);
+    return clip ? clip->id : 0;
+}
