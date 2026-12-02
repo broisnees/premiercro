@@ -17,7 +17,7 @@ layout(std140, binding = 0) uniform Style {
     vec4 p2;
     vec4 c1;
     vec4 c2;
-    vec4 pad;  // room around the layer in the texture, a fraction per side (x, y)
+    vec4 pad;  // room around the layer in the texture, a fraction per side (x, y); quarter turns clockwise (z)
     vec4 tint; // a drop shadow's color (rgb), on in w: its shape in that color
 };
 
@@ -26,10 +26,36 @@ layout(binding = 2) uniform sampler2D t1; // another track's picture, for the ki
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
+// Where a point of the picture as shown sits in the texture, which holds
+// video stored on its side the way it's stored; and back.
+vec2 toTexture(vec2 p)
+{
+    int turn = int(pad.z + 0.5);
+    if (turn == 1)
+        return vec2(p.y, 1.0 - p.x);
+    if (turn == 2)
+        return vec2(1.0) - p;
+    if (turn == 3)
+        return vec2(1.0 - p.y, p.x);
+    return p;
+}
+
+vec2 toShown(vec2 t)
+{
+    int turn = int(pad.z + 0.5);
+    if (turn == 1)
+        return vec2(1.0 - t.y, t.x);
+    if (turn == 2)
+        return vec2(1.0) - t;
+    if (turn == 3)
+        return vec2(t.y, 1.0 - t.x);
+    return t;
+}
+
 vec4 S(vec2 p)
 {
     // Passes draw just the layer, inside any padding a blur will spread into.
-    p = pad.xy + p * (vec2(1.0) - 2.0 * pad.xy);
+    p = pad.xy + toTexture(p) * (vec2(1.0) - 2.0 * pad.xy);
     if (info.y > 0.5)
         p.y = 1.0 - p.y;
     return texture(t0, p);
@@ -206,15 +232,15 @@ float edgeDistance(vec2 lv, vec2 unit)
 
 void main()
 {
+    vec2 lv = toShown(vUv);
     if (tint.w > 0.5) {
         // Last for a drop shadow, so the passes saw the picture and not
         // the shadow color, as in software.
-        vec4 c = S(vUv);
+        vec4 c = S(lv);
         fragColor = vec4(tint.rgb * c.a, c.a);
         return;
     }
     int kind = int(info.x + 0.5);
-    vec2 lv = vUv;
     vec2 texel = info.zw;
     vec4 orig = S(lv);
     vec4 result = orig;

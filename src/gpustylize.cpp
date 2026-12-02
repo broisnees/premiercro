@@ -42,7 +42,11 @@ GpuRenderer::Texture *GpuRenderer::stylize(QRhiCommandBuffer *cb, Texture *layer
     padFraction = QSizeF(qMax(0.0, padFraction.width()), qMax(0.0, padFraction.height()));
     // The layer itself, inside the padding.
     const QSizeF inner(size.width() * (1 - 2 * padFraction.width()), size.height() * (1 - 2 * padFraction.height()));
-    const QSize innerPixels = inner.toSize().expandedTo(QSize(1, 1));
+    // Video stored on its side is turned in the composite, after these
+    // passes; they work on the picture as shown, which is `shown` big.
+    const int turn = layer.kind == Layer::Frame && layer.frame ? ((layer.frame->rotation % 360 + 360) % 360) / 90 : 0;
+    const QSizeF shown = turn % 2 ? inner.transposed() : inner;
+    const QSize shownPixels = shown.toSize().expandedTo(QSize(1, 1));
     const bool flipRt = m_rhi->isYUpInFramebuffer();
     QMatrix4x4 projection = m_rhi->clipSpaceCorrMatrix();
     projection.ortho(0, size.width(), size.height(), 0, -1, 1);
@@ -56,7 +60,7 @@ GpuRenderer::Texture *GpuRenderer::stylize(QRhiCommandBuffer *cb, Texture *layer
     for (int i = 0; i < passes; ++i) {
         const bool tint = i == layer.styles.size();
         const StyleOp op = tint ? StyleOp() : layer.styles[i];
-        Texture *map = op.map ? renderNested(cb, *op.map, innerPixels) : nullptr;
+        Texture *map = op.map ? renderNested(cb, *op.map, shownPixels) : nullptr;
         Texture *out = acquire(size, QRhiTexture::RGBA8, true);
         if (!out)
             break;
@@ -87,8 +91,8 @@ GpuRenderer::Texture *GpuRenderer::stylize(QRhiCommandBuffer *cb, Texture *layer
         std::memcpy(u.mvp, mvp.constData(), sizeof(u.mvp));
         u.info[0] = float(op.kind);
         u.info[1] = flipRt ? 1 : 0;
-        u.info[2] = 1.0f / float(qMax(1.0, inner.width()));
-        u.info[3] = 1.0f / float(qMax(1.0, inner.height()));
+        u.info[2] = 1.0f / float(qMax(1.0, shown.width()));
+        u.info[3] = 1.0f / float(qMax(1.0, shown.height()));
         std::memcpy(u.p, op.p, sizeof(u.p));
         u.c1[0] = op.c1.redF();
         u.c1[1] = op.c1.greenF();
@@ -100,6 +104,7 @@ GpuRenderer::Texture *GpuRenderer::stylize(QRhiCommandBuffer *cb, Texture *layer
         u.c2[3] = 1;
         u.pad[0] = float(padFraction.width());
         u.pad[1] = float(padFraction.height());
+        u.pad[2] = float(turn);
         u.tint[0] = layer.silhouetteColor.redF();
         u.tint[1] = layer.silhouetteColor.greenF();
         u.tint[2] = layer.silhouetteColor.blueF();

@@ -1924,6 +1924,40 @@ private slots:
                 > QColor(plain.pixel(20, 24)).value() + 10);
     }
 
+    // Phone video, stored on its side and turned when shown: the passes work
+    // on the picture as it's shown, on both renderers.
+    void stylizeOnTurnedVideo()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString plain = m_media.filePath("quarter.mp4");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "color=red:s=64x48:r=10:d=1,drawbox=x=0:y=0:w=32:h=24:color=blue:t=fill",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", plain}));
+        struct Case { const char *type; QMap<QString, double> params; };
+        const QVector<Case> cases{{"linearWipe", {{"completion", 40}, {"angle", 90}}},
+                                  {"horizontalHold", {{"offset", 25}}},
+                                  {"radialWipe", {{"completion", 30}, {"x", 10}, {"y", -8}}}};
+        Compositor compositor(RenderOptions{false});
+        for (const int turn : {90, 180, 270}) {
+            const QString turned = m_media.filePath(QString("turned%1.mp4").arg(turn));
+            QVERIFY(ffmpeg({"-display_rotation", QString::number(turn), "-i", plain, "-c", "copy", turned}));
+            for (const Case &c : cases) {
+                TimelineState state = TimelineState::makeDefault();
+                const int id = state.place(MediaInfo::probe(turned), -1, -1, 0, 0, 3, false, true, false).first();
+                QVERIFY(state.addEffect(id, c.type));
+                for (auto it = c.params.begin(); it != c.params.end(); ++it)
+                    state.find(id)->effect(c.type)->params[it.key()] = Param{it.value(), {}};
+                const QSize size(state.width, state.height);
+                const QImage cpu = Compositor::flatten(compositor.layers(state, 5, 1.0), size);
+                QString renderer;
+                const QImage gpu = exported(state, 0, 10, QString("turned-%1-%2.mp4").arg(turn).arg(c.type), &renderer);
+                QVERIFY(!gpu.isNull());
+                const double difference = meanDifference(cpu, gpu.scaled(size));
+                QVERIFY2(difference < 10, qPrintable(QString("%1 turned %2 differs by %3 on %4").arg(c.type).arg(turn).arg(difference).arg(renderer)));
+            }
+        }
+    }
+
     void interchangeExports()
     {
         if (m_colors.isEmpty())
