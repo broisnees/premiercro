@@ -16,6 +16,7 @@
 #include "exporter.h"
 #include "captionexport.h"
 #include "avidexport.h"
+#include "p2export.h"
 #include "mediainfo.h"
 #include "mediajobs.h"
 #include "gpurenderer.h"
@@ -1395,7 +1396,7 @@ private slots:
             {"qt_png", "png"}, {"mxf_xdcam", "mpeg2video"}, {"mxf_dnxhr", "dnxhd"}, {"mxf_prores", "prores"}, {"mxf_jpeg2000", "jpeg2000"},
             {"h264_bluray", "h264"}, {"mpeg2_bluray", "mpeg2video"}, {"mpeg2_dvd", "mpeg2video"}, {"mpeg2", "mpeg2video"},
             {"mpeg4", "mpeg4"}, {"wmv", "wmv2"}, {"png", "png"}, {"jpeg", "mjpeg"}, {"tiff", "tiff"}, {"targa", "targa"},
-            {"bmp", "bmp"}, {"dpx", "dpx"}, {"exr", "exr"}, {"wav", "pcm_"}, {"aiff", "pcm_"}, {"mp3", "mp3"}, {"aac", "aac"}};
+            {"bmp", "bmp"}, {"dpx", "dpx"}, {"exr", "exr"}, {"p2", "h264"}, {"wav", "pcm_"}, {"aiff", "pcm_"}, {"mp3", "mp3"}, {"aac", "aac"}};
         const MediaInfo info = MediaInfo::probe(m_colors);
         TimelineState state = TimelineState::makeDefault();
         state.place(info, -1, -1, 0, 0, 3, false);
@@ -1413,6 +1414,8 @@ private slots:
                                    Exporter::Settings::fromMap(map)),
                      qPrintable(preset.id + ": " + error));
             QString file = out;
+            if (preset.id == "p2")
+                file = QDir(m_media.filePath("every-p2/CONTENTS/VIDEO")).filePath(QDir(m_media.filePath("every-p2/CONTENTS/VIDEO")).entryList(QDir::Files).value(0));
             if (preset.kind == "image") {
                 const QString folder = m_media.filePath("every-" + preset.id);
                 QCOMPARE(QDir(folder).entryList(QDir::Files).size(), 6);
@@ -1440,6 +1443,54 @@ private slots:
             QCOMPARE(QString::fromUtf8(probe.readAllStandardOutput()).trimmed(), codecs.value(id) + "," + QString::number(info.width));
         }
         QVERIFY(!exporter.exportFrame(3, m_media.filePath("x.mp4"), "h264"));
+    }
+
+    void exportP2Card()
+    {
+        if (m_colors.isEmpty() || QStandardPaths::findExecutable("ffprobe").isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // A P2 card: AVC-Intra 100 1080i, a mono MXF per channel, the clip XML.
+        TimelineState state = TimelineState::makeDefault();
+        state.place(MediaInfo::probe(m_colors), -1, -1, 0, 0, 3, false);
+        state.fpsNum = 25; // after the first clip, which sets the sequence's rate
+        state.fpsDen = 1;
+        QString error;
+        QVERIFY2(Exporter::run(single(state), 0, 10, m_media.filePath("card.mxf"), "p2", [](double) { return true; }, &error, false, {},
+                               nullptr, Exporter::Settings::fromMap({{"startTimecode", "01:00:00:00"}})),
+                 qPrintable(error));
+        const QString root = m_media.filePath("card/CONTENTS");
+        const QStringList clips = QDir(root + "/CLIP").entryList({"*.XML"});
+        QCOMPARE(clips.size(), 1);
+        const QString name = QFileInfo(clips.first()).completeBaseName();
+        QVERIFY(QRegularExpression("^0001[A-Z]{2}$").match(name).hasMatch());
+        auto probe = [](const QString &path) {
+            QProcess process;
+            process.start("ffprobe", {"-v", "error", "-show_entries", "stream=codec_name,profile,width,height,field_order,channels,sample_rate",
+                                      "-of", "json", path});
+            process.waitForFinished(30'000);
+            return QJsonDocument::fromJson(process.readAllStandardOutput()).object().value("streams").toArray().first().toObject();
+        };
+        const QJsonObject video = probe(root + "/VIDEO/" + name + ".MXF");
+        QCOMPARE(video.value("profile").toString(), QString("High 4:2:2 Intra"));
+        QCOMPARE(video.value("width").toInt(), 1920);
+        QCOMPARE(video.value("field_order").toString(), QString("tt"));
+        for (int c = 0; c < 2; ++c) {
+            const QJsonObject audio = probe(root + QString("/AUDIO/%1%2.MXF").arg(name).arg(c, 2, 10, QChar('0')));
+            QCOMPARE(audio.value("channels").toInt(), 1);
+            QCOMPARE(audio.value("sample_rate").toString(), QString("48000"));
+        }
+        QVERIFY(QFile::exists(root + "/ICON/" + name + ".BMP"));
+        QFile xml(root + "/CLIP/" + clips.first());
+        QVERIFY(xml.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(xml.readAll());
+        QVERIFY(text.contains("<Duration>10</Duration>") && text.contains("<EditUnit>1/25</EditUnit>"));
+        QVERIFY(text.contains("AVC-I_1080/50i") && text.contains("<StartTimecode>01:00:00:00</StartTimecode>"));
+        // The essence offsets point at the MXF essence element keys.
+        const p2::Range range = p2::essenceRange(root + "/VIDEO/" + name + ".MXF");
+        QVERIFY(range.offset > 0 && range.size > 0 && text.contains(QString("<StartByteOffset>%1<").arg(range.offset)));
+        QFile mxf(root + "/VIDEO/" + name + ".MXF");
+        QVERIFY(mxf.open(QIODevice::ReadOnly) && mxf.seek(range.offset));
+        QVERIFY(mxf.read(12) == QByteArray::fromHex("060e2b34010201010d010301"));
     }
 
     void avidLogExchange()

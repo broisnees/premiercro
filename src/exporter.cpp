@@ -1,5 +1,6 @@
 #include "exporter.h"
 #include "captionexport.h"
+#include "p2export.h"
 #include "mediajobs.h"
 
 #include "compositor.h"
@@ -112,6 +113,7 @@ QList<Exporter::Preset> allPresets()
         {"mxf_dnxhr", Exporter::tr("DNxHR/DNxHD MXF OP1a"), "mxf", "dnxhd", false, "video", pro},
         {"mxf_prores", Exporter::tr("Apple ProRes MXF OP1a"), "mxf", "prores_ks", false, "video", pro},
         {"mxf_jpeg2000", Exporter::tr("JPEG 2000 MXF OP1a"), "mxf", "libopenjpeg", false, "video", pro},
+        {"p2", Exporter::tr("P2 Movie · AVC-Intra 100"), "mxf", "libx264", false, "video", pro},
         {"h264_bluray", Exporter::tr("H.264 Blu-ray (M2TS)"), "m2ts", "libx264", false, "video", disc},
         {"mpeg2_bluray", Exporter::tr("MPEG2 Blu-ray (M2TS)"), "m2ts", "mpeg2video", false, "video", disc},
         {"mpeg2_dvd", Exporter::tr("MPEG2-DVD"), "mpg", "mpeg2video", false, "video", disc},
@@ -143,7 +145,10 @@ bool isLongGop(const QString &id)
 {
     return isX264(id) || isNvenc(id) || id == "hevc" || id == "av1" || id == "vp9" || isMpeg2(id) || id == "mpeg4" || id == "wmv";
 }
-bool takesInterlace(const QString &id) { return isX264(id) || id == "h264_nvenc" || isMpeg2(id) || isProres(id) || isDnx(id); }
+bool takesInterlace(const QString &id)
+{
+    return isX264(id) || id == "h264_nvenc" || isMpeg2(id) || isProres(id) || isDnx(id) || id == "p2";
+}
 bool takesHdr(const QString &id)
 {
     return id == "hevc" || id == "hevc_nvenc" || id == "av1" || id == "av1_nvenc" || id == "vp9" || isProres(id) || isDnx(id)
@@ -331,6 +336,8 @@ QString Exporter::pixelFormat(const Preset &preset, const Settings &s)
 {
     const QString id = preset.id, profile = profileOf(preset, s);
     const bool deep = wideSpace(s) || s.maxDepth;
+    if (id == "p2")
+        return "yuv422p10le"; // AVC-Intra 100 is 10-bit 4:2:2
     if (isX264(id))
         return profile == "high10" ? "yuv420p10le" : profile == "high422" ? "yuv422p" : "yuv420p";
     if (id == "h264_nvenc")
@@ -533,6 +540,11 @@ QStringList videoArguments(const Exporter::Preset &preset, const Exporter::Setti
             a += QStringList{"-alpha_bits", "16"};
     } else if (isDnx(id)) {
         a += QStringList{"-c:v", "dnxhd", "-profile:v", "dnxhr_" + profile};
+    } else if (id == "p2") {
+        // AVC-Intra 100: libx264 fixes the bitrate and GOP for the class.
+        a += QStringList{"-c:v", "libx264", "-avcintra-class", "100"};
+        if (s.fieldOrder != "progressive")
+            a += QStringList{"-flags", "+ilme+ildct", "-x264-params", s.fieldOrder == "upper" ? "tff=1" : "bff=1"};
     } else if (id == "mxf_xdcam") {
         // XDCAM HD 422: 50 Mbps constant, 4:2:2 long GOP.
         a += QStringList{"-c:v", "mpeg2video", "-b:v", "50000k", "-minrate", "50000k", "-maxrate", "50000k",
@@ -786,7 +798,7 @@ QVariantMap Exporter::capabilitiesOf(const QString &presetId)
             {"vr", ext == "mp4" || ext == "mov"},
             {"maxDepth", preset.kind != "audio"},
             {"yuv", yuvFormat(pix)},
-            {"fixedSize", id == "mpeg2_dvd" || id == "mpeg2_bluray" || id == "h264_bluray" || id == "mxf_xdcam"}};
+            {"fixedSize", id == "mpeg2_dvd" || id == "mpeg2_bluray" || id == "h264_bluray" || id == "mxf_xdcam" || id == "p2"}};
 }
 
 QString Exporter::summary(const QString &presetId, const QVariantMap &map, double seconds) const
@@ -1098,6 +1110,28 @@ void conform(const Exporter::Preset &preset, const TimelineState &state, Exporte
         s.fpsDen = best.second;
         if ((best.first == 25 || best.first == 30000) && s.fieldOrder == "progressive")
             s.fieldOrder = "upper";
+    } else if (preset.id == "p2") {
+        // AVC-Intra 100 on P2: 720p at 50 or 59.94, 1080i at 25 or 29.97
+        // frames, or 1080p at 23.976.
+        s.pixelAspect = 1;
+        const double wanted = s.fpsNum > 0 ? double(s.fpsNum) / s.fpsDen : rate;
+        const bool small = (s.height > 0 ? s.height : state.height) <= 720 && wanted > 40;
+        const bool pal = std::abs(wanted - 25) < 1 || std::abs(wanted - 50) < 1;
+        s.width = small ? 1280 : 1920;
+        s.height = small ? 720 : 1080;
+        if (small) {
+            s.fpsNum = pal ? 50 : 60000;
+            s.fpsDen = pal ? 1 : 1001;
+            s.fieldOrder = "progressive";
+        } else if (!pal && wanted < 24.5) {
+            s.fpsNum = 24000;
+            s.fpsDen = 1001;
+            s.fieldOrder = "progressive";
+        } else {
+            s.fpsNum = pal ? 25 : 30000;
+            s.fpsDen = pal ? 1 : 1001;
+            s.fieldOrder = s.fieldOrder == "lower" ? "lower" : "upper";
+        }
     }
     if (preset.kind == "audio" || preset.id == "gif" || (!takesHdr(preset.id) && preset.kind != "image"))
         s.colorSpace = "rec709";
@@ -1352,9 +1386,9 @@ bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const 
     // hidden name and renamed into place when done, like single files.
     const QString folder = target.dir().filePath(target.completeBaseName());
     const QString partialFolder = target.dir().filePath("." + target.completeBaseName() + ".partial");
-    if (imageSequence) {
+    if (imageSequence || presetId == "p2") {
         QDir(partialFolder).removeRecursively();
-        if (!QDir().mkpath(partialFolder))
+        if (!QDir().mkpath(partialFolder) || (presetId == "p2" && !p2::makeFolders(partialFolder)))
             return fail(tr("Couldn't create %1.").arg(partialFolder));
     }
     const QString output = imageSequence ? QDir(partialFolder).filePath(target.completeBaseName() + "_%05d." + preset->extension) : partial;
@@ -1369,6 +1403,9 @@ bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const 
     if (muxer == "mp4" && settings.compatibility == "3gpp")
         muxer = "3gp";
     const bool separate = settings.muxer == "none" && muxers.contains("none");
+    const bool card = presetId == "p2";
+    const QString clipName = p2::clipName(target.completeBaseName());
+    const int cardChannels = qBound(1, settings.channels, 2);
 
     // Side inputs: chapters and metadata, then captions to embed.
     const double exportFps = outputRate;
@@ -1495,7 +1532,21 @@ bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const 
     }
     {
         QStringList a = inputs(true);
-        if (separate) {
+        if (card) {
+            videoMap(a);
+            a += videoArguments(*preset, settings, 0, passLog);
+            if (!settings.startTimecode.isEmpty())
+                a += {"-timecode", formatTimecode(parseTimecode(settings.startTimecode, outputRate), outputRate)};
+            a += {"-f", "mxf_opatom", p2::videoPath(partialFolder, clipName)};
+            const QString codec = audioCodecOf(*preset, settings);
+            for (int c = 0; c < cardChannels; ++c) {
+                QStringList filters = audioFilters;
+                filters << (cardChannels == 1 ? QString("pan=mono|c0=0.5*c0+0.5*c1") : QString("pan=mono|c0=c%1").arg(c));
+                a += {"-map", QString("%1:a").arg(audioInput), "-af", filters.join(','), "-c:a", codec, "-ar", "48000", "-ac", "1",
+                      "-mxf_audio_edit_rate", QString("%1/%2").arg(fpsNum).arg(fpsDen), "-f", "mxf_opatom",
+                      p2::audioPath(partialFolder, clipName, c)};
+            }
+        } else if (separate) {
             videoMap(a);
             a += videoArguments(*preset, settings, twoPass ? 2 : 0, passLog);
             a += {"-f", videoExt == "264" ? "h264" : videoExt == "265" ? "hevc" : videoExt == "m2v" ? "mpeg2video" : videoExt == "m4v" ? "m4v" : "ivf", videoPart};
@@ -1547,7 +1598,7 @@ bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const 
             QFile::remove(videoPart);
             QFile::remove(audioPart);
         }
-        if (imageSequence)
+        if (imageSequence || card)
             QDir(partialFolder).removeRecursively();
     };
 
@@ -1682,6 +1733,24 @@ bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const 
         if (!QDir().rename(partialFolder, folder)) {
             cleanup();
             return fail(tr("Couldn't move the frames into place at %1.").arg(folder));
+        }
+    } else if (card) {
+        p2::Clip clip;
+        clip.name = clipName;
+        clip.userName = settings.title.isEmpty() ? target.completeBaseName() : settings.title;
+        clip.frames = renderFrames / (interlaced ? 2 : 1);
+        clip.fpsNum = fpsNum;
+        clip.fpsDen = fpsDen;
+        clip.interlaced = interlaced;
+        clip.height = height;
+        clip.startTimecode = formatTimecode(startFrame, outputRate);
+        clip.bitsPerSample = audioCodecOf(*preset, settings) == "pcm_s16le" ? 16 : 24;
+        clip.created = QDateTime::currentDateTime().toOffsetFromUtc(QDateTime::currentDateTime().offsetFromUtc());
+        QString cardError;
+        QDir(folder).removeRecursively();
+        if (!p2::finish(partialFolder, clip, cardChannels, &cardError) || !QDir().rename(partialFolder, folder)) {
+            cleanup();
+            return fail(cardError.isEmpty() ? tr("Couldn't move the P2 card into place at %1.").arg(folder) : cardError);
         }
     } else if (separate) {
         QFile::remove(videoFile);
