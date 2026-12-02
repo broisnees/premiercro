@@ -15,6 +15,8 @@
 #include "compositor.h"
 #include "exporter.h"
 #include "mediainfo.h"
+#include "mediajobs.h"
+#include "gpurenderer.h"
 #include "mediapool.h"
 #include "presetlibrary.h"
 #include "project.h"
@@ -1324,6 +1326,336 @@ private slots:
         state.find(id)->effects.append(poster);
         const QColor posterized = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)).pixelColor(32, 24);
         QVERIFY2(posterized.red() > 230 && posterized.green() < 25, qPrintable(posterized.name()));
+    }
+
+    // ---- Engine effects: Unsharp Mask, Drop Shadow, Track Matte, Page Peel,
+    // Morph Cut, Warp Stabilizer, Optical Flow, 10-bit and HDR ----------------
+
+    // The middle frame of an export of `state`, read back from the file.
+    QImage exported(const TimelineState &state, qint64 from, qint64 to, const QString &name, QString *renderer = nullptr)
+    {
+        const QString out = m_media.filePath(name);
+        QString error;
+        if (!Exporter::run(single(state), from, to, out, "h264", [](double) { return true; }, &error, true, {}, renderer)) {
+            qWarning("%s", qPrintable(error));
+            return {};
+        }
+        const TimelineState &s = state;
+        return VideoDecoder(out, false).frameAt(s.framesToUs((to - from) / 2) + 1000);
+    }
+
+    static void setScale(Clip *clip, double percent)
+    {
+        if (!clip->effect("motion"))
+            clip->effects.prepend(effects::make("motion"));
+        clip->effect("motion")->params["scale"] = Param{percent, {}};
+    }
+
+    void unsharpMaskOnBothRenderers()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Grey on the left, black on the right: sharpening brightens the
+        // grey next to the edge and leaves the far side alone.
+        const QString edge = m_media.filePath("edge.mp4");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "color=gray:s=64x48:r=10:d=1,drawbox=x=32:y=0:w=32:h=48:color=black:t=fill",
+                        "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", edge}));
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(MediaInfo::probe(edge), -1, -1, 0, 0, 3, false, true, false).first();
+        Compositor compositor(RenderOptions{false});
+        const int plain = QColor(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)).pixel(30, 24)).red();
+        QVERIFY(state.addEffect(id, "unsharpMask"));
+        Effect *unsharp = state.find(id)->effect("unsharpMask");
+        unsharp->params["amount"] = Param{200, {}};
+        unsharp->params["radius"] = Param{2, {}};
+        const QImage cpu = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        QVERIFY2(QColor(cpu.pixel(30, 24)).red() > plain + 25, qPrintable(QString::number(QColor(cpu.pixel(30, 24)).red())));
+        QVERIFY(std::abs(QColor(cpu.pixel(5, 24)).red() - plain) <= 3);
+        QString renderer;
+        const QImage gpu = exported(state, 0, 10, "unsharp.mp4", &renderer);
+        QVERIFY(!gpu.isNull());
+        QVERIFY2(std::abs(QColor(gpu.pixel(30, 24)).red() - QColor(cpu.pixel(30, 24)).red()) <= 20,
+                 qPrintable(QString("%1 vs %2 %3").arg(QColor(gpu.pixel(30, 24)).red()).arg(QColor(cpu.pixel(30, 24)).red()).arg(renderer)));
+        // A threshold above the edge's contrast turns it off.
+        unsharp->params["threshold"] = Param{255, {}};
+        const QImage held = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        QVERIFY(std::abs(QColor(held.pixel(30, 24)).red() - plain) <= 3);
+    }
+
+    void dropShadowOnBothRenderers()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString white = m_media.filePath("white.mp4");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "color=white:s=64x48:r=10:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", white}));
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(MediaInfo::probe(white), -1, -1, 0, 0, 3, false, true, false).first();
+        // Half size in the middle (16..48 by 12..36), a red shadow 8 pixels
+        // down and right (Distance 16, halved by the scale like the clip).
+        setScale(state.find(id), 50);
+        QVERIFY(state.addEffect(id, "dropShadow"));
+        Effect *shadow = state.find(id)->effect("dropShadow");
+        shadow->strings["color"] = "#ff0000";
+        shadow->params["opacity"] = Param{100, {}};
+        shadow->params["distance"] = Param{16, {}};
+        Compositor compositor(RenderOptions{false});
+        auto check = [](const QImage &image, const QString &what) {
+            const QColor inside(image.pixel(30, 24)), shadowed(image.pixel(50, 39)), clear(image.pixel(8, 5));
+            const QString detail = what + " " + inside.name() + " " + shadowed.name() + " " + clear.name();
+            QVERIFY2(inside.red() > 220 && inside.green() > 220, qPrintable(detail));
+            QVERIFY2(shadowed.red() > 180 && shadowed.green() < 80, qPrintable(detail));
+            QVERIFY2(clear.red() < 40, qPrintable(detail));
+        };
+        check(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)), "cpu");
+        QString renderer;
+        check(exported(state, 0, 10, "shadow.mp4", &renderer), "gpu " + renderer);
+        // Shadow Only drops the clip itself; Softness spreads the shadow past
+        // where its hard edge was.
+        shadow->params["shadowOnly"] = Param{1, {}};
+        shadow->params["softness"] = Param{6, {}};
+        const QImage only = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        QVERIFY2(QColor(only.pixel(30, 24)).green() < 80 && QColor(only.pixel(30, 24)).red() > 150, qPrintable(QColor(only.pixel(30, 24)).name()));
+        const QImage soft = exported(state, 0, 10, "shadow-soft.mp4");
+        QVERIFY2(QColor(soft.pixel(30, 24)).green() < 80 && QColor(soft.pixel(30, 24)).red() > 150, qPrintable(QColor(soft.pixel(30, 24)).name()));
+        QVERIFY2(QColor(soft.pixel(55, 41)).red() > 15, qPrintable(QColor(soft.pixel(55, 41)).name()));
+    }
+
+    void trackMatteKeyOnBothRenderers()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        state.place(info, 0, 1'000'000, 0, 0, 3, false, true, false);                              // red on V1
+        const int green = state.place(info, 1'000'000, 2'000'000, 0, 1, 3, false, true, false).first(); // green on V2
+        const int matte = state.placeSynthetic("matte", 0, 2, -1, 10).first();                       // V3
+        setScale(state.find(matte), 50);
+        QVERIFY(state.addEffect(green, "trackMatte"));
+        Effect *key = state.find(green)->effect("trackMatte");
+        key->params["matte"] = Param{3, {}};
+        Compositor compositor(RenderOptions{false});
+        // Green shows inside the matte, red around it; the matte's own blue
+        // never shows.
+        auto check = [](const QImage &image, bool reversed, const QString &what) {
+            const QColor middle(image.pixel(32, 24)), corner(image.pixel(4, 4));
+            const QString detail = what + " " + middle.name() + " " + corner.name();
+            const QColor &greenSide = reversed ? corner : middle, &redSide = reversed ? middle : corner;
+            QVERIFY2(greenSide.green() > 180 && greenSide.red() < 80 && greenSide.blue() < 80, qPrintable(detail));
+            QVERIFY2(redSide.red() > 180 && redSide.green() < 80 && redSide.blue() < 80, qPrintable(detail));
+        };
+        check(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)), false, "cpu");
+        QString renderer;
+        check(exported(state, 0, 10, "matte.mp4", &renderer), false, "gpu " + renderer);
+        key->params["reverse"] = Param{1, {}};
+        check(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)), true, "cpu reversed");
+        check(exported(state, 0, 10, "matte-reversed.mp4"), true, "gpu reversed");
+        // Luma: the blue matte is dark, so little of the green gets through.
+        key->params["reverse"] = Param{0, {}};
+        key->params["composite"] = Param{1, {}};
+        const QColor luma(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)).pixel(32, 24));
+        QVERIFY2(luma.red() > 100 && luma.green() < 150, qPrintable(luma.name()));
+    }
+
+    void pagePeelAndMorphCut()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        QVERIFY(effects::transitionTypes(true).contains("pagePeel"));
+        QVERIFY(effects::transitionTypes(true).contains("morphCut"));
+        QCOMPARE(effects::transitionName("pagePeel"), QString("Page Peel"));
+        QCOMPARE(effects::transitionCategory("morphCut"), QString("Video Transitions/Dissolve"));
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        // Red until frame 5, then blue, with handles of their own color.
+        TimelineState state = TimelineState::makeDefault();
+        state.place(info, 0, 500'000, 0, 0, 3, false, true, false);
+        const int blue = state.place(info, 2'500'000, 3'000'000, 5, 0, 3, false, true, false).first();
+        QVERIFY(state.setTransition(blue, true, 6, "pagePeel"));
+        Compositor compositor(RenderOptions{false});
+        // Frame 5 of a 6-frame peel centered on the cut: the corner it
+        // started from shows blue, the top-right is still red and the
+        // bottom-right is the back of the folded page.
+        auto check = [](const QImage &image, const QString &what) {
+            const QColor uncovered(image.pixel(1, 1)), still(image.pixel(62, 1)), flap(image.pixel(62, 46));
+            const QString detail = what + " " + uncovered.name() + " " + still.name() + " " + flap.name();
+            QVERIFY2(uncovered.blue() > 180 && uncovered.red() < 80, qPrintable(detail));
+            QVERIFY2(still.red() > 180 && still.blue() < 80, qPrintable(detail));
+            QVERIFY2(flap.red() > 140 && flap.red() < 245 && std::abs(flap.red() - flap.blue()) < 30, qPrintable(detail));
+        };
+        check(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)), "cpu");
+        QString renderer;
+        const QString out = m_media.filePath("peel.mp4");
+        QString error;
+        QVERIFY2(Exporter::run(single(state), 0, 10, out, "h264", [](double) { return true; }, &error, true, {}, &renderer),
+                 qPrintable(error));
+        check(VideoDecoder(out, false).frameAt(state.framesToUs(5) + 1000), "gpu " + renderer);
+
+        // Morph Cut holds the frames either side of the cut and eases
+        // between them with a slight push in.
+        QVERIFY(state.setTransition(blue, true, 6, "morphCut"));
+        const Clip &incoming = *state.find(blue);
+        const Clip &outgoing = *state.adjacentBefore(incoming);
+        const EdgeState in = edgeState(state, incoming, 5, false), out2 = edgeState(state, outgoing, 5, false);
+        QCOMPARE(in.hold, double(incoming.start));
+        QCOMPARE(out2.hold, double(outgoing.end() - 1));
+        QVERIFY(in.zoom > 1.0 && out2.zoom > 1.0);
+        QVERIFY(in.opacity > 0.3 && in.opacity < 0.9);
+        const QColor mid(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)).pixel(32, 24));
+        QVERIFY2(mid.red() > 40 && mid.blue() > 40, qPrintable(mid.name()));
+    }
+
+    void opticalFlowRendersInBackground()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString previous = Compositor::cacheDirectoryPath();
+        Compositor::setCacheDirectory(m_media.filePath("flowcache"));
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(info, -1, -1, 0, 0, 3, false, true, false).first();
+        QVERIFY(state.setSpeed({id}, 0.5, false, true));
+        QVERIFY(state.setClipValue(id, "interpolation", 2));
+        QCOMPARE(state.find(id)->interpolation, 2);
+        // Not made yet: Frame Blending stands in, and the job is listed.
+        QVector<MediaJob> missing = Compositor::missingJobs(single(state), 0, state.duration());
+        QCOMPARE(missing.size(), 1);
+        QCOMPARE(missing[0].kind, MediaJob::OpticalFlow);
+        Compositor compositor(RenderOptions{false});
+        QVERIFY(compositor.layers(state, 21, 1.0).layers.size() >= 1);
+        QString error;
+        QVERIFY2(MediaJobs::runNow(missing[0], [](double) { return true; }, &error), qPrintable(error));
+        QVERIFY(Compositor::missingJobs(single(state), 0, state.duration()).isEmpty());
+        // The render runs at the sequence rate for the slowed-down length.
+        const MediaInfo flow = MediaInfo::probe(missing[0].output);
+        QVERIFY(flow.valid);
+        QVERIFY2(std::abs(flow.durationUs - 2 * info.durationUs) < 400'000, qPrintable(QString::number(flow.durationUs)));
+        const Compositor::MediaSource source = Compositor::mediaSource(state, *state.find(id));
+        QCOMPARE(source.path, missing[0].output);
+        QCOMPARE(source.flowFactor, 0.5);
+        // Now one picture per frame, red at the start and blue near the end.
+        const FrameLayers start = compositor.layers(state, 2, 1.0);
+        QCOMPARE(start.layers.size(), 1);
+        const QColor red(Compositor::flatten(start, QSize(64, 48)).pixel(32, 24));
+        QVERIFY2(red.red() > 180 && red.green() < 80, qPrintable(red.name()));
+        const QColor blue(Compositor::flatten(compositor.layers(state, 56, 1.0), QSize(64, 48)).pixel(32, 24));
+        QVERIFY2(blue.blue() > 180 && blue.red() < 80, qPrintable(blue.name()));
+        // Export makes what's missing first.
+        QFile::remove(missing[0].output);
+        QVERIFY(!exported(state, 0, 10, "flow.mp4").isNull());
+        QVERIFY(QFileInfo::exists(missing[0].output));
+        Compositor::setCacheDirectory(previous);
+    }
+
+    void warpStabilizerAnalyzesInBackground()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString previous = Compositor::cacheDirectoryPath();
+        Compositor::setCacheDirectory(m_media.filePath("stabcache"));
+        // A test pattern seen through a window that wobbles around.
+        const QString shaky = m_media.filePath("shaky.mp4");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "testsrc=s=320x240:r=10:d=2",
+                        "-vf", "crop=160:120:x='80+30*sin(n*1.7)':y='60+25*cos(n*2.3)'",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", shaky}));
+        const MediaInfo info = MediaInfo::probe(shaky);
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(info, -1, -1, 0, 0, 3, false, true, false).first();
+        QVERIFY(state.addEffect(id, "warpStabilizer"));
+        QVector<MediaJob> missing = Compositor::missingJobs(single(state), 0, state.duration());
+        QCOMPARE(missing.size(), 1);
+        QCOMPARE(missing[0].kind, MediaJob::Stabilize);
+        QCOMPARE(missing[0].smoothing, 15);
+        QVERIFY(missing[0].arguments(1, "x.mp4").join(' ').contains("optzoom=1"));
+        // The monitors show the clip with Premiere's banner while it works;
+        // export (no background jobs) shows just the clip.
+        RenderOptions monitor{false};
+        monitor.backgroundJobs = true;
+        Compositor live(monitor);
+        const FrameLayers analyzing = live.layers(state, 5, 1.0);
+        QCOMPARE(analyzing.layers.size(), 2);
+        QCOMPARE(analyzing.layers.last().kind, Layer::Image);
+        Compositor offline(RenderOptions{false});
+        QCOMPARE(offline.layers(state, 5, 1.0).layers.size(), 1);
+        QString error;
+        QVERIFY2(MediaJobs::runNow(missing[0], [](double) { return true; }, &error), qPrintable(error));
+        QVERIFY(QFileInfo::exists(missing[0].analysis));
+        const MediaInfo stabilized = MediaInfo::probe(missing[0].output);
+        QVERIFY(stabilized.valid);
+        QVERIFY(std::abs(stabilized.durationUs - info.durationUs) < 300'000);
+        QCOMPARE(Compositor::mediaSource(state, *state.find(id)).path, missing[0].output);
+        QCOMPARE(live.layers(state, 5, 1.0).layers.size(), 1);
+        // Changing the smoothness keeps the analysis and makes a new render.
+        state.find(id)->effect("warpStabilizer")->params["smoothness"] = Param{10, {}};
+        const QVector<MediaJob> again = Compositor::missingJobs(single(state), 0, state.duration());
+        QCOMPARE(again.size(), 1);
+        QCOMPARE(again[0].analysis, missing[0].analysis);
+        QVERIFY(again[0].output != missing[0].output);
+        Compositor::setCacheDirectory(previous);
+    }
+
+    void tenBitAndHdrSources()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // 10-bit limited range: 64 is black and 940 white.
+        const QMatrix4x4 m = GpuRenderer::yuvMatrix(709, false, 10);
+        QVERIFY(std::abs((m * QVector4D(64 / 1023.0f, 512 / 1023.0f, 512 / 1023.0f, 1)).x()) < 0.002f);
+        QVERIFY(std::abs((m * QVector4D(940 / 1023.0f, 512 / 1023.0f, 512 / 1023.0f, 1)).y() - 1) < 0.002f);
+
+        // One flat 10-bit grey frame, tagged PQ, HLG or not at all.
+        const int code = 600;
+        QByteArray raw;
+        auto plane = [&raw](int count, quint16 value) {
+            for (int i = 0; i < count; ++i)
+                raw.append(char(value & 0xff)).append(char(value >> 8));
+        };
+        for (int frame = 0; frame < 10; ++frame) {
+            plane(64 * 48, code);
+            plane(32 * 24, 512);
+            plane(32 * 24, 512);
+        }
+        const QString yuv = m_media.filePath("grey10.yuv");
+        QFile file(yuv);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(raw);
+        file.close();
+        const float e = (code - 64) / 876.0f;
+        for (const QString &trc : {QString("smpte2084"), QString("arib-std-b67"), QString("bt709")}) {
+            const QString clip = m_media.filePath("grey10-" + trc + ".mkv");
+            // The tags go on the raw input; ffv1 passes them on from there.
+            QVERIFY(ffmpeg({"-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-s", "64x48", "-r", "10", "-color_range", "tv",
+                            "-color_primaries", trc == "bt709" ? "bt709" : "bt2020", "-color_trc", trc,
+                            "-colorspace", trc == "bt709" ? "bt709" : "bt2020nc", "-i", yuv, "-c:v", "ffv1", clip}));
+            const MediaInfo info = MediaInfo::probe(clip);
+            QCOMPARE(info.bitDepth, 10);
+            QCOMPARE(info.hdr, trc == "smpte2084" ? QString("PQ") : trc == "bt709" ? QString() : QString("HLG"));
+            VideoDecoder decoder(clip, false);
+            const VideoFramePtr frame = decoder.frame(0);
+            QVERIFY(frame);
+            QCOMPARE(int(frame->format), int(VideoFrame::YUV420P16));
+            QCOMPARE(frame->bits, 10);
+            const int transfer = trc == "smpte2084" ? VideoFrame::Pq : trc == "bt709" ? VideoFrame::Sdr : VideoFrame::Hlg;
+            QCOMPARE(frame->transfer, transfer);
+            float rgb[3] = {e, e, e};
+            if (transfer != VideoFrame::Sdr)
+                hdr::toSdr(rgb, transfer);
+            const int expected = int(std::lround(rgb[0] * 255));
+            TimelineState state = TimelineState::makeDefault();
+            state.place(info, -1, -1, 0, 0, 3, false, true, false);
+            Compositor compositor(RenderOptions{false});
+            const QColor cpu(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)).pixel(32, 24));
+            QVERIFY2(std::abs(cpu.green() - expected) <= 4, qPrintable(trc + QString(" cpu %1 expected %2").arg(cpu.green()).arg(expected)));
+            QString renderer;
+            const QColor gpu(exported(state, 0, 10, "hdr-" + trc + ".mp4", &renderer).pixel(32, 24));
+            QVERIFY2(std::abs(gpu.green() - expected) <= 6,
+                     qPrintable(trc + QString(" gpu %1 expected %2 ").arg(gpu.green()).arg(expected) + renderer));
+        }
+        // PQ reference white lands near SDR white; the 1000 nit peak at it.
+        float white[3] = {0.5807f, 0.5807f, 0.5807f};
+        hdr::toSdr(white, VideoFrame::Pq);
+        QVERIFY2(white[0] > 0.9f && white[0] < 0.99f, qPrintable(QString::number(white[0])));
+        float peak[3] = {0.7518f, 0.7518f, 0.7518f};
+        hdr::toSdr(peak, VideoFrame::Pq);
+        QVERIFY(peak[0] > 0.99f);
     }
 
     void scopesMeasureFrames()
