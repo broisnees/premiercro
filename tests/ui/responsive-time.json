@@ -1,0 +1,18 @@
+[
+ { "eval": "program.seek(30)" },
+ { "key": "Ctrl+T" },
+ { "wait": 300 },
+ { "eval": "Ui.showPanel('graphics'); graphicsPanel.tab = 1" },
+ { "wait": 300 },
+ { "eval": "(function f(o) { if (!o) return; if (o.objectName === 'graphicIntro') o.edited(1); for (const c of Array.from(o.children || [])) f(c) })(graphicsPanel)" },
+ { "wait": 100 },
+ { "check": "Math.round(timeline.clip(graphicsPanel.graphicId).item.introFrames) === Math.round(timeline.fps)", "note": "a one-second intro" },
+ { "check": "timeline.clip(graphicsPanel.graphicId).item.responsiveLength === timeline.clip(graphicsPanel.graphicId).length", "note": "measured against the graphic's length" },
+ { "eval": "(function f(o) { if (!o) return; if (o.objectName === 'graphicOutro') o.edited(2); for (const c of Array.from(o.children || [])) f(c) })(graphicsPanel)" },
+ { "wait": 100 },
+ { "check": "Math.round(timeline.clip(graphicsPanel.graphicId).item.outroFrames) === Math.round(2 * timeline.fps) && timeline.clip(graphicsPanel.graphicId).item.introFrames > 0", "note": "a two-second outro, the intro kept" },
+ { "check": "(() => { let v = ''; (function f(o) { if (!o) return; if (o.objectName === 'graphicOutro') v = o.value; for (const c of Array.from(o.children || [])) f(c) })(graphicsPanel); return Math.abs(v - 2) < 0.01 })()", "note": "the field shows it" },
+ { "key": "Ctrl+Z" },
+ { "check": "!timeline.clip(graphicsPanel.graphicId).item.outroFrames", "note": "undoable" },
+ { "shot": "responsive-time.png" }
+]

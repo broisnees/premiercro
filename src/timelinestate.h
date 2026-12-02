@@ -207,6 +207,12 @@ struct Clip {
     // Source time (frames into the media) shown at sequence frame `frame`.
     double sourceAt(double frame) const;
     double frameAt(double sourceTime) const; // inverse of sourceAt
+    // A graphic's Responsive Design - Time: frames into the clip mapped so
+    // the intro (item "introFrames") keeps its timing from the start and the
+    // outro ("outroFrames") from the end however long the clip is made; the
+    // middle stretches. "responsiveLength" and "responsiveIn" are the length and
+    // In point they were set at, so trimming either end keeps them.
+    double responsiveFrames(double framesIn) const;
     const Effect *effect(const QString &type) const;
     Effect *effect(const QString &type);
     double param(const QString &type, const QString &key, double sourceTime, double fallback) const;

@@ -1174,6 +1174,33 @@ private slots:
         conform::setOptions(false, QString());
     }
 
+    void responsiveTime()
+    {
+        Clip clip;
+        clip.kind = "title";
+        clip.duration = 100;
+        QCOMPARE(clip.responsiveFrames(42), 42.0); // nothing set: plain time
+        clip.item = {{"introFrames", 20}, {"outroFrames", 10}, {"responsiveLength", 100}, {"responsiveIn", 0}};
+        QCOMPARE(clip.responsiveFrames(42), 42.0); // at the authored length nothing moves
+        // Made longer: the intro holds at the start, the outro at the end,
+        // and the middle stretches between them.
+        clip.duration = 170;
+        QCOMPARE(clip.responsiveFrames(5), 5.0);
+        QCOMPARE(clip.responsiveFrames(19), 19.0);
+        QCOMPARE(clip.responsiveFrames(165), 95.0);
+        QCOMPARE(clip.responsiveFrames(160), 90.0);
+        QCOMPARE(clip.responsiveFrames(90), 20 + 70 * 70.0 / 140.0);
+        // Made shorter: the outro still ends with the clip.
+        clip.duration = 50;
+        QCOMPARE(clip.responsiveFrames(49), 99.0);
+        QCOMPARE(clip.responsiveFrames(10), 10.0);
+        QVERIFY(clip.responsiveFrames(30) >= 20 && clip.responsiveFrames(30) <= 90);
+        // Shorter than intro and outro together: no middle, no jump back.
+        clip.duration = 25;
+        QCOMPARE(clip.responsiveFrames(24), 99.0);
+        QCOMPARE(clip.responsiveFrames(10), 10.0);
+    }
+
     void remixMusic()
     {
         if (m_tone.isEmpty())

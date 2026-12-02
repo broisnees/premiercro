@@ -85,6 +85,24 @@ double Clip::sourceAt(double frame) const
     return in + (frame - start) * speed;
 }
 
+double Clip::responsiveFrames(double t) const
+{
+    const double intro = std::max(0.0, item.value("introFrames").toDouble());
+    const double outro = std::max(0.0, item.value("outroFrames").toDouble());
+    const double authored = item.value("responsiveLength").toDouble();
+    const double length = double(duration);
+    if ((intro <= 0 && outro <= 0) || authored <= 0 || std::abs(authored - length) < 0.5)
+        return t;
+    if (t < intro)
+        return t;
+    if (t >= length - outro)
+        return authored - (length - t);
+    const double middle = length - intro - outro, authoredMiddle = authored - intro - outro;
+    if (middle <= 0 || authoredMiddle <= 0)
+        return std::min(t, authored - outro);
+    return intro + (t - intro) * authoredMiddle / middle;
+}
+
 double Clip::frameAt(double sourceTime) const
 {
     const double offset = (sourceTime - in) / speed;

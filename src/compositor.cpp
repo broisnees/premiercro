@@ -1399,6 +1399,11 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 if (clip.holdFilters)
                     time = pictureTime;
             }
+            // A graphic's Responsive Design - Time keeps its intro and outro
+            // timed from their own ends of the clip, its fades included.
+            if (clip.kind == "title" && clip.holdAt < 0 && !clip.reverse && edge.hold < 0
+                && (clip.item.contains("introFrames") || clip.item.contains("outroFrames")))
+                time = clip.item.value("responsiveIn", clip.in).toDouble() + clip.responsiveFrames(shownFrame - clip.start) * clip.speed;
             const double opacity = clip.param("opacity", "opacity", time, 100) / 100.0 * edge.opacity;
 
             Layer layer;

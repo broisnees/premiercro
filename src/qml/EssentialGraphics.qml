@@ -461,6 +461,39 @@ Item {
                 font.pixelSize: Style.small
                 font.weight: Font.DemiBold
             }
+            // Intro and Outro: keyframes there keep their timing from the
+            // clip's start and end when it's trimmed; the middle stretches.
+            RowLayout {
+                visible: panel.graphicId !== 0
+                Layout.fillWidth: true
+                spacing: 8
+                readonly property var item: panel.graphic.item || ({})
+                function setTime(key, frames) {
+                    const next = { introFrames: item.introFrames || 0, outroFrames: item.outroFrames || 0 }
+                    next[key] = Math.max(0, Math.round(frames))
+                    // The length and In they're measured against: kept from
+                    // the first setting so later trims are what they absorb.
+                    next.responsiveLength = item.responsiveLength || panel.graphic.length
+                    next.responsiveIn = item.responsiveIn !== undefined ? item.responsiveIn : (panel.graphic.inPoint || 0)
+                    timeline.setItemSettings(panel.graphicId, next)
+                }
+                Text { text: qsTr("Intro Duration"); color: Style.textDim; font.pixelSize: Style.small }
+                HotNumber {
+                    objectName: "graphicIntro"
+                    Layout.preferredWidth: 60
+                    value: (parent.item.introFrames || 0) / timeline.fps
+                    from: 0; to: 600; step: 0.1; decimals: 2; suffix: qsTr(" s")
+                    onEdited: (v) => parent.setTime("introFrames", v * timeline.fps)
+                }
+                Text { text: qsTr("Outro Duration"); color: Style.textDim; font.pixelSize: Style.small }
+                HotNumber {
+                    objectName: "graphicOutro"
+                    Layout.preferredWidth: 60
+                    value: (parent.item.outroFrames || 0) / timeline.fps
+                    from: 0; to: 600; step: 0.1; decimals: 2; suffix: qsTr(" s")
+                    onEdited: (v) => parent.setTime("outroFrames", v * timeline.fps)
+                }
+            }
             RowLayout {
                 id: rollRow
                 visible: panel.graphicId !== 0
