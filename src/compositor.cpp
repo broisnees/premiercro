@@ -597,3 +597,64 @@ QImage Compositor::renderTitle(const Effect &text, double time, double scale, QS
         *size = QSizeF(image.width() / scale, image.height() / scale);
     return image;
 }
+
+FrameLayers Compositor::layers(const TimelineState &state, qint64 frame, double scale)
+{
+    SequenceSet set;
+    set.root = 0;
+    set.sequences.insert(0, state);
+    return layers(set, frame, scale);
+}
+
+FrameLayers Compositor::layers(const SequenceSet &set, qint64 frame, double scale)
+{
+    ++m_tick;
+    FrameLayers result;
+    result.frame = frame;
+    // Captions go over everything, previews included.
+    auto addCaption = [&](FrameLayers &into) {
+        const TimelineState *state = set.find(set.root);
+        if (!state || !state->showCaptions)
+            return;
+        if (const Caption *caption = state->captionAt(frame)) {
+            const QSize pixels = (QSizeF(state->width, state->height) * qBound(0.05, scale, 1.0)).toSize();
+            const QString key = caption->text + QString::number(pixels.width());
+            if (m_captionKey != key) {
+                m_captionImage = captionImage(caption->text, pixels);
+                m_captionKey = key;
+            }
+            Layer layer;
+            layer.kind = Layer::Image;
+            layer.image = m_captionImage;
+            layer.size = QSizeF(state->width, state->height);
+            layer.center = QPointF(state->width / 2.0, state->height / 2.0);
+            into.layers.append(layer);
+        }
+    };
+    // A current render preview stands in for the whole stack of layers.
+    if (m_options.usePreviews) {
+        QString path;
+        qint64 us = 0;
+        const TimelineState *state = set.find(set.root);
+        if (state && PreviewCache::instance()->lookup(set.root, frame, &path, &us)) {
+            VideoDecoder *decoder = video(qint64(qHash(path)) | (qint64(1) << 62), path);
+            if (const VideoFramePtr picture = decoder->isOpen() ? decoder->frame(us) : nullptr) {
+                Layer layer;
+                layer.kind = Layer::Frame;
+                layer.frame = picture;
+                layer.size = QSizeF(state->width, state->height);
+                layer.center = QPointF(state->width / 2.0, state->height / 2.0);
+                result.width = state->width;
+                result.height = state->height;
+                result.layers.append(layer);
+                addCaption(result);
+                trim(m_tick > 4 ? m_tick - 4 : 0);
+                return result;
+            }
+        }
+    }
+    build(set, set.root, frame, qBound(0.05, scale, 1.0), 0, &result);
+    addCaption(result);
+    trim(m_tick > 4 ? m_tick - 4 : 0);
+    return result;
+}
