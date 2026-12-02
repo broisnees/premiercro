@@ -1199,3 +1199,219 @@ private slots:
         QVERIFY(!Exporter::encodeArguments(x264, rate).contains("-crf"));
     }
 
+    void keyingAndTransitionsOnBothRenderers()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        // V1: the red second. V2: the green second, keyed out, so red shows.
+        state.place(info, 0, 1'000'000, 0, 0, 3, false, true, false);
+        const int green = state.place(info, 1'000'000, 2'000'000, 0, 1, 3, false, true, false).first();
+        QVERIFY(state.addEffect(green, "ultraKey"));
+        state.find(green)->effect("ultraKey")->strings["color"] = "#00ff00";
+        Compositor compositor(RenderOptions{false});
+        QImage frame = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        QVERIFY2(QColor(frame.pixel(32, 24)).red() > 200 && QColor(frame.pixel(32, 24)).green() < 80,
+                 qPrintable(QColor(frame.pixel(32, 24)).name()));
+
+        // Iris Round from red into blue: the middle is blue first.
+        TimelineState iris = TimelineState::makeDefault();
+        iris.place(info, 0, 1'000'000, 0, 0, 3, false, true, false);
+        const int blue = iris.place(info, 2'000'000, 3'000'000, 10, 0, 3, false, true, false).first();
+        QVERIFY(iris.setTransition(blue, true, 6, "irisRound"));
+        frame = Compositor::flatten(compositor.layers(iris, 10, 1.0), QSize(64, 48));
+        QVERIFY(QColor(frame.pixel(32, 24)).blue() > 150);
+        QVERIFY(QColor(frame.pixel(1, 1)).blue() < 100);
+
+        // The same frames through export, on the GPU when there is one.
+        const QString out = m_media.filePath("key.mp4");
+        QString error, renderer;
+        QVERIFY2(Exporter::run(single(state), 0, 10, out, "h264", [](double) { return true; }, &error, true, {}, &renderer),
+                 qPrintable(error));
+        VideoDecoder decoder(out, false);
+        const QColor c(decoder.frameAt(200'000).pixel(32, 24));
+        QVERIFY2(c.red() > 180 && c.green() < 90, qPrintable(c.name() + " " + renderer));
+    }
+
+    void lumetriCurvesWheelsAndLooks()
+    {
+        // Curves are monotone and pass through their points.
+        const ToneCurve curve = ToneCurve::parse("0,0;0.5,0.8;1,1");
+        QCOMPARE(curve.at(0.5), 0.8);
+        QVERIFY(curve.at(0.25) > 0.25 && curve.at(0.25) < 0.8);
+        QVERIFY(ToneCurve::parse("0,0;1,1").isIdentity());
+        float wheel[3];
+        lumetri::wheelColor(0, 0, wheel);
+        QCOMPARE(wheel[0], 0.0f);
+        lumetri::wheelColor(0.7, 0.2, wheel);
+        QVERIFY(std::abs(0.2126f * wheel[0] + 0.7152f * wheel[1] + 0.0722f * wheel[2]) < 1e-4); // hue only
+
+        // A look that swaps red and blue, from a .cube file.
+        const QString cube = m_media.filePath("swap.cube");
+        {
+            QFile file(cube);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
+            QTextStream out(&file);
+            out << "TITLE \"swap\"\nLUT_3D_SIZE 2\n";
+            for (int b = 0; b < 2; ++b)
+                for (int g = 0; g < 2; ++g)
+                    for (int r = 0; r < 2; ++r)
+                        out << b << ' ' << g << ' ' << r << '\n';
+        }
+        QString error;
+        const auto lut = lumetri::loadCube(cube, &error);
+        QVERIFY2(lut && lut->size == 2, qPrintable(error));
+        float r = 1, g = 0, b = 0;
+        lut->apply(r, g, b);
+        QVERIFY(r < 0.01f && b > 0.99f);
+
+        Effect plain = effects::make("lumetri");
+        QVERIFY(!lumetri::bake(plain, 0)); // nothing set, nothing baked
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(info, -1, -1, 0, 0, 3, false).first();
+        QVERIFY(state.addEffect(id, "lumetri"));
+        state.find(id)->effect("lumetri")->strings["look"] = cube;
+        Compositor compositor(RenderOptions{false});
+        QImage frame = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        QVERIFY2(QColor(frame.pixel(32, 24)).blue() > 180 && QColor(frame.pixel(32, 24)).red() < 80, qPrintable(QColor(frame.pixel(32, 24)).name()));
+        // The same through export, on the GPU when there is one.
+        const QString out = m_media.filePath("look.mp4");
+        QString renderer;
+        QVERIFY2(Exporter::run(single(state), 0, 10, out, "h264", [](double) { return true; }, &error, true, {}, &renderer),
+                 qPrintable(error));
+        VideoDecoder decoder(out, false);
+        const QColor c(decoder.frameAt(200'000).pixel(32, 24));
+        QVERIFY2(c.blue() > 170 && c.red() < 90, qPrintable(c.name() + " " + renderer));
+
+        // A red curve pulled to zero takes the red out.
+        state.find(id)->effect("lumetri")->strings["look"] = "";
+        state.find(id)->effect("lumetri")->strings["curveRed"] = "0,0;1,0";
+        frame = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        QVERIFY(QColor(frame.pixel(32, 24)).red() < 30);
+    }
+
+    void colorEffectsOnBothRenderers()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(info, -1, -1, 0, 0, 3, false).first();
+        // Levels with the output range flipped turns red into cyan.
+        Effect levels = effects::make("levels");
+        levels.params["outBlack"] = Param{255, {}};
+        levels.params["outWhite"] = Param{0, {}};
+        state.find(id)->effects.append(levels);
+        Compositor compositor(RenderOptions{false});
+        const QColor cpu = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)).pixelColor(32, 24);
+        QVERIFY2(cpu.red() < 60 && cpu.green() > 190 && cpu.blue() > 190, qPrintable(cpu.name()));
+        const QString out = m_media.filePath("levels.mp4");
+        QString error, renderer;
+        QVERIFY2(Exporter::run(single(state), 0, 10, out, "h264", [](double) { return true; }, &error, true, {}, &renderer),
+                 qPrintable(error));
+        const QColor gpu(VideoDecoder(out, false).frameAt(200'000).pixel(32, 24));
+        QVERIFY2(gpu.red() < 70 && gpu.green() > 180 && gpu.blue() > 180, qPrintable(gpu.name() + " " + renderer));
+        // Posterize to two levels leaves pure channels alone.
+        state.find(id)->effects.removeLast();
+        Effect poster = effects::make("posterize");
+        poster.params["levels"] = Param{2, {}};
+        state.find(id)->effects.append(poster);
+        const QColor posterized = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)).pixelColor(32, 24);
+        QVERIFY2(posterized.red() > 230 && posterized.green() < 25, qPrintable(posterized.name()));
+    }
+
+    void scopesMeasureFrames()
+    {
+        // Left half pure red, right half mid grey.
+        QImage frame(64, 32, QImage::Format_RGBA8888);
+        frame.fill(QColor(128, 128, 128));
+        for (int y = 0; y < 32; ++y)
+            for (int x = 0; x < 32; ++x)
+                frame.setPixelColor(x, y, Qt::red);
+        const QVector<int> red = ScopeItem::histogram(frame, 0);
+        QCOMPARE(red[255], 32 * 32);
+        QCOMPARE(red[128], 32 * 32);
+        const QVector<int> luma = ScopeItem::histogram(frame, 3);
+        QCOMPARE(luma[54], 32 * 32); // Rec. 709 luma of pure red
+        // Luma waveform: the red columns light up at 54, the grey ones at 128.
+        const QImage wave = ScopeItem::waveform(frame, false, 1);
+        QCOMPARE(wave.size(), QSize(64, 256));
+        QVERIFY(qGreen(wave.pixel(10, 255 - 54)) > 100);
+        QVERIFY(qGreen(wave.pixel(10, 255 - 128)) == 0);
+        QVERIFY(qGreen(wave.pixel(50, 255 - 128)) > 100);
+        // Vectorscope: grey sits in the middle; red up and to the left of
+        // it, toward the R target.
+        const QImage vector = ScopeItem::vectorscope(frame, 1);
+        QVERIFY(qGreen(vector.pixel(128, 128)) > 100);
+        const int rx = int(128 - 0.1146f * 254), ry = int(128 - 0.5f * 254);
+        QVERIFY(qGreen(vector.pixel(std::clamp(rx, 0, 255), std::clamp(ry, 0, 255))) > 100);
+        // Parade: three columns, red's at the top for the red half.
+        const QImage parade = ScopeItem::parade(frame, 1);
+        QCOMPARE(parade.width(), 64 * 3);
+        QVERIFY(qRed(parade.pixel(10, 0)) > 100);
+    }
+
+    void blendModesOnBothRenderers()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        state.place(info, 0, 1'000'000, 0, 0, 3, false, true, false);                           // red on V1
+        const int top = state.place(info, 1'000'000, 2'000'000, 0, 1, 3, false, true, false).first(); // green on V2
+        QVERIFY(state.setParam(top, 1, "blend", effects::Difference, 0));
+        Compositor compositor(RenderOptions{false});
+        const QColor cpu(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)).pixel(32, 24));
+        QVERIFY2(cpu.red() > 200 && cpu.green() > 200 && cpu.blue() < 60, qPrintable(cpu.name()));
+
+        const QString out = m_media.filePath("blend.mp4");
+        QString error, renderer;
+        QVERIFY2(Exporter::run(single(state), 0, 10, out, "h264", [](double) { return true; }, &error, true, {}, &renderer),
+                 qPrintable(error));
+        VideoDecoder decoder(out, false);
+        const QColor gpu(decoder.frameAt(200'000).pixel(32, 24));
+        QVERIFY2(gpu.red() > 190 && gpu.green() > 190 && gpu.blue() < 70, qPrintable(gpu.name() + " " + renderer));
+    }
+
+    void templatesAndPresets()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        QTemporaryDir data;
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        PresetLibrary library(&timeline, data.path());
+        QVERIFY(library.templates().size() >= 5);
+        QString lowerThird;
+        for (const QVariant &t : library.templates())
+            if (t.toMap().value("name") == "Lower Third")
+                lowerThird = t.toMap().value("path").toString();
+        QVERIFY(!lowerThird.isEmpty());
+        const int graphic = library.insertTemplate(lowerThird, 0);
+        QVERIFY(graphic > 0);
+        const Clip *clip = timeline.state().find(graphic);
+        QCOMPARE(clip->kind, QString("title"));
+        int layers = 0;
+        for (const Effect &e : clip->effects)
+            layers += effects::isLayer(e.type);
+        QCOMPARE(layers, 4);
+        // The slide-in keyframe at 0.5 s lands on frame 15 at 30 fps.
+        QCOMPARE(clip->effects[0].params["x"].keys.last().time, 15.0);
+        // It renders.
+        Compositor compositor(RenderOptions{false});
+        QCOMPARE(compositor.layers(timeline.state(), 30, 0.25).layers.size(), 1);
+
+        const QVariantList ids = timeline.placeMedia(m_colors, 200);
+        QVERIFY(timeline.addEffect({ids[0]}, "blur"));
+        QVERIFY(library.savePreset("Soft", ids[0].toInt(), {2}));
+        QCOMPARE(library.presets().size(), 1);
+        const QVariantList other = timeline.placeMedia(m_colors, 400);
+        QVERIFY(library.applyPreset(library.presets().first().toMap().value("path").toString(), {other[0]}));
+        QVERIFY(timeline.state().find(other[0].toInt())->effect("blur"));
+    }
+
