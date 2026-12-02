@@ -537,3 +537,214 @@ Item {
             }
         }
     }
+
+    Component {
+        id: rowDelegate
+        Rectangle {
+            id: line
+            required property var modelData
+            readonly property var item: modelData.item
+            readonly property bool chosen: bin.selected.includes(item.path)
+            width: content.width
+            height: 24
+            color: rowDrop.containsDrag ? Qt.alpha(Style.accent, 0.3) : chosen ? Style.selection : rowHover.hovered ? Style.hover : "transparent"
+            HoverHandler { id: rowHover }
+            Row {
+                anchors.fill: parent
+                anchors.leftMargin: 6
+                Item {
+                    width: list.nameWidth
+                    height: parent.height
+                    Row {
+                        x: line.modelData.depth * 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 6
+                        Item {
+                            width: 12
+                            height: 12
+                            Icon {
+                                visible: line.item.isBin
+                                anchors.centerIn: parent
+                                name: bin.expanded[line.item.binId] ? "chevronDown" : "chevronRight"
+                                size: 9
+                                color: Style.textDim
+                            }
+                        }
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 10
+                            height: 10
+                            radius: 1
+                            color: Style.labelColor(line.item.label, line.item.isBin ? "#b9a46a" : line.item.isSequence ? Style.sequenceClip : line.item.hasVideo ? Style.videoClip : "#3aa77a")
+                        }
+                        Icon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: line.item.isBin ? "folder" : line.item.offline ? "close" : line.item.isSequence ? "sequence" : line.item.hasVideo ? "film" : "wave"
+                            size: 12
+                            color: line.item.isBin ? "#b9a46a" : line.item.offline ? Style.danger : line.item.isSequence ? Style.sequenceClip : line.item.hasVideo ? Style.videoClip : "#3aa77a"
+                        }
+                        Text {
+                            visible: bin.renamingKey !== line.item.path
+                            width: list.nameWidth - line.modelData.depth * 16 - 60
+                            text: line.item.name
+                            color: line.item.offline ? Style.danger : Style.text
+                            font.pixelSize: Style.body
+                            elide: Text.ElideMiddle
+                        }
+                    }
+                }
+                Cell { width: 80; text: line.item.fps > 0 ? (Math.round(line.item.fps * 100) / 100) + " fps" : "" }
+                Cell { width: 104; text: line.item.durationText; mono: true }
+                Cell { width: 130; text: line.item.videoInfo || "" }
+                Cell { width: 140; text: line.item.audioInfo || "" }
+            }
+            ItemMouse { anchors.fill: parent; item: line.item }
+            // The disclosure triangle sits above the row's mouse area.
+            MouseArea {
+                visible: line.item.isBin
+                x: 6 + line.modelData.depth * 16 - 4
+                width: 20
+                height: parent.height
+                onClicked: {
+                    const next = Object.assign({}, bin.expanded)
+                    next[line.item.binId] = !next[line.item.binId]
+                    bin.expanded = next
+                }
+            }
+            DropArea {
+                id: rowDrop
+                enabled: line.item.isBin
+                anchors.fill: parent
+                keys: ["premiercro/media", "premiercro/bin"]
+                onEntered: (drag) => { if (Ui.dragMedia && Ui.dragMedia.path === line.item.path) drag.accepted = false }
+                onDropped: bin.dropInto(line.item.binId)
+            }
+            Loader {
+                active: bin.renamingKey === line.item.path
+                x: 6 + line.modelData.depth * 16 + 46
+                width: list.nameWidth - x
+                height: parent.height
+                sourceComponent: RenameField { item: line.item }
+            }
+        }
+    }
+
+    component Cell: Text {
+        property bool mono: false
+        height: 24
+        leftPadding: 4
+        rightPadding: 6
+        verticalAlignment: Text.AlignVCenter
+        elide: Text.ElideRight
+        color: Style.textDim
+        font.pixelSize: Style.small
+        font.features: mono ? { "tnum": 1 } : {}
+    }
+
+    component LabelMenu: PMenu {
+        title: qsTr("Label")
+        Repeater {
+            model: Style.labels
+            PMenuItem {
+                required property var modelData
+                required property int index
+                text: modelData.name
+                onTriggered: mediaPool.setLabel(bin.selected, index)
+            }
+        }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Default"); onTriggered: mediaPool.setLabel(bin.selected, -1) }
+    }
+
+    PMenu {
+        id: binMenu
+        PMenuItem { text: qsTr("Open Bin"); onTriggered: bin.openItem(bin.menuItem) }
+        PMenuItem { text: qsTr("New Bin"); onTriggered: { const id = mediaPool.newBin("", bin.menuItem.binId); bin.expanded = Object.assign({}, bin.expanded, { [bin.menuItem.binId]: true }); bin.setSelection(["bin:" + id]); bin.renamingKey = "bin:" + id } }
+        PMenuItem { text: qsTr("Rename"); onTriggered: bin.renamingKey = bin.menuItem.path }
+        LabelMenu {}
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Clear"); onTriggered: Ui.run("project.removeItem") }
+    }
+    PMenu {
+        id: mediaMenu
+        PMenuItem { text: qsTr("Open in Source Monitor"); onTriggered: bin.openItem(Object.assign({}, bin.menuItem, { isSequence: false })) }
+        PMenuItem { text: qsTr("Insert at Playhead"); onTriggered: timeline.placeMedia(bin.menuItem.path, program.position, -1, true, bin.menuItem.inUs, bin.menuItem.outUs) }
+        PMenuItem { text: qsTr("Overwrite at Playhead"); onTriggered: timeline.placeMedia(bin.menuItem.path, program.position, -1, false, bin.menuItem.inUs, bin.menuItem.outUs) }
+        PMenuItem { enabled: bin.menuItem && !bin.menuItem.isSubclip; text: qsTr("New Sequence From Clip"); onTriggered: Ui.run("internal.sequenceFromClip") }
+        PMenuItem {
+            enabled: bin.menuItem && !bin.menuItem.isSubclip
+            text: qsTr("Make Subclip…")
+            onTriggered: {
+                const item = bin.menuItem
+                Ui.run("internal.makeSubclip:" + item.path)
+            }
+        }
+        PMenuItem { visible: bin.menuItem && bin.menuItem.isSubclip === true; height: visible ? implicitHeight : 0; text: qsTr("Rename"); onTriggered: bin.renamingKey = bin.menuItem.path }
+        PMenuItem { command: "clip.createMulticam" }
+        PMenu {
+            title: qsTr("Modify")
+            PMenuItem { enabled: bin.menuItem && !bin.menuItem.isSubclip; text: qsTr("Interpret Footage…"); onTriggered: Ui.run("clip.interpret") }
+        }
+        PMenuItem {
+            enabled: bin.menuItem && !bin.menuItem.isSubclip && !bin.menuItem.offline
+            text: qsTr("Make Offline")
+            onTriggered: mediaPool.makeOffline(bin.selected.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://")))
+        }
+        PMenuSeparator {}
+        PMenu {
+            title: qsTr("Proxy")
+            PMenuItem { text: qsTr("Create Proxies"); onTriggered: proxies.create([bin.menuItem.path]) }
+            PMenuItem { text: qsTr("Attach Proxy…"); onTriggered: Ui.run("internal.attachProxy:" + bin.menuItem.path) }
+            PMenuItem { text: qsTr("Delete Proxy"); onTriggered: proxies.remove(bin.menuItem.path) }
+        }
+        PMenuItem { text: qsTr("Reveal in File Manager"); onTriggered: Qt.openUrlExternally("file://" + bin.menuItem.path.substring(0, bin.menuItem.path.lastIndexOf("/"))) }
+        LabelMenu {}
+        PMenuItem { text: qsTr("New Bin from Selection"); onTriggered: { const keys = bin.selected; const id = mediaPool.newBin("", bin.currentBin); mediaPool.moveToBin(keys, id); bin.setSelection(["bin:" + id]); bin.renamingKey = "bin:" + id } }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Clear"); onTriggered: Ui.run("project.removeItem") }
+    }
+    PMenu {
+        id: sequenceMenu
+        PMenuItem { text: qsTr("Open in Timeline"); onTriggered: bin.openItem(bin.menuItem) }
+        PMenuItem { text: qsTr("Sequence Settings…"); onTriggered: { timeline.openSequence(bin.menuItem.sequenceId); Ui.run("sequence.settings") } }
+        PMenuItem { text: qsTr("Rename"); onTriggered: bin.renamingKey = bin.menuItem.path }
+        PMenuItem { text: qsTr("Duplicate"); onTriggered: timeline.duplicateSequence(bin.menuItem.sequenceId) }
+        PMenuSeparator {}
+        LabelMenu {}
+        PMenuItem { text: qsTr("New Bin from Selection"); onTriggered: { const keys = bin.selected; const id = mediaPool.newBin("", bin.currentBin); mediaPool.moveToBin(keys, id); bin.setSelection(["bin:" + id]); bin.renamingKey = "bin:" + id } }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Delete"); enabled: timeline.sequences.length > 1; onTriggered: timeline.deleteSequence(bin.menuItem.sequenceId) }
+    }
+    PMenu {
+        id: emptyMenu
+        PMenuItem { command: "file.import" }
+        PMenuItem { command: "project.newBin" }
+        PMenuItem { command: "file.newSequence" }
+        PMenuItem { command: "graphics.newTitle" }
+        PMenu {
+            title: qsTr("New Item")
+            PMenuItem { command: "new.adjustment" }
+            PMenuItem { command: "new.bars" }
+        PMenuItem { command: "new.leader" }
+            PMenuItem { command: "new.leader" }
+            PMenuItem { command: "new.blackVideo" }
+            PMenuItem { command: "new.colorMatte" }
+            PMenuItem { command: "new.transparent" }
+        }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Create Proxies for All Media"); onTriggered: proxies.create(mediaPool.paths()) }
+    }
+    PMenu {
+        id: newItemMenu
+        PMenuItem { command: "project.newBin" }
+        PMenuItem { command: "file.newSequence" }
+        PMenuItem { command: "graphics.newTitle" }
+        PMenuSeparator {}
+        PMenuItem { command: "new.adjustment" }
+        PMenuItem { command: "new.bars" }
+        PMenuItem { command: "new.leader" }
+        PMenuItem { command: "new.blackVideo" }
+        PMenuItem { command: "new.colorMatte" }
+        PMenuItem { command: "new.transparent" }
+    }
+}
