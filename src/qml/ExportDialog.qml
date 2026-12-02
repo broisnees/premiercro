@@ -140,6 +140,18 @@ PDialog {
         s.title = timeline.activeName
         return s
     }
+    // Premiere's Match Source - Adaptive presets: H.264 at the sequence's
+    // size and rate, with a bitrate that follows the pixels per second.
+    function adaptive(level) {
+        const bits = level === "high" ? 0.16 : level === "medium" ? 0.08 : 0.04
+        const kbps = Math.max(500, Math.round(timeline.frameWidth * timeline.frameHeight * timeline.fps * bits / 1000))
+        return { name: level === "high" ? qsTr("Match Source - Adaptive High Bitrate")
+                     : level === "medium" ? qsTr("Match Source - Adaptive Medium Bitrate") : qsTr("Match Source - Adaptive Low Bitrate"),
+                 presetId: "h264", builtIn: true,
+                 settings: { bitrateMode: "vbr1", videoKbps: kbps, maxKbps: Math.round(kbps * 1.5), audioKbps: level === "low" ? 128 : 320 } }
+    }
+    readonly property var builtIns: [adaptive("high"), adaptive("medium"), adaptive("low")]
+    readonly property var allPresets: builtIns.concat(exporter.userPresets)
     function applyPreset(p) {
         presetName = p ? p.name : ""
         opts = sequenceDefaults()
@@ -217,7 +229,7 @@ PDialog {
                     objectName: "exportPresetBox"
                     Layout.fillWidth: true
                     boxed: true
-                    readonly property var list: exporter.userPresets
+                    readonly property var list: dialog.allPresets
                     model: [qsTr("Match Source")].concat(list.map(p => p.name))
                     currentIndex: Math.max(0, list.findIndex(p => p.name === dialog.presetName) + 1)
                     onActivated: (index) => dialog.applyPreset(index > 0 ? list[index - 1] : null)
@@ -231,7 +243,7 @@ PDialog {
                 }
                 IconButton {
                     icon: "close"
-                    enabled: dialog.presetName !== ""
+                    enabled: dialog.presetName !== "" && !dialog.builtIns.some(p => p.name === dialog.presetName)
                     tip: qsTr("Delete Preset")
                     onClicked: { exporter.deletePreset(dialog.presetName); dialog.presetName = "" }
                 }
@@ -241,7 +253,7 @@ PDialog {
                 PButton { text: qsTr("Import…"); onClicked: win.openFiles("export:importPreset", qsTr("Import Export Preset"), false, qsTr("Export presets"), ["*.json"]) }
                 PButton {
                     text: qsTr("Export…")
-                    enabled: dialog.presetName !== ""
+                    enabled: dialog.presetName !== "" && !dialog.builtIns.some(p => p.name === dialog.presetName)
                     onClicked: win.saveFile("export:savePresetFile", qsTr("Export Preset"), dialog.presetName + ".json", qsTr("Export presets"), ["*.json"])
                 }
             }

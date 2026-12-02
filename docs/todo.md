@@ -1742,7 +1742,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 #### 7.2 Export mode (File > Export > Media, Ctrl+M)
 
 - [x] Layout (22.x+)
-- [~] Left column: Destinations list with toggles (Media File, plus social: YouTube, Vimeo, X, TikTok, Facebook, Behance, FTP, Frame.io); Quick Export from header bar
+- [~] Left column: Destinations list with toggles (Media File, plus social: YouTube, Vimeo, X, TikTok, Facebook, Behance, FTP, Frame.io); Quick Export from header bar (Media File and Quick Export work; the social destinations need Adobe's publishing accounts)
 - [x] Settings: File Name, Location, Preset (with Preset Manager, More presets, Save preset), Format
 
 **Collapsible sections**
@@ -1866,7 +1866,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Presets**
 
-- [~] Match Source - Adaptive High/Medium/Low Bitrate (H.264)
+- [x] Match Source - Adaptive High/Medium/Low Bitrate (H.264)
 - [ ] Match Source (Rewrap) for MXF OP1a
 - [x] QuickTime
 - [x] DNxHR

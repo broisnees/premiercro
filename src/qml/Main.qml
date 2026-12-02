@@ -91,6 +91,8 @@ ApplicationWindow {
             exportDialog.picked(purpose.slice(7), paths)
         else if (purpose.startsWith("frame:"))
             exportFrameDialog.picked(paths)
+        else if (purpose.startsWith("quick:"))
+            quickExportDialog.picked(paths)
         else if (purpose.startsWith("sequence:"))
             sequenceDialog.picked(purpose.slice(9), paths)
         else if (purpose === "relink")
@@ -749,6 +751,8 @@ ApplicationWindow {
               run: () => win.saveFile("ale", qsTr("Export Avid Log Exchange"), timeline.activeName + ".ale", qsTr("Avid Log Exchange"), ["*.ale"]) },
             { id: "file.exportAaf", label: qsTr("AAF…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
               run: () => win.saveFile("aaf", qsTr("Export AAF"), timeline.activeName + ".aaf", qsTr("Advanced Authoring Format"), ["*.aaf"]) },
+            { id: "file.quickExport", label: qsTr("Quick Export…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
+              run: () => quickExportDialog.openNow() },
             { id: "file.exportEdl", label: qsTr("EDL…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
               run: () => win.saveFile("edl", qsTr("Export EDL"), timeline.activeName + ".edl", qsTr("CMX 3600 EDL"), ["*.edl"]) },
             { id: "file.exportXml", label: qsTr("Final Cut Pro XML…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
@@ -1048,6 +1052,7 @@ ApplicationWindow {
                 title: qsTr("Export")
                 Cmd { command: "file.export" }
                 Cmd { command: "file.sendToEncoder" }
+                Cmd { command: "file.quickExport" }
                 Cmd { command: "file.exportFrame" }
                 PMenuSeparator {}
                 Cmd { command: "captions.export"; text: qsTr("Captions…") }
@@ -1383,6 +1388,7 @@ ApplicationWindow {
             IconButton { icon: "redo"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Redo"); enabled: timeline.canRedo; onClicked: timeline.redo() }
             IconButton { icon: "settings"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Preferences"); onClicked: preferencesDialog.open(0) }
             IconButton { icon: "help"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Keyboard Shortcuts"); onClicked: keyboardDialog.open() }
+            IconButton { icon: "exportArrow"; implicitHeight: 20; implicitWidth: 22; iconSize: 11; tip: qsTr("Quick Export"); enabled: timeline.duration > 0; onClicked: quickExportDialog.openNow() }
             IconButton { icon: "exportArrow"; implicitHeight: 20; iconSize: 11; text: qsTr("Export"); flat: false; tip: qsTr("Export Media (Ctrl+M)"); onClicked: exportDialog.open() }
         }
     }
@@ -1640,6 +1646,7 @@ ApplicationWindow {
 
     ExportDialog { id: exportDialog }
     ExportFrameDialog { id: exportFrameDialog }
+    QuickExportDialog { id: quickExportDialog }
     PreferencesDialog { id: preferencesDialog }
     KeyboardDialog { id: keyboardDialog }
     ResetDialog { id: resetDialog }
