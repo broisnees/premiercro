@@ -1792,3 +1792,239 @@ bool Timeline::clearInOut()
 {
     return edit(tr("Clear In and Out"), [&](TimelineState &state) { state.setInOut(-1, -1); });
 }
+
+bool Timeline::markClip(qint64 frame)
+{
+    const Clip *clip = m_state.clipAt(m_videoTarget, frame);
+    if (!clip)
+        clip = m_state.clipAt(m_audioTarget, frame);
+    if (!clip)
+        return false;
+    const qint64 in = clip->start, out = clip->end();
+    return edit(tr("Mark Clip"), [&](TimelineState &state) { state.setInOut(in, out); });
+}
+
+// ---- Clipboard ------------------------------------------------------------------
+
+bool Timeline::copySelection()
+{
+    QVector<Clip> clips;
+    qint64 first = std::numeric_limits<qint64>::max();
+    for (const Clip &clip : m_state.clips)
+        if (m_selection.contains(clip.id)) {
+            clips.append(clip);
+            first = qMin(first, clip.start);
+        }
+    if (clips.isEmpty())
+        return false;
+    for (Clip &clip : clips)
+        clip.start -= first;
+    m_clipboard = clips;
+    return true;
+}
+
+bool Timeline::cutSelection(bool ripple)
+{
+    return copySelection() && deleteSelection(ripple);
+}
+
+bool Timeline::paste(qint64 frame, bool insert)
+{
+    if (m_clipboard.isEmpty())
+        return false;
+    QList<int> ids;
+    edit(insert ? tr("Paste Insert") : tr("Paste"), [&](TimelineState &state) { ids = state.paste(m_clipboard, frame, insert); });
+    setSelection(QSet<int>(ids.begin(), ids.end()));
+    return !ids.isEmpty();
+}
+
+bool Timeline::pasteAttributes()
+{
+    if (m_clipboard.isEmpty() || m_selection.isEmpty())
+        return false;
+    // Motion, Opacity, Volume, Panner and every added effect from the first
+    // copied clip of each kind.
+    const Clip *videoSource = nullptr, *audioSource = nullptr;
+    for (const Clip &clip : m_clipboard)
+        (clip.video ? videoSource : audioSource) = (clip.video ? videoSource : audioSource) ? (clip.video ? videoSource : audioSource) : &clip;
+    const QList<int> ids(m_selection.begin(), m_selection.end());
+    return edit(tr("Paste Attributes"), [&](TimelineState &state) {
+        for (const int id : ids) {
+            Clip *clip = state.find(id);
+            const Clip *source = clip ? (clip->video ? videoSource : audioSource) : nullptr;
+            if (!clip || !source || !state.editable(clip->track))
+                continue;
+            QVector<Effect> effectsList;
+            if (const Effect *text = clip->effect("text"))
+                effectsList.append(*text);
+            for (const Effect &effect : source->effects)
+                if (effect.type != "text")
+                    effectsList.append(effect);
+            clip->effects = effectsList;
+        }
+    });
+}
+
+// ---- Effects ----------------------------------------------------------------------
+
+bool Timeline::addEffect(const QVariantList &ids, const QString &type)
+{
+    const QList<int> list = idList(ids);
+    const EffectDef *def = effects::find(type);
+    if (!def)
+        return false;
+    const bool done = edit(tr("Apply %1").arg(def->name), [&](TimelineState &state) {
+        for (const int id : list)
+            state.addEffect(id, type);
+    });
+    if (!done)
+        emit message(def->video ? tr("Select a video clip to apply %1.").arg(def->name)
+                                : tr("Select an audio clip to apply %1.").arg(def->name));
+    return done;
+}
+
+bool Timeline::removeEffect(int id, int index)
+{
+    return edit(tr("Remove Effect"), [&](TimelineState &state) { state.removeEffect(id, index); });
+}
+
+bool Timeline::moveEffect(int id, int index, int to)
+{
+    return edit(tr("Reorder Effects"), [&](TimelineState &state) { state.moveEffect(id, index, to); });
+}
+
+bool Timeline::setEffectEnabled(int id, int index, bool enabled)
+{
+    return edit(enabled ? tr("Enable Effect") : tr("Disable Effect"),
+                [&](TimelineState &state) { state.setEffectEnabled(id, index, enabled); });
+}
+
+bool Timeline::setParam(int id, int index, const QString &key, double value, qint64 frame)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || index < 0 || index >= clip->effects.size())
+        return false;
+    const double time = keyTime(*clip, frame);
+    const EffectDef *def = effects::find(clip->effects[index].type);
+    return edit(def ? def->name : tr("Effect"), [&](TimelineState &state) { state.setParam(id, index, key, value, time); },
+                QString("%1:%2:%3:%4").arg(id).arg(index).arg(key).arg(qint64(time)));
+}
+
+bool Timeline::setAnimated(int id, int index, const QString &key, bool animated, qint64 frame)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip)
+        return false;
+    const double time = keyTime(*clip, frame);
+    return edit(animated ? tr("Toggle Animation On") : tr("Toggle Animation Off"),
+                [&](TimelineState &state) { state.setAnimated(id, index, key, animated, time); });
+}
+
+bool Timeline::toggleKey(int id, int index, const QString &key, qint64 frame)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip)
+        return false;
+    const double time = keyTime(*clip, frame);
+    return edit(tr("Keyframe"), [&](TimelineState &state) { state.toggleKey(id, index, key, time); });
+}
+
+bool Timeline::setString(int id, int index, const QString &key, const QString &value)
+{
+    return edit(tr("Edit Text"), [&](TimelineState &state) { state.setString(id, index, key, value); },
+                QString("%1:%2:%3").arg(id).arg(index).arg(key));
+}
+
+QJsonArray Timeline::effectsJson(int id, const QVariantList &indexes) const
+{
+    QJsonArray list;
+    const Clip *clip = m_state.find(id);
+    if (!clip)
+        return list;
+    for (int i = 0; i < clip->effects.size(); ++i) {
+        if (!indexes.isEmpty() && !indexes.contains(i))
+            continue;
+        Effect effect = clip->effects[i];
+        for (Param &param : effect.params)
+            for (Keyframe &key : param.keys)
+                key.time -= clip->in;
+        list.append(effectToJson(effect));
+    }
+    return list;
+}
+
+bool Timeline::applyEffects(const QVariantList &ids, const QJsonArray &list, const QString &label)
+{
+    const QList<int> targets = idList(ids);
+    if (targets.isEmpty() || list.isEmpty())
+        return false;
+    return edit(label.isEmpty() ? tr("Apply Preset") : label, [&](TimelineState &state) {
+        for (const int id : targets) {
+            Clip *clip = state.find(id);
+            if (!clip || !state.editable(clip->track))
+                continue;
+            for (const QJsonValue value : list) {
+                Effect effect = effectFromJson(value.toObject());
+                const EffectDef *def = effects::find(effect.type);
+                if (!def || def->video != clip->video || (def->layer && clip->kind != "title"))
+                    continue;
+                for (Param &param : effect.params)
+                    for (Keyframe &key : param.keys)
+                        key.time += clip->in;
+                if (def->intrinsic) {
+                    // Motion, Opacity, Volume, Panner: take over the values.
+                    if (Effect *existing = clip->effect(effect.type))
+                        *existing = effect;
+                } else {
+                    clip->effects.append(effect);
+                }
+            }
+        }
+    });
+}
+
+int Timeline::addGraphic(const QJsonArray &layers, qint64 frame, qint64 frames, const QString &name)
+{
+    int id = 0;
+    const qint64 length = frames > 0 ? frames : std::llround(5 * m_state.fps());
+    edit(tr("Insert Graphic"), [&](TimelineState &state) {
+        int track = -1;
+        for (int t = state.tracks.size() - 1; t >= 0; --t)
+            if (state.tracks[t].video && state.editable(t)) {
+                bool free = true;
+                for (const Clip &clip : state.clips)
+                    if (clip.track == t && clip.start < frame + length && clip.end() > frame)
+                        free = false;
+                if (free) {
+                    track = t;
+                    break;
+                }
+            }
+        if (track < 0)
+            track = m_videoTarget;
+        id = state.placeTitle(frame, track, length, QString());
+        Clip *clip = state.find(id);
+        if (!clip)
+            return;
+        clip->effects.removeIf([](const Effect &e) { return effects::isLayer(e.type); });
+        int at = 0;
+        for (const QJsonValue value : layers) {
+            Effect effect = effectFromJson(value.toObject());
+            if (effects::isLayer(effect.type))
+                clip->effects.insert(at++, effect);
+            else if (const EffectDef *def = effects::find(effect.type); def && def->video) {
+                if (def->intrinsic) {
+                    if (Effect *existing = clip->effect(effect.type))
+                        *existing = effect;
+                } else {
+                    clip->effects.append(effect);
+                }
+            }
+        }
+        if (!name.isEmpty())
+            clip->name = name.left(60);
+    });
+    if (id)
+        setSelection({id});
+    return id;
+}
