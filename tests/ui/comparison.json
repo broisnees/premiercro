@@ -1,0 +1,44 @@
+[
+ {
+  "eval": "program.seek(40)"
+ },
+ {
+  "run": "view.comparison"
+ },
+ {
+  "wait": 800
+ },
+ {
+  "check": "Ui.comparisonView && Ui.referenceFrame !== '' && Ui.referenceAt === 40 && prefs.fileExists(Ui.referenceFrame)",
+  "note": "Comparison View takes the current frame as reference"
+ },
+ {
+  "eval": "program.seek(250)"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "shot": "/tmp/claude-1000/-home-nees--t3-projects-premiercro/ca72ab31-7850-4bb7-8142-6400af9b29a8/scratchpad/compare.png"
+ },
+ {
+  "run": "view.comparison"
+ },
+ {
+  "check": "!Ui.comparisonView",
+  "note": "and closes"
+ },
+ {
+  "run": "window.reference"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "Ui.frameOf('reference') === 'B' && referencePanel.visible",
+  "note": "the Reference Monitor opens beside the Program Monitor"
+ },
+ {
+  "run": "window.program"
+ }
+]
