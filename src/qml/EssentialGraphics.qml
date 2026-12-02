@@ -73,12 +73,17 @@ Item {
 
     // New Layer > Text, Vertical Text, Rectangle, Ellipse, Polygon: into the
     // selected graphic, or a new graphic at the playhead.
-    function newLayer(type, strings) {
+    // Adds a layer to the selected graphic, or a new graphic at the playhead;
+    // `extra` sets parameters (a shape tool's size and position). Returns
+    // {clipId, index} of the layer, or null.
+    function newLayer(type, strings, extra) {
         // Ellipses and polygons start as round as they are wide.
         const params = type === "shape" && (strings.shape === "Ellipse" || strings.shape === "Polygon") ? { width: 300, height: 300 } : {}
+        Object.assign(params, extra || {})
+        let made = null
         if (graphicId) {
             if (!timeline.addLayer(graphicId, type))
-                return
+                return null
             const effects = timeline.clip(graphicId).effects
             let index = -1
             for (const e of effects)
@@ -89,16 +94,20 @@ Item {
             for (const key in params)
                 timeline.setParam(graphicId, index, key, params[key], program.position)
             pickLayer(index, false)
+            made = { clipId: graphicId, index: index }
         } else {
             const id = timeline.addGraphic([{ type: type, enabled: true, params: params, strings: strings }], program.position,
                                            Math.round(prefs.timelineStillSeconds * timeline.fps), type === "text" ? qsTr("Graphic") : qsTr("Shape"))
             if (!id)
-                return
+                return null
             const first = timeline.clip(id).effects.find(e => e.type === type)
-            if (first)
+            if (first) {
                 pickLayer(first.index, false)
+                made = { clipId: id, index: first.index }
+            }
         }
         Ui.effectControlsRequested()
+        return made
     }
     // New Layer > From File, or an image layer's Replace in Effect Controls.
     property var pendingReplace: null

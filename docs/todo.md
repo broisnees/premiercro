@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1146 working, 110 partial, 77 not built, 90 not planned, out of 1423.
+**Count.** 1165 working, 105 partial, 63 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -299,9 +299,9 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 #### 1.4 Sequence
 
 - [x] Sequence Settings
-- [ ] Render Effects In to Out (Enter)
+- [x] Render Effects In to Out (Enter)
 - [x] Render In to Out
-- [ ] Render Selection
+- [x] Render Selection
 - [ ] Render Audio
 - [x] Delete Render Files
 - [x] Delete Render Files In to Out
@@ -325,14 +325,14 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Snap in Timeline (S)
 - [x] Linked Selection
 - [x] Selection Follows Playhead
-- [ ] Show Through Edits
+- [x] Show Through Edits
 - [x] Normalize Master Track
 - [x] Make Subsequence (Shift+U)
 - [~] Auto Reframe Sequence (a copy at the new aspect with every clip scaled to fill, centered; no subject tracking)
 - [x] Simplify Sequence
 - [x] Scene Edit Detection
-- [ ] Add Tracks
-- [ ] Delete Tracks
+- [x] Add Tracks
+- [x] Delete Tracks
 - [~] Captions > Add New Caption Track (Ctrl+Alt+A)
 - [x] Captions > Add Caption at Playhead (Ctrl+Alt+C)
 - [x] Captions > Go to Next Caption Segment (Ctrl+Alt+Down)
@@ -359,7 +359,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Edit Marker
 - [x] Add Chapter Marker
 - [x] Add Flash Cue Marker
-- [ ] Ripple Sequence Markers
+- [x] Ripple Sequence Markers
 - [x] Copy Paste including Sequence Markers
 
 #### 1.6 Graphics and Titles (24.x/25.x)
@@ -481,18 +481,18 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 **Tool behaviors**
 
 - [x] Track Select picks the clicked clip and all to its right in that track
-- [ ] Shift-click selects across all tracks
-- [ ] Razor Shift-click cuts all tracks
-- [ ] Pen Ctrl-click on a rubber band adds a keyframe
-- [ ] Zoom tool: click or marquee to zoom in, Alt-click to zoom out
-- [~] Tool groups in 24.x Tools panel: Selection
+- [x] Shift-click selects across all tracks
+- [x] Razor Shift-click cuts all tracks
+- [x] Pen Ctrl-click on a rubber band adds a keyframe
+- [x] Zoom tool: click or marquee to zoom in, Alt-click to zoom out
+- [x] Tool groups in 24.x Tools panel: Selection
 - [x] Track Select (forward/backward)
-- [~] Ripple Edit (Ripple, Rolling, Rate Stretch)
+- [x] Ripple Edit (Ripple, Rolling, Rate Stretch)
 - [x] Razor
 - [x] Slip (Slip, Slide)
-- [~] Pen (Pen, Rectangle, Ellipse, Polygon)
-- [~] Hand (Hand, Zoom)
-- [~] Type (Type, Vertical Type)
+- [x] Pen (Pen, Rectangle, Ellipse, Polygon)
+- [x] Hand (Hand, Zoom)
+- [x] Type (Type, Vertical Type)
 
 #### 2.2 Application (global, panel focus independent)
 
@@ -541,10 +541,10 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Select Previous Panel (Ctrl+Shift+,)
 - [x] Set Poster Frame (Shift+P)
 - [x] Clear Poster Frame (Ctrl+Shift+P (proj-icon doc))
-- [ ] Toggle All Audio Targets (Ctrl+9)
-- [ ] Toggle All Video Targets (Ctrl+0)
-- [ ] Toggle All Source Audio (Ctrl+Alt+9)
-- [ ] Toggle All Source Video (Ctrl+Alt+0)
+- [x] Toggle All Audio Targets (Ctrl+9)
+- [x] Toggle All Video Targets (Ctrl+0)
+- [x] Toggle All Source Audio (Ctrl+Alt+9)
+- [x] Toggle All Source Video (Ctrl+Alt+0)
 - [x] Toggle Audio During Scrubbing (Shift+S)
 - [-] Toggle Control Surface Clip Mixer Mode
 - [x] Toggle Trim Type (Shift+T)

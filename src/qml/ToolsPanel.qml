@@ -25,11 +25,15 @@ Rectangle {
         pen: { icon: "pen", tip: qsTr("Pen Tool: click a rubber band to add a keyframe"), key: "P" },
         hand: { icon: "hand", tip: qsTr("Hand Tool"), key: "H" },
         zoom: { icon: "zoom", tip: qsTr("Zoom Tool: click to zoom in, Alt-click to zoom out"), key: "Z" },
-        type: { icon: "type", tip: qsTr("Type Tool: click in the Program Monitor"), key: "T" }
+        type: { icon: "type", tip: qsTr("Type Tool: click in the Program Monitor"), key: "T" },
+        verticalType: { icon: "verticalType", tip: qsTr("Vertical Type Tool: click in the Program Monitor"), key: "" },
+        rectangle: { icon: "rectangle", tip: qsTr("Rectangle Tool: drag in the Program Monitor"), key: "" },
+        ellipse: { icon: "ellipse", tip: qsTr("Ellipse Tool: drag in the Program Monitor"), key: "" },
+        polygon: { icon: "polygon", tip: qsTr("Polygon Tool: drag in the Program Monitor"), key: "" }
     })
     readonly property var groups: [
         ["select"], ["trackForward", "trackBackward"], ["ripple", "roll", "rateStretch"],
-        ["razor"], ["slip", "slide"], ["pen"], ["hand", "zoom"], ["type"]
+        ["razor"], ["slip", "slide"], ["pen", "rectangle", "ellipse", "polygon"], ["hand", "zoom"], ["type", "verticalType"]
     ]
     // The tool each grouped slot shows: the last one picked from it.
     property var shown: ({})

@@ -356,11 +356,11 @@ Item {
                 return
             }
             if (Ui.tool === "trackForward") {
-                timeline.selectForward(clipItem.start, shift ? clipItem.track : -1)
+                timeline.selectForward(clipItem.start, shift ? -1 : clipItem.track)
                 return
             }
             if (Ui.tool === "trackBackward") {
-                timeline.selectBackward(clipItem.start + clipItem.length, shift ? clipItem.track : -1)
+                timeline.selectBackward(clipItem.start + clipItem.length, shift ? -1 : clipItem.track)
                 return
             }
             if (Ui.tool === "zoom") {

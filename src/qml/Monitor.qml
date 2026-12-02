@@ -9,6 +9,27 @@ Item {
     id: monitor
     property bool isSource: false
     readonly property var player: isSource ? source : program
+    // The box a shape tool is drawing, in the picture area's coordinates.
+    property rect shapeDraw: Qt.rect(-1, -1, 0, 0)
+    function frameRectForTest() { return view.frameRect }
+    // Shape and Vertical Type tools: a layer at a point of the picture (and
+    // a size, when dragged), in sequence pixels.
+    function placeLayer(type, strings, x, y, w, h) {
+        const r = view.frameRect
+        const s = r.width / timeline.frameWidth
+        const left = (x - r.x) / s, top = (y - r.y) / s
+        const extra = {}
+        if (w > 0 && h > 0) {
+            extra.width = Math.round(w / s)
+            extra.height = Math.round(h / s)
+            extra.x = Math.round(left + extra.width / 2 - timeline.frameWidth / 2)
+            extra.y = Math.round(top + extra.height / 2 - timeline.frameHeight / 2)
+        } else {
+            extra.x = Math.round(left - timeline.frameWidth / 2)
+            extra.y = Math.round(top - timeline.frameHeight / 2)
+        }
+        return graphicsPanel.newLayer(type, strings, extra)
+    }
     readonly property string role: isSource ? "source" : "program"
     readonly property real markIn: isSource ? session.sourceIn : timeline.inPoint
     readonly property real markOut: isSource ? session.sourceOut : timeline.outPoint
@@ -155,13 +176,25 @@ Item {
             }
 
             // Click, pan, Type tool and the context menu.
+            // The outline a shape tool is drawing.
+            Rectangle {
+                z: 7
+                visible: monitor.shapeDraw.x >= 0
+                x: monitor.shapeDraw.x; y: monitor.shapeDraw.y
+                width: monitor.shapeDraw.width; height: monitor.shapeDraw.height
+                radius: Ui.tool === "ellipse" ? Math.min(width, height) / 2 : 0
+                color: "transparent"
+                border.color: Style.accent
+                border.width: 1
+            }
             MouseArea {
                 anchors.fill: parent
                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                 // Zoomed in, the picture pans with the Hand tool or a
                 // middle-button drag, under a hand cursor.
                 readonly property bool panning: pressed && view.zoom > 0 && (Ui.tool === "hand" || pressedButtons & Qt.MiddleButton)
-                cursorShape: panning ? Qt.ClosedHandCursor : Ui.tool === "hand" ? Qt.OpenHandCursor : Ui.tool === "type" && !monitor.isSource ? Qt.IBeamCursor : Qt.ArrowCursor
+                cursorShape: panning ? Qt.ClosedHandCursor : Ui.tool === "hand" ? Qt.OpenHandCursor : (Ui.tool === "type" || Ui.tool === "verticalType") && !monitor.isSource ? Qt.IBeamCursor
+                             : (Ui.tool === "rectangle" || Ui.tool === "ellipse" || Ui.tool === "polygon") && !monitor.isSource ? Qt.CrossCursor : Qt.ArrowCursor
                 property point pressAt
                 property point startPan
                 property real stepCarry: 0
@@ -182,6 +215,15 @@ Item {
                     }
                     if (event.button === Qt.MiddleButton)
                         return
+                    if ((Ui.tool === "rectangle" || Ui.tool === "ellipse" || Ui.tool === "polygon") && !monitor.isSource) {
+                        shapeDraw = Qt.rect(event.x, event.y, 0, 0)
+                        return
+                    }
+                    if (Ui.tool === "verticalType" && !monitor.isSource) {
+                        monitor.placeLayer("text", { orientation: "Vertical", text: qsTr("Text") }, event.x, event.y, 0, 0)
+                        Ui.tool = "select"
+                        return
+                    }
                     if (Ui.tool === "type" && !monitor.isSource) {
                         if (textEditor.editAt(event.x, event.y))
                             return
@@ -204,6 +246,25 @@ Item {
                 onPositionChanged: (event) => {
                     if (panning)
                         view.pan = Qt.point(startPan.x + event.x - pressAt.x, startPan.y + event.y - pressAt.y)
+                    if (shapeDraw.x >= 0 && pressed) {
+                        // Shift keeps it square, as in Premiere.
+                        let w = event.x - pressAt.x, h = event.y - pressAt.y
+                        if (event.modifiers & Qt.ShiftModifier) {
+                            const m = Math.max(Math.abs(w), Math.abs(h))
+                            w = Math.sign(w || 1) * m
+                            h = Math.sign(h || 1) * m
+                        }
+                        shapeDraw = Qt.rect(Math.min(pressAt.x, pressAt.x + w), Math.min(pressAt.y, pressAt.y + h), Math.abs(w), Math.abs(h))
+                    }
+                }
+                onReleased: {
+                    if (shapeDraw.x < 0)
+                        return
+                    const r = shapeDraw
+                    shapeDraw = Qt.rect(-1, -1, 0, 0)
+                    const shape = Ui.tool === "rectangle" ? "Rectangle" : Ui.tool === "ellipse" ? "Ellipse" : "Polygon"
+                    // A click without a drag makes the default size.
+                    monitor.placeLayer("shape", { shape: shape }, r.x, r.y, r.width > 4 ? r.width : 0, r.height > 4 ? r.height : 0)
                 }
                 onDoubleClicked: (event) => {
                     if (!textEditor.editAt(event.x, event.y))

@@ -1,0 +1,88 @@
+[
+ {
+  "wait": 1000
+ },
+ {
+  "key": "R"
+ },
+ {
+  "check": "Ui.tool === 'rateStretch'",
+  "note": "R picks Rate Stretch"
+ },
+ {
+  "key": "U"
+ },
+ {
+  "check": "Ui.tool === 'slide'",
+  "note": "U picks Slide"
+ },
+ {
+  "key": "P"
+ },
+ {
+  "check": "Ui.tool === 'pen'",
+  "note": "P picks the Pen"
+ },
+ {
+  "key": "Z"
+ },
+ {
+  "check": "Ui.tool === 'zoom'",
+  "note": "Z picks Zoom"
+ },
+ {
+  "eval": "Ui.pxPerFrame = 2; timelinePanel.zoomToRange(30, 90); Ui.pxPerFrame.toFixed(2)"
+ },
+ {
+  "check": "Math.abs(Ui.pxPerFrame * 60 - timelinePanel.viewRight + timelinePanel.viewLeft) < 2 && Math.abs(timelinePanel.viewLeft - 30 * Ui.pxPerFrame) < 2",
+  "note": "a Zoom marquee fills the view with its stretch of time"
+ },
+ {
+  "eval": "timelinePanel.zoomToFit(); Ui.tool = 'select'; program.seek(30); 'ok'"
+ },
+ {
+  "eval": "timeline.linkedSelection = false; Ui.tool = 'trackForward'; timeline.clearSelection(); timeline.selectForward(0, timeline.clip(timeline.clipAt(0, 30)).track); timeline.selection.every(id => timeline.clip(id).track === timeline.clip(timeline.clipAt(0, 30)).track)"
+ },
+ {
+  "check": "timeline.selection.length > 0 && timeline.selection.every(id => timeline.clipIsVideo(id))",
+  "note": "Track Select picks one track"
+ },
+ {
+  "eval": "timeline.clearSelection(); timeline.selectForward(0, -1); Ui.tool = 'select'; timeline.linkedSelection = true; timeline.selection.length"
+ },
+ {
+  "check": "timeline.selection.some(id => !timeline.clipIsVideo(id))",
+  "note": "with Shift it takes every track"
+ },
+ {
+  "eval": "timeline.clearSelection(); 'ok'"
+ },
+ {
+  "eval": "timeline.clearSelection(); program.seek(20); const v = programPanel.placeLayer('shape', { shape: 'Ellipse' }, 0, 0, 0, 0); Ui.transitionClipboard = { made: v }; v ? v.clipId : 0"
+ },
+ {
+  "check": "Ui.transitionClipboard.made && timeline.clip(Ui.transitionClipboard.made.clipId).effects.some(e => e.type === 'shape')",
+  "note": "the Ellipse tool adds a shape layer"
+ },
+ {
+  "eval": "const r = programPanel.frameRectForTest(); const v = programPanel.placeLayer('shape', { shape: 'Rectangle' }, r.x + r.width / 4, r.y + r.height / 4, r.width / 2, r.height / 2); Ui.transitionClipboard.rect = v; v ? v.index : -1"
+ },
+ {
+  "check": "Math.abs(timeline.clip(Ui.transitionClipboard.rect.clipId).effects.find(e => e.index === Ui.transitionClipboard.rect.index).params.find(p => p.key === 'width').value - timeline.frameWidth / 2) < 3",
+  "note": "a dragged Rectangle takes the size of the drag, in sequence pixels"
+ },
+ {
+  "check": "Math.abs(timeline.clip(Ui.transitionClipboard.rect.clipId).effects.find(e => e.index === Ui.transitionClipboard.rect.index).params.find(p => p.key === 'x').value) < 3",
+  "note": "centered where it was drawn"
+ },
+ {
+  "eval": "const r = programPanel.frameRectForTest(); const v = programPanel.placeLayer('text', { orientation: 'Vertical', text: 'Hi' }, r.x + r.width / 2, r.y + r.height / 2, 0, 0); v ? v.index : -1"
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.rect.clipId).effects.some(e => e.type === 'text')",
+  "note": "Vertical Type adds a text layer"
+ },
+ {
+  "key": "V"
+ }
+]

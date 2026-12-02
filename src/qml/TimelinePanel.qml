@@ -117,6 +117,11 @@ Item {
         program.pause()
         program.seek(target)
     }
+    function zoomToRange(from, to) {
+        const frames = Math.max(1, to - from)
+        Ui.pxPerFrame = Math.max(0.01, Math.min(80, lanes.width / frames))
+        lanes.contentX = Math.max(0, from * Ui.pxPerFrame)
+    }
     function zoomToFit() {
         Ui.pxPerFrame = Math.max(0.01, Math.min(80, (lanes.width - 60) / Math.max(1, timeline.duration)))
         lanes.contentX = 0
@@ -759,9 +764,13 @@ Item {
                                 }
                                 return
                             }
+                            if (Ui.tool === "zoom") {
+                                marqueeStart = Qt.point(event.x, event.y)
+                                return
+                            }
                             if (Ui.tool === "trackForward" || Ui.tool === "trackBackward") {
                                 const track = timeline.trackAtRow(tl.rowAt(event.y))
-                                const only = (event.modifiers & Qt.ShiftModifier) ? track : -1
+                                const only = (event.modifiers & Qt.ShiftModifier) ? -1 : track
                                 if (Ui.tool === "trackForward")
                                     timeline.selectForward(tl.frameAt(event.x), only)
                                 else
@@ -784,6 +793,18 @@ Item {
                         }
                         property point marqueeStart
                         onReleased: (event) => {
+                            if (Ui.tool === "zoom") {
+                                // Zoom tool: a marquee fills the view with its
+                                // stretch of time; a click zooms in on the
+                                // point, Alt-click out.
+                                const m = tl.marquee
+                                tl.marquee = Qt.rect(0, 0, 0, 0)
+                                if (m.width > 3)
+                                    tl.zoomToRange(tl.frameAt(m.x), tl.frameAt(m.x + m.width))
+                                else
+                                    tl.zoomBy((event.modifiers & Qt.AltModifier) ? 1 / 1.6 : 1.6, event.x - lanes.contentX)
+                                return
+                            }
                             if (tl.marquee.width > 3 || tl.marquee.height > 3) {
                                 const m = tl.marquee
                                 timeline.selectRange(tl.frameAt(m.x), tl.frameAt(m.x + m.width), tl.rowAt(m.y), tl.rowAt(m.y + m.height),
