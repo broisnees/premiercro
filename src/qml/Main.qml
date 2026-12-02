@@ -654,6 +654,8 @@ ApplicationWindow {
             { id: "effectControls.pinToClip", label: qsTr("Pin to Clip"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.pinned = !effectControlsPanel.pinned },
             { id: "effectControls.snap", label: qsTr("Snap"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.snapKeys = !effectControlsPanel.snapKeys },
             { id: "effectControls.audioUnits", label: qsTr("Show Audio Time Units"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.audioUnits = !effectControlsPanel.audioUnits },
+            { id: "effectControls.savePreset", label: qsTr("Save Preset…"), category: qsTr("Effect Controls"), keys: [], enabled: () => effectControlsPanel.selectedFx !== null,
+              run: () => savePresetDialog.openDialog(effectControlsPanel.selectedEffect.clipId, [effectControlsPanel.selectedFx.index]) },
             { id: "effectControls.timelineView", label: qsTr("Show/Hide Timeline View"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.timelineView = !effectControlsPanel.timelineView },
             { id: "effectControls.filterKeyframed", label: qsTr("Show Only Keyframed Properties"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.onlyKeyframed = !effectControlsPanel.onlyKeyframed },
             { id: "captions.newTrack", label: qsTr("New Captions Track"), category: qsTr("Captions"), keys: [],
@@ -879,7 +881,7 @@ ApplicationWindow {
             if (id.startsWith("internal.savePreset:")) {
                 const parts = id.split(":")
                 const clipId = parseInt(parts[1]), index = parseInt(parts[2])
-                prompt.ask(qsTr("Save Preset"), timeline.clip(clipId).effects[index].name, (text) => library.savePreset(text, clipId, [index]))
+                savePresetDialog.openDialog(clipId, [index])
                 return
             }
             if (id === "internal.transitionDuration" && Ui.selectedTransition) {
@@ -1735,6 +1737,7 @@ ApplicationWindow {
     SpeedDialog { id: speedDialog }
     FrameHoldDialog { id: frameHoldDialog }
     ReplaceFontsDialog { id: replaceFontsDialog }
+    SavePresetDialog { id: savePresetDialog }
     RemoveAttributesDialog { id: removeAttributesDialog }
     PropertiesDialog { id: propertiesDialog }
     AboutDialog { id: aboutDialog }

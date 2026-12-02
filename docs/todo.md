@@ -2121,7 +2121,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Effect presets**
 
-- [ ] Save Preset dialog with type Scale / Anchor to In Point / Anchor to Out Point
+- [x] Save Preset dialog with type Scale / Anchor to In Point / Anchor to Out Point
 - [x] presets appear in Presets bin
 
 #### 9.4 Essential Sound panel

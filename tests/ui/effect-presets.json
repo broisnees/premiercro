@@ -1,0 +1,18 @@
+[
+ { "eval": "program.seek(30); timeline.selectIds([timeline.clipAt(0, 10)])" },
+ { "run": "window.effectControls" },
+ { "wait": 300 },
+ { "eval": "timeline.addEffect([timeline.clipAt(0, 10)], 'blur')" },
+ { "eval": "const c = timeline.clipAt(0, 10), i = timeline.clip(c).effects.findIndex(e => e.type === 'blur'); timeline.setAnimated(c, i, 'blurriness', true, 10); timeline.setParam(c, i, 'blurriness', 80, 40); effectControlsPanel.selectedEffect = { clipId: c, index: i }" },
+ { "wait": 200 },
+ { "run": "effectControls.savePreset" },
+ { "wait": 300 },
+ { "check": "savePresetDialog.opened && savePresetDialog.name === 'Gaussian Blur' && savePresetDialog.type === 'scale'", "note": "Save Preset opens named after the effect, typed Scale" },
+ { "eval": "savePresetDialog.name = 'Blur From End'; savePresetDialog.type = 'out'; savePresetDialog.description = 'ends sharp'; savePresetDialog.apply()" },
+ { "wait": 200 },
+ { "check": "!savePresetDialog.opened && library.presets.some(p => p.name === 'Blur From End' && p.type === 'out' && p.description === 'ends sharp')", "note": "the preset keeps its type and description" },
+ { "eval": "Ui.run('internal.savePreset:' + timeline.clipAt(0, 10) + ':' + timeline.clip(timeline.clipAt(0, 10)).effects.findIndex(e => e.type === 'blur'))" },
+ { "wait": 300 },
+ { "check": "savePresetDialog.opened", "note": "the star on an effect opens the same dialog" },
+ { "eval": "savePresetDialog.close()" }
+]

@@ -22,7 +22,7 @@ class PresetLibrary : public QObject {
 public:
     explicit PresetLibrary(Timeline *timeline, const QString &directory = {}, QObject *parent = nullptr);
 
-    QVariantList presets() const;   // [{name, path, video, effects: [names]}]
+    QVariantList presets() const;   // [{name, path, video, effects: [names], type, description}]
     QVariantList templates() const; // [{name, path, builtIn, description, seconds}]
     QVariantList looks() const;     // [{name, path, builtIn}]
     // Copies a .cube into the looks folder after checking it reads; returns
@@ -32,7 +32,10 @@ public:
     // effect's numbers and curves, as the panel holds them) as a 3D LUT.
     Q_INVOKABLE bool saveLumetriCube(const QString &path, const QVariantMap &values, const QVariantMap &strings);
 
-    Q_INVOKABLE bool savePreset(const QString &name, int clipId, const QVariantList &indexes);
+    // type is Premiere's preset type: "scale", "in" or "out" (anchor to the
+    // In or Out Point), with an optional description.
+    Q_INVOKABLE bool savePreset(const QString &name, int clipId, const QVariantList &indexes,
+                                const QString &type = "scale", const QString &description = {});
     Q_INVOKABLE bool applyPreset(const QString &path, const QVariantList &clipIds);
     Q_INVOKABLE bool deletePreset(const QString &path);
     Q_INVOKABLE bool saveTemplate(const QString &name, int clipId);

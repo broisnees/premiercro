@@ -2420,6 +2420,52 @@ private slots:
         QVERIFY(std::abs(opacity.keys[0].outSpeed - 1.5) < 1e-6);
     }
 
+    void effectPresetTypes()
+    {
+        QTemporaryDir data;
+        Timeline timeline;
+        PresetLibrary library(&timeline, data.path());
+        // A 60-frame clip with blur keys at 10 and 50, with a dragged handle.
+        const int source = timeline.addTitle(0, "Source", 60);
+        QVERIFY(timeline.addEffect({source}, "blur"));
+        const int blur = timeline.clip(source).value("effects").toList().last().toMap().value("index").toInt();
+        timeline.setAnimated(source, blur, "blurriness", true, 10);
+        timeline.setParam(source, blur, "blurriness", 80, 50);
+        QVERIFY(timeline.setKeyHandles(source, blur, "blurriness", 10, 0, 0.3, 2, 0.4));
+        QCOMPARE(timeline.keySpan(source), 60.0);
+        const auto keysOn = [&](const QString &type) {
+            const QString name = "Blur " + type;
+            library.savePreset(name, source, {blur}, type, "a test");
+            const QVariantMap preset = [&] {
+                for (const QVariant &p : library.presets())
+                    if (p.toMap().value("name") == name)
+                        return p.toMap();
+                return QVariantMap();
+            }();
+            if (preset.value("type") != type || preset.value("description") != "a test")
+                return QList<Keyframe>();
+            // Applied to a clip twice as long.
+            const int target = timeline.addTitle(1000, "Target", 120);
+            library.applyPreset(preset.value("path").toString(), {target});
+            const Effect *fx = timeline.state().find(target)->effect("blur");
+            return fx ? fx->params["blurriness"].keys : QList<Keyframe>();
+        };
+        const QList<Keyframe> scaled = keysOn("scale");
+        QCOMPARE(scaled.size(), 2);
+        QCOMPARE(scaled[0].time, 20.0);
+        QCOMPARE(scaled[1].time, 100.0);
+        QVERIFY(std::abs(scaled[0].outSpeed - 1.0) < 1e-9); // half as steep over twice the time
+        const QList<Keyframe> fromIn = keysOn("in");
+        QCOMPARE(fromIn.size(), 2);
+        QCOMPARE(fromIn[0].time, 10.0);
+        QCOMPARE(fromIn[1].time, 50.0);
+        QVERIFY(std::abs(fromIn[0].outSpeed - 2.0) < 1e-9);
+        const QList<Keyframe> fromOut = keysOn("out");
+        QCOMPARE(fromOut.size(), 2);
+        QCOMPARE(fromOut[0].time, 70.0);
+        QCOMPARE(fromOut[1].time, 110.0);
+    }
+
     void keyframeInterpolation()
     {
         Param p;

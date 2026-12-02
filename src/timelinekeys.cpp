@@ -122,6 +122,12 @@ bool Timeline::toggleKeyLinear(int id, int index, const QVariantList &keys, doub
     });
 }
 
+double Timeline::keySpan(int id) const
+{
+    const Clip *clip = m_state.find(id);
+    return clip ? std::abs(keyRate(*clip)) * double(clip->duration) : 0;
+}
+
 bool Timeline::removeAllEffects(const QVariantList &ids)
 {
     const QList<int> targets = idList(ids);

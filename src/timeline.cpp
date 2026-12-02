@@ -2282,7 +2282,8 @@ QJsonArray Timeline::effectsJson(int id, const QVariantList &indexes) const
     return list;
 }
 
-bool Timeline::applyEffects(const QVariantList &ids, const QJsonArray &list, const QString &label)
+bool Timeline::applyEffects(const QVariantList &ids, const QJsonArray &list, const QString &label,
+                            const QString &anchor, double span)
 {
     const QList<int> targets = idList(ids);
     if (targets.isEmpty() || list.isEmpty())
@@ -2292,14 +2293,21 @@ bool Timeline::applyEffects(const QVariantList &ids, const QJsonArray &list, con
             Clip *clip = state.find(id);
             if (!clip || !state.editable(clip->track))
                 continue;
+            const double target = keySpan(id);
+            const bool fit = span > 0 && target > 0;
+            const double factor = fit && anchor == "scale" ? target / span : 1;
+            const double shift = fit && anchor == "out" ? target - span : 0;
             for (const QJsonValue value : list) {
                 Effect effect = effectFromJson(value.toObject());
                 const EffectDef *def = effects::find(effect.type);
                 if (!def || def->video != clip->video || (def->layer && clip->kind != "title"))
                     continue;
                 for (Param &param : effect.params)
-                    for (Keyframe &key : param.keys)
-                        key.time += clip->in;
+                    for (Keyframe &key : param.keys) {
+                        key.time = key.time * factor + shift + clip->in;
+                        key.inSpeed /= factor;
+                        key.outSpeed /= factor;
+                    }
                 if (def->intrinsic) {
                     // Motion, Opacity, Volume, Panner: take over the values.
                     if (Effect *existing = clip->effect(effect.type))

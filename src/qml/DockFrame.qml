@@ -219,7 +219,7 @@ Rectangle {
                 lumetri: ["lumetri.browseLook", "lumetri.saveCube"],
                 effectControls: ["effectControls.timelineView", "effectControls.pinToClip", "effectControls.snap", "effectControls.audioUnits",
                                  "effectControls.filterKeyframed", "effectControls.effectEnabled", "effectControls.removeEffects",
-                                 "effectControls.removeSelectedEffect"],
+                                 "effectControls.removeSelectedEffect", "effectControls.savePreset"],
                 history: ["edit.undo", "edit.redo"]
             })[frame.menuPanel] || []
             PMenuItem {

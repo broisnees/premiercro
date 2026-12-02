@@ -271,7 +271,11 @@ public:
     // Presets and templates. Keyframe times in the JSON are relative to the
     // clip's in point, so they land the same way on any clip.
     Q_INVOKABLE QJsonArray effectsJson(int id, const QVariantList &indexes) const;
-    Q_INVOKABLE bool applyEffects(const QVariantList &ids, const QJsonArray &effects, const QString &label);
+    // anchor is a preset's type: "scale" stretches the keys over span (the
+    // key time they covered) to fit each clip, "out" keeps them that far
+    // from the clip's end, and anything else from its start.
+    Q_INVOKABLE bool applyEffects(const QVariantList &ids, const QJsonArray &effects, const QString &label,
+                                  const QString &anchor = {}, double span = 0);
     Q_INVOKABLE int addGraphic(const QJsonArray &layers, qint64 frame, qint64 frames, const QString &name);
     Q_INVOKABLE bool addLayer(int id, const QString &type);
     Q_INVOKABLE qint64 nextKey(int id, qint64 frame, bool forward) const;
@@ -294,6 +298,8 @@ public:
     Q_INVOKABLE bool toggleKeyLinear(int id, int index, const QVariantList &keys, double frame);
     // Remove Effects: every effect that isn't intrinsic, from each clip.
     Q_INVOKABLE bool removeAllEffects(const QVariantList &ids);
+    // How much key time the clip covers, for effect presets.
+    Q_INVOKABLE double keySpan(int id) const;
     // Graphics and Titles (timelinegraphics.cpp), on a graphic's layers by
     // effect index. Arrange: "front", "forward", "backward", "back";
     // returns the layer's new index, or -1.

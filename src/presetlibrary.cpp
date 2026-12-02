@@ -150,7 +150,8 @@ QVariantList PresetLibrary::presets() const
         }
         list.append(QVariantMap{{"name", json.value("name").toString(QFileInfo(path).completeBaseName())},
                                 {"path", path}, {"video", video}, {"effects", names},
-                                {"source", json.value("source").toString()}});
+                                {"source", json.value("source").toString()},
+                                {"type", json.value("type").toString("in")}, {"description", json.value("description").toString()}});
     }
     std::sort(list.begin(), list.end(), [](const QVariant &a, const QVariant &b) {
         return a.toMap().value("name").toString().localeAwareCompare(b.toMap().value("name").toString()) < 0;
@@ -175,12 +176,17 @@ QVariantList PresetLibrary::templates() const
     return list;
 }
 
-bool PresetLibrary::savePreset(const QString &name, int clipId, const QVariantList &indexes)
+bool PresetLibrary::savePreset(const QString &name, int clipId, const QVariantList &indexes,
+                               const QString &type, const QString &description)
 {
     QJsonArray list = m_timeline->effectsJson(clipId, indexes);
     if (list.isEmpty())
         return false;
-    const QJsonObject json{{"name", name}, {"kind", "effects"}, {"effects", list}};
+    QJsonObject json{{"name", name}, {"kind", "effects"}, {"effects", list},
+                     {"type", type == "in" || type == "out" ? type : "scale"},
+                     {"span", m_timeline->keySpan(clipId)}};
+    if (!description.trimmed().isEmpty())
+        json.insert("description", description.trimmed());
     if (!writeJson(fileNameFor(presetDir(), name), json)) {
         emit message(tr("Couldn't save the preset."));
         return false;
@@ -192,8 +198,10 @@ bool PresetLibrary::savePreset(const QString &name, int clipId, const QVariantLi
 
 bool PresetLibrary::applyPreset(const QString &path, const QVariantList &clipIds)
 {
+    // Presets from before types kept their keys from the In Point.
     const QJsonObject json = readJson(path);
-    return m_timeline->applyEffects(clipIds, json.value("effects").toArray(), tr("Apply %1").arg(json.value("name").toString()));
+    return m_timeline->applyEffects(clipIds, json.value("effects").toArray(), tr("Apply %1").arg(json.value("name").toString()),
+                                    json.value("type").toString("in"), json.value("span").toDouble());
 }
 
 bool PresetLibrary::deletePreset(const QString &path)
