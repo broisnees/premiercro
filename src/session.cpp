@@ -101,14 +101,63 @@ void Session::clearSourceMarks()
 
 bool Session::editSource(bool overwrite)
 {
+    return editSourceFit(overwrite, {});
+}
+
+bool Session::editSourceFit(bool overwrite, const QString &fit)
+{
     if (m_sourcePath.isEmpty()) {
         emit message(tr("Open a clip in the Source monitor first: double-click it in the Project panel."));
         return false;
     }
     const QVariantMap item = m_pool->get(m_sourcePath);
-    const qint64 at = m_program->position();
-    const QVariantList ids = m_timeline->placeMedia(m_sourcePath, at, -1, !overwrite, item.value("inUs").toLongLong(),
-                                                    item.value("outUs").toLongLong());
+    qint64 inUs = item.value("inUs").toLongLong(), outUs = item.value("outUs").toLongLong();
+    qint64 at = m_program->position(), fitLength = 0;
+    const qint64 seqIn = m_timeline->inPoint(), seqOut = m_timeline->outPoint();
+    const qint64 totalUs = item.value("durationUs").toLongLong();
+    const TimelineState &seq = m_timeline->state();
+    if (seqIn >= 0 || seqOut >= 0) {
+        // The source's marked length in sequence frames, counted the way
+        // placing it will.
+        const qint64 total = qMax<qint64>(1, seq.usToFrames(totalUs));
+        const qint64 from = qBound<qint64>(0, seq.usToFrames(qMax<qint64>(0, inUs)), total - 1);
+        const qint64 to = outUs > 0 ? qBound<qint64>(from + 1, seq.usToFrames(outUs), total) : total;
+        const qint64 length = to - from;
+        const bool still = item.value("isStill").toBool() || totalUs <= 0;
+        if (seqIn >= 0 && seqOut > seqIn && !still) {
+            const qint64 want = seqOut - seqIn;
+            at = seqIn;
+            if (inUs >= 0 && outUs > inUs && length != want) {
+                // Four marks that disagree: the Fit Clip dialog decides.
+                if (fit.isEmpty()) {
+                    emit fitClipNeeded(overwrite, length, want);
+                    return false;
+                }
+                if (fit == "speed")
+                    fitLength = want;
+                else if (fit == "ignoreSourceIn")
+                    inUs = seq.framesToUs(qMax<qint64>(0, to - want));
+                else if (fit == "ignoreSourceOut")
+                    outUs = seq.framesToUs(qMin(total, from + want));
+                else if (fit == "ignoreSequenceIn")
+                    at = qMax<qint64>(0, seqOut - length);
+            } else if (outUs > 0 && inUs < 0) {
+                // Only a source Out: backtime from it.
+                inUs = seq.framesToUs(qMax<qint64>(0, to - want));
+            } else if (!(inUs >= 0 && outUs > inUs)) {
+                // The sequence marks set the length; the source In (or its
+                // start) where it begins.
+                inUs = seq.framesToUs(from);
+                outUs = seq.framesToUs(qMin(total, from + want));
+            }
+        } else if (seqIn >= 0) {
+            at = seqIn;
+        } else {
+            // Only a sequence Out: the clip ends there.
+            at = qMax<qint64>(0, seqOut - (still ? 0 : length));
+        }
+    }
+    const QVariantList ids = m_timeline->placeMedia(m_sourcePath, at, -1, !overwrite, inUs, outUs, fitLength);
     if (ids.isEmpty())
         return false;
     const QVariantMap placed = m_timeline->clip(ids.first().toInt());

@@ -238,6 +238,18 @@ Item {
     DeleteTracksDialog { id: deleteTracksDialog }
     HeaderEditor { id: headerEditor }
     DisplayPresetsDialog { id: displayPresets }
+    FitClipDialog { id: fitClipDialog }
+    property alias fitClip: fitClipDialog
+    // Four-point edits that don't fit: the remembered answer, or ask.
+    Connections {
+        target: session
+        function onFitClipNeeded(overwrite, sourceFrames, sequenceFrames) {
+            if (prefs.timelineFitClip)
+                session.editSourceFit(overwrite, prefs.timelineFitClip)
+            else
+                fitClipDialog.ask(overwrite, sourceFrames, sequenceFrames)
+        }
+    }
     function openAddTracks() { addTracksDialog.openWith(1, 1) }
     function openDeleteTracks() { deleteTracksDialog.openFor() }
     function customizeHeader(video) { headerEditor.openFor(video) }

@@ -1001,7 +1001,8 @@ double Timeline::keyTime(const Clip &clip, qint64 frame) const
 
 // ---- Editing ----------------------------------------------------------------------
 
-QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, bool insert, qint64 inUs, qint64 outUs)
+QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, bool insert, qint64 inUs, qint64 outUs,
+                                  qint64 fitLength)
 {
     MediaInfo info;
     if (path.startsWith("sequence://")) {
@@ -1059,8 +1060,28 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
             (onVideo ? video : audio) = at;
             (onVideo ? audio : video) = state.trackOfKind(!onVideo, number);
         }
-        ids = state.place(info, inUs, outUs, frame, video, audio, insert, track >= 0 || m_videoPatched,
-                          track >= 0 || m_audioPatched, stillSeconds > 0 ? stillSeconds : 5);
+        const bool wantVideo = track >= 0 || m_videoPatched, wantAudio = track >= 0 || m_audioPatched;
+        if (fitLength > 0 && inUs >= 0 && outUs > inUs && !info.isStill) {
+            // Fit to Fill: make room for exactly fitLength frames, place no
+            // more than that, then stretch the clip over the marked source.
+            const qint64 natural = state.usToFrames(outUs) - state.usToFrames(inUs);
+            const QSet<int> receivers{wantVideo ? video : -1, wantAudio ? audio : -1};
+            if (insert)
+                state.openGap(frame, fitLength, receivers);
+            else
+                for (const int t : receivers)
+                    if (state.validTrack(t) && state.editable(t))
+                        state.clearRange(t, frame, frame + fitLength);
+            const qint64 placeOut = natural > fitLength ? state.framesToUs(state.usToFrames(inUs) + fitLength) : outUs;
+            ids = state.place(info, inUs, placeOut, frame, video, audio, false, wantVideo, wantAudio, 5);
+            for (const int id : std::as_const(ids))
+                if (Clip *clip = state.find(id)) {
+                    clip->speed = double(natural) / double(fitLength);
+                    clip->duration = fitLength;
+                }
+            return;
+        }
+        ids = state.place(info, inUs, outUs, frame, video, audio, insert, wantVideo, wantAudio, stillSeconds > 0 ? stillSeconds : 5);
     });
     if (ids.isEmpty()) {
         emit message(tr("Nothing was placed: the target tracks are locked."));

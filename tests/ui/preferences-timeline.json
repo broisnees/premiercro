@@ -34,7 +34,7 @@
  { "eval": "timeline.addTracks(1, 99, 0, 99, 0)" },
  { "check": "timeline.tracks.filter(t => t.video).length === 4 && timeline.tracks.filter(t => !t.video).length === 3" },
  { "eval": "timeline.placeMedia(timeline.clip(timeline.clipAt(0, 30)).path, 600, timeline.tracks.find(t => t.name === 'V4').index, false)" },
- { "check": "timeline.tracks.filter(t => !t.video).length === 4 && timeline.clipAt(timeline.tracks.find(t => t.name === 'A4').index, 610) >= 0", "note": "Add tracks automatically gives V4's sound an A4" },
+ { "check": "timeline.tracks.filter(t => !t.video).length === 4 && timeline.clipAt(timeline.tracks.find(t => t.name === 'A4').index, 610) > 0", "note": "Add tracks automatically gives V4's sound an A4" },
  { "eval": "timeline.undo(); timeline.undo()" },
  { "eval": "prefs.set('timelineAutoTracks', false)" },
  { "eval": "timeline.addTracks(1, 99, 0, 99, 0)" },
