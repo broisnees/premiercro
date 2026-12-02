@@ -1,0 +1,93 @@
+#pragma once
+
+#include <QColor>
+#include <QMap>
+#include <QString>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QVector>
+
+// A keyframe sits on the clip's source time (sequence frames into the
+// media), so trimming or splitting a clip never moves its animation off the
+// content, as in Premiere.
+struct Keyframe {
+    double time = 0;
+    double value = 0;
+    // 0 linear, 1 hold, 2 ease in and out (Bezier), 3 ease in, 4 ease out,
+    // 5 auto Bezier. A key's easing shapes how the value arrives at it (in)
+    // and leaves it (out), as Premiere's temporal interpolation does.
+    int interpolation = 0;
+    bool operator==(const Keyframe &) const = default;
+};
+
+struct Param {
+    double value = 0;
+    QVector<Keyframe> keys;
+    double at(double time) const;
+    bool animated() const { return !keys.isEmpty(); }
+    void setKey(double time, double value, int interpolation = -1);
+    // Moves the key nearest `from` to `to` with `value`; false if none.
+    bool moveKey(double from, double to, double value);
+    bool setInterpolation(double time, int interpolation);
+    bool operator==(const Param &) const = default;
+};
+
+struct Effect {
+    QString type;
+    bool enabled = true;
+    QMap<QString, Param> params;
+    QVariantMap strings; // text, font names and colors for titles and tints
+    double param(const QString &key, double time) const;
+    bool operator==(const Effect &) const = default;
+};
+
+// What an effect exposes: shown by Effect Controls, applied by the renderer.
+struct ParamDef {
+    QString key;
+    QString label;
+    double defaultValue = 0;
+    double min = -1e6;
+    double max = 1e6;
+    double step = 1;
+    int decimals = 1;
+    QString suffix;
+    QStringList choices; // a menu instead of a number
+    bool animatable = true;
+};
+
+struct StringDef {
+    QString key;
+    QString label;
+    QString defaultValue;
+    QString kind; // text, color, font, choice
+    QStringList choices;
+};
+
+struct EffectDef {
+    QString type;
+    QString name;
+    QString category; // e.g. "Video Effects/Color Correction"
+    bool video = true;
+    bool intrinsic = false; // Motion, Opacity, Volume, Panner: always there
+    QVector<ParamDef> params;
+    QVector<StringDef> strings;
+    bool layer = false;     // a graphic layer (text, shape), not an effect
+};
+
+namespace effects {
+QStringList blendModeNames();
+bool isLayer(const QString &type);
+enum Blend { Normal = 0, Dissolve, Darken, Multiply, ColorBurn, LinearBurn, DarkerColor, Lighten, Screen, ColorDodge,
+             LinearDodge, LighterColor, Overlay, SoftLight, HardLight, VividLight, LinearLight, PinLight, HardMix,
+             Difference, Exclusion, Subtract, Divide, Hue, Saturation, Color, Luminosity };
+const QVector<EffectDef> &catalog();
+const EffectDef *find(const QString &type);
+Effect make(const QString &type);
+QVariantList catalogForQml();
+QVariantMap defForQml(const QString &type);
+
+// Video and audio transitions, applied at a clip edge.
+QStringList transitionTypes(bool video);
+QString transitionName(const QString &type);
+QString transitionCategory(const QString &type);
+}
