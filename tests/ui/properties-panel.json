@@ -1,0 +1,22 @@
+[
+ { "eval": "Ui.showPanel('properties'); timeline.clearSelection()" },
+ { "wait": 300 },
+ { "check": "propertiesPanel.ids.length === 0", "note": "nothing selected: the panel asks for a clip" },
+ { "eval": "const a = timeline.clipAt(timeline.videoTarget, 30); timeline.splitClip(a, 60); const b = timeline.clipAt(timeline.videoTarget, 80); Ui.transitionClipboard = { a: a, b: b }; timeline.selectIds([a]); program.seek(30)" },
+ { "wait": 400 },
+ { "check": "propertiesPanel.groups.some(g => g.type === 'motion') && propertiesPanel.groups.some(g => g.type === 'opacity' && g.params.length === 2)", "note": "a video clip shows Transform and Opacity (opacity and blend only)" },
+ { "eval": "timeline.setSharedProperty([Ui.transitionClipboard.a], 'motion', 'scale', 50, 30)" },
+ { "eval": "timeline.selectIds([Ui.transitionClipboard.a, Ui.transitionClipboard.b])" },
+ { "wait": 400 },
+ { "check": "(() => { const m = propertiesPanel.groups.find(g => g.type === 'motion'); const s = m.params.find(p => p.key === 'scale'); const r = m.params.find(p => p.key === 'rotation'); return s.mixed && !r.mixed })()", "note": "differing values are mixed, shared ones aren't" },
+ { "check": "(() => { const f = (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null }); const h = f(propertiesPanel, 'property_motion_scale'); return h && h.mixed })()", "note": "the panel shows a dash for the mixed scale" },
+ { "eval": "timeline.setSharedProperty(propertiesPanel.ids, 'motion', 'scale', 80, 30)" },
+ { "wait": 300 },
+ { "check": "/Scale of [0-9]+ Clips/.test(timeline.undoText) && timeline.clip(Ui.transitionClipboard.a).effects.find(e => e.type === 'motion').params.find(p => p.key === 'scale').value === 80 && timeline.clip(Ui.transitionClipboard.b).effects.find(e => e.type === 'motion').params.find(p => p.key === 'scale').value === 80", "note": "one change sets every selected clip, in one undo step" },
+ { "eval": "timeline.undo()" },
+ { "wait": 300 },
+ { "check": "propertiesPanel.groups.find(g => g.type === 'motion').params.find(p => p.key === 'scale').mixed", "note": "undo brings back both values" },
+ { "eval": "propertiesPanel.setSpeed(50)" },
+ { "wait": 300 },
+ { "check": "Math.abs(timeline.clip(Ui.transitionClipboard.a).speed - 0.5) < 1e-6 && Math.abs(timeline.clip(Ui.transitionClipboard.b).speed - 0.5) < 1e-6 && propertiesPanel.speedInfo.same", "note": "Speed changes every selected clip" }
+]

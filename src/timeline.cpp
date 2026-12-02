@@ -3230,6 +3230,102 @@ bool Timeline::setParams(int id, int index, const QVariantMap &values, qint64 fr
     });
 }
 
+namespace {
+// The properties the Properties panel shows of each kind of effect (all of a
+// graphic layer's; of Opacity only the opacity and blend, not the mask).
+bool propertyShown(const QString &type, const QString &key)
+{
+    if (type == "opacity")
+        return key == "opacity" || key == "blend";
+    if (type == "volume")
+        return key == "level";
+    return true;
+}
+
+int firstEffect(const Clip &clip, const QString &type)
+{
+    for (int i = 0; i < clip.effects.size(); ++i)
+        if (clip.effects[i].type == type)
+            return i;
+    return -1;
+}
+}
+
+QVariantList Timeline::sharedProperties(const QVariantList &ids, qint64 frame) const
+{
+    QVector<const Clip *> clips;
+    for (const QVariant &id : ids)
+        if (const Clip *clip = m_state.find(id.toInt()))
+            clips.append(clip);
+    if (clips.isEmpty())
+        return {};
+    // Every kind any of them has (linked video and audio show both), in
+    // order of first appearance; each covers the clips that have it.
+    QStringList types;
+    for (const Clip *clip : clips)
+        for (const Effect &effect : clip->effects) {
+            const EffectDef *def = effects::find(effect.type);
+            if (def && !types.contains(effect.type) && (def->intrinsic || def->layer))
+                types.append(effect.type);
+        }
+    QVariantList out;
+    for (const QString &type : types) {
+        const EffectDef *def = effects::find(type);
+        QVector<const Clip *> having;
+        for (const Clip *clip : clips)
+            if (firstEffect(*clip, type) >= 0)
+                having.append(clip);
+        QVariantList params;
+        for (const ParamDef &p : def->params) {
+            if (!propertyShown(type, p.key))
+                continue;
+            double first = 0;
+            bool mixed = false, animated = false;
+            for (int k = 0; k < having.size(); ++k) {
+                const Clip &clip = *having[k];
+                const Effect &effect = clip.effects[firstEffect(clip, type)];
+                const Param param = effect.params.value(p.key, Param{p.defaultValue, {}});
+                const double value = param.at(keyTime(clip, qBound(clip.start, frame, clip.end() - 1)));
+                animated = animated || !param.keys.isEmpty();
+                if (k == 0)
+                    first = value;
+                else if (std::abs(value - first) > 1e-6)
+                    mixed = true;
+            }
+            params.append(QVariantMap{{"key", p.key}, {"label", p.label}, {"value", first}, {"mixed", mixed}, {"animated", animated},
+                                      {"min", p.min}, {"max", p.max}, {"step", p.step}, {"decimals", p.decimals}, {"suffix", p.suffix},
+                                      {"choices", p.choices}});
+        }
+        if (!params.isEmpty())
+            out.append(QVariantMap{{"type", type}, {"name", def->name}, {"video", def->video}, {"clips", int(having.size())}, {"params", params}});
+    }
+    return out;
+}
+
+bool Timeline::setSharedProperty(const QVariantList &ids, const QString &type, const QString &key, double value, qint64 frame)
+{
+    QList<int> targets;
+    for (const QVariant &id : ids)
+        if (const Clip *clip = m_state.find(id.toInt()); clip && firstEffect(*clip, type) >= 0)
+            targets.append(clip->id);
+    if (targets.isEmpty())
+        return false;
+    const EffectDef *def = effects::find(type);
+    QString label = key;
+    if (def)
+        for (const ParamDef &p : def->params)
+            if (p.key == key)
+                label = p.label;
+    return edit(targets.size() > 1 ? tr("Change %1 of %n Clips", "", int(targets.size())).arg(label) : tr("Change %1").arg(label),
+                [&](TimelineState &state) {
+                    for (const int id : targets) {
+                        const Clip *clip = state.find(id);
+                        const int index = firstEffect(*clip, type);
+                        state.setParam(id, index, key, value, keyTime(*clip, qBound(clip->start, frame, clip->end() - 1)));
+                    }
+                });
+}
+
 QVariantMap Timeline::matchColor(int id, qint64 frame, const QString &referencePath, bool faces)
 {
     const QImage reference(referencePath);

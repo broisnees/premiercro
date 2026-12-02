@@ -1166,6 +1166,7 @@ ApplicationWindow {
             { id: "window.info", label: qsTr("Info"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("info") },
             { id: "window.metadata", label: qsTr("Metadata"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("metadata") },
             { id: "window.events", label: qsTr("Events"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("events") },
+            { id: "window.properties", label: qsTr("Properties"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("properties") },
             { id: "window.progress", label: qsTr("Progress"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("progress") },
             { id: "window.text", label: qsTr("Text"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("text") },
             { id: "captions.add", label: qsTr("Add Caption"), category: qsTr("Captions"), keys: ["Ctrl+Alt+C"],
@@ -2006,6 +2007,7 @@ ApplicationWindow {
             Cmd { command: "window.metadata" }
             Cmd { command: "window.timecode" }
             Cmd { command: "window.events" }
+            Cmd { command: "window.properties" }
             Cmd { command: "window.progress" }
             Cmd { command: "window.lumetri" }
             Cmd { command: "window.scopes" }
@@ -2088,6 +2090,7 @@ ApplicationWindow {
         MediaBrowser { id: browserPanel }
         ReferenceMonitor { id: referencePanel }
         TimecodePanel { id: timecodePanel }
+        PropertiesPanel { id: propertiesPanel }
         Component {
             id: binPanelComponent
             ProjectPanel {}
@@ -2099,7 +2102,7 @@ ApplicationWindow {
                               scopes: scopesPanel, program: programPanel, project: projectPanel, effects: effectsPanel,
                               graphics: graphicsPanel, markers: markersPanel, history: historyPanel, text: textPanel, sound: soundPanel,
                               info: infoPanel, metadata: metadataPanel, events: eventsPanel, progress: progressPanel, browser: browserPanel, reference: referencePanel,
-                              timecode: timecodePanel }
+                              timecode: timecodePanel, properties: propertiesPanel }
             // Bin tabs and windows saved in the layout come back with it.
             win.restoreBinPanels()
         }

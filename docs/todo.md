@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1229 working, 97 partial, 7 not built, 90 not planned, out of 1423.
+**Count.** 1231 working, 97 partial, 5 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -435,7 +435,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Program Monitor > (one per open sequence) (Shift+4)
 - [x] Progress
 - [~] Projects > (one per open project/bin) (Shift+1)
-- [ ] Properties (25.0+)
+- [x] Properties (25.0+)
 - [x] Reference Monitor
 - [x] Source Monitor > (clip list) (Shift+2)
 - [x] Text
@@ -731,7 +731,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Media Browser
 - [x] Metadata
 - [x] Essential Graphics
-- [ ] Properties (25.0+)
+- [x] Properties (25.0+)
 - [x] Text
 - [x] Essential Sound
 - [x] Lumetri Color

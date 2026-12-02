@@ -11,6 +11,8 @@ Item {
     property int decimals: 1
     property string suffix
     property bool editing: false
+    // Several clips that differ (the Properties panel): a dash, not a number.
+    property bool mixed: false
     signal edited(real value)
 
     implicitWidth: Math.max(40, label.implicitWidth + 4)
@@ -26,7 +28,7 @@ Item {
         id: label
         visible: !hot.editing
         anchors.verticalCenter: parent.verticalCenter
-        text: hot.value.toLocaleString(Qt.locale(), 'f', hot.decimals) + hot.suffix
+        text: hot.mixed ? "\u2014" : hot.value.toLocaleString(Qt.locale(), 'f', hot.decimals) + hot.suffix
         color: hot.enabled ? Style.accent : Style.textFaint
         font.family: Style.font
         font.pixelSize: Style.body
@@ -58,7 +60,7 @@ Item {
         onReleased: {
             if (!dragged) {
                 hot.editing = true
-                field.text = hot.value.toFixed(hot.decimals)
+                field.text = hot.mixed ? "" : hot.value.toFixed(hot.decimals)
                 field.forceActiveFocus()
                 field.selectAll()
             }
@@ -70,12 +72,12 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: 76
         height: 22
-        onAccepted: { hot.commit(Number(text.replace(',', '.'))); hot.editing = false }
+        onAccepted: { hot.commit(text.trim() === "" ? NaN : Number(text.replace(',', '.'))); hot.editing = false }
         // Clicking away commits, as in Premiere; Escape cancels.
         onEscaped: hot.editing = false
         onActiveFocusChanged: {
             if (!activeFocus && hot.editing) {
-                hot.commit(Number(text.replace(',', '.')))
+                hot.commit(text.trim() === "" ? NaN : Number(text.replace(',', '.')))
                 hot.editing = false
             }
         }

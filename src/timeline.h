@@ -409,6 +409,13 @@ public:
     Q_INVOKABLE bool setParam(int id, int index, const QString &key, double value, qint64 frame);
     // Several of one effect's values in one undo step.
     Q_INVOKABLE bool setParams(int id, int index, const QVariantMap &values, qint64 frame, const QString &undoText = QString());
+    // Properties panel: the properties of the clips in `ids` (Motion,
+    // Opacity, Volume, Panner, and graphic layers' own), each over the clips
+    // that have it, with its value or `mixed` where they differ, as
+    // [{type, name, clips, params:[...]}].
+    Q_INVOKABLE QVariantList sharedProperties(const QVariantList &ids, qint64 frame) const;
+    // Sets one of them on every clip in `ids`, as one undo step.
+    Q_INVOKABLE bool setSharedProperty(const QVariantList &ids, const QString &type, const QString &key, double value, qint64 frame);
     // Lumetri's Apply Match: the color wheels that bring clip `id` at
     // `frame` to the look of the reference frame saved at `referencePath`
     // (colormatch.h); with `faces`, skin tones lead.
