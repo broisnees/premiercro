@@ -107,6 +107,10 @@ public:
     // Shift+J / Shift+L: slow shuttle, a quarter speed first, then half.
     Q_INVOKABLE void shuttleSlow(int direction);
     Q_INVOKABLE void playRange(qint64 from, qint64 to);
+    // Effect Controls' Play Audio: one clip's audio alone, from `from` to
+    // its end (looping with `loop`). Ends with pause().
+    Q_INVOKABLE void auditionClip(int clipId, qint64 from, qint64 to, bool loop);
+    Q_INVOKABLE int auditioning() const { return m_auditionClip; }
     Q_INVOKABLE QString timecode(qint64 frame) const { return m_state.displayTime(frame, m_timecodeStart); }
     // Frames the shown timecode counts from: a clip's own start timecode
     // in the Source monitor, 0 otherwise.
@@ -179,6 +183,9 @@ private:
     qint64 m_playFrom = 0;
     qint64 m_stopAt = -1;
     bool m_loop = false;
+    int m_auditionClip = 0;
+    bool m_auditionLoop = false;
+    SequenceSet audioScene() const;
     int m_resolution = 1;
     int m_pausedResolution = 1;
     bool m_highQuality = false;

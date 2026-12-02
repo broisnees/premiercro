@@ -117,7 +117,7 @@ void Player::setScene(const SequenceSet &scene)
     if (m_position > m_state.duration())
         seek(m_state.duration());
     if (m_playing && m_feed && m_audioLive)
-        m_feed->start(m_scene, m_state.framesToSamples(m_position), m_rate);
+        m_feed->start(audioScene(), m_state.framesToSamples(m_position), m_rate);
     requestRender();
 }
 
@@ -402,8 +402,33 @@ void Player::playRange(qint64 from, qint64 to)
     startPlayback();
 }
 
+void Player::auditionClip(int clipId, qint64 from, qint64 to, bool loop)
+{
+    if (m_playing)
+        pause();
+    m_auditionClip = clipId;
+    m_auditionLoop = loop;
+    playRange(from, to);
+    if (!m_playing)
+        m_auditionClip = 0;
+}
+
+SequenceSet Player::audioScene() const
+{
+    if (!m_auditionClip)
+        return m_scene;
+    // Every other audio clip of the sequence is left out of the mix.
+    SequenceSet scene = m_scene;
+    if (TimelineState *root = scene.sequences.contains(scene.root) ? &scene.sequences[scene.root] : nullptr)
+        for (Clip &clip : root->clips)
+            if (clip.id != m_auditionClip && root->validTrack(clip.track) && !root->tracks[clip.track].video)
+                clip.enabled = false;
+    return scene;
+}
+
 void Player::pause()
 {
+    m_auditionClip = 0;
     if (!m_playing)
         return;
     m_playing = false;
@@ -521,7 +546,7 @@ void Player::tick()
     const qint64 end = m_stopAt >= 0 ? m_stopAt : m_state.duration();
     bool finished = false;
     if (frame >= end) {
-        if (m_loop && m_rate > 0 && end > 0) {
+        if ((m_loop || (m_auditionClip && m_auditionLoop)) && m_rate > 0 && end > 0) {
             m_position = m_stopAt >= 0 ? m_playFrom : 0;
             startPlayback();
             emit positionChanged();
@@ -635,7 +660,7 @@ void Player::startAudio()
     if (!ensureAudio())
         return;
     m_scrubIdle.stop();
-    m_feed->start(m_scene, m_state.framesToSamples(m_position), m_rate);
+    m_feed->start(audioScene(), m_state.framesToSamples(m_position), m_rate);
     m_sink->start(m_feed);
     if (m_sink->error() != QAudio::NoError) {
         setAudioError(tr("The audio device refused to start; playing without sound."));

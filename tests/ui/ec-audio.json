@@ -1,0 +1,17 @@
+[
+ { "eval": "Ui.showPanel('effectControls'); prefs.set('ecLoopAudio', false); const id = timeline.clipAt(timeline.audioTarget, 30); timeline.selectIds([id]); Ui.transitionClipboard = { id: id, c: timeline.clip(id) }; id + ' ' + Ui.transitionClipboard.c.start + '+' + Ui.transitionClipboard.c.length" },
+ { "wait": 300 },
+ { "eval": "Ui.activePanel = 'effectControls'" },
+ { "key": "Ctrl+L" },
+ { "check": "prefs.ecLoopAudio === true && timeline.clip(Ui.transitionClipboard.id).linked !== false", "note": "Ctrl+L in Effect Controls toggles audio looping instead of unlinking" },
+ { "eval": "const c = Ui.transitionClipboard.c; program.seek(c.start + c.length - 3); effectControlsPanel.playAudio()" },
+ { "wait": 600 },
+ { "check": "program.playing && program.auditioning() === Ui.transitionClipboard.id && program.position >= Ui.transitionClipboard.c.start && program.position < Ui.transitionClipboard.c.start + Ui.transitionClipboard.c.length", "note": "Play Audio plays the clip alone and loops within it" },
+ { "eval": "effectControlsPanel.playAudio()" },
+ { "wait": 100 },
+ { "check": "!program.playing && program.auditioning() === 0", "note": "a second press stops it" },
+ { "eval": "prefs.set('ecLoopAudio', false); const c = Ui.transitionClipboard.c; program.seek(c.start + c.length - 3); effectControlsPanel.playAudio()" },
+ { "wait": 600 },
+ { "check": "!program.playing && program.position === Ui.transitionClipboard.c.start + Ui.transitionClipboard.c.length - 1", "note": "without loop it stops at the clip's end" },
+ { "quit": 0 }
+]

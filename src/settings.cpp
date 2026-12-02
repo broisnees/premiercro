@@ -162,6 +162,7 @@ QVariantMap Settings::defaults()
         {"timelineAutoTracks", true},
         {"timelineStereoMedia", "file"},
         {"markersRipple", false},
+        {"ecLoopAudio", false},
         {"trimNoModifier", false},
         {"trimShiftOverlapping", false},
         {"trimAddEdits", false},

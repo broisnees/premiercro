@@ -162,7 +162,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1174 working, 102 partial, 57 not built, 90 not planned, out of 1423.
+**Count.** 1180 working, 101 partial, 52 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -470,11 +470,11 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Slip (Y)
 - [x] Slide (U)
 - [x] Pen (P)
-- [~] Rectangle / Ellipse / Polygon (shape group)
+- [x] Rectangle / Ellipse / Polygon (shape group)
 - [x] Hand (H)
 - [x] Zoom (Z)
 - [x] Type (Text) (T)
-- [ ] Vertical Type
+- [x] Vertical Type
 - [ ] Object Mask (Selection Mask)
 - [-] Generative Extend
 
@@ -606,9 +606,9 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Show Guides (Ctrl+;)
 - [x] Snap in Program Monitor (Ctrl+Shift+;)
 - [x] Lock Guides (Ctrl+Alt+Shift+R)
-- [ ] Nudge Selected Object Up/Down/Left/Right by one (Ctrl+Up / Ctrl+Down / Ctrl+Left / Ctrl+Right)
-- [ ] Nudge Selected Object by five (Ctrl+Shift+Arrow)
-- [ ] Nudge applies to graphic layers when a layer is selected and the Program Monitor (or Essential Graphics) has focus
+- [x] Nudge Selected Object Up/Down/Left/Right by one (Ctrl+Up / Ctrl+Down / Ctrl+Left / Ctrl+Right)
+- [x] Nudge Selected Object by five (Ctrl+Shift+Arrow)
+- [x] Nudge applies to graphic layers when a layer is selected and the Program Monitor (or Essential Graphics) has focus
 - [x] Source Monitor uses the application transport keys plus I/O, , and
 
 #### 2.5 Project panel
@@ -639,7 +639,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 #### 2.6 Effect Controls panel
 
 - [x] Remove Selected Effect (Backspace)
-- [ ] Loop During Audio-Only Playback (Ctrl+L)
+- [x] Loop During Audio-Only Playback (Ctrl+L)
 
 #### 2.7 Effects panel
 

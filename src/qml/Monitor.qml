@@ -12,6 +12,17 @@ Item {
     // The box a shape tool is drawing, in the picture area's coordinates.
     property rect shapeDraw: Qt.rect(-1, -1, 0, 0)
     function frameRectForTest() { return view.frameRect }
+    // Nudge Selected Object: the selected clip's Motion position, in pixels.
+    function nudgeMotion(dx, dy) {
+        if (isSource)
+            return false
+        overlay.refresh()
+        if (!overlay.visible)
+            return false
+        if (dx) overlay.set("x", overlay.bounds.x + dx)
+        if (dy) overlay.set("y", overlay.bounds.y + dy)
+        return true
+    }
     // Shape and Vertical Type tools: a layer at a point of the picture (and
     // a size, when dragged), in sequence pixels.
     function placeLayer(type, strings, x, y, w, h) {

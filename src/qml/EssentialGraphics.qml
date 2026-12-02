@@ -71,6 +71,24 @@ Item {
         return chosen.length ? chosen : (layerIndex >= 0 && all.includes(layerIndex) ? [layerIndex] : all)
     }
 
+    // Nudge Selected Object: the picked layers move by whole pixels.
+    function nudgeLayers(dx, dy) {
+        if (!graphicId || layerIndex < 0)
+            return false
+        refresh()
+        const value = (e, key) => (e.params.find(p => p.key === key) || {}).value || 0
+        let moved = false
+        for (const index of targetLayers()) {
+            const e = (graphic.effects || []).find(l => l.index === index)
+            if (!e || !e.params.some(p => p.key === "x"))
+                continue
+            if (dx) timeline.setParam(graphicId, index, "x", value(e, "x") + dx, program.position)
+            if (dy) timeline.setParam(graphicId, index, "y", value(e, "y") + dy, program.position)
+            moved = true
+        }
+        return moved
+    }
+
     // New Layer > Text, Vertical Text, Rectangle, Ellipse, Polygon: into the
     // selected graphic, or a new graphic at the playhead.
     // Adds a layer to the selected graphic, or a new graphic at the playhead;
@@ -283,7 +301,7 @@ Item {
                             anchors.fill: parent
                             z: -1
                             hoverEnabled: true
-                            onClicked: (event) => panel.pickLayer(modelData.index, (event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) !== 0)
+                            onClicked: (event) => (Ui.activePanel = "graphics", panel.pickLayer(modelData.index, (event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) !== 0))
                         }
                     }
                 }

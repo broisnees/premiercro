@@ -307,6 +307,14 @@ ApplicationWindow {
             timeline.slideClip(id, frames)
         }
     }
+    // Nudge Selected Object: the picked Essential Graphics layers, else the
+    // selected clip's Motion position. Only while the Program Monitor or
+    // Essential Graphics has focus, unless asked directly (any = true).
+    function nudgeObject(dx, dy, any) {
+        if (!any && Ui.activePanel !== "program" && Ui.activePanel !== "graphics")
+            return false
+        return graphicsPanel.nudgeLayers(dx, dy) || programPanel.nudgeMotion(dx, dy)
+    }
     function selectAdjacentClip(forward) {
         timeline.selectAdjacent(program.position, forward)
         const ids = timeline.selection
@@ -751,10 +759,10 @@ ApplicationWindow {
             { id: "sequence.addSubmix", label: qsTr("Add Submix Track"), category: qsTr("Sequence"), keys: [], run: () => { timeline.addSubmix(); Ui.showPanel("mixer") } },
             { id: "sequence.trimMode", label: qsTr("Trim Mode"), category: qsTr("Sequence"), keys: ["Shift+T"],
               run: () => { Ui.trimMode = !Ui.trimMode; if (Ui.trimMode) { Ui.showPanel("program"); const p = timeline.editPointAt(program.position); if (p.frame !== undefined) program.seek(p.frame) } } },
-            { id: "trim.backward", label: qsTr("Trim Backward"), category: qsTr("Sequence"), keys: ["Ctrl+Left"], run: () => Ui.trimNudge(-1) },
-            { id: "trim.forward", label: qsTr("Trim Forward"), category: qsTr("Sequence"), keys: ["Ctrl+Right"], run: () => Ui.trimNudge(1) },
-            { id: "trim.backwardMany", label: qsTr("Trim Backward Many"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+Left"], run: () => Ui.trimNudge(-Ui.largeTrimFrames()) },
-            { id: "trim.forwardMany", label: qsTr("Trim Forward Many"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+Right"], run: () => Ui.trimNudge(Ui.largeTrimFrames()) },
+            { id: "trim.backward", label: qsTr("Trim Backward"), category: qsTr("Sequence"), keys: ["Ctrl+Left"], run: () => win.nudgeObject(-1, 0) || Ui.trimNudge(-1) },
+            { id: "trim.forward", label: qsTr("Trim Forward"), category: qsTr("Sequence"), keys: ["Ctrl+Right"], run: () => win.nudgeObject(1, 0) || Ui.trimNudge(1) },
+            { id: "trim.backwardMany", label: qsTr("Trim Backward Many"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+Left"], run: () => win.nudgeObject(-5, 0) || Ui.trimNudge(-Ui.largeTrimFrames()) },
+            { id: "trim.forwardMany", label: qsTr("Trim Forward Many"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+Right"], run: () => win.nudgeObject(5, 0) || Ui.trimNudge(Ui.largeTrimFrames()) },
             { id: "sequence.closeGap", label: qsTr("Close Gap"), category: qsTr("Sequence"), keys: [], run: () => timeline.closeGaps() },
             { id: "sequence.nextGap", label: qsTr("Go to Next Gap"), category: qsTr("Sequence"), keys: ["Shift+;"], run: () => program.seek(timeline.nextGap(program.position)) },
             { id: "sequence.previousGap", label: qsTr("Go to Previous Gap"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+;"], run: () => program.seek(timeline.previousGap(program.position)) },
@@ -826,8 +834,16 @@ ApplicationWindow {
             { id: "sequence.nextScreen", label: qsTr("Show Next Screen"), category: qsTr("Sequence"), keys: ["PgDown"], run: () => timelinePanel.pageBy(1) },
             { id: "sequence.previousScreen", label: qsTr("Show Previous Screen"), category: qsTr("Sequence"), keys: ["PgUp"], run: () => timelinePanel.pageBy(-1) },
             { id: "sequence.selectAtPlayhead", label: qsTr("Select Clip at Playhead"), category: qsTr("Sequence"), keys: ["D"], run: () => timeline.selectAtPlayhead(program.position) },
-            { id: "sequence.selectNextClip", label: qsTr("Select Next Clip"), category: qsTr("Sequence"), keys: ["Ctrl+Down"], run: () => win.selectAdjacentClip(true) },
-            { id: "sequence.selectPreviousClip", label: qsTr("Select Previous Clip"), category: qsTr("Sequence"), keys: ["Ctrl+Up"], run: () => win.selectAdjacentClip(false) },
+            { id: "sequence.selectNextClip", label: qsTr("Select Next Clip"), category: qsTr("Sequence"), keys: ["Ctrl+Down"], run: () => win.nudgeObject(0, 1) || win.selectAdjacentClip(true) },
+            { id: "sequence.selectPreviousClip", label: qsTr("Select Previous Clip"), category: qsTr("Sequence"), keys: ["Ctrl+Up"], run: () => win.nudgeObject(0, -1) || win.selectAdjacentClip(false) },
+            // Program Monitor: with it (or Essential Graphics) in focus, Ctrl+arrows
+            // nudge the selected graphic layer or clip by a pixel, Shift by five.
+            { id: "monitor.nudgeUp", label: qsTr("Nudge Selected Object Up"), category: qsTr("Program Monitor"), keys: [], run: () => win.nudgeObject(0, -1, true) },
+            { id: "monitor.nudgeDown", label: qsTr("Nudge Selected Object Down"), category: qsTr("Program Monitor"), keys: [], run: () => win.nudgeObject(0, 1, true) },
+            { id: "monitor.nudgeLeft", label: qsTr("Nudge Selected Object Left"), category: qsTr("Program Monitor"), keys: [], run: () => win.nudgeObject(-1, 0, true) },
+            { id: "monitor.nudgeRight", label: qsTr("Nudge Selected Object Right"), category: qsTr("Program Monitor"), keys: [], run: () => win.nudgeObject(1, 0, true) },
+            { id: "monitor.nudgeUpFive", label: qsTr("Nudge Selected Object Up by Five"), category: qsTr("Program Monitor"), keys: ["Ctrl+Shift+Up"], run: () => win.nudgeObject(0, -5) },
+            { id: "monitor.nudgeDownFive", label: qsTr("Nudge Selected Object Down by Five"), category: qsTr("Program Monitor"), keys: ["Ctrl+Shift+Down"], run: () => win.nudgeObject(0, 5) },
             { id: "sequence.nextGapTrack", label: qsTr("Go to Next Gap in Track"), category: qsTr("Sequence"), keys: [],
               run: () => program.seek(timeline.gapOnTrack(timeline.videoTarget, program.position, true)) },
             { id: "sequence.previousGapTrack", label: qsTr("Go to Previous Gap in Track"), category: qsTr("Sequence"), keys: [],
@@ -1035,6 +1051,10 @@ ApplicationWindow {
             // panelKeys while the mixer is the active panel.
             { id: "mixer.showHideTracks", label: qsTr("Show/Hide Tracks…"), category: qsTr("Audio Track Mixer"), keys: ["Ctrl+Alt+T"],
               run: () => { Ui.showPanel("mixer"); mixerTracksDialog.open() } },
+            // Effect Controls: play only the selected clip's audio, looped
+            // when Loop During Audio-Only Playback is on (Ctrl+L in the panel).
+            { id: "effectControls.playAudio", label: qsTr("Play Only the Audio for This Clip"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.playAudio() },
+            { id: "effectControls.loopAudio", label: qsTr("Loop During Audio-Only Playback"), category: qsTr("Effect Controls"), keys: [], run: () => prefs.set("ecLoopAudio", !prefs.ecLoopAudio) },
             { id: "mixer.loop", label: qsTr("Loop"), category: qsTr("Audio Track Mixer"), keys: [], run: () => program.loop = !program.loop },
             { id: "mixer.meterInputs", label: qsTr("Meter Input(s) Only"), category: qsTr("Audio Track Mixer"), keys: [],
               run: () => prefs.set("audioMeterInputs", !prefs.audioMeterInputs) },
@@ -1157,7 +1177,8 @@ ApplicationWindow {
         function enabled(id) { const c = byId[id]; return !c || !c.enabled || c.enabled() }
         // Panel shortcuts: a key bound to a global command does the panel's
         // own command while that panel is active, as in Premiere.
-        readonly property var panelKeys: ({ mixer: { "clip.unlink": "mixer.loop", "markers.clearIn": "mixer.meterInputs" } })
+        readonly property var panelKeys: ({ mixer: { "clip.unlink": "mixer.loop", "markers.clearIn": "mixer.meterInputs" },
+                                            effectControls: { "clip.unlink": "effectControls.loopAudio" } })
         function runKey(id) {
             const own = panelKeys[Ui.activePanel]
             run(own && own[id] ? own[id] : id)

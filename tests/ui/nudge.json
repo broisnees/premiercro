@@ -1,0 +1,20 @@
+[
+ { "wait": 1000 },
+ { "eval": "program.seek(20); const r = programPanel.frameRectForTest(); const v = programPanel.placeLayer('shape', { shape: 'Rectangle' }, r.x + r.width / 4, r.y + r.height / 4, r.width / 4, r.height / 4); timeline.select(v.clipId, false); Ui.transitionClipboard = v; JSON.stringify(v)" },
+ { "wait": 300 },
+ { "eval": "graphicsPanel.pickLayer(Ui.transitionClipboard.index, false); Ui.activePanel = 'program'; const e = timeline.clip(Ui.transitionClipboard.clipId, 20).effects.find(l => l.index === Ui.transitionClipboard.index); const val = k => e.params.find(p => p.key === k).value; Ui.transitionClipboard.x = val('x'); Ui.transitionClipboard.y = val('y'); val('x') + ',' + val('y')" },
+ { "key": "Ctrl+Right" },
+ { "key": "Ctrl+Shift+Down" },
+ { "wait": 100 },
+ { "check": "(() => { const c = Ui.transitionClipboard; const e = timeline.clip(c.clipId, 20).effects.find(l => l.index === c.index); const val = k => e.params.find(p => p.key === k).value; return Math.abs(val('x') - c.x - 1) < 0.01 && Math.abs(val('y') - c.y - 5) < 0.01 })()", "note": "Ctrl+Right nudges the picked layer a pixel right, Ctrl+Shift+Down five down" },
+ { "eval": "graphicsPanel.layerIndex = -1; graphicsPanel.picked = []; const b = timeline.clipBounds(Ui.transitionClipboard.clipId, program.position, true); Ui.transitionClipboard.mx = b.x; Ui.transitionClipboard.my = b.y; b.valid + ' ' + b.x + ',' + b.y" },
+ { "key": "Ctrl+Left" },
+ { "key": "Ctrl+Up" },
+ { "wait": 100 },
+ { "check": "(() => { const c = Ui.transitionClipboard; const b = timeline.clipBounds(c.clipId, program.position, true); return Math.abs(b.x - c.mx + 1) < 0.01 && Math.abs(b.y - c.my + 1) < 0.01 && timeline.selection.indexOf(c.clipId) >= 0 })()", "note": "with no layer picked, Ctrl+Left/Up nudge the clip's Motion position and keep the selection" },
+ { "eval": "Ui.activePanel = 'timeline'; const b = timeline.clipBounds(Ui.transitionClipboard.clipId, program.position, true); Ui.transitionClipboard.mx = b.x; b.x" },
+ { "key": "Ctrl+Left" },
+ { "wait": 100 },
+ { "check": "timeline.clipBounds(Ui.transitionClipboard.clipId, program.position, true).x === Ui.transitionClipboard.mx", "note": "with the Timeline in focus Ctrl+Left keeps its timeline meaning" },
+ { "quit": 0 }
+]

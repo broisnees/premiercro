@@ -13,6 +13,20 @@ Item {
     readonly property int videoId: { const s = timeline.selection; for (const id of s) if (timeline.clipIsVideo(id)) return id; return 0 }
     readonly property int audioId: { const s = timeline.selection; for (const id of s) if (!timeline.clipIsVideo(id)) return id; return 0 }
     property var videoClip: ({})
+    // Play Audio: the selected clip's audio alone, from the playhead when
+    // it's over the clip, else from its start; again stops it.
+    function playAudio() {
+        if (!audioId)
+            return false
+        if (program.playing && program.auditioning() === audioId) {
+            program.pause()
+            return true
+        }
+        const c = timeline.clip(audioId)
+        const from = program.position >= c.start && program.position < c.start + c.length ? program.position : c.start
+        program.auditionClip(audioId, from, c.start + c.length, prefs.ecLoopAudio === true)
+        return true
+    }
     property var audioClip: ({})
     property var collapsed: ({})
     property real split: 0.6
@@ -677,6 +691,23 @@ Item {
                     checked: controls.timelineView
                     tip: qsTr("Show/Hide Timeline View")
                     onClicked: controls.timelineView = !controls.timelineView
+                }
+                // Play only this clip's audio, and loop it (Ctrl+L here).
+                IconButton {
+                    objectName: "ecPlayAudio"
+                    icon: "speaker"
+                    iconSize: 12
+                    enabled: controls.audioId > 0
+                    checked: program.playing && program.auditioning() === controls.audioId && controls.audioId > 0
+                    tip: qsTr("Play Only the Audio for This Clip")
+                    onClicked: controls.playAudio()
+                }
+                IconButton {
+                    icon: "loop"
+                    iconSize: 12
+                    checked: prefs.ecLoopAudio === true
+                    tip: qsTr("Toggle Looping Audio Playback")
+                    onClicked: prefs.set("ecLoopAudio", !prefs.ecLoopAudio)
                 }
                 IconButton {
                     icon: "magnet"
