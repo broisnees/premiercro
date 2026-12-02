@@ -2256,3 +2256,219 @@ double Timeline::moveKeys(const QVariantList &keys, double delta)
     });
     return done ? delta : 0;
 }
+
+bool Timeline::setKeyInterpolation(int id, int index, const QString &key, double frame, int interpolation)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip)
+        return false;
+    const double time = clip->sourceAt(frame);
+    return edit(tr("Keyframe Interpolation"),
+                [&](TimelineState &state) { state.setKeyInterpolation(id, index, key, time, interpolation); });
+}
+
+bool Timeline::pasteKeys(int id, const QVariantList &keys, qint64 atFrame)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || keys.isEmpty())
+        return false;
+    int pasted = 0;
+    const bool done = edit(tr("Paste Keyframes"), [&](TimelineState &state) {
+        Clip *target = state.find(id);
+        if (!target || !state.editable(target->track))
+            return;
+        for (const QVariant &entry : keys) {
+            const QVariantMap k = entry.toMap();
+            const QString type = k.value("type").toString(), key = k.value("key").toString();
+            int index = k.value("index").toInt();
+            if (index < 0 || index >= target->effects.size() || target->effects[index].type != type) {
+                index = -1;
+                for (int i = 0; i < target->effects.size(); ++i)
+                    if (target->effects[i].type == type) {
+                        index = i;
+                        break;
+                    }
+            }
+            if (index < 0)
+                continue;
+            Effect &effect = target->effects[index];
+            const EffectDef *def = effects::find(effect.type);
+            const ParamDef *param = nullptr;
+            if (def)
+                for (const ParamDef &p : def->params)
+                    if (p.key == key)
+                        param = &p;
+            if (!param || !param->animatable)
+                continue;
+            const double frame = qBound(double(target->start), double(atFrame) + k.value("offset").toDouble(), double(target->end() - 1));
+            const double time = target->sourceAt(frame);
+            Param &value = effect.params[key];
+            value.setKey(time, qBound(param->min, k.value("value").toDouble(), param->max));
+            value.setInterpolation(time, k.value("interpolation").toInt());
+            ++pasted;
+        }
+    });
+    if (done && pasted == 0)
+        emit message(tr("None of the copied keyframes fit this clip's effects."));
+    return done && pasted > 0;
+}
+
+bool Timeline::deleteKeys(int id, const QVariantList &keys)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || keys.isEmpty())
+        return false;
+    return edit(tr("Clear Keyframes"), [&](TimelineState &state) {
+        Clip *target = state.find(id);
+        if (!target || !state.editable(target->track))
+            return;
+        for (const QVariant &entry : keys) {
+            const QVariantMap k = entry.toMap();
+            const int index = k.value("index").toInt();
+            if (index < 0 || index >= target->effects.size())
+                continue;
+            auto it = target->effects[index].params.find(k.value("key").toString());
+            if (it == target->effects[index].params.end())
+                continue;
+            const double time = target->sourceAt(k.value("frame").toDouble());
+            Param &param = *it;
+            for (int i = 0; i < param.keys.size(); ++i)
+                if (std::abs(param.keys[i].time - time) < 0.5) {
+                    const double held = param.keys[i].value;
+                    param.keys.removeAt(i);
+                    if (param.keys.isEmpty())
+                        param.value = held;
+                    break;
+                }
+        }
+    });
+}
+
+QVariantMap Timeline::motionPath(int id) const
+{
+    const Clip *clip = m_state.find(id);
+    const Effect *motion = clip ? clip->effect("motion") : nullptr;
+    if (!motion || (!motion->params.value("x").animated() && !motion->params.value("y").animated()))
+        return {};
+    const Param px = motion->params.value("x"), py = motion->params.value("y");
+    QVariantList points;
+    const int samples = int(std::clamp<qint64>(clip->duration, 2, 240));
+    for (int i = 0; i < samples; ++i) {
+        const double frame = clip->start + double(i) / (samples - 1) * (clip->duration - 1);
+        const double t = clip->sourceAt(frame);
+        points.append(QVariantMap{{"x", m_state.width / 2.0 + px.at(t)}, {"y", m_state.height / 2.0 + py.at(t)}});
+    }
+    QVariantList keys;
+    QList<double> times;
+    for (const Keyframe &k : px.keys) times.append(k.time);
+    for (const Keyframe &k : py.keys) if (!times.contains(k.time)) times.append(k.time);
+    std::sort(times.begin(), times.end());
+    for (const double t : times)
+        keys.append(QVariantMap{{"frame", clip->frameAt(t)}, {"x", m_state.width / 2.0 + px.at(t)},
+                                {"y", m_state.height / 2.0 + py.at(t)}});
+    int index = 0;
+    for (int i = 0; i < clip->effects.size(); ++i)
+        if (clip->effects[i].type == "motion")
+            index = i;
+    return {{"points", points}, {"keys", keys}, {"motionIndex", index}};
+}
+
+QVariantList Timeline::effectCatalog() const
+{
+    return effects::catalogForQml();
+}
+
+// ---- Selection --------------------------------------------------------------------
+
+void Timeline::setSelection(QSet<int> ids)
+{
+    if (ids == m_selection)
+        return;
+    const QSet<int> old = m_selection;
+    m_selection = ids;
+    for (int row = 0; row < m_state.clips.size(); ++row) {
+        const int id = m_state.clips[row].id;
+        if (old.contains(id) != ids.contains(id))
+            emit dataChanged(index(row), index(row), {SelectedRole});
+    }
+    emit selectionChanged();
+}
+
+void Timeline::select(int id, bool additive)
+{
+    const QList<int> group = expand({id});
+    QSet<int> next = additive ? m_selection : QSet<int>{};
+    if (additive && m_selection.contains(id))
+        for (const int member : group)
+            next.remove(member);
+    else
+        for (const int member : group)
+            next.insert(member);
+    setSelection(next);
+}
+
+void Timeline::selectIds(const QVariantList &ids)
+{
+    const QList<int> list = expand(idList(ids));
+    setSelection(QSet<int>(list.begin(), list.end()));
+}
+
+void Timeline::selectForward(qint64 frame, int track)
+{
+    QSet<int> ids;
+    for (const Clip &clip : m_state.clips)
+        if (clip.end() > frame && (track < 0 || clip.track == track))
+            ids.insert(clip.id);
+    const QList<int> list = expand(QList<int>(ids.begin(), ids.end()));
+    setSelection(QSet<int>(list.begin(), list.end()));
+}
+
+void Timeline::selectBackward(qint64 frame, int track)
+{
+    QSet<int> ids;
+    for (const Clip &clip : m_state.clips)
+        if (clip.start < frame && (track < 0 || clip.track == track))
+            ids.insert(clip.id);
+    const QList<int> list = expand(QList<int>(ids.begin(), ids.end()));
+    setSelection(QSet<int>(list.begin(), list.end()));
+}
+
+void Timeline::selectSingle(int id, bool additive)
+{
+    if (!m_state.find(id))
+        return;
+    QSet<int> next = additive ? m_selection : QSet<int>{};
+    if (additive && next.contains(id))
+        next.remove(id);
+    else
+        next.insert(id);
+    setSelection(next);
+}
+
+void Timeline::selectAllMatching()
+{
+    // Every use of the selected clips' sources, as Premiere's Select All Matching.
+    QSet<QString> sources;
+    for (const int id : m_selection)
+        if (const Clip *clip = m_state.find(id))
+            sources.insert(clip->kind == "sequence" ? QString("seq:%1").arg(clip->sequenceId)
+                           : clip->kind == "media" ? clip->path : QString());
+    sources.remove(QString());
+    if (sources.isEmpty())
+        return;
+    QSet<int> ids;
+    for (const Clip &clip : m_state.clips)
+        if (sources.contains(clip.kind == "sequence" ? QString("seq:%1").arg(clip.sequenceId) : clip.path))
+            ids.insert(clip.id);
+    setSelection(ids);
+}
+
+bool Timeline::groupSelection(bool grouped)
+{
+    const QList<int> ids(m_selection.begin(), m_selection.end());
+    if (grouped && ids.size() < 2) {
+        emit message(tr("Select two or more clips to group."));
+        return false;
+    }
+    return edit(grouped ? tr("Group") : tr("Ungroup"), [&](TimelineState &state) { state.group(ids, grouped); });
+}
