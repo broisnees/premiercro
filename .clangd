@@ -1,0 +1,17 @@
+CompileFlags:
+  Add:
+    - -std=c++20
+    - -fPIC
+    - -I/home/nees/.t3/projects/premiercro/src
+    - -I/usr/include/qt6/
+    - -I/usr/include/qt6/QtCore
+    - -I/usr/include/qt6/QtGui
+    - -I/usr/include/qt6/QtQml
+    - -I/usr/include/qt6/QtQuick
+    - -I/usr/include/qt6/QtQuickControls2
+    - -I/usr/include/qt6/QtDBus
+    - -I/usr/include/qt6/QtMultimedia
+    - -I/usr/include/qt6/QtConcurrent
+    - -I/usr/include/qt6/QtTest
+    - -I/usr/include/qt6/QtGui/6.12.0
+    - -I/usr/include/qt6/QtGui/6.12.0/QtGui

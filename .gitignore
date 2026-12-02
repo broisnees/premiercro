@@ -1,0 +1,9 @@
+/build/
+/build-*/
+/pkgbuild/pkg/
+/pkgbuild/src/
+*.pkg.tar.*
+*.o
+*.partial
+*.user
+/Audio Recordings/
