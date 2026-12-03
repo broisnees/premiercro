@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **262 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **270 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -183,14 +183,14 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **262 / 500 done**.
 
 161. [x] Simple Parametric EQ: smoothed (no zipper on automation)
 162. [x] Highpass/Lowpass: slope choice (6/12/18/24/36/48 dB/oct) and resonance
-163. [ ] Bandpass and Notch: smoothed, stable at high Q
-164. [ ] Parametric Equalizer: band types per band (bell, shelf, notch, HP, LP, tilt)
+163. [x] Bandpass and Notch: smoothed, stable at high Q
+164. [x] Parametric Equalizer: band types per band (bell, shelf, notch, HP, LP, tilt)
 165. [ ] Parametric Equalizer: dynamic EQ per band (threshold/ratio)
 166. [ ] Parametric Equalizer: Mid/Side per band
 167. [ ] Parametric Equalizer: analyzer (pre/post) in the editor
 168. [ ] Parametric Equalizer: drag nodes on the curve, wheel for Q
-169. [ ] Parametric Equalizer: proportional Q
-170. [ ] Parametric Equalizer: output auto-gain
+169. [x] Parametric Equalizer: proportional Q
+170. [x] Parametric Equalizer: output auto-gain
 171. [ ] Linear-phase mode (FFT convolution) for the Parametric Equalizer
 172. [ ] Graphic EQ: constant-Q, band interaction compensated so sliders mean what they say
 173. [ ] Graphic EQ (Audacity): draw curve mode with any number of points
@@ -204,15 +204,15 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **262 / 500 done**.
 181. [x] Telephone / radio filter effect
 182. [ ] Match EQ (match the spectrum of a reference clip)
 183. [ ] Auto EQ for speech (pull down boxiness/mud)
-184. [ ] Resonant filter with envelope (auto-filter)
+184. [x] Resonant filter with envelope (auto-filter)
 185. [x] Comb filter effect
 186. [x] Formant filter (vowel shaper)
 187. [x] All-pass phase rotator (for voice peaks)
-188. [ ] Loudness compensation (Fletcher-Munson) EQ
+188. [x] Loudness compensation (Fletcher-Munson) EQ
 189. [ ] Response curve shown live in Effect Controls for every EQ/filter
 190. [x] Unit test: every EQ curve matches its design within 0.5 dB
 191. [x] Unit test: Highpass slopes measure 6/12/.../48 dB per octave
-192. [ ] Unit test: Graphic EQ band at +12 measures +12 ± 1 dB at its center
+192. [x] Unit test: Graphic EQ band at +12 measures +12 ± 1 dB at its center
 193. [ ] Unit test: Filter Curve EQ follows its points within 1 dB
 194. [x] Unit test: filters stable (no blow-up) when automated 20 Hz↔20 kHz per block
 195. [x] Presets: Parametric EQ (Vocal Presence, Low Cut, Loudness, De-Mud, Air, Phone)
@@ -223,7 +223,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **262 / 500 done**.
 200. [ ] EQ editor: undo per drag
 201. [ ] Spectrum analyzer as an effect (Frequency Analysis window, Audacity's Plot Spectrum)
 202. [ ] Plot Spectrum: size, window, axis (linear/log), export to text
-203. [ ] Notch Filter: Premiere's six notches with widths, smoothed
+203. [x] Notch Filter: Premiere's six notches with widths, smoothed
 204. [ ] Simple Notch: output notch only
 205. [x] Vocal Reduction and Isolation (Audacity): remove/isolate center, low/high cut
 

@@ -1,9 +1,10 @@
 // Filter and EQ effects: Bass, Treble, Bandpass, Simple Notch Filter, Notch
-// Filter, Parametric Equalizer, Graphic Equalizer (10, 20 and 30 bands),
-// Scientific Filter and FFT Filter.
+// Filter, Parametric Equalizer, Loudness Contour, Graphic Equalizer (10, 20
+// and 30 bands), Scientific Filter and FFT Filter.
 #include "audiorack.h"
 
 #include <QStringList>
+#include <array>
 #include <complex>
 
 using namespace Qt::StringLiterals;
@@ -234,12 +235,24 @@ public:
     static constexpr int kBands = 7 + 8 + 8; // shelves and peaks, then up to 8 sections each pass
     static int configure(const Effect &e, double time, Band *bands)
     {
-        static const Keys on("band", 5), freq("frequency", 5), gain("gain", 5), q("q", 5);
+        static const Keys on("band", 5), freq("frequency", 5), gain("gain", 5), q("q", 5), kind("type", 5);
+        // Each of the five bands can be any of these (Bell by default).
+        static const Shape shapes[7] = {Peak, LowShelf, HighShelf, Notch, LowPass, HighPass, BandPass};
+        // Proportional Q: a bell narrows as it is pushed further (Q as set
+        // at 6 dB, twice it at 12, wider for small moves), as analog
+        // consoles behave: gentle tweaks broad, big ones surgical.
+        const bool proportional = e.param(u"propQ"_s, time) >= 0.5;
         int n = 0;
         bands[n++].set(LowShelf, e.param(u"lowFrequency"_s, time), e.param(u"lowGain"_s, time), e.param(u"lowQ"_s, time),
                        e.param(u"lowOn"_s, time) >= 0.5);
-        for (int i = 0; i < 5; ++i)
-            bands[n++].set(Peak, e.param(freq[i], time), e.param(gain[i], time), e.param(q[i], time), e.param(on[i], time) >= 0.5);
+        for (int i = 0; i < 5; ++i) {
+            const Shape shape = shapes[std::clamp(int(e.param(kind[i], time)), 0, 6)];
+            const double db = e.param(gain[i], time);
+            double width = e.param(q[i], time);
+            if (proportional && shape == Peak)
+                width *= std::clamp(std::abs(db) / 6, 0.3, 3.0);
+            bands[n++].set(shape, e.param(freq[i], time), db, width, e.param(on[i], time) >= 0.5);
+        }
         bands[n++].set(HighShelf, e.param(u"highFrequency"_s, time), e.param(u"highGain"_s, time), e.param(u"highQ"_s, time),
                        e.param(u"highOn"_s, time) >= 0.5);
         // The passes always fill eight sections each (unused ones off), so a
@@ -259,11 +272,52 @@ public:
         }
         return n;
     }
+    // Auto Gain: the curve's average over 40 Hz..12 kHz (its bells and
+    // shelves, not passes or notches), taken back off (at most 24 dB), so
+    // a boost doesn't simply sound better for being louder.
+    static double autoGainDb(const Effect &e, double time, double rate)
+    {
+        if (e.param(u"autoGain"_s, time) < 0.5)
+            return 0;
+        Band bands[kBands];
+        configure(e, time, bands);
+        double sum = 0;
+        const int points = 31;
+        for (int p = 0; p < points; ++p) {
+            const double hz = 40 * std::pow(12000.0 / 40, double(p) / (points - 1));
+            for (int b = 0; b < 7; ++b) {
+                // Bells and shelves only: a notch or pass is meant to cut.
+                const Shape shape = bands[b].shape;
+                if (!bands[b].on || (shape != Peak && shape != LowShelf && shape != HighShelf))
+                    continue;
+                bands[b].step(0, rate);
+                sum += bands[b].filter.responseDb(hz, rate);
+            }
+        }
+        return std::clamp(-sum / points, -24.0, 24.0);
+    }
     void process(const Effect &e, double time, float *samples, int frames, int rate) override
     {
         const int n = configure(e, time, m_bands);
         runBands(m_bands, n, samples, frames, rate);
-        m_master.set(dbToGain(e.param(u"master"_s, time)));
+        double offset = 0;
+        if (e.param(u"autoGain"_s, time) >= 0.5) {
+            // Worked out again only when a band moves.
+            std::array<double, 7 * 4> now{};
+            for (int b = 0; b < 7; ++b) {
+                now[size_t(b * 4)] = m_bands[b].octave.target;
+                now[size_t(b * 4 + 1)] = m_bands[b].gain.target;
+                now[size_t(b * 4 + 2)] = m_bands[b].q.target;
+                now[size_t(b * 4 + 3)] = m_bands[b].on ? 1 + int(m_bands[b].shape) : 0;
+            }
+            if (now != m_autoKey || rate != m_autoRate) {
+                m_autoKey = now;
+                m_autoRate = rate;
+                m_autoDb = autoGainDb(e, time, rate);
+            }
+            offset = m_autoDb;
+        }
+        m_master.set(dbToGain(e.param(u"master"_s, time) + offset));
         applyGain(m_master, samples, frames, rate);
     }
     void reset() override
@@ -276,6 +330,42 @@ public:
 private:
     Band m_bands[kBands];
     Smoothed m_master;
+    std::array<double, 7 * 4> m_autoKey{};
+    int m_autoRate = 0;
+    double m_autoDb = 0;
+};
+
+// ---- Loudness Contour -------------------------------------------------------------------
+// The ear loses the lows (and a little of the top) as playback gets
+// quieter (the equal-loudness contours); this puts them back for a mix
+// that will be heard Level dB under reference: a low shelf rising 0.3 dB
+// per dB of Level and a high shelf 0.1 dB per dB.
+
+class LoudnessContourNode : public AudioNode {
+public:
+    static void configure(const Effect &e, double time, Band *bands)
+    {
+        const double level = std::clamp(e.param(u"level"_s, time), 0.0, 40.0) * std::clamp(e.param(u"amount"_s, time) / 100, 0.0, 1.0);
+        bands[0].set(LowShelf, 150, 0.3 * level, 0.6);
+        bands[1].set(HighShelf, 10000, 0.1 * level, 0.6);
+    }
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        configure(e, time, m_bands);
+        runBands(m_bands, 2, samples, frames, rate);
+        m_output.set(dbToGain(e.param(u"output"_s, time)));
+        applyGain(m_output, samples, frames, rate);
+    }
+    void reset() override
+    {
+        for (Band &b : m_bands)
+            b.reset();
+        m_output.reset();
+    }
+
+private:
+    Band m_bands[2];
+    Smoothed m_output;
 };
 
 // ---- Graphic Equalizer -----------------------------------------------------------------
@@ -667,6 +757,8 @@ std::unique_ptr<AudioNode> makeEqNode(const QString &type)
         return std::make_unique<NotchNode>();
     if (type == "parametricEq")
         return std::make_unique<ParametricNode>();
+    if (type == "loudnessContour")
+        return std::make_unique<LoudnessContourNode>();
     if (type == "graphicEq10")
         return std::make_unique<GraphicNode>(10);
     if (type == "graphicEq20")
@@ -711,7 +803,12 @@ double eqResponseDb(const Effect &e, double hz, double rate)
     if (type == "parametricEq") {
         Band bands[ParametricNode::kBands];
         const int n = ParametricNode::configure(e, 0, bands);
-        return total(bands, n) + e.param(u"master"_s, 0);
+        return total(bands, n) + e.param(u"master"_s, 0) + ParametricNode::autoGainDb(e, 0, rate);
+    }
+    if (type == "loudnessContour") {
+        Band bands[2];
+        LoudnessContourNode::configure(e, 0, bands);
+        return total(bands, 2) + e.param(u"output"_s, 0);
     }
     if (type.startsWith("graphicEq")) {
         const int count = type.mid(9).toInt();

@@ -349,6 +349,63 @@ private:
     double m_phase = 0;
 };
 
+// ---- Auto Filter ------------------------------------------------------------------------------
+// A resonant low, band or high pass (the state-variable filter) whose
+// cutoff the sound itself moves: louder opens it by Envelope octaves
+// (negative closes it), following over Attack and Release, plus an LFO
+// sweeping Depth octaves at Rate (or synced to tempo). The envelope
+// reads the level from -48 dBFS (nothing) to 0 (all of it).
+
+class AutoFilterNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const int mode = std::clamp(int(e.param(u"mode"_s, time)), 0, 2);
+        const double base = std::log2(std::clamp(e.param(u"cutoff"_s, time), 20.0, 20000.0));
+        const double k = 1 / std::clamp(e.param(u"resonance"_s, time), 0.5, 20.0);
+        const double envelope = std::clamp(e.param(u"envelope"_s, time), -6.0, 6.0);
+        const double attack = coefficient(std::max(0.1, e.param(u"attack"_s, time)), rate);
+        const double release = coefficient(std::max(1.0, e.param(u"release"_s, time)), rate);
+        const double synced = audiorack::syncedSeconds(e, time);
+        const double lfoHz = synced > 0 ? 1 / synced : std::clamp(e.param(u"lfoRate"_s, time), 0.01, 20.0);
+        const double lfoDepth = std::clamp(e.param(u"lfoDepth"_s, time), 0.0, 4.0);
+        m_mix.set(std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0));
+        m_output.set(dbToGain(e.param(u"output"_s, time)));
+        const double glide = coefficient(10, rate), top = std::log2(rate * 0.45);
+        for (int i = 0; i < frames; ++i) {
+            const double l = samples[i * 2], r = samples[i * 2 + 1];
+            const double level = m_env.run(std::max(std::abs(l), std::abs(r)), attack, release);
+            const double opened = std::clamp((gainToDb(level) + 48) / 48, 0.0, 1.0);
+            const double octave = std::clamp(base + envelope * opened + lfoDepth * std::sin(2 * M_PI * m_phase), 4.3, top);
+            m_phase += lfoHz / rate;
+            m_phase -= std::floor(m_phase);
+            const double g = std::tan(M_PI * std::exp2(octave) / rate);
+            const double mix = m_mix.next(glide), out = m_output.next(glide);
+            const double in[2] = {l, r};
+            for (int c = 0; c < 2; ++c) {
+                double low, band, high;
+                m_svf.run(in[c], c, g, k, low, band, high);
+                const double wet = mode == 0 ? low : mode == 1 ? band : high;
+                samples[i * 2 + c] = float((in[c] * (1 - mix) + wet * mix) * out);
+            }
+        }
+    }
+    void reset() override
+    {
+        m_svf.clear();
+        m_env = {};
+        m_phase = 0;
+        m_mix.reset();
+        m_output.reset();
+    }
+
+private:
+    Svf m_svf;
+    Follower m_env;
+    double m_phase = 0;
+    Smoothed m_mix, m_output;
+};
+
 // ---- Auto-Pan ---------------------------------------------------------------------------------
 // The sound moves between the sides with an LFO, on a constant-power law.
 
@@ -614,6 +671,8 @@ std::unique_ptr<AudioNode> makeToneNode(const QString &type)
         return std::make_unique<WahNode>(true);
     if (type == "vibrato")
         return std::make_unique<VibratoNode>();
+    if (type == "autoFilter")
+        return std::make_unique<AutoFilterNode>();
     if (type == "autoPan")
         return std::make_unique<AutoPanNode>();
     if (type == "ringModulator")

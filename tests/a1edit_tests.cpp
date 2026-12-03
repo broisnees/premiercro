@@ -4388,6 +4388,74 @@ private slots:
             QVERIFY2(left > 0.9f && right < 1e-6f, qPrintable(QString("%1 / %2").arg(left).arg(right)));
         }
     }
+    void eqExtrasMeasureRight()
+    {
+        const int rate = 48000;
+        auto at = [](const QString &type, const QVariantMap &values, double hz) {
+            return audiorack::response(type, values, {hz}).value(0).toDouble();
+        };
+        // A Parametric band set to Notch cuts its frequency 30 dB or more,
+        // as heard and as drawn; one set to Low Pass rolls the top off.
+        {
+            const QVariantMap notch{{"type2", 3}, {"frequency2", 1000}, {"q2", 4}};
+            QVERIFY(at("parametricEq", notch, 1000) < -30);
+            QVERIFY(std::abs(at("parametricEq", notch, 100)) < 0.5);
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("parametricEq", notch)}, sine(1000, 0.5, rate));
+            QVERIFY(20 * std::log10(amplitudeAt(out, rate / 2, rate, 1000) / 0.5) < -30);
+            QVERIFY(at("parametricEq", {{"type3", 4}, {"frequency3", 1000}, {"q3", 0.707}}, 8000) < -30);
+        }
+        // Proportional Q: at +12 dB a bell is narrower (an octave off it
+        // keeps less of its gain) than at +3 dB; without, the same shape.
+        {
+            auto spread = [&](double db, bool prop) {
+                const QVariantMap v{{"gain3", db}, {"frequency3", 1000}, {"q3", 1}, {"propQ", prop ? 1 : 0}};
+                return at("parametricEq", v, 2000) / at("parametricEq", v, 1000);
+            };
+            QVERIFY2(spread(12, true) < spread(3, true) - 0.15, qPrintable(QString("%1 vs %2").arg(spread(12, true)).arg(spread(3, true))));
+            QVERIFY(std::abs(spread(12, false) - spread(3, false)) < 0.1);
+        }
+        // Auto Gain: a broad +12 dB boost averages out to about nothing.
+        {
+            const QVariantMap boost{{"gain3", 12}, {"frequency3", 1000}, {"q3", 0.5}, {"autoGain", 1}};
+            double sum = 0;
+            for (int p = 0; p < 31; ++p)
+                sum += at("parametricEq", boost, 40 * std::pow(300.0, p / 30.0));
+            QVERIFY2(std::abs(sum / 31) < 0.5, qPrintable(QString::number(sum / 31)));
+            QVERIFY(at("parametricEq", boost, 1000) < 9);
+        }
+        // Loudness Contour 20 dB down: lows up about 6 dB, mids alone.
+        QVERIFY2(std::abs(at("loudnessContour", {{"level", 20}}, 40) - 6) < 1, qPrintable(QString::number(at("loudnessContour", {{"level", 20}}, 40))));
+        QVERIFY(std::abs(at("loudnessContour", {{"level", 20}}, 1000)) < 0.6);
+        // Graphic EQ: the 1 kHz slider at +12 measures +12 there.
+        {
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("graphicEq10", {{"band6", 12}})}, sine(1000, 0.1, rate));
+            const double db = 20 * std::log10(amplitudeAt(out, rate / 2, rate, 1000) / 0.1);
+            QVERIFY2(std::abs(db - 12) < 1, qPrintable(QString::number(db)));
+        }
+        // Auto Filter (low pass, envelope +4 octaves from 300 Hz): a loud
+        // 2 kHz tone gets through 10 dB better than a quiet one.
+        {
+            auto through = [&](double amplitude) {
+                const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("autoFilter", {{"cutoff", 300}, {"envelope", 4}, {"resonance", 0.707}})}, sine(2000, amplitude, rate));
+                return 20 * std::log10(amplitudeAt(out, rate / 2, rate, 2000) / amplitude);
+            };
+            QVERIFY2(through(0.5) > through(0.005) + 10, qPrintable(QString("%1 vs %2").arg(through(0.5)).arg(through(0.005))));
+        }
+        // Bandpass and Notch at Q 100, their centre swept 100 Hz to 10 kHz
+        // a block at a time, stay finite and bounded.
+        for (const QString type : {"bandpass", "simpleNotch"}) {
+            AudioFx fx;
+            std::vector<float> noise(size_t(rate) * 2);
+            uint32_t seed = 9;
+            for (float &x : noise) { seed = seed * 1664525u + 1013904223u; x = 0.5f * float(int32_t(seed)) / 2147483648.0f; }
+            for (int block = 0; block < rate / 256; ++block) {
+                const Effect e = rackEffect(type, {{"center", 100 * std::pow(100.0, double(block) / (rate / 256))}, {"q", 100}});
+                fx.process(QVector<Effect>{e}, 0, noise.data() + size_t(block) * 512, 256, rate);
+            }
+            for (float x : noise)
+                QVERIFY(std::isfinite(x) && std::abs(x) < 10);
+        }
+    }
     void imageAndModulationMeasureRight()
     {
         // Stereo Expander: width 0 is mono; Bass Mono keeps lows centred
