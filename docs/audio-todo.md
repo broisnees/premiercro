@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **412 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **413 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -224,7 +224,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **412 / 500 done**.
 201. [x] Spectrum analyzer as an effect (Frequency Analysis window, Audacity's Plot Spectrum)
 202. [x] Plot Spectrum: size, window, axis (linear/log), export to text
 203. [x] Notch Filter: Premiere's six notches with widths, smoothed
-204. [ ] Simple Notch: output notch only
+204. [x] Simple Notch: output notch only
 205. [x] Vocal Reduction and Isolation (Audacity): remove/isolate center, low/high cut
 
 ## F. Time and pitch (35)

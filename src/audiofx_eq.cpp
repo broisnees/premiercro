@@ -106,6 +106,10 @@ public:
             band.set(HighShelf, 4000, e.param(u"boost"_s, time), 0.707);
         else if (m_type == "bandpass")
             band.set(BandPass, e.param(u"center"_s, time), 0, e.param(u"q"_s, time));
+        else if (e.param(u"notchOnly"_s, time) >= 0.5)
+            // Output Notch Only: just what the notch takes out. The notch
+            // is exactly 1 - the 0 dB band pass of the same Q, so it's that.
+            band.set(BandPass, e.param(u"center"_s, time), 0, e.param(u"q"_s, time));
         else
             band.set(Notch, e.param(u"center"_s, time), 0, e.param(u"q"_s, time));
     }

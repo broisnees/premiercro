@@ -6639,6 +6639,30 @@ private slots:
         QCOMPARE(loaded.masterEffects.value("/x.wav").first().type, QString("audioChannelMixer"));
     }
 
+    void simpleNotchCanOutputTheNotch()
+    {
+        // The notch and Output Notch Only add back up to the input.
+        constexpr int n = 48000;
+        std::vector<float> in(size_t(n) * 2);
+        quint32 seed = 3;
+        for (float &v : in) {
+            seed = seed * 1664525u + 1013904223u;
+            v = float(int(seed >> 9) - (1 << 22)) / float(1 << 22) * 0.2f;
+        }
+        const auto notched = runThrough(QVector<Effect>{rackEffect("simpleNotch", {{"center", 1000}, {"q", 5}})}, in);
+        const auto only = runThrough(QVector<Effect>{rackEffect("simpleNotch", {{"center", 1000}, {"q", 5}, {"notchOnly", 1}})}, in);
+        double worst = 0;
+        for (size_t i = 0; i < in.size(); ++i)
+            worst = std::max(worst, double(std::abs(notched[i] + only[i] - in[i])));
+        QVERIFY2(worst < 1e-4, qPrintable(QString::number(worst)));
+        // Only the notch's frequency comes through.
+        const auto tone = runThrough(QVector<Effect>{rackEffect("simpleNotch", {{"center", 1000}, {"q", 5}, {"notchOnly", 1}})}, sine(1000, 0.3, n));
+        QVERIFY(std::abs(amplitudeAt(tone, n / 2, n, 1000) - 0.3) < 0.01);
+        const auto away = runThrough(QVector<Effect>{rackEffect("simpleNotch", {{"center", 1000}, {"q", 5}, {"notchOnly", 1}})}, sine(4000, 0.3, n));
+        QVERIFY(amplitudeAt(away, n / 2, n, 4000) < 0.03);
+        QVERIFY(audiorack::response("simpleNotch", {{"center", 1000}, {"q", 5}, {"notchOnly", 1}}, {1000})[0].toDouble() > -0.1);
+    }
+
     void formantShifterMovesTheEnvelope()
     {
         constexpr int n = 48000 * 2;

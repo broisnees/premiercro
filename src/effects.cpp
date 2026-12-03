@@ -1240,7 +1240,8 @@ static QVector<EffectDef> builtinCatalog()
                   {{"boost", tr("Boost"), 0, -24, 24, 0.1, 1, " dB"}}, {}});
         d.append({"simpleNotch", tr("Simple Notch Filter"), "Audio Effects/Filter and EQ", false, false,
                   {{"center", tr("Center"), 60, 20, 20000, 1, 0, " Hz"},
-                   {"q", tr("Q"), 10, 0.1, 100, 0.05, 2, ""}}, {}});
+                   {"q", tr("Q"), 10, 0.1, 100, 0.05, 2, ""},
+                   {"notchOnly", tr("Output Notch Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
         d.append({"notch", tr("Notch Filter"), "Audio Effects/Filter and EQ", false, false,
                   {{"width", tr("Notch Width"), 0, 0, 2, 1, 0, "", {tr("Narrow"), tr("Very Narrow"), tr("Super Narrow")}, false},
                    {"notch1", tr("Notch 1"), 1, 0, 1, 1, 0, "", {}, false},
