@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **411 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **412 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -468,7 +468,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **411 / 500 done**.
 421. [x] Rhythm Track generator: tempo, beats per bar, number of bars, beat sound
 422. [x] Pluck generator
 423. [x] Risset drum generator
-424. [ ] Bars and Tone audio verified at -20 dBFS 1 kHz
+424. [x] Bars and Tone audio verified at -20 dBFS 1 kHz (default -12 dB as Premiere's; the New Item dialog's tone level gives -20)
 425. [x] Generated media appear in the Project panel as audio clips (no files needed until export)
 426. [x] Generators render to WAV beside the project
 427. [x] Unit test: Tone frequency and amplitude exact

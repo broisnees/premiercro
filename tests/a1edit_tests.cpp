@@ -11900,6 +11900,19 @@ private slots:
         for (float v : audio)
             peak = std::max(peak, std::abs(v));
         QVERIFY(peak > 0.2f && peak < 0.3f); // -12 dB
+        // A -20 dBFS reference (SMPTE), measured: RMS of a sine at peak 0.1, at 1 kHz.
+        {
+            TimelineState smpte = TimelineState::makeDefault();
+            smpte.placeSynthetic("bars", 0, 0, smpte.tracks.size() - 1, 60, {{"toneDb", -20.0}});
+            Compositor mixer;
+            std::vector<float> tone(48000 * 2);
+            mixer.mixAudio(smpte, 0, 48000, tone.data());
+            float top = 0;
+            for (float v : tone)
+                top = std::max(top, std::abs(v));
+            QVERIFY2(std::abs(20 * std::log10(top) + 20) < 0.2, qPrintable(QString::number(20 * std::log10(top))));
+            QVERIFY(std::abs(20 * std::log10(amplitudeAt(tone, 0, 48000, 1000)) + 20) < 0.2);
+        }
         // Its New Item size: a quarter-size pattern sits small in the middle.
         TimelineState small = TimelineState::makeDefault();
         small.placeSynthetic("bars", 0, 0, -1, 30, {{"width", small.width / 2}, {"height", small.height / 2}});
