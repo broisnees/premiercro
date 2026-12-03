@@ -6,8 +6,10 @@
 #include "scopes.h"
 
 #include <QElapsedTimer>
+#include <QPainter>
 #include <QPointer>
 #include <QQuickWindow>
+#include <QSGImageNode>
 #include <cmath>
 
 namespace {
@@ -236,6 +238,70 @@ ProgramView::ProgramView(QQuickItem *parent)
 QQuickRhiItemRenderer *ProgramView::createRenderer()
 {
     return new MonitorRenderer;
+}
+
+QSGNode *ProgramView::updatePaintNode(QSGNode *old, UpdatePaintNodeData *data)
+{
+    QQuickWindow *view = window();
+    if (!view || !view->rendererInterface() || view->rendererInterface()->graphicsApi() != QSGRendererInterface::Software)
+        return QQuickRhiItem::updatePaintNode(old, data);
+    // No GPU device to draw with: the CPU compositor makes the picture,
+    // drawn as an image (what MonitorRenderer does, less the speed).
+    const qreal dpr = view->effectiveDevicePixelRatio();
+    const QSize pixels = (size() * dpr).toSize();
+    if (pixels.isEmpty()) {
+        delete old;
+        return nullptr;
+    }
+    QImage picture(pixels, QImage::Format_ARGB32_Premultiplied);
+    picture.fill(QColor("#0b0b0b"));
+    const QRectF rect = frameRect();
+    const QRectF viewport(rect.x() * dpr, rect.y() * dpr, rect.width() * dpr, rect.height() * dpr);
+    const QSize frameSize = viewport.size().toSize().boundedTo(QSize(2048, 2048)).expandedTo(QSize(1, 1));
+    // Viewer Gamma is applied below, after the scopes have their copy.
+    FrameLayers frame = forDisplay(m_frame, m_displayMode, m_transparencyGrid, frameSize, 1.0f, m_displayField);
+    if (m_vrView)
+        frame = vrViewOf(frame, m_vrPan, m_vrTilt, m_vrFov, 0, m_vrLayout == "overUnder" ? 1 : m_vrLayout == "sideBySide" ? 2 : 0);
+    QPainter painter(&picture);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    if (!frame.layers.isEmpty() && !viewport.isEmpty()) {
+        QImage flat = Compositor::flatten(frame, frameSize);
+        if (m_feedsScopes && ScopeSource::instance()->wanted())
+            ScopeSource::instance()->deliver(flat.convertToFormat(QImage::Format_RGBA8888));
+        const double gamma = m_displayMode == "alpha" ? 1.0 : m_displayGamma;
+        if (std::abs(gamma - 1.0) >= 0.001) {
+            uchar table[256];
+            for (int i = 0; i < 256; ++i)
+                table[i] = uchar(std::lround(255.0 * std::pow(i / 255.0, 1.0 / gamma)));
+            flat = flat.convertToFormat(QImage::Format_ARGB32);
+            for (int y = 0; y < flat.height(); ++y) {
+                uchar *line = flat.scanLine(y);
+                for (int x = 0; x < flat.width() * 4; ++x)
+                    if (x % 4 != 3)
+                        line[x] = table[line[x]];
+            }
+        }
+        painter.drawImage(viewport, flat);
+    }
+    if (showSafeMargins()) {
+        for (const QSizeF percent : {m_actionSafe, m_titleSafe}) {
+            const double ix = qBound(0.0, percent.width(), 90.0) / 200.0, iy = qBound(0.0, percent.height(), 90.0) / 200.0;
+            painter.setPen(QPen(QColor(255, 255, 255, 120), dpr));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRect(viewport.adjusted(viewport.width() * ix, viewport.height() * iy, -viewport.width() * ix,
+                                               -viewport.height() * iy));
+        }
+    }
+    painter.end();
+    auto *node = static_cast<QSGImageNode *>(old);
+    if (!node) {
+        node = view->createImageNode();
+        node->setOwnsTexture(true);
+        node->setFiltering(QSGTexture::Linear);
+    }
+    node->setTexture(view->createTextureFromImage(picture));
+    node->setRect(boundingRect());
+    return node;
 }
 
 void ProgramView::setPlayer(Player *player)

@@ -11,6 +11,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <QVector3D>
+#include <atomic>
 
 #include "audioautotag.h"
 #include "audiopreview.h"
@@ -38,6 +39,7 @@
 #include "mediainfo.h"
 #include "mediajobs.h"
 #include "gpurenderer.h"
+#include "gpuguard.h"
 #include "interchange.h"
 #include "maskshape.h"
 #include "objectmask.h"
@@ -256,6 +258,8 @@ private slots:
     {
         ff::quietLogs();
         QVERIFY(m_media.isValid());
+        // The GPU crash guard keeps its notes with the tests' files.
+        gpuguard::setStateFile(m_media.filePath("gpu-state.json"));
         if (QStandardPaths::findExecutable("ffmpeg").isEmpty())
             return;
         m_colors = m_media.filePath("colors.mp4");
@@ -992,6 +996,163 @@ const Desc *ladspa_descriptor(unsigned long i) { return i == 0 ? &gain : i == 1 
         QVERIFY(!Exporter::run(single(state), 0, state.duration(), out, "h264", [](double p) { return p < 0.5; }, &error));
         QVERIFY(QFile::exists(out)); // a canceled export leaves the old file alone
     }
+
+
+    void gpuWorkerGivesUpOnAStuckTask()
+    {
+        {
+            gpuguard::Worker worker;
+            int value = 0;
+            QVERIFY(worker.call([&value] { value = 42; }, 5'000));
+            QCOMPARE(value, 42);
+        }
+        // A task that doesn't finish in time: the call returns on time, the
+        // worker is abandoned, and dropping it doesn't wait for the task.
+        QElapsedTimer clock;
+        clock.start();
+        {
+            gpuguard::Worker worker;
+            auto release = std::make_shared<std::atomic<bool>>(false);
+            QVERIFY(!worker.call([release] {
+                while (!release->load())
+                    QThread::msleep(10);
+            }, 200));
+            QVERIFY(worker.abandoned());
+            QVERIFY(!worker.call([] {}, 1'000)); // never waited on again
+            *release = true; // lets the thread end, in the background
+        }
+        QVERIFY2(clock.elapsed() < 2'000, qPrintable(QString::number(clock.elapsed())));
+        // A wait cut short by the caller (a canceled export).
+        clock.restart();
+        {
+            gpuguard::Worker worker;
+            QVERIFY(!worker.call([] { QThread::msleep(800); }, 60'000, [&] { return clock.elapsed() < 150; }));
+        }
+        QVERIFY2(clock.elapsed() < 700, qPrintable(QString::number(clock.elapsed())));
+    }
+
+    void gpuGuardRemembersCrashesAndSoftwareDevices()
+    {
+        QVERIFY(gpuguard::isSoftwareDevice("Microsoft Basic Render Driver", false));
+        QVERIFY(gpuguard::isSoftwareDevice("llvmpipe (LLVM 20.1.2, 256 bits)", false));
+        QVERIFY(gpuguard::isSoftwareDevice("SwiftShader Device (Subzero)", false));
+        QVERIFY(gpuguard::isSoftwareDevice("Some GPU", true));
+        QVERIFY(!gpuguard::isSoftwareDevice("NVIDIA GeForce RTX 3060", false));
+        QVERIFY(!gpuguard::isSoftwareDevice("Apple M2", false));
+        if (gpuguard::mode() == gpuguard::Mode::On)
+            QSKIP("A1EDIT_GPU=on ignores the crash guard");
+
+        QTemporaryDir dir;
+        QString file = dir.filePath("gpu.json");
+        const QString saved = gpuguard::stateFile();
+        auto restore = qScopeGuard([&] { gpuguard::setStateFile(saved); });
+        // A process id that is surely gone: one that has exited.
+        QProcess gone;
+        gone.start(QStandardPaths::findExecutable("ffmpeg").isEmpty() ? QString("true") : QString("ffmpeg"), {"-version"});
+        QVERIFY(gone.waitForFinished(10'000));
+        const qint64 dead = gone.processId() > 0 ? gone.processId() : 999'999'999;
+        auto leaveMark = [&](const QString &step) {
+            QFile f(file);
+            QJsonObject state;
+            if (f.open(QIODevice::ReadOnly))
+                state = QJsonDocument::fromJson(f.readAll()).object();
+            f.close();
+            QJsonObject entry = state.value(step).toObject();
+            entry["pending"] = dead;
+            state[step] = entry;
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QJsonDocument(state).toJson());
+            f.close();
+            gpuguard::setStateFile(file); // as a new process would see it
+        };
+
+        gpuguard::setStateFile(file);
+        QVERIFY(gpuguard::begin("export"));
+        gpuguard::end("export");
+        // One crash in the export device blocks it.
+        leaveMark("export");
+        QString why;
+        QVERIFY(!gpuguard::begin("export", &why));
+        QVERIFY(!why.isEmpty());
+        QVERIFY(gpuguard::blocked("export"));
+        // The interface gets a second chance; a good start clears the count.
+        leaveMark("ui");
+        QVERIFY(gpuguard::begin("ui"));
+        leaveMark("ui");
+        QVERIFY(!gpuguard::begin("ui"));
+        file = dir.filePath("other.json");
+        gpuguard::setStateFile(file);
+        leaveMark("ui");
+        QVERIFY(gpuguard::begin("ui"));
+        gpuguard::end("ui");
+        leaveMark("ui");
+        QVERIFY(gpuguard::begin("ui"));
+        // A hang reported by the exporter blocks too.
+        gpuguard::block("export", "hung");
+        QVERIFY(!gpuguard::begin("export", &why));
+        QCOMPARE(why, QString("hung"));
+    }
+
+#ifdef Q_OS_UNIX
+    // Runs `body` with "ffmpeg" on the PATH replaced by a script that, for
+    // the export's encoder (the one reading frames from pipe:0), does
+    // `prelude` first and then runs the real ffmpeg.
+    void withFakeEncoder(const QString &prelude, const std::function<void()> &body)
+    {
+        const QString real = QStandardPaths::findExecutable("ffmpeg");
+        QTemporaryDir bin;
+        QFile script(bin.filePath("ffmpeg"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write(QString("#!/bin/sh\ncase \" $* \" in *\" pipe:0 \"*)\n%1\n;;\nesac\nexec \"%2\" \"$@\"\n").arg(prelude, real).toUtf8());
+        script.close();
+        script.setPermissions(script.permissions() | QFile::ExeOwner);
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", QFile::encodeName(bin.path()) + ":" + path);
+        auto restore = qScopeGuard([&] { qputenv("PATH", path); });
+        body();
+    }
+
+    void exportSurvivesAnEncoderThatFloodsItsOutput()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        state.place(info, -1, -1, 0, 0, 3, false);
+        // 16 MB on each of stderr and stdout before it reads a frame: an
+        // exporter that doesn't keep reading them deadlocks with it.
+        withFakeEncoder("head -c 16000000 /dev/zero | tr '\\\\0' x >&2; head -c 16000000 /dev/zero", [&] {
+            const QString out = m_media.filePath("flood.mp4");
+            QString error;
+            QVERIFY2(Exporter::run(single(state), 0, state.duration(), out, "h264", [](double) { return true; }, &error),
+                     qPrintable(error));
+            QVERIFY(MediaInfo::probe(out).hasVideo);
+        });
+    }
+
+    void exportCancelsWhileTheEncoderStalls()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        state.place(info, -1, -1, 0, 0, 3, false);
+        // An encoder that never reads its frames, then one that reads them
+        // all but never finishes: a cancel still ends the export at once.
+        for (const QString &prelude : {QString("sleep 30; exit 1"), QString("cat >/dev/null; sleep 30; exit 1")}) {
+            withFakeEncoder(prelude, [&] {
+                QElapsedTimer clock;
+                clock.start();
+                QString error;
+                QVERIFY(!Exporter::run(single(state), 0, state.duration(), m_media.filePath("stall.mp4"), "h264",
+                                       [&](double) { return clock.elapsed() < 1'500; }, &error));
+                QVERIFY2(clock.elapsed() < 6'000, qPrintable(QString::number(clock.elapsed())));
+                QCOMPARE(error, QString("Export canceled."));
+                QVERIFY(!QFile::exists(m_media.filePath(".stall.mp4.partial")));
+            });
+        }
+    }
+#endif
 
     void projectFilesRoundTrip()
     {

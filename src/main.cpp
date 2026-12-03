@@ -9,6 +9,7 @@
 #include "sequencesettings.h"
 #include "focusguard.h"
 #include "gesturewatch.h"
+#include "gpuguard.h"
 #include "fx_reframe.h"
 #include "colorlut.h"
 #include "ingest.h"
@@ -48,6 +49,7 @@
 #include <QFontDatabase>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QProcess>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -73,6 +75,18 @@ int main(int argc, char *argv[])
     ff::quietLogs();
     if (command)
         return cli::run(argc, argv);
+
+    // The interface draws through the GPU unless A1EDIT_GPU=off, or the GPU
+    // took A1Edit down (or hung it until it was closed) twice in a row while
+    // showing the window: then Qt Quick's software renderer draws it, and the
+    // monitors composite on the CPU.
+    QString uiGpuProblem;
+    const bool softwareUi = gpuguard::mode() == gpuguard::Mode::Off || !gpuguard::begin("ui", &uiGpuProblem);
+    if (softwareUi) {
+        if (!uiGpuProblem.isEmpty())
+            qWarning("Drawing without the GPU: %s", qPrintable(uiGpuProblem));
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+    }
 
     // Matches the window to a1edit.desktop, so the compositor and the
     // launcher pick up the installed icon.
@@ -563,8 +577,27 @@ int main(int argc, char *argv[])
     // commands once the window is up, for scripted checks and demos.
     context->setContextProperty("startupCommands", qEnvironmentVariable("A1EDIT_RUN").split(',', Qt::SkipEmptyParts));
     engine.load(QUrl("qrc:/qml/Main.qml"));
-    if (engine.rootObjects().isEmpty())
+    if (engine.rootObjects().isEmpty()) {
+        gpuguard::end("ui");
         return 1;
+    }
+    if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); window && !softwareUi) {
+        // The first frame on screen clears the crash guard's mark.
+        auto swapped = std::make_shared<QMetaObject::Connection>();
+        *swapped = QObject::connect(window, &QQuickWindow::frameSwapped, &app, [swapped] {
+            QObject::disconnect(*swapped);
+            gpuguard::end("ui");
+        }, Qt::QueuedConnection);
+        // No usable GPU device at all: Qt Quick would stop with a fatal
+        // error. Start again with the software renderer instead.
+        QObject::connect(window, &QQuickWindow::sceneGraphError, &app,
+                         [&app](QQuickWindow::SceneGraphError, const QString &message) {
+            gpuguard::block("ui", message);
+            gpuguard::end("ui");
+            QProcess::startDetached(QCoreApplication::applicationFilePath(), app.arguments().mid(1));
+            QCoreApplication::exit(3);
+        }, Qt::QueuedConnection);
+    }
 
     // a1edit [open] FILE...: a project opens, media imports.
     QVariantList files;

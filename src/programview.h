@@ -8,7 +8,9 @@
 #include <QTimer>
 
 // A monitor. Draws the player's layers with GpuRenderer inside Qt Quick's
-// own graphics device, so decoding is the only CPU work per frame.
+// own graphics device, so decoding is the only CPU work per frame. Under Qt
+// Quick's software renderer (no usable GPU, or A1EDIT_GPU=off) it composites
+// on the CPU instead, as export does without a GPU.
 class ProgramView : public QQuickRhiItem {
     Q_OBJECT
     Q_PROPERTY(Player *player READ player WRITE setPlayer NOTIFY playerChanged)
@@ -80,6 +82,7 @@ signals:
 
 protected:
     QQuickRhiItemRenderer *createRenderer() override;
+    QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *data) override;
     void geometryChange(const QRectF &next, const QRectF &old) override;
     void itemChange(ItemChange change, const ItemChangeData &value) override;
 

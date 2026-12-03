@@ -7,6 +7,7 @@
 
 #include "compositor.h"
 #include "gpurenderer.h"
+#include "gpuguard.h"
 
 #include <memory>
 #include <variant>
@@ -14,6 +15,7 @@
 #include <QVulkanInstance>
 #include <QOffscreenSurface>
 #endif
+class QOffscreenSurface;
 
 #include <QDir>
 #include <algorithm>
@@ -934,23 +936,24 @@ void Exporter::range(const TimelineState &state, bool useInOut, const QVariantMa
 
 namespace {
 
+#if QT_CONFIG(vulkan) && QT_CONFIG(opengl) && !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+#define A1EDIT_GLES_FALLBACK 1
+#endif
+
 // An offscreen GPU device that renders a frame with GpuRenderer and reads it
 // back: Metal on macOS, Direct3D 11 on Windows, Vulkan elsewhere. None of
-// them, unlike OpenGL, needs a window or the GUI thread.
-class OffscreenGpu {
+// them, unlike OpenGL, needs a window or the GUI thread. Lives on, and is
+// only touched by, OffscreenGpu's worker thread.
+class GpuDevice {
 public:
-    bool init(QString *error)
+    bool init(QString *error, QOffscreenSurface *fallbackSurface)
     {
-        // A1EDIT_GPU=off renders on the CPU: for machines whose GPU driver
-        // misbehaves, such as virtual Macs.
-        if (qEnvironmentVariable("A1EDIT_GPU") == QLatin1String("off")) {
-            *error = QStringLiteral("GPU rendering is turned off (A1EDIT_GPU=off)");
-            return false;
-        }
 #if defined(Q_OS_MACOS)
+        Q_UNUSED(fallbackSurface);
         QRhiMetalInitParams params;
         m_rhi.reset(QRhi::create(QRhi::Metal, &params));
 #elif defined(Q_OS_WIN)
+        Q_UNUSED(fallbackSurface);
         QRhiD3D11InitParams params;
         m_rhi.reset(QRhi::create(QRhi::D3D11, &params));
 #elif QT_CONFIG(vulkan)
@@ -964,21 +967,32 @@ public:
             m_instance.reset();
         }
 #endif
-#if QT_CONFIG(opengl) && !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+#ifdef A1EDIT_GLES_FALLBACK
         // Without a windowing system (a server, the offscreen platform) Qt
         // can't host Vulkan; OpenGL through EGL often still works there.
-        // The fallback surface is a window-system object, so this only works
-        // on the main thread; export threads there fall back to the CPU.
-        if (!m_rhi && QThread::currentThread() == QCoreApplication::instance()->thread()) {
-            m_surface.reset(QRhiGles2InitParams::newFallbackSurface());
+        // The fallback surface is a window-system object, so it is made on
+        // the main thread (OffscreenGpu does that); exports started on other
+        // threads have none and fall back to the CPU.
+        if (!m_rhi && fallbackSurface) {
             QRhiGles2InitParams params;
-            params.fallbackSurface = m_surface.get();
-            if (m_surface)
-                m_rhi.reset(QRhi::create(QRhi::OpenGLES2, &params));
+            params.fallbackSurface = fallbackSurface;
+            m_rhi.reset(QRhi::create(QRhi::OpenGLES2, &params));
         }
+#elif !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+        Q_UNUSED(fallbackSurface);
 #endif
         if (!m_rhi) {
             *error = QStringLiteral("no GPU device for rendering");
+            return false;
+        }
+        const QRhiDriverInfo info = m_rhi->driverInfo();
+        m_deviceName = QString::fromUtf8(info.deviceName);
+        // WARP and llvmpipe render on the CPU anyway, through shaders that
+        // must be compiled first (minutes for Direct3D's compiler on these
+        // shaders): the CPU compositor is the quicker CPU path.
+        if (gpuguard::mode() != gpuguard::Mode::On
+            && gpuguard::isSoftwareDevice(m_deviceName, info.deviceType == QRhiDriverInfo::CpuDevice)) {
+            *error = QStringLiteral("only a software rasterizer (%1); A1EDIT_GPU=on uses it anyway").arg(m_deviceName);
             return false;
         }
         m_renderer = std::make_unique<GpuRenderer>(m_rhi.get());
@@ -989,7 +1003,7 @@ public:
         return true;
     }
 
-    ~OffscreenGpu()
+    ~GpuDevice()
     {
         m_renderer.reset();
         delete m_target;
@@ -997,6 +1011,8 @@ public:
         delete m_texture;
         m_rhi.reset();
     }
+
+    QString deviceName() const { return m_deviceName; }
 
     // `deep` renders into half floats and hands back 16-bit RGBA.
     bool render(const FrameLayers &frame, QSize size, const QRectF &viewport, QByteArray *rgba, bool deep, const QColor &clear)
@@ -1059,15 +1075,158 @@ public:
 private:
 #if QT_CONFIG(vulkan) && !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
     std::unique_ptr<QVulkanInstance> m_instance;
-#if QT_CONFIG(opengl)
-    std::unique_ptr<QOffscreenSurface> m_surface;
-#endif
 #endif
     std::unique_ptr<QRhi> m_rhi;
     std::unique_ptr<GpuRenderer> m_renderer;
+    QString m_deviceName;
     QRhiTexture *m_texture = nullptr;
     QRhiTextureRenderTarget *m_target = nullptr;
     QRhiRenderPassDescriptor *m_pass = nullptr;
+};
+
+// GPU export with bounded waits. The device lives on a worker thread and
+// every call into it is timed: a driver that hangs creating the device or
+// drawing a frame (or a slow software one compiling shaders) costs one
+// timeout, after which the export goes on through the CPU compositor and
+// the GPU is not tried again by this version of A1Edit. The worker is then
+// left behind; it can't be stopped, only no longer waited for.
+class OffscreenGpu {
+public:
+    // Creating the device; the first frame, which also compiles the
+    // shaders it uses; any later frame.
+    static constexpr int kInitMs = 20'000;
+    static constexpr int kFirstFrameMs = 60'000;
+    static constexpr int kFrameMs = 20'000;
+
+    // `keepWaiting` is asked while waiting; false stops the wait (a
+    // canceled export).
+    bool init(QString *error, const std::function<bool()> &keepWaiting)
+    {
+        // A1EDIT_GPU=off renders on the CPU: for machines whose GPU driver
+        // misbehaves, such as virtual Macs.
+        if (gpuguard::mode() == gpuguard::Mode::Off) {
+            *error = QStringLiteral("GPU rendering is turned off (A1EDIT_GPU=off)");
+            return false;
+        }
+        QString why;
+        if (!gpuguard::begin(QStringLiteral("export"), &why)) {
+            *error = QStringLiteral("GPU rendering is off after an earlier failure: %1").arg(why);
+            return false;
+        }
+        m_guarded = true;
+        QOffscreenSurface *surface = nullptr;
+#ifdef A1EDIT_GLES_FALLBACK
+        if (QThread::currentThread() == QCoreApplication::instance()->thread()) {
+            m_surface.reset(QRhiGles2InitParams::newFallbackSurface());
+            surface = m_surface.get();
+        }
+#endif
+        m_worker = std::make_unique<gpuguard::Worker>(QStringLiteral("gpu export"));
+        auto device = std::make_shared<GpuDevice>();
+        auto result = std::make_shared<std::pair<bool, QString>>(false, QString());
+        if (!m_worker->call([device, result, surface] { result->first = device->init(&result->second, surface); }, kInitMs,
+                            keepWaiting)) {
+            *error = stalled(keepWaiting, QStringLiteral("the GPU didn't start within %1 s").arg(kInitMs / 1000));
+            // Whatever drops the device last must be the worker's thread.
+            m_worker->post([device = std::move(device)]() mutable { device.reset(); });
+            return false;
+        }
+        if (!result->first) {
+            *error = result->second;
+            m_worker->post([device = std::move(device)]() mutable { device.reset(); });
+            finish();
+            return false;
+        }
+        m_device = std::move(device);
+        return true;
+    }
+
+    // Renders on the worker into `rgba`; false when the device failed or
+    // didn't answer in time (or `keepWaiting` said stop). After a false the
+    // caller renders on the CPU.
+    bool render(const FrameLayers &frame, QSize size, const QRectF &viewport, QByteArray *rgba, bool deep, const QColor &clear,
+                const std::function<bool()> &keepWaiting)
+    {
+        if (!m_device || !m_worker || m_worker->abandoned())
+            return false;
+        // The task owns everything it touches: after a timeout it may still
+        // be running when this frame has long gone to the CPU.
+        auto out = std::make_shared<QByteArray>(std::move(*rgba));
+        auto ok = std::make_shared<bool>(false);
+        std::shared_ptr<GpuDevice> device = m_device;
+        const int budget = m_firstFrame ? kFirstFrameMs : kFrameMs;
+        if (!m_worker->call([device, frame, size, viewport, out, ok, deep, clear] {
+                *ok = device->render(frame, size, viewport, out.get(), deep, clear);
+            }, budget, keepWaiting)) {
+            stalled(keepWaiting, QStringLiteral("the GPU took over %1 s for a frame").arg(budget / 1000));
+            m_worker->post([device = std::move(device), mine = std::move(m_device)]() mutable {
+                device.reset();
+                mine.reset();
+            });
+            return false;
+        }
+        if (m_firstFrame) {
+            m_firstFrame = false;
+            endGuard();
+        }
+        if (!*ok)
+            return false;
+        *rgba = std::move(*out);
+        return true;
+    }
+
+    ~OffscreenGpu()
+    {
+        finish();
+    }
+
+private:
+    // A wait that ended early: a cancel, or a device that hung, which
+    // isn't tried again.
+    QString stalled(const std::function<bool()> &keepWaiting, const QString &why)
+    {
+        if (!keepWaiting || keepWaiting()) {
+            qWarning("GPU export stalled: %s; rendering on the CPU", qPrintable(why));
+            gpuguard::block(QStringLiteral("export"), why);
+        }
+        endGuard();
+        return why;
+    }
+
+    void endGuard()
+    {
+        if (m_guarded) {
+            m_guarded = false;
+            gpuguard::end(QStringLiteral("export"));
+        }
+    }
+
+    // Lets the device go on its own thread and stops the worker.
+    void finish()
+    {
+        if (m_worker && m_device)
+            m_worker->post([device = std::move(m_device)]() mutable { device.reset(); });
+        m_device.reset();
+        const bool abandoned = m_worker && m_worker->abandoned();
+        m_worker.reset();
+#ifdef A1EDIT_GLES_FALLBACK
+        // An abandoned device may still be drawing on the surface.
+        if (abandoned)
+            (void)m_surface.release();
+        m_surface.reset();
+#else
+        Q_UNUSED(abandoned);
+#endif
+        endGuard();
+    }
+
+    std::unique_ptr<gpuguard::Worker> m_worker;
+    std::shared_ptr<GpuDevice> m_device;
+#ifdef A1EDIT_GLES_FALLBACK
+    std::unique_ptr<QOffscreenSurface> m_surface;
+#endif
+    bool m_firstFrame = true;
+    bool m_guarded = false;
 };
 
 // The GPU hands back premultiplied color; alpha formats want it straight.
@@ -1196,15 +1355,32 @@ void conform(const Exporter::Preset &preset, const TimelineState &state, Exporte
 
 }
 
-QString Exporter::loudnessFilter(const QString &rawAudio, const Settings &s, double *measured, int rate)
+QString Exporter::loudnessFilter(const QString &rawAudio, const Settings &s, double *measured, int rate,
+                                 const std::function<bool()> &keepGoing)
 {
     const QString target = QString("I=%1:TP=%2:LRA=11").arg(s.loudnessTarget).arg(s.truePeak);
     QProcess ffmpeg;
-    ffmpeg.start("ffmpeg", {"-hide_banner", "-nostats", "-f", "s16le", "-ar", QString::number(rate),
+    ffmpeg.setStandardOutputFile(QProcess::nullDevice());
+    ffmpeg.start("ffmpeg", {"-hide_banner", "-nostdin", "-nostats", "-f", "s16le", "-ar", QString::number(rate),
                             "-ac", QString::number(s.channels > 2 ? s.channels : 2), "-i", rawAudio, "-af", "loudnorm=" + target + ":print_format=json", "-f", "null", "-"});
-    if (!ffmpeg.waitForFinished(-1) || ffmpeg.exitCode() != 0)
+    ffmpeg.closeWriteChannel();
+    // The measurement comes last; anything before it only needs reading.
+    QByteArray log;
+    while (!ffmpeg.waitForFinished(100)) {
+        if (ffmpeg.state() == QProcess::NotRunning)
+            break;
+        log += ffmpeg.readAllStandardError();
+        if (log.size() > 256 * 1024)
+            log = log.right(64 * 1024);
+        if (keepGoing && !keepGoing()) {
+            ffmpeg.kill();
+            ffmpeg.waitForFinished(5'000);
+            return {};
+        }
+    }
+    if (ffmpeg.exitStatus() != QProcess::NormalExit || ffmpeg.exitCode() != 0)
         return {};
-    const QByteArray log = ffmpeg.readAllStandardError();
+    log += ffmpeg.readAllStandardError();
     const qsizetype open = log.lastIndexOf('{'), close = log.lastIndexOf('}');
     if (open < 0 || close < open)
         return {};
@@ -1582,7 +1758,9 @@ bool Exporter::encode(const SequenceSet &inputScene, qint64 from, qint64 to, con
     const bool hasAudio = !imageSequence && presetId != "gif";
     QString loudness;
     if (hasAudio && settings.effects && settings.loudness)
-        loudness = loudnessFilter(audio.fileName(), settings, nullptr, state.sampleRate());
+        loudness = loudnessFilter(audio.fileName(), settings, nullptr, state.sampleRate(), [&] { return progress(0.1); });
+    if (!progress(0.1))
+        return fail(tr("Export canceled."));
 
     // Output size and rate: the sequence's unless Export Settings say
     // otherwise. A different shape letterboxes, crops or stretches.
@@ -1862,11 +2040,15 @@ bool Exporter::encode(const SequenceSet &inputScene, qint64 from, qint64 to, con
     const QImage overlayImage = settings.effects && !settings.imageOverlay.isEmpty() ? QImage(settings.imageOverlay) : QImage();
     const qint64 startFrame = parseTimecode(settings.startTimecode, outputRate);
     const QString overlayName = settings.nameOverlay;
+    // Asked while waiting on the GPU or on ffmpeg: false once the export is
+    // canceled, so no wait outlasts a cancel by more than a moment.
+    double reported = 0.1;
+    const std::function<bool()> keepWaiting = [&] { return progress(reported); };
     std::unique_ptr<OffscreenGpu> gpu;
     if (preferGpu && !audioOnly) {
         QString gpuError;
         gpu = std::make_unique<OffscreenGpu>();
-        if (!gpu->init(&gpuError)) {
+        if (!gpu->init(&gpuError, keepWaiting)) {
             qWarning("GPU export unavailable, rendering on the CPU: %s", qPrintable(gpuError));
             gpu.reset();
         }
@@ -1877,25 +2059,60 @@ bool Exporter::encode(const SequenceSet &inputScene, qint64 from, qint64 to, con
     for (int pass = 0; pass < passes.size(); ++pass) {
         const double p0 = 0.1 + 0.9 * pass / passes.size(), p1 = 0.1 + 0.9 * (pass + 1) / passes.size();
         QProcess ffmpeg;
+        // Nothing comes out on stdout (outputs are files), and a pipe nobody
+        // reads blocks its writer once full, so it goes nowhere. Messages on
+        // stderr are read as the export goes, keeping the last few.
         ffmpeg.setProcessChannelMode(QProcess::SeparateChannels);
+        ffmpeg.setStandardOutputFile(QProcess::nullDevice());
         ffmpeg.setWorkingDirectory(passDir.path());
         ffmpeg.start("ffmpeg", passes[pass]);
         if (!ffmpeg.waitForStarted(10'000)) {
             cleanup();
             return fail(tr("Couldn't start ffmpeg: %1").arg(ffmpeg.errorString()));
         }
+        QByteArray messages;
+        auto readMessages = [&] {
+            messages += ffmpeg.readAllStandardError();
+            if (messages.size() > 64 * 1024)
+                messages = messages.right(16 * 1024);
+        };
+        auto lastMessages = [&] {
+            readMessages();
+            return QString::fromUtf8(messages).trimmed().right(400);
+        };
         auto abort = [&](const QString &message) {
             ffmpeg.kill();
             ffmpeg.waitForFinished(5'000);
             cleanup();
             return fail(message);
         };
+        // Lets ffmpeg take the queued frames down to `backlog` bytes. The
+        // waits are short, so stderr keeps being read and a cancel is heard
+        // within a moment however slowly the encoder goes; never a fixed
+        // deadline, as a slow encoder (AV1 at 8K) can take minutes a frame.
+        enum class Fed { Ok, Canceled, Stopped };
+        auto feed = [&](qint64 backlog) {
+            while (ffmpeg.bytesToWrite() > backlog) {
+                if (ffmpeg.state() != QProcess::Running)
+                    return Fed::Stopped;
+                ffmpeg.waitForBytesWritten(100);
+                readMessages();
+                if (!keepWaiting())
+                    return Fed::Canceled;
+            }
+            return ffmpeg.state() == QProcess::Running ? Fed::Ok : Fed::Stopped;
+        };
+        auto stopped = [&] {
+            const QString log = lastMessages();
+            return abort(tr("ffmpeg stopped: %1").arg(log.isEmpty() ? ffmpeg.errorString() : log));
+        };
         if (!audioOnly) {
             Compositor compositor(renderOptions);
             QByteArray rgba;
             const int bytesPerPixel = deep ? 8 : 4;
             for (qint64 index = 0; index < renderFrames; ++index) {
-                if (!progress(p0 + (p1 - p0) * double(index) / renderFrames))
+                reported = p0 + (p1 - p0) * double(index) / renderFrames;
+                if (!progress(reported))
                     return abort(tr("Export canceled."));
                 // The sequence frame on screen at this output frame's time.
                 const qint64 frame = qMin(to - 1, from + qint64(std::floor(index / renderRate * tempo * sequenceRate + 1e-6)));
@@ -1903,7 +2120,9 @@ bool Exporter::encode(const SequenceSet &inputScene, qint64 from, qint64 to, con
                 if (alpha)
                     layers.transparent = true;
                 const QColor clear = alpha ? QColor(Qt::transparent) : QColor(Qt::black);
-                if (!gpu || !gpu->render(layers, rendered, viewport, &rgba, deep, clear)) {
+                if (!gpu || !gpu->render(layers, rendered, viewport, &rgba, deep, clear, keepWaiting)) {
+                    if (gpu && !keepWaiting()) // the GPU wait ended in a cancel
+                        return abort(tr("Export canceled."));
                     gpu.reset();
                     QImage canvas(rendered, deep ? QImage::Format_RGBA64 : QImage::Format_RGBA8888);
                     canvas.fill(clear);
@@ -1957,29 +2176,46 @@ bool Exporter::encode(const SequenceSet &inputScene, qint64 from, qint64 to, con
                         }
                     }
                 }
+                if (ffmpeg.state() != QProcess::Running)
+                    return stopped();
                 ffmpeg.write(rgba.constData(), qint64(rendered.width()) * rendered.height() * bytesPerPixel);
-                while (ffmpeg.bytesToWrite() > 64 * 1024 * 1024)
-                    if (!ffmpeg.waitForBytesWritten(30'000) || ffmpeg.state() != QProcess::Running)
-                        break;
-                if (ffmpeg.state() != QProcess::Running) {
-                    const QString log = QString::fromUtf8(ffmpeg.readAllStandardError()).trimmed();
-                    return abort(tr("ffmpeg stopped: %1").arg(log.isEmpty() ? ffmpeg.errorString() : log.right(400)));
-                }
+                // Up to 64 MB of frames queue up while ffmpeg encodes.
+                const Fed fed = feed(64 * 1024 * 1024);
+                if (fed == Fed::Canceled)
+                    return abort(tr("Export canceled."));
+                if (fed == Fed::Stopped)
+                    return stopped();
             }
-            while (ffmpeg.bytesToWrite() > 0 && ffmpeg.state() == QProcess::Running)
-                ffmpeg.waitForBytesWritten(30'000);
+            const Fed fed = feed(0);
+            if (fed == Fed::Canceled)
+                return abort(tr("Export canceled."));
+            if (fed == Fed::Stopped && ffmpeg.bytesToWrite() > 0)
+                return stopped();
             ffmpeg.closeWriteChannel();
         } else {
             ffmpeg.closeWriteChannel();
-            progress(0.5);
+            reported = 0.5;
+            progress(reported);
         }
-        ffmpeg.waitForFinished(-1);
+        // ffmpeg finishes the file (a second pass, the moov atom); a cancel
+        // still stops it.
+        reported = p1;
+        while (!ffmpeg.waitForFinished(100)) {
+            if (ffmpeg.state() == QProcess::NotRunning)
+                break;
+            readMessages();
+            if (!keepWaiting())
+                return abort(tr("Export canceled."));
+        }
         if (ffmpeg.exitStatus() != QProcess::NormalExit || ffmpeg.exitCode() != 0) {
-            const QString log = QString::fromUtf8(ffmpeg.readAllStandardError()).trimmed();
+            const QString log = lastMessages();
             cleanup();
-            return fail(tr("ffmpeg failed: %1").arg(log.isEmpty() ? tr("exit code %1").arg(ffmpeg.exitCode()) : log.right(400)));
+            return fail(tr("ffmpeg failed: %1").arg(log.isEmpty() ? tr("exit code %1").arg(ffmpeg.exitCode()) : log));
         }
     }
+    // The GPU may have given way to the CPU along the way.
+    if (rendererName && !audioOnly)
+        *rendererName = gpu ? QStringLiteral("GPU") : QStringLiteral("CPU");
 
     if (imageSequence) {
         QDir(folder).removeRecursively();
