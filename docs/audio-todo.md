@@ -1,0 +1,556 @@
+# Audio todo: Audacity-level sound effects and editing
+
+Started 2026-12-03. The goal: every audio effect sounds right (measured, not
+guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
+Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
+their published descriptions; no Audacity code is copied.
+
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **46 / 500 done**.
+
+## A. DSP foundation (30)
+
+1. [x] Shared gain computer: threshold, ratio, soft knee (quadratic), upward/downward, expansion and gating in one function
+2. [x] Shared level detector: peak, RMS (window in ms) and true-peak modes
+3. [x] Detector ballistics in the log domain (attack/release on dB reduction, not on the linear envelope)
+4. [ ] Program-dependent (auto) release option
+5. [x] Lookahead delay line shared by compressors and limiters, with latency reported
+6. [x] Stereo link amount (0-100 %) between channel detectors
+7. [ ] Sidechain high-pass filter for detectors
+8. [ ] Fast dB/gain conversions (no per-sample `pow`/`log10` in the hot loops)
+9. [ ] Per-block parameter smoothing for every gain so automation never zippers
+10. [x] Linkwitz-Riley 4th-order crossover with matching all-pass compensation
+11. [x] N-band crossover tree that sums back to a flat, all-pass response
+12. [ ] Denormal protection (flush-to-zero / tiny DC offset) in all recursive filters
+13. [ ] 2x and 4x polyphase oversampler for nonlinear effects
+14. [ ] Real-input FFT (half-size complex trick) to halve spectral effect cost
+15. [ ] STFT with selectable window (Hann, Blackman, sqrt-Hann) and overlap (50/75/87.5 %)
+16. [x] STFT latency reported, so the chain can compensate
+17. [ ] Plugin delay compensation: clip and track chains shift their output by the chain latency
+18. [x] Stereo-aware STFT that shares one gain mask between channels (no image wander)
+19. [ ] Sample-rate-independent coefficient design (all effects correct at 32/44.1/48/88.2/96/192 kHz)
+20. [ ] Biquad topology switch to TPT/SVF for filters that are modulated fast (no zipper, stable at high Q)
+21. [ ] Fractional delay with cubic (Hermite) interpolation
+22. [ ] Allpass interpolated delay for modulation effects
+23. [ ] White, pink (Voss-McCartney / Paul Kellet) and brown noise sources
+24. [ ] Band-limited oscillators (PolyBLEP saw/square, sine table)
+25. [ ] Envelope generators (ADSR) for generators and gates
+26. [ ] DC blocker as a shared piece
+27. [ ] Hilbert transformer (allpass pair) for frequency shifter and envelope
+28. [ ] Phase vocoder core with phase locking (identity/scaled)
+29. [ ] WSOLA core for time stretching speech
+30. [ ] Resampler (windowed sinc, quality levels) for speed change and sample rate conversion
+
+## B. Multiband Compressor rewrite (40)
+
+31. [x] Move into the rack as a node with its own state per instance
+32. [x] Crossovers: Linkwitz-Riley 4th order with all-pass phase compensation so bands sum flat
+33. [x] Verify flat sum: all bands at unity measure within ±0.1 dB from 20 Hz to 20 kHz
+34. [x] Crossover frequencies kept in order (low < mid < high) and away from Nyquist
+35. [x] Crossover frequency changes glide (no clicks while dragging)
+36. [x] Per-band soft knee
+37. [x] Per-band detector: RMS (default) or peak
+38. [x] Per-band gain reduction in the dB domain with attack/release ballistics
+39. [x] Per-band makeup gain smoothed
+40. [ ] Per-band ratio up to ∞:1 (limit) and below 1:1 (upward expansion)
+41. [x] Per-band lookahead (shared)
+42. [ ] Stereo link per band
+43. [x] Band solo / bypass that click-free crossfades
+44. [x] Output gain smoothed
+45. [x] Output limiter with lookahead so it truly catches peaks (no overs with Brickwall on)
+46. [ ] Brickwall limiter: true-peak safe ceiling
+47. [x] Margin applied to the ceiling as Premiere does
+48. [ ] Link Band Controls: moving one band's threshold moves all by the same amount
+49. [x] Gain reduction meters per band published for the editor
+50. [ ] Input and output level meters per band
+51. [ ] Spectrum (input or output, per Spectrum on Input) published for the editor
+52. [ ] Presets: Broadcast, Classical Master, Enhance Highs, Enhance Lows, Pop Master, Rap Master, Rock Master, Hip Hop Master, Voice/Dialogue, Podcast Voice, De-mud, Tame Sibilance
+53. [ ] Editor: draggable crossover lines over the spectrum
+54. [ ] Editor: per-band threshold handles drawn on the spectrum
+55. [ ] Editor: band selector, per-band knobs (Threshold, Gain, Ratio, Attack, Release), Solo/Bypass
+56. [ ] Editor: limiter section and output section
+57. [ ] Editor: live gain reduction bars
+58. [x] Defaults that do something audible but safe (gentle 2:1 voice-friendly bands)
+59. [x] Remove the old in-`AudioFx` multiband path; old projects load into the node unchanged
+60. [x] Unit test: band sum flat at unity
+61. [x] Unit test: a loud band is reduced by the ratio, the other bands untouched
+62. [x] Unit test: limiter holds the ceiling with Brickwall on
+63. [x] Unit test: no NaN/denormals with silence, DC, full-scale noise
+64. [ ] Perf: under 1 % of one core at 48 kHz stereo on this machine
+65. [x] Mid/Side mode (compress Mid and Side separately)
+66. [ ] Sidechain input from another track for ducking per band
+67. [x] Knee width parameter exposed
+68. [x] Detection mode exposed (Peak/RMS)
+69. [x] Lookahead parameter exposed
+70. [ ] Auto makeup per band option
+
+## C. Noise reduction (DeNoise, Audacity-style Noise Reduction) (40)
+
+71. [x] DeNoise rewritten as spectral noise reduction (STFT) instead of a three-band gate
+72. [x] Adaptive noise floor per bin (minimum statistics with bias correction)
+73. [x] Decision-directed a priori SNR (Ephraim-Malah) gain for natural results
+74. [x] Gain floor from Amount (0-100 % → 0 to 30 dB of reduction)
+75. [x] Spectral smoothing of the gain mask over frequency (bands) to avoid musical noise
+76. [x] Temporal smoothing: attack/release of the gain per bin
+77. [x] Processing Focus weighting (all, low, mid, low+high, high) on the bin mask
+78. [x] Output Noise Only gives exactly the removed part
+79. [x] Gain parameter as output makeup
+80. [x] Stereo-linked mask (one mask for both channels)
+81. [ ] Latency reported and compensated
+82. [ ] New "Noise Reduction" effect with a captured noise profile (Audacity's Get Noise Profile)
+83. [ ] Capture Noise Print from a selected range of a clip (timeline In/Out)
+84. [ ] Noise profile stored in the effect (serialized spectrum), survives save/load
+85. [ ] Noise Reduction (dB) parameter
+86. [ ] Sensitivity parameter (how far above the profile counts as signal)
+87. [ ] Frequency smoothing (bands) parameter
+88. [ ] Attack/decay time parameter
+89. [ ] Reduce / Residue output modes
+90. [ ] Isolate mode (keep the noise)
+91. [ ] Learn profile automatically from the quietest second when none is captured
+92. [ ] Adaptive Noise Reduction: switch to the same shared spectral core
+93. [ ] DeReverb rewritten spectrally (late-reverb power estimate per bin, subtract)
+94. [ ] DeHummer: tracking notches that follow drift of mains frequency (±1 Hz)
+95. [ ] DeHummer: Q per harmonic, and a "Filter" choice (Notch/Comb)
+96. [ ] DeHummer: Output Hum Only
+97. [ ] Hiss reduction (high-band spectral gate) as part of DeNoise focus "Higher"
+98. [ ] Wind noise reduction (low-band adaptive high-pass)
+99. [ ] Plosive/pop reduction (low-frequency burst detector + HPF)
+100. [ ] Breath reduction (detect broadband low-level breaths between words)
+101. [ ] Mouth click removal (de-click tuned for speech)
+102. [ ] Crackle removal (vinyl)
+103. [ ] Click Removal (Audacity): threshold and max spike width, interpolated repair
+104. [ ] Automatic Click Remover rewritten with an AR model detector and LPC interpolation
+105. [ ] Clip Fix (Audacity): reconstruct clipped peaks with cubic/LPC
+106. [ ] Repair (Audacity): LPC interpolation across a short selected range
+107. [x] Unit test: white noise under a tone, the tone keeps its level and the noise drops by the set amount
+108. [x] Unit test: Output Noise Only + output = input
+109. [ ] Unit test: click is removed, the rest is bit-identical-ish
+110. [ ] Perf: spectral DeNoise under 3 % of one core at 48 kHz stereo
+
+## D. Dynamics (50)
+
+111. [ ] Dynamics Processing (compressor) rebuilt on the shared gain computer
+112. [ ] Compressor: knee, detector mode, lookahead, link, sidechain HPF
+113. [ ] Compressor: auto makeup
+114. [ ] Compressor: gain reduction meter
+115. [ ] Single-band Compressor rebuilt on the shared core (RMS, knee)
+116. [ ] Tube-modeled Compressor: oversampled saturation
+117. [ ] Hard Limiter: lookahead brickwall, true-peak, no overs
+118. [ ] Hard Limiter: Link channels, release, input boost glide
+119. [ ] Dynamics: gate with hysteresis and range (not just open/close)
+120. [ ] Dynamics: expander with knee
+121. [ ] Dynamics: limiter with lookahead
+122. [ ] Dynamics: auto makeup like Premiere
+123. [ ] Noise Gate (Audacity): threshold, level reduction, attack, hold, decay, gate frequencies above
+124. [ ] Noise Gate: analyze noise level helper
+125. [ ] Compressor (Audacity 3.6 style): threshold, makeup, knee, ratio, lookahead, attack, release, and a curve preview
+126. [ ] Limiter (Audacity 3.6 style): soft/hard, input gain, limit to, hold, apply makeup
+127. [ ] Upward compressor
+128. [ ] Transient shaper (attack/sustain)
+129. [ ] De-Esser rebuilt: band-split, split-band vs wideband mode, listen to sidechain
+130. [ ] De-Esser: male/female presets
+131. [ ] Auto Duck (Audacity): duck music under a control track (voice)
+132. [ ] Auto Duck: duck amount, inner/outer fade, threshold, max pause
+133. [ ] Sidechain compressor from another track
+134. [ ] Leveler / AGC (Audacity Leveller): slow gain riding to a target
+135. [ ] Vocal rider (target loudness, range)
+136. [ ] Loudness maximizer (lookahead limiter + soft clip)
+137. [ ] Clipper (hard/soft, oversampled)
+138. [ ] Envelope follower to automation (for creative ducking)
+139. [ ] Parallel (NY) compression mix knob on all compressors
+140. [ ] Compressor detector stereo link options (max, average, independent)
+141. [ ] Gain reduction history graph in editors
+142. [ ] Transfer curve drawing in editors (live dot)
+143. [ ] Unit test: compressor static curve matches threshold/ratio/knee within 0.5 dB
+144. [ ] Unit test: limiter never exceeds ceiling (sample peak) on a square wave burst
+145. [ ] Unit test: gate attenuates below threshold by range
+146. [ ] Unit test: auto duck reduces music by the amount while voice plays
+147. [ ] Unit test: attack/release time constants measured within 20 %
+148. [ ] Presets for Dynamics Processing (Voice Leveler, Broadcast Limiter, Gentle Glue, Heavy Squash)
+149. [ ] Presets for Hard Limiter (-0.1, -1 dBTP, -3)
+150. [ ] Presets for Noise Gate (Voice, Drum)
+151. [ ] Dynamics: soft clip oversampled
+152. [ ] Expander: downward expander effect with ratio and range
+153. [ ] Ducking in Essential Sound (Music tagged clips duck under Dialogue)
+154. [ ] Essential Sound Dialogue: Reduce Noise uses new DeNoise
+155. [ ] Essential Sound Dialogue: Reduce Rumble (HPF), DeHum, DeEss, Reduce Reverb use rebuilt effects
+156. [ ] Essential Sound Dialogue: Enhance Speech (speech-band EQ + noise reduction) slider
+157. [ ] Essential Sound Dialogue: Auto Match loudness to -23/-24/-16 LUFS
+158. [ ] Essential Sound Music: Stretch duration (remix) unchanged, ducking added
+159. [ ] Essential Sound Ambience: Stereo width via Stereo Expander
+160. [ ] Essential Sound Loudness: Auto-Match to target for each type
+
+## E. EQ and filters (45)
+
+161. [ ] Simple Parametric EQ: smoothed (no zipper on automation)
+162. [ ] Highpass/Lowpass: slope choice (6/12/18/24/36/48 dB/oct) and resonance
+163. [ ] Bandpass and Notch: smoothed, stable at high Q
+164. [ ] Parametric Equalizer: band types per band (bell, shelf, notch, HP, LP, tilt)
+165. [ ] Parametric Equalizer: dynamic EQ per band (threshold/ratio)
+166. [ ] Parametric Equalizer: Mid/Side per band
+167. [ ] Parametric Equalizer: analyzer (pre/post) in the editor
+168. [ ] Parametric Equalizer: drag nodes on the curve, wheel for Q
+169. [ ] Parametric Equalizer: proportional Q
+170. [ ] Parametric Equalizer: output auto-gain
+171. [ ] Linear-phase mode (FFT convolution) for the Parametric Equalizer
+172. [ ] Graphic EQ: constant-Q, band interaction compensated so sliders mean what they say
+173. [ ] Graphic EQ (Audacity): draw curve mode with any number of points
+174. [ ] Filter Curve EQ (Audacity): free curve, linear/log frequency, FIR length
+175. [ ] Filter Curve EQ: presets (Bass Boost, Treble Cut, Telephone, AM Radio, RIAA, Walkie-talkie)
+176. [ ] Bass and Treble (Audacity): shelves at 250 Hz / 4 kHz with volume and link
+177. [ ] Bass/Treble effects rebuilt to Audacity's curves
+178. [ ] Scientific Filter: correct Chebyshev and Elliptic design checked against reference
+179. [ ] FFT Filter: point curve interpolated in log frequency, phase-free
+180. [ ] Tilt EQ
+181. [ ] Telephone / radio filter effect
+182. [ ] Match EQ (match the spectrum of a reference clip)
+183. [ ] Auto EQ for speech (pull down boxiness/mud)
+184. [ ] Resonant filter with envelope (auto-filter)
+185. [ ] Comb filter effect
+186. [ ] Formant filter (vowel shaper)
+187. [ ] All-pass phase rotator (for voice peaks)
+188. [ ] Loudness compensation (Fletcher-Munson) EQ
+189. [ ] Response curve shown live in Effect Controls for every EQ/filter
+190. [ ] Unit test: every EQ curve matches its design within 0.5 dB
+191. [ ] Unit test: Highpass slopes measure 6/12/.../48 dB per octave
+192. [ ] Unit test: Graphic EQ band at +12 measures +12 ± 1 dB at its center
+193. [ ] Unit test: Filter Curve EQ follows its points within 1 dB
+194. [ ] Unit test: filters stable (no blow-up) when automated 20 Hz↔20 kHz per block
+195. [ ] Presets: Parametric EQ (Vocal Presence, Low Cut, Loudness, De-Mud, Air, Phone)
+196. [ ] Presets: Graphic EQ (Rock, Pop, Jazz, Classical, Speech)
+197. [ ] EQ editor shows band frequencies and gains as hot numbers
+198. [ ] EQ editor: solo a band (listen)
+199. [ ] EQ editor: A/B compare
+200. [ ] EQ editor: undo per drag
+201. [ ] Spectrum analyzer as an effect (Frequency Analysis window, Audacity's Plot Spectrum)
+202. [ ] Plot Spectrum: size, window, axis (linear/log), export to text
+203. [ ] Notch Filter: Premiere's six notches with widths, smoothed
+204. [ ] Simple Notch: output notch only
+205. [ ] Vocal Reduction and Isolation (Audacity): remove/isolate center, low/high cut
+
+## F. Time and pitch (35)
+
+206. [ ] Pitch Shifter rebuilt: phase-vocoder (formant optional) instead of a two-tap delay
+207. [ ] Pitch Shifter: Precision (low/medium/high latency), Formant preservation
+208. [ ] Pitch Shifter: Semitones ±24, cents, ratio display
+209. [ ] Change Pitch (Audacity): from/to note, semitones, frequency, percent
+210. [ ] Change Tempo (Audacity): percent, BPM, length; high quality stretching
+211. [ ] Change Speed (Audacity): RPM presets (33⅓, 45, 78), percent
+212. [ ] Change Speed and Pitch together (vari-speed) as a clip operation
+213. [ ] Paulstretch (Audacity): stretch factor, time resolution
+214. [ ] Sliding Stretch (Audacity): tempo and pitch that change over the clip
+215. [ ] Time stretch with transient preservation
+216. [ ] Maintain Audio Pitch for speed changes upgraded to WSOLA/phase vocoder
+217. [ ] Reverse clip audio (Audacity Reverse)
+218. [ ] Vocoder (Audacity): carrier track/tone, bands, output
+219. [ ] Auto-Tune style pitch correction (scale, speed)
+220. [ ] Harmonizer (pitch + dry)
+221. [ ] Octaver (sub octave)
+222. [ ] Frequency shifter (Hilbert)
+223. [ ] Ring modulator
+224. [ ] Doppler effect
+225. [ ] Tape stop / start effect
+226. [ ] Pitch detection readout (Audacity's Plot Spectrum peak)
+227. [ ] Unit test: pitch +12 doubles the frequency of a sine (within 1 %)
+228. [ ] Unit test: Change Tempo keeps pitch and changes length by the factor
+229. [ ] Unit test: Paulstretch output length = factor × input
+230. [ ] Unit test: Reverse is exact
+231. [ ] Pitch Shifter latency compensated
+232. [ ] Pitch Shifter: crossfade window adapts to the pitch period (less warble on voice)
+233. [ ] Speed/Duration dialog: audio quality choice (Fast/High)
+234. [ ] Time Remapping keeps pitch when asked
+235. [ ] Pitch Shifter presets (Chipmunk, Deep Voice, Octave Up/Down, Robot)
+236. [ ] Formant shift effect (voice gender)
+237. [ ] Varispeed/tape effect with wow/flutter
+238. [ ] Time-stretch clip offline into a new file (render)
+239. [ ] Pitch Shifter: stereo phase coherent (left/right share phases)
+240. [ ] Perf: pitch shifter under 3 % of one core
+
+## G. Modulation (30)
+
+241. [ ] Chorus/Flanger rebuilt: multiple voices, cubic interpolation, smoothed controls
+242. [ ] Chorus (Premiere): voices, delay, rate, depth, feedback, spread, mix
+243. [ ] Flanger: through-zero option
+244. [ ] Phaser rebuilt on SVF/allpass with smooth sweep, stereo phase, feedback
+245. [ ] Phaser (Audacity): stages, dry/wet, LFO frequency, start phase, depth, feedback, output gain
+246. [ ] Wahwah (Audacity): LFO frequency, phase, depth, resonance, frequency offset
+247. [ ] Auto-wah (envelope-driven)
+248. [ ] Tremolo (Audacity): waveform (sine, triangle, sawtooth, inverse saw, square), start phase, wet level, frequency
+249. [ ] Vibrato
+250. [ ] Auto-pan
+251. [ ] Rotary speaker (Leslie)
+252. [ ] Ensemble / string chorus
+253. [ ] LFO sync to sequence tempo (BPM)
+254. [ ] Unit test: tremolo depth and rate measured
+255. [ ] Unit test: phaser notches move between min and max
+256. [ ] Unit test: chorus with mix 0 is transparent
+257. [ ] Presets: Chorus (Subtle, Wide, 80s), Flanger (Jet, Metallic), Phaser (Slow, Fast, Deep)
+258. [ ] Modulation effects keep phase across chunk boundaries (no clicks)
+259. [ ] LFO shape choice on Chorus/Flanger/Phaser
+260. [ ] Stereo phase offset on all LFOs
+261. [ ] Flanger (Premiere): special effects and inverted modes verified
+262. [ ] Phaser editor: animated notch display
+263. [ ] Modulation effects: smoothed rate changes
+264. [ ] Bit crusher / sample-rate reducer
+265. [ ] Tremolo with tempo sync
+266. [ ] Stereo chorus with mono compatibility check
+267. [ ] Vintage tape chorus (wow/flutter)
+268. [ ] Pitch-modulated vibrato with depth in cents
+269. [ ] Unit test: modulation effects finite under extreme params
+270. [ ] Perf: chorus/phaser < 1 % of one core
+
+## H. Delay and reverb (35)
+
+271. [ ] Delay rebuilt: smoothed time (tape-like glide), filtered feedback, ping-pong, stereo
+272. [ ] Delay: tempo sync (note values)
+273. [ ] Echo (Audacity): delay time, decay factor
+274. [ ] Analog Delay: saturation in loop, Trash and Spread verified
+275. [ ] Multitap Delay: per-tap pan and filters
+276. [ ] Studio Reverb rebuilt (Premiere): room size, decay, early reflections, diffusion, high/low damping, pre-delay, width, dry/wet levels
+277. [ ] Studio Reverb: FDN (8-line feedback delay network) with modulation (no metallic ring)
+278. [ ] Reverb (Audacity): room size, pre-delay, reverberance, damping, tone low/high, wet gain, dry gain, stereo width, wet only
+279. [ ] Reverb presets: Vocal I/II, Bathroom, Small Room Bright/Dark, Medium Room, Large Room, Church Hall, Cathedral, Big Cave (Audacity's list)
+280. [ ] Convolution Reverb: partitioned FFT convolution (long IRs in real time)
+281. [ ] Convolution Reverb: built-in impulses synthesized at better quality
+282. [ ] Convolution Reverb: IR file loader with resampling
+283. [ ] Surround Reverb verified at 5.1
+284. [ ] Plate reverb algorithm (Dattorro)
+285. [ ] Spring reverb
+286. [ ] Gated reverb
+287. [ ] Reverse reverb (offline)
+288. [ ] Shimmer reverb (pitch in the loop)
+289. [ ] Reverb tail continues after the clip ends (effect tail length)
+290. [ ] Delay tail continues after the clip ends
+291. [ ] Unit test: reverb RT60 within 25 % of the set decay
+292. [ ] Unit test: delay echoes land at the set time ± 1 sample
+293. [ ] Unit test: feedback < 100 % always decays
+294. [ ] Reverb: freeze mode
+295. [ ] Reverb: early reflections only mode
+296. [ ] Ducking delay (echo ducks under the dry signal)
+297. [ ] Slapback preset
+298. [ ] Delay: highpass/lowpass in the feedback path
+299. [ ] Reverb: low cut / high cut on the wet signal
+300. [ ] Reverb editor: decay curve drawing
+301. [ ] Delay editor: tap display
+302. [ ] Perf: Studio Reverb < 2 % of one core
+303. [ ] Reverb mono compatibility (width 0 = mono)
+304. [ ] Room simulation presets for dialogue (car, phone booth, hallway, outdoor)
+305. [ ] Convolution: wet-only output for sends
+
+## I. Distortion and saturation (20)
+
+306. [ ] Distortion rebuilt: oversampled waveshaping
+307. [ ] Distortion (Audacity): types Hard Clipping, Soft Clipping, Soft Overdrive, Medium Overdrive, Hard Overdrive, Cubic Curve, Even Harmonics, Expand and Compress, Leveller, Rectifier, Hard Limiter 1413
+308. [ ] Distortion: DC block, threshold, noise floor, parameter 1/2, repeats
+309. [ ] Distortion (Premiere): positive/negative curves
+310. [ ] Tape saturation
+311. [ ] Tube saturation (asymmetric, even harmonics)
+312. [ ] Exciter / harmonic enhancer (Mastering's exciter rebuilt)
+313. [ ] Bit crusher
+314. [ ] Guitar Suite: amps as proper cabinet IR + tone stack
+315. [ ] Guitar Suite: distortion oversampled
+316. [ ] Unit test: aliasing below -60 dB for a 5 kHz sine at drive 100 % (oversampled)
+317. [ ] Unit test: distortion with drive 0 is transparent
+318. [ ] Presets: Distortion (Warm Overdrive, Fuzz Box, Radio Crunch, Megaphone)
+319. [ ] Megaphone / bullhorn effect
+320. [ ] Walkie-talkie effect
+321. [ ] Lo-fi effect (bit depth, sample rate, noise)
+322. [ ] Saturation drive auto-gain (louder ≠ better)
+323. [ ] Waveshaper curve editor
+324. [ ] Perf: oversampled distortion < 2 % of one core
+325. [ ] Distortion mix and output gain smoothed
+
+## J. Restoration and repair (35)
+
+326. [ ] Automatic Click Remover: Premiere params (threshold, complexity) + detection overlay
+327. [ ] Automatic Phase Correction (Premiere): time alignment between L/R
+328. [ ] Phase invert per channel
+329. [ ] DC offset removal (Audacity Normalize option)
+330. [ ] Mono-maker below a frequency
+331. [ ] Hum removal: auto-detect 50/60 Hz
+332. [ ] Spectral repair: paint a time-frequency area and fill from neighbours
+333. [ ] Spectral delete (Audacity spectral editing): remove a frequency band over a time range
+334. [ ] Spectral editing tools: frequency select, center/width, notch/boost/cut
+335. [ ] Spectrogram view for audio clips (Audacity's track view)
+336. [ ] Spectrogram settings: window, size, scale (linear, log, mel, bark, ERB), gain/range, colors
+337. [ ] Multi-view (waveform + spectrogram) for a clip
+338. [ ] Clip Fix threshold UI with clipped-sample count
+339. [ ] Find Clipping (Audacity): mark clipped regions as markers
+340. [ ] Silence Finder / Label Sounds (Audacity): markers at silences or sounds
+341. [ ] Truncate Silence (Audacity): detect, truncate or compress silences in a clip
+342. [ ] Remove silences in the timeline (ripple delete detected gaps)
+343. [ ] Sound Finder (marks regions of sound)
+344. [ ] Beat Finder (marks beats)
+345. [ ] Noise print shown as a curve in the editor
+346. [ ] Restoration presets (Podcast Cleanup, Interview Rescue, Vinyl Restore, Phone Call)
+347. [ ] Speech enhancement chain one-click (HPF + DeNoise + DeEss + Compressor + Limiter)
+348. [ ] Room tone generator from a noise print (fill gaps)
+349. [ ] Loudness equalization across clips (Match Loudness)
+350. [ ] Repair: interpolate a dropout (zeros) automatically
+351. [ ] Unit test: Clip Fix restores a clipped sine within 2 dB of the original peak
+352. [ ] Unit test: Truncate Silence shortens a clip with gaps by the expected amount
+353. [ ] Unit test: Find Clipping finds the clipped runs
+354. [ ] Unit test: Label Sounds finds three tone bursts
+355. [ ] Unit test: DC removal leaves mean 0
+356. [ ] DeHummer: auto frequency
+357. [ ] Spectral repair perf (offline, progress bar)
+358. [ ] Hum/buzz profile from a selection
+359. [ ] Restoration effects keep latency compensated
+360. [ ] Wow and flutter removal (pitch tracking) – experimental
+
+## K. Stereo and spatial (20)
+
+361. [ ] Stereo Expander rebuilt: width with mono-safe low frequencies (bass mono below X Hz)
+362. [ ] Stereo Expander: correlation meter in the editor
+363. [ ] Mid/Side encoder/decoder effect
+364. [ ] Haas widener
+365. [ ] Stereo to mono (sum) with phase-safe options
+366. [ ] Channel balance / pan law choice (0, -3, -4.5, -6 dB)
+367. [ ] Stereo rotation
+368. [ ] Binaural panner for stereo (HRTF-lite)
+369. [ ] Vectorscope / goniometer in Lumetri-like audio scopes panel
+370. [ ] Phase correlation meter on the Audio Track Mixer master
+371. [ ] Upmix stereo → 5.1
+372. [ ] Downmix 5.1 → stereo with ITU coefficients
+373. [ ] Unit test: width 0 gives L == R
+374. [ ] Unit test: width 100 is transparent
+375. [ ] Unit test: bass mono below crossover
+376. [ ] Auto-pan with tempo sync
+377. [ ] Stereo delay (independent L/R times)
+378. [ ] Center channel extractor
+379. [ ] Panner - Ambisonics verified
+380. [ ] Binauralizer verified
+
+## L. Loudness, metering and analysis (35)
+
+381. [ ] Loudness Normalization (Audacity): normalize a clip to LUFS or RMS target (offline)
+382. [ ] Normalize (Audacity): peak, remove DC, independent channels
+383. [ ] Amplify (Audacity): new peak amplitude, allow clipping
+384. [ ] Audio Gain dialog: Normalize to LUFS option
+385. [ ] Match Loudness across selected clips (Essential Sound Auto-Match)
+386. [ ] Loudness Meter: short-term/momentary history graph
+387. [ ] Loudness Radar: drawn radar
+388. [ ] Export: loudness normalization option (target, true peak) for the whole mix
+389. [ ] Export: loudness report (integrated, LRA, TP) after export
+390. [ ] Contrast analysis (Audacity): foreground vs background RMS for WCAG
+391. [ ] Plot Spectrum window
+392. [ ] Measure RMS (Audacity) for a selection
+393. [ ] Clip statistics (peak, RMS, DC, LUFS, clipped samples) in Properties/Info
+394. [ ] Audio Track Mixer meters: peak + RMS, LUFS option
+395. [ ] Master meter: true peak and LUFS short-term readout
+396. [ ] Meter ballistics options (PPM, VU, K-14/K-20, digital)
+397. [ ] Meter clip indicators that hold until clicked
+398. [ ] Spectrum analyzer panel (realtime)
+399. [ ] Spectrogram analyzer panel (realtime)
+400. [ ] Phase scope panel
+401. [ ] Unit test: Loudness Normalization hits target ±0.5 LU
+402. [ ] Unit test: Normalize peak hits target ±0.1 dB
+403. [ ] Unit test: Contrast measures 20 dB for a 20 dB difference
+404. [ ] Unit test: clip statistics on a known sine
+405. [ ] Loudness standards presets (EBU R128 -23, ATSC A/85 -24, Spotify -14, YouTube -14, Apple -16, Podcast -16, Netflix -27 dialog)
+406. [ ] Dialogue-gated loudness (speech detection)
+407. [ ] Peak meter decay rate setting
+408. [ ] Meter range setting (-60/-90/-120 dB)
+409. [ ] Audio waveforms: rectified vs full, log (dB) waveform scale
+410. [ ] Waveform clipping shown in red
+411. [ ] Loudness readout per clip in the timeline tooltip
+412. [ ] Analyze sequence loudness offline (fast, multi-thread)
+413. [ ] Analysis reports exportable as CSV
+414. [ ] Spectral centroid / brightness analysis
+415. [ ] BPM detection for music clips
+
+## M. Generators (20)
+
+416. [ ] Tone generator (Audacity): sine/square/saw/square-no-alias, frequency, amplitude, duration
+417. [ ] Chirp generator: start/end frequency and amplitude, linear/log interpolation
+418. [ ] Noise generator: white/pink/brownian, amplitude, duration
+419. [ ] DTMF tones generator: sequence, duty cycle, amplitude
+420. [ ] Silence generator (insert silence into a clip/timeline)
+421. [ ] Rhythm Track generator: tempo, beats per bar, number of bars, beat sound
+422. [ ] Pluck generator
+423. [ ] Risset drum generator
+424. [ ] Bars and Tone audio verified at -20 dBFS 1 kHz
+425. [ ] Generated media appear in the Project panel as audio clips (no files needed until export)
+426. [ ] Generators render to WAV beside the project
+427. [ ] Unit test: Tone frequency and amplitude exact
+428. [ ] Unit test: Chirp sweeps between the set frequencies
+429. [ ] Unit test: DTMF tones decode
+430. [ ] Unit test: Pink noise spectrum slopes -3 dB/oct ± 1
+431. [ ] Room tone / ambience generator
+432. [ ] Beep/censor tone over a range (bleep a word)
+433. [ ] Countdown beeps (2-pop)
+434. [ ] Metronome click track
+435. [ ] Generator dialog in the Project panel New Item menu
+
+## N. Clip and timeline sound editing (Audacity Edit/Select/Effect operations) (45)
+
+436. [ ] Process clip audio offline with any effect (Audacity "Apply effect" = render and replace with effects)
+437. [ ] Fade In / Fade Out (Audacity) on clip audio with curves (linear, log, exp, S-curve)
+438. [ ] Adjustable Fade (Audacity): fade type, mid-fade, start/end gain, units
+439. [ ] Crossfade Clips (Audacity) between adjacent clips
+440. [ ] Crossfade Tracks
+441. [ ] Studio Fade Out
+442. [ ] Audio transitions: Constant Gain, Constant Power, Exponential Fade verified curves
+443. [ ] Audio transitions: Logarithmic, S-curve, Equal power variations
+444. [ ] Clip gain envelope (Audacity Envelope tool) = volume keyframes, smoothed playback
+445. [ ] Volume keyframes interpolate in dB (natural fades), not linear amplitude
+446. [ ] Pan keyframes smoothed (no zipper)
+447. [ ] Effect parameter automation interpolated per sample block, not per chunk
+448. [ ] Draw tool: edit individual samples when zoomed in (Audacity)
+449. [ ] Zoom to sample level in the timeline waveform
+450. [ ] Snap to zero crossings (Audacity "At Zero Crossings")
+451. [ ] Split cut / split delete (Audacity) on audio
+452. [ ] Silence audio (Audacity Edit > Silence) on a range
+453. [ ] Duplicate a range to a new track
+454. [ ] Trim audio to range
+455. [ ] Sync-lock tracks (exists) verified for audio edits
+456. [ ] Labels track (Audacity) mapped to markers with ranges
+457. [ ] Mix and Render tracks to a new track (Audacity Mix and Render)
+458. [ ] Resample clip to the project rate (offline, high quality)
+459. [ ] Stereo track to mono (Audacity Tracks > Mix > Mix Stereo Down to Mono)
+460. [ ] Split stereo to mono (exists as Breakout) verified
+461. [ ] Align tracks (start to zero, to cursor, end to end)
+462. [ ] Recording: punch-in on a range with pre-roll
+463. [ ] Recording: input level meter and gain
+464. [ ] Recording: monitor input
+465. [ ] Recording: overdub with latency correction
+466. [ ] Effect presets: save/load user presets for every audio effect
+467. [ ] Effect presets: factory presets menu in the effect header
+468. [ ] Effect A/B compare and reset per audio effect
+469. [ ] Effect "preview" (play the selection with the effect while the dialog is open)
+470. [ ] Macros (Audacity): apply a chain of effects to many clips at once
+471. [ ] Batch process audio files (Macro on files) from the Project panel
+472. [ ] Repeat last audio effect (Ctrl+R)
+473. [ ] Effect chain copy/paste between clips and tracks
+474. [ ] Clip effect bypass all (audio) toggle
+475. [ ] Chain latency shown per track
+476. [ ] Clip-level audio effects tail (reverb rings past the clip edge)
+477. [ ] Track freeze (render track effects to a temporary file, unfreeze)
+478. [ ] Audio scrubbing at sample level with Shift (Audacity Scrub/Seek)
+479. [ ] Play-at-speed (Audacity transcription toolbar)
+480. [ ] Loop playback of a range with click-free loop points
+
+## O. Effect editors and mixer UI (12)
+
+481. [ ] Audio effect editors open from the Audio Track Mixer insert (double-click), not just Effect Controls
+482. [ ] Insert slot shows effect bypass state and opens a menu with Edit/Bypass/Remove/Presets
+483. [ ] Mixer insert dropdown lists every audio effect by category (incl. new ones)
+484. [ ] Dynamics editors show transfer curve + gain reduction meter
+485. [ ] Spectral effects editors show the spectrum and the gain mask
+486. [ ] Knobs in editors support fine drag (Shift) and double-click reset
+487. [ ] Editors resizable and remember their size
+488. [ ] Effect names match Premiere's list exactly and Audacity's extras live under "Audio Effects/Audacity"
+489. [ ] Search finds audio effects by Audacity names too
+490. [ ] Track fx editor works for clip effects as well
+491. [ ] Meters inside editors update at 30 fps without UI-thread stalls
+492. [ ] Editor parameter changes are undoable as one step per drag
+
+## P. Quality, tests and performance (8)
+
+493. [ ] Offline effect test harness: run any effect on test signals, measure response/THD/levels
+494. [ ] Every audio effect passes "finite under extreme parameters" test
+495. [ ] Every audio effect passes "silence in → silence out (or tail) " test
+496. [ ] Every audio effect bit-stable across chunk sizes (64 vs 4096 frames)
+497. [ ] Whole audio chain perf budget measured on 2 threads
+498. [ ] Effects allocate nothing in the audio thread after setup
+499. [ ] Documentation page listing every audio effect, what it does, and its parameters
+500. [ ] Changelog entry for the audio overhaul

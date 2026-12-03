@@ -25,6 +25,10 @@ public:
     {
         Q_UNUSED(e) Q_UNUSED(time) Q_UNUSED(samples) Q_UNUSED(frames) Q_UNUSED(channels) Q_UNUSED(rate)
     }
+    // Per-band gain reduction in dB for the mixer's editor (Multiband).
+    virtual const std::array<float, 4> *bandMeter() const { return nullptr; }
+    // Samples the node delays its output by (lookahead, STFT).
+    virtual int latency() const { return 0; }
     QString key; // where a meter publishes its readings, "" for nowhere
 };
 
@@ -35,6 +39,8 @@ public:
     // Runs `e` on all `channels` if it is a wide effect; false otherwise.
     bool processWide(int slot, const Effect &e, double time, float *samples, int frames, int channels, int rate);
     static bool isWide(const QString &type);
+    // The node in `slot`, if the rack runs it.
+    AudioNode *node(int slot) const { return slot >= 0 && slot < int(m_nodes.size()) ? m_nodes[size_t(slot)].get() : nullptr; }
     void reset();
     QString tag; // "c<clip id>" or "t<bus>", for meter readings
 

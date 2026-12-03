@@ -417,6 +417,73 @@ private:
     int m_hops[2] = {0, 0};
 };
 
+
+// ---- DeNoise ---------------------------------------------------------------------------
+// Premiere's DeNoise: spectral noise reduction that learns the noise as it
+// plays (SpectralDenoiser). Amount sets how deep it may cut (up to 30 dB)
+// and how sure it must be; Processing Focus weights the cut by frequency.
+
+class DeNoiseNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const int size = rate > 50000 ? 2048 : 1024;
+        if (size != m_stft.size() || rate != m_rate) {
+            m_rate = rate;
+            m_stft.setup(size);
+            m_denoiser.setup(size / 2 + 1, double(m_stft.hop()) / rate);
+            m_focus = -1;
+        }
+        const double amount = std::clamp(e.param(u"amount"_s, time) / 100, 0.0, 1.0);
+        const int focus = std::clamp(int(e.param(u"focus"_s, time)), 0, 4);
+        if (focus != m_focus) {
+            m_focus = focus;
+            static const float table[5][3] = {{1, 1, 1}, {1, 0.35f, 0.1f}, {0.2f, 1, 0.2f}, {1, 0.3f, 1}, {0.1f, 0.35f, 1}};
+            const int bins = size / 2 + 1;
+            m_weights.resize(size_t(bins));
+            for (int k = 0; k < bins; ++k) {
+                const double f = std::max(1.0, double(k) * rate / size);
+                const double low = 1 / (1 + std::pow(f / 500, 2)), high = 1 / (1 + std::pow(3000 / f, 2));
+                const double mid = std::max(0.0, 1 - low - high);
+                m_weights[size_t(k)] = float(table[focus][0] * low + table[focus][1] * mid + table[focus][2] * high);
+            }
+        }
+        SpectralDenoiser::Settings set;
+        set.floorGain = float(dbToGain(-30 * amount));
+        set.oversubtract = float(1 + amount);
+        set.weights = m_weights.data();
+        set.smoothBins = 1;
+        // Gains fall at most ~ 60 dB per 100 ms and rise over a few hops.
+        const double hopSeconds = double(m_stft.hop()) / rate;
+        set.release = float(dbToGain(-60 * hopSeconds / 0.1));
+        set.attackHold = 0.3f;
+        set.residue = e.param(u"noiseOnly"_s, time) >= 0.5;
+        m_stft.processStereo(samples, frames, [&](std::complex<float> *l, std::complex<float> *r) {
+            m_denoiser.process(l, r, set);
+        });
+        m_gain.set(dbToGain(e.param(u"gain"_s, time)));
+        const double k = std::exp(-1.0 / (0.01 * rate));
+        for (int i = 0; i < frames; ++i) {
+            const float g = float(m_gain.next(k));
+            samples[i * 2] *= g;
+            samples[i * 2 + 1] *= g;
+        }
+    }
+    void reset() override
+    {
+        m_stft.clear();
+        m_denoiser.clear();
+        m_gain.reset();
+    }
+    int latency() const override { return m_stft.latency(); }
+
+private:
+    int m_rate = 0, m_focus = -1;
+    Stft m_stft;
+    SpectralDenoiser m_denoiser;
+    std::vector<float> m_weights;
+    Smoothed m_gain;
+};
 }
 
 std::unique_ptr<AudioNode> makeSpecialNode(const QString &type)
@@ -439,5 +506,7 @@ std::unique_ptr<AudioNode> makeSpecialNode(const QString &type)
         return std::make_unique<GuitarSuiteNode>();
     if (type == "adaptiveNoise")
         return std::make_unique<AdaptiveNoiseNode>();
+    if (type == "denoise")
+        return std::make_unique<DeNoiseNode>();
     return nullptr;
 }

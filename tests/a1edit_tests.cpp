@@ -2915,6 +2915,101 @@ private slots:
         QVERIFY(std::abs(toneThrough(fft, 200)) < 0.5);
     }
 
+    void multibandCompressorSoundsRight()
+    {
+        auto near = [](double value, double wanted, double tolerance) {
+            return std::abs(value - wanted) <= tolerance;
+        };
+        // Every band bypassed and the limiter off: the crossovers sum flat,
+        // at and between the crossover frequencies.
+        QVariantMap flat{{"bypass1", 1}, {"bypass2", 1}, {"bypass3", 1}, {"bypass4", 1}, {"limitBypass", 1}};
+        QVector<Effect> open{rackEffect("multiband", flat)};
+        for (double hz : {30.0, 120.0, 400.0, 1000.0, 2500.0, 5000.0, 9000.0, 16000.0}) {
+            const double at = toneThrough(open, hz);
+            QVERIFY2(near(at, 0, 0.1), qPrintable(QString("%1 Hz: %2 dB").arg(hz).arg(at)));
+        }
+        // Band 2 (50 Hz - 4 kHz, so its neighbours' 24 dB/octave skirts
+        // leak little) at -30 dB, 4:1, hard knee: a 0.5 (-6 dB) 400 Hz tone
+        // comes down by 24 * 3/4 = 18 dB, in RMS and in Peak detection;
+        // 12 kHz is untouched.
+        QVariantMap squeeze{{"low", 50}, {"mid", 4000}, {"high", 8000}, {"thresh1", 0}, {"thresh2", -30}, {"ratio2", 4}, {"thresh3", 0}, {"thresh4", 0},
+                            {"knee", 0}, {"limitBypass", 1}};
+        QVector<Effect> mid{rackEffect("multiband", squeeze)};
+        const double down = toneThrough(mid, 400, 0.5);
+        QVERIFY2(near(down, -18, 0.5), qPrintable(QString::number(down)));
+        QVERIFY(near(toneThrough(mid, 400, 0.05), -3, 0.3));
+        squeeze["detect"] = 1;
+        const double peakDown = toneThrough(QVector<Effect>{rackEffect("multiband", squeeze)}, 400, 0.5);
+        QVERIFY2(near(peakDown, -18, 1), qPrintable(QString::number(peakDown)));
+        squeeze.remove("detect");
+        QVERIFY(near(toneThrough(mid, 12000, 0.5), 0, 0.3));
+        // The meter reads the band's reduction.
+        {
+            AudioFx fx;
+            std::vector<float> buffer(48000 * 2);
+            for (int i = 0; i < 48000; ++i)
+                buffer[size_t(i) * 2] = buffer[size_t(i) * 2 + 1] = float(0.5 * std::sin(2 * M_PI * 400 * i / 48000.0));
+            for (int at = 0; at < 48000; at += 1024)
+                fx.process(mid, 0, buffer.data() + size_t(at) * 2, std::min(1024, 48000 - at), 48000);
+            QVERIFY2(near(fx.bandReduction[1], 18, 2), qPrintable(QString::number(fx.bandReduction[1])));
+            QVERIFY(fx.bandReduction[3] < 0.5);
+        }
+        // Makeup gain per band and output gain add up.
+        QVariantMap makeup = flat;
+        makeup["gain3"] = 6;
+        makeup["output"] = -3;
+        makeup["low"] = 100;
+        makeup["mid"] = 300;
+        makeup["high"] = 18000;
+        QVector<Effect> lifted{rackEffect("multiband", makeup)};
+        QVERIFY(near(toneThrough(lifted, 2500), 3, 0.3));
+        QVERIFY(near(toneThrough(lifted, 25), -3, 0.3));
+        // Solo band 4: only the highs come through.
+        QVariantMap solo = flat;
+        solo["solo4"] = 1;
+        QVector<Effect> highs{rackEffect("multiband", solo)};
+        QVERIFY(toneThrough(highs, 300) < -40);
+        QVERIFY(near(toneThrough(highs, 12000), 0, 0.5));
+
+        // The limiter never lets a sample over its ceiling (-10 dB with
+        // -0.1 margin) on loud bursts, even without Brickwall.
+        QVector<Effect> limited{rackEffect("multiband", {{"bypass1", 1}, {"bypass2", 1}, {"bypass3", 1}, {"bypass4", 1},
+                                                         {"brickwall", 0}, {"output", 12}})};
+        AudioFx fx;
+        const int rate = 48000;
+        std::vector<float> burst(size_t(rate) * 2);
+        for (int i = 0; i < rate; ++i) {
+            const float v = (i / 2400) % 2 ? float(0.9 * std::sin(2 * M_PI * 220 * i / rate)) : 0.01f;
+            burst[size_t(i) * 2] = v;
+            burst[size_t(i) * 2 + 1] = -v;
+        }
+        for (int at = 0; at < rate; at += 512)
+            fx.process(limited, 0, burst.data() + size_t(at) * 2, std::min(512, rate - at), rate);
+        const float ceiling = float(std::pow(10.0, -10.1 / 20));
+        float worst = 0;
+        for (float v : burst)
+            worst = std::max(worst, std::abs(v));
+        QVERIFY2(worst <= ceiling * 1.0001f, qPrintable(QString::number(worst)));
+        QVERIFY(worst > ceiling * 0.9f);
+
+        // Silence, DC and full-scale noise stay finite, and silence stays silent.
+        QVector<Effect> chain{rackEffect("multiband", {{"msMode", 1}, {"lookahead", 5}})};
+        AudioFx extreme;
+        std::vector<float> wild(4096 * 2);
+        quint32 seed = 1;
+        for (int round = 0; round < 3; ++round) {
+            for (size_t i = 0; i < wild.size(); ++i) {
+                seed = seed * 1664525u + 1013904223u;
+                wild[i] = round == 0 ? 0.0f : round == 1 ? 1.0f : float(int(seed >> 8) % 2000 - 1000) / 1000.0f;
+            }
+            extreme.process(chain, 0, wild.data(), 4096, rate);
+            for (float v : wild)
+                QVERIFY(std::isfinite(v) && std::abs(v) < 4);
+            if (round == 0)
+                QCOMPARE(*std::max_element(wild.begin(), wild.end()), 0.0f);
+        }
+    }
+
     void rackDynamicsAndChannels()
     {
         // Single-band Compressor: 0.5 peak (-6 dB) at -20 threshold, 4:1,
@@ -3204,6 +3299,65 @@ private slots:
         LoudnessBoard::instance().askReset("t7:1");
         fx.process(chain, 0, buffer.data(), 4800 * 5, 48000);
         QVERIFY(LoudnessBoard::instance().reading("t7:1").value("seconds").toDouble() < 0.6);
+    }
+
+    void denoiseRemovesNoiseKeepsVoice()
+    {
+        // Two seconds of hiss, then two of hiss under a 1 kHz tone spoken in
+        // syllables (300 ms on, 150 ms off), as a voice would.
+        const int rate = 48000, frames = rate * 4;
+        std::vector<float> input(size_t(frames) * 2);
+        quint32 seed = 11;
+        for (int i = 0; i < frames; ++i)
+            for (int c = 0; c < 2; ++c) {
+                seed = seed * 1664525u + 1013904223u;
+                const float hiss = (float(seed >> 8) / float(1u << 24) - 0.5f) * 0.04f;
+                const bool voiced = i >= rate * 2 && (i - rate * 2) % (rate * 45 / 100) < rate * 30 / 100;
+                input[size_t(i) * 2 + c] = hiss + (voiced ? float(0.3 * std::sin(2 * M_PI * 1000 * i / rate)) : 0.0f);
+            }
+        auto run = [&](const QVariantMap &values) {
+            QVector<Effect> chain{rackEffect("denoise", values)};
+            AudioFx fx;
+            std::vector<float> out = input;
+            for (int at = 0; at < frames; at += 1024)
+                fx.process(chain, 0, out.data() + size_t(at) * 2, std::min(1024, frames - at), rate);
+            return out;
+        };
+        const std::vector<float> clean = run({{"amount", 80}});
+        const int latency = 1024;
+        auto power = [](const std::vector<float> &v, int from, int to) {
+            double sum = 0;
+            for (int i = from; i < to; ++i)
+                sum += double(v[size_t(i) * 2]) * v[size_t(i) * 2];
+            return sum / (to - from);
+        };
+        // The hiss comes down by at least 18 dB once learned (80 % = up to 24 dB).
+        const double hissBefore = power(input, rate, rate * 2), hissAfter = power(clean, rate + latency, rate * 2);
+        const double drop = 10 * std::log10(hissBefore / hissAfter);
+        QVERIFY2(drop > 18, qPrintable(QString::number(drop)));
+        // The tone keeps its level within 1 dB, in a syllable late on
+        // (3.35 s to 3.65 s, trimmed for the window's edges).
+        double re = 0, im = 0;
+        const int from = rate * 2 + rate * 45 / 100 * 3 + rate / 20, to = from + rate * 20 / 100;
+        for (int i = from; i < to; ++i) {
+            const double x = clean[size_t(i + latency) * 2], ph = 2 * M_PI * 1000 * i / rate;
+            re += x * std::cos(ph);
+            im += x * std::sin(ph);
+        }
+        const double amplitude = 2 * std::hypot(re, im) / (to - from);
+        QVERIFY2(std::abs(20 * std::log10(amplitude / 0.3)) < 1, qPrintable(QString::number(amplitude)));
+        // Output Noise Only is exactly what was taken away.
+        const std::vector<float> noise = run({{"amount", 80}, {"noiseOnly", 1}});
+        double error = 0;
+        for (int i = latency * 4; i < frames; ++i)
+            error = std::max(error, double(std::abs(clean[size_t(i) * 2] + noise[size_t(i) * 2] - input[size_t(i - latency) * 2])));
+        QVERIFY2(error < 1e-4, qPrintable(QString::number(error)));
+        // Amount 0 is transparent (after the delay).
+        const std::vector<float> none = run({{"amount", 0}});
+        double diff = 0;
+        for (int i = latency; i < frames; ++i)
+            diff = std::max(diff, double(std::abs(none[size_t(i) * 2] - input[size_t(i - latency) * 2])));
+        QVERIFY2(diff < 1e-4, qPrintable(QString::number(diff)));
     }
 
     void reverbAndDenoise()

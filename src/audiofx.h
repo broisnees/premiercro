@@ -67,10 +67,6 @@ private:
     double m_fast = 0, m_slow = 0, m_dereverbGain = 1;
     std::array<double, 2> m_essLow{};
     double m_essEnv = 0;
-    // Multiband compressor: each band's envelope, and the limiter's gain.
-    std::array<double, 4> m_bandEnv{};
-    double m_mbLimit = 1;
-    std::vector<float> m_split[4];
 public:
     // Gain reduction per band in dB, for the editor's meters (last block).
     std::array<float, 4> bandReduction{};

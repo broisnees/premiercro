@@ -122,6 +122,8 @@ void Stft::setup(int size)
     // Hann in and out at a quarter hop sums to 1.5.
     m_scale = 1.0f / (float(size) * 1.5f);
     m_frame.assign(size, {});
+    m_left.assign(size / 2 + 1, {});
+    m_right.assign(size / 2 + 1, {});
     for (int c = 0; c < 2; ++c) {
         m_in[c].assign(size, 0.0f);
         m_out[c].assign(size, 0.0f);
@@ -136,6 +138,108 @@ void Stft::clear()
         std::fill(m_out[c].begin(), m_out[c].end(), 0.0f);
     }
     m_fill = m_sinceHop = 0;
+}
+
+
+void SpectralDenoiser::setup(int bins, double hopSeconds, int warmup)
+{
+    m_bins = bins;
+    m_warmup = warmup;
+    // About 2.5 s of hops for the minimum, in eight sub-windows: longer
+    // than a held note or vowel, short enough to follow a changing room.
+    m_subLength = std::max(1, int(std::round(2.5 / hopSeconds / kSubWindows)));
+    m_smoothed.assign(size_t(bins), 0.0f);
+    m_actMin.assign(size_t(bins), 0.0f);
+    m_ring.assign(size_t(bins) * kSubWindows, 0.0f);
+    m_noise.assign(size_t(bins), 0.0f);
+    m_gain.assign(size_t(bins), 1.0f);
+    m_prevClean.assign(size_t(bins), 0.0f);
+    m_raw.assign(size_t(bins), 1.0f);
+    clear();
+}
+
+void SpectralDenoiser::clear()
+{
+    std::fill(m_gain.begin(), m_gain.end(), 1.0f);
+    std::fill(m_prevClean.begin(), m_prevClean.end(), 0.0f);
+    m_subCount = m_ringFill = m_ringIndex = m_hops = 0;
+    m_primed = false;
+}
+
+void SpectralDenoiser::process(std::complex<float> *left, std::complex<float> *right, const Settings &set)
+{
+    const int n = m_bins;
+    constexpr float smoothK = 0.75f, bias = 1.8f, dd = 0.97f;
+    // Track the noise: the minimum of the smoothed power. Frames still
+    // filling after a clear, and digital silence, say nothing about it.
+    double total = 0;
+    for (int k = 0; k < n; ++k)
+        total += std::norm(left[k]) + std::norm(right[k]);
+    const bool informative = ++m_hops > m_warmup && total > 1e-16 * n;
+    if (!set.profile && informative) {
+        for (int k = 0; k < n; ++k) {
+            const float p = 0.5f * (std::norm(left[k]) + std::norm(right[k]));
+            float &sm = m_smoothed[size_t(k)];
+            sm = m_primed ? smoothK * sm + (1 - smoothK) * p : p;
+            float &act = m_actMin[size_t(k)];
+            act = (m_subCount == 0) ? sm : std::min(act, sm);
+        }
+        // Until a first sub-window is done, the quietest seen so far.
+        if (m_ringFill == 0)
+            for (int k = 0; k < n; ++k)
+                m_noise[size_t(k)] = m_actMin[size_t(k)] * bias;
+        m_primed = true;
+        if (++m_subCount >= m_subLength) {
+            m_subCount = 0;
+            std::copy(m_actMin.begin(), m_actMin.end(), m_ring.begin() + ptrdiff_t(m_ringIndex) * n);
+            m_ringIndex = (m_ringIndex + 1) % kSubWindows;
+            m_ringFill = std::min(m_ringFill + 1, int(kSubWindows));
+        }
+        if (m_ringFill > 0)
+            for (int k = 0; k < n; ++k) {
+                float lowest = m_subCount > 0 ? m_actMin[size_t(k)] : 3.4e38f;
+                for (int w = 0; w < m_ringFill; ++w)
+                    lowest = std::min(lowest, m_ring[size_t(w) * n + size_t(k)]);
+                m_noise[size_t(k)] = lowest * bias;
+            }
+    } else if (set.profile) {
+        std::copy(set.profile, set.profile + n, m_noise.begin());
+    }
+    // Gains: decision-directed a priori SNR, Wiener rule, floor and focus.
+    for (int k = 0; k < n; ++k) {
+        const float p = 0.5f * (std::norm(left[k]) + std::norm(right[k]));
+        const float noise = std::max(m_noise[size_t(k)] * set.oversubtract, 1e-24f);
+        const float post = p / noise;
+        const float prior = std::max(dd * m_prevClean[size_t(k)] / noise + (1 - dd) * std::max(post - 1, 0.0f), 1e-3f);
+        float g = prior / (1 + prior);
+        const float w = set.weights ? set.weights[k] : 1.0f;
+        const float floor = 1 - w * (1 - set.floorGain);
+        g = std::max(g, floor);
+        m_raw[size_t(k)] = g;
+    }
+    // Smooth over frequency (a short box), then limit the fall per hop.
+    const int r = set.smoothBins;
+    float sum = 0;
+    int count = 0;
+    for (int k = 0; k < std::min(n, r); ++k) { sum += m_raw[size_t(k)]; ++count; }
+    for (int k = 0; k < n; ++k) {
+        if (k + r < n) { sum += m_raw[size_t(k + r)]; ++count; }
+        if (k - r - 1 >= 0) { sum -= m_raw[size_t(k - r - 1)]; --count; }
+        // A bin may not stand far above its neighbours (that is what
+        // "musical noise" is), but a real partial spans a few bins and keeps
+        // its gain.
+        float g = r > 0 ? std::min(m_raw[size_t(k)], sum / float(count)) : m_raw[size_t(k)];
+        float &prev = m_gain[size_t(k)];
+        g = std::max(g, prev * set.release);
+        if (g > prev && set.attackHold > 0)
+            g = prev + (g - prev) * (1 - set.attackHold);
+        prev = g;
+        const float p = 0.5f * (std::norm(left[k]) + std::norm(right[k]));
+        m_prevClean[size_t(k)] = g * g * p;
+        const float apply = set.residue ? 1 - g : g;
+        left[k] *= apply;
+        right[k] *= apply;
+    }
 }
 
 namespace {

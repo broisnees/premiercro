@@ -185,9 +185,56 @@ public:
         }
     }
 
+    // Both channels at once, for effects that need one decision for the
+    // pair: `spectral(left, right)` gets bins 0..size/2 of each. Left and
+    // right ride one complex FFT as its real and imaginary parts.
+    template <typename F>
+    void processStereo(float *samples, int frames, F &&spectral)
+    {
+        const int n = m_size, half = n / 2;
+        for (int i = 0; i < frames; ++i) {
+            for (int c = 0; c < 2; ++c) {
+                m_in[c][m_fill] = samples[i * 2 + c];
+                samples[i * 2 + c] = m_out[c][m_fill];
+                m_out[c][m_fill] = 0;
+            }
+            if (++m_fill == n)
+                m_fill = 0;
+            if (++m_sinceHop == m_hop) {
+                m_sinceHop = 0;
+                for (int k = 0; k < n; ++k) {
+                    const int at = (m_fill + k) % n;
+                    m_frame[k] = {m_in[0][at] * m_window[k], m_in[1][at] * m_window[k]};
+                }
+                m_fft.forward(m_frame.data());
+                for (int k = 0; k <= half; ++k) {
+                    const std::complex<float> z = m_frame[k], zc = std::conj(m_frame[(n - k) % n]);
+                    m_left[k] = (z + zc) * 0.5f;
+                    m_right[k] = (z - zc) * std::complex<float>(0, -0.5f);
+                }
+                spectral(m_left.data(), m_right.data());
+                const std::complex<float> i1(0, 1);
+                for (int k = 0; k <= half; ++k)
+                    m_frame[k] = m_left[k] + i1 * m_right[k];
+                for (int k = 1; k < half; ++k)
+                    m_frame[n - k] = std::conj(m_left[k]) + i1 * std::conj(m_right[k]);
+                m_fft.inverse(m_frame.data());
+                for (int k = 0; k < n; ++k) {
+                    const int at = (m_fill + k) % n;
+                    m_out[0][at] += m_frame[k].real() * m_window[k] * m_scale;
+                    m_out[1][at] += m_frame[k].imag() * m_window[k] * m_scale;
+                }
+            }
+        }
+    }
+    // Samples the output runs behind the input.
+    int latency() const { return m_size; }
+    int hop() const { return m_hop; }
+
 private:
     int m_size = 0, m_hop = 0, m_fill = 0, m_sinceHop = 0;
     float m_scale = 1;
+    std::vector<std::complex<float>> m_left, m_right;
     Fft m_fft;
     std::vector<float> m_window, m_in[2], m_out[2];
     std::vector<std::complex<float>> m_frame;
@@ -224,6 +271,255 @@ private:
     double m_truePeak = 0;
     std::array<std::array<float, 12>, 2> m_history{};
     int m_historyIndex = 0;
+};
+
+// ---- Dynamics building blocks ----------------------------------------------------------
+
+// Static gain reduction in dB (positive = turn down) for a level, with a
+// quadratic soft knee `knee` dB wide centred on the threshold. A ratio of
+// 100 or more is a limiter (∞:1).
+inline double compressionDb(double levelDb, double threshold, double ratio, double knee)
+{
+    const double slope = ratio >= 100 ? 1.0 : 1 - 1 / std::max(1.0, ratio);
+    const double over = levelDb - threshold;
+    if (knee > 0 && 2 * std::abs(over) <= knee)
+        return slope * (over + knee / 2) * (over + knee / 2) / (2 * knee);
+    return over > 0 ? slope * over : 0.0;
+}
+
+// Downward expansion in dB (positive = turn down) below the threshold,
+// at most `range` dB, with a soft knee.
+inline double expansionDb(double levelDb, double threshold, double ratio, double knee, double range)
+{
+    const double slope = std::max(1.0, ratio) - 1;
+    const double under = threshold - levelDb;
+    double r;
+    if (knee > 0 && 2 * std::abs(under) <= knee)
+        r = slope * (under + knee / 2) * (under + knee / 2) / (2 * knee);
+    else
+        r = under > 0 ? slope * under : 0.0;
+    return std::min(r, range);
+}
+
+// Gain reduction smoothed in dB: attack while it grows, release while it
+// shrinks (coefficients from coefficient()).
+struct Ballistics {
+    double reduction = 0;
+    inline double run(double target, double attack, double release)
+    {
+        const double k = target > reduction ? attack : release;
+        return reduction = target + (reduction - target) * k;
+    }
+};
+
+// Level detector: peak (instant attack, windowed release) or RMS over a window, stereo-linked as the
+// louder channel. Returns dB, where a sine reads its peak either way.
+struct Detector {
+    double power = 0;
+    inline double runDb(double l, double r, bool rms, double rmsCoef)
+    {
+        if (!rms) {
+            // Peaks: instant attack, the same window's release, so the
+            // level doesn't fall between waveform peaks.
+            const double a = std::max(std::abs(l), std::abs(r));
+            power = a > power ? a : a + (power - a) * rmsCoef;
+            return gainToDb(power);
+        }
+        const double p = std::max(l * l, r * r);
+        power = p + (power - p) * rmsCoef;
+        return 10 * std::log10(std::max(power * 2, 1e-24));
+    }
+};
+
+// The minimum of the last `window` values, O(1) per value (a monotonic
+// queue in a ring).
+class SlidingMin {
+public:
+    void setup(int window)
+    {
+        m_window = std::max(1, window);
+        m_values.assign(size_t(m_window) + 1, 0.0);
+        m_times.assign(size_t(m_window) + 1, 0);
+        m_head = m_tail = 0;
+        m_count = 0;
+        m_now = 0;
+    }
+    int window() const { return m_window; }
+    inline double push(double v)
+    {
+        const size_t n = m_values.size();
+        while (m_count > 0) {
+            const size_t last = (m_tail + n - 1) % n;
+            if (m_values[last] < v)
+                break;
+            m_tail = last;
+            --m_count;
+        }
+        m_values[m_tail] = v;
+        m_times[m_tail] = m_now;
+        m_tail = (m_tail + 1) % n;
+        ++m_count;
+        while (m_times[m_head] + m_window <= m_now) {
+            m_head = (m_head + 1) % n;
+            --m_count;
+        }
+        ++m_now;
+        return m_values[m_head];
+    }
+
+private:
+    int m_window = 1;
+    std::vector<double> m_values;
+    std::vector<long long> m_times;
+    size_t m_head = 0, m_tail = 0;
+    int m_count = 0;
+    long long m_now = 0;
+};
+
+// A stereo lookahead peak limiter that never lets a sample past the
+// ceiling: the gain each sample needs is held for the lookahead window,
+// released smoothly, and averaged over the window so it is already down
+// when the peak comes out of the delay. Latency = lookahead + 1 samples.
+class LookaheadLimiter {
+public:
+    void setup(int lookahead)
+    {
+        lookahead = std::max(0, lookahead);
+        if (lookahead == m_look && !m_delay[0].empty())
+            return;
+        m_look = lookahead;
+        for (auto &d : m_delay)
+            d.assign(size_t(m_look) + 1, 0.0f);
+        m_box.assign(size_t(m_look) + 1, 1.0);
+        m_hold.setup(m_look + 2);
+        clear();
+    }
+    void clear()
+    {
+        for (auto &d : m_delay)
+            std::fill(d.begin(), d.end(), 0.0f);
+        std::fill(m_box.begin(), m_box.end(), 1.0);
+        m_hold.setup(m_look + 2);
+        m_sum = double(m_box.size());
+        m_index = 0;
+        m_released = 1;
+        m_sinceExact = 0;
+        gainNow = 1;
+    }
+    int latency() const { return m_look > 0 ? m_look + 1 : 0; }
+    // Limits one stereo sample in place.
+    inline void run(float &l, float &r, double ceiling, double release)
+    {
+        const double peak = std::max(std::abs(l), std::abs(r));
+        const double need = peak > ceiling ? ceiling / peak : 1.0;
+        const double held = m_hold.push(need);
+        m_released = held < m_released ? held : held + (m_released - held) * release;
+        double gain;
+        if (m_look == 0) {
+            gain = m_released;
+        } else {
+            m_sum += m_released - m_box[m_index];
+            m_box[m_index] = m_released;
+            if (++m_sinceExact >= 4096) { // keep the running sum honest
+                m_sinceExact = 0;
+                m_sum = 0;
+                for (double v : m_box)
+                    m_sum += v;
+            }
+            gain = std::min(m_sum / double(m_box.size()), 1.0);
+        }
+        const float dl = m_delay[0][m_index], dr = m_delay[1][m_index];
+        m_delay[0][m_index] = l;
+        m_delay[1][m_index] = r;
+        m_index = m_index + 1 == m_box.size() ? 0 : m_index + 1;
+        if (m_look == 0) {
+            l = float(l * gain);
+            r = float(r * gain);
+        } else {
+            // The delayed sample `look` back: the slot just overwritten
+            // held the oldest one.
+            l = float(dl * gain);
+            r = float(dr * gain);
+        }
+        gainNow = gain;
+    }
+    double gainNow = 1;
+
+private:
+    int m_look = -1;
+    std::vector<float> m_delay[2];
+    std::vector<double> m_box;
+    SlidingMin m_hold;
+    double m_sum = 1, m_released = 1;
+    size_t m_index = 0;
+    int m_sinceExact = 0;
+};
+
+// A Linkwitz-Riley 4th-order split at one frequency: low and high outputs
+// that sum to an all-pass (flat magnitude). `AllPass` gives that same
+// all-pass alone, to keep bands that skip this split in phase.
+struct Lr4Split {
+    Biquad lp[2], hp[2];
+    void design(double frequency, double rate)
+    {
+        for (auto &f : lp)
+            f.design(LowPass, frequency, 0, M_SQRT1_2, rate);
+        for (auto &f : hp)
+            f.design(HighPass, frequency, 0, M_SQRT1_2, rate);
+    }
+    void clear()
+    {
+        for (auto &f : lp) f.clear();
+        for (auto &f : hp) f.clear();
+    }
+    inline void run(float x, int c, float &low, float &high)
+    {
+        low = lp[1].run(lp[0].run(x, c), c);
+        high = hp[1].run(hp[0].run(x, c), c);
+    }
+};
+struct Lr4AllPass {
+    Biquad ap;
+    void design(double frequency, double rate) { ap.design(AllPass, frequency, 0, M_SQRT1_2, rate); }
+    void clear() { ap.clear(); }
+    inline float run(float x, int c) { return ap.run(x, c); }
+};
+
+// Spectral noise reduction for a stereo pair of spectra (Stft's
+// processStereo). The noise per bin is either a captured profile or tracked
+// as it plays by minimum statistics (the smoothed power's minimum over about
+// 2.5 s, bias-corrected). Each bin's gain is a Wiener gain on a
+// decision-directed a priori SNR (Ephraim and Malah), which keeps the
+// "musical noise" of plain subtraction down; it is then held above the
+// floor, smoothed over neighbouring bins, and allowed to fall only so fast.
+// Both channels take the same gain, so the stereo image holds still.
+class SpectralDenoiser {
+public:
+    struct Settings {
+        float floorGain = 0.25f;      // deepest cut, as a gain
+        float oversubtract = 1.0f;    // noise estimate multiplier (sensitivity)
+        const float *weights = nullptr; // per-bin depth 0..1 (focus), or all 1
+        int smoothBins = 2;           // gain smoothing half-width over frequency
+        float release = 0.5f;         // per-hop fall limit: gain >= previous * release
+        float attackHold = 0.0f;      // per-hop rise smoothing (0 = instant)
+        bool residue = false;         // output what is taken away instead
+        const float *profile = nullptr; // a captured noise power per bin, or null to track
+    };
+    // `warmup` hops after a clear are ignored by the tracker (the STFT is
+    // still filling with zeros).
+    void setup(int bins, double hopSeconds, int warmup = 4);
+    void clear();
+    int bins() const { return m_bins; }
+    void process(std::complex<float> *left, std::complex<float> *right, const Settings &settings);
+    // The tracked (or given) noise power per bin, for editors and captures.
+    const std::vector<float> &noise() const { return m_noise; }
+    const std::vector<float> &gains() const { return m_gain; }
+
+private:
+    int m_bins = 0, m_subLength = 1, m_subCount = 0, m_ringFill = 0, m_ringIndex = 0, m_warmup = 4, m_hops = 0;
+    std::vector<float> m_smoothed, m_actMin, m_ring, m_noise, m_gain, m_prevClean, m_raw;
+    bool m_primed = false;
+    static constexpr int kSubWindows = 8;
 };
 
 }

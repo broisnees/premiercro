@@ -1515,7 +1515,11 @@ static QVector<EffectDef> builtinCatalog()
                    {"limitRelease", tr("Limiter Release"), 500, 1, 5000, 1, 0, " ms"},
                    {"spectrumInput", tr("Spectrum on Input"), 0, 0, 1, 1, 0, "", {}, false},
                    {"brickwall", tr("Brickwall Limiter"), 1, 0, 1, 1, 0, "", {}, false},
-                   {"link", tr("Link Band Controls"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+                   {"link", tr("Link Band Controls"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"knee", tr("Knee"), 6, 0, 24, 0.5, 1, " dB"},
+                   {"detect", tr("Detection"), 0, 0, 1, 1, 0, "", {tr("RMS"), tr("Peak")}, false},
+                   {"lookahead", tr("Lookahead"), 0, 0, 20, 0.5, 1, " ms", {}, false},
+                   {"msMode", tr("Stereo Mode"), 0, 0, 1, 1, 0, "", {tr("Left/Right"), tr("Mid/Side")}, false}}, {}});
         d.append({"limiter", tr("Hard Limiter"), "Audio Effects/Amplitude and Compression", false, false,
                   {{"ceiling", tr("Maximum Amplitude"), -1, -30, 0, 0.1, 1, " dB"},
                    {"inputBoost", tr("Input Boost"), 0, 0, 30, 0.1, 1, " dB"},

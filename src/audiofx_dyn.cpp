@@ -16,15 +16,6 @@ inline double compressDb(double levelDb, double threshold, double ratio, double 
     return over > 0 ? over * (1 - 1 / ratio) : 0;
 }
 
-// Reduction smoothed in dB: attack while it grows, release while it falls.
-struct Ballistics {
-    double reduction = 0;
-    inline double run(double target, double attack, double release)
-    {
-        const double k = target > reduction ? attack : release;
-        return reduction = target + (reduction - target) * k;
-    }
-};
 
 // ---- Channel Mixer ---------------------------------------------------------------------
 
@@ -216,6 +207,194 @@ private:
     Smoothed m_input, m_output;
 };
 
+
+// ---- Multiband Compressor --------------------------------------------------------------
+// Three Linkwitz-Riley 4th-order crossovers split four bands that sum back
+// flat: the low pair also passes the high split's all-pass and the high pair
+// the low split's, so every band sees the same phase. Each band has its own
+// RMS or peak detector, soft-knee gain computer and dB-domain ballistics,
+// all with an optional lookahead. Then output gain and a lookahead
+// brickwall limiter whose ceiling is never crossed.
+
+class MultibandNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        static const QString keys[4][7] = {
+            {u"thresh1"_s, u"gain1"_s, u"ratio1"_s, u"attack1"_s, u"release1"_s, u"solo1"_s, u"bypass1"_s},
+            {u"thresh2"_s, u"gain2"_s, u"ratio2"_s, u"attack2"_s, u"release2"_s, u"solo2"_s, u"bypass2"_s},
+            {u"thresh3"_s, u"gain3"_s, u"ratio3"_s, u"attack3"_s, u"release3"_s, u"solo3"_s, u"bypass3"_s},
+            {u"thresh4"_s, u"gain4"_s, u"ratio4"_s, u"attack4"_s, u"release4"_s, u"solo4"_s, u"bypass4"_s}};
+        if (rate != m_rate) {
+            m_rate = rate;
+            m_designed = {NAN, NAN, NAN};
+        }
+        // Crossovers in order and below Nyquist, gliding in octaves.
+        double f1 = std::clamp(e.param(u"low"_s, time), 20.0, rate * 0.4);
+        double f2 = std::clamp(e.param(u"mid"_s, time), f1 * 1.25, rate * 0.43);
+        double f3 = std::clamp(e.param(u"high"_s, time), f2 * 1.25, rate * 0.46);
+        m_cross[0].set(std::log2(f1));
+        m_cross[1].set(std::log2(f2));
+        m_cross[2].set(std::log2(f3));
+
+        const double knee = std::max(0.0, e.param(u"knee"_s, time));
+        const bool rms = e.param(u"detect"_s, time) < 0.5;
+        const bool midSide = e.param(u"msMode"_s, time) >= 0.5;
+        const int look = int(std::clamp(e.param(u"lookahead"_s, time), 0.0, 20.0) * 0.001 * rate);
+        if (look != m_lookahead) {
+            m_lookahead = look;
+            for (auto &d : m_bandDelay)
+                d.resize(size_t(look) + 1);
+            for (auto &d : m_bandDelay)
+                d.clear();
+        }
+        const double rmsCoef = coefficient(10, rate);
+        bool anySolo = false;
+        for (int b = 0; b < 4; ++b)
+            anySolo |= e.param(keys[b][5], time) >= 0.5;
+        struct Band { double threshold, ratio, attack, release; bool bypass; };
+        Band band[4];
+        for (int b = 0; b < 4; ++b) {
+            band[b].threshold = e.param(keys[b][0], time);
+            band[b].ratio = std::max(1.0, e.param(keys[b][2], time));
+            band[b].attack = coefficient(e.param(keys[b][3], time), rate);
+            band[b].release = coefficient(std::max(1.0, e.param(keys[b][4], time)), rate);
+            band[b].bypass = e.param(keys[b][6], time) >= 0.5;
+            const bool audible = !anySolo || e.param(keys[b][5], time) >= 0.5;
+            m_level[b].set(audible ? 1.0 : 0.0);
+            m_makeup[b].set(dbToGain(e.param(keys[b][1], time)));
+        }
+        m_output.set(dbToGain(e.param(u"output"_s, time)));
+        const bool limit = e.param(u"limitBypass"_s, time) < 0.5;
+        const double ceiling = dbToGain(e.param(u"limitThresh"_s, time) + std::min(0.0, e.param(u"margin"_s, time)));
+        const int limitLook = int(std::clamp(e.param(u"limitAttack"_s, time), 0.0, 20.0) * 0.001 * rate);
+        m_limiter.setup(limitLook);
+        const double limitRelease = coefficient(std::max(1.0, e.param(u"limitRelease"_s, time)), rate);
+        const bool brickwall = e.param(u"brickwall"_s, time) >= 0.5;
+
+        const double glide = std::exp(-1.0 / (0.01 * rate)), crossGlide = SmoothFilter::glide(32, rate);
+        std::array<float, 4> worst{};
+        for (int start = 0; start < frames; start += 32) {
+            const int end = std::min(frames, start + 32);
+            // Redesign while a crossover moves.
+            for (int k = 0; k < 3; ++k) {
+                const double o = m_cross[k].next(crossGlide);
+                if (o != m_designed[k]) {
+                    m_designed[k] = o;
+                    const double hz = std::exp2(o);
+                    m_split[k].design(hz, rate);
+                    m_allpass[k].design(hz, rate);
+                }
+            }
+            for (int i = start; i < end; ++i) {
+                float in[2] = {samples[i * 2], samples[i * 2 + 1]};
+                if (midSide) {
+                    const float m = (in[0] + in[1]) * 0.5f, s = (in[0] - in[1]) * 0.5f;
+                    in[0] = m;
+                    in[1] = s;
+                }
+                float bands[4][2];
+                for (int c = 0; c < 2; ++c) {
+                    float low, high;
+                    m_split[1].run(in[c], c, low, high);
+                    low = m_allpass[2].run(low, c);   // low pair: the high split's phase
+                    high = m_allpass[0].run(high, c); // high pair: the low split's phase
+                    m_split[0].run(low, c, bands[0][c], bands[1][c]);
+                    m_split[2].run(high, c, bands[2][c], bands[3][c]);
+                }
+                double out[2] = {0, 0};
+                for (int b = 0; b < 4; ++b) {
+                    double gain = 1;
+                    if (!band[b].bypass) {
+                        // Mid/Side compresses each side on its own detector.
+                        double reduction;
+                        if (midSide) {
+                            const double rm = compressionDb(m_detMs[b][0].runDb(bands[b][0], 0, rms, rmsCoef), band[b].threshold, band[b].ratio, knee);
+                            reduction = m_ballistics[b].run(rm, band[b].attack, band[b].release);
+                            const double rs = compressionDb(m_detMs[b][1].runDb(bands[b][1], 0, rms, rmsCoef), band[b].threshold, band[b].ratio, knee);
+                            const double sideRed = m_sideBallistics[b].run(rs, band[b].attack, band[b].release);
+                            m_sideGain[b] = dbToGain(-sideRed);
+                        } else {
+                            const double level = m_detector[b].runDb(bands[b][0], bands[b][1], rms, rmsCoef);
+                            reduction = m_ballistics[b].run(compressionDb(level, band[b].threshold, band[b].ratio, knee),
+                                                            band[b].attack, band[b].release);
+                        }
+                        worst[b] = std::max(worst[b], float(reduction));
+                        gain = dbToGain(-reduction);
+                    } else {
+                        m_ballistics[b].reduction = 0;
+                        m_sideGain[b] = 1;
+                    }
+                    const double g = gain * m_makeup[b].next(glide) * m_level[b].next(glide);
+                    const double gSide = (midSide && !band[b].bypass ? m_sideGain[b] : gain) * m_makeup[b].value * m_level[b].value;
+                    float dl = bands[b][0], dr = bands[b][1];
+                    if (m_lookahead > 0) {
+                        DelayLine &d = m_bandDelay[b];
+                        d.write(dl, dr);
+                        dl = d.read(0, m_lookahead);
+                        dr = d.read(1, m_lookahead);
+                        d.advance();
+                    }
+                    out[0] += dl * g;
+                    out[1] += dr * (midSide ? gSide : g);
+                }
+                if (midSide) {
+                    const double m = out[0], s = out[1];
+                    out[0] = m + s;
+                    out[1] = m - s;
+                }
+                const double o = m_output.next(glide);
+                float l = float(out[0] * o), r = float(out[1] * o);
+                if (limit) {
+                    m_limiter.run(l, r, ceiling, limitRelease);
+                    if (brickwall) {
+                        l = std::clamp(l, float(-ceiling), float(ceiling));
+                        r = std::clamp(r, float(-ceiling), float(ceiling));
+                    }
+                }
+                samples[i * 2] = l;
+                samples[i * 2 + 1] = r;
+            }
+        }
+        meter = worst;
+    }
+    void reset() override
+    {
+        for (auto &s : m_split) s.clear();
+        for (auto &a : m_allpass) a.clear();
+        for (auto &d : m_bandDelay) d.clear();
+        for (int b = 0; b < 4; ++b) {
+            m_detector[b] = {};
+            m_detMs[b][0] = m_detMs[b][1] = {};
+            m_ballistics[b] = m_sideBallistics[b] = {};
+            m_sideGain[b] = 1;
+            m_makeup[b].reset();
+            m_level[b].reset();
+        }
+        for (auto &c : m_cross) c.reset();
+        m_designed = {NAN, NAN, NAN};
+        m_output.reset();
+        m_limiter.clear();
+        meter = {};
+    }
+    const std::array<float, 4> *bandMeter() const override { return &meter; }
+    int latency() const override { return m_lookahead + m_limiter.latency(); }
+
+    std::array<float, 4> meter{};
+
+private:
+    int m_rate = 0, m_lookahead = -1;
+    Lr4Split m_split[3];
+    Lr4AllPass m_allpass[3];
+    Smoothed m_cross[3];
+    std::array<double, 3> m_designed{NAN, NAN, NAN};
+    Detector m_detector[4], m_detMs[4][2];
+    Ballistics m_ballistics[4], m_sideBallistics[4];
+    double m_sideGain[4] = {1, 1, 1, 1};
+    Smoothed m_makeup[4], m_level[4], m_output;
+    DelayLine m_bandDelay[4];
+    LookaheadLimiter m_limiter;
+};
 }
 
 std::unique_ptr<AudioNode> makeDynamicsNode(const QString &type)
@@ -230,5 +409,7 @@ std::unique_ptr<AudioNode> makeDynamicsNode(const QString &type)
         return std::make_unique<CompressorNode>(false);
     if (type == "tubeCompressor")
         return std::make_unique<CompressorNode>(true);
+    if (type == "multiband")
+        return std::make_unique<MultibandNode>();
     return nullptr;
 }

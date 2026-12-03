@@ -73,10 +73,8 @@ void AudioFx::reset()
     m_recent = {};
     m_fast = m_slow = 0;
     m_dereverbGain = 1;
-    m_bandEnv = {};
     m_essLow = {};
     m_essEnv = 0;
-    m_mbLimit = 1;
 }
 
 void AudioFx::processWide(const QVector<Effect> &effects, double time, float *samples, int frames, int channels, int rate)
@@ -149,8 +147,14 @@ void AudioFx::process(const QVector<Effect> &effects, double time, float *sample
         Effect replacement;
         const bool obsolete = effects::modernize(effects[slot], &replacement);
         const Effect &e = obsolete ? replacement : effects[slot];
-        if (!e.enabled || m_rack.process(slot, e, time, samples, frames, rate))
+        if (!e.enabled)
             continue;
+        if (m_rack.process(slot, e, time, samples, frames, rate)) {
+            if (const AudioNode *node = m_rack.node(slot))
+                if (const std::array<float, 4> *meter = node->bandMeter())
+                    bandReduction = *meter;
+            continue;
+        }
         if (e.type == "eq") {
             runFilter(nextFilter(LowShelf, e.param("lowFrequency", time), e.param("low", time), 0.707));
             runFilter(nextFilter(Peak, e.param("midFrequency", time), e.param("mid", time), std::max(0.1, e.param("midQ", time))));
@@ -225,50 +229,6 @@ void AudioFx::process(const QVector<Effect> &effects, double time, float *sample
                 const float wet1 = wet * (width / 2 + 0.5f) * 3, wet2 = wet * ((1 - width) / 2) * 3;
                 samples[i * 2] = samples[i * 2] * dry + out[0] * wet1 + out[1] * wet2;
                 samples[i * 2 + 1] = samples[i * 2 + 1] * dry + out[1] * wet1 + out[0] * wet2;
-            }
-        } else if (e.type == "denoise") {
-            // Three bands, each a downward expander under the noise floor it
-            // has learned (rising slowly, falling fast, so it settles on the
-            // quietest steady level). Processing Focus weights the bands.
-            const double amount = e.param("amount", time) / 100;
-            const int focus = int(e.param("focus", time));
-            static const double weights[5][3] = {{1, 1, 1}, {1, 0.35, 0.1}, {0.2, 1, 0.2}, {1, 0.3, 1}, {0.1, 0.35, 1}};
-            const bool noiseOnly = e.param("noiseOnly", time) >= 0.5;
-            const double makeup = std::pow(10.0, e.param("gain", time) / 20);
-            const double lowCut = std::exp(-2 * M_PI * 400.0 / rate), highCut = std::exp(-2 * M_PI * 3000.0 / rate);
-            const double rise = std::exp(-1.0 / (2.0 * rate)), fall = std::exp(-1.0 / (0.05 * rate));
-            const double attack = std::exp(-1.0 / (0.005 * rate)), release = std::exp(-1.0 / (0.08 * rate));
-            for (int i = 0; i < frames; ++i) {
-                double bands[2][3];
-                double level[3] = {0, 0, 0};
-                for (int c = 0; c < 2; ++c) {
-                    const double x = samples[i * 2 + c];
-                    m_bandLow[c] = lowCut * m_bandLow[c] + (1 - lowCut) * x;
-                    m_bandHighLp[c] = highCut * m_bandHighLp[c] + (1 - highCut) * x;
-                    bands[c][0] = m_bandLow[c];
-                    bands[c][1] = m_bandHighLp[c] - m_bandLow[c];
-                    bands[c][2] = x - m_bandHighLp[c];
-                    for (int b = 0; b < 3; ++b)
-                        level[b] = std::max(level[b], std::abs(bands[c][b]));
-                }
-                double gains[3];
-                for (int b = 0; b < 3; ++b) {
-                    double &env = m_bandEnvelope[b], &floor = m_bandFloor[b];
-                    env = level[b] > env ? attack * env + (1 - attack) * level[b] : release * env + (1 - release) * level[b];
-                    floor = env > floor ? rise * floor + (1 - rise) * env : fall * floor + (1 - fall) * env;
-                    floor = std::max(floor, 1e-6);
-                    const double open = std::clamp((env / floor - 1) / 3, 0.0, 1.0);
-                    const double target = 1 - amount * weights[focus < 0 || focus > 4 ? 0 : focus][b] * (1 - open);
-                    m_bandGain[b] = 0.998 * m_bandGain[b] + 0.002 * target;
-                    gains[b] = m_bandGain[b];
-                }
-                for (int c = 0; c < 2; ++c) {
-                    double cleaned = 0;
-                    for (int b = 0; b < 3; ++b)
-                        cleaned += bands[c][b] * gains[b];
-                    const double x = samples[i * 2 + c];
-                    samples[i * 2 + c] = float((noiseOnly ? x - cleaned : cleaned) * makeup);
-                }
             }
         } else if (e.type == "dehummer") {
             // Narrow notches on the mains frequency and its harmonics.
@@ -356,89 +316,6 @@ void AudioFx::process(const QVector<Effect> &effects, double time, float *sample
                     }
                     m_modIndex = (m_modIndex + 2) % size;
                 }
-            }
-        } else if (e.type == "multiband") {
-            // Linkwitz-Riley (two Butterworths in a row) crossovers split
-            // four bands; each band is compressed on its own, then they're
-            // summed, made up, and held under the limiter.
-            const double cross[3] = {e.param("low", time), e.param("mid", time), e.param("high", time)};
-            for (auto &band : m_split)
-                band.assign(size_t(frames) * 2, 0.0f);
-            std::vector<float> rest(samples, samples + size_t(frames) * 2);
-            for (int k = 0; k < 3; ++k) {
-                std::vector<float> &low = m_split[k];
-                low = rest;
-                for (int pass = 0; pass < 2; ++pass) {
-                    Biquad &lp = nextFilter(LowPass, cross[k], 0, 0.707);
-                    for (int i = 0; i < frames; ++i) {
-                        low[i * 2] = lp.run(low[i * 2], 0);
-                        low[i * 2 + 1] = lp.run(low[i * 2 + 1], 1);
-                    }
-                }
-                for (int pass = 0; pass < 2; ++pass) {
-                    Biquad &hp = nextFilter(HighPass, cross[k], 0, 0.707);
-                    for (int i = 0; i < frames; ++i) {
-                        rest[i * 2] = hp.run(rest[i * 2], 0);
-                        rest[i * 2 + 1] = hp.run(rest[i * 2 + 1], 1);
-                    }
-                }
-            }
-            m_split[3] = rest;
-            bool anySolo = false;
-            for (int b = 1; b <= 4; ++b)
-                anySolo |= e.param(QString("solo%1").arg(b), time) >= 0.5;
-            std::fill(samples, samples + size_t(frames) * 2, 0.0f);
-            for (int b = 0; b < 4; ++b) {
-                const QString n = QString::number(b + 1);
-                if (anySolo && e.param("solo" + n, time) < 0.5) {
-                    bandReduction[b] = 0;
-                    continue;
-                }
-                const bool bypass = e.param("bypass" + n, time) >= 0.5;
-                const double threshold = e.param("thresh" + n, time), ratio = std::max(1.0, e.param("ratio" + n, time));
-                const double makeup = std::pow(10.0, e.param("gain" + n, time) / 20);
-                const double attack = std::exp(-1.0 / (std::max(0.05, e.param("attack" + n, time)) * 0.001 * rate));
-                const double release = std::exp(-1.0 / (std::max(1.0, e.param("release" + n, time)) * 0.001 * rate));
-                double &env = m_bandEnv[b];
-                float worst = 0;
-                const std::vector<float> &band = m_split[b];
-                for (int i = 0; i < frames; ++i) {
-                    double gain = 1;
-                    if (!bypass) {
-                        const double level = std::max(std::abs(band[i * 2]), std::abs(band[i * 2 + 1]));
-                        env = level > env ? attack * env + (1 - attack) * level : release * env + (1 - release) * level;
-                        const double over = 20 * std::log10(std::max(env, 1e-9)) - threshold;
-                        const double reduce = over > 0 ? over * (1 - 1 / ratio) : 0;
-                        worst = std::max(worst, float(reduce));
-                        gain = std::pow(10.0, -reduce / 20) * makeup;
-                    }
-                    samples[i * 2] += float(band[i * 2] * gain);
-                    samples[i * 2 + 1] += float(band[i * 2 + 1] * gain);
-                }
-                bandReduction[b] = worst;
-            }
-            const double output = std::pow(10.0, e.param("output", time) / 20);
-            const bool limit = e.param("limitBypass", time) < 0.5;
-            const double ceiling = std::pow(10.0, (e.param("limitThresh", time) + std::min(0.0, e.param("margin", time))) / 20);
-            const double limitAttack = std::exp(-1.0 / (std::max(0.05, e.param("limitAttack", time)) * 0.001 * rate));
-            const double limitRelease = std::exp(-1.0 / (std::max(1.0, e.param("limitRelease", time)) * 0.001 * rate));
-            const bool brickwall = e.param("brickwall", time) >= 0.5;
-            for (int i = 0; i < frames; ++i) {
-                double l = samples[i * 2] * output, r = samples[i * 2 + 1] * output;
-                if (limit) {
-                    const double peak = std::max(std::abs(l), std::abs(r));
-                    const double wanted = peak > ceiling ? ceiling / peak : 1.0;
-                    m_mbLimit = wanted < m_mbLimit ? limitAttack * m_mbLimit + (1 - limitAttack) * wanted
-                                                   : limitRelease * m_mbLimit + (1 - limitRelease) * wanted;
-                    l *= m_mbLimit;
-                    r *= m_mbLimit;
-                    if (brickwall) {
-                        l = std::clamp(l, -ceiling, ceiling);
-                        r = std::clamp(r, -ceiling, ceiling);
-                    }
-                }
-                samples[i * 2] = float(l);
-                samples[i * 2 + 1] = float(r);
             }
         } else if (e.type == "deesser") {
             // Esses live above the center frequency: watch that band and
