@@ -273,6 +273,75 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
     return int(done.size());
 }
 
+int ClipOps::removeSilences(const QVariantList &ids, const QVariantMap &o)
+{
+    namespace ap = audioprocess;
+    const TimelineState &state = m_timeline->state();
+    const int rate = state.sampleRate();
+    const double threshold = o.value("threshold", -40.0).toDouble(), minDuration = o.value("minDuration", 0.5).toDouble();
+    const qint64 padding = std::max<qint64>(0, std::llround(o.value("padding", 0.1).toDouble() * state.fps()));
+    const bool ripple = o.value("ripple", true).toBool();
+    // Per frame: how many chosen clips cover it, and how many are silent there.
+    struct Cover { qint64 from, to; QVector<QPair<qint64, qint64>> silent; };
+    QVector<Cover> covers;
+    qint64 lo = std::numeric_limits<qint64>::max(), hi = 0;
+    for (const QVariant &v : ids) {
+        const Clip *clip = state.find(v.toInt());
+        if (!clip || clip->video || clip->kind != "media")
+            continue;
+        int64_t before = 0, body = 0;
+        const std::vector<float> all = readClip(state, *clip, 0, &before, &body);
+        if (all.empty())
+            continue;
+        const double speed = std::max(1e-6, clip->speed);
+        auto frameOf = [&](int64_t sample) { return clip->start + qint64(std::llround(state.samplesToFrames(double(sample)) / speed)); };
+        Cover c{clip->start, clip->end(), {}};
+        for (const ap::Span &span : ap::findSilences(all, rate, threshold, minDuration)) {
+            // Padding keeps a breath of the silence; not past the clip's own ends.
+            const qint64 from = frameOf(span.from), to = frameOf(span.to);
+            const qint64 a = from <= c.from ? c.from : from + padding, b = to >= c.to ? c.to : to - padding;
+            if (b > a)
+                c.silent.append({a, b});
+        }
+        lo = std::min(lo, c.from);
+        hi = std::max(hi, c.to);
+        covers.append(c);
+    }
+    if (covers.isEmpty() || hi <= lo)
+        return 0;
+    std::vector<int> cover(size_t(hi - lo), 0), silent(size_t(hi - lo), 0);
+    for (const Cover &c : std::as_const(covers)) {
+        for (qint64 f = c.from; f < c.to; ++f)
+            ++cover[size_t(f - lo)];
+        for (const auto &span : c.silent)
+            for (qint64 f = span.first; f < span.second; ++f)
+                ++silent[size_t(f - lo)];
+    }
+    QVector<QPair<qint64, qint64>> spans;
+    for (qint64 f = lo; f < hi;) {
+        if (cover[size_t(f - lo)] > 0 && silent[size_t(f - lo)] == cover[size_t(f - lo)]) {
+            const qint64 start = f;
+            while (f < hi && cover[size_t(f - lo)] > 0 && silent[size_t(f - lo)] == cover[size_t(f - lo)])
+                ++f;
+            spans.append({start, f});
+        } else {
+            ++f;
+        }
+    }
+    if (spans.isEmpty()) {
+        emit message(tr("No silences found."));
+        return 0;
+    }
+    int removed = 0;
+    m_timeline->editWith(tr("Remove Silences"), [&](TimelineState &next) {
+        // From the end, so the spans still ahead keep their place.
+        for (auto it = spans.crbegin(); it != spans.crend(); ++it)
+            if (next.lift(it->first, it->second, ripple))
+                ++removed;
+    });
+    return removed;
+}
+
 int ClipOps::markAudio(const QVariantList &ids, const QString &op, const QVariantMap &o)
 {
     namespace ap = audioprocess;

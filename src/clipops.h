@@ -127,6 +127,13 @@ public:
     // sounds {threshold, minSilence, minSound}, silences {threshold,
     // minDuration}, beats {threshold}. How many markers were added.
     Q_INVOKABLE int markAudio(const QVariantList &ids, const QString &op, const QVariantMap &options);
+    // Removes the silences of the clips' sound from the sequence: spans at
+    // least `minDuration` seconds under `threshold` dB in every selected
+    // clip that covers them, less `padding` seconds kept at each side,
+    // extracted (ripple, closing up, on Sync Lock tracks) or lifted
+    // (leaving gaps), across all tracks so linked picture goes with them.
+    // One undo step; how many spans were removed.
+    Q_INVOKABLE int removeSilences(const QVariantList &ids, const QVariantMap &options);
     // Clip statistics: {peakDb, rmsDb, dcLeft, dcRight, lufs, truePeakDb,
     // lra, clipped, seconds} of the clip's sound as its media has it.
     Q_INVOKABLE QVariantMap audioStats(int id);

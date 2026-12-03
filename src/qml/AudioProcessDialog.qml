@@ -94,7 +94,9 @@ PDialog {
                 { key: "minSound", label: qsTr("Minimum Label Interval"), value: 0.1, from: 0.01, to: 60, step: 0.05, decimals: 2, suffix: " s" } ] },
             { op: "silences", name: qsTr("Silence Finder"), fields: [
                 { key: "threshold", label: qsTr("Threshold"), value: -40, from: -100, to: 0, step: 1, decimals: 0, suffix: " dB" },
-                { key: "minDuration", label: qsTr("Minimum Duration"), value: 1, from: 0.05, to: 60, step: 0.05, decimals: 2, suffix: " s" } ] },
+                { key: "minDuration", label: qsTr("Minimum Duration"), value: 1, from: 0.05, to: 60, step: 0.05, decimals: 2, suffix: " s" },
+                { key: "action", label: qsTr("Action"), value: 0, choices: [qsTr("Add Markers"), qsTr("Remove from Sequence (Ripple)"), qsTr("Remove from Sequence (Leave Gaps)")] },
+                { key: "padding", label: qsTr("Keep at Each Side"), value: 0.15, from: 0, to: 5, step: 0.05, decimals: 2, suffix: " s" } ] },
             { op: "beats", name: qsTr("Beat Finder"), fields: [
                 { key: "threshold", label: qsTr("Threshold"), value: 65, from: 1, to: 100, step: 1, decimals: 0, suffix: " %" } ] },
             { op: "spectrum", name: qsTr("Plot Spectrum"), fields: [
@@ -255,6 +257,12 @@ PDialog {
                     : qsTr("Foreground %1 dB RMS · Background %2 dB RMS (quietest second, at %3 s)\nDifference %4 dB: %5")
                         .arg(c.foregroundDb.toFixed(1)).arg(c.backgroundDb.toFixed(1)).arg(c.backgroundStart.toFixed(1)).arg(c.differenceDb.toFixed(1))
                         .arg(c.passes ? qsTr("passes WCAG 2 (20 dB or more)") : qsTr("fails WCAG 2 (needs 20 dB)"))
+                return
+            }
+            if (entry.op === "silences" && Number(values.action) > 0) {
+                const removed = clipOps.removeSilences(ids, Object.assign({}, values, { ripple: Number(values.action) === 1 }))
+                Ui.toast(qsTr("Removed %1 silence(s).").arg(removed))
+                close()
                 return
             }
             const added = clipOps.markAudio(ids, entry.op, values)

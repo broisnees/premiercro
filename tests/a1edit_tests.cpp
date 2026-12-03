@@ -3801,6 +3801,43 @@ private slots:
         QVERIFY2(loudSilence.isEmpty(), qPrintable("not silent: " + loudSilence.join(", ")));
         QVERIFY2(chunkDiffer.isEmpty(), qPrintable("block size changes: " + chunkDiffer.join(", ")));
     }
+    void removeSilencesCutsTheGaps()
+    {
+        // 6 s: tone, 2 s of silence, tone, a 0.3 s pause, tone.
+        std::vector<float> sound = sine(440, 0.3, 48000 * 6);
+        for (int i = 48000; i < 48000 * 3; ++i)
+            sound[size_t(i) * 2] = sound[size_t(i) * 2 + 1] = 0;
+        for (int i = 48000 * 4; i < int(48000 * 4.3); ++i)
+            sound[size_t(i) * 2] = sound[size_t(i) * 2 + 1] = 0;
+        QTemporaryDir dir;
+        const QString path = dir.filePath("talk.wav");
+        QVERIFY(audioprocess::writeWav(path, sound, 48000));
+        MediaPool pool;
+        pool.load({path}, {});
+        Timeline timeline(&pool);
+        ClipOps ops(&timeline, &pool);
+        int clip = -1;
+        for (const QVariant &id : timeline.placeMedia(path, 0))
+            clip = id.toInt();
+        QVERIFY(clip >= 0);
+        const double fps = timeline.state().fps();
+        const qint64 before = timeline.state().duration();
+        QVERIFY(std::abs(before - 6 * fps) <= 1);
+        // Leaving gaps: the 2 s silence less 0.1 s each side is cleared.
+        QCOMPARE(ops.removeSilences({clip}, {{"threshold", -40.0}, {"minDuration", 0.5}, {"padding", 0.1}, {"ripple", false}}), 1);
+        QCOMPARE(timeline.state().duration(), before);
+        QCOMPARE(timeline.state().clips.size(), 2);
+        QVERIFY(std::abs(timeline.state().clips[0].end() - 1.1 * fps) <= 1);
+        timeline.undo();
+        QCOMPARE(timeline.state().clips.size(), 1);
+        // Rippled: the sequence closes up by 1.8 s; the short pause stays.
+        QCOMPARE(ops.removeSilences({clip}, {{"threshold", -40.0}, {"minDuration", 0.5}, {"padding", 0.1}, {"ripple", true}}), 1);
+        QVERIFY2(std::abs(timeline.state().duration() - (before - 1.8 * fps)) <= 1, qPrintable(QString::number(timeline.state().duration())));
+        QCOMPARE(timeline.state().clips.size(), 2);
+        // Nothing silent left that long.
+        QCOMPARE(ops.removeSilences({timeline.state().clips[0].id, timeline.state().clips[1].id}, {{"threshold", -40.0}, {"minDuration", 0.5}}), 0);
+    }
+
     void clipAudioProcessingRoundTrips()
     {
         if (m_tone.isEmpty())
