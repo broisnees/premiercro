@@ -89,7 +89,7 @@ int main(int argc, char *argv[])
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("a1edit");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion("0.1.1");
     ff::quietLogs();
     if (command)
         return cli::run(argc, argv);

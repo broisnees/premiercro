@@ -10,7 +10,7 @@
 # otherwise point FFMPEG_ROOT at a folder with include/ and lib/ (the
 # shared builds from BtbN or gyan.dev on Windows).
 cmake_minimum_required(VERSION 3.21)
-project(a1edit VERSION 0.1.0 LANGUAGES CXX)
+project(a1edit VERSION 0.1.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

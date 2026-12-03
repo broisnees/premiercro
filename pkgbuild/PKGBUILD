@@ -1,5 +1,5 @@
 pkgname=a1edit
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc='Non-linear video editor laid out like Premiere Pro, with GPU decode and compositing'
 arch=('x86_64' 'aarch64')
