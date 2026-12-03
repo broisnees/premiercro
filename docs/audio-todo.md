@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **446 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **447 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -447,7 +447,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **446 / 500 done**.
 403. [x] Unit test: Contrast measures 20 dB for a 20 dB difference
 404. [x] Unit test: clip statistics on a known sine
 405. [x] Loudness standards presets (EBU R128 -23, ATSC A/85 -24, Spotify -14, YouTube -14, Apple -16, Podcast -16, Netflix -27 dialog)
-406. [ ] Dialogue-gated loudness (speech detection)
+406. [x] Dialogue-gated loudness (speech detection)
 407. [x] Peak meter decay rate setting
 408. [x] Meter range setting (-60/-90/-120 dB)
 409. [x] Audio waveforms: rectified vs full, log (dB) waveform scale

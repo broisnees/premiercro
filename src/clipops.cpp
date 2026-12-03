@@ -918,10 +918,26 @@ QVariantMap ClipOps::loudnessOf(SequenceSet scene, int threads)
     const TimelineState &root = it.value();
     const int rate = root.sampleRate();
     const qint64 total = root.framesToSamples(root.duration());
-    dsp::LoudnessMeter meter;
+    dsp::LoudnessMeter meter, dialogue;
     meter.setup(rate);
+    dialogue.setup(rate);
     if (total <= 0)
         return {};
+    // Dialogue gating: a second meter hears only the stretches where a clip
+    // marked Dialogue (Essential Sound) plays on a track that sounds.
+    std::vector<std::pair<qint64, qint64>> speech;
+    for (const Clip &clip : root.clips)
+        if (!clip.video && clip.enabled && clip.soundType == "dialogue" && root.validTrack(clip.track) && !root.tracks[clip.track].muted)
+            speech.push_back({root.framesToSamples(clip.start), root.framesToSamples(clip.end())});
+    std::sort(speech.begin(), speech.end());
+    std::vector<std::pair<qint64, qint64>> merged; // overlapping dialogue counts once
+    for (const auto &span : speech)
+        if (!merged.empty() && span.first <= merged.back().second)
+            merged.back().second = std::max(merged.back().second, span.second);
+        else
+            merged.push_back(span);
+    speech = merged;
+    qint64 speechSamples = 0;
     const qint64 segment = qint64(rate) * 10, preroll = qint64(rate) * 2;
     QThreadPool pool;
     pool.setMaxThreadCount(threads > 0 ? threads : std::max(1, QThread::idealThreadCount()));
@@ -949,10 +965,19 @@ QVariantMap ClipOps::loudnessOf(SequenceSet scene, int threads)
                     }
             }
         });
-        for (const Part &part : parts)
+        for (const Part &part : parts) {
             meter.run(part.sound.data(), int(part.to - part.from));
+            for (const auto &[a, b] : speech) {
+                const qint64 from = std::max(a, part.from), to = std::min(b, part.to);
+                if (to > from) {
+                    dialogue.run(part.sound.data() + size_t(from - part.from) * 2, int(to - from));
+                    speechSamples += to - from;
+                }
+            }
+        }
     }
-    return {{"lufs", meter.integrated()}, {"range", meter.range()}, {"truePeakDb", meter.truePeakDb()},
+    return {{"lufs", meter.integrated()}, {"dialogueLufs", speechSamples > 0 ? dialogue.integrated() : -120.0},
+            {"dialogueSeconds", double(speechSamples) / rate}, {"range", meter.range()}, {"truePeakDb", meter.truePeakDb()},
             {"maxMomentary", meter.maxMomentary()}, {"maxShortTerm", meter.maxShortTerm()}, {"seconds", meter.seconds()}};
 }
 
@@ -977,7 +1002,10 @@ bool ClipOps::analyzeSequenceLoudness()
             emit message(tr("Sequence loudness: %1 LUFS integrated, %2 LU range, true peak %3 dBTP (max short-term %4, max momentary %5 LUFS)")
                              .arg(r.value("lufs").toDouble(), 0, 'f', 1).arg(r.value("range").toDouble(), 0, 'f', 1)
                              .arg(r.value("truePeakDb").toDouble(), 0, 'f', 1).arg(r.value("maxShortTerm").toDouble(), 0, 'f', 1)
-                             .arg(r.value("maxMomentary").toDouble(), 0, 'f', 1));
+                             .arg(r.value("maxMomentary").toDouble(), 0, 'f', 1)
+                         + (r.value("dialogueSeconds").toDouble() > 0
+                                ? tr("; dialogue-gated %1 LUFS over %2 s of dialogue").arg(r.value("dialogueLufs").toDouble(), 0, 'f', 1).arg(r.value("dialogueSeconds").toDouble(), 0, 'f', 1)
+                                : QString()));
         emit sequenceLoudnessReady(r);
         emit finished(tr("Analyze Loudness"));
     });

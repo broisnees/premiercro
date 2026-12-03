@@ -101,7 +101,9 @@ public:
     // result lands in lastLoudness and a message.
     Q_INVOKABLE bool analyzeSequenceLoudness();
     Q_INVOKABLE QVariantMap lastLoudness() const { return m_lastLoudness; }
-    // {lufs, range, truePeakDb, maxMomentary, maxShortTerm, seconds}.
+    // {lufs, range, truePeakDb, maxMomentary, maxShortTerm, seconds, and
+    // dialogueLufs over dialogueSeconds: the mix only where clips marked
+    // Dialogue play, as dialogue-gated loudness specs (ATSC A/85) ask}.
     static QVariantMap loudnessOf(SequenceSet scene, int threads = 0);
 
     // Sequence > Simplify Sequence: a copy named "<name>_Simplified" without

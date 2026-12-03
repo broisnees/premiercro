@@ -3915,6 +3915,14 @@ private slots:
         QVERIFY2(std::abs(one.value("lufs").toDouble() - loud.value("lufs").toDouble()) < 1.5, qPrintable(QString::number(one.value("lufs").toDouble())));
         QCOMPARE(one.value("lufs").toDouble(), many.value("lufs").toDouble());
         QVERIFY(std::abs(one.value("seconds").toDouble() - 8) < 0.2); // up to b's end at 8 s
+        QCOMPARE(one.value("dialogueSeconds").toDouble(), 0.0);
+        // Dialogue gating: only b is dialogue, so its second is all that's
+        // measured, at the sine's loudness without the gaps around it.
+        QVERIFY(timeline.setClipValue({b}, "soundType", "dialogue"));
+        const QVariantMap gated = ClipOps::loudnessOf(timeline.scene(), 2);
+        QVERIFY(std::abs(gated.value("dialogueSeconds").toDouble() - 1) < 0.05);
+        QVERIFY2(std::abs(gated.value("dialogueLufs").toDouble() - loud.value("lufs").toDouble()) < 0.5, qPrintable(QString::number(gated.value("dialogueLufs").toDouble())));
+        timeline.undo();
         // Past one 10 s segment: with a clip straddling the seam, one
         // thread and four read the same.
         QVERIFY(put(9 * fps + fps / 2, audioTracks[0]) > 0);
