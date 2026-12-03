@@ -34,6 +34,7 @@
 #include "facefind.h"
 #include "compositor.h"
 #include "mediaviews.h"
+#include "spectrogram.h"
 #include "exporter.h"
 #include "fx_reframe.h"
 #include "captionexport.h"
@@ -4768,6 +4769,68 @@ private slots:
             QVERIFY2(std::abs(loudest[0] - rate / 4) <= 1 && std::abs(loudest[1] - rate * 3 / 8) <= 1, qPrintable(QString("%1 %2").arg(loudest[0]).arg(loudest[1])));
         }
     }
+    void spectrogramMeasuresRight()
+    {
+        // A second of 1 kHz at -6 dB, then a second of 4 kHz at -26 dB.
+        constexpr int rate = SpectrogramStore::kRate;
+        std::vector<float> sound(size_t(rate) * 2 * 2);
+        for (int i = 0; i < rate * 2; ++i) {
+            const bool first = i < rate;
+            const float v = float((first ? 0.5 : 0.05) * std::sin(2 * M_PI * (first ? 1000 : 4000) * i / rate));
+            sound[size_t(i) * 2] = sound[size_t(i) * 2 + 1] = v;
+        }
+        const SpectrogramStore::Data data = SpectrogramStore::computeFrom(sound);
+        QCOMPARE(data.frames, 100);
+        auto peakRow = [&](int frame) {
+            int best = 0;
+            for (int r = 1; r < SpectrogramStore::kRows; ++r)
+                if (data.at(frame, r) > data.at(frame, best))
+                    best = r;
+            return best;
+        };
+        const int r1 = peakRow(25), r4 = peakRow(75);
+        QVERIFY2(std::abs(SpectrogramStore::rowHz(r1) / 1000 - 1) < 0.03, qPrintable(QString::number(SpectrogramStore::rowHz(r1))));
+        QVERIFY2(std::abs(SpectrogramStore::rowHz(r4) / 4000 - 1) < 0.03, qPrintable(QString::number(SpectrogramStore::rowHz(r4))));
+        QVERIFY2(std::abs(data.at(25, r1) + 6) <= 1.5, qPrintable(QString::number(data.at(25, r1))));
+        QVERIFY2(std::abs(data.at(75, r4) + 26) <= 1.5, qPrintable(QString::number(data.at(75, r4))));
+        // Far from the tone, Hann leakage is gone.
+        QVERIFY(data.at(25, int(SpectrogramStore::rowOf(100))) < -80);
+        // Scales map both ways, and the bottom and top are the range.
+        for (const QString scale : {"linear", "log", "mel", "bark", "erb"}) {
+            QVERIFY(std::abs(SpectrogramItem::position(scale, 50, 50, 16000)) < 1e-9);
+            QVERIFY(std::abs(SpectrogramItem::position(scale, 16000, 50, 16000) - 1) < 1e-9);
+            QVERIFY2(std::abs(SpectrogramItem::frequency(scale, SpectrogramItem::position(scale, 1234, 50, 16000), 50, 16000) - 1234) < 0.01, qPrintable(scale));
+        }
+        QVERIFY(SpectrogramItem::position("mel", 1000, 50, 16000) > SpectrogramItem::position("linear", 1000, 50, 16000));
+        QCOMPARE(SpectrogramItem::colorFor("gray", 0), qRgb(0, 0, 0));
+        QCOMPARE(SpectrogramItem::colorFor("inverse", 0), qRgb(255, 255, 255));
+        // Through a file: the 1 kHz second lights up the 1 kHz height.
+        QTemporaryDir dir;
+        const QString path = dir.filePath("tones.wav");
+        QVERIFY(audioprocess::writeWav(path, sound, rate));
+        QSignalSpy ready(SpectrogramStore::instance(), &SpectrogramStore::ready);
+        SpectrogramItem item;
+        item.setPath(path);
+        if (!item.ready())
+            QVERIFY(ready.wait(10000));
+        QVERIFY(item.ready());
+        item.setStartUs(0);
+        item.setEndUs(2e6);
+        item.setScheme("gray");
+        const QImage image = item.render(QSize(200, 100));
+        const int y1 = int((1 - SpectrogramItem::position("log", 1000, 50, 16000)) * 100);
+        const int y4 = int((1 - SpectrogramItem::position("log", 4000, 50, 16000)) * 100);
+        QVERIFY2(qGray(image.pixel(50, y1)) > 200, qPrintable(QString::number(qGray(image.pixel(50, y1)))));
+        QVERIFY(qGray(image.pixel(150, y1)) < 60);
+        QVERIFY(qGray(image.pixel(150, y4)) > qGray(image.pixel(150, y1)) + 80);
+        QVERIFY(qGray(image.pixel(150, y4)) < qGray(image.pixel(50, y1)));
+        // Gain lifts it; a narrower range darkens the quiet tone.
+        item.setGainDb(0);
+        item.setRangeDb(30);
+        const QImage narrow = item.render(QSize(200, 100));
+        QVERIFY(qGray(narrow.pixel(150, y4)) < qGray(image.pixel(150, y4)));
+    }
+
     void waveformShowsClippingInRed()
     {
         QTemporaryDir dir;

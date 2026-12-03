@@ -133,5 +133,14 @@
  },
  {
   "eval": "prefs.set('timelineAudioNames', true)"
- }
+ },
+ { "eval": "const t = Ui.transitionClipboard; prefs.set('timelineAudioView', 'spectrogram'); t.spec = t.find(o => o.scheme !== undefined && o.rangeDb !== undefined && o.visible)" },
+ { "wait": 3000 },
+ { "check": "(t => t.spec !== null && t.spec.path === t.path && t.spec.ready && !t.find(o => o.rectified !== undefined && o.showClipping !== undefined && o.visible))(Ui.transitionClipboard)", "note": "Audio Clip View: Spectrogram draws the clip's spectrogram in place of its waveform" },
+ { "eval": "prefs.set('timelineAudioView', 'multi')" },
+ { "wait": 200 },
+ { "check": "(t => { const w = t.find(o => o.rectified !== undefined && o.showClipping !== undefined && o.visible); return w !== null && t.spec.visible && w.y >= t.spec.y + t.spec.height - 1 })(Ui.transitionClipboard)", "note": "Multi-view shows the spectrogram over the waveform" },
+ { "eval": "prefs.set('timelineAudioView', 'waveform')" },
+ { "wait": 200 },
+ { "check": "!Ui.transitionClipboard.spec.visible", "note": "and Waveform goes back" }
 ]

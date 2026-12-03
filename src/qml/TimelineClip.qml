@@ -200,16 +200,38 @@ Item {
             height: parent.height - clipItem.headerHeight - 1
             color: clipItem.selected ? Style.audioLaneSelected : Style.audioLane
         }
+        // Audacity's Spectrogram view in place of the waveform, or above it
+        // in Multi-view.
+        Spectrogram {
+            id: spectro
+            readonly property string view: typeof prefs === "undefined" ? "waveform" : prefs.timelineAudioView
+            visible: view !== "waveform" && !clipItem.isVideo && clipItem.kind === "media" && (typeof prefs === "undefined" || prefs.timelineWaveforms)
+            x: clipItem.visLeft
+            y: clipItem.headerHeight
+            width: clipItem.visRight - clipItem.visLeft
+            height: (clipItem.height - clipItem.headerHeight - 2) / (view === "multi" ? 2 : 1)
+            path: visible ? clipItem.path : ""
+            startUs: clipItem.inUs + clipItem.visLeft / panel.ppf * clipItem.usPerFrame * clipItem.speed
+            endUs: clipItem.inUs + clipItem.visRight / panel.ppf * clipItem.usPerFrame * clipItem.speed
+            scale: typeof prefs === "undefined" ? "log" : prefs.spectrogramScale
+            scheme: typeof prefs === "undefined" ? "color" : prefs.spectrogramScheme
+            gainDb: typeof prefs === "undefined" ? 20 : prefs.spectrogramGain
+            rangeDb: typeof prefs === "undefined" ? 80 : prefs.spectrogramRange
+            minHz: typeof prefs === "undefined" ? 50 : prefs.spectrogramMinHz
+            maxHz: typeof prefs === "undefined" ? 16000 : prefs.spectrogramMaxHz
+        }
         Repeater {
             // One lane for the whole clip, or left and right.
             model: clipItem.splitChannels ? 2 : 1
             Waveform {
                 id: wave
                 required property int index
-                readonly property real laneHeight: (clipItem.height - clipItem.headerHeight - 2) / (clipItem.splitChannels ? 2 : 1)
-                visible: !clipItem.isVideo && clipItem.kind === "media" && (typeof prefs === "undefined" || prefs.timelineWaveforms)
+                readonly property bool multiView: spectro.view === "multi"
+                readonly property real laneTop: multiView ? spectro.height : 0
+                readonly property real laneHeight: (clipItem.height - clipItem.headerHeight - 2 - laneTop) / (clipItem.splitChannels ? 2 : 1)
+                visible: spectro.view !== "spectrogram" && !clipItem.isVideo && clipItem.kind === "media" && (typeof prefs === "undefined" || prefs.timelineWaveforms)
                 x: clipItem.visLeft
-                y: clipItem.headerHeight + index * laneHeight
+                y: clipItem.headerHeight + laneTop + index * laneHeight
                 width: clipItem.visRight - clipItem.visLeft
                 height: laneHeight - (clipItem.splitChannels && index === 0 ? 1 : 0)
                 // Swapped channels show the source's right on the left lane.

@@ -1679,6 +1679,34 @@ Item {
         PMenuItem { text: qsTr("Logarithmic Waveform Scaling"); checkable: true; checked: prefs.timelineLogWaveforms; onTriggered: prefs.set("timelineLogWaveforms", checked) }
         PMenuItem { text: qsTr("Dynamic Waveforms"); checkable: true; checked: prefs.timelineDynamicWaveforms; onTriggered: prefs.set("timelineDynamicWaveforms", checked) }
         PMenuItem { text: qsTr("Show Clipping in Waveforms"); checkable: true; checked: prefs.timelineShowClipping; onTriggered: prefs.set("timelineShowClipping", checked) }
+        PMenu {
+            title: qsTr("Audio Clip View")
+            PMenuItem { text: qsTr("Waveform"); checkable: true; checked: prefs.timelineAudioView === "waveform"; onTriggered: prefs.set("timelineAudioView", "waveform") }
+            PMenuItem { text: qsTr("Spectrogram"); checkable: true; checked: prefs.timelineAudioView === "spectrogram"; onTriggered: prefs.set("timelineAudioView", "spectrogram") }
+            PMenuItem { text: qsTr("Multi-view"); checkable: true; checked: prefs.timelineAudioView === "multi"; onTriggered: prefs.set("timelineAudioView", "multi") }
+            PMenuSeparator {}
+            PMenu {
+                title: qsTr("Spectrogram Scale")
+                Repeater {
+                    model: [["linear", qsTr("Linear")], ["log", qsTr("Logarithmic")], ["mel", qsTr("Mel")], ["bark", qsTr("Bark")], ["erb", qsTr("ERB")]]
+                    PMenuItem { required property var modelData; text: modelData[1]; checkable: true; checked: prefs.spectrogramScale === modelData[0]; onTriggered: prefs.set("spectrogramScale", modelData[0]) }
+                }
+            }
+            PMenu {
+                title: qsTr("Spectrogram Colors")
+                Repeater {
+                    model: [["color", qsTr("Color")], ["inferno", qsTr("Inferno")], ["gray", qsTr("Grayscale")], ["inverse", qsTr("Inverse Grayscale")]]
+                    PMenuItem { required property var modelData; text: modelData[1]; checkable: true; checked: prefs.spectrogramScheme === modelData[0]; onTriggered: prefs.set("spectrogramScheme", modelData[0]) }
+                }
+            }
+            PMenu {
+                title: qsTr("Spectrogram Range")
+                Repeater {
+                    model: [60, 80, 100, 120]
+                    PMenuItem { required property var modelData; text: qsTr("%1 dB").arg(modelData); checkable: true; checked: prefs.spectrogramRange === modelData; onTriggered: prefs.set("spectrogramRange", modelData) }
+                }
+            }
+        }
         PMenuItem { text: qsTr("Animate Track Height Changes"); checkable: true; checked: prefs.timelineAnimateHeights; onTriggered: prefs.set("timelineAnimateHeights", checked) }
         PMenuSeparator {}
         // The timeline's panel group, as the other panels' menus have it.

@@ -166,6 +166,13 @@ QVariantMap Settings::defaults()
         {"timelineSequenceLabel", false},
         {"timelineRectified", false},
         {"timelineShowClipping", true},
+        {"timelineAudioView", "waveform"}, // waveform, spectrogram, multi
+        {"spectrogramScale", "log"},
+        {"spectrogramScheme", "color"},
+        {"spectrogramGain", 20},
+        {"spectrogramRange", 80},
+        {"spectrogramMinHz", 50},
+        {"spectrogramMaxHz", 16000},
         {"timelineLogWaveforms", true},
         {"timelineDynamicWaveforms", true},
         {"timelineTrimComposite", true},

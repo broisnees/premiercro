@@ -21,6 +21,7 @@
 #include "ffmpeg.h"
 #include "mediapool.h"
 #include "mediaviews.h"
+#include "spectrogram.h"
 #include "interfacebackend.h"
 #include "parallel.h"
 #include "perfprobe.h"
@@ -607,6 +608,7 @@ int main(int argc, char *argv[])
 
     qmlRegisterType<ProgramView>("A1Edit", 1, 0, "ProgramView");
     qmlRegisterType<WaveformItem>("A1Edit", 1, 0, "Waveform");
+    qmlRegisterType<SpectrogramItem>("A1Edit", 1, 0, "Spectrogram");
     qmlRegisterType<ScopeItem>("A1Edit", 1, 0, "Scope");
     qmlRegisterSingletonInstance("A1Edit", 1, 0, "ScopeSource", ScopeSource::instance());
     qmlRegisterUncreatableType<Player>("A1Edit", 1, 0, "Player", "Players come from C++");
