@@ -89,5 +89,8 @@ std::unique_ptr<AudioNode> makeSpecialNode(const QString &type);
 std::unique_ptr<AudioNode> makeToneNode(const QString &type);
 std::unique_ptr<AudioNode> makeReverbNode(const QString &type);
 std::unique_ptr<AudioNode> makePitchNode(const QString &type);
+std::unique_ptr<AudioNode> makeRestoreNode(const QString &type);
+// Latency of the restoration nodes (Click Remover, DeReverb).
+int restoreLatency(const QString &type, int rate);
 // Gain in dB at `hz` for EQ types, NaN for anything else.
 double eqResponseDb(const Effect &e, double hz, double rate);

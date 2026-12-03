@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **112 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **128 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -107,17 +107,17 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **112 / 500 done**.
 90. [ ] Isolate mode (keep the noise)
 91. [ ] Learn profile automatically from the quietest second when none is captured
 92. [ ] Adaptive Noise Reduction: switch to the same shared spectral core
-93. [ ] DeReverb rewritten spectrally (late-reverb power estimate per bin, subtract)
+93. [x] DeReverb rewritten spectrally (late-reverb power estimate per bin, subtract)
 94. [ ] DeHummer: tracking notches that follow drift of mains frequency (±1 Hz)
 95. [ ] DeHummer: Q per harmonic, and a "Filter" choice (Notch/Comb)
-96. [ ] DeHummer: Output Hum Only
+96. [x] DeHummer: Output Hum Only
 97. [ ] Hiss reduction (high-band spectral gate) as part of DeNoise focus "Higher"
 98. [ ] Wind noise reduction (low-band adaptive high-pass)
 99. [ ] Plosive/pop reduction (low-frequency burst detector + HPF)
 100. [ ] Breath reduction (detect broadband low-level breaths between words)
 101. [ ] Mouth click removal (de-click tuned for speech)
 102. [ ] Crackle removal (vinyl)
-103. [ ] Click Removal (Audacity): threshold and max spike width, interpolated repair
+103. [x] Click Removal (Audacity): threshold and max spike width, interpolated repair
 104. [ ] Automatic Click Remover rewritten with an AR model detector and LPC interpolation
 105. [ ] Clip Fix (Audacity): reconstruct clipped peaks with cubic/LPC
 106. [ ] Repair (Audacity): LPC interpolation across a short selected range
@@ -181,8 +181,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **112 / 500 done**.
 
 ## E. EQ and filters (45)
 
-161. [ ] Simple Parametric EQ: smoothed (no zipper on automation)
-162. [ ] Highpass/Lowpass: slope choice (6/12/18/24/36/48 dB/oct) and resonance
+161. [x] Simple Parametric EQ: smoothed (no zipper on automation)
+162. [x] Highpass/Lowpass: slope choice (6/12/18/24/36/48 dB/oct) and resonance
 163. [ ] Bandpass and Notch: smoothed, stable at high Q
 164. [ ] Parametric Equalizer: band types per band (bell, shelf, notch, HP, LP, tilt)
 165. [ ] Parametric Equalizer: dynamic EQ per band (threshold/ratio)
@@ -196,11 +196,11 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **112 / 500 done**.
 173. [ ] Graphic EQ (Audacity): draw curve mode with any number of points
 174. [ ] Filter Curve EQ (Audacity): free curve, linear/log frequency, FIR length
 175. [ ] Filter Curve EQ: presets (Bass Boost, Treble Cut, Telephone, AM Radio, RIAA, Walkie-talkie)
-176. [ ] Bass and Treble (Audacity): shelves at 250 Hz / 4 kHz with volume and link
-177. [ ] Bass/Treble effects rebuilt to Audacity's curves
+176. [x] Bass and Treble (Audacity): shelves at 250 Hz / 4 kHz with volume and link
+177. [x] Bass/Treble effects rebuilt to Audacity's curves
 178. [ ] Scientific Filter: correct Chebyshev and Elliptic design checked against reference
 179. [ ] FFT Filter: point curve interpolated in log frequency, phase-free
-180. [ ] Tilt EQ
+180. [x] Tilt EQ
 181. [ ] Telephone / radio filter effect
 182. [ ] Match EQ (match the spectrum of a reference clip)
 183. [ ] Auto EQ for speech (pull down boxiness/mud)
@@ -210,11 +210,11 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **112 / 500 done**.
 187. [ ] All-pass phase rotator (for voice peaks)
 188. [ ] Loudness compensation (Fletcher-Munson) EQ
 189. [ ] Response curve shown live in Effect Controls for every EQ/filter
-190. [ ] Unit test: every EQ curve matches its design within 0.5 dB
-191. [ ] Unit test: Highpass slopes measure 6/12/.../48 dB per octave
+190. [x] Unit test: every EQ curve matches its design within 0.5 dB
+191. [x] Unit test: Highpass slopes measure 6/12/.../48 dB per octave
 192. [ ] Unit test: Graphic EQ band at +12 measures +12 ± 1 dB at its center
 193. [ ] Unit test: Filter Curve EQ follows its points within 1 dB
-194. [ ] Unit test: filters stable (no blow-up) when automated 20 Hz↔20 kHz per block
+194. [x] Unit test: filters stable (no blow-up) when automated 20 Hz↔20 kHz per block
 195. [ ] Presets: Parametric EQ (Vocal Presence, Low Cut, Loudness, De-Mud, Air, Phone)
 196. [ ] Presets: Graphic EQ (Rock, Pop, Jazz, Classical, Speech)
 197. [ ] EQ editor shows band frequencies and gains as hot numbers
@@ -267,8 +267,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **112 / 500 done**.
 
 ## G. Modulation (30)
 
-241. [ ] Chorus/Flanger rebuilt: multiple voices, cubic interpolation, smoothed controls
-242. [ ] Chorus (Premiere): voices, delay, rate, depth, feedback, spread, mix
+241. [x] Chorus/Flanger rebuilt: multiple voices, cubic interpolation, smoothed controls
+242. [x] Chorus (Premiere): voices, delay, rate, depth, feedback, spread, mix
 243. [ ] Flanger: through-zero option
 244. [ ] Phaser rebuilt on SVF/allpass with smooth sweep, stereo phase, feedback
 245. [ ] Phaser (Audacity): stages, dry/wet, LFO frequency, start phase, depth, feedback, output gain
@@ -366,7 +366,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **112 / 500 done**.
 328. [ ] Phase invert per channel
 329. [ ] DC offset removal (Audacity Normalize option)
 330. [ ] Mono-maker below a frequency
-331. [ ] Hum removal: auto-detect 50/60 Hz
+331. [x] Hum removal: auto-detect 50/60 Hz
 332. [ ] Spectral repair: paint a time-frequency area and fill from neighbours
 333. [ ] Spectral delete (Audacity spectral editing): remove a frequency band over a time range
 334. [ ] Spectral editing tools: frequency select, center/width, notch/boost/cut
@@ -391,7 +391,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **112 / 500 done**.
 353. [ ] Unit test: Find Clipping finds the clipped runs
 354. [ ] Unit test: Label Sounds finds three tone bursts
 355. [ ] Unit test: DC removal leaves mean 0
-356. [ ] DeHummer: auto frequency
+356. [x] DeHummer: auto frequency
 357. [ ] Spectral repair perf (offline, progress bar)
 358. [ ] Hum/buzz profile from a selection
 359. [ ] Restoration effects keep latency compensated
@@ -399,7 +399,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **112 / 500 done**.
 
 ## K. Stereo and spatial (20)
 
-361. [ ] Stereo Expander rebuilt: width with mono-safe low frequencies (bass mono below X Hz)
+361. [x] Stereo Expander rebuilt: width with mono-safe low frequencies (bass mono below X Hz)
 362. [ ] Stereo Expander: correlation meter in the editor
 363. [ ] Mid/Side encoder/decoder effect
 364. [ ] Haas widener

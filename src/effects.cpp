@@ -1550,9 +1550,21 @@ static QVector<EffectDef> builtinCatalog()
                    {"high", tr("High Gain"), 0, -24, 24, 0.1, 1, " dB"},
                    {"highFrequency", tr("High Frequency"), 5000, 1000, 20000, 10, 0, " Hz"}}, {}});
         d.append({"highpass", tr("Highpass"), "Audio Effects/Filter and EQ", false, false,
-                  {{"cutoff", tr("Cutoff"), 120, 20, 5000, 1, 0, " Hz"}}, {}});
+                  {{"cutoff", tr("Cutoff"), 120, 10, 10000, 1, 0, " Hz"},
+                   {"slope", tr("Slope"), 1, 0, 5, 1, 0, "", {tr("6 dB/Octave"), tr("12 dB/Octave"), tr("18 dB/Octave"), tr("24 dB/Octave"), tr("36 dB/Octave"), tr("48 dB/Octave")}, false},
+                   {"resonance", tr("Resonance"), 0, 0, 100, 0.5, 0, " %"}}, {}});
         d.append({"lowpass", tr("Lowpass"), "Audio Effects/Filter and EQ", false, false,
-                  {{"cutoff", tr("Cutoff"), 8000, 200, 20000, 10, 0, " Hz"}}, {}});
+                  {{"cutoff", tr("Cutoff"), 8000, 20, 20000, 10, 0, " Hz"},
+                   {"slope", tr("Slope"), 1, 0, 5, 1, 0, "", {tr("6 dB/Octave"), tr("12 dB/Octave"), tr("18 dB/Octave"), tr("24 dB/Octave"), tr("36 dB/Octave"), tr("48 dB/Octave")}, false},
+                   {"resonance", tr("Resonance"), 0, 0, 100, 0.5, 0, " %"}}, {}});
+        d.append({"bassTreble", tr("Bass and Treble"), "Audio Effects/Filter and EQ", false, false,
+                  {{"bass", tr("Bass"), 0, -30, 30, 0.1, 1, " dB"},
+                   {"treble", tr("Treble"), 0, -30, 30, 0.1, 1, " dB"},
+                   {"volume", tr("Volume"), 0, -30, 30, 0.1, 1, " dB"},
+                   {"link", tr("Link Volume Sliders"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+        d.append({"tiltEq", tr("Tilt EQ"), "Audio Effects/Filter and EQ", false, false,
+                  {{"tilt", tr("Tilt"), 0, -12, 12, 0.1, 1, " dB"},
+                   {"pivot", tr("Pivot Frequency"), 1000, 100, 10000, 10, 0, " Hz"}}, {}});
         d.append({"reverb", tr("Studio Reverb"), "Audio Effects/Reverb", false, false,
                   {{"roomSize", tr("Room Size"), 50, 0, 100, 0.5, 1, " %"},
                    {"decay", tr("Decay"), 1.8, 0.1, 30, 0.05, 2, " s"},
@@ -1586,11 +1598,15 @@ static QVector<EffectDef> builtinCatalog()
                    {"noiseOnly", tr("Output Noise Only"), 0, 0, 1, 1, 0, "", {}, false},
                    {"gain", tr("Gain"), 0, -24, 24, 0.1, 1, " dB"}}, {}});
         d.append({"dehummer", tr("DeHummer"), "Audio Effects/Noise Reduction/Restoration", false, false,
-                  {{"frequency", tr("Frequency"), 1, 0, 1, 1, 0, "", {tr("50 Hz"), tr("60 Hz")}, false},
+                  {{"frequency", tr("Frequency"), 1, 0, 2, 1, 0, "", {tr("50 Hz"), tr("60 Hz"), tr("Auto")}, false},
                    {"harmonics", tr("Harmonics"), 4, 1, 8, 1, 0, ""},
-                   {"reduction", tr("Reduction"), 30, 0, 60, 0.5, 1, " dB"}}, {}});
+                   {"reduction", tr("Reduction"), 30, 0, 60, 0.5, 1, " dB"},
+                   {"width", tr("Notch Width"), 2, 0.2, 20, 0.1, 1, " Hz"},
+                   {"humOnly", tr("Output Hum Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
         d.append({"declick", tr("Automatic Click Remover"), "Audio Effects/Noise Reduction/Restoration", false, false,
-                  {{"sensitivity", tr("Sensitivity"), 50, 0, 100, 0.5, 0, ""}}, {}});
+                  {{"sensitivity", tr("Sensitivity"), 50, 0, 100, 0.5, 0, ""},
+                   {"width", tr("Max Click Width"), 1.5, 0.1, 5, 0.1, 1, " ms"},
+                   {"clicksOnly", tr("Output Clicks Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
         d.append({"deesser", tr("DeEsser"), "Audio Effects/Amplitude and Compression", false, false,
                   {{"threshold", tr("Threshold"), -30, -60, 0, 0.5, 1, " dB"},
                    {"frequency", tr("Center Frequency"), 6000, 2000, 12000, 50, 0, " Hz"},
@@ -1621,16 +1637,23 @@ static QVector<EffectDef> builtinCatalog()
                    {"oversample", tr("Oversampling"), 2, 0, 2, 1, 0, "", {tr("Off"), tr("2x"), tr("4x")}, false},
                    {"output", tr("Output Gain"), 0, -24, 24, 0.1, 1, " dB"}}, {}});
         d.append({"dereverb", tr("DeReverb"), "Audio Effects/Noise Reduction/Restoration", false, false,
-                  {{"amount", tr("Amount"), 40, 0, 100, 0.5, 0, " %"}}, {}});
+                  {{"amount", tr("Amount"), 40, 0, 100, 0.5, 0, " %"},
+                   {"decay", tr("Room Reverb Time"), 1, 0.1, 8, 0.05, 2, " s"},
+                   {"gain", tr("Output Gain"), 0, -12, 12, 0.1, 1, " dB"},
+                   {"reverbOnly", tr("Output Reverb Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
         d.append({"chorus", tr("Chorus/Flanger"), "Audio Effects/Modulation", false, false,
                   {{"mode", tr("Mode"), 0, 0, 1, 1, 0, "", {tr("Chorus"), tr("Flanger")}, false},
+                   {"voices", tr("Voices"), 3, 1, 6, 1, 0, "", {}, false},
+                   {"delay", tr("Delay"), 15, 1, 40, 0.5, 1, " ms"},
                    {"rate", tr("Speed"), 0.8, 0.05, 10, 0.05, 2, " Hz"},
                    {"depth", tr("Depth"), 50, 0, 100, 0.5, 0, " %"},
                    {"feedback", tr("Feedback"), 20, 0, 90, 0.5, 0, " %"},
+                   {"spread", tr("Stereo Spread"), 80, 0, 100, 0.5, 0, " %"},
                    {"mix", tr("Mix"), 50, 0, 100, 0.5, 0, " %"}}, {}});
         d.append({"stereo", tr("Stereo Expander"), "Audio Effects/Stereo Imagery", false, false,
                   {{"width", tr("Stereo Width"), 100, 0, 300, 1, 0, " %"},
-                   {"center", tr("Center Channel Pan"), 0, -100, 100, 0.5, 0, ""}}, {}});
+                   {"center", tr("Center Channel Pan"), 0, -100, 100, 0.5, 0, ""},
+                   {"bassMono", tr("Bass Mono Below"), 0, 0, 500, 1, 0, " Hz", {}, false}}, {}});
         d.append({"distortion", tr("Distortion"), "Audio Effects/Special", false, false,
                   {{"type", tr("Distortion Type"), 2, 0, 10, 1, 0, "",
                     {tr("Hard Clipping"), tr("Soft Clipping"), tr("Soft Overdrive"), tr("Medium Overdrive"), tr("Hard Overdrive"),

@@ -122,6 +122,22 @@ struct DelayLine {
         const float f = float(position - double(a));
         return buffer[c][a] + (buffer[c][b] - buffer[c][a]) * f;
     }
+    // The same with a Hermite curve through four samples: smoother for
+    // delays that move (chorus, vibrato), with less high-frequency loss.
+    inline float readCubic(int c, double delay) const
+    {
+        delay = std::clamp(delay, 1.0, double(length - 3));
+        double position = double(index) - delay;
+        if (position < 0)
+            position += double(length);
+        const size_t i1 = size_t(position);
+        const size_t i0 = i1 == 0 ? length - 1 : i1 - 1, i2 = i1 + 1 == length ? 0 : i1 + 1, i3 = i2 + 1 == length ? 0 : i2 + 1;
+        const float f = float(position - double(i1));
+        const std::vector<float> &b = buffer[c];
+        const float y0 = b[i0], y1 = b[i1], y2 = b[i2], y3 = b[i3];
+        const float c1 = 0.5f * (y2 - y0), c2 = y0 - 2.5f * y1 + 2 * y2 - 0.5f * y3, c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+        return ((c3 * f + c2) * f + c1) * f + y1;
+    }
 };
 
 // Peak follower with separate attack and release.

@@ -113,6 +113,87 @@ private:
     Band m_band;
 };
 
+
+// ---- Simple Parametric EQ, Highpass, Lowpass, Bass and Treble, Tilt EQ ---------------------
+// All on gliding filters, so automation and knob moves never zipper.
+
+class FilterNode : public AudioNode {
+public:
+    static constexpr int kMax = 8;
+    explicit FilterNode(QString type) : m_type(std::move(type)) {}
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const int n = configure(m_type, e, time, m_bands);
+        for (int b = n; b < kMax; ++b)
+            m_bands[b].on = false;
+        runBands(m_bands, kMax, samples, frames, rate);
+        m_gain.set(dbToGain(outputDb(m_type, e, time)));
+        applyGain(m_gain, samples, frames, rate);
+    }
+    void reset() override
+    {
+        for (auto &b : m_bands)
+            b.reset();
+        m_gain.reset();
+    }
+    static double outputDb(const QString &type, const Effect &e, double time)
+    {
+        if (type == "bassTreble")
+            return e.param(u"volume"_s, time);
+        return 0;
+    }
+    // Also used for the response curve.
+    static int configure(const QString &type, const Effect &e, double time, Band *bands)
+    {
+        if (type == "eq") {
+            bands[0].set(LowShelf, e.param(u"lowFrequency"_s, time), e.param(u"low"_s, time), 0.707);
+            bands[1].set(Peak, e.param(u"midFrequency"_s, time), e.param(u"mid"_s, time), std::max(0.1, e.param(u"midQ"_s, time)));
+            bands[2].set(HighShelf, e.param(u"highFrequency"_s, time), e.param(u"high"_s, time), 0.707);
+            return 3;
+        }
+        if (type == "highpass" || type == "lowpass") {
+            const bool high = type == "highpass";
+            const int order = kSlopes[std::clamp(int(e.param(u"slope"_s, time)), 0, 5)];
+            const double hz = e.param(u"cutoff"_s, time);
+            const double resonance = std::clamp(e.param(u"resonance"_s, time), 0.0, 100.0) / 100;
+            double qs[8];
+            const int n = butterworthQs(order, qs);
+            for (int i = 0; i < n; ++i) {
+                if (qs[i] < 0) {
+                    bands[i].set(high ? HighPass1 : LowPass1, hz, 0, 0.707);
+                } else {
+                    // Resonance lifts the last (highest-Q) section's peak.
+                    const double q = i == n - 1 || (i == n - 2 && qs[n - 1] < 0) ? qs[i] * (1 + resonance * 11) : qs[i];
+                    bands[i].set(high ? HighPass : LowPass, hz, 0, q);
+                }
+            }
+            return n;
+        }
+        if (type == "bassTreble") {
+            // Audacity's Bass and Treble: gentle shelves at 250 Hz and 4 kHz;
+            // Link moves treble with bass.
+            const double bass = e.param(u"bass"_s, time);
+            const double treble = e.param(u"link"_s, time) >= 0.5 ? bass : e.param(u"treble"_s, time);
+            bands[0].set(LowShelf, 250, bass, 0.5);
+            bands[1].set(HighShelf, 4000, treble, 0.5);
+            return 2;
+        }
+        if (type == "tiltEq") {
+            // Tilts around the pivot: half the gain down one side, half up the other.
+            const double g = e.param(u"tilt"_s, time), pivot = e.param(u"pivot"_s, time);
+            bands[0].set(LowShelf, pivot, -g / 2, 0.4);
+            bands[1].set(HighShelf, pivot, g / 2, 0.4);
+            return 2;
+        }
+        return 0;
+    }
+
+private:
+    QString m_type;
+    Band m_bands[kMax];
+    Smoothed m_gain;
+};
+
 // ---- Notch Filter: up to six notches -------------------------------------------------
 
 class NotchNode : public AudioNode {
@@ -580,6 +661,8 @@ std::unique_ptr<AudioNode> makeEqNode(const QString &type)
 {
     if (type == "bass" || type == "treble" || type == "bandpass" || type == "simpleNotch")
         return std::make_unique<SimpleNode>(type);
+    if (type == "eq" || type == "highpass" || type == "lowpass" || type == "bassTreble" || type == "tiltEq")
+        return std::make_unique<FilterNode>(type);
     if (type == "notch")
         return std::make_unique<NotchNode>();
     if (type == "parametricEq")
@@ -614,6 +697,11 @@ double eqResponseDb(const Effect &e, double hz, double rate)
         Band band;
         SimpleNode(type).configure(e, 0, band);
         return total(&band, 1);
+    }
+    if (type == "eq" || type == "highpass" || type == "lowpass" || type == "bassTreble" || type == "tiltEq") {
+        Band bands[FilterNode::kMax];
+        const int n = FilterNode::configure(type, e, 0, bands);
+        return total(bands, n) + FilterNode::outputDb(type, e, 0);
     }
     if (type == "notch") {
         Band bands[6];

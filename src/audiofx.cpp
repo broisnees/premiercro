@@ -2,50 +2,6 @@
 
 #include <cmath>
 
-float AudioFx::Biquad::run(float x, int channel)
-{
-    const double y = b0 * x + z1[channel];
-    z1[channel] = b1 * x - a1 * y + z2[channel];
-    z2[channel] = b2 * x - a2 * y;
-    return float(y);
-}
-
-// Robert Bristow-Johnson's cookbook filters.
-void AudioFx::design(Biquad &f, Shape shape, double frequency, double gainDb, double q, int rate)
-{
-    frequency = std::clamp(frequency, 10.0, rate * 0.45);
-    const double a = std::pow(10.0, gainDb / 40), w = 2 * M_PI * frequency / rate;
-    const double cw = std::cos(w), sw = std::sin(w), alpha = sw / (2 * q);
-    double b0 = 1, b1 = 0, b2 = 0, a0 = 1, a1 = 0, a2 = 0;
-    switch (shape) {
-    case Peak:
-        b0 = 1 + alpha * a; b1 = -2 * cw; b2 = 1 - alpha * a;
-        a0 = 1 + alpha / a; a1 = -2 * cw; a2 = 1 - alpha / a;
-        break;
-    case LowShelf: {
-        const double s = 2 * std::sqrt(a) * alpha;
-        b0 = a * ((a + 1) - (a - 1) * cw + s); b1 = 2 * a * ((a - 1) - (a + 1) * cw); b2 = a * ((a + 1) - (a - 1) * cw - s);
-        a0 = (a + 1) + (a - 1) * cw + s; a1 = -2 * ((a - 1) + (a + 1) * cw); a2 = (a + 1) + (a - 1) * cw - s;
-        break;
-    }
-    case HighShelf: {
-        const double s = 2 * std::sqrt(a) * alpha;
-        b0 = a * ((a + 1) + (a - 1) * cw + s); b1 = -2 * a * ((a - 1) + (a + 1) * cw); b2 = a * ((a + 1) + (a - 1) * cw - s);
-        a0 = (a + 1) - (a - 1) * cw + s; a1 = 2 * ((a - 1) - (a + 1) * cw); a2 = (a + 1) - (a - 1) * cw - s;
-        break;
-    }
-    case HighPass:
-        b0 = (1 + cw) / 2; b1 = -(1 + cw); b2 = (1 + cw) / 2;
-        a0 = 1 + alpha; a1 = -2 * cw; a2 = 1 - alpha;
-        break;
-    case LowPass:
-        b0 = (1 - cw) / 2; b1 = 1 - cw; b2 = (1 - cw) / 2;
-        a0 = 1 + alpha; a1 = -2 * cw; a2 = 1 - alpha;
-        break;
-    }
-    f.b0 = b0 / a0; f.b1 = b1 / a0; f.b2 = b2 / a0; f.a1 = a1 / a0; f.a2 = a2 / a0;
-}
-
 int AudioFx::latency(const QVector<Effect> &effects, double time, int rate)
 {
     int total = 0;
@@ -60,32 +16,7 @@ int AudioFx::latency(const QVector<Effect> &effects, double time, int rate)
 void AudioFx::reset()
 {
     m_rack.reset();
-    for (Biquad &f : m_filters)
-        f.z1 = f.z2 = {};
-    m_envelope = 0;
-    m_limiterGain = 1;
-    std::fill(m_delay.begin(), m_delay.end(), 0.0f);
-    m_delayIndex = 0;
-    for (auto &side : m_combs)
-        for (Line &line : side) {
-            std::fill(line.buffer.begin(), line.buffer.end(), 0.0f);
-            line.store = 0;
-        }
-    for (auto &side : m_allpasses)
-        for (Line &line : side)
-            std::fill(line.buffer.begin(), line.buffer.end(), 0.0f);
-    m_noiseEnvelope = 0;
-    m_noiseGain = 1;
-    m_hiss = {};
-    m_bandLow = m_bandHighLp = {};
-    m_bandEnvelope = {};
-    m_bandGain = {1, 1, 1};
-    std::fill(m_mod.begin(), m_mod.end(), 0.0f);
-    m_recent = {};
-    m_fast = m_slow = 0;
-    m_dereverbGain = 1;
-    m_essLow = {};
-    m_essEnv = 0;
+    bandReduction = {};
 }
 
 void AudioFx::processWide(const QVector<Effect> &effects, double time, float *samples, int frames, int channels, int rate)
@@ -131,28 +62,6 @@ void AudioFx::processWide(const QVector<Effect> &effects, double time, float *sa
 
 void AudioFx::process(const QVector<Effect> &effects, double time, float *samples, int frames, int rate)
 {
-    size_t filter = 0;
-    auto nextFilter = [&](Shape shape, double frequency, double gain, double q) -> Biquad & {
-        if (filter >= m_filters.size()) {
-            m_filters.resize(filter + 1);
-            m_designed.resize((filter + 1) * 4, std::nan(""));
-        }
-        Biquad &f = m_filters[filter];
-        double *was = &m_designed[filter * 4];
-        if (was[0] != double(shape) || was[1] != frequency || was[2] != gain || was[3] != q) {
-            design(f, shape, frequency, gain, q, rate);
-            was[0] = double(shape); was[1] = frequency; was[2] = gain; was[3] = q;
-        }
-        ++filter;
-        return f;
-    };
-    auto runFilter = [&](Biquad &f) {
-        for (int i = 0; i < frames; ++i) {
-            samples[i * 2] = f.run(samples[i * 2], 0);
-            samples[i * 2 + 1] = f.run(samples[i * 2 + 1], 1);
-        }
-    };
-
     for (int slot = 0; slot < effects.size(); ++slot) {
         // An obsolete effect plays as its replacement.
         Effect replacement;
@@ -160,115 +69,9 @@ void AudioFx::process(const QVector<Effect> &effects, double time, float *sample
         const Effect &e = obsolete ? replacement : effects[slot];
         if (!e.enabled)
             continue;
-        if (m_rack.process(slot, e, time, samples, frames, rate)) {
+        if (m_rack.process(slot, e, time, samples, frames, rate))
             if (const AudioNode *node = m_rack.node(slot))
                 if (const std::array<float, 4> *meter = node->bandMeter())
                     bandReduction = *meter;
-            continue;
-        }
-        if (e.type == "eq") {
-            runFilter(nextFilter(LowShelf, e.param("lowFrequency", time), e.param("low", time), 0.707));
-            runFilter(nextFilter(Peak, e.param("midFrequency", time), e.param("mid", time), std::max(0.1, e.param("midQ", time))));
-            runFilter(nextFilter(HighShelf, e.param("highFrequency", time), e.param("high", time), 0.707));
-        } else if (e.type == "highpass") {
-            runFilter(nextFilter(HighPass, e.param("cutoff", time), 0, 0.707));
-        } else if (e.type == "lowpass") {
-            runFilter(nextFilter(LowPass, e.param("cutoff", time), 0, 0.707));
-        } else if (e.type == "dehummer") {
-            // Narrow notches on the mains frequency and its harmonics.
-            const double base = e.param("frequency", time) >= 0.5 ? 60 : 50;
-            const int harmonics = int(std::clamp(e.param("harmonics", time), 1.0, 8.0));
-            const double depth = -std::abs(e.param("reduction", time));
-            for (int h = 1; h <= harmonics; ++h)
-                if (base * h < rate / 2.2)
-                    runFilter(nextFilter(Peak, base * h, depth, 30));
-        } else if (e.type == "declick") {
-            // A sample far off the line through its neighbors is a click:
-            // replace it with their average.
-            const float threshold = float(0.6 - e.param("sensitivity", time) / 100 * 0.5);
-            for (int i = 0; i < frames; ++i)
-                for (int c = 0; c < 2; ++c) {
-                    auto &r = m_recent[c];
-                    r[0] = r[1];
-                    r[1] = r[2];
-                    r[2] = samples[i * 2 + c];
-                    const float expected = (r[0] + r[2]) / 2;
-                    if (std::abs(r[1] - expected) > threshold && std::abs(r[1]) > 2 * std::max(std::abs(r[0]), std::abs(r[2])))
-                        r[1] = expected;
-                    samples[i * 2 + c] = r[1]; // one sample late, so the next one can vote
-                }
-        } else if (e.type == "dereverb") {
-            // Where the sound is decaying (fast envelope under the slow one)
-            // it is mostly the room: turn it down.
-            const double amount = e.param("amount", time) / 100;
-            const double fastK = std::exp(-1.0 / (0.01 * rate)), slowK = std::exp(-1.0 / (0.25 * rate));
-            for (int i = 0; i < frames; ++i) {
-                const double level = std::max(std::abs(samples[i * 2]), std::abs(samples[i * 2 + 1]));
-                m_fast = level > m_fast ? level : fastK * m_fast + (1 - fastK) * level;
-                m_slow = slowK * m_slow + (1 - slowK) * level;
-                const double ratio = m_slow > 1e-6 ? std::clamp(m_fast / m_slow, 0.0, 1.0) : 1.0;
-                const double target = 1 - amount * (1 - ratio);
-                m_dereverbGain = 0.995 * m_dereverbGain + 0.005 * target;
-                samples[i * 2] *= float(m_dereverbGain);
-                samples[i * 2 + 1] *= float(m_dereverbGain);
-            }
-        } else if (e.type == "chorus") {
-            const bool pitch = e.type == "pitch";
-            const size_t size = size_t(rate * 0.1) * 2; // 100 ms of stereo
-            if (m_mod.size() != size) {
-                m_mod.assign(size, 0.0f);
-                m_modIndex = 0;
-            }
-            const size_t length = size / 2;
-            auto read = [&](double delaySamples, int c) {
-                double position = double(m_modIndex / 2) - delaySamples;
-                while (position < 0)
-                    position += length;
-                const size_t a = size_t(position) % length, b = (a + 1) % length;
-                const float f = float(position - std::floor(position));
-                return m_mod[a * 2 + c] * (1 - f) + m_mod[b * 2 + c] * f;
-            };
-            if (pitch) {
-                // Two taps sliding through a 50 ms window, crossfaded, so the
-                // pitch moves by the ratio without changing the length.
-                const double ratio = std::pow(2.0, (e.param("semitones", time) + e.param("cents", time) / 100) / 12);
-                const double window = rate * 0.05;
-                for (int i = 0; i < frames; ++i) {
-                    for (int c = 0; c < 2; ++c)
-                        m_mod[m_modIndex + c] = samples[i * 2 + c];
-                    m_phase = std::fmod(m_phase + (1 - ratio) / window + 1, 1.0);
-                    for (int c = 0; c < 2; ++c) {
-                        const double d1 = m_phase * window, d2 = std::fmod(m_phase + 0.5, 1.0) * window;
-                        const double w1 = std::sin(M_PI * m_phase), w2 = std::sin(M_PI * std::fmod(m_phase + 0.5, 1.0));
-                        samples[i * 2 + c] = float(read(d1 + 2, c) * w1 * w1 + read(d2 + 2, c) * w2 * w2);
-                    }
-                    m_modIndex = (m_modIndex + 2) % size;
-                }
-            } else {
-                const bool flanger = e.param("mode", time) >= 0.5;
-                const double rateHz = e.param("rate", time), depth = e.param("depth", time) / 100;
-                const float feedback = float(e.param("feedback", time) / 100), mix = float(e.param("mix", time) / 100);
-                const double center = flanger ? rate * 0.003 : rate * 0.02, swing = (flanger ? rate * 0.0025 : rate * 0.008) * depth;
-                for (int i = 0; i < frames; ++i) {
-                    m_phase = std::fmod(m_phase + rateHz / rate, 1.0);
-                    for (int c = 0; c < 2; ++c) {
-                        // The right side runs a quarter turn behind, for width.
-                        const double lfo = std::sin(2 * M_PI * (m_phase + c * 0.25));
-                        const float wet = read(center + swing * lfo, c);
-                        m_mod[m_modIndex + c] = samples[i * 2 + c] + wet * feedback;
-                        samples[i * 2 + c] = samples[i * 2 + c] * (1 - mix * 0.5f) + wet * mix;
-                    }
-                    m_modIndex = (m_modIndex + 2) % size;
-                }
-            }
-        } else if (e.type == "stereo") {
-            const float width = float(e.param("width", time) / 100);
-            const float center = float(e.param("center", time) / 100);
-            for (int i = 0; i < frames; ++i) {
-                const float mid = (samples[i * 2] + samples[i * 2 + 1]) / 2, side = (samples[i * 2] - samples[i * 2 + 1]) / 2 * width;
-                samples[i * 2] = mid * (center > 0 ? 1 - center : 1) + side;
-                samples[i * 2 + 1] = mid * (center < 0 ? 1 + center : 1) - side;
-            }
-        }
     }
 }

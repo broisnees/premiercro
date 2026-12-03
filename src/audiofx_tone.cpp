@@ -484,6 +484,116 @@ private:
     Smoothed m_mix;
 };
 
+
+// ---- Chorus/Flanger ----------------------------------------------------------------------------
+// Up to six voices, each a delay swinging on its own LFO phase and spread
+// across the stereo field, read with cubic interpolation. Flanger mode
+// uses one short swept delay with feedback.
+
+class ChorusNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        m_line.resize(size_t(rate * 0.1) + 8);
+        const bool flanger = e.param(u"mode"_s, time) >= 0.5;
+        const double hz = std::clamp(e.param(u"rate"_s, time), 0.01, 20.0);
+        const double depth = std::clamp(e.param(u"depth"_s, time) / 100, 0.0, 1.0);
+        const float feedback = float(std::clamp(e.param(u"feedback"_s, time) / 100, 0.0, 0.95));
+        const int voices = flanger ? 1 : std::clamp(int(e.param(u"voices"_s, time)), 1, 6);
+        const double spread = std::clamp(e.param(u"spread"_s, time) / 100, 0.0, 1.0);
+        m_mix.set(std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0));
+        const double base = (flanger ? 0.003 : std::clamp(e.param(u"delay"_s, time), 1.0, 40.0) * 0.001) * rate;
+        const double swing = (flanger ? 0.0025 : 0.006) * rate * depth;
+        const double glide = std::exp(-1.0 / (0.01 * rate));
+        for (int i = 0; i < frames; ++i) {
+            const double mix = m_mix.next(glide);
+            float wet[2] = {0, 0};
+            for (int v = 0; v < voices; ++v) {
+                const double offset = double(v) / voices;
+                // Each voice sits somewhere between left and right.
+                const double pan = voices == 1 ? 0.5 : 0.5 + spread * (double(v) / (voices - 1) - 0.5);
+                for (int c = 0; c < 2; ++c) {
+                    // The right side runs a quarter turn behind, for width.
+                    const double lfo = std::sin(2 * M_PI * (m_phase + offset + c * 0.25 * spread));
+                    const float tap = m_line.readCubic(c, base + swing * (1 + lfo) * 0.5 + 2);
+                    wet[c] += tap * float(c == 0 ? 1 - pan : pan) * 2 / float(voices);
+                }
+            }
+            for (int c = 0; c < 2; ++c)
+                m_fb[c] = wet[c] * feedback;
+            m_line.write(samples[i * 2] + m_fb[0], samples[i * 2 + 1] + m_fb[1]);
+            m_line.advance();
+            for (int c = 0; c < 2; ++c)
+                samples[i * 2 + c] = float(samples[i * 2 + c] * (1 - mix * 0.5) + wet[c] * mix);
+            m_phase += hz / rate;
+            if (m_phase >= 1)
+                m_phase -= 1;
+        }
+    }
+    void reset() override
+    {
+        m_line.clear();
+        m_phase = 0;
+        m_fb = {};
+        m_mix.reset();
+    }
+
+private:
+    DelayLine m_line;
+    double m_phase = 0;
+    std::array<float, 2> m_fb{};
+    Smoothed m_mix;
+};
+
+// ---- Stereo Expander ----------------------------------------------------------------------------
+// Widens or narrows by scaling the side signal; below Bass Mono the side is
+// removed (a Linkwitz-Riley split), so the low end stays centered and
+// mono-safe; Center Channel Pan moves the middle.
+
+class StereoExpanderNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        m_width.set(std::clamp(e.param(u"width"_s, time) / 100, 0.0, 3.0));
+        const double center = std::clamp(e.param(u"center"_s, time) / 100, -1.0, 1.0);
+        m_left.set(center > 0 ? 1 - center : 1);
+        m_right.set(center < 0 ? 1 + center : 1);
+        const double bassHz = e.param(u"bassMono"_s, time);
+        const bool bassMono = bassHz >= 20;
+        if (bassMono && (bassHz != m_hz || rate != m_rate)) {
+            m_hz = bassHz;
+            m_rate = rate;
+            m_split.design(bassHz, rate);
+        }
+        const double glide = std::exp(-1.0 / (0.01 * rate));
+        for (int i = 0; i < frames; ++i) {
+            const double l = samples[i * 2], r = samples[i * 2 + 1];
+            const double mid = (l + r) * 0.5;
+            double side = (l - r) * 0.5;
+            if (bassMono) {
+                float low, high;
+                m_split.run(float(side), 0, low, high);
+                side = high; // the side's lows are dropped
+            }
+            side *= m_width.next(glide);
+            samples[i * 2] = float(mid * m_left.next(glide) + side);
+            samples[i * 2 + 1] = float(mid * m_right.next(glide) - side);
+        }
+    }
+    void reset() override
+    {
+        m_split.clear();
+        m_width.reset();
+        m_left.reset();
+        m_right.reset();
+    }
+
+private:
+    Lr4Split m_split;
+    double m_hz = -1;
+    int m_rate = 0;
+    Smoothed m_width, m_left, m_right;
+};
 }
 
 std::unique_ptr<AudioNode> makeToneNode(const QString &type)
@@ -506,5 +616,9 @@ std::unique_ptr<AudioNode> makeToneNode(const QString &type)
         return std::make_unique<RingModNode>();
     if (type == "frequencyShifter")
         return std::make_unique<FrequencyShifterNode>();
+    if (type == "chorus")
+        return std::make_unique<ChorusNode>();
+    if (type == "stereo")
+        return std::make_unique<StereoExpanderNode>();
     return nullptr;
 }
