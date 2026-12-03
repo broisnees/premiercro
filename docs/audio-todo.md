@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **432 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **434 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -502,12 +502,12 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **432 / 500 done**.
 452. [x] Silence audio (Audacity Edit > Silence) on a range
 453. [x] Duplicate a range to a new track
 454. [x] Trim audio to range
-455. [ ] Sync-lock tracks (exists) verified for audio edits
+455. [x] Sync-lock tracks (exists) verified for audio edits
 456. [ ] Labels track (Audacity) mapped to markers with ranges
 457. [ ] Mix and Render tracks to a new track (Audacity Mix and Render)
 458. [x] Resample clip to the project rate (offline, high quality)
 459. [x] Stereo track to mono (Audacity Tracks > Mix > Mix Stereo Down to Mono)
-460. [ ] Split stereo to mono (exists as Breakout) verified
+460. [x] Split stereo to mono (exists as Breakout) verified
 461. [x] Align tracks (start to zero, to cursor, end to end)
 462. [ ] Recording: punch-in on a range with pre-roll
 463. [ ] Recording: input level meter and gain

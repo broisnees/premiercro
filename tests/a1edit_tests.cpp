@@ -10702,6 +10702,17 @@ private slots:
         QCOMPARE(s2.markers.size(), 2);
         QCOMPARE(s2.markers[0].frame, 40);
         TimelineState::editOptions() = {};
+
+        // Extract: a sync-locked music bed closes up with the rest; with
+        // Sync Lock off it keeps its place (and its sound under the cut).
+        for (const bool locked : {true, false}) {
+            TimelineState s3 = TimelineState::makeDefault();
+            s3.place(fakeMedia("v", 4), -1, -1, 0, 0, 3, false);
+            const int bed = s3.place(fakeMedia("m", 2, false, true), -1, -1, 180, 0, 4, false)[0];
+            s3.setTrackFlag(4, "syncLock", locked);
+            QVERIFY(s3.lift(30, 60, true));
+            QCOMPARE(s3.find(bed)->start, locked ? 150 : 180);
+        }
     }
 
     void rippleTrimAddsEditsOnSyncLockedTracks()
