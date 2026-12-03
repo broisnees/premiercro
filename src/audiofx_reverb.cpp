@@ -72,6 +72,7 @@ public:
         double diffusion = 0.7;   // 0..1
         double width = 1;         // 0 mono .. 1 full .. 2 extra wide
         double modulation = 0.3;  // 0..1
+        double late = 1;          // the tail's level (0 for early reflections only)
         bool freeze = false;
     };
     void setup(int rate)
@@ -172,8 +173,8 @@ public:
         // Stereo out: alternate lines to each side.
         const float l = (read[0] - read[2] + read[4] - read[6]) * 0.5f, r = (read[1] - read[3] + read[5] - read[7]) * 0.5f;
         const float mid = (l + r) * 0.5f, side = (l - r) * 0.5f * float(s.width);
-        outL = mid + side + earlyL * float(s.early);
-        outR = mid - side + earlyR * float(s.early);
+        outL = (mid + side) * float(s.late) + earlyL * float(s.early);
+        outR = (mid - side) * float(s.late) + earlyR * float(s.early);
     }
 
 private:
@@ -217,6 +218,15 @@ public:
         s.diffusion = std::clamp(e.param(u"diffusion"_s, time) / 100, 0.0, 1.0);
         s.width = std::clamp(e.param(u"width"_s, time) / 100, 0.0, 2.0);
         s.freeze = e.param(u"freeze"_s, time) >= 0.5;
+        // Output: the whole reverb, the early reflections alone (a room's
+        // sense of space without a tail), or the tail alone.
+        const int output = std::clamp(int(e.param(u"output"_s, time)), 0, 2);
+        if (output == 1) {
+            s.late = 0;
+            s.early = std::max(s.early, 0.5);
+        } else if (output == 2) {
+            s.early = 0;
+        }
         m_filter.set(e.param(u"lowCut"_s, time), e.param(u"highCut"_s, time), rate);
         // Mix is Premiere's dry/wet in one; Dry and Wet override when set.
         const double mix = std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0);
@@ -713,10 +723,105 @@ private:
     Smoothed m_time, m_mix;
 };
 
+// ---- Spring Reverb -------------------------------------------------------------------------
+// A spring tank as two springs (left and right, lengths 1 : 1.13): each a
+// feedback loop around the spring's transit delay, through a chain of
+// dispersive first-order allpasses (low frequencies travel slower, which
+// gives the falling "boing" chirp of every reflection), a damping low pass
+// and the decay gain. Tension sets the transit time, Dispersion the
+// allpass coefficient (how strongly it chirps), Drip the input's push into
+// the springs' high end. Springs carry little bass: the input is high-passed.
+
+class SpringReverbNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        if (rate != m_rate) {
+            m_rate = rate;
+            for (auto &s : m_springs) {
+                s.line.resize(size_t(rate * 0.2) + 8);
+                s.line.clear();
+            }
+            m_inputHp.design(HighPass, 150, 0, M_SQRT1_2, rate);
+        }
+        const double decay = std::clamp(e.param(u"decay"_s, time), 0.2, 10.0);
+        const double transit = std::clamp(e.param(u"tension"_s, time), 20.0, 120.0) * 0.001 * rate;
+        const float a = float(-std::clamp(e.param(u"dispersion"_s, time) / 100, 0.0, 1.0) * 0.75);
+        const double tone = std::clamp(e.param(u"tone"_s, time), 1000.0, 10000.0);
+        const double drip = std::clamp(e.param(u"drip"_s, time) / 100, 0.0, 1.0);
+        if (tone != m_tone) {
+            m_tone = tone;
+            for (int c = 0; c < 2; ++c)
+                m_springs[c].damp.design(LowPass, tone, 0, 0.6, rate);
+        }
+        if (drip != m_drip) {
+            m_drip = drip;
+            m_dripShelf.design(HighShelf, 2500, drip * 12, M_SQRT1_2, rate);
+        }
+        m_mix.set(std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0));
+        const double glide = std::exp(-1.0 / (0.01 * rate));
+        double length[2], gain[2];
+        for (int c = 0; c < 2; ++c) {
+            length[c] = transit * (c == 0 ? 1.0 : 1.13);
+            // 60 dB down after `decay`, per trip round the loop.
+            gain[c] = std::pow(10.0, -3 * (length[c] / rate) / decay);
+        }
+        for (int i = 0; i < frames; ++i) {
+            const float mono = 0.5f * (samples[i * 2] + samples[i * 2 + 1]);
+            const float in = m_dripShelf.run(m_inputHp.run(mono, 0), 0) * 0.5f;
+            const double mix = m_mix.next(glide);
+            for (int c = 0; c < 2; ++c) {
+                Spring &s = m_springs[c];
+                float v = in + float(gain[c]) * s.damp.run(s.line.read(length[c]), 0);
+                for (auto &st : s.stages) {
+                    const float y = a * v + st.x1 - a * st.y1;
+                    st.x1 = v;
+                    st.y1 = y;
+                    v = y;
+                }
+                // Soft saturation, as the transducers do, and a hard stop
+                // so nothing ever runs away.
+                v = std::tanh(v);
+                s.line.write(v);
+                samples[i * 2 + c] = float(samples[i * 2 + c] * (1 - mix) + v * mix);
+            }
+        }
+    }
+    void reset() override
+    {
+        for (auto &s : m_springs) {
+            s.line.clear();
+            s.damp.clear();
+            for (auto &st : s.stages)
+                st = {};
+        }
+        m_inputHp.clear();
+        m_dripShelf.clear();
+        m_mix.reset();
+    }
+
+private:
+    struct Stage {
+        float x1 = 0, y1 = 0;
+    };
+    struct Spring {
+        Line line;
+        Biquad damp;
+        std::array<Stage, 24> stages{};
+    };
+    Spring m_springs[2];
+    Biquad m_inputHp, m_dripShelf;
+    Smoothed m_mix;
+    int m_rate = 0;
+    double m_tone = -1, m_drip = -1;
+};
+
 }
 
 std::unique_ptr<AudioNode> makeReverbNode(const QString &type)
 {
+    if (type == "springReverb")
+        return std::make_unique<SpringReverbNode>();
     if (type == "reverb")
         return std::make_unique<StudioReverbNode>();
     if (type == "audacityReverb")

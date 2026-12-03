@@ -249,6 +249,32 @@ void reverse(Buffer &b)
     }
 }
 
+void reverseReverb(Buffer &b, int rate, double roomSize, double decay, double mix)
+{
+    const int64_t n = frames(b);
+    if (n <= 0)
+        return;
+    Effect e = effects::make(QStringLiteral("reverb"));
+    e.params[QStringLiteral("roomSize")] = Param{std::clamp(roomSize, 0.0, 100.0), {}};
+    e.params[QStringLiteral("decay")] = Param{std::clamp(decay, 0.1, 30.0), {}};
+    e.params[QStringLiteral("mix")] = Param{100, {}};
+    e.params[QStringLiteral("preDelay")] = Param{0, {}};
+    const QVector<Effect> chain{e};
+    Buffer wet(b);
+    reverse(wet);
+    const Buffer reversed = wet;
+    AudioFx fx;
+    for (int64_t at = 0; at < n; at += 4096)
+        fx.process(chain, 0, wet.data() + size_t(at) * 2, int(std::min<int64_t>(4096, n - at)), rate);
+    // Studio Reverb at Mix 100 % keeps half the dry: take it back out.
+    for (size_t i = 0; i < wet.size(); ++i)
+        wet[i] -= 0.5f * reversed[i];
+    reverse(wet);
+    const float m = float(std::clamp(mix, 0.0, 100.0) / 100);
+    for (size_t i = 0; i < b.size(); ++i)
+        b[i] = b[i] * (1 - 0.5f * m) + wet[i] * m;
+}
+
 double fadeGain(Curve curve, double x)
 {
     x = std::clamp(x, 0.0, 1.0);

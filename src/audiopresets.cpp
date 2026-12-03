@@ -64,6 +64,11 @@ QHash<QString, QVector<Preset>> build()
         {QT_TRANSLATE_NOOP("AudioPresets", "Dialogue Cleanup"), {{"threshold", -38}, {"ratio", 3}, {"knee", 6}, {"range", 20}, {"attack", 1}, {"release", 150}}},
         {QT_TRANSLATE_NOOP("AudioPresets", "Drum Bleed"), {{"threshold", -30}, {"ratio", 4}, {"knee", 3}, {"range", 30}, {"attack", 0.5}, {"release", 80}, {"detect", 1}}},
     };
+    p["springReverb"] = {
+        {QT_TRANSLATE_NOOP("AudioPresets", "Surf Guitar"), {{"decay", 3}, {"tension", 40}, {"dispersion", 85}, {"drip", 80}, {"tone", 5000}, {"mix", 45}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Vintage Amp"), {{"decay", 1.8}, {"tension", 50}, {"dispersion", 60}, {"drip", 30}, {"tone", 3500}, {"mix", 25}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Dub Splash"), {{"decay", 5}, {"tension", 70}, {"dispersion", 90}, {"drip", 60}, {"tone", 4000}, {"mix", 60}}},
+    };
     p["loudnessMaximizer"] = {
         {QT_TRANSLATE_NOOP("AudioPresets", "Gentle Master"), {{"threshold", -3}, {"ceiling", -1}, {"release", 200}, {"clip", 10}}},
         {QT_TRANSLATE_NOOP("AudioPresets", "Streaming Loud"), {{"threshold", -8}, {"ceiling", -1}, {"release", 120}, {"clip", 30}}},

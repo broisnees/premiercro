@@ -29,6 +29,10 @@ PDialog {
             { op: "amplify", name: qsTr("Amplify"), fields: [
                 { key: "gain", label: qsTr("Amplification"), value: 0, from: -60, to: 60, step: 0.1, decimals: 1, suffix: " dB" } ] },
             { op: "reverse", name: qsTr("Reverse"), fields: [] },
+            { op: "reverseReverb", name: qsTr("Reverse Reverb"), fields: [
+                { key: "roomSize", label: qsTr("Room Size"), value: 70, from: 0, to: 100, step: 1, decimals: 0, suffix: " %" },
+                { key: "decay", label: qsTr("Decay"), value: 2.5, from: 0.1, to: 30, step: 0.1, decimals: 1, suffix: " s" },
+                { key: "mix", label: qsTr("Mix"), value: 50, from: 0, to: 100, step: 1, decimals: 0, suffix: " %" } ] },
             { op: "fadeIn", name: qsTr("Fade In"), fields: [
                 { key: "seconds", label: qsTr("Length"), value: 1, from: 0.01, to: 60, step: 0.1, decimals: 2, suffix: " s" },
                 { key: "curve", label: qsTr("Curve"), value: 3, choices: dialog.curves } ] },

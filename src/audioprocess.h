@@ -38,6 +38,10 @@ void amplify(Buffer &b, double db);
 
 // ---- Editing ----
 void reverse(Buffer &b);
+// Reverse Reverb: the sound reversed, run through Studio Reverb (wet only),
+// and reversed back, so each sound is led in by its own reverb swelling up
+// to it; `mix` (0-100 %) sets the swell against the dry sound.
+void reverseReverb(Buffer &b, int rate, double roomSize, double decay, double mix);
 enum Curve { Linear, Logarithmic, Exponential, SCurve, EqualPower };
 // Gain for a fade-in at position x (0..1) along `curve`.
 double fadeGain(Curve curve, double x);

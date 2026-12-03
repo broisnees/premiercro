@@ -3982,6 +3982,56 @@ private slots:
             QVERIFY2(level[1] < level[0] - 6, qPrintable(QStringLiteral("constant %1 dB, proportional %2 dB").arg(level[0]).arg(level[1])));
         }
     }
+    void reverbExtrasTwoMeasureRight()
+    {
+        auto energy = [](const std::vector<float> &b, int from, int to) {
+            double e = 0;
+            for (int i = from; i < to; ++i)
+                e += double(b[size_t(i) * 2]) * b[size_t(i) * 2] + double(b[size_t(i) * 2 + 1]) * b[size_t(i) * 2 + 1];
+            return e;
+        };
+        constexpr int n = 48000 * 2;
+        std::vector<float> click(size_t(n) * 2, 0.0f);
+        for (int i = 0; i < 48; ++i)
+            click[size_t(i) * 2] = click[size_t(i) * 2 + 1] = 0.8f * float(std::sin(M_PI * i / 48));
+        // Studio Reverb, Early Reflections Only: nothing after 150 ms; the full reverb rings on.
+        {
+            const auto full = runThrough(QVector<Effect>{rackEffect("reverb", {{"mix", 100}, {"decay", 2}})}, click);
+            const auto early = runThrough(QVector<Effect>{rackEffect("reverb", {{"mix", 100}, {"decay", 2}, {"output", 1}})}, click);
+            const auto tail = runThrough(QVector<Effect>{rackEffect("reverb", {{"mix", 100}, {"decay", 2}, {"output", 2}})}, click);
+            QVERIFY(energy(early, 7200, 48000) < 1e-6 * energy(full, 7200, 48000) + 1e-9);
+            QVERIFY(energy(early, 100, 4000) > 1e-3);
+            QVERIFY(energy(full, 7200, 48000) > 1e-2);
+            QVERIFY(energy(tail, 7200, 48000) > 0.5 * energy(full, 7200, 48000));
+        }
+        // Spring Reverb: rings for about its decay, then dies away; stays bounded.
+        {
+            const auto out = runThrough(QVector<Effect>{rackEffect("springReverb", {{"mix", 100}, {"decay", 1}})}, click);
+            const double early = energy(out, 2400, 12000), late = energy(out, 72000, 96000);
+            QVERIFY2(early > 1e-3, qPrintable(QString::number(early)));
+            QVERIFY2(late < early * 1e-4, qPrintable(QStringLiteral("%1 %2").arg(early).arg(late)));
+            float peak = 0;
+            for (float v : out)
+                peak = std::max(peak, std::abs(v));
+            QVERIFY(peak < 1.0f);
+            // The springs disperse: a click's first echo arrives spread out
+            // (lows late), not as a single click one transit later.
+            int busy = 0;
+            for (int i = 2160; i < 2160 + 2400; ++i)
+                if (std::abs(out[size_t(i) * 2]) > 1e-3f)
+                    ++busy;
+            QVERIFY2(busy > 200, qPrintable(QString::number(busy)));
+        }
+        // Reverse Reverb: the swell comes before the sound, not after.
+        {
+            std::vector<float> late(size_t(n) * 2, 0.0f);
+            for (int i = 0; i < 48; ++i)
+                late[size_t(60000 + i) * 2] = late[size_t(60000 + i) * 2 + 1] = 0.8f * float(std::sin(M_PI * i / 48));
+            audioprocess::reverseReverb(late, 48000, 70, 1.5, 100);
+            const double before = energy(late, 30000, 59900), after = energy(late, 61000, 90000);
+            QVERIFY2(before > 1e-2 && after < before * 1e-3, qPrintable(QStringLiteral("%1 %2").arg(before).arg(after)));
+        }
+    }
     void maximizerAndSoftClipMeasureRight()
     {
         auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };

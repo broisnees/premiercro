@@ -1665,7 +1665,15 @@ static QVector<EffectDef> builtinCatalog()
                    {"highCut", tr("High Frequency Cut"), 9000, 1000, 20000, 10, 0, " Hz"},
                    {"width", tr("Width"), 100, 0, 200, 0.5, 1, " %"},
                    {"mix", tr("Mix"), 25, 0, 100, 0.5, 1, " %"},
-                   {"freeze", tr("Freeze"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+                   {"freeze", tr("Freeze"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"output", tr("Output"), 0, 0, 2, 1, 0, "", {tr("Full Reverb"), tr("Early Reflections Only"), tr("Tail Only")}, false}}, {}});
+        d.append({"springReverb", tr("Spring Reverb"), "Audio Effects/Reverb", false, false,
+                  {{"decay", tr("Decay"), 2, 0.2, 10, 0.05, 2, " s"},
+                   {"tension", tr("Tension"), 45, 20, 120, 0.5, 1, " ms"},
+                   {"dispersion", tr("Dispersion"), 70, 0, 100, 0.5, 0, " %"},
+                   {"tone", tr("Tone"), 4500, 1000, 10000, 10, 0, " Hz"},
+                   {"drip", tr("Drip"), 40, 0, 100, 0.5, 0, " %"},
+                   {"mix", tr("Mix"), 30, 0, 100, 0.5, 0, " %"}}, {}});
         d.append({"plateReverb", tr("Plate Reverb"), "Audio Effects/Reverb", false, false,
                   {{"size", tr("Size"), 100, 50, 150, 0.5, 1, " %"},
                    {"decay", tr("Decay"), 2.5, 0.2, 30, 0.05, 2, " s"},
