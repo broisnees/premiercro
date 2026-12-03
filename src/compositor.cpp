@@ -2434,8 +2434,11 @@ static void processSource(QImage &image, const SourceParams &p, double pixelScal
         const QImage source = image;
         const int w = image.width(), h = image.height();
         const float nx = std::cos(p.mirrorAngle), ny = std::sin(p.mirrorAngle);
-        for (int y = 0; y < h; ++y) {
-            uchar *out = image.scanLine(y);
+        uchar *bits = image.bits(); // detaches from `source` once, before the threads
+        const qsizetype stride = image.bytesPerLine();
+        parallelFor(h, qint64(w) * h, [&](int first, int last) {
+        for (int y = first; y < last; ++y) {
+            uchar *out = bits + y * stride;
             for (int x = 0; x < w; ++x) {
                 float u = (x + 0.5f) / w, v = (y + 0.5f) / h;
                 if (p.lens != 0) {
@@ -2460,6 +2463,7 @@ static void processSource(QImage &image, const SourceParams &p, double pixelScal
                 std::memcpy(px, from, 4);
             }
         }
+        });
     }
     if (p.noise > 0) {
         quint32 state = quint32(p.noiseSeed * 2654435761u) | 1u;
@@ -2485,10 +2489,13 @@ static void processSource(QImage &image, const SourceParams &p, double pixelScal
         // neighbors. Flicker removal: every line [1 2 1] with its neighbors.
         const QImage source = image;
         const int h = image.height(), bytes = image.width() * 4;
-        for (int y = 0; y < h; ++y) {
+        uchar *bits = image.bits();
+        const qsizetype stride = image.bytesPerLine();
+        parallelFor(h, qint64(image.width()) * h, [&](int first, int last) {
+        for (int y = first; y < last; ++y) {
             const uchar *up = source.constScanLine(qMax(0, y - 1)), *mid = source.constScanLine(y),
                         *down = source.constScanLine(qMin(h - 1, y + 1));
-            uchar *out = image.scanLine(y);
+            uchar *out = bits + y * stride;
             if (p.fields == 3) {
                 for (int i = 0; i < bytes; ++i)
                     out[i] = uchar((up[i] + 2 * mid[i] + down[i] + 2) / 4);
@@ -2497,6 +2504,7 @@ static void processSource(QImage &image, const SourceParams &p, double pixelScal
                     out[i] = uchar((up[i] + down[i] + 1) / 2);
             }
         }
+        });
     }
     if (p.flipH || p.flipV)
         image = image.flipped((p.flipH ? Qt::Horizontal : Qt::Orientations()) | (p.flipV ? Qt::Vertical : Qt::Orientations()));
@@ -2506,43 +2514,73 @@ static void processSource(QImage &image, const SourceParams &p, double pixelScal
     }
     if (p.sharpen > 0) {
         const QImage source = image;
-        for (int y = 1; y < image.height() - 1; ++y) {
-            uchar *out = image.scanLine(y);
+        uchar *bits = image.bits();
+        const qsizetype stride = image.bytesPerLine();
+        const int w = image.width();
+        parallelFor(std::max(0, image.height() - 2), qint64(w) * image.height(), [&](int first, int last) {
+        for (int y = first + 1; y < last + 1; ++y) {
+            uchar *out = bits + y * stride;
             const uchar *up = source.constScanLine(y - 1), *mid = source.constScanLine(y), *down = source.constScanLine(y + 1);
-            for (int x = 1; x < image.width() - 1; ++x)
+            for (int x = 1; x < w - 1; ++x)
                 for (int ch = 0; ch < 3; ++ch) {
                     const float v = mid[x * 4 + ch] * (1 + 4 * p.sharpen)
                                     - p.sharpen * (mid[(x - 1) * 4 + ch] + mid[(x + 1) * 4 + ch] + up[x * 4 + ch] + down[x * 4 + ch]);
                     out[x * 4 + ch] = uchar(std::clamp(v, 0.0f, float(mid[x * 4 + 3])));
                 }
         }
+        });
     }
     if (p.unsharpAmount > 0) {
-        // The shader's 7 x 7 taps, 0.75 sigma apart, read bilinearly.
+        // The shader's 7 x 7 taps, 0.75 sigma apart, read bilinearly. The
+        // weights and the bilinear reads both separate by axis, so this is
+        // a row pass then a column pass of 7 taps, with the same sums.
         const QImage source = image;
         const int w = image.width(), h = image.height();
         const float sigma = std::max(0.1f, p.unsharpRadius) * float(pixelScale);
-        auto fetch = [&](float x, float y, int ch) {
-            x = std::clamp(x - 0.5f, 0.0f, float(w - 1));
-            y = std::clamp(y - 0.5f, 0.0f, float(h - 1));
-            const int x0 = int(x), y0 = int(y), x1 = std::min(x0 + 1, w - 1), y1 = std::min(y0 + 1, h - 1);
-            const float fx = x - x0, fy = y - y0;
-            auto at = [&](int xx, int yy) { return float(source.constScanLine(yy)[xx * 4 + ch]); };
-            return (at(x0, y0) * (1 - fx) + at(x1, y0) * fx) * (1 - fy) + (at(x0, y1) * (1 - fx) + at(x1, y1) * fx) * fy;
+        float weight[7], total1 = 0;
+        for (int i = -3; i <= 3; ++i)
+            total1 += weight[i + 3] = std::exp(-0.5f * 0.5625f * float(i * i));
+        const float total = total1 * total1;
+        // Where a tap lands along one axis: the two pixels and the blend.
+        struct Tap { int a, b; float f; };
+        auto tapAt = [](float pos, int size) {
+            pos = std::clamp(pos - 0.5f, 0.0f, float(size - 1));
+            const int a = int(pos);
+            return Tap{a, std::min(a + 1, size - 1), pos - a};
         };
-        float weights[7][7], total = 0;
-        for (int j = -3; j <= 3; ++j)
-            for (int i = -3; i <= 3; ++i)
-                total += weights[j + 3][i + 3] = std::exp(-0.5f * 0.5625f * float(i * i + j * j));
-        for (int y = 0; y < h; ++y) {
-            uchar *out = image.scanLine(y);
+        std::vector<float> rows(size_t(w) * h * 3);
+        parallelFor(h, qint64(w) * h * 7, [&](int first, int last) {
+            for (int y = first; y < last; ++y) {
+                const uchar *line = source.constScanLine(y);
+                for (int x = 0; x < w; ++x) {
+                    float sum[3] = {0, 0, 0};
+                    for (int i = -3; i <= 3; ++i) {
+                        const Tap t = tapAt(x + 0.5f + i * 0.75f * sigma, w);
+                        for (int ch = 0; ch < 3; ++ch)
+                            sum[ch] += weight[i + 3] * (line[t.a * 4 + ch] * (1 - t.f) + line[t.b * 4 + ch] * t.f);
+                    }
+                    float *out = &rows[(size_t(y) * w + x) * 3];
+                    out[0] = sum[0];
+                    out[1] = sum[1];
+                    out[2] = sum[2];
+                }
+            }
+        });
+        uchar *bits = image.bits();
+        const qsizetype stride = image.bytesPerLine();
+        parallelFor(h, qint64(w) * h * 7, [&](int first, int last) {
+        for (int y = first; y < last; ++y) {
+            uchar *out = bits + y * stride;
+            Tap taps[7];
+            for (int j = -3; j <= 3; ++j)
+                taps[j + 3] = tapAt(y + 0.5f + j * 0.75f * sigma, h);
             for (int x = 0; x < w; ++x) {
                 float blurred[3] = {0, 0, 0};
-                for (int j = -3; j <= 3; ++j)
-                    for (int i = -3; i <= 3; ++i)
-                        for (int ch = 0; ch < 3; ++ch)
-                            blurred[ch] += weights[j + 3][i + 3]
-                                           * fetch(x + 0.5f + i * 0.75f * sigma, y + 0.5f + j * 0.75f * sigma, ch);
+                for (int j = 0; j < 7; ++j) {
+                    const float *a = &rows[(size_t(taps[j].a) * w + x) * 3], *b = &rows[(size_t(taps[j].b) * w + x) * 3];
+                    for (int ch = 0; ch < 3; ++ch)
+                        blurred[ch] += weight[j] * (a[ch] * (1 - taps[j].f) + b[ch] * taps[j].f);
+                }
                 const uchar *mid = source.constScanLine(y) + x * 4;
                 float diff[3];
                 for (int ch = 0; ch < 3; ++ch)
@@ -2553,13 +2591,18 @@ static void processSource(QImage &image, const SourceParams &p, double pixelScal
                     out[x * 4 + ch] = uchar(std::clamp(mid[ch] + diff[ch] * 255.0f * p.unsharpAmount, 0.0f, float(mid[3])));
             }
         }
+        });
     }
     if (p.key) {
         const float kr = p.keyColor.redF(), kg = p.keyColor.greenF(), kb = p.keyColor.blueF();
         const float kcb = -0.1146f * kr - 0.3854f * kg + 0.5f * kb, kcr = 0.5f * kr - 0.4542f * kg - 0.0458f * kb;
-        for (int y = 0; y < image.height(); ++y) {
-            uchar *px = image.scanLine(y);
-            for (int x = 0; x < image.width(); ++x, px += 4) {
+        uchar *bits = image.bits();
+        const qsizetype stride = image.bytesPerLine();
+        const int w = image.width();
+        parallelFor(image.height(), qint64(w) * image.height(), [&](int first, int last) {
+        for (int y = first; y < last; ++y) {
+            uchar *px = bits + y * stride;
+            for (int x = 0; x < w; ++x, px += 4) {
                 const float a = px[3] / 255.0f;
                 if (a <= 0)
                     continue;
@@ -2579,6 +2622,7 @@ static void processSource(QImage &image, const SourceParams &p, double pixelScal
                 px[3] = uchar(na * 255);
             }
         }
+        });
     }
 }
 
@@ -2664,11 +2708,15 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
                 const QRectF box(m.rect.x() * layer.size.width(), m.rect.y() * layer.size.height(), m.rect.width() * layer.size.width(),
                                  m.rect.height() * layer.size.height());
                 const QImage cover = maskshape::coverage(m.shape, box, m.rotation, m.expansion, m.feather, m.points, layer.size, source.size());
-                for (int y = 0; y < source.height(); ++y) {
-                    QRgb *out = reinterpret_cast<QRgb *>(source.scanLine(y));
+                uchar *bits = source.bits();
+                const qsizetype stride = source.bytesPerLine();
+                const int w = source.width();
+                parallelFor(source.height(), qint64(w) * source.height(), [&](int first, int last) {
+                for (int y = first; y < last; ++y) {
+                    QRgb *out = reinterpret_cast<QRgb *>(bits + y * stride);
                     const QRgb *in = reinterpret_cast<const QRgb *>(before.constScanLine(y));
                     const uchar *c = cover.constScanLine(y);
-                    for (int x = 0; x < source.width(); ++x) {
+                    for (int x = 0; x < w; ++x) {
                         double t = c[x] / 255.0;
                         if (m.invert)
                             t = 1 - t;
@@ -2678,6 +2726,7 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
                                        qAlpha(in[x]));
                     }
                 }
+                });
             } else {
                 grade(source, layer.color);
             }

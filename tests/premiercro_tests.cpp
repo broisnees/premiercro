@@ -6392,6 +6392,13 @@ private slots:
             state.addEffect(id, "blur");
             state.find(id)->effects.last().params["blurriness"] = Param{20, {}};
         }
+        if (mode.contains("unsharp")) {
+            state.addEffect(id, "unsharpMask");
+            state.find(id)->effects.last().params["amount"] = Param{80, {}};
+        }
+        if (mode.contains("key")) {
+            state.addEffect(id, "ultraKey");
+        }
         if (mode.contains("twirl")) {
             state.addEffect(id, "twirl");
             state.find(id)->effects.last().params["angle"] = Param{90, {}};
