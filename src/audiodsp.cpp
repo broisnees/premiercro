@@ -244,15 +244,18 @@ void SpectralDenoiser::process(std::complex<float> *left, std::complex<float> *r
 }
 
 
-void Oversampler::setup(int factor)
+void Oversampler::setup(int factor, int taps)
 {
-    factor = factor >= 4 ? 4 : factor >= 2 ? 2 : 1;
-    if (factor == m_factor && !m_kernel.empty())
+    factor = factor >= 8 ? 8 : factor >= 4 ? 4 : factor >= 2 ? 2 : 1;
+    taps = std::clamp((taps + 7) / 8 * 8, 8, 128); // whole lanes for dot()
+    if (factor == m_factor && taps == m_taps && !m_kernel.empty())
         return;
     m_factor = factor;
-    const int n = kTaps * factor;
+    m_taps = taps;
+    const int n = m_taps * factor;
     m_kernel.assign(size_t(n), 0.0f);
-    // Low pass at 0.45 of the base rate's Nyquist band edge, Kaiser beta 8.
+    // Low pass at 0.45 of the base rate's Nyquist band edge, Kaiser beta 8
+    // (about 80 dB down in the stop band).
     auto bessel0 = [](double x) {
         double sum = 1, term = 1;
         for (int k = 1; k < 30; ++k) {
@@ -274,16 +277,16 @@ void Oversampler::setup(int factor)
         v = float(v / total);
     m_phases.assign(size_t(n), 0.0f);
     for (int p = 0; p < factor; ++p)
-        for (int k = 0; k < kTaps; ++k)
-            m_phases[size_t(p) * kTaps + size_t(k)] = m_kernel[size_t(k * factor + p)];
+        for (int k = 0; k < m_taps; ++k)
+            m_phases[size_t(p) * size_t(m_taps) + size_t(k)] = m_kernel[size_t(k * factor + p)];
     clear();
 }
 
 void Oversampler::clear()
 {
     for (int c = 0; c < 2; ++c) {
-        m_upHistory[c].assign(size_t(kTaps) * 2, 0.0f);
-        m_downHistory[c].assign(size_t(kTaps) * m_factor * 2, 0.0f);
+        m_upHistory[c].assign(size_t(m_taps) * 2, 0.0f);
+        m_downHistory[c].assign(size_t(m_taps) * size_t(m_factor) * 2, 0.0f);
         m_upIndex[c] = m_downIndex[c] = 0;
     }
 }

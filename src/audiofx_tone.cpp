@@ -85,10 +85,14 @@ class DistortionNode : public AudioNode {
 public:
     void process(const Effect &e, double time, float *samples, int frames, int rate) override
     {
-        static const int factors[3] = {1, 2, 4};
-        m_os.setup(factors[std::clamp(int(e.param(u"oversample"_s, time)), 0, 2)]);
+        static const int factors[4] = {1, 2, 4, 8};
+        m_os.setup(factors[std::clamp(int(e.param(u"oversample"_s, time)), 0, 3)], Oversampler::kHighQuality);
         const int type = std::clamp(int(e.param(u"type"_s, time)), 0, 10);
         const double a = std::clamp(e.param(u"drive"_s, time) / 100, 0.0, 1.0);
+        // Premiere's separate curves for the wave's two halves: Drive
+        // scaled for the positive half and for the negative one.
+        const double aPos = a * std::clamp(e.param(u"positive"_s, time) / 100, 0.0, 1.0);
+        const double aNeg = a * std::clamp(e.param(u"negative"_s, time) / 100, 0.0, 1.0);
         const double b = std::clamp(e.param(u"param2"_s, time) / 100, 0.0, 1.0);
         const double t = dbToGain(std::min(0.0, e.param(u"threshold"_s, time)));
         const double floor = dbToGain(e.param(u"noiseFloor"_s, time));
@@ -99,7 +103,7 @@ public:
         const double glide = std::exp(-1.0 / (0.01 * rate));
         for (auto &dc : m_dc)
             dc.setup(10, rate);
-        float up[4];
+        float up[8];
         for (int i = 0; i < frames; ++i) {
             const double mix = m_mix.next(glide), out = m_output.next(glide);
             for (int c = 0; c < 2; ++c) {
@@ -110,7 +114,7 @@ public:
                     if (type == 8 && std::abs(x) < floor)
                         x = 0; // the Leveller leaves noise alone
                     for (int r = 0; r < repeats; ++r)
-                        x = shape(type, x, a, b, t);
+                        x = shape(type, x, x >= 0 ? aPos : aNeg, b, t);
                     up[k] = float(x);
                 }
                 double y = m_os.down(c, up);

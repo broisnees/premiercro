@@ -3982,6 +3982,66 @@ private slots:
             QVERIFY2(level[1] < level[0] - 6, qPrintable(QStringLiteral("constant %1 dB, proportional %2 dB").arg(level[0]).arg(level[1])));
         }
     }
+    void oversampledEffectsCostLittle()
+    {
+        // Ten seconds of stereo through each oversampled effect, timed.
+        const auto in = sine(440, 0.5, 48000 * 10);
+        for (const auto &[type, values] : std::vector<std::pair<QString, QVariantMap>>{
+                 {"distortion", {{"oversample", 2}}}, {"distortion", {{"oversample", 3}}}, {"guitarSuite", {{"distortion", 60}}},
+                 {"loudnessMaximizer", {}}, {"dynamics", {{"softClip", 1}}}}) {
+            const Effect fx = rackEffect(type, values);
+            auto node = audiorack::make(type);
+            std::vector<float> buf = in;
+            QElapsedTimer timer;
+            timer.start();
+            for (int at = 0; at < 48000 * 10; at += 512)
+                node->process(fx, 0, buf.data() + size_t(at) * 2, std::min(512, 48000 * 10 - at), 48000);
+            const double share = timer.nsecsElapsed() / 1e9 / 10 * 100;
+            qInfo("%s %s: %.2f %% of a core", qPrintable(type), qPrintable(QJsonDocument(QJsonObject::fromVariantMap(values)).toJson(QJsonDocument::Compact)), share);
+            // About 2 % here; a generous bound, so a slow machine doesn't fail it.
+            QVERIFY2(share < 15, qPrintable(QString::number(share)));
+        }
+    }
+    void distortionAliasingMeasuresRight()
+    {
+        // A 5 kHz sine driven hard: oversampled, the folded-back partials
+        // (anything off the tone's harmonics) stay far below the tone.
+        constexpr int n = 4800; // 10 Hz bins
+        auto aliasDb = [&](const std::vector<float> &out, int from, int harmonicBins) {
+            double total = 0, alias = 0;
+            for (int k = 1; k < n / 2; ++k) {
+                std::complex<double> acc;
+                for (int i = 0; i < n; ++i)
+                    acc += double(out[size_t(from + i) * 2]) * std::polar(1.0, -2 * M_PI * k * i / n);
+                const double p = std::norm(acc);
+                total += p;
+                if (k % harmonicBins != 0)
+                    alias += p;
+            }
+            return 10 * std::log10(alias / total);
+        };
+        const auto in = sine(5000, 0.5, 48000);
+        double db[4] = {};
+        for (int os : {0, 2, 3}) {
+            const auto out = runThrough(QVector<Effect>{rackEffect("distortion", {{"type", 2}, {"drive", 100}, {"oversample", os}})}, in);
+            db[os] = aliasDb(out, 24000, 500);
+        }
+        QVERIFY2(db[3] < -60 && db[2] < -50 && db[2] < db[0] - 30,
+                 qPrintable(QStringLiteral("off %1 dB, 4x %2 dB, 8x %3 dB").arg(db[0]).arg(db[2]).arg(db[3])));
+        // Guitar Suite at full drive on a guitar's top note (1210 Hz).
+        const auto guitar = runThrough(QVector<Effect>{rackEffect("guitarSuite", {{"distortion", 100}, {"distortionType", 1}, {"amp", 0}, {"filter", 0},
+                                                                                   {"compressor", 0}, {"mix", 100}})}, sine(1210, 0.5, 48000));
+        const double guitarDb = aliasDb(guitar, 24000, 121);
+        QVERIFY2(guitarDb < -50, qPrintable(QStringLiteral("guitar %1 dB").arg(guitarDb)));
+        // Positive and negative curves: drive only the positive half.
+        const auto lopsided = runThrough(QVector<Effect>{rackEffect("distortion", {{"type", 2}, {"drive", 60}, {"negative", 0}, {"oversample", 0}})}, sine(100, 0.5, 48000));
+        float top = 0, bottom = 0;
+        for (int i = 24000; i < 48000; ++i) {
+            top = std::max(top, lopsided[size_t(i) * 2]);
+            bottom = std::min(bottom, lopsided[size_t(i) * 2]);
+        }
+        QVERIFY2(top > 0.95f && std::abs(bottom + 0.5f) < 0.02f, qPrintable(QStringLiteral("%1 %2").arg(top).arg(bottom)));
+    }
     void reverbExtrasTwoMeasureRight()
     {
         auto energy = [](const std::vector<float> &b, int from, int to) {

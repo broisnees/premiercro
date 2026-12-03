@@ -828,15 +828,21 @@ private:
     Ballistics m_ball[2], m_slow[2];
 };
 
-// Polyphase 2x/4x oversampling for nonlinear effects (Kaiser-windowed sinc,
-// 16 taps per phase): up() makes `factor` samples from one, down() filters
-// `factor` back into one. Both filters together delay by latency() samples.
+// Polyphase 2x/4x/8x oversampling for nonlinear effects (Kaiser-windowed
+// sinc): up() makes `factor` samples from one, down() filters `factor` back
+// into one. Both filters together delay by latency() samples. `taps` per
+// phase sets the filters' sharpness: 16 leaves a ~15 kHz transition band
+// (fine for peak estimates); kHighQuality's 48 narrows it to ~5 kHz, so
+// what a hard curve makes above Nyquist is filtered out rather than folded
+// back into the top octave.
 class Oversampler {
 public:
-    void setup(int factor);
+    static constexpr int kHighQuality = 48;
+    static int latencyFor(int factor, int taps) { return factor > 1 ? (taps * factor - 1) / factor : 0; }
+    void setup(int factor, int taps = 16);
     int factor() const { return m_factor; }
     void clear();
-    int latency() const { return m_factor > 1 ? (kTaps * m_factor - 1) / m_factor : 0; }
+    int latency() const { return latencyFor(m_factor, m_taps); }
     inline void up(int c, float x, float *out)
     {
         if (m_factor == 1) {
@@ -844,38 +850,40 @@ public:
             return;
         }
         std::vector<float> &h = m_upHistory[c];
-        m_upIndex[c] = m_upIndex[c] == 0 ? kTaps - 1 : m_upIndex[c] - 1;
+        m_upIndex[c] = m_upIndex[c] == 0 ? m_taps - 1 : m_upIndex[c] - 1;
         h[m_upIndex[c]] = x;
-        h[m_upIndex[c] + kTaps] = x; // mirrored, so reads never wrap
+        h[m_upIndex[c] + m_taps] = x; // mirrored, so reads never wrap
         const float *hist = h.data() + m_upIndex[c];
-        for (int p = 0; p < m_factor; ++p) {
-            const float *taps = m_phases.data() + size_t(p) * kTaps;
-            float sum = 0;
-            for (int k = 0; k < kTaps; ++k)
-                sum += taps[k] * hist[k];
-            out[p] = sum * float(m_factor);
-        }
+        for (int p = 0; p < m_factor; ++p)
+            out[p] = dot(m_phases.data() + size_t(p) * size_t(m_taps), hist, m_taps) * float(m_factor);
     }
     inline float down(int c, const float *in)
     {
         if (m_factor == 1)
             return in[0];
-        const int n = kTaps * m_factor;
+        const int n = m_taps * m_factor;
         std::vector<float> &h = m_downHistory[c];
         for (int p = 0; p < m_factor; ++p) {
             m_downIndex[c] = m_downIndex[c] == 0 ? n - 1 : m_downIndex[c] - 1;
             h[size_t(m_downIndex[c])] = in[p];
             h[size_t(m_downIndex[c] + n)] = in[p];
         }
-        const float *hist = h.data() + m_downIndex[c];
-        float sum = 0;
-        for (int k = 0; k < n; ++k)
-            sum += m_kernel[size_t(k)] * hist[k];
-        return sum;
+        return dot(m_kernel.data(), h.data() + m_downIndex[c], n);
+    }
+    // A dot product over a multiple of 8, in eight independent lanes so
+    // the compiler can keep it in vector registers (no reassociation
+    // needed, so no fast-math).
+    static inline float dot(const float *a, const float *b, int n)
+    {
+        float lane[8] = {};
+        for (int k = 0; k < n; k += 8)
+            for (int j = 0; j < 8; ++j)
+                lane[j] += a[k + j] * b[k + j];
+        return ((lane[0] + lane[4]) + (lane[1] + lane[5])) + ((lane[2] + lane[6]) + (lane[3] + lane[7]));
     }
 
 private:
-    static constexpr int kTaps = 16;
+    int m_taps = 16;
     int m_factor = 1;
     std::vector<float> m_kernel, m_phases;
     std::vector<float> m_upHistory[2], m_downHistory[2];

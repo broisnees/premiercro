@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **325 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **329 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -341,14 +341,14 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **325 / 500 done**.
 306. [x] Distortion rebuilt: oversampled waveshaping
 307. [x] Distortion (Audacity): types Hard Clipping, Soft Clipping, Soft Overdrive, Medium Overdrive, Hard Overdrive, Cubic Curve, Even Harmonics, Expand and Compress, Leveller, Rectifier, Hard Limiter 1413
 308. [x] Distortion: DC block, threshold, noise floor, parameter 1/2, repeats
-309. [ ] Distortion (Premiere): positive/negative curves
+309. [x] Distortion (Premiere): positive/negative curves
 310. [x] Tape saturation
 311. [x] Tube saturation (asymmetric, even harmonics)
 312. [ ] Exciter / harmonic enhancer (Mastering's exciter rebuilt)
 313. [x] Bit crusher
 314. [ ] Guitar Suite: amps as proper cabinet IR + tone stack
-315. [ ] Guitar Suite: distortion oversampled
-316. [ ] Unit test: aliasing below -60 dB for a 5 kHz sine at drive 100 % (oversampled)
+315. [x] Guitar Suite: distortion oversampled
+316. [x] Unit test: aliasing below -60 dB for a 5 kHz sine at drive 100 % (oversampled)
 317. [x] Unit test: distortion with drive 0 is transparent
 318. [x] Presets: Distortion (Warm Overdrive, Fuzz Box, Radio Crunch, Megaphone)
 319. [x] Megaphone / bullhorn effect
@@ -356,7 +356,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **325 / 500 done**.
 321. [x] Lo-fi effect (bit depth, sample rate, noise)
 322. [x] Saturation drive auto-gain (louder ≠ better)
 323. [ ] Waveshaper curve editor
-324. [ ] Perf: oversampled distortion < 2 % of one core
+324. [x] Perf: oversampled distortion < 2 % of one core
 325. [x] Distortion mix and output gain smoothed
 
 ## J. Restoration and repair (35)

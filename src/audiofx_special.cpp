@@ -277,6 +277,8 @@ public:
         const double k = std::exp(-1.0 / (0.01 * rate));
         const double attack = coefficient(2, rate), release = coefficient(150, rate);
         const double pre = 1 + drive * 40;
+        for (auto &dc : m_dc)
+            dc.setup(10, rate);
         for (int i = 0; i < frames; ++i) {
             if (i % 32 == 0)
                 for (SmoothFilter &f : m_filter)
@@ -288,28 +290,44 @@ public:
             const double reduce = std::max(0.0, level - threshold) * (1 - 1 / ratio);
             const double gain = dbToGain(-reduce + squeeze * 12 * (1 - 1 / ratio) * 0.5);
             const double mix = m_mix.next(k), out = m_output.next(k);
+            m_dryLine.write(dry[0], dry[1]);
             for (int c = 0; c < 2; ++c) {
-                double v = dry[c] * gain;
-                if (drive > 0) {
-                    const double x = v * pre;
-                    if (kind == 0)
-                        v = std::clamp(x, -1.0, 1.0) * 0.7 + std::tanh(x * 3) * 0.3; // Fuzz: square-ish
-                    else if (kind == 1)
-                        v = std::tanh(x);                                           // Overdrive
-                    else
-                        v = std::tanh(x + 0.2 * x * x) - std::tanh(0.0);            // Tube: lopsided
-                    v /= std::max(1.0, std::tanh(pre) * 1.2);
-                }
-                float s = float(v);
+                // The amp's distortion at 4x (the dry path waits as long),
+                // so its harmonics above Nyquist are filtered, not folded back.
+                float up[4];
+                m_os.up(c, float(dry[c] * gain), up);
+                if (drive > 0)
+                    for (float &u : up) {
+                        const double x = u * pre;
+                        double v;
+                        if (kind == 0)
+                            v = std::clamp(x, -1.0, 1.0) * 0.7 + std::tanh(x * 3) * 0.3; // Fuzz: square-ish
+                        else if (kind == 1)
+                            v = std::tanh(x);                                           // Overdrive
+                        else
+                            v = std::tanh(x + 0.2 * x * x);                             // Tube: lopsided
+                        u = float(v / std::max(1.0, std::tanh(pre) * 1.2));
+                    }
+                float s = m_os.down(c, up);
+                if (kind == 2 && drive > 0)
+                    s = float(m_dc[c].run(s));
+                const float late = m_dryLine.read(c, m_os.latency());
                 for (Biquad &b : m_cab)
                     s = b.run(s, c);
                 if (filter == 4)
                     s = m_filter[0].filter.run(s, c) + m_filter[1].filter.run(s, c) * 0.7f;
                 else if (filter > 0)
                     s = m_filter[0].filter.run(s, c);
-                samples[i * 2 + c] = float((dry[c] * (1 - mix) + s * mix) * out);
+                samples[i * 2 + c] = float((late * (1 - mix) + s * mix) * out);
             }
+            m_dryLine.advance();
         }
+    }
+    int latency() const override { return m_os.latency(); }
+    GuitarSuiteNode()
+    {
+        m_os.setup(4, Oversampler::kHighQuality);
+        m_dryLine.resize(64);
     }
     void reset() override
     {
@@ -320,9 +338,16 @@ public:
         m_detector = {};
         m_mix.reset();
         m_output.reset();
+        m_os.clear();
+        m_dryLine.clear();
+        for (auto &dc : m_dc)
+            dc.clear();
     }
 
 private:
+    Oversampler m_os;
+    DelayLine m_dryLine;
+    std::array<DcBlocker, 2> m_dc;
     int m_amp = -1, m_rate = 0;
     Biquad m_cab[3];
     SmoothFilter m_filter[2];

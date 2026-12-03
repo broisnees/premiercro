@@ -165,7 +165,7 @@ public:
         m_os.clear();
     }
     int latency() const override { return m_lookLatency + (m_softClip ? m_os.latency() : 0); }
-    DynamicsNode() { m_os.setup(4); }
+    DynamicsNode() { m_os.setup(4, Oversampler::kHighQuality); }
 
 private:
     Oversampler m_os;
@@ -188,7 +188,7 @@ private:
 
 class LoudnessMaximizerNode : public AudioNode {
 public:
-    LoudnessMaximizerNode() { m_os.setup(4); }
+    LoudnessMaximizerNode() { m_os.setup(4, Oversampler::kHighQuality); }
     void process(const Effect &e, double time, float *samples, int frames, int rate) override
     {
         const double ceilingDb = std::min(0.0, e.param(u"ceiling"_s, time)), ceiling = dbToGain(ceilingDb);
@@ -1004,7 +1004,7 @@ public:
     void process(const Effect &e, double time, float *samples, int frames, int rate) override
     {
         static const int factors[3] = {1, 2, 4};
-        m_os.setup(factors[std::clamp(int(e.param(u"oversample"_s, time)), 0, 2)]);
+        m_os.setup(factors[std::clamp(int(e.param(u"oversample"_s, time)), 0, 2)], Oversampler::kHighQuality);
         m_input.set(dbToGain(e.param(u"input"_s, time)));
         const float ceiling = float(dbToGain(std::min(0.0, e.param(u"ceiling"_s, time))));
         const bool soft = e.param(u"mode"_s, time) >= 0.5;
