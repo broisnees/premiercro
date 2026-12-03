@@ -1,5 +1,5 @@
 [
- { "check": "Ui.builtInWorkspaces.length >= 14 && Ui.menuWorkspaces[0].id === 'editing' && Ui.builtInWorkspaces.some(w => w.id === 'allPanels')", "note": "Premiere's built-in workspaces are all there, the old six first" },
+ { "check": "Ui.builtInWorkspaces.length >= 14 && Ui.menuWorkspaces[0].id === 'editing' && Ui.builtInWorkspaces.some(w => w.id === 'allPanels') && Ui.builtInWorkspaces.some(w => w.id === 'starter')", "note": "Premiere's built-in workspaces are all there, the old six first" },
  { "run": "workspace.slot2" },
  { "wait": 200 },
  { "check": "Ui.workspace === 'assembly'", "note": "Alt+Shift+2 picks the second in the menu" },

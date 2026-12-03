@@ -439,7 +439,7 @@ Item {
             PMenuItem {
                 text: qsTr("Close Other Panels in Group")
                 enabled: frame.panels.length > 1
-                onTriggered: for (const id of frame.panels.slice()) if (id !== frame.menuPanel) Ui.closePanel(id)
+                onTriggered: { for (const id of frame.panels.slice()) if (id !== frame.menuPanel) Ui.closePanel(id) }
             }
         }
         PMenu {
