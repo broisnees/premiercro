@@ -435,7 +435,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [-] Production
 - [x] Program Monitor > (one per open sequence) (Shift+4)
 - [x] Progress
-- [~] Projects > (one per open project/bin) (Shift+1)
+- [x] Projects > (one per open project/bin) (Shift+1)
 - [x] Properties (25.0+)
 - [x] Reference Monitor
 - [x] Source Monitor > (clip list) (Shift+2)

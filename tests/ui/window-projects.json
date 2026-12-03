@@ -1,0 +1,22 @@
+[
+ {
+  "eval": "const id = mediaPool.newBin('Selects', 0); Ui.transitionClipboard = { bin: id }; Ui.openBinPanel(id, false)"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "Object.keys(Ui.panelItems).includes('bin:' + Ui.transitionClipboard.bin)",
+  "note": "the bin has its own panel"
+ },
+ {
+  "eval": "Ui.showPanel('timeline'); commands.run('window.project')"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "Ui.frameOf('project') !== ''",
+  "note": "Shift+1 still shows the Project panel"
+ }
+]

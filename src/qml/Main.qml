@@ -2037,7 +2037,21 @@ ApplicationWindow {
             Cmd { command: "window.fullScreen"; checkable: true; checked: win.visibility === Window.FullScreen }
             Cmd { command: "window.videoOutput"; checkable: true; checked: videoOutput.shown }
             PMenuSeparator {}
-            Cmd { command: "window.project" }
+            // Projects >: the project's own panel (Shift+1) and each bin
+            // opened in a panel of its own.
+            AppMenu {
+                title: qsTr("Projects")
+                objectName: "windowProjects"
+                PMenuItem { text: qsTr("Project: %1").arg(project.title); shortcut: "Shift+1"; onTriggered: commands.run("window.project") }
+                Repeater {
+                    model: Object.keys(Ui.panelItems).filter(id => id.startsWith("bin:"))
+                    PMenuItem {
+                        required property string modelData
+                        text: qsTr("Bin: %1").arg(mediaPool.binName(parseInt(modelData.substring(4))))
+                        onTriggered: Ui.openBinPanel(parseInt(modelData.substring(4)), false)
+                    }
+                }
+            }
             Cmd { command: "window.effects" }
             Cmd { command: "window.essentialGraphics" }
             Cmd { command: "window.graphicsTemplates" }
