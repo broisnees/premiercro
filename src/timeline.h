@@ -249,6 +249,11 @@ public:
     Q_INVOKABLE bool rateStretch(int id, bool head, qint64 delta);
     Q_INVOKABLE bool setAudioLevel(const QVariantList &ids, double db, bool relative);
     Q_INVOKABLE double peakDb(int id) const;
+    // A gesture (a mouse press to its release; main.cpp watches for them):
+    // every edit made inside it is one undo step.
+    Q_INVOKABLE void beginGesture();
+    Q_INVOKABLE void endGesture();
+    bool inGesture() const { return m_gesture != 0; }
     // Audio Gain on master clips (the Project panel): a master Amplify
     // named Audio Gain, so every instance of the media plays at that gain;
     // relative adds to what it had. 0 dB set removes it.
@@ -767,6 +772,9 @@ private:
     mutable bool m_derivedValid = false;
     bool m_applying = false;
     QUndoStack m_undo;
+    int m_gesture = 0;        // the press in progress, 0 outside one
+    int m_gestureDepth = 0;
+    int m_gestureSerial = 0;
     QSet<int> m_selection;
     QVector<Clip> m_clipboard;
     int m_videoTarget = 0;

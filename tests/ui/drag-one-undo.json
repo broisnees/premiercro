@@ -1,0 +1,18 @@
+[
+ { "eval": "Ui.activePanel = 'timeline'; const v = timeline.tracks.filter(t => t.video).map(t => timeline.clipAt(t.index, 10)).find(id => id > 0); Ui.transitionClipboard = { id: v }; timeline.selectSingle(v, false); program.seek(10)" },
+ { "wait": 500 },
+ { "eval": "const p = programPanel.mapToItem(null, programPanel.width / 2, programPanel.height / 2); Ui.transitionClipboard.at = [Math.round(p.x), Math.round(p.y)]; Ui.transitionClipboard.index = timeline.historyIndex; const m = timeline.clip(Ui.transitionClipboard.id, 10).effects.find(e => e.type === 'motion'); Ui.transitionClipboard.x = m.params.find(p => p.key === 'x').value; Ui.transitionClipboard.y = m.params.find(p => p.key === 'y').value" },
+ { "drag": "[Ui.transitionClipboard.at[0], Ui.transitionClipboard.at[1], Ui.transitionClipboard.at[0] + 60, Ui.transitionClipboard.at[1] + 40]" },
+ { "wait": 400 },
+ { "check": "(() => { const m = timeline.clip(Ui.transitionClipboard.id, 10).effects.find(e => e.type === 'motion'); return m.params.find(p => p.key === 'x').value !== Ui.transitionClipboard.x && m.params.find(p => p.key === 'y').value !== Ui.transitionClipboard.y })()", "note": "dragging the clip in the Program Monitor moves it both ways" },
+ { "check": "timeline.historyIndex === Ui.transitionClipboard.index + 1", "note": "the whole drag is one undo step, however many moves it made" },
+ { "drag": "[Ui.transitionClipboard.at[0] + 60, Ui.transitionClipboard.at[1] + 40, Ui.transitionClipboard.at[0] + 90, Ui.transitionClipboard.at[1] + 40]" },
+ { "wait": 400 },
+ { "check": "timeline.historyIndex === Ui.transitionClipboard.index + 2", "note": "a second drag is a step of its own" },
+ { "eval": "timeline.undo(); timeline.undo()" },
+ { "wait": 200 },
+ { "check": "(() => { const m = timeline.clip(Ui.transitionClipboard.id, 10).effects.find(e => e.type === 'motion'); return m.params.find(p => p.key === 'x').value === Ui.transitionClipboard.x && m.params.find(p => p.key === 'y').value === Ui.transitionClipboard.y })()", "note": "two undos put it back where it started" },
+ { "eval": "timeline.redo()" },
+ { "check": "timeline.canRedo && timeline.historyIndex === Ui.transitionClipboard.index + 1", "note": "and redo replays one drag at a time" },
+ { "quit": 0 }
+]

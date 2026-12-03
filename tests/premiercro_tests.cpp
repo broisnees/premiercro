@@ -586,6 +586,52 @@ private slots:
         QCOMPARE(*std::max_element(audio.begin(), audio.end()), 0.0f);
     }
 
+    void dragIsOneUndoStep()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        const QVariantList placed = timeline.placeMedia(m_colors, 0);
+        int video = 0;
+        for (const QVariant &v : placed)
+            if (timeline.state().find(v.toInt())->video)
+                video = v.toInt();
+        QVERIFY(video > 0);
+        QUndoStack *stack = timeline.undoStack();
+        const int start = stack->count();
+        const QString originalName = timeline.state().find(video)->name;
+        const int motion = 0;
+        // One drag of the Program Monitor's handles: position, then scale,
+        // then position again, with a pause past the merge window.
+        timeline.beginGesture();
+        for (int i = 0; i < 20; ++i)
+            QVERIFY(timeline.setParam(video, motion, i % 3 == 0 ? "scale" : i % 2 ? "x" : "y", 10 + i, 0));
+        QTest::qWait(1600);
+        QVERIFY(timeline.setParam(video, motion, "rotation", 15, 0));
+        QVERIFY(timeline.setClipValue({video}, "name", "Dragged"));
+        timeline.endGesture();
+        QCOMPARE(stack->count(), start + 1);
+        // A second drag of the same value is a step of its own.
+        timeline.beginGesture();
+        QVERIFY(timeline.setParam(video, motion, "rotation", 30, 0));
+        timeline.endGesture();
+        QCOMPARE(stack->count(), start + 2);
+        timeline.undo();
+        QCOMPARE(timeline.state().find(video)->effects[motion].params.value("rotation").value, 15.0);
+        timeline.undo();
+        QCOMPARE(timeline.state().find(video)->name, originalName);
+        QVERIFY(timeline.state().find(video)->effects[motion].params.value("rotation").value != 15.0);
+        timeline.redo();
+        QCOMPARE(timeline.state().find(video)->name, QString("Dragged"));
+        // Outside a gesture, keyboard nudges of one value still merge as before.
+        const int before = stack->index();
+        QVERIFY(timeline.setParam(video, motion, "x", 1, 0));
+        QVERIFY(timeline.setParam(video, motion, "x", 2, 0));
+        QCOMPARE(stack->index(), before + 1);
+    }
+
     void masterClipAudioGain()
     {
         if (m_tone.isEmpty())

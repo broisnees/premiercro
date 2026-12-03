@@ -8,6 +8,7 @@
 #include "exporter.h"
 #include "sequencesettings.h"
 #include "focusguard.h"
+#include "gesturewatch.h"
 #include "fx_reframe.h"
 #include "colorlut.h"
 #include "ingest.h"
@@ -502,6 +503,8 @@ int main(int argc, char *argv[])
     qmlRegisterUncreatableType<FilePicker>("Premiercro", 1, 0, "FilePicker", "Pickers come from C++");
 
     app.installEventFilter(new FocusGuard(&app));
+    // A mouse press to its release is one undo step (see gesturewatch.h).
+    app.installEventFilter(new GestureWatch(&timeline, &app));
     // Auto-save versions wait for a quiet moment (no input, no playback).
     app.installEventFilter(&project);
     project.setBusyCheck([&] { return program.playing() || source.playing(); });

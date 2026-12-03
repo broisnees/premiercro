@@ -37,9 +37,9 @@ namespace {
 class StateCommand : public QUndoCommand {
 public:
     StateCommand(Timeline *timeline, int sequence, TimelineState before, TimelineState after, const QString &text,
-                 const QString &mergeKey)
+                 const QString &mergeKey, int gesture)
         : m_timeline(timeline), m_sequence(sequence), m_before(std::move(before)), m_after(std::move(after)),
-          m_mergeKey(mergeKey)
+          m_mergeKey(mergeKey), m_gesture(gesture)
     {
         setText(text);
         m_clock.start();
@@ -47,12 +47,24 @@ public:
 
     void undo() override { m_timeline->applyState(m_sequence, m_before); }
     void redo() override { m_timeline->applyState(m_sequence, m_after); }
-    int id() const override { return m_mergeKey.isEmpty() ? -1 : 1; }
+    int id() const override { return m_mergeKey.isEmpty() && !m_gesture ? -1 : 1; }
 
+    // Everything one press of the mouse does (a drag of a transform, a mask
+    // point, a slider) is one step, whatever values it touches and however
+    // long it takes; a new press starts a new step. Outside a gesture (the
+    // keyboard, typed values) edits of the same value within 1.5 s merge.
     bool mergeWith(const QUndoCommand *other) override
     {
         const auto *command = dynamic_cast<const StateCommand *>(other);
-        if (!command || command->m_mergeKey != m_mergeKey || command->m_sequence != m_sequence || m_clock.elapsed() > 1500)
+        if (!command || command->m_sequence != m_sequence)
+            return false;
+        if (m_gesture || command->m_gesture) {
+            if (m_gesture != command->m_gesture)
+                return false;
+            m_after = command->m_after;
+            return true;
+        }
+        if (command->m_mergeKey != m_mergeKey || m_clock.elapsed() > 1500)
             return false;
         m_after = command->m_after;
         m_clock.restart();
@@ -65,6 +77,7 @@ private:
     TimelineState m_before;
     TimelineState m_after;
     QString m_mergeKey;
+    int m_gesture;
     QElapsedTimer m_clock;
 };
 
@@ -73,19 +86,27 @@ private:
 class MasterCommand : public QUndoCommand {
 public:
     using Map = QHash<QString, QVector<Effect>>;
-    MasterCommand(Timeline *timeline, Map before, Map after, const QString &text, const QString &mergeKey)
-        : m_timeline(timeline), m_before(std::move(before)), m_after(std::move(after)), m_mergeKey(mergeKey)
+    MasterCommand(Timeline *timeline, Map before, Map after, const QString &text, const QString &mergeKey, int gesture = 0)
+        : m_timeline(timeline), m_before(std::move(before)), m_after(std::move(after)), m_mergeKey(mergeKey), m_gesture(gesture)
     {
         setText(text);
         m_clock.start();
     }
     void undo() override { m_timeline->applyMasterEffects(m_before); }
     void redo() override { m_timeline->applyMasterEffects(m_after); }
-    int id() const override { return m_mergeKey.isEmpty() ? -1 : 2; }
+    int id() const override { return m_mergeKey.isEmpty() && !m_gesture ? -1 : 2; }
     bool mergeWith(const QUndoCommand *other) override
     {
         const auto *command = dynamic_cast<const MasterCommand *>(other);
-        if (!command || command->m_mergeKey != m_mergeKey || m_clock.elapsed() > 1500)
+        if (!command)
+            return false;
+        if (m_gesture || command->m_gesture) {
+            if (m_gesture != command->m_gesture)
+                return false;
+            m_after = command->m_after;
+            return true;
+        }
+        if (command->m_mergeKey != m_mergeKey || m_clock.elapsed() > 1500)
             return false;
         m_after = command->m_after;
         m_clock.restart();
@@ -96,6 +117,7 @@ private:
     Timeline *m_timeline;
     Map m_before, m_after;
     QString m_mergeKey;
+    int m_gesture;
     QElapsedTimer m_clock;
 };
 
@@ -602,7 +624,7 @@ bool Timeline::edit(const QString &label, Edit &&apply, const QString &mergeKey)
     apply(next);
     if (next == m_state)
         return false;
-    m_undo.push(new StateCommand(this, m_active, m_state, next, label, mergeKey));
+    m_undo.push(new StateCommand(this, m_active, m_state, next, label, mergeKey, m_gesture));
     return true;
 }
 
@@ -1837,7 +1859,7 @@ bool Timeline::setMasterAudioGain(const QStringList &paths, double db, bool rela
     }
     if (next == m_state.masterEffects)
         return false;
-    m_undo.push(new MasterCommand(this, m_state.masterEffects, next, tr("Audio Gain"), QString()));
+    m_undo.push(new MasterCommand(this, m_state.masterEffects, next, tr("Audio Gain"), QString(), m_gesture));
     return true;
 }
 
@@ -3708,7 +3730,7 @@ bool Timeline::editMasterEffects(const QString &label, const std::function<bool(
         next.insert(path, list);
     if (next == m_state.masterEffects)
         return false;
-    m_undo.push(new MasterCommand(this, m_state.masterEffects, next, label, mergeKey));
+    m_undo.push(new MasterCommand(this, m_state.masterEffects, next, label, mergeKey, m_gesture));
     return true;
 }
 
@@ -5274,4 +5296,18 @@ int Timeline::clipAt(int track, qint64 frame) const
 {
     const Clip *clip = m_state.clipAt(track, frame);
     return clip ? clip->id : 0;
+}
+
+void Timeline::beginGesture()
+{
+    if (m_gestureDepth++ == 0)
+        m_gesture = ++m_gestureSerial;
+}
+
+void Timeline::endGesture()
+{
+    if (m_gestureDepth == 0)
+        return;
+    if (--m_gestureDepth == 0)
+        m_gesture = 0;
 }
