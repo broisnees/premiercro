@@ -2300,7 +2300,22 @@ bool Timeline::liftInOut(bool extract)
     }
     const qint64 in = qMax<qint64>(0, m_state.inPoint);
     const qint64 end = m_state.outPoint >= 0 ? m_state.outPoint : m_state.duration();
-    return edit(extract ? tr("Extract") : tr("Lift"), [&](TimelineState &state) { state.lift(in, end, extract); });
+    // What goes is copied first, as Premiere does (and Audacity's Split Cut
+    // and Cut): the sequence with everything outside In..Out cleared.
+    TimelineState range = m_state;
+    range.lift(end, qint64(1) << 40, false);
+    if (in > 0)
+        range.lift(0, in, false);
+    QVector<Clip> copied;
+    for (const Clip &clip : std::as_const(range.clips))
+        if (range.editable(clip.track) && clip.end() > in && clip.start < end) {
+            copied.append(clip);
+            copied.last().start -= in;
+        }
+    const bool done = edit(extract ? tr("Extract") : tr("Lift"), [&](TimelineState &state) { state.lift(in, end, extract); });
+    if (done && !copied.isEmpty())
+        m_clipboard = copied;
+    return done;
 }
 
 bool Timeline::addTransition(qint64 frame, bool video, bool audio, const QString &type, qint64 frames)

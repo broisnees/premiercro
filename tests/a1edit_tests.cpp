@@ -3927,6 +3927,17 @@ private slots:
         QCOMPARE(timeline.state().find(a)->start, 2 * fps); // the originals stay whole
         timeline.undo();
         QCOMPARE(int(timeline.state().tracks.size()), tracksBefore);
+        // Lift copies what it takes (Audacity's Split Cut): pasting puts
+        // the 2 s of In..Out back.
+        QVERIFY(!timeline.hasClipboard());
+        QVERIFY(timeline.liftInOut(false));
+        QVERIFY(timeline.hasClipboard());
+        QVERIFY(timeline.paste(20 * fps, false));
+        qint64 pasted = 0;
+        for (const Clip &c : timeline.state().clips)
+            if (c.start >= 20 * fps)
+                pasted += c.duration;
+        QCOMPARE(pasted, fps); // a's last half second and a2's first
     }
 
     void removeSilencesCutsTheGaps()
