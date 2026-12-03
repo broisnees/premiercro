@@ -3982,6 +3982,22 @@ private slots:
             QVERIFY2(level[1] < level[0] - 6, qPrintable(QStringLiteral("constant %1 dB, proportional %2 dB").arg(level[0]).arg(level[1])));
         }
     }
+    void transferCurvesMeasureRight()
+    {
+        auto at = [](const char *type, const QVariantMap &values, double in) {
+            return audiorack::transferDb(rackEffect(QString::fromLatin1(type), values), in);
+        };
+        QCOMPARE(at("compressor", {{"threshold", -20}, {"ratio", 4}, {"knee", 0}}, 0), -15.0);
+        QCOMPARE(at("compressor", {{"threshold", -20}, {"ratio", 4}, {"knee", 0}, {"autoMakeup", 1}}, -40), -40 + 7.5);
+        QCOMPARE(at("expander", {{"threshold", -40}, {"ratio", 2}, {"knee", 0}, {"range", 30}}, -50), -60.0);
+        QCOMPARE(at("expander", {{"threshold", -40}, {"ratio", 2}, {"knee", 0}, {"range", 5}}, -50), -55.0);
+        QCOMPARE(at("limiter", {{"ceiling", -3}, {"inputBoost", 6}, {"knee", 0}}, -2), -3.0);
+        QCOMPARE(at("limiter", {{"ceiling", -3}, {"inputBoost", 6}, {"knee", 0}, {"makeup", 1}}, -20), -11.0);
+        QCOMPARE(at("noiseGate", {{"threshold", -40}, {"reduction", -24}}, -50), -74.0);
+        QCOMPARE(at("noiseGate", {{"threshold", -40}, {"reduction", -24}}, -30), -30.0);
+        QCOMPARE(at("dynamics", {{"compOn", 1}, {"compThreshold", -20}, {"compRatio", 2}, {"limOn", 1}, {"limThreshold", -12}}, 0), -12.0);
+        QVERIFY(std::isnan(at("parametricEq", {}, 0)));
+    }
     void clickModelDetectorMeasuresRight()
     {
         // Small clicks on a bright tone hide from the second difference (the

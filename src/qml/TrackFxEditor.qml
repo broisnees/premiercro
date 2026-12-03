@@ -20,6 +20,37 @@ Window {
     readonly property string meterKey: clipId ? "c" + clipId + ":" + effectIndex : "t" + track + ":" + slot
     readonly property bool eqType: ["parametricEq", "graphicEq10", "graphicEq20", "graphicEq30", "fftFilter"].includes(type)
     readonly property bool meterType: type === "loudnessRadar" || type === "loudnessMeter"
+    readonly property bool dynamicsType: ["compressor", "singleBand", "tubeCompressor", "expander", "limiter", "noiseGate", "dynamics"].includes(type)
+    // The last ten seconds of gain reduction and input level (dB, one a tick),
+    // for the dynamics graphs and the gate's noise floor.
+    property var reductionHistory: []
+    property var inputHistory: []
+    // The effect's values by key, for the curve functions.
+    function valueMap() {
+        const m = {}
+        if (fx)
+            for (const p of fx.params)
+                m[p.key] = p.value
+        return m
+    }
+    // Noise floor: the quietest tenth of the input heard so far (dB), or
+    // NaN with under two seconds heard.
+    function noiseFloor() {
+        const heard = inputHistory.filter(v => v > -89)
+        if (heard.length < 30)
+            return NaN
+        const sorted = heard.slice().sort((a, b) => a - b)
+        return sorted[Math.floor(sorted.length * 0.1)]
+    }
+    // Noise Gate: the threshold 6 dB over the noise floor.
+    function setGateFromNoise() {
+        const floor = noiseFloor()
+        if (isNaN(floor))
+            return false
+        const def = param("threshold")
+        set("threshold", Math.round(Math.max(def ? def.min : -96, Math.min(def ? def.max : 0, floor + 6)) * 2) / 2)
+        return true
+    }
     property string clipName
     readonly property string type: fx ? fx.type : ""
     readonly property string trackName: { const t = timeline.tracks.find(t => t.index === track); return t ? t.name : "" }
@@ -41,6 +72,8 @@ Window {
     function show(trackIndex, slotIndex) {
         clipId = 0
         effectIndex = -1
+        reductionHistory = []
+        inputHistory = []
         track = trackIndex
         slot = slotIndex
         refresh()
@@ -50,6 +83,8 @@ Window {
         requestActivate()
     }
     function showClip(id, index) {
+        reductionHistory = []
+        inputHistory = []
         const c = timeline.clip(id)
         if (!c.clipId)
             return
@@ -156,6 +191,11 @@ Window {
             editor.inputLevels = audioTap.levels(true)
             editor.outputLevels = audioTap.levels(false)
             editor.reduction = audioTap.reduction()
+            if (editor.dynamicsType) {
+                const keep = 150
+                editor.reductionHistory = editor.reductionHistory.concat([editor.reduction[0] || 0]).slice(-keep)
+                editor.inputHistory = editor.inputHistory.concat([Math.max(editor.inputLevels[0], editor.inputLevels[1])]).slice(-keep)
+            }
             if (editor.meterType) {
                 // Nothing measured yet (or not playing): keep the last reading.
                 const reading = audioTap.loudness(editor.meterKey)
@@ -323,7 +363,8 @@ Window {
             Layout.leftMargin: 10
             Layout.rightMargin: 10
             sourceComponent: editor.type === "denoise" ? denoisePanel : editor.type === "multiband" ? multibandPanel
-                           : editor.eqType ? eqPanel : editor.meterType ? loudnessPanel : genericPanel
+                           : editor.eqType ? eqPanel : editor.meterType ? loudnessPanel
+                           : editor.dynamicsType ? dynamicsPanel : genericPanel
         }
         Text {
             Layout.margins: 8
@@ -851,6 +892,142 @@ Window {
 
     Component { id: eqPanel; EqEditorPanel { host: editor } }
     Component { id: loudnessPanel; LoudnessPanel { host: editor } }
+
+    // ---- Dynamics: transfer curve with a live dot, gain reduction history, controls ----
+    Component {
+        id: dynamicsPanel
+        ColumnLayout {
+            spacing: 8
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 170
+                Layout.maximumHeight: 170
+                spacing: 12
+                // Input dB across, output dB up, both -60 to +6.
+                Item {
+                    id: curve
+                    objectName: "dynamicsCurve"
+                    Layout.preferredWidth: height
+                    Layout.fillHeight: true
+                    readonly property var inputs: Array.from({ length: 67 }, (_, i) => -60 + i)
+                    readonly property var outputs: editor.fx ? audioTap.transfer(editor.type, editor.valueMap(), inputs) : []
+                    readonly property real liveIn: Math.max(editor.inputLevels[0], editor.inputLevels[1])
+                    readonly property real liveOut: {
+                        const o = audioTap.transfer(editor.type, editor.valueMap(), [liveIn])
+                        return o.length ? o[0] : -90
+                    }
+                    function xOf(db) { return width * Math.max(0, Math.min(1, (db + 60) / 66)) }
+                    function yOf(db) { return height * (1 - Math.max(0, Math.min(1, (db + 60) / 66))) }
+                    onOutputsChanged: curveCanvas.requestPaint()
+                    onWidthChanged: curveCanvas.requestPaint()
+                    Rectangle { anchors.fill: parent; color: Style.gray(0.078); border.color: Style.line }
+                    Canvas {
+                        id: curveCanvas
+                        anchors.fill: parent
+                        renderStrategy: Canvas.Cooperative
+                        onPaint: {
+                            const ctx = getContext("2d")
+                            ctx.reset()
+                            ctx.strokeStyle = "#262626"
+                            ctx.lineWidth = 1
+                            for (let d = -54; d <= 0; d += 6) {
+                                const x = Math.round(curve.xOf(d)) + 0.5, y = Math.round(curve.yOf(d)) + 0.5
+                                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke()
+                                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke()
+                            }
+                            ctx.strokeStyle = "#4a4a4a"
+                            ctx.beginPath(); ctx.moveTo(curve.xOf(-60), curve.yOf(-60)); ctx.lineTo(curve.xOf(6), curve.yOf(6)); ctx.stroke()
+                            const out = curve.outputs
+                            if (!out.length)
+                                return
+                            ctx.strokeStyle = "#e8c341"
+                            ctx.lineWidth = 2
+                            ctx.beginPath()
+                            for (let i = 0; i < out.length; ++i) {
+                                const x = curve.xOf(curve.inputs[i]), y = curve.yOf(out[i])
+                                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+                            }
+                            ctx.stroke()
+                        }
+                    }
+                    Rectangle {
+                        visible: curve.liveIn > -60
+                        width: 8; height: 8; radius: 4
+                        x: curve.xOf(curve.liveIn) - 4
+                        y: curve.yOf(curve.liveOut) - 4
+                        color: "white"
+                    }
+                    Text { x: 4; y: 2; text: qsTr("Out"); color: Style.textFaint; font.pixelSize: 9 }
+                    Text { anchors { right: parent.right; bottom: parent.bottom; margins: 3 } text: qsTr("In"); color: Style.textFaint; font.pixelSize: 9 }
+                }
+                // Gain reduction over the last ten seconds, hanging from the top (0 to 24 dB).
+                Item {
+                    id: history
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    readonly property var values: editor.reductionHistory
+                    onValuesChanged: historyCanvas.requestPaint()
+                    Rectangle { anchors.fill: parent; color: Style.gray(0.078); border.color: Style.line }
+                    Canvas {
+                        id: historyCanvas
+                        anchors.fill: parent
+                        renderStrategy: Canvas.Cooperative
+                        onPaint: {
+                            const ctx = getContext("2d")
+                            ctx.reset()
+                            ctx.strokeStyle = "#262626"
+                            for (let d = 6; d < 24; d += 6) {
+                                const y = Math.round(height * d / 24) + 0.5
+                                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke()
+                            }
+                            const v = history.values
+                            if (!v.length)
+                                return
+                            const step = width / 149
+                            const x0 = width - (v.length - 1) * step
+                            ctx.fillStyle = "#e8c341"
+                            ctx.globalAlpha = 0.6
+                            ctx.beginPath()
+                            ctx.moveTo(x0, 0)
+                            for (let i = 0; i < v.length; ++i)
+                                ctx.lineTo(x0 + i * step, height * Math.min(1, Math.max(0, v[i]) / 24))
+                            ctx.lineTo(width, 0)
+                            ctx.closePath()
+                            ctx.fill()
+                        }
+                    }
+                    Text { anchors { left: parent.left; bottom: parent.bottom; margins: 3 } text: qsTr("Gain Reduction"); color: Style.textFaint; font.pixelSize: 9 }
+                    Text {
+                        anchors { right: parent.right; top: parent.top; margins: 3 }
+                        text: (editor.reduction[0] || 0).toFixed(1) + " dB"
+                        color: Style.textDim
+                        font.pixelSize: Style.small
+                    }
+                }
+            }
+            RowLayout {
+                visible: editor.type === "noiseGate"
+                spacing: 8
+                PButton {
+                    text: qsTr("Set Threshold from Noise Floor")
+                    enabled: !isNaN(editor.noiseFloor())
+                    onClicked: editor.setGateFromNoise()
+                }
+                Text {
+                    text: isNaN(editor.noiseFloor()) ? qsTr("Play the track for a few seconds to measure its noise floor.")
+                                                     : qsTr("Noise floor: %1 dB").arg(editor.noiseFloor().toFixed(1))
+                    color: Style.textDim
+                    font.pixelSize: Style.small
+                }
+            }
+            Loader {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: 120
+                sourceComponent: genericPanel
+            }
+        }
+    }
 
     // ---- Every other effect: its controls in rows -------------------------------------
     Component {

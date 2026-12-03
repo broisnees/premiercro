@@ -73,6 +73,12 @@ int latency(const Effect &e, double time, int rate);
 // parameter values (missing ones take their defaults); empty if the effect
 // isn't one.
 QVariantList response(const QString &type, const QVariantMap &values, const QVariantList &hz);
+// A dynamics effect's static curve: the output level in dB for a steady
+// input at `inDb` (NaN for effects that aren't dynamics), for the editors'
+// transfer graphs.
+double transferDb(const Effect &e, double inDb);
+// The same over a list of input levels, from parameter values.
+QVariantList transfer(const QString &type, const QVariantMap &values, const QVariantList &inDb);
 }
 
 // Loudness readings from meters in the mix, read by their editors.

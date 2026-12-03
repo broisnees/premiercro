@@ -154,6 +154,65 @@ int latency(const Effect &e, double time, int rate)
     return 0;
 }
 
+double transferDb(const Effect &e, double in)
+{
+    using namespace dsp;
+    auto p = [&](const char *key) { return e.param(QString::fromLatin1(key), 0); };
+    const QString &t = e.type;
+    if (t == QLatin1String("compressor")) {
+        const double thr = p("threshold"), ratio = std::max(1.0, p("ratio")), knee = std::max(0.0, p("knee"));
+        double makeup = p("makeup");
+        if (p("autoMakeup") >= 0.5)
+            makeup += compressionDb(0, thr, ratio, knee) / 2;
+        return in - compressionDb(in, thr, ratio, knee) + makeup;
+    }
+    if (t == QLatin1String("singleBand") || t == QLatin1String("tubeCompressor")) {
+        const bool tube = t == QLatin1String("tubeCompressor");
+        const double x = in + (tube ? p("input") : 0.0);
+        return x - compressionDb(x, p("threshold"), std::max(1.0, p("ratio")), tube ? 6 : 0) + p("output");
+    }
+    if (t == QLatin1String("expander"))
+        return in - expansionDb(in, p("threshold"), p("ratio"), p("knee"), p("range"));
+    if (t == QLatin1String("limiter")) {
+        const double ceiling = std::min(0.0, p("ceiling"));
+        const double x = in + p("inputBoost");
+        return x - compressionDb(x, ceiling, 100, std::clamp(p("knee"), 0.0, 10.0)) + (p("makeup") >= 0.5 ? -ceiling : 0.0);
+    }
+    if (t == QLatin1String("noiseGate"))
+        return in < p("threshold") ? in + std::min(0.0, p("reduction")) : in;
+    if (t == QLatin1String("dynamics")) {
+        double v = in;
+        if (p("gateOn") >= 0.5 && v < p("gateThreshold"))
+            v += p("gateRange");
+        if (p("expOn") >= 0.5)
+            v -= expansionDb(v, p("expThreshold"), p("expRatio"), p("expKnee"), p("expRange"));
+        if (p("compOn") >= 0.5) {
+            const double thr = p("compThreshold"), ratio = std::max(1.0, p("compRatio"));
+            v -= compressionDb(v, thr, ratio, 0);
+            v += p("compAuto") >= 0.5 ? -thr * (1 - 1 / ratio) / 2 : p("compMakeup");
+        }
+        if (p("limOn") >= 0.5)
+            v = std::min(v, p("limThreshold"));
+        return v;
+    }
+    return std::nan("");
+}
+
+QVariantList transfer(const QString &type, const QVariantMap &values, const QVariantList &inDb)
+{
+    Effect e = effects::make(type);
+    for (auto it = values.begin(); it != values.end(); ++it)
+        e.params[it.key()] = Param{it.value().toDouble(), {}};
+    QVariantList out;
+    for (const QVariant &v : inDb) {
+        const double db = transferDb(e, v.toDouble());
+        if (std::isnan(db))
+            return {};
+        out.append(db);
+    }
+    return out;
+}
+
 QVariantList response(const QString &type, const QVariantMap &values, const QVariantList &hz)
 {
     Effect e = effects::make(type);
@@ -233,4 +292,8 @@ void AudioTap::resetLoudness(const QString &key) { LoudnessBoard::instance().ask
 QVariantList AudioTap::response(const QString &type, const QVariantMap &values, const QVariantList &hz) const
 {
     return audiorack::response(type, values, hz);
+}
+QVariantList AudioTap::transfer(const QString &type, const QVariantMap &values, const QVariantList &inDb) const
+{
+    return audiorack::transfer(type, values, inDb);
 }

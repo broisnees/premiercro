@@ -33,6 +33,8 @@ public:
     Q_INVOKABLE QVariantMap loudness(const QString &key) const;
     Q_INVOKABLE void resetLoudness(const QString &key);
     Q_INVOKABLE QVariantList response(const QString &type, const QVariantMap &values, const QVariantList &hz) const;
+    // A dynamics effect's static curve: output dB for each input dB.
+    Q_INVOKABLE QVariantList transfer(const QString &type, const QVariantMap &values, const QVariantList &inDb) const;
     // The effect's built-in presets: [{name, values}] (audiopresets.h).
     Q_INVOKABLE QVariantList presets(const QString &type) const;
 

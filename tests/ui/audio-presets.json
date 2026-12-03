@@ -22,5 +22,17 @@
  { "eval": "trackFxEditor.set('link', 0); trackFxEditor.setBand('thresh', 1, -40)" },
  { "wait": 200 },
  { "check": "trackFxEditor.value('thresh1') === -40 && trackFxEditor.value('thresh2') === -20", "note": "Unlinked, a band moves alone" },
+ { "eval": "trackFxEditor.close()" },
+ { "eval": "const t = timeline.tracks.find(t => !t.video); timeline.setTrackEffect(t.index, 0, 'compressor'); trackFxEditor.show(t.index, 0)" },
+ { "wait": 400 },
+ { "check": "trackFxEditor.dynamicsType && JSON.stringify(audioTap.transfer('compressor', {threshold: -20, ratio: 4, knee: 0, makeup: 0}, [-40, 0])) === '[-40,-15]'", "note": "Dynamics editors draw the compressor's static curve" },
+ { "check": "audioTap.transfer('parametricEq', {}, [0]).length === 0", "note": "and nothing for effects that aren't dynamics" },
+ { "eval": "trackFxEditor.close(); const t = timeline.tracks.find(t => !t.video); timeline.setTrackEffect(t.index, 0, 'noiseGate'); trackFxEditor.show(t.index, 0)" },
+ { "wait": 400 },
+ { "check": "isNaN(trackFxEditor.noiseFloor()) && !trackFxEditor.setGateFromNoise()", "note": "The gate's noise floor needs a few seconds heard" },
+ { "eval": "trackFxEditor.inputHistory = Array.from({length: 60}, (_, i) => i < 20 ? -52 : -12)" },
+ { "check": "trackFxEditor.noiseFloor() === -52 && trackFxEditor.setGateFromNoise()", "note": "then reads the quietest tenth" },
+ { "wait": 200 },
+ { "check": "trackFxEditor.value('threshold') === -46", "note": "and sets the threshold 6 dB over it" },
  { "eval": "trackFxEditor.close()" }
 ]

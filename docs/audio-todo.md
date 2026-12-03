@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **313 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **318 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -139,10 +139,10 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **313 / 500 done**.
 119. [x] Dynamics: gate with hysteresis and range (not just open/close)
 120. [x] Dynamics: expander with knee
 121. [x] Dynamics: limiter with lookahead
-122. [ ] Dynamics: auto makeup like Premiere
+122. [x] Dynamics: auto makeup like Premiere
 123. [x] Noise Gate (Audacity): threshold, level reduction, attack, hold, decay, gate frequencies above
-124. [ ] Noise Gate: analyze noise level helper
-125. [ ] Compressor (Audacity 3.6 style): threshold, makeup, knee, ratio, lookahead, attack, release, and a curve preview
+124. [x] Noise Gate: analyze noise level helper
+125. [x] Compressor (Audacity 3.6 style): threshold, makeup, knee, ratio, lookahead, attack, release, and a curve preview
 126. [x] Limiter (Audacity 3.6 style): soft/hard, input gain, limit to, hold, apply makeup
 127. [x] Upward compressor
 128. [x] Transient shaper (attack/sustain)
@@ -158,8 +158,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **313 / 500 done**.
 138. [ ] Envelope follower to automation (for creative ducking)
 139. [x] Parallel (NY) compression mix knob on all compressors
 140. [x] Compressor detector stereo link options (max, average, independent)
-141. [ ] Gain reduction history graph in editors
-142. [ ] Transfer curve drawing in editors (live dot)
+141. [x] Gain reduction history graph in editors
+142. [x] Transfer curve drawing in editors (live dot)
 143. [x] Unit test: compressor static curve matches threshold/ratio/knee within 0.5 dB
 144. [x] Unit test: limiter never exceeds ceiling (sample peak) on a square wave burst
 145. [x] Unit test: gate attenuates below threshold by range
