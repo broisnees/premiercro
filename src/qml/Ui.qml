@@ -66,6 +66,10 @@ QtObject {
     // Delete ripple-deletes it, as in Premiere.
     property var selectedGap: null
     property Item dragProxy: null
+    // Voice-over takes (preroll, countdown, postroll) and their settings
+    // dialog, set by Main.
+    property Item voiceOverRecorder: null
+    property var voiceOverSettings: null
     // Looked up for every transition box; built once (and again when the
     // language changes), not on each call.
     function transitionName(type) { return transitionNames[type] || type }

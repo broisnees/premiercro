@@ -3,8 +3,8 @@
 #include <QAudioDevice>
 #include <QAudioSink>
 #include <QAudioSource>
+#include <QBuffer>
 #include <QCoreApplication>
-#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -46,6 +46,50 @@ QByteArray VoiceOver::wavHeader(const QAudioFormat &format, qint64 dataBytes)
     h.append("data");
     u32(data);
     return h;
+}
+
+QByteArray VoiceOver::toMono(const QByteArray &data, const QAudioFormat &format, int channel)
+{
+    const int channels = qMax(1, format.channelCount());
+    if (channels == 1)
+        return data;
+    const int bytes = format.bytesPerSample();
+    const qsizetype frames = data.size() / (bytes * channels);
+    QByteArray out(frames * bytes, Qt::Uninitialized);
+    const bool pick = channel >= 0 && channel < channels;
+    const auto convert = [&](auto sample) {
+        using T = decltype(sample);
+        const auto *in = reinterpret_cast<const T *>(data.constData());
+        auto *mono = reinterpret_cast<T *>(out.data());
+        for (qsizetype f = 0; f < frames; ++f) {
+            if (pick) {
+                mono[f] = in[f * channels + channel];
+                continue;
+            }
+            double sum = 0;
+            for (int c = 0; c < channels; ++c)
+                sum += double(in[f * channels + c]);
+            mono[f] = T(sum / channels);
+        }
+    };
+    switch (format.sampleFormat()) {
+    case QAudioFormat::Float: convert(float()); break;
+    case QAudioFormat::Int32: convert(qint32()); break;
+    case QAudioFormat::Int16: convert(qint16()); break;
+    default: return data.left(0);
+    }
+    return out;
+}
+
+QString VoiceOver::takePath(const QString &folder, const QString &name)
+{
+    const QString base = name.isEmpty() ? QStringLiteral("Voice-over") : name;
+    const QDir dir(folder);
+    for (int n = 1;; ++n) {
+        const QString path = dir.filePath(QString("%1 %2.wav").arg(base).arg(n));
+        if (!QFileInfo::exists(path))
+            return path;
+    }
 }
 
 VoiceOver::VoiceOver(QObject *parent)
@@ -129,10 +173,13 @@ bool VoiceOver::openSource()
     const QAudioDevice device = inputFor(m_inputId);
     if (device.isNull())
         return false;
+    // Every channel the input has, so Input can pick one; takes are mono.
     QAudioFormat format;
     format.setSampleRate(48000);
-    format.setChannelCount(1);
+    format.setChannelCount(qBound(1, device.maximumChannelCount(), 8));
     format.setSampleFormat(QAudioFormat::Int16);
+    if (!device.isFormatSupported(format))
+        format.setChannelCount(1);
     if (!device.isFormatSupported(format))
         format = device.preferredFormat();
     if (format.sampleFormat() != QAudioFormat::Int16 && format.sampleFormat() != QAudioFormat::Float
@@ -149,10 +196,12 @@ bool VoiceOver::openSource()
         return false;
     }
     const QAudioFormat::SampleFormat kind = format.sampleFormat();
+    m_outFormat = format;
+    m_outFormat.setChannelCount(1);
     connect(m_sourceDevice, &QIODevice::readyRead, this, [this, kind] {
-        if (!m_sourceDevice)
+        if (!m_sourceDevice || !m_source)
             return;
-        const QByteArray data = m_sourceDevice->readAll();
+        const QByteArray data = toMono(m_sourceDevice->readAll(), m_source->format(), m_channel);
         if (data.isEmpty())
             return;
         // The take and the play-through get every sample as it comes.
@@ -230,7 +279,7 @@ bool VoiceOver::start(int track, qint64 frame, const QString &folder)
     }
     m_track = track;
     m_frame = frame;
-    m_path = QDir(folder).filePath(QString("Voice-over %1.wav").arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH-mm-ss")));
+    m_path = takePath(folder, m_takeName);
     // Recording begins once the input is open, which can wait for the
     // system to grant the microphone the first time.
     m_recording = true;
@@ -255,12 +304,12 @@ bool VoiceOver::start(int track, qint64 frame, const QString &folder)
             updateMeter();
             return;
         }
-        file->write(wavHeader(m_source->format(), 0));
+        file->write(wavHeader(m_outFormat, 0));
         m_file = std::move(file);
         m_dataBytes = 0;
         // Unless the input is muted while recording, it plays through.
         if (m_monitor) {
-            m_playThrough = std::make_unique<QAudioSink>(QMediaDevices::defaultAudioOutput(), m_source->format());
+            m_playThrough = std::make_unique<QAudioSink>(QMediaDevices::defaultAudioOutput(), m_outFormat);
             m_playThroughDevice = m_playThrough->start();
         }
     });
@@ -280,10 +329,10 @@ void VoiceOver::finishFile()
 {
     if (!m_file)
         return;
-    const QAudioFormat format = m_source ? m_source->format() : QAudioFormat();
-    if (m_sourceDevice) {
+    const QAudioFormat format = m_source ? m_outFormat : QAudioFormat();
+    if (m_sourceDevice && m_source) {
         // What's buffered belongs to the take too.
-        const QByteArray rest = m_sourceDevice->readAll();
+        const QByteArray rest = toMono(m_sourceDevice->readAll(), m_source->format(), m_channel);
         m_file->write(rest);
         m_dataBytes += rest.size();
     }
@@ -311,4 +360,34 @@ void VoiceOver::stop()
         emit recorded(path, m_track, m_frame);
     else if (!path.isEmpty())
         emit message(tr("Recording failed: no sound came from the microphone."));
+}
+
+void VoiceOver::cue(bool last)
+{
+    const QAudioDevice output = QMediaDevices::defaultAudioOutput();
+    if (output.isNull())
+        return;
+    QAudioFormat format;
+    format.setSampleRate(48000);
+    format.setChannelCount(1);
+    format.setSampleFormat(QAudioFormat::Int16);
+    // 1 kHz pips for the count, a longer 2 kHz tone as the take starts, as
+    // a studio's countdown sounds; faded at both ends so they don't click.
+    const double hz = last ? 2000 : 1000;
+    const int count = format.sampleRate() * (last ? 300 : 120) / 1000;
+    const int fade = format.sampleRate() / 200;
+    QByteArray pcm(count * 2, Qt::Uninitialized);
+    auto *samples = reinterpret_cast<qint16 *>(pcm.data());
+    for (int i = 0; i < count; ++i) {
+        const double edge = qMin(1.0, qMin(i, count - 1 - i) / double(fade));
+        samples[i] = qint16(std::sin(2 * M_PI * hz * i / format.sampleRate()) * 0.35 * edge * 32767);
+    }
+    if (m_cue)
+        m_cue->stop();
+    delete m_cueBuffer;
+    m_cueBuffer = new QBuffer(this);
+    m_cueBuffer->setData(pcm);
+    m_cueBuffer->open(QIODevice::ReadOnly);
+    m_cue = std::make_unique<QAudioSink>(output, format);
+    m_cue->start(m_cueBuffer);
 }

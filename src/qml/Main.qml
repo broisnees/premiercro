@@ -1501,6 +1501,8 @@ ApplicationWindow {
     property bool applyingSizes: false
     Component.onCompleted: {
         Ui.dragProxy = dragProxy
+        Ui.voiceOverRecorder = voiceOverRecorder
+        Ui.voiceOverSettings = voiceOverSettings
         Ui.restoreWorkspaces()
         Qt.callLater(applySizes)
         program.resolution = prefs.playbackResolution
@@ -2568,6 +2570,8 @@ ApplicationWindow {
     PropertiesDialog { id: propertiesDialog }
     AboutDialog { id: aboutDialog }
     AudioGainDialog { id: audioGainDialog }
+    VoiceOverRecorder { id: voiceOverRecorder }
+    VoiceOverSettingsDialog { id: voiceOverSettings; transientParent: win }
     NewItemDialog { id: newItemDialog }
     LinkMediaDialog { id: linkDialog }
     Connections {

@@ -8375,6 +8375,40 @@ private slots:
         QVERIFY(messages.first().first().toString().contains("microphone"));
     }
 
+    // Voice-Over Record Settings > Input: one channel of a stereo input, or
+    // both mixed, become the take's mono samples.
+    void voiceOverInputChannel()
+    {
+        QAudioFormat format;
+        format.setSampleRate(48000);
+        format.setChannelCount(2);
+        format.setSampleFormat(QAudioFormat::Int16);
+        const qint16 stereo[] = {1000, -2000, 3000, 5000};
+        const QByteArray data(reinterpret_cast<const char *>(stereo), sizeof stereo);
+        const auto samples = [](const QByteArray &bytes) {
+            QList<qint16> list;
+            for (qsizetype i = 0; i + 1 < bytes.size(); i += 2)
+                list.append(*reinterpret_cast<const qint16 *>(bytes.constData() + i));
+            return list;
+        };
+        QCOMPARE(samples(VoiceOver::toMono(data, format, 0)), (QList<qint16>{1000, 3000}));
+        QCOMPARE(samples(VoiceOver::toMono(data, format, 1)), (QList<qint16>{-2000, 5000}));
+        QCOMPARE(samples(VoiceOver::toMono(data, format, -1)), (QList<qint16>{-500, 4000}));
+        format.setChannelCount(1);
+        QCOMPARE(VoiceOver::toMono(data, format, 0), data); // mono stays as it is
+    }
+
+    // Takes are named from Voice-Over Record Settings > Name and numbered.
+    void voiceOverTakeNames()
+    {
+        const QString folder = m_media.filePath("named-takes");
+        QVERIFY(QDir().mkpath(folder));
+        QCOMPARE(QFileInfo(VoiceOver::takePath(folder, "Narration")).fileName(), QString("Narration 1.wav"));
+        write(folder + "/Narration 1.wav", "x");
+        QCOMPARE(QFileInfo(VoiceOver::takePath(folder, "Narration")).fileName(), QString("Narration 2.wav"));
+        QCOMPARE(QFileInfo(VoiceOver::takePath(folder, "")).fileName(), QString("Voice-over 1.wav"));
+    }
+
 private:
     static void write(const QString &path, const QByteArray &contents)
     {

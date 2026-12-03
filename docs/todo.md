@@ -2208,13 +2208,13 @@ documented menus. Adobe-only cloud services stay `[-]`.
 - [ ] Clip menu: Separate Crosstalk (two dialogue mics: duck each where the other speaker is louder)
 - [-] Clip menu: License…, Replace With After Effects Composition, Find Adobe Stock Audio (Adobe services)
 - [-] Generative Extend (Adobe Firefly)
-- [ ] Track header R button, "Enable track for recording", beside the mic (arms the track; the mic starts the take)
+- [x] Track header R button, "Enable track for recording", beside the mic (arms the track; the mic starts the take)
 - [ ] Program Monitor edit overlay while dragging media onto it: Insert, Overwrite, Replace, Place On Top, Append Above, Append, Overwrite (with source) zones
 
 **Voice-over**
 
-- [ ] Voice-Over Record Settings dialog (right-click the mic): Name, Source (input device), Input (channel), Countdown Sound Cues, Preroll N s, Postroll N s, a level meter with a -54..0 dB scale, Close
-- [ ] Preroll (playback starts N seconds early; recording starts at the playhead), postroll (playback runs on N seconds after stop) and the countdown cues
+- [x] Voice-Over Record Settings dialog (right-click the mic): Name, Source (input device), Input (channel), Countdown Sound Cues, Preroll N s, Postroll N s, a level meter with a -54..0 dB scale, Close
+- [x] Preroll (playback starts N seconds early; recording starts at the playhead), postroll (playback runs on N seconds after stop) and the countdown cues
 
 **Audio Track Mixer**
 

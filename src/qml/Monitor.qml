@@ -1079,6 +1079,54 @@ Item {
                 }
             }
 
+            // Voice-over: the preroll countdown, then a recording tag, over
+            // the Program Monitor's picture.
+            Item {
+                objectName: "voiceOverOverlay"
+                anchors.fill: parent
+                z: 90
+                visible: !monitor.isSource
+                readonly property var recorder: Ui.voiceOverRecorder
+                Rectangle {
+                    anchors.centerIn: parent
+                    visible: !!parent.recorder && parent.recorder.waiting && parent.recorder.countdown > 0
+                    width: 96
+                    height: 96
+                    radius: 48
+                    color: Qt.rgba(0, 0, 0, 0.55)
+                    border.color: Qt.rgba(1, 1, 1, 0.8)
+                    border.width: 2
+                    Text {
+                        anchors.centerIn: parent
+                        text: parent.parent.recorder ? parent.parent.recorder.countdown : ""
+                        color: "white"
+                        font.family: Style.font
+                        font.pixelSize: 48
+                        font.weight: Font.DemiBold
+                        font.features: { "tnum": 1 }
+                    }
+                }
+                Rectangle {
+                    visible: voiceOver.recording
+                    x: 10
+                    y: 10
+                    width: recLabel.implicitWidth + 26
+                    height: 22
+                    radius: 11
+                    color: Qt.rgba(0, 0, 0, 0.6)
+                    Rectangle { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: "#e0483e" }
+                    Text {
+                        id: recLabel
+                        x: 20
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Recording")
+                        color: "white"
+                        font.family: Style.font
+                        font.pixelSize: Style.small
+                    }
+                }
+            }
+
             // Rulers and guides (View menu), under the transform handles.
             MonitorGuides {
                 id: guideLayer

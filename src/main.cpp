@@ -196,6 +196,8 @@ int main(int argc, char *argv[])
         AudioDecoder::setMixdown(prefs.get("audioMixdown").toString());
         voiceOver.setInputDevice(prefs.get("audioInputDevice").toByteArray());
         voiceOver.setMonitorInput(!prefs.get("audioMuteInputRecording").toBool());
+        voiceOver.setInputChannel(prefs.get("voiceOverInputChannel").toInt());
+        voiceOver.setTakeName(prefs.get("voiceOverName").toString());
         timeline.setAutomationThinning(prefs.get("audioThinLinear").toBool(),
                                        prefs.get("audioThinInterval").toBool() ? prefs.get("audioThinIntervalMs").toInt() : 0);
         // Read-ahead gets an eighth of the RAM allowed (a sixteenth when lean).

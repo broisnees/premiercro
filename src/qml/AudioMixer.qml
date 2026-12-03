@@ -360,38 +360,57 @@ Item {
 
     // Premiere's small strip controls: a flat dropdown with a tiny arrow,
     // and square toggle buttons.
+    // The strip's small dropdowns. `status` gives the automation pill
+    // Premiere 25 draws: the mode's name and, at the right, a round badge
+    // in the mode's colour (green Read, amber Latch and Touch, red Write).
     component MiniCombo: Rectangle {
         id: combo
         property var options: []      // display names
         property int current: 0
+        property var statusColors: []  // per option; "" keeps the chevron
+        readonly property color status: statusColors[current] || "transparent"
+        readonly property bool hasStatus: !!statusColors[current]
         signal picked(int index)
         implicitHeight: 20
-        radius: 4
-        color: comboMouse.containsMouse ? Style.hover : Style.gray(0.115)
-        border.color: comboMouse.containsMouse ? Style.gray(0.50) : Style.gray(0.38)
+        radius: height / 2 > 8 ? 6 : 4
+        color: comboMouse.pressed ? Style.pressed : comboMouse.containsMouse ? Style.hover : Style.gray(0.16)
+        border.color: comboMouse.containsMouse ? Style.gray(0.50) : Style.gray(0.36)
         Text {
-            x: 6
+            x: 7
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - 22
+            width: parent.width - 28
             text: combo.options[combo.current] || ""
-            color: Style.text
+            color: comboMouse.containsMouse ? Style.strong : Style.text
             font.family: Style.font
             font.pixelSize: Style.small
             elide: Text.ElideRight
         }
+        Rectangle {
+            visible: combo.hasStatus
+            anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter }
+            width: combo.height - 6
+            height: width
+            radius: width / 2
+            color: combo.status
+            Icon { anchors.centerIn: parent; name: "check"; size: parent.width - 4; color: "white" }
+        }
         Icon {
+            visible: !combo.hasStatus
             anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
             name: "chevronDown"; size: 12; color: Style.text
         }
-        MouseArea { id: comboMouse; anchors.fill: parent; hoverEnabled: true; onClicked: comboMenu.popup(combo, 0, combo.height) }
+        MouseArea { id: comboMouse; anchors.fill: parent; hoverEnabled: true; onClicked: comboMenu.popup(combo, 0, combo.height + 2) }
+        // A list as narrow as the strip, as Premiere's mode menu is.
         PMenu {
             id: comboMenu
+            width: Math.max(combo.width, 112)
             Repeater {
                 model: combo.options
                 PMenuItem {
                     required property string modelData
                     required property int index
                     text: modelData
+                    implicitWidth: 112
                     checkable: true
                     checked: index === combo.current
                     onTriggered: combo.picked(index)
@@ -786,6 +805,7 @@ Item {
                 Layout.fillWidth: true
                 readonly property var modes: ["off", "read", "latch", "touch", "write"]
                 options: [qsTr("Off"), qsTr("Read"), qsTr("Latch"), qsTr("Touch"), qsTr("Write")]
+                statusColors: ["", "#3aa655", "#d99a22", "#d99a22", "#d6453d"]
                 current: Math.max(0, modes.indexOf(strip.mode))
                 onPicked: (index) => timeline.setTrackAutomation(strip.trackIndex, modes[index])
             }

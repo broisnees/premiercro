@@ -8,6 +8,7 @@
 #include <memory>
 
 class QAudioSink;
+class QBuffer;
 class QAudioSource;
 class QFile;
 class QIODevice;
@@ -45,6 +46,15 @@ public:
     // Audio > Mute input during timeline recording, inverted: when on, the
     // input plays through the default output while recording.
     void setMonitorInput(bool on) { m_monitor = on; }
+    // Voice-Over Record Settings > Input: which of the input's channels a
+    // take records (0 the first), or -1 for all of them mixed to mono.
+    void setInputChannel(int channel) { m_channel = qMax(-1, channel); }
+    // Voice-Over Record Settings > Name: takes are "Name 1.wav", "Name 2.wav"...
+    void setTakeName(const QString &name) { m_takeName = name.trimmed(); }
+
+    // Countdown Sound Cues: a short beep for each second of preroll, a
+    // higher one as recording begins.
+    Q_INVOKABLE void cue(bool last);
 
     // Starts recording for `track` from sequence frame `frame` into `folder`.
     Q_INVOKABLE bool start(int track, qint64 frame, const QString &folder);
@@ -52,6 +62,11 @@ public:
 
     // A RIFF/WAVE header for samples in `format`, sized for `dataBytes`.
     static QByteArray wavHeader(const QAudioFormat &format, qint64 dataBytes);
+    // Interleaved `data` in `format` down to one channel: `channel`, or all
+    // of them averaged when it's -1 (or past the last).
+    static QByteArray toMono(const QByteArray &data, const QAudioFormat &format, int channel);
+    // The next free "name N.wav" in `folder`.
+    static QString takePath(const QString &folder, const QString &name);
 
 signals:
     void recordingChanged();
@@ -74,6 +89,9 @@ private:
     QIODevice *m_sourceDevice = nullptr;
     std::unique_ptr<QAudioSink> m_playThrough;
     QIODevice *m_playThroughDevice = nullptr;
+    std::unique_ptr<QAudioSink> m_cue;
+    QBuffer *m_cueBuffer = nullptr;
+    QAudioFormat m_outFormat; // what takes are written in: the input's, in mono
     std::unique_ptr<QFile> m_file;
     qint64 m_dataBytes = 0;
     bool m_asking = false;
@@ -81,6 +99,8 @@ private:
     bool m_recording = false;
     bool m_metering = false;
     bool m_monitor = false;
+    int m_channel = -1;
+    QString m_takeName;
     int m_track = -1;
     int m_armed = -1;
     qint64 m_frame = 0;

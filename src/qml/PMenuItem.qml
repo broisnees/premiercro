@@ -47,7 +47,10 @@ MenuItem {
             elide: Text.ElideRight
             renderType: Text.NativeRendering
         }
+        // Only rows with a shortcut give it room, so a narrow menu keeps
+        // its labels whole.
         Text {
+            visible: text !== ""
             rightPadding: item.subMenu ? 20 : 8
             text: item.shortcut
             font.family: Style.font

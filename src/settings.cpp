@@ -143,6 +143,14 @@ QVariantMap Settings::defaults()
         {"timelineThroughEdits", false},
         {"timelineClipMarkers", true},
         {"timelineSourceNames", false},
+        // Voice-Over Record Settings (right-click a track's microphone)
+        {"voiceOverName", "Voice-over"},
+        {"voiceOverInputChannel", -1}, // -1 mixes every channel of the input
+        {"voiceOverCountdown", true},
+        {"voiceOverPrerollOn", false},
+        {"voiceOverPreroll", 2},
+        {"voiceOverPostrollOn", false},
+        {"voiceOverPostroll", 2},
         {"timelineVideoFades", true},
         {"timelineAudioFades", true},
         {"timelineAudioClipHeader", false}, // the name row on short audio tracks
@@ -527,7 +535,11 @@ QVariantList Settings::audioInputs() const
 {
     QVariantList list{QVariantMap{{"id", ""}, {"name", tr("System Default")}}};
     for (const QAudioDevice &device : QMediaDevices::audioInputs())
-        list.append(QVariantMap{{"id", QString::fromUtf8(device.id())}, {"name", device.description()}});
+        list.append(QVariantMap{{"id", QString::fromUtf8(device.id())}, {"name", device.description()},
+                                {"channels", qMax(1, device.maximumChannelCount())}});
+    // System Default: the default device's channels.
+    list[0] = QVariantMap{{"id", ""}, {"name", tr("System Default")},
+                          {"channels", qMax(1, QMediaDevices::defaultAudioInput().maximumChannelCount())}};
     return list;
 }
 
