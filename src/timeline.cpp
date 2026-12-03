@@ -2550,7 +2550,8 @@ QVariantList Timeline::submixes() const
             names.append(effects::find(e.type) ? effects::find(e.type)->name : e.type);
         list.append(QVariantMap{{"index", TimelineState::kSubmixBase + i}, {"submix", i},
                                 {"name", t.name.isEmpty() ? tr("Submix %1").arg(i + 1) : t.name},
-                                {"label", QString("S%1").arg(i + 1)}, {"muted", t.muted}, {"solo", t.solo},
+                                {"label", QString("S%1").arg(i + 1)}, {"muted", t.muted}, {"solo", t.solo}, {"kind", t.kind},
+                                {"surroundY", t.surroundY}, {"center", t.center}, {"lfe", t.lfe},
                                 {"volume", t.volume}, {"pan", t.pan}, {"automation", t.automation},
                                 {"effectCount", int(t.effects.size())}, {"effectNames", names}});
     }
@@ -3335,15 +3336,31 @@ bool Timeline::removeTrack(int track)
     return done;
 }
 
-bool Timeline::addTracks(int videoCount, int videoAfter, int audioCount, int audioAfter, int submixCount, const QString &audioKind)
+bool Timeline::addTracks(int videoCount, int videoAfter, int audioCount, int audioAfter, int submixCount, const QString &audioKind,
+                         int submixAfter, const QString &submixKind)
 {
     const bool done = edit(tr("Add Tracks"), [&](TimelineState &state) {
         state.addTracks(true, qBound(0, videoCount, 64), videoAfter);
         state.addTracks(false, qBound(0, audioCount, 64), audioAfter, audioKind);
-        for (int i = 0; i < qBound(0, submixCount, 16) && state.submixes.size() < 16; ++i) {
+        const int count = std::min(qBound(0, submixCount, 16), 16 - int(state.submixes.size()));
+        if (count <= 0)
+            return;
+        const int at = submixAfter < 0 ? int(state.submixes.size()) : std::min(submixAfter, int(state.submixes.size()));
+        // Submixes after the new ones move up: outputs and sends follow them.
+        const auto shift = [&](int &index) {
+            if (index >= at)
+                index += count;
+        };
+        for (Track &track : state.tracks) {
+            shift(track.output);
+            for (Send &send : track.sends)
+                shift(send.target);
+        }
+        for (int i = 0; i < count; ++i) {
             Track submix;
             submix.video = false;
-            state.submixes.append(submix);
+            submix.kind = submixKind == "mono" || submixKind == "5.1" || submixKind == "adaptive" ? submixKind : QString();
+            state.submixes.insert(at + i, submix);
         }
     });
     if (done)

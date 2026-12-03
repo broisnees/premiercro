@@ -2489,11 +2489,16 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
     // and right (the bus's own pan) split front to rear, some to the
     // center, and the LFE fed low-passed at 120 Hz. Multichannel: channels 1 and 2.
     std::vector<float> front(outCh > 2 ? size_t(frames) * 2 : 0);
-    auto place = [&](const Track &track, int busId) {
+    // 5.1 and Adaptive submixes in a wide mix: buses as wide as the mix.
+    std::vector<std::vector<float>> wideSubmixes(submixCount);
+    for (int i = 0; i < submixCount; ++i)
+        if (outCh > 2 && (state->submixes[i].kind == QLatin1String("5.1") || state->submixes[i].kind == QLatin1String("adaptive")))
+            wideSubmixes[i].assign(size_t(frames) * outCh, 0.0f);
+    auto place = [&](const Track &track, int busId, float *into) {
         if (outCh != 6) {
             for (int j = 0; j < frames; ++j) {
-                out[size_t(j) * outCh] += front[size_t(j) * 2];
-                out[size_t(j) * outCh + 1] += front[size_t(j) * 2 + 1];
+                into[size_t(j) * outCh] += front[size_t(j) * 2];
+                into[size_t(j) * outCh + 1] += front[size_t(j) * 2 + 1];
             }
             return;
         }
@@ -2505,7 +2510,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         const float a = float(1 - std::exp(-2 * M_PI * 120.0 / TimelineState::sampleRate));
         for (int j = 0; j < frames; ++j) {
             const float l = front[size_t(j) * 2], rt = front[size_t(j) * 2 + 1];
-            float *o = out + size_t(j) * 6;
+            float *o = into + size_t(j) * 6;
             o[0] += l * (1 - c) * f;
             o[1] += rt * (1 - c) * f;
             o[2] += 0.5f * (l + rt) * c * f;
@@ -2539,15 +2544,35 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
                 entry.fx->processWide(track.effects, startSample / samplesPerFrame, bus.data(), frames, outCh, TimelineState::sampleRate);
                 entry.nextSample = endSample;
             }
+            // Into the Mix, a wide submix, or folded into a stereo one.
+            const int sub = track.output >= 0 && track.output < submixCount ? track.output : -1;
+            float *into = sub < 0 ? out : !wideSubmixes[sub].empty() ? wideSubmixes[sub].data() : nullptr;
+            if (sub >= 0)
+                submixFed[sub] = true;
             float peak = 0;
             for (int i = 0; i < frames; i += 64) {
                 const double frame = (startSample + i) / samplesPerFrame;
-                const float gain = float(dbToGain(track.volumeAt(frame)) * dbToGain(state->masterAt(frame)));
+                const float gain = float(dbToGain(track.volumeAt(frame)) * (sub < 0 ? dbToGain(state->masterAt(frame)) : 1.0));
                 const int end = qMin(frames, i + 64);
-                for (int j = i * outCh; j < end * outCh; ++j) {
-                    const float v = bus[size_t(j)] * gain;
-                    out[j] += v;
-                    peak = qMax(peak, std::abs(v));
+                for (int j = i; j < end; ++j) {
+                    const float *in = bus.data() + size_t(j) * outCh;
+                    if (into) {
+                        for (int c = 0; c < outCh; ++c) {
+                            const float v = in[c] * gain;
+                            into[size_t(j) * outCh + c] += v;
+                            peak = qMax(peak, std::abs(v));
+                        }
+                    } else {
+                        float l = in[0], r = in[1];
+                        if (outCh == 6) {
+                            l += 0.70710678f * (in[2] + in[4]);
+                            r += 0.70710678f * (in[2] + in[5]);
+                        }
+                        float *s = submixBuses[sub].data() + size_t(j) * 2;
+                        s[0] += l * gain;
+                        s[1] += r * gain;
+                        peak = qMax(peak, qMax(std::abs(l * gain), std::abs(r * gain)));
+                    }
                 }
             }
             if (trackPeaks && t < trackPeaks->size())
@@ -2564,12 +2589,12 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         const bool toSubmix = track.output >= 0 && track.output < submixCount;
         if (toSubmix)
             submixFed[track.output] = true;
-        if (toSubmix || outCh == 2) {
+        if (outCh == 2 || (toSubmix && wideSubmixes[track.output].empty())) {
             runBus(track, t, bus, toSubmix ? submixBuses[track.output].data() : out, t, track.sends, !toSubmix);
         } else {
             std::fill(front.begin(), front.end(), 0.0f);
-            runBus(track, t, bus, front.data(), t, track.sends, true);
-            place(track, t);
+            runBus(track, t, bus, front.data(), t, track.sends, !toSubmix);
+            place(track, t, toSubmix ? wideSubmixes[track.output].data() : out);
         }
     }
     for (int i = 0; i < submixCount; ++i) {
@@ -2581,10 +2606,44 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             continue;
         if (outCh == 2) {
             runBus(submix, TimelineState::kSubmixBase + i, submixBuses[i], out, int(state->tracks.size()) + i, {}, true);
+        } else if (!wideSubmixes[i].empty()) {
+            // A wide submix: what sends brought in on its first pair, its
+            // effects on every channel they take, its fader, into the Mix.
+            std::vector<float> &wideBus = wideSubmixes[i];
+            for (int j = 0; j < frames; ++j) {
+                wideBus[size_t(j) * outCh] += submixBuses[i][size_t(j) * 2];
+                wideBus[size_t(j) * outCh + 1] += submixBuses[i][size_t(j) * 2 + 1];
+            }
+            if (hasFx) {
+                FxEntry &entry = m_audioFx[(qint64(sequenceId) << 32) | 0x7fff0000 | (TimelineState::kSubmixBase + i)];
+                if (!entry.fx) {
+                    entry.fx = std::make_unique<AudioFx>();
+                    if (depth == 0)
+                        entry.fx->setTag(QStringLiteral("t%1").arg(TimelineState::kSubmixBase + i));
+                }
+                if (entry.nextSample != startSample)
+                    entry.fx->reset();
+                entry.fx->processWide(submix.effects, startSample / samplesPerFrame, wideBus.data(), frames, outCh, TimelineState::sampleRate);
+                entry.nextSample = endSample;
+            }
+            float peak = 0;
+            for (int k = 0; k < frames; k += 64) {
+                const double frame = (startSample + k) / samplesPerFrame;
+                const float gain = float(dbToGain(submix.volumeAt(frame)) * dbToGain(state->masterAt(frame)));
+                const int end = qMin(frames, k + 64);
+                for (int j = k * outCh; j < end * outCh; ++j) {
+                    const float v = wideBus[size_t(j)] * gain;
+                    out[j] += v;
+                    peak = qMax(peak, std::abs(v));
+                }
+            }
+            const int peakIndex = int(state->tracks.size()) + i;
+            if (trackPeaks && peakIndex < trackPeaks->size())
+                (*trackPeaks)[peakIndex] = qMax((*trackPeaks)[peakIndex], peak);
         } else {
             std::fill(front.begin(), front.end(), 0.0f);
             runBus(submix, TimelineState::kSubmixBase + i, submixBuses[i], front.data(), int(state->tracks.size()) + i, {}, true);
-            place(submix, TimelineState::kSubmixBase + i);
+            place(submix, TimelineState::kSubmixBase + i, out);
         }
     }
 }

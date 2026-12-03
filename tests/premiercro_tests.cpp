@@ -5141,6 +5141,39 @@ private slots:
         QCOMPARE(loaded.tracks[track].center, 100.0);
         QCOMPARE(loaded.tracks[track].lfe, 0.0);
 
+        // A 5.1 submix: a stereo track sent into it lands on its front
+        // pair, and its Surround Reverb rings in the surrounds.
+        {
+            MediaPool pool;
+            Timeline timeline(&pool);
+            timeline.state();
+            QVERIFY(timeline.addTracks(0, 0, 0, 0, 1, QString(), -1, "5.1"));
+            QCOMPARE(timeline.state().submixes.size(), 1);
+            QCOMPARE(timeline.state().submixes[0].kind, QString("5.1"));
+            // A second, placed before it: the first moves to index 1, and an
+            // output pointing at it follows.
+            const int audioTrack = int(std::find_if(timeline.state().tracks.begin(), timeline.state().tracks.end(), [](const Track &t) { return !t.video; })
+                                       - timeline.state().tracks.begin());
+            QVERIFY(timeline.setTrackFlag(audioTrack, "output", 0));
+            QVERIFY(timeline.addTracks(0, 0, 0, 0, 1, QString(), 0, QString()));
+            QCOMPARE(timeline.state().submixes[1].kind, QString("5.1"));
+            QCOMPARE(timeline.state().tracks[audioTrack].output, 1);
+        }
+        pan.setTrackFlag(track, "center", 0);
+        pan.setTrackFlag(track, "lfe", -96);
+        Track surroundSubmix;
+        surroundSubmix.video = false;
+        surroundSubmix.kind = "5.1";
+        Effect reverb = effects::make("surroundReverb");
+        reverb.params["wet"] = Param{100, {}};
+        surroundSubmix.effects.append(reverb);
+        pan.submixes.append(surroundSubmix);
+        pan.setTrackFlag(track, "output", 0);
+        compositor.mixAudio(single(pan), 4800, 4800, six.data(), nullptr, 6);
+        QVERIFY2(energy(six, 6, 0) > 10 && energy(six, 6, 4) > 0.01, qPrintable(QString("%1 %2").arg(energy(six, 6, 0)).arg(energy(six, 6, 4))));
+        pan.submixes.clear();
+        pan.setTrackFlag(track, "output", -1);
+
         // Multichannel: an Adaptive track routes each source channel.
         const QString quad = m_media.filePath("quad.wav");
         QVERIFY(ffmpeg({"-f", "lavfi", "-i", "sine=f=440:d=1:sample_rate=48000", "-filter_complex", "[0]pan=4.0|FL=c0[a]", "-map", "[a]", quad}));

@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1329 working, 14 partial, 0 not built, 90 not planned, out of 1433.
+**Count.** 1330 working, 13 partial, 0 not built, 90 not planned, out of 1433.
 
 ### 1. Menus
 
@@ -846,7 +846,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Add Tracks dialog**
 
-- [~] number of video tracks and placement (Before first, After last, etc.), number of audio tracks with placement and track type (Standard, 5.1, Adaptive, Mono), number of audio submix tracks with type
+- [x] number of video tracks and placement (Before first, After last, etc.), number of audio tracks with placement and track type (Standard, 5.1, Adaptive, Mono), number of audio submix tracks with placement and type (5.1 and Adaptive submixes are as wide as the mix)
 
 #### 4.3 Targeting, patching, locking
 

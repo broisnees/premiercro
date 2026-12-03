@@ -1,0 +1,11 @@
+[
+ { "run": "sequence.addTracks" },
+ { "wait": 400 },
+ { "eval": "Ui.transitionClipboard = { find: function f(o, n) { if (!o) return null; if (o.objectName === n && o.visible !== false) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || []), Array.from(o.data || [])); for (const c of kids) { const r = f(c, n); if (r && r !== o) return r } return null }, audio: timeline.tracks.filter(t => !t.video).length, subs: timeline.submixes.length }" },
+ { "check": "(() => { const d = Ui.transitionClipboard.find(timelinePanel, 'submixTrackKind'); return d !== null && Ui.transitionClipboard.find(timelinePanel, 'submixPlacement') !== null })()", "note": "Add Tracks has the submix placement and type" },
+ { "eval": "const F = Ui.transitionClipboard; F.find(timelinePanel, 'submixTrackKind').currentIndex = 3; const d = F.find(timelinePanel, 'submixTrackKind'); const p = F.find(timelinePanel, 'addTracksDialog'); p.videoCount.text = '0'; p.audioCount.text = '1'; p.submixCount.text = '1'; F.find(timelinePanel, 'audioTrackKind').currentIndex = 3; p.apply()" },
+ { "wait": 300 },
+ { "check": "timeline.submixes.length === Ui.transitionClipboard.subs + 1 && timeline.submixes[timeline.submixes.length - 1].kind === '5.1'", "note": "a 5.1 submix is added after the last" },
+ { "check": "timeline.tracks.filter(t => !t.video).length === Ui.transitionClipboard.audio + 1 && timeline.tracks.some(t => !t.video && t.kind === '5.1')", "note": "and a 5.1 audio track" },
+ { "quit": 0 }
+]

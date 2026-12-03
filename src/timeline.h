@@ -383,7 +383,10 @@ public:
     Q_INVOKABLE bool addTrack(bool video);
     // Add Tracks dialog: counts, and after which track of the kind (0
     // before the first, a large number after the last).
-    Q_INVOKABLE bool addTracks(int videoCount, int videoAfter, int audioCount, int audioAfter, int submixCount, const QString &audioKind = {});
+    // submixAfter: where the submixes go among those there (0 before the
+    // first, n after the n-th; -1 after the last); submixKind as audioKind.
+    Q_INVOKABLE bool addTracks(int videoCount, int videoAfter, int audioCount, int audioAfter, int submixCount, const QString &audioKind = {},
+                               int submixAfter = -1, const QString &submixKind = {});
     // Delete Tracks: these tracks with their clips (one of each kind stays).
     Q_INVOKABLE bool deleteTracks(const QVariantList &tracks);
     Q_INVOKABLE bool deleteEmptyTracks();

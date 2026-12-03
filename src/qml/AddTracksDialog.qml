@@ -5,10 +5,12 @@ import QtQuick.Layouts
 // the video and audio ones go among the tracks already there.
 PDialog {
     id: dialog
+    objectName: "addTracksDialog"
     title: qsTr("Add Tracks")
     width: 440
     readonly property var videoNames: timeline.tracks.filter(t => t.video).map(t => t.name).reverse()
     readonly property var audioNames: timeline.tracks.filter(t => !t.video).map(t => t.name)
+    readonly property var submixNames: timeline.submixes.map(t => t.name)
     function placements(names) {
         return [qsTr("Before First Track")].concat(names.map(n => qsTr("After %1").arg(n)))
     }
@@ -17,6 +19,8 @@ PDialog {
         audioCount.text = String(audio === undefined ? 1 : audio)
         submixCount.text = "0"
         audioKind.currentIndex = 0
+        submixKind.currentIndex = 0
+        submixPlace.currentIndex = submixNames.length
         videoPlace.currentIndex = videoNames.length
         audioPlace.currentIndex = audioNames.length
         open()
@@ -26,7 +30,8 @@ PDialog {
         const a = Math.max(0, Math.min(64, parseInt(audioCount.text) || 0))
         const s = Math.max(0, Math.min(16, parseInt(submixCount.text) || 0))
         if (v + a + s > 0)
-            timeline.addTracks(v, videoPlace.currentIndex, a, audioPlace.currentIndex, s, ["", "mono", "adaptive", "5.1"][audioKind.currentIndex])
+            timeline.addTracks(v, videoPlace.currentIndex, a, audioPlace.currentIndex, s, ["", "mono", "adaptive", "5.1"][audioKind.currentIndex],
+                               submixPlace.currentIndex, ["", "mono", "adaptive", "5.1"][submixKind.currentIndex])
         close()
     }
 
@@ -66,6 +71,14 @@ PDialog {
         }
         Heading { text: qsTr("Audio Submix Tracks"); Layout.topMargin: 6 }
         CountRow { id: submixRow; label: qsTr("audio submix track(s)") }
+        RowLayout {
+            Text { text: qsTr("Placement:"); color: Style.textDim; font.pixelSize: Style.body; renderType: Text.NativeRendering }
+            PComboBox { id: submixPlace; objectName: "submixPlacement"; Layout.preferredWidth: 220; model: dialog.placements(dialog.submixNames) }
+        }
+        RowLayout {
+            Text { text: qsTr("Track Type:"); color: Style.textDim; font.pixelSize: Style.body; renderType: Text.NativeRendering }
+            PComboBox { id: submixKind; objectName: "submixTrackKind"; Layout.preferredWidth: 220; model: [qsTr("Standard"), qsTr("Mono"), qsTr("Adaptive"), qsTr("5.1")] }
+        }
     }
     readonly property alias videoCount: videoRow.field
     readonly property alias audioCount: audioRow.field
