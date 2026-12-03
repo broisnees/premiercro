@@ -7,6 +7,9 @@ import QtQuick.Layouts
 Item {
     id: panel
     property int tab: 0
+    property string browseQuery: ""
+    property int browseSource: 0
+    readonly property var browseShown: Ui.filterTemplates(library.templates, browseQuery, browseSource)
     readonly property int graphicId: {
         for (const id of timeline.selection) {
             const kind = timeline.clip(id).kind
@@ -232,7 +235,29 @@ Item {
             }
         }
 
-        // Browse: templates, built in and saved.
+        // Browse: templates, built in, saved and in local folders, to search.
+        RowLayout {
+            visible: panel.tab === 0
+            Layout.fillWidth: true
+            Layout.leftMargin: 6
+            Layout.rightMargin: 6
+            spacing: 6
+            PTextField {
+                objectName: "browseSearch"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Search templates")
+                text: panel.browseQuery
+                onTextChanged: panel.browseQuery = text
+            }
+            PComboBox {
+                Layout.preferredWidth: 120
+                model: [qsTr("All"), qsTr("Built In"), qsTr("My Templates"), qsTr("Local Folders")]
+                currentIndex: panel.browseSource
+                onActivated: (index) => panel.browseSource = index
+            }
+            IconButton { id: browseFolders; icon: "newBin"; tip: qsTr("Local Templates Folders"); onClicked: browseFolderMenu.popup(browseFolders, 0, browseFolders.height) }
+            TemplateFoldersMenu { id: browseFolderMenu }
+        }
         GridView {
             WheelScroller {}
             visible: panel.tab === 0
@@ -242,7 +267,7 @@ Item {
             clip: true
             cellWidth: Math.max(150, width / Math.max(1, Math.floor(width / 170)))
             cellHeight: 118
-            model: library.templates
+            model: panel.browseShown
             ScrollBar.vertical: PScrollBar {}
             delegate: Item {
                 required property var modelData
@@ -266,7 +291,7 @@ Item {
                             Icon { anchors.centerIn: parent; name: "type"; size: 22; color: Style.titleClip }
                         }
                         Text { width: parent.width; text: modelData.name; color: Style.text; font.pixelSize: Style.body; elide: Text.ElideRight }
-                        Text { width: parent.width; text: modelData.description || (modelData.builtIn ? "" : qsTr("Saved template")); color: Style.textFaint; font.pixelSize: Style.small; elide: Text.ElideRight }
+                        Text { width: parent.width; text: modelData.description || (modelData.builtIn ? "" : modelData.folder ? modelData.folder.split("/").pop() : qsTr("Saved template")); color: Style.textFaint; font.pixelSize: Style.small; elide: Text.ElideRight }
                     }
                     MouseArea {
                         id: mouse
@@ -277,7 +302,7 @@ Item {
                             if (library.insertTemplate(modelData.path, program.position))
                                 panel.tab = 1
                         }
-                        onClicked: (event) => { if (event.button === Qt.RightButton && !modelData.builtIn) templateMenu.popup() }
+                        onClicked: (event) => { if (event.button === Qt.RightButton && !modelData.builtIn && !modelData.folder) templateMenu.popup() }
                         PTip { visible: mouse.containsMouse; text: qsTr("Double-click to add at the playhead") }
                     }
                     PMenu {

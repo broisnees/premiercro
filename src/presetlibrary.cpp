@@ -194,18 +194,62 @@ QVariantList PresetLibrary::presets() const
 QVariantList PresetLibrary::templates() const
 {
     QVariantList list;
-    for (const QString &directory : {QStringLiteral(":/templates"), templateDir()}) {
-        QDirIterator it(directory, {"*.json"}, QDir::Files);
+    QStringList directories{QStringLiteral(":/templates"), templateDir()};
+    const QStringList folders = templateFolders();
+    directories += folders;
+    for (const QString &directory : std::as_const(directories)) {
+        const bool local = folders.contains(directory);
+        // Local folders are read in place, subfolders too, exported .pgt
+        // files with them; anything without layers isn't a template.
+        QDirIterator it(directory, local ? QStringList{"*.json", "*.pgt"} : QStringList{"*.json"}, QDir::Files,
+                        local ? QDirIterator::Subdirectories : QDirIterator::NoIteratorFlags);
         while (it.hasNext()) {
             const QString path = it.next();
             const QJsonObject json = readJson(path);
+            if (local && json.value("layers").toArray().isEmpty())
+                continue;
             list.append(QVariantMap{{"name", json.value("name").toString(QFileInfo(path).completeBaseName())},
                                     {"path", path}, {"builtIn", path.startsWith(":")},
                                     {"description", json.value("description").toString()},
-                                    {"seconds", json.value("seconds").toDouble(5)}});
+                                    {"seconds", json.value("seconds").toDouble(5)},
+                                    {"folder", local ? directory : QString()}});
         }
     }
     return list;
+}
+
+QString PresetLibrary::templateFoldersFile() const { return m_directory + "/template-folders.json"; }
+
+QStringList PresetLibrary::templateFolders() const
+{
+    QStringList folders;
+    for (const QJsonValue v : readJson(templateFoldersFile()).value("folders").toArray())
+        if (QFileInfo(v.toString()).isDir())
+            folders.append(v.toString());
+    return folders;
+}
+
+bool PresetLibrary::addTemplateFolder(const QString &folder)
+{
+    const QString path = QDir::cleanPath(QFileInfo(folder.startsWith("file:") ? QUrl(folder).toLocalFile() : folder).absoluteFilePath());
+    QStringList folders = templateFolders();
+    if (!QFileInfo(path).isDir() || folders.contains(path) || path == templateDir())
+        return false;
+    folders.append(path);
+    if (!writeJson(templateFoldersFile(), QJsonObject{{"folders", QJsonArray::fromStringList(folders)}}))
+        return false;
+    emit changed();
+    return true;
+}
+
+bool PresetLibrary::removeTemplateFolder(const QString &folder)
+{
+    QStringList folders = templateFolders();
+    if (!folders.removeOne(folder))
+        return false;
+    writeJson(templateFoldersFile(), QJsonObject{{"folders", QJsonArray::fromStringList(folders)}});
+    emit changed();
+    return true;
 }
 
 bool PresetLibrary::savePreset(const QString &name, int clipId, const QVariantList &indexes,
@@ -337,7 +381,8 @@ QString PresetLibrary::templateThumbnail(const QString &path)
 
 bool PresetLibrary::deleteTemplate(const QString &path)
 {
-    const bool ok = !path.startsWith(":") && QFile::remove(path);
+    // Templates in local folders stay where they are: remove the folder instead.
+    const bool ok = !path.startsWith(":") && QFileInfo(path).absolutePath() == QFileInfo(templateDir()).absoluteFilePath() && QFile::remove(path);
     emit changed();
     return ok;
 }

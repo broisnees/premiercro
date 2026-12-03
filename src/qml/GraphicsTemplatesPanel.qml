@@ -10,14 +10,9 @@ import QtQuick.Layouts
 Item {
     id: panel
     property string query: ""
-    // 0 all, 1 built in, 2 my templates
+    // 0 all, 1 built in, 2 my templates, 3 local template folders
     property int source: 0
-    readonly property var shown: {
-        const q = query.trim().toLowerCase()
-        return library.templates.filter(t => (source === 0 || (source === 1) === !!t.builtIn)
-                                             && (q === "" || (t.name + " " + (t.description || "")).toLowerCase().indexOf(q) >= 0))
-                                .sort((a, b) => a.name.localeCompare(b.name))
-    }
+    readonly property var shown: Ui.filterTemplates(library.templates, query, source)
     property string selectedPath: ""
 
     function add(path) {
@@ -48,11 +43,13 @@ Item {
             PComboBox {
                 objectName: "templateSource"
                 Layout.preferredWidth: 130
-                model: [qsTr("All"), qsTr("Built In"), qsTr("My Templates")]
+                model: [qsTr("All"), qsTr("Built In"), qsTr("My Templates"), qsTr("Local Folders")]
                 currentIndex: panel.source
                 onActivated: (index) => panel.source = index
             }
             IconButton { icon: "folder"; tip: qsTr("Install Motion Graphics Template…"); onClicked: Ui.run("graphics.installTemplate") }
+            IconButton { id: foldersButton; icon: "newBin"; tip: qsTr("Local Templates Folders"); onClicked: folderMenu.popup(foldersButton, 0, foldersButton.height) }
+            TemplateFoldersMenu { id: folderMenu }
         }
         Text {
             Layout.fillWidth: true
@@ -107,7 +104,7 @@ Item {
                         Text { width: parent.width; text: card.modelData.name; color: Style.text; font.pixelSize: Style.body; elide: Text.ElideRight }
                         Text {
                             width: parent.width
-                            text: card.modelData.description || (card.modelData.builtIn ? qsTr("Built in") : qsTr("My template"))
+                            text: card.modelData.description || (card.modelData.builtIn ? qsTr("Built in") : card.modelData.folder ? card.modelData.folder.split("/").pop() : qsTr("My template"))
                             color: Style.textFaint
                             font.pixelSize: Style.small
                             elide: Text.ElideRight
@@ -129,7 +126,7 @@ Item {
                     PMenu {
                         id: menu
                         PMenuItem { text: qsTr("Add at Playhead"); onTriggered: panel.add(card.modelData.path) }
-                        PMenuItem { text: qsTr("Delete Template"); enabled: !card.modelData.builtIn; onTriggered: library.deleteTemplate(card.modelData.path) }
+                        PMenuItem { text: qsTr("Delete Template"); enabled: !card.modelData.builtIn && !card.modelData.folder; onTriggered: library.deleteTemplate(card.modelData.path) }
                     }
                 }
             }

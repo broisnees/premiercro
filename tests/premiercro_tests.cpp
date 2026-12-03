@@ -6371,6 +6371,42 @@ private slots:
         QVERIFY(std::abs(opacity.keys[0].outSpeed - 1.5) < 1e-6);
     }
 
+    void localTemplateFolders()
+    {
+        QTemporaryDir data, shared;
+        Timeline timeline;
+        PresetLibrary library(&timeline, data.path());
+        const int id = timeline.addTitle(0, "Shared Title", 60);
+        QVERIFY(QDir(shared.path()).mkpath("team/lower thirds"));
+        QVERIFY(library.exportTemplate(shared.filePath("team/lower thirds/strap.pgt"), id));
+        QFile junk(shared.filePath("notes.json"));
+        QVERIFY(junk.open(QIODevice::WriteOnly));
+        junk.write("{\"name\": \"not a template\"}");
+        junk.close();
+        const int before = library.templates().size();
+        QSignalSpy changed(&library, &PresetLibrary::changed);
+        QVERIFY(library.addTemplateFolder(shared.path()));
+        QVERIFY(!library.addTemplateFolder(shared.path()));          // once
+        QVERIFY(!library.addTemplateFolder(data.filePath("missing"))); // folders only
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(library.templateFolders(), QStringList{QDir::cleanPath(shared.path())});
+        // Read in place, subfolders too; files without layers are left out.
+        const QVariantList all = library.templates();
+        QCOMPARE(all.size(), before + 1);
+        const QVariantMap found = all.last().toMap();
+        QCOMPARE(found.value("folder").toString(), QDir::cleanPath(shared.path()));
+        QVERIFY(found.value("path").toString().endsWith("strap.pgt"));
+        // It inserts like any template, and Delete leaves the file alone.
+        QVERIFY(library.insertTemplate(found.value("path").toString(), 90));
+        QVERIFY(!library.deleteTemplate(found.value("path").toString()));
+        QVERIFY(QFileInfo::exists(found.value("path").toString()));
+        // Remembered by a new library on the same data folder.
+        PresetLibrary again(&timeline, data.path());
+        QCOMPARE(again.templateFolders().size(), 1);
+        QVERIFY(again.removeTemplateFolder(shared.path()));
+        QCOMPARE(again.templates().size(), before);
+    }
+
     void videoClipLayerInGraphic()
     {
         if (m_colors.isEmpty())

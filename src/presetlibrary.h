@@ -18,12 +18,18 @@ class PresetLibrary : public QObject {
     // The Effects panel's custom bins: [{name, items: [keys]}], an item key
     // being "e:type" (effect), "t:type" (transition) or "p:path" (preset).
     Q_PROPERTY(QVariantList customBins READ customBins NOTIFY changed)
+    // Local template folders (Essential Graphics' Browse > Local Templates
+    // Folder): templates read in place from folders of my choosing.
+    Q_PROPERTY(QStringList templateFolders READ templateFolders NOTIFY changed)
 
 public:
     explicit PresetLibrary(Timeline *timeline, const QString &directory = {}, QObject *parent = nullptr);
 
     QVariantList presets() const;   // [{name, path, video, effects: [names], type, description}]
-    QVariantList templates() const; // [{name, path, builtIn, description, seconds}]
+    QVariantList templates() const; // [{name, path, builtIn, description, seconds, folder}]
+    QStringList templateFolders() const;
+    Q_INVOKABLE bool addTemplateFolder(const QString &folder);
+    Q_INVOKABLE bool removeTemplateFolder(const QString &folder);
     QVariantList looks() const;     // [{name, path, builtIn, folder}]
     // Copies a .cube into the looks folder after checking it reads; returns
     // the new path, or empty with a message.
@@ -80,6 +86,7 @@ private:
     QString templateDir() const;
     QString lookDir() const;
     QString customBinsFile() const;
+    QString templateFoldersFile() const;
     bool writeCustomBins(const QJsonArray &bins);
     static QJsonObject readJson(const QString &path);
     static bool writeJson(const QString &path, const QJsonObject &json);

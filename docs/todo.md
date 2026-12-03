@@ -2147,7 +2147,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 9.5 Essential Graphics (24.x) and Properties text controls (25.x)
 
-- [~] 24.x Essential Graphics: Browse tab (My Templates, Adobe Stock, local MOGRT folders, search, install) and Edit tab
+- [x] 24.x Essential Graphics: Browse tab (My Templates, Adobe Stock, local MOGRT folders, search, install) and Edit tab (My Templates, local template folders read in place, search and install; Adobe Stock needs an Adobe account, and .mogrt files hold After Effects projects, so Premiercro templates (.pgt) stand in)
 - [x] Layer list (text, shape, clip layers, groups), new layer button, show/hide, reorder, responsive design — groups (Group, Ungroup, rename, collapse, hide all) and clip layers (images and videos)
 - [x] Responsive Design - Position (pin to video frame or another layer, edges)
 - [x] Align and Transform: align buttons (left/center/right/top/middle/bottom, distribute), Position, Anchor Point, Scale (lock), Rotation, Opacity

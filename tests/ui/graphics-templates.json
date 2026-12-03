@@ -13,5 +13,10 @@
  { "eval": "templatesPanel.source = 0; program.seek(10); Ui.transitionClipboard = { n: timeline.clipCount !== undefined ? timeline.clipCount : 0, id: templatesPanel.add(templatesPanel.shown[0].path) }" },
  { "wait": 300 },
  { "check": "Ui.transitionClipboard.id > 0 && timeline.clip(Ui.transitionClipboard.id).start === 10 && timeline.selection.indexOf(Ui.transitionClipboard.id) >= 0", "note": "adding puts the template at the playhead and selects it" },
- { "check": "propertiesPanel.refresh(), propertiesPanel.groups.some(g => g.type === 'text' || g.type === 'shape')", "note": "the added graphic's layers show in Properties" }
+ { "check": "propertiesPanel.refresh(), propertiesPanel.groups.some(g => g.type === 'text' || g.type === 'shape')", "note": "the added graphic's layers show in Properties" },
+ { "eval": "Ui.showPanel('graphics'); graphicsPanel.tab = 0; graphicsPanel.browseQuery = 'lower'" },
+ { "wait": 200 },
+ { "check": "graphicsPanel.browseShown.length >= 1 && graphicsPanel.browseShown.length < library.templates.length && graphicsPanel.browseShown.every(t => (t.name + (t.description || '')).toLowerCase().indexOf('lower') >= 0)", "note": "Essential Graphics' Browse searches too" },
+ { "eval": "graphicsPanel.browseQuery = ''; graphicsPanel.browseSource = 3" },
+ { "check": "graphicsPanel.browseShown.length === library.templates.filter(t => !!t.folder).length", "note": "Local Folders shows the local templates folders' templates" }
 ]

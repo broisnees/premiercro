@@ -40,6 +40,14 @@ QtObject {
     // in Effect Controls on that clip; otherwise the clip's Opacity.
     property int maskClip: 0
     property int maskEffect: -1
+    // The templates a Browse list shows: by source (0 all, 1 built in, 2 my
+    // templates, 3 local folders) and a search of names and descriptions.
+    function filterTemplates(all, query, source) {
+        const q = (query || "").trim().toLowerCase()
+        return all.filter(t => (source === 0 || (source === 1 && t.builtIn) || (source === 2 && !t.builtIn && !t.folder) || (source === 3 && !!t.folder))
+                               && (q === "" || (t.name + " " + (t.description || "")).toLowerCase().indexOf(q) >= 0))
+                  .sort((a, b) => a.name.localeCompare(b.name))
+    }
     function pickMask(clipId, effect) { maskClip = clipId; maskEffect = effect }
     property int projectBin: 0 // the bin open in the Project panel; imports land there  // Project panel keys: media paths, sequence://id, bin:id
     property var dragMedia: null
