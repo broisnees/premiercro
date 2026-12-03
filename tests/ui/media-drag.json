@@ -1,0 +1,16 @@
+[
+ { "wait": 800 },
+ { "eval": "const p = mediaPool.paths().find(x => mediaPool.get(x).hasVideo && !mediaPool.get(x).isStill); timeline.selectAll(); timeline.deleteSelection(false); const ids = timeline.placeMedia(p, 0, 0, false); Ui.transitionClipboard = { path: p, find: (pred) => { let hit = null; (function f(o) { if (!o || hit) return; if (pred(o)) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return hit } }; Ui.activePanel = 'project'" },
+ { "wait": 300 },
+ { "eval": "const t = Ui.transitionClipboard; const c = t.find(o => o.clipId !== undefined && o.splitChannels !== undefined && o.isVideo); t.lanes = c.parent; t.panel = c.panel; t.row = c.row; timeline.selectAll(); timeline.deleteSelection(false)" },
+ { "wait": 200 },
+ { "eval": "const t = Ui.transitionClipboard; t.src = t.find(o => o.tile !== undefined && o.item && o.item.path === t.path && o.visible && o.width > 0); const a = t.src.mapToItem(null, t.src.width / 2, t.src.height / 2); t.frame = Math.round(t.panel.lanes ? 0 : 0) + Math.round((t.panel.viewLeft + 200) / t.panel.ppf); const b = t.lanes.mapToItem(null, t.frame * t.panel.ppf, t.panel.rowY(t.row) + 8); t.drag = [Math.round(a.x), Math.round(a.y), Math.round(b.x), Math.round(b.y)]; JSON.stringify([t.drag, t.frame, Ui.snapping])" },
+ { "check": "Ui.transitionClipboard.src !== null", "note": "the media's row is in the Project panel" },
+ { "eval": "Ui.transitionClipboard.snapWas = Ui.snapping; Ui.snapping = false" },
+ { "drag": "Ui.transitionClipboard.drag" },
+ { "wait": 300 },
+ { "eval": "Ui.snapping = Ui.transitionClipboard.snapWas; const c = timeline.clip(timeline.clipIdsAt ? -1 : -1); JSON.stringify(Array.from({length: 1}, () => 0))" },
+ { "eval": "const t = Ui.transitionClipboard; t.placed = t.find(o => o.clipId !== undefined && o.splitChannels !== undefined && o.isVideo); t.placed ? JSON.stringify([t.placed.start, t.frame]) : 'none'" },
+ { "check": "(t => t.placed && Math.abs(t.placed.start - t.frame) <= Math.max(1, Math.ceil(2 / t.panel.ppf)))(Ui.transitionClipboard)", "note": "the clip lands where the pointer let go, not where the drag label trailed" },
+ { "check": "!Ui.dropPreview && !Ui.dragProxy.Drag.active", "note": "the drag ends cleanly" }
+]

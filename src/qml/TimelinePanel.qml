@@ -335,9 +335,13 @@ Item {
             rows.push(row)
         if ((video ? media.hasAudio : media.hasVideo) && partner >= 0)
             rows.push(partner)
-        dropRows = rows
+        // Same rows: the ghost clips stay, rather than being made again
+        // on every pointer move.
+        if (rows.length !== dropRows.length || rows.some((r, i) => r !== dropRows[i]))
+            dropRows = rows
         dropping = true
     }
+    onDroppingChanged: Ui.dropPreview = dropping
 
     Connections {
         target: program

@@ -57,6 +57,9 @@ QtObject {
     function pickMask(clipId, effect) { maskClip = clipId; maskEffect = effect }
     property int projectBin: 0 // the bin open in the Project panel; imports land there  // Project panel keys: media paths, sequence://id, bin:id
     property var dragMedia: null
+    // The timeline is drawing the dragged media as a ghost clip, so the
+    // drag label hides, as Premiere's does.
+    property bool dropPreview: false
     // The transition picked on the timeline: { clipId, head }.
     property var selectedTransition: null
     // An empty span picked in a timeline lane ({track, row, start, end});
@@ -688,6 +691,16 @@ QtObject {
         dragProxy.x = p.x - dragProxy.width / 2
         dragProxy.y = p.y - dragProxy.height / 2
     }
+    // While a drag is on, the proxy's centre is the pointer: MouseArea's
+    // own drag only starts moving it past the threshold, which left the
+    // label and the timeline's ghost clip trailing the pointer.
+    function followPointer(item, x, y) {
+        if (!dragProxy || !dragProxy.Drag.active)
+            return
+        const p = item.mapToItem(dragProxy.parent, x, y)
+        dragProxy.x = p.x - dragProxy.width / 2
+        dragProxy.y = p.y - dragProxy.height / 2
+    }
     function beginMediaDrag(item, keys) {
         dragMedia = item
         dragProxy.label = item.name
@@ -700,5 +713,6 @@ QtObject {
         if (dragProxy)
             dragProxy.Drag.active = false
         dragMedia = null
+        dropPreview = false
     }
 }

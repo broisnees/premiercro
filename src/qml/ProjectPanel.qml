@@ -1301,7 +1301,11 @@ Item {
                     bin.hoverAt(item, event.x / width, event.y < width * 9 / 16, (event.modifiers & Qt.ShiftModifier) !== 0)
                 return
             }
-            if (!freeform || !(pressedButtons & Qt.LeftButton))
+            if (!freeform) {
+                Ui.followPointer(this, event.x, event.y)
+                return
+            }
+            if (!(pressedButtons & Qt.LeftButton))
                 return
             const p = mapToItem(canvas.contentItem, event.x, event.y)
             const dx = p.x - pressPoint.x, dy = p.y - pressPoint.y
@@ -1362,9 +1366,10 @@ Item {
         drag.onActiveChanged: {
             if (freeform)
                 return
-            if (drag.active)
+            if (drag.active) {
                 Ui.beginMediaDrag(item, item.isBin ? ["premiercro/bin"] : ["premiercro/media"])
-            else
+                Ui.followPointer(this, mouseX, mouseY)
+            } else
                 Ui.endMediaDrag()
         }
         onDoubleClicked: (event) => bin.openScrubbed(item, event.modifiers)

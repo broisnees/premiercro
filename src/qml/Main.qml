@@ -2484,6 +2484,7 @@ ApplicationWindow {
         radius: Style.radius
         color: Qt.alpha(Style.accent, 0.92)
         visible: Drag.active
+        opacity: Ui.dropPreview ? 0 : 1
         Drag.keys: ["premiercro/media"]
         Drag.hotSpot.x: width / 2
         Drag.hotSpot.y: height / 2

@@ -1,0 +1,10 @@
+[
+ { "wait": 800 },
+ { "eval": "Ui.transitionClipboard = { all: () => { const out = []; (function f(o) { if (!o) return; if (o.isPicked !== undefined && o.modelData !== undefined) out.push(o); for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return out } }; Ui.showPanel ? Ui.showPanel('effects') : 0" },
+ { "wait": 300 },
+ { "eval": "const rows = Ui.transitionClipboard.all().filter(r => !r.modelData.folder && r.visible); Ui.transitionClipboard.n = rows.length; if (rows.length) rows[0].parent && rows[0].children; const r = rows[0]; if (r) { const m = Array.from(r.children).find(c => c.drag !== undefined && c.pressAndHoldInterval !== undefined); Ui.transitionClipboard.click = r.mapToItem(null, r.width / 2, r.height / 2) } rows.length" },
+ { "check": "Ui.transitionClipboard.n > 1", "note": "the Effects panel lists several effects" },
+ { "click": "[Math.round(Ui.transitionClipboard.click.x), Math.round(Ui.transitionClipboard.click.y)]" },
+ { "wait": 100 },
+ { "check": "Ui.transitionClipboard.all().filter(r => r.isPicked).length === 1", "note": "clicking one effect picks just that one, not its whole folder" }
+]

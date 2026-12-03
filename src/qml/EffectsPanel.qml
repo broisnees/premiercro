@@ -14,6 +14,15 @@ Item {
     // The row last clicked: Delete Custom Item (Backspace) acts on it when
     // it's a custom bin or an item in one.
     property var picked: null
+    // What makes an entry itself: a custom bin by its index, anything else
+    // by its key, or its type, path and name.
+    function identity(e) {
+        if (!e)
+            return ""
+        if (e.custom && e.folder)
+            return "bin:" + e.bin
+        return [e.custom ? "c" + e.bin : "", e.folder ? "f" : "i", e.key !== undefined ? e.key : (e.type || "") + "|" + (e.path || "") + "|" + (e.name || "")].join("/")
+    }
 
     function keyOf(item) { return item.preset ? "p:" + item.path : (item.transition ? "t:" : "e:") + item.type }
     function itemFor(key) {
@@ -194,9 +203,9 @@ Item {
                 required property var modelData
                 width: ListView.view.width
                 height: 24
-                readonly property bool isPicked: panel.picked !== null && panel.picked.custom === entry.modelData.custom
-                                                 && panel.picked.bin === entry.modelData.bin && panel.picked.folder === entry.modelData.folder
-                                                 && (entry.modelData.folder || panel.picked.key === entry.modelData.key)
+                // Only the one row: built-in effects carry no key, so they
+                // are told apart by type, path and name.
+                readonly property bool isPicked: panel.picked !== null && panel.identity(panel.picked) === panel.identity(entry.modelData)
                 color: drop.containsDrag ? Qt.alpha(Style.accent, 0.3) : isPicked ? Style.selection : mouse.containsMouse ? Style.hover : "transparent"
                 // Drag an effect, transition or preset onto a custom bin to add it.
                 DropArea {
@@ -239,11 +248,13 @@ Item {
                     hoverEnabled: true
                     drag.target: entry.modelData.folder ? null : Ui.dragProxy
                     drag.threshold: 6
-                    onPositionChanged: (event) => { if (!pressed) Ui.placeDragProxy(this, event.x, event.y) }
+                    onPositionChanged: (event) => { if (!pressed) Ui.placeDragProxy(this, event.x, event.y); else Ui.followPointer(this, event.x, event.y) }
                     onPressed: (event) => Ui.placeDragProxy(this, event.x, event.y)
                     drag.onActiveChanged: {
-                        if (drag.active)
+                        if (drag.active) {
                             Ui.beginMediaDrag(entry.modelData, ["premiercro/effect"])
+                            Ui.followPointer(mouse, mouse.mouseX, mouse.mouseY)
+                        }
                         else
                             Ui.endMediaDrag()
                     }
