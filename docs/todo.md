@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1302 working, 31 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1303 working, 30 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -756,7 +756,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Source and Program Monitor (both)**
 
-- [~] time ruler, zoom scroll bar, playhead, timecode (Ctrl-click toggles timecode vs frame count), Set In, Set Out, Add Marker, Go to In/Out, Step Back/Forward, Play-Stop, button editor (drag buttons in, up to two rows, spacers), safe margins, overlays (configurable metadata overlays with import/export settings), dropped frame indicator, high quality playback, playback resolution, transparency grid, display modes (composite, alpha, scopes), magnification, interlaced display options, gang Source and Program, guides (add, lock, snap, templates), rulers, units of measurement (all but interlaced display options: playback shows whole frames)
+- [x] time ruler, zoom scroll bar, playhead, timecode (Ctrl-click toggles timecode vs frame count), Set In, Set Out, Add Marker, Go to In/Out, Step Back/Forward, Play-Stop, button editor (drag buttons in, up to two rows, spacers), safe margins, overlays (configurable metadata overlays with import/export settings), dropped frame indicator, high quality playback, playback resolution, transparency grid, display modes (composite, alpha, scopes), magnification, interlaced display options, gang Source and Program, guides (add, lock, snap, templates), rulers, units of measurement (Display Field: first, second or both fields)
 
 **Source-only**
 
