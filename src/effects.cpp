@@ -1471,10 +1471,17 @@ static QVector<EffectDef> builtinCatalog()
                   {{"gain", tr("Gain"), 6, -96, 30, 0.1, 1, " dB"}}, {}});
         d.append({"compressor", tr("Dynamics Processing"), "Audio Effects/Amplitude and Compression", false, false,
                   {{"threshold", tr("Threshold"), -20, -60, 0, 0.1, 1, " dB"},
-                   {"ratio", tr("Ratio"), 4, 1, 30, 0.1, 1, ":1"},
-                   {"attack", tr("Attack"), 10, 0.1, 500, 0.5, 1, " ms"},
+                   {"ratio", tr("Ratio"), 4, 1, 100, 0.1, 1, ":1"},
+                   {"knee", tr("Knee"), 6, 0, 30, 0.5, 1, " dB"},
+                   {"attack", tr("Attack"), 10, 0, 500, 0.5, 1, " ms"},
                    {"release", tr("Release"), 150, 1, 3000, 1, 0, " ms"},
-                   {"makeup", tr("Makeup Gain"), 0, 0, 30, 0.1, 1, " dB"}}, {}});
+                   {"makeup", tr("Makeup Gain"), 0, -12, 30, 0.1, 1, " dB"},
+                   {"autoMakeup", tr("Auto Makeup"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"detect", tr("Detection"), 0, 0, 1, 1, 0, "", {tr("RMS"), tr("Peak")}, false},
+                   {"link", tr("Channel Link"), 100, 0, 100, 1, 0, " %"},
+                   {"sidechainHp", tr("Sidechain High Pass"), 0, 0, 500, 1, 0, " Hz"},
+                   {"lookahead", tr("Lookahead"), 0, 0, 20, 0.5, 1, " ms", {}, false},
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
         d.append({"multiband", tr("Multiband Compressor"), "Audio Effects/Amplitude and Compression", false, false,
                   {{"low", tr("Low Crossover"), 120, 20, 1000, 1, 0, " Hz"},
                    {"mid", tr("Mid Crossover"), 1000, 200, 8000, 1, 0, " Hz"},
@@ -1523,7 +1530,17 @@ static QVector<EffectDef> builtinCatalog()
         d.append({"limiter", tr("Hard Limiter"), "Audio Effects/Amplitude and Compression", false, false,
                   {{"ceiling", tr("Maximum Amplitude"), -1, -30, 0, 0.1, 1, " dB"},
                    {"inputBoost", tr("Input Boost"), 0, 0, 30, 0.1, 1, " dB"},
-                   {"release", tr("Release Time"), 80, 1, 1000, 1, 0, " ms"}}, {}});
+                   {"lookahead", tr("Look-Ahead Time"), 7, 0, 20, 0.1, 1, " ms", {}, false},
+                   {"release", tr("Release Time"), 80, 1, 1000, 1, 0, " ms"},
+                   {"link", tr("Link Channels"), 1, 0, 1, 1, 0, "", {}, false}}, {}});
+        d.append({"noiseGate", tr("Noise Gate"), "Audio Effects/Amplitude and Compression", false, false,
+                  {{"threshold", tr("Threshold"), -40, -96, 0, 0.5, 1, " dB"},
+                   {"reduction", tr("Level Reduction"), -24, -100, 0, 0.5, 1, " dB"},
+                   {"attack", tr("Attack"), 10, 0, 1000, 1, 0, " ms"},
+                   {"hold", tr("Hold"), 50, 0, 2000, 1, 0, " ms"},
+                   {"decay", tr("Decay"), 100, 1, 4000, 1, 0, " ms"},
+                   {"above", tr("Gate Frequencies Above"), 0, 0, 10, 0.1, 1, " kHz", {}, false},
+                   {"link", tr("Stereo Link"), 1, 0, 1, 1, 0, "", {}, false}}, {}});
         d.append({"eq", tr("Simple Parametric EQ"), "Audio Effects/Filter and EQ", false, false,
                   {{"low", tr("Low Gain"), 0, -24, 24, 0.1, 1, " dB"},
                    {"lowFrequency", tr("Low Frequency"), 200, 20, 1000, 1, 0, " Hz"},

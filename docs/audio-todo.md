@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **48 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **62 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -15,7 +15,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **48 / 500 done**.
 4. [ ] Program-dependent (auto) release option
 5. [x] Lookahead delay line shared by compressors and limiters, with latency reported
 6. [x] Stereo link amount (0-100 %) between channel detectors
-7. [ ] Sidechain high-pass filter for detectors
+7. [x] Sidechain high-pass filter for detectors
 8. [ ] Fast dB/gain conversions (no per-sample `pow`/`log10` in the hot loops)
 9. [ ] Per-block parameter smoothing for every gain so automation never zippers
 10. [x] Linkwitz-Riley 4th-order crossover with matching all-pass compensation
@@ -128,19 +128,19 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **48 / 500 done**.
 
 ## D. Dynamics (50)
 
-111. [ ] Dynamics Processing (compressor) rebuilt on the shared gain computer
-112. [ ] Compressor: knee, detector mode, lookahead, link, sidechain HPF
-113. [ ] Compressor: auto makeup
-114. [ ] Compressor: gain reduction meter
+111. [x] Dynamics Processing (compressor) rebuilt on the shared gain computer
+112. [x] Compressor: knee, detector mode, lookahead, link, sidechain HPF
+113. [x] Compressor: auto makeup
+114. [x] Compressor: gain reduction meter
 115. [ ] Single-band Compressor rebuilt on the shared core (RMS, knee)
 116. [ ] Tube-modeled Compressor: oversampled saturation
-117. [ ] Hard Limiter: lookahead brickwall, true-peak, no overs
-118. [ ] Hard Limiter: Link channels, release, input boost glide
+117. [x] Hard Limiter: lookahead brickwall, true-peak, no overs
+118. [x] Hard Limiter: Link channels, release, input boost glide
 119. [ ] Dynamics: gate with hysteresis and range (not just open/close)
 120. [ ] Dynamics: expander with knee
 121. [ ] Dynamics: limiter with lookahead
 122. [ ] Dynamics: auto makeup like Premiere
-123. [ ] Noise Gate (Audacity): threshold, level reduction, attack, hold, decay, gate frequencies above
+123. [x] Noise Gate (Audacity): threshold, level reduction, attack, hold, decay, gate frequencies above
 124. [ ] Noise Gate: analyze noise level helper
 125. [ ] Compressor (Audacity 3.6 style): threshold, makeup, knee, ratio, lookahead, attack, release, and a curve preview
 126. [ ] Limiter (Audacity 3.6 style): soft/hard, input gain, limit to, hold, apply makeup
@@ -156,15 +156,15 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **48 / 500 done**.
 136. [ ] Loudness maximizer (lookahead limiter + soft clip)
 137. [ ] Clipper (hard/soft, oversampled)
 138. [ ] Envelope follower to automation (for creative ducking)
-139. [ ] Parallel (NY) compression mix knob on all compressors
-140. [ ] Compressor detector stereo link options (max, average, independent)
+139. [x] Parallel (NY) compression mix knob on all compressors
+140. [x] Compressor detector stereo link options (max, average, independent)
 141. [ ] Gain reduction history graph in editors
 142. [ ] Transfer curve drawing in editors (live dot)
-143. [ ] Unit test: compressor static curve matches threshold/ratio/knee within 0.5 dB
-144. [ ] Unit test: limiter never exceeds ceiling (sample peak) on a square wave burst
-145. [ ] Unit test: gate attenuates below threshold by range
+143. [x] Unit test: compressor static curve matches threshold/ratio/knee within 0.5 dB
+144. [x] Unit test: limiter never exceeds ceiling (sample peak) on a square wave burst
+145. [x] Unit test: gate attenuates below threshold by range
 146. [ ] Unit test: auto duck reduces music by the amount while voice plays
-147. [ ] Unit test: attack/release time constants measured within 20 %
+147. [x] Unit test: attack/release time constants measured within 20 %
 148. [ ] Presets for Dynamics Processing (Voice Leveler, Broadcast Limiter, Gentle Glue, Heavy Squash)
 149. [ ] Presets for Hard Limiter (-0.1, -1 dBTP, -3)
 150. [ ] Presets for Noise Gate (Voice, Drum)

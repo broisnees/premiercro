@@ -397,6 +397,221 @@ private:
     DelayLine m_bandDelay[4];
     LookaheadLimiter m_limiter;
 };
+
+// ---- Dynamics Processing (compressor) ---------------------------------------------------
+// The shared control path (GainControl) with lookahead, auto makeup and a
+// parallel mix. The meter shows the gain reduction.
+
+class DynamicsProcessingNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        GainControl::Settings set;
+        set.threshold = e.param(u"threshold"_s, time);
+        set.ratio = std::max(1.0, e.param(u"ratio"_s, time));
+        set.knee = std::max(0.0, e.param(u"knee"_s, time));
+        set.attack = coefficient(e.param(u"attack"_s, time), rate);
+        set.release = coefficient(std::max(1.0, e.param(u"release"_s, time)), rate);
+        set.rms = e.param(u"detect"_s, time) < 0.5;
+        set.rmsCoef = coefficient(10, rate);
+        set.link = std::clamp(e.param(u"link"_s, time) / 100, 0.0, 1.0);
+        set.sidechainHz = e.param(u"sidechainHp"_s, time);
+        m_control.setSidechain(set.sidechainHz, rate);
+        const int look = int(std::clamp(e.param(u"lookahead"_s, time), 0.0, 20.0) * 0.001 * rate);
+        if (look != m_look) {
+            m_look = look;
+            m_delay.resize(size_t(look) + 1);
+            m_delay.clear();
+        }
+        // Auto makeup brings a 0 dB peak back to where it was, less half.
+        double makeup = e.param(u"makeup"_s, time);
+        if (e.param(u"autoMakeup"_s, time) >= 0.5)
+            makeup += compressionDb(0, set.threshold, set.ratio, set.knee) / 2;
+        m_makeup.set(dbToGain(makeup));
+        m_mix.set(std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0));
+        const double glide = std::exp(-1.0 / (0.01 * rate));
+        float worst = 0;
+        for (int i = 0; i < frames; ++i) {
+            float l = samples[i * 2], r = samples[i * 2 + 1];
+            double rl, rr;
+            m_control.run(l, r, set, rl, rr);
+            worst = std::max(worst, float(std::max(rl, rr)));
+            if (m_look > 0) {
+                m_delay.write(l, r);
+                l = m_delay.read(0, m_look);
+                r = m_delay.read(1, m_look);
+                m_delay.advance();
+            }
+            const double mk = m_makeup.next(glide), mix = m_mix.next(glide);
+            const double gl = dbToGain(-rl) * mk, gr = dbToGain(-rr) * mk;
+            samples[i * 2] = float(l * (1 - mix + mix * gl));
+            samples[i * 2 + 1] = float(r * (1 - mix + mix * gr));
+        }
+        meter = {worst, 0, 0, 0};
+    }
+    void reset() override
+    {
+        m_control.clear();
+        m_delay.clear();
+        m_makeup.reset();
+        m_mix.reset();
+        meter = {};
+    }
+    const std::array<float, 4> *bandMeter() const override { return &meter; }
+    int latency() const override { return std::max(0, m_look); }
+    std::array<float, 4> meter{};
+
+private:
+    GainControl m_control;
+    DelayLine m_delay;
+    int m_look = -1;
+    Smoothed m_makeup, m_mix;
+};
+
+// ---- Hard Limiter ------------------------------------------------------------------------
+// Premiere's Hard Limiter: Input Boost, then a lookahead brickwall at
+// Maximum Amplitude that no sample crosses; Link Channels or each on its own.
+
+class HardLimiterNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const double ceiling = dbToGain(std::min(0.0, e.param(u"ceiling"_s, time)));
+        m_input.set(dbToGain(e.param(u"inputBoost"_s, time)));
+        const double release = coefficient(std::max(1.0, e.param(u"release"_s, time)), rate);
+        const int look = int(std::clamp(e.param(u"lookahead"_s, time), 0.0, 20.0) * 0.001 * rate);
+        const bool link = e.param(u"link"_s, time) >= 0.5;
+        for (auto &l : m_limit)
+            l.setup(look);
+        const double glide = std::exp(-1.0 / (0.01 * rate));
+        float worst = 0;
+        for (int i = 0; i < frames; ++i) {
+            const float in = float(m_input.next(glide));
+            float l = samples[i * 2] * in, r = samples[i * 2 + 1] * in;
+            if (link) {
+                m_limit[0].run(l, r, ceiling, release);
+                worst = std::max(worst, float(-gainToDb(m_limit[0].gainNow)));
+            } else {
+                float z0 = 0, z1 = 0;
+                m_limit[0].run(l, z0, ceiling, release);
+                m_limit[1].run(z1, r, ceiling, release);
+                worst = std::max(worst, float(-gainToDb(std::min(m_limit[0].gainNow, m_limit[1].gainNow))));
+            }
+            // A last guard for rounding: the ceiling is a promise.
+            samples[i * 2] = std::clamp(l, float(-ceiling), float(ceiling));
+            samples[i * 2 + 1] = std::clamp(r, float(-ceiling), float(ceiling));
+        }
+        meter = {worst, 0, 0, 0};
+    }
+    void reset() override
+    {
+        for (auto &l : m_limit)
+            l.clear();
+        m_input.reset();
+        meter = {};
+    }
+    const std::array<float, 4> *bandMeter() const override { return &meter; }
+    int latency() const override { return m_limit[0].latency(); }
+    std::array<float, 4> meter{};
+
+private:
+    LookaheadLimiter m_limit[2];
+    Smoothed m_input;
+};
+
+// ---- Noise Gate (Audacity's) -------------------------------------------------------------
+// Below the threshold the sound is turned down by Level Reduction. It opens
+// over Attack (looking ahead by it, so onsets aren't clipped), stays open for
+// Hold, and closes over Decay. Above "Gate frequencies above" a Linkwitz-Riley
+// split keeps the lows ungated. 3 dB of hysteresis stops chatter.
+
+class NoiseGateNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const double threshold = e.param(u"threshold"_s, time);
+        const double floorGain = dbToGain(std::min(0.0, e.param(u"reduction"_s, time)));
+        const double attackMs = std::clamp(e.param(u"attack"_s, time), 0.0, 1000.0);
+        const double attack = 1.0 / std::max(1.0, attackMs * 0.001 * rate); // linear ramp per sample
+        const double decay = 1.0 / std::max(1.0, e.param(u"decay"_s, time) * 0.001 * rate);
+        const int hold = int(std::max(0.0, e.param(u"hold"_s, time)) * 0.001 * rate);
+        const double splitHz = e.param(u"above"_s, time) * 1000;
+        const bool split = splitHz >= 20;
+        const bool link = e.param(u"link"_s, time) >= 0.5;
+        if (split && splitHz != m_splitHz) {
+            m_splitHz = splitHz;
+            m_split.design(splitHz, rate);
+        }
+        const int look = int(std::min(attackMs, 100.0) * 0.001 * rate);
+        if (look != m_look) {
+            m_look = look;
+            m_delay.resize(size_t(look) + 1);
+            m_delay.clear();
+            m_lowDelay.resize(size_t(look) + 1);
+            m_lowDelay.clear();
+        }
+        const double rmsCoef = coefficient(5, rate);
+        for (int i = 0; i < frames; ++i) {
+            float x[2] = {samples[i * 2], samples[i * 2 + 1]}, low[2] = {0, 0}, high[2] = {x[0], x[1]};
+            if (split)
+                for (int c = 0; c < 2; ++c)
+                    m_split.run(x[c], c, low[c], high[c]);
+            double open[2];
+            for (int c = 0; c < 2; ++c) {
+                const double level = m_det[c].runDb(high[c], high[c], true, rmsCoef);
+                m_level[c] = level;
+            }
+            for (int c = 0; c < 2; ++c) {
+                const double level = link ? std::max(m_level[0], m_level[1]) : m_level[c];
+                // Hysteresis: open above the threshold, close 3 dB under it.
+                if (level >= threshold)
+                    m_holdLeft[c] = hold, m_open[c] = true;
+                else if (level < threshold - 3 && m_holdLeft[c] <= 0)
+                    m_open[c] = false;
+                if (m_holdLeft[c] > 0)
+                    --m_holdLeft[c];
+                m_gain[c] = m_open[c] ? std::min(1.0, m_gain[c] + attack) : std::max(0.0, m_gain[c] - decay);
+                open[c] = floorGain + (1 - floorGain) * m_gain[c];
+            }
+            float dh[2] = {high[0], high[1]}, dlow[2] = {low[0], low[1]};
+            if (m_look > 0) {
+                m_delay.write(high[0], high[1]);
+                dh[0] = m_delay.read(0, m_look);
+                dh[1] = m_delay.read(1, m_look);
+                m_delay.advance();
+                if (split) {
+                    m_lowDelay.write(low[0], low[1]);
+                    dlow[0] = m_lowDelay.read(0, m_look);
+                    dlow[1] = m_lowDelay.read(1, m_look);
+                    m_lowDelay.advance();
+                }
+            }
+            for (int c = 0; c < 2; ++c)
+                samples[i * 2 + c] = float(dh[c] * open[c] + (split ? dlow[c] : 0.0f));
+        }
+    }
+    void reset() override
+    {
+        m_split.clear();
+        m_delay.clear();
+        m_lowDelay.clear();
+        m_det[0] = m_det[1] = {};
+        m_gain[0] = m_gain[1] = 0;
+        m_open[0] = m_open[1] = false;
+        m_holdLeft[0] = m_holdLeft[1] = 0;
+    }
+    int latency() const override { return std::max(0, m_look); }
+
+private:
+    Lr4Split m_split;
+    double m_splitHz = -1;
+    DelayLine m_delay, m_lowDelay;
+    int m_look = -1;
+    Detector m_det[2];
+    double m_level[2] = {-120, -120}, m_gain[2] = {0, 0};
+    bool m_open[2] = {false, false};
+    int m_holdLeft[2] = {0, 0};
+};
 }
 
 std::unique_ptr<AudioNode> makeDynamicsNode(const QString &type)
@@ -413,5 +628,11 @@ std::unique_ptr<AudioNode> makeDynamicsNode(const QString &type)
         return std::make_unique<CompressorNode>(true);
     if (type == "multiband")
         return std::make_unique<MultibandNode>();
+    if (type == "compressor")
+        return std::make_unique<DynamicsProcessingNode>();
+    if (type == "limiter")
+        return std::make_unique<HardLimiterNode>();
+    if (type == "noiseGate")
+        return std::make_unique<NoiseGateNode>();
     return nullptr;
 }

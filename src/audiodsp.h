@@ -522,4 +522,69 @@ private:
     static constexpr int kSubWindows = 8;
 };
 
+// A stereo compressor/expander's control path: a sidechain high-pass, a
+// level detector per channel (linked by `link`), a soft-knee gain computer
+// and dB ballistics. It gives each channel's gain; the caller delays the
+// audio for lookahead and applies them.
+class GainControl {
+public:
+    struct Settings {
+        double threshold = -20, ratio = 4, knee = 6;
+        double attack = 0, release = 0; // coefficient()s
+        bool rms = true;
+        double rmsCoef = 0;
+        double link = 1;      // 0 = each channel on its own, 1 = both on the louder
+        double sidechainHz = 0; // high-pass the detector, 0 = off
+        int mode = 0;         // 0 compress, 1 expand downward, 2 compress upward
+        double range = 96;    // most dB an expander may take, or upward may add
+    };
+    void setSidechain(double hz, double rate)
+    {
+        if (hz == m_hpHz && rate == m_hpRate)
+            return;
+        m_hpHz = hz;
+        m_hpRate = rate;
+        if (hz > 0)
+            for (auto &f : m_hp)
+                f.design(HighPass, hz, 0, M_SQRT1_2, rate);
+    }
+    void clear()
+    {
+        for (auto &f : m_hp) f.clear();
+        m_det[0] = m_det[1] = {};
+        m_ball[0] = m_ball[1] = {};
+    }
+    // Reduction in dB per channel (negative = boost, for upward).
+    inline void run(float l, float r, const Settings &s, double &reduceL, double &reduceR)
+    {
+        if (s.sidechainHz > 0) {
+            l = m_hp[1].run(m_hp[0].run(l, 0), 0);
+            r = m_hp[1].run(m_hp[0].run(r, 1), 1);
+        }
+        const double dl = m_det[0].runDb(l, l, s.rms, s.rmsCoef), dr = m_det[1].runDb(r, r, s.rms, s.rmsCoef);
+        const double loud = std::max(dl, dr);
+        const double levels[2] = {dl + (loud - dl) * s.link, dr + (loud - dr) * s.link};
+        double out[2];
+        for (int c = 0; c < 2; ++c) {
+            double target;
+            if (s.mode == 1)
+                target = expansionDb(levels[c], s.threshold, s.ratio, s.knee, s.range);
+            else if (s.mode == 2) // upward: lift what is under the threshold toward it
+                target = -std::min(s.range, compressionDb(-levels[c], -s.threshold, s.ratio, s.knee));
+            else
+                target = compressionDb(levels[c], s.threshold, s.ratio, s.knee);
+            // Expansion opens (reduction falls) on the attack, as a gate does.
+            out[c] = s.mode == 1 ? m_ball[c].run(target, s.release, s.attack) : m_ball[c].run(target, s.attack, s.release);
+        }
+        reduceL = out[0];
+        reduceR = out[1];
+    }
+
+private:
+    Biquad m_hp[2];
+    double m_hpHz = -1, m_hpRate = 0;
+    Detector m_det[2];
+    Ballistics m_ball[2];
+};
+
 }

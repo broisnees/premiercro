@@ -3065,6 +3065,94 @@ private slots:
         }
     }
 
+    void dynamicsMeasureRight()
+    {
+        auto near = [](double value, double wanted, double tolerance) { return std::abs(value - wanted) <= tolerance; };
+        // Dynamics Processing: -6 dB in, -20 threshold, 4:1 comes down
+        // 14 * 3/4 = 10.5 dB; at the threshold a 6 dB knee takes 0.56 dB.
+        QVector<Effect> comp{rackEffect("compressor", {{"threshold", -20}, {"ratio", 4}, {"knee", 0}})};
+        const double hard = toneThrough(comp, 1000, 0.5);
+        QVERIFY2(near(hard, -10.5, 0.5), qPrintable(QString::number(hard)));
+        QVector<Effect> soft{rackEffect("compressor", {{"threshold", -20}, {"ratio", 4}, {"knee", 6}})};
+        const double atKnee = toneThrough(soft, 1000, 0.1);
+        QVERIFY2(near(atKnee, -0.5625, 0.25), qPrintable(QString::number(atKnee)));
+        QVERIFY(near(toneThrough(soft, 1000, 0.01), 0, 0.1)); // far under
+        // Auto makeup and a 50 % parallel mix both bring it back up.
+        QVector<Effect> auto_{rackEffect("compressor", {{"threshold", -20}, {"ratio", 4}, {"knee", 0}, {"autoMakeup", 1}})};
+        QVERIFY(near(toneThrough(auto_, 1000, 0.5), -10.5 + 7.5, 0.5));
+        QVector<Effect> parallel{rackEffect("compressor", {{"threshold", -20}, {"ratio", 4}, {"knee", 0}, {"mix", 50}})};
+        QVERIFY(near(toneThrough(parallel, 1000, 0.5), 20 * std::log10(0.5 + 0.5 * std::pow(10, -10.5 / 20)), 0.5));
+
+        // Attack time: a step from quiet to loud reaches 63 % of its final
+        // reduction (in dB) about one attack time later (peak detection).
+        {
+            QVector<Effect> timed{rackEffect("compressor", {{"threshold", -30}, {"ratio", 10}, {"knee", 0}, {"attack", 20}, {"release", 200}, {"detect", 1}})};
+            AudioFx fx;
+            const int rate = 48000, frames = rate;
+            std::vector<float> step(size_t(frames) * 2);
+            for (int i = 0; i < frames; ++i)
+                step[size_t(i) * 2] = step[size_t(i) * 2 + 1] = float((i < rate / 2 ? 0.01 : 0.5) * std::sin(2 * M_PI * 1000 * i / rate));
+            for (int at = 0; at < frames; at += 512)
+                fx.process(timed, 0, step.data() + size_t(at) * 2, std::min(512, frames - at), rate);
+            auto envelopeDb = [&](int center) {
+                float peak = 0;
+                for (int i = center - 24; i < center + 24; ++i)
+                    peak = std::max(peak, std::abs(step[size_t(i) * 2]));
+                return 20 * std::log10(peak / 0.5);
+            };
+            const double final = envelopeDb(rate - 100); // -(24 dB over * 0.9) = -21.6
+            QVERIFY2(near(final, -21.6, 1), qPrintable(QString::number(final)));
+            int crossed = -1;
+            for (int i = rate / 2 + 24; i < rate - 100; i += 12)
+                if (envelopeDb(i) <= final * 0.632) { crossed = i - rate / 2; break; }
+            QVERIFY2(crossed > 0 && near(crossed / 48.0, 20, 6), qPrintable(QString::number(crossed / 48.0)));
+        }
+
+        // Hard Limiter: loud bursts never pass -1 dB; quiet passes untouched;
+        // unlinked, a loud left doesn't duck the right.
+        {
+            QVector<Effect> limit{rackEffect("limiter", {{"ceiling", -1}, {"inputBoost", 6}})};
+            AudioFx fx;
+            const int rate = 48000;
+            std::vector<float> burst(size_t(rate) * 2);
+            for (int i = 0; i < rate; ++i) {
+                const float v = (i / 4800) % 2 ? (i % 200 < 100 ? 0.95f : -0.95f) : float(0.2 * std::sin(2 * M_PI * 440 * i / rate));
+                burst[size_t(i) * 2] = v;
+                burst[size_t(i) * 2 + 1] = v * 0.5f;
+            }
+            for (int at = 0; at < rate; at += 777)
+                fx.process(limit, 0, burst.data() + size_t(at) * 2, std::min(777, rate - at), rate);
+            float worst = 0;
+            for (float v : burst)
+                worst = std::max(worst, std::abs(v));
+            QVERIFY2(worst <= float(std::pow(10, -1.0 / 20)) + 1e-6f, qPrintable(QString::number(worst)));
+            QVERIFY(near(toneThrough(QVector<Effect>{rackEffect("limiter", {{"ceiling", -1}})}, 1000, 0.1), 0, 0.1));
+            QVector<Effect> apart{rackEffect("limiter", {{"ceiling", -6}, {"link", 0}})};
+            AudioFx sides;
+            std::vector<float> lr(size_t(rate) * 2);
+            for (int i = 0; i < rate; ++i) {
+                lr[size_t(i) * 2] = float(0.9 * std::sin(2 * M_PI * 300 * i / rate));
+                lr[size_t(i) * 2 + 1] = float(0.1 * std::sin(2 * M_PI * 300 * i / rate));
+            }
+            for (int at = 0; at < rate; at += 1024)
+                sides.process(apart, 0, lr.data() + size_t(at) * 2, std::min(1024, rate - at), rate);
+            float right = 0;
+            for (int i = rate / 2; i < rate; ++i)
+                right = std::max(right, std::abs(lr[size_t(i) * 2 + 1]));
+            QVERIFY2(near(right, 0.1, 0.002), qPrintable(QString::number(right)));
+        }
+
+        // Noise Gate: under the threshold it takes Level Reduction off;
+        // over it, the sound passes.
+        QVector<Effect> gate{rackEffect("noiseGate", {{"threshold", -30}, {"reduction", -24}})};
+        QVERIFY2(near(toneThrough(gate, 1000, 0.01), -24, 0.5), qPrintable(QString::number(toneThrough(gate, 1000, 0.01))));
+        QVERIFY(near(toneThrough(gate, 1000, 0.3), 0, 0.1));
+        // Gating only above 2 kHz leaves a quiet 100 Hz alone.
+        QVector<Effect> highGate{rackEffect("noiseGate", {{"threshold", -30}, {"reduction", -40}, {"above", 2}})};
+        QVERIFY(near(toneThrough(highGate, 100, 0.01), 0, 0.3));
+        QVERIFY(toneThrough(highGate, 8000, 0.01) < -35);
+    }
+
     void rackDynamicsAndChannels()
     {
         // Single-band Compressor: 0.5 peak (-6 dB) at -20 threshold, 4:1,

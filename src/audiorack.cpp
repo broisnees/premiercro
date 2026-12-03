@@ -80,6 +80,15 @@ int latency(const Effect &e, double time, int rate)
         return 0;
     if (e.type == QLatin1String("denoise"))
         return rate > 50000 ? 2048 : 1024;
+    auto ms = [&](const char *key, double most) { return int(std::clamp(e.param(QString::fromLatin1(key), time), 0.0, most) * 0.001 * rate); };
+    if (e.type == QLatin1String("compressor"))
+        return ms("lookahead", 20);
+    if (e.type == QLatin1String("limiter")) {
+        const int look = ms("lookahead", 20);
+        return look > 0 ? look + 1 : 0;
+    }
+    if (e.type == QLatin1String("noiseGate"))
+        return ms("attack", 100);
     if (e.type == QLatin1String("multiband")) {
         const int look = int(std::clamp(e.param(QStringLiteral("lookahead"), time), 0.0, 20.0) * 0.001 * rate);
         const int limit = int(std::clamp(e.param(QStringLiteral("limitAttack"), time), 0.0, 20.0) * 0.001 * rate);

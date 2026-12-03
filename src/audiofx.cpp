@@ -174,33 +174,6 @@ void AudioFx::process(const QVector<Effect> &effects, double time, float *sample
             runFilter(nextFilter(HighPass, e.param("cutoff", time), 0, 0.707));
         } else if (e.type == "lowpass") {
             runFilter(nextFilter(LowPass, e.param("cutoff", time), 0, 0.707));
-        } else if (e.type == "compressor") {
-            const double threshold = e.param("threshold", time), ratio = std::max(1.0, e.param("ratio", time));
-            const double attack = std::exp(-1.0 / (std::max(0.1, e.param("attack", time)) * 0.001 * rate));
-            const double release = std::exp(-1.0 / (std::max(1.0, e.param("release", time)) * 0.001 * rate));
-            const double makeup = std::pow(10.0, e.param("makeup", time) / 20);
-            for (int i = 0; i < frames; ++i) {
-                const double level = std::max(std::abs(samples[i * 2]), std::abs(samples[i * 2 + 1]));
-                m_envelope = level > m_envelope ? attack * m_envelope + (1 - attack) * level
-                                                : release * m_envelope + (1 - release) * level;
-                const double db = 20 * std::log10(std::max(m_envelope, 1e-9));
-                const double over = db - threshold;
-                const double gain = over > 0 ? std::pow(10.0, -over * (1 - 1 / ratio) / 20) * makeup : makeup;
-                samples[i * 2] *= float(gain);
-                samples[i * 2 + 1] *= float(gain);
-            }
-        } else if (e.type == "limiter") {
-            const double ceiling = std::pow(10.0, e.param("ceiling", time) / 20);
-            const double input = std::pow(10.0, e.param("inputBoost", time) / 20);
-            const double release = std::exp(-1.0 / (std::max(1.0, e.param("release", time)) * 0.001 * rate));
-            for (int i = 0; i < frames; ++i) {
-                const double l = samples[i * 2] * input, r = samples[i * 2 + 1] * input;
-                const double peak = std::max(std::abs(l), std::abs(r));
-                const double wanted = peak * m_limiterGain > ceiling ? ceiling / peak : 1.0;
-                m_limiterGain = wanted < m_limiterGain ? wanted : release * m_limiterGain + (1 - release) * wanted;
-                samples[i * 2] = float(l * m_limiterGain);
-                samples[i * 2 + 1] = float(r * m_limiterGain);
-            }
         } else if (e.type == "reverb") {
             // Freeverb (Jezar at Dreampoint, public domain), tuned for 44.1
             // kHz and scaled to the rate; the right side is spread a little.
