@@ -3429,7 +3429,10 @@ private slots:
         QProcess keys;
         keys.start("ffprobe", {"-v", "error", "-select_streams", "v", "-show_entries", "frame=key_frame", "-of", "csv=p=0", out});
         keys.waitForFinished(30'000);
-        const QStringList flags = QString::fromUtf8(keys.readAllStandardOutput()).split('\n', Qt::SkipEmptyParts);
+        // Trimmed: ffprobe ends its lines with \r\n on Windows.
+        QStringList flags = QString::fromUtf8(keys.readAllStandardOutput()).split('\n', Qt::SkipEmptyParts);
+        for (QString &flag : flags)
+            flag = flag.trimmed();
         QVERIFY2(flags.count("1") >= 7, qPrintable(QString::number(flags.count("1")))); // a key frame every 4 of 30
 
         // Two passes.
@@ -3911,8 +3914,9 @@ private slots:
         // The clip names a master clip by its MobID, which the set holds.
         QVERIFY(stream(mobs + " index").contains(property(v1 + "{0}", 0x1101)));
         QCOMPARE(QString::fromUtf16(reinterpret_cast<const char16_t *>(property(tracks + "{1}", 0x4802).constData())), QString("Video 1"));
-        // Linked, not embedded: the source's locator is a file URL.
-        const QString url = "file:///nonexistent/a.mov";
+        // Linked, not embedded: the source's locator is a file URL (on
+        // Windows with the current drive, file:///D:/nonexistent/a.mov).
+        const QString url = "/nonexistent/a.mov";
         const QByteArray utf16(reinterpret_cast<const char *>(url.utf16()), url.size() * 2);
         bool located = false;
         for (auto it = entries.cbegin(); it != entries.cend(); ++it)

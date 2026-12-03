@@ -116,6 +116,9 @@ jobs:
           # creating a Metal queue; real Macs render on the GPU. Windows runs
           # in the automatic mode, which finds its software-only adapter.
           A1EDIT_GPU: ${{ matrix.os == 'macos-15-intel' && 'off' || '' }}
+          # Qt's offscreen platform reads fonts from a folder; on Windows
+          # it finds none unless told where the system's are.
+          QT_QPA_FONTDIR: ${{ runner.os == 'Windows' && 'C:\Windows\Fonts' || '' }}
         run: ctest --test-dir build-cmake --output-on-failure
 
       # ctest shows nothing of the Windows test binary's output; run it
@@ -125,11 +128,11 @@ jobs:
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
-          A1EDIT_GPU: "off"
+          QT_QPA_FONTDIR: C:\Windows\Fonts
         run: |
           & build-cmake\a1edit_tests.exe -o "results.txt,txt" | Out-Null
           "exit code: $LASTEXITCODE"
-          Select-String -Path results.txt -Pattern "FAIL!|QWARN|Totals|Loc:|Actual|Expected" -Context 0,2 | Select-Object -First 120
+          Select-String -Path results.txt -Pattern "FAIL!|Totals|Actual|Expected" -Context 0,2 | Select-Object -First 150
 
       # Is the GPU path (Direct3D 11 on Microsoft's software adapter) what
       # stalls exports on these machines? One export test, with the GPU on.
