@@ -1951,6 +1951,12 @@ static QVector<EffectDef> builtinCatalog()
                   {{"width", tr("Stereo Width"), 100, 0, 300, 1, 0, " %"},
                    {"center", tr("Center Channel Pan"), 0, -100, 100, 0.5, 0, ""},
                    {"bassMono", tr("Bass Mono Below"), 0, 0, 500, 1, 0, " Hz", {}, false}}, {}});
+        d.append({"exciter", tr("Exciter"), "Audio Effects/Special", false, false,
+                  {{"frequency", tr("Frequency"), 3000, 800, 12000, 10, 0, " Hz"},
+                   {"drive", tr("Drive"), 40, 0, 100, 1, 0, " %"},
+                   {"amount", tr("Amount"), 30, 0, 100, 1, 0, " %"},
+                   {"character", tr("Character"), 0, 0, 2, 1, 0, "", {tr("Tape (odd)"), tr("Tube (even)"), tr("Warm (both)")}, false},
+                   {"output", tr("Output Gain"), 0, -20, 20, 0.1, 1, " dB"}}, {}});
         d.append({"distortion", tr("Distortion"), "Audio Effects/Special", false, false,
                   {{"type", tr("Distortion Type"), 2, 0, 10, 1, 0, "",
                     {tr("Hard Clipping"), tr("Soft Clipping"), tr("Soft Overdrive"), tr("Medium Overdrive"), tr("Hard Overdrive"),

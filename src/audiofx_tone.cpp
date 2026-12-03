@@ -1,6 +1,6 @@
 // Tone and creative effects: Distortion (Audacity's eleven types, oversampled),
 // Bit Crusher, Tremolo, Wahwah, Vibrato, Auto-Pan, Ring Modulator and
-// Frequency Shifter. The shapes are A1Edit's own; the controls follow
+// Frequency Shifter, and the Exciter. The shapes are A1Edit's own; the controls follow
 // Audacity's, whose effects are GPL and not copied here.
 #include "audiorack.h"
 
@@ -660,10 +660,96 @@ private:
     int m_rate = 0;
     Smoothed m_width, m_left, m_right;
 };
+// ---- Exciter -------------------------------------------------------------------------------
+// A harmonic enhancer: the highs above the corner, followed by a peak
+// envelope A, are run at four times the rate through Chebyshev
+// polynomials of x = u / A (T2 = 2x² - 1 makes exactly the second
+// harmonic of a sine, T3 = 4x³ - 3x the third, T5 the fifth) scaled back
+// by A: new harmonics only, none of the tone itself, and nothing folding
+// back. They're filtered above the corner again and mixed under the
+// untouched signal. Tape makes odd harmonics, Tube even, Warm both; Drive
+// evens the level out so quiet highs are excited nearly as much as loud.
+
+class ExciterNode : public AudioNode {
+public:
+    static int latencyFor() { return Oversampler::latencyFor(4, Oversampler::kHighQuality); }
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const double hz = std::min(e.param(u"frequency"_s, time), 0.4 * rate);
+        if (m_rate != rate || hz != m_hz) {
+            if (m_rate != rate) {
+                m_over.setup(4, Oversampler::kHighQuality);
+                m_dry.resize(size_t(latencyFor()) + 4);
+                m_dry.clear();
+                for (DcBlocker &d : m_dc)
+                    d.setup(10, rate * 4.0);
+                m_release = std::exp(-1.0 / (0.02 * rate * 4));
+            }
+            m_split.design(HighPass, hz, 0, 0.707, rate);
+            m_after.design(HighPass, hz, 0, 0.707, rate);
+            m_rate = rate;
+            m_hz = hz;
+        }
+        const int character = std::clamp(int(e.param(u"character"_s, time)), 0, 2);
+        const double g = 1 + std::clamp(e.param(u"drive"_s, time), 0.0, 100.0) * 0.2;
+        const double even = character == 0 ? 0.0 : character == 1 ? 1.0 : 0.6;
+        const double odd = character == 0 ? 1.0 : character == 1 ? 0.0 : 0.6;
+        m_amount.set(std::clamp(e.param(u"amount"_s, time), 0.0, 100.0) / 100);
+        m_output.set(dbToGain(e.param(u"output"_s, time)));
+        const double k = std::exp(-1.0 / (0.01 * rate));
+        const int latency = latencyFor();
+        for (int i = 0; i < frames; ++i) {
+            const double amount = m_amount.next(k), out = m_output.next(k);
+            m_dry.write(samples[i * 2], samples[i * 2 + 1]);
+            for (int c = 0; c < 2; ++c) {
+                const float high = m_split.run(samples[i * 2 + c], c);
+                float up[4];
+                m_over.up(c, high, up);
+                for (float &u : up) {
+                    const double level = std::abs(double(u));
+                    m_envelope[c] = level > m_envelope[c] ? level : level + (m_envelope[c] - level) * m_release;
+                    const double a = std::max(m_envelope[c], 1e-6);
+                    const double x = std::clamp(double(u) / a, -1.0, 1.0), x2 = x * x;
+                    const double t2 = 2 * x2 - 1, t3 = (4 * x2 - 3) * x, t5 = ((16 * x2 - 20) * x2 + 5) * x;
+                    // Drive: the harmonics' level grows like tanh(g A) / g, not A.
+                    const double scale = std::tanh(g * a) / g * 2;
+                    u = float(m_dc[c].run(scale * (even * t2 * 0.5 + odd * (t3 * 0.5 + t5 * 0.12))));
+                }
+                const float made = m_after.run(m_over.down(c, up), c);
+                samples[i * 2 + c] = float((m_dry.read(c, latency) + made * amount) * out);
+            }
+            m_dry.advance();
+        }
+    }
+    void reset() override
+    {
+        m_over.clear();
+        m_dry.clear();
+        m_split.clear();
+        m_after.clear();
+        for (DcBlocker &d : m_dc)
+            d.clear();
+        m_envelope[0] = m_envelope[1] = 0;
+        m_amount.reset();
+        m_output.reset();
+    }
+    int latency() const override { return latencyFor(); }
+
+private:
+    Oversampler m_over;
+    DelayLine m_dry;
+    Biquad m_split, m_after;
+    DcBlocker m_dc[2];
+    Smoothed m_amount, m_output;
+    double m_envelope[2] = {}, m_release = 0, m_hz = 0;
+    int m_rate = 0;
+};
 }
 
 std::unique_ptr<AudioNode> makeToneNode(const QString &type)
 {
+    if (type == "exciter")
+        return std::make_unique<ExciterNode>();
     if (type == "distortion")
         return std::make_unique<DistortionNode>();
     if (type == "bitCrusher")

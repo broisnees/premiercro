@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **401 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **402 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -344,7 +344,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **401 / 500 done**.
 309. [x] Distortion (Premiere): positive/negative curves
 310. [x] Tape saturation
 311. [x] Tube saturation (asymmetric, even harmonics)
-312. [ ] Exciter / harmonic enhancer (Mastering's exciter rebuilt)
+312. [x] Exciter / harmonic enhancer (Mastering's exciter rebuilt)
 313. [x] Bit crusher
 314. [ ] Guitar Suite: amps as proper cabinet IR + tone stack
 315. [x] Guitar Suite: distortion oversampled

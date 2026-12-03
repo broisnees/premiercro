@@ -161,6 +161,8 @@ int latency(const Effect &e, double time, int rate)
     }
     if (e.type == QLatin1String("noiseGate"))
         return ms("attack", 100);
+    if (e.type == QLatin1String("exciter"))
+        return dsp::Oversampler::latencyFor(4, dsp::Oversampler::kHighQuality);
     if (e.type == QLatin1String("guitarSuite"))
         return dsp::Oversampler::latencyFor(4, dsp::Oversampler::kHighQuality);
     if (e.type == QLatin1String("multiband")) {
