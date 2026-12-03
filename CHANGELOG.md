@@ -37,6 +37,10 @@ follow [Semantic Versioning](https://semver.org/).
   - Track tools: Align Tracks, Trim Audio, Duplicate to New Track,
     Crossfade Clips and Tracks, and Mix and Render.
   - Macros and Repeat Last.
+  - Envelope Follower: one clip's loudness becomes volume keys that
+    duck the others or make them follow it.
+  - DeHummer Learn Hum: 50 or 60 Hz and the harmonics, from the
+    selection.
   - Plot Spectrum, Contrast and Statistics, with CSV export.
 - Seeing the sound:
   - Spectrogram and Multi-view for clips, and clipping drawn in red.
@@ -46,10 +50,13 @@ follow [Semantic Versioning](https://semver.org/).
     dialogue-gated reading.
   - Effect editors draw what each effect does: EQ and filter curves,
     dynamics transfer curves, the waveshaper, delay taps, reverb decay
-    with RT60, the noise print and the Phaser's swept notches.
+    with RT60, the noise print, the Phaser's swept notches, the gain
+    each band gets in spectral repair, and a goniometer with a mono-sum
+    check for stereo and modulation effects.
 - Effect editors: presets, A/B compare, double-click to reset a
   slider, Shift to drag ten times finer, and remembered window sizes.
-- Playback: gapless loop seams and Play at Speed.
+- Playback: gapless loop seams and Play at Speed. Keyframed effect
+  parameters update every 64 samples.
 - Breaking change: the audio Echo, Invert and Channel Mixer have their
   own effect types now, so they no longer load the video effects'
   settings. Older projects are converted when opened.
