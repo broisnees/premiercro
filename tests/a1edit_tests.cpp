@@ -6829,6 +6829,19 @@ private slots:
         QVERIFY2(std::abs(left - 1000 - 4800) < 30 && std::abs(right - 1000 - 6000) < 30, qPrintable(QString("%1 %2").arg(left).arg(right)));
     }
 
+    void audacityNamesFindTheirEffects()
+    {
+        // Every alias hangs off a real effect: only listed defs carry them.
+        int withAliases = 0;
+        for (const QVariant &v : effects::catalogForQml())
+            if (!v.toMap().value("aliases").toStringList().isEmpty())
+                ++withAliases;
+        QVERIFY2(withAliases >= 40, qPrintable(QString::number(withAliases)));
+        QVERIFY(effects::searchAliases("denoise").contains("Noise Reduction"));
+        QVERIFY(effects::searchAliases("pitch").contains("Change Pitch"));
+        QVERIFY(effects::searchAliases("blur").isEmpty());
+    }
+
     void everyEffectsLatencyIsKnownToTheRack()
     {
         // What the mixer compensates (audiorack::latency, from the

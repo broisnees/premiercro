@@ -2229,6 +2229,56 @@ QString shapeText(const QString &text)
     return out;
 }
 
+// Names other editors use for the same effect, so the Effects panel search finds
+// them: mostly Audacity's menu names, a few common synonyms.
+QStringList searchAliases(const QString &type)
+{
+    static const QHash<QString, QStringList> table = {
+        {"gain", {"Amplify", "Normalize", "Volume"}},
+        {"compressor", {"Compressor"}},
+        {"singleBand", {"Compressor"}},
+        {"limiter", {"Limiter"}},
+        {"loudnessMaximizer", {"Limiter", "Loudness Normalization"}},
+        {"noiseGate", {"Gate"}},
+        {"denoise", {"Noise Reduction", "Noise Removal"}},
+        {"noiseReduction", {"Noise Removal", "Denoise"}},
+        {"adaptiveNoise", {"Noise Reduction"}},
+        {"declick", {"Click Removal", "Repair"}},
+        {"mouthDeclick", {"Click Removal"}},
+        {"decrackle", {"Click Removal"}},
+        {"dehummer", {"Hum Removal", "Notch Filter"}},
+        {"clipper", {"Clip Fix", "Hard Clip"}},
+        {"distortion", {"Overdrive", "Fuzz"}},
+        {"pitch", {"Change Pitch"}},
+        {"pitchCorrect", {"Auto-Tune", "Pitch Correction"}},
+        {"formantShift", {"Change Pitch"}},
+        {"filterCurve", {"Draw Curve", "Equalization"}},
+        {"graphicEq10", {"Graphic EQ", "Equalization"}},
+        {"graphicEq20", {"Graphic EQ", "Equalization"}},
+        {"graphicEq30", {"Graphic EQ", "Equalization"}},
+        {"parametricEq", {"Equalization", "EQ"}},
+        {"highpass", {"High-Pass Filter", "Low Cut"}},
+        {"lowpass", {"Low-Pass Filter", "High Cut"}},
+        {"bassTreble", {"Bass Boost", "Tone"}},
+        {"audioInvert", {"Phase Invert", "Polarity"}},
+        {"polarity", {"Invert"}},
+        {"monoSum", {"Mono", "Mix Stereo Down"}},
+        {"vocalReduction", {"Karaoke", "Vocal Remover", "Center Channel"}},
+        {"audacityReverb", {"Freeverb"}},
+        {"echo", {"Repeat", "Delay"}},
+        {"multitapDelay", {"Echo"}},
+        {"wahwah", {"Wah-Wah"}},
+        {"tremolo", {"Amplitude Modulation"}},
+        {"stereo", {"Stereo Widener", "Width"}},
+        {"autoDuck", {"Ducking", "Sidechain"}},
+        {"multiband", {"Multiband"}},
+        {"tapeStop", {"Slow Down"}},
+        {"bitCrusher", {"Lo-fi", "Decimator"}},
+        {"vocoder", {"Robot"}},
+    };
+    return table.value(type);
+}
+
 QVariantMap defForQml(const QString &type)
 {
     const EffectDef *def = find(type);
@@ -2243,7 +2293,8 @@ QVariantMap defForQml(const QString &type)
         strings.append(QVariantMap{{"key", s.key}, {"label", s.label}, {"defaultValue", s.defaultValue},
                                    {"kind", s.kind}, {"choices", s.choices}});
     return {{"type", def->type}, {"name", def->name}, {"category", def->category}, {"video", def->video},
-            {"intrinsic", def->intrinsic}, {"layer", def->layer}, {"params", params}, {"strings", strings}};
+            {"intrinsic", def->intrinsic}, {"layer", def->layer}, {"params", params}, {"strings", strings},
+            {"aliases", searchAliases(def->type)}};
 }
 
 QVariantList catalogForQml()

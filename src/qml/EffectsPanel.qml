@@ -54,6 +54,14 @@ Item {
         return true
     }
 
+    // A search matches the shown name or a name another editor uses (Audacity's
+    // "Noise Reduction" finds DeNoise).
+    function matches(item) {
+        if (filter === "" || item.name.toLowerCase().indexOf(filter) >= 0)
+            return true
+        return (item.aliases || []).some(a => a.toLowerCase().indexOf(filter) >= 0)
+    }
+
     // Flattened tree rows: folders then their items.
     readonly property var rows: {
         const groups = {}
@@ -62,7 +70,7 @@ Item {
             const top = parts[0], sub = parts[1] || ""
             groups[top] = groups[top] || {}
             groups[top][sub] = groups[top][sub] || []
-            if (filter === "" || item.name.toLowerCase().indexOf(filter) >= 0)
+            if (matches(item))
                 groups[top][sub].push(item)
         }
         const list = []
@@ -146,7 +154,7 @@ Item {
         for (let b = 0; b < bins.length; ++b) {
             const key = "custom:" + b
             const items = bins[b].items.map(k => ({ key: k, item: itemFor(k) }))
-                                     .filter(e => e.item && (filter === "" || e.item.name.toLowerCase().indexOf(filter) >= 0))
+                                     .filter(e => e.item && matches(e.item))
             if (filter !== "" && items.length === 0)
                 continue
             list.push({ folder: true, custom: true, bin: b, name: bins[b].name, depth: 0, key: key })

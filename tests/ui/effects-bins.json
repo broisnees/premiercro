@@ -16,5 +16,12 @@
  { "eval": "Ui.activePanel = 'timeline'" },
  { "key": "Ctrl+/" },
  { "wait": 200 },
- { "check": "library.customBins.length === 0", "note": "Ctrl+/ elsewhere still makes a project bin" }
+ { "check": "library.customBins.length === 0", "note": "Ctrl+/ elsewhere still makes a project bin" },
+ { "eval": "effectsPanel.filter = 'noise reduction'" },
+ { "wait": 100 },
+ { "check": "effectsPanel.rows.some(r => !r.folder && r.type === 'denoise') && effectsPanel.rows.some(r => !r.folder && r.type === 'noiseReduction')", "note": "searching Audacity's \"Noise Reduction\" finds DeNoise too" },
+ { "eval": "effectsPanel.filter = 'change pitch'" },
+ { "wait": 100 },
+ { "check": "effectsPanel.rows.some(r => !r.folder && r.type === 'pitch') && !effectsPanel.rows.some(r => !r.folder && r.type === 'denoise')", "note": "and \"Change Pitch\" finds the Pitch Shifter only" },
+ { "eval": "effectsPanel.filter = ''" }
 ]

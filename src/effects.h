@@ -128,6 +128,7 @@ bool isObsoleteAudio(const QString &type);
 bool modernize(const Effect &effect, Effect *modern);
 QVariantList catalogForQml();
 QVariantMap defForQml(const QString &type);
+QStringList searchAliases(const QString &type);
 
 // Video and audio transitions, applied at a clip edge.
 QStringList transitionTypes(bool video);
