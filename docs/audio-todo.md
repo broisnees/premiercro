@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **470 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **471 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -133,7 +133,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **470 / 500 done**.
 113. [x] Compressor: auto makeup
 114. [x] Compressor: gain reduction meter
 115. [x] Single-band Compressor rebuilt on the shared core (RMS, knee)
-116. [ ] Tube-modeled Compressor: oversampled saturation
+116. [x] Tube-modeled Compressor: oversampled saturation
 117. [x] Hard Limiter: lookahead brickwall, true-peak, no overs
 118. [x] Hard Limiter: Link channels, release, input boost glide
 119. [x] Dynamics: gate with hysteresis and range (not just open/close)

@@ -6462,6 +6462,28 @@ private slots:
         QVERIFY2(std::abs(rmsSqueezed + 10.5) < 1.5, qPrintable(QString::number(rmsSqueezed)));
         QVector<Effect> tube{rackEffect("tubeCompressor", {{"threshold", -30}, {"ratio", 8}})};
         QVERIFY(toneThrough(tube, 1000, 0.5) < -10);
+        // Driven into the curve, a 15 kHz tone's third harmonic (45 kHz) would fold
+        // back to 3 kHz; the 4x oversampled tube keeps it far down.
+        {
+            AudioFx fx;
+            std::vector<float> hot = sine(15000, 0.9, 48000);
+            const QVector<Effect> driven{rackEffect("tubeCompressor", {{"input", 6}, {"threshold", 0}, {"ratio", 1}})};
+            for (int at = 0; at < 48000; at += 1024)
+                fx.process(driven, 0, hot.data() + size_t(at) * 2, std::min(1024, 48000 - at), 48000);
+            auto power = [&](double hz) {
+                const double k = 2 * std::cos(2 * M_PI * hz / 48000);
+                double s1 = 0, s2 = 0;
+                for (int i = 8000; i < 48000; ++i) {
+                    const double w = 0.5 - 0.5 * std::cos(2 * M_PI * (i - 8000) / 40000.0);
+                    const double s0 = w * hot[size_t(i) * 2] + k * s1 - s2;
+                    s2 = s1;
+                    s1 = s0;
+                }
+                return s1 * s1 + s2 * s2 - k * s1 * s2;
+            };
+            const double alias = 10 * std::log10(power(3000) / power(15000));
+            QVERIFY2(alias < -50, qPrintable(QString::number(alias)));
+        }
         // Dynamics: the gate shuts a quiet tone, the compressor squeezes a loud one.
         QVector<Effect> gate{rackEffect("dynamics", {{"gateOn", 1}, {"gateThreshold", -30}, {"compOn", 0}})};
         QVERIFY(toneThrough(gate, 1000, 0.005) < -40);

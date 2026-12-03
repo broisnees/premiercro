@@ -252,6 +252,8 @@ public:
         const double rms = coefficient(5, rate), knee = m_tube ? 6 : std::clamp(e.param(u"knee"_s, time), 0.0, 24.0);
         for (auto &dc : m_dc)
             dc.setup(10, rate);
+        if (m_tube)
+            m_os.setup(4, Oversampler::kHighQuality);
         for (int i = 0; i < frames; ++i) {
             const double in = m_input.next(k);
             double l = samples[i * 2] * in, r = samples[i * 2 + 1] * in;
@@ -267,11 +269,15 @@ public:
             r *= gain;
             if (m_tube) {
                 // A triode's lopsided curve: a little second harmonic, soft
-                // tops, and its offset filtered out again.
+                // tops, and its offset filtered out again; run at 4x so the
+                // tops' harmonics don't fold back down as aliasing.
                 double out[2] = {l, r};
                 for (int c = 0; c < 2; ++c) {
-                    const double x = out[c];
-                    out[c] = m_dc[c].run(std::tanh(x + 0.12 * x * x));
+                    float up[4];
+                    m_os.up(c, float(out[c]), up);
+                    for (float &x : up)
+                        x = float(std::tanh(double(x) + 0.12 * double(x) * x));
+                    out[c] = m_dc[c].run(m_os.down(c, up));
                 }
                 l = out[0];
                 r = out[1];
@@ -281,10 +287,12 @@ public:
             samples[i * 2 + 1] = float(r * o);
         }
     }
+    int latency() const override { return m_tube ? Oversampler::latencyFor(4, Oversampler::kHighQuality) : 0; }
     void reset() override
     {
         m_ballistics = {};
         m_power = 0;
+        m_os.clear();
         for (auto &dc : m_dc)
             dc.clear();
         m_input.reset();
@@ -296,6 +304,7 @@ private:
     Ballistics m_ballistics;
     double m_power = 0;
     std::array<DcBlocker, 2> m_dc{};
+    Oversampler m_os;
     Smoothed m_input, m_output;
 };
 
