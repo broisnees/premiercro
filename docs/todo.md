@@ -371,7 +371,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] New Layer > Rectangle (Ctrl+Alt+R)
 - [x] New Layer > Ellipse (Ctrl+Alt+E)
 - [x] New Layer > Polygon
-- [~] New Layer > From File (still images; video files go on a track of their own)
+- [x] New Layer > From File (still images, and video files that play with the graphic from its first frame; their sound stays out)
 - [x] Align > Left / Center horizontal / Right / Top / Center vertical / Bottom
 - [x] Arrange > Bring to Front (Ctrl+Shift+])
 - [x] Arrange > Bring Forward (Ctrl+])
@@ -2148,7 +2148,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 #### 9.5 Essential Graphics (24.x) and Properties text controls (25.x)
 
 - [~] 24.x Essential Graphics: Browse tab (My Templates, Adobe Stock, local MOGRT folders, search, install) and Edit tab
-- [~] Layer list (text, shape, clip layers, groups), new layer button, show/hide, reorder, responsive design — groups now (Group, Ungroup, rename, collapse, hide all); clip layers are still images only, video waits on 374
+- [x] Layer list (text, shape, clip layers, groups), new layer button, show/hide, reorder, responsive design — groups (Group, Ungroup, rename, collapse, hide all) and clip layers (images and videos)
 - [x] Responsive Design - Position (pin to video frame or another layer, edges)
 - [x] Align and Transform: align buttons (left/center/right/top/middle/bottom, distribute), Position, Anchor Point, Scale (lock), Rotation, Opacity
 

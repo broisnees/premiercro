@@ -6307,6 +6307,49 @@ private slots:
         QVERIFY(std::abs(opacity.keys[0].outSpeed - 1.5) < 1e-6);
     }
 
+    void videoClipLayerInGraphic()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Red for half a second, then blue.
+        const QString file = m_media.filePath("layer.mp4");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "color=c=red:s=160x90:r=30:d=1,drawbox=c=blue:t=fill:enable='gte(t,0.5)'",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", file}));
+        Effect layer = effects::make("image");
+        layer.strings["path"] = file;
+        // The layer takes the video's size, and plays with the graphic.
+        const QRectF box = Compositor::layerBox(layer, 0);
+        QCOMPARE(box.size(), QSizeF(160, 90));
+        const QImage first = Compositor::renderGraphic({layer}, 0, 1, QSize(1920, 1080), 30);
+        const QColor red = first.pixelColor(960, 540);
+        QVERIFY2(red.red() > 200 && red.blue() < 60, qPrintable(red.name()));
+        const QImage later = Compositor::renderGraphic({layer}, 24, 1, QSize(1920, 1080), 30);
+        const QColor blue = later.pixelColor(960, 540);
+        QVERIFY2(blue.blue() > 200 && blue.red() < 60, qPrintable(blue.name()));
+        QCOMPARE(later.pixelColor(960 + 100, 540).alpha(), 0); // only the layer's box
+        // On a timeline, the graphic's frames follow the video (not one cached picture).
+        Timeline timeline;
+        const int id = timeline.addTitle(0, "Clip Layer", 60);
+        QVERIFY(timeline.addLayer(id, "image"));
+        const auto indexOf = [&](const QString &type) {
+            const auto &fx = timeline.state().find(id)->effects;
+            for (int i = 0; i < fx.size(); ++i)
+                if (fx[i].type == type)
+                    return i;
+            return -1;
+        };
+        QVERIFY(timeline.removeEffect(id, indexOf("text")));
+        QVERIFY(indexOf("image") >= 0);
+        QVERIFY(timeline.setString(id, indexOf("image"), "path", file));
+        Compositor compositor;
+        const auto pixel = [&](qint64 frame) {
+            const QImage image = Compositor::flatten(compositor.layers(timeline.state(), frame, 0.25), QSize(480, 270));
+            return image.pixelColor(240, 135);
+        };
+        const QColor a = pixel(2), b = pixel(25);
+        QVERIFY2(a.red() > 150 && b.blue() > 150, qPrintable(a.name() + " " + b.name()));
+    }
+
     void graphicLayerGroups()
     {
         Timeline timeline;

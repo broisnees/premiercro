@@ -974,7 +974,7 @@ ApplicationWindow {
             { id: "graphics.newEllipse", label: qsTr("New Layer > Ellipse"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+Alt+E"],
               run: () => graphicsPanel.newLayer("shape", { shape: "Ellipse" }) },
             { id: "graphics.newLayerFromFile", label: qsTr("New Layer > From File…"), category: qsTr("Graphics and Titles"), keys: [],
-              run: () => win.openFiles("layerFile", qsTr("New Layer from File"), false, qsTr("Images"), ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif", "*.tif", "*.tiff", "*.svg"]) },
+              run: () => win.openFiles("layerFile", qsTr("New Layer from File"), false, qsTr("Images and Videos"), ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif", "*.tif", "*.tiff", "*.svg", "*.mp4", "*.mov", "*.mkv", "*.webm", "*.m4v", "*.avi", "*.mxf"]) },
             { id: "graphics.newPolygon", label: qsTr("New Layer > Polygon"), category: qsTr("Graphics and Titles"), keys: [],
               run: () => graphicsPanel.newLayer("shape", { shape: "Polygon" }) },
             { id: "graphics.alignLeft", label: qsTr("Align > Left"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.align("left") },

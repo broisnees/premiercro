@@ -15,6 +15,7 @@
 #include "audiofx.h"
 #include "mediainfo.h"
 #include "mediajobs.h"
+#include "videodecoder.h"
 
 #include <QCryptographicHash>
 #include <QJsonDocument>
@@ -622,6 +623,42 @@ QPen graphicsPen(const QColor &color, double width, bool text)
     return pen;
 }
 
+// A clip layer can be a video file: it plays with the graphic, from the
+// graphic's first frame. Each render thread keeps its own decoders so the
+// preview and an export don't seek each other's.
+bool isVideoLayerFile(const QString &path)
+{
+    static const QStringList kinds{"mp4", "mov", "mkv", "webm", "avi", "m4v", "mxf", "mts", "m2ts",
+                                   "mpg", "mpeg", "wmv", "flv", "ogv", "3gp"};
+    return kinds.contains(QFileInfo(path).suffix().toLower());
+}
+
+static VideoDecoder *layerDecoder(const QString &path)
+{
+    thread_local QHash<QString, std::shared_ptr<VideoDecoder>> decoders;
+    auto it = decoders.find(path);
+    if (it == decoders.end()) {
+        if (decoders.size() >= 4)
+            decoders.clear();
+        it = decoders.insert(path, std::make_shared<VideoDecoder>(path, false));
+    }
+    return it.value()->isOpen() ? it.value().get() : nullptr;
+}
+
+QImage layerVideoFrame(const QString &path, double seconds)
+{
+    VideoDecoder *decoder = path.isEmpty() ? nullptr : layerDecoder(path);
+    if (!decoder)
+        return {};
+    return decoder->frameAt(qint64(std::max(0.0, seconds) * 1e6)).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+}
+
+static QSize layerVideoSize(const QString &path)
+{
+    VideoDecoder *decoder = path.isEmpty() ? nullptr : layerDecoder(path);
+    return decoder ? decoder->displaySize() : QSize();
+}
+
 // The outline of one layer in its own coordinates (centered on 0,0).
 // An image layer's picture, read once per file and kept while it doesn't change.
 QImage layerImage(const QString &path)
@@ -650,8 +687,9 @@ QPainterPath layerPath(const Effect &e, double time, QRectF *background, QVector
     QPainterPath path;
     if (e.type == "image") {
         // Missing files keep a placeholder's size so the layer can be found.
-        const QImage image = layerImage(e.strings.value("path").toString());
-        const QSizeF size = image.isNull() ? QSizeF(320, 180) : QSizeF(image.size());
+        const QString file = e.strings.value("path").toString();
+        const QSize found = isVideoLayerFile(file) ? layerVideoSize(file) : layerImage(file).size();
+        const QSizeF size = found.isEmpty() ? QSizeF(320, 180) : QSizeF(found);
         path.addRect(QRectF(QPointF(-size.width() / 2, -size.height() / 2), size));
         return path;
     }
@@ -948,7 +986,7 @@ QRectF Compositor::layerBox(const Effect &layer, double time)
     return background.adjusted(pad, pad * 0.6, -pad, -pad * 0.6);
 }
 
-QImage Compositor::renderGraphic(const QVector<Effect> &unpinned, double time, double scale, QSize frame)
+QImage Compositor::renderGraphic(const QVector<Effect> &unpinned, double time, double scale, QSize frame, double fps)
 {
     const QVector<Effect> effectList = pinLayers(unpinned, time, QSizeF(frame));
     QImage image((QSizeF(frame) * scale).toSize().expandedTo(QSize(1, 1)), QImage::Format_ARGB32_Premultiplied);
@@ -1021,7 +1059,8 @@ QImage Compositor::renderGraphic(const QVector<Effect> &unpinned, double time, d
         painter.setOpacity(opacity);
         painter.setTransform(transform);
         if (e.type == "image") {
-            const QImage picture = layerImage(e.strings.value("path").toString());
+            const QString file = e.strings.value("path").toString();
+            const QImage picture = isVideoLayerFile(file) ? layerVideoFrame(file, time / (fps > 0 ? fps : 30)) : layerImage(file);
             if (picture.isNull()) {
                 // Offline: a hatched box where the picture was.
                 painter.fillPath(path, QBrush(QColor(200, 60, 60, 160), Qt::BDiagPattern));
@@ -1460,7 +1499,11 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 for (const Effect &e : clip.effects)
                     if (effects::isLayer(e.type)) {
                         cacheKey += QString::fromUtf8(QJsonDocument(effectToJson(e)).toJson(QJsonDocument::Compact));
-                        // Keyframed layers depend on time; still ones don't.
+                        // Keyframed layers and video clip layers depend on time; still ones don't.
+                        if (e.type == "image" && isVideoLayerFile(e.strings.value("path").toString())) {
+                            cacheKey += QString::number(time);
+                            continue;
+                        }
                         for (const Param &p : e.params)
                             if (p.animated()) {
                                 cacheKey += QString::number(time);
@@ -1471,7 +1514,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 if (cached != m_titles.end() && cached->second.key == cacheKey) {
                     layer.image = cached->second.image;
                 } else {
-                    layer.image = renderGraphic(clip.effects, time, scale, QSize(state->width, state->height));
+                    layer.image = renderGraphic(clip.effects, time, scale, QSize(state->width, state->height), state->fps());
                     m_titles[key] = {cacheKey, layer.image, QSizeF(W, H)};
                 }
                 layer.kind = Layer::Image;

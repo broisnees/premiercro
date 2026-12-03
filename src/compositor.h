@@ -201,7 +201,7 @@ public:
     static QImage renderTitle(const Effect &text, double time, double scale, QSizeF *size);
     // A graphic's layers (text and shapes, back to front) drawn into one
     // frame-sized image at `scale`.
-    static QImage renderGraphic(const QVector<Effect> &effects, double time, double scale, QSize frame);
+    static QImage renderGraphic(const QVector<Effect> &effects, double time, double scale, QSize frame, double fps = 0);
     // A graphic layer's box in its own space, centered on its position:
     // the text's lines or the shape, before the layer's scale and rotation.
     static QRectF layerBox(const Effect &layer, double time);
