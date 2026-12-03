@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **406 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **408 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -532,8 +532,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **406 / 500 done**.
 ## O. Effect editors and mixer UI (12)
 
 481. [ ] Audio effect editors open from the Audio Track Mixer insert (double-click), not just Effect Controls
-482. [ ] Insert slot shows effect bypass state and opens a menu with Edit/Bypass/Remove/Presets
-483. [ ] Mixer insert dropdown lists every audio effect by category (incl. new ones)
+482. [x] Insert slot shows effect bypass state and opens a menu with Edit/Bypass/Remove/Presets
+483. [x] Mixer insert dropdown lists every audio effect by category (incl. new ones)
 484. [x] Dynamics editors show transfer curve + gain reduction meter
 485. [ ] Spectral effects editors show the spectrum and the gain mask
 486. [ ] Knobs in editors support fine drag (Shift) and double-click reset

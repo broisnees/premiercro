@@ -610,6 +610,9 @@ Item {
                             id: slot
                             required property int index
                             readonly property string effect: strip.master ? "" : ((strip.trackInfo.effectNames || [])[index] || "")
+                            // Bypassed inserts read struck through and faded, as in Premiere.
+                            readonly property bool bypassed: slot.effect !== "" && (strip.trackInfo.effectsOn || [])[index] === false
+                            objectName: "mixerInsert" + index
                             width: parent.width
                             height: 16
                             Rectangle { visible: slot.index < 4; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#afafaf" }
@@ -618,6 +621,8 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width - 14
                                 text: slot.effect
+                                font.strikeout: slot.bypassed
+                                opacity: slot.bypassed ? 0.5 : 1
                                 color: "#111"
                                 font.family: Style.font
                                 font.pixelSize: 9
@@ -639,11 +644,14 @@ Item {
                                 onClicked: {
                                     slotMenu.slot = slot.index
                                     slotMenu.filled = slot.effect !== ""
+                                    const fx = slotMenu.filled ? timeline.trackEffects(strip.trackIndex)[slot.index] : null
+                                    const user = fx ? ((prefs.audioUserPresets || {})[fx.type] || []).map(p => ({ name: "★ " + p.name, values: p.values })) : []
+                                    slotMenu.presets = fx ? audioTap.presets(fx.type).concat(user) : []
                                     slotMenu.popup()
                                 }
                                 onDoubleClicked: if (slot.effect !== "") Ui.openTrackFx(strip.trackIndex, slot.index)
                             }
-                            PTip { text: slot.effect !== "" ? qsTr("%1 (double-click to edit)").arg(slot.effect) : qsTr("Effect Selection"); visible: slotMouse.containsMouse }
+                            PTip { text: slot.effect === "" ? qsTr("Effect Selection") : slot.bypassed ? qsTr("%1, bypassed (double-click to edit)").arg(slot.effect) : qsTr("%1 (double-click to edit)").arg(slot.effect); visible: slotMouse.containsMouse }
                         }
                     }
                 }
@@ -741,17 +749,32 @@ Item {
                     id: slotMenu
                     property int slot: 0
                     property bool filled: false
+                    property var presets: []
                     PMenuItem { enabled: slotMenu.filled; text: qsTr("Edit…"); onTriggered: Ui.openTrackFx(strip.trackIndex, slotMenu.slot) }
+                    PMenu {
+                        title: qsTr("Presets")
+                        enabled: slotMenu.presets.length > 0
+                        Repeater {
+                            model: slotMenu.presets
+                            PMenuItem {
+                                required property var modelData
+                                text: modelData.name
+                                onTriggered: timeline.setTrackEffectParams(strip.trackIndex, slotMenu.slot, modelData.values, qsTr("Apply Preset"))
+                            }
+                        }
+                    }
                     PMenuItem {
                         enabled: slotMenu.filled
                         text: qsTr("Bypass")
+                        checkable: true
+                        checked: slotMenu.filled && (strip.trackInfo.effectsOn || [])[slotMenu.slot] === false
                         onTriggered: {
                             const fx = timeline.trackEffects(strip.trackIndex)[slotMenu.slot]
                             if (fx)
                                 timeline.setTrackEffectEnabled(strip.trackIndex, slotMenu.slot, !fx.enabled)
                         }
                     }
-                    PMenuItem { text: qsTr("None"); onTriggered: timeline.setTrackEffect(strip.trackIndex, slotMenu.slot, "") }
+                    PMenuItem { text: slotMenu.filled ? qsTr("Remove") : qsTr("None"); onTriggered: timeline.setTrackEffect(strip.trackIndex, slotMenu.slot, "") }
                     PMenuSeparator {}
                     PMenuItem {
                         text: qsTr("Copy Effect Chain")

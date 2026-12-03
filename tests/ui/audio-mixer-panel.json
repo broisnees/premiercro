@@ -45,5 +45,11 @@
  { "eval": "prefs.set('audioDisabledEffects', ['reverb'])" },
  { "check": "!mixerPanel.catalog.some(e => e.type === 'reverb') && mixerPanel.catalog.some(e => e.type === 'delay')", "note": "a plug-in turned off leaves the mixer's slot menus" },
  { "eval": "prefs.set('audioDisabledEffects', [])" },
- { "check": "mixerPanel.catalog.some(e => e.type === 'reverb')", "note": "and comes back when turned on" }
+ { "check": "mixerPanel.catalog.some(e => e.type === 'reverb')", "note": "and comes back when turned on" },
+ { "eval": "const t = timeline.tracks.find(t => !t.video).index; Ui.transitionClipboard = { track: t }; timeline.setTrackEffect(t, 0, 'reverb'); timeline.setTrackEffectEnabled(t, 0, false)" },
+ { "wait": 200 },
+ { "check": "timeline.tracks.find(t => t.index === Ui.transitionClipboard.track).effectsOn[0] === false", "note": "a bypassed insert is reported to the mixer, which strikes it through" },
+ { "eval": "timeline.setTrackEffectEnabled(Ui.transitionClipboard.track, 0, true)" },
+ { "check": "timeline.tracks.find(t => t.index === Ui.transitionClipboard.track).effectsOn[0] === true", "note": "and back on" },
+ { "eval": "timeline.setTrackEffect(Ui.transitionClipboard.track, 0, '')" }
 ]

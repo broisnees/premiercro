@@ -1238,6 +1238,12 @@ QVariantList Timeline::tracks() const
                                      for (const Effect &e : t.effects)
                                          names.append(effects::find(e.type) ? effects::find(e.type)->name : e.type);
                                      return names;
+                                 }()},
+                                {"effectsOn", [&t] {
+                                     QVariantList on;
+                                     for (const Effect &e : t.effects)
+                                         on.append(e.enabled);
+                                     return on;
                                  }()}});
     }
     return list;
@@ -2810,14 +2816,17 @@ QVariantList Timeline::submixes() const
     for (int i = 0; i < m_state.submixes.size(); ++i) {
         const Track &t = m_state.submixes[i];
         QStringList names;
-        for (const Effect &e : t.effects)
+        QVariantList on;
+        for (const Effect &e : t.effects) {
             names.append(effects::find(e.type) ? effects::find(e.type)->name : e.type);
+            on.append(e.enabled);
+        }
         list.append(QVariantMap{{"index", TimelineState::kSubmixBase + i}, {"submix", i},
                                 {"name", t.name.isEmpty() ? tr("Submix %1").arg(i + 1) : t.name},
                                 {"label", QString("S%1").arg(i + 1)}, {"muted", t.muted}, {"solo", t.solo}, {"kind", t.kind},
                                 {"surroundY", t.surroundY}, {"center", t.center}, {"lfe", t.lfe},
                                 {"volume", t.volume}, {"pan", t.pan}, {"automation", t.automation}, {"safe", t.safe},
-                                {"effectCount", int(t.effects.size())}, {"effectNames", names}});
+                                {"effectCount", int(t.effects.size())}, {"effectNames", names}, {"effectsOn", on}});
     }
     return list;
 }
