@@ -1,0 +1,12 @@
+[
+ { "eval": "preferencesDialog.open(0); (function f(o) { if (!o) return; if (o.objectName === 'pluginManager') Ui.transitionClipboard = { m: o }; for (const c of Array.from(o.data || o.children || [])) f(c); if (o.contentItem) f(o.contentItem) })(preferencesDialog); Ui.transitionClipboard.m.open()" },
+ { "wait": 400 },
+ { "check": "Ui.transitionClipboard.m.visible && Ui.transitionClipboard.m.catalog.some(e => e.type === 'swapChannels')", "note": "the manager lists the audio effects, Swap Channels included" },
+ { "eval": "Ui.transitionClipboard.m.scan()" },
+ { "check": "Ui.transitionClipboard.m.scanNote.length > 0 && timeline.pluginRevision > 0", "note": "Scan for Plug-ins looks through the plug-in folders" },
+ { "eval": "Ui.transitionClipboard.m.close(); preferencesDialog.close(); Ui.showPanel('effects'); effectsPanel.filter = 'swap'" },
+ { "wait": 300 },
+ { "check": "effectsPanel.rows.some(r => !r.folder && r.type === 'swapChannels' && r.depth === 2)", "note": "Swap Channels is in Audio Effects > Special" },
+ { "eval": "effectsPanel.filter = ''" },
+ { "quit": 0 }
+]

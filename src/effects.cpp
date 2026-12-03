@@ -4,6 +4,7 @@
 #include "layerfx.h"
 #include "colorlut.h"
 #include "transitions.h"
+#include "ladspahost.h"
 
 #include <QCoreApplication>
 #include <algorithm>
@@ -312,7 +313,46 @@ QStringList blendModeNames()
             tr("Subtract"), tr("Divide"), tr("Hue"), tr("Saturation"), tr("Color"), tr("Luminosity")};
 }
 
+// The built-in effects, then the audio plug-ins found (ladspahost.h). The
+// list only ever grows, and has room set aside, so definitions found earlier
+// never move while the audio thread holds them.
+static QVector<EffectDef> &mutableCatalog();
+static QVector<EffectDef> builtinCatalog();
+
 const QVector<EffectDef> &catalog()
+{
+    return mutableCatalog();
+}
+
+int addPlugins(const QVector<EffectDef> &defs)
+{
+    QVector<EffectDef> &list = mutableCatalog();
+    int added = 0;
+    for (const EffectDef &def : defs) {
+        if (list.size() >= list.capacity())
+            break;
+        if (std::any_of(list.cbegin(), list.cend(), [&](const EffectDef &d) { return d.type == def.type; }))
+            continue;
+        list.append(def);
+        ++added;
+    }
+    return added;
+}
+
+static QVector<EffectDef> &mutableCatalog()
+{
+    static QVector<EffectDef> list = [] {
+        QVector<EffectDef> all = builtinCatalog();
+        all.reserve(all.size() + 4096);
+        for (const EffectDef &def : ladspa::scan(ladspa::folders({})))
+            if (all.size() < all.capacity())
+                all.append(def);
+        return all;
+    }();
+    return list;
+}
+
+static QVector<EffectDef> builtinCatalog()
 {
     static const QVector<EffectDef> list = [] {
         QVector<EffectDef> d;
@@ -1355,6 +1395,7 @@ const QVector<EffectDef> &catalog()
         d.append({"fillLeft", tr("Fill Left with Right"), "Audio Effects/Special", false, false, {}, {}});
         d.append({"fillRight", tr("Fill Right with Left"), "Audio Effects/Special", false, false, {}, {}});
         d.append({"invert", tr("Invert"), "Audio Effects/Special", false, false, {}, {}});
+        d.append({"swapChannels", tr("Swap Channels"), "Audio Effects/Special", false, false, {}, {}});
         d.append({"guitarSuite", tr("Guitar Suite"), "Audio Effects/Special", false, false,
                   {{"compressor", tr("Compressor"), 30, 0, 100, 0.5, 0, " %"},
                    {"distortion", tr("Distortion"), 40, 0, 100, 0.5, 0, " %"},

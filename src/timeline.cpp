@@ -24,6 +24,7 @@
 #include "remix.h"
 #include "compositor.h"
 #include "mediapool.h"
+#include "ladspahost.h"
 
 #include <QBuffer>
 #include <QJSValue>
@@ -4819,6 +4820,28 @@ QVariantMap Timeline::motionPath(int id) const
 QVariantList Timeline::effectCatalog() const
 {
     return effects::catalogForQml();
+}
+
+int Timeline::scanAudioPlugins(const QStringList &extra)
+{
+    const int added = effects::addPlugins(ladspa::scan(ladspa::folders(extra)));
+    ++m_pluginRevision;
+    emit pluginsChanged();
+    return added;
+}
+
+QVariantList Timeline::audioPlugins() const
+{
+    QVariantList list;
+    for (const ladspa::Plugin &p : ladspa::known())
+        list.append(QVariantMap{{"type", QStringLiteral("ladspa:%1").arg(p.id)}, {"name", p.name}, {"maker", p.maker},
+                                {"file", p.file}, {"channels", p.audioIn >= 2 ? tr("Stereo") : tr("Mono (run per channel)")}});
+    return list;
+}
+
+QStringList Timeline::audioPluginFolders(const QStringList &extra) const
+{
+    return ladspa::folders(extra);
 }
 
 // ---- Selection --------------------------------------------------------------------

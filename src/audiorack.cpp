@@ -1,4 +1,5 @@
 #include "audiorack.h"
+#include "ladspahost.h"
 
 #include "audiotap.h"
 #include "timelinestate.h"
@@ -34,6 +35,8 @@ namespace audiorack {
 
 std::unique_ptr<AudioNode> make(const QString &type)
 {
+    if (ladspa::isPlugin(type))
+        return ladspa::makeNode(type);
     if (auto node = makeEqNode(type))
         return node;
     if (auto node = makeDynamicsNode(type))

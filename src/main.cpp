@@ -503,6 +503,9 @@ int main(int argc, char *argv[])
     qmlRegisterUncreatableType<FilePicker>("Premiercro", 1, 0, "FilePicker", "Pickers come from C++");
 
     app.installEventFilter(new FocusGuard(&app));
+    // Audio plug-ins in the folders added in Audio Plug-in Manager.
+    if (const QStringList folders = prefs.get("audioPluginFolders").toStringList(); !folders.isEmpty())
+        timeline.scanAudioPlugins(folders);
     // A mouse press to its release is one undo step (see gesturewatch.h).
     app.installEventFilter(new GestureWatch(&timeline, &app));
     // Auto-save versions wait for a quiet moment (no input, no playback).

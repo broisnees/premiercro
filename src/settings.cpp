@@ -148,7 +148,8 @@ QVariantMap Settings::defaults()
         {"timelineTrimComposite", true},
         {"timelineAnimateHeights", true},
         {"timelineDisplayPresets", "[]"},
-        {"soundPresets", "[]"},          // Essential Sound presets saved by the user: [{name, type, fx}]
+        {"soundPresets", "[]"},
+        {"audioPluginFolders", QStringList{}}, // Audio Plug-in Manager: extra LADSPA folders          // Essential Sound presets saved by the user: [{name, type, fx}]
         {"timelineVideoHeader", QStringList{"syncLock", "lock", "output", "keyframes", "name"}},
         {"timelineAudioHeader", QStringList{"syncLock", "lock", "mute", "solo", "voiceOver", "keyframes", "name", "volume", "meter"}},
         {"timelineWorkArea", false},

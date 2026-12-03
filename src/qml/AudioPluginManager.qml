@@ -2,10 +2,11 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
-// Premiere's Audio Plug-in Manager. Premiercro hosts no third-party
-// plug-ins (VST3, AU), so the list is its own audio effects; turning one off
-// takes it out of the Effects panel and the mixer's effect slots, as
-// disabling a plug-in does in Premiere. Clips that already use it keep it.
+// Premiere's Audio Plug-in Manager: the folders searched for third-party
+// plug-ins (LADSPA, the Linux plug-in format; Premiere's are VST3 and AU),
+// Add and Remove, Scan for Plug-ins, and every audio effect, built in or
+// found, with a switch. Turning one off takes it out of the Effects panel
+// and the mixer's effect slots, as in Premiere; clips that use it keep it.
 PDialog {
     id: manager
     title: qsTr("Audio Plug-in Manager")
@@ -13,7 +14,18 @@ PDialog {
     bodyHeight: 460
     property var catalog: []
     property var disabled: []
+    readonly property var folders: Array.from(prefs.audioPluginFolders || [])
+    property string scanNote: ""
+    function scan() {
+        const added = timeline.scanAudioPlugins(folders)
+        scanNote = qsTr("Scanned: %n new plug-in(s), %1 in all.", "", added).arg(timeline.audioPlugins().length)
+        reload()
+    }
+    function reload() {
+        catalog = timeline.audioEffectCatalog().slice().sort((a, b) => a.category === b.category ? a.name.localeCompare(b.name) : a.category.localeCompare(b.category))
+    }
     function open() {
+        scanNote = ""
         catalog = timeline.audioEffectCatalog().slice().sort((a, b) => a.category === b.category ? a.name.localeCompare(b.name) : a.category.localeCompare(b.category))
         const saved = prefs.audioDisabledEffects
         disabled = saved ? Array.from(saved) : []
@@ -31,9 +43,52 @@ PDialog {
         anchors.fill: parent
         anchors.margins: 14
         spacing: 8
+        Text { text: qsTr("Plug-in folders (LADSPA)"); color: Style.text; font.pixelSize: Style.body; font.weight: Font.DemiBold }
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 84
+            color: Style.field
+            border.color: Style.fieldBorder
+            ListView {
+                objectName: "pluginFolders"
+                anchors.fill: parent
+                anchors.margins: 1
+                clip: true
+                model: timeline.audioPluginFolders(manager.folders).length ? timeline.audioPluginFolders(manager.folders) : [qsTr("(no plug-in folders on this system yet)")]
+                delegate: Rectangle {
+                    required property string modelData
+                    width: ListView.view.width
+                    height: 22
+                    color: folderMouse.containsMouse ? Style.hover : "transparent"
+                    Text { x: 8; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 80; text: modelData; color: Style.text; font.pixelSize: Style.small; elide: Text.ElideMiddle }
+                    MouseArea { id: folderMouse; anchors.fill: parent; hoverEnabled: true }
+                    PButton {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: manager.folders.includes(modelData)
+                        text: qsTr("Remove")
+                        onClicked: prefs.set("audioPluginFolders", manager.folders.filter(f => f !== modelData))
+                    }
+                }
+            }
+        }
+        RowLayout {
+            spacing: 8
+            PButton {
+                text: qsTr("Add…")
+                onClicked: win.chooseFolder(qsTr("Add Plug-in Folder"), (path) => {
+                    if (!manager.folders.includes(path))
+                        prefs.set("audioPluginFolders", manager.folders.concat([path]))
+                    manager.scan()
+                })
+            }
+            PButton { objectName: "scanPlugins"; text: qsTr("Scan for Plug-ins"); onClicked: manager.scan() }
+            Text { Layout.fillWidth: true; text: manager.scanNote; color: Style.textDim; font.pixelSize: Style.small; elide: Text.ElideRight }
+        }
         Text {
             Layout.fillWidth: true
-            text: qsTr("Effects turned off here leave the Effects panel and the Audio Track Mixer's effect slots. Third-party VST3 and Audio Unit plug-ins aren't supported.")
+            text: qsTr("Effects turned off here leave the Effects panel and the Audio Track Mixer's effect slots. Plug-ins found are under Audio Effects > Plugins > LADSPA.")
             color: Style.textDim
             font.pixelSize: Style.small
             wrapMode: Text.Wrap

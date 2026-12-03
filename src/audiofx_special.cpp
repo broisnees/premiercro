@@ -12,7 +12,7 @@ namespace {
 
 class ChannelNode : public AudioNode {
 public:
-    enum Kind { FillLeft, FillRight, Invert };
+    enum Kind { FillLeft, FillRight, Invert, Swap };
     explicit ChannelNode(Kind kind) : m_kind(kind) {}
     void process(const Effect &, double, float *samples, int frames, int) override
     {
@@ -22,6 +22,7 @@ public:
             case FillLeft: l = r; break;
             case FillRight: r = l; break;
             case Invert: l = -l; r = -r; break;
+            case Swap: std::swap(l, r); break;
             }
         }
     }
@@ -426,6 +427,8 @@ std::unique_ptr<AudioNode> makeSpecialNode(const QString &type)
         return std::make_unique<ChannelNode>(ChannelNode::FillRight);
     if (type == "invert")
         return std::make_unique<ChannelNode>(ChannelNode::Invert);
+    if (type == "swapChannels")
+        return std::make_unique<ChannelNode>(ChannelNode::Swap);
     if (type == "loudnessRadar" || type == "loudnessMeter")
         return std::make_unique<LoudnessNode>();
     if (type == "mastering")

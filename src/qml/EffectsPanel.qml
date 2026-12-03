@@ -10,7 +10,7 @@ Item {
     property string filter: ""
     property var openFolders: ({"Video Effects": true, "Video Transitions": true, "Audio Effects": true, "Audio Transitions": true, "Lumetri Presets": false})
     // Audio effects turned off in the Audio Plug-in Manager stay out.
-    readonly property var catalog: { const off = Array.from(prefs.audioDisabledEffects || []); return timeline.effectCatalog().filter(e => e.video !== false || e.transition || !off.includes(e.type)) }
+    readonly property var catalog: { timeline.pluginRevision; const off = Array.from(prefs.audioDisabledEffects || []); return timeline.effectCatalog().filter(e => e.video !== false || e.transition || !off.includes(e.type)) }
     // The row last clicked: Delete Custom Item (Backspace) acts on it when
     // it's a custom bin or an item in one.
     property var picked: null
@@ -90,7 +90,9 @@ Item {
             list.push({ folder: true, name: top, depth: 0, key: top })
             if (!openFolders[top] && filter === "")
                 continue
-            for (const sub of Object.keys(groups[top]).sort()) {
+            // Plugins (third-party audio plug-ins) come last, as in Premiere.
+            const subs = Object.keys(groups[top]).sort((a, b) => (a === "Plugins") - (b === "Plugins") || a.localeCompare(b))
+            for (const sub of subs) {
                 const items = groups[top][sub]
                 if (items.length === 0)
                     continue
@@ -98,8 +100,26 @@ Item {
                 list.push({ folder: true, name: sub, depth: 1, key: key })
                 if (openFolders[key] === false && filter === "")
                     continue
-                for (const item of items)
-                    list.push(Object.assign({ folder: false, depth: 2 }, item))
+                // Deeper folders (Plugins > LADSPA > maker) nest further.
+                const nest = (prefix, depth, entries) => {
+                    const leaves = entries.filter(e => e.category.split("/").length <= depth)
+                    const deeper = {}
+                    for (const e of entries) {
+                        const parts = e.category.split("/")
+                        if (parts.length > depth)
+                            (deeper[parts[depth]] = deeper[parts[depth]] || []).push(e)
+                    }
+                    for (const name of Object.keys(deeper).sort()) {
+                        const k = prefix + "/" + name
+                        list.push({ folder: true, name: name, depth: depth, key: k })
+                        if (openFolders[k] === false && filter === "")
+                            continue
+                        nest(k, depth + 1, deeper[name])
+                    }
+                    for (const item of leaves)
+                        list.push(Object.assign({ folder: false, depth: depth }, item))
+                }
+                nest(key, 2, items)
             }
         }
         // Custom bins last, as Premiere lists them.

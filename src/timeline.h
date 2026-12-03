@@ -700,6 +700,14 @@ public:
     Q_INVOKABLE int topVideoClipAt(qint64 frame) const;
     Q_INVOKABLE bool clipIsVideo(int id) const { const Clip *c = m_state.find(id); return c && c->video; }
     Q_INVOKABLE QVariantList effectCatalog() const;
+    // Audio Plug-in Manager: scans the plug-in folders (`extra` first) for
+    // LADSPA plug-ins and adds new ones to the catalog; returns how many
+    // were new. audioPlugins lists every one found: {type, name, maker, file, channels}.
+    Q_INVOKABLE int scanAudioPlugins(const QStringList &extra);
+    Q_INVOKABLE QVariantList audioPlugins() const;
+    Q_INVOKABLE QStringList audioPluginFolders(const QStringList &extra) const;
+    Q_PROPERTY(int pluginRevision READ pluginRevision NOTIFY pluginsChanged)
+    int pluginRevision() const { return m_pluginRevision; }
     // Where a video clip sits in the frame at `frame` (sequence pixels):
     // center, size and rotation, for the monitor's transform handles.
     Q_INVOKABLE QVariantMap clipBounds(int id, qint64 frame, bool fitToFrame) const;
@@ -714,6 +722,7 @@ public:
     void setEditPrefs(const EditPrefs &prefs) { m_prefs = prefs; }
 
 signals:
+    void pluginsChanged();
     void nestSequencesChanged();
     void maskTrackingChanged();
     void readOnlyChanged();
@@ -772,6 +781,7 @@ private:
     mutable bool m_derivedValid = false;
     bool m_applying = false;
     QUndoStack m_undo;
+    int m_pluginRevision = 0;
     int m_gesture = 0;        // the press in progress, 0 outside one
     int m_gestureDepth = 0;
     int m_gestureSerial = 0;

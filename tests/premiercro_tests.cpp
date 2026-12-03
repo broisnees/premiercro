@@ -621,6 +621,91 @@ private slots:
         QVERIFY(at().red() > 200);
     }
 
+    void ladspaPluginsHosted()
+    {
+        if (QStandardPaths::findExecutable("cc").isEmpty())
+            QSKIP("no C compiler to build a test plug-in");
+        // A LADSPA library with two plug-ins: a mono gain (run per channel)
+        // and a stereo one that swaps the channels and scales the left.
+        QTemporaryDir dir;
+        write(dir.path() + "/test.c", R"(
+#include <stdlib.h>
+typedef float D;
+typedef struct { int h; D lo, hi; } Hint;
+typedef struct Desc {
+  unsigned long id; const char *label; int props; const char *name, *maker, *copy;
+  unsigned long count; const int *ports; const char *const *names; const Hint *hints; void *impl;
+  void *(*inst)(const struct Desc *, unsigned long); void (*connect)(void *, unsigned long, D *);
+  void (*activate)(void *); void (*run)(void *, unsigned long); void (*runAdd)(void *, unsigned long);
+  void (*gain)(void *, D); void (*deact)(void *); void (*cleanup)(void *);
+} Desc;
+typedef struct { D *p[5]; } Inst;
+static void *inst(const Desc *d, unsigned long r) { (void)d; (void)r; return calloc(1, sizeof(Inst)); }
+static void con(void *h, unsigned long port, D *at) { ((Inst *)h)->p[port] = at; }
+static void cleanup(void *h) { free(h); }
+static void runGain(void *h, unsigned long n) { Inst *i = h; for (unsigned long k = 0; k < n; ++k) i->p[2][k] = i->p[1][k] * *i->p[0]; }
+static void runSwap(void *h, unsigned long n) { Inst *i = h; for (unsigned long k = 0; k < n; ++k) { D l = i->p[1][k], r = i->p[2][k]; i->p[3][k] = r * *i->p[0]; i->p[4][k] = l; } }
+static const int gainPorts[] = {4 | 1, 8 | 1, 8 | 2};
+static const char *const gainNames[] = {"Gain", "In", "Out"};
+static const Hint gainHints[] = {{1 | 2 | 0x240, 0, 4}, {0, 0, 0}, {0, 0, 0}};
+static const int swapPorts[] = {4 | 1, 8 | 1, 8 | 1, 8 | 2, 8 | 2};
+static const char *const swapNames[] = {"Level", "L in", "R in", "L out", "R out"};
+static const Hint swapHints[] = {{1 | 2 | 0x240, 0, 2}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+static const Desc gain = {9901, "pcgain", 0, "Test Gain", "Premiercro Tests <t@example.com>", "None", 3, gainPorts, gainNames, gainHints, 0, inst, con, 0, runGain, 0, 0, 0, cleanup};
+static const Desc swap = {9902, "pcswap", 0, "Test Swap", "Premiercro Tests", "None", 5, swapPorts, swapNames, swapHints, 0, inst, con, 0, runSwap, 0, 0, 0, cleanup};
+const Desc *ladspa_descriptor(unsigned long i) { return i == 0 ? &gain : i == 1 ? &swap : 0; }
+)");
+        QProcess cc;
+        cc.start("cc", {"-shared", "-fPIC", "-O1", "-o", dir.path() + "/premiercro-test.so", dir.path() + "/test.c"});
+        QVERIFY(cc.waitForFinished(60000));
+        QVERIFY2(cc.exitCode() == 0, cc.readAllStandardError().constData());
+        Timeline timeline;
+        QCOMPARE(timeline.scanAudioPlugins({dir.path()}), 2);
+        QCOMPARE(timeline.scanAudioPlugins({dir.path()}), 0); // already known
+        const EffectDef *def = effects::find("ladspa:9901");
+        QVERIFY(def);
+        QCOMPARE(def->name, QString("Test Gain"));
+        QCOMPARE(def->category, QString("Audio Effects/Plugins/LADSPA/Premiercro Tests"));
+        QVERIFY(!def->video);
+        QCOMPARE(def->params.size(), 1);
+        QCOMPARE(def->params[0].label, QString("Gain"));
+        QCOMPARE(def->params[0].defaultValue, 1.0);
+        QCOMPARE(def->params[0].max, 4.0);
+        QVERIFY(timeline.audioPlugins().size() >= 2);
+        // Mono plug-in: one instance per channel, the Gain parameter driven by the effect.
+        Effect e = effects::make("ladspa:9901");
+        e.params["p0"] = Param{0.5, {}};
+        auto node = audiorack::make("ladspa:9901");
+        QVERIFY(node);
+        std::vector<float> buffer(3000 * 2);
+        for (int i = 0; i < 3000; ++i) {
+            buffer[i * 2] = 0.8f;
+            buffer[i * 2 + 1] = -0.4f;
+        }
+        node->process(e, 0, buffer.data(), 3000, 48000);
+        QCOMPARE(buffer[0], 0.4f);
+        QCOMPARE(buffer[1], -0.2f);
+        QCOMPARE(buffer[2999 * 2 + 1], -0.2f);
+        // Stereo plug-in: one instance, channels as the plug-in wires them.
+        Effect s = effects::make("ladspa:9902");
+        s.params["p0"] = Param{2, {}};
+        auto stereo = audiorack::make("ladspa:9902");
+        QVERIFY(stereo);
+        float two[4] = {0.1f, 0.3f, 0.2f, 0.4f};
+        stereo->process(s, 0, two, 2, 44100);
+        QCOMPARE(two[0], 0.6f);
+        QCOMPARE(two[1], 0.1f);
+        QCOMPARE(two[2], 0.8f);
+        QCOMPARE(two[3], 0.2f);
+        // Swap Channels, built in.
+        auto swapNode = audiorack::make("swapChannels");
+        QVERIFY(swapNode);
+        float pair[2] = {0.25f, -0.5f};
+        swapNode->process(effects::make("swapChannels"), 0, pair, 1, 48000);
+        QCOMPARE(pair[0], -0.5f);
+        QCOMPARE(pair[1], 0.25f);
+    }
+
     void dragIsOneUndoStep()
     {
         if (m_colors.isEmpty())
