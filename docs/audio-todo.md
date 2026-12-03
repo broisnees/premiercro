@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **318 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **320 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -153,7 +153,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **318 / 500 done**.
 133. [x] Sidechain compressor from another track
 134. [x] Leveler / AGC (Audacity Leveller): slow gain riding to a target
 135. [x] Vocal rider (target loudness, range)
-136. [ ] Loudness maximizer (lookahead limiter + soft clip)
+136. [x] Loudness maximizer (lookahead limiter + soft clip)
 137. [x] Clipper (hard/soft, oversampled)
 138. [ ] Envelope follower to automation (for creative ducking)
 139. [x] Parallel (NY) compression mix knob on all compressors
@@ -168,7 +168,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **318 / 500 done**.
 148. [x] Presets for Dynamics Processing (Voice Leveler, Broadcast Limiter, Gentle Glue, Heavy Squash)
 149. [x] Presets for Hard Limiter (-0.1, -1 dBTP, -3)
 150. [x] Presets for Noise Gate (Voice, Drum)
-151. [ ] Dynamics: soft clip oversampled
+151. [x] Dynamics: soft clip oversampled
 152. [x] Expander: downward expander effect with ratio and range
 153. [ ] Ducking in Essential Sound (Music tagged clips duck under Dialogue)
 154. [ ] Essential Sound Dialogue: Reduce Noise uses new DeNoise

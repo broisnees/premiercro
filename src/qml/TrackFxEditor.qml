@@ -20,7 +20,7 @@ Window {
     readonly property string meterKey: clipId ? "c" + clipId + ":" + effectIndex : "t" + track + ":" + slot
     readonly property bool eqType: ["parametricEq", "graphicEq10", "graphicEq20", "graphicEq30", "fftFilter"].includes(type)
     readonly property bool meterType: type === "loudnessRadar" || type === "loudnessMeter"
-    readonly property bool dynamicsType: ["compressor", "singleBand", "tubeCompressor", "expander", "limiter", "noiseGate", "dynamics"].includes(type)
+    readonly property bool dynamicsType: ["compressor", "singleBand", "tubeCompressor", "expander", "limiter", "noiseGate", "dynamics", "loudnessMaximizer"].includes(type)
     // The last ten seconds of gain reduction and input level (dB, one a tick),
     // for the dynamics graphs and the gate's noise floor.
     property var reductionHistory: []

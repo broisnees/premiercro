@@ -1608,6 +1608,12 @@ static QVector<EffectDef> builtinCatalog()
                    {"knee", tr("Knee Width"), 0, 0, 10, 0.1, 1, " dB"},
                    {"makeup", tr("Apply Makeup Gain"), 0, 0, 1, 1, 0, "", {}, false},
                    {"link", tr("Link Channels"), 1, 0, 1, 1, 0, "", {}, false}}, {}});
+        d.append({"loudnessMaximizer", tr("Loudness Maximizer"), "Audio Effects/Amplitude and Compression", false, false,
+                  {{"threshold", tr("Threshold"), -6, -30, 0, 0.1, 1, " dB"},
+                   {"ceiling", tr("Output Ceiling"), -1, -12, 0, 0.1, 1, " dB"},
+                   {"release", tr("Release"), 100, 1, 1000, 1, 0, " ms"},
+                   {"clip", tr("Soft Clip"), 30, 0, 100, 1, 0, " %"},
+                   {"lookahead", tr("Lookahead"), 5, 0.5, 20, 0.1, 1, " ms", {}, false}}, {}});
         d.append({"expander", tr("Expander"), "Audio Effects/Amplitude and Compression", false, false,
                   {{"threshold", tr("Threshold"), -40, -80, 0, 0.5, 1, " dB"},
                    {"ratio", tr("Ratio"), 2, 1, 20, 0.1, 1, ":1"},

@@ -3982,6 +3982,53 @@ private slots:
             QVERIFY2(level[1] < level[0] - 6, qPrintable(QStringLiteral("constant %1 dB, proportional %2 dB").arg(level[0]).arg(level[1])));
         }
     }
+    void maximizerAndSoftClipMeasureRight()
+    {
+        auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };
+        // Loudness Maximizer: louder, never past the ceiling, its latency told.
+        {
+            constexpr int n = 96000;
+            std::vector<float> in = sine(220, 0.4, n), burst = sine(3000, 0.4, n);
+            for (int i = 0; i < n; ++i)
+                if ((i / 4800) % 3 == 0)
+                    for (int c = 0; c < 2; ++c)
+                        in[size_t(i) * 2 + c] += burst[size_t(i) * 2 + c];
+            const Effect fx = rackEffect("loudnessMaximizer", {{"threshold", -12}, {"ceiling", -1}});
+            const auto out = runThrough(QVector<Effect>{fx}, in);
+            float peak = 0;
+            double inPower = 0, outPower = 0;
+            for (int i = 0; i < n * 2; ++i) {
+                peak = std::max(peak, std::abs(out[size_t(i)]));
+                inPower += double(in[size_t(i)]) * in[size_t(i)];
+                outPower += double(out[size_t(i)]) * out[size_t(i)];
+            }
+            QVERIFY2(peak <= float(dsp::dbToGain(-1)) + 1e-6f, qPrintable(QString::number(peak)));
+            QVERIFY2(10 * std::log10(outPower / inPower) > 3, qPrintable(QString::number(10 * std::log10(outPower / inPower))));
+            const int lat = audiorack::latency(fx, 0, 48000);
+            auto node = audiorack::make(QStringLiteral("loudnessMaximizer"));
+            std::vector<float> block(512 * 2, 0.0f);
+            node->process(fx, 0, block.data(), 512, 48000);
+            QCOMPARE(node->latency(), lat);
+            // A quiet sound under the threshold only gets louder, cleanly.
+            const auto quiet = runThrough(QVector<Effect>{fx}, sine(1000, 0.05, n));
+            QVERIFY(std::abs(db(amplitudeAt(quiet, 48000, n, 1000), 0.05) - 12) < 0.2);
+        }
+        // Dynamics SoftClip runs oversampled: the 5th harmonic of a hard-driven
+        // 5100 Hz tone (25.5 kHz) doesn't fold back to 22.5 kHz.
+        {
+            constexpr int n = 48000;
+            const Effect fx = rackEffect("dynamics", {{"compOn", 0}, {"softClip", 1}});
+            const auto out = runThrough(QVector<Effect>{fx}, sine(5100, 3.0, n));
+            const double fundamental = amplitudeAt(out, 24000, n, 5100), third = amplitudeAt(out, 24000, n, 15300);
+            const double alias = amplitudeAt(out, 24000, n, 22500);
+            QVERIFY2(db(third, fundamental) > -20, qPrintable(QString::number(db(third, fundamental))));
+            QVERIFY2(db(alias, fundamental) < -40, qPrintable(QString::number(db(alias, fundamental))));
+            auto node = audiorack::make(QStringLiteral("dynamics"));
+            std::vector<float> block(512 * 2, 0.0f);
+            node->process(fx, 0, block.data(), 512, 48000);
+            QCOMPARE(node->latency(), audiorack::latency(fx, 0, 48000));
+        }
+    }
     void transferCurvesMeasureRight()
     {
         auto at = [](const char *type, const QVariantMap &values, double in) {

@@ -128,7 +128,12 @@ int latency(const Effect &e, double time, int rate)
         return ms("lookahead", 20);
     if (e.type == QLatin1String("dynamics")) {
         const int look = e.param(QStringLiteral("limOn"), time) >= 0.5 ? ms("limLookahead", 10) : 0;
-        return look > 0 ? look + 1 : 0;
+        const int clip = e.param(QStringLiteral("softClip"), time) >= 0.5 ? (16 * 4 - 1) / 4 : 0;
+        return (look > 0 ? look + 1 : 0) + clip;
+    }
+    if (e.type == QLatin1String("loudnessMaximizer")) {
+        const int look = std::max(1, int(std::clamp(e.param(QStringLiteral("lookahead"), time), 0.5, 20.0) * 0.001 * rate));
+        return (16 * 4 - 1) / 4 + look + 1;
     }
     if (e.type == QLatin1String("limiter")) {
         const int look = ms("lookahead", 20);
@@ -178,6 +183,8 @@ double transferDb(const Effect &e, double in)
         const double x = in + p("inputBoost");
         return x - compressionDb(x, ceiling, 100, std::clamp(p("knee"), 0.0, 10.0)) + (p("makeup") >= 0.5 ? -ceiling : 0.0);
     }
+    if (t == QLatin1String("loudnessMaximizer"))
+        return std::min(in - std::min(0.0, p("threshold")), std::min(0.0, p("ceiling")));
     if (t == QLatin1String("noiseGate"))
         return in < p("threshold") ? in + std::min(0.0, p("reduction")) : in;
     if (t == QLatin1String("dynamics")) {

@@ -71,6 +71,9 @@ public:
         const bool gate = e.param(u"gateOn"_s, time) >= 0.5, comp = e.param(u"compOn"_s, time) >= 0.5;
         const bool expand = e.param(u"expOn"_s, time) >= 0.5, limit = e.param(u"limOn"_s, time) >= 0.5;
         const bool softClip = e.param(u"softClip"_s, time) >= 0.5;
+        if (softClip && !m_softClip)
+            m_os.clear();
+        m_softClip = softClip;
         const double gateThreshold = e.param(u"gateThreshold"_s, time);
         const double gateAttack = coefficient(e.param(u"gateAttack"_s, time), rate);
         const double gateRelease = coefficient(e.param(u"gateRelease"_s, time), rate);
@@ -133,8 +136,18 @@ public:
                 r *= m_limit;
             }
             if (softClip) {
-                l = std::tanh(l);
-                r = std::tanh(r);
+                // At 4x, so the curve's harmonics above Nyquist are filtered
+                // out rather than folded back.
+                float up[4];
+                double out[2] = {l, r};
+                for (int c = 0; c < 2; ++c) {
+                    m_os.up(c, float(out[c]), up);
+                    for (float &v : up)
+                        v = std::tanh(v);
+                    out[c] = m_os.down(c, up);
+                }
+                l = out[0];
+                r = out[1];
             }
             samples[i * 2] = float(l);
             samples[i * 2 + 1] = float(r);
@@ -149,10 +162,14 @@ public:
         m_limit = 1;
         m_lookahead.clear();
         m_makeup.reset();
+        m_os.clear();
     }
-    int latency() const override { return m_lookLatency; }
+    int latency() const override { return m_lookLatency + (m_softClip ? m_os.latency() : 0); }
+    DynamicsNode() { m_os.setup(4); }
 
 private:
+    Oversampler m_os;
+    bool m_softClip = false;
     LookaheadLimiter m_lookahead;
     int m_lookLatency = 0;
     Follower m_detector;
@@ -160,6 +177,60 @@ private:
     double m_gate = 1, m_limit = 1;
     int m_holdLeft = 0;
     Smoothed m_makeup;
+};
+
+// ---- Loudness Maximizer ----------------------------------------------------------------
+// Pushes the sound up by -Threshold and holds it under the Output Ceiling:
+// first a soft clipper (at 4x, its knee 3 dB over the ceiling) shaves the
+// fastest transients, as much as Soft Clip asks, so the limiter after it
+// needn't pump on them; then a lookahead limiter (its gain ramped down over
+// the lookahead, held, and released) makes sure nothing passes the ceiling.
+
+class LoudnessMaximizerNode : public AudioNode {
+public:
+    LoudnessMaximizerNode() { m_os.setup(4); }
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const double ceilingDb = std::min(0.0, e.param(u"ceiling"_s, time)), ceiling = dbToGain(ceilingDb);
+        m_drive.set(dbToGain(-std::min(0.0, e.param(u"threshold"_s, time))));
+        const double clipMix = std::clamp(e.param(u"clip"_s, time) / 100, 0.0, 1.0);
+        const double knee = ceiling * dbToGain(3);
+        const double release = coefficient(std::max(1.0, e.param(u"release"_s, time)), rate);
+        const int look = std::max(1, int(std::clamp(e.param(u"lookahead"_s, time), 0.5, 20.0) * 0.001 * rate));
+        m_limit.setup(look, look / 2);
+        const double glide = std::exp(-1.0 / (0.01 * rate));
+        float worst = 0, up[4];
+        for (int i = 0; i < frames; ++i) {
+            const double drive = m_drive.next(glide);
+            float out[2];
+            for (int c = 0; c < 2; ++c) {
+                m_os.up(c, float(samples[i * 2 + c] * drive), up);
+                if (clipMix > 0)
+                    for (float &v : up)
+                        v = float(v + (knee * std::tanh(v / knee) - v) * clipMix);
+                out[c] = m_os.down(c, up);
+            }
+            m_limit.run(out[0], out[1], ceiling, release);
+            worst = std::max(worst, float(-gainToDb(m_limit.gainNow)));
+            samples[i * 2] = std::clamp(out[0], float(-ceiling), float(ceiling));
+            samples[i * 2 + 1] = std::clamp(out[1], float(-ceiling), float(ceiling));
+        }
+        meter = {worst, 0, 0, 0};
+    }
+    void reset() override
+    {
+        m_os.clear();
+        m_limit.clear();
+        m_drive.reset();
+    }
+    int latency() const override { return m_os.latency() + m_limit.latency(); }
+    const std::array<float, 4> *bandMeter() const override { return &meter; }
+    std::array<float, 4> meter{};
+
+private:
+    Oversampler m_os;
+    LookaheadLimiter m_limit;
+    Smoothed m_drive;
 };
 
 // ---- Single-band and Tube-modeled Compressors ------------------------------------------
@@ -1052,6 +1123,8 @@ std::unique_ptr<AudioNode> makeDynamicsNode(const QString &type)
         return std::make_unique<LevelerNode>();
     if (type == "clipper")
         return std::make_unique<ClipperNode>();
+    if (type == "loudnessMaximizer")
+        return std::make_unique<LoudnessMaximizerNode>();
     if (type == "expander")
         return std::make_unique<ExpanderNode>();
     if (type == "autoDuck")
