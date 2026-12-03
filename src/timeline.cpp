@@ -2345,13 +2345,22 @@ bool Timeline::addTransition(qint64 frame, bool video, bool audio, const QString
                 candidates.append(best);
         }
     }
+    const bool picked = !m_selection.isEmpty();
     const bool done = edit(tr("Add Transition"), [&](TimelineState &state) {
         for (const int id : candidates) {
             const Clip *clip = state.find(id);
             if (!clip || (clip->video ? !video : !audio))
                 continue;
-            const bool head = std::abs(clip->start - frame) <= std::abs(clip->end() - frame);
-            state.setTransition(id, head, length, type);
+            // Selected clips get one at every cut where they meet another
+            // clip (Audacity's Crossfade Clips); a clip touching none gets
+            // its end nearer the playhead, as an unselected pick does.
+            const bool before = picked && state.adjacentBefore(*clip), after = picked && state.adjacentAfter(*clip);
+            if (before)
+                state.setTransition(id, true, length, type);
+            if (after)
+                state.setTransition(id, false, length, type);
+            if (!before && !after)
+                state.setTransition(id, std::abs(clip->start - frame) <= std::abs(clip->end() - frame), length, type);
         }
     });
     if (!done)

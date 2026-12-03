@@ -3965,6 +3965,38 @@ private slots:
         QVERIFY(transitions::audioFadeGain("powerSCurve", 0.05, true) < transitions::audioFadeGain("constantPower", 0.05, true) / 4);
     }
 
+    void crossfadeClipsFadesEveryCutOfTheSelection()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("beep.wav");
+        QVERIFY(audioprocess::writeWav(path, sine(440, 0.3, 48000), 48000));
+        MediaPool pool;
+        pool.load({path}, {});
+        Timeline timeline(&pool);
+        int track = -1;
+        for (int t = 0; t < timeline.state().tracks.size() && track < 0; ++t)
+            if (!timeline.state().tracks[t].video)
+                track = t;
+        const qint64 fps = qint64(std::lround(timeline.state().fps()));
+        QVariantList ids;
+        for (int i = 0; i < 3; ++i)
+            for (const QVariant &v : timeline.placeMedia(path, i * fps, track, false, -1, -1, 0, 2))
+                ids.append(v);
+        QCOMPARE(ids.size(), 3);
+        timeline.selectIds(ids);
+        QVERIFY(timeline.addTransition(0, false, true, "sCurve", 6));
+        const Clip *first = timeline.state().find(ids[0].toInt()), *middle = timeline.state().find(ids[1].toInt()),
+                   *last = timeline.state().find(ids[2].toInt());
+        // Both cuts crossfade; the outer ends touch nothing and stay clean.
+        QCOMPARE(middle->transIn, 6);
+        QCOMPARE(middle->transOut, 6);
+        QCOMPARE(middle->transInType, QString("sCurve"));
+        QCOMPARE(first->transOut, 6);
+        QCOMPARE(last->transIn, 6);
+        QCOMPARE(last->transOut, 0);
+        QCOMPARE(first->transIn, 0);
+    }
+
     void removeSilencesCutsTheGaps()
     {
         // 6 s: tone, 2 s of silence, tone, a 0.3 s pause, tone.
