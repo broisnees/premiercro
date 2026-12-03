@@ -100,5 +100,15 @@
  },
  {
   "eval": "audioProcessDialog.close()"
+ },
+ {
+  "eval": "const t = timeline.tracks.find(t => !t.video).index; const a = timeline.clipAt(t, 30), b = timeline.clipAt(t, 200); Ui.transitionClipboard = { a: a, b: b, pa: timeline.clip(a).path, pb: timeline.clip(b).path }; audioProcessDialog.openFor('process', 'matchEq'); audioProcessDialog.ids = [a, b]; audioProcessDialog.apply()"
+ },
+ {
+  "wait": 800
+ },
+ {
+  "check": "Ui.transitionClipboard.a !== Ui.transitionClipboard.b && timeline.clip(Ui.transitionClipboard.a).path === Ui.transitionClipboard.pa && timeline.clip(Ui.transitionClipboard.b).path !== Ui.transitionClipboard.pb",
+  "note": "Match EQ shapes the second clip toward the first (the reference stays as it was)"
  }
 ]

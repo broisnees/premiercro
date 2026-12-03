@@ -29,6 +29,9 @@ PDialog {
             { op: "amplify", name: qsTr("Amplify"), fields: [
                 { key: "gain", label: qsTr("Amplification"), value: 0, from: -60, to: 60, step: 0.1, decimals: 1, suffix: " dB" } ] },
             { op: "reverse", name: qsTr("Reverse"), fields: [] },
+            { op: "matchEq", name: qsTr("Match EQ (to the first selected clip)"), fields: [
+                { key: "amount", label: qsTr("Amount"), value: 100, from: 0, to: 100, step: 1, decimals: 0, suffix: " %" },
+                { key: "maxDb", label: qsTr("Most Change per Band"), value: 12, from: 1, to: 24, step: 0.5, decimals: 1, suffix: " dB" } ] },
             { op: "reverseReverb", name: qsTr("Reverse Reverb"), fields: [
                 { key: "roomSize", label: qsTr("Room Size"), value: 70, from: 0, to: 100, step: 1, decimals: 0, suffix: " %" },
                 { key: "decay", label: qsTr("Decay"), value: 2.5, from: 0.1, to: 30, step: 0.1, decimals: 1, suffix: " s" },
@@ -181,7 +184,16 @@ PDialog {
     }
     function apply() {
         if (mode === "process") {
-            const done = clipOps.processAudio(ids, entry.op, values, folder())
+            const options = Object.assign({}, values)
+            if (entry.op === "matchEq") {
+                // The first selected clip is the reference; the rest are matched to it.
+                if (ids.length < 2) {
+                    Ui.toast(qsTr("Select the reference clip first, then the clips to match to it."))
+                    return
+                }
+                options.reference = ids[0]
+            }
+            const done = clipOps.processAudio(ids, entry.op, options, folder())
             Ui.toast(done > 0 ? qsTr("%1: %2 clip(s) processed.").arg(entry.name).arg(done) : qsTr("%1 changed nothing.").arg(entry.name))
             close()
         } else if (mode === "analyze") {

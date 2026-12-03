@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **334 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **335 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -202,7 +202,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **334 / 500 done**.
 179. [ ] FFT Filter: point curve interpolated in log frequency, phase-free
 180. [x] Tilt EQ
 181. [x] Telephone / radio filter effect
-182. [ ] Match EQ (match the spectrum of a reference clip)
+182. [x] Match EQ (match the spectrum of a reference clip)
 183. [ ] Auto EQ for speech (pull down boxiness/mud)
 184. [x] Resonant filter with envelope (auto-filter)
 185. [x] Comb filter effect

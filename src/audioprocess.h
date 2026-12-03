@@ -38,6 +38,14 @@ void amplify(Buffer &b, double db);
 
 // ---- Editing ----
 void reverse(Buffer &b);
+// Match EQ: the long-term spectrum of `b` brought toward `reference`'s (what
+// the two average over their sounding parts, compared in third-octave
+// smoothing with the overall level difference taken out), by `amount`
+// (0-100 %), each band's change held within +-`maxDb`; applied as a
+// linear-phase FIR, so nothing moves in time. The curve it applied, in dB at
+// `curveHz`, goes to `curveDb` when asked.
+void matchEq(Buffer &b, const Buffer &reference, int rate, double amount, double maxDb,
+             const std::vector<double> &curveHz = {}, std::vector<double> *curveDb = nullptr);
 // Reverse Reverb: the sound reversed, run through Studio Reverb (wet only),
 // and reversed back, so each sound is led in by its own reverb swelling up
 // to it; `mix` (0-100 %) sets the swell against the dry sound.

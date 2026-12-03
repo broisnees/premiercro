@@ -249,6 +249,134 @@ void reverse(Buffer &b)
     }
 }
 
+namespace {
+
+// Average power per bin (size/2 + 1) of a stereo buffer's mid, over frames
+// louder than -60 dBFS RMS (Hann, half overlap); empty when none are.
+std::vector<double> averageSpectrum(const Buffer &b, int size)
+{
+    const int64_t n = frames(b);
+    dsp::Fft fft;
+    fft.setup(size);
+    std::vector<std::complex<float>> data(static_cast<size_t>(size));
+    std::vector<double> power(size_t(size / 2 + 1), 0.0);
+    int used = 0;
+    for (int64_t at = 0; at + size <= n; at += size / 2) {
+        double energy = 0;
+        for (int i = 0; i < size; ++i) {
+            const float m = 0.5f * (b[size_t(at + i) * 2] + b[size_t(at + i) * 2 + 1]);
+            energy += double(m) * m;
+            data[size_t(i)] = {m * float(0.5 - 0.5 * std::cos(2 * M_PI * (i + 0.5) / size)), 0.0f};
+        }
+        if (energy / size < 1e-6) // under -60 dBFS RMS: silence, not tone
+            continue;
+        fft.forward(data.data());
+        for (int k = 0; k <= size / 2; ++k)
+            power[size_t(k)] += std::norm(data[size_t(k)]);
+        ++used;
+    }
+    if (used == 0)
+        return {};
+    for (double &p : power)
+        p /= used;
+    return power;
+}
+
+}
+
+void matchEq(Buffer &b, const Buffer &reference, int rate, double amount, double maxDb, const std::vector<double> &curveHz,
+             std::vector<double> *curveDb)
+{
+    constexpr int size = 4096;
+    const std::vector<double> mine = averageSpectrum(b, size), theirs = averageSpectrum(reference, size);
+    if (mine.empty() || theirs.empty())
+        return;
+    const int bins = size / 2 + 1;
+    const double hzPerBin = double(rate) / size;
+    // The difference in dB, third-octave smoothed.
+    std::vector<double> raw(static_cast<size_t>(bins)), diff(static_cast<size_t>(bins), 0.0);
+    for (int k = 0; k < bins; ++k)
+        raw[size_t(k)] = 10 * std::log10((theirs[size_t(k)] + 1e-12) / (mine[size_t(k)] + 1e-12));
+    const double third = std::pow(2.0, 1.0 / 6);
+    for (int k = 1; k < bins; ++k) {
+        const int lo = std::max(1, int(std::floor(k / third))), hi = std::min(bins - 1, int(std::ceil(k * third)));
+        double sum = 0;
+        for (int j = lo; j <= hi; ++j)
+            sum += raw[size_t(j)];
+        diff[size_t(k)] = sum / (hi - lo + 1);
+    }
+    diff[0] = diff[1];
+    // Tone only: the average over 100 Hz-10 kHz comes off, so the level stays.
+    double mean = 0;
+    int counted = 0;
+    for (int k = 1; k < bins; ++k) {
+        const double hz = k * hzPerBin;
+        if (hz >= 100 && hz <= 10000) {
+            mean += diff[size_t(k)];
+            ++counted;
+        }
+    }
+    mean = counted ? mean / counted : 0;
+    const double scale = std::clamp(amount, 0.0, 100.0) / 100, limit = std::clamp(maxDb, 0.0, 30.0);
+    std::vector<double> gainDb(static_cast<size_t>(bins));
+    for (int k = 0; k < bins; ++k) {
+        const double hz = k * hzPerBin;
+        // Under 30 Hz and over 18 kHz the estimate is mostly noise: fade to flat.
+        const double trust = hz < 30 ? hz / 30 : hz > 18000 ? std::max(0.0, 1 - (hz - 18000) / 2000) : 1.0;
+        gainDb[size_t(k)] = std::clamp(diff[size_t(k)] - mean, -limit, limit) * scale * trust;
+    }
+    if (curveDb) {
+        curveDb->clear();
+        for (double hz : curveHz) {
+            const double at = std::clamp(hz / hzPerBin, 0.0, double(bins - 1));
+            const int k = std::min(bins - 2, int(at));
+            curveDb->push_back(gainDb[size_t(k)] + (gainDb[size_t(k + 1)] - gainDb[size_t(k)]) * (at - k));
+        }
+    }
+    // Linear-phase FIR of `size` taps from the curve (zero phase, centred,
+    // Hann-windowed), run by FFT overlap-add on blocks of `size`.
+    dsp::Fft fft;
+    fft.setup(size * 2);
+    std::vector<std::complex<float>> kernel(static_cast<size_t>(size) * 2);
+    {
+        std::vector<std::complex<float>> h(static_cast<size_t>(size));
+        dsp::Fft small;
+        small.setup(size);
+        for (int k = 0; k < size; ++k) {
+            const int bin = k <= size / 2 ? k : size - k;
+            h[size_t(k)] = {float(dsp::dbToGain(gainDb[size_t(bin)])), 0.0f};
+        }
+        small.inverse(h.data());
+        for (int i = 0; i < size; ++i) {
+            const int from = (i + size / 2) % size; // centre the impulse
+            const double w = 0.5 - 0.5 * std::cos(2 * M_PI * (i + 0.5) / size);
+            kernel[size_t(i)] = {float(h[size_t(from)].real() / size * w), 0.0f};
+        }
+        fft.forward(kernel.data());
+    }
+    const int64_t n = frames(b);
+    const int delay = size / 2;
+    Buffer out(size_t(n + size * 2) * 2, 0.0f);
+    std::vector<std::complex<float>> block(static_cast<size_t>(size) * 2);
+    for (int c = 0; c < 2; ++c) {
+        for (int64_t at = 0; at < n; at += size) {
+            std::fill(block.begin(), block.end(), std::complex<float>());
+            for (int i = 0; i < size && at + i < n; ++i)
+                block[size_t(i)] = {b[size_t(at + i) * 2 + c], 0.0f};
+            fft.forward(block.data());
+            for (size_t k = 0; k < block.size(); ++k)
+                block[k] *= kernel[k];
+            fft.inverse(block.data());
+            for (int i = 0; i < size * 2; ++i)
+                out[size_t(at + i) * 2 + c] += block[size_t(i)].real() / float(size * 2);
+        }
+    }
+    for (int64_t i = 0; i < n; ++i) {
+        b[size_t(i) * 2] = out[size_t(i + delay) * 2];
+        b[size_t(i) * 2 + 1] = out[size_t(i + delay) * 2 + 1];
+    }
+}
+
 void reverseReverb(Buffer &b, int rate, double roomSize, double decay, double mix)
 {
     const int64_t n = frames(b);

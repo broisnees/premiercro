@@ -4768,6 +4768,45 @@ private slots:
             QVERIFY2(std::abs(loudest[0] - rate / 4) <= 1 && std::abs(loudest[1] - rate * 3 / 8) <= 1, qPrintable(QString("%1 %2").arg(loudest[0]).arg(loudest[1])));
         }
     }
+    void matchEqMeasuresRight()
+    {
+        namespace ap = audioprocess;
+        constexpr int rate = 48000;
+        // Band level (dB) around `hz`, a third of an octave wide.
+        auto band = [&](const ap::Buffer &b, double hz) {
+            std::vector<double> hzList, db;
+            double sum = 0;
+            int count = 0;
+            for (double f = hz / 1.12; f <= hz * 1.12; f += hz / 200) {
+                sum += amplitudeAt(b, 48000, 48000 * 4, f);
+                ++count;
+            }
+            return 20 * std::log10(sum / count);
+        };
+        const ap::Buffer pink = ap::noise(rate, rate * 5, ap::Noise(1), 0.3, 7);
+        ap::Buffer white = ap::noise(rate, rate * 5, ap::Noise(0), 0.3, 9);
+        const double before = band(white, 200) - band(white, 5000);
+        const double target = band(pink, 200) - band(pink, 5000);
+        std::vector<double> curve;
+        ap::Buffer matched = white;
+        ap::matchEq(matched, pink, rate, 100, 24, {200, 5000}, &curve);
+        const double after = band(matched, 200) - band(matched, 5000);
+        QVERIFY2(std::abs(before) < 2 && target > 10 && std::abs(after - target) < 2.5,
+                 qPrintable(QStringLiteral("white %1 dB, pink %2 dB, matched %3 dB").arg(before).arg(target).arg(after)));
+        QVERIFY(curve.size() == 2 && curve[0] - curve[1] > 10);
+        // Most Change per Band holds each band within its limit, and half the amount goes half way.
+        ap::Buffer limited = white;
+        ap::matchEq(limited, pink, rate, 100, 3, {200, 5000}, &curve);
+        QVERIFY(std::abs(curve[0]) <= 3.001 && std::abs(curve[1]) <= 3.001);
+        ap::Buffer half = white;
+        ap::matchEq(half, pink, rate, 50, 24);
+        const double halfway = band(half, 200) - band(half, 5000);
+        QVERIFY2(std::abs(halfway - target / 2) < 2.5, qPrintable(QString::number(halfway)));
+        // Silence for a reference (or to match) changes nothing.
+        ap::Buffer untouched = white;
+        ap::matchEq(untouched, ap::Buffer(size_t(rate) * 2, 0.0f), rate, 100, 12);
+        QVERIFY(untouched == white);
+    }
     void upmixMeasuresRight()
     {
         // Stereo on a 5.1 bus: a centred voice goes to C, an out-of-phase

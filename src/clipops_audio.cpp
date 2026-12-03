@@ -68,7 +68,7 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
     namespace ap = audioprocess;
     static const QStringList ops{"normalize", "loudness", "amplify", "reverse", "fadeIn", "fadeOut", "studioFadeOut", "adjustableFade",
                                  "silence", "repair", "clipFix", "dropouts", "removeDc", "truncateSilence", "applyEffects",
-                                 "changeSpeed", "changeTempo", "changePitch", "paulstretch", "bleep", "mono", "resample", "reverseReverb"};
+                                 "changeSpeed", "changeTempo", "changePitch", "paulstretch", "bleep", "mono", "resample", "reverseReverb", "matchEq"};
     if (!ops.contains(op))
         return 0;
     const TimelineState &state = m_timeline->state();
@@ -82,9 +82,22 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
     };
     QVector<Done> done;
     QStringList skipped;
+    // Match EQ: the reference clip's sound, what the others are matched to.
+    const int referenceId = op == "matchEq" ? o.value("reference", -1).toInt() : -1;
+    ap::Buffer reference;
+    if (op == "matchEq") {
+        const Clip *ref = state.find(referenceId);
+        if (!ref || ref->video || ref->kind != "media")
+            return 0;
+        int64_t before = 0, body = 0;
+        const std::vector<float> all = readClip(state, *ref, rate, &before, &body);
+        if (body <= 0)
+            return 0;
+        reference.assign(all.begin() + ptrdiff_t(before) * 2, all.begin() + ptrdiff_t(before + body) * 2);
+    }
     for (const QVariant &v : ids) {
         const Clip *clip = state.find(v.toInt());
-        if (!clip || clip->video || clip->kind != "media" || !state.editable(clip->track))
+        if (!clip || clip->video || clip->kind != "media" || !state.editable(clip->track) || clip->id == referenceId)
             continue;
         if (std::abs(clip->speed - 1) > 1e-9 || clip->reverse || std::abs(MediaInfo::interpretation(clip->path) - 1) > 1e-6) {
             skipped << clip->name;
@@ -139,6 +152,8 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
             ap::bleep(part, from, to, rate, o.value("hz", 1000.0).toDouble(), o.value("level", -12.0).toDouble());
         } else if (op == "mono") {
             ap::toMono(part);
+        } else if (op == "matchEq") {
+            ap::matchEq(part, reference, rate, o.value("amount", 100.0).toDouble(), o.value("maxDb", 12.0).toDouble());
         } else if (op == "reverseReverb") {
             ap::reverseReverb(part, rate, o.value("roomSize", 70.0).toDouble(), o.value("decay", 2.5).toDouble(), o.value("mix", 50.0).toDouble());
         } else if (op == "resample") {
@@ -228,7 +243,7 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
         {"repair", QT_TR_NOOP("Repair")}, {"clipFix", QT_TR_NOOP("Clip Fix")}, {"dropouts", QT_TR_NOOP("Repair Dropouts")},
         {"removeDc", QT_TR_NOOP("Remove DC Offset")}, {"truncateSilence", QT_TR_NOOP("Truncate Silence")}, {"applyEffects", QT_TR_NOOP("Apply Audio Effects")},
         {"changeSpeed", QT_TR_NOOP("Change Speed")}, {"changeTempo", QT_TR_NOOP("Change Tempo")}, {"changePitch", QT_TR_NOOP("Change Pitch")},
-        {"paulstretch", QT_TR_NOOP("Paulstretch")}, {"reverseReverb", QT_TR_NOOP("Reverse Reverb")}, {"bleep", QT_TR_NOOP("Bleep")},
+        {"paulstretch", QT_TR_NOOP("Paulstretch")}, {"reverseReverb", QT_TR_NOOP("Reverse Reverb")}, {"matchEq", QT_TR_NOOP("Match EQ")}, {"bleep", QT_TR_NOOP("Bleep")},
         {"mono", QT_TR_NOOP("Mix to Mono")}, {"resample", QT_TR_NOOP("Resample")}};
     m_timeline->editWith(tr(names.value(op)), [&](TimelineState &next) {
         for (const Done &d : done) {
