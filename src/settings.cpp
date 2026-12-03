@@ -350,7 +350,9 @@ QVariantMap Settings::defaults()
         {"transcribeAutoLanguage", false},
         {"transcribeLanguage", "en"},
         {"transcribeCommand", ""},            // a whisper CLI, found on PATH when empty
-        {"transcribeModel", ""},              // whisper.cpp model file (or Whisper model name); found when empty
+        {"transcribeModel", ""},
+        // Text panel: pauses this long or longer show as […].
+        {"transcriptPauseSeconds", 1.0},              // whisper.cpp model file (or Whisper model name); found when empty
         // Media Cache
         {"mediaCacheDatabase", ""},           // empty keeps the index with the cache files
         {"mediaCacheNextToMedia", false},

@@ -47,6 +47,7 @@
 #include "project.h"
 #include "theme.h"
 #include "timeline.h"
+#include "transcriber.h"
 #include "session.h"
 #include "remix.h"
 #include "mediameta.h"
@@ -2214,6 +2215,120 @@ const Desc *ladspa_descriptor(unsigned long i) { return i == 0 ? &gain : i == 1 
         const QVariantMap after = timeline.trackEffects(a, 90).first().toMap()["params"].toList()[2].toMap();
         QVERIFY(!after["automated"].toBool());
         QVERIFY(std::abs(after["value"].toDouble() - 25) < 1e-6);
+    }
+
+    void transcriptFillersAndPauses()
+    {
+        // Word times from whisper.cpp's full JSON (tokens) and Whisper's
+        // word_timestamps; filler words; and words spread over a segment
+        // when the engine gave none.
+        const QByteArray cpp = R"({"transcription":[{"offsets":{"from":0,"to":3000},"text":" So um, we start.",
+            "tokens":[{"text":"[_BEG_]","offsets":{"from":0,"to":0}},{"text":" So","offsets":{"from":0,"to":400}},
+                      {"text":" um","offsets":{"from":500,"to":900}},{"text":",","offsets":{"from":900,"to":950}},
+                      {"text":" we","offsets":{"from":1000,"to":1200}},{"text":" st","offsets":{"from":1200,"to":1400}},
+                      {"text":"art.","offsets":{"from":1400,"to":1800}},{"text":"[_TT_90]","offsets":{"from":3000,"to":3000}}]}]})";
+        const QVariantList parsed = Transcriber::parseWhisperCpp(cpp);
+        QCOMPARE(parsed.size(), 1);
+        const QVariantList words = parsed[0].toMap()["words"].toList();
+        QCOMPARE(words.size(), 4);
+        QCOMPARE(words[1].toMap()["text"].toString(), QString("um,"));
+        QCOMPARE(words[3].toMap()["text"].toString(), QString("start."));
+        QCOMPARE(words[3].toMap()["start"].toDouble(), 1.2);
+        QCOMPARE(words[3].toMap()["end"].toDouble(), 1.8);
+        const QVariantList py = Transcriber::parseWhisper(R"({"segments":[{"start":0,"end":2,"text":" Uh yes",
+            "words":[{"word":" Uh","start":0.1,"end":0.4},{"word":" yes","start":0.6,"end":1.0}]}]})");
+        QCOMPARE(py[0].toMap()["words"].toList().size(), 2);
+        for (const char *filler : {"um", "Um,", "uhh", "Ummm...", "uh", "er", "erm", "ah", "hmm", "mm-hmm", "mhm"})
+            QVERIFY2(Transcriber::isFiller(filler), filler);
+        for (const char *word : {"umbrella", "under", "a", "her", "hum", "the", "", "..."})
+            QVERIFY2(!Transcriber::isFiller(word), word);
+        const QVariantList spread = Transcriber::wordsOf({{"start", 1.0}, {"end", 2.0}, {"text", "abc d"}});
+        QCOMPARE(spread.size(), 2);
+        QCOMPARE(spread[0].toMap()["end"].toDouble(), 1.0 + 4.0 / 6.0);
+        QVERIFY(spread[1].toMap()["estimated"].toBool());
+
+        // On a sequence: a clip of the file at 30 fps, 10 frames in, at
+        // frame 100. The transcript is read from beside the media.
+        QTemporaryDir dir;
+        const QString media = dir.filePath("talk.wav");
+        QFile file(media);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("x");
+        file.close();
+        const QJsonArray segments{
+            QJsonObject{{"start", 0.0}, {"end", 3.0}, {"text", "So um we start"}, {"speaker", 1},
+                        {"words", QJsonArray{QJsonObject{{"start", 0.5}, {"end", 0.8}, {"text", "So"}},
+                                             QJsonObject{{"start", 1.0}, {"end", 1.3}, {"text", "um"}},
+                                             QJsonObject{{"start", 1.4}, {"end", 1.6}, {"text", "we"}},
+                                             QJsonObject{{"start", 1.7}, {"end", 2.0}, {"text", "start"}}}}},
+            QJsonObject{{"start", 4.0}, {"end", 5.0}, {"text", "Uh okay"}, {"speaker", 1},
+                        {"words", QJsonArray{QJsonObject{{"start", 4.0}, {"end", 4.3}, {"text", "Uh"}},
+                                             QJsonObject{{"start", 4.5}, {"end", 5.0}, {"text", "okay"}}}}}};
+        QFile store(media + ".transcript.json");
+        QVERIFY(store.open(QIODevice::WriteOnly));
+        store.write(QJsonDocument(QJsonObject{{"media", media}, {"modified", QFileInfo(media).lastModified().toString(Qt::ISODate)},
+                                              {"segments", segments}}).toJson());
+        store.close();
+        MediaPool pool;
+        Timeline timeline(&pool);
+        int a = -1, v = -1;
+        for (int i = 0; i < timeline.state().tracks.size(); ++i) {
+            if (!timeline.state().tracks[i].video && a < 0)
+                a = i;
+            if (timeline.state().tracks[i].video && v < 0)
+                v = i;
+        }
+        QVERIFY(a >= 0 && v >= 0);
+        const double fps = timeline.state().fps();
+        QCOMPARE(fps, 30.0);
+        QVERIFY(timeline.editWith("setup", [&](TimelineState &state) {
+            for (const bool video : {false, true}) {
+                Clip clip;
+                clip.id = state.nextId++;
+                clip.path = media;
+                clip.video = video;
+                clip.track = video ? v : a;
+                clip.start = 100;
+                clip.in = 10;
+                clip.duration = 170;
+                state.clips.append(clip);
+            }
+        }));
+        Transcriber transcriber(&timeline);
+        Transcriber::Options options;
+        options.cache = "nextToMedia";
+        transcriber.setOptions(options);
+        const QVariantList lines = transcriber.sequenceTranscript();
+        QCOMPARE(lines.size(), 2);
+        // "um" at 1.0-1.3 s: source frames 30-39, sequence 120-129.
+        const QVariantList fillers = transcriber.fillerWords();
+        QCOMPARE(fillers.size(), 2);
+        QCOMPARE(fillers[0].toMap()["start"].toLongLong(), 120LL);
+        QCOMPARE(fillers[0].toMap()["end"].toLongLong(), 129LL);
+        // Pauses of a second or more: between "start" (ends 2.0 s, frame
+        // 150) and "Uh" (4.0 s, frame 210).
+        const QVariantList pauses = transcriber.pauses(1.0);
+        QCOMPARE(pauses.size(), 1);
+        QCOMPARE(pauses[0].toMap()["start"].toLongLong(), 150LL);
+        QCOMPARE(pauses[0].toMap()["end"].toLongLong(), 210LL);
+        QCOMPARE(transcriber.pauses(0.25).size(), 1);
+        QCOMPARE(transcriber.pauses(0.15).size(), 3); // 0.8-1.0 and 4.3-4.5 s count now; 1.3-1.4 s still not
+        // Deleting the pauses (less two frames a side) ripples everything up
+        // by 56 frames, picture and sound alike, as one undo.
+        const qint64 before = timeline.state().duration();
+        QCOMPARE(transcriber.deletePauses(1.0, 2), 1);
+        QCOMPARE(timeline.state().duration(), before - 56);
+        QCOMPARE(transcriber.pauses(1.0).size(), 0);
+        // The filler words go the same way, both in one edit.
+        QCOMPARE(transcriber.deleteFillerWords(), 2);
+        QCOMPARE(transcriber.fillerWords().size(), 0);
+        QCOMPARE(timeline.state().duration(), before - 56 - 9 - 9);
+        int clips = 0;
+        for (const Clip &clip : timeline.state().clips)
+            clips += clip.video ? 1 : 0;
+        QCOMPARE(clips, 4); // cut three times
+        timeline.undo();
+        QCOMPARE(transcriber.fillerWords().size(), 2);
     }
 
     void meterSolo()

@@ -57,6 +57,13 @@ QString findGgmlModel()
     return best;
 }
 
+// Whisper writes what was meant, not what was said, unless its prompt
+// shows disfluencies; this one does.
+QString fillerPrompt()
+{
+    return QStringLiteral("Umm, let me think, uh... Hmm, so, um, I was, uh, like, thinking.");
+}
+
 double secondsOfStamp(const QString &stamp)
 {
     // "00:01:02,345" or "01:02.345"
@@ -280,15 +287,20 @@ void Transcriber::startEngine()
     const QString wav = m_work->filePath("audio.wav");
     QStringList args;
     if (isCpp()) {
-        args << "-m" << model() << "-f" << wav << "-oj" << "-of" << m_work->filePath("out") << "-pp"
+        // Full JSON: each token's time, for word-level editing.
+        args << "-m" << model() << "-f" << wav << "-ojf" << "-of" << m_work->filePath("out") << "-pp"
              << "-l" << (m_options.autoLanguage ? QStringLiteral("auto") : m_options.language)
              << "-t" << QString::number(qBound(1, QThread::idealThreadCount() - 1, 8));
         // Speaker turns need a tinydiarize model.
         if (m_options.speakers && model().contains("tdrz"))
             args << "-tdrz";
+        if (m_options.keepFillers)
+            args << "--prompt" << fillerPrompt();
     } else {
         args << wav << "--model" << model() << "--output_format" << "json" << "--output_dir" << m_work->path()
-             << "--verbose" << "True" << "--fp16" << "False";
+             << "--verbose" << "True" << "--fp16" << "False" << "--word_timestamps" << "True";
+        if (m_options.keepFillers)
+            args << "--initial_prompt" << fillerPrompt();
         if (!m_options.autoLanguage)
             args << "--language" << m_options.language;
     }
@@ -344,7 +356,35 @@ QVariantList Transcriber::parseWhisperCpp(const QByteArray &json)
         const QString text = s.value("text").toString().trimmed();
         if (text.isEmpty() || (text.startsWith("[") && text.endsWith("]")))
             continue; // [BLANK_AUDIO], [Music]
-        segments.append(QVariantMap{{"start", start}, {"end", qMax(end, start + 0.1)}, {"text", text}, {"speaker", speaker}});
+        QVariantMap segment{{"start", start}, {"end", qMax(end, start + 0.1)}, {"text", text}, {"speaker", speaker}};
+        // -ojf: tokens with times; a token starting with a space starts a
+        // word, the rest join the word before.
+        QVariantList words;
+        QString word;
+        double wordStart = 0, wordEnd = 0;
+        auto flush = [&] {
+            if (!word.trimmed().isEmpty())
+                words.append(QVariantMap{{"start", wordStart}, {"end", qMax(wordEnd, wordStart + 0.02)}, {"text", word.trimmed()}});
+            word.clear();
+        };
+        for (const QJsonValue &t : s.value("tokens").toArray()) {
+            const QJsonObject token = t.toObject();
+            const QString piece = token.value("text").toString();
+            if (piece.startsWith("[_") || piece.isEmpty())
+                continue; // [_BEG_], [_TT_150], [_SOT_]...
+            const QJsonObject at = token.value("offsets").toObject();
+            const double from = at.value("from").toDouble() / 1000, to = at.value("to").toDouble() / 1000;
+            if (piece.startsWith(' ') || word.isEmpty()) {
+                flush();
+                wordStart = from;
+            }
+            word += piece;
+            wordEnd = to;
+        }
+        flush();
+        if (!words.isEmpty())
+            segment.insert("words", words);
+        segments.append(segment);
         if (s.value("speaker_turn_next").toBool())
             ++speaker;
     }
@@ -359,8 +399,19 @@ QVariantList Transcriber::parseWhisper(const QByteArray &json)
         const QString text = s.value("text").toString().trimmed();
         if (text.isEmpty())
             continue;
-        segments.append(QVariantMap{{"start", s.value("start").toDouble()}, {"end", s.value("end").toDouble()}, {"text", text},
-                                    {"speaker", s.contains("speaker") ? s.value("speaker").toVariant() : QVariant(1)}});
+        QVariantMap segment{{"start", s.value("start").toDouble()}, {"end", s.value("end").toDouble()}, {"text", text},
+                            {"speaker", s.contains("speaker") ? s.value("speaker").toVariant() : QVariant(1)}};
+        // --word_timestamps True.
+        QVariantList words;
+        for (const QJsonValue &w : s.value("words").toArray()) {
+            const QJsonObject o = w.toObject();
+            const QString word = o.value("word").toString().trimmed();
+            if (!word.isEmpty())
+                words.append(QVariantMap{{"start", o.value("start").toDouble()}, {"end", o.value("end").toDouble()}, {"text", word}});
+        }
+        if (!words.isEmpty())
+            segment.insert("words", words);
+        segments.append(segment);
     }
     return segments;
 }
@@ -373,6 +424,7 @@ QVariantList Transcriber::sequenceTranscript() const
         QVariant speaker;
         int clipId;
         QString path;
+        QVariantList words;
     };
     QVector<Line> lines;
     const TimelineState &state = m_timeline->state();
@@ -394,15 +446,143 @@ QVariantList Transcriber::sequenceTranscript() const
             const qint64 a = qMax(from, clip.in), b = qMin(to, clip.in + clip.duration);
             if (b <= a)
                 continue;
-            lines.append({a - clip.in + clip.start, b - clip.in + clip.start, s.value("text").toString(), s.value("speaker"), clip.id, clip.path});
+            // Its words, in sequence frames; those trimmed off the clip go.
+            QVariantList words;
+            for (const QVariant &w : wordsOf(s)) {
+                const QVariantMap word = w.toMap();
+                const qint64 wa = qMax(qint64(std::floor(word.value("start").toDouble() * fps)), clip.in);
+                const qint64 wb = qMin(qint64(std::ceil(word.value("end").toDouble() * fps)), clip.in + clip.duration);
+                if (wb <= wa)
+                    continue;
+                const QString text = word.value("text").toString();
+                words.append(QVariantMap{{"start", wa - clip.in + clip.start}, {"end", wb - clip.in + clip.start},
+                                         {"text", text}, {"filler", isFiller(text)}});
+            }
+            lines.append({a - clip.in + clip.start, b - clip.in + clip.start, s.value("text").toString(), s.value("speaker"), clip.id, clip.path, words});
         }
     }
     std::sort(lines.begin(), lines.end(), [](const Line &x, const Line &y) { return x.start < y.start; });
     QVariantList result;
     for (const Line &line : lines)
         result.append(QVariantMap{{"start", line.start}, {"end", line.end}, {"text", line.text}, {"speaker", line.speaker},
-                                  {"clipId", line.clipId}, {"path", line.path}});
+                                  {"clipId", line.clipId}, {"path", line.path}, {"words", line.words}});
     return result;
+}
+
+bool Transcriber::isFiller(const QString &word)
+{
+    // Hesitations, with their spellings drawn out ("ummm", "uhh").
+    static const QRegularExpression filler("^(u+h*m+|u+h+|e+r+m*|a+h+|h+m+|m+h*m+|uh-?huh|mm-?hmm)$",
+                                           QRegularExpression::CaseInsensitiveOption);
+    QString bare = word.trimmed();
+    static const QRegularExpression edges("^[^\\w]+|[^\\w]+$");
+    bare.remove(edges);
+    return !bare.isEmpty() && filler.match(bare).hasMatch();
+}
+
+QVariantList Transcriber::wordsOf(const QVariantMap &segment)
+{
+    const QVariantList own = segment.value("words").toList();
+    if (!own.isEmpty())
+        return own;
+    // An older transcript, or an engine without word times: each word gets
+    // the segment's time by its share of the letters.
+    const QStringList words = segment.value("text").toString().split(' ', Qt::SkipEmptyParts);
+    const double start = segment.value("start").toDouble(), end = segment.value("end").toDouble();
+    qsizetype letters = 0;
+    for (const QString &w : words)
+        letters += w.size() + 1;
+    QVariantList list;
+    double at = start;
+    for (const QString &w : words) {
+        const double length = letters > 0 ? (end - start) * (w.size() + 1) / double(letters) : 0;
+        list.append(QVariantMap{{"start", at}, {"end", at + length}, {"text", w}, {"estimated", true}});
+        at += length;
+    }
+    return list;
+}
+
+QVariantList Transcriber::fillerWords() const
+{
+    QVariantList found;
+    for (const QVariant &l : sequenceTranscript()) {
+        const QVariantMap line = l.toMap();
+        for (const QVariant &w : line.value("words").toList()) {
+            QVariantMap word = w.toMap();
+            if (word.value("filler").toBool()) {
+                word.insert("clipId", line.value("clipId"));
+                found.append(word);
+            }
+        }
+    }
+    return found;
+}
+
+QVariantList Transcriber::pauses(double minSeconds) const
+{
+    const double fps = qMax(1.0, m_timeline->state().fps());
+    const qint64 least = qMax<qint64>(1, std::llround(minSeconds * fps));
+    // Every word on the sequence, in order; a pause is a stretch no word
+    // (on any clip) covers.
+    QVector<QPair<qint64, qint64>> spans;
+    for (const QVariant &l : sequenceTranscript())
+        for (const QVariant &w : l.toMap().value("words").toList())
+            spans.append({w.toMap().value("start").toLongLong(), w.toMap().value("end").toLongLong()});
+    std::sort(spans.begin(), spans.end());
+    QVariantList found;
+    qint64 reach = -1;
+    for (const auto &span : spans) {
+        if (reach >= 0 && span.first - reach >= least)
+            found.append(QVariantMap{{"start", reach}, {"end", span.first}});
+        reach = qMax(reach, span.second);
+    }
+    return found;
+}
+
+int Transcriber::deleteRanges(const QVariantList &ranges, const QString &label)
+{
+    // Merged, then taken out last first so earlier ones keep their place.
+    QVector<QPair<qint64, qint64>> spans;
+    for (const QVariant &r : ranges) {
+        const QVariantMap range = r.toMap();
+        const qint64 a = range.value("start").toLongLong(), b = range.value("end").toLongLong();
+        if (b > a && a >= 0)
+            spans.append({a, b});
+    }
+    std::sort(spans.begin(), spans.end());
+    QVector<QPair<qint64, qint64>> merged;
+    for (const auto &span : spans) {
+        if (!merged.isEmpty() && span.first <= merged.last().second)
+            merged.last().second = qMax(merged.last().second, span.second);
+        else
+            merged.append(span);
+    }
+    if (merged.isEmpty())
+        return 0;
+    int count = 0;
+    m_timeline->editWith(label, [&](TimelineState &state) {
+        for (auto it = merged.crbegin(); it != merged.crend(); ++it)
+            if (state.lift(it->first, it->second, true))
+                ++count;
+    });
+    return count;
+}
+
+int Transcriber::deleteFillerWords()
+{
+    return deleteRanges(fillerWords(), tr("Delete Filler Words"));
+}
+
+int Transcriber::deletePauses(double minSeconds, int handleFrames)
+{
+    QVariantList trimmed;
+    for (const QVariant &p : pauses(minSeconds)) {
+        const QVariantMap pause = p.toMap();
+        const qint64 a = pause.value("start").toLongLong() + handleFrames, b = pause.value("end").toLongLong() - handleFrames;
+        if (b > a)
+            trimmed.append(QVariantMap{{"start", a}, {"end", b}});
+    }
+    return deleteRanges(trimmed, tr("Delete Pauses"));
 }
 
 int Transcriber::createCaptions(int maxChars, bool replaceExisting)

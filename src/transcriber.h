@@ -38,6 +38,9 @@ public:
         bool speakers = false;
         QString cache = "mediaCache"; // mediaCache, nextToMedia, none
         QString cacheFolder;
+        // Ask the engine to keep "um" and "uh", which whisper otherwise
+        // tidies away, so Filler words has them to find.
+        bool keepFillers = true;
     };
     explicit Transcriber(Timeline *timeline, QObject *parent = nullptr);
     ~Transcriber() override;
@@ -67,6 +70,25 @@ public:
     // where the clip sits, in order: [{start, end (frames), text, speaker,
     // clipId, path}].
     Q_INVOKABLE QVariantList sequenceTranscript() const;
+    // Text-based editing. Filler words ("um", "uh"...) in the sequence
+    // transcript: [{start, end (frames), text, clipId}].
+    Q_INVOKABLE QVariantList fillerWords() const;
+    // Pauses: the silences between words of at least `minSeconds`,
+    // [{start, end (frames)}].
+    Q_INVOKABLE QVariantList pauses(double minSeconds) const;
+    // Ripple-deletes the filler words or the pauses (less `handleFrames`
+    // at each end, so the words beside them aren't clipped) from every
+    // track, as one edit. Returns how many were deleted.
+    Q_INVOKABLE int deleteFillerWords();
+    Q_INVOKABLE int deletePauses(double minSeconds, int handleFrames = 2);
+    // Ripple-deletes [{start, end}] ranges (frames) from every track with
+    // Sync Lock on, as one edit named `label`.
+    int deleteRanges(const QVariantList &ranges, const QString &label);
+    static bool isFiller(const QString &word);
+    // A segment's words with times, its own when the engine gave them,
+    // else spread over the segment by length: [{start, end (seconds), text}].
+    static QVariantList wordsOf(const QVariantMap &segment);
+
     // Captions from the sequence transcript, one edit; long segments are
     // split to at most `maxChars` per caption. Returns how many.
     Q_INVOKABLE int createCaptions(int maxChars = 42, bool replaceExisting = false);

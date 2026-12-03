@@ -1,0 +1,32 @@
+#!/bin/sh
+# Stands in for whisper.cpp's whisper-cli with -ojf (full JSON): each
+# segment with its tokens' times, two filler words and a two-second pause
+# (1.5 s to 3.5 s) for the Text panel's Filler Words and Pauses.
+out=""
+full=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -of) out="$2"; shift ;;
+        -ojf) full=1 ;;
+        -f) [ -f "$2" ] || { echo "no audio" >&2; exit 1; }; shift ;;
+    esac
+    shift
+done
+[ -n "$out" ] && [ "$full" = 1 ] || exit 2
+cat > "$out.json" <<'JSON'
+{"transcription": [
+ {"offsets": {"from": 0, "to": 1500}, "text": " So um this is uh good.",
+  "tokens": [{"text": "[_BEG_]", "offsets": {"from": 0, "to": 0}},
+             {"text": " So", "offsets": {"from": 0, "to": 200}},
+             {"text": " um", "offsets": {"from": 300, "to": 600}},
+             {"text": " this", "offsets": {"from": 700, "to": 850}},
+             {"text": " is", "offsets": {"from": 850, "to": 950}},
+             {"text": " uh", "offsets": {"from": 1000, "to": 1200}},
+             {"text": " good", "offsets": {"from": 1250, "to": 1450}},
+             {"text": ".", "offsets": {"from": 1450, "to": 1500}}]},
+ {"offsets": {"from": 3500, "to": 5000}, "text": " Okay then.",
+  "tokens": [{"text": " Okay", "offsets": {"from": 3500, "to": 3900}},
+             {"text": " then", "offsets": {"from": 4000, "to": 4400}},
+             {"text": ".", "offsets": {"from": 4400, "to": 4450}}]}
+]}
+JSON

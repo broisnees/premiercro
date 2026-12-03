@@ -42,7 +42,38 @@ Item {
         Connections { target: timeline; function onChanged() { transcriptView.stamp++ } }
         id: transcriptView
         readonly property var lines: { transcriptView.stamp; transcriber.revision; return panel.tab === 0 ? transcriber.sequenceTranscript() : [] }
-        readonly property var shown: search.text === "" ? lines : lines.filter(l => l.text.toLowerCase().includes(search.text.toLowerCase()))
+        // Pauses at least this long show as […] where they fall.
+        readonly property real pauseSeconds: prefs.transcriptPauseSeconds || 1
+        readonly property var pauseList: { transcriptView.stamp; transcriber.revision; return panel.tab === 0 ? transcriber.pauses(pauseSeconds) : [] }
+        readonly property var pauseEnds: { const m = {}; for (const p of pauseList) m[p.end] = p; return m }
+        readonly property int fillerCount: lines.reduce((n, l) => n + (l.words || []).filter(w => w.filler).length, 0)
+        // Filter: "" all, "fillers" lines with filler words, "pauses" lines
+        // after or with a pause.
+        property string filter: ""
+        function hasPause(line) {
+            if (pauseEnds[line.start] !== undefined)
+                return true
+            return (line.words || []).some(w => pauseEnds[w.start] !== undefined)
+        }
+        readonly property var shown: lines.filter(l => (search.text === "" || l.text.toLowerCase().includes(search.text.toLowerCase()))
+                                                        && (filter === "" || (filter === "fillers" ? (l.words || []).some(w => w.filler) : hasPause(l))))
+        function escaped(text) { return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
+        // A line as rich text: filler words marked, pauses as […].
+        function richText(line) {
+            const words = line.words || []
+            if (words.length === 0)
+                return escaped(line.text)
+            const marked = filter === "fillers"
+            const pauseColor = filter === "pauses" ? "#e3b65a" : Style.textFaint
+            let out = ""
+            for (const w of words) {
+                if (pauseEnds[w.start] !== undefined)
+                    out += "<font color='" + pauseColor + "'>[…]</font> "
+                out += w.filler ? "<font color='" + (marked ? "#ffb347" : Style.textDim) + "'>" + (marked ? "<u>" : "") + escaped(w.text) + (marked ? "</u>" : "") + "</font> "
+                                : escaped(w.text) + " "
+            }
+            return out.trim()
+        }
         RowLayout {
             Layout.fillWidth: true
             Layout.margins: 6
@@ -55,6 +86,53 @@ Item {
                 onClicked: Ui.run("captions.transcribe")
             }
             PButton { text: qsTr("Create Captions"); enabled: transcriptView.lines.length > 0; onClicked: { Ui.run("captions.fromTranscript"); panel.tab = 1 } }
+        }
+        // Text-based editing: filler words and pauses, found, shown and
+        // deleted from the sequence in one go.
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 6
+            Layout.rightMargin: 6
+            Layout.bottomMargin: 4
+            visible: transcriptView.lines.length > 0
+            spacing: 6
+            PButton {
+                objectName: "fillerFilter"
+                compact: true
+                text: qsTr("Filler Words (%1)").arg(transcriptView.fillerCount)
+                primary: transcriptView.filter === "fillers"
+                onClicked: transcriptView.filter = transcriptView.filter === "fillers" ? "" : "fillers"
+            }
+            PButton {
+                objectName: "pauseFilter"
+                compact: true
+                text: qsTr("Pauses (%1)").arg(transcriptView.pauseList.length)
+                primary: transcriptView.filter === "pauses"
+                onClicked: transcriptView.filter = transcriptView.filter === "pauses" ? "" : "pauses"
+            }
+            Text { text: qsTr("longer than"); color: Style.textDim; font.pixelSize: Style.small }
+            PTextField {
+                objectName: "pauseSeconds"
+                Layout.preferredWidth: 40
+                text: String(transcriptView.pauseSeconds)
+                horizontalAlignment: TextInput.AlignRight
+                validator: DoubleValidator { bottom: 0.1; top: 60; decimals: 1 }
+                onEditingFinished: prefs.set("transcriptPauseSeconds", Math.max(0.1, Math.min(60, parseFloat(text) || 1)))
+            }
+            Text { text: qsTr("s"); color: Style.textDim; font.pixelSize: Style.small }
+            Item { Layout.fillWidth: true }
+            PButton {
+                objectName: "deleteFiltered"
+                visible: transcriptView.filter !== ""
+                compact: true
+                text: transcriptView.filter === "fillers" ? qsTr("Delete All Filler Words") : qsTr("Delete All Pauses")
+                enabled: transcriptView.filter === "fillers" ? transcriptView.fillerCount > 0 : transcriptView.pauseList.length > 0
+                onClicked: {
+                    const n = transcriptView.filter === "fillers" ? transcriber.deleteFillerWords()
+                                                                  : transcriber.deletePauses(transcriptView.pauseSeconds)
+                    Ui.toast(transcriptView.filter === "fillers" ? qsTr("Deleted %n filler word(s)", "", n) : qsTr("Deleted %n pause(s)", "", n))
+                }
+            }
         }
         ListView {
             WheelScroller {}
@@ -86,7 +164,8 @@ Item {
                     x: 10
                     y: 22
                     width: parent.width - 20
-                    text: line.modelData.text
+                    text: transcriptView.richText(line.modelData)
+                    textFormat: Text.StyledText
                     wrapMode: Text.Wrap
                     color: line.live ? Style.strong : Style.text
                     font.family: Style.font
@@ -103,6 +182,8 @@ Item {
                 text: transcriber.busy ? qsTr("Transcribing %1…").arg(transcriber.current.split("/").pop())
                     : transcriber.engine === "" ? qsTr("Transcription runs on this computer with whisper. Install whisper.cpp (whisper-cli) or OpenAI Whisper, then press Transcribe.")
                     : search.text !== "" ? qsTr("Nothing matches.")
+                    : transcriptView.filter === "fillers" ? qsTr("No filler words.")
+                    : transcriptView.filter === "pauses" ? qsTr("No pauses that long.")
                     : qsTr("No transcript yet. Transcribe makes one from the sequence's audio.")
                 color: Style.textFaint
                 font.pixelSize: Style.body
