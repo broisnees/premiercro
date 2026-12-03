@@ -1,0 +1,62 @@
+# Temporary: launch the released Windows build and see why it shows nothing.
+name: win-smoke
+on:
+  push:
+    branches: [win-smoke]
+jobs:
+  smoke:
+    runs-on: windows-2022
+    steps:
+      - name: Download
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.1.0 -R $env:GITHUB_REPOSITORY -p "A1Edit-windows-x64.zip" -p "*setup.exe"
+          Expand-Archive A1Edit-windows-x64.zip -DestinationPath zip
+          Get-ChildItem zip\A1Edit | Select-Object Name, Length | Format-Table -AutoSize | Out-String -Width 200
+      - name: Launch from the zip
+        shell: pwsh
+        run: |
+          $env:QT_FORCE_STDERR_LOGGING = "1"
+          $p = Start-Process -FilePath zip\A1Edit\a1edit.exe -PassThru -RedirectStandardError err.txt -RedirectStandardOutput out.txt
+          Start-Sleep 40
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD\shot-zip.png")
+          if ($p.HasExited) { "EXITED code: 0x{0:X8}" -f $p.ExitCode } else { "STILL RUNNING; main window: '$((Get-Process -Id $p.Id).MainWindowTitle)' handle $((Get-Process -Id $p.Id).MainWindowHandle)"; Stop-Process -Id $p.Id -Force }
+          "--- stderr"; Get-Content err.txt -Tail 80
+          "--- stdout"; Get-Content out.txt -Tail 20
+          "--- event log"
+          Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue |
+            Where-Object { $_.Message -match 'a1edit' } | Select-Object -First 5 | ForEach-Object { $_.TimeCreated; $_.Message }
+      - name: Install and launch
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem *setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LOG=setup.log" -Wait
+          $exe = Get-ChildItem "C:\Program Files\A1Edit", "$env:LOCALAPPDATA\Programs\A1Edit" -Filter a1edit.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          "installed: $($exe.FullName)"
+          $env:QT_FORCE_STDERR_LOGGING = "1"
+          $p = Start-Process -FilePath $exe.FullName -PassThru -RedirectStandardError err2.txt -RedirectStandardOutput out2.txt
+          Start-Sleep 40
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD\shot-installed.png")
+          if ($p.HasExited) { "EXITED code: 0x{0:X8}" -f $p.ExitCode } else { "STILL RUNNING; main window: '$((Get-Process -Id $p.Id).MainWindowTitle)'"; Stop-Process -Id $p.Id -Force }
+          "--- stderr"; Get-Content err2.txt -Tail 80
+          "--- event log"
+          Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue |
+            Where-Object { $_.Message -match 'a1edit' } | Select-Object -First 5 | ForEach-Object { $_.TimeCreated; $_.Message }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke
+          path: |
+            *.png
+            *.txt
+            setup.log
