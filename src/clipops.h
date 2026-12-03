@@ -130,6 +130,9 @@ public:
     // Clip statistics: {peakDb, rmsDb, dcLeft, dcRight, lufs, truePeakDb,
     // lra, clipped, seconds} of the clip's sound as its media has it.
     Q_INVOKABLE QVariantMap audioStats(int id);
+    // Foreground (In/Out, or the clip) vs background (its quietest second):
+    // {foregroundDb, backgroundDb, differenceDb, passes (WCAG 20 dB), backgroundStart}.
+    Q_INVOKABLE QVariantMap audioContrast(int id);
     // Generate: `kind` tone, chirp, noise, dtmf, rhythm, pluck, risset,
     // silence, as a WAV in `folder` imported into `bin`. Returns its path.
     Q_INVOKABLE QString generateAudio(const QString &kind, const QVariantMap &options, const QString &folder, int bin);

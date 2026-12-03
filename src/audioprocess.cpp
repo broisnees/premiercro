@@ -528,6 +528,129 @@ QVector<int64_t> findBeats(const Buffer &b, int rate, double thresholdPercent)
     return out;
 }
 
+double spectralCentroid(const Buffer &b, int rate)
+{
+    const int n = 4096;
+    dsp::Fft fft;
+    fft.setup(n);
+    std::vector<std::complex<float>> frame(static_cast<size_t>(n));
+    double weighted = 0, total = 0;
+    for (int64_t at = 0; at + n <= frames(b); at += n) {
+        for (int k = 0; k < n; ++k) {
+            const double w = 0.5 - 0.5 * std::cos(2 * M_PI * k / n);
+            frame[size_t(k)] = {float(0.5 * (b[size_t(at + k) * 2] + b[size_t(at + k) * 2 + 1]) * w), 0.0f};
+        }
+        fft.forward(frame.data());
+        for (int k = 1; k <= n / 2; ++k) {
+            const double p = std::norm(frame[size_t(k)]);
+            weighted += p * k * double(rate) / n;
+            total += p;
+        }
+    }
+    return total > 1e-12 ? weighted / total : 0.0;
+}
+
+double estimateBpm(const Buffer &b, int rate)
+{
+    const int n = 1024, hop = 512;
+    if (frames(b) < int64_t(rate) * 3)
+        return 0; // too short to hear a tempo
+    dsp::Fft fft;
+    fft.setup(n);
+    std::vector<std::complex<float>> frame(static_cast<size_t>(n));
+    std::vector<float> last(static_cast<size_t>(n / 2 + 1), 0.0f);
+    std::vector<double> flux;
+    for (int64_t at = 0; at + n <= frames(b); at += hop) {
+        for (int k = 0; k < n; ++k) {
+            const double w = 0.5 - 0.5 * std::cos(2 * M_PI * k / n);
+            frame[size_t(k)] = {float(0.5 * (b[size_t(at + k) * 2] + b[size_t(at + k) * 2 + 1]) * w), 0.0f};
+        }
+        fft.forward(frame.data());
+        double f = 0;
+        for (int k = 1; k <= n / 2; ++k) {
+            // Log magnitude, so quiet and loud passages count alike.
+            const float m = float(std::log1p(1000 * std::abs(frame[size_t(k)])));
+            f += std::max(0.0f, m - last[size_t(k)]);
+            last[size_t(k)] = m;
+        }
+        flux.push_back(at == 0 ? 0.0 : f); // the very start is no onset
+    }
+    // Take the slow trend off so only the pulses remain.
+    std::vector<double> novelty(flux.size());
+    const int span = 8;
+    for (size_t i = 0; i < flux.size(); ++i) {
+        double sum = 0;
+        int count = 0;
+        for (int j = -span; j <= span; ++j)
+            if (int64_t(i) + j >= 0 && size_t(int64_t(i) + j) < flux.size()) {
+                sum += flux[size_t(int64_t(i) + j)];
+                ++count;
+            }
+        novelty[i] = std::max(0.0, flux[i] - sum / count);
+    }
+    // Onsets must be real, and several: pulses of many bins rising by whole
+    // units of log magnitude, not the small, regular wobble a steady tone
+    // makes against the hop (which would read as a tempo of its own).
+    if (std::count_if(novelty.begin(), novelty.end(), [](double v) { return v >= 10; }) < 4)
+        return 0;
+    const double perSecond = double(rate) / hop;
+    const int shortest = int(perSecond * 60 / 200), longest = int(perSecond * 60 / 60) + 1;
+    if (int(novelty.size()) < longest * 3)
+        return 0;
+    std::vector<double> score(static_cast<size_t>(longest + 2), 0.0);
+    double zero = 0;
+    for (double v : novelty)
+        zero += v * v;
+    if (zero <= 0)
+        return 0;
+    for (int lag = shortest; lag <= longest + 1; ++lag) {
+        double c = 0;
+        for (size_t i = size_t(lag); i < novelty.size(); ++i)
+            c += novelty[i] * novelty[i - size_t(lag)];
+        score[size_t(lag)] = c / zero;
+    }
+    // The best lag, gently preferring tempos near 120 (log-normal weight),
+    // so a beat isn't read as its half or double.
+    int best = -1;
+    double top = 0;
+    for (int lag = shortest + 1; lag <= longest; ++lag) {
+        const double bpm = 60 * perSecond / lag;
+        const double prior = std::exp(-0.5 * std::pow(std::log2(bpm / 120) / 1.0, 2));
+        const double s = score[size_t(lag)] * prior;
+        if (score[size_t(lag)] >= score[size_t(lag - 1)] && score[size_t(lag)] >= score[size_t(lag + 1)] && s > top) {
+            top = s;
+            best = lag;
+        }
+    }
+    if (best < 0 || score[size_t(best)] < 0.1)
+        return 0;
+    // Parabolic interpolation between neighbouring lags.
+    const double a = score[size_t(best - 1)], c0 = score[size_t(best)], d = score[size_t(best + 1)];
+    const double denom = a - 2 * c0 + d;
+    const double shift = std::abs(denom) > 1e-12 ? std::clamp(0.5 * (a - d) / denom, -0.5, 0.5) : 0.0;
+    return 60 * perSecond / (best + shift);
+}
+
+int64_t quietest(const Buffer &b, int rate, double seconds)
+{
+    const int64_t have = frames(b), length = std::min<int64_t>(int64_t(seconds * rate), have);
+    if (length <= 0)
+        return -1;
+    const int64_t step = std::max(1, rate / 10);
+    int64_t best = -1;
+    double bestPower = -1;
+    for (int64_t at = 0; at + length <= have; at += step) {
+        double sum = 0;
+        for (int64_t i = at; i < at + length; ++i)
+            sum += double(b[size_t(i) * 2]) * b[size_t(i) * 2] + double(b[size_t(i) * 2 + 1]) * b[size_t(i) * 2 + 1];
+        if (sum > 1e-14 * double(length) && (bestPower < 0 || sum < bestPower)) {
+            bestPower = sum;
+            best = at;
+        }
+    }
+    return best;
+}
+
 // ---- Time and pitch ----
 
 Buffer resample(const Buffer &b, double ratio)

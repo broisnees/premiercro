@@ -77,5 +77,28 @@
  },
  {
   "wait": 300
+ },
+ {
+  "eval": "timeline.selectIds([Ui.transitionClipboard.id]); audioProcessDialog.openFor('analyze', 'contrast'); audioProcessDialog.apply()"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "audioProcessDialog.visible && audioProcessDialog.report.indexOf('WCAG') >= 0",
+  "note": "Contrast reports the foreground against the quietest second, with the WCAG verdict"
+ },
+ {
+  "eval": "audioProcessDialog.openFor('analyze', 'stats'); audioProcessDialog.apply()"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "audioProcessDialog.report.indexOf('spectral centroid') >= 0",
+  "note": "Statistics include brightness and tempo"
+ },
+ {
+  "eval": "audioProcessDialog.close()"
  }
 ]

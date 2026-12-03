@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **286 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **290 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -431,7 +431,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **286 / 500 done**.
 387. [ ] Loudness Radar: drawn radar
 388. [ ] Export: loudness normalization option (target, true peak) for the whole mix
 389. [ ] Export: loudness report (integrated, LRA, TP) after export
-390. [ ] Contrast analysis (Audacity): foreground vs background RMS for WCAG
+390. [x] Contrast analysis (Audacity): foreground vs background RMS for WCAG
 391. [ ] Plot Spectrum window
 392. [x] Measure RMS (Audacity) for a selection
 393. [x] Clip statistics (peak, RMS, DC, LUFS, clipped samples) in Properties/Info
@@ -446,7 +446,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **286 / 500 done**.
 402. [x] Unit test: Normalize peak hits target ±0.1 dB
 403. [x] Unit test: Contrast measures 20 dB for a 20 dB difference
 404. [x] Unit test: clip statistics on a known sine
-405. [ ] Loudness standards presets (EBU R128 -23, ATSC A/85 -24, Spotify -14, YouTube -14, Apple -16, Podcast -16, Netflix -27 dialog)
+405. [x] Loudness standards presets (EBU R128 -23, ATSC A/85 -24, Spotify -14, YouTube -14, Apple -16, Podcast -16, Netflix -27 dialog)
 406. [ ] Dialogue-gated loudness (speech detection)
 407. [ ] Peak meter decay rate setting
 408. [ ] Meter range setting (-60/-90/-120 dB)
@@ -455,8 +455,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **286 / 500 done**.
 411. [ ] Loudness readout per clip in the timeline tooltip
 412. [ ] Analyze sequence loudness offline (fast, multi-thread)
 413. [ ] Analysis reports exportable as CSV
-414. [ ] Spectral centroid / brightness analysis
-415. [ ] BPM detection for music clips
+414. [x] Spectral centroid / brightness analysis
+415. [x] BPM detection for music clips
 
 ## M. Generators (20)
 

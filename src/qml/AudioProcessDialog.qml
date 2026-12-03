@@ -23,6 +23,8 @@ PDialog {
                 { key: "independent", label: qsTr("Normalize Channels Independently"), check: false } ] },
             { op: "loudness", name: qsTr("Loudness Normalization"), fields: [
                 { key: "rms", label: qsTr("Normalize"), value: 0, choices: [qsTr("Perceived Loudness (LUFS)"), qsTr("RMS")] },
+                { key: "standard", label: qsTr("Standard"), value: 0, choices: [qsTr("Custom (To, below)"), qsTr("EBU R128 broadcast (-23 LUFS)"), qsTr("ATSC A/85 (-24 LUFS)"),
+                    qsTr("Spotify, YouTube, Tidal (-14 LUFS)"), qsTr("Apple Music, podcasts (-16 LUFS)"), qsTr("Netflix dialogue (-27 LUFS)")] },
                 { key: "target", label: qsTr("To"), value: -23, from: -70, to: 0, step: 0.5, decimals: 1, suffix: " LUFS/dB" } ] },
             { op: "amplify", name: qsTr("Amplify"), fields: [
                 { key: "gain", label: qsTr("Amplification"), value: 0, from: -60, to: 60, step: 0.1, decimals: 1, suffix: " dB" } ] },
@@ -83,7 +85,8 @@ PDialog {
                 { key: "minDuration", label: qsTr("Minimum Duration"), value: 1, from: 0.05, to: 60, step: 0.05, decimals: 2, suffix: " s" } ] },
             { op: "beats", name: qsTr("Beat Finder"), fields: [
                 { key: "threshold", label: qsTr("Threshold"), value: 65, from: 1, to: 100, step: 1, decimals: 0, suffix: " %" } ] },
-            { op: "stats", name: qsTr("Statistics"), fields: [] }
+            { op: "stats", name: qsTr("Statistics"), fields: [] },
+            { op: "contrast", name: qsTr("Contrast (WCAG)"), fields: [] }
         ],
         generate: [
             { op: "tone", name: qsTr("Tone"), fields: [
@@ -180,6 +183,16 @@ PDialog {
                     : qsTr("Peak %1 dBFS · True peak %2 dBTP · RMS %3 dB\nIntegrated %4 LUFS · Loudness range %5 LU\nDC offset %6 / %7 · Clipped samples %8 · %9 s")
                         .arg(s.peakDb.toFixed(2)).arg(s.truePeakDb.toFixed(2)).arg(s.rmsDb.toFixed(2)).arg(s.lufs.toFixed(1)).arg(s.lra.toFixed(1))
                         .arg(s.dcLeft.toFixed(5)).arg(s.dcRight.toFixed(5)).arg(s.clipped).arg(s.seconds.toFixed(2))
+                      + "\n" + qsTr("Brightness (spectral centroid) %1 Hz · Tempo %2")
+                        .arg(Math.round(s.centroidHz)).arg(s.bpm > 0 ? qsTr("%1 BPM").arg(s.bpm.toFixed(1)) : qsTr("not clear"))
+                return
+            }
+            if (entry.op === "contrast") {
+                const c = clipOps.audioContrast(ids[0])
+                report = c.differenceDb === undefined ? qsTr("No sound to measure.")
+                    : qsTr("Foreground %1 dB RMS · Background %2 dB RMS (quietest second, at %3 s)\nDifference %4 dB: %5")
+                        .arg(c.foregroundDb.toFixed(1)).arg(c.backgroundDb.toFixed(1)).arg(c.backgroundStart.toFixed(1)).arg(c.differenceDb.toFixed(1))
+                        .arg(c.passes ? qsTr("passes WCAG 2 (20 dB or more)") : qsTr("fails WCAG 2 (needs 20 dB)"))
                 return
             }
             const added = clipOps.markAudio(ids, entry.op, values)

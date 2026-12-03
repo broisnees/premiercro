@@ -4578,6 +4578,21 @@ private slots:
             const ap::Buffer air = ap::roomTone({}, rate, rate * 2, false, -50);
             QVERIFY(std::abs(20 * std::log10(rms(air, 0, rate * 2, 1)) + 50) < 0.1);
         }
+        // Analysis: a 1 kHz tone's brightness is 1 kHz; click tracks read
+        // their tempo; the quietest second is found.
+        QVERIFY(std::abs(ap::spectralCentroid(sine(1000, 0.5, rate * 2), rate) - 1000) < 30);
+        QCOMPARE(ap::spectralCentroid(ap::Buffer(size_t(rate) * 2, 0.0f), rate), 0.0);
+        for (double bpm : {128.0, 90.0, 174.0}) {
+            const double got = ap::estimateBpm(ap::rhythm(rate, bpm, 4, 16, 1, 0.8), rate);
+            QVERIFY2(std::abs(got - bpm) < 1, qPrintable(QString("%1 -> %2").arg(bpm).arg(got)));
+        }
+        QCOMPARE(ap::estimateBpm(sine(440, 0.5, rate * 5), rate), 0.0);
+        {
+            ap::Buffer b = sine(440, 0.5, rate * 4);
+            for (int i = rate * 2; i < rate * 3; ++i)
+                for (int c = 0; c < 2; ++c) b[size_t(i) * 2 + size_t(c)] *= 0.01f;
+            QVERIFY(std::abs(ap::quietest(b, rate, 1.0) - rate * 2) <= rate / 10);
+        }
         // Countdown: a 2-pop is one frame (1/24 s) of 1 kHz at -20 dBFS, then silence.
         {
             const ap::Buffer pop = ap::countdown(rate, 2, 1, 24, 1000, -20);

@@ -110,7 +110,13 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
         if (op == "normalize") {
             ap::normalize(part, o.value("peak", -1.0).toDouble(), o.value("removeDc", true).toBool(), o.value("independent", false).toBool());
         } else if (op == "loudness") {
-            if (!ap::normalizeLoudness(part, rate, o.value("target", -23.0).toDouble(), o.value("rms", false).toBool()))
+            // A standard, when chosen, sets the target: EBU R128, ATSC A/85,
+            // the streaming services, podcasts, Netflix dialogue.
+            static const double standards[] = {-23, -24, -14, -16, -27};
+            const int standard = o.value("standard", 0).toInt();
+            const double target = standard >= 1 && standard <= 5 && !o.value("rms", false).toBool() ? standards[standard - 1]
+                                                                                                   : o.value("target", -23.0).toDouble();
+            if (!ap::normalizeLoudness(part, rate, target, o.value("rms", false).toBool()))
                 continue;
         } else if (op == "amplify") {
             ap::amplify(part, o.value("gain", 0.0).toDouble());
@@ -314,7 +320,47 @@ QVariantMap ClipOps::audioStats(int id)
         return {};
     const audioprocess::Stats s = audioprocess::stats(all, state.sampleRate());
     return {{"peakDb", s.peakDb}, {"rmsDb", s.rmsDb}, {"dcLeft", s.dcLeft}, {"dcRight", s.dcRight}, {"lufs", s.lufs},
-            {"truePeakDb", s.truePeakDb}, {"lra", s.lra}, {"clipped", qint64(s.clipped)}, {"seconds", double(all.size() / 2) / state.sampleRate()}};
+            {"truePeakDb", s.truePeakDb}, {"lra", s.lra}, {"clipped", qint64(s.clipped)}, {"seconds", double(all.size() / 2) / state.sampleRate()},
+            {"centroidHz", audioprocess::spectralCentroid(all, state.sampleRate())}, {"bpm", audioprocess::estimateBpm(all, state.sampleRate())}};
+}
+
+QVariantMap ClipOps::audioContrast(int id)
+{
+    // Audacity's Contrast: the foreground (In/Out over the clip, or all of
+    // it) against the background (the clip's quietest second), in RMS dB;
+    // WCAG 2 (1.4.7) asks for speech 20 dB over what is behind it.
+    const TimelineState &state = m_timeline->state();
+    const Clip *clip = state.find(id);
+    if (!clip || clip->video || clip->kind != "media")
+        return {};
+    const int rate = state.sampleRate();
+    int64_t before = 0, body = 0;
+    const std::vector<float> all = readClip(state, *clip, rate, &before, &body);
+    if (all.empty() || body <= 0)
+        return {};
+    const audioprocess::Buffer part(all.begin() + ptrdiff_t(before) * 2, all.begin() + ptrdiff_t(before + body) * 2);
+    int64_t from = 0, to = body;
+    if (state.inPoint >= 0 && state.outPoint > state.inPoint) {
+        const qint64 a = std::max(clip->start, state.inPoint), b = std::min(clip->end(), state.outPoint);
+        if (b > a) {
+            from = state.framesToSamples(a - clip->start);
+            to = std::min(body, int64_t(state.framesToSamples(b - clip->start)));
+        }
+    }
+    const int64_t quiet = audioprocess::quietest(part, rate, 1.0);
+    if (quiet < 0 || to <= from)
+        return {};
+    const int64_t quietEnd = std::min(body, quiet + rate);
+    const audioprocess::Buffer fg(part.begin() + ptrdiff_t(from) * 2, part.begin() + ptrdiff_t(to) * 2);
+    const audioprocess::Buffer bg(part.begin() + ptrdiff_t(quiet) * 2, part.begin() + ptrdiff_t(quietEnd) * 2);
+    auto rmsDb = [](const audioprocess::Buffer &b) {
+        double sum = 0;
+        for (float x : b) sum += double(x) * x;
+        return 10 * std::log10(std::max(sum / double(std::max<size_t>(1, b.size())), 1e-20));
+    };
+    const double difference = audioprocess::contrastDb(fg, bg);
+    return {{"foregroundDb", rmsDb(fg)}, {"backgroundDb", rmsDb(bg)}, {"differenceDb", difference}, {"passes", difference >= 20},
+            {"backgroundStart", double(quiet) / rate}};
 }
 
 std::vector<float> ClipOps::generate(const QString &kind, const QVariantMap &o, int rate)

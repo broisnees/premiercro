@@ -82,6 +82,15 @@ Buffer truncateSilence(const Buffer &b, int rate, double thresholdDb, double min
                        double compressPercent, QVector<Span> *removed = nullptr);
 // Beat Finder: onsets of energy rising over `thresholdPercent` of the peak.
 QVector<int64_t> findBeats(const Buffer &b, int rate, double thresholdPercent);
+// Spectral centroid (the "brightness"): the power-weighted mean frequency
+// in Hz, 0 for silence.
+double spectralCentroid(const Buffer &b, int rate);
+// Tempo in BPM (60..200) from the spectral flux's autocorrelation, 0 if
+// nothing repeats clearly enough to call.
+double estimateBpm(const Buffer &b, int rate);
+// The quietest stretch of `seconds` (by RMS, stepping 100 ms; digital
+// silence skipped): its start frame, or -1 if there is none.
+int64_t quietest(const Buffer &b, int rate, double seconds);
 
 // ---- Time and pitch ----
 // Windowed-sinc resampling by `ratio` (2 = half as many samples, an
