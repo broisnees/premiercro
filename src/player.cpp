@@ -680,3 +680,15 @@ void Player::stopAudio()
         m_feed->stop();
     m_audioLive = false;
 }
+
+int Player::soloChannel() const
+{
+    return AudioFeed::solo.load();
+}
+
+void Player::setSoloChannel(int which)
+{
+    which = which == 1 || which == 2 ? which : 0;
+    if (AudioFeed::solo.exchange(which) != which)
+        emit soloChannelChanged();
+}

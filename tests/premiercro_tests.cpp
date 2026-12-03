@@ -1612,6 +1612,25 @@ private slots:
         QCOMPARE(out[1], -0.25f);
     }
 
+    void meterSolo()
+    {
+        // Audio Meters' Solo: the chosen channel on both sides; 0 leaves it.
+        float a[4] = {0.5f, -0.25f, 1.0f, 0.75f};
+        AudioFeed::applySolo(a, 2, 0);
+        QCOMPARE(a[1], -0.25f);
+        AudioFeed::applySolo(a, 2, 2);
+        QCOMPARE(a[0], -0.25f);
+        QCOMPARE(a[2], 0.75f);
+        float b[2] = {0.5f, -0.25f};
+        AudioFeed::applySolo(b, 1, 1);
+        QCOMPARE(b[1], 0.5f);
+        Player player;
+        player.setSoloChannel(2);
+        QCOMPARE(player.soloChannel(), 2);
+        player.setSoloChannel(7);
+        QCOMPARE(player.soloChannel(), 0);
+    }
+
     void shuttleAudio()
     {
         // A 400 Hz tone; count its zero crossings in what the shuttle plays.

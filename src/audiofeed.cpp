@@ -147,6 +147,17 @@ void AudioFeed::mapChannels(const float *stereo, qint64 frames, float *out, int 
             out[i * channels + left] *= 0.5f;
 }
 
+std::atomic<int> AudioFeed::solo{0};
+
+void AudioFeed::applySolo(float *stereo, qint64 frames, int which)
+{
+    if (which != 1 && which != 2)
+        return;
+    const int from = which - 1;
+    for (qint64 i = 0; i < frames; ++i)
+        stereo[i * 2] = stereo[i * 2 + 1] = stereo[i * 2 + from];
+}
+
 qint64 AudioFeed::readData(char *data, qint64 maxSize)
 {
     const int channels = qMax(1, m_options.channels);
@@ -172,6 +183,7 @@ qint64 AudioFeed::readData(char *data, qint64 maxSize)
         }
     }
     m_wake.notify_all();
+    applySolo(out.data(), frames, solo.load(std::memory_order_relaxed));
     std::vector<float> mapped;
     const float *device = out.data();
     if (channels != 2 || m_options.mapLeft != 0 || m_options.mapRight != 1) {

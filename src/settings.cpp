@@ -235,6 +235,12 @@ QVariantMap Settings::defaults()
         // Program Monitor rulers and guides (View menu).
         {"programRulers", false},
         {"monitorAspectCorrection", true},
+        // Audio Meters panel menu.
+        {"meterRange", 60},
+        {"meterPeaks", "dynamic"},
+        {"meterValleys", false},
+        {"meterGradient", true},
+        {"meterSolo", true},
         {"monitorDroppedFrames", false},
         {"programGuides", true},
         {"guideTemplates", QVariantList()},

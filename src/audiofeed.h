@@ -71,6 +71,10 @@ public:
     // Writes stereo frames to a device with `channels` channels, left and
     // right on their mapped channels (both on one when they share it).
     static void mapChannels(const float *stereo, qint64 frames, float *out, int channels, int left, int right);
+    // Audio Meters solo: 0 plays both channels, 1 only the left and 2 only
+    // the right, each on both speakers. The meters still show the mix.
+    static std::atomic<int> solo;
+    static void applySolo(float *stereo, qint64 frames, int which);
 
 protected:
     qint64 readData(char *data, qint64 maxSize) override;

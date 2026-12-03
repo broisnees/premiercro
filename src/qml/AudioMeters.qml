@@ -1,27 +1,71 @@
 import QtQuick
 
-// Program output levels, -60 to 0 dBFS, like Premiere's Audio Meters panel.
+// Program output levels, like Premiere's Audio Meters panel. The context
+// menu picks the range (24 to 120 dB), Dynamic or Static peak holds,
+// valleys and the color gradient; the red caps light on clipping and a
+// click resets them. S buttons under the meters solo a channel.
 Rectangle {
     id: meters
+    objectName: "audioMeters"
     color: Style.panel
     radius: Math.min(4, theme.radius)
     border.color: Style.border
 
-    function fraction(level) {
-        if (level <= 0.000001)
-            return 0
-        return Math.max(0, Math.min(1, (20 * Math.log10(level) + 60) / 60))
+    readonly property int range: prefs.meterRange > 0 ? prefs.meterRange : 60
+    readonly property bool staticPeaks: prefs.meterPeaks === "static"
+    readonly property bool showValleys: prefs.meterValleys === true
+    readonly property bool gradientOn: prefs.meterGradient !== false
+    readonly property bool soloButtons: prefs.meterSolo !== false
+    // Held peaks and valleys (linear), and whether each channel clipped.
+    property var peaks: [0, 0]
+    property var valleys: [1, 1]
+    property var clipped: [false, false]
+    property var peakTimes: [0, 0]
+
+    function db(level) { return level <= 0.000001 ? -999 : 20 * Math.log10(level) }
+    function fraction(level) { return Math.max(0, Math.min(1, (db(level) + range) / range)) }
+    function resetIndicators() {
+        peaks = [0, 0]
+        valleys = [1, 1]
+        clipped = [false, false]
+    }
+    function track(levels) {
+        const now = Date.now()
+        const p = peaks.slice(), v = valleys.slice(), c = clipped.slice(), t = peakTimes.slice()
+        for (let i = 0; i < 2; ++i) {
+            const l = levels[i]
+            // Dynamic peaks hold for two seconds, then follow the level.
+            if (l >= p[i] || (!staticPeaks && now - t[i] > 2000)) {
+                p[i] = l
+                t[i] = now
+            }
+            if (l > 0.000001 && (l < v[i] || now - t[i] > 2000))
+                v[i] = l
+            if (l >= 0.999)
+                c[i] = true
+        }
+        peaks = p
+        valleys = v
+        clipped = c
+        peakTimes = t
+    }
+    Connections {
+        target: program
+        function onLevelsChanged() { meters.track([program.levelLeft, program.levelRight]) }
     }
 
     Item {
         id: area
-        anchors { fill: parent; topMargin: 12; bottomMargin: 22; leftMargin: 6; rightMargin: 6 }
+        anchors { fill: parent; topMargin: 12; bottomMargin: meters.soloButtons ? 38 : 22; leftMargin: 6; rightMargin: 6 }
 
         Repeater {
-            model: [0, -6, -12, -18, -24, -36, -48]
+            model: {
+                const all = meters.range > 60 ? [0, -12, -24, -36, -48, -60, -72, -84, -96, -108] : meters.range > 24 ? [0, -6, -12, -18, -24, -36, -48] : [0, -3, -6, -9, -12, -15, -18, -21]
+                return all.filter(v => -v < meters.range)
+            }
             Item {
                 required property int modelData
-                y: area.height * (-modelData / 60) - 5
+                y: area.height * (-modelData / meters.range) - 5
                 width: area.width
                 height: 10
                 Text {
@@ -38,28 +82,83 @@ Rectangle {
             Repeater {
                 model: [program.levelLeft, program.levelRight]
                 Rectangle {
+                    id: bar
                     required property real modelData
+                    required property int index
                     width: 8
                     height: area.height
                     color: "#121212"
+                    // Clip indicator: lit once the channel reaches 0 dBFS.
+                    Rectangle {
+                        objectName: "meterClip" + bar.index
+                        anchors.bottom: parent.top
+                        anchors.bottomMargin: 2
+                        width: parent.width
+                        height: 6
+                        color: meters.clipped[bar.index] ? "#e5534b" : "#3a2222"
+                        MouseArea { anchors.fill: parent; anchors.margins: -2; onClicked: meters.resetIndicators() }
+                    }
                     Item {
                         anchors.bottom: parent.bottom
                         width: parent.width
-                        height: parent.height * meters.fraction(modelData)
+                        height: parent.height * meters.fraction(bar.modelData)
                         clip: true
                         Rectangle {
                             anchors.bottom: parent.bottom
                             width: parent.width
                             height: area.height
+                            visible: meters.gradientOn
                             gradient: Gradient {
-                            GradientStop { position: 0.0; color: "#e5534b" }
-                            GradientStop { position: 0.1; color: "#e0c341" }
-                            GradientStop { position: 0.3; color: "#58c26b" }
-                            GradientStop { position: 1.0; color: "#2f8a45" }
+                                GradientStop { position: 0.0; color: "#e5534b" }
+                                GradientStop { position: 0.1; color: "#e0c341" }
+                                GradientStop { position: 0.3; color: "#58c26b" }
+                                GradientStop { position: 1.0; color: "#2f8a45" }
                             }
                         }
+                        // Without the gradient, a solid color per zone of the level.
+                        Rectangle {
+                            anchors.fill: parent
+                            visible: !meters.gradientOn
+                            color: meters.db(bar.modelData) > -6 ? "#e0c341" : "#58c26b"
+                        }
+                    }
+                    // Peak hold.
+                    Rectangle {
+                        width: parent.width
+                        height: 2
+                        visible: meters.peaks[bar.index] > 0.000001
+                        y: parent.height * (1 - meters.fraction(meters.peaks[bar.index])) - 1
+                        color: meters.db(meters.peaks[bar.index]) > -0.1 ? "#e5534b" : "#e0c341"
+                    }
+                    // Valley.
+                    Rectangle {
+                        width: parent.width
+                        height: 1
+                        visible: meters.showValleys && meters.valleys[bar.index] < 1
+                        y: parent.height * (1 - meters.fraction(meters.valleys[bar.index]))
+                        color: "#7fb2ff"
                     }
                 }
+            }
+        }
+    }
+    Row {
+        visible: meters.soloButtons
+        anchors { bottom: parent.bottom; bottomMargin: 20; left: parent.left; leftMargin: 6 }
+        spacing: 3
+        Repeater {
+            model: 2
+            Rectangle {
+                required property int index
+                objectName: "meterSolo" + index
+                readonly property bool on: program.soloChannel === index + 1
+                width: 8
+                height: 12
+                radius: 2
+                color: on ? Style.accent : Style.panelAlt
+                border.color: Style.border
+                Text { anchors.centerIn: parent; text: "S"; color: parent.on ? "white" : Style.textDim; font.pixelSize: 8 }
+                MouseArea { anchors.fill: parent; onClicked: program.soloChannel = parent.on ? 0 : index + 1 }
             }
         }
     }
@@ -68,5 +167,33 @@ Rectangle {
         text: "dB"
         color: Style.textFaint
         font.pixelSize: 9
+    }
+    MouseArea {
+        anchors.fill: parent
+        z: -1
+        acceptedButtons: Qt.RightButton
+        onClicked: meterMenu.popup()
+    }
+
+    PMenu {
+        id: meterMenu
+        Repeater {
+            model: [120, 96, 72, 60, 48, 24]
+            PMenuItem {
+                required property int modelData
+                text: qsTr("%1 dB Range").arg(modelData)
+                checkable: true
+                checked: meters.range === modelData
+                onTriggered: prefs.set("meterRange", modelData)
+            }
+        }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Dynamic Peaks"); checkable: true; checked: !meters.staticPeaks; onTriggered: prefs.set("meterPeaks", "dynamic") }
+        PMenuItem { text: qsTr("Static Peaks"); checkable: true; checked: meters.staticPeaks; onTriggered: prefs.set("meterPeaks", "static") }
+        PMenuItem { text: qsTr("Reset Indicators"); onTriggered: meters.resetIndicators() }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Show Valleys"); checkable: true; checked: meters.showValleys; onTriggered: prefs.set("meterValleys", checked) }
+        PMenuItem { text: qsTr("Show Color Gradient"); checkable: true; checked: meters.gradientOn; onTriggered: prefs.set("meterGradient", checked) }
+        PMenuItem { text: qsTr("Solo Buttons"); checkable: true; checked: meters.soloButtons; onTriggered: { prefs.set("meterSolo", checked); if (!checked) program.soloChannel = 0 } }
     }
 }

@@ -38,6 +38,8 @@ class Player : public QObject {
     Q_PROPERTY(double levelRight READ levelRight NOTIFY levelsChanged)
     Q_PROPERTY(QString audioError READ audioError NOTIFY audioErrorChanged)
     Q_PROPERTY(bool loop READ loop WRITE setLoop NOTIFY loopChanged)
+    // Audio Meters' Solo buttons: 0 none, 1 left, 2 right (shared by every player).
+    Q_PROPERTY(int soloChannel READ soloChannel WRITE setSoloChannel NOTIFY soloChannelChanged)
     Q_PROPERTY(QVariantList trackLevels READ trackLevels NOTIFY levelsChanged)
     Q_PROPERTY(bool useProxies READ useProxies WRITE setUseProxies NOTIFY optionsChanged)
     // Playback statistics (Show Dropped Frame Indicator): frames shown per
@@ -92,6 +94,8 @@ public:
     double levelRight() const { return m_levels[1]; }
     QString audioError() const { return m_audioError; }
     bool loop() const { return m_loop; }
+    int soloChannel() const;
+    void setSoloChannel(int which);
     void setLoop(bool loop);
 
     Q_INVOKABLE void seek(qint64 frame);
@@ -128,6 +132,7 @@ signals:
     void durationChanged();
     void resolutionChanged();
     void levelsChanged();
+    void soloChannelChanged();
     void audioErrorChanged();
     void loopChanged();
     void frameReady();

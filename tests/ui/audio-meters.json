@@ -1,0 +1,35 @@
+[
+ {
+  "eval": "prefs.set('meterRange', 96); prefs.set('meterValleys', true); program.seek(0); program.play()"
+ },
+ {
+  "wait": 1500
+ },
+ {
+  "eval": "program.pause()"
+ },
+ {
+  "check": "(function f(o) { if (!o) return null; if (o.objectName === 'audioMeters') return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(programPanel.Window.window.contentItem).range === 96",
+  "note": "the meters take the 96 dB range"
+ },
+ {
+  "shot": "audio-meters.png"
+ },
+ {
+  "eval": "const m = (function f(o) { if (!o) return null; if (o.objectName === 'audioMeters') return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(programPanel.Window.window.contentItem); m.clipped = [true, false]; Ui.transitionClipboard = m; m.resetIndicators()"
+ },
+ {
+  "check": "!Ui.transitionClipboard.clipped[0] && Ui.transitionClipboard.peaks[0] === 0",
+  "note": "Reset Indicators clears the clip light and peak holds"
+ },
+ {
+  "eval": "program.soloChannel = 1"
+ },
+ {
+  "check": "program.soloChannel === 1",
+  "note": "Solo plays the left channel"
+ },
+ {
+  "eval": "program.soloChannel = 0; prefs.set('meterRange', 60); prefs.set('meterValleys', false)"
+ }
+]

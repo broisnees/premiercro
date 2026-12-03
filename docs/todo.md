@@ -411,7 +411,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Maximize Frame (` (backtick); Shift+` for active frame)
 - [x] Audio Clip Effect Editor
 - [x] Audio Clip Mixer (Shift+9)
-- [~] Audio Meters
+- [x] Audio Meters
 - [x] Audio Track Effect Editor
 - [x] Audio Track Mixer (Shift+6)
 - [-] Capture
@@ -725,7 +725,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Effects
 - [x] Audio Track Mixer
 - [x] Audio Clip Mixer
-- [~] Audio Meters
+- [x] Audio Meters
 - [x] History
 - [x] Info
 - [x] Markers
