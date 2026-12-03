@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **400 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **401 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -247,7 +247,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **400 / 500 done**.
 221. [x] Octaver (sub octave)
 222. [x] Frequency shifter (Hilbert)
 223. [x] Ring modulator
-224. [ ] Doppler effect
+224. [x] Doppler effect
 225. [x] Tape stop / start effect
 226. [x] Pitch detection readout (Audacity's Plot Spectrum peak)
 227. [x] Unit test: pitch +12 doubles the frequency of a sine (within 1 %)

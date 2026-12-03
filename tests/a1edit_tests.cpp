@@ -6293,6 +6293,49 @@ private slots:
         qInfo().noquote() << report.join(", ");
     }
 
+    void dopplerBendsThePitchAsItPasses()
+    {
+        constexpr int n = 48000 * 3;
+        Effect e = rackEffect("doppler", {{"speed", 30}, {"distance", 5}, {"passAt", 1.5}});
+        const auto out = runThrough(QVector<Effect>{e}, sine(1000, 0.3, n));
+        auto hzAround = [&](double seconds) {
+            const int from = int(seconds * 48000) - 2400, to = from + 4800;
+            double first = -1, last = -1;
+            int count = 0;
+            for (int i = from + 1; i < to; ++i) {
+                const float a = out[size_t(i - 1) * 2] + out[size_t(i - 1) * 2 + 1], b = out[size_t(i) * 2] + out[size_t(i) * 2 + 1];
+                if (a < 0 && b >= 0) {
+                    const double at = i - 1 + a / (a - b);
+                    if (first < 0)
+                        first = at;
+                    else
+                        ++count;
+                    last = at;
+                }
+            }
+            return count * 48000.0 / (last - first);
+        };
+        // Coming at 30 m/s from 15 m out (cos θ ≈ 0.95) it is heard higher,
+        // c / (c - v cos θ); going away lower, c / (c + v cos θ).
+        auto expect = [](double seconds, double sign) {
+            const double along = 30 * std::abs(seconds - 1.5), cosine = along / std::hypot(5.0, along);
+            return 1000 * 343 / (343 + sign * 30 * cosine);
+        };
+        const double before = hzAround(0.6), after = hzAround(2.4);
+        QVERIFY2(std::abs(before - expect(0.6, -1)) < 6, qPrintable(QString::number(before)));
+        QVERIFY2(std::abs(after - expect(2.4, 1)) < 6, qPrintable(QString::number(after)));
+        // Louder and centred as it passes, quieter and off to one side far away.
+        auto level = [&](int c, double seconds) {
+            double sum = 0;
+            for (int i = int(seconds * 48000) - 2400; i < int(seconds * 48000) + 2400; ++i)
+                sum += out[size_t(i) * 2 + c] * out[size_t(i) * 2 + c];
+            return std::sqrt(sum / 4800);
+        };
+        QVERIFY(level(0, 1.5) > 2 * level(0, 0.3));
+        QVERIFY(level(0, 0.3) > 2 * level(1, 0.3) && level(1, 2.7) > 2 * level(0, 2.7));
+        QVERIFY(std::abs(level(0, 1.5) - level(1, 1.5)) < 0.1 * level(0, 1.5));
+    }
+
     void tapeWobblesThePitch()
     {
         constexpr int n = 48000 * 3;

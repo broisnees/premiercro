@@ -1,6 +1,6 @@
 // Space: Surround Reverb (a feedback delay network), Convolution Reverb
 // (zero-latency partitioned convolution, built-in rooms or a file), and the
-// binaural Panner - Ambisonics and Binauralizer - Ambisonics.
+// binaural Panner - Ambisonics and Binauralizer - Ambisonics, and Doppler.
 #include "audiodecoder.h"
 #include "audiorack.h"
 
@@ -823,10 +823,88 @@ private:
     Lr4Split m_lfe;
 };
 
+// ---- Doppler -----------------------------------------------------------------------------
+// A source passing the listener in a straight line: at `t` seconds it is
+// sqrt(d² + (v (t - passAt))²) metres away, so what's heard left it that
+// distance over the speed of sound earlier (less the closest approach's
+// delay, so that moment plays undelayed). The moving delay is the pitch rise and fall;
+// the level follows the inverse distance and the pan the direction.
+//
+// The clock is the clip's source time while it moves (playback, export),
+// and the node's own count from where it started otherwise (offline
+// processing, which counts from the selection's start).
+
+class DopplerNode : public AudioNode {
+public:
+    static constexpr double kSound = 343.0, kLongest = 1.5;
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        if (m_rate != rate) {
+            m_line.resize(size_t(rate * kLongest) + 8);
+            m_line.clear();
+            m_rate = rate;
+            m_clock = time;
+        }
+        if (time != m_lastArg && std::abs(time - m_clock) > 0.05)
+            m_clock = time;
+        m_lastArg = time;
+        const double speed = std::max(0.1, e.param(u"speed"_s, time)), closest = std::max(0.5, e.param(u"distance"_s, time));
+        const double passAt = e.param(u"passAt"_s, time);
+        const bool leftToRight = e.param(u"direction"_s, time) < 0.5;
+        const double fade = std::clamp(e.param(u"attenuation"_s, time) / 100, 0.0, 1.0);
+        const double width = std::clamp(e.param(u"width"_s, time) / 100, 0.0, 1.0);
+        m_mix.set(std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0));
+        m_output.set(dbToGain(e.param(u"output"_s, time)));
+        const double k = std::exp(-1.0 / (0.01 * rate));
+        for (int i = 0; i < frames; ++i) {
+            // Heard at t, the sound left at t - P where P = r(t - P) / c:
+            // a few fixed-point steps from the last sample's P (each step
+            // shrinks the error by v / c).
+            const double t = m_clock + double(i) / rate;
+            double travel = m_travel, along = 0, r = closest;
+            for (int step = 0; step < 4; ++step) {
+                along = speed * (t - travel - passAt);
+                r = std::hypot(closest, along);
+                travel = r / kSound;
+            }
+            m_travel = travel;
+            const double delay = std::min(travel - closest / kSound, kLongest - 0.01) * rate;
+            const double gain = 1 - fade + fade * closest / r;
+            // Pan by the bearing: -1 far left, +1 far right.
+            const double x = (leftToRight ? 1 : -1) * along / r * width;
+            const double angle = (x + 1) * M_PI / 4;
+            const double gl = std::cos(angle) * M_SQRT2, gr = std::sin(angle) * M_SQRT2;
+            m_line.write(samples[i * 2], samples[i * 2 + 1]);
+            const double mono = 0.5 * (m_line.readCubic(0, std::max(1.0, delay)) + m_line.readCubic(1, std::max(1.0, delay)));
+            const double mix = m_mix.next(k), out = m_output.next(k);
+            const double wet[2] = {mono * gain * gl, mono * gain * gr};
+            for (int c = 0; c < 2; ++c)
+                samples[i * 2 + c] = float((samples[i * 2 + c] * (1 - mix) + wet[c] * mix) * out);
+            m_line.advance();
+        }
+        m_clock += double(frames) / rate;
+    }
+    void reset() override
+    {
+        m_line.clear();
+        m_mix.reset();
+        m_output.reset();
+        m_rate = 0;
+    }
+
+private:
+    DelayLine m_line;
+    Smoothed m_mix, m_output;
+    double m_clock = 0, m_lastArg = -1, m_travel = 0;
+    int m_rate = 0;
+};
+
 }
 
 std::unique_ptr<AudioNode> makeSpaceNode(const QString &type)
 {
+    if (type == "doppler")
+        return std::make_unique<DopplerNode>();
     if (type == "upmix51")
         return std::make_unique<UpmixNode>();
     if (type == "surroundReverb")

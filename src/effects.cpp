@@ -1492,6 +1492,15 @@ static QVector<EffectDef> builtinCatalog()
                    {"width", tr("Width"), 100, 0, 300, 1, 0, " %"},
                    {"gain", tr("Gain"), 0, -30, 30, 0.1, 1, " dB"}},
                   {{"impulseFile", tr("Impulse File"), "", "file"}}});
+        d.append({"doppler", tr("Doppler"), "Audio Effects/Stereo Imagery", false, false,
+                  {{"speed", tr("Speed"), 25, 1, 150, 0.5, 1, " m/s"},
+                   {"distance", tr("Closest Distance"), 8, 0.5, 100, 0.5, 1, " m"},
+                   {"passAt", tr("Passes At"), 2, 0, 600, 0.05, 2, " s", {}, false},
+                   {"direction", tr("Direction"), 0, 0, 1, 1, 0, "", {tr("Left to Right"), tr("Right to Left")}, false},
+                   {"width", tr("Pan Width"), 80, 0, 100, 1, 0, " %"},
+                   {"attenuation", tr("Distance Fade"), 100, 0, 100, 1, 0, " %"},
+                   {"mix", tr("Mix"), 100, 0, 100, 1, 0, " %"},
+                   {"output", tr("Output Gain"), 0, -20, 20, 0.1, 1, " dB"}}, {}});
         d.append({"upmix51", tr("Upmix to 5.1"), "Audio Effects/Stereo Imagery", false, false,
                   {{"center", tr("Center"), 50, 0, 100, 0.5, 0, " %"},
                    {"front", tr("Front Extraction"), 100, 0, 100, 0.5, 0, " %"},
