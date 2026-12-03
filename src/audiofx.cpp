@@ -79,6 +79,47 @@ void AudioFx::reset()
     m_mbLimit = 1;
 }
 
+void AudioFx::processWide(const QVector<Effect> &effects, double time, float *samples, int frames, int channels, int rate)
+{
+    if (channels == 2) {
+        process(effects, time, samples, frames, rate);
+        return;
+    }
+    const auto isWide = [&](int slot) { return effects[slot].enabled && AudioRack::isWide(effects[slot].type); };
+    std::vector<float> pair(size_t(frames) * 2);
+    for (int slot = 0; slot < effects.size();) {
+        if (isWide(slot)) {
+            m_rack.processWide(slot, effects[slot], time, samples, frames, channels, rate);
+            ++slot;
+            continue;
+        }
+        // A run of pair effects: the chain with everything else switched
+        // off, so each keeps its slot (and its state).
+        int end = slot;
+        while (end < effects.size() && !isWide(end))
+            ++end;
+        QVector<Effect> run = effects;
+        bool any = false;
+        for (int k = 0; k < run.size(); ++k) {
+            if (k < slot || k >= end)
+                run[k].enabled = false;
+            any |= run[k].enabled;
+        }
+        if (any) {
+            for (int i = 0; i < frames; ++i) {
+                pair[size_t(i) * 2] = samples[size_t(i) * channels];
+                pair[size_t(i) * 2 + 1] = samples[size_t(i) * channels + 1];
+            }
+            process(run, time, pair.data(), frames, rate);
+            for (int i = 0; i < frames; ++i) {
+                samples[size_t(i) * channels] = pair[size_t(i) * 2];
+                samples[size_t(i) * channels + 1] = pair[size_t(i) * 2 + 1];
+            }
+        }
+        slot = end;
+    }
+}
+
 void AudioFx::process(const QVector<Effect> &effects, double time, float *samples, int frames, int rate)
 {
     size_t filter = 0;

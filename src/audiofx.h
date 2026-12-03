@@ -15,6 +15,10 @@ public:
     // clip's source time at the first sample (for keyframes) and `rate` the
     // sample rate.
     void process(const QVector<Effect> &effects, double time, float *samples, int frames, int rate);
+    // The same chain on a bus of `channels` interleaved channels (5.1,
+    // ambisonic, multichannel): wide effects take the whole bus, the rest
+    // the first two channels, in chain order.
+    void processWide(const QVector<Effect> &effects, double time, float *samples, int frames, int channels, int rate);
     void reset();
     // Names this chain's meters for their editors ("c<clip id>", "t<bus>").
     void setTag(const QString &tag) { m_rack.tag = tag; }

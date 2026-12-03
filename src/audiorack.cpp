@@ -24,6 +24,32 @@ bool AudioRack::process(int slot, const Effect &e, double time, float *samples, 
     return true;
 }
 
+bool AudioRack::isWide(const QString &type)
+{
+    return type == QLatin1String("surroundReverb") || type == QLatin1String("binauralizer") || type == QLatin1String("pannerAmbisonics");
+}
+
+bool AudioRack::processWide(int slot, const Effect &e, double time, float *samples, int frames, int channels, int rate)
+{
+    if (!isWide(e.type))
+        return false;
+    if (slot >= int(m_nodes.size())) {
+        m_nodes.resize(slot + 1);
+        m_types.resize(slot + 1);
+    }
+    if (m_types[slot] != e.type) {
+        m_types[slot] = e.type;
+        m_nodes[slot] = audiorack::make(e.type);
+        if (m_nodes[slot] && !tag.isEmpty())
+            m_nodes[slot]->key = tag + ':' + QString::number(slot);
+    }
+    AudioNode *node = m_nodes[slot].get();
+    if (!node || !node->wide())
+        return false;
+    node->processWide(e, time, samples, frames, channels, rate);
+    return true;
+}
+
 void AudioRack::reset()
 {
     for (auto &node : m_nodes)

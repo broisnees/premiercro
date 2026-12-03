@@ -17,6 +17,14 @@ public:
     virtual ~AudioNode() = default;
     virtual void process(const Effect &e, double time, float *samples, int frames, int rate) = 0;
     virtual void reset() = 0;
+    // Effects that work on a whole 5.1, ambisonic or multichannel bus
+    // (Surround Reverb, the ambisonics pair) say so and take every
+    // channel, interleaved; the rest get the front pair.
+    virtual bool wide() const { return false; }
+    virtual void processWide(const Effect &e, double time, float *samples, int frames, int channels, int rate)
+    {
+        Q_UNUSED(e) Q_UNUSED(time) Q_UNUSED(samples) Q_UNUSED(frames) Q_UNUSED(channels) Q_UNUSED(rate)
+    }
     QString key; // where a meter publishes its readings, "" for nowhere
 };
 
@@ -24,6 +32,9 @@ class AudioRack {
 public:
     // Runs `e` if it is one of the rack's effects; false otherwise.
     bool process(int slot, const Effect &e, double time, float *samples, int frames, int rate);
+    // Runs `e` on all `channels` if it is a wide effect; false otherwise.
+    bool processWide(int slot, const Effect &e, double time, float *samples, int frames, int channels, int rate);
+    static bool isWide(const QString &type);
     void reset();
     QString tag; // "c<clip id>" or "t<bus>", for meter readings
 

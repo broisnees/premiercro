@@ -5171,6 +5171,61 @@ private slots:
         QVERIFY(energy(back, 6, 2) > 10 && energy(back, 6, 0) < 1e-2);
     }
 
+    void wideAudioEffects()
+    {
+        const auto energy = [](const std::vector<float> &buffer, int channels, int channel) {
+            double sum = 0;
+            for (size_t i = channel; i < buffer.size(); i += channels)
+                sum += double(buffer[i]) * buffer[i];
+            return sum;
+        };
+        const int frames = 9600, rate = 48000;
+        // Panner - Ambisonics encodes the pair into W, Y, Z, X: hard left
+        // (Pan 90°, no spread) puts Y equal to W and X at zero.
+        {
+            auto node = audiorack::make("pannerAmbisonics");
+            QVERIFY(node && node->wide());
+            Effect e = effects::make("pannerAmbisonics");
+            e.params["pan"] = Param{90, {}};
+            e.params["spread"] = Param{0, {}};
+            std::vector<float> bus(size_t(frames) * 4);
+            for (int i = 0; i < frames; ++i)
+                bus[size_t(i) * 4] = bus[size_t(i) * 4 + 1] = float(0.3 * std::sin(2 * M_PI * 440 * i / rate));
+            node->processWide(e, 0, bus.data(), frames, 4, rate);
+            QVERIFY(std::abs(energy(bus, 4, 1) / energy(bus, 4, 0) - 1) < 0.01);
+            QVERIFY(energy(bus, 4, 3) < 1e-6 * energy(bus, 4, 0));
+        }
+        // Binauralizer decodes it: a source on the left is louder in the
+        // left ear, and Pan 180° turns it to the right.
+        const auto decode = [&](double pan) {
+            auto node = audiorack::make("binauralizer");
+            Effect e = effects::make("binauralizer");
+            e.params["pan"] = Param{pan, {}};
+            std::vector<float> bus(size_t(frames) * 4);
+            for (int i = 0; i < frames; ++i) {
+                const float v = float(0.3 * std::sin(2 * M_PI * 4000 * i / rate)); // where the head shadows
+                bus[size_t(i) * 4] = v;     // W
+                bus[size_t(i) * 4 + 1] = v; // Y: left
+            }
+            node->processWide(e, 0, bus.data(), frames, 4, rate);
+            return std::pair<double, double>{energy(bus, 4, 0), energy(bus, 4, 1)};
+        };
+        const auto left = decode(0), turned = decode(180);
+        QVERIFY2(left.first > left.second * 2, qPrintable(QString("%1 %2").arg(left.first).arg(left.second)));
+        QVERIFY(turned.second > turned.first * 2);
+        // Surround Reverb on a 5.1 bus: sound in the left surround rings in
+        // both surrounds and reaches the front; the LFE stays as it was.
+        {
+            auto node = audiorack::make("surroundReverb");
+            Effect e = effects::make("surroundReverb");
+            std::vector<float> bus(size_t(frames) * 6);
+            for (int i = 0; i < 480; ++i)
+                bus[size_t(i) * 6 + 4] = float(0.5 * std::sin(2 * M_PI * 440 * i / rate));
+            node->processWide(e, 0, bus.data(), frames, 6, rate);
+            QVERIFY(energy(bus, 6, 5) > 1e-3 && energy(bus, 6, 0) > 1e-4 && energy(bus, 6, 3) == 0);
+        }
+    }
+
     void sequenceClipColorSettings()
     {
         // Input Gamut Compression: a Rec. 2020 green past Rec. 709 keeps

@@ -105,8 +105,59 @@ public:
             samples[i * 2 + 1] = float(r * dry + (mid - side + early[1]) * wetGain);
         }
     }
+    // On a 5.1 bus: a front room fed by L, R and the center, a rear room by
+    // the surrounds (each hearing a little of the other), the center taking
+    // the front's tail; the LFE stays dry.
+    bool wide() const override { return true; }
+    void processWide(const Effect &e, double time, float *samples, int frames, int channels, int rate) override
+    {
+        if (channels < 6) {
+            std::vector<float> pair(size_t(frames) * 2);
+            for (int i = 0; i < frames; ++i) {
+                pair[size_t(i) * 2] = samples[size_t(i) * channels];
+                pair[size_t(i) * 2 + 1] = samples[size_t(i) * channels + std::min(1, channels - 1)];
+            }
+            process(e, time, pair.data(), frames, rate);
+            for (int i = 0; i < frames; ++i) {
+                samples[size_t(i) * channels] = pair[size_t(i) * 2];
+                if (channels > 1)
+                    samples[size_t(i) * channels + 1] = pair[size_t(i) * 2 + 1];
+            }
+            return;
+        }
+        if (!m_front) {
+            m_front = std::make_unique<SurroundReverbNode>();
+            m_rear = std::make_unique<SurroundReverbNode>();
+        }
+        Effect wetOnly = e;
+        wetOnly.params[u"dry"_s] = Param{0, {}};
+        const double dry = e.param(u"dry"_s, time) / 100;
+        std::vector<float> front(size_t(frames) * 2), rear(size_t(frames) * 2);
+        for (int i = 0; i < frames; ++i) {
+            const float *s = samples + size_t(i) * channels;
+            front[size_t(i) * 2] = s[0] + 0.7071f * s[2] + 0.3f * s[4];
+            front[size_t(i) * 2 + 1] = s[1] + 0.7071f * s[2] + 0.3f * s[5];
+            rear[size_t(i) * 2] = s[4] + 0.5f * s[0];
+            rear[size_t(i) * 2 + 1] = s[5] + 0.5f * s[1];
+        }
+        m_front->process(wetOnly, time, front.data(), frames, rate);
+        m_rear->process(wetOnly, time, rear.data(), frames, rate);
+        for (int i = 0; i < frames; ++i) {
+            float *s = samples + size_t(i) * channels;
+            const float fl = front[size_t(i) * 2], fr = front[size_t(i) * 2 + 1];
+            s[0] = float(s[0] * dry) + fl;
+            s[1] = float(s[1] * dry) + fr;
+            s[2] = float(s[2] * dry) + 0.5f * (fl + fr) * 0.7071f;
+            s[4] = float(s[4] * dry) + rear[size_t(i) * 2];
+            s[5] = float(s[5] * dry) + rear[size_t(i) * 2 + 1];
+        }
+    }
     void reset() override
     {
+        if (m_front) {
+            m_front->reset();
+            m_rear->reset();
+        }
         m_pre.clear();
         for (DelayLine &l : m_lines)
             l.clear();
@@ -132,6 +183,7 @@ private:
     std::array<double, 8> m_damp{};
     std::array<double, 2> m_high{};
     Smoothed m_dry, m_wet, m_width, m_preDelay;
+    std::unique_ptr<SurroundReverbNode> m_front, m_rear; // the 5.1 rooms
 };
 
 // ---- Convolution Reverb ----------------------------------------------------------------
@@ -496,8 +548,98 @@ public:
             }
         }
     }
+    // With an ambisonic bus (first order, ACN channel order W, Y, Z, X with
+    // SN3D weights, as Premiere's ambisonic tracks): Panner encodes the
+    // clip's pair into it; Binauralizer turns the field by Pan, Tilt and
+    // Roll and decodes it for headphones on the first two channels, through
+    // eight virtual speakers at the corners of a cube, each heard through
+    // the same spherical head.
+    bool wide() const override { return true; }
+    void processWide(const Effect &e, double time, float *samples, int frames, int channels, int rate) override
+    {
+        if (channels < 4) {
+            std::vector<float> pair(size_t(frames) * 2);
+            for (int i = 0; i < frames; ++i) {
+                pair[size_t(i) * 2] = samples[size_t(i) * channels];
+                pair[size_t(i) * 2 + 1] = samples[size_t(i) * channels + std::min(1, channels - 1)];
+            }
+            process(e, time, pair.data(), frames, rate);
+            for (int i = 0; i < frames; ++i) {
+                samples[size_t(i) * channels] = pair[size_t(i) * 2];
+                if (channels > 1)
+                    samples[size_t(i) * channels + 1] = pair[size_t(i) * 2 + 1];
+            }
+            return;
+        }
+        if (!m_rotate) {
+            // Encode: each side of the pair a point source, Spread apart.
+            const double el = std::clamp(e.param(u"elevation"_s, time), -90.0, 90.0) * M_PI / 180;
+            const double pan = e.param(u"pan"_s, time), spread = e.param(u"spread"_s, time);
+            double g[2][4];
+            for (int s = 0; s < 2; ++s) {
+                const double az = (pan + (s == 0 ? spread / 2 : -spread / 2)) * M_PI / 180;
+                g[s][0] = 1;
+                g[s][1] = std::sin(az) * std::cos(el);
+                g[s][2] = std::sin(el);
+                g[s][3] = std::cos(az) * std::cos(el);
+            }
+            for (int i = 0; i < frames; ++i) {
+                float *x = samples + size_t(i) * channels;
+                const double l = x[0] * 0.7071, r = x[1] * 0.7071;
+                for (int c = 0; c < 4; ++c)
+                    x[c] = float(l * g[0][c] + r * g[1][c]);
+            }
+            return;
+        }
+        if (m_speakerRate != rate)
+            setUpSpeakers(rate);
+        // The field's turn: roll about x, tilt about y, pan about z.
+        const double roll = e.param(u"roll"_s, time) * M_PI / 180, tilt = e.param(u"tilt"_s, time) * M_PI / 180,
+                     pan = e.param(u"pan"_s, time) * M_PI / 180;
+        const double cr = std::cos(roll), sr = std::sin(roll), ct = std::cos(tilt), st = std::sin(tilt), cp = std::cos(pan), sp = std::sin(pan);
+        for (int i = 0; i < frames; ++i) {
+            float *x = samples + size_t(i) * channels;
+            const double w = x[0];
+            double vx = x[3], vy = x[1], vz = x[2];
+            double y1 = vy * cr - vz * sr, z1 = vy * sr + vz * cr;
+            double x2 = vx * ct - z1 * st, z2 = vx * st + z1 * ct;
+            vx = x2 * cp - y1 * sp;
+            vy = x2 * sp + y1 * cp;
+            vz = z2;
+            double ear[2] = {0, 0};
+            for (int k = 0; k < 8; ++k) {
+                Speaker &s = m_speakers[size_t(k)];
+                const double feed = (w + 3 * (vx * s.dir[0] + vy * s.dir[1] + vz * s.dir[2])) / 8;
+                float v = float(feed);
+                for (Biquad &p : s.pinna)
+                    v = p.run(v, 0);
+                s.line[s.index] = v;
+                for (int side = 0; side < 2; ++side) {
+                    const double at = double(s.index) - s.delay[side];
+                    const size_t n = s.line.size();
+                    const double wrapped = at < 0 ? at + double(n) : at;
+                    const size_t a = size_t(wrapped) % n, b = (a + n - 1) % n;
+                    const double f = wrapped - std::floor(wrapped);
+                    const double delayed = s.line[a] * (1 - f) + s.line[b] * f;
+                    ear[side] += s.shadow[side].run(float(delayed), 0);
+                }
+                s.index = (s.index + 1) % s.line.size();
+            }
+            x[0] = float(ear[0] * 1.4);
+            x[1] = float(ear[1] * 1.4);
+            for (int c = 2; c < channels; ++c)
+                x[c] = 0;
+        }
+    }
     void reset() override
     {
+        for (Speaker &s : m_speakers) {
+            std::fill(s.line.begin(), s.line.end(), 0.0f);
+            for (Biquad &b : s.shadow)
+                b.clear();
+            for (Biquad &b : s.pinna)
+                b.clear();
+        }
         m_line.clear();
         for (int s = 0; s < 2; ++s) {
             for (SmoothFilter &f : m_pinna[s])
@@ -566,6 +708,51 @@ private:
                 f.step(0.5, rate);
         }
     }
+
+    // The decoder's virtual speakers: fixed directions, so fixed filters.
+    struct Speaker {
+        double dir[3];
+        std::vector<float> line;
+        size_t index = 0;
+        double delay[2];
+        Biquad shadow[2], pinna[2];
+    };
+    void setUpSpeakers(int rate)
+    {
+        m_speakerRate = rate;
+        m_speakers.clear();
+        constexpr double radius = 0.0875, sound = 343;
+        const double w0 = sound / radius;
+        const double el = std::atan(1 / std::sqrt(2.0));
+        for (int k = 0; k < 8; ++k) {
+            Speaker s;
+            const double az = (45 + 90 * (k % 4)) * M_PI / 180, e = k < 4 ? el : -el;
+            s.dir[0] = std::cos(e) * std::cos(az);
+            s.dir[1] = std::cos(e) * std::sin(az);
+            s.dir[2] = std::sin(e);
+            s.line.assign(size_t(rate * 0.002) + 8, 0.0f);
+            for (int side = 0; side < 2; ++side) {
+                const double cosine = std::clamp(side == 0 ? s.dir[1] : -s.dir[1], -1.0, 1.0);
+                const double angle = std::acos(cosine);
+                const double tau = angle < M_PI / 2 ? -radius / sound * cosine : radius / sound * (angle - M_PI / 2);
+                s.delay[side] = (tau + radius / sound) * rate + 1;
+                const double alpha = 1.05 + 0.95 * std::cos(std::min(angle * 180 / M_PI / 150, 1.0) * M_PI);
+                const double k2 = 2.0 * rate / (2 * w0), a0 = 1 + k2;
+                Biquad &f = s.shadow[side];
+                f.b0 = (1 + alpha * k2) / a0;
+                f.b1 = (1 - alpha * k2) / a0;
+                f.b2 = 0;
+                f.a1 = (1 - k2) / a0;
+                f.a2 = 0;
+            }
+            const double elevation = e * 180 / M_PI;
+            s.pinna[0].design(Peak, 8000 + elevation * 40, -8 * (1 - std::abs(elevation) / 180), 2.5, rate);
+            s.pinna[1].design(HighShelf, 4000, s.dir[0] < 0 ? 5 * s.dir[0] : 0, 0.707, rate);
+            m_speakers.push_back(std::move(s));
+        }
+    }
+    std::vector<Speaker> m_speakers;
+    int m_speakerRate = 0;
 
     bool m_rotate;
     int m_rate = 0;

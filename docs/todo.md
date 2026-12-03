@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1326 working, 17 partial, 0 not built, 90 not planned, out of 1433.
+**Count.** 1329 working, 14 partial, 0 not built, 90 not planned, out of 1433.
 
 ### 1. Menus
 
@@ -1624,7 +1624,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 - [x] Convolution Reverb
 - [x] Studio Reverb
-- [~] Surround Reverb (stereo in and out: sequences mix to stereo, so there are no 5.1 inputs)
+- [x] Surround Reverb: on a 5.1 bus a front room (L, R, C) and a rear room (Ls, Rs), each hearing some of the other, the center taking the front tail and the LFE left dry; on stereo, the stereo room
 
 **Special**
 
@@ -1637,8 +1637,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Mastering
 - [x] Swap Channels
 - [x] Vocal Enhancer
-- [~] Binauralizer - Ambisonics (renders the clip's stereo pair binaurally and turns it by Pan, Tilt and Roll; there are no 4-channel ambisonic tracks to decode)
-- [~] Panner - Ambisonics (places the stereo pair around the head and renders it binaurally; there are no 4-channel ambisonic tracks to pan into)
+- [x] Binauralizer - Ambisonics: on a first-order ambisonic bus (an Adaptive track in a 4+ channel Multichannel sequence, ACN/SN3D) turns the field by Pan, Tilt and Roll and decodes it for headphones through eight virtual speakers on a spherical head; on stereo it renders the pair binaurally
+- [x] Panner - Ambisonics: encodes the clip's pair into W, Y, Z, X at Pan and Elevation, Spread apart, on an ambisonic bus; on stereo it renders the pair binaurally
 - [x] Loudness Meter
 
 **Stereo Imagery**

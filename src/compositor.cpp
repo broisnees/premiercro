@@ -2197,6 +2197,23 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
                     }
                 }
             }
+            // The clip's effects, on all its channels where they can.
+            bool clipFx = false;
+            for (const Effect &effect : clip.effects)
+                clipFx |= effect.enabled && effect.type != "volume" && effect.type != "panner" && effect.type != "gain"
+                          && effect.type != "channelGain";
+            if (clipFx && srcCh >= 2) {
+                FxEntry &entry = m_audioFx[decoderKey(sequenceId, clip.id) ^ (qint64(0x77) << 48)];
+                if (!entry.fx) {
+                    entry.fx = std::make_unique<AudioFx>();
+                    if (depth == 0)
+                        entry.fx->setTag(QStringLiteral("c%1").arg(clip.id));
+                }
+                if (entry.nextSample != from)
+                    entry.fx->reset();
+                entry.fx->processWide(clip.effects, clip.sourceAt(from / samplesPerFrame), multi.data(), count, srcCh, TimelineState::sampleRate);
+                entry.nextSample = to;
+            }
             std::vector<float> &bus = wide[clip.track];
             if (bus.empty())
                 bus.assign(size_t(frames) * outCh, 0.0f);
@@ -2503,18 +2520,14 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         if (track.video || track.muted || (anySolo && !track.solo))
             continue;
         if (!wide[t].empty()) {
-            // A 5.1 or Adaptive track: its effects work on the front pair,
+            // A 5.1 or Adaptive track: its effects (Surround Reverb and the
+            // ambisonics pair on every channel, the rest on the front pair),
             // then its volume (and the Mix's) on every channel.
             std::vector<float> &bus = wide[t];
             bool hasFx = false;
             for (const Effect &effect : track.effects)
                 hasFx |= effect.enabled;
             if (hasFx) {
-                std::vector<float> pair(size_t(frames) * 2);
-                for (int j = 0; j < frames; ++j) {
-                    pair[size_t(j) * 2] = bus[size_t(j) * outCh];
-                    pair[size_t(j) * 2 + 1] = bus[size_t(j) * outCh + 1];
-                }
                 FxEntry &entry = m_audioFx[(qint64(sequenceId) << 32) | 0x7fff0000 | t];
                 if (!entry.fx) {
                     entry.fx = std::make_unique<AudioFx>();
@@ -2523,12 +2536,8 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
                 }
                 if (entry.nextSample != startSample)
                     entry.fx->reset();
-                entry.fx->process(track.effects, startSample / samplesPerFrame, pair.data(), frames, TimelineState::sampleRate);
+                entry.fx->processWide(track.effects, startSample / samplesPerFrame, bus.data(), frames, outCh, TimelineState::sampleRate);
                 entry.nextSample = endSample;
-                for (int j = 0; j < frames; ++j) {
-                    bus[size_t(j) * outCh] = pair[size_t(j) * 2];
-                    bus[size_t(j) * outCh + 1] = pair[size_t(j) * 2 + 1];
-                }
             }
             float peak = 0;
             for (int i = 0; i < frames; i += 64) {
