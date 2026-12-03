@@ -446,9 +446,11 @@ public:
                 }, taps, rate);
             }
             m_fir.process(samples, frames);
+            m_linear = true;
             applyMaster(e, time, samples, frames, rate);
             return;
         }
+        m_linear = false;
         // Per band (the five middle ones): Dynamic (its gain applies as the
         // band's own level rises over Threshold, all of it 10 dB over: a
         // cut that only bites on the harsh notes, a lift only when there is
@@ -542,6 +544,7 @@ public:
         m_master.set(dbToGain(e.param(u"master"_s, time) + offset));
         applyGain(m_master, samples, frames, rate);
     }
+    int latency() const override { return m_linear ? m_fir.latency() : 0; }
     void reset() override
     {
         for (Band &b : m_bands)
@@ -558,6 +561,7 @@ public:
 
 private:
     LinearFir m_fir;
+    bool m_linear = false;
     Band m_firBands[kBands];
     std::array<double, kBands * 4> m_firKey{};
     int m_firRate = 0;
@@ -1072,6 +1076,7 @@ public:
                 bins[k] *= m_gains[k];
         });
     }
+    int latency() const override { return m_stft.size(); }
     void reset() override { m_stft.clear(); }
 
 private:
@@ -1104,6 +1109,7 @@ public:
         m_fir.process(samples, frames);
     }
     void reset() override { m_fir.clear(); }
+    int latency() const override { return m_fir.latency(); }
 
 private:
     LinearFir m_fir;

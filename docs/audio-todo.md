@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **425 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **426 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -394,7 +394,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **425 / 500 done**.
 356. [x] DeHummer: auto frequency
 357. [ ] Spectral repair perf (offline, progress bar)
 358. [ ] Hum/buzz profile from a selection
-359. [ ] Restoration effects keep latency compensated
+359. [x] Restoration effects keep latency compensated
 360. [ ] Wow and flutter removal (pitch tracking) – experimental
 
 ## K. Stereo and spatial (20)

@@ -6819,6 +6819,45 @@ private slots:
         QVERIFY2(std::abs(left - 1000 - 4800) < 30 && std::abs(right - 1000 - 6000) < 30, qPrintable(QString("%1 %2").arg(left).arg(right)));
     }
 
+    void everyEffectsLatencyIsKnownToTheRack()
+    {
+        // What the mixer compensates (audiorack::latency, from the
+        // parameters alone) is what each node says once it has run, for
+        // every audio effect at its defaults, at 44.1, 48 and 96 kHz.
+        QStringList wrong;
+        for (const EffectDef &def : effects::catalog()) {
+            if (def.video || def.category.contains("Obsolete") || def.type.startsWith("ladspa:"))
+                continue;
+            for (int rate : {44100, 48000, 96000}) {
+                auto node = audiorack::make(def.type);
+                if (!node)
+                    continue;
+                const Effect e = effects::make(def.type);
+                std::vector<float> block(size_t(2048) * 2, 0.01f);
+                if (node->wide()) {
+                    std::vector<float> wide(size_t(2048) * 6, 0.01f);
+                    node->processWide(e, 0, wide.data(), 2048, 6, rate);
+                } else {
+                    node->process(e, 0, block.data(), 2048, rate);
+                }
+                const int known = audiorack::latency(e, 0, rate), own = node->latency();
+                if (known != own)
+                    wrong << QString("%1@%2: rack %3, node %4").arg(def.type).arg(rate).arg(known).arg(own);
+            }
+        }
+        // And the Parametric Equalizer in Linear Phase.
+        for (int rate : {44100, 48000, 96000}) {
+            auto node = audiorack::make("parametricEq");
+            Effect e = effects::make("parametricEq");
+            e.params["phase"].value = 1;
+            std::vector<float> block(size_t(2048) * 2, 0.01f);
+            node->process(e, 0, block.data(), 2048, rate);
+            if (audiorack::latency(e, 0, rate) != node->latency())
+                wrong << QString("parametricEq linear@%1: rack %2, node %3").arg(rate).arg(audiorack::latency(e, 0, rate)).arg(node->latency());
+        }
+        QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join("; ")));
+    }
+
     void formantShifterMovesTheEnvelope()
     {
         constexpr int n = 48000 * 2;
