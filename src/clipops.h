@@ -155,6 +155,11 @@ public:
     // tracks that overlap, the one that starts first fades out across the
     // overlap and the other fades in, along `type`'s audio transition curve.
     Q_INVOKABLE bool crossfadeTracks(const QVariantList &ids, const QString &type);
+    // Audacity's Mix and Render to New Track: the tracks of the chosen audio
+    // clips mixed as they play (clip and track effects, volume, pan; the
+    // master left out) to a WAV in `folder`, placed on a new track where the
+    // mix starts. Returns the new clip's id, or -1.
+    Q_INVOKABLE int mixAndRender(const QVariantList &ids, const QString &folder);
     Q_INVOKABLE int alignClips(const QVariantList &ids, const QString &mode, qint64 cursor);
     // Clip statistics: {peakDb, rmsDb, dcLeft, dcRight, lufs, truePeakDb,
     // lra, clipped, seconds} of the clip's sound as its media has it.

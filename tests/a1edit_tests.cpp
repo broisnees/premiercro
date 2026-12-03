@@ -4013,6 +4013,25 @@ private slots:
         QCOMPARE(timeline.state().find(ids[2].toInt())->transOut, fps / 2);
         QCOMPARE(timeline.state().find(late)->transIn, fps / 2);
         QCOMPARE(timeline.state().find(late)->transInType, QString("constantPower"));
+
+        // Mix and Render: both tracks into one file on a new track, from
+        // the first clip's start to the last one's end; the overlap's
+        // constant-power crossfade keeps the level near the clips' own.
+        const int tracksBefore = int(timeline.state().tracks.size());
+        const int mixed = ops.mixAndRender({ids[0], late}, dir.path());
+        QVERIFY(mixed > 0);
+        QCOMPARE(int(timeline.state().tracks.size()), tracksBefore + 1);
+        const Clip *mix = timeline.state().find(mixed);
+        QCOMPARE(mix->track, int(timeline.state().tracks.size()) - 1);
+        QCOMPARE(mix->start, 0);
+        QVERIFY(std::abs(mix->duration - (3 * fps + fps / 2)) <= 1);
+        AudioDecoder decoder(mix->path, 48000);
+        std::vector<float> got(size_t(48000 * 3.5) * 2);
+        decoder.read(0, int(got.size() / 2), got.data());
+        QVERIFY2(std::abs(amplitudeAt(got, 12000, 36000, 440) - 0.3) < 0.03, qPrintable(QString::number(amplitudeAt(got, 12000, 36000, 440))));
+        QVERIFY(amplitudeAt(got, 48000 * 3, 48000 * 3 + 12000, 440) > 0.25); // the late clip alone
+        timeline.undo();
+        QCOMPARE(int(timeline.state().tracks.size()), tracksBefore);
     }
 
     void removeSilencesCutsTheGaps()

@@ -822,3 +822,62 @@ bool ClipOps::crossfadeTracks(const QVariantList &ids, const QString &type)
         next.setTransition(inId, true, length, type);
     });
 }
+
+int ClipOps::mixAndRender(const QVariantList &ids, const QString &folder)
+{
+    const TimelineState &state = m_timeline->state();
+    QSet<int> tracks;
+    for (const QVariant &v : ids)
+        if (const Clip *clip = state.find(v.toInt()); clip && !clip->video)
+            tracks.insert(clip->track);
+    if (tracks.isEmpty()) {
+        emit message(tr("Select audio clips on the tracks to mix."));
+        return -1;
+    }
+    // The sequence with only those tracks sounding, the master flat.
+    SequenceSet scene = m_timeline->scene();
+    TimelineState &solo = scene.sequences[scene.root];
+    qint64 from = std::numeric_limits<qint64>::max(), to = 0;
+    QVector<Clip> kept;
+    for (const Clip &clip : std::as_const(solo.clips))
+        if (!clip.video && tracks.contains(clip.track)) {
+            kept.append(clip);
+            from = std::min(from, clip.start);
+            to = std::max(to, clip.end());
+        }
+    solo.clips = kept;
+    for (Track &t : solo.tracks)
+        t.solo = false;
+    solo.masterVolume = 0;
+    solo.masterAutomation = "off";
+    if (to <= from)
+        return -1;
+    const int rate = state.sampleRate();
+    const qint64 first = solo.framesToSamples(from), last = solo.framesToSamples(to);
+    audioprocess::Buffer sound(size_t(last - first) * 2, 0.0f);
+    Compositor compositor;
+    constexpr int block = 4800;
+    for (qint64 at = first; at < last; at += block) {
+        const int n = int(std::min<qint64>(block, last - at));
+        compositor.mixAudio(scene, at, n, sound.data() + size_t(at - first) * 2);
+    }
+    QDir().mkpath(folder);
+    const QString path = freePath(folder, tr("Mix"), "wav");
+    if (!audioprocess::writeWav(path, sound, rate) || !m_pool->addNow(path, 0)) {
+        emit message(tr("Couldn't write %1.").arg(QFileInfo(path).fileName()));
+        return -1;
+    }
+    const MediaInfo *info = m_pool->info(path);
+    if (!info || !info->valid)
+        return -1;
+    int made = -1;
+    m_timeline->editWith(tr("Mix and Render"), [&](TimelineState &next) {
+        if (!next.addTrack(false))
+            return;
+        Track &track = next.tracks.last();
+        track.name = tr("Mix");
+        for (const int id : next.place(*info, -1, -1, from, -1, int(next.tracks.size()) - 1, false, false, true))
+            made = id;
+    });
+    return made;
+}
