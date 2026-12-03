@@ -1,0 +1,42 @@
+[
+ {
+  "eval": "timeline.writeTrackAutomation(-2, 'volume', -6, 30); timeline.writeTrackAutomation(-2, 'volume', -6, 90)"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "eval": "Ui.transitionClipboard = {}; const all = []; (function f(o) { if (!o) return; if (o.objectName === 'trackKey' && o.visible && o.parent && o.parent.objectName !== undefined) all.push(o); for (const c of Array.from(o.children || [])) f(c) })((function g(o) { if (!o) return null; if (o.objectName === 'mixTrackKeys') return o; for (const c of Array.from(o.children || [])) { const r = g(c); if (r) return r } return null })(timelinePanel)); all.sort((x, y) => x.modelData.frame - y.modelData.frame); Ui.transitionClipboard.n = all.length; if (all.length) { const p = all[0].mapToItem(null, all[0].width / 2, all[0].height / 2); Ui.transitionClipboard.at = [Math.round(p.x), Math.round(p.y)] }"
+ },
+ {
+  "check": "Ui.transitionClipboard.n === 2",
+  "note": "the Mix track shows the two master volume points"
+ },
+ {
+  "check": "Math.abs(timeline.masterVolumeAt(60) + 6) < 0.01",
+  "note": "the mix follows its automation"
+ },
+ {
+  "shot": "mix-track.png"
+ },
+ {
+  "drag": "[Ui.transitionClipboard.at[0], Ui.transitionClipboard.at[1], Ui.transitionClipboard.at[0] + 60, Ui.transitionClipboard.at[1]]"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "(() => { const k = timeline.trackAutomationKeys(-2, 'volume'); return k.length === 2 && k[0].frame > 40 })()",
+  "note": "a Mix point drags in time"
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "check": "timeline.trackAutomationKeys(-2, 'volume')[0].frame === 30",
+  "note": "undoable"
+ },
+ {
+  "eval": "timeline.clearTrackAutomation(-2)"
+ }
+]

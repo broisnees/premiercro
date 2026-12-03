@@ -27,6 +27,9 @@ Item {
         const next = {}
         for (const v of timeline.trackValues(program.position))
             next[v.index] = v
+        // The Mix track, as track -2.
+        next[-2] = { index: -2, volume: timeline.masterVolumeAt(program.position), pan: 0,
+                     automated: timeline.masterAutomationKeys().length > 0, automation: timeline.masterAutomation() }
         values = next
         if (clipMixer) {
             const clips = {}
@@ -343,10 +346,10 @@ Item {
         property int trackIndex: -1
         property bool master: false
         property var clip: null
-        readonly property var v: master ? ({ volume: timeline.masterVolume, pan: 0, automated: false }) : (mixer.values[trackIndex] || ({ volume: 0, pan: 0, automated: false }))
+        readonly property var v: mixer.values[trackIndex] || ({ volume: master ? timeline.masterVolume : 0, pan: 0, automated: false })
         readonly property real volume: mixer.clipMixer && !master ? mixer.paramOf(clip, "volume", "level", 0) : v.volume
         readonly property real pan: mixer.clipMixer && !master ? mixer.paramOf(clip, "panner", "pan", 0) : v.pan
-        readonly property string mode: trackInfo.automation || "read"
+        readonly property string mode: (master ? v.automation : trackInfo.automation) || "read"
         readonly property bool submix: trackIndex >= 1000
         readonly property real level: mixer.meterInputs && !submix && !master ? voiceOver.level
                                     : program.trackLevels[submix ? timeline.tracks.length + trackIndex - 1000 : trackIndex] || 0
@@ -369,13 +372,11 @@ Item {
                 mixer.setClipParam(clip, "volume", "level", dbValue)
                 return
             }
-            if (master) {
-                timeline.setMasterVolume(dbValue)
-                return
-            }
             const writing = program.playing && ["write", "latch", "touch"].includes(mode)
             if (writing || (v.automated && mode !== "off"))
                 timeline.writeTrackAutomation(trackIndex, "volume", dbValue, program.position)
+            else if (master)
+                timeline.setMasterVolume(dbValue)
             else
                 timeline.setTrackFlag(trackIndex, "volume", dbValue)
             heldValue = dbValue
@@ -396,7 +397,7 @@ Item {
         Timer {
             interval: 66
             repeat: true
-            running: !strip.master && !mixer.clipMixer && program.playing && !strip.touching
+            running: !mixer.clipMixer && program.playing && !strip.touching
                      && (strip.mode === "write" || (strip.mode === "latch" && strip.latched))
             onTriggered: timeline.writeTrackAutomation(strip.trackIndex, "volume", strip.heldValue, program.position)
         }
@@ -666,19 +667,19 @@ Item {
             Item { visible: strip.master; Layout.preferredHeight: 46 }
 
             MiniCombo {
-                visible: !mixer.clipMixer && !strip.master
+                objectName: strip.master ? "masterAutomationMode" : ""
+                visible: !mixer.clipMixer
                 Layout.fillWidth: true
                 readonly property var modes: ["off", "read", "latch", "touch", "write"]
                 options: [qsTr("Off"), qsTr("Read"), qsTr("Latch"), qsTr("Touch"), qsTr("Write")]
                 current: Math.max(0, modes.indexOf(strip.mode))
                 onPicked: (index) => timeline.setTrackAutomation(strip.trackIndex, modes[index])
             }
-            Item { visible: strip.master && !mixer.clipMixer; Layout.preferredHeight: 16 }
             Row {
                 Layout.alignment: Qt.AlignHCenter
-                visible: !strip.master
                 spacing: 3
                 MiniToggle {
+                    visible: !strip.master
                     label: "M"
                     onColor: "#c9a227"
                     on: mixer.clipMixer ? (strip.clip ? strip.clip.enabled === false : false) : strip.trackInfo.muted === true
@@ -687,7 +688,7 @@ Item {
                                                : timeline.setTrackFlag(strip.trackIndex, "muted", !strip.trackInfo.muted)
                 }
                 MiniToggle {
-                    visible: !mixer.clipMixer && !strip.submix
+                    visible: !mixer.clipMixer && !strip.submix && !strip.master
                     label: "S"
                     onColor: "#3f9a4e"
                     on: strip.trackInfo.solo === true
@@ -702,8 +703,6 @@ Item {
                     onClicked: timeline.clearTrackAutomation(strip.trackIndex)
                 }
             }
-            Item { visible: strip.master; Layout.preferredHeight: 14 }
-
             Fader {
                 Layout.fillHeight: true
                 Layout.alignment: Qt.AlignHCenter
@@ -846,6 +845,7 @@ Item {
                         visible: !mixer.clipMixer
                         height: strips.height
                         master: true
+                        trackIndex: -2
                     }
                 }
             }

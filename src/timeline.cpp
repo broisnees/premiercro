@@ -2178,13 +2178,28 @@ bool Timeline::setTrackEffectString(int track, int slot, const QString &key, con
 
 bool Timeline::setTrackAutomation(int track, const QString &mode)
 {
-    if (!m_state.bus(track) || !QStringList{"off", "read", "latch", "touch", "write"}.contains(mode))
+    if (!QStringList{"off", "read", "latch", "touch", "write"}.contains(mode))
+        return false;
+    if (track == TimelineState::kMasterBus)
+        return edit(tr("Automation Mode"), [&](TimelineState &state) { state.masterAutomation = mode; });
+    if (!m_state.bus(track))
         return false;
     return edit(tr("Automation Mode"), [&](TimelineState &state) { (*state.bus(track)).automation = mode; });
 }
 
 bool Timeline::writeTrackAutomation(int track, const QString &key, double value, qint64 frame)
 {
+    if (track == TimelineState::kMasterBus) {
+        // The Mix track: volume only.
+        if (key != "volume")
+            return false;
+        return edit(tr("Write Automation"), [&](TimelineState &state) {
+            if (!state.masterAuto.animated())
+                state.masterAuto.value = state.masterVolume;
+            const double minFrames = m_thinIntervalMs > 0 ? m_thinIntervalMs / 1000.0 * state.fps() : 0;
+            writeThinned(state.masterAuto, double(frame), qBound(-96.0, value, 15.0), m_thinLinear, 0.05, minFrames);
+        }, QString("automation:master:volume"));
+    }
     if (!m_state.bus(track) || (key != "volume" && key != "pan"))
         return false;
     return edit(tr("Write Automation"), [&](TimelineState &state) {
@@ -2226,8 +2241,18 @@ void Timeline::writeThinned(Param &param, double frame, double value, bool linea
         param.keys.removeAt(at - 1);
 }
 
+QVariantList Timeline::masterAutomationKeys() const
+{
+    QVariantList list;
+    for (const Keyframe &key : m_state.masterAuto.keys)
+        list.append(QVariantMap{{"frame", key.time}, {"value", key.value}});
+    return list;
+}
+
 bool Timeline::clearTrackAutomation(int track)
 {
+    if (track == TimelineState::kMasterBus)
+        return edit(tr("Clear Automation"), [&](TimelineState &state) { state.masterAuto = Param{}; });
     if (!m_state.bus(track))
         return false;
     return edit(tr("Clear Automation"), [&](TimelineState &state) {
@@ -3181,13 +3206,22 @@ bool Timeline::removeClipMarker(int id, qint64 sourceFrame)
     });
 }
 
+// A bus's volume or pan automation; the Mix track (kMasterBus) has volume only.
+static Param *automationParam(TimelineState &state, int track, const QString &key)
+{
+    if (track == TimelineState::kMasterBus)
+        return key == "volume" ? &state.masterAuto : nullptr;
+    Track *t = state.bus(track);
+    return t ? (key == "pan" ? &t->panAuto : &t->volumeAuto) : nullptr;
+}
+
 QVariantList Timeline::trackAutomationKeys(int track, const QString &key) const
 {
-    const Track *t = m_state.bus(track);
-    if (!t)
+    const Param *param = automationParam(const_cast<TimelineState &>(m_state), track, key);
+    if (!param)
         return {};
     QVariantList list;
-    for (const Keyframe &k : (key == "pan" ? t->panAuto : t->volumeAuto).keys)
+    for (const Keyframe &k : param->keys)
         list.append(QVariantMap{{"frame", k.time}, {"value", k.value}});
     return list;
 }
@@ -3195,20 +3229,16 @@ QVariantList Timeline::trackAutomationKeys(int track, const QString &key) const
 bool Timeline::removeTrackAutomationKey(int track, const QString &key, double frame)
 {
     return edit(tr("Delete Track Keyframe"), [&](TimelineState &state) {
-        if (Track *t = state.bus(track)) {
-            Param &param = key == "pan" ? t->panAuto : t->volumeAuto;
-            param.keys.removeIf([&](const Keyframe &k) { return std::abs(k.time - frame) < 0.5; });
-        }
+        if (Param *param = automationParam(state, track, key))
+            param->keys.removeIf([&](const Keyframe &k) { return std::abs(k.time - frame) < 0.5; });
     });
 }
 
 bool Timeline::moveTrackAutomationKey(int track, const QString &key, double fromFrame, double toFrame, double value)
 {
     return edit(tr("Move Track Keyframe"), [&](TimelineState &state) {
-        if (Track *t = state.bus(track)) {
-            Param &param = key == "pan" ? t->panAuto : t->volumeAuto;
-            param.moveKey(fromFrame, qMax(0.0, toFrame), key == "pan" ? qBound(-100.0, value, 100.0) : qBound(-96.0, value, 15.0));
-        }
+        if (Param *param = automationParam(state, track, key))
+            param->moveKey(fromFrame, qMax(0.0, toFrame), key == "pan" ? qBound(-100.0, value, 100.0) : qBound(-96.0, value, 15.0));
     }, QString("automationKey:%1:%2").arg(track).arg(key));
 }
 

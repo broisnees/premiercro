@@ -823,7 +823,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Voice-over Record
 - [x] Track Name
 - [x] Keyframe navigation
-- [~] Mix / Master track at the bottom with its own keyframes and volume
+- [x] Mix / Master track at the bottom with its own keyframes and volume
 
 **Track header context menu**
 
@@ -934,7 +934,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Drag the line vertically to change the whole value; Ctrl-click or Pen tool adds a keyframe; Shift-click selects multiple; marquee with Pen selects contiguous
 - [x] Ctrl-click a keyframe toggles Linear and Auto Bezier
 - [x] Track keyframes (track volume, pan, mute) shown when header keyframe mode set to Track Keyframes
-- [~] Audio track mixer automation writes track keyframes
+- [x] Audio track mixer automation writes track keyframes
 
 #### 4.8 Rendering, render bar, work area
 

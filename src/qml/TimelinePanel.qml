@@ -33,6 +33,8 @@ Item {
         return out
     }
     readonly property real lanesHeight: rowOffsets[rowOffsets.length - 1]
+    // The Mix track under the audio tracks: the master volume and its keyframes.
+    readonly property real mixHeight: prefs.timelineShowMix === false ? 0 : 34
     readonly property real dividerY: videoRows < tracks.length ? rowOffsets[videoRows] - dividerHeight : lanesHeight - dividerHeight
     readonly property real viewLeft: lanes.contentX
     readonly property real viewRight: lanes.contentX + lanes.width
@@ -604,6 +606,31 @@ Item {
                         height: tl.dividerHeight
                         color: Style.window
                     }
+                    // Mix track header: its level at the playhead, and the
+                    // automation mode it follows.
+                    Rectangle {
+                        objectName: "mixTrackHeader"
+                        visible: tl.mixHeight > 0
+                        y: tl.lanesHeight
+                        width: tl.headerWidth - 1
+                        height: tl.mixHeight
+                        color: Style.panelAlt
+                        Rectangle { width: parent.width; height: 1; color: Style.border }
+                        Text {
+                            x: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Mix")
+                            color: Style.text
+                            font.pixelSize: Style.small
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                            text: { timeline.masterVolume; return timeline.masterVolumeAt(program.position).toFixed(1) + " dB" + (timeline.masterAutomation() === "off" ? "" : "  ·  " + timeline.masterAutomation()) }
+                            color: Style.textDim
+                            font.pixelSize: Style.small
+                        }
+                    }
                 }
                 Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Style.border }
             }
@@ -619,7 +646,7 @@ Item {
                     interactive: false
                     boundsBehavior: Flickable.StopAtBounds
                     contentWidth: Math.max(width, (timeline.duration + Math.max(300, timeline.fps * 60)) * tl.ppf)
-                    contentHeight: Math.max(height, tl.lanesHeight + 24)
+                    contentHeight: Math.max(height, tl.lanesHeight + tl.mixHeight + 24)
 
 
                     // The caption track: a block per caption; click to pick,
@@ -886,6 +913,27 @@ Item {
                             track: modelData
                             z: 25
                         }
+                    }
+
+                    // The Mix track's lane: the master volume line; Ctrl-click
+                    // (or the Pen) adds a point, drag moves one.
+                    Rectangle {
+                        visible: tl.mixHeight > 0
+                        y: tl.lanesHeight
+                        width: lanes.contentWidth
+                        height: tl.mixHeight
+                        color: Qt.alpha(Style.panelAlt, 0.6)
+                        Rectangle { width: parent.width; height: 1; color: Style.border }
+                    }
+                    TrackKeyframes {
+                        objectName: "mixTrackKeys"
+                        visible: tl.mixHeight > 0
+                        y: tl.lanesHeight
+                        width: lanes.contentWidth
+                        height: tl.mixHeight
+                        panel: tl
+                        track: ({ index: -2, volume: timeline.masterVolume, video: false })
+                        z: 25
                     }
 
                     Repeater {

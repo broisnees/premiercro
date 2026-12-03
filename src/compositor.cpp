@@ -2166,7 +2166,6 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
     // The buses: insert effects (they keep ringing after the last clip, so a
     // track with effects runs even when silent), then automated volume and
     // pan, then into the mix.
-    const double master = dbToGain(state->masterVolume);
     // Submix buses fill from tracks' outputs and sends, then mix in last.
     const int submixCount = int(state->submixes.size());
     std::vector<std::vector<float>> submixBuses(submixCount, std::vector<float>(size_t(frames) * 2, 0.0f));
@@ -2210,7 +2209,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         float peak = 0;
         for (int i = 0; i < frames; i += 64) {
             const double frame = (startSample + i) / samplesPerFrame;
-            const double gain = dbToGain(track.volumeAt(frame)) * (destination == out ? master : 1.0);
+            const double gain = dbToGain(track.volumeAt(frame)) * (destination == out ? dbToGain(state->masterAt(frame)) : 1.0);
             const double pan = qBound(-1.0, track.panAt(frame) / 100.0, 1.0);
             const float left = float(gain * (pan > 0 ? 1 - pan : 1.0));
             const float right = float(gain * (pan < 0 ? 1 + pan : 1.0));

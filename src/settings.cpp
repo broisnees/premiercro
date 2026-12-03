@@ -237,6 +237,7 @@ QVariantMap Settings::defaults()
         {"monitorAspectCorrection", true},
         // Audio Meters panel menu.
         {"meterRange", 60},
+        {"timelineShowMix", true},
         {"meterPeaks", "dynamic"},
         {"meterValleys", false},
         {"meterGradient", true},

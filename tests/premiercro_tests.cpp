@@ -1612,6 +1612,34 @@ private slots:
         QCOMPARE(out[1], -0.25f);
     }
 
+    void masterAutomation()
+    {
+        // The Mix track: volume automation written, followed, moved,
+        // deleted, saved, and ignored with the mode off.
+        MediaPool pool;
+        Timeline timeline(&pool);
+        const int mix = TimelineState::kMasterBus;
+        QVERIFY(timeline.setMasterVolume(-3));
+        QCOMPARE(timeline.masterVolumeAt(50), -3.0);
+        QVERIFY(timeline.writeTrackAutomation(mix, "volume", -12, 0));
+        QVERIFY(timeline.writeTrackAutomation(mix, "volume", 0, 100));
+        QVERIFY(!timeline.writeTrackAutomation(mix, "pan", 10, 0));
+        QCOMPARE(timeline.trackAutomationKeys(mix, "volume").size(), 2);
+        QVERIFY(std::abs(timeline.masterVolumeAt(50) - -6.0) < 1e-6);
+        QVERIFY(timeline.moveTrackAutomationKey(mix, "volume", 100, 200, 0));
+        QVERIFY(std::abs(timeline.masterVolumeAt(100) - -6.0) < 1e-6);
+        const TimelineState loaded = TimelineState::fromJson(timeline.state().toJson());
+        QCOMPARE(loaded.masterAuto.keys.size(), 2);
+        QVERIFY(timeline.setTrackAutomation(mix, "off"));
+        QCOMPARE(timeline.masterAutomation(), QString("off"));
+        QCOMPARE(timeline.masterVolumeAt(50), -3.0);
+        QVERIFY(timeline.setTrackAutomation(mix, "read"));
+        QVERIFY(timeline.removeTrackAutomationKey(mix, "volume", 0));
+        QCOMPARE(timeline.trackAutomationKeys(mix, "volume").size(), 1);
+        QVERIFY(timeline.clearTrackAutomation(mix));
+        QCOMPARE(timeline.masterVolumeAt(50), -3.0);
+    }
+
     void meterSolo()
     {
         // Audio Meters' Solo: the chosen channel on both sides; 0 leaves it.

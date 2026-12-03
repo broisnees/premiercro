@@ -288,6 +288,13 @@ struct TimelineState {
     qint64 workIn = -1;
     qint64 workOut = -1;
     double masterVolume = 0; // dB
+    // The Mix track's volume automation (dB, in sequence frames) and its
+    // mode, written from the Audio Track Mixer's master strip and shown on
+    // the timeline's Mix row; addressed as track kMasterBus.
+    Param masterAuto;
+    QString masterAutomation = "read";
+    static constexpr int kMasterBus = -2;
+    double masterAt(double frame) const { return masterAutomation != "off" && masterAuto.animated() ? masterAuto.at(frame) : masterVolume; }
     int nextId = 1;
     int nextLink = 1;
     bool formatSet = false;

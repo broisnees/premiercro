@@ -2317,7 +2317,7 @@ QJsonObject TimelineState::toJson() const
                        {"out", double(outPoint)},
                        {"workIn", double(workIn)},
                        {"workOut", double(workOut)},
-                       {"masterVolume", masterVolume},
+                       {"masterVolume", masterVolume}, {"masterAuto", paramToJson(masterAuto)}, {"masterAutomation", masterAutomation},
                        {"markers", markerArray},
                        {"tracks", trackArray},
                        {"submixes", submixArray},
@@ -2376,6 +2376,11 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
     state.workIn = qMax<qint64>(-1, qint64(json.value("workIn").toDouble(-1)));
     state.workOut = qMax<qint64>(-1, qint64(json.value("workOut").toDouble(-1)));
     state.masterVolume = json.value("masterVolume").toDouble(0);
+    if (json.contains("masterAuto"))
+        state.masterAuto = paramFromJson(json.value("masterAuto"));
+    state.masterAutomation = json.value("masterAutomation").toString("read");
+    if (!QStringList{"off", "read", "latch", "touch", "write"}.contains(state.masterAutomation))
+        state.masterAutomation = "read";
     for (const QJsonValue value : json.value("markers").toArray()) {
         Marker marker;
         if (value.isObject()) {

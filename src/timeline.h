@@ -154,6 +154,10 @@ public:
     qint64 inPoint() const { return m_state.inPoint; }
     qint64 outPoint() const { return m_state.outPoint; }
     double masterVolume() const { return m_state.masterVolume; }
+    // The Mix track's automation (track kMasterBus, -2, in the automation calls).
+    Q_INVOKABLE double masterVolumeAt(qint64 frame) const { return m_state.masterAt(double(frame)); }
+    Q_INVOKABLE QString masterAutomation() const { return m_state.masterAutomation; }
+    Q_INVOKABLE QVariantList masterAutomationKeys() const;
     QVariantList selection() const;
     int videoTarget() const { return m_videoTarget; }
     bool videoTargeted() const { return m_videoTargeted; }
