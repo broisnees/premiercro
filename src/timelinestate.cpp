@@ -1783,6 +1783,16 @@ bool TimelineState::setTrackFlag(int track, const QString &flag, const QVariant 
         t.lfe = qBound(-96.0, value.toDouble(), 15.0);
         return true;
     }
+    if (flag == "safe") {
+        QStringList ids;
+        for (const QVariant &id : value.toList())
+            if (!id.toString().isEmpty() && !ids.contains(id.toString()))
+                ids.append(id.toString());
+        if (ids == t.safe)
+            return false;
+        t.safe = ids;
+        return true;
+    }
     if (flag == "routes") {
         t.routes.clear();
         for (const QVariant &r : value.toList())
@@ -2289,6 +2299,7 @@ QJsonObject TimelineState::toJson() const
                                            return list;
                                        }()},
                                       {"volumeAuto", paramToJson(track.volumeAuto)}, {"panAuto", paramToJson(track.panAuto)},
+                                      {"safe", QJsonArray::fromStringList(track.safe)},
                                       {"effects", [&track] {
                                            QJsonArray list;
                                            for (const Effect &e : track.effects)
@@ -2361,7 +2372,7 @@ QJsonObject TimelineState::toJson() const
                        {"out", double(outPoint)},
                        {"workIn", double(workIn)},
                        {"workOut", double(workOut)},
-                       {"masterVolume", masterVolume}, {"masterAuto", paramToJson(masterAuto)}, {"masterAutomation", masterAutomation},
+                       {"masterVolume", masterVolume}, {"masterAuto", paramToJson(masterAuto)}, {"masterAutomation", masterAutomation}, {"masterSafe", masterSafe},
                        {"markers", markerArray},
                        {"tracks", trackArray},
                        {"submixes", submixArray},
@@ -2423,6 +2434,7 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
     if (json.contains("masterAuto"))
         state.masterAuto = paramFromJson(json.value("masterAuto"));
     state.masterAutomation = json.value("masterAutomation").toString("read");
+    state.masterSafe = json.value("masterSafe").toBool();
     if (!QStringList{"off", "read", "latch", "touch", "write"}.contains(state.masterAutomation))
         state.masterAutomation = "read";
     for (const QJsonValue value : json.value("markers").toArray()) {
@@ -2459,6 +2471,9 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
                 track.routes.append(std::clamp(r.toInt(-1), -1, 31));
         track.volumeAuto = paramFromJson(object.value("volumeAuto"));
         track.panAuto = paramFromJson(object.value("panAuto"));
+        for (const QJsonValue id : object.value("safe").toArray())
+            if (!id.toString().isEmpty() && !track.safe.contains(id.toString()))
+                track.safe.append(id.toString());
         for (const QJsonValue fx : object.value("effects").toArray())
             if (track.effects.size() < 5)
                 track.effects.append(effectFromJson(fx.toObject()));

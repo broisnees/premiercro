@@ -1180,9 +1180,13 @@ ApplicationWindow {
             // when Loop During Audio-Only Playback is on (Ctrl+L in the panel).
             { id: "effectControls.playAudio", label: qsTr("Play Only the Audio for This Clip"), category: qsTr("Effect Controls"), keys: [], run: () => effectControlsPanel.playAudio() },
             { id: "effectControls.loopAudio", label: qsTr("Loop During Audio-Only Playback"), category: qsTr("Effect Controls"), keys: [], checked: () => prefs.ecLoopAudio === true, run: () => prefs.set("ecLoopAudio", !prefs.ecLoopAudio) },
-            { id: "mixer.loop", label: qsTr("Loop"), category: qsTr("Audio Track Mixer"), keys: [], run: () => program.loop = !program.loop },
+            { id: "mixer.loop", label: qsTr("Loop"), category: qsTr("Audio Track Mixer"), keys: [], checked: () => program.loop, run: () => program.loop = !program.loop },
             { id: "mixer.meterInputs", label: qsTr("Meter Input(s) Only"), category: qsTr("Audio Track Mixer"), keys: [],
-              run: () => prefs.set("audioMeterInputs", !prefs.audioMeterInputs) },
+              checked: () => prefs.audioMeterInputs === true, run: () => prefs.set("audioMeterInputs", !prefs.audioMeterInputs) },
+            // A track in Write drops to Touch when playback stops, so the
+            // next pass doesn't write over the first.
+            { id: "mixer.touchAfterWrite", label: qsTr("Switch to Touch after Write"), category: qsTr("Audio Track Mixer"), keys: [],
+              checked: () => prefs.mixerTouchAfterWrite === true, run: () => prefs.set("mixerTouchAfterWrite", !prefs.mixerTouchAfterWrite) },
             { id: "clip.frameHoldOptions", label: qsTr("Frame Hold Options…"), category: qsTr("Clip"), keys: [],
               enabled: () => timeline.selection.some(id => timeline.clipIsVideo(id)), run: () => frameHoldDialog.openFor(timeline.selection) },
             { id: "clip.sourceSettings", label: qsTr("Source Settings…"), category: qsTr("Clip"), keys: [],

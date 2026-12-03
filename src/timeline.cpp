@@ -1230,6 +1230,7 @@ QVariantList Timeline::tracks() const
                                      return true;
                                  }()},
                                 {"automation", t.automation}, {"output", t.output}, {"effectCount", int(t.effects.size())},
+                                {"safe", t.safe},
                                 {"effectNames", [&t] {
                                      QStringList names;
                                      for (const Effect &e : t.effects)
@@ -2384,7 +2385,7 @@ void Timeline::setTrackHeight(int track, int height)
     emit viewEdited();
 }
 
-QVariantList Timeline::trackEffects(int track) const
+QVariantList Timeline::trackEffects(int track, double frame) const
 {
     QVariantList list;
     if (!m_state.bus(track))
@@ -2396,7 +2397,8 @@ QVariantList Timeline::trackEffects(int track) const
             continue;
         QVariantList params;
         for (const ParamDef &p : def->params)
-            params.append(QVariantMap{{"key", p.key}, {"label", p.label}, {"value", fx[i].param(p.key, 0)},
+            params.append(QVariantMap{{"key", p.key}, {"label", p.label}, {"value", fx[i].param(p.key, frame)},
+                                      {"automated", fx[i].params.value(p.key).animated()},
                                       {"defaultValue", p.defaultValue}, {"min", p.min}, {"max", p.max}, {"step", p.step},
                                       {"decimals", p.decimals}, {"suffix", p.suffix}, {"choices", p.choices},
                                       {"animatable", p.animatable}});
@@ -2532,16 +2534,90 @@ QVariantList Timeline::masterAutomationKeys() const
     return list;
 }
 
-bool Timeline::clearTrackAutomation(int track)
+bool Timeline::clearTrackAutomation(int track, qint64 frame)
 {
     if (track == TimelineState::kMasterBus)
         return edit(tr("Clear Automation"), [&](TimelineState &state) { state.masterAuto = Param{}; });
     if (!m_state.bus(track))
         return false;
     return edit(tr("Clear Automation"), [&](TimelineState &state) {
-        (*state.bus(track)).volumeAuto = Param{};
-        (*state.bus(track)).panAuto = Param{};
+        Track &t = *state.bus(track);
+        t.volumeAuto = Param{};
+        t.panAuto = Param{};
+        // The insert effects' parameters keep where they are now.
+        for (Effect &e : t.effects)
+            for (Param &p : e.params)
+                if (p.animated()) {
+                    p.value = p.at(double(frame));
+                    p.keys.clear();
+                }
     });
+}
+
+bool Timeline::writeTrackEffectAutomation(int track, int slot, const QString &key, double value, qint64 frame)
+{
+    const Track *t = m_state.bus(track);
+    if (!t || slot < 0 || slot >= t->effects.size())
+        return false;
+    const EffectDef *def = effects::find(t->effects[slot].type);
+    const ParamDef *found = nullptr;
+    if (def)
+        for (const ParamDef &p : def->params)
+            if (p.key == key)
+                found = &p;
+    if (!found || !found->animatable)
+        return false;
+    const ParamDef p = *found;
+    return edit(tr("Write Automation"), [&](TimelineState &state) {
+        Effect &e = (*state.bus(track)).effects[slot];
+        Param &param = e.params[key];
+        if (!param.animated() && !e.params.contains(key))
+            param.value = p.defaultValue;
+        const double minFrames = m_thinIntervalMs > 0 ? m_thinIntervalMs / 1000.0 * state.fps() : 0;
+        const double tolerance = qMax(1e-6, (p.max - p.min) * 0.0005);
+        // Menus step; everything else glides between points.
+        writeThinned(param, double(frame), qBound(p.min, value, p.max), m_thinLinear && p.choices.isEmpty(), tolerance, minFrames);
+        if (!p.choices.isEmpty())
+            for (Keyframe &k : param.keys)
+                k.interpolation = 1;
+    }, QString("automation:%1:fx:%2:%3").arg(track).arg(slot).arg(key));
+}
+
+bool Timeline::trackSafe(int track, const QString &id) const
+{
+    if (track == TimelineState::kMasterBus)
+        return id == "volume" && m_state.masterSafe;
+    const Track *t = m_state.bus(track);
+    return t && t->safe.contains(id);
+}
+
+bool Timeline::setTrackSafe(int track, const QString &id, bool on)
+{
+    if (trackSafe(track, id) == on)
+        return false;
+    if (track == TimelineState::kMasterBus) {
+        if (id != "volume")
+            return false;
+        return edit(tr("Safe During Write"), [&](TimelineState &state) { state.masterSafe = on; });
+    }
+    if (!m_state.bus(track) || id.isEmpty())
+        return false;
+    return edit(tr("Safe During Write"), [&](TimelineState &state) {
+        QStringList &safe = (*state.bus(track)).safe;
+        if (on)
+            safe.append(id);
+        else
+            safe.removeAll(id);
+    });
+}
+
+static bool effectsAutomated(const Track &t)
+{
+    for (const Effect &e : t.effects)
+        for (const Param &p : e.params)
+            if (p.animated())
+                return true;
+    return false;
 }
 
 QVariantList Timeline::trackValues(qint64 frame) const
@@ -2550,12 +2626,12 @@ QVariantList Timeline::trackValues(qint64 frame) const
     for (int i = 0; i < m_state.tracks.size(); ++i) {
         const Track &t = m_state.tracks[i];
         list.append(QVariantMap{{"index", i}, {"volume", t.volumeAt(double(frame))}, {"pan", t.panAt(double(frame))},
-                                {"automated", t.volumeAuto.animated() || t.panAuto.animated()}});
+                                {"automated", t.volumeAuto.animated() || t.panAuto.animated() || effectsAutomated(t)}});
     }
     for (int i = 0; i < m_state.submixes.size(); ++i) {
         const Track &t = m_state.submixes[i];
         list.append(QVariantMap{{"index", TimelineState::kSubmixBase + i}, {"volume", t.volumeAt(double(frame))},
-                                {"pan", t.panAt(double(frame))}, {"automated", t.volumeAuto.animated() || t.panAuto.animated()}});
+                                {"pan", t.panAt(double(frame))}, {"automated", t.volumeAuto.animated() || t.panAuto.animated() || effectsAutomated(t)}});
     }
     return list;
 }
@@ -2572,7 +2648,7 @@ QVariantList Timeline::submixes() const
                                 {"name", t.name.isEmpty() ? tr("Submix %1").arg(i + 1) : t.name},
                                 {"label", QString("S%1").arg(i + 1)}, {"muted", t.muted}, {"solo", t.solo}, {"kind", t.kind},
                                 {"surroundY", t.surroundY}, {"center", t.center}, {"lfe", t.lfe},
-                                {"volume", t.volume}, {"pan", t.pan}, {"automation", t.automation},
+                                {"volume", t.volume}, {"pan", t.pan}, {"automation", t.automation}, {"safe", t.safe},
                                 {"effectCount", int(t.effects.size())}, {"effectNames", names}});
     }
     return list;

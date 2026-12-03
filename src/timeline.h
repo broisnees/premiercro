@@ -314,7 +314,9 @@ public:
     Q_INVOKABLE void setTrackHeight(int track, int height);
     // Audio Track Mixer: insert effects in five slots per track, and
     // volume/pan automation.
-    Q_INVOKABLE QVariantList trackEffects(int track) const; // [{slot, type, name, enabled, params, strings}]
+    // [{slot, type, name, enabled, params, strings}], each param's value at
+    // sequence frame `frame` and whether it's automated.
+    Q_INVOKABLE QVariantList trackEffects(int track, double frame = 0) const;
     Q_INVOKABLE bool setTrackEffect(int track, int slot, const QString &type); // empty type clears the slot
     Q_INVOKABLE bool setTrackEffectEnabled(int track, int slot, bool enabled);
     Q_INVOKABLE bool setTrackEffectParam(int track, int slot, const QString &key, double value);
@@ -327,7 +329,13 @@ public:
     // `minIntervalMs` to the one before (0 is off).
     void setAutomationThinning(bool linear, int minIntervalMs) { m_thinLinear = linear; m_thinIntervalMs = minIntervalMs; }
     static void writeThinned(Param &param, double frame, double value, bool linear, double tolerance, double minFrames);
-    Q_INVOKABLE bool clearTrackAutomation(int track);
+    Q_INVOKABLE bool clearTrackAutomation(int track, qint64 frame = 0);
+    // Writes an automation point for an insert effect's parameter.
+    Q_INVOKABLE bool writeTrackEffectAutomation(int track, int slot, const QString &key, double value, qint64 frame);
+    // Safe During Write: `id` is "volume", "pan" or "fx:<slot>:<key>"; the
+    // Mix track (kMasterBus) has its volume only.
+    Q_INVOKABLE bool trackSafe(int track, const QString &id) const;
+    Q_INVOKABLE bool setTrackSafe(int track, const QString &id, bool on);
     Q_INVOKABLE QVariantList trackValues(qint64 frame) const; // [{index, volume, pan, automated}]
     Q_INVOKABLE QVariantList audioEffectCatalog() const;
     // Essential Sound. Loudness of a clip as it plays (its effects, not its

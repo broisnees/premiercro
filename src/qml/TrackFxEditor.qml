@@ -70,7 +70,7 @@ Window {
             fx = list.find(e => e.index === effectIndex) || null
             clipName = c.name || ""
         } else {
-            const list = timeline.trackEffects(track)
+            const list = timeline.trackEffects(track, program.position)
             fx = list[slot] || null
         }
         if (!fx && visible)
@@ -81,11 +81,49 @@ Window {
         return p ? p.value : 0
     }
     function param(key) { return fx ? fx.params.find(p => p.key === key) : null }
+    // The track (or submix) the slot is on, for its automation mode and
+    // Safe During Write.
+    readonly property var busInfo: track >= 1000 ? (timeline.submixes.find(s => s.index === track) || {})
+                                                 : (timeline.tracks.find(t => t.index === track) || {})
+    function safeId(key) { return "fx:" + slot + ":" + key }
+    function isSafe(key) { return !clipId && (busInfo.safe || []).includes(safeId(key)) }
     function set(key, v) {
-        if (clipId)
+        if (clipId) {
             timeline.setParam(clipId, effectIndex, key, v, program.position)
+            return
+        }
+        // As the mixer's faders: Write, Latch and Touch record the move
+        // while playing; an automated parameter takes a point; a safe one
+        // isn't written over.
+        const p = param(key)
+        const mode = busInfo.automation || "read"
+        const writing = program.playing && ["write", "latch", "touch"].includes(mode)
+        const automated = p && p.automated === true
+        if (writing && isSafe(key) && automated)
+            return
+        if (p && p.animatable && ((writing && !isSafe(key)) || (automated && mode !== "off")))
+            timeline.writeTrackEffectAutomation(track, slot, key, v, program.position)
         else
             timeline.setTrackEffectParam(track, slot, key, v)
+    }
+    PMenu {
+        id: safeMenu
+        objectName: "fxSafeMenu"
+        property string key
+        PMenuItem {
+            objectName: "fxSafeDuringWrite"
+            text: qsTr("Safe During Write")
+            checkable: true
+            checked: editor.isSafe(safeMenu.key)
+            onTriggered: timeline.setTrackSafe(editor.track, editor.safeId(safeMenu.key), !editor.isSafe(safeMenu.key))
+        }
+    }
+    function safeMenuItem() { return safeMenu.itemAt(0) }
+    function openSafeMenu(key) {
+        if (clipId)
+            return
+        safeMenu.key = key
+        safeMenu.popup()
     }
     function toggleEnabled() {
         if (clipId)
@@ -95,8 +133,8 @@ Window {
     }
     onClosing: audioTap.track = -1
     Connections { target: timeline; function onChanged() { if (editor.visible) editor.refresh() } }
-    // A clip's keyframed values follow the playhead.
-    Connections { target: program; function onPositionChanged() { if (editor.visible && editor.clipId) editor.refresh() } }
+    // Keyframed and automated values follow the playhead.
+    Connections { target: program; function onPositionChanged() { if (editor.visible) editor.refresh() } }
     Timer {
         interval: 66
         repeat: true
@@ -770,39 +808,57 @@ Window {
                 spacing: 4
                 Repeater {
                     model: editor.fx ? editor.fx.params : []
-                    RowLayout {
+                    Item {
+                        id: paramRow
                         required property var modelData
                         width: rows.width
                         height: 26
-                        spacing: 8
-                        Text { Layout.preferredWidth: 140; text: modelData.label; color: Style.text; font.pixelSize: Style.body; elide: Text.ElideRight }
-                        PComboBox {
-                            visible: modelData.choices.length > 0
-                            Layout.fillWidth: true
-                            boxed: true
-                            model: modelData.choices
-                            currentIndex: modelData.value
-                            onActivated: (index) => editor.set(modelData.key, index)
+                        // Right-click: Safe During Write (amber label when on).
+                        MouseArea {
+                            anchors.fill: parent
+                            z: 10
+                            acceptedButtons: Qt.RightButton
+                            enabled: !editor.clipId && paramRow.modelData.animatable
+                            onClicked: editor.openSafeMenu(paramRow.modelData.key)
                         }
-                        PCheckBox {
-                            visible: modelData.choices.length === 0 && !modelData.animatable && modelData.min === 0 && modelData.max === 1
-                            checked: modelData.value >= 0.5
-                            onToggled: editor.set(modelData.key, checked ? 1 : 0)
-                        }
-                        PSlider {
-                            visible: modelData.choices.length === 0 && (modelData.animatable || modelData.max - modelData.min > 1)
-                            Layout.fillWidth: true
-                            from: modelData.min; to: modelData.max
-                            value: modelData.value
-                            onMoved: editor.set(modelData.key, Math.round(value / modelData.step) * modelData.step)
-                        }
-                        HotNumber {
-                            visible: modelData.choices.length === 0 && (modelData.animatable || modelData.max - modelData.min > 1)
-                            Layout.preferredWidth: 64
-                            value: modelData.value
-                            from: modelData.min; to: modelData.max
-                            decimals: modelData.decimals; step: modelData.step; suffix: modelData.suffix
-                            onEdited: (v) => editor.set(modelData.key, v)
+                        RowLayout {
+                            anchors.fill: parent
+                            spacing: 8
+                            Text {
+                                Layout.preferredWidth: 140
+                                text: modelData.label
+                                color: editor.isSafe(modelData.key) ? "#e3b65a" : Style.text
+                                font.pixelSize: Style.body
+                                elide: Text.ElideRight
+                            }
+                            PComboBox {
+                                visible: modelData.choices.length > 0
+                                Layout.fillWidth: true
+                                boxed: true
+                                model: modelData.choices
+                                currentIndex: modelData.value
+                                onActivated: (index) => editor.set(modelData.key, index)
+                            }
+                            PCheckBox {
+                                visible: modelData.choices.length === 0 && !modelData.animatable && modelData.min === 0 && modelData.max === 1
+                                checked: modelData.value >= 0.5
+                                onToggled: editor.set(modelData.key, checked ? 1 : 0)
+                            }
+                            PSlider {
+                                visible: modelData.choices.length === 0 && (modelData.animatable || modelData.max - modelData.min > 1)
+                                Layout.fillWidth: true
+                                from: modelData.min; to: modelData.max
+                                value: modelData.value
+                                onMoved: editor.set(modelData.key, Math.round(value / modelData.step) * modelData.step)
+                            }
+                            HotNumber {
+                                visible: modelData.choices.length === 0 && (modelData.animatable || modelData.max - modelData.min > 1)
+                                Layout.preferredWidth: 64
+                                value: modelData.value
+                                from: modelData.min; to: modelData.max
+                                decimals: modelData.decimals; step: modelData.step; suffix: modelData.suffix
+                                onEdited: (v) => editor.set(modelData.key, v)
+                            }
                         }
                     }
                 }

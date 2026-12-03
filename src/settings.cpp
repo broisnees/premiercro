@@ -88,6 +88,8 @@ QVariantMap Settings::defaults()
         {"audioMapRight", 1},
         {"audioMixerHidden", QStringList()}, // Show/Hide Tracks: hidden track names
         {"audioMeterInputs", false},
+        // Audio Track Mixer > Switch to Touch after Write.
+        {"mixerTouchAfterWrite", false},
         // Auto save
         {"autosaveEnabled", true},
         {"autosaveMinutes", 5},

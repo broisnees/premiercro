@@ -469,6 +469,7 @@ Item {
                           "panel.project.fontSmall", "panel.project.fontMedium", "panel.project.fontLarge",
                           "panel.project.fontExtraLarge", "project.automate", "project.readOnly"],
                 markers: ["markers.add", "markers.clearAll"],
+                mixer: ["mixer.showHideTracks", "mixer.loop", "mixer.meterInputs", "mixer.touchAfterWrite"],
                 program: ["view.safeMargins", "file.exportFrame", "view.rulers", "view.guides", "view.addGuide", "monitor.buttonEditor"],
                 source: ["view.safeMargins", "monitor.buttonEditor"],
                 effects: ["effects.importPremiere"],

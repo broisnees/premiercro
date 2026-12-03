@@ -11,6 +11,8 @@ Item {
     id: mixer
     property bool clipMixer: false
     property bool showEffects: true
+    // The right-click menu of the strips' background.
+    readonly property alias contextMenu: mixerMenu
     // Show/Hide Tracks hides strips (not sound) in the track mixer.
     readonly property var hiddenKeys: clipMixer ? [] : Array.from(prefs.audioMixerHidden || [])
     function shown(label) { return !hiddenKeys.includes(timeline.activeSequence + ":" + label) }
@@ -33,7 +35,8 @@ Item {
             next[v.index] = v
         // The Mix track, as track -2.
         next[-2] = { index: -2, volume: timeline.masterVolumeAt(program.position), pan: 0,
-                     automated: timeline.masterAutomationKeys().length > 0, automation: timeline.masterAutomation() }
+                     automated: timeline.masterAutomationKeys().length > 0, automation: timeline.masterAutomation(),
+                     safe: timeline.trackSafe(-2, "volume") ? ["volume"] : [] }
         values = next
         if (clipMixer) {
             const clips = {}
@@ -220,7 +223,9 @@ Item {
     component PanKnob: Item {
         id: knob
         property real value
+        property bool safe: false      // Safe During Write: drawn in amber
         signal edited(real value)
+        signal contextMenu()
         width: 52
         height: 56
         Canvas {
@@ -230,6 +235,8 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             property real v: knob.value
             onVChanged: requestPaint()
+            property bool safe: knob.safe
+            onSafeChanged: requestPaint()
             onPaint: {
                 const ctx = getContext("2d")
                 ctx.reset()
@@ -240,7 +247,7 @@ Item {
                 ctx.arc(c, c, r, 0, Math.PI * 2)
                 ctx.stroke()
                 if (Math.abs(v) > 0.5) {
-                    ctx.strokeStyle = Style.accent
+                    ctx.strokeStyle = knob.safe ? "#d99a22" : Style.accent
                     ctx.lineWidth = 3
                     ctx.beginPath()
                     const start = -Math.PI / 2, end = start + v / 100 * Math.PI * 0.75
@@ -259,11 +266,12 @@ Item {
                 anchors.fill: parent
                 preventStealing: true
                 cursorShape: Qt.SizeVerCursor
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
                 property real startY
                 property real startValue
-                onPressed: (e) => { startY = e.y; startValue = knob.value }
-                onPositionChanged: (e) => knob.edited(Math.max(-100, Math.min(100, Math.round(startValue + (startY - e.y)))))
-                onDoubleClicked: knob.edited(0)
+                onPressed: (e) => { if (e.button === Qt.RightButton) { knob.contextMenu(); return } startY = e.y; startValue = knob.value }
+                onPositionChanged: (e) => { if (pressedButtons & Qt.LeftButton) knob.edited(Math.max(-100, Math.min(100, Math.round(startValue + (startY - e.y))))) }
+                onDoubleClicked: (e) => { if (e.button === Qt.LeftButton) knob.edited(0) }
                 onWheel: (w) => knob.edited(Math.max(-100, Math.min(100, knob.value + (w.angleDelta.y > 0 ? 5 : -5))))
             }
         }
@@ -286,8 +294,10 @@ Item {
         property real value
         property real levelLeft
         property real levelRight
+        property bool safe: false      // Safe During Write: an amber cap
         signal moved(real db)
         signal held(bool down)
+        signal contextMenu()
         implicitWidth: 78
         Text { x: 2; y: 0; text: "dB"; color: Style.textFaint; font.pixelSize: 8 }
         Repeater {
@@ -318,7 +328,7 @@ Item {
             width: 21
             height: 13
             radius: 2
-            color: drag.pressed ? "white" : "#cfcfcf"
+            color: drag.pressed ? "white" : faderItem.safe ? "#e3b65a" : "#cfcfcf"
             border.color: "#202020"
             Rectangle { anchors.centerIn: parent; width: 15; height: 1; color: "#555" }
         }
@@ -329,11 +339,17 @@ Item {
             width: 27
             height: faderTrack.height + 12
             preventStealing: true
-            onPressedChanged: faderItem.held(pressed)
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onPressedChanged: faderItem.held(pressed && (pressedButtons & Qt.LeftButton))
             function at(y) { return mixer.faderValue(Math.max(0, Math.min(1, (y - 6) / faderTrack.height))) }
-            onPressed: (e) => faderItem.moved(Math.round(at(e.y) * 10) / 10)
-            onPositionChanged: (e) => { if (pressed) faderItem.moved(Math.round(at(e.y) * 10) / 10) }
-            onDoubleClicked: faderItem.moved(0)
+            onPressed: (e) => {
+                if (e.button === Qt.RightButton)
+                    faderItem.contextMenu()
+                else
+                    faderItem.moved(Math.round(at(e.y) * 10) / 10)
+            }
+            onPositionChanged: (e) => { if (pressedButtons & Qt.LeftButton) faderItem.moved(Math.round(at(e.y) * 10) / 10) }
+            onDoubleClicked: (e) => { if (e.button === Qt.LeftButton) faderItem.moved(0) }
             onWheel: (w) => faderItem.moved(Math.max(-96, Math.min(15, faderItem.value + (w.angleDelta.y > 0 ? 0.5 : -0.5))))
         }
         Row {
@@ -445,6 +461,11 @@ Item {
         readonly property real volume: mixer.clipMixer && !master ? mixer.paramOf(clip, "volume", "level", 0) : v.volume
         readonly property real pan: mixer.clipMixer && !master ? mixer.paramOf(clip, "panner", "pan", 0) : v.pan
         readonly property string mode: (master ? v.automation : trackInfo.automation) || "read"
+        // Safe During Write: automation writing leaves these alone.
+        readonly property var safeIds: (master ? v.safe : trackInfo.safe) || []
+        readonly property bool safeVolume: safeIds.includes("volume")
+        readonly property bool safePan: safeIds.includes("pan")
+        readonly property bool writing: program.playing && ["write", "latch", "touch"].includes(mode)
         readonly property bool submix: trackIndex >= 1000
         readonly property real level: mixer.meterInputs && !submix && !master ? voiceOver.level
                                     : program.trackLevels[submix ? timeline.tracks.length + trackIndex - 1000 : trackIndex] || 0
@@ -467,8 +488,10 @@ Item {
                 mixer.setClipParam(clip, "volume", "level", dbValue)
                 return
             }
-            const writing = program.playing && ["write", "latch", "touch"].includes(mode)
-            if (writing || (v.automated && mode !== "off"))
+            // A safe fader that's automated keeps what was recorded.
+            if (writing && safeVolume && v.automated)
+                return
+            if ((writing && !safeVolume) || (v.automated && mode !== "off"))
                 timeline.writeTrackAutomation(trackIndex, "volume", dbValue, program.position)
             else if (master)
                 timeline.setMasterVolume(dbValue)
@@ -483,8 +506,9 @@ Item {
                 mixer.setClipParam(clip, "panner", "pan", value)
                 return
             }
-            const writing = program.playing && ["write", "latch", "touch"].includes(mode)
-            if (writing || (v.automated && mode !== "off"))
+            if (writing && safePan && v.automated)
+                return
+            if ((writing && !safePan) || (v.automated && mode !== "off"))
                 timeline.writeTrackAutomation(trackIndex, "pan", value, program.position)
             else
                 timeline.setTrackFlag(trackIndex, "pan", value)
@@ -492,7 +516,7 @@ Item {
         Timer {
             interval: 66
             repeat: true
-            running: !mixer.clipMixer && program.playing && !strip.touching
+            running: !mixer.clipMixer && program.playing && !strip.touching && !strip.safeVolume
                      && (strip.mode === "write" || (strip.mode === "latch" && strip.latched))
             onTriggered: timeline.writeTrackAutomation(strip.trackIndex, "volume", strip.heldValue, program.position)
         }
@@ -501,7 +525,7 @@ Item {
         property real releasedAt: 0
         property real releasedValue: 0
         onTouchingChanged: {
-            if (!touching && mode === "touch" && program.playing && !master && !mixer.clipMixer && prefs.audioAutomatchSeconds > 0) {
+            if (!touching && mode === "touch" && program.playing && !master && !mixer.clipMixer && !safeVolume && prefs.audioAutomatchSeconds > 0) {
                 releasedAt = Date.now()
                 releasedValue = heldValue
                 automatch.start()
@@ -527,11 +551,35 @@ Item {
         Connections {
             target: program
             function onPlayingChanged() {
-                if (!program.playing)
+                if (!program.playing) {
                     strip.latched = false
-                else
+                    // Switch to Touch after Write: the pass is done.
+                    if (strip.mode === "write" && !mixer.clipMixer && prefs.mixerTouchAfterWrite)
+                        timeline.setTrackAutomation(strip.trackIndex, "touch")
+                } else {
                     strip.heldValue = strip.volume
+                }
             }
+        }
+        // Right-click a fader, pan knob or effect parameter.
+        PMenu {
+            id: safeMenu
+            objectName: "safeMenu"
+            property string paramId: "volume"
+            PMenuItem {
+                objectName: "safeDuringWrite"
+                text: qsTr("Safe During Write")
+                checkable: true
+                checked: strip.safeIds.includes(safeMenu.paramId)
+                onTriggered: timeline.setTrackSafe(strip.trackIndex, safeMenu.paramId, !strip.safeIds.includes(safeMenu.paramId))
+            }
+        }
+        function safeMenuItem() { return safeMenu.itemAt(0) }
+        function openSafeMenu(id) {
+            if (mixer.clipMixer || (master && id !== "volume"))
+                return
+            safeMenu.paramId = id
+            safeMenu.popup()
         }
 
         ColumnLayout {
@@ -761,7 +809,9 @@ Item {
                 visible: !strip.master && !parent.surroundPan && !(parent.trackKind === "5.1" && mixer.mixChannels > 2 && !mixer.clipMixer)
                          && !(parent.trackKind === "adaptive" && mixer.mixChannels > 2 && !mixer.clipMixer)
                 value: strip.pan
+                safe: strip.safePan
                 onEdited: (value) => strip.writePan(value)
+                onContextMenu: strip.openSafeMenu("pan")
             }
             SurroundPad {
                 Layout.alignment: Qt.AlignHCenter
@@ -834,7 +884,7 @@ Item {
                     label: "A"
                     on: strip.v.automated === true
                     tip: strip.v.automated ? qsTr("Clear this track's volume and pan automation") : qsTr("No automation recorded yet")
-                    onClicked: timeline.clearTrackAutomation(strip.trackIndex)
+                    onClicked: timeline.clearTrackAutomation(strip.trackIndex, program.position)
                 }
             }
             Fader {
@@ -844,8 +894,10 @@ Item {
                 value: strip.volume
                 levelLeft: strip.master ? program.levelLeft : strip.level
                 levelRight: strip.master ? program.levelRight : strip.level
+                safe: strip.safeVolume
                 onMoved: (dbValue) => strip.writeVolume(dbValue)
                 onHeld: (down) => strip.touching = down
+                onContextMenu: strip.openSafeMenu("volume")
             }
             HotNumber {
                 Layout.alignment: Qt.AlignHCenter
@@ -915,6 +967,7 @@ Item {
                 }
                 PMenu {
                     id: mixerMenu
+                    objectName: "mixerMenu"
                     PMenuItem { command: "sequence.addSubmix" }
                     PMenuItem { text: mixer.showEffects ? qsTr("Hide Effects and Sends") : qsTr("Show Effects and Sends"); onTriggered: mixer.showEffects = !mixer.showEffects }
                     PMenuSeparator { visible: !mixer.clipMixer }
@@ -928,6 +981,14 @@ Item {
                         checkable: true
                         checked: mixer.meterInputs
                         onTriggered: { Ui.run("mixer.meterInputs"); checked = Qt.binding(() => mixer.meterInputs) }
+                    }
+                    PMenuItem {
+                        visible: !mixer.clipMixer
+                        objectName: "touchAfterWrite"
+                        text: qsTr("Switch to Touch after Write")
+                        checkable: true
+                        checked: prefs.mixerTouchAfterWrite === true
+                        onTriggered: { Ui.run("mixer.touchAfterWrite"); checked = Qt.binding(() => prefs.mixerTouchAfterWrite === true) }
                     }
                 }
                 Layout.fillWidth: true

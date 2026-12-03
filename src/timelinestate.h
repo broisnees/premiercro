@@ -47,6 +47,9 @@ struct Track {
     Param volumeAuto;
     Param panAuto;
     QString automation = "read"; // off, read, latch, touch, write
+    // Safe During Write: what automation writing leaves alone, as "volume",
+    // "pan" or "fx:<slot>:<key>" for an insert effect's parameter.
+    QStringList safe;
     QString kind;                // audio track type: "" standard, mono, adaptive, 5.1
     // In a 5.1 sequence: the panner's front (100) to rear (-100) position,
     // how much goes to the center channel (0..100 %) and the LFE send (dB,
@@ -309,6 +312,7 @@ struct TimelineState {
     // the timeline's Mix row; addressed as track kMasterBus.
     Param masterAuto;
     QString masterAutomation = "read";
+    bool masterSafe = false; // the Mix fader's Safe During Write
     static constexpr int kMasterBus = -2;
     double masterAt(double frame) const { return masterAutomation != "off" && masterAuto.animated() ? masterAuto.at(frame) : masterVolume; }
     int nextId = 1;

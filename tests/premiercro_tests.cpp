@@ -2175,6 +2175,47 @@ const Desc *ladspa_descriptor(unsigned long i) { return i == 0 ? &gain : i == 1 
         QCOMPARE(timeline.masterVolumeAt(50), -3.0);
     }
 
+    void safeDuringWrite()
+    {
+        // Safe During Write on a track's fader, pan and an insert effect's
+        // parameter, and on the Mix fader: set, saved and cleared; insert
+        // effect parameters take automation points that the bus follows.
+        MediaPool pool;
+        Timeline timeline(&pool);
+        int a = -1;
+        for (int i = 0; i < timeline.state().tracks.size(); ++i)
+            if (!timeline.state().tracks[i].video && a < 0)
+                a = i;
+        QVERIFY(a >= 0);
+        QVERIFY(!timeline.trackSafe(a, "volume"));
+        QVERIFY(timeline.setTrackSafe(a, "volume", true));
+        QVERIFY(!timeline.setTrackSafe(a, "volume", true));
+        QVERIFY(timeline.setTrackSafe(a, "fx:0:mix", true));
+        QVERIFY(timeline.setTrackSafe(TimelineState::kMasterBus, "volume", true));
+        QVERIFY(!timeline.setTrackSafe(TimelineState::kMasterBus, "pan", true));
+        const TimelineState loaded = TimelineState::fromJson(timeline.state().toJson());
+        QCOMPARE(loaded.tracks[a].safe, QStringList({"volume", "fx:0:mix"}));
+        QVERIFY(loaded.masterSafe);
+        QVERIFY(timeline.setTrackSafe(a, "volume", false));
+        QVERIFY(!timeline.trackSafe(a, "volume"));
+        QVERIFY(timeline.trackSafe(a, "fx:0:mix"));
+
+        QVERIFY(timeline.setTrackEffect(a, 0, "delay"));
+        QVERIFY(timeline.writeTrackEffectAutomation(a, 0, "mix", 0, 0));
+        QVERIFY(timeline.writeTrackEffectAutomation(a, 0, "mix", 100, 100));
+        QVERIFY(!timeline.writeTrackEffectAutomation(a, 0, "nope", 1, 0));
+        QVERIFY(!timeline.writeTrackEffectAutomation(a, 3, "mix", 1, 0));
+        const QVariantMap mid = timeline.trackEffects(a, 50).first().toMap()["params"].toList()[2].toMap();
+        QCOMPARE(mid["key"].toString(), QString("mix"));
+        QVERIFY(mid["automated"].toBool());
+        QVERIFY(std::abs(mid["value"].toDouble() - 50) < 1e-6);
+        // Clearing keeps the value where the playhead is.
+        QVERIFY(timeline.clearTrackAutomation(a, 25));
+        const QVariantMap after = timeline.trackEffects(a, 90).first().toMap()["params"].toList()[2].toMap();
+        QVERIFY(!after["automated"].toBool());
+        QVERIFY(std::abs(after["value"].toDouble() - 25) < 1e-6);
+    }
+
     void meterSolo()
     {
         // Audio Meters' Solo: the chosen channel on both sides; 0 leaves it.
