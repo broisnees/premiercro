@@ -1,4 +1,5 @@
 #include "maskshape.h"
+#include "parallel.h"
 
 #include <QPainter>
 #include <QPainterPathStroker>
@@ -86,31 +87,39 @@ void blur(QImage &image, double radius)
     if (r < 1)
         return;
     const int w = image.width(), h = image.height();
-    std::vector<int> line(size_t(std::max(w, h)));
+    // One detach, then raw rows: scanLine() per pixel was most of the time.
+    uchar *bits = image.bits();
+    const qsizetype stride = image.bytesPerLine();
     for (int pass = 0; pass < 3; ++pass) {
-        for (int y = 0; y < h; ++y) {
-            uchar *row = image.scanLine(y);
-            for (int x = 0; x < w; ++x)
-                line[size_t(x)] = row[x];
-            int sum = 0;
-            for (int x = -r; x <= r; ++x)
-                sum += line[size_t(std::clamp(x, 0, w - 1))];
-            for (int x = 0; x < w; ++x) {
-                row[x] = uchar(sum / (2 * r + 1));
-                sum += line[size_t(std::min(x + r + 1, w - 1))] - line[size_t(std::max(x - r, 0))];
+        parallelFor(h, qint64(w) * h, [&](int first, int last) {
+            std::vector<int> line(static_cast<size_t>(w));
+            for (int y = first; y < last; ++y) {
+                uchar *row = bits + y * stride;
+                for (int x = 0; x < w; ++x)
+                    line[size_t(x)] = row[x];
+                int sum = 0;
+                for (int x = -r; x <= r; ++x)
+                    sum += line[size_t(std::clamp(x, 0, w - 1))];
+                for (int x = 0; x < w; ++x) {
+                    row[x] = uchar(sum / (2 * r + 1));
+                    sum += line[size_t(std::min(x + r + 1, w - 1))] - line[size_t(std::max(x - r, 0))];
+                }
             }
-        }
-        for (int x = 0; x < w; ++x) {
-            for (int y = 0; y < h; ++y)
-                line[size_t(y)] = image.constScanLine(y)[x];
-            int sum = 0;
-            for (int y = -r; y <= r; ++y)
-                sum += line[size_t(std::clamp(y, 0, h - 1))];
-            for (int y = 0; y < h; ++y) {
-                image.scanLine(y)[x] = uchar(sum / (2 * r + 1));
-                sum += line[size_t(std::min(y + r + 1, h - 1))] - line[size_t(std::max(y - r, 0))];
+        });
+        parallelFor(w, qint64(w) * h, [&](int first, int last) {
+            std::vector<int> line(static_cast<size_t>(h));
+            for (int x = first; x < last; ++x) {
+                for (int y = 0; y < h; ++y)
+                    line[size_t(y)] = bits[y * stride + x];
+                int sum = 0;
+                for (int y = -r; y <= r; ++y)
+                    sum += line[size_t(std::clamp(y, 0, h - 1))];
+                for (int y = 0; y < h; ++y) {
+                    bits[y * stride + x] = uchar(sum / (2 * r + 1));
+                    sum += line[size_t(std::min(y + r + 1, h - 1))] - line[size_t(std::max(y - r, 0))];
+                }
             }
-        }
+        });
     }
 }
 }

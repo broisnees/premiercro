@@ -6383,6 +6383,14 @@ private slots:
         TimelineState state = TimelineState::makeDefault();
         const int id = state.place(MediaInfo::probe(file), -1, -1, 0, 0, 3, false, true, false).first();
         const QString mode = qEnvironmentVariable("PCRO_BENCH");
+        if (mode.contains("coverage")) {
+            QElapsedTimer t;
+            t.start();
+            for (int i = 0; i < 30; ++i)
+                maskshape::coverage(1, QRectF(400, 200, 1000, 600), 0, 0, 100, {}, QSizeF(1920, 1080), QSize(1920, 1080));
+            qInfo() << "30 feathered 1080p mask coverages:" << t.elapsed() << "ms";
+            return;
+        }
         if (mode.contains("lumetri")) {
             state.addEffect(id, "lumetri");
             state.find(id)->effects.last().params["exposure"] = Param{0.5, {}};
