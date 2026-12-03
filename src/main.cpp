@@ -20,6 +20,7 @@
 #include "mediapool.h"
 #include "mediaviews.h"
 #include "player.h"
+#include "filepicker.h"
 #include "portalfilepicker.h"
 #include "audiotap.h"
 #include "previewcache.h"

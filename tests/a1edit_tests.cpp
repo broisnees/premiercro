@@ -5067,7 +5067,9 @@ private slots:
 
         // The GPU, offscreen, when there is one: Vulkan under a window
         // system (the offscreen platform has none, so only the CPU is checked).
+#if QT_CONFIG(vulkan)
         std::unique_ptr<QVulkanInstance> vulkan;
+#endif
         std::unique_ptr<QRhi> rhi;
         std::unique_ptr<GpuRenderer> gpu;
 #if QT_CONFIG(vulkan)

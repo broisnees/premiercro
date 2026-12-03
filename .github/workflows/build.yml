@@ -67,7 +67,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build pkg-config ffmpeg libavformat-dev libavcodec-dev libavutil-dev \
             libswscale-dev libswresample-dev libgl1-mesa-dev libvulkan-dev libxkbcommon-dev libegl1 \
-            libpulse-dev libxcb-cursor0 libfuse2t64 file
+            libpulse-dev libxcb-cursor0 libfuse2t64 file \
+            libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer-plugins-bad1.0-0 libgstreamer-gl1.0-0
 
       - name: Dependencies (macOS)
         if: runner.os == 'macOS'
@@ -76,9 +77,16 @@ jobs:
       - name: Dependencies (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-lgpl-shared-7.1.zip"
-          Invoke-WebRequest $url -OutFile ffmpeg.zip
+          # BtbN keeps only the two newest release branches: take the older,
+          # closer to the FFmpeg the Linux build uses.
+          $asset = gh api repos/BtbN/FFmpeg-Builds/releases/tags/latest --jq '.assets[].name' |
+            Where-Object { $_ -match '^ffmpeg-n[0-9.]+-latest-win64-lgpl-shared-[0-9.]+\.zip$' } |
+            Sort-Object { [version]($_ -replace '^ffmpeg-n([0-9.]+)-.*$', '$1') } | Select-Object -First 1
+          Write-Host "FFmpeg: $asset"
+          Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$asset" -OutFile ffmpeg.zip
           Expand-Archive ffmpeg.zip -DestinationPath C:\ffmpeg-dl
           $dir = (Get-ChildItem C:\ffmpeg-dl -Directory | Select-Object -First 1).FullName
           "FFMPEG_ROOT=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
@@ -99,7 +107,7 @@ jobs:
           cmake -S . -B build-cmake -G Ninja -DCMAKE_BUILD_TYPE=Release ${FFMPEG_ROOT:+-DFFMPEG_ROOT="$FFMPEG_ROOT"}
 
       - name: Build
-        run: cmake --build build-cmake --parallel
+        run: cmake --build build-cmake --parallel -- -k 0
 
       - name: Unit tests
         env:
