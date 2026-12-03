@@ -36,6 +36,33 @@ Item {
     readonly property real splitExtent: split === null ? 0 : Math.round((splitAcross ? width : height) * Math.max(0.15, Math.min(0.85, splitSize)))
     readonly property int gap: 4
 
+    // ---- Owning the panel Items -------------------------------------------------
+    // A visible frame takes its current panel into `holder` and returns the
+    // one it showed before to the pool. Hidden frames (behind a maximized
+    // panel) leave things alone.
+    function claim() {
+        if (!visible || !holder)
+            return
+        const item = Ui.panelItems[currentId]
+        for (let i = holder.children.length - 1; i >= 0; --i) {
+            const child = holder.children[i]
+            if (child !== item && Ui.panelPool)
+                child.parent = Ui.panelPool
+        }
+        if (item && item.parent !== holder) {
+            item.parent = holder
+            item.anchors.fill = holder
+        }
+    }
+    onCurrentIdChanged: Qt.callLater(claim)
+    onVisibleChanged: Qt.callLater(claim)
+    Component.onCompleted: Qt.callLater(claim)
+    Connections {
+        target: Ui
+        function onPanelItemsChanged() { Qt.callLater(frame.claim) }
+        function onLayoutApplied() { Qt.callLater(frame.claim) }
+    }
+
     Loader {
         id: splitLoader
         active: frame.split !== null
@@ -85,33 +112,6 @@ Item {
 
     HoverHandler {
         onHoveredChanged: if (hovered && frame.currentId !== "") Ui.hoveredPanel = frame.currentId
-    }
-
-    // ---- Owning the panel Items -------------------------------------------------
-    // A visible frame takes its current panel into `holder` and returns the
-    // one it showed before to the pool. Hidden frames (behind a maximized
-    // panel) leave things alone.
-    function claim() {
-        if (!visible || !holder)
-            return
-        const item = Ui.panelItems[currentId]
-        for (let i = holder.children.length - 1; i >= 0; --i) {
-            const child = holder.children[i]
-            if (child !== item && Ui.panelPool)
-                child.parent = Ui.panelPool
-        }
-        if (item && item.parent !== holder) {
-            item.parent = holder
-            item.anchors.fill = holder
-        }
-    }
-    onCurrentIdChanged: Qt.callLater(claim)
-    onVisibleChanged: Qt.callLater(claim)
-    Component.onCompleted: Qt.callLater(claim)
-    Connections {
-        target: Ui
-        function onPanelItemsChanged() { Qt.callLater(frame.claim) }
-        function onLayoutApplied() { Qt.callLater(frame.claim) }
     }
 
     Rectangle {
@@ -167,10 +167,11 @@ Item {
                 model: frame.panels
                 Item {
                     id: tab
+                    objectName: "dockTab_" + modelData
                     required property string modelData
                     required property int index
                     readonly property bool current: modelData === frame.currentId
-                    onCurrentChanged: if (current) Qt.callLater(tabStrip.ensureVisible, tab)
+                    onCurrentChanged: if (current) Qt.callLater(() => { if (tab && tabStrip && typeof tabStrip.scrollTo === "function") tabStrip.ensureVisible(tab) })
                     TextMetrics { id: boldMetrics; font.family: Style.font; font.pixelSize: Style.body; font.weight: Font.DemiBold; text: tabLabel.text }
                     width: Math.ceil(boldMetrics.advanceWidth) + 22
                     height: parent.height
@@ -321,6 +322,7 @@ Item {
     // docking zones) it splits the frame and docks in the new half.
     DropArea {
         id: bodyDrop
+        objectName: "dockBody_" + frame.showSlot
         anchors.fill: holder
         keys: ["premiercro/panel"]
         property string zone: ""

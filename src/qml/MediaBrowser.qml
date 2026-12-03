@@ -21,11 +21,17 @@ Item {
         { name: qsTr("Downloads"), url: StandardPaths.writableLocation(StandardPaths.DownloadLocation) }
     ].concat(project.path !== "" ? [{ name: qsTr("Project Folder"), url: "file://" + project.path.substring(0, project.path.lastIndexOf("/")) }] : [])
     function pathOf(url) { return decodeURIComponent(url.toString().replace(/^file:\/\//, "")) }
-    function importPicked() {
-        const paths = picked.length ? picked : []
-        if (paths.length)
+    // Import mode hands the files to its own settings instead.
+    property var importHandler: null
+    function importFiles(paths) {
+        if (!paths.length)
+            return
+        if (importHandler)
+            importHandler(paths)
+        else
             mediaPool.importFiles(paths, Ui.projectBin)
     }
+    function importPicked() { importFiles(picked.length ? picked : []) }
 
     // The keyboard (panel.browser.*): Shift+Left and Shift+Right pick the
     // directory list or the media list, Up and Down move in it, Enter
@@ -72,7 +78,7 @@ Item {
                 else if (path.endsWith(".pcro"))
                     Ui.run("internal.openPath:" + path)
                 else
-                    mediaPool.importFiles([path], Ui.projectBin)
+                    browser.importFiles([path])
             }
             break
         case "import": importPicked(); break
@@ -209,7 +215,7 @@ Item {
                             else if (row.fileName.endsWith(".pcro"))
                                 Ui.run("internal.openPath:" + row.path)
                             else
-                                mediaPool.importFiles([row.path], Ui.projectBin)
+                                browser.importFiles([row.path])
                         }
                     }
                     PMenu {

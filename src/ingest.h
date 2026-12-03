@@ -27,7 +27,7 @@ public:
     int queued() const { return int(m_queue.size()); }
 
     // mode: "copy" or "transcode"; preset: prores422, proresLt, dnxhr, h264.
-    void add(const QStringList &paths, const QString &mode, const QString &folder, const QString &preset);
+    Q_INVOKABLE void add(const QStringList &paths, const QString &mode, const QString &folder, const QString &preset);
     Q_INVOKABLE void cancelAll();
     // The file a transcode of `path` with `preset` writes, in `folder`.
     static QString targetFor(const QString &path, const QString &folder, const QString &mode, const QString &preset);

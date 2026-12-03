@@ -143,7 +143,7 @@ section is roughly the order I'm building it in.
 - [x] Maximize frame under cursor (`), status bar tool hints
 - [x] Rearrangeable panels: drag a tab to another frame, Move Panel To, Close Panel, reopen from Window; each panel exists once and moves (monitors keep their GPU view)
 - [x] Workspaces: Editing, Assembly, Color, Effects, Audio, Graphics (Alt+Shift+1-6), changes kept per workspace, Reset to Saved Layout, Save as New Workspace, Delete Workspace
-- [~] Free docking: split a frame by dropping on its edge, floating panels
+- [x] Free docking: split a frame by dropping on its edge (splits nest and close when emptied), stacked panel groups, floating panels, a resizable Tools panel
 - [x] Panel menus (≡): close, maximize, move, plus each panel's own commands
 - [x] Markers panel
 - [x] Info, Metadata, Events and Progress panels
@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1305 working, 28 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1308 working, 25 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -703,16 +703,16 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 **Header bar**
 
 - [x] Home button
-- [~] Import / Edit / Export mode tabs
+- [x] Import / Edit / Export mode tabs (Import: the Media Browser full window with Copy media, New bin and Create new sequence; Export opens Export Settings)
 - [x] project name
 - [x] Workspaces menu
 - [x] Quick Export button
 - [x] Maximize video output button
-- [~] Built-in workspaces in 24.x/25.x (15 per the Oct 2024 doc; 16 in the 2026 doc): Essentials, Starter (24.x only), Vertical, Learning, Assembly, Editing, Color, Effects, Audio, Captions and Graphics, Text-Based Editing, Review, Production, Libraries, Metalogging, All Panels
+- [x] Built-in workspaces in 24.x/25.x (15 per the Oct 2024 doc; 16 in the 2026 doc): Essentials, Starter (24.x only), Vertical, Learning, Assembly, Editing, Color, Effects, Audio, Captions and Graphics, Text-Based Editing, Review, Production, Libraries, Metalogging, All Panels
 
 **Workspace features**
 
-- [~] docking zones and grouping zones, Ctrl-drag to float, Undock Panel / Undock Panel Group, Panel Group Settings (stacked vs tabbed), resize dividers, maximize panel under cursor (`), Save as New Workspace, Edit Workspaces dialog (reorder, hide, delete custom), Reset to Saved Layout, Import Workspace from Projects
+- [x] docking zones and grouping zones (a frame's edges split it, its middle groups), Ctrl-drag to float, Undock Panel / Undock Panel Group, Panel Group Settings (stacked vs tabbed), resize dividers, maximize panel under cursor (`), Save as New Workspace, Edit Workspaces dialog (reorder, hide, delete custom), Reset to Saved Layout, Import Workspace from Projects
 
 #### 3.1 Panel list
 

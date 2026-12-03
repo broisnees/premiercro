@@ -23,6 +23,24 @@ ApplicationWindow {
                                       || linkDialog.visible
                                       || prompt.visible || confirm.visible || markerDialog.visible || interpretDialog.visible
                                       || buttonEditor.visible || addGuideDialog.visible
+    // The header bar's modes: Import shows the import page over the
+    // workspace, Export opens Export Settings, Edit is the workspace.
+    property bool importMode: false
+    function setMode(mode) {
+        if (mode === "import") {
+            if (exportDialog.opened)
+                exportDialog.close()
+            win.showHome = false
+            importMode = true
+        } else if (mode === "export") {
+            importMode = false
+            exportDialog.open()
+        } else {
+            importMode = false
+            if (exportDialog.opened && !exporter.running)
+                exportDialog.close()
+        }
+    }
     property bool showHome: prefs.generalStartup === "home" && !startedWithFile
     property bool startedWithFile: false
 
@@ -2112,14 +2130,49 @@ ApplicationWindow {
             Cmd { command: "help.about" }
         }
         }
-        // Project name in the middle, history, preferences and export on
-        // the right: the row the old top bar used to take for itself.
-        Text {
+        // The Import / Edit / Export mode tabs and the project name in the
+        // middle, history, preferences and export on the right: the row the
+        // old top bar used to take for itself.
+        Row {
+            id: modeTabs
             anchors.centerIn: parent
-            text: project.title + (project.dirty ? qsTr(" · Edited") : "")
-            color: Style.textDim
-            font.pixelSize: Style.small
+            spacing: 2
             visible: x > appMenuBar.width + 12
+            readonly property string mode: win.importMode ? "import" : exportDialog.opened ? "export" : "edit"
+            Repeater {
+                model: [{ id: "import", label: qsTr("Import") }, { id: "edit", label: qsTr("Edit") }, { id: "export", label: qsTr("Export") }]
+                Rectangle {
+                    required property var modelData
+                    objectName: "modeTab_" + modelData.id
+                    readonly property bool current: modeTabs.mode === modelData.id
+                    width: modeLabel.implicitWidth + 20
+                    height: 20
+                    radius: 3
+                    color: current ? Style.gray(0.24) : modeMouse.containsMouse ? Style.hover : "transparent"
+                    Text {
+                        id: modeLabel
+                        anchors.centerIn: parent
+                        text: modelData.label
+                        color: parent.current ? Style.strong : Style.textDim
+                        font.pixelSize: Style.small
+                        font.weight: parent.current ? Font.DemiBold : Font.Normal
+                    }
+                    Rectangle { visible: parent.current; anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 6; rightMargin: 6 } height: 2; radius: 1; color: Style.accent }
+                    MouseArea {
+                        id: modeMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: win.setMode(modelData.id)
+                    }
+                }
+            }
+            Item { width: 14; height: 1 }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: project.title + (project.dirty ? qsTr(" · Edited") : "")
+                color: Style.textDim
+                font.pixelSize: Style.small
+            }
         }
         Row {
             anchors.right: parent.right
@@ -2234,7 +2287,7 @@ ApplicationWindow {
     // Frame sizes as fractions of the window, so a workspace fits any screen.
     function currentSizes() {
         const w = Math.max(1, win.width), h = Math.max(1, win.height)
-        return { a: frameA.width / w, c: frameC.visible ? frameC.width / w : 0, d: frameD.width / w, top: topRow.height / h }
+        return { a: frameA.width / w, c: frameC.visible ? frameC.width / w : 0, d: frameD.width / w, top: topRow.height / h, tools: toolsFrame.width }
     }
     property bool sizesApplied: false
     function applySizes() {
@@ -2245,6 +2298,7 @@ ApplicationWindow {
         frameA.SplitView.preferredWidth = Math.max(260, win.width * sizes.a)
         frameC.SplitView.preferredWidth = Math.max(240, win.width * (sizes.c || 0.24))
         frameD.SplitView.preferredWidth = Math.max(240, win.width * sizes.d)
+        toolsFrame.SplitView.preferredWidth = Math.max(40, Math.min(260, sizes.tools || 40))
         sizesApplied = true
     }
     onWidthChanged: if (!sizesApplied) Qt.callLater(applySizes)
@@ -2323,7 +2377,8 @@ ApplicationWindow {
                         color: SplitHandle.pressed ? Style.accent : SplitHandle.hovered ? "#3a3a3a" : Style.window
                     }
                     DockFrame { id: frameD; slot: "D"; SplitView.preferredWidth: 420; SplitView.minimumWidth: 240; onWidthChanged: if (bottomRow.resizing) sizeSaver.restart() }
-                    ToolsPanel { SplitView.preferredWidth: 40; SplitView.minimumWidth: 40; SplitView.maximumWidth: 40 }
+                    // Drag its edges to widen it: the buttons wrap into more columns.
+                    ToolsPanel { id: toolsFrame; objectName: "toolsPanel"; SplitView.preferredWidth: 40; SplitView.minimumWidth: 40; SplitView.maximumWidth: 260; onWidthChanged: if (bottomRow.resizing) sizeSaver.restart() }
                     TimelinePanels { id: timelineFrame; SplitView.fillWidth: true; SplitView.minimumWidth: 500 }
                     AudioMeters { SplitView.preferredWidth: 48; SplitView.minimumWidth: 48; SplitView.maximumWidth: 48 }
                 }
@@ -2347,6 +2402,13 @@ ApplicationWindow {
             }
             Component { id: maxTimeline; TimelinePanels {} }
 
+            ImportMode {
+                id: importPage
+                objectName: "importMode"
+                anchors.fill: parent
+                visible: win.importMode && !win.showHome
+                onFinished: win.importMode = false
+            }
             HomeScreen {
                 anchors.fill: parent
                 visible: win.showHome

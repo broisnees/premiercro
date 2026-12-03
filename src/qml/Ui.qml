@@ -128,6 +128,12 @@ QtObject {
           frames: { A: ["source", "effectControls", "properties", "mixer", "metadata"], B: ["program"], C: [],
                     D: ["project", "browser", "effects", "markers", "history", "info"] },
           sizes: { a: 0.4, c: 0, d: 0.28, top: 0.52 } },
+        // Starter (24.x): the first-run layout, a big Program Monitor with
+        // the Project panel and Properties beside it.
+        { id: "starter", name: qsTr("Starter"),
+          frames: { A: ["project", "browser"], B: ["program"], C: ["properties", "effectControls"],
+                    D: ["effects", "markers", "history"] },
+          sizes: { a: 0.26, c: 0.24, d: 0.22, top: 0.58 } },
         { id: "vertical", name: qsTr("Vertical"),
           frames: { A: ["project", "source", "effectControls"], B: ["program"], C: ["graphics", "text", "effects"],
                     D: ["browser", "markers", "history"] },
@@ -148,12 +154,6 @@ QtObject {
           frames: { A: ["source"], B: ["program"], C: ["markers"],
                     D: ["project", "metadata", "history"] },
           sizes: { a: 0.3, c: 0.24, d: 0.26, top: 0.6 } },
-        // Starter (24.x): the first-run layout, a big Program Monitor with
-        // the Project panel and Properties beside it.
-        { id: "starter", name: qsTr("Starter"),
-          frames: { A: ["project", "browser"], B: ["program"], C: ["properties", "effectControls"],
-                    D: ["effects", "markers", "history"] },
-          sizes: { a: 0.26, c: 0.24, d: 0.22, top: 0.58 } },
         // Production: several projects open side by side (Window > Projects),
         // their bins and the media browser to hand.
         { id: "production", name: qsTr("Production"),
