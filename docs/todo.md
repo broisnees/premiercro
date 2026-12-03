@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1358 working, 1 partial, 2 not built, 93 not planned, out of 1454.
+**Count.** 1359 working, 1 partial, 1 not built, 93 not planned, out of 1454.
 
 ### 1. Menus
 
@@ -2205,7 +2205,7 @@ documented menus. Adobe-only cloud services stay `[-]`.
 - [x] Essential Sound type badge (Dialogue, Music, SFX, Ambience) beside fx
 - [x] Clip right-click menu in Premiere's order; video-only and audio-only rows shown per clip
 - [x] Clip menu: Duplicate, Ignore Transcript, Auto-Tag Audio Types, Enhance Audio >, Remix >, Reveal in Finder…
-- [ ] Clip menu: Separate Crosstalk (two dialogue mics: duck each where the other speaker is louder)
+- [x] Clip menu: Separate Crosstalk (two or more dialogue mics: each dips 18 dB where another is 6 dB louder and someone is speaking; breaths bridged, blips ignored; reads the channel each clip plays)
 - [-] Clip menu: License…, Replace With After Effects Composition, Find Adobe Stock Audio (Adobe services)
 - [-] Generative Extend (Adobe Firefly)
 - [x] Track header R button, "Enable track for recording", beside the mic (arms the track; the mic starts the take)

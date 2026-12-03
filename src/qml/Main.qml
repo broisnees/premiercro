@@ -1213,6 +1213,12 @@ ApplicationWindow {
             { id: "clip.breakoutMono", label: qsTr("Breakout to Mono"), category: qsTr("Clip"), keys: [],
               enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id)),
               run: () => { for (const id of timeline.selection.filter(id => !timeline.clipIsVideo(id))) timeline.breakoutToMono(id) } },
+            // Two or more mics of one conversation: each dips where another
+            // is the one speaking.
+            { id: "clip.separateCrosstalk", label: qsTr("Separate Crosstalk"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.filter(id => !timeline.clipIsVideo(id)).length >= 2,
+              run: () => { const n = timeline.separateCrosstalk(timeline.selection.filter(id => !timeline.clipIsVideo(id)))
+                           if (n > 0) toast.show(qsTr("Separated crosstalk on %n clip(s)", "", n)) } },
             { id: "clip.interpret", label: qsTr("Interpret Footage…"), category: qsTr("Clip"), keys: [],
               enabled: () => Ui.selectedMedia !== "" && !Ui.selectedMedia.startsWith("sequence://") && !Ui.selectedMedia.startsWith("subclip://"),
               run: () => interpretDialog.openFor(Ui.projectSelection.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://")).length
@@ -1714,6 +1720,7 @@ ApplicationWindow {
                 title: qsTr("Audio Options")
                 Cmd { command: "clip.audioGain" }
                 Cmd { command: "clip.breakoutMono" }
+                Cmd { command: "clip.separateCrosstalk" }
                 Cmd { command: "clip.audioRenderReplace" }
                 Cmd { command: "clip.extractAudio" }
             }

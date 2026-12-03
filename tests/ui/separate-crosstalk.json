@@ -1,0 +1,61 @@
+[
+ {
+  "wait": 800
+ },
+ {
+  "eval": "Ui.transitionClipboard = { audio: timeline.tracks.filter(t => !t.video).map(t => t.index) }; const clips = []; for (let f = 0; f < timeline.duration; f += 10) { const id = timeline.clipAt(Ui.transitionClipboard.audio[0], f); if (id && !clips.includes(id)) clips.push(id) } Ui.transitionClipboard.clips = clips; clips.length"
+ },
+ {
+  "eval": "timeline.selectIds([Ui.transitionClipboard.clips[0]])"
+ },
+ {
+  "check": "!Ui.commandEnabled('clip.separateCrosstalk')",
+  "note": "Separate Crosstalk needs two or more audio clips"
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard; const second = timeline.clip(t.clips[1]); timeline.setClipValue([second.clipId], 'link', 0); timeline.selectIds([second.clipId]); timeline.moveClips([second.clipId], -second.start, 1); t.second = second.clipId; timeline.clip(t.second).track + ' ' + timeline.clip(t.second).start"
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.second).start === 0 && timeline.clip(Ui.transitionClipboard.second).track === Ui.transitionClipboard.audio[1]",
+  "note": "the second mic sits under the first, on A2"
+ },
+ {
+  "eval": "timeline.selectIds([Ui.transitionClipboard.clips[0], Ui.transitionClipboard.second])"
+ },
+ {
+  "check": "Ui.commandEnabled('clip.separateCrosstalk')",
+  "note": "with two audio clips selected it's available"
+ },
+ {
+  "run": "clip.separateCrosstalk"
+ },
+ {
+  "wait": 500
+ },
+ {
+  "check": "timeline.undoText !== 'Separate Crosstalk'",
+  "note": "the tone and the noise are within 6 dB of each other, so the menu's Separate Crosstalk leaves both alone"
+ },
+ {
+  "eval": "timeline.separateCrosstalk([Ui.transitionClipboard.clips[0], Ui.transitionClipboard.second], 18, 3)"
+ },
+ {
+  "check": "timeline.undoText === 'Separate Crosstalk'",
+  "note": "with a 3 dB margin it's one edit"
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.clips[0], 30).effects.find(e => e.type === 'volume').params.find(p => p.key === 'level').value < -10",
+  "note": "the quieter mic dips where the louder one plays over it"
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.second, 30).effects.find(e => e.type === 'volume').params.find(p => p.key === 'level').value > -1",
+  "note": "and the louder one doesn't"
+ },
+ {
+  "eval": "timeline.undo()"
+ },
+ {
+  "check": "timeline.undoText !== 'Separate Crosstalk'",
+  "note": "one undo takes it back"
+ }
+]

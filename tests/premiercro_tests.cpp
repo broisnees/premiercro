@@ -2331,6 +2331,91 @@ const Desc *ladspa_descriptor(unsigned long i) { return i == 0 ? &gain : i == 1 
         QCOMPARE(transcriber.fillerWords().size(), 2);
     }
 
+    void separateCrosstalk()
+    {
+        // The spans alone: mic 0 hears mic 1 as bleed for frames 10-29; a
+        // 2-frame gap closes, a 1-frame blip goes, silence is left alone.
+        QVector<float> a(60, -60.0f), b(60, -60.0f);
+        for (int f = 0; f < 10; ++f)
+            a[f] = -12;
+        for (int f = 10; f < 30; ++f) {
+            a[f] = -35;
+            b[f] = f == 20 || f == 21 ? -60 : -12; // a breath in B's line
+        }
+        a[45] = -35;
+        b[45] = -12; // one frame: too short to dip for
+        const auto spans = Timeline::crosstalkSpans({a, b}, 0, 6);
+        QCOMPARE(spans.size(), 1);
+        QCOMPARE(spans[0].first, 10);
+        QCOMPARE(spans[0].second, 30);
+        const auto other = Timeline::crosstalkSpans({a, b}, 1, 6);
+        QCOMPARE(other.size(), 1); // B hears A over frames 0-9
+        QCOMPARE(other[0].first, 0);
+        QCOMPARE(other[0].second, 10);
+
+        // On a sequence: two mono mics, A speaking for the first second
+        // and B for the next, each faint in the other's; then a quiet one.
+        QTemporaryDir dir;
+        auto writeMic = [&](const QString &name, bool firstSpeaks) {
+            const int rate = 48000;
+            QByteArray pcm;
+            for (int i = 0; i < rate * 3; ++i) {
+                const int second = i / rate;
+                const double amp = second == 2 ? 0.0005 : (second == 0) == firstSpeaks ? 0.5 : 0.02;
+                const qint16 v = qint16(std::sin(2 * M_PI * (firstSpeaks ? 220 : 330) * i / rate) * amp * 32767);
+                pcm.append(reinterpret_cast<const char *>(&v), 2);
+            }
+            QAudioFormat format;
+            format.setSampleRate(rate);
+            format.setChannelCount(1);
+            format.setSampleFormat(QAudioFormat::Int16);
+            QFile f(dir.filePath(name));
+            if (!f.open(QIODevice::WriteOnly))
+                return QString();
+            f.write(VoiceOver::wavHeader(format, pcm.size()));
+            f.write(pcm);
+            return f.fileName();
+        };
+        const QString micA = writeMic("a.wav", true), micB = writeMic("b.wav", false);
+        MediaPool pool;
+        Timeline timeline(&pool);
+        QList<int> audio;
+        for (int i = 0; i < timeline.state().tracks.size(); ++i)
+            if (!timeline.state().tracks[i].video)
+                audio.append(i);
+        QVERIFY(audio.size() >= 2);
+        QVariantList ids;
+        QVERIFY(timeline.editWith("setup", [&](TimelineState &state) {
+            for (int m = 0; m < 2; ++m) {
+                Clip clip;
+                clip.id = state.nextId++;
+                clip.path = m == 0 ? micA : micB;
+                clip.video = false;
+                clip.track = audio[m];
+                clip.duration = 90;
+                clip.channels = 3;
+                clip.effects.append(effects::make("volume"));
+                state.clips.append(clip);
+                ids.append(clip.id);
+            }
+        }));
+        QCOMPARE(timeline.separateCrosstalk({ids[0]}), 0); // one mic alone: nothing to compare
+        QCOMPARE(timeline.separateCrosstalk(ids, 18, 6, 2), 2);
+        auto volumeAt = [&](int id, double frame) {
+            const Clip *clip = timeline.state().find(id);
+            return clip->effect("volume") ? const_cast<Clip *>(clip)->effect("volume")->params["level"].at(clip->sourceAt(frame)) : 999.0;
+        };
+        QCOMPARE(volumeAt(ids[0].toInt(), 15), 0.0);   // A speaking: as it was
+        QCOMPARE(volumeAt(ids[0].toInt(), 45), -18.0); // B speaking: A dips
+        QCOMPARE(volumeAt(ids[1].toInt(), 15), -18.0); // and B dips under A
+        QCOMPARE(volumeAt(ids[1].toInt(), 45), 0.0);
+        QCOMPARE(volumeAt(ids[0].toInt(), 75), 0.0);   // nobody talking: left alone
+        QCOMPARE(volumeAt(ids[1].toInt(), 75), 0.0);
+        // Again replaces the dips rather than stacking them.
+        QCOMPARE(timeline.separateCrosstalk(ids, 18, 6, 2), 2);
+        QCOMPARE(volumeAt(ids[0].toInt(), 45), -18.0);
+    }
+
     void meterSolo()
     {
         // Audio Meters' Solo: the chosen channel on both sides; 0 leaves it.

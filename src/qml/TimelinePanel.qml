@@ -1449,6 +1449,7 @@ Item {
             }
         }
         AItem { command: "clip.breakoutMono" }
+        AItem { objectName: "clipMenuCrosstalk"; command: "clip.separateCrosstalk" }
         AItem {
             objectName: "clipMenuAutoTag"
             text: qsTr("Auto-Tag Audio Types")

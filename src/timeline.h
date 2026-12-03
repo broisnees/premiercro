@@ -356,6 +356,18 @@ public:
     // dips only where they're loud enough, more often the higher it is.
     Q_INVOKABLE int duck(const QVariantList &ids, double reduceDb, int fadeFrames,
                          const QStringList &against = {"dialogue"}, double sensitivity = -1);
+    // Clip > Separate Crosstalk: two or more dialogue mics recorded at
+    // once each pick up the other speakers. Wherever another mic is
+    // `marginDb` louder than this one (and someone is speaking), this
+    // one's volume dips `reduceDb`, with `fadeFrames` fades, as volume
+    // keyframes (replacing any it had). Returns how many clips it changed.
+    Q_INVOKABLE int separateCrosstalk(const QVariantList &ids, double reduceDb = 18, double marginDb = 6, int fadeFrames = 2);
+    // The frames (indexes into the level lists, which line up) where mic
+    // `index` hears crosstalk: another mic is `marginDb` louder and above
+    // `floorDb`. Runs shorter than `minFrames` are dropped and gaps
+    // shorter than `fillFrames` closed, so it doesn't flutter.
+    static QVector<QPair<int, int>> crosstalkSpans(const QVector<QVector<float>> &levelsDb, int index, double marginDb,
+                                                   double floorDb = -45, int minFrames = 3, int fillFrames = 6);
     // A stereo clip becomes two: left on its track, right on the next audio track.
     Q_INVOKABLE bool breakoutToMono(int id, int channels = 0);
     // Multichannel mono media as stereo clips: channels 1+2, 3+4..., each

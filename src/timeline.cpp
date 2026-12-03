@@ -2948,6 +2948,158 @@ static QVector<QPair<qint64, qint64>> loudSpans(const Clip &clip, double fps, do
     return spans;
 }
 
+// A clip's level (dBFS RMS) for each timeline frame from `from`, `count`
+// of them, from the channel(s) it plays; -120 where it has no sound.
+static QVector<float> clipLevels(const Clip &clip, double fps, qint64 from, qint64 count)
+{
+    QVector<float> levels(count, -120.0f);
+    const int source = qMax(2, clip.sourceChannels);
+    const bool pick = clip.channels >= Clip::PickChannel && clip.channels < Clip::PairChannel;
+    const bool pair = clip.channels >= Clip::PairChannel;
+    const bool raw = pick || pair;
+    const int rawChannels = pick ? qMax(source, clip.channels - Clip::PickChannel + 1)
+                          : pair ? qMax(source, (clip.channels - Clip::PairChannel) * 2 + 2) : 2;
+    AudioDecoder decoder(clip.path, 48000, rawChannels, raw);
+    if (!decoder.isOpen())
+        return levels;
+    const int out = decoder.outputChannels();
+    const int perFrame = std::max(1, int(48000 / fps));
+    std::vector<float> buffer(size_t(perFrame) * out);
+    for (qint64 i = 0; i < count; ++i) {
+        const qint64 f = from + i;
+        if (f < clip.start || f >= clip.end())
+            continue;
+        decoder.read(std::llround(clip.sourceAt(double(f)) / fps * 48000), perFrame, buffer.data());
+        double sum = 0;
+        for (int n = 0; n < perFrame; ++n) {
+            const float *x = buffer.data() + size_t(n) * out;
+            double v;
+            if (pick)
+                v = x[clip.channels - Clip::PickChannel];
+            else if (pair)
+                v = 0.5 * (x[(clip.channels - Clip::PairChannel) * 2] + x[(clip.channels - Clip::PairChannel) * 2 + 1]);
+            else if (clip.channels == 1)
+                v = x[0];
+            else if (clip.channels == 2)
+                v = x[1];
+            else
+                v = 0.5 * (x[0] + x[1]);
+            sum += v * v;
+        }
+        const double rms = std::sqrt(sum / perFrame);
+        levels[i] = rms > 1e-6 ? float(20 * std::log10(rms)) : -120.0f;
+    }
+    return levels;
+}
+
+QVector<QPair<int, int>> Timeline::crosstalkSpans(const QVector<QVector<float>> &levelsDb, int index, double marginDb,
+                                                  double floorDb, int minFrames, int fillFrames)
+{
+    if (index < 0 || index >= levelsDb.size())
+        return {};
+    const QVector<float> &mine = levelsDb[index];
+    const int count = int(mine.size());
+    std::vector<bool> dip(size_t(count), false);
+    for (int f = 0; f < count; ++f) {
+        float loudest = -1000;
+        for (int o = 0; o < levelsDb.size(); ++o)
+            if (o != index && f < levelsDb[o].size())
+                loudest = std::max(loudest, levelsDb[o][f]);
+        // Someone else is talking, and this mic hears them only as bleed.
+        dip[size_t(f)] = loudest > floorDb && mine[f] < loudest - marginDb;
+    }
+    // Close short gaps (a breath in the other speaker's line), then drop
+    // short runs (a word overlapping), so the dips hold steady.
+    QVector<QPair<int, int>> runs;
+    for (int f = 0; f < count;) {
+        if (!dip[size_t(f)]) {
+            ++f;
+            continue;
+        }
+        int end = f;
+        while (end < count && dip[size_t(end)])
+            ++end;
+        if (!runs.isEmpty() && f - runs.last().second < fillFrames)
+            runs.last().second = end;
+        else
+            runs.append({f, end});
+        f = end;
+    }
+    QVector<QPair<int, int>> kept;
+    for (const auto &run : runs)
+        if (run.second - run.first >= minFrames)
+            kept.append(run);
+    return kept;
+}
+
+int Timeline::separateCrosstalk(const QVariantList &ids, double reduceDb, double marginDb, int fadeFrames)
+{
+    QVector<Clip> mics;
+    for (const int id : idList(ids))
+        if (const Clip *clip = m_state.find(id); clip && !clip->video && !clip->path.isEmpty() && m_state.editable(clip->track))
+            mics.append(*clip);
+    // Only mics that share time with another can hear one another.
+    qint64 from = std::numeric_limits<qint64>::max(), to = 0;
+    for (const Clip &clip : mics) {
+        from = std::min(from, clip.start);
+        to = std::max(to, clip.end());
+    }
+    bool overlap = false;
+    for (int i = 0; i < mics.size(); ++i)
+        for (int j = i + 1; j < mics.size(); ++j)
+            overlap |= mics[i].start < mics[j].end() && mics[j].start < mics[i].end();
+    if (mics.size() < 2 || !overlap) {
+        emit message(tr("Select two or more audio clips recorded at the same time (one per mic) to separate their crosstalk."));
+        return 0;
+    }
+    const double fps = m_state.fps();
+    QVector<QVector<float>> levels;
+    for (const Clip &clip : mics)
+        levels.append(clipLevels(clip, fps, from, to - from));
+    int changed = 0;
+    edit(tr("Separate Crosstalk"), [&](TimelineState &state) {
+        for (int i = 0; i < mics.size(); ++i) {
+            Clip *clip = state.find(mics[i].id);
+            Effect *volume = clip ? clip->effect("volume") : nullptr;
+            if (!volume)
+                continue;
+            Param &level = volume->params["level"];
+            // The level under the keys, as ducking keeps it: running it
+            // again replaces the dips rather than adding to them.
+            const double base = level.value;
+            level.keys.clear();
+            level.value = base;
+            bool any = false;
+            auto key = [&](double frame, double value) {
+                if (frame < clip->start || frame > clip->end() - 1)
+                    return;
+                level.setKey(clip->sourceAt(frame), value, 0);
+                any = true;
+            };
+            for (const auto &span : crosstalkSpans(levels, i, marginDb)) {
+                const qint64 a = from + span.first, b = from + span.second;
+                if (b <= clip->start || a >= clip->end())
+                    continue;
+                // Fades sit inside the span's ends, so the speaker's own
+                // first and last syllables aren't dipped.
+                if (a > clip->start)
+                    key(std::max<double>(clip->start, a), base);
+                key(std::min<double>(b - 1, std::max<double>(clip->start, a + fadeFrames)), base - reduceDb);
+                key(std::max<double>(a, std::min<double>(clip->end() - 1, b - 1 - fadeFrames)), base - reduceDb);
+                if (b < clip->end())
+                    key(std::min<double>(clip->end() - 1, b - 1), base);
+            }
+            if (any)
+                ++changed;
+            else
+                level.keys.clear();
+        }
+    });
+    if (changed == 0)
+        emit message(tr("No crosstalk found: no mic is clearly louder than another while they overlap."));
+    return changed;
+}
+
 int Timeline::duck(const QVariantList &ids, double reduceDb, int fadeFrames, const QStringList &against, double sensitivity)
 {
     const QList<int> targets = idList(ids);
