@@ -96,10 +96,43 @@ Window {
              : qsTr("Track Fx Editor - %1: %2, Slot %3").arg(fx.name).arg(trackName).arg(slot + 1)
     flags: Qt.Tool
     color: Style.panel
-    width: type === "multiband" ? 560 : type === "denoise" ? 640 : type === "parametricEq" ? 780 : type === "graphicEq30" ? 980
+    readonly property int defaultWidth: type === "multiband" ? 560 : type === "denoise" ? 640 : type === "parametricEq" ? 780 : type === "graphicEq30" ? 980
          : type === "graphicEq20" ? 760 : eqType ? 600 : meterType ? 520 : 460
-    height: type === "multiband" ? 620 : type === "denoise" ? 400 : type === "parametricEq" ? 540 : eqType ? 480
+    readonly property int defaultHeight: type === "multiband" ? 620 : type === "denoise" ? 400 : type === "parametricEq" ? 540 : eqType ? 480
           : type === "loudnessRadar" ? 600 : meterType ? 520 : Math.min(560, 120 + (fx ? fx.params.length : 0) * 30)
+    width: defaultWidth
+    height: defaultHeight
+    minimumWidth: 360
+    minimumHeight: 200
+    // Each effect's editor opens at the size it was last left at
+    // (prefs fxEditorSizes: {type: [width, height]}), else its own default.
+    property bool sizing: false
+    function applySize() {
+        sizing = true
+        const saved = (prefs.fxEditorSizes || {})[type]
+        width = saved ? saved[0] : defaultWidth
+        height = saved ? saved[1] : defaultHeight
+        sizing = false
+    }
+    function resetSize() {
+        const all = Object.assign({}, prefs.fxEditorSizes || {})
+        delete all[type]
+        prefs.set("fxEditorSizes", all)
+        applySize()
+    }
+    Timer {
+        id: sizeSave
+        interval: 400
+        onTriggered: {
+            if (!editor.type || (editor.width === editor.defaultWidth && editor.height === editor.defaultHeight))
+                return
+            const all = Object.assign({}, prefs.fxEditorSizes || {})
+            all[editor.type] = [editor.width, editor.height]
+            prefs.set("fxEditorSizes", all)
+        }
+    }
+    onWidthChanged: if (visible && !sizing) sizeSave.restart()
+    onHeightChanged: if (visible && !sizing) sizeSave.restart()
 
     // A/B compare: two sets of settings to flip between; switching stores
     // what's on now in its slot and brings back the other (a first switch
@@ -137,6 +170,7 @@ Window {
         track = trackIndex
         slot = slotIndex
         refresh()
+        applySize()
         audioTap.track = trackIndex
         visible = true
         raise()
@@ -155,6 +189,7 @@ Window {
         track = c.track
         slot = index
         refresh()
+        applySize()
         audioTap.track = c.track
         visible = true
         raise()

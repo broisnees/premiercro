@@ -34,5 +34,17 @@
  { "eval": "Ui.transitionClipboard.slider.resetToDefault()" },
  { "wait": 200 },
  { "check": "Math.abs(trackFxEditor.value(Ui.transitionClipboard.key) - Ui.transitionClipboard.def) < 1e-6", "note": "double-click puts a slider back to its default" },
- { "eval": "trackFxEditor.close()" }
+ { "eval": "trackFxEditor.close()" },
+ { "eval": "prefs.set('fxEditorSizes', {}); const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'stereo'); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
+ { "wait": 300 },
+ { "eval": "trackFxEditor.width = trackFxEditor.defaultWidth + 120; trackFxEditor.height = trackFxEditor.defaultHeight + 50" },
+ { "wait": 700 },
+ { "check": "(prefs.fxEditorSizes || {}).stereo && prefs.fxEditorSizes.stereo[0] === trackFxEditor.defaultWidth + 120", "note": "a resized editor remembers its size" },
+ { "eval": "trackFxEditor.close(); const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'reverb'); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
+ { "wait": 300 },
+ { "check": "trackFxEditor.width === trackFxEditor.defaultWidth", "note": "other effects keep their own size" },
+ { "eval": "trackFxEditor.close(); const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'stereo'); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
+ { "wait": 300 },
+ { "check": "trackFxEditor.width === trackFxEditor.defaultWidth + 120", "note": "and it reopens at the size it was left at" },
+ { "eval": "trackFxEditor.resetSize(); trackFxEditor.close(); prefs.set('fxEditorSizes', {})" }
 ]
