@@ -174,5 +174,8 @@
  { "eval": "program.pause()" },
  { "eval": "Ui.transitionClipboard.clipItem = (function f(o) { if (!o) return null; if (o.clipId === Ui.transitionClipboard.b && o.tipText) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c); if (r) return r } return null })(timelinePanel); Ui.transitionClipboard.clipItem.tipText()" },
  { "wait": 1500 },
- { "check": "Ui.transitionClipboard.clipItem.tipText().indexOf('Duration:') > 0 && /Loudness: -?[0-9.]+ LUFS, peak -?[0-9.]+ dBTP/.test(Ui.transitionClipboard.clipItem.tipText())", "note": "an audio clip's tooltip has its timing and, once measured, its loudness" }
+ { "check": "Ui.transitionClipboard.clipItem.tipText().indexOf('Duration:') > 0 && /Loudness: -?[0-9.]+ LUFS, peak -?[0-9.]+ dBTP/.test(Ui.transitionClipboard.clipItem.tipText())", "note": "an audio clip's tooltip has its timing and, once measured, its loudness" },
+ { "eval": "Ui.run('sequence.analyzeLoudness')" },
+ { "wait": 4000 },
+ { "check": "!clipOps.busy && clipOps.lastLoudness().lufs < 0 && clipOps.lastLoudness().lufs > -70 && clipOps.lastLoudness().seconds > 1", "note": "Sequence > Analyze Loudness measures the whole mix in the background" }
 ]

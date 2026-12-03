@@ -3907,6 +3907,21 @@ private slots:
         QVERIFY2(std::abs(loud.value("lufs").toDouble() - -11.1) < 1, qPrintable(QString::number(loud.value("lufs").toDouble())));
         QVERIFY(loud.value("truePeakDb").toDouble() < -10 && loud.value("truePeakDb").toDouble() > -11);
         timeline.undo();
+        // The whole sequence the same way, rendered in parallel segments:
+        // the same 0.3 sine, so near the same loudness (the 400 ms blocks
+        // straddling each one-second clip's edges pass the relative gate and
+        // pull it down a little), and exactly the same whatever the threads.
+        const QVariantMap one = ClipOps::loudnessOf(timeline.scene(), 1), many = ClipOps::loudnessOf(timeline.scene(), 4);
+        QVERIFY2(std::abs(one.value("lufs").toDouble() - loud.value("lufs").toDouble()) < 1.5, qPrintable(QString::number(one.value("lufs").toDouble())));
+        QCOMPARE(one.value("lufs").toDouble(), many.value("lufs").toDouble());
+        QVERIFY(std::abs(one.value("seconds").toDouble() - 8) < 0.2); // up to b's end at 8 s
+        // Past one 10 s segment: with a clip straddling the seam, one
+        // thread and four read the same.
+        QVERIFY(put(9 * fps + fps / 2, audioTracks[0]) > 0);
+        const QVariantMap seamOne = ClipOps::loudnessOf(timeline.scene(), 1), seamMany = ClipOps::loudnessOf(timeline.scene(), 4);
+        QVERIFY(std::abs(seamOne.value("lufs").toDouble() - seamMany.value("lufs").toDouble()) < 0.05);
+        QVERIFY(std::abs(seamOne.value("seconds").toDouble() - 10.5) < 0.2);
+        timeline.undo();
         // Trim Audio: only In..Out stays; the clip wholly outside goes.
         QCOMPARE(ops.trimToRange(all), 0); // no In/Out yet
         timeline.setInPoint(2 * fps + fps / 2);

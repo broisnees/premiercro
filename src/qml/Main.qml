@@ -670,6 +670,8 @@ ApplicationWindow {
               run: () => audioChannelsDialog.openFor(ops.pickedMedia()) },
             { id: "clip.modifyTimecode", label: qsTr("Timecode…"), category: qsTr("Clip"), keys: [], run: () => ops.modifyTimecode() },
             // Sequence
+            { id: "sequence.analyzeLoudness", label: qsTr("Analyze Loudness"), category: qsTr("Sequence"), keys: [], enabled: () => timeline.duration > 0 && !clipOps.busy,
+              run: () => clipOps.analyzeSequenceLoudness() },
             { id: "sequence.normalizeMaster", label: qsTr("Normalize Master Track…"), category: qsTr("Sequence"), keys: [], enabled: () => timeline.duration > 0 && !clipOps.busy,
               run: () => ops.normalizeMaster() },
             { id: "sequence.simplify", label: qsTr("Simplify Sequence…"), category: qsTr("Sequence"), keys: [], enabled: () => timeline.duration > 0, run: () => sequenceToolsDialog.openSimplify() },
@@ -2020,6 +2022,7 @@ ApplicationWindow {
             PMenuSeparator {}
             Cmd { command: "sequence.makeSubsequence" }
             Cmd { command: "sequence.normalizeMaster" }
+            Cmd { command: "sequence.analyzeLoudness" }
             Cmd { command: "sequence.autoReframe" }
             Cmd { command: "sequence.simplify" }
             Cmd { command: "sequence.sceneDetect" }

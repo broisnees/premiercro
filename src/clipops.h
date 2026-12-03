@@ -95,6 +95,14 @@ public:
     // The open sequence's mix peak in dB with its master at 0 dB.
     double mixPeakDb() const;
     static double peakOf(SequenceSet scene);
+    // Sequence > Analyze Loudness: the whole mix (master included) through
+    // a BS.1770 meter, rendered in 10 s segments across every core (each
+    // with 2 s of pre-roll so effects settle). Runs in the background; the
+    // result lands in lastLoudness and a message.
+    Q_INVOKABLE bool analyzeSequenceLoudness();
+    Q_INVOKABLE QVariantMap lastLoudness() const { return m_lastLoudness; }
+    // {lufs, range, truePeakDb, maxMomentary, maxShortTerm, seconds}.
+    static QVariantMap loudnessOf(SequenceSet scene, int threads = 0);
 
     // Sequence > Simplify Sequence: a copy named "<name>_Simplified" without
     // disabled clips, with gaps closed, without empty tracks and without
@@ -226,6 +234,7 @@ signals:
     void message(const QString &text);
     void finished(const QString &task);
     void loudnessMeasured();
+    void sequenceLoudnessReady(const QVariantMap &result);
 
 private:
     struct Job {
@@ -249,5 +258,6 @@ private:
     Job m_current;
     QString m_task;
     bool m_measuring = false;
+    QVariantMap m_lastLoudness;
     QHash<QString, QVariantMap> m_loudness; // by clipLoudness's key; {} while measuring
 };

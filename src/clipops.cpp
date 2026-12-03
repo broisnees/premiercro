@@ -6,6 +6,7 @@
 #include "ffmpeg.h"
 
 #include "audiodecoder.h"
+#include "audiodsp.h"
 #include "compositor.h"
 #include "mediainfo.h"
 #include "mediapool.h"
@@ -16,6 +17,7 @@
 #include <QJsonArray>
 #include <QPointer>
 #include <QThread>
+#include <QThreadPool>
 
 #include <QDir>
 #include <QFileInfo>
@@ -906,6 +908,81 @@ double ClipOps::peakOf(SequenceSet scene)
             peak = qMax(peak, std::abs(buffer[i]));
     }
     return peak <= 1e-6f ? -96 : 20 * std::log10(peak);
+}
+
+QVariantMap ClipOps::loudnessOf(SequenceSet scene, int threads)
+{
+    auto it = scene.sequences.find(scene.root);
+    if (it == scene.sequences.end())
+        return {};
+    const TimelineState &root = it.value();
+    const int rate = root.sampleRate();
+    const qint64 total = root.framesToSamples(root.duration());
+    dsp::LoudnessMeter meter;
+    meter.setup(rate);
+    if (total <= 0)
+        return {};
+    const qint64 segment = qint64(rate) * 10, preroll = qint64(rate) * 2;
+    QThreadPool pool;
+    pool.setMaxThreadCount(threads > 0 ? threads : std::max(1, QThread::idealThreadCount()));
+    const int batch = pool.maxThreadCount();
+    struct Part { qint64 from = 0, to = 0; std::vector<float> sound; };
+    for (qint64 start = 0; start < total; start += segment * batch) {
+        std::vector<Part> parts;
+        for (int i = 0; i < batch && start + i * segment < total; ++i) {
+            const qint64 from = start + i * segment;
+            parts.push_back({from, std::min(total, from + segment), {}});
+        }
+        QtConcurrent::blockingMap(&pool, parts, [&scene, preroll](Part &part) {
+            Compositor compositor;
+            const qint64 warm = std::max<qint64>(0, part.from - preroll);
+            std::vector<float> block(4800 * 2);
+            part.sound.assign(size_t(part.to - part.from) * 2, 0.0f);
+            for (qint64 at = warm; at < part.to; at += 4800) {
+                const int n = int(std::min<qint64>(4800, part.to - at));
+                std::fill(block.begin(), block.end(), 0.0f);
+                compositor.mixAudio(scene, at, n, block.data());
+                for (int i = 0; i < n; ++i)
+                    if (at + i >= part.from) {
+                        part.sound[size_t(at + i - part.from) * 2] = block[size_t(i) * 2];
+                        part.sound[size_t(at + i - part.from) * 2 + 1] = block[size_t(i) * 2 + 1];
+                    }
+            }
+        });
+        for (const Part &part : parts)
+            meter.run(part.sound.data(), int(part.to - part.from));
+    }
+    return {{"lufs", meter.integrated()}, {"range", meter.range()}, {"truePeakDb", meter.truePeakDb()},
+            {"maxMomentary", meter.maxMomentary()}, {"maxShortTerm", meter.maxShortTerm()}, {"seconds", meter.seconds()}};
+}
+
+bool ClipOps::analyzeSequenceLoudness()
+{
+    if (m_measuring || m_timeline->duration() <= 0)
+        return false;
+    m_measuring = true;
+    m_task = tr("Analyze Loudness");
+    emit busyChanged();
+    auto *watcher = new QFutureWatcher<QVariantMap>(this);
+    connect(watcher, &QFutureWatcher<QVariantMap>::finished, this, [this, watcher] {
+        m_lastLoudness = watcher->result();
+        watcher->deleteLater();
+        m_measuring = false;
+        m_task.clear();
+        emit busyChanged();
+        const QVariantMap &r = m_lastLoudness;
+        if (r.value("lufs", -120.0).toDouble() <= -69)
+            emit message(tr("The sequence is silent."));
+        else
+            emit message(tr("Sequence loudness: %1 LUFS integrated, %2 LU range, true peak %3 dBTP (max short-term %4, max momentary %5 LUFS)")
+                             .arg(r.value("lufs").toDouble(), 0, 'f', 1).arg(r.value("range").toDouble(), 0, 'f', 1)
+                             .arg(r.value("truePeakDb").toDouble(), 0, 'f', 1).arg(r.value("maxShortTerm").toDouble(), 0, 'f', 1)
+                             .arg(r.value("maxMomentary").toDouble(), 0, 'f', 1));
+        emit sequenceLoudnessReady(r);
+        emit finished(tr("Analyze Loudness"));
+    });
+    watcher->setFuture(QtConcurrent::run([scene = m_timeline->scene()] { return ClipOps::loudnessOf(scene); }));
+    return true;
 }
 
 bool ClipOps::normalizeMaster(double targetDb)
