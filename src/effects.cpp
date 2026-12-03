@@ -1572,8 +1572,33 @@ static QVector<EffectDef> builtinCatalog()
                   {{"sensitivity", tr("Sensitivity"), 50, 0, 100, 0.5, 0, ""}}, {}});
         d.append({"deesser", tr("DeEsser"), "Audio Effects/Amplitude and Compression", false, false,
                   {{"threshold", tr("Threshold"), -30, -60, 0, 0.5, 1, " dB"},
-                   {"frequency", tr("Center Frequency"), 6000, 3000, 12000, 50, 0, " Hz"},
-                   {"reduction", tr("Max Reduction"), 12, 0, 30, 0.5, 1, " dB"}}, {}});
+                   {"frequency", tr("Center Frequency"), 6000, 2000, 12000, 50, 0, " Hz"},
+                   {"reduction", tr("Max Reduction"), 12, 0, 30, 0.5, 1, " dB"},
+                   {"mode", tr("Mode"), 0, 0, 1, 1, 0, "", {tr("Split Band"), tr("Wideband")}, false},
+                   {"listen", tr("Output Sibilance Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+        d.append({"upwardCompressor", tr("Upward Compressor"), "Audio Effects/Amplitude and Compression", false, false,
+                  {{"threshold", tr("Threshold"), -30, -80, 0, 0.5, 1, " dB"},
+                   {"ratio", tr("Ratio"), 2, 1, 10, 0.1, 1, ":1"},
+                   {"maxGain", tr("Max Gain"), 12, 0, 40, 0.5, 1, " dB"},
+                   {"floor", tr("Noise Floor"), -60, -100, -20, 0.5, 1, " dB"},
+                   {"attack", tr("Attack"), 5, 0, 200, 0.5, 1, " ms"},
+                   {"release", tr("Release"), 200, 1, 3000, 1, 0, " ms"}}, {}});
+        d.append({"transientShaper", tr("Transient Shaper"), "Audio Effects/Amplitude and Compression", false, false,
+                  {{"attack", tr("Attack"), 0, -24, 24, 0.1, 1, " dB"},
+                   {"sustain", tr("Sustain"), 0, -24, 24, 0.1, 1, " dB"},
+                   {"output", tr("Output Gain"), 0, -24, 24, 0.1, 1, " dB"}}, {}});
+        d.append({"leveler", tr("Leveler"), "Audio Effects/Amplitude and Compression", false, false,
+                  {{"target", tr("Target Level"), -18, -40, 0, 0.5, 1, " dB"},
+                   {"maxBoost", tr("Max Boost"), 12, 0, 30, 0.5, 1, " dB"},
+                   {"maxCut", tr("Max Cut"), 12, 0, 30, 0.5, 1, " dB"},
+                   {"speed", tr("Speed"), 1000, 10, 10000, 10, 0, " ms"},
+                   {"gate", tr("Gate Below"), -50, -90, -10, 0.5, 1, " dB"}}, {}});
+        d.append({"clipper", tr("Clipper"), "Audio Effects/Amplitude and Compression", false, false,
+                  {{"input", tr("Input Gain"), 0, -24, 36, 0.1, 1, " dB"},
+                   {"ceiling", tr("Ceiling"), -0.3, -30, 0, 0.1, 1, " dB"},
+                   {"mode", tr("Shape"), 1, 0, 1, 1, 0, "", {tr("Hard"), tr("Soft")}, false},
+                   {"oversample", tr("Oversampling"), 2, 0, 2, 1, 0, "", {tr("Off"), tr("2x"), tr("4x")}, false},
+                   {"output", tr("Output Gain"), 0, -24, 24, 0.1, 1, " dB"}}, {}});
         d.append({"dereverb", tr("DeReverb"), "Audio Effects/Noise Reduction/Restoration", false, false,
                   {{"amount", tr("Amount"), 40, 0, 100, 0.5, 0, " %"}}, {}});
         d.append({"chorus", tr("Chorus/Flanger"), "Audio Effects/Modulation", false, false,

@@ -87,6 +87,10 @@ int latency(const Effect &e, double time, int rate)
         const int look = ms("lookahead", 20);
         return look > 0 ? look + 1 : 0;
     }
+    if (e.type == QLatin1String("clipper")) {
+        const int f = std::clamp(int(e.param(QStringLiteral("oversample"), time)), 0, 2);
+        return f == 0 ? 0 : (16 * (f == 1 ? 2 : 4) - 1) / (f == 1 ? 2 : 4);
+    }
     if (e.type == QLatin1String("noiseGate"))
         return ms("attack", 100);
     if (e.type == QLatin1String("multiband")) {

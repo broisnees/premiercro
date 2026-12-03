@@ -537,6 +537,7 @@ public:
         double sidechainHz = 0; // high-pass the detector, 0 = off
         int mode = 0;         // 0 compress, 1 expand downward, 2 compress upward
         double range = 96;    // most dB an expander may take, or upward may add
+        double floor = -200;  // upward: no lift for what is under this (noise)
     };
     void setSidechain(double hz, double rate)
     {
@@ -570,7 +571,7 @@ public:
             if (s.mode == 1)
                 target = expansionDb(levels[c], s.threshold, s.ratio, s.knee, s.range);
             else if (s.mode == 2) // upward: lift what is under the threshold toward it
-                target = -std::min(s.range, compressionDb(-levels[c], -s.threshold, s.ratio, s.knee));
+                target = levels[c] < s.floor ? 0.0 : -std::min(s.range, compressionDb(-levels[c], -s.threshold, s.ratio, s.knee));
             else
                 target = compressionDb(levels[c], s.threshold, s.ratio, s.knee);
             // Expansion opens (reduction falls) on the attack, as a gate does.
@@ -585,6 +586,60 @@ private:
     double m_hpHz = -1, m_hpRate = 0;
     Detector m_det[2];
     Ballistics m_ball[2];
+};
+
+// Polyphase 2x/4x oversampling for nonlinear effects (Kaiser-windowed sinc,
+// 16 taps per phase): up() makes `factor` samples from one, down() filters
+// `factor` back into one. Both filters together delay by latency() samples.
+class Oversampler {
+public:
+    void setup(int factor);
+    int factor() const { return m_factor; }
+    void clear();
+    int latency() const { return m_factor > 1 ? (kTaps * m_factor - 1) / m_factor : 0; }
+    inline void up(int c, float x, float *out)
+    {
+        if (m_factor == 1) {
+            out[0] = x;
+            return;
+        }
+        std::vector<float> &h = m_upHistory[c];
+        m_upIndex[c] = m_upIndex[c] == 0 ? kTaps - 1 : m_upIndex[c] - 1;
+        h[m_upIndex[c]] = x;
+        h[m_upIndex[c] + kTaps] = x; // mirrored, so reads never wrap
+        const float *hist = h.data() + m_upIndex[c];
+        for (int p = 0; p < m_factor; ++p) {
+            const float *taps = m_phases.data() + size_t(p) * kTaps;
+            float sum = 0;
+            for (int k = 0; k < kTaps; ++k)
+                sum += taps[k] * hist[k];
+            out[p] = sum * float(m_factor);
+        }
+    }
+    inline float down(int c, const float *in)
+    {
+        if (m_factor == 1)
+            return in[0];
+        const int n = kTaps * m_factor;
+        std::vector<float> &h = m_downHistory[c];
+        for (int p = 0; p < m_factor; ++p) {
+            m_downIndex[c] = m_downIndex[c] == 0 ? n - 1 : m_downIndex[c] - 1;
+            h[size_t(m_downIndex[c])] = in[p];
+            h[size_t(m_downIndex[c] + n)] = in[p];
+        }
+        const float *hist = h.data() + m_downIndex[c];
+        float sum = 0;
+        for (int k = 0; k < n; ++k)
+            sum += m_kernel[size_t(k)] * hist[k];
+        return sum;
+    }
+
+private:
+    static constexpr int kTaps = 16;
+    int m_factor = 1;
+    std::vector<float> m_kernel, m_phases;
+    std::vector<float> m_upHistory[2], m_downHistory[2];
+    int m_upIndex[2] = {0, 0}, m_downIndex[2] = {0, 0};
 };
 
 }

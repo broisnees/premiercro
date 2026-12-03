@@ -2891,6 +2891,34 @@ private:
             sum += double(buffer[size_t(i) * 2 + (right ? 1 : 0)]) * buffer[size_t(i) * 2 + (right ? 1 : 0)];
         return 10 * std::log10(std::max(sum / (rate / 2), 1e-20)) - 10 * std::log10(amplitude * amplitude / 2);
     }
+    // The amplitude of `hz` in the left channel of `samples` over [from, to).
+    static double amplitudeAt(const std::vector<float> &samples, int from, int to, double hz, int rate = 48000)
+    {
+        double re = 0, im = 0, weight = 0;
+        for (int i = from; i < to; ++i) {
+            const double w = 0.5 - 0.5 * std::cos(2 * M_PI * (i - from) / (to - from)); // Hann, so leakage stays low
+            const double x = samples[size_t(i) * 2] * w, ph = 2 * M_PI * hz * i / rate;
+            re += x * std::cos(ph);
+            im += x * std::sin(ph);
+            weight += w;
+        }
+        return 2 * std::hypot(re, im) / weight;
+    }
+    static std::vector<float> runThrough(const QVector<Effect> &chain, std::vector<float> buffer, int chunk = 1024, int rate = 48000)
+    {
+        AudioFx fx;
+        const int frames = int(buffer.size() / 2);
+        for (int at = 0; at < frames; at += chunk)
+            fx.process(chain, 0, buffer.data() + size_t(at) * 2, std::min(chunk, frames - at), rate);
+        return buffer;
+    }
+    static std::vector<float> sine(double hz, double amplitude, int frames, int rate = 48000)
+    {
+        std::vector<float> out(size_t(frames) * 2);
+        for (int i = 0; i < frames; ++i)
+            out[size_t(i) * 2] = out[size_t(i) * 2 + 1] = float(amplitude * std::sin(2 * M_PI * hz * i / rate));
+        return out;
+    }
     static Effect rackEffect(const QString &type, const QVariantMap &values = {})
     {
         Effect e = effects::make(type);
@@ -3151,6 +3179,60 @@ private slots:
         QVector<Effect> highGate{rackEffect("noiseGate", {{"threshold", -30}, {"reduction", -40}, {"above", 2}})};
         QVERIFY(near(toneThrough(highGate, 100, 0.01), 0, 0.3));
         QVERIFY(toneThrough(highGate, 8000, 0.01) < -35);
+    }
+
+    void moreDynamicsMeasureRight()
+    {
+        auto near = [](double value, double wanted, double tolerance) { return std::abs(value - wanted) <= tolerance; };
+        // DeEsser: a 12 kHz "ess" at -6 dB, threshold -30, takes the full
+        // 12 dB (less the low band's skirt); 500 Hz is untouched; listening
+        // gives the esses band only.
+        QVector<Effect> ess{rackEffect("deesser", {{"threshold", -30}, {"reduction", 12}, {"frequency", 4000}})};
+        QVERIFY2(near(toneThrough(ess, 12000, 0.5), -12, 1), qPrintable(QString::number(toneThrough(ess, 12000, 0.5))));
+        QVERIFY(near(toneThrough(ess, 500, 0.5), 0, 0.2));
+        QVector<Effect> listen{rackEffect("deesser", {{"listen", 1}, {"frequency", 5000}})};
+        QVERIFY(toneThrough(listen, 500, 0.5) < -40);
+        // Upward Compressor: -40 dB under a -30 threshold at 2:1 comes up
+        // 5 dB; under the noise floor nothing moves.
+        QVector<Effect> up{rackEffect("upwardCompressor", {{"threshold", -30}, {"ratio", 2}, {"floor", -60}})};
+        QVERIFY2(near(toneThrough(up, 1000, 0.01), 5, 0.6), qPrintable(QString::number(toneThrough(up, 1000, 0.01))));
+        QVERIFY(near(toneThrough(up, 1000, 0.0001), 0, 0.2));
+        QVERIFY(near(toneThrough(up, 1000, 0.5), 0, 0.2));
+        // Leveler: a -30 dB tone rides up to the -18 dB target.
+        QVector<Effect> level{rackEffect("leveler", {{"target", -18}, {"maxBoost", 20}, {"speed", 100}})};
+        QVERIFY2(near(toneThrough(level, 1000, std::pow(10, -30 / 20.0)), 12, 0.5), qPrintable(QString::number(toneThrough(level, 1000, std::pow(10, -30 / 20.0)))));
+        // Transient Shaper: steady tone unchanged; +12 dB attack makes a
+        // burst's onset jump out over its body.
+        QVector<Effect> shape{rackEffect("transientShaper", {{"attack", 12}})};
+        QVERIFY(near(toneThrough(shape, 1000, 0.2), 0, 0.3));
+        {
+            std::vector<float> burst(48000 * 2, 0.0f);
+            for (int i = 24000; i < 48000; ++i)
+                burst[size_t(i) * 2] = burst[size_t(i) * 2 + 1] = float(0.1 * std::sin(2 * M_PI * 500 * i / 48000));
+            const std::vector<float> out = runThrough(shape, burst);
+            float onset = 0, body = 0;
+            for (int i = 24000; i < 24000 + 480; ++i)
+                onset = std::max(onset, std::abs(out[size_t(i) * 2]));
+            for (int i = 40000; i < 48000; ++i)
+                body = std::max(body, std::abs(out[size_t(i) * 2]));
+            QVERIFY2(onset > body * 2, qPrintable(QString("%1 %2").arg(onset).arg(body)));
+        }
+        // Clipper: a 5 kHz sine driven 12 dB into soft clipping. With 4x
+        // oversampling its 7th harmonic (35 kHz) barely folds back to 13 kHz;
+        // without, it does.
+        auto alias = [&](int oversample) {
+            QVector<Effect> clip{rackEffect("clipper", {{"input", 12}, {"ceiling", -6}, {"oversample", oversample}})};
+            const std::vector<float> out = runThrough(clip, sine(5000, 0.5, 48000));
+            return 20 * std::log10(amplitudeAt(out, 24000, 48000, 13000) / amplitudeAt(out, 24000, 48000, 5000));
+        };
+        const double clean = alias(2), dirty = alias(0);
+        QVERIFY2(clean < -70 && dirty > clean + 20, qPrintable(QString("%1 %2").arg(clean).arg(dirty)));
+        // And the ceiling holds (soft shape, give or take the filter's ripple).
+        const std::vector<float> loud = runThrough(QVector<Effect>{rackEffect("clipper", {{"input", 24}, {"ceiling", -6}})}, sine(200, 0.5, 48000));
+        float peak = 0;
+        for (size_t i = 4800; i < loud.size(); ++i)
+            peak = std::max(peak, std::abs(loud[i]));
+        QVERIFY2(peak < 0.5f * 1.12f, qPrintable(QString::number(peak)));
     }
 
     void rackDynamicsAndChannels()

@@ -301,25 +301,6 @@ void AudioFx::process(const QVector<Effect> &effects, double time, float *sample
                     m_modIndex = (m_modIndex + 2) % size;
                 }
             }
-        } else if (e.type == "deesser") {
-            // Esses live above the center frequency: watch that band and
-            // turn it down when it's louder than the threshold.
-            const double cut = std::exp(-2 * M_PI * e.param("frequency", time) / rate);
-            const double threshold = e.param("threshold", time), maxCut = e.param("reduction", time);
-            const double attack = std::exp(-1.0 / (0.001 * rate)), release = std::exp(-1.0 / (0.06 * rate));
-            for (int i = 0; i < frames; ++i) {
-                double high[2];
-                for (int c = 0; c < 2; ++c) {
-                    m_essLow[c] = cut * m_essLow[c] + (1 - cut) * samples[i * 2 + c];
-                    high[c] = samples[i * 2 + c] - m_essLow[c];
-                }
-                const double level = std::max(std::abs(high[0]), std::abs(high[1]));
-                m_essEnv = level > m_essEnv ? attack * m_essEnv + (1 - attack) * level : release * m_essEnv + (1 - release) * level;
-                const double over = 20 * std::log10(std::max(m_essEnv, 1e-9)) - threshold;
-                const double gain = std::pow(10.0, -std::clamp(over, 0.0, maxCut) / 20);
-                for (int c = 0; c < 2; ++c)
-                    samples[i * 2 + c] = float(m_essLow[c] + high[c] * gain);
-            }
         } else if (e.type == "stereo") {
             const float width = float(e.param("width", time) / 100);
             const float center = float(e.param("center", time) / 100);

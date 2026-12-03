@@ -612,6 +612,216 @@ private:
     bool m_open[2] = {false, false};
     int m_holdLeft[2] = {0, 0};
 };
+
+// ---- DeEsser -----------------------------------------------------------------------------
+// A Linkwitz-Riley split at the center frequency; the esses band's RMS over
+// the threshold turns down the band (Split Band) or everything (Wideband),
+// at most Max Reduction. Output Sibilance Only lets you hear what it hears.
+
+class DeEsserNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const double hz = std::clamp(e.param(u"frequency"_s, time), 1000.0, rate * 0.45);
+        if (hz != m_hz || rate != m_rate) {
+            m_hz = hz;
+            m_rate = rate;
+            m_split.design(hz, rate);
+        }
+        const double threshold = e.param(u"threshold"_s, time), most = std::max(0.0, e.param(u"reduction"_s, time));
+        const bool wide = e.param(u"mode"_s, time) >= 0.5, listen = e.param(u"listen"_s, time) >= 0.5;
+        const double attack = coefficient(0.5, rate), release = coefficient(60, rate), rms = coefficient(2, rate);
+        float worst = 0;
+        for (int i = 0; i < frames; ++i) {
+            float low[2], high[2];
+            for (int c = 0; c < 2; ++c)
+                m_split.run(samples[i * 2 + c], c, low[c], high[c]);
+            const double level = m_detector.runDb(high[0], high[1], true, rms);
+            const double reduction = m_ball.run(std::clamp(level - threshold, 0.0, most), attack, release);
+            worst = std::max(worst, float(reduction));
+            const float g = float(dbToGain(-reduction));
+            for (int c = 0; c < 2; ++c)
+                samples[i * 2 + c] = listen ? high[c] : wide ? (low[c] + high[c]) * g : low[c] + high[c] * g;
+        }
+        meter = {worst, 0, 0, 0};
+    }
+    void reset() override
+    {
+        m_split.clear();
+        m_detector = {};
+        m_ball = {};
+        meter = {};
+    }
+    const std::array<float, 4> *bandMeter() const override { return &meter; }
+    std::array<float, 4> meter{};
+
+private:
+    Lr4Split m_split;
+    double m_hz = -1;
+    int m_rate = 0;
+    Detector m_detector;
+    Ballistics m_ball;
+};
+
+// ---- Upward Compressor ----------------------------------------------------------------------
+// Lifts what is quieter than the threshold toward it (by the ratio, at most
+// Max Gain), but leaves anything under the noise floor alone.
+
+class UpwardCompressorNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        GainControl::Settings set;
+        set.mode = 2;
+        set.threshold = e.param(u"threshold"_s, time);
+        set.ratio = std::max(1.0, e.param(u"ratio"_s, time));
+        set.knee = 6;
+        set.range = std::max(0.0, e.param(u"maxGain"_s, time));
+        set.floor = e.param(u"floor"_s, time);
+        set.attack = coefficient(e.param(u"attack"_s, time), rate);
+        set.release = coefficient(std::max(1.0, e.param(u"release"_s, time)), rate);
+        set.rmsCoef = coefficient(10, rate);
+        for (int i = 0; i < frames; ++i) {
+            double rl, rr;
+            m_control.run(samples[i * 2], samples[i * 2 + 1], set, rl, rr);
+            samples[i * 2] *= float(dbToGain(-rl));
+            samples[i * 2 + 1] *= float(dbToGain(-rr));
+        }
+    }
+    void reset() override { m_control.clear(); }
+
+private:
+    GainControl m_control;
+};
+
+// ---- Transient Shaper -------------------------------------------------------------------------
+// Two envelope pairs: a fast-attack one running ahead of a slow-attack one
+// marks attacks; a slow-release one lingering over a fast-release one marks
+// sustain. Each difference (up to 12 dB) scales its own gain.
+
+class TransientShaperNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const double attackDb = e.param(u"attack"_s, time), sustainDb = e.param(u"sustain"_s, time);
+        m_output.set(dbToGain(e.param(u"output"_s, time)));
+        const double fastA = coefficient(1, rate), slowA = coefficient(30, rate), rel = coefficient(150, rate);
+        const double fastR = coefficient(30, rate), slowR = coefficient(400, rate), instant = coefficient(1, rate);
+        const double glide = std::exp(-1.0 / (0.01 * rate)), smooth = coefficient(2, rate), window = coefficient(3, rate);
+        for (int i = 0; i < frames; ++i) {
+            // A 3 ms RMS, so a steady tone's own ripple isn't a transient.
+            const double p = std::max(samples[i * 2] * samples[i * 2], samples[i * 2 + 1] * samples[i * 2 + 1]);
+            m_power = p + (m_power - p) * window;
+            const double x = std::sqrt(m_power);
+            const double a1 = gainToDb(m_fastAttack.run(x, fastA, rel)), a2 = gainToDb(m_slowAttack.run(x, slowA, rel));
+            const double s1 = gainToDb(m_slowRelease.run(x, instant, slowR)), s2 = gainToDb(m_fastRelease.run(x, instant, fastR));
+            const double attackAmount = std::clamp((a1 - a2) / 12, 0.0, 1.0), sustainAmount = std::clamp((s1 - s2) / 12, 0.0, 1.0);
+            const double targetDb = attackDb * attackAmount + sustainDb * sustainAmount;
+            m_gainDb = targetDb + (m_gainDb - targetDb) * smooth;
+            const float g = float(dbToGain(m_gainDb) * m_output.next(glide));
+            samples[i * 2] *= g;
+            samples[i * 2 + 1] *= g;
+        }
+    }
+    void reset() override
+    {
+        m_fastAttack = m_slowAttack = m_slowRelease = m_fastRelease = {};
+        m_gainDb = 0;
+        m_power = 0;
+        m_output.reset();
+    }
+
+private:
+    Follower m_fastAttack, m_slowAttack, m_slowRelease, m_fastRelease;
+    double m_gainDb = 0, m_power = 0;
+    Smoothed m_output;
+};
+
+// ---- Leveler (automatic gain, a vocal rider) --------------------------------------------------
+// Rides the gain so the RMS over the last 400 ms sits at the target, no
+// more than Max Boost up or Max Cut down, moving at Speed. Under the gate
+// level (pauses, breaths) the gain holds still instead of pumping up.
+
+class LevelerNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const double target = e.param(u"target"_s, time);
+        const double boost = std::max(0.0, e.param(u"maxBoost"_s, time)), cut = std::max(0.0, e.param(u"maxCut"_s, time));
+        const double gate = e.param(u"gate"_s, time);
+        const double speed = coefficient(std::max(10.0, e.param(u"speed"_s, time)), rate);
+        const double window = coefficient(400, rate);
+        for (int i = 0; i < frames; ++i) {
+            const double l = samples[i * 2], r = samples[i * 2 + 1];
+            m_power = (l * l + r * r) / 2 + (m_power - (l * l + r * r) / 2) * window;
+            const double level = 10 * std::log10(std::max(m_power * 2, 1e-24));
+            if (level > gate) {
+                const double want = std::clamp(target - level, -cut, boost);
+                m_gainDb = want + (m_gainDb - want) * speed;
+            }
+            const float g = float(dbToGain(m_gainDb));
+            samples[i * 2] *= g;
+            samples[i * 2 + 1] *= g;
+        }
+        meter = {float(-m_gainDb), 0, 0, 0};
+    }
+    void reset() override
+    {
+        m_power = 0;
+        m_gainDb = 0;
+        meter = {};
+    }
+    const std::array<float, 4> *bandMeter() const override { return &meter; }
+    std::array<float, 4> meter{};
+
+private:
+    double m_power = 0, m_gainDb = 0;
+};
+
+// ---- Clipper ------------------------------------------------------------------------------------
+// Clips at the ceiling, hard or with a soft (cubic) shoulder, oversampled
+// so the clipped edges don't fold back as aliasing.
+
+class ClipperNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        static const int factors[3] = {1, 2, 4};
+        m_os.setup(factors[std::clamp(int(e.param(u"oversample"_s, time)), 0, 2)]);
+        m_input.set(dbToGain(e.param(u"input"_s, time)));
+        const float ceiling = float(dbToGain(std::min(0.0, e.param(u"ceiling"_s, time))));
+        const bool soft = e.param(u"mode"_s, time) >= 0.5;
+        m_output.set(dbToGain(e.param(u"output"_s, time)));
+        const double glide = std::exp(-1.0 / (0.01 * rate));
+        float up[4];
+        for (int i = 0; i < frames; ++i) {
+            const float in = float(m_input.next(glide)), out = float(m_output.next(glide));
+            for (int c = 0; c < 2; ++c) {
+                m_os.up(c, samples[i * 2 + c] * in, up);
+                for (int k = 0; k < m_os.factor(); ++k) {
+                    float x = up[k] / ceiling;
+                    if (soft) // cubic: smooth up to 1.5x, flat after
+                        x = std::abs(x) >= 1.5f ? std::copysign(1.0f, x) : x - (4.0f / 27.0f) * x * x * x;
+                    else
+                        x = std::clamp(x, -1.0f, 1.0f);
+                    up[k] = x * ceiling;
+                }
+                samples[i * 2 + c] = m_os.down(c, up) * out;
+            }
+        }
+    }
+    void reset() override
+    {
+        m_os.clear();
+        m_input.reset();
+        m_output.reset();
+    }
+    int latency() const override { return m_os.latency(); }
+
+private:
+    Oversampler m_os;
+    Smoothed m_input, m_output;
+};
 }
 
 std::unique_ptr<AudioNode> makeDynamicsNode(const QString &type)
@@ -634,5 +844,15 @@ std::unique_ptr<AudioNode> makeDynamicsNode(const QString &type)
         return std::make_unique<HardLimiterNode>();
     if (type == "noiseGate")
         return std::make_unique<NoiseGateNode>();
+    if (type == "deesser")
+        return std::make_unique<DeEsserNode>();
+    if (type == "upwardCompressor")
+        return std::make_unique<UpwardCompressorNode>();
+    if (type == "transientShaper")
+        return std::make_unique<TransientShaperNode>();
+    if (type == "leveler")
+        return std::make_unique<LevelerNode>();
+    if (type == "clipper")
+        return std::make_unique<ClipperNode>();
     return nullptr;
 }

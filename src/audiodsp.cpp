@@ -242,6 +242,51 @@ void SpectralDenoiser::process(std::complex<float> *left, std::complex<float> *r
     }
 }
 
+
+void Oversampler::setup(int factor)
+{
+    factor = factor >= 4 ? 4 : factor >= 2 ? 2 : 1;
+    if (factor == m_factor && !m_kernel.empty())
+        return;
+    m_factor = factor;
+    const int n = kTaps * factor;
+    m_kernel.assign(size_t(n), 0.0f);
+    // Low pass at 0.45 of the base rate's Nyquist band edge, Kaiser beta 8.
+    auto bessel0 = [](double x) {
+        double sum = 1, term = 1;
+        for (int k = 1; k < 30; ++k) {
+            term *= (x / (2 * k)) * (x / (2 * k));
+            sum += term;
+        }
+        return sum;
+    };
+    const double beta = 8, cutoff = 0.45 / factor, centre = (n - 1) / 2.0;
+    double total = 0;
+    for (int k = 0; k < n; ++k) {
+        const double t = k - centre, r = t / centre;
+        const double sinc = std::abs(t) < 1e-9 ? 2 * cutoff : std::sin(2 * M_PI * cutoff * t) / (M_PI * t);
+        const double w = bessel0(beta * std::sqrt(std::max(0.0, 1 - r * r))) / bessel0(beta);
+        m_kernel[size_t(k)] = float(sinc * w);
+        total += sinc * w;
+    }
+    for (float &v : m_kernel)
+        v = float(v / total);
+    m_phases.assign(size_t(n), 0.0f);
+    for (int p = 0; p < factor; ++p)
+        for (int k = 0; k < kTaps; ++k)
+            m_phases[size_t(p) * kTaps + size_t(k)] = m_kernel[size_t(k * factor + p)];
+    clear();
+}
+
+void Oversampler::clear()
+{
+    for (int c = 0; c < 2; ++c) {
+        m_upHistory[c].assign(size_t(kTaps) * 2, 0.0f);
+        m_downHistory[c].assign(size_t(kTaps) * m_factor * 2, 0.0f);
+        m_upIndex[c] = m_downIndex[c] = 0;
+    }
+}
+
 namespace {
 // 4x oversampling for true peak: a 48-tap windowed sinc, as 4 phases of 12.
 struct Polyphase {

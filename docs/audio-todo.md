@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **62 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **69 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -21,7 +21,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **62 / 500 done**.
 10. [x] Linkwitz-Riley 4th-order crossover with matching all-pass compensation
 11. [x] N-band crossover tree that sums back to a flat, all-pass response
 12. [ ] Denormal protection (flush-to-zero / tiny DC offset) in all recursive filters
-13. [ ] 2x and 4x polyphase oversampler for nonlinear effects
+13. [x] 2x and 4x polyphase oversampler for nonlinear effects
 14. [ ] Real-input FFT (half-size complex trick) to halve spectral effect cost
 15. [ ] STFT with selectable window (Hann, Blackman, sqrt-Hann) and overlap (50/75/87.5 %)
 16. [x] STFT latency reported, so the chain can compensate
@@ -144,17 +144,17 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **62 / 500 done**.
 124. [ ] Noise Gate: analyze noise level helper
 125. [ ] Compressor (Audacity 3.6 style): threshold, makeup, knee, ratio, lookahead, attack, release, and a curve preview
 126. [ ] Limiter (Audacity 3.6 style): soft/hard, input gain, limit to, hold, apply makeup
-127. [ ] Upward compressor
-128. [ ] Transient shaper (attack/sustain)
-129. [ ] De-Esser rebuilt: band-split, split-band vs wideband mode, listen to sidechain
+127. [x] Upward compressor
+128. [x] Transient shaper (attack/sustain)
+129. [x] De-Esser rebuilt: band-split, split-band vs wideband mode, listen to sidechain
 130. [ ] De-Esser: male/female presets
 131. [ ] Auto Duck (Audacity): duck music under a control track (voice)
 132. [ ] Auto Duck: duck amount, inner/outer fade, threshold, max pause
 133. [ ] Sidechain compressor from another track
-134. [ ] Leveler / AGC (Audacity Leveller): slow gain riding to a target
-135. [ ] Vocal rider (target loudness, range)
+134. [x] Leveler / AGC (Audacity Leveller): slow gain riding to a target
+135. [x] Vocal rider (target loudness, range)
 136. [ ] Loudness maximizer (lookahead limiter + soft clip)
-137. [ ] Clipper (hard/soft, oversampled)
+137. [x] Clipper (hard/soft, oversampled)
 138. [ ] Envelope follower to automation (for creative ducking)
 139. [x] Parallel (NY) compression mix knob on all compressors
 140. [x] Compressor detector stereo link options (max, average, independent)
