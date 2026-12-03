@@ -225,8 +225,13 @@ private:
 };
 
 // ---- Automatic Click Remover ----------------------------------------------------------------
-// A click is a burst the signal's own movement can't explain: the second
-// difference (a steep high-pass) jumps far above its running level. Each
+// A click is a burst the signal's own movement can't explain. The AR model
+// detector (the default) whitens the input with a linear predictor of order
+// 16 refitted every 4 ms to the last 16 ms, so tones, hum and music that
+// the model predicts leave almost no residual, and a click stands far out
+// of it; the Difference detector uses the second difference (a steep
+// high-pass) instead. Either way a hit is the residual jumping far above
+// its running level. Each
 // click's span, up to Max Click Width long, is rebuilt from the sound on
 // both sides: a linear predictor (order 16, fitted to the context before
 // and after) runs forward from the left and backward from the right, and
@@ -262,6 +267,8 @@ public:
         const double factor = 14 - sensitivity * 0.11;
         const int widest = std::clamp(int(e.param(u"width"_s, time) * 0.001 * rate), 2, int(0.005 * rate));
         const bool clicksOnly = e.param(u"clicksOnly"_s, time) >= 0.5;
+        const bool model = !m_speech && e.param(u"detector"_s, time) < 0.5;
+        const int window = m_context * 4, refit = m_context;
         const double k = std::exp(-1.0 / ((m_speech ? 0.008 : 0.05) * rate));
         for (int i = 0; i < frames; ++i) {
             for (int c = 0; c < 2; ++c) {
@@ -270,8 +277,28 @@ public:
                 ch.buffer[size_t(m_at & m_mask)] = x;
                 ch.original[size_t(m_at & m_mask)] = x;
                 const float x1 = ch.original[size_t((m_at - 1) & m_mask)], x2 = ch.original[size_t((m_at - 2) & m_mask)];
-                // Second difference; for speech the third (one more zero at DC).
-                const float e2 = m_speech ? x - 3 * x1 + 3 * x2 - ch.original[size_t((m_at - 3) & m_mask)] : x - 2 * x1 + x2;
+                // The predictor's residual; or the second difference, for
+                // speech the third (one more zero at DC).
+                float e2;
+                if (model) {
+                    if (m_at >= ch.nextFit && !ch.active && m_at >= ch.coolUntil && ch.seen > window) {
+                        fit(ch, window);
+                        ch.nextFit = m_at + refit;
+                        if (!ch.fitted) {
+                            // The level so far is the raw input's: start
+                            // it again on the residual.
+                            ch.fitted = true;
+                            ch.level = 0;
+                            ch.seen = 0;
+                        }
+                    }
+                    double predicted = 0;
+                    for (int j = 1; j <= kOrder; ++j)
+                        predicted += ch.a[j] * ch.buffer[size_t((m_at - j) & m_mask)];
+                    e2 = float(x - predicted);
+                } else {
+                    e2 = m_speech ? x - 3 * x1 + 3 * x2 - ch.original[size_t((m_at - 3) & m_mask)] : x - 2 * x1 + x2;
+                }
                 const double power = double(e2) * e2;
                 const bool warm = ch.seen > m_context * 4;
                 const bool hit = warm && power > factor * factor * ch.level && std::abs(e2) > 2e-3f;
@@ -314,19 +341,60 @@ public:
             c.seen = 0;
             c.active = false;
             c.coolUntil = 0;
+            c.nextFit = 0;
+            c.fitted = false;
+            std::fill(std::begin(c.a), std::end(c.a), 0.0);
         }
         m_at = 0;
     }
     int latency() const override { return m_delay; }
 
 private:
+    static constexpr int kOrder = 16;
     struct Channel {
         std::vector<float> buffer, original;
         double level = 0;
-        int64_t seen = 0, from = 0, to = 0, coolUntil = 0;
-        bool active = false;
+        int64_t seen = 0, from = 0, to = 0, coolUntil = 0, nextFit = 0;
+        bool active = false, fitted = false;
+        double a[kOrder + 1] = {}; // the detector's predictor
     };
-    static constexpr int kOrder = 16;
+
+    // Levinson–Durbin on autocorrelation `r`: x[t] ≈ Σ a[j] x[t-j].
+    static void levinson(double *r, double *a)
+    {
+        std::fill(a, a + kOrder + 1, 0.0);
+        if (r[0] <= 1e-12)
+            return;
+        r[0] *= 1.0001; // a touch of white noise keeps it stable
+        double err = r[0], tmp[kOrder + 1];
+        for (int m = 1; m <= kOrder; ++m) {
+            double acc = r[m];
+            for (int j = 1; j < m; ++j)
+                acc -= a[j] * r[m - j];
+            const double kk = acc / err;
+            std::copy(a, a + m, tmp);
+            a[m] = kk;
+            for (int j = 1; j < m; ++j)
+                a[j] = tmp[j] - kk * tmp[m - j];
+            err *= 1 - kk * kk;
+            if (err <= 0)
+                break;
+        }
+    }
+    // Refits the detector's predictor to the last `n` samples, as repaired
+    // (so a click just taken out doesn't bend the model).
+    void fit(Channel &ch, int n)
+    {
+        std::vector<double> &seg = m_scratch;
+        seg.resize(size_t(n));
+        for (int j = 0; j < n; ++j)
+            seg[size_t(j)] = ch.buffer[size_t((m_at - n + j) & m_mask)] * (0.5 - 0.5 * std::cos(2 * M_PI * (j + 0.5) / n));
+        double r[kOrder + 1] = {};
+        for (int lag = 0; lag <= kOrder; ++lag)
+            for (int j = lag; j < n; ++j)
+                r[lag] += seg[size_t(j)] * seg[size_t(j - lag)];
+        levinson(r, ch.a);
+    }
 
     float at(const Channel &ch, int64_t i) const { return ch.buffer[size_t(i & m_mask)]; }
 
@@ -350,25 +418,8 @@ private:
                 for (int j = lag; j < n; ++j)
                     r[lag] += seg[size_t(j)] * seg[size_t(j - lag)];
         }
-        double a[kOrder + 1] = {};
-        if (r[0] > 1e-12) {
-            r[0] *= 1.0001; // a touch of white noise keeps it stable
-            // Levinson–Durbin: x[t] ≈ Σ a[j] x[t-j].
-            double err = r[0], tmp[kOrder + 1];
-            for (int m = 1; m <= kOrder; ++m) {
-                double acc = r[m];
-                for (int j = 1; j < m; ++j)
-                    acc -= a[j] * r[m - j];
-                const double kk = acc / err;
-                std::copy(a, a + m, tmp);
-                a[m] = kk;
-                for (int j = 1; j < m; ++j)
-                    a[j] = tmp[j] - kk * tmp[m - j];
-                err *= 1 - kk * kk;
-                if (err <= 0)
-                    break;
-            }
-        }
+        double a[kOrder + 1];
+        levinson(r, a);
         // Forward from the left, backward from the right.
         std::vector<float> &fwd = m_fwd, &bwd = m_bwd;
         fwd.assign(size_t(gap + kOrder), 0.0f);

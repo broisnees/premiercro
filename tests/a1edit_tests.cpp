@@ -3982,6 +3982,33 @@ private slots:
             QVERIFY2(level[1] < level[0] - 6, qPrintable(QStringLiteral("constant %1 dB, proportional %2 dB").arg(level[0]).arg(level[1])));
         }
     }
+    void clickModelDetectorMeasuresRight()
+    {
+        // Small clicks on a bright tone hide from the second difference (the
+        // tone's own steepness), not from the AR model's residual.
+        constexpr int n = 48000;
+        std::vector<float> clean = sine(9000, 0.3, n), low = sine(300, 0.2, n);
+        for (size_t i = 0; i < clean.size(); ++i)
+            clean[i] += low[i];
+        std::vector<float> clicked = clean;
+        for (int at = 6000; at < 46000; at += 4000)
+            for (int c = 0; c < 2; ++c)
+                clicked[size_t(at) * 2 + c] += (at / 4000) % 2 ? 0.08f : -0.08f;
+        const int delay = audiorack::latency(rackEffect("declick"), 0, 48000);
+        float worst[2] = {};
+        for (int detector : {0, 1}) {
+            const auto out = runThrough(QVector<Effect>{rackEffect("declick", {{"detector", detector}})}, clicked);
+            for (int i = 5000; i + delay < n; ++i)
+                worst[detector] = std::max(worst[detector], std::abs(out[size_t(i + delay) * 2] - clean[size_t(i) * 2]));
+        }
+        QVERIFY2(worst[0] < 0.03 && worst[1] > 0.06, qPrintable(QStringLiteral("AR model %1, difference %2").arg(worst[0]).arg(worst[1])));
+        // and a clean bright tone comes through the model untouched.
+        const auto out = runThrough(QVector<Effect>{rackEffect("declick")}, clean);
+        float change = 0;
+        for (int i = 5000; i + delay < n; ++i)
+            change = std::max(change, std::abs(out[size_t(i + delay) * 2] - clean[size_t(i) * 2]));
+        QVERIFY2(change < 1e-4, qPrintable(QString::number(change)));
+    }
     void restorationMeasuresRight()
     {
         auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };

@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **312 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **313 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -118,7 +118,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **312 / 500 done**.
 101. [x] Mouth click removal (de-click tuned for speech)
 102. [x] Crackle removal (vinyl)
 103. [x] Click Removal (Audacity): threshold and max spike width, interpolated repair
-104. [ ] Automatic Click Remover rewritten with an AR model detector and LPC interpolation
+104. [x] Automatic Click Remover rewritten with an AR model detector and LPC interpolation
 105. [x] Clip Fix (Audacity): reconstruct clipped peaks with cubic/LPC
 106. [x] Repair (Audacity): LPC interpolation across a short selected range
 107. [x] Unit test: white noise under a tone, the tone keeps its level and the noise drops by the set amount

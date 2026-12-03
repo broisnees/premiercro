@@ -1715,6 +1715,7 @@ static QVector<EffectDef> builtinCatalog()
         d.append({"declick", tr("Automatic Click Remover"), "Audio Effects/Noise Reduction/Restoration", false, false,
                   {{"sensitivity", tr("Sensitivity"), 50, 0, 100, 0.5, 0, ""},
                    {"width", tr("Max Click Width"), 1.5, 0.1, 5, 0.1, 1, " ms"},
+                   {"detector", tr("Detector"), 0, 0, 1, 1, 0, "", {tr("AR Model"), tr("Difference")}, false},
                    {"clicksOnly", tr("Output Clicks Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
         d.append({"deesser", tr("DeEsser"), "Audio Effects/Amplitude and Compression", false, false,
                   {{"threshold", tr("Threshold"), -30, -60, 0, 0.5, 1, " dB"},
