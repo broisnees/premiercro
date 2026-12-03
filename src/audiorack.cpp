@@ -287,6 +287,41 @@ QVariantList transfer(const QString &type, const QVariantMap &values, const QVar
     return out;
 }
 
+QVariantList decayCurve(const QString &type, const QVariantMap &values, double seconds, int points)
+{
+    auto node = make(type);
+    if (!node || points < 2 || !(seconds > 0))
+        return {};
+    Effect e = effects::make(type);
+    for (auto it = values.begin(); it != values.end(); ++it)
+        e.params[it.key()] = Param{it.value().toDouble(), {}};
+    // Wet only where the effect has the controls for it.
+    if (e.params.contains(QStringLiteral("mix")))
+        e.params[QStringLiteral("mix")] = Param{100, {}};
+    if (e.params.contains(QStringLiteral("dry")))
+        e.params[QStringLiteral("dry")] = Param{0, {}};
+    if (e.params.contains(QStringLiteral("dryGain")))
+        e.params[QStringLiteral("dryGain")] = Param{-96, {}};
+    e.params.remove(QStringLiteral("freeze"));
+    constexpr int rate = 22050;
+    const int frames = int(std::min(seconds, 12.0) * rate);
+    std::vector<float> buf(size_t(frames) * 2, 0.0f);
+    buf[0] = buf[1] = 1.0f;
+    for (int at = 0; at < frames; at += 1024)
+        node->process(e, 0, buf.data() + size_t(at) * 2, std::min(1024, frames - at), rate);
+    // Schroeder: the energy still to come from each sample on.
+    std::vector<double> rest(size_t(frames) + 1, 0.0);
+    for (int i = frames - 1; i >= 0; --i)
+        rest[size_t(i)] = rest[size_t(i) + 1] + double(buf[size_t(i) * 2]) * buf[size_t(i) * 2] + double(buf[size_t(i) * 2 + 1]) * buf[size_t(i) * 2 + 1];
+    const double top = std::max(1e-20, rest[0]);
+    QVariantList out;
+    for (int p = 0; p < points; ++p) {
+        const size_t i = std::min(size_t(frames), size_t(double(p) / (points - 1) * frames));
+        out.append(std::max(-90.0, 10 * std::log10(std::max(1e-20, rest[i]) / top)));
+    }
+    return out;
+}
+
 QVariantList waveshape(const QString &type, const QVariantMap &values, const QVariantList &x)
 {
     if (type != QLatin1String("distortion"))
@@ -387,4 +422,8 @@ QVariantList AudioTap::transfer(const QString &type, const QVariantMap &values, 
 QVariantList AudioTap::waveshape(const QString &type, const QVariantMap &values, const QVariantList &x) const
 {
     return audiorack::waveshape(type, values, x);
+}
+QVariantList AudioTap::decayCurve(const QString &type, const QVariantMap &values, double seconds, int points) const
+{
+    return audiorack::decayCurve(type, values, seconds, points);
 }

@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **459 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **460 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -329,7 +329,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **459 / 500 done**.
 297. [x] Slapback preset
 298. [x] Delay: highpass/lowpass in the feedback path
 299. [x] Reverb: low cut / high cut on the wet signal
-300. [ ] Reverb editor: decay curve drawing
+300. [x] Reverb editor: decay curve drawing
 301. [x] Delay editor: tap display
 302. [x] Perf: Studio Reverb < 2 % of one core
 303. [x] Reverb mono compatibility (width 0 = mono)

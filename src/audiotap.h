@@ -39,6 +39,8 @@ public:
     Q_INVOKABLE QVariantList transfer(const QString &type, const QVariantMap &values, const QVariantList &inDb) const;
     // Distortion's waveshaper curve: output for each input value in -1..1.
     Q_INVOKABLE QVariantList waveshape(const QString &type, const QVariantMap &values, const QVariantList &x) const;
+    // A reverb's measured energy decay in dB at `points` steps over `seconds`.
+    Q_INVOKABLE QVariantList decayCurve(const QString &type, const QVariantMap &values, double seconds, int points) const;
     // The effect's built-in presets: [{name, values}] (audiopresets.h).
     Q_INVOKABLE QVariantList presets(const QString &type) const;
 

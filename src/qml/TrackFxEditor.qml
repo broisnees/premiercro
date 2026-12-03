@@ -1223,6 +1223,52 @@ Window {
                 id: rows
                 width: parent.width
                 spacing: 4
+                // Reverbs: the measured energy decay (the effect run on an
+                // impulse), with the -60 dB line where RT60 is read.
+                Canvas {
+                    id: decayCanvas
+                    objectName: "reverbDecay"
+                    readonly property bool shown: ["reverb", "plateReverb", "springReverb", "gatedReverb", "shimmerReverb", "audacityReverb",
+                                                   "surroundReverb", "convolutionReverb", "reverbLegacy"].includes(editor.type)
+                    visible: shown
+                    width: rows.width
+                    height: shown ? 120 : 0
+                    readonly property real span: Math.min(12, Math.max(1.5, (editor.value("decay") > 50 ? editor.value("decay") / 1000 : editor.value("decay") || 2) * 1.6))
+                    property var curve: []
+                    // Measured off the UI's back: at most every 150 ms while a slider moves.
+                    Timer { id: decayMeasure; interval: 150; onTriggered: decayCanvas.curve = audioTap.decayCurve(editor.type, editor.valueMap(), decayCanvas.span, 120) }
+                    Connections { target: editor; function onFxChanged() { if (decayCanvas.shown) decayMeasure.restart() } }
+                    onShownChanged: if (shown) decayMeasure.restart()
+                    onCurveChanged: requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        ctx.fillStyle = "#0b0b0b"
+                        ctx.fillRect(0, 0, width, height)
+                        const yOf = (db) => Math.min(height, -db / 80 * height)
+                        ctx.strokeStyle = Style.line
+                        ctx.beginPath(); ctx.moveTo(0, yOf(-60)); ctx.lineTo(width, yOf(-60)); ctx.stroke()
+                        ctx.fillStyle = Style.textFaint
+                        ctx.font = "9px sans-serif"
+                        ctx.fillText("-60 dB", 3, yOf(-60) - 3)
+                        ctx.fillText(span.toFixed(1) + " s", width - 30, height - 3)
+                        const c = curve
+                        if (c.length < 2)
+                            return
+                        ctx.strokeStyle = Style.accent
+                        ctx.lineWidth = 2
+                        ctx.beginPath()
+                        for (let i = 0; i < c.length; ++i) {
+                            const x = i / (c.length - 1) * width, y = yOf(c[i])
+                            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+                        }
+                        ctx.stroke()
+                        // RT60: where the curve crosses -60 dB.
+                        const cross = c.findIndex(v => v <= -60)
+                        if (cross > 0)
+                            ctx.fillText(qsTr("RT60 %1 s").arg((cross / (c.length - 1) * span).toFixed(2)), 3, 12)
+                    }
+                }
                 // Delays: where the repeats land and how loud, side by side
                 // (left above the line, right below; both for mono taps).
                 Canvas {

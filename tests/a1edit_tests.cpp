@@ -4160,6 +4160,24 @@ private slots:
         tap->setTrack(-1);
     }
 
+    void reverbDecayCurveFollowsTheDecayTime()
+    {
+        // Studio Reverb's measured decay: about 60 dB down at its decay
+        // time (RT60), and a longer setting decays more slowly.
+        auto at = [](const QVariantList &curve, double seconds, double span) {
+            return curve[int(std::lround(seconds / span * (curve.size() - 1)))].toDouble();
+        };
+        const QVariantList short_ = audiorack::decayCurve("reverb", {{"decay", 1.0}}, 3, 61);
+        const QVariantList long_ = audiorack::decayCurve("reverb", {{"decay", 2.5}}, 3, 61);
+        QCOMPARE(short_.size(), 61);
+        QCOMPARE(short_[0].toDouble(), 0.0);
+        QVERIFY2(at(short_, 0.5, 3) < -15 && at(short_, 0.5, 3) > -45, qPrintable(QString::number(at(short_, 0.5, 3))));
+        QVERIFY2(at(long_, 0.5, 3) > at(short_, 0.5, 3) + 6, qPrintable(QString::number(at(long_, 0.5, 3))));
+        for (int i = 1; i < short_.size(); ++i)
+            QVERIFY(short_[i].toDouble() <= short_[i - 1].toDouble() + 1e-9); // energy only runs out
+        QVERIFY(audiorack::decayCurve("nonsense", {}, 1, 10).isEmpty());
+    }
+
     void distortionCurveMatchesWhatItPlays()
     {
         // The editor's waveshaper curve is the shape the node applies: a

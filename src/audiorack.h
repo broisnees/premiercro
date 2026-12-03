@@ -89,6 +89,10 @@ QVariantList transfer(const QString &type, const QVariantMap &values, const QVar
 // effects).
 double distortionShape(const Effect &e, double x);
 QVariantList waveshape(const QString &type, const QVariantMap &values, const QVariantList &x);
+// A reverb's (or delay's) measured decay: the effect run on an impulse at
+// 22.05 kHz, wet only, its energy integrated backwards (Schroeder) and
+// read at `points` even steps over `seconds`, in dB (0 at the top).
+QVariantList decayCurve(const QString &type, const QVariantMap &values, double seconds, int points);
 }
 
 // Loudness readings from meters in the mix, read by their editors.
