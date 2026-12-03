@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Shapes
-import Premiercro
+import A1Edit
 
 // Premiere's Lumetri Color panel. It grades the selected video clip (or the
 // top clip under the playhead): Basic Correction, Creative looks, RGB

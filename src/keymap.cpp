@@ -20,7 +20,7 @@
 Keymap::Keymap(const QString &file, QObject *parent)
     : QObject(parent),
       m_file(file.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-                                  + "/premiercro/keyboard.json"
+                                  + "/a1edit/keyboard.json"
                             : file),
       m_profile(file.isEmpty())
 {
@@ -291,7 +291,7 @@ QString Keymap::presetDirectory() const
 #else
     const QString system = "Linux";
 #endif
-    return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/Premiercro/" + folder
+    return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/A1Edit/" + folder
          + "/Profile-" + user + "/" + system;
 }
 
@@ -355,7 +355,7 @@ QByteArray Keymap::toKys(const QJsonObject &keys, const QString &name)
     xml.writeAttribute("Version", "3");
     xml.writeStartElement("KeyboardShortcuts");
     xml.writeAttribute("Name", name);
-    xml.writeAttribute("Application", "Premiercro");
+    xml.writeAttribute("Application", "A1Edit");
     // Commands in panel scopes go under that panel's context, as Premiere's do.
     QMap<QString, QStringList> contexts;
     for (auto it = keys.begin(); it != keys.end(); ++it)
@@ -606,7 +606,7 @@ bool Keymap::exportTo(const QString &path, const QString &name) const
     if (path.endsWith(".kys", Qt::CaseInsensitive))
         file.write(toKys(snapshot(), title));
     else
-        file.write(QJsonDocument(QJsonObject{{"premiercroKeyboard", 1}, {"name", title}, {"keys", snapshot()}}).toJson());
+        file.write(QJsonDocument(QJsonObject{{"a1editKeyboard", 1}, {"name", title}, {"keys", snapshot()}}).toJson());
     return file.commit();
 }
 

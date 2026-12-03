@@ -1,4 +1,4 @@
-// premiercro: a non-linear video editor in the shape of Premiere Pro.
+// a1edit: a non-linear video editor in the shape of Premiere Pro.
 
 #include "audioautotag.h"
 #include "audiopreview.h"
@@ -67,17 +67,17 @@ int main(int argc, char *argv[])
         qputenv("QT_QPA_PLATFORM", "offscreen");
 
     QGuiApplication app(argc, argv);
-    app.setApplicationName("premiercro");
+    app.setApplicationName("a1edit");
     app.setApplicationVersion("0.1.0");
     ff::quietLogs();
     if (command)
         return cli::run(argc, argv);
 
-    // Matches the window to premiercro.desktop, so the compositor and the
+    // Matches the window to a1edit.desktop, so the compositor and the
     // launcher pick up the installed icon.
-    app.setDesktopFileName("premiercro");
-    app.setWindowIcon(QIcon::fromTheme("premiercro", QIcon(":/icon.svg")));
-    // Basic controls, styled by Premiercro's own components, and native text
+    app.setDesktopFileName("a1edit");
+    app.setWindowIcon(QIcon::fromTheme("a1edit", QIcon(":/icon.svg")));
+    // Basic controls, styled by A1Edit's own components, and native text
     // rendering: hinted glyphs stay sharp at small sizes, where Qt Quick's
     // default distance-field text looks soft.
     QQuickStyle::setStyle("Basic");
@@ -125,7 +125,7 @@ int main(int argc, char *argv[])
     // Finding out which encoders this ffmpeg and GPU can use takes a moment;
     // do it while the window loads rather than when Export opens.
     QThreadPool::globalInstance()->start([] { Exporter::availablePresets(); });
-#ifdef PREMIERCRO_PORTAL
+#ifdef A1EDIT_PORTAL
     PortalFilePicker portalPicker;
     FilePicker *picker = &portalPicker;
 #else
@@ -162,7 +162,7 @@ int main(int argc, char *argv[])
         audio.monoSum = prefs.get("audioSourceMono").toBool() && sourceInfo && sourceInfo->channels > 2;
         source.setAudioOutput(audio);
     };
-    // Memory gate: set while Premiercro is over the RAM Preferences > Memory
+    // Memory gate: set while A1Edit is over the RAM Preferences > Memory
     // gives it (or the system is nearly out); everything then keeps less.
     bool memoryPressure = false;
     auto applyPrefs = [&] {
@@ -509,12 +509,12 @@ int main(int argc, char *argv[])
     // clip centered.
     reframe::onAnalyzed([&program, syncSequence] { QMetaObject::invokeMethod(&program, syncSequence, Qt::QueuedConnection); });
 
-    qmlRegisterType<ProgramView>("Premiercro", 1, 0, "ProgramView");
-    qmlRegisterType<WaveformItem>("Premiercro", 1, 0, "Waveform");
-    qmlRegisterType<ScopeItem>("Premiercro", 1, 0, "Scope");
-    qmlRegisterSingletonInstance("Premiercro", 1, 0, "ScopeSource", ScopeSource::instance());
-    qmlRegisterUncreatableType<Player>("Premiercro", 1, 0, "Player", "Players come from C++");
-    qmlRegisterUncreatableType<FilePicker>("Premiercro", 1, 0, "FilePicker", "Pickers come from C++");
+    qmlRegisterType<ProgramView>("A1Edit", 1, 0, "ProgramView");
+    qmlRegisterType<WaveformItem>("A1Edit", 1, 0, "Waveform");
+    qmlRegisterType<ScopeItem>("A1Edit", 1, 0, "Scope");
+    qmlRegisterSingletonInstance("A1Edit", 1, 0, "ScopeSource", ScopeSource::instance());
+    qmlRegisterUncreatableType<Player>("A1Edit", 1, 0, "Player", "Players come from C++");
+    qmlRegisterUncreatableType<FilePicker>("A1Edit", 1, 0, "FilePicker", "Pickers come from C++");
 
     app.installEventFilter(new FocusGuard(&app));
     // Audio plug-ins in the folders added in Audio Plug-in Manager.
@@ -557,17 +557,17 @@ int main(int argc, char *argv[])
     context->setContextProperty("platformName", QGuiApplication::platformName());
     context->setContextProperty("qtVersion", QString::fromLatin1(qVersion()));
     // A scripted run (UI tests) skips the startup dialogs a person would answer.
-    context->setContextProperty("scripted", !qEnvironmentVariableIsEmpty("PREMIERCRO_SCRIPT"));
-    // PREMIERCRO_RUN="edit.selectAll,window.effectControls" runs registered
+    context->setContextProperty("scripted", !qEnvironmentVariableIsEmpty("A1EDIT_SCRIPT"));
+    // A1EDIT_RUN="edit.selectAll,window.effectControls" runs registered
     // commands once the window is up, for scripted checks and demos.
-    context->setContextProperty("startupCommands", qEnvironmentVariable("PREMIERCRO_RUN").split(',', Qt::SkipEmptyParts));
+    context->setContextProperty("startupCommands", qEnvironmentVariable("A1EDIT_RUN").split(',', Qt::SkipEmptyParts));
     engine.load(QUrl("qrc:/qml/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
 
-    // premiercro [open] FILE...: a project opens, media imports.
+    // a1edit [open] FILE...: a project opens, media imports.
     QVariantList files;
-    // Holding Alt (Alt+Shift for the cache too) while Premiercro starts, or
+    // Holding Alt (Alt+Shift for the cache too) while A1Edit starts, or
     // --reset, opens Reset Options before anything else.
     const Qt::KeyboardModifiers held = QGuiApplication::queryKeyboardModifiers();
     int reset = held & Qt::AltModifier ? (held & Qt::ShiftModifier ? 2 : 1) : 0;
@@ -588,8 +588,8 @@ int main(int argc, char *argv[])
     if (reset)
         engine.rootObjects().first()->setProperty("resetAtLaunch", reset);
 
-    // PREMIERCRO_SCRIPT=steps.json replays input for interaction checks.
-    if (const QString script = qEnvironmentVariable("PREMIERCRO_SCRIPT"); !script.isEmpty()) {
+    // A1EDIT_SCRIPT=steps.json replays input for interaction checks.
+    if (const QString script = qEnvironmentVariable("A1EDIT_SCRIPT"); !script.isEmpty()) {
         // A script that can't be read fails the run rather than passing
         // with no steps.
         QFile file(script);
@@ -609,11 +609,11 @@ int main(int argc, char *argv[])
         driver->start();
     }
 
-    // PREMIERCRO_SCREENSHOT=out.png saves the window once it has settled and
+    // A1EDIT_SCREENSHOT=out.png saves the window once it has settled and
     // quits; used for the README and for checking layouts offscreen.
-    if (const QString shot = qEnvironmentVariable("PREMIERCRO_SCREENSHOT"); !shot.isEmpty()) {
-        QTimer::singleShot(qEnvironmentVariableIntValue("PREMIERCRO_SCREENSHOT_DELAY") > 0
-                               ? qEnvironmentVariableIntValue("PREMIERCRO_SCREENSHOT_DELAY") : 2500,
+    if (const QString shot = qEnvironmentVariable("A1EDIT_SCREENSHOT"); !shot.isEmpty()) {
+        QTimer::singleShot(qEnvironmentVariableIntValue("A1EDIT_SCREENSHOT_DELAY") > 0
+                               ? qEnvironmentVariableIntValue("A1EDIT_SCREENSHOT_DELAY") : 2500,
                            &app, [&engine, shot] {
             if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()))
                 window->grabWindow().save(shot);
@@ -636,7 +636,7 @@ int main(int argc, char *argv[])
             if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0)))
                 window->releaseResources();
             engine.collectGarbage();
-            emit project.message(QObject::tr("Premiercro is using %1 GB of the %2 GB it may use; it's keeping fewer frames and pictures in memory.")
+            emit project.message(QObject::tr("A1Edit is using %1 GB of the %2 GB it may use; it's keeping fewer frames and pictures in memory.")
                                      .arg(used, 0, 'f', 1).arg(allowed, 0, 'f', 1));
         } else if (memoryPressure && under) {
             memoryPressure = false;

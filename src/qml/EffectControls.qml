@@ -768,7 +768,7 @@ Item {
                     DropArea {
                         width: column.width
                         height: 60
-                        keys: ["premiercro/effect"]
+                        keys: ["a1edit/effect"]
                         onDropped: (drop) => {
                             const effect = Ui.dragMedia
                             if (effect && !effect.transition && !effect.look && !effect.preset)

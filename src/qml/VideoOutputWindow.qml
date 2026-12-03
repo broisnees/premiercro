@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Window
-import Premiercro
+import A1Edit
 
 // The header bar's Maximize video output: the Program Monitor's picture
 // alone, full screen on a black background, for showing a cut to someone.

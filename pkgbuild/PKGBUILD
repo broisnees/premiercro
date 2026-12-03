@@ -1,4 +1,4 @@
-pkgname=premiercro
+pkgname=a1edit
 pkgver=0.1.0
 pkgrel=1
 pkgdesc='Non-linear video editor laid out like Premiere Pro, with GPU decode and compositing'
@@ -16,11 +16,11 @@ build() {
 
 package() {
   cd "$startdir/.."
-  install -Dm755 build/premiercro "$pkgdir/usr/bin/premiercro"
+  install -Dm755 build/a1edit "$pkgdir/usr/bin/a1edit"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  install -Dm644 "$startdir/premiercro.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/premiercro.svg"
-  install -Dm644 "$startdir/premiercro.desktop" "$pkgdir/usr/share/applications/premiercro.desktop"
-  # .pcro projects: their own type, icon, and Premiercro as the opener.
-  install -Dm644 "$startdir/premiercro-mime.xml" "$pkgdir/usr/share/mime/packages/premiercro.xml"
-  install -Dm644 "$startdir/premiercro-project.svg" "$pkgdir/usr/share/icons/hicolor/scalable/mimetypes/application-x-premiercro-project.svg"
+  install -Dm644 "$startdir/a1edit.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/a1edit.svg"
+  install -Dm644 "$startdir/a1edit.desktop" "$pkgdir/usr/share/applications/a1edit.desktop"
+  # .a1edit projects: their own type, icon, and A1Edit as the opener.
+  install -Dm644 "$startdir/a1edit-mime.xml" "$pkgdir/usr/share/mime/packages/a1edit.xml"
+  install -Dm644 "$startdir/a1edit-project.svg" "$pkgdir/usr/share/icons/hicolor/scalable/mimetypes/application-x-a1edit-project.svg"
 }

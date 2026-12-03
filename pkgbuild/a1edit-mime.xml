@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-a1edit-project">
+    <comment>A1Edit project</comment>
+    <sub-class-of type="application/json"/>
+    <generic-icon name="application-x-a1edit-project"/>
+    <glob pattern="*.a1edit"/>
+    <magic priority="60">
+      <match type="string" value="&quot;app&quot;: &quot;a1edit&quot;" offset="0:64"/>
+    </magic>
+  </mime-type>
+</mime-info>

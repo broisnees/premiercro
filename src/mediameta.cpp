@@ -131,7 +131,7 @@ bool writeXmp(const QString &mediaPath, const Xmp &xmp)
 {
     QString body;
     body += "<?xpacket begin=\"\xEF\xBB\xBF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n";
-    body += "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"Premiercro\">\n";
+    body += "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"A1Edit\">\n";
     body += " <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n";
     body += "  <rdf:Description rdf:about=\"\"\n"
             "    xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\"\n"

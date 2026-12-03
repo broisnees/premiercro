@@ -10,7 +10,7 @@ QMAKE_CXXFLAGS_WARN_ON += -Wno-missing-field-initializers
 # Qt Quick's native dialogs.
 linux:!android {
     QT += dbus
-    DEFINES += PREMIERCRO_PORTAL
+    DEFINES += A1EDIT_PORTAL
 }
 
 HEADERS += $$files($$PWD/*.h)
@@ -24,7 +24,7 @@ for (file, ALL_SOURCES): !equals(file, $$PWD/main.cpp): SOURCES += $$file
 isEmpty(BRAW_SDK_DIR): BRAW_SDK_DIR = $$(BRAW_SDK_DIR)
 !isEmpty(BRAW_SDK_DIR) {
     !exists($$BRAW_SDK_DIR/Include/BlackmagicRawAPI.h): error("BRAW_SDK_DIR has no Include/BlackmagicRawAPI.h: $$BRAW_SDK_DIR")
-    DEFINES += PREMIERCRO_BRAW
+    DEFINES += A1EDIT_BRAW
     INCLUDEPATH += $$BRAW_SDK_DIR/Include
     SOURCES += $$BRAW_SDK_DIR/Include/BlackmagicRawAPIDispatch.cpp
     LIBS += -ldl
@@ -32,7 +32,7 @@ isEmpty(BRAW_SDK_DIR): BRAW_SDK_DIR = $$(BRAW_SDK_DIR)
 isEmpty(R3DSDK_DIR): R3DSDK_DIR = $$(R3DSDK_DIR)
 !isEmpty(R3DSDK_DIR) {
     !exists($$R3DSDK_DIR/Include/R3DSDK.h): error("R3DSDK_DIR has no Include/R3DSDK.h: $$R3DSDK_DIR")
-    DEFINES += PREMIERCRO_R3D
+    DEFINES += A1EDIT_R3D
     INCLUDEPATH += $$R3DSDK_DIR/Include
     R3D_LIB = $$files($$R3DSDK_DIR/Lib/linux64/libR3DSDKPIC*.a)
     isEmpty(R3D_LIB): R3D_LIB = $$files($$R3DSDK_DIR/Lib/linux64/*.a)
@@ -79,5 +79,5 @@ for (file, MODEL_FILES): RESOURCE_LINES += "<file alias=\"models/$$basename(file
 RESOURCE_LINES += "<file alias=\"skill/SKILL.md\">$$PWD/skill/SKILL.md</file>"
 RESOURCE_LINES += "<file alias=\"icon.svg\">$$PWD/icon.svg</file>"
 RESOURCE_LINES += "</qresource></RCC>"
-write_file($$OUT_PWD/premiercro.qrc, RESOURCE_LINES)
-RESOURCES += $$OUT_PWD/premiercro.qrc
+write_file($$OUT_PWD/a1edit.qrc, RESOURCE_LINES)
+RESOURCES += $$OUT_PWD/a1edit.qrc

@@ -708,7 +708,7 @@ QtObject {
     function beginMediaDrag(item, keys) {
         dragMedia = item
         dragProxy.label = item.name
-        dragProxy.Drag.keys = keys || ["premiercro/media"]
+        dragProxy.Drag.keys = keys || ["a1edit/media"]
         dragProxy.Drag.active = true
     }
     function endMediaDrag() {

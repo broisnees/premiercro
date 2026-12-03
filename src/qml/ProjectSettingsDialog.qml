@@ -98,7 +98,7 @@ PDialog {
             if (choice === "project")
                 return project.path !== "" ? project.path.substring(0, project.path.lastIndexOf("/")) : qsTr("(the media cache until the project is saved)")
             if (choice === "documents")
-                return qsTr("Documents/Premiercro")
+                return qsTr("Documents/A1Edit")
             if (choice === "cache")
                 return prefs.cacheDirectory
             return choice
@@ -147,7 +147,7 @@ PDialog {
             Text { text: qsTr("Project:"); color: Style.text; font.family: Style.font; font.pixelSize: Style.body; renderType: Text.NativeRendering }
             PComboBox {
                 Layout.fillWidth: true
-                model: [project.title + ".pcro"]
+                model: [project.title + ".a1edit"]
                 enabled: false
             }
         }

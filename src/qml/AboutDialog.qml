@@ -1,10 +1,10 @@
 import QtQuick
 import QtQuick.Layouts
 
-// Help > About Premiercro.
+// Help > About A1Edit.
 PDialog {
     id: dialog
-    title: qsTr("About Premiercro")
+    title: qsTr("About A1Edit")
     width: 440
     RowLayout {
         width: parent.width
@@ -18,7 +18,7 @@ PDialog {
             Layout.fillWidth: true
             spacing: 6
             Text {
-                text: "Premiercro " + Qt.application.version
+                text: "A1Edit " + Qt.application.version
                 color: Style.text
                 font.pixelSize: Style.title + 4
                 font.weight: Font.DemiBold

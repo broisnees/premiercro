@@ -13,7 +13,7 @@
 class MediaPool;
 class Timeline;
 
-// The document: the bin plus the sequence, saved as JSON (.pcro). Saves are
+// The document: the bin plus the sequence, saved as JSON (.a1edit). Saves are
 // atomic, and an autosave every 30 seconds lets the next launch offer the
 // work back if this process dies before the user saves.
 class Project : public QObject {

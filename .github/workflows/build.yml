@@ -1,4 +1,4 @@
-# Builds Premiercro and runs the unit tests on Linux, Windows and macOS,
+# Builds A1Edit and runs the unit tests on Linux, Windows and macOS,
 # then packages the Windows and macOS builds. Linux also builds with qmake,
 # which stays the main build there.
 name: build
@@ -82,8 +82,8 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           mkdir -p build-qmake/tests
-          (cd build-qmake && qmake ../premiercro.pro && make -j"$(nproc)")
-          (cd build-qmake/tests && qmake ../../tests/premiercro_tests.pro && make -j"$(nproc)" && ./premiercro_tests)
+          (cd build-qmake && qmake ../a1edit.pro && make -j"$(nproc)")
+          (cd build-qmake/tests && qmake ../../tests/a1edit_tests.pro && make -j"$(nproc)" && ./a1edit_tests)
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
@@ -98,12 +98,12 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: premiercro-windows-x64
-          path: dist/Premiercro-windows-x64.zip
+          name: a1edit-windows-x64
+          path: dist/A1Edit-windows-x64.zip
 
       - name: Upload (macOS)
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@v4
         with:
-          name: premiercro-macos
-          path: build-macos/Premiercro-*.dmg
+          name: a1edit-macos
+          path: build-macos/A1Edit-*.dmg

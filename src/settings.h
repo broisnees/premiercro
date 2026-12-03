@@ -6,7 +6,7 @@
 
 // Preferences, readable and writable from QML as `prefs.timelineTrackHeight`.
 // Every key has a default here; only values that differ are saved, to
-// ~/.config/premiercro/preferences.json, a moment after the last change.
+// ~/.config/a1edit/preferences.json, a moment after the last change.
 class Settings : public QQmlPropertyMap {
     Q_OBJECT
     Q_PROPERTY(QString cacheDirectory READ cacheDirectory NOTIFY cacheDirectoryChanged)
@@ -55,16 +55,16 @@ public:
     Q_INVOKABLE bool loadLabelPreset(const QString &pathOrName);
     Q_INVOKABLE bool deleteLabelPreset(const QString &name);
 
-    // Memory: the machine's RAM in GB, and what Premiercro may use after
+    // Memory: the machine's RAM in GB, and what A1Edit may use after
     // Preferences reserves some for other programs.
     Q_INVOKABLE static double installedRamGb();
     Q_INVOKABLE double availableRamGb() const;
-    // Memory Premiercro is using now (resident), in GB.
+    // Memory A1Edit is using now (resident), in GB.
     Q_INVOKABLE static double usedRamGb();
     // Memory the rest of the system could still give, in GB.
     Q_INVOKABLE static double freeSystemRamGb();
     // Startup checks (General > Show system compatibility issues): what
-    // this system lacks that Premiercro uses, each {title, detail}.
+    // this system lacks that A1Edit uses, each {title, detail}.
     Q_INVOKABLE static QVariantList compatibilityIssues();
     // Audio Hardware > Settings…: the desktop's sound settings, if one is
     // installed. False when none was found.
@@ -74,7 +74,7 @@ public:
     Q_INVOKABLE int deleteCacheFiles(bool unusedOnly, const QStringList &keep);
     // A program on PATH, or empty.
     Q_INVOKABLE static QString findProgram(const QStringList &names);
-    // General > Projects > Open in new window: a second Premiercro with
+    // General > Projects > Open in new window: a second A1Edit with
     // `path`. False if it couldn't start.
     Q_INVOKABLE static bool openInNewWindow(const QString &path);
 

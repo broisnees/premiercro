@@ -1,5 +1,5 @@
 // Stand-in for Blackmagic RAW SDK's BlackmagicRawAPI.h (Linux): the same
-// names and signatures, only what Premiercro uses. See ../../README.md.
+// names and signatures, only what A1Edit uses. See ../../README.md.
 #pragma once
 
 #include <cstdint>

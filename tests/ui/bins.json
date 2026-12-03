@@ -13,7 +13,7 @@
  { "check": "mediaPool.labelOf(mediaPool.paths()[1]) === 3", "note": "labels stick to items" },
  { "key": "Ctrl+PgUp" },
  { "wait": 300 },
- { "shot": "/tmp/claude-1000/-home-nees--t3-projects-premiercro/ca72ab31-7850-4bb7-8142-6400af9b29a8/scratchpad/bins.png" },
+ { "shot": "/tmp/claude-1000/-home-nees--t3-projects-a1edit/ca72ab31-7850-4bb7-8142-6400af9b29a8/scratchpad/bins.png" },
  { "eval": "mediaPool.deleteBin(mediaPool.bins[0].id)" },
  { "check": "mediaPool.binOf(mediaPool.paths()[0]) === 0 && mediaPool.bins.length === 1", "note": "deleting a bin keeps its contents" }
 ]

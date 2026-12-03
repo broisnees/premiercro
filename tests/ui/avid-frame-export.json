@@ -9,8 +9,8 @@
  { "wait": 1500 },
  { "check": "!exportFrameDialog.visible && mediaPool.paths().some(p => p.endsWith('/still.dpx'))", "note": "and imports it into the project" },
  { "check": "mediaPool.get(mediaPool.paths().find(p => p.endsWith('/still.dpx'))).mediaWidth === 1920", "note": "a full-size frame" },
- { "check": "timeline.exportInterchange('aaf', project.path.replace('.pcro', '.aaf'))", "note": "File > Export > AAF writes the file" },
- { "check": "timeline.exportInterchange('ale', project.path.replace('.pcro', '.ale'))", "note": "Avid Log Exchange" },
+ { "check": "timeline.exportInterchange('aaf', project.path.replace('.a1edit', '.aaf'))", "note": "File > Export > AAF writes the file" },
+ { "check": "timeline.exportInterchange('ale', project.path.replace('.a1edit', '.ale'))", "note": "Avid Log Exchange" },
  { "run": "file.exportAaf" },
  { "wait": 300 },
  { "key": "Escape" }

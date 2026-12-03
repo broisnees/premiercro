@@ -3,7 +3,7 @@ import QtQuick.Layouts
 
 // Clip > Source Settings: how the picked files decode. The Color Space
 // Override says what a file was shot in when its metadata is wrong or
-// missing: Rec. 709, or one of the camera logs Premiercro converts.
+// missing: Rec. 709, or one of the camera logs A1Edit converts.
 PDialog {
     id: dialog
     title: qsTr("Source Settings")

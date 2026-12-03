@@ -3,11 +3,11 @@
 #   bin/uitest-fast              every script
 #   bin/uitest-fast name ...     just these (file names without .json)
 # Prints one summary line per script; the full output of each is in
-# $UITEST_DIR/w-NAME/out.txt (default /tmp/premiercro-uitest-$USER-<checkout>).
+# $UITEST_DIR/w-NAME/out.txt (default /tmp/a1edit-uitest-$USER-<checkout>).
 # Doesn't build; run bin/build first.
 set -u
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-BASE="${UITEST_DIR:-/tmp/premiercro-uitest-$USER-$(echo "$ROOT" | md5sum | cut -c1-8)}"
+BASE="${UITEST_DIR:-/tmp/a1edit-uitest-$USER-$(echo "$ROOT" | md5sum | cut -c1-8)}"
 mkdir -p "$BASE"
 if [ ! -f "$BASE/a.mp4" ]; then
     ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=s=1920x1080:r=30:d=6" -f lavfi -i "sine=f=330:d=6" \
@@ -19,8 +19,8 @@ if [ $# -eq 0 ]; then set -- $(cd "$ROOT/tests/ui" && ls *.json | sed 's/\.json$
 run() {
     name=$1; W="$BASE/w-$name"; rm -rf "$W"; mkdir -p "$W"
     cp "$BASE/a.mp4" "$BASE/b.mp4" "$W/"
-    "$ROOT/build/premiercro" new "$W/ui.pcro" "$W/a.mp4" "$W/b.mp4" "$W/a.mp4" >/dev/null
-    python3 - "$W/ui.pcro" <<'PY'
+    "$ROOT/build/a1edit" new "$W/ui.a1edit" "$W/a.mp4" "$W/b.mp4" "$W/a.mp4" >/dev/null
+    python3 - "$W/ui.a1edit" <<'PY'
 import json, sys
 p = sys.argv[1]; d = json.load(open(p)); s = d["sequences"][0]["sequence"]
 v = sorted([c for c in s["clips"] if c["video"]], key=lambda c: c["start"])
@@ -29,8 +29,8 @@ json.dump(d, open(p, "w"))
 PY
     start=$(date +%s)
     HOME="$W" XDG_STATE_HOME="$W/state" XDG_CONFIG_HOME="$W/config" XDG_CACHE_HOME="$W/cache" QT_QPA_PLATFORM=xcb \
-        QT_FORCE_STDERR_LOGGING=1 PREMIERCRO_SCRIPT="$ROOT/tests/ui/$name.json" \
-        timeout 150 xvfb-run -a -s "-screen 0 1920x1200x24" "$ROOT/build/premiercro" "$W/ui.pcro" >"$W/out.txt" 2>"$W/err.txt"
+        QT_FORCE_STDERR_LOGGING=1 A1EDIT_SCRIPT="$ROOT/tests/ui/$name.json" \
+        timeout 150 xvfb-run -a -s "-screen 0 1920x1200x24" "$ROOT/build/a1edit" "$W/ui.a1edit" >"$W/out.txt" 2>"$W/err.txt"
     rc=$?
     {
         echo "== $name rc=$rc $(($(date +%s) - start))s $(grep -c '  pass' "$W/out.txt") pass, $(grep -c FAIL "$W/out.txt") FAIL"

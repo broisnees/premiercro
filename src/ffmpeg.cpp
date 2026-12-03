@@ -18,7 +18,7 @@ QString errorString(int code)
 
 void quietLogs()
 {
-    av_log_set_level(qEnvironmentVariableIsSet("PREMIERCRO_FFMPEG_DEBUG") ? AV_LOG_INFO : AV_LOG_FATAL);
+    av_log_set_level(qEnvironmentVariableIsSet("A1EDIT_FFMPEG_DEBUG") ? AV_LOG_INFO : AV_LOG_FATAL);
 }
 
 int displayRotation(const AVStream *stream)
@@ -59,7 +59,7 @@ AVBufferRef *sharedHardwareDevice(AVHWDeviceType type)
 
 QList<AVHWDeviceType> preferredHardware()
 {
-    const QString forced = qEnvironmentVariable("PREMIERCRO_HWACCEL");
+    const QString forced = qEnvironmentVariable("A1EDIT_HWACCEL");
     if (forced == "off")
         return {};
     if (!forced.isEmpty()) {

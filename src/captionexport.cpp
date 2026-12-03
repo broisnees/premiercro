@@ -344,7 +344,7 @@ QByteArray mcc(const QVector<Cue> &cues, double fps, bool dropFrame)
                   "///////////////////////////////////////////////////////////////////////////////////\n\n";
     const QDateTime now = QDateTime::currentDateTime();
     out += "UUID=" + QUuid::createUuid().toString(QUuid::WithoutBraces).toUpper() + "\n";
-    out += "Creation Program=Premiercro\n";
+    out += "Creation Program=A1Edit\n";
     out += "Creation Date=" + now.toString("dddd, MMMM d, yyyy") + "\n";
     out += "Creation Time=" + now.toString("HH:mm:ss") + "\n";
     out += "Time Code Rate=" + code->name + (drop ? "DF" : "") + "\n\n";
@@ -465,7 +465,7 @@ QByteArray stl(const QVector<Cue> &cues, double fps, const QString &title)
     field(gsi, 272, 1, "1");
     field(gsi, 273, 1, "1");
     field(gsi, 274, 3, "USA");
-    field(gsi, 277, 32, "Premiercro");
+    field(gsi, 277, 32, "A1Edit");
 
     QByteArray out = gsi;
     int number = 0;

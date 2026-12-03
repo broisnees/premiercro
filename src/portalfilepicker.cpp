@@ -1,4 +1,4 @@
-#ifdef PREMIERCRO_PORTAL
+#ifdef A1EDIT_PORTAL
 #include "portalfilepicker.h"
 
 #include <QDBusArgument>
@@ -87,7 +87,7 @@ void PortalFilePicker::request(const QString &method, const QString &purpose, co
 
     // Subscribe to the reply before asking, at the handle the portal will
     // use, so a fast answer can't slip past.
-    const QString token = QString("premiercro%1_%2").arg(++m_counter).arg(QRandomGenerator::global()->generate());
+    const QString token = QString("a1edit%1_%2").arg(++m_counter).arg(QRandomGenerator::global()->generate());
     QString sender = bus.baseService().mid(1);
     sender.replace('.', '_');
     const QString handle = QString("/org/freedesktop/portal/desktop/request/%1/%2").arg(sender, token);

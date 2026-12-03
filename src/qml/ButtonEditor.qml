@@ -136,7 +136,7 @@ PDialog {
             DropArea {
                 id: rowDrop
                 anchors.fill: parent
-                keys: ["premiercro/transport"]
+                keys: ["a1edit/transport"]
                 property real dragX: 0
                 onPositionChanged: (drag) => dragX = drag.x
                 onEntered: (drag) => dragX = drag.x
@@ -176,7 +176,7 @@ PDialog {
         height: 30
         radius: Style.radius
         color: Qt.alpha(Style.accent, 0.85)
-        Drag.keys: ["premiercro/transport"]
+        Drag.keys: ["a1edit/transport"]
         Drag.hotSpot.x: 15
         Drag.hotSpot.y: 15
         Icon { anchors.centerIn: parent; name: dialog.iconFor(ghost.buttonId); size: 16; color: "white" }

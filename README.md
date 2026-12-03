@@ -1,13 +1,13 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# Premiercro
+# A1Edit
 
 A non-linear video editor I'm building from scratch in C++ and Qt Quick,
 laid out like Premiere Pro's Editing workspace: Source and Program monitors,
 Effect Controls, the Project bin, a tools strip, a multitrack timeline and
 audio meters.
 
-![Premiercro editing a sequence with a cross dissolve](docs/screenshot.png)
+![A1Edit editing a sequence with a cross dissolve](docs/screenshot.png)
 
 ## What works
 
@@ -102,16 +102,16 @@ Every command runs without a display, takes `--json`, and exits 1 with the
 error on stderr when it fails.
 
 ```sh
-premiercro probe clip.mp4
-premiercro new cut.pcro intro.mp4 main.mp4      # media end to end on V1/A1
-premiercro info cut.pcro
-premiercro frame cut.pcro 00:00:01:00 frame.png
-premiercro presets
-premiercro export cut.pcro cut.mp4 --preset h264_nvenc
-premiercro skill install                        # agent skill for the above
+a1edit probe clip.mp4
+a1edit new cut.a1edit intro.mp4 main.mp4      # media end to end on V1/A1
+a1edit info cut.a1edit
+a1edit frame cut.a1edit 00:00:01:00 frame.png
+a1edit presets
+a1edit export cut.a1edit cut.mp4 --preset h264_nvenc
+a1edit skill install                        # agent skill for the above
 ```
 
-`PREMIERCRO_HWACCEL=off` forces software decoding and `=vaapi` forces VAAPI.
+`A1EDIT_HWACCEL=off` forces software decoding and `=vaapi` forces VAAPI.
 
 ## Build
 
@@ -119,7 +119,7 @@ Needs `qt6-base`, `qt6-declarative`, `qt6-multimedia`, `qt6-svg`,
 `qt6-wayland` and `ffmpeg`.
 
 ```sh
-bin/build        # build/premiercro
+bin/build        # build/a1edit
 bin/test         # about 180 unit tests: edits, decoders, both renderers, export, audio
 bin/uitest-fast  # 139 scripted UI tests, in parallel under Xvfb
 bin/install      # makepkg -fsi, adds it to the app launcher

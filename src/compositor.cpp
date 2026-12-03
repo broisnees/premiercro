@@ -42,7 +42,7 @@ namespace {
 
 QString &cacheDirectory()
 {
-    static QString directory = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/premiercro";
+    static QString directory = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/a1edit";
     return directory;
 }
 

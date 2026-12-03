@@ -213,7 +213,7 @@ Item {
                             if (drag.active) {
                                 Ui.dragPanel = tab.modelData
                                 Ui.dragProxy.label = Ui.panelTitle(tab.modelData)
-                                Ui.dragProxy.Drag.keys = ["premiercro/panel"]
+                                Ui.dragProxy.Drag.keys = ["a1edit/panel"]
                                 Ui.dragProxy.Drag.active = true
                             } else if (keymap.keyboardModifiers() & Qt.ControlModifier) {
                                 // Ctrl-drag: the panel floats where I let go.
@@ -294,7 +294,7 @@ Item {
         DropArea {
             id: headerDrop
             anchors.fill: parent
-            keys: ["premiercro/panel"]
+            keys: ["a1edit/panel"]
             onDropped: (drop) => {
                 let index = frame.panels.length
                 const x = drop.x - tabStrip.x + tabStrip.contentX
@@ -324,7 +324,7 @@ Item {
         id: bodyDrop
         objectName: "dockBody_" + frame.showSlot
         anchors.fill: holder
-        keys: ["premiercro/panel"]
+        keys: ["a1edit/panel"]
         property string zone: ""
         function zoneAt(x, y) {
             if (frame.floating || frame.slot === "max" || width < 120 || height < 120)

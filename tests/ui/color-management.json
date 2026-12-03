@@ -7,7 +7,7 @@
  { "check": "Number(project.settings.hdrGraphicsWhite) === 300", "note": "Project settings change from the panel" },
  { "eval": "Ui.transitionClipboard.before = program.grabColor ? 0 : 0; mediaPool.setColorOverride([Ui.transitionClipboard.path], 99)" },
  { "check": "mediaPool.colorOverride(Ui.transitionClipboard.path) === 99 && colorManagementPanel.override === 99", "note": "Preserve RGB turns input color management off for the file" },
- { "eval": "mediaPool.setColorOverride([Ui.transitionClipboard.path], -1); const dir = Qt.resolvedUrl('.'); Ui.transitionClipboard.lut = '/tmp/premiercro-cm-invert.cube'; mediaPool.setInputLut([Ui.transitionClipboard.path], Ui.transitionClipboard.lut)" },
+ { "eval": "mediaPool.setColorOverride([Ui.transitionClipboard.path], -1); const dir = Qt.resolvedUrl('.'); Ui.transitionClipboard.lut = '/tmp/a1edit-cm-invert.cube'; mediaPool.setInputLut([Ui.transitionClipboard.path], Ui.transitionClipboard.lut)" },
  { "check": "mediaPool.inputLut(Ui.transitionClipboard.path) === Ui.transitionClipboard.lut", "note": "Input LUT is kept per source clip" },
  { "eval": "colorManagementPanel.setSeq('workingColorSpace', 'rec2100hlg')" },
  { "check": "timeline.sequenceSettings.workingColorSpace === 'rec2100hlg' && colorManagementPanel.workingName === 'Rec. 2100 HLG'", "note": "Color Setup sets the sequence's working color space" },

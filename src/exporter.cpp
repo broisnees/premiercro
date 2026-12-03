@@ -1262,7 +1262,7 @@ bool Exporter::injectSpherical(const QString &path, const Settings &s, QSize siz
         "<?xml version=\"1.0\"?><rdf:SphericalVideo xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" "
         "xmlns:GSpherical=\"http://ns.google.com/videos/1.0/spherical/\">"
         "<GSpherical:Spherical>true</GSpherical:Spherical><GSpherical:Stitched>true</GSpherical:Stitched>"
-        "<GSpherical:StitchingSoftware>Premiercro</GSpherical:StitchingSoftware>"
+        "<GSpherical:StitchingSoftware>A1Edit</GSpherical:StitchingSoftware>"
         "<GSpherical:ProjectionType>equirectangular</GSpherical:ProjectionType>"
         "<GSpherical:StereoMode>%1</GSpherical:StereoMode>"
         "<GSpherical:CroppedAreaImageWidthPixels>%2</GSpherical:CroppedAreaImageWidthPixels>"
@@ -1534,7 +1534,7 @@ bool Exporter::encode(const SequenceSet &inputScene, qint64 from, qint64 to, con
 
     // Audio first, mixed to a temporary file the encoder reads alongside the
     // piped video.
-    QTemporaryFile audio(QDir::tempPath() + "/premiercro-audio-XXXXXX.raw");
+    QTemporaryFile audio(QDir::tempPath() + "/a1edit-audio-XXXXXX.raw");
     if (!audio.open())
         return fail(tr("Can't write the temporary audio file: %1").arg(audio.errorString()));
     {
@@ -2037,7 +2037,7 @@ bool Exporter::encode(const SequenceSet &inputScene, qint64 from, qint64 to, con
             xml.writeStartElement("http://www.w3.org/1999/02/22-rdf-syntax-ns#", "RDF");
             xml.writeStartElement("http://www.w3.org/1999/02/22-rdf-syntax-ns#", "Description");
             xml.writeAttribute("http://www.w3.org/1999/02/22-rdf-syntax-ns#", "about", "");
-            xml.writeTextElement("http://ns.adobe.com/xap/1.0/", "CreatorTool", "Premiercro");
+            xml.writeTextElement("http://ns.adobe.com/xap/1.0/", "CreatorTool", "A1Edit");
             auto alt = [&](const QString &name, const QString &value) {
                 if (value.isEmpty())
                     return;
@@ -2300,7 +2300,7 @@ bool Exporter::savePreset(const QString &name, const QString &presetId, const QV
     for (auto it = clean.begin(); it != clean.end();)
         it = it.key().startsWith("ftp") ? clean.erase(it) : std::next(it);
     const QJsonObject json{{"name", name.trimmed()}, {"format", presetId}, {"settings", QJsonObject::fromVariantMap(clean)},
-                           {"application", "Premiercro"}};
+                           {"application", "A1Edit"}};
     QSaveFile file(presetFileName(name.trimmed()));
     if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(json).toJson()) < 0 || !file.commit())
         return false;
@@ -2365,7 +2365,7 @@ void Exporter::renderPreview(qint64 frame, const QVariantMap &map)
     const RenderOptions options = m_options;
     QPointer<Exporter> self(this);
     QThreadPool::globalInstance()->start([self, scene, frame, s, serial, options] {
-        const QString folder = QDir::tempPath() + "/premiercro-preview";
+        const QString folder = QDir::tempPath() + "/a1edit-preview";
         QDir().mkpath(folder);
         const QString name = QString("preview-%1").arg(serial);
         QDir(folder + QString("/preview-%1").arg(serial - 4)).removeRecursively();

@@ -1,6 +1,6 @@
-# Builds Premiercro with CMake and MSVC and gathers everything it needs to
+# Builds A1Edit with CMake and MSVC and gathers everything it needs to
 # run on another Windows machine: Qt (windeployqt), the QML it imports and
-# FFmpeg's DLLs, in dist\Premiercro, zipped as Premiercro-windows-x64.zip.
+# FFmpeg's DLLs, in dist\A1Edit, zipped as A1Edit-windows-x64.zip.
 #
 #   bin\package-windows.ps1 -FfmpegRoot C:\ffmpeg [-BuildDir build-windows]
 #
@@ -20,21 +20,21 @@ if (-not [System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir = Join-Path $Roo
 # An .ico from the SVG when ImageMagick is around; CMake picks it up.
 New-Item -ItemType Directory -Force -Path $BuildDir | Out-Null
 if (Get-Command magick -ErrorAction SilentlyContinue) {
-    magick -background none "$Root\src\icon.svg" -define icon:auto-resize=256,128,64,48,32,16 "$BuildDir\premiercro.ico"
+    magick -background none "$Root\src\icon.svg" -define icon:auto-resize=256,128,64,48,32,16 "$BuildDir\a1edit.ico"
 }
 
-cmake -S $Root -B $BuildDir -G Ninja -DCMAKE_BUILD_TYPE=Release -DPREMIERCRO_TESTS=OFF "-DFFMPEG_ROOT=$FfmpegRoot"
+cmake -S $Root -B $BuildDir -G Ninja -DCMAKE_BUILD_TYPE=Release -DA1EDIT_TESTS=OFF "-DFFMPEG_ROOT=$FfmpegRoot"
 if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
 cmake --build $BuildDir --parallel
 if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 
-$Dist = Join-Path $Root "dist\Premiercro"
+$Dist = Join-Path $Root "dist\A1Edit"
 if (Test-Path $Dist) { Remove-Item -Recurse -Force $Dist }
 New-Item -ItemType Directory -Force -Path $Dist | Out-Null
-Copy-Item "$BuildDir\premiercro.exe" $Dist
+Copy-Item "$BuildDir\a1edit.exe" $Dist
 
 # Qt's DLLs, plugins and the QML modules the app imports.
-windeployqt --release --qmldir "$Root\src\qml" --no-translations --compiler-runtime "$Dist\premiercro.exe"
+windeployqt --release --qmldir "$Root\src\qml" --no-translations --compiler-runtime "$Dist\a1edit.exe"
 if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
 
 # FFmpeg: the libraries the app links, plus ffmpeg.exe for the command line.
@@ -42,7 +42,7 @@ Copy-Item "$FfmpegRoot\bin\*.dll" $Dist
 if (Test-Path "$FfmpegRoot\bin\ffmpeg.exe") { Copy-Item "$FfmpegRoot\bin\ffmpeg.exe" $Dist }
 Copy-Item "$Root\LICENSE" $Dist -ErrorAction SilentlyContinue
 
-$Zip = Join-Path $Root "dist\Premiercro-windows-x64.zip"
+$Zip = Join-Path $Root "dist\A1Edit-windows-x64.zip"
 if (Test-Path $Zip) { Remove-Item $Zip }
 Compress-Archive -Path $Dist -DestinationPath $Zip
 Write-Host "Packaged $Dist and $Zip"

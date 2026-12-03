@@ -27,7 +27,7 @@
 Settings::Settings(const QString &file, QObject *parent)
     : QQmlPropertyMap(this, parent),
       m_file(file.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-                                  + "/premiercro/preferences.json"
+                                  + "/a1edit/preferences.json"
                             : file)
 {
     m_saveTimer.setSingleShot(true);
@@ -44,7 +44,7 @@ Settings::~Settings()
 
 QVariantMap Settings::defaults()
 {
-    const QString cache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/premiercro";
+    const QString cache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/a1edit";
     return {
         // General
         {"generalStartup", "home"},
@@ -356,7 +356,7 @@ QVariantMap Settings::defaults()
         // Media Cache
         {"mediaCacheDatabase", ""},           // empty keeps the index with the cache files
         {"mediaCacheNextToMedia", false},
-        // Memory: RAM left to other programs; the rest bounds Premiercro's caches.
+        // Memory: RAM left to other programs; the rest bounds A1Edit's caches.
         {"memoryReservedGb", 4},
         // Playback
         {"playbackPauseQueue", true},
@@ -482,7 +482,7 @@ qint64 Settings::cacheSize() const
 
 bool Settings::clearCache(bool includeProxies)
 {
-    // Only Premiercro's own cache folders, never anything else in there.
+    // Only A1Edit's own cache folders, never anything else in there.
     bool ok = true;
     for (const QString &sub : QStringList{"waveforms", "thumbnails", "conformed"} + (includeProxies ? QStringList{"proxies"} : QStringList{})) {
         QDir directory(cacheDirectory() + "/" + sub);
@@ -611,7 +611,7 @@ bool Settings::saveLabelPreset(const QString &name)
     clean.replace(QRegularExpression(R"([/\\:*?"<>|])"), "-");
     if (clean.isEmpty())
         return false;
-    QJsonObject object{{"premiercroLabels", 1}};
+    QJsonObject object{{"a1editLabels", 1}};
     for (const QString &key : kLabelKeys)
         object.insert(key, QJsonValue::fromVariant(value(key)));
     QDir().mkpath(labelPresetFolder());
@@ -629,7 +629,7 @@ bool Settings::loadLabelPreset(const QString &pathOrName)
     if (!file.open(QIODevice::ReadOnly))
         return false;
     const QJsonObject object = QJsonDocument::fromJson(file.readAll()).object();
-    if (!object.contains("premiercroLabels"))
+    if (!object.contains("a1editLabels"))
         return false;
     for (const QString &key : kLabelKeys)
         if (object.contains(key))

@@ -1,5 +1,5 @@
 // Stand-in for RED's R3DSDK.h: the same names and signatures, only what
-// Premiercro uses. See ../../README.md.
+// A1Edit uses. See ../../README.md.
 #pragma once
 
 #include <cstddef>

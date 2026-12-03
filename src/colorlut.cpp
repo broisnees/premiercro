@@ -526,7 +526,7 @@ std::shared_ptr<const ColorLut> lumetri::loadCube(const QString &path, QString *
         const QByteArray bytes = QByteArray::fromHex(dataText.remove('"').simplified().remove(' ').toLatin1());
         if (size < 2 || size > 128 || bytes.size() < qsizetype(size) * size * size * 3 * 4) {
             if (error)
-                *error = QCoreApplication::translate("Lumetri", "%1 has no 3D LUT in it (Premiercro reads the LUT a .look carries).")
+                *error = QCoreApplication::translate("Lumetri", "%1 has no 3D LUT in it (A1Edit reads the LUT a .look carries).")
                              .arg(info.fileName());
             return {};
         }
@@ -1591,7 +1591,7 @@ bool lumetri::writeLook(const QString &path, const QVector<const Effect *> &effe
     // travels as the baked table, so <shaders> is empty.
     const QString name = title.toHtmlEscaped().remove("--");
     QByteArray text = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<look>\n";
-    text += "  <!-- Created by Premiercro" + (name.isEmpty() ? QByteArray() : ": " + name.toUtf8()) + " -->\n";
+    text += "  <!-- Created by A1Edit" + (name.isEmpty() ? QByteArray() : ": " + name.toUtf8()) + " -->\n";
     text += "  <shaders/>\n  <LUT>\n    <size>\"" + QByteArray::number(size) + "\"</size>\n";
     text += "    <data>\"" + bytes.toHex().toUpper() + "\"</data>\n  </LUT>\n</look>\n";
     if (file.write(text) != text.size() || !file.commit()) {
@@ -1618,7 +1618,7 @@ bool lumetri::writeCube(const QString &path, const QVector<const Effect *> &effe
     // Every entry worked out exactly, not read back from the 33-point
     // table the renderer samples.
     QTextStream out(&file);
-    out << "# Created by Premiercro\n";
+    out << "# Created by A1Edit\n";
     if (!title.isEmpty())
         out << "TITLE \"" << QString(title).remove('"') << "\"\n";
     out << "LUT_3D_SIZE " << size << "\n";

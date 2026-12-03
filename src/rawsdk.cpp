@@ -8,11 +8,11 @@
 namespace rawsdk {
 
 // The bridges (rawsdk_braw.cpp, rawsdk_r3d.cpp), when built.
-#ifdef PREMIERCRO_BRAW
+#ifdef A1EDIT_BRAW
 bool brawLoad(const QString &folder, QString *error);
 std::unique_ptr<Clip> brawOpen(const QString &path, QString *error);
 #endif
-#ifdef PREMIERCRO_R3D
+#ifdef A1EDIT_R3D
 bool r3dLoad(const QString &folder, QString *error);
 std::unique_ptr<Clip> r3dOpen(const QString &path, QString *error);
 #endif
@@ -44,11 +44,11 @@ QString vendorName(Vendor vendor)
 
 bool built(Vendor vendor)
 {
-#ifdef PREMIERCRO_BRAW
+#ifdef A1EDIT_BRAW
     if (vendor == Braw)
         return true;
 #endif
-#ifdef PREMIERCRO_R3D
+#ifdef A1EDIT_R3D
     if (vendor == R3d)
         return true;
 #endif
@@ -76,11 +76,11 @@ bool load(Vendor vendor, QString *error)
     if (!built(vendor))
         why = QCoreApplication::translate("rawsdk", "This build has no %1 support: build with the %2 SDK (qmake %3=<SDK folder>).")
                   .arg(vendorName(vendor), vendor == Braw ? "Blackmagic RAW" : "RED R3D", vendor == Braw ? "BRAW_SDK_DIR" : "R3DSDK_DIR");
-#ifdef PREMIERCRO_BRAW
+#ifdef A1EDIT_BRAW
     else if (vendor == Braw)
         ok = brawLoad(folder, &why);
 #endif
-#ifdef PREMIERCRO_R3D
+#ifdef A1EDIT_R3D
     else if (vendor == R3d)
         ok = r3dLoad(folder, &why);
 #endif
@@ -105,11 +105,11 @@ std::unique_ptr<Clip> open(const QString &path, QString *error)
     if (vendor == None)
         why = QCoreApplication::translate("rawsdk", "not a camera RAW file");
     else if (load(vendor, &why)) {
-#ifdef PREMIERCRO_BRAW
+#ifdef A1EDIT_BRAW
         if (vendor == Braw)
             clip = brawOpen(path, &why);
 #endif
-#ifdef PREMIERCRO_R3D
+#ifdef A1EDIT_R3D
         if (vendor == R3d)
             clip = r3dOpen(path, &why);
 #endif

@@ -54,7 +54,7 @@ public:
     void setReturnToStart(bool on) { m_returnToStart = on; }
     // Playback preferences: how late the sound device is (the picture
     // waits that long), and whether to stop drawing frames while
-    // Premiercro is in the background.
+    // A1Edit is in the background.
     void setAudioOffset(int ms) { m_audioOffset = qBound(-1000, ms, 1000) / 1000.0; }
     void setBackgroundVideo(bool on) { m_backgroundVideo = on; }
     explicit Player(QObject *parent = nullptr);

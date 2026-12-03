@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import QtQuick.Layouts
-import Premiercro
+import A1Edit
 
 ApplicationWindow {
     id: win
@@ -12,7 +12,7 @@ ApplicationWindow {
     minimumWidth: 1100
     minimumHeight: 700
     visible: true
-    title: project.title + (project.dirty ? " *" : "") + " · Premiercro"
+    title: project.title + (project.dirty ? " *" : "") + " · A1Edit"
     color: Style.window
     font.family: Style.font
     font.pixelSize: Style.body
@@ -237,7 +237,7 @@ ApplicationWindow {
         const list = []
         for (const p of ["mp4", "mov", "mkv", "webm", "avi", "m4v", "mts", "m2ts", "mxf", "mpg", "mpeg", "wmv", "flv", "3gp",
                          "mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "aif", "aiff",
-                         "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif", "heic", "pcro", "braw", "r3d"])
+                         "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif", "heic", "a1edit", "braw", "r3d"])
             list.push("*." + p, "*." + p.toUpperCase())
         return list
     }
@@ -283,7 +283,7 @@ ApplicationWindow {
     }
     function openPath(path, modifiers) {
         // General > Projects > Open (+ Alt): with a project already in this
-        // window, "Open in new window" starts a second Premiercro for it.
+        // window, "Open in new window" starts a second A1Edit for it.
         const how = ((modifiers || 0) & Qt.AltModifier) ? prefs.generalProjectOpenAlt : prefs.generalProjectOpen
         if (how === "window" && (project.path !== "" || project.dirty) && path !== project.path && !scripted) {
             if (prefs.openInNewWindow(path))
@@ -302,7 +302,7 @@ ApplicationWindow {
             mediaPool.setViewState("workspace", Ui.projectWorkspace())
             return project.save()
         }
-        saveFile("save", qsTr("Save Project"), project.title + ".pcro", qsTr("Premiercro project"), ["*.pcro"])
+        saveFile("save", qsTr("Save Project"), project.title + ".a1edit", qsTr("A1Edit project"), ["*.a1edit"])
         return false
     }
     function guardUnsaved(action) {
@@ -513,11 +513,11 @@ ApplicationWindow {
             // General > When Opening a Project: the Open dialog, or Home first.
             { id: "file.open", label: qsTr("Open Project…"), category: qsTr("File"), keys: ["Ctrl+O"],
               run: () => win.guardUnsaved(() => { if (prefs.generalOpenProject === "home" && !win.showHome) win.showHome = true
-                                                  else win.openFiles("open", qsTr("Open Project"), false, qsTr("Premiercro project"), ["*.pcro"]) }) },
+                                                  else win.openFiles("open", qsTr("Open Project"), false, qsTr("A1Edit project"), ["*.a1edit"]) }) },
             { id: "file.closeProject", label: qsTr("Close Project"), category: qsTr("File"), keys: ["Ctrl+Shift+W"], run: () => win.guardUnsaved(() => { project.newProject(); session.loadSource(""); win.showHome = true }) },
             { id: "file.save", label: qsTr("Save"), category: qsTr("File"), keys: ["Ctrl+S"], run: () => win.saveProject(false) },
             { id: "file.saveAs", label: qsTr("Save As…"), category: qsTr("File"), keys: ["Ctrl+Shift+S"], run: () => win.saveProject(true) },
-            { id: "file.saveCopy", label: qsTr("Save a Copy…"), category: qsTr("File"), keys: ["Ctrl+Alt+S"], run: () => win.saveFile("saveCopy", qsTr("Save a Copy"), project.title + " copy.pcro", qsTr("Premiercro project"), ["*.pcro"]) },
+            { id: "file.saveCopy", label: qsTr("Save a Copy…"), category: qsTr("File"), keys: ["Ctrl+Alt+S"], run: () => win.saveFile("saveCopy", qsTr("Save a Copy"), project.title + " copy.a1edit", qsTr("A1Edit project"), ["*.a1edit"]) },
             { id: "file.linkMedia", label: qsTr("Link Media…"), category: qsTr("File"), keys: [], run: () => linkDialog.open() },
             { id: "file.projectManager", label: qsTr("Project Manager…"), category: qsTr("File"), keys: [],
               run: () => win.openFolder("collect", qsTr("Project Manager: collect the project and its media into…")) },
@@ -727,7 +727,7 @@ ApplicationWindow {
             { id: "workspace.edit", label: qsTr("Edit Workspaces…"), category: qsTr("Workspaces"), keys: [], run: () => editWorkspacesDialog.openNow() },
             { id: "workspace.fromProjects", label: qsTr("Import Workspace from Projects"), category: qsTr("Workspaces"), keys: [],
               checked: () => prefs.workspaceFromProjects === true, run: () => prefs.set("workspaceFromProjects", prefs.workspaceFromProjects !== true) },
-            { id: "new.projectShortcut", label: qsTr("Project Shortcut…"), category: qsTr("File"), keys: [], run: () => win.openFiles("projectShortcut", qsTr("Project Shortcut"), false, qsTr("Premiercro project"), ["*.pcro"]) },
+            { id: "new.projectShortcut", label: qsTr("Project Shortcut…"), category: qsTr("File"), keys: [], run: () => win.openFiles("projectShortcut", qsTr("Project Shortcut"), false, qsTr("A1Edit project"), ["*.a1edit"]) },
             { id: "new.offlineFile", label: qsTr("Offline File…"), category: qsTr("File"), keys: [], run: () => offlineFileDialog.openNew() },
             { id: "file.editOffline", label: qsTr("Edit Offline…"), category: qsTr("File"), keys: [],
               enabled: () => Ui.projectSelection.length === 1 && mediaPool.offlinePaths().includes(Ui.projectSelection[0]),
@@ -1025,7 +1025,7 @@ ApplicationWindow {
             { id: "graphics.upgradeCaption", label: qsTr("Upgrade Caption to Graphic"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => Ui.selectedCaption !== 0,
               run: () => { if (timeline.upgradeCaptionsToGraphics([Ui.selectedCaption]).length) { Ui.selectedCaption = 0; Ui.effectControlsRequested() } } },
             { id: "graphics.exportTemplate", label: qsTr("Export As Motion Graphics Template…"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => graphicsPanel.graphicId !== 0,
-              run: () => win.saveFile("templateExport", qsTr("Export As Motion Graphics Template"), (timeline.clip(graphicsPanel.graphicId).name || "Graphic") + ".pgt", qsTr("Premiercro graphics templates"), ["*.pgt"]) },
+              run: () => win.saveFile("templateExport", qsTr("Export As Motion Graphics Template"), (timeline.clip(graphicsPanel.graphicId).name || "Graphic") + ".pgt", qsTr("A1Edit graphics templates"), ["*.pgt"]) },
             { id: "graphics.installTemplate", label: qsTr("Install Motion Graphics Template…"), category: qsTr("Graphics and Titles"), keys: [],
               run: () => win.openFiles("templateInstall", qsTr("Install Motion Graphics Template"), false, qsTr("Graphics templates"), ["*.pgt", "*.json", "*.mogrt"]) },
             { id: "graphics.replaceFonts", label: qsTr("Replace Fonts in Projects…"), category: qsTr("Graphics and Titles"), keys: [], run: () => replaceFontsDialog.openDialog() },
@@ -1295,8 +1295,8 @@ ApplicationWindow {
             { id: "workspace.slot9", label: qsTr("Workspace 9"), category: qsTr("Workspaces"), keys: ["Alt+Shift+9"], run: () => win.workspaceSlot(8) },
             // Help
             { id: "help.shortcuts", label: qsTr("Keyboard"), category: qsTr("Help"), keys: ["?"], run: () => keyboardDialog.open() },
-            { id: "help.help", label: qsTr("Premiercro Help"), category: qsTr("Help"), keys: ["F1"], run: () => Qt.openUrlExternally("https://github.com/broisnees/premiercro#readme") },
-            { id: "help.about", label: qsTr("About Premiercro"), category: qsTr("Help"), keys: [], run: () => aboutDialog.open() },
+            { id: "help.help", label: qsTr("A1Edit Help"), category: qsTr("Help"), keys: ["F1"], run: () => Qt.openUrlExternally("https://github.com/broisnees/a1edit#readme") },
+            { id: "help.about", label: qsTr("About A1Edit"), category: qsTr("Help"), keys: [], run: () => aboutDialog.open() },
             { id: "general.escape", label: qsTr("Deselect / Selection Tool"), category: qsTr("Application"), keys: ["Escape"],
               run: () => { if (Ui.maximizedPanel !== "") Ui.maximizedPanel = ""; else { Ui.tool = "select"; Ui.selectedGap = null; timeline.clearSelection() } } },
             { id: "project.newBin", label: qsTr("New Bin"), category: qsTr("Project"), keys: ["Ctrl+/"], run: () => { if (Ui.activePanel === "effects") { effectsPanel.newCustomBin(); return } Ui.showPanel("project"); Ui.newBinRequested() } },
@@ -1518,7 +1518,7 @@ ApplicationWindow {
         program.resolution = prefs.playbackResolution
         program.loop = prefs.playbackLoop
         if (project.recoveryAvailable)
-            confirm.ask(qsTr("Recover unsaved work?"), qsTr("Premiercro closed unexpectedly. An autosave from %1 is available.").arg(project.recoveryTime),
+            confirm.ask(qsTr("Recover unsaved work?"), qsTr("A1Edit closed unexpectedly. An autosave from %1 is available.").arg(project.recoveryTime),
                         qsTr("Recover"), () => { project.restoreRecovery(); win.showHome = false },
                         qsTr("Discard"), () => project.discardRecovery())
         else if (prefs.generalStartup === "recent" && prefs.recentProjects.length > 0 && !startedWithFile)
@@ -2498,7 +2498,7 @@ ApplicationWindow {
         color: Qt.alpha(Style.accent, 0.92)
         visible: Drag.active
         opacity: Ui.dropPreview ? 0 : 1
-        Drag.keys: ["premiercro/media"]
+        Drag.keys: ["a1edit/media"]
         Drag.hotSpot.x: width / 2
         Drag.hotSpot.y: height / 2
         Text {

@@ -2,7 +2,7 @@ CompileFlags:
   Add:
     - -std=c++20
     - -fPIC
-    - -I/home/nees/.t3/projects/premiercro/src
+    - -I/home/nees/.t3/projects/a1edit/src
     - -I/usr/include/qt6/
     - -I/usr/include/qt6/QtCore
     - -I/usr/include/qt6/QtGui

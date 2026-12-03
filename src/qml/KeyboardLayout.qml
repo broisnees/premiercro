@@ -157,7 +157,7 @@ Item {
             id: keyDrop
             anchors.fill: parent
             enabled: key.name !== null && !key.isModifier
-            keys: ["premiercro/command"]
+            keys: ["a1edit/command"]
             onDropped: (drop) => {
                 board.selectedKey = key.name
                 board.commandDropped(drop.source.commandId, key.name)

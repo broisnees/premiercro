@@ -1,7 +1,7 @@
 [
  { "eval": "const id = timeline.clipAt(timeline.audioTarget, 30); timeline.addEffect([id], 'reverbLegacy'); const fx = timeline.clip(id).effects.find(e => e.type === 'reverbLegacy'); timeline.setParam(id, fx.index, 'size', 80, 0); Ui.transitionClipboard = { id: id, index: fx.index }" },
  { "check": "timeline.obsoleteAudioEffects() === 1", "note": "a legacy Reverb counts as an obsolete audio effect" },
- { "eval": "project.opened('x.pcro')" },
+ { "eval": "project.opened('x.a1edit')" },
  { "wait": 300 },
  { "check": "obsoleteAudioDialog.visible && obsoleteAudioDialog.body.indexOf('1 obsolete') >= 0", "note": "opening a project with one asks to replace it" },
  { "eval": "obsoleteAudioDialog.close(); obsoleteAudioDialog.onAccept()" },

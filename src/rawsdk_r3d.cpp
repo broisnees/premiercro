@@ -2,7 +2,7 @@
 // SDK folder, with Include/ and Lib/); the SDK's static part links in and
 // loads its decoder library (REDR3D-x64.so) with dlopen from the folder
 // Preferences names, or the SDK's usual places, when it's first needed.
-#ifdef PREMIERCRO_R3D
+#ifdef A1EDIT_R3D
 
 #include "rawsdk.h"
 

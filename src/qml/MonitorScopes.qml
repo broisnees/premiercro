@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import Premiercro
+import A1Edit
 
 // The Program Monitor's scope display modes (View > Display Mode): the
 // picture swapped for Premiere's reference scopes, one or several at once.

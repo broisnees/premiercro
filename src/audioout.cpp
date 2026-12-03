@@ -324,7 +324,7 @@ std::unique_ptr<AudioOut> AudioOut::open(const QString &deviceClass, const QStri
             return nullptr;
         }
         int status = 0;
-        jack_client_t *client = jack.clientOpen("Premiercro", kJackNoStartServer, &status);
+        jack_client_t *client = jack.clientOpen("A1Edit", kJackNoStartServer, &status);
         if (!client) {
             *error = QCoreApplication::translate("AudioOut", "No JACK server is running.");
             return nullptr;
@@ -338,7 +338,7 @@ std::unique_ptr<AudioOut> AudioOut::open(const QString &deviceClass, const QStri
         }
         if (ports.empty()) {
             jack.clientClose(client);
-            *error = QCoreApplication::translate("AudioOut", "JACK wouldn't give Premiercro output ports.");
+            *error = QCoreApplication::translate("AudioOut", "JACK wouldn't give A1Edit output ports.");
             return nullptr;
         }
         return std::make_unique<JackOut>(client, std::move(ports), targets);
@@ -381,7 +381,7 @@ QVariantList AudioOut::devices(const QString &deviceClass)
         if (!jack.ok)
             return list;
         int status = 0;
-        jack_client_t *client = jack.clientOpen("Premiercro probe", kJackNoStartServer, &status);
+        jack_client_t *client = jack.clientOpen("A1Edit probe", kJackNoStartServer, &status);
         if (!client)
             return list;
         QStringList clients;

@@ -24,7 +24,7 @@
 PresetLibrary::PresetLibrary(Timeline *timeline, const QString &directory, QObject *parent)
     : QObject(parent), m_timeline(timeline),
       m_directory(!directory.isEmpty() ? directory
-                  : QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/premiercro")
+                  : QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/a1edit")
 {
 }
 
@@ -358,7 +358,7 @@ QString PresetLibrary::templateThumbnail(const QString &path)
         return {};
     const TimelineState &sequence = m_timeline->state();
     const QSize size = QSize(std::max(16, sequence.width), std::max(16, sequence.height)).scaled(320, 180, Qt::KeepAspectRatio);
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/premiercro/template-thumbs";
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/a1edit/template-thumbs";
     const QString key = QString::number(qHash(path + "|" + info.lastModified().toString(Qt::ISODateWithMs) + "|"
                                               + QString::number(size.width()) + "x" + QString::number(size.height())), 16);
     const QString file = dir + "/" + key + ".png";
@@ -455,7 +455,7 @@ bool PresetLibrary::exportTemplate(const QString &path, int clipId)
         }
     }
     const QJsonObject json{{"name", QFileInfo(path).completeBaseName()}, {"kind", "graphic"},
-                           {"format", "premiercro-graphics-template"}, {"version", 1},
+                           {"format", "a1edit-graphics-template"}, {"version", 1},
                            {"description", clip.value("name").toString()},
                            {"seconds", clip.value("length").toDouble() / fps}, {"keySeconds", true},
                            {"fonts", fonts}, {"layers", scaleKeyTimes(layers, 1.0 / fps)}};
@@ -470,7 +470,7 @@ bool PresetLibrary::exportTemplate(const QString &path, int clipId)
 QString PresetLibrary::installTemplate(const QString &path)
 {
     if (path.endsWith(".mogrt", Qt::CaseInsensitive)) {
-        emit message(tr("Adobe .mogrt templates hold After Effects projects, which Premiercro can't play."));
+        emit message(tr("Adobe .mogrt templates hold After Effects projects, which A1Edit can't play."));
         return {};
     }
     QJsonObject json = readJson(path);

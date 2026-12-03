@@ -45,7 +45,7 @@ struct Output {
         if (json)
             err << QJsonDocument(QJsonObject{{"error", message}}).toJson(QJsonDocument::Compact) << "\n";
         else
-            err << "premiercro: " << message << "\n";
+            err << "a1edit: " << message << "\n";
         return 1;
     }
 };
@@ -92,23 +92,23 @@ qint64 parseFrame(const TimelineState &state, const QString &text, bool *ok)
 int usage(const Output &out)
 {
     return out.ok({{"commands", QJsonArray::fromStringList(kCommands.mid(0, 10))}},
-                  "Usage: premiercro [open] [FILE]\n"
-                  "       premiercro probe FILE [--json]\n"
-                  "       premiercro new PROJECT.pcro MEDIA... [--json]\n"
-                  "       premiercro info PROJECT.pcro [--json]\n"
-                  "       premiercro frame PROJECT.pcro FRAME OUT.png [--json]\n"
-                  "       premiercro presets [--json]\n"
-                  "       premiercro export PROJECT.pcro OUT [--preset ID] [--in-out] [--size WxH] [--fps RATE]\n"
+                  "Usage: a1edit [open] [FILE]\n"
+                  "       a1edit probe FILE [--json]\n"
+                  "       a1edit new PROJECT.a1edit MEDIA... [--json]\n"
+                  "       a1edit info PROJECT.a1edit [--json]\n"
+                  "       a1edit frame PROJECT.a1edit FRAME OUT.png [--json]\n"
+                  "       a1edit presets [--json]\n"
+                  "       a1edit export PROJECT.a1edit OUT [--preset ID] [--in-out] [--size WxH] [--fps RATE]\n"
                   "                [--quality draft|good|high|best] [--bitrate MBPS] [--max-bitrate MBPS]\n"
                   "                [--bitrate-mode quality|cbr|vbr1|vbr2] [--profile P] [--level L] [--keyframes N]\n"
                   "                [--range IN-OUT] [--settings FILE.json] [--set KEY=VALUE]... [--cpu] [--json]\n"
                   "                (--set takes any Export Settings key, e.g. colorSpace=rec2100pq, captions=sidecar)\n"
-                  "       premiercro edl PROJECT.pcro OUT.edl [--json]\n"
-                  "       premiercro xml PROJECT.pcro OUT.xml [--json]\n"
-                  "       premiercro ale PROJECT.pcro OUT.ale [--json]\n"
-                  "       premiercro aaf PROJECT.pcro OUT.aaf [--json]\n"
-                  "       premiercro markers PROJECT.pcro OUT.csv|OUT.html [--json]\n"
-                  "       premiercro skill install");
+                  "       a1edit edl PROJECT.a1edit OUT.edl [--json]\n"
+                  "       a1edit xml PROJECT.a1edit OUT.xml [--json]\n"
+                  "       a1edit ale PROJECT.a1edit OUT.ale [--json]\n"
+                  "       a1edit aaf PROJECT.a1edit OUT.aaf [--json]\n"
+                  "       a1edit markers PROJECT.a1edit OUT.csv|OUT.html [--json]\n"
+                  "       a1edit skill install");
 }
 
 }
@@ -394,8 +394,8 @@ int run(int argc, char *argv[])
 
     if (command == "skill") {
         if (args != QStringList{"install"})
-            return out.fail("usage: premiercro skill install");
-        const QString directory = QDir::homePath() + "/.claude/skills/premiercro";
+            return out.fail("usage: a1edit skill install");
+        const QString directory = QDir::homePath() + "/.claude/skills/a1edit";
         QDir().mkpath(directory);
         QFile source(":/skill/SKILL.md");
         QSaveFile target(directory + "/SKILL.md");

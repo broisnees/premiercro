@@ -8,7 +8,7 @@
  { "key": "Ctrl+Z" },
  { "wait": 100 },
  { "check": "timeline.tracks.some(t => t.height >= 90)", "note": "undo leaves track heights alone" },
- { "shot": "/tmp/claude-1000/-home-nees--t3-projects-premiercro/ca72ab31-7850-4bb7-8142-6400af9b29a8/scratchpad/heights.png" },
+ { "shot": "/tmp/claude-1000/-home-nees--t3-projects-a1edit/ca72ab31-7850-4bb7-8142-6400af9b29a8/scratchpad/heights.png" },
  { "key": "Shift+-" },
  { "check": "timeline.tracks.every(t => t.height === 0)", "note": "Minimize All Tracks resets them" }
 ]

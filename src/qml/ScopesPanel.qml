@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import Premiercro
+import A1Edit
 
 // Lumetri Scopes: what the Program monitor shows, measured. As in
 // Premiere, the panel menu (or a right-click) turns each scope on or off,

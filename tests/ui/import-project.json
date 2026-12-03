@@ -3,10 +3,10 @@
   "wait": 1000
  },
  {
-  "eval": "Ui.transitionClipboard = { seqs: timeline.sequences.length, media: mediaPool.items().length, subs: mediaPool.subclips.length, bins: mediaPool.bins.length }; project.saveCopy('$SCRIPT_DIR/../../build/import-other.pcro') + ' ' + JSON.stringify(Ui.transitionClipboard)"
+  "eval": "Ui.transitionClipboard = { seqs: timeline.sequences.length, media: mediaPool.items().length, subs: mediaPool.subclips.length, bins: mediaPool.bins.length }; project.saveCopy('$SCRIPT_DIR/../../build/import-other.a1edit') + ' ' + JSON.stringify(Ui.transitionClipboard)"
  },
  {
-  "eval": "project.importProject('$SCRIPT_DIR/../../build/import-other.pcro', 0, true, false, true)"
+  "eval": "project.importProject('$SCRIPT_DIR/../../build/import-other.a1edit', 0, true, false, true)"
  },
  {
   "wait": 300
@@ -31,7 +31,7 @@
   "note": "the sequences come out again with one undo"
  },
  {
-  "eval": "project.importProject('$SCRIPT_DIR/../../build/import-other.pcro', 0, false, true, false)"
+  "eval": "project.importProject('$SCRIPT_DIR/../../build/import-other.a1edit', 0, false, true, false)"
  },
  {
   "wait": 300
@@ -58,7 +58,7 @@
   "eval": "projectPanel.viewHidden = false; mediaPool.setHidden([Ui.transitionClipboard.key], false)"
  },
  {
-  "eval": "project.newProject(); project.importProject('$SCRIPT_DIR/../../build/import-other.pcro', 0, false, false, true)"
+  "eval": "project.newProject(); project.importProject('$SCRIPT_DIR/../../build/import-other.a1edit', 0, false, false, true)"
  },
  {
   "wait": 300

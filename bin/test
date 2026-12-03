@@ -12,6 +12,6 @@ fi
 mkdir -p "$ROOT/build/tests"
 cd "$ROOT/build/tests"
 
-"$QMAKE" "$ROOT/tests/premiercro_tests.pro"
+"$QMAKE" "$ROOT/tests/a1edit_tests.pro"
 make -j"$(nproc)"
-QT_QPA_PLATFORM=offscreen ./premiercro_tests "$@"
+QT_QPA_PLATFORM=offscreen ./a1edit_tests "$@"

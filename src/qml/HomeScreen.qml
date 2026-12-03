@@ -19,7 +19,7 @@ Rectangle {
             Layout.maximumWidth: 240
             spacing: 12
             Image { source: "qrc:/icon.svg"; sourceSize: Qt.size(56, 56) }
-            Text { text: "Premiercro"; color: "white"; font.pixelSize: 26; font.weight: Font.DemiBold; renderType: Text.NativeRendering }
+            Text { text: "A1Edit"; color: "white"; font.pixelSize: 26; font.weight: Font.DemiBold; renderType: Text.NativeRendering }
             Item { height: 12 }
             PButton { Layout.preferredWidth: 220; text: qsTr("New Project"); primary: true; onClicked: home.newProject() }
             PButton { Layout.preferredWidth: 220; text: qsTr("Open Project"); onClicked: home.openProject() }

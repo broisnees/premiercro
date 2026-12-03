@@ -435,7 +435,7 @@ PDialog {
         height: 22
         radius: Style.radius
         color: Qt.alpha(Style.accent, 0.9)
-        Drag.keys: ["premiercro/command"]
+        Drag.keys: ["a1edit/command"]
         Drag.hotSpot.x: 10
         Drag.hotSpot.y: 11
         Text { id: ghostText; anchors.centerIn: parent; text: commandGhost.label; color: "white"; font.pixelSize: Style.small }

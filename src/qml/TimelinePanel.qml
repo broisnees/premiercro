@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
-import Premiercro
+import A1Edit
 
 // The sequence timeline: timecode and toggles, ruler, track headers and
 // lanes. Wheel scrolls; Alt or Ctrl with the wheel zooms around the pointer.
@@ -972,7 +972,7 @@ Item {
                     DropArea {
                         width: lanes.contentWidth
                         height: lanes.contentHeight
-                        keys: ["premiercro/media"]
+                        keys: ["a1edit/media"]
                         onEntered: (drag) => tl.updateDrop(drag.x, drag.y)
                         onPositionChanged: (drag) => tl.updateDrop(drag.x, drag.y)
                         onExited: tl.dropping = false

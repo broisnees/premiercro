@@ -49,11 +49,11 @@
  { "check": "win.showHome === true", "note": "When Opening a Project: Show Home goes to Home first" },
  { "eval": "win.showHome = false; prefs.set('generalOpenProject', 'dialog')" },
 
- { "eval": "project.open('/nonexistent/folder/missing.pcro')" },
+ { "eval": "project.open('/nonexistent/folder/missing.a1edit')" },
  { "wait": 200 },
  { "check": "confirm.visible && confirm.title === 'Project Load Error'", "note": "a project that won't load shows the Project Load Error dialog" },
  { "eval": "confirm.close(); prefs.set('generalLoadErrors', false)" },
- { "eval": "project.open('/nonexistent/folder/missing.pcro')" },
+ { "eval": "project.open('/nonexistent/folder/missing.a1edit')" },
  { "wait": 200 },
  { "check": "!confirm.visible", "note": "unless Preferences turns it off" },
  { "eval": "prefs.set('generalLoadErrors', true)" },

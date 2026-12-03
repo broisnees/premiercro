@@ -544,8 +544,8 @@ QByteArray aaf(const QString &title, const TimelineState &state)
                         operation(kAudioDissolve, kSound, "Mono Audio Dissolve", "Mono Audio Dissolve")},
                        0x1b01);
     Object identification(kIdentification);
-    identification.set(0x3c01, text("Premiercro"))
-        .set(0x3c02, text("Premiercro"))
+    identification.set(0x3c01, text("A1Edit"))
+        .set(0x3c02, text("A1Edit"))
         .set(0x3c04, text(QCoreApplication::applicationVersion().isEmpty() ? QString("1.0") : QCoreApplication::applicationVersion()))
         .set(0x3c05, auid("6c1a4f2e-8b3d-4e57-9a0c-5072656d6965"))
         .set(0x3c06, timestamp(now))

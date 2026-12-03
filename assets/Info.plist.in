@@ -27,6 +27,6 @@
     <!-- Voice-over recording and the input meters: without this the system
          refuses the microphone. -->
     <key>NSMicrophoneUsageDescription</key>
-    <string>Premiercro records voice-overs onto audio tracks and meters the input.</string>
+    <string>A1Edit records voice-overs onto audio tracks and meters the input.</string>
 </dict>
 </plist>

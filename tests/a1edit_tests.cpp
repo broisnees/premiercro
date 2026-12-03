@@ -243,7 +243,7 @@ private:
 };
 #endif
 
-class PremiercroTests : public QObject {
+class A1EditTests : public QObject {
     Q_OBJECT
 
 private:
@@ -824,12 +824,12 @@ static const Hint gainHints[] = {{1 | 2 | 0x240, 0, 4}, {0, 0, 0}, {0, 0, 0}};
 static const int swapPorts[] = {4 | 1, 8 | 1, 8 | 1, 8 | 2, 8 | 2};
 static const char *const swapNames[] = {"Level", "L in", "R in", "L out", "R out"};
 static const Hint swapHints[] = {{1 | 2 | 0x240, 0, 2}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
-static const Desc gain = {9901, "pcgain", 0, "Test Gain", "Premiercro Tests <t@example.com>", "None", 3, gainPorts, gainNames, gainHints, 0, inst, con, 0, runGain, 0, 0, 0, cleanup};
-static const Desc swap = {9902, "pcswap", 0, "Test Swap", "Premiercro Tests", "None", 5, swapPorts, swapNames, swapHints, 0, inst, con, 0, runSwap, 0, 0, 0, cleanup};
+static const Desc gain = {9901, "pcgain", 0, "Test Gain", "A1Edit Tests <t@example.com>", "None", 3, gainPorts, gainNames, gainHints, 0, inst, con, 0, runGain, 0, 0, 0, cleanup};
+static const Desc swap = {9902, "pcswap", 0, "Test Swap", "A1Edit Tests", "None", 5, swapPorts, swapNames, swapHints, 0, inst, con, 0, runSwap, 0, 0, 0, cleanup};
 const Desc *ladspa_descriptor(unsigned long i) { return i == 0 ? &gain : i == 1 ? &swap : 0; }
 )");
         QProcess cc;
-        cc.start("cc", {"-shared", "-fPIC", "-O1", "-o", dir.path() + "/premiercro-test.so", dir.path() + "/test.c"});
+        cc.start("cc", {"-shared", "-fPIC", "-O1", "-o", dir.path() + "/a1edit-test.so", dir.path() + "/test.c"});
         QVERIFY(cc.waitForFinished(60000));
         QVERIFY2(cc.exitCode() == 0, cc.readAllStandardError().constData());
         Timeline timeline;
@@ -838,7 +838,7 @@ const Desc *ladspa_descriptor(unsigned long i) { return i == 0 ? &gain : i == 1 
         const EffectDef *def = effects::find("ladspa:9901");
         QVERIFY(def);
         QCOMPARE(def->name, QString("Test Gain"));
-        QCOMPARE(def->category, QString("Audio Effects/Plugins/LADSPA/Premiercro Tests"));
+        QCOMPARE(def->category, QString("Audio Effects/Plugins/LADSPA/A1Edit Tests"));
         QVERIFY(!def->video);
         QCOMPARE(def->params.size(), 1);
         QCOMPARE(def->params[0].label, QString("Gain"));
@@ -998,7 +998,7 @@ const Desc *ladspa_descriptor(unsigned long i) { return i == 0 ? &gain : i == 1 
         QTemporaryDir dir;
         TimelineState state = TimelineState::makeDefault();
         state.place(fakeMedia("/media/a.mp4", 3), -1, -1, 0, 0, 3, false);
-        const QString path = dir.filePath("p.pcro");
+        const QString path = dir.filePath("p.a1edit");
         QString error;
         QVERIFY(Project::writeFile(path, {"/media/a.mp4"}, {{"/media/a.mp4", {1000, 2000}}}, state, &error));
         Project::Document document;
@@ -1006,7 +1006,7 @@ const Desc *ladspa_descriptor(unsigned long i) { return i == 0 ? &gain : i == 1 
         QCOMPARE(document.state(), state);
         QCOMPARE(document.marks.value("/media/a.mp4").second, 2000);
 
-        QFile broken(dir.filePath("broken.pcro"));
+        QFile broken(dir.filePath("broken.a1edit"));
         QVERIFY(broken.open(QIODevice::WriteOnly));
         broken.write("{\"app\": \"something else\"}");
         broken.close();
@@ -1019,8 +1019,8 @@ const Desc *ladspa_descriptor(unsigned long i) { return i == 0 ? &gain : i == 1 
         TimelineState state = TimelineState::makeDefault();
         state.place(fakeMedia("/media/a.mp4", 3), -1, -1, 0, 0, 3, false);
         QString error;
-        // pid 1 is never a dead Premiercro, so use one that can't exist.
-        QVERIFY(Project::writeFile(dir.filePath("autosave-999999999.pcro"), {}, {}, state, &error));
+        // pid 1 is never a dead A1Edit, so use one that can't exist.
+        QVERIFY(Project::writeFile(dir.filePath("autosave-999999999.a1edit"), {}, {}, state, &error));
         MediaPool pool;
         Timeline timeline(&pool);
         Project project(&pool, &timeline, dir.path());
@@ -3395,12 +3395,12 @@ private slots:
         const QVariantMap saved = exporter.userPresets().first().toMap();
         QCOMPARE(saved.value("presetId").toString(), QString("h264"));
         QCOMPARE(saved.value("settings").toMap().value("bitrateMode").toString(), QString("vbr2"));
-        QVERIFY(exporter.exportPreset("Web 720", QDir::temp().filePath("premiercro-preset.json")));
+        QVERIFY(exporter.exportPreset("Web 720", QDir::temp().filePath("a1edit-preset.json")));
         QVERIFY(exporter.deletePreset("Web 720"));
-        QCOMPARE(exporter.importPreset(QDir::temp().filePath("premiercro-preset.json")), QString("Web 720"));
+        QCOMPARE(exporter.importPreset(QDir::temp().filePath("a1edit-preset.json")), QString("Web 720"));
         QCOMPARE(exporter.userPresets().size(), 1);
         QDir(Exporter::presetFolder()).removeRecursively();
-        QFile::remove(QDir::temp().filePath("premiercro-preset.json"));
+        QFile::remove(QDir::temp().filePath("a1edit-preset.json"));
 
         // The queue holds exports until it's started.
         exporter.setScene(single(TimelineState::makeDefault()));
@@ -5110,7 +5110,7 @@ private slots:
             return rhi->isYUpInFramebuffer() ? image.flipped(Qt::Vertical) : image;
         };
 
-        const QString dump = qEnvironmentVariable("PREMIERCRO_DUMP");
+        const QString dump = qEnvironmentVariable("A1EDIT_DUMP");
         int checked = 0;
         for (const transitions::Info &info : transitions::all()) {
             if (!info.video || !info.listed || info.kind == 0)
@@ -6018,8 +6018,8 @@ private slots:
         QString error;
         QVERIFY(!rawsdk::load(rawsdk::R3d, &error));
         QVERIFY2(error.contains("REDR3D"), qPrintable(error));
-        rawsdk::setLibraryPath(rawsdk::Braw, qEnvironmentVariable("PREMIERCRO_TEST_BRAW_LIBS"));
-        rawsdk::setLibraryPath(rawsdk::R3d, qEnvironmentVariable("PREMIERCRO_TEST_R3D_LIBS"));
+        rawsdk::setLibraryPath(rawsdk::Braw, qEnvironmentVariable("A1EDIT_TEST_BRAW_LIBS"));
+        rawsdk::setLibraryPath(rawsdk::R3d, qEnvironmentVariable("A1EDIT_TEST_R3D_LIBS"));
         QVERIFY2(rawsdk::load(rawsdk::Braw, &error), qPrintable(error));
         QVERIFY2(rawsdk::load(rawsdk::R3d, &error), qPrintable(error));
 
@@ -7564,18 +7564,18 @@ private slots:
         QVERIFY(std::abs(opacity.keys[0].outSpeed - 1.5) < 1e-6);
     }
 
-    // A software render timing, run by hand: PCRO_BENCH="lumetri blur half"
+    // A software render timing, run by hand: A1EDIT_BENCH="lumetri blur half"
     // bin/test renderBenchmark (any of plain, lumetri, blur, twirl, half).
     void renderBenchmark()
     {
-        if (qEnvironmentVariableIsEmpty("PCRO_BENCH") || m_colors.isEmpty())
+        if (qEnvironmentVariableIsEmpty("A1EDIT_BENCH") || m_colors.isEmpty())
             QSKIP("bench only");
         const QString file = m_media.filePath("bench.mp4");
         if (!QFileInfo::exists(file))
             QVERIFY(ffmpeg({"-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=4", "-c:v", "libx264", "-pix_fmt", "yuv420p", file}));
         TimelineState state = TimelineState::makeDefault();
         const int id = state.place(MediaInfo::probe(file), -1, -1, 0, 0, 3, false, true, false).first();
-        const QString mode = qEnvironmentVariable("PCRO_BENCH");
+        const QString mode = qEnvironmentVariable("A1EDIT_BENCH");
         if (mode.contains("coverage")) {
             QElapsedTimer t;
             t.start();
@@ -8185,7 +8185,7 @@ private slots:
             pool.setLabel({media}, 2);
             QCOMPARE(pool.newBin("Footage"), footage + 1);
             QCOMPARE(pool.binName(footage + 1), QString("Footage 01"));
-            QVERIFY(project.save(work.filePath("job/edit.pcro")));
+            QVERIFY(project.save(work.filePath("job/edit.a1edit")));
         }
         // Move the whole job folder: links follow, relative to the project.
         QVERIFY(QDir(work.path()).rename("job", "moved"));
@@ -8193,7 +8193,7 @@ private slots:
             MediaPool pool;
             Timeline timeline(&pool);
             Project project(&pool, &timeline, state.path());
-            QVERIFY(project.open(work.filePath("moved/edit.pcro")));
+            QVERIFY(project.open(work.filePath("moved/edit.a1edit")));
             QVERIFY(pool.offlinePaths().isEmpty());
             QCOMPARE(timeline.state().clips.first().path, work.filePath("moved/footage/clip.mp4"));
             // Bins and labels follow the relinked file.
@@ -8208,7 +8208,7 @@ private slots:
         MediaPool pool;
         Timeline timeline(&pool);
         Project project(&pool, &timeline, state.path());
-        QVERIFY(project.open(work.filePath("moved/edit.pcro")));
+        QVERIFY(project.open(work.filePath("moved/edit.a1edit")));
         QCOMPARE(pool.offlinePaths().size(), 1);
         QCOMPARE(project.relinkFromFolder(work.path()), 1);
         QVERIFY(pool.offlinePaths().isEmpty());
@@ -8218,7 +8218,7 @@ private slots:
         QVERIFY(QFile::exists(work.filePath("collected/Media/clip.mp4")));
         Project::Document copy;
         QString error;
-        QVERIFY(Project::readFile(work.filePath("collected/edit.pcro"), &copy, &error));
+        QVERIFY(Project::readFile(work.filePath("collected/edit.a1edit"), &copy, &error));
         QCOMPARE(copy.sequences.first().state.clips.first().path, work.filePath("collected/Media/clip.mp4"));
     }
 
@@ -8446,7 +8446,7 @@ private slots:
         QCOMPARE(keymap.keys("panel.timeline.nudgeLeft"), QStringList{"Alt+Left"});
         QVERIFY(keymap.keys("sequence.snap").isEmpty()); // no key survives as none
         // A .kys written by Premiere: hex keys with flag bits, item.N tags,
-        // its command names and ones Premiercro doesn't have.
+        // its command names and ones A1Edit doesn't have.
         write(dir.path() + "/premiere.kys", R"(<?xml version="1.0" encoding="UTF-8"?>
 <PremiereData Version="3">
  <KeyboardShortcuts Name="From Premiere">
@@ -8467,7 +8467,7 @@ private slots:
         write(dir.path() + "/other.kys", "<html><item><commandname>x</commandname></item></html>");
         QCOMPARE(keymap.importFrom(dir.path() + "/other.kys"), QString());
         // Presets saved as .json by earlier versions still list and load.
-        write(dir.path() + "/keyboard-presets/Old.json", R"({"premiercroKeyboard": 1, "name": "Old", "keys": {"tool.razor": ["R"]}})");
+        write(dir.path() + "/keyboard-presets/Old.json", R"({"a1editKeyboard": 1, "name": "Old", "keys": {"tool.razor": ["R"]}})");
         QVERIFY(keymap.presets().contains("Old"));
         QVERIFY(keymap.loadPreset("Old"));
         QCOMPARE(keymap.keys("tool.razor"), QStringList{"R"});
@@ -8659,5 +8659,5 @@ private:
     }
 };
 
-QTEST_MAIN(PremiercroTests)
-#include "premiercro_tests.moc"
+QTEST_MAIN(A1EditTests)
+#include "a1edit_tests.moc"

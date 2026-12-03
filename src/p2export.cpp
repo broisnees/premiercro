@@ -140,12 +140,12 @@ QByteArray clipXml(const QString &root, const Clip &clip, int audioChannels)
     xml.writeStartElement("ClipMetadata");
     xml.writeTextElement("UserClipName", clip.userName);
     xml.writeStartElement("Access");
-    xml.writeTextElement("Creator", "Premiercro");
+    xml.writeTextElement("Creator", "A1Edit");
     xml.writeTextElement("CreationDate", clip.created.toString(Qt::ISODate));
     xml.writeTextElement("LastUpdateDate", clip.created.toString(Qt::ISODate));
     xml.writeEndElement();
     xml.writeStartElement("Device");
-    xml.writeTextElement("Manufacturer", "Premiercro");
+    xml.writeTextElement("Manufacturer", "A1Edit");
     xml.writeTextElement("ModelName", "P2 Movie export");
     xml.writeEndElement();
     xml.writeEndElement(); // ClipMetadata

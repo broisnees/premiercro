@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collects every translatable string in Premiercro: qsTr("...") in src/qml
+"""Collects every translatable string in A1Edit: qsTr("...") in src/qml
 and tr("...") or QCoreApplication::translate(ctx, "...") in src/*.cpp.
 
   bin/i18n-extract             print every string as a JSON object (string -> "")

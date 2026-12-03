@@ -1,4 +1,4 @@
-# Premiercro todo
+# A1Edit todo
 
 Checklist against `docs/premiere-features.md`. `[x]` works and is tested or
 checked in the app, `[~]` partly there, `[ ]` not started. Order inside each
@@ -38,7 +38,7 @@ section is roughly the order I'm building it in.
 - [x] New Item: Color Matte, Black Video, Bars and Tone, Adjustment Layer, Transparent Video
 - [x] Universal Counting Leader: 8 to 2 with the sweep, the 2-pop beep, then black
 - [x] Subclips (Make Subclip Ctrl+U, or from a project item): own name, bin and label, open on their stretch, drag to the timeline
-- [x] Project file identity (.pcro, MIME type, document icon), relative media paths, auto relink on open
+- [x] Project file identity (.a1edit, MIME type, document icon), relative media paths, auto relink on open
 - [x] Link Media dialog (locate file, search a folder), Project Manager collect files
 - [x] Make Offline: drawn offline and silent until Link Media brings it back
 - [x] Interpret Footage: assume another frame rate (picture and sound slow down or speed up), saved with the project
@@ -195,7 +195,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Close Project (Ctrl+Shift+W)
 - [-] Close Production
 - [x] Close All Projects
-- [-] Close All Other Projects (Premiercro has one project open at a time)
+- [-] Close All Other Projects (A1Edit has one project open at a time)
 - [-] Refresh All Projects (one project open at a time; it watches its own media)
 - [x] Save (Ctrl+S)
 - [x] Save As (Ctrl+Shift+S)
@@ -365,7 +365,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 1.6 Graphics and Titles (24.x/25.x)
 
-- [x] Install Motion Graphics Template (Premiercro .pgt templates; Adobe .mogrt holds After Effects projects)
+- [x] Install Motion Graphics Template (A1Edit .pgt templates; Adobe .mogrt holds After Effects projects)
 - [x] New Layer > Text (Ctrl+T)
 - [x] New Layer > Vertical Text
 - [x] New Layer > Rectangle (Ctrl+Alt+R)
@@ -380,7 +380,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Select > Select Next Layer (Ctrl+Alt+])
 - [x] Select > Select Previous Layer (Ctrl+Alt+[)
 - [x] Upgrade Caption to Graphic
-- [x] Export As Motion Graphics Template (Premiercro .pgt format)
+- [x] Export As Motion Graphics Template (A1Edit .pgt format)
 - [x] Replace Fonts in Projects
 
 #### 1.7 View
@@ -694,7 +694,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Presets dropdown (Adobe Premiere Pro Default, Avid Media Composer, Final Cut Pro 7, Custom), Save As, Delete
 - [x] Ctrl+Shift while opening the dialog adds a Clipboard button that copies the list as text
 - [x] Numpad + and - are reserved for relative timecode entry
-- [x] Shortcut file format .kys, stored in Documents/Adobe/Premiere Pro/<version>/Profile-<user>/Win/ (saved presets are .kys XML in Documents/Premiercro/<version>/Profile-<user>/<Win|Mac|Linux>/; Export and Import read and write .kys, Premiere's own files map by command name)
+- [x] Shortcut file format .kys, stored in Documents/Adobe/Premiere Pro/<version>/Profile-<user>/Win/ (saved presets are .kys XML in Documents/A1Edit/<version>/Profile-<user>/<Win|Mac|Linux>/; Export and Import read and write .kys, Premiere's own files map by command name)
 
 ### 3. Panels
 
@@ -1106,7 +1106,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] auto save triggers only when project changed
 - [x] runs regardless of manual saves
 - [x] forced after idle beyond interval
-- [x] Versions named `ProjectName-yyyy-mm-dd_hh-mm-ss.prproj` in an Auto-Save folder (as .pcro)
+- [x] Versions named `ProjectName-yyyy-mm-dd_hh-mm-ss.prproj` in an Auto-Save folder (as .a1edit)
 - [x] One emergency backup file per project
 - [x] no suffix
 - [x] overwritten each interval
@@ -2148,7 +2148,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 9.5 Essential Graphics (24.x) and Properties text controls (25.x)
 
-- [x] 24.x Essential Graphics: Browse tab (My Templates, Adobe Stock, local MOGRT folders, search, install) and Edit tab (My Templates, local template folders read in place, search and install; Adobe Stock needs an Adobe account, and .mogrt files hold After Effects projects, so Premiercro templates (.pgt) stand in)
+- [x] 24.x Essential Graphics: Browse tab (My Templates, Adobe Stock, local MOGRT folders, search, install) and Edit tab (My Templates, local template folders read in place, search and install; Adobe Stock needs an Adobe account, and .mogrt files hold After Effects projects, so A1Edit templates (.pgt) stand in)
 - [x] Layer list (text, shape, clip layers, groups), new layer button, show/hide, reorder, responsive design — groups (Group, Ungroup, rename, collapse, hide all) and clip layers (images and videos)
 - [x] Responsive Design - Position (pin to video frame or another layer, edges)
 - [x] Align and Transform: align buttons (left/center/right/top/middle/bottom, distribute), Position, Anchor Point, Scale (lock), Rotation, Opacity

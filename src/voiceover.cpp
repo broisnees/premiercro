@@ -145,7 +145,7 @@ void VoiceOver::withMicrophone(const std::function<void()> &then)
         then();
         return;
     case Qt::PermissionStatus::Denied:
-        emit message(tr("Premiercro isn't allowed to use the microphone. Allow it in System Settings > Privacy & Security > Microphone, then try again."));
+        emit message(tr("A1Edit isn't allowed to use the microphone. Allow it in System Settings > Privacy & Security > Microphone, then try again."));
         return;
     case Qt::PermissionStatus::Undetermined:
         if (m_asking)
@@ -156,7 +156,7 @@ void VoiceOver::withMicrophone(const std::function<void()> &then)
             if (permission.status() == Qt::PermissionStatus::Granted)
                 then();
             else
-                emit message(tr("Premiercro isn't allowed to use the microphone. Allow it in System Settings > Privacy & Security > Microphone, then try again."));
+                emit message(tr("A1Edit isn't allowed to use the microphone. Allow it in System Settings > Privacy & Security > Microphone, then try again."));
         });
         return;
     }

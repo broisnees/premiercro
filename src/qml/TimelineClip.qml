@@ -1,5 +1,5 @@
 import QtQuick
-import Premiercro
+import A1Edit
 
 // One clipItem on the timeline. Drags only preview here (through the panel's
 // drag state); the edit happens once, on release, in C++.
@@ -839,7 +839,7 @@ Item {
     // Effects and transitions dragged from the Effects panel.
     DropArea {
         anchors.fill: parent
-        keys: ["premiercro/effect"]
+        keys: ["a1edit/effect"]
         onDropped: (drop) => {
             const effect = Ui.dragMedia
             if (!effect)

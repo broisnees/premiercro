@@ -120,7 +120,7 @@ Item {
     }
     function deleteTemplate(name) { prefs.set("guideTemplates", userTemplates.filter(t => t.name !== name)) }
     function exportGuides(path) {
-        return prefs.writeJsonFile(path, { format: "premiercro-guides", version: 1, frameWidth: frameW, frameHeight: frameH,
+        return prefs.writeJsonFile(path, { format: "a1edit-guides", version: 1, frameWidth: frameW, frameHeight: frameH,
                                            guides: asFractions() })
     }
     // A .guides file: its guides replace these; true when it had some.

@@ -13,8 +13,8 @@ ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=s=1920x1080:r=30:d=
     -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "$WORK/a.mp4"
 ffmpeg -hide_banner -loglevel error -y -f lavfi -i "mandelbrot=s=1920x1080:r=30" -f lavfi -i "anoisesrc=d=4:a=0.3" \
     -t 4 -c:v libx264 -pix_fmt yuv420p -c:a aac "$WORK/b.mp4"
-"$ROOT/build/premiercro" new "$WORK/ui.pcro" "$WORK/a.mp4" "$WORK/b.mp4" "$WORK/a.mp4" >/dev/null
-python3 - "$WORK/ui.pcro" <<'PY'
+"$ROOT/build/a1edit" new "$WORK/ui.a1edit" "$WORK/a.mp4" "$WORK/b.mp4" "$WORK/a.mp4" >/dev/null
+python3 - "$WORK/ui.a1edit" <<'PY'
 import json, sys
 p = sys.argv[1]; d = json.load(open(p)); s = d["sequences"][0]["sequence"]
 v = sorted([c for c in s["clips"] if c["video"]], key=lambda c: c["start"])
@@ -35,7 +35,7 @@ status=0
 for script in "$ROOT"/tests/ui/*.json; do
     echo "== $(basename "$script")"
     if ! HOME="$WORK" XDG_STATE_HOME="$WORK/state" XDG_CONFIG_HOME="$WORK/config" QT_QPA_PLATFORM=$PLATFORM QT_FORCE_STDERR_LOGGING=1 \
-         PREMIERCRO_SCRIPT="$script" wrap timeout 120 "$ROOT/build/premiercro" "$WORK/ui.pcro" 2>>"${UITEST_LOG:-/dev/null}" | grep -E "pass|FAIL|error|script:"; then
+         A1EDIT_SCRIPT="$script" wrap timeout 120 "$ROOT/build/a1edit" "$WORK/ui.a1edit" 2>>"${UITEST_LOG:-/dev/null}" | grep -E "pass|FAIL|error|script:"; then
         status=1
     fi
 done

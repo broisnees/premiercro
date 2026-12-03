@@ -13,7 +13,7 @@ fi
 mkdir -p "$ROOT/build"
 cd "$ROOT/build"
 
-"$QMAKE" "$ROOT/premiercro.pro"
+"$QMAKE" "$ROOT/a1edit.pro"
 make -j"${JOBS:-$(nproc)}"
 
-echo "Built $ROOT/build/premiercro"
+echo "Built $ROOT/build/a1edit"

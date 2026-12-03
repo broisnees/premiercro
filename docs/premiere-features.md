@@ -1,6 +1,6 @@
 # Premiere Pro feature inventory (24.x / 25.x baseline)
 
-Implementation checklist for premiercro. Target is Premiere Pro 2024 (24.x) and 2025 (25.x), the Windows build. Shortcuts use Ctrl/Alt.
+Implementation checklist for a1edit. Target is Premiere Pro 2024 (24.x) and 2025 (25.x), the Windows build. Shortcuts use Ctrl/Alt.
 
 ## Conventions
 

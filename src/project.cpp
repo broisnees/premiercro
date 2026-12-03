@@ -26,7 +26,7 @@ constexpr int kFormatVersion = 2;
 Project::Project(MediaPool *pool, Timeline *timeline, const QString &stateDirectory, QObject *parent)
     : QObject(parent), m_pool(pool), m_timeline(timeline),
       m_stateDirectory(!stateDirectory.isEmpty() ? stateDirectory
-                       : QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/premiercro")
+                       : QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/a1edit")
 {
     connect(m_pool, &MediaPool::edited, this, [this] {
         const bool was = dirty();
@@ -42,7 +42,7 @@ Project::Project(MediaPool *pool, Timeline *timeline, const QString &stateDirect
         }
     });
 
-    // Each running Premiercro holds a lock beside its autosave. An autosave
+    // Each running A1Edit holds a lock beside its autosave. An autosave
     // whose lock is free (its process is gone) is a crash to recover from;
     // QLockFile tells live from stale on Linux, macOS and Windows alike.
     QDir().mkpath(m_stateDirectory);
@@ -52,7 +52,7 @@ Project::Project(MediaPool *pool, Timeline *timeline, const QString &stateDirect
     m_lock->setStaleLockTime(0);
     m_lock->tryLock(0);
     QDateTime newest;
-    for (const QFileInfo &file : directory.entryInfoList({"autosave-*.pcro"}, QDir::Files)) {
+    for (const QFileInfo &file : directory.entryInfoList({"autosave-*.a1edit"}, QDir::Files)) {
         const QString other = file.completeBaseName().section('-', 1);
         if (other.toLongLong() == pid)
             continue;
@@ -70,7 +70,7 @@ Project::Project(MediaPool *pool, Timeline *timeline, const QString &stateDirect
             m_recoveryFile = file.absoluteFilePath();
         }
     }
-    m_autosaveFile = directory.filePath(QString("autosave-%1.pcro").arg(pid));
+    m_autosaveFile = directory.filePath(QString("autosave-%1.a1edit").arg(pid));
 
     m_retryTimer.setInterval(2000);
     m_retryTimer.setSingleShot(true);
@@ -105,7 +105,7 @@ QString Project::recoveryTime() const
 
 bool Project::isProjectFile(const QString &path)
 {
-    return path.endsWith(".pcro", Qt::CaseInsensitive);
+    return path.endsWith(".a1edit", Qt::CaseInsensitive);
 }
 
 TimelineState Project::Document::state() const
@@ -158,7 +158,7 @@ bool Project::writeFile(const QString &path, const Document &document, QString *
     QJsonArray openArray;
     for (const int id : document.open)
         openArray.append(id);
-    const QJsonObject root{{"app", "premiercro"},
+    const QJsonObject root{{"app", "a1edit"},
                            {"version", kFormatVersion},
                            {"media", mediaArray},
                            {"sequences", sequenceArray},
@@ -199,14 +199,14 @@ bool Project::readFile(const QString &path, Document *document, QString *error)
     }
     QJsonParseError parse{};
     const QJsonObject root = QJsonDocument::fromJson(file.readAll(), &parse).object();
-    if (parse.error != QJsonParseError::NoError || root.value("app").toString() != "premiercro") {
+    if (parse.error != QJsonParseError::NoError || root.value("app").toString() != "a1edit") {
         if (error)
-            *error = QCoreApplication::translate("Project", "This isn't a Premiercro project.");
+            *error = QCoreApplication::translate("Project", "This isn't a A1Edit project.");
         return false;
     }
     if (root.value("version").toInt() > kFormatVersion) {
         if (error)
-            *error = QCoreApplication::translate("Project", "This project was saved by a newer Premiercro.");
+            *error = QCoreApplication::translate("Project", "This project was saved by a newer A1Edit.");
         return false;
     }
     *document = Document{};
@@ -278,7 +278,7 @@ QString Project::recordingsFolder() const
     // Scratch Disks > Captured Audio.
     const QString choice = m_settings.value("scratchCapturedAudio").toString();
     if (choice == "project" && m_path.isEmpty())
-        return QStandardPaths::writableLocation(QStandardPaths::MusicLocation) + "/Premiercro Recordings";
+        return QStandardPaths::writableLocation(QStandardPaths::MusicLocation) + "/A1Edit Recordings";
     return scratchFolder("capturedAudio");
 }
 
@@ -347,14 +347,14 @@ QString Project::scratchFolder(const QString &kind) const
                                               {"autoSave", "scratchAutoSave"}, {"templates", "scratchTemplates"},
                                               {"ingest", "ingestDestination"}};
     static const QHash<QString, QString> names{{"capturedVideo", "Captured Video"}, {"capturedAudio", "Audio Recordings"},
-                                               {"videoPreviews", "Premiercro Video Previews"}, {"audioPreviews", "Premiercro Audio Previews"},
-                                               {"autoSave", "Premiercro Auto-Save"}, {"templates", "Motion Graphics Template Media"},
+                                               {"videoPreviews", "A1Edit Video Previews"}, {"audioPreviews", "A1Edit Audio Previews"},
+                                               {"autoSave", "A1Edit Auto-Save"}, {"templates", "Motion Graphics Template Media"},
                                                {"ingest", "Ingested Media"}};
     const QString choice = m_settings.value(keys.value(kind)).toString();
     const QString name = names.value(kind, kind);
-    const QString cache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/premiercro";
+    const QString cache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/a1edit";
     if (choice == "documents")
-        return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/Premiercro/" + name;
+        return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/A1Edit/" + name;
     if (choice == "cache" || choice.isEmpty() || (choice == "project" && m_path.isEmpty())) {
         // The media cache folder (Preferences) holds previews by default,
         // as it always has: previews/ for both.
@@ -381,7 +381,7 @@ double Project::freeSpace(const QString &folder)
 QString Project::versionsFolder() const
 {
     if (m_settings.value("scratchAutoSave").toString() == "project" && !m_path.isEmpty())
-        return QFileInfo(m_path).dir().filePath("Premiercro Auto-Save");
+        return QFileInfo(m_path).dir().filePath("A1Edit Auto-Save");
     return scratchFolder("autoSave");
 }
 
@@ -392,7 +392,7 @@ bool Project::save(const QString &path)
         emit message(tr("Choose where to save the project."));
         return false;
     }
-    const QString finalPath = isProjectFile(target) ? target : target + ".pcro";
+    const QString finalPath = isProjectFile(target) ? target : target + ".a1edit";
     QString error;
     if (!writeFile(finalPath, document(), &error)) {
         emit message(tr("Couldn't save %1: %2").arg(QFileInfo(finalPath).fileName(), error));
@@ -410,7 +410,7 @@ bool Project::save(const QString &path)
 
 bool Project::saveCopy(const QString &path)
 {
-    const QString target = isProjectFile(path) ? path : path + ".pcro";
+    const QString target = isProjectFile(path) ? path : path + ".a1edit";
     QString error;
     if (!writeFile(target, document(), &error)) {
         emit message(tr("Couldn't save a copy: %1").arg(error));
@@ -658,18 +658,18 @@ void Project::saveVersion()
     const QFileInfo info(m_path);
     QDir folder(versionsFolder());
     folder.mkpath(".");
-    const QString name = QString("%1-%2.pcro").arg(info.completeBaseName(),
+    const QString name = QString("%1-%2.a1edit").arg(info.completeBaseName(),
                                                    QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss"));
     QString error;
     if (!writeFile(folder.filePath(name), document(), &error))
         return;
-    QFileInfoList versions = folder.entryInfoList({info.completeBaseName() + "-*.pcro"}, QDir::Files, QDir::Time);
+    QFileInfoList versions = folder.entryInfoList({info.completeBaseName() + "-*.a1edit"}, QDir::Files, QDir::Time);
     for (int i = m_keepVersions; i < versions.size(); ++i)
         QFile::remove(versions[i].absoluteFilePath());
     if (!m_backupFolder.isEmpty() && QDir().mkpath(m_backupFolder)) {
         QDir backups(m_backupFolder);
         writeFile(backups.filePath(name), document(), &error);
-        const QFileInfoList old = backups.entryInfoList({info.completeBaseName() + "-*.pcro"}, QDir::Files, QDir::Time);
+        const QFileInfoList old = backups.entryInfoList({info.completeBaseName() + "-*.a1edit"}, QDir::Files, QDir::Time);
         for (int i = m_keepVersions; i < old.size(); ++i)
             QFile::remove(old[i].absoluteFilePath());
     }
@@ -790,7 +790,7 @@ QString Project::collectFiles(const QString &folder)
         for (Clip &clip : entry.state.clips)
             if (clip.kind == "media")
                 clip.path = copies.value(clip.path, clip.path);
-    const QString projectPath = target.filePath(title() + ".pcro");
+    const QString projectPath = target.filePath(title() + ".a1edit");
     QString error;
     if (!writeFile(projectPath, doc, &error))
         return tr("Couldn't write the project: %1").arg(error);

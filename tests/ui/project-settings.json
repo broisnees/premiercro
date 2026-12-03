@@ -37,7 +37,7 @@
  { "check": "project.settings.titleSafeH === 30 && project.settings.actionSafeH === 10", "note": "safe areas change one at a time" },
  { "check": "project.scratchFolder('capturedAudio') !== '' && project.freeSpace(project.scratchFolder('capturedAudio')) > 0", "note": "Scratch Disks resolve to a folder with free space" },
  { "eval": "project.setSettings({ scratchAudioPreviews: 'documents' })" },
- { "check": "project.scratchFolder('audioPreviews').indexOf('Documents') >= 0", "note": "Documents puts them in Documents/Premiercro" },
+ { "check": "project.scratchFolder('audioPreviews').indexOf('Documents') >= 0", "note": "Documents puts them in Documents/A1Edit" },
 
  { "eval": "prefs.set('colorDisplayManagement', true)" },
  { "wait": 200 },

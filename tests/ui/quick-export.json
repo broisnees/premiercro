@@ -12,7 +12,7 @@
  { "run": "file.quickExport" },
  { "wait": 300 },
  { "check": "quickExportDialog.visible && quickExportDialog.outputPath.endsWith('.mp4')", "note": "Quick Export opens with a file name" },
- { "eval": "quickExportDialog.presetIndex = 2; quickExportDialog.outputPath = project.path.replace('.pcro', '-quick.mp4')" },
+ { "eval": "quickExportDialog.presetIndex = 2; quickExportDialog.outputPath = project.path.replace('.a1edit', '-quick.mp4')" },
  { "check": "quickExportDialog.start()", "note": "and exports straight away" },
  { "wait": 500 },
  { "check": "exporter.running && !quickExportDialog.visible", "note": "the export is under way" },

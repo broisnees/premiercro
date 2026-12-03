@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import Premiercro
+import A1Edit
 
 // The Source and Program monitors: GPU picture, transform handles for the
 // selected clip, zoom and pan, timecodes, scrubber and transport.
@@ -362,7 +362,7 @@ Item {
                             const m = mediaPool.get(session.sourcePath) || ({})
                             Ui.beginMediaDrag({ path: session.sourcePath, name: m.name || "", inUs: m.inUs !== undefined ? m.inUs : -1,
                                                 outUs: m.outUs !== undefined ? m.outUs : -1, streams: 0 },
-                                              ["premiercro/media"])
+                                              ["a1edit/media"])
                         }
                         if (mediaDragging) {
                             const q = mapToItem(Ui.dragProxy.parent, event.x, event.y)
@@ -544,7 +544,7 @@ Item {
                                     return
                                 if (!dragging && Math.hypot(event.x - start.x, event.y - start.y) > 5) {
                                     dragging = true
-                                    Ui.beginMediaDrag(streamHandles.dragItem(handle.modelData.streams), ["premiercro/media"])
+                                    Ui.beginMediaDrag(streamHandles.dragItem(handle.modelData.streams), ["a1edit/media"])
                                 }
                                 if (dragging) {
                                     const q = mapToItem(Ui.dragProxy.parent, event.x, event.y)
@@ -1115,7 +1115,7 @@ Item {
                 anchors.fill: parent
                 z: 95
                 enabled: !monitor.isSource
-                keys: ["premiercro/media"]
+                keys: ["a1edit/media"]
                 property string zone: ""
                 readonly property var media: Ui.dragMedia
                 readonly property bool usable: containsDrag && !!media && media.transition === undefined

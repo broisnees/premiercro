@@ -49,7 +49,7 @@ Item {
         cursor = index
         const path = pathOf(files.get(index, "fileUrl"))
         picked = [path]
-        if (!files.get(index, "fileIsDir") && !path.endsWith(".pcro"))
+        if (!files.get(index, "fileIsDir") && !/\.a1edit$/i.test(path))
             session.previewFile(path)
         list.positionViewAtIndex(index, ListView.Contain)
     }
@@ -75,7 +75,7 @@ Item {
                 const path = pathOf(files.get(cursor, "fileUrl"))
                 if (files.get(cursor, "fileIsDir"))
                     folder = files.get(cursor, "fileUrl")
-                else if (path.endsWith(".pcro"))
+                else if (/\.a1edit$/i.test(path))
                     Ui.run("internal.openPath:" + path)
                 else
                     browser.importFiles([path])
@@ -83,7 +83,7 @@ Item {
             break
         case "import": importPicked(); break
         case "openInSource":
-            if (picked.length > 0 && !picked[0].endsWith(".pcro")) {
+            if (picked.length > 0 && !/\.a1edit$/i.test(picked[0])) {
                 session.previewFile(picked[0])
                 Ui.activeMonitor = "source"
                 Ui.showSourceTab()
@@ -103,7 +103,7 @@ Item {
         showHidden: false
         nameFilters: ["*.mp4", "*.mov", "*.mkv", "*.webm", "*.avi", "*.mxf", "*.m4v", "*.mts", "*.m2ts", "*.mpg", "*.wmv",
                       "*.wav", "*.mp3", "*.aac", "*.m4a", "*.flac", "*.ogg", "*.opus", "*.aif", "*.aiff",
-                      "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.bmp", "*.gif", "*.webp", "*.pcro",
+                      "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.bmp", "*.gif", "*.webp", "*.a1edit",
                       "*.MP4", "*.MOV", "*.MKV", "*.WAV", "*.MP3", "*.PNG", "*.JPG", "*.JPEG"]
         caseSensitive: false
     }
@@ -204,7 +204,7 @@ Item {
                                 browser.picked = row.chosen ? browser.picked.filter(p => p !== row.path) : browser.picked.concat([row.path])
                             else
                                 browser.picked = [row.path]
-                            if (!row.fileIsDir && !row.fileName.endsWith(".pcro"))
+                            if (!row.fileIsDir && !/\.a1edit$/i.test(row.fileName))
                                 session.previewFile(row.path)
                             if (event.button === Qt.RightButton)
                                 rowMenu.popup()
@@ -212,7 +212,7 @@ Item {
                         onDoubleClicked: {
                             if (row.fileIsDir)
                                 browser.folder = row.fileUrl
-                            else if (row.fileName.endsWith(".pcro"))
+                            else if (/\.a1edit$/i.test(row.fileName))
                                 Ui.run("internal.openPath:" + row.path)
                             else
                                 browser.importFiles([row.path])

@@ -1,6 +1,6 @@
 # TODO
 
-Every Premiere Pro feature I want in Premiercro, as 31 **macro** features
+Every Premiere Pro feature I want in A1Edit, as 31 **macro** features
 (whole systems or panels) broken into numbered **minor** features. Checked
 items already work. Sources: Premiere's own feature set, a fast-editing setup
 video, and an r/premiere thread on the features editors can't live without.
@@ -24,7 +24,7 @@ video, and an r/premiere thread on the features editors can't live without.
 
 ## M2. Projects, sharing and collaboration
 
-- [x] 15. **New, open, save** `.pcro` projects (JSON).
+- [x] 15. **New, open, save** `.a1edit` projects (JSON).
 - [x] 16. **Atomic saves** and an **autosave** every 30 seconds.
 - [x] 17. **Crash recovery** offered on the next launch.
 - [ ] 18. **Autosave folder and version count** as settings.

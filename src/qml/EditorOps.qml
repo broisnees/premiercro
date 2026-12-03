@@ -1,5 +1,5 @@
 import QtQuick
-import Premiercro
+import A1Edit
 
 // What the Clip, Sequence, Markers, View and Window menu commands do when
 // it's more than a line: Main's command list calls in here, so the list

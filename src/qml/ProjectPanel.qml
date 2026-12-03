@@ -578,7 +578,7 @@ Item {
     function newProjectShortcut(path) {
         const list = shortcuts.slice()
         const id = list.reduce((m, s) => Math.max(m, s.id), 0) + 1
-        const name = String(path).split("/").pop().replace(/\.pcro$/i, "")
+        const name = String(path).split("/").pop().replace(/\.a1edit$/i, "")
         list.push({ id: id, name: name, path: String(path) })
         mediaPool.setViewState("projectShortcuts", list)
         ++shortcutRevision
@@ -1007,7 +1007,7 @@ Item {
             // Breadcrumbs: the project, then each bin down to the open one.
             // Each is a drop target, so dragging items onto one moves them up.
             Repeater {
-                model: [{ id: 0, name: project.title + ".pcro" }].concat(bin.binPath(bin.currentBin))
+                model: [{ id: 0, name: project.title + ".a1edit" }].concat(bin.binPath(bin.currentBin))
                 RowLayout {
                     required property var modelData
                     required property int index
@@ -1021,7 +1021,7 @@ Item {
                         elide: Text.ElideMiddle
                         Layout.maximumWidth: 160
                         MouseArea { id: crumbMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { bin.currentBin = modelData.id; bin.searchBin = 0; bin.setSelection([]) } }
-                        DropArea { id: crumbDrop; anchors.fill: parent; anchors.margins: -4; keys: ["premiercro/media", "premiercro/bin"]; onDropped: bin.dropInto(modelData.id) }
+                        DropArea { id: crumbDrop; anchors.fill: parent; anchors.margins: -4; keys: ["a1edit/media", "a1edit/bin"]; onDropped: bin.dropInto(modelData.id) }
                     }
                 }
             }
@@ -1124,7 +1124,7 @@ Item {
             // Dropping on empty space files the items in the open bin.
             DropArea {
                 anchors.fill: parent
-                keys: ["premiercro/media", "premiercro/bin"]
+                keys: ["a1edit/media", "a1edit/bin"]
                 onDropped: bin.dropInto(bin.currentBin)
             }
 
@@ -1316,7 +1316,7 @@ Item {
             if (!outside && (v.x < 0 || v.y < 0 || v.x > canvas.width || v.y > canvas.height)) {
                 outside = true
                 canvas.cancelMove()
-                Ui.beginMediaDrag(item, item.isBin ? ["premiercro/bin"] : ["premiercro/media"])
+                Ui.beginMediaDrag(item, item.isBin ? ["a1edit/bin"] : ["a1edit/media"])
             }
             if (outside) {
                 // Moving the proxy is what sends the drag on to drop targets.
@@ -1367,7 +1367,7 @@ Item {
             if (freeform)
                 return
             if (drag.active) {
-                Ui.beginMediaDrag(item, item.isBin ? ["premiercro/bin"] : ["premiercro/media"])
+                Ui.beginMediaDrag(item, item.isBin ? ["a1edit/bin"] : ["a1edit/media"])
                 Ui.followPointer(this, mouseX, mouseY)
             } else
                 Ui.endMediaDrag()
@@ -1658,7 +1658,7 @@ Item {
                 id: tileDrop
                 enabled: cell.item.isBin
                 anchors.fill: parent
-                keys: ["premiercro/media", "premiercro/bin"]
+                keys: ["a1edit/media", "a1edit/bin"]
                 onEntered: (drag) => { if (Ui.dragMedia && Ui.dragMedia.path === cell.item.path) drag.accepted = false }
                 onDropped: bin.dropInto(cell.item.binId)
             }
@@ -1668,7 +1668,7 @@ Item {
                 id: orderDrop
                 enabled: !cell.freeform && !cell.item.isBin && !cell.item.isSearchBin && bin.filter === "" && bin.searchBin === 0
                 anchors.fill: parent
-                keys: ["premiercro/media"]
+                keys: ["a1edit/media"]
                 onEntered: (drag) => {
                     const dragged = Ui.dragMedia ? Ui.dragMedia.path : ""
                     if (dragged === "" || dragged === cell.item.path || !bin.rows.some(r => r.item.path === dragged))
@@ -1821,7 +1821,7 @@ Item {
                 id: rowDrop
                 enabled: line.item.isBin
                 anchors.fill: parent
-                keys: ["premiercro/media", "premiercro/bin"]
+                keys: ["a1edit/media", "a1edit/bin"]
                 onEntered: (drag) => { if (Ui.dragMedia && Ui.dragMedia.path === line.item.path) drag.accepted = false }
                 onDropped: bin.dropInto(line.item.binId)
             }

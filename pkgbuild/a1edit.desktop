@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=A1Edit
+Comment=Edit video on a multitrack timeline
+Exec=a1edit %F
+Icon=a1edit
+Terminal=false
+Categories=AudioVideo;Video;AudioVideoEditing;
+MimeType=application/x-a1edit-project;video/mp4;video/quicktime;video/x-matroska;video/webm;
+StartupWMClass=a1edit

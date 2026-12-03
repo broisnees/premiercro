@@ -25,7 +25,7 @@ ar rcs "$SDK/r3d/Lib/linux64/libR3DSDKPIC-cpp11.a" "$SDK/obj/r3dsdk.o"
 
 mkdir -p "$ROOT/build/tests-rawsdk"
 cd "$ROOT/build/tests-rawsdk"
-"$QMAKE" "$ROOT/tests/premiercro_tests.pro" BRAW_SDK_DIR="$SDK/braw" R3DSDK_DIR="$SDK/r3d"
+"$QMAKE" "$ROOT/tests/a1edit_tests.pro" BRAW_SDK_DIR="$SDK/braw" R3DSDK_DIR="$SDK/r3d"
 make -j"$(nproc)"
-PREMIERCRO_TEST_BRAW_LIBS="$SDK/braw/Libraries" PREMIERCRO_TEST_R3D_LIBS="$SDK/r3d/Redistributable" \
-    QT_QPA_PLATFORM=offscreen ./premiercro_tests "$@"
+A1EDIT_TEST_BRAW_LIBS="$SDK/braw/Libraries" A1EDIT_TEST_R3D_LIBS="$SDK/r3d/Redistributable" \
+    QT_QPA_PLATFORM=offscreen ./a1edit_tests "$@"

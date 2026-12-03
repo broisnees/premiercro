@@ -3,7 +3,7 @@
 // (BlackmagicRawAPIDispatch.cpp, compiled in with it) dlopens
 // libBlackmagicRawAPI.so from the folder Preferences names, or the SDK's
 // usual places.
-#ifdef PREMIERCRO_BRAW
+#ifdef A1EDIT_BRAW
 
 #include "rawsdk.h"
 

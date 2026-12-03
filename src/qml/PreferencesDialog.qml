@@ -204,7 +204,7 @@ PDialog {
                     Heading { text: qsTr("Projects") }
                     Row2 { label: qsTr("Open:"); Choice { key: "generalProjectOpen"; values: ["here", "window"]; labels: [qsTr("Open in this window"), qsTr("Open in new window")] } }
                     Row2 { label: qsTr("+ Alt:"); Choice { key: "generalProjectOpenAlt"; values: ["here", "window"]; labels: [qsTr("Open in this window"), qsTr("Open in new window")] } }
-                    Note { text: qsTr("A new window is a second Premiercro with that project; each project is open in one window at a time.") }
+                    Note { text: qsTr("A new window is a second A1Edit with that project; each project is open in one window at a time.") }
                     Row2 { label: ""; Check { key: "generalEventMessages"; text: qsTr("Show Event Indicator (status messages)") } }
                     Row2 { label: ""; Check { key: "generalTooltips"; text: qsTr("Show Tool Tips") } }
                     Row2 { label: ""; Check { enabled: prefs.generalTooltips === true; key: "generalRichTooltips"; text: qsTr("Enable rich tooltips (with keyboard shortcuts)") } }
@@ -359,7 +359,7 @@ PDialog {
                     }
                     Note {
                         text: hardware.deviceClass === "alsa" ? qsTr("ALSA plays straight to the sound card (or an ALSA plugin such as dmix), bypassing the sound server, at the rate and channels below.")
-                            : hardware.deviceClass === "jack" ? qsTr("JACK plays through the running JACK server at its rate and period; Premiercro's ports connect to the playback ports chosen below.")
+                            : hardware.deviceClass === "jack" ? qsTr("JACK plays through the running JACK server at its rate and period; A1Edit's ports connect to the playback ports chosen below.")
                             : qsTr("%1: Qt Multimedia reaches the sound server through PulseAudio, which PipeWire also serves.").arg(prefs.audioDeviceClass())
                     }
                     Row2 {
@@ -661,7 +661,7 @@ PDialog {
                         label: qsTr("Default Media Scaling:")
                         Choice { key: "mediaScaling"; values: ["none", "fit", "set"]; labels: [qsTr("None"), qsTr("Scale to frame size"), qsTr("Set to frame size")] }
                     }
-                    Note { text: qsTr("Both fit new clips to the frame. Scale to frame size draws them at the sequence size; Set to frame size keeps their full resolution so scaling back up stays sharp. Premiercro always keeps full resolution, so the two look alike.") }
+                    Note { text: qsTr("Both fit new clips to the frame. Scale to frame size draws them at the sequence size; Set to frame size keeps their full resolution so scaling back up stays sharp. A1Edit always keeps full resolution, so the two look alike.") }
                     Row2 { label: ""; Check { key: "mediaWriteXmpId"; text: qsTr("Write XMP ID to files on import") } }
                     Row2 { label: ""; Check { key: "mediaContentCredentials"; text: qsTr("Show Content Credentials (C2PA) for media that has them") } }
                     Row2 { label: ""; Check { key: "mediaWriteMarkersXmp"; text: qsTr("Write clip markers to XMP") } }
@@ -715,7 +715,7 @@ PDialog {
                         }
                     }
                     Note { objectName: "r3dSdkStatus"; text: rawSdks.status.r3d ? rawSdks.status.r3d.text : "" }
-                    Note { text: qsTr(".braw and .r3d files decode through their makers' SDKs, which can't ship with Premiercro: download them from Blackmagic Design and RED, build with BRAW_SDK_DIR and R3DSDK_DIR, and name the run-time folders here.") }
+                    Note { text: qsTr(".braw and .r3d files decode through their makers' SDKs, which can't ship with A1Edit: download them from Blackmagic Design and RED, build with BRAW_SDK_DIR and R3DSDK_DIR, and name the run-time folders here.") }
                 }
                 ColumnLayout { // Media Analysis & Transcription
                     spacing: 10
@@ -848,7 +848,7 @@ PDialog {
                         }
                         Value { text: qsTr("%1 GB").arg(prefs.memoryReservedGb) }
                     }
-                    Row2 { label: qsTr("RAM available for Premiercro:"); Value { text: qsTr("%1 GB").arg(Math.max(0, memoryPage.installed - prefs.memoryReservedGb).toFixed(1)) } }
+                    Row2 { label: qsTr("RAM available for A1Edit:"); Value { text: qsTr("%1 GB").arg(Math.max(0, memoryPage.installed - prefs.memoryReservedGb).toFixed(1)) } }
                     Note { text: qsTr("Open decoders and the thumbnail cache are held within what is available, whatever the numbers below say.") }
                     Row2 { label: qsTr("Open decoders kept in memory:"); NumberField { key: "memoryMaxDecoders"; from: 2; to: 64 } }
                     Row2 { label: qsTr("Frames rendered ahead during playback:"); NumberField { key: "memoryPrefetchFrames"; from: 0; to: 60 } }

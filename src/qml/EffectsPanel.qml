@@ -212,7 +212,7 @@ Item {
                     id: drop
                     anchors.fill: parent
                     enabled: entry.modelData.folder === true && entry.modelData.custom === true
-                    keys: ["premiercro/effect"]
+                    keys: ["a1edit/effect"]
                     onDropped: if (Ui.dragMedia) library.addToCustomBin(entry.modelData.bin, panel.keyOf(Ui.dragMedia))
                 }
                 Row {
@@ -252,7 +252,7 @@ Item {
                     onPressed: (event) => Ui.placeDragProxy(this, event.x, event.y)
                     drag.onActiveChanged: {
                         if (drag.active) {
-                            Ui.beginMediaDrag(entry.modelData, ["premiercro/effect"])
+                            Ui.beginMediaDrag(entry.modelData, ["a1edit/effect"])
                             Ui.followPointer(mouse, mouse.mouseX, mouse.mouseY)
                         }
                         else

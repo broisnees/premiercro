@@ -7,7 +7,7 @@
     <key>CFBundleIdentifier</key>
     <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>
     <key>CFBundleName</key>
-    <string>Premiercro</string>
+    <string>A1Edit</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -20,6 +20,6 @@
     <true/>
     <!-- Voice-over recording and the input meters. -->
     <key>NSMicrophoneUsageDescription</key>
-    <string>Premiercro records voice-overs onto audio tracks and meters the input.</string>
+    <string>A1Edit records voice-overs onto audio tracks and meters the input.</string>
 </dict>
 </plist>

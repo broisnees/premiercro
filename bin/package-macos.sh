@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds Premiercro.app with CMake and makes it self-contained: Qt and
+# Builds A1Edit.app with CMake and makes it self-contained: Qt and
 # FFmpeg (from Homebrew) copied in by macdeployqt, the icon made from
 # src/icon.svg, an ad-hoc signature, and a .dmg next to it.
 #
@@ -17,7 +17,7 @@ if [ -n "${QT_ROOT:-}" ]; then
 fi
 
 # The icon first, so CMake puts it in the bundle and Info.plist names it.
-ICONSET="$BUILD/premiercro.iconset"
+ICONSET="$BUILD/a1edit.iconset"
 rm -rf "$ICONSET"
 mkdir -p "$ICONSET"
 for size in 16 32 128 256 512; do
@@ -25,22 +25,22 @@ for size in 16 32 128 256 512; do
     double=$((size * 2))
     rsvg-convert -w "$double" -h "$double" "$ROOT/src/icon.svg" -o "$ICONSET/icon_${size}x${size}@2x.png"
 done
-iconutil -c icns "$ICONSET" -o "$BUILD/premiercro.icns"
+iconutil -c icns "$ICONSET" -o "$BUILD/a1edit.icns"
 
-cmake -S "$ROOT" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DPREMIERCRO_TESTS=OFF \
+cmake -S "$ROOT" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DA1EDIT_TESTS=OFF \
       -DCMAKE_OSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-12.0}"
 cmake --build "$BUILD" --parallel
 
-APP="$BUILD/Premiercro.app"
+APP="$BUILD/A1Edit.app"
 rm -rf "$APP"
-cp -R "$BUILD/premiercro.app" "$APP"
+cp -R "$BUILD/a1edit.app" "$APP"
 # CMake already copies the icon; this keeps a build made before the icon
 # existed right too.
 mkdir -p "$APP/Contents/Resources"
-cp "$BUILD/premiercro.icns" "$APP/Contents/Resources/premiercro.icns"
-/usr/libexec/PlistBuddy -c "Set :CFBundleIconFile premiercro.icns" "$APP/Contents/Info.plist" 2>/dev/null \
-    || /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string premiercro.icns" "$APP/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Premiercro records voice-over from the microphone.'" \
+cp "$BUILD/a1edit.icns" "$APP/Contents/Resources/a1edit.icns"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIconFile a1edit.icns" "$APP/Contents/Info.plist" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string a1edit.icns" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'A1Edit records voice-over from the microphone.'" \
     "$APP/Contents/Info.plist" 2>/dev/null || true
 
 # Qt's frameworks, the QML it imports, and every non-system dylib the app
@@ -48,7 +48,7 @@ cp "$BUILD/premiercro.icns" "$APP/Contents/Resources/premiercro.icns"
 macdeployqt "$APP" -qmldir="$ROOT/src/qml" -always-overwrite
 codesign --force --deep --sign - "$APP"
 
-DMG="$BUILD/Premiercro-$(uname -m).dmg"
+DMG="$BUILD/A1Edit-$(uname -m).dmg"
 rm -f "$DMG"
-hdiutil create -volname Premiercro -srcfolder "$APP" -ov -format UDZO "$DMG" >/dev/null
+hdiutil create -volname A1Edit -srcfolder "$APP" -ov -format UDZO "$DMG" >/dev/null
 echo "Packaged $APP and $DMG"

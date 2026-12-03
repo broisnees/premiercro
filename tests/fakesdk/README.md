@@ -1,9 +1,9 @@
 # Stand-in camera RAW SDKs
 
-Premiercro's Blackmagic RAW and RED R3D bridges (`src/rawsdk_braw.cpp`,
+A1Edit's Blackmagic RAW and RED R3D bridges (`src/rawsdk_braw.cpp`,
 `src/rawsdk_r3d.cpp`) build against the vendors' SDKs, which can't be put
 in this repository. These stand-ins declare the same API, and only the parts
-Premiercro uses, so the bridges can be built and tested without them. They
+A1Edit uses, so the bridges can be built and tested without them. They
 are laid out the way the real SDKs are:
 
 - `braw/Include/BlackmagicRawAPI.h` and `BlackmagicRawAPIDispatch.cpp`: the

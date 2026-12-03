@@ -17,7 +17,7 @@
  { "eval": "Ui.transitionClipboard = { wi: timeline.workIn, wo: timeline.workOut }; timeline.setWorkArea(15, 75); exportDialog.rangeMode = 'workarea'" },
  { "check": "Math.abs(exportDialog.seconds - 2) < 0.01 && exportDialog.settings().rangeIn === 15 && exportDialog.settings().rangeOut === 75", "note": "the Work Area range exports the work area bar's stretch" },
  { "eval": "timeline.undo(); exportDialog.rangeMode = 'custom'" },
- { "eval": "exportDialog.outputPath = '/tmp/premiercro-queue-test.mov'" },
+ { "eval": "exportDialog.outputPath = '/tmp/a1edit-queue-test.mov'" },
  { "run": "file.sendToEncoder" },
  { "wait": 200 },
  { "check": "exporter.queue.length === 1 && exporter.queue[0].status === 'waiting' && exporter.queue[0].frames === 60", "note": "Send to Media Encoder queues the export" },

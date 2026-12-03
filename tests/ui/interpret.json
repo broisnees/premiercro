@@ -3,7 +3,7 @@
  { "run": "clip.interpret" },
  { "wait": 300 },
  { "check": "interpretDialog.visible && interpretDialog.nativeRate === 30", "note": "Interpret Footage opens with the file's rate" },
- { "shot": "/tmp/claude-1000/-home-nees--t3-projects-premiercro/ca72ab31-7850-4bb7-8142-6400af9b29a8/scratchpad/interpret.png" },
+ { "shot": "/tmp/claude-1000/-home-nees--t3-projects-a1edit/ca72ab31-7850-4bb7-8142-6400af9b29a8/scratchpad/interpret.png" },
  { "key": "Escape" },
  { "eval": "mediaPool.interpret([mediaPool.paths()[0]], 15, 1)" },
  { "check": "mediaPool.get(mediaPool.paths()[0]).fps === 15", "note": "assuming 15 fps halves its speed" },
