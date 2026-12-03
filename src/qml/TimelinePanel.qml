@@ -1453,6 +1453,8 @@ Item {
             checked: { const c = timeline.clip(tl.menuClip); return c.fit === undefined ? false : c.fit < 0 ? prefs.mediaScaling !== "none" : c.fit === 1 }
         }
         PMenuItem { command: "clip.setToFrame" }
+        PMenuItem { command: "clip.fitToFrame" }
+        PMenuItem { command: "clip.fillFrame" }
         PMenuSeparator {}
         PMenuItem { command: "sequence.makeSubsequence" }
         PMenuItem { command: "clip.removeTransitions" }

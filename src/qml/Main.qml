@@ -1198,6 +1198,10 @@ ApplicationWindow {
                   const on = c.fit < 0 ? prefs.mediaScaling !== "none" : c.fit === 1
                   timeline.setClipValue(ids, "fit", on ? 0 : 1)
               } },
+            { id: "clip.fitToFrame", label: qsTr("Fit to Frame"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => timeline.clipIsVideo(id)), run: () => timeline.fitToFrame(timeline.selection.filter(id => timeline.clipIsVideo(id)), false) },
+            { id: "clip.fillFrame", label: qsTr("Fill Frame"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => timeline.clipIsVideo(id)), run: () => timeline.fitToFrame(timeline.selection.filter(id => timeline.clipIsVideo(id)), true) },
             { id: "clip.setToFrame", label: qsTr("Set to Frame Size"), category: qsTr("Clip"), keys: [],
               enabled: () => timeline.selection.some(id => timeline.clipIsVideo(id)), run: () => timeline.setToFrameSize(timeline.selection.filter(id => timeline.clipIsVideo(id))) },
             { id: "clip.breakoutMono", label: qsTr("Breakout to Mono"), category: qsTr("Clip"), keys: [],
@@ -1780,6 +1784,8 @@ ApplicationWindow {
                     checked: { if (!clipMenu.opened) return false; const id = timeline.selection.find(i => timeline.clipIsVideo(i)); if (!id) return false; const c = timeline.clip(id); return c.fit < 0 ? prefs.mediaScaling !== "none" : c.fit === 1 }
                 }
                 Cmd { command: "clip.setToFrame" }
+                Cmd { command: "clip.fitToFrame" }
+                Cmd { command: "clip.fillFrame" }
                 AppMenu {
                     title: qsTr("Time Interpolation")
                     Repeater {

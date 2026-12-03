@@ -1063,6 +1063,38 @@ bool Timeline::setToFrameSize(const QVariantList &ids)
     });
 }
 
+bool Timeline::fitToFrame(const QVariantList &ids, bool fill)
+{
+    // Fit to Frame and Fill Frame (25.x): Motion's Scale so the whole
+    // picture shows (fit) or the frame has no empty edges (fill), centered.
+    const QList<int> list = idList(ids);
+    return edit(fill ? tr("Fill Frame") : tr("Fit to Frame"), [&](TimelineState &state) {
+        for (const int id : list) {
+            Clip *clip = state.find(id);
+            if (!clip || !clip->video || !state.editable(clip->track))
+                continue;
+            QSizeF native = clip->kind == "media" ? MediaInfo::knownDisplaySize(clip->path) : QSizeF();
+            if (native.isEmpty())
+                native = QSizeF(state.width, state.height);
+            const double sx = state.width / native.width(), sy = state.height / native.height();
+            const double scale = fill ? qMax(sx, sy) : qMin(sx, sy);
+            clip->fit = 0;
+            for (Effect &effect : clip->effects)
+                if (effect.type == "motion") {
+                    Param &s = effect.params["scale"];
+                    s.keys.clear();
+                    s.value = scale * 100;
+                    for (const char *key : {"x", "y"}) {
+                        Param &p = effect.params[key];
+                        p.keys.clear();
+                        p.value = 0;
+                    }
+                    effect.params["uniform"].value = 1;
+                }
+        }
+    });
+}
+
 int Timeline::makeSubsequence()
 {
     if (m_selection.isEmpty()) {

@@ -399,6 +399,30 @@ private slots:
         QCOMPARE(timeline.state().find(id)->param("opacity", "opacity", 0, -1), 100.0);
     }
 
+    void fitAndFillFrame()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        timeline.newSequence("Wide", 1920, 1080, 30, 1);
+        const int id = timeline.placeMedia(m_colors, 0).first().toInt();
+        QCOMPARE(timeline.state().width, 1920);
+        timeline.setParam(id, 0, "x", 120, 0);
+        const QSize native = MediaInfo::knownDisplaySize(m_colors);
+        const double sx = timeline.state().width / double(native.width());
+        const double sy = timeline.state().height / double(native.height());
+        QVERIFY(timeline.fitToFrame({id}, false));
+        QCOMPARE(timeline.state().find(id)->fit, 0);
+        QCOMPARE(timeline.state().find(id)->param("motion", "scale", 0, -1), qMin(sx, sy) * 100);
+        QCOMPARE(timeline.state().find(id)->param("motion", "x", 0, -1), 0.0);
+        QVERIFY(timeline.fitToFrame({id}, true));
+        QCOMPARE(timeline.state().find(id)->param("motion", "scale", 0, -1), qMax(sx, sy) * 100);
+        timeline.undo();
+        QCOMPARE(timeline.state().find(id)->param("motion", "scale", 0, -1), qMin(sx, sy) * 100);
+    }
+
     void parsesTimecodes()
     {
         Timeline timeline;

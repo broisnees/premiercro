@@ -217,6 +217,7 @@ public:
     Q_INVOKABLE bool addFrameHold(qint64 frame);
     Q_INVOKABLE bool insertFrameHold(qint64 frame, qint64 frames = -1);
     Q_INVOKABLE bool setToFrameSize(const QVariantList &ids);
+    Q_INVOKABLE bool fitToFrame(const QVariantList &ids, bool fill);
     // Frame Hold Options: per clip the held source frame (-1 for none).
     Q_INVOKABLE bool setFrameHold(const QVariantList &ids, const QVariantList &holds, bool holdFilters);
     // Reverse Match Frame (Shift+R): the sequence frame where a source
