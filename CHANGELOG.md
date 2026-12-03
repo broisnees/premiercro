@@ -6,6 +6,54 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Audio overhaul
+
+- Rebuilt so they sound right: Multiband Compressor, DeNoise,
+  Dynamics Processing, Hard Limiter, DeEsser, Pitch Shifter (a
+  phase-locked phase vocoder) and Studio Reverb (a feedback delay
+  network). Every audio effect is now a node in one real-time rack.
+  It allocates nothing while playing and stays in sync with the
+  picture by compensating for each effect's delay.
+- New effects:
+  - Dynamics: Upward Compressor, Expander, Transient Shaper, Leveler,
+    Clipper, Loudness Maximizer, Noise Gate, sidechain keys, and Auto
+    Duck.
+  - Repair: Noise Reduction with Get Noise Profile, DeHiss, Wind Noise
+    Reduction, DePlosive, DeBreath, DeCrackle, Mouth De-click, Click
+    Remover with an AR-model detector, DeHummer with drift tracking,
+    and DeReverb.
+  - Space: Plate, Spring, Gated, Shimmer and Reverse Reverb.
+  - Delay: Stereo, Multitap, Ducking and Analog Delay.
+  - Modulation: Chorus, Flanger with through-zero flanging, Phaser,
+    Rotary Speaker, Ensemble, Tremolo, Wahwah and Auto Filter.
+  - Character: Distortion with Audacity's eleven types, Tape, Exciter,
+    Formant Shifter, Pitch Correction and Doppler.
+  - EQ: Filter Curve EQ, Linear Phase and dynamic bands in the
+    Parametric Equalizer, Match EQ, Auto EQ for Speech, and Graphic EQ
+    Matched mode.
+- Audacity's Effect, Analyze and Generate menus for clip audio:
+  - Edit: Change Speed, Tempo and Pitch, Sliding Stretch, Paulstretch,
+    Spectral Edit and Remove Silences.
+  - Track tools: Align Tracks, Trim Audio, Duplicate to New Track,
+    Crossfade Clips and Tracks, and Mix and Render.
+  - Macros and Repeat Last.
+  - Plot Spectrum, Contrast and Statistics, with CSV export.
+- Seeing the sound:
+  - Spectrogram and Multi-view for clips, and clipping drawn in red.
+  - Meters: VU, PPM, K-14 and K-20 ballistics, an RMS core, short-term
+    LUFS and true peak, and a phase correlation meter.
+  - Loudness Meter history, plus Sequence > Analyze Loudness with a
+    dialogue-gated reading.
+  - Effect editors draw what each effect does: EQ and filter curves,
+    dynamics transfer curves, the waveshaper, delay taps, reverb decay
+    with RT60, the noise print and the Phaser's swept notches.
+- Effect editors: presets, A/B compare, double-click to reset a
+  slider, Shift to drag ten times finer, and remembered window sizes.
+- Playback: gapless loop seams and Play at Speed.
+- Breaking change: the audio Echo, Invert and Channel Mixer have their
+  own effect types now, so they no longer load the video effects'
+  settings. Older projects are converted when opened.
+
 ## [0.1.1]
 
 - macOS: smoother playback and scrubbing; stepping backward reuses the
