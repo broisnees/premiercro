@@ -5202,6 +5202,33 @@ private slots:
         QVERIFY(amplitudeAt(out, n / 4, n, 200) > 0.05);
     }
 
+    void plotSpectrumMeasuresRight()
+    {
+        // 440 Hz at -6 dBFS: its bin reads -6 dB in every window, the peak
+        // lands on 440 Hz between bins, and it is an A4.
+        const std::vector<float> tone = sine(440, 0.5, 48000 * 2);
+        for (int w = 0; w <= 4; ++w) {
+            const std::vector<double> db = audioprocess::plotSpectrum(tone, 8192, audioprocess::SpectrumWindow(w));
+            QCOMPARE(int(db.size()), 4097);
+            double peakDb = 0;
+            const double hz = audioprocess::spectrumPeakHz(db, 48000, &peakDb);
+            QVERIFY2(std::abs(hz - 440) < 1.0, qPrintable(QString("window %1: %2 Hz").arg(w).arg(hz)));
+            // Rectangular scallops up to 3.9 dB between bins; the others within ~1.5.
+            QVERIFY2(peakDb < -5 && peakDb > (w == 4 ? -10.5 : -7.6), qPrintable(QString("window %1: %2 dB").arg(w).arg(peakDb)));
+        }
+        // Blackman-Harris leaks far less than Rectangular an octave away.
+        const auto bh = audioprocess::plotSpectrum(tone, 8192, audioprocess::WindowBlackmanHarris);
+        const auto rect = audioprocess::plotSpectrum(tone, 8192, audioprocess::WindowRectangular);
+        const size_t far = size_t(880.0 / (48000.0 / 8192));
+        QVERIFY(bh[far] < rect[far] - 40);
+        double cents = 0;
+        QCOMPARE(audioprocess::noteName(440, &cents), QStringLiteral("A4"));
+        QVERIFY(std::abs(cents) < 1e-9);
+        QCOMPARE(audioprocess::noteName(261.63), QStringLiteral("C4"));
+        QCOMPARE(audioprocess::noteName(466.16 * 1.01, &cents), QStringLiteral("A#4"));
+        QVERIFY(cents > 15 && cents < 19);
+    }
+
     void exportLoudnessReport()
     {
         // A 1 kHz sine peaking at -17 dBFS on both channels: -20 dB RMS a

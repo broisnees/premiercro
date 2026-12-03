@@ -97,6 +97,10 @@ PDialog {
                 { key: "minDuration", label: qsTr("Minimum Duration"), value: 1, from: 0.05, to: 60, step: 0.05, decimals: 2, suffix: " s" } ] },
             { op: "beats", name: qsTr("Beat Finder"), fields: [
                 { key: "threshold", label: qsTr("Threshold"), value: 65, from: 1, to: 100, step: 1, decimals: 0, suffix: " %" } ] },
+            { op: "spectrum", name: qsTr("Plot Spectrum"), fields: [
+                { key: "size", label: qsTr("Size"), value: 4, choices: ["512", "1024", "2048", "4096", "8192", "16384", "32768", "65536"] },
+                { key: "window", label: qsTr("Function"), value: 0, choices: [qsTr("Hann window"), qsTr("Hamming window"), qsTr("Blackman window"), qsTr("Blackman-Harris window"), qsTr("Rectangular window")] },
+                { key: "logAxis", label: qsTr("Axis"), value: 1, choices: [qsTr("Linear frequency"), qsTr("Log frequency")] } ] },
             { op: "stats", name: qsTr("Statistics"), fields: [] },
             { op: "contrast", name: qsTr("Contrast (WCAG)"), fields: [] }
         ],
@@ -161,6 +165,9 @@ PDialog {
     readonly property var entries: catalog[mode] || []
     readonly property var entry: entries.find(e => e.op === op) || entries[0] || ({ fields: [] })
     property string report: ""
+    // Plot Spectrum's result (clipOps.audioSpectrum), drawn under the fields.
+    property var spectrum: null
+    function spectrumSize() { return 512 << Number(values.size || 0) }
 
     function audioClips() { return timeline.selection.filter(id => !timeline.clipIsVideo(id) && timeline.clip(id).kind === "media") }
     function openFor(which, preset) {
@@ -202,6 +209,13 @@ PDialog {
             Ui.toast(done > 0 ? qsTr("%1: %2 clip(s) processed.").arg(entry.name).arg(done) : qsTr("%1 changed nothing.").arg(entry.name))
             close()
         } else if (mode === "analyze") {
+            if (entry.op === "spectrum") {
+                spectrum = clipOps.audioSpectrum(ids[0], spectrumSize(), Number(values.window || 0))
+                report = !spectrum || !spectrum.db ? qsTr("No sound to measure.")
+                    : qsTr("Peak %1 Hz (%2, %3 cents) at %4 dB").arg(spectrum.peakHz.toFixed(1)).arg(spectrum.note)
+                        .arg((spectrum.cents >= 0 ? "+" : "") + Math.round(spectrum.cents)).arg(spectrum.peakDb.toFixed(1))
+                return
+            }
             if (entry.op === "stats") {
                 const s = clipOps.audioStats(ids[0])
                 report = s.seconds === undefined ? qsTr("No sound to measure.")
@@ -235,7 +249,7 @@ PDialog {
             close()
         }
     }
-    onOpChanged: resetValues()
+    onOpChanged: { resetValues(); spectrum = null }
 
     ColumnLayout {
         width: parent.width
@@ -288,6 +302,86 @@ PDialog {
                     onEditingFinished: dialog.setValue(fieldRow.modelData.key, text)
                 }
             }
+        }
+        // Plot Spectrum: level (0 to -96 dB) over frequency, log or linear.
+        Item {
+            id: plot
+            objectName: "spectrumPlot"
+            visible: dialog.entry.op === "spectrum" && !!dialog.spectrum && !!dialog.spectrum.db
+            Layout.fillWidth: true
+            Layout.preferredHeight: 200
+            readonly property bool logAxis: Number(dialog.values.logAxis) === 1
+            readonly property real nyquist: dialog.spectrum && dialog.spectrum.rate ? dialog.spectrum.rate / 2 : 24000
+            function xOf(hz) {
+                if (logAxis)
+                    return width * Math.max(0, Math.log(Math.max(hz, 20) / 20) / Math.log(nyquist / 20))
+                return width * hz / nyquist
+            }
+            function yOf(db) { return height * Math.min(1, Math.max(0, -db / 96)) }
+            onLogAxisChanged: plotCanvas.requestPaint()
+            Connections { target: dialog; function onSpectrumChanged() { plotCanvas.requestPaint() } }
+            Rectangle { anchors.fill: parent; color: Style.gray(0.078); border.color: Style.line }
+            Canvas {
+                id: plotCanvas
+                anchors.fill: parent
+                onWidthChanged: requestPaint()
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.reset()
+                    ctx.strokeStyle = "#2a2a2a"
+                    for (let d = -12; d > -96; d -= 12) {
+                        const y = Math.round(plot.yOf(d)) + 0.5
+                        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke()
+                    }
+                    for (const hz of [100, 1000, 10000]) {
+                        const x = Math.round(plot.xOf(hz)) + 0.5
+                        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke()
+                    }
+                    const s = dialog.spectrum
+                    if (!s || !s.db)
+                        return
+                    ctx.fillStyle = Qt.alpha(Style.accent, 0.35)
+                    ctx.strokeStyle = Style.accent
+                    ctx.beginPath()
+                    ctx.moveTo(0, height)
+                    // One point per pixel column: the loudest bin in it.
+                    let column = -1, best = -999
+                    for (let k = 1; k < s.db.length; ++k) {
+                        const x = Math.floor(plot.xOf(k * s.binHz))
+                        if (x !== column && column >= 0) {
+                            ctx.lineTo(column, plot.yOf(best))
+                            best = -999
+                        }
+                        column = x
+                        best = Math.max(best, s.db[k])
+                    }
+                    ctx.lineTo(column, plot.yOf(best))
+                    ctx.lineTo(width, height)
+                    ctx.closePath()
+                    ctx.fill()
+                    ctx.stroke()
+                }
+            }
+            Repeater {
+                model: [[100, "100"], [1000, "1k"], [10000, "10k"]]
+                Text {
+                    required property var modelData
+                    x: plot.xOf(modelData[0]) + 2
+                    y: plot.height - 12
+                    text: modelData[1]
+                    color: Style.textFaint
+                    font.pixelSize: 9
+                }
+            }
+            Text { x: 3; y: 2; text: "0 dB"; color: Style.textFaint; font.pixelSize: 9 }
+        }
+        PButton {
+            visible: plot.visible
+            text: qsTr("Export…")
+            onClicked: win.chooseFile(true, qsTr("Export Spectrum"), "spectrum.txt", qsTr("Text"), ["*.txt"], (path) => {
+                if (!clipOps.exportSpectrum(path, dialog.ids[0], dialog.spectrumSize(), Number(dialog.values.window || 0)))
+                    Ui.toast(qsTr("Couldn't write %1").arg(path))
+            })
         }
         Text {
             visible: dialog.report !== ""

@@ -377,6 +377,85 @@ void matchEq(Buffer &b, const Buffer &reference, int rate, double amount, double
     }
 }
 
+std::vector<double> plotSpectrum(const Buffer &b, int size, SpectrumWindow window)
+{
+    size = std::clamp(size, 64, 65536);
+    if ((size & (size - 1)) != 0)
+        size = 1 << int(std::round(std::log2(double(size))));
+    const int64_t frames = int64_t(b.size() / 2);
+    std::vector<double> power(size_t(size / 2 + 1), 0.0);
+    if (frames <= 0)
+        return power;
+    std::vector<double> w(static_cast<size_t>(size));
+    double sum = 0;
+    for (int i = 0; i < size; ++i) {
+        const double x = 2 * M_PI * i / size;
+        double v = 1;
+        switch (window) {
+        case WindowHann: v = 0.5 - 0.5 * std::cos(x); break;
+        case WindowHamming: v = 0.54 - 0.46 * std::cos(x); break;
+        case WindowBlackman: v = 0.42 - 0.5 * std::cos(x) + 0.08 * std::cos(2 * x); break;
+        case WindowBlackmanHarris: v = 0.35875 - 0.48829 * std::cos(x) + 0.14128 * std::cos(2 * x) - 0.01168 * std::cos(3 * x); break;
+        case WindowRectangular: v = 1; break;
+        }
+        w[size_t(i)] = v;
+        sum += v;
+    }
+    dsp::Fft fft;
+    fft.setup(size);
+    std::vector<std::complex<float>> buf(static_cast<size_t>(size));
+    int count = 0;
+    // A clip shorter than a frame is zero-padded into one.
+    for (int64_t start = 0; count == 0 || start + size <= frames; start += size / 2) {
+        for (int i = 0; i < size; ++i) {
+            const int64_t s = start + i;
+            const float mid = s < frames ? 0.5f * (b[size_t(s * 2)] + b[size_t(s * 2 + 1)]) : 0.0f;
+            buf[size_t(i)] = {float(mid * w[size_t(i)]), 0.0f};
+        }
+        fft.forward(buf.data());
+        for (int k = 0; k <= size / 2; ++k)
+            power[size_t(k)] += std::norm(buf[size_t(k)]);
+        ++count;
+        if (start + size >= frames)
+            break;
+    }
+    // A sine of amplitude A peaks at A·sum/2 in its bin.
+    const double scale = 4.0 / (sum * sum) / count;
+    for (double &p : power)
+        p = 10 * std::log10(p * scale + 1e-30);
+    return power;
+}
+
+double spectrumPeakHz(const std::vector<double> &db, int rate, double *peakDb)
+{
+    if (db.size() < 4)
+        return NAN;
+    const int size = int(db.size() - 1) * 2;
+    // Past DC's skirt.
+    size_t best = 2;
+    for (size_t k = 3; k + 1 < db.size(); ++k)
+        if (db[k] > db[best])
+            best = k;
+    const double a = db[best - 1], c = db[best], e = db[best + 1];
+    const double denominator = a - 2 * c + e;
+    const double offset = std::abs(denominator) > 1e-12 ? std::clamp(0.5 * (a - e) / denominator, -0.5, 0.5) : 0.0;
+    if (peakDb)
+        *peakDb = c - 0.25 * (a - e) * offset;
+    return (double(best) + offset) * rate / size;
+}
+
+QString noteName(double hz, double *cents)
+{
+    if (!(hz > 0))
+        return {};
+    static const char *names[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    const double midi = 69 + 12 * std::log2(hz / 440.0);
+    const int nearest = int(std::lround(midi));
+    if (cents)
+        *cents = (midi - nearest) * 100;
+    return QString::fromLatin1(names[((nearest % 12) + 12) % 12]) + QString::number(nearest / 12 - 1);
+}
+
 void spectralEdit(Buffer &b, int rate, int64_t from, int64_t to, double lowHz, double highHz, SpectralMode mode, double gainDb)
 {
     const int64_t frames = int64_t(b.size() / 2);

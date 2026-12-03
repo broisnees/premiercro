@@ -57,6 +57,17 @@ void reverseReverb(Buffer &b, int rate, double roomSize, double decay, double mi
 // The rest of the sound comes back untouched (bit-exact outside the range).
 enum SpectralMode { SpectralDelete, SpectralGain, SpectralKeepOnly };
 void spectralEdit(Buffer &b, int rate, int64_t from, int64_t to, double lowHz, double highHz, SpectralMode mode, double gainDb = 0);
+// Plot Spectrum (Audacity's Frequency Analysis): the mid's spectrum
+// averaged over Hann/Hamming/Blackman/Blackman-Harris/Rectangular frames of
+// `size` (a power of two) at half overlap, in dB per bin 0..size/2, a
+// full-scale sine reading 0 dB at its bin whatever the window.
+enum SpectrumWindow { WindowHann, WindowHamming, WindowBlackman, WindowBlackmanHarris, WindowRectangular };
+std::vector<double> plotSpectrum(const Buffer &b, int size, SpectrumWindow window);
+// The strongest bin's frequency, refined between bins (a parabola through
+// the peak in dB), and its level; NaN for no peak.
+double spectrumPeakHz(const std::vector<double> &db, int rate, double *peakDb = nullptr);
+// A frequency as a note ("A4", "C#5") and how many cents off it is (A4 = 440 Hz).
+QString noteName(double hz, double *cents = nullptr);
 enum Curve { Linear, Logarithmic, Exponential, SCurve, EqualPower };
 // Gain for a fade-in at position x (0..1) along `curve`.
 double fadeGain(Curve curve, double x);

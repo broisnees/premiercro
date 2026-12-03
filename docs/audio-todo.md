@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **387 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **391 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -221,8 +221,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **387 / 500 done**.
 198. [x] EQ editor: solo a band (listen)
 199. [x] EQ editor: A/B compare
 200. [ ] EQ editor: undo per drag
-201. [ ] Spectrum analyzer as an effect (Frequency Analysis window, Audacity's Plot Spectrum)
-202. [ ] Plot Spectrum: size, window, axis (linear/log), export to text
+201. [x] Spectrum analyzer as an effect (Frequency Analysis window, Audacity's Plot Spectrum)
+202. [x] Plot Spectrum: size, window, axis (linear/log), export to text
 203. [x] Notch Filter: Premiere's six notches with widths, smoothed
 204. [ ] Simple Notch: output notch only
 205. [x] Vocal Reduction and Isolation (Audacity): remove/isolate center, low/high cut
@@ -249,7 +249,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **387 / 500 done**.
 223. [x] Ring modulator
 224. [ ] Doppler effect
 225. [x] Tape stop / start effect
-226. [ ] Pitch detection readout (Audacity's Plot Spectrum peak)
+226. [x] Pitch detection readout (Audacity's Plot Spectrum peak)
 227. [x] Unit test: pitch +12 doubles the frequency of a sine (within 1 %)
 228. [x] Unit test: Change Tempo keeps pitch and changes length by the factor
 229. [x] Unit test: Paulstretch output length = factor × input
@@ -432,7 +432,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **387 / 500 done**.
 388. [x] Export: loudness normalization option (target, true peak) for the whole mix
 389. [x] Export: loudness report (integrated, LRA, TP) after export
 390. [x] Contrast analysis (Audacity): foreground vs background RMS for WCAG
-391. [ ] Plot Spectrum window
+391. [x] Plot Spectrum window
 392. [x] Measure RMS (Audacity) for a selection
 393. [x] Clip statistics (peak, RMS, DC, LUFS, clipped samples) in Properties/Info
 394. [ ] Audio Track Mixer meters: peak + RMS, LUFS option

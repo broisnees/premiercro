@@ -133,6 +133,12 @@ public:
     // Foreground (In/Out, or the clip) vs background (its quietest second):
     // {foregroundDb, backgroundDb, differenceDb, passes (WCAG 20 dB), backgroundStart}.
     Q_INVOKABLE QVariantMap audioContrast(int id);
+    // Plot Spectrum: the clip's (In/Out over it, or all of it) spectrum in
+    // dB per bin ("db", "binHz") with its peak ("peakHz", "peakDb", "note",
+    // "cents"); size a power of two, window as audioprocess::SpectrumWindow.
+    Q_INVOKABLE QVariantMap audioSpectrum(int id, int size, int window);
+    // The same written as text: "Frequency (Hz)<tab>Level (dB)" per bin.
+    Q_INVOKABLE bool exportSpectrum(const QString &path, int id, int size, int window);
     // Generate: `kind` tone, chirp, noise, dtmf, rhythm, pluck, risset,
     // silence, as a WAV in `folder` imported into `bin`. Returns its path.
     Q_INVOKABLE QString generateAudio(const QString &kind, const QVariantMap &options, const QString &folder, int bin);

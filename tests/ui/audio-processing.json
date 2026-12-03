@@ -118,5 +118,11 @@
  { "wait": 200 },
  { "eval": "Array.from(audioGainDialog.buttons).find(b => b.primary).clicked()" },
  { "wait": 1500 },
- { "check": "(t => { const v = timeline.clip(t.b).effects.find(e => e.type === 'volume').params.find(p => p.key === 'level').value; return Math.abs(timeline.measureLoudness(t.b) + v + 20) < 0.5 && v !== 0 })(Ui.transitionClipboard)", "note": "Audio Gain: Normalize Loudness brings the clip to -20 LUFS" }
+ { "check": "(t => { const v = timeline.clip(t.b).effects.find(e => e.type === 'volume').params.find(p => p.key === 'level').value; return Math.abs(timeline.measureLoudness(t.b) + v + 20) < 0.5 && v !== 0 })(Ui.transitionClipboard)", "note": "Audio Gain: Normalize Loudness brings the clip to -20 LUFS" },
+ { "eval": "audioProcessDialog.openFor('analyze', 'spectrum'); audioProcessDialog.ids = [Ui.transitionClipboard.b]; audioProcessDialog.apply()" },
+ { "wait": 600 },
+ { "check": "audioProcessDialog.spectrum && audioProcessDialog.spectrum.db.length === 4097 && audioProcessDialog.spectrum.peakHz > 0 && audioProcessDialog.report.indexOf('Hz') > 0", "note": "Plot Spectrum measures the clip and reads its peak as a note" },
+ { "check": "(function f(o) { if (!o) return null; if (o.objectName === 'spectrumPlot') return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(audioProcessDialog.contentItem).visible", "note": "and draws it" },
+ { "check": "clipOps.exportSpectrum(prefs.cacheDirectory + '/spectrum-test.txt', Ui.transitionClipboard.b, 1024, 0)", "note": "Export writes it as text" },
+ { "eval": "audioProcessDialog.close()" }
 ]

@@ -2,6 +2,7 @@
 // (rendered to a new WAV), mark what it hears, show its statistics, and
 // generate tones, noise and rhythms as new media.
 #include "clipops.h"
+#include <QSaveFile>
 
 #include "audiodecoder.h"
 #include "audiofx.h"
@@ -343,6 +344,65 @@ QVariantMap ClipOps::audioStats(int id)
     return {{"peakDb", s.peakDb}, {"rmsDb", s.rmsDb}, {"dcLeft", s.dcLeft}, {"dcRight", s.dcRight}, {"lufs", s.lufs},
             {"truePeakDb", s.truePeakDb}, {"lra", s.lra}, {"clipped", qint64(s.clipped)}, {"seconds", double(all.size() / 2) / state.sampleRate()},
             {"centroidHz", audioprocess::spectralCentroid(all, state.sampleRate())}, {"bpm", audioprocess::estimateBpm(all, state.sampleRate())}};
+}
+
+namespace {
+// The clip's sound over In/Out where they cover part of it, else all of it.
+audioprocess::Buffer rangeOf(const TimelineState &state, const Clip &clip, int rate)
+{
+    int64_t before = 0, body = 0;
+    const std::vector<float> all = readClip(state, clip, rate, &before, &body);
+    if (all.empty() || body <= 0)
+        return {};
+    int64_t from = 0, to = body;
+    if (state.inPoint >= 0 && state.outPoint > state.inPoint) {
+        const qint64 a = std::max(clip.start, state.inPoint), b = std::min(clip.end(), state.outPoint);
+        if (b > a) {
+            from = state.framesToSamples(a - clip.start);
+            to = std::min(body, int64_t(state.framesToSamples(b - clip.start)));
+        }
+    }
+    return audioprocess::Buffer(all.begin() + ptrdiff_t(before + from) * 2, all.begin() + ptrdiff_t(before + to) * 2);
+}
+}
+
+QVariantMap ClipOps::audioSpectrum(int id, int size, int window)
+{
+    const TimelineState &state = m_timeline->state();
+    const Clip *clip = state.find(id);
+    if (!clip || clip->video || clip->kind != "media")
+        return {};
+    const int rate = state.sampleRate();
+    const audioprocess::Buffer part = rangeOf(state, *clip, rate);
+    if (part.empty())
+        return {};
+    const std::vector<double> db = audioprocess::plotSpectrum(part, size, audioprocess::SpectrumWindow(std::clamp(window, 0, 4)));
+    QVariantList list;
+    list.reserve(qsizetype(db.size()));
+    for (double v : db)
+        list.append(std::round(v * 100) / 100);
+    double peakDb = 0, cents = 0;
+    const double peakHz = audioprocess::spectrumPeakHz(db, rate, &peakDb);
+    const QString note = audioprocess::noteName(peakHz, &cents);
+    return {{"db", list}, {"binHz", double(rate) / double((db.size() - 1) * 2)}, {"rate", rate},
+            {"peakHz", peakHz}, {"peakDb", peakDb}, {"note", note}, {"cents", cents}};
+}
+
+bool ClipOps::exportSpectrum(const QString &path, int id, int size, int window)
+{
+    const QVariantMap spectrum = audioSpectrum(id, size, window);
+    const QVariantList db = spectrum.value("db").toList();
+    if (db.isEmpty())
+        return false;
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+        return false;
+    const double binHz = spectrum.value("binHz").toDouble();
+    QByteArray text = "Frequency (Hz)\tLevel (dB)\n";
+    for (qsizetype k = 1; k < db.size(); ++k)
+        text += QByteArray::number(k * binHz, 'f', 6) + '\t' + QByteArray::number(db[k].toDouble(), 'f', 6) + '\n';
+    file.write(text);
+    return file.commit();
 }
 
 QVariantMap ClipOps::audioContrast(int id)
