@@ -3896,6 +3896,19 @@ private slots:
         QCOMPARE(ops.alignClips(all, "startToCursor", 2 * fps), 1);
         QCOMPARE(startOf(b), 2 * fps);
         QCOMPARE(ops.alignClips(all, "nonsense", 0), 0);
+        timeline.undo();
+        // Trim Audio: only In..Out stays; the clip wholly outside goes.
+        QCOMPARE(ops.trimToRange(all), 0); // no In/Out yet
+        timeline.setInPoint(2 * fps + fps / 2);
+        timeline.setOutPoint(4 * fps + fps / 2);
+        QCOMPARE(ops.trimToRange(all), 3);
+        QCOMPARE(startOf(a), 2 * fps + fps / 2);
+        QCOMPARE(timeline.state().find(a)->end(), 3 * fps);
+        QCOMPARE(startOf(a2), 4 * fps);
+        QCOMPARE(timeline.state().find(a2)->end(), 4 * fps + fps / 2);
+        QVERIFY(!timeline.state().find(b));
+        timeline.undo();
+        QCOMPARE(timeline.state().find(a2)->end(), 5 * fps);
     }
 
     void removeSilencesCutsTheGaps()

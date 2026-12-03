@@ -706,3 +706,40 @@ int ClipOps::alignClips(const QVariantList &ids, const QString &mode, qint64 cur
     });
     return moved;
 }
+
+int ClipOps::trimToRange(const QVariantList &ids)
+{
+    const TimelineState &state = m_timeline->state();
+    const qint64 from = state.inPoint, to = state.outPoint;
+    if (from < 0 || to <= from) {
+        emit message(tr("Set In and Out around the part to keep."));
+        return 0;
+    }
+    QList<int> chosen;
+    for (const QVariant &v : ids)
+        if (const Clip *clip = state.find(v.toInt()); clip && !clip->video && !chosen.contains(clip->id))
+            chosen.append(clip->id);
+    int changed = 0;
+    m_timeline->editWith(tr("Trim Audio"), [&](TimelineState &next) {
+        QList<int> outside;
+        for (const int id : std::as_const(chosen)) {
+            const Clip *clip = next.find(id);
+            if (!clip)
+                continue;
+            if (clip->end() <= from || clip->start >= to) {
+                outside.append(id);
+                continue;
+            }
+            bool did = false;
+            if (clip->start < from)
+                did |= next.trim(id, true, from - clip->start, false);
+            clip = next.find(id);
+            if (clip && clip->end() > to)
+                did |= next.trim(id, false, to - clip->end(), false);
+            changed += did ? 1 : 0;
+        }
+        if (!outside.isEmpty() && next.remove(outside, false))
+            changed += int(outside.size());
+    });
+    return changed;
+}

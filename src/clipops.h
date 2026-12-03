@@ -143,6 +143,10 @@ public:
     // block: "startToZero", "startToCursor", "endToCursor", "together"
     // (every block starts where the earliest does) or "endToEnd" (blocks
     // follow one another in track order). Returns how many tracks moved.
+    // Audacity's Trim Audio: the chosen audio clips keep only what lies
+    // between In and Out (linked video trims along); clips wholly outside go.
+    // Returns how many clips changed.
+    Q_INVOKABLE int trimToRange(const QVariantList &ids);
     Q_INVOKABLE int alignClips(const QVariantList &ids, const QString &mode, qint64 cursor);
     // Clip statistics: {peakDb, rmsDb, dcLeft, dcRight, lufs, truePeakDb,
     // lra, clipped, seconds} of the clip's sound as its media has it.
