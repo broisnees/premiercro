@@ -221,6 +221,7 @@ Item {
                 gain: typeof prefs === "undefined" || prefs.timelineDynamicWaveforms ? Math.pow(10, clipItem.volume / 20) : 1
                 rectified: typeof prefs === "undefined" || prefs.timelineRectified
                 logarithmic: typeof prefs === "undefined" || prefs.timelineLogWaveforms
+                showClipping: typeof prefs === "undefined" || prefs.timelineShowClipping
                 // On a labeled clip the waveform is a light tint of the label.
                 color: clipItem.shownLabel >= 0 ? Qt.lighter(clipItem.baseColor, clipItem.selected ? 2.6 : 2.2)
                      : clipItem.selected ? Style.waveformSelected : Style.waveform

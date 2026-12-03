@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **337 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **340 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -450,8 +450,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **337 / 500 done**.
 406. [ ] Dialogue-gated loudness (speech detection)
 407. [ ] Peak meter decay rate setting
 408. [ ] Meter range setting (-60/-90/-120 dB)
-409. [ ] Audio waveforms: rectified vs full, log (dB) waveform scale
-410. [ ] Waveform clipping shown in red
+409. [x] Audio waveforms: rectified vs full, log (dB) waveform scale
+410. [x] Waveform clipping shown in red
 411. [ ] Loudness readout per clip in the timeline tooltip
 412. [ ] Analyze sequence loudness offline (fast, multi-thread)
 413. [ ] Analysis reports exportable as CSV
@@ -492,7 +492,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **337 / 500 done**.
 442. [ ] Audio transitions: Constant Gain, Constant Power, Exponential Fade verified curves
 443. [ ] Audio transitions: Logarithmic, S-curve, Equal power variations
 444. [ ] Clip gain envelope (Audacity Envelope tool) = volume keyframes, smoothed playback
-445. [ ] Volume keyframes interpolate in dB (natural fades), not linear amplitude
+445. [x] Volume keyframes interpolate in dB (natural fades), not linear amplitude
 446. [ ] Pan keyframes smoothed (no zipper)
 447. [ ] Effect parameter automation interpolated per sample block, not per chunk
 448. [ ] Draw tool: edit individual samples when zoomed in (Audacity)

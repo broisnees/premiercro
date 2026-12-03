@@ -80,6 +80,10 @@ class WaveformItem : public QQuickPaintedItem {
     // -1 draws both channels as one; 0 and 1 the left or right alone, for
     // a stereo clip's L and R lanes.
     Q_PROPERTY(int channel READ channel WRITE setChannel NOTIFY changed)
+    // Clipping in red (Audacity's Show Clipping): a column whose peak, with
+    // the clip's gain, reaches full scale.
+    Q_PROPERTY(bool showClipping MEMBER m_showClipping NOTIFY changed)
+    Q_PROPERTY(QColor clipColor MEMBER m_clipColor NOTIFY changed)
 
 public:
     explicit WaveformItem(QQuickItem *parent = nullptr);
@@ -110,5 +114,12 @@ private:
     int m_channel = -1;
     bool m_rectified = true;
     bool m_logarithmic = true;
+    bool m_showClipping = true;
+    QColor m_clipColor{"#ff4040"};
     QVector<float> m_peaks;
+public:
+    // Columns (of `width` pixels) drawn as clipping last paint, for tests.
+    int clippedColumns() const { return m_clippedColumns; }
+private:
+    int m_clippedColumns = 0;
 };

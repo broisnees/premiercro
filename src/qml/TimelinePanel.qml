@@ -1678,6 +1678,7 @@ Item {
         PMenuItem { text: qsTr("Rectified Audio Waveforms"); checkable: true; checked: prefs.timelineRectified; onTriggered: prefs.set("timelineRectified", checked) }
         PMenuItem { text: qsTr("Logarithmic Waveform Scaling"); checkable: true; checked: prefs.timelineLogWaveforms; onTriggered: prefs.set("timelineLogWaveforms", checked) }
         PMenuItem { text: qsTr("Dynamic Waveforms"); checkable: true; checked: prefs.timelineDynamicWaveforms; onTriggered: prefs.set("timelineDynamicWaveforms", checked) }
+        PMenuItem { text: qsTr("Show Clipping in Waveforms"); checkable: true; checked: prefs.timelineShowClipping; onTriggered: prefs.set("timelineShowClipping", checked) }
         PMenuItem { text: qsTr("Animate Track Height Changes"); checkable: true; checked: prefs.timelineAnimateHeights; onTriggered: prefs.set("timelineAnimateHeights", checked) }
         PMenuSeparator {}
         // The timeline's panel group, as the other panels' menus have it.

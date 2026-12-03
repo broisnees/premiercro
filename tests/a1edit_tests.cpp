@@ -4768,6 +4768,50 @@ private slots:
             QVERIFY2(std::abs(loudest[0] - rate / 4) <= 1 && std::abs(loudest[1] - rate * 3 / 8) <= 1, qPrintable(QString("%1 %2").arg(loudest[0]).arg(loudest[1])));
         }
     }
+    void waveformShowsClippingInRed()
+    {
+        QTemporaryDir dir;
+        // Two seconds: the first quiet, the second slammed to full scale.
+        std::vector<float> sound = sine(440, 0.3, 96000);
+        for (int i = 48000; i < 96000; ++i)
+            for (int c = 0; c < 2; ++c)
+                sound[size_t(i) * 2 + c] = std::clamp(sound[size_t(i) * 2 + c] * 10, -1.0f, 1.0f);
+        const QString path = dir.filePath("clipped.wav");
+        QVERIFY(audioprocess::writeWav(path, sound, 48000));
+        QSignalSpy ready(WaveformStore::instance(), &WaveformStore::ready);
+        WaveformItem item;
+        item.setPath(path);
+        if (!ready.count())
+            QVERIFY(ready.wait(10000));
+        item.setPath({});
+        item.setPath(path); // now from the store
+        item.setSize(QSizeF(200, 40));
+        item.setStartUs(0);
+        item.setEndUs(2e6);
+        QImage image(200, 40, QImage::Format_ARGB32);
+        image.fill(Qt::black);
+        {
+            QPainter painter(&image);
+            item.paint(&painter);
+        }
+        QVERIFY2(item.clippedColumns() >= 95 && item.clippedColumns() <= 101, qPrintable(QString::number(item.clippedColumns())));
+        QCOMPARE(image.pixelColor(150, 39), QColor("#ff4040"));
+        QVERIFY(image.pixelColor(50, 39) != QColor("#ff4040"));
+        // Turned off, nothing is red; turned down, nothing clips.
+        item.setProperty("showClipping", false);
+        {
+            QPainter painter(&image);
+            item.paint(&painter);
+        }
+        QCOMPARE(item.clippedColumns(), 0);
+        item.setProperty("showClipping", true);
+        item.setGain(0.5);
+        {
+            QPainter painter(&image);
+            item.paint(&painter);
+        }
+        QCOMPARE(item.clippedColumns(), 0);
+    }
     void parametricDynamicAndMidSide()
     {
         auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };

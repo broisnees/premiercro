@@ -417,6 +417,8 @@ void WaveformItem::paint(QPainter *painter)
     const double bucketsPerPixel = (m_endUs - m_startUs) / 1e6 * WaveformStore::kBucketsPerSecond / w;
     const double first = m_startUs / 1e6 * WaveformStore::kBucketsPerSecond;
     const double middle = h / 2.0;
+    m_clippedColumns = 0;
+    bool red = false;
     for (int x = 0; x < w; ++x) {
         const int from = int(first + x * bucketsPerPixel);
         const int to = qMax(from + 1, int(first + (x + 1) * bucketsPerPixel));
@@ -426,6 +428,12 @@ void WaveformItem::paint(QPainter *painter)
         // Logarithmic: 48 dB up the height, as Premiere's scaling lifts quiet
         // material so dialogue reads; linear shows the peaks as they are.
         const double amplitude = qMin(1.0, double(peak) * m_gain);
+        const bool clipped = m_showClipping && double(peak) * m_gain >= 0.999;
+        if (clipped != red) {
+            painter->setPen(clipped ? m_clipColor : m_color);
+            red = clipped;
+        }
+        m_clippedColumns += clipped;
         const double level = m_logarithmic ? (amplitude <= 0 ? 0.0 : qBound(0.0, 1 + 20 * std::log10(amplitude) / 48, 1.0))
                                            : amplitude;
         if (m_rectified) {

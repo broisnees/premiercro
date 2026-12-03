@@ -165,6 +165,7 @@ QVariantMap Settings::defaults()
         {"timelineProxyBadges", false},
         {"timelineSequenceLabel", false},
         {"timelineRectified", false},
+        {"timelineShowClipping", true},
         {"timelineLogWaveforms", true},
         {"timelineDynamicWaveforms", true},
         {"timelineTrimComposite", true},
