@@ -1426,6 +1426,12 @@ static QVector<EffectDef> builtinCatalog()
                    {"point6", tr("3 kHz"), 0, -60, 20, 0.1, 1, " dB"},
                    {"point7", tr("7 kHz"), 0, -60, 20, 0.1, 1, " dB"},
                    {"point8", tr("16 kHz"), 0, -60, 20, 0.1, 1, " dB"}}, {}});
+        d.append({"filterCurve", tr("Filter Curve EQ"), "Audio Effects/Filter and EQ", false, false,
+                  {{"length", tr("Filter Length"), 1, 0, 3, 1, 0, "", {tr("2048 taps"), tr("4096 taps"), tr("8192 taps"), tr("16384 taps")}, false},
+                   {"scale", tr("Frequency Scale"), 0, 0, 1, 1, 0, "", {tr("Logarithmic"), tr("Linear")}, false},
+                   {"range", tr("Curve Range"), 24, 6, 60, 1, 0, " dB", {}, false},
+                   {"output", tr("Output Gain"), 0, -30, 30, 0.1, 1, " dB"}},
+                  {{"curve", tr("Curve"), "0,0.5;1,0.5", "curve"}}});
         d.append({"phaser", tr("Phaser"), "Audio Effects/Modulation", false, false,
                   {{"stages", tr("Stages"), 8, 1, 12, 1, 0, "", {}, false},
                    {"intensity", tr("Intensity"), 100, 0, 100, 0.5, 1, " %"},

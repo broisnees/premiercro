@@ -1942,6 +1942,8 @@ Item {
                 width: Math.min(140, curveRoot.width)
                 height: width
                 curveKey: curveRoot.entry ? curveRoot.entry.key : ""
+                // Filter Curve EQ's curve is flat (0 dB) at the middle.
+                flat: curveKey === "curve"
                 value: curveRoot.entry ? curveRoot.entry.value || "" : ""
                 lineColor: curveKey === "curveRed" ? "#e5534b" : curveKey === "curveGreen" ? "#57c46a" : curveKey === "curveBlue" ? "#4a8ff0" : "#f0f0f0"
                 onEdited: (v) => timeline.setString(curveRoot.clipId, curveRoot.effectIndex, curveKey, v)

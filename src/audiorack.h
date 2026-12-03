@@ -130,3 +130,8 @@ inline int sizeFor(int rate) { return rate > 50000 ? 4096 : 2048; }
 }
 // Gain in dB at `hz` for EQ types, NaN for anything else.
 double eqResponseDb(const Effect &e, double hz, double rate);
+// Filter Curve EQ's drawn curve in dB at `hz` (what its FIR is designed to),
+// and the FIR's length in taps.
+double filterCurveDb(const Effect &e, double hz);
+int filterCurveTaps(const Effect &e);
+constexpr int kFilterCurveBlock = 256;

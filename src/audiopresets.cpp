@@ -4,6 +4,8 @@
 #include "audiopresets.h"
 
 #include <QHash>
+#include <QStringList>
+#include <cmath>
 
 namespace audiopresets {
 
@@ -247,6 +249,25 @@ QHash<QString, QVector<Preset>> build()
     p["decrackle"] = {
         {QT_TRANSLATE_NOOP("AudioPresets", "Light Crackle"), {{"sensitivity", 35}}},
         {QT_TRANSLATE_NOOP("AudioPresets", "Worn Vinyl"), {{"sensitivity", 75}}},
+    };
+    // Filter Curve EQ: (Hz, dB) points on its log axis, at a 24 dB range.
+    auto curve = [](std::initializer_list<std::pair<double, double>> points) {
+        QStringList pairs;
+        for (const auto &[hz, db] : points)
+            pairs << QStringLiteral("%1,%2").arg(std::log(hz / 20.0) / std::log(1000.0), 0, 'f', 4).arg(0.5 + db / 48.0, 0, 'f', 4);
+        return Values{{"curve", pairs.join(';')}, {"scale", 0}, {"range", 24}, {"output", 0}};
+    };
+    p["filterCurve"] = {
+        {QT_TRANSLATE_NOOP("AudioPresets", "Bass Boost"), curve({{20, 9}, {100, 9}, {400, 0}, {20000, 0}})},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Bass Cut"), curve({{20, -24}, {60, -18}, {150, 0}, {20000, 0}})},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Treble Boost"), curve({{20, 0}, {2000, 0}, {8000, 8}, {20000, 9}})},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Treble Cut"), curve({{20, 0}, {2000, 0}, {8000, -12}, {20000, -24}})},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Telephone"), curve({{20, -24}, {200, -24}, {300, 0}, {3000, 0}, {4000, -24}, {20000, -24}})},
+        {QT_TRANSLATE_NOOP("AudioPresets", "AM Radio"), curve({{20, -24}, {80, -24}, {150, 0}, {4000, 0}, {6000, -24}, {20000, -24}})},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Walkie-talkie"), curve({{20, -24}, {400, -24}, {600, 0}, {1500, 6}, {2500, 0}, {3200, -24}, {20000, -24}})},
+        // RIAA playback de-emphasis (vinyl transferred flat).
+        {QT_TRANSLATE_NOOP("AudioPresets", "RIAA Playback"),
+         curve({{20, 19.3}, {50, 17.0}, {100, 13.1}, {200, 8.2}, {500, 2.6}, {1000, 0}, {2000, -2.6}, {5000, -8.2}, {10000, -13.7}, {20000, -19.6}})},
     };
     return p;
 }

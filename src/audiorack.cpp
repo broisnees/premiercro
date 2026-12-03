@@ -119,6 +119,12 @@ int latency(const Effect &e, double time, int rate)
         return restore;
     if (const int creative = creativeLatency(e, time, rate))
         return creative;
+    if (e.type == QLatin1String("filterCurve"))
+        return kFilterCurveBlock + filterCurveTaps(e) / 2;
+    if (e.type == QLatin1String("fftFilter")) {
+        static const int sizes[4] = {1024, 2048, 4096, 8192};
+        return sizes[std::clamp(int(e.param(QStringLiteral("fftSize"), time)), 0, 3)];
+    }
     if (e.type == QLatin1String("pitch")) {
         static const int sizes[3] = {1024, 2048, 4096};
         const int size = sizes[std::clamp(int(e.param(QStringLiteral("precision"), time)), 0, 2)];

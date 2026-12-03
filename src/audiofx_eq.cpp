@@ -1,7 +1,8 @@
 // Filter and EQ effects: Bass, Treble, Bandpass, Simple Notch Filter, Notch
 // Filter, Parametric Equalizer, Loudness Contour, Graphic Equalizer (10, 20
-// and 30 bands), Scientific Filter and FFT Filter.
+// and 30 bands), Scientific Filter, FFT Filter and Filter Curve EQ.
 #include "audiorack.h"
+#include "colorlut.h"
 
 #include <QStringList>
 #include <array>
@@ -823,6 +824,133 @@ private:
     double m_designedDb[8] = {NAN};
 };
 
+// Filter Curve EQ (Audacity's): a curve drawn over 20 Hz-20 kHz (log or
+// linear) becomes a linear-phase FIR, designed by sampling the curve on an
+// FFT grid, taking it to an impulse and windowing it (Blackman), and run
+// as uniformly partitioned FFT convolution: blocks of kFilterCurveBlock,
+// both channels at once as the real and imaginary parts of one transform.
+class FilterCurveNode : public AudioNode {
+public:
+    static constexpr int B = kFilterCurveBlock;
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const int taps = filterCurveTaps(e);
+        const QString curve = e.strings.value(u"curve"_s).toString();
+        const double range = e.param(u"range"_s, 0), scale = e.param(u"scale"_s, 0), output = e.param(u"output"_s, time);
+        if (taps != m_taps || rate != m_rate || curve != m_curve || range != m_range || scale != m_scale || output != m_output) {
+            design(e, taps, rate);
+            m_curve = curve;
+            m_range = range;
+            m_scale = scale;
+            m_output = output;
+        }
+        for (int i = 0; i < frames; ++i) {
+            m_input[size_t(B + m_fill)] = {samples[i * 2], samples[i * 2 + 1]};
+            samples[i * 2] = m_output_block[size_t(m_fill)].real();
+            samples[i * 2 + 1] = m_output_block[size_t(m_fill)].imag();
+            if (++m_fill == B) {
+                m_fill = 0;
+                block();
+            }
+        }
+    }
+    void reset() override
+    {
+        std::fill(m_input.begin(), m_input.end(), std::complex<float>());
+        std::fill(m_output_block.begin(), m_output_block.end(), std::complex<float>());
+        for (auto &spectrum : m_delayLine)
+            std::fill(spectrum.begin(), spectrum.end(), std::complex<float>());
+        m_fill = 0;
+    }
+
+private:
+    void design(const Effect &e, int taps, int rate)
+    {
+        const bool resized = taps != m_taps || m_input.empty();
+        m_taps = taps;
+        m_rate = rate;
+        // The curve on a grid of `taps` bins, zero phase, to an impulse.
+        Fft big;
+        big.setup(taps);
+        std::vector<std::complex<float>> h(static_cast<size_t>(taps));
+        for (int k = 0; k <= taps / 2; ++k) {
+            const float g = float(dbToGain(filterCurveDb(e, double(k) * rate / taps)));
+            h[size_t(k)] = g;
+            if (k > 0 && k < taps / 2)
+                h[size_t(taps - k)] = g;
+        }
+        big.inverse(h.data());
+        // Centered at taps/2 and windowed: symmetric, so linear phase.
+        std::vector<float> impulse(static_cast<size_t>(taps));
+        for (int n = 0; n < taps; ++n) {
+            const double w = 0.42 - 0.5 * std::cos(2 * M_PI * n / taps) + 0.08 * std::cos(4 * M_PI * n / taps);
+            impulse[size_t(n)] = float(h[size_t((n + taps / 2) % taps)].real() / taps * w);
+        }
+        const int parts = taps / B;
+        m_fft.setup(2 * B);
+        m_filter.assign(size_t(parts), std::vector<std::complex<float>>(size_t(2 * B)));
+        for (int p = 0; p < parts; ++p) {
+            auto &spectrum = m_filter[size_t(p)];
+            std::fill(spectrum.begin(), spectrum.end(), std::complex<float>());
+            for (int n = 0; n < B; ++n)
+                spectrum[size_t(n)] = impulse[size_t(p * B + n)];
+            m_fft.forward(spectrum.data());
+        }
+        if (resized) {
+            m_input.assign(size_t(2 * B), {});
+            m_output_block.assign(size_t(B), {});
+            m_delayLine.assign(size_t(parts), std::vector<std::complex<float>>(size_t(2 * B)));
+            m_sum.assign(size_t(2 * B), {});
+            m_head = 0;
+            m_fill = 0;
+        }
+    }
+    void block()
+    {
+        const int parts = int(m_filter.size());
+        // The newest spectrum (last block and this one) into the delay line.
+        m_head = (m_head + parts - 1) % parts;
+        auto &newest = m_delayLine[size_t(m_head)];
+        std::copy(m_input.begin(), m_input.end(), newest.begin());
+        m_fft.forward(newest.data());
+        std::fill(m_sum.begin(), m_sum.end(), std::complex<float>());
+        for (int p = 0; p < parts; ++p) {
+            const auto &x = m_delayLine[size_t((m_head + p) % parts)];
+            const auto &h = m_filter[size_t(p)];
+            for (int k = 0; k < 2 * B; ++k)
+                m_sum[size_t(k)] += x[size_t(k)] * h[size_t(k)];
+        }
+        m_fft.inverse(m_sum.data());
+        const float scale = 1.0f / (2 * B);
+        for (int n = 0; n < B; ++n)
+            m_output_block[size_t(n)] = m_sum[size_t(B + n)] * scale;
+        std::copy(m_input.begin() + B, m_input.end(), m_input.begin());
+    }
+
+    Fft m_fft;
+    std::vector<std::vector<std::complex<float>>> m_filter, m_delayLine;
+    std::vector<std::complex<float>> m_input, m_output_block, m_sum;
+    int m_taps = 0, m_rate = 0, m_fill = 0, m_head = 0;
+    QString m_curve;
+    double m_range = NAN, m_scale = NAN, m_output = NAN;
+};
+
+}
+
+int filterCurveTaps(const Effect &e)
+{
+    static const int taps[4] = {2048, 4096, 8192, 16384};
+    return taps[std::clamp(int(e.param(u"length"_s, 0)), 0, 3)];
+}
+
+double filterCurveDb(const Effect &e, double hz)
+{
+    // x across: 20 Hz-20 kHz, log or linear; y up: -range..+range dB.
+    const bool linear = e.param(u"scale"_s, 0) >= 0.5;
+    const double x = linear ? hz / 20000.0 : std::log(std::max(hz, 1.0) / 20.0) / std::log(1000.0);
+    const double range = std::max(1.0, e.param(u"range"_s, 0));
+    const ToneCurve curve = ToneCurve::parse(e.strings.value(u"curve"_s).toString());
+    return (curve.atFlat(std::clamp(x, 0.0, 1.0)) - 0.5) * 2 * range + e.param(u"output"_s, 0);
 }
 
 std::unique_ptr<AudioNode> makeEqNode(const QString &type)
@@ -847,6 +975,8 @@ std::unique_ptr<AudioNode> makeEqNode(const QString &type)
         return std::make_unique<ScientificNode>();
     if (type == "fftFilter")
         return std::make_unique<FftFilterNode>();
+    if (type == "filterCurve")
+        return std::make_unique<FilterCurveNode>();
     return nullptr;
 }
 
@@ -909,5 +1039,7 @@ double eqResponseDb(const Effect &e, double hz, double rate)
             db[i] = e.param(keys[i], 0);
         return fftCurveDb(db, hz);
     }
+    if (type == "filterCurve")
+        return filterCurveDb(e, hz);
     return NAN;
 }

@@ -34,5 +34,10 @@
  { "check": "trackFxEditor.noiseFloor() === -52 && trackFxEditor.setGateFromNoise()", "note": "then reads the quietest tenth" },
  { "wait": 200 },
  { "check": "trackFxEditor.value('threshold') === -46", "note": "and sets the threshold 6 dB over it" },
- { "eval": "trackFxEditor.close()" }
+ { "eval": "trackFxEditor.close()" },
+ { "eval": "const id = timeline.clipAt(timeline.audioTarget, 30); timeline.addEffect([id], 'filterCurve'); Ui.transitionClipboard = { clip: id }" },
+ { "wait": 300 },
+ { "eval": "const t = Ui.transitionClipboard; const fx = timeline.clip(t.clip).effects.find(e => e.type === 'filterCurve'); t.index = fx.index; t.preset = audioTap.presets('filterCurve').find(p => p.name === 'Telephone'); timeline.setParams(t.clip, fx.index, t.preset.values, 0, 'Apply Preset')" },
+ { "wait": 200 },
+ { "check": "(t => { const fx = timeline.clip(t.clip).effects.find(e => e.type === 'filterCurve'); return audioTap.presets('filterCurve').length >= 8 && fx.strings.find(s => s.key === 'curve').value === t.preset.values.curve })(Ui.transitionClipboard)", "note": "Filter Curve EQ's presets (Telephone, RIAA, ...) set its drawn curve" }
 ]

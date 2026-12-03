@@ -2499,7 +2499,7 @@ QVariantList Timeline::trackEffects(int track, double frame) const
                                       {"animatable", p.animatable}});
         QVariantList strings;
         for (const StringDef &s : def->strings)
-            strings.append(QVariantMap{{"key", s.key}, {"label", s.label}, {"kind", s.kind},
+            strings.append(QVariantMap{{"key", s.key}, {"label", s.label}, {"kind", s.kind}, {"defaultValue", s.defaultValue},
                                        {"value", fx[i].strings.value(s.key, s.defaultValue)}});
         list.append(QVariantMap{{"slot", i}, {"type", fx[i].type}, {"name", def->name}, {"enabled", fx[i].enabled},
                                 {"params", params}, {"strings", strings}});
@@ -2555,13 +2555,17 @@ bool Timeline::setTrackEffectParams(int track, int slot, const QVariantMap &valu
         return false;
     return edit(undoText.isEmpty() ? tr("Track Effect") : undoText, [&](TimelineState &state) {
         Effect &e = (*state.bus(track)).effects[slot];
-        if (const EffectDef *def = effects::find(e.type))
+        if (const EffectDef *def = effects::find(e.type)) {
             for (const ParamDef &p : def->params)
                 if (values.contains(p.key)) {
                     Param &param = e.params[p.key];
                     param.keys.clear(); // a preset sets the value outright
                     param.value = qBound(p.min, values.value(p.key).toDouble(), p.max);
                 }
+            for (const StringDef &d : def->strings)
+                if (values.contains(d.key))
+                    e.strings[d.key] = values.value(d.key).toString();
+        }
     });
 }
 
@@ -4359,9 +4363,14 @@ bool Timeline::setParams(int id, int index, const QVariantMap &values, qint64 fr
     const double time = keyTime(*clip, frame);
     const EffectDef *def = effects::find(clip->effects[index].type);
     return edit(!undoText.isEmpty() ? undoText : def ? def->name : tr("Effect"), [&](TimelineState &state) {
-        for (auto it = values.begin(); it != values.end(); ++it)
-            if (it.value().canConvert<double>())
+        for (auto it = values.begin(); it != values.end(); ++it) {
+            // A preset's text values (a drawn curve) are the effect's strings.
+            if (it.value().typeId() == QMetaType::QString && def
+                && std::any_of(def->strings.begin(), def->strings.end(), [&](const StringDef &d) { return d.key == it.key(); }))
+                state.setString(id, index, it.key(), it.value().toString());
+            else if (it.value().canConvert<double>())
                 state.setParam(id, index, it.key(), it.value().toDouble(), time);
+        }
     });
 }
 

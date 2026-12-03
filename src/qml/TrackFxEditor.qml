@@ -316,6 +316,9 @@ Window {
         const all = {}
         for (const p of fx.params)
             all[p.key] = values === null ? p.defaultValue : (values[p.key] !== undefined ? values[p.key] : p.value)
+        for (const s of fx.strings || [])
+            if (values === null || values[s.key] !== undefined)
+                all[s.key] = values === null ? s.defaultValue : values[s.key]
         if (clipId)
             timeline.setParams(clipId, effectIndex, all, program.position, qsTr("Apply Preset"))
         else

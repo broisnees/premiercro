@@ -3672,14 +3672,24 @@ private slots:
                 QVERIFY(!preset.value("name").toString().isEmpty());
                 const QVariantMap values = preset.value("values").toMap();
                 QVERIFY(!values.isEmpty());
+                QVariantMap numbers;
+                QVariantMap texts;
                 for (auto it = values.begin(); it != values.end(); ++it) {
+                    // Text values (a drawn curve) are the effect's strings.
+                    if (std::any_of(def.strings.begin(), def.strings.end(), [&](const StringDef &d) { return d.key == it.key(); })) {
+                        texts.insert(it.key(), it.value());
+                        continue;
+                    }
                     const auto p = std::find_if(def.params.begin(), def.params.end(), [&](const ParamDef &d) { return d.key == it.key(); });
                     QVERIFY2(p != def.params.end(), qPrintable(def.type + ": " + preset.value("name").toString() + " sets unknown " + it.key()));
                     const double x = it.value().toDouble();
                     QVERIFY2(x >= p->min && x <= p->max, qPrintable(def.type + "." + it.key() + " out of range"));
+                    numbers.insert(it.key(), it.value());
                 }
                 // And it plays: a second of noise through it stays finite.
-                Effect e = rackEffect(def.type, values);
+                Effect e = rackEffect(def.type, numbers);
+                for (auto it = texts.begin(); it != texts.end(); ++it)
+                    e.strings[it.key()] = it.value();
                 std::vector<float> in(48000 * 2);
                 uint32_t seed = 4;
                 for (float &x : in) { seed = seed * 1664525u + 1013904223u; x = float(int32_t(seed)) / 2147483648.0f * 0.3f; }
@@ -4921,6 +4931,63 @@ private slots:
         }
         QCOMPARE(item.clippedColumns(), 0);
     }
+    void filterCurveFollowsItsPoints()
+    {
+        auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };
+        constexpr int n = 48000 * 2;
+        // RIAA playback: a gentle curve, followed within 1 dB everywhere.
+        const QVariantList presets = audiopresets::forType("filterCurve");
+        QVERIFY(presets.size() >= 6);
+        auto preset = [&](const QString &name) {
+            for (const QVariant &v : presets)
+                if (v.toMap().value("name").toString() == name)
+                    return v.toMap().value("values").toMap();
+            return QVariantMap();
+        };
+        const QVariantMap riaa = preset("RIAA Playback");
+        QVERIFY(!riaa.isEmpty());
+        Effect e = rackEffect("filterCurve", {{"length", 1}});
+        e.strings["curve"] = riaa.value("curve");
+        for (double hz : {30.0, 60.0, 100.0, 250.0, 700.0, 1000.0, 3000.0, 7000.0, 15000.0}) {
+            const double want = filterCurveDb(e, hz);
+            const auto out = runThrough(QVector<Effect>{e}, sine(hz, 0.05, n));
+            const double got = db(amplitudeAt(out, n / 2, n, hz), 0.05);
+            QVERIFY2(std::abs(got - want) < 1.0, qPrintable(QString("%1 Hz: %2 dB, curve %3 dB").arg(hz).arg(got).arg(want)));
+        }
+        QVERIFY(std::abs(filterCurveDb(e, 20) - 19.3) < 0.1 && std::abs(filterCurveDb(e, 1000)) < 0.1);
+        // Telephone: passband flat, stopbands 24 dB down.
+        e.strings["curve"] = preset("Telephone").value("curve");
+        for (double hz : {80.0, 1000.0, 2000.0, 9000.0}) {
+            const auto out = runThrough(QVector<Effect>{e}, sine(hz, 0.05, n));
+            const double got = db(amplitudeAt(out, n / 2, n, hz), 0.05);
+            QVERIFY2(std::abs(got - filterCurveDb(e, hz)) < 1.0, qPrintable(QString("%1 Hz: %2 dB").arg(hz).arg(got)));
+        }
+        // Linear phase: a click comes out as a symmetric pulse centred on the
+        // latency the rack compensates.
+        std::vector<float> click(size_t(48000) * 2, 0.0f);
+        click[size_t(1000) * 2] = click[size_t(1000) * 2 + 1] = 1.0f;
+        const auto out = runThrough(QVector<Effect>{e}, click, 300);
+        const int delay = audiorack::latency(e, 0, 48000);
+        QCOMPARE(delay, 256 + 2048);
+        int peak = 0;
+        for (int i = 0; i < 48000; ++i)
+            if (std::abs(out[size_t(i) * 2]) > std::abs(out[size_t(peak) * 2]))
+                peak = i;
+        QCOMPARE(peak, 1000 + delay);
+        for (int k = 1; k < 500; ++k)
+            QVERIFY(std::abs(out[size_t(peak + k) * 2] - out[size_t(peak - k) * 2]) < 1e-5);
+        // Both channels go through it alike.
+        QVERIFY(std::abs(out[size_t(peak) * 2] - out[size_t(peak) * 2 + 1]) < 1e-6);
+        // FFT Filter's delay is the one it reports too.
+        Effect flat = rackEffect("fftFilter");
+        const auto fftOut = runThrough(QVector<Effect>{flat}, click, 300);
+        int fftPeak = 0;
+        for (int i = 0; i < 48000; ++i)
+            if (std::abs(fftOut[size_t(i) * 2]) > std::abs(fftOut[size_t(fftPeak) * 2]))
+                fftPeak = i;
+        QCOMPARE(fftPeak, 1000 + audiorack::latency(flat, 0, 48000));
+    }
+
     void parametricDynamicAndMidSide()
     {
         auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };

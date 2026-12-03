@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **344 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **349 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -193,13 +193,13 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **344 / 500 done**.
 170. [x] Parametric Equalizer: output auto-gain
 171. [ ] Linear-phase mode (FFT convolution) for the Parametric Equalizer
 172. [ ] Graphic EQ: constant-Q, band interaction compensated so sliders mean what they say
-173. [ ] Graphic EQ (Audacity): draw curve mode with any number of points
-174. [ ] Filter Curve EQ (Audacity): free curve, linear/log frequency, FIR length
-175. [ ] Filter Curve EQ: presets (Bass Boost, Treble Cut, Telephone, AM Radio, RIAA, Walkie-talkie)
+173. [x] Graphic EQ (Audacity): draw curve mode with any number of points
+174. [x] Filter Curve EQ (Audacity): free curve, linear/log frequency, FIR length
+175. [x] Filter Curve EQ: presets (Bass Boost, Treble Cut, Telephone, AM Radio, RIAA, Walkie-talkie)
 176. [x] Bass and Treble (Audacity): shelves at 250 Hz / 4 kHz with volume and link
 177. [x] Bass/Treble effects rebuilt to Audacity's curves
 178. [ ] Scientific Filter: correct Chebyshev and Elliptic design checked against reference
-179. [ ] FFT Filter: point curve interpolated in log frequency, phase-free
+179. [x] FFT Filter: point curve interpolated in log frequency, phase-free
 180. [x] Tilt EQ
 181. [x] Telephone / radio filter effect
 182. [x] Match EQ (match the spectrum of a reference clip)
@@ -213,7 +213,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **344 / 500 done**.
 190. [x] Unit test: every EQ curve matches its design within 0.5 dB
 191. [x] Unit test: Highpass slopes measure 6/12/.../48 dB per octave
 192. [x] Unit test: Graphic EQ band at +12 measures +12 ± 1 dB at its center
-193. [ ] Unit test: Filter Curve EQ follows its points within 1 dB
+193. [x] Unit test: Filter Curve EQ follows its points within 1 dB
 194. [x] Unit test: filters stable (no blow-up) when automated 20 Hz↔20 kHz per block
 195. [x] Presets: Parametric EQ (Vocal Presence, Low Cut, Loudness, De-Mud, Air, Phone)
 196. [x] Presets: Graphic EQ (Rock, Pop, Jazz, Classical, Speech)
