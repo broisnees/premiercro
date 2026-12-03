@@ -620,7 +620,7 @@ QStringList videoArguments(const Exporter::Preset &preset, const Exporter::Setti
         else if (s.level == "high")
             a += QStringList{"-level:v", "4"};
         if (s.fieldOrder != "progressive")
-            a += QStringList{"-flags", "+ilme+ildct", "-top", s.fieldOrder == "upper" ? "1" : "0"};
+            a += QStringList{"-flags", "+ilme+ildct", "-field_order", s.fieldOrder == "upper" ? "tt" : "bb"};
     } else if (id == "mpeg4") {
         const int qscale[] = {8, 5, 3, 2};
         a += QStringList{"-c:v", "mpeg4", "-tag:v", "mp4v"};

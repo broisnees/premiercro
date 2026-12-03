@@ -8,7 +8,7 @@
 #
 # Run it from a Developer PowerShell (cl.exe on PATH) with Qt 6's bin folder
 # on PATH or -QtRoot set. FfmpegRoot is a shared FFmpeg build with include\,
-# lib\ and bin\, such as BtbN's ffmpeg-*-win64-lgpl-shared.
+# lib\ and bin\, such as BtbN's ffmpeg-*-win64-gpl-shared.
 param(
     [Parameter(Mandatory = $true)][string]$FfmpegRoot,
     [string]$BuildDir = "build-windows",
@@ -43,6 +43,8 @@ if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
 Copy-Item "$FfmpegRoot\bin\*.dll" $Dist
 if (Test-Path "$FfmpegRoot\bin\ffmpeg.exe") { Copy-Item "$FfmpegRoot\bin\ffmpeg.exe" $Dist }
 Copy-Item "$Root\LICENSE" $Dist -ErrorAction SilentlyContinue
+# FFmpeg's own license travels with its DLLs.
+if (Test-Path "$FfmpegRoot\LICENSE.txt") { Copy-Item "$FfmpegRoot\LICENSE.txt" "$Dist\FFMPEG-LICENSE.txt" }
 
 $Zip = Join-Path $Root "dist\A1Edit-windows-x64.zip"
 if (Test-Path $Zip) { Remove-Item $Zip }
