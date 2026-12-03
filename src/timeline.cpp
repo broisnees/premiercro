@@ -1517,16 +1517,24 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
     // Default Audio Tracks: stereo, 5.1 or other multichannel media as a
     // mono clip per channel, each on its own track. Clips about to break
     // out go on the target like stereo, so no 5.1 track is made for them.
+    // Modify > Audio Channels on the media wins over the preference.
     const int sourceChannels = info.channels;
-    const bool breakout = sourceChannels == 2 ? m_prefs.stereoAsMono
-                        : sourceChannels == 6 ? m_prefs.surroundAsMono
-                        : sourceChannels > 2 && (m_prefs.multiAsMono || m_prefs.multiAsStereo);
-    const bool pairs = sourceChannels > 2 && sourceChannels != 6 && m_prefs.multiAsStereo && !m_prefs.multiAsMono;
+    const int format = m_pool && !path.startsWith("sequence://") ? m_pool->audioFormat(path) : -1;
+    bool breakout = sourceChannels == 2 ? m_prefs.stereoAsMono
+                  : sourceChannels == 6 ? m_prefs.surroundAsMono
+                  : sourceChannels > 2 && (m_prefs.multiAsMono || m_prefs.multiAsStereo);
+    bool pairs = sourceChannels > 2 && sourceChannels != 6 && m_prefs.multiAsStereo && !m_prefs.multiAsMono;
+    bool monoStereo = sourceChannels == 1 && m_prefs.monoAsStereo;
+    if (format >= 0) {
+        breakout = sourceChannels > 1 && (format == 1 || (format == 2 && sourceChannels > 2));
+        pairs = format == 2 && sourceChannels > 2;
+        monoStereo = sourceChannels == 1 && format == 3;
+    }
     if (breakout && info.channels > 2)
         info.channels = 2;
     // Mono media as Stereo: a stereo clip, the one channel on both sides,
     // that goes on stereo tracks.
-    if (sourceChannels == 1 && m_prefs.monoAsStereo)
+    if (monoStereo)
         info.channels = 2;
     const double stillSeconds = m_pool ? m_pool->property("stillSeconds").toDouble() : 0;
     const bool wasEmpty = m_state.clips.isEmpty();

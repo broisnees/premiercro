@@ -1104,6 +1104,39 @@ private slots:
         Q_UNUSED(talk)
     }
 
+    void mediaAudioChannelFormat()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Stereo media: the preference keeps it one clip; Modify > Audio
+        // Channels set to mono makes a clip per channel, and it's saved.
+        const QString stereo = m_media.filePath("stereo.wav");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "sine=f=440:d=1:sample_rate=48000", "-ac", "2", stereo}));
+        MediaPool pool;
+        pool.load({stereo}, {});
+        Timeline timeline(&pool);
+        auto audioCount = [&] {
+            int n = 0;
+            for (const Clip &c : timeline.state().clips)
+                n += !c.video;
+            return n;
+        };
+        QVERIFY(!timeline.placeMedia(stereo, 0).isEmpty());
+        QCOMPARE(audioCount(), 1);
+        QCOMPARE(pool.audioFormat(stereo), -1);
+        pool.setAudioFormat({stereo}, 1);
+        QCOMPARE(pool.audioFormat(stereo), 1);
+        QVERIFY(!timeline.placeMedia(stereo, 100).isEmpty());
+        QCOMPARE(audioCount(), 3);
+        const QJsonObject saved = pool.organization();
+        MediaPool again;
+        again.load({stereo}, {});
+        again.setOrganization(saved);
+        QCOMPARE(again.audioFormat(stereo), 1);
+        pool.setAudioFormat({stereo}, -1);
+        QCOMPARE(pool.audioFormat(stereo), -1);
+    }
+
     void duckAgainstTypesAndSensitivity()
     {
         if (m_tone.isEmpty())

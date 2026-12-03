@@ -602,6 +602,8 @@ ApplicationWindow {
               run: () => sceneDetectDialog.openFor(timeline.selection) },
             { id: "clip.editSubclip", label: qsTr("Edit Subclip…"), category: qsTr("Clip"), keys: [], enabled: () => ops.pickedSubclip() !== "",
               run: () => editSubclipDialog.openFor(ops.pickedSubclip()) },
+            { id: "clip.audioChannels", label: qsTr("Audio Channels…"), category: qsTr("Clip"), keys: [], enabled: () => ops.pickedMedia().length > 0,
+              run: () => audioChannelsDialog.openFor(ops.pickedMedia()) },
             { id: "clip.modifyTimecode", label: qsTr("Timecode…"), category: qsTr("Clip"), keys: [], run: () => ops.modifyTimecode() },
             // Sequence
             { id: "sequence.normalizeMaster", label: qsTr("Normalize Master Track…"), category: qsTr("Sequence"), keys: [], enabled: () => timeline.duration > 0 && !clipOps.busy,
@@ -1716,6 +1718,7 @@ ApplicationWindow {
             AppMenu {
                 title: qsTr("Modify")
                 Cmd { command: "clip.interpret" }
+                Cmd { command: "clip.audioChannels" }
                 Cmd { command: "clip.modifyTimecode" }
             }
             AppMenu {
@@ -2402,6 +2405,7 @@ ApplicationWindow {
     FrameHoldDialog { id: frameHoldDialog }
     FieldOptionsDialog { id: fieldOptionsDialog }
     SourceSettingsDialog { id: sourceSettingsDialog }
+    AudioChannelsDialog { id: audioChannelsDialog; objectName: "audioChannelsDialog" }
     CreateCaptionsDialog { id: createCaptionsDialog }
     ReplaceFontsDialog { id: replaceFontsDialog }
     SavePresetDialog { id: savePresetDialog }

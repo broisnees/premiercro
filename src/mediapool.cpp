@@ -161,6 +161,7 @@ void MediaPool::clear()
     for (auto it = m_colorOverrides.begin(); it != m_colorOverrides.end(); ++it)
         colorpipe::setLogOverride(it.key(), -1);
     m_colorOverrides.clear();
+    m_audioFormats.clear();
     m_offlineFiles.clear();
     publishOffline();
     clearInterpretations();
@@ -607,6 +608,26 @@ void MediaPool::setHidden(const QStringList &keys, bool hidden)
     }
 }
 
+void MediaPool::setAudioFormat(const QStringList &paths, int format)
+{
+    format = std::clamp(format, -1, 3);
+    bool changed = false;
+    for (const QString &path : paths) {
+        if (rowOf(path) < 0 || audioFormat(path) == format)
+            continue;
+        if (format < 0)
+            m_audioFormats.remove(path);
+        else
+            m_audioFormats.insert(path, format);
+        changed = true;
+    }
+    if (changed) {
+        emit organizationChanged();
+        emit edited();
+        bump();
+    }
+}
+
 void MediaPool::setColorOverride(const QStringList &paths, int transfer)
 {
     bool changed = false;
@@ -932,6 +953,9 @@ QJsonObject MediaPool::organization() const
     QJsonObject colorOverrides;
     for (auto it = m_colorOverrides.begin(); it != m_colorOverrides.end(); ++it)
         colorOverrides.insert(it.key(), it.value());
+    QJsonObject audioFormats;
+    for (auto it = m_audioFormats.begin(); it != m_audioFormats.end(); ++it)
+        audioFormats.insert(it.key(), it.value());
     QJsonObject interpret;
     for (auto it = m_interpreted.begin(); it != m_interpreted.end(); ++it)
         interpret.insert(it.key(), QJsonArray{it->first, it->second});
@@ -943,7 +967,7 @@ QJsonObject MediaPool::organization() const
     QJsonObject positions;
     for (auto it = m_freeform.begin(); it != m_freeform.end(); ++it)
         positions.insert(it.key(), QJsonArray{it->x(), it->y()});
-    return QJsonObject{{"bins", binArray}, {"placement", placement}, {"labels", labels}, {"hidden", hidden}, {"colorOverride", colorOverrides},
+    return QJsonObject{{"bins", binArray}, {"placement", placement}, {"labels", labels}, {"hidden", hidden}, {"colorOverride", colorOverrides}, {"audioFormat", audioFormats},
                        {"subclips", subclipArray}, {"offline", offline}, {"interpret", interpret},
                        {"pixelAspect", aspects}, {"fieldOrder", fields},
                        {"freeform", QJsonObject{{"positions", positions}, {"tileSize", m_freeformTileSize}}},
@@ -1006,6 +1030,10 @@ void MediaPool::setOrganization(const QJsonObject &json)
         m_colorOverrides.insert(it.key(), it.value().toInt());
         colorpipe::setLogOverride(it.key(), it.value().toInt());
     }
+    m_audioFormats.clear();
+    const QJsonObject audioFormats = json.value("audioFormat").toObject();
+    for (auto it = audioFormats.begin(); it != audioFormats.end(); ++it)
+        m_audioFormats.insert(it.key(), std::clamp(it.value().toInt(), -1, 3));
     emit sourceSettingsChanged();
     publishOffline();
     QSet<QString> reprobe;

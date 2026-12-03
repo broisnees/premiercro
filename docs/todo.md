@@ -1962,7 +1962,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 8.5 Project panel context and panel menu
 
-- [~] New Bin, New Search Bin, New Item >, Import..., Find..., Rename, Make Subclip, Edit Subclip, Edit Offline, Label >, Speed/Duration, Audio Gain, Modify > (Audio Channels, Interpret Footage, Timecode), Proxy > (Create Proxies, Attach Proxies, Reconnect Full Resolution Media), Make Offline, Link Media, Replace Footage, Merge Clips, Create Multi-Camera Source Sequence, Disable Masterclip Effects, Reveal in Explorer, Properties, New Sequence From Clip, Sequence Settings (on sequences), Duplicate, Set Poster Frame, Clear Poster Frame
+- [~] New Bin, New Search Bin, New Item >, Import..., Find..., Rename, Make Subclip, Edit Subclip, Edit Offline, Label >, Speed/Duration, Audio Gain, Modify > (Audio Channels, Interpret Footage, Timecode), Proxy > (Create Proxies, Attach Proxies, Reconnect Full Resolution Media), Make Offline, Link Media, Replace Footage, Merge Clips, Create Multi-Camera Source Sequence, Disable Masterclip Effects, Reveal in Explorer, Properties, New Sequence From Clip, Sequence Settings (on sequences), Duplicate, Set Poster Frame, Clear Poster Frame (all on the item menu but Speed/Duration and Audio Gain on master clips, which work on timeline clips only; Modify > Audio Channels sets per-media channel format)
 
 **Panel menu adds**
 

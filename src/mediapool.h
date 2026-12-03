@@ -107,6 +107,12 @@ public:
     // 0 Rec. 709, 3.. a camera log), and what detection finds.
     Q_INVOKABLE void setColorOverride(const QStringList &paths, int transfer);
     Q_INVOKABLE int colorOverride(const QString &path) const { return m_colorOverrides.value(path, -1); }
+    // Modify > Audio Channels: how the media's audio goes into a sequence,
+    // over the Default Audio Tracks preference. -1 follows the preference,
+    // 0 keeps it one clip, 1 is a mono clip per channel, 2 stereo pairs,
+    // 3 mono played as stereo.
+    Q_INVOKABLE void setAudioFormat(const QStringList &paths, int format);
+    Q_INVOKABLE int audioFormat(const QString &path) const { return m_audioFormats.value(path, -1); }
     Q_INVOKABLE int detectedLog(const QString &path) const;
     Q_INVOKABLE QString logName(int transfer) const;
     QVariantList subclips() const; // [{key, id, name, path, inUs, outUs}]
@@ -201,6 +207,7 @@ private:
     QSet<QString> m_forcedOffline;
     QSet<QString> m_hidden;
     QHash<QString, int> m_colorOverrides;
+    QHash<QString, int> m_audioFormats;
     QHash<QString, QPair<int, int>> m_interpreted;
     QHash<QString, double> m_aspects;      // Interpret Footage pixel aspect
     QHash<QString, QString> m_fieldOrders; // Interpret Footage field order

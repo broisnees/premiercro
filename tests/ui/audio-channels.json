@@ -1,0 +1,28 @@
+[
+ {
+  "eval": "const p = mediaPool.paths().find(x => mediaPool.get(x).hasAudio); Ui.transitionClipboard = { path: p }; Ui.activePanel = 'project'; Ui.projectSelection = [p]; Ui.run('clip.audioChannels')"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "audioChannelsDialog.visible && audioChannelsDialog.paths.length === 1",
+  "note": "Modify > Audio Channels opens for the picked media"
+ },
+ {
+  "shot": "audio-channels.png"
+ },
+ {
+  "eval": "(function f(o) { if (!o) return; if (o.objectName === 'audioChannelsFormat') o.currentIndex = 2; for (const c of Array.from(o.children || [])) f(c) })(audioChannelsDialog.contentItem); audioChannelsDialog.accept()"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "!audioChannelsDialog.visible && mediaPool.audioFormat(Ui.transitionClipboard.path) === 1",
+  "note": "Mono: a clip per channel is kept on the media"
+ },
+ {
+  "eval": "mediaPool.setAudioFormat([Ui.transitionClipboard.path], -1)"
+ }
+]
