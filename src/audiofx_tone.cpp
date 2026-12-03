@@ -501,6 +501,7 @@ public:
         const float feedback = float(std::clamp(e.param(u"feedback"_s, time) / 100, 0.0, 0.95));
         const int voices = flanger ? 1 : std::clamp(int(e.param(u"voices"_s, time)), 1, 6);
         const double spread = std::clamp(e.param(u"spread"_s, time) / 100, 0.0, 1.0);
+        const int wave = e.param(u"wave"_s, time) >= 0.5 ? 1 : 0; // sine or triangle
         m_mix.set(std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0));
         const double base = (flanger ? 0.003 : std::clamp(e.param(u"delay"_s, time), 1.0, 40.0) * 0.001) * rate;
         const double swing = (flanger ? 0.0025 : 0.006) * rate * depth;
@@ -514,7 +515,7 @@ public:
                 const double pan = voices == 1 ? 0.5 : 0.5 + spread * (double(v) / (voices - 1) - 0.5);
                 for (int c = 0; c < 2; ++c) {
                     // The right side runs a quarter turn behind, for width.
-                    const double lfo = std::sin(2 * M_PI * (m_phase + offset + c * 0.25 * spread));
+                    const double lfo = lfoShape(wave, m_phase + offset + c * 0.25 * spread);
                     const float tap = m_line.readCubic(c, base + swing * (1 + lfo) * 0.5 + 2);
                     wet[c] += tap * float(c == 0 ? 1 - pan : pan) * 2 / float(voices);
                 }

@@ -699,6 +699,144 @@ private:
     std::vector<float> m_mask;
 };
 
+// ---- Rotary Speaker -----------------------------------------------------------------------
+// The organ cabinet with spinning horn and drum. Below 800 Hz the drum's
+// baffle turns slowly, above it the horn; each throws its sound round the
+// room, so two microphones Spread apart hear it louder as it points at
+// them and pitched up and down as it swings towards and away (Doppler, a
+// delay moving by the rotor's radius). Slow (chorale), Fast (tremolo) and
+// Brake; the rotors take their time to change speed, the heavy drum more
+// than the horn. Drive warms the amplifier in front.
+
+class RotaryNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        if (rate != m_rate) {
+            m_rate = rate;
+            m_split.design(800, rate);
+            m_horn.resize(size_t(0.004 * rate) + 8);
+            m_drum.resize(size_t(0.004 * rate) + 8);
+            reset();
+        }
+        const int speed = std::clamp(int(e.param(u"speed"_s, time)), 0, 2);
+        const double hornTarget = speed == 0 ? 0.8 : speed == 1 ? 6.8 : 0.0;
+        const double drumTarget = speed == 0 ? 0.67 : speed == 1 ? 5.9 : 0.0;
+        const double hornK = 1 - std::exp(-1.0 / ((hornTarget > m_hornHz ? 0.6 : 1.2) * rate));
+        const double drumK = 1 - std::exp(-1.0 / ((drumTarget > m_drumHz ? 3.5 : 4.5) * rate));
+        const float hornLevel = float(std::clamp(e.param(u"horn"_s, time) / 100, 0.0, 1.0));
+        const float drumLevel = float(std::clamp(e.param(u"drum"_s, time) / 100, 0.0, 1.0));
+        const double spread = std::clamp(e.param(u"spread"_s, time), 0.0, 180.0) * M_PI / 360; // each mic's angle off centre
+        const double drive = std::clamp(e.param(u"drive"_s, time) / 100, 0.0, 1.0);
+        const double pre = 1 + 9 * drive, post = 1 / std::tanh(pre);
+        m_mix.set(std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0));
+        // The horn's mouth swings 15 cm about the axle, the drum's 10 cm.
+        const double hornRadius = 0.15 / 343 * rate, drumRadius = 0.1 / 343 * rate;
+        const double glide = coefficient(10, rate);
+        for (int i = 0; i < frames; ++i) {
+            m_hornHz += (hornTarget - m_hornHz) * hornK;
+            m_drumHz += (drumTarget - m_drumHz) * drumK;
+            m_hornAngle = std::fmod(m_hornAngle + 2 * M_PI * m_hornHz / rate, 2 * M_PI);
+            m_drumAngle = std::fmod(m_drumAngle + 2 * M_PI * m_drumHz / rate, 2 * M_PI);
+            double x = 0.5 * (samples[i * 2] + samples[i * 2 + 1]);
+            if (drive > 0)
+                x = x * (1 - drive) + std::tanh(x * pre) * post * drive;
+            float low, high;
+            m_split.run(float(x), 0, low, high);
+            m_horn.write(high, high);
+            m_drum.write(low, low);
+            const double mix = m_mix.next(glide);
+            for (int c = 0; c < 2; ++c) {
+                const double mic = c == 0 ? -spread : spread;
+                const double h = m_hornAngle - mic, d = m_drumAngle - mic;
+                // Delay shortest (pitch rising) as the mouth comes toward the mic.
+                const float hornOut = m_horn.readCubic(c, 2 + hornRadius * (1 - std::sin(h))) * float(0.55 + 0.45 * std::cos(h));
+                const float drumOut = m_drum.readCubic(c, 2 + drumRadius * (1 - std::sin(d))) * float(0.75 + 0.25 * std::cos(d));
+                const float wet = hornOut * hornLevel + drumOut * drumLevel;
+                samples[i * 2 + c] = float(samples[i * 2 + c] * (1 - mix) + wet * mix);
+            }
+            m_horn.advance();
+            m_drum.advance();
+        }
+    }
+    void reset() override
+    {
+        m_split.clear();
+        m_horn.clear();
+        m_drum.clear();
+        m_hornAngle = m_drumAngle = 0;
+        m_hornHz = 0.8;
+        m_drumHz = 0.67;
+        m_mix.reset();
+    }
+
+private:
+    int m_rate = 0;
+    double m_hornAngle = 0, m_drumAngle = 0, m_hornHz = 0.8, m_drumHz = 0.67;
+    Lr4Split m_split;
+    DelayLine m_horn, m_drum;
+    Smoothed m_mix;
+};
+
+// ---- Ensemble -------------------------------------------------------------------------------
+// The string ensemble's chorus: three delay voices around 7 ms, each moved
+// by a slow sweep and a fast shimmer, the three a third of a turn apart,
+// so no two move together. The voices are panned left, centre and right.
+// Thicker and more even than a chorus; what string machines did.
+
+class EnsembleNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        if (rate != m_rate) {
+            m_rate = rate;
+            m_line.resize(size_t(0.02 * rate) + 8);
+            reset();
+        }
+        const double slowHz = std::clamp(e.param(u"rate"_s, time), 0.05, 5.0);
+        const double fastHz = std::clamp(e.param(u"shimmerRate"_s, time), 2.0, 12.0);
+        const double depth = std::clamp(e.param(u"depth"_s, time) / 100, 0.0, 1.0);
+        const double spread = std::clamp(e.param(u"spread"_s, time) / 100, 0.0, 1.0);
+        m_mix.set(std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0));
+        const double base = 0.007 * rate, slow = 0.0025 * rate * depth, fast = 0.0003 * rate * depth;
+        const double glide = coefficient(10, rate);
+        for (int i = 0; i < frames; ++i) {
+            const float l = samples[i * 2], r = samples[i * 2 + 1];
+            m_line.write(0.5f * (l + r), 0.5f * (l + r));
+            float voice[3];
+            for (int v = 0; v < 3; ++v) {
+                const double offset = v / 3.0;
+                const double d = base + slow * std::sin(2 * M_PI * (m_slow + offset)) + fast * std::sin(2 * M_PI * (m_fast + offset));
+                voice[v] = m_line.readCubic(0, d);
+            }
+            m_line.advance();
+            // Left, centre, right, with Spread 0 all in the middle.
+            const float side = float(spread), keep = 1 - side;
+            const float wl = (voice[0] * (keep + side) + voice[1] * 0.7071f + voice[2] * keep) / 2.0f;
+            const float wr = (voice[2] * (keep + side) + voice[1] * 0.7071f + voice[0] * keep) / 2.0f;
+            const float mix = float(m_mix.next(glide));
+            samples[i * 2] = l * (1 - mix * 0.5f) + wl * mix;
+            samples[i * 2 + 1] = r * (1 - mix * 0.5f) + wr * mix;
+            m_slow += slowHz / rate;
+            m_slow -= std::floor(m_slow);
+            m_fast += fastHz / rate;
+            m_fast -= std::floor(m_fast);
+        }
+    }
+    void reset() override
+    {
+        m_line.clear();
+        m_slow = m_fast = 0;
+        m_mix.reset();
+    }
+
+private:
+    int m_rate = 0;
+    double m_slow = 0, m_fast = 0;
+    DelayLine m_line;
+    Smoothed m_mix;
+};
+
 }
 
 std::unique_ptr<AudioNode> makeCreativeNode(const QString &type)
@@ -717,6 +855,8 @@ std::unique_ptr<AudioNode> makeCreativeNode(const QString &type)
     if (type == "midSide") return std::make_unique<MidSideNode>();
     if (type == "stereoRotation") return std::make_unique<StereoRotationNode>();
     if (type == "vocalReduction") return std::make_unique<VocalReductionNode>();
+    if (type == "rotary") return std::make_unique<RotaryNode>();
+    if (type == "ensemble") return std::make_unique<EnsembleNode>();
     return nullptr;
 }
 

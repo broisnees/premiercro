@@ -19,19 +19,27 @@ public:
         const double modRate = e.param(u"rate"_s, time), spread = e.param(u"phase"_s, time) / 360;
         const double upper = std::clamp(e.param(u"upper"_s, time), 20.0, rate * 0.45);
         const float feedback = float(std::clamp(e.param(u"feedback"_s, time) / 100, -0.95, 0.95));
+        const bool triangle = e.param(u"wave"_s, time) >= 0.5;
+        const double startPhase = e.param(u"startPhase"_s, time) / 360;
         m_mix.set(e.param(u"mix"_s, time) / 100);
         m_output.set(dbToGain(e.param(u"output"_s, time)));
         const double k = std::exp(-1.0 / (0.01 * rate));
-        for (int start = 0; start < frames; start += 16) {
-            // The corner moves every 16 samples, which is smooth enough.
-            for (int c = 0; c < 2; ++c) {
-                const double lfo = 0.5 + 0.5 * std::sin(2 * M_PI * (m_phase + c * spread));
-                const double hz = upper * std::exp2(-depth * 5 * (1 - lfo));
-                const double t = std::tan(M_PI * std::min(hz, rate * 0.45) / rate);
-                m_coefficient[c] = (t - 1) / (t + 1);
+        for (int start = 0; start < frames;) {
+            // The corner moves every 16 samples, which is smooth enough;
+            // counted from the start of play, not of the block, so the
+            // sound is the same whatever the block size.
+            if (m_step == 0) {
+                for (int c = 0; c < 2; ++c) {
+                    const double p = m_phase + startPhase + c * spread;
+                    const double wave = triangle ? 1 - std::abs(2 * (p - std::floor(p)) - 1) : 0.5 + 0.5 * std::sin(2 * M_PI * p);
+                    const double hz = upper * std::exp2(-depth * 5 * (1 - wave));
+                    const double t = std::tan(M_PI * std::min(hz, rate * 0.45) / rate);
+                    m_coefficient[c] = (t - 1) / (t + 1);
+                }
+                m_phase = std::fmod(m_phase + modRate * 16 / rate, 1.0);
             }
-            m_phase = std::fmod(m_phase + modRate * 16 / rate, 1.0);
-            const int end = std::min(frames, start + 16);
+            const int end = std::min(frames, start + 16 - m_step);
+            m_step = (m_step + end - start) % 16;
             for (int i = start; i < end; ++i) {
                 const double mix = m_mix.next(k), out = m_output.next(k);
                 for (int c = 0; c < 2; ++c) {
@@ -48,6 +56,7 @@ public:
                     samples[i * 2 + c] = float((dry * (1 - mix) + phased * mix) * out);
                 }
             }
+            start = end;
         }
     }
     void reset() override
@@ -55,12 +64,15 @@ public:
         for (auto &z : m_z)
             z.fill(0);
         m_last = {};
+        m_phase = 0;
+        m_step = 0;
         m_mix.reset();
         m_output.reset();
     }
 
 private:
     static constexpr int kMaxStages = 12;
+    int m_step = 0; // samples into the current 16
     std::array<std::array<float, kMaxStages>, 2> m_z{};
     std::array<float, 2> m_last{};
     std::array<double, 2> m_coefficient{};
@@ -83,6 +95,10 @@ public:
         const float feedback = float(std::clamp(e.param(u"feedback"_s, time) / 100, 0.0, 0.98));
         const bool inverted = e.param(u"inverted"_s, time) >= 0.5, special = e.param(u"special"_s, time) >= 0.5;
         const bool sine = e.param(u"sinusoidal"_s, time) >= 0.5;
+        // Through-zero: the dry sound is taken from the middle of the sweep,
+        // so the wet passes it and the two cancel as they cross, the
+        // tape flanger's deep "jet" null.
+        const bool throughZero = e.param(u"throughZero"_s, time) >= 0.5;
         m_mix.set(e.param(u"mix"_s, time) / 100);
         m_output.set(dbToGain(e.param(u"output"_s, time)));
         m_initial.set(initial);
@@ -100,10 +116,14 @@ public:
                 const double shape = sine ? 0.5 - 0.5 * std::cos(2 * M_PI * p) : 1 - std::abs(2 * p - 1);
                 wet[c] = m_line.read(c, from + (to - from) * shape);
             }
+            float dry[2] = {samples[i * 2], samples[i * 2 + 1]};
+            if (throughZero)
+                for (int c = 0; c < 2; ++c)
+                    dry[c] = m_line.read(c, (from + to) * 0.5);
             m_line.write(samples[i * 2] + wet[0] * feedback * feedbackSign, samples[i * 2 + 1] + wet[1] * feedback * feedbackSign);
             m_line.advance();
             for (int c = 0; c < 2; ++c)
-                samples[i * 2 + c] = float((samples[i * 2 + c] * (1 - mix * 0.5) + wet[c] * wetSign * mix * 0.5) * out);
+                samples[i * 2 + c] = float((dry[c] * (1 - mix * 0.5) + wet[c] * wetSign * mix * 0.5) * out);
         }
     }
     void reset() override

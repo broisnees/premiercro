@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **246 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **257 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -269,32 +269,32 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **246 / 500 done**.
 
 241. [x] Chorus/Flanger rebuilt: multiple voices, cubic interpolation, smoothed controls
 242. [x] Chorus (Premiere): voices, delay, rate, depth, feedback, spread, mix
-243. [ ] Flanger: through-zero option
+243. [x] Flanger: through-zero option
 244. [ ] Phaser rebuilt on SVF/allpass with smooth sweep, stereo phase, feedback
-245. [ ] Phaser (Audacity): stages, dry/wet, LFO frequency, start phase, depth, feedback, output gain
+245. [x] Phaser (Audacity): stages, dry/wet, LFO frequency, start phase, depth, feedback, output gain
 246. [x] Wahwah (Audacity): LFO frequency, phase, depth, resonance, frequency offset
 247. [x] Auto-wah (envelope-driven)
 248. [x] Tremolo (Audacity): waveform (sine, triangle, sawtooth, inverse saw, square), start phase, wet level, frequency
 249. [x] Vibrato
 250. [x] Auto-pan
-251. [ ] Rotary speaker (Leslie)
-252. [ ] Ensemble / string chorus
+251. [x] Rotary speaker (Leslie)
+252. [x] Ensemble / string chorus
 253. [ ] LFO sync to sequence tempo (BPM)
 254. [x] Unit test: tremolo depth and rate measured
-255. [ ] Unit test: phaser notches move between min and max
-256. [ ] Unit test: chorus with mix 0 is transparent
+255. [x] Unit test: phaser notches move between min and max
+256. [x] Unit test: chorus with mix 0 is transparent
 257. [x] Presets: Chorus (Subtle, Wide, 80s), Flanger (Jet, Metallic), Phaser (Slow, Fast, Deep)
-258. [ ] Modulation effects keep phase across chunk boundaries (no clicks)
-259. [ ] LFO shape choice on Chorus/Flanger/Phaser
-260. [ ] Stereo phase offset on all LFOs
+258. [x] Modulation effects keep phase across chunk boundaries (no clicks)
+259. [x] LFO shape choice on Chorus/Flanger/Phaser
+260. [x] Stereo phase offset on all LFOs
 261. [ ] Flanger (Premiere): special effects and inverted modes verified
 262. [ ] Phaser editor: animated notch display
-263. [ ] Modulation effects: smoothed rate changes
+263. [x] Modulation effects: smoothed rate changes
 264. [x] Bit crusher / sample-rate reducer
 265. [ ] Tremolo with tempo sync
 266. [ ] Stereo chorus with mono compatibility check
 267. [x] Vintage tape chorus (wow/flutter)
-268. [ ] Pitch-modulated vibrato with depth in cents
+268. [x] Pitch-modulated vibrato with depth in cents
 269. [x] Unit test: modulation effects finite under extreme params
 270. [ ] Perf: chorus/phaser < 1 % of one core
 

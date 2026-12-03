@@ -3750,9 +3750,12 @@ private slots:
             if (most > 1e-5f)
                 loudSilence << QString("%1 (%2)").arg(def.type).arg(most);
             // The same sound whatever the block size.
-            const std::vector<float> small = runThrough(QVector<Effect>{e}, noise, 64), big = runThrough(QVector<Effect>{e}, noise, 4096);
+            // (333 is no power of two, so nothing that steps every N samples
+            // from a block's start can hide.)
+            const std::vector<float> small = runThrough(QVector<Effect>{e}, noise, 64), odd = runThrough(QVector<Effect>{e}, noise, 333),
+                                     big = runThrough(QVector<Effect>{e}, noise, 4096);
             float worst = 0;
-            for (size_t i = 0; i < small.size(); ++i) worst = std::max(worst, std::abs(small[i] - big[i]));
+            for (size_t i = 0; i < small.size(); ++i) worst = std::max({worst, std::abs(small[i] - big[i]), std::abs(odd[i] - big[i])});
             if (worst > 1e-4f)
                 chunkDiffer << QString("%1 (%2)").arg(def.type).arg(worst);
         }
@@ -4249,6 +4252,82 @@ private slots:
             float peak = 0;
             for (float x : out) peak = std::max(peak, std::abs(x));
             QVERIFY2(peak <= float(std::pow(10.0, -6.0 / 20)) + 1e-6f, qPrintable(QString::number(peak)));
+        }
+    }
+    void modulationExtrasMeasureRight()
+    {
+        const int rate = 48000;
+        std::vector<float> noise(size_t(rate) * 3 * 2);
+        uint32_t seed = 11;
+        for (float &x : noise) { seed = seed * 1664525u + 1013904223u; x = 0.3f * float(int32_t(seed)) / 2147483648.0f; }
+        for (size_t i = 0; i < noise.size(); i += 2) noise[i + 1] = noise[i];
+        // Short-window levels (dB) of channel `c` from 0.5 s on.
+        auto levels = [&](const std::vector<float> &b, int c, int window) {
+            std::vector<double> out;
+            for (int at = rate / 2; at + window <= int(b.size() / 2); at += window) {
+                double sum = 0;
+                for (int i = at; i < at + window; ++i) sum += double(b[size_t(i) * 2 + c]) * b[size_t(i) * 2 + c];
+                out.push_back(10 * std::log10(sum / window + 1e-20));
+            }
+            return out;
+        };
+        auto swing = [](const std::vector<double> &v) { return *std::max_element(v.begin(), v.end()) - *std::min_element(v.begin(), v.end()); };
+        // Phaser: a 1 kHz tone rises and falls 10 dB or more as the notches sweep past it.
+        {
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("phaser", {{"stages", 4}, {"rate", 1}, {"depth", 100}, {"mix", 100}, {"feedback", 0}})}, sine(1000, 0.5, rate * 3));
+            QVERIFY2(swing(levels(out, 0, 480)) > 10, qPrintable(QString::number(swing(levels(out, 0, 480)))));
+        }
+        // Chorus with Mix 0 passes the sound untouched.
+        {
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("chorus", {{"mix", 0}})}, noise);
+            for (size_t i = 0; i < out.size(); ++i)
+                QCOMPARE(out[i], noise[i]);
+        }
+        // Through-zero flanging nulls the whole band as the sweep crosses
+        // the dry; an ordinary inverted flanger never does.
+        // (Noise darkened under 2 kHz, as most sound is: within a window
+        // the sweep moves a fraction of a sample, too much to null the
+        // very top.)
+        std::vector<float> dark = noise;
+        {
+            const float k = float(std::exp(-2 * M_PI * 2000.0 / rate));
+            float z = 0;
+            for (size_t i = 0; i < dark.size(); i += 2) {
+                z = dark[i] * (1 - k) + z * k;
+                dark[i] = dark[i + 1] = z;
+            }
+        }
+        const double darkLevel = levels(dark, 0, rate)[0];
+        for (int through = 0; through < 2; ++through) {
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("flanger", {{"initial", 0.5}, {"final", 4}, {"rate", 1}, {"feedback", 0},
+                {"inverted", 1}, {"mix", 100}, {"throughZero", through}})}, dark);
+            const std::vector<double> l = levels(out, 0, 48);
+            const double deepest = *std::min_element(l.begin(), l.end()) - darkLevel;
+            QVERIFY2(through ? deepest < -20 : deepest > -12, qPrintable(QString("through %1: %2 dB").arg(through).arg(deepest)));
+        }
+        // Rotary speaker, Fast: the horn's 1 kHz throbs 3 dB or more and the
+        // two microphones hear it differently.
+        {
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("rotary", {{"speed", 1}})}, sine(1000, 0.5, rate * 3));
+            const std::vector<double> l = levels(out, 0, 240), r = levels(out, 1, 240);
+            QVERIFY2(swing(l) > 3, qPrintable(QString::number(swing(l))));
+            double differ = 0;
+            for (size_t i = 0; i < l.size(); ++i) differ = std::max(differ, std::abs(l[i] - r[i]));
+            QVERIFY(differ > 1);
+        }
+        // Ensemble: a mono note comes out wide (the sides differ) and about as loud.
+        {
+            const std::vector<float> in = sine(440, 0.3, rate * 2);
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("ensemble")}, in);
+            double side = 0, all = 0;
+            for (int i = rate / 2; i < rate * 2; ++i) {
+                const double l = out[size_t(i) * 2], r = out[size_t(i) * 2 + 1];
+                side += (l - r) * (l - r);
+                all += l * l + r * r;
+            }
+            QVERIFY2(side / all > 0.01, qPrintable(QString::number(side / all)));
+            const double level = 10 * std::log10(all / 2 / (rate * 1.5) / (0.3 * 0.3 / 2));
+            QVERIFY2(std::abs(level) < 4, qPrintable(QString::number(level)));
         }
     }
     void imageAndModulationMeasureRight()

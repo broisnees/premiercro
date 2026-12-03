@@ -1380,6 +1380,8 @@ static QVector<EffectDef> builtinCatalog()
                    {"depth", tr("Depth"), 70, 0, 100, 0.5, 1, " %"},
                    {"rate", tr("Mod Rate"), 0.3, 0.01, 10, 0.01, 2, " Hz"},
                    {"phase", tr("Phase Difference"), 90, 0, 180, 1, 0, " °"},
+                   {"startPhase", tr("LFO Start Phase"), 0, 0, 360, 1, 0, " °"},
+                   {"wave", tr("LFO Shape"), 0, 0, 1, 1, 0, "", {tr("Sine"), tr("Triangle")}, false},
                    {"upper", tr("Upper Frequency"), 3000, 100, 20000, 10, 0, " Hz"},
                    {"feedback", tr("Feedback"), 0, -95, 95, 0.5, 1, " %"},
                    {"mix", tr("Mix"), 50, 0, 100, 0.5, 1, " %"},
@@ -1393,6 +1395,7 @@ static QVector<EffectDef> builtinCatalog()
                    {"inverted", tr("Inverted"), 0, 0, 1, 1, 0, "", {}, false},
                    {"special", tr("Special Effects"), 0, 0, 1, 1, 0, "", {}, false},
                    {"sinusoidal", tr("Sinusoidal"), 1, 0, 1, 1, 0, "", {}, false},
+                   {"throughZero", tr("Through-Zero"), 0, 0, 1, 1, 0, "", {}, false},
                    {"mix", tr("Mix"), 50, 0, 100, 0.5, 1, " %"},
                    {"output", tr("Output Gain"), 0, -20, 20, 0.1, 1, " dB"}}, {}});
         d.append({"adaptiveNoise", tr("Adaptive Noise Reduction"), "Audio Effects/Noise Reduction/Restoration", false, false,
@@ -1805,7 +1808,21 @@ static QVector<EffectDef> builtinCatalog()
                    {"depth", tr("Depth"), 50, 0, 100, 0.5, 0, " %"},
                    {"feedback", tr("Feedback"), 20, 0, 90, 0.5, 0, " %"},
                    {"spread", tr("Stereo Spread"), 80, 0, 100, 0.5, 0, " %"},
+                   {"wave", tr("LFO Shape"), 0, 0, 1, 1, 0, "", {tr("Sine"), tr("Triangle")}, false},
                    {"mix", tr("Mix"), 50, 0, 100, 0.5, 0, " %"}}, {}});
+        d.append({"ensemble", tr("Ensemble"), "Audio Effects/Modulation", false, false,
+                  {{"rate", tr("Sweep Rate"), 0.6, 0.05, 5, 0.01, 2, " Hz"},
+                   {"shimmerRate", tr("Shimmer Rate"), 6, 2, 12, 0.05, 2, " Hz"},
+                   {"depth", tr("Depth"), 60, 0, 100, 0.5, 0, " %"},
+                   {"spread", tr("Stereo Spread"), 100, 0, 100, 0.5, 0, " %"},
+                   {"mix", tr("Mix"), 60, 0, 100, 0.5, 0, " %"}}, {}});
+        d.append({"rotary", tr("Rotary Speaker"), "Audio Effects/Modulation", false, false,
+                  {{"speed", tr("Speed"), 0, 0, 2, 1, 0, "", {tr("Slow (Chorale)"), tr("Fast (Tremolo)"), tr("Brake")}, false},
+                   {"horn", tr("Horn Level"), 80, 0, 100, 0.5, 0, " %"},
+                   {"drum", tr("Drum Level"), 80, 0, 100, 0.5, 0, " %"},
+                   {"spread", tr("Microphone Spread"), 120, 0, 180, 1, 0, " °"},
+                   {"drive", tr("Drive"), 0, 0, 100, 0.5, 0, " %"},
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
         d.append({"stereo", tr("Stereo Expander"), "Audio Effects/Stereo Imagery", false, false,
                   {{"width", tr("Stereo Width"), 100, 0, 300, 1, 0, " %"},
                    {"center", tr("Center Channel Pan"), 0, -100, 100, 0.5, 0, ""},

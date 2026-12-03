@@ -193,6 +193,15 @@ QHash<QString, QVector<Preset>> build()
         {QT_TRANSLATE_NOOP("AudioPresets", "Strong"), {{"reduction", 24}, {"sensitivity", 8}, {"smoothing", 4}}},
         {QT_TRANSLATE_NOOP("AudioPresets", "Hiss Only"), {{"reduction", 18}, {"sensitivity", 4}, {"smoothing", 6}}},
     };
+    p["rotary"] = {
+        {QT_TRANSLATE_NOOP("AudioPresets", "Chorale"), {{"speed", 0}, {"horn", 80}, {"drum", 80}, {"spread", 120}, {"drive", 0}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Tremolo"), {{"speed", 1}, {"horn", 80}, {"drum", 70}, {"spread", 120}, {"drive", 0}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Gritty Rock Organ"), {{"speed", 1}, {"horn", 90}, {"drum", 80}, {"spread", 150}, {"drive", 60}}},
+    };
+    p["ensemble"] = {
+        {QT_TRANSLATE_NOOP("AudioPresets", "String Machine"), {{"rate", 0.6}, {"shimmerRate", 6}, {"depth", 70}, {"spread", 100}, {"mix", 70}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Subtle Thickener"), {{"rate", 0.3}, {"shimmerRate", 5}, {"depth", 35}, {"spread", 60}, {"mix", 35}}},
+    };
     p["plateReverb"] = {
         {QT_TRANSLATE_NOOP("AudioPresets", "Vocal Plate"), {{"size", 90}, {"decay", 1.8}, {"preDelay", 25}, {"damping", 40}, {"mix", 22}}},
         {QT_TRANSLATE_NOOP("AudioPresets", "Bright Snare Plate"), {{"size", 80}, {"decay", 1.2}, {"preDelay", 5}, {"damping", 10}, {"mix", 30}}},
