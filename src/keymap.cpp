@@ -282,9 +282,90 @@ QString Keymap::presetFile(const QString &name) const
     return presetDirectory() + "/" + safe + ".json";
 }
 
+// The other built-in layouts Premiere ships: Avid Media Composer and Final
+// Cut Pro 7, as changes from Premiere's own keys (apply() starts from those
+// and takes each key away from whatever else held it).
+static const QList<QPair<QString, QJsonObject>> &builtinPresets()
+{
+    static const QList<QPair<QString, QJsonObject>> list = [] {
+        auto keys = [](std::initializer_list<std::pair<const char *, QStringList>> pairs) {
+            QJsonObject object;
+            for (const auto &[id, list] : pairs)
+                object.insert(QString::fromLatin1(id), QJsonArray::fromStringList(list));
+            return object;
+        };
+        return QList<QPair<QString, QJsonObject>>{
+            {QStringLiteral("Avid Media Composer"),
+             keys({{"markers.in", {"I", "E"}},
+                   {"markers.out", {"O", "R"}},
+                   {"markers.clip", {"T"}},
+                   {"markers.clearIn", {"D"}},
+                   {"markers.clearOut", {"F"}},
+                   {"markers.clearInOut", {"G"}},
+                   {"markers.goIn", {"Q"}},
+                   {"markers.goOut", {"W"}},
+                   {"clip.insert", {"V"}},
+                   {"clip.overwrite", {"B"}},
+                   {"sequence.lift", {"Z"}},
+                   {"sequence.extract", {"X"}},
+                   {"sequence.addEdit", {"H"}},
+                   {"play.toggle", {"Space", "5"}},
+                   {"play.stepBack", {"Left", "3"}},
+                   {"play.stepForward", {"Right", "4"}},
+                   {"sequence.matchFrame", {"N"}},
+                   {"tool.select", {"Shift+V"}},
+                   {"tool.razor", {"Shift+C"}},
+                   {"tool.ripple", {"Shift+B"}},
+                   {"tool.roll", {"Shift+N"}},
+                   {"tool.slip", {"Shift+Y"}},
+                   {"tool.trackForward", {"Shift+A"}},
+                   {"tool.trackBackward", {}},
+                   {"tool.zoom", {"Shift+Z"}},
+                   {"edit.undo", {"Ctrl+Z"}}})},
+            {QStringLiteral("Final Cut Pro 7"),
+             keys({{"tool.select", {"A"}},
+                   {"tool.trackForward", {"T"}},
+                   {"tool.trackBackward", {"Shift+T"}},
+                   {"tool.roll", {"R"}},
+                   {"tool.ripple", {"Shift+R"}},
+                   {"tool.razor", {"B"}},
+                   {"tool.slip", {"S"}},
+                   {"tool.slide", {"Shift+S"}},
+                   {"tool.pen", {"P"}},
+                   {"tool.hand", {"H"}},
+                   {"tool.zoom", {"Z"}},
+                   {"tool.rateStretch", {}},
+                   {"clip.insert", {"F9"}},
+                   {"clip.overwrite", {"F10"}},
+                   {"sequence.addEdit", {"Ctrl+V"}},
+                   {"sequence.snap", {"N"}},
+                   {"sequence.linkedSelection", {"Shift+L"}},
+                   {"sequence.matchFrame", {"F"}},
+                   {"sequence.renderEffectsInOut", {"Ctrl+R"}},
+                   {"clip.speed", {"Ctrl+J"}},
+                   {"sequence.lift", {"Delete"}},
+                   {"edit.rippleDelete", {"Shift+Delete"}},
+                   {"markers.clip", {"X"}},
+                   {"markers.clearInOut", {"Alt+X"}},
+                   {"markers.clearIn", {"Alt+I"}},
+                   {"markers.clearOut", {"Alt+O"}}})}};
+    }();
+    return list;
+}
+
+static const QJsonObject *builtinPreset(const QString &name)
+{
+    for (const auto &preset : builtinPresets())
+        if (preset.first == name)
+            return &preset.second;
+    return nullptr;
+}
+
 QStringList Keymap::presets() const
 {
     QStringList list{defaultPresetName()};
+    for (const auto &preset : builtinPresets())
+        list.append(preset.first);
     QDir dir(presetDirectory());
     for (const QFileInfo &info : dir.entryInfoList({"*.json"}, QDir::Files, QDir::Name)) {
         QFile file(info.absoluteFilePath());
@@ -319,7 +400,7 @@ bool Keymap::exportTo(const QString &path, const QString &name) const
 bool Keymap::savePreset(const QString &name)
 {
     const QString trimmed = name.trimmed();
-    if (trimmed.isEmpty() || trimmed == defaultPresetName())
+    if (trimmed.isEmpty() || trimmed == defaultPresetName() || builtinPreset(trimmed))
         return false;
     if (!exportTo(presetFile(trimmed), trimmed))
         return false;
@@ -360,6 +441,13 @@ bool Keymap::loadPreset(const QString &name)
         resetAll();
         return true;
     }
+    if (const QJsonObject *builtin = builtinPreset(name)) {
+        apply(*builtin);
+        m_preset = name;
+        save();
+        emit changed();
+        return true;
+    }
     QFile file(presetFile(name));
     if (!file.open(QIODevice::ReadOnly))
         return false;
@@ -375,7 +463,7 @@ bool Keymap::loadPreset(const QString &name)
 
 bool Keymap::deletePreset(const QString &name)
 {
-    if (name == defaultPresetName() || !QFile::remove(presetFile(name)))
+    if (name == defaultPresetName() || builtinPreset(name) || !QFile::remove(presetFile(name)))
         return false;
     if (m_preset == name)
         m_preset.clear();

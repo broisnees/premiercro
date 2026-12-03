@@ -688,10 +688,10 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Command list filter by Application / Panels / Tools
 - [x] Search field
 - [x] Multiple shortcuts per command (editable chips with x to delete)
-- [~] Drag a command onto a key, hold modifiers during drop to bind with modifiers
+- [x] Drag a command onto a key, hold modifiers during drop to bind with modifiers
 - [x] Conflict warning at the bottom with Undo and Clear
 - [x] clicking the conflicting command selects it
-- [~] Presets dropdown (Adobe Premiere Pro Default, Avid Media Composer, Final Cut Pro 7, Custom), Save As, Delete
+- [x] Presets dropdown (Adobe Premiere Pro Default, Avid Media Composer, Final Cut Pro 7, Custom), Save As, Delete
 - [x] Ctrl+Shift while opening the dialog adds a Clipboard button that copies the list as text
 - [x] Numpad + and - are reserved for relative timecode entry
 - [~] Shortcut file format .kys, stored in Documents/Adobe/Premiere Pro/<version>/Profile-<user>/Win/

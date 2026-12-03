@@ -70,8 +70,13 @@ PDialog {
 
     // The key on the drawn keyboard plus the modifiers held there, as a
     // sequence the keymap understands.
-    function sequenceFor(key) {
-        const mods = board.order.filter(m => board.modifiers.includes(m))
+    // `held` adds the modifiers physically down (Qt flags), as when a
+    // command is dropped on a key with Ctrl or Shift held.
+    function sequenceFor(key, held) {
+        const flags = held || 0
+        const down = { Ctrl: (flags & Qt.ControlModifier) !== 0, Alt: (flags & Qt.AltModifier) !== 0,
+                       Shift: (flags & Qt.ShiftModifier) !== 0, Meta: (flags & Qt.MetaModifier) !== 0 }
+        const mods = board.order.filter(m => board.modifiers.includes(m) || down[m])
         return mods.concat([key]).join("+")
     }
     function assign(id, sequence) {
@@ -132,12 +137,12 @@ PDialog {
             }
             PButton {
                 text: qsTr("Save As…")
-                onClicked: prompt.ask(qsTr("Save Keyboard Preset"), keymap.currentPreset !== "" && keymap.currentPreset !== keymap.presets[0] ? keymap.currentPreset : qsTr("My Shortcuts"),
+                onClicked: prompt.ask(qsTr("Save Keyboard Preset"), keymap.presets.indexOf(keymap.currentPreset) > 2 ? keymap.currentPreset : qsTr("My Shortcuts"),
                                       (name) => { if (keymap.savePreset(name)) dialog.notice = qsTr("Saved “%1”.").arg(name.trim()) })
             }
             PButton {
                 text: qsTr("Delete")
-                enabled: keymap.currentPreset !== "" && keymap.currentPreset !== keymap.presets[0]
+                enabled: keymap.presets.indexOf(keymap.currentPreset) > 2
                 onClicked: {
                     const name = keymap.currentPreset
                     confirm.ask(qsTr("Delete “%1”?").arg(name), qsTr("The keys in use stay as they are."), qsTr("Delete"),
@@ -207,7 +212,7 @@ PDialog {
             objectName: "keyboardLayout"
             Layout.fillWidth: true
             Layout.preferredHeight: implicitHeight
-            onCommandDropped: (id, key) => dialog.assign(id, dialog.sequenceFor(key))
+            onCommandDropped: (id, key) => dialog.assign(id, dialog.sequenceFor(key, keymap.keyboardModifiers()))
         }
 
         RowLayout {

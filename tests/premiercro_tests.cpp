@@ -6884,7 +6884,16 @@ private slots:
         keymap.addKey("tool.razor", "Ctrl+Z"); // takes it from Undo
         QCOMPARE(keymap.currentPreset(), QString());
         QVERIFY(keymap.savePreset("Mine"));
-        QCOMPARE(keymap.presets(), QStringList({Keymap::defaultPresetName(), "Mine"}));
+        QCOMPARE(keymap.presets(), QStringList({Keymap::defaultPresetName(), "Avid Media Composer", "Final Cut Pro 7", "Mine"}));
+        // The built-in layouts: Final Cut Pro 7's B is the Blade (Razor),
+        // and they can't be overwritten or deleted.
+        QVERIFY(keymap.loadPreset("Final Cut Pro 7"));
+        QCOMPARE(keymap.keys("tool.razor"), QStringList{"B"});
+        QCOMPARE(keymap.currentPreset(), QString("Final Cut Pro 7"));
+        QVERIFY(!keymap.deletePreset("Final Cut Pro 7"));
+        QVERIFY(!keymap.savePreset("Avid Media Composer"));
+        QVERIFY(keymap.loadPreset("Avid Media Composer"));
+        QCOMPARE(keymap.keys("tool.razor"), QStringList{"Shift+C"});
         QVERIFY(keymap.loadPreset(Keymap::defaultPresetName()));
         QCOMPARE(keymap.keys("edit.undo"), QStringList{"Ctrl+Z"});
         QVERIFY(keymap.loadPreset("Mine"));

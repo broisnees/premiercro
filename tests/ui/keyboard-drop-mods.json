@@ -1,0 +1,25 @@
+[
+ {
+  "eval": "keyboardDialog.open()"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "keyboardDialog.sequenceFor('K', Qt.ControlModifier | Qt.ShiftModifier) === 'Ctrl+Shift+K' && keyboardDialog.sequenceFor('K', 0) === 'K'",
+  "note": "modifiers held while dropping a command join the key"
+ },
+ {
+  "eval": "keymap.loadPreset('Final Cut Pro 7')"
+ },
+ {
+  "check": "keymap.keys('tool.razor').join() === 'B' && keymap.presets.includes('Avid Media Composer')",
+  "note": "the Final Cut Pro 7 layout loads from the presets"
+ },
+ {
+  "shot": "keyboard-presets.png"
+ },
+ {
+  "eval": "keymap.loadPreset(keymap.presets[0]); keyboardDialog.close()"
+ }
+]
