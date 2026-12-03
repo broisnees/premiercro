@@ -826,7 +826,7 @@ std::unique_ptr<AudioNode> makeReverbNode(const QString &type)
         return std::make_unique<StudioReverbNode>();
     if (type == "audacityReverb")
         return std::make_unique<AudacityReverbNode>();
-    if (type == "echo")
+    if (type == "audioEcho")
         return std::make_unique<EchoNode>();
     if (type == "plateReverb")
         return std::make_unique<PlateReverbNode>();

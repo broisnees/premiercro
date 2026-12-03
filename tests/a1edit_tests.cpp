@@ -4094,7 +4094,8 @@ private slots:
         QStringList names;
         for (const QVariant &v : effects::catalogForQml()) {
             const QVariantMap e = v.toMap();
-            if (e.value("video").toBool() || e.value("transition").toBool() || !e.value("category").toString().startsWith("Audio Effects"))
+            if (e.value("video").toBool() || e.value("transition").toBool() || !e.value("category").toString().startsWith("Audio Effects")
+                || e.value("type").toString().startsWith("ladspa:"))
                 continue;
             names.append(e.value("name").toString());
             dump.append(QJsonObject::fromVariantMap(e));
@@ -6680,7 +6681,7 @@ private slots:
         }
         // Echo: repeats every 0.25 s, each half the one before.
         {
-            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("echo", {{"delay", 0.25}, {"decay", 0.5}})}, impulse(rate));
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("audioEcho", {{"delay", 0.25}, {"decay", 0.5}})}, impulse(rate));
             QCOMPARE(out[size_t(rate / 4) * 2], 0.5f);
             QCOMPARE(out[size_t(rate / 2) * 2], 0.25f);
             QCOMPARE(out[size_t(rate / 4 - 1) * 2], 0.0f);
@@ -6990,6 +6991,20 @@ private slots:
         QVERIFY(has(loaded.find(2), "invert") && !has(loaded.find(2), "audioInvert"));
         QVERIFY(!loaded.masterEffects.value("/x.wav").isEmpty());
         QCOMPARE(loaded.masterEffects.value("/x.wav").first().type, QString("audioChannelMixer"));
+
+        // Echo too: the audio one is its own, and an old audio "echo" (with
+        // the video Echo's parameters) comes back as the audio Echo at its
+        // defaults.
+        QVERIFY(effects::find("audioEcho") && !effects::find("audioEcho")->video);
+        QCOMPARE(effects::make("audioEcho").params.value("delay").value, 1.0);
+        QVERIFY(effects::find("echo") && effects::find("echo")->video);
+        TimelineState s2 = state;
+        s2.clips[0].effects = {effects::make("echo")};
+        s2.clips[1].effects = {effects::make("echo")};
+        const TimelineState l2 = TimelineState::fromJson(s2.toJson());
+        QVERIFY(has(l2.find(1), "audioEcho") && !has(l2.find(1), "echo"));
+        QCOMPARE(l2.find(1)->effect("audioEcho")->params.value("decay").value, 0.5);
+        QVERIFY(has(l2.find(2), "echo"));
     }
 
     void simpleNotchCanOutputTheNotch()
@@ -7151,6 +7166,92 @@ private slots:
         QVERIFY(effects::searchAliases("denoise").contains("Noise Reduction"));
         QVERIFY(effects::searchAliases("pitch").contains("Change Pitch"));
         QVERIFY(effects::searchAliases("blur").isEmpty());
+    }
+
+    // The offline effect harness: every audio effect at its defaults on a
+    // 1 kHz sine, white noise, an impulse after silence and a full-scale
+    // square, at 48 kHz in 512-sample chunks. Nothing may turn non-finite or
+    // blow past +18 dBFS. With A1EDIT_EFFECT_REPORT set it prints each
+    // effect's gain at 1 kHz, its THD and its noise gain, for listening
+    // checks against Audacity's and Premiere's.
+    void everyEffectSurvivesTestSignals()
+    {
+        constexpr int rate = 48000, n = rate, chunk = 512;
+        std::vector<std::pair<QString, std::vector<float>>> tests;
+        tests.push_back({"sine", sine(1000, 0.25, n)});
+        std::vector<float> noise(size_t(n) * 2), impulse(size_t(n) * 2, 0.0f), square(size_t(n) * 2);
+        uint32_t seed = 7;
+        for (float &v : noise) {
+            seed = seed * 1664525u + 1013904223u;
+            v = (float(seed >> 8) / float(1 << 24) - 0.5f) * 0.2f;
+        }
+        impulse[size_t(n / 2) * 2] = impulse[size_t(n / 2) * 2 + 1] = 1.0f;
+        for (int i = 0; i < n; ++i)
+            square[size_t(i) * 2] = square[size_t(i) * 2 + 1] = (i / 24) % 2 ? 1.0f : -1.0f;
+        tests.push_back({"noise", noise});
+        tests.push_back({"impulse", impulse});
+        tests.push_back({"square", square});
+        const bool report = !qgetenv("A1EDIT_EFFECT_REPORT").isEmpty();
+        QStringList wrong;
+        for (const EffectDef &def : effects::catalog()) {
+            if (def.video || def.type.startsWith("ladspa:"))
+                continue;
+            const Effect e = effects::make(def.type);
+            double gainDb = 0, thd = 0, noiseDb = 0;
+            for (const auto &[name, input] : tests) {
+                auto node = audiorack::make(def.type);
+                if (!node)
+                    break;
+                std::vector<float> buf = input;
+                for (int at = 0; at < n; at += chunk) {
+                    const int count = std::min(chunk, n - at);
+                    if (node->wide()) {
+                        std::vector<float> wide(size_t(count) * 6, 0.0f);
+                        for (int i = 0; i < count; ++i) {
+                            wide[size_t(i) * 6] = buf[size_t(at + i) * 2];
+                            wide[size_t(i) * 6 + 1] = buf[size_t(at + i) * 2 + 1];
+                        }
+                        node->processWide(e, at / double(rate), wide.data(), count, 6, rate);
+                        for (int i = 0; i < count; ++i) {
+                            buf[size_t(at + i) * 2] = wide[size_t(i) * 6];
+                            buf[size_t(at + i) * 2 + 1] = wide[size_t(i) * 6 + 1];
+                        }
+                    } else {
+                        node->process(e, at / double(rate), buf.data() + size_t(at) * 2, count, rate);
+                    }
+                }
+                float peak = 0;
+                bool finite = true;
+                for (float v : buf) {
+                    finite = finite && std::isfinite(v);
+                    peak = std::max(peak, std::abs(v));
+                }
+                if (!finite)
+                    wrong << def.type + " (" + name + "): not finite";
+                else if (peak > 8.0f)
+                    wrong << QString("%1 (%2): peak %3 dBFS").arg(def.type, name).arg(20 * std::log10(peak), 0, 'f', 1);
+                if (report && name == "sine") {
+                    const double fundamental = amplitudeAt(buf, n / 2, n, 1000);
+                    double harmonics = 0;
+                    for (int h = 2; h <= 5; ++h)
+                        harmonics += std::pow(amplitudeAt(buf, n / 2, n, 1000.0 * h), 2);
+                    gainDb = 20 * std::log10(std::max(1e-9, fundamental / 0.25));
+                    thd = fundamental > 1e-6 ? 100 * std::sqrt(harmonics) / fundamental : 0;
+                }
+                if (report && name == "noise") {
+                    double in = 0, out = 0;
+                    for (size_t i = size_t(n); i < size_t(n) * 2; ++i) {
+                        in += double(input[i]) * input[i];
+                        out += double(buf[i]) * buf[i];
+                    }
+                    noiseDb = 10 * std::log10(std::max(1e-12, out) / std::max(1e-12, in));
+                }
+            }
+            if (report)
+                qInfo().noquote() << QString("%1 | 1 kHz %2 dB | THD %3 % | noise %4 dB")
+                                         .arg(def.type, -20).arg(gainDb, 6, 'f', 1).arg(thd, 6, 'f', 2).arg(noiseDb, 6, 'f', 1);
+        }
+        QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join("; ")));
     }
 
     void everyEffectsLatencyIsKnownToTheRack()

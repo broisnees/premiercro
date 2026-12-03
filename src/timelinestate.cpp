@@ -2572,14 +2572,24 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         }
         state.clips.append(clip);
     }
-    // Audio Invert and Channel Mixer were saved for a day under the video
+    // Audio Invert, Channel Mixer and Echo were saved under the video
     // effects' type names; on audio they're the audio ones. (Master clip
-    // effects have no side, so they go by their parameters.)
+    // effects have no side, so they go by their parameters.) An audio Echo
+    // saved then carries the video Echo's parameters, so it starts over
+    // from its own defaults.
     auto audioType = [](Effect &e, bool known) {
         if (e.type == QLatin1String("invert") && (known || e.params.isEmpty()))
             e.type = QStringLiteral("audioInvert");
         else if (e.type == QLatin1String("channelMixer") && (known || e.params.contains(QStringLiteral("ll"))))
             e.type = QStringLiteral("audioChannelMixer");
+        else if (e.type == QLatin1String("echo") && (known || e.params.contains(QStringLiteral("delay")))) {
+            const bool enabled = e.enabled;
+            if (e.params.contains(QStringLiteral("delay")))
+                e.type = QStringLiteral("audioEcho");
+            else
+                e = effects::make(QStringLiteral("audioEcho"));
+            e.enabled = enabled;
+        }
     };
     for (Clip &clip : state.clips)
         if (!clip.video)

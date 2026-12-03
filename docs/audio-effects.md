@@ -346,6 +346,17 @@ A delay with tempo sync, ducking, ping-pong and filtered feedback.
 | Feedback Low Cut | 10 to 2000 Hz | 20 Hz |
 | Feedback High Cut | 500 to 20000 Hz | 20000 Hz |
 
+### Echo
+
+Audacity's Echo: repeats at the delay time, each one the decay factor quieter.
+
+Also found as: Repeat, Delay.
+
+| Parameter | Range | Default |
+|---|---|---|
+| Delay Time | 0.001 to 10.000 s | 1.000 s |
+| Decay Factor | 0.00 to 0.99 | 0.50 |
+
 ### Multitap Delay
 
 Up to four delay taps, each with its own time, feedback, level and pan, plus a high cut.

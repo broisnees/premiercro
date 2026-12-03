@@ -11,6 +11,7 @@ desc = {
 "dynamics": "Premiere's all-in-one: Auto Gate, Compressor, Expander and Limiter in series, plus SoftClip.",
 "singleBand": "A broadband RMS compressor with a soft knee, attack, release and makeup gain.",
 "tubeCompressor": "A compressor with oversampled tube-style saturation in its gain stage, for warmth.",
+"audioEcho": "Audacity's Echo: repeats at the delay time, each one the decay factor quieter.",
 "analogDelay": "A tape/bucket-brigade style echo: every repeat is filtered and saturated, with Trash and Spread.",
 "multitapDelay": "Up to four delay taps, each with its own time, feedback, level and pan, plus a high cut.",
 "bandpass": "Passes a band around a centre frequency and cuts the rest.",

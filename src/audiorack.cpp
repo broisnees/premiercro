@@ -221,7 +221,7 @@ double tailSeconds(const Effect &e, double time)
             const QByteArray d = "delay" + QByteArray::number(i), f = "feedback" + QByteArray::number(i);
             tail = std::max(tail, repeats(p(d.constData(), 0), p(f.constData(), 0) / 100));
         }
-    } else if (t == QLatin1String("echo"))
+    } else if (t == QLatin1String("audioEcho"))
         tail = repeats(p("delay", 1), p("decay", 0.5));
     return std::min(tail, 15.0);
 }

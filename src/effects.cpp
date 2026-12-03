@@ -1761,7 +1761,7 @@ static QVector<EffectDef> builtinCatalog()
                    {"dryGain", tr("Dry Gain"), -1, -20, 10, 0.1, 1, " dB"},
                    {"width", tr("Stereo Width"), 100, 0, 100, 0.5, 0, " %"},
                    {"wetOnly", tr("Wet Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
-        d.append({"echo", tr("Echo"), "Audio Effects/Delay and Echo", false, false,
+        d.append({"audioEcho", tr("Echo"), "Audio Effects/Delay and Echo", false, false,
                   {{"delay", tr("Delay Time"), 1, 0.001, 10, 0.001, 3, " s", {}, false},
                    {"decay", tr("Decay Factor"), 0.5, 0, 0.99, 0.01, 2, ""}}, {}});
         d.append({"denoise", tr("DeNoise"), "Audio Effects/Noise Reduction/Restoration", false, false,
@@ -2265,7 +2265,7 @@ QStringList searchAliases(const QString &type)
         {"monoSum", {"Mono", "Mix Stereo Down"}},
         {"vocalReduction", {"Karaoke", "Vocal Remover", "Center Channel"}},
         {"audacityReverb", {"Freeverb"}},
-        {"echo", {"Repeat", "Delay"}},
+        {"audioEcho", {"Repeat", "Delay"}},
         {"multitapDelay", {"Echo"}},
         {"wahwah", {"Wah-Wah"}},
         {"tremolo", {"Amplitude Modulation"}},
