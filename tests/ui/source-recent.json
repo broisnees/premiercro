@@ -1,0 +1,32 @@
+[
+ {
+  "eval": "const media = mediaPool.paths().filter(p => mediaPool.get(p).hasVideo); Ui.transitionClipboard = { a: media[0], b: media[1] }; session.loadSource(media[0]); session.loadSource(media[1])"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "Ui.recentSources.length >= 2 && Ui.recentSources[0] === Ui.transitionClipboard.b && Ui.recentSources[1] === Ui.transitionClipboard.a",
+  "note": "the Source monitor remembers its recent clips, newest first"
+ },
+ {
+  "eval": "sourcePanel.closeSource()"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "session.sourcePath === Ui.transitionClipboard.a && !Ui.recentSources.includes(Ui.transitionClipboard.b)",
+  "note": "Close drops the clip and shows the one before"
+ },
+ {
+  "eval": "sourcePanel.closeAllSources()"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "session.sourcePath === '' && Ui.recentSources.length === 0",
+  "note": "Close All empties the Source monitor"
+ }
+]

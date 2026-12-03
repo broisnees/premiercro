@@ -1,0 +1,28 @@
+[
+ {
+  "eval": "const p = mediaPool.paths().find(x => mediaPool.get(x).hasVideo && mediaPool.get(x).hasAudio); session.loadSource(p); Ui.transitionClipboard = { path: p, maxId: Math.max(0, ...(function () { const all = []; for (const t of timeline.tracks) { for (let f = 0; f < timeline.duration; f += 5) { const id = timeline.clipAt(t.index, f); if (id && !all.some(x => x.clipId === id)) all.push(timeline.clip(id)) } } return all })().map(c => c.clipId)) }"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "eval": "const h = (function f(o) { if (!o) return null; if (o.objectName === 'dragVideoOnly' && o.visible) return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(sourcePanel); Ui.transitionClipboard.handle = !!h; if (h) { const p = h.mapToItem(null, h.width / 2, h.height / 2); Ui.transitionClipboard.at = [Math.round(p.x), Math.round(p.y)] }; Ui.transitionClipboard.v3 = timeline.tracks.filter(t => t.video).length >= 3 ? timeline.tracks.filter(t => t.video)[2].index : -1"
+ },
+ {
+  "check": "Ui.transitionClipboard.handle === true",
+  "note": "the Source monitor shows Drag Video Only for media with both"
+ },
+ {
+  "shot": "source-drag-streams.png"
+ },
+ {
+  "drag": "[Ui.transitionClipboard.at[0], Ui.transitionClipboard.at[1], 1000, 681]"
+ },
+ {
+  "check": "(function () { const all = []; for (const t of timeline.tracks) { for (let f = 0; f < timeline.duration; f += 5) { const id = timeline.clipAt(t.index, f); if (id && !all.some(x => x.clipId === id)) all.push(timeline.clip(id)) } } return all })().filter(c => c.clipId > Ui.transitionClipboard.maxId).length === 1 && (function () { const all = []; for (const t of timeline.tracks) { for (let f = 0; f < timeline.duration; f += 5) { const id = timeline.clipAt(t.index, f); if (id && !all.some(x => x.clipId === id)) all.push(timeline.clip(id)) } } return all })().filter(c => c.clipId > Ui.transitionClipboard.maxId)[0].isVideo === true",
+  "note": "dropping Drag Video Only on V3 places just the picture"
+ },
+ {
+  "key": "Ctrl+Z"
+ }
+]

@@ -744,7 +744,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [-] Production
 - [x] Reference Monitor
 - [x] Timecode
-- [~] Audio Track Effect Editor / Audio Clip Effect Editor
+- [x] Audio Track Effect Editor / Audio Clip Effect Editor
 - [-] Learn
 - [-] Comments / Frame.io
 - [x] Graphics Templates (25.0+)
@@ -760,7 +760,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Source-only**
 
-- [~] Insert, Overwrite, Drag Video Only, Drag Audio Only, Show audio waveform view for audio clips, Source clip menu (recent clips, Close, Close All)
+- [x] Insert, Overwrite, Drag Video Only, Drag Audio Only, Show audio waveform view for audio clips, Source clip menu (recent clips, Close, Close All)
 
 **Program-only**
 

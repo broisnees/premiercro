@@ -1104,6 +1104,28 @@ private slots:
         Q_UNUSED(talk)
     }
 
+    void placeOneStream()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Drag Video Only / Drag Audio Only: one side of the media, on the
+        // track it's dropped on or the patched one.
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        auto kinds = [&](const QVariantList &ids) {
+            QPair<int, int> n{0, 0};
+            for (const QVariant &id : ids)
+                (timeline.state().find(id.toInt())->video ? n.first : n.second)++;
+            return n;
+        };
+        QCOMPARE(kinds(timeline.placeMedia(m_colors, 0, -1, false, -1, -1, 0, 1)), qMakePair(1, 0));
+        QCOMPARE(kinds(timeline.placeMedia(m_colors, 100, -1, false, -1, -1, 0, 2)), qMakePair(0, 1));
+        const int v2 = timeline.state().trackOfKind(true, 2);
+        QCOMPARE(kinds(timeline.placeMedia(m_colors, 200, v2, false, -1, -1, 0, 1)), qMakePair(1, 0));
+        QCOMPARE(kinds(timeline.placeMedia(m_colors, 300)), qMakePair(1, 1));
+    }
+
     void mediaAudioChannelFormat()
     {
         if (m_tone.isEmpty())

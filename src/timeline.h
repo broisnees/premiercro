@@ -231,8 +231,10 @@ public:
     // Editing
     // fitLength > 0 is Fit to Fill: the marked source plays at whatever
     // speed fills that many frames.
+    // `streams`: 0 places video and audio as patched, 1 the video only and
+    // 2 the audio only (the Source monitor's Drag Video/Audio Only).
     Q_INVOKABLE QVariantList placeMedia(const QString &path, qint64 frame, int track = -1, bool insert = false,
-                                        qint64 inUs = -1, qint64 outUs = -1, qint64 fitLength = 0);
+                                        qint64 inUs = -1, qint64 outUs = -1, qint64 fitLength = 0, int streams = 0);
     Q_INVOKABLE int addTitle(qint64 frame, const QString &text, qint64 frames = -1);
     // New Item: a synthetic clip with the dialog's settings (Clip::item).
     Q_INVOKABLE QVariantList addSynthetic(const QString &kind, qint64 frame, qint64 frames, const QVariantMap &item = {});

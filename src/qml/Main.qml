@@ -2474,6 +2474,19 @@ ApplicationWindow {
     OfflineFileDialog { id: offlineFileDialog }
     VideoOutputWindow { id: videoOutput; monitor: programPanel }
     TrackFxEditor { id: trackFxEditor; transientParent: win }
+    Connections {
+        target: session
+        function onSourceChanged() {
+            const path = session.sourcePath
+            if (path !== "")
+                Ui.recentSources = [path].concat(Ui.recentSources.filter(p => p !== path)).slice(0, 12)
+        }
+    }
+    // A project item that leaves the pool leaves the recent sources too.
+    Connections {
+        target: mediaPool
+        function onCountChanged() { Ui.recentSources = Ui.recentSources.filter(p => p.includes("://") || mediaPool.get(p).path !== undefined) }
+    }
     Connections { target: Ui; function onTrackFxRequested(track, slot) { trackFxEditor.show(track, slot) } }
     Connections { target: Ui; function onClipFxRequested(clipId, index) { trackFxEditor.showClip(clipId, index) } }
     Connections { target: Ui; function onMarkerEditRequested(frame) { markerDialog.openFor(frame) } }

@@ -202,6 +202,8 @@ QtObject {
     property var layout: workspaceById("editing")
     property var customWorkspaces: []
     property var panelItems: ({})   // panel id -> its one Item, registered by Main
+    // The Source monitor's recent clips, newest first (its menu lists them).
+    property var recentSources: []
     property Item panelPool: null   // where panels wait while no frame shows them
     property string dragPanel: ""   // the tab being dragged to another frame
     // Keyframes picked in Effect Controls: [{clipId, index, type, key, frame, value, interpolation}],

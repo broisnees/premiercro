@@ -12,6 +12,16 @@ Item {
     // The box a shape tool is drawing, in the picture area's coordinates.
     property rect shapeDraw: Qt.rect(-1, -1, 0, 0)
     function frameRectForTest() { return view.frameRect }
+    // Source clip menu: Close shows the clip opened before; Close All empties it.
+    function closeSource() {
+        const path = session.sourcePath
+        Ui.recentSources = Ui.recentSources.filter(p => p !== path)
+        session.loadSource(Ui.recentSources.length > 0 ? Ui.recentSources[0] : "")
+    }
+    function closeAllSources() {
+        Ui.recentSources = []
+        session.loadSource("")
+    }
     // Nudge Selected Object: the selected clip's Motion position, in pixels.
     function nudgeMotion(dx, dy) {
         if (isSource)
@@ -350,6 +360,62 @@ Item {
                         ScopeSource.pick(event.x / width, event.y / height)
                 }
                 Rectangle { anchors.fill: parent; color: "transparent"; border.color: Style.accent; border.width: 1 }
+            }
+
+            // Drag Video Only / Drag Audio Only: handles under the Source
+            // picture that drag just the picture or just the sound of the
+            // marked range to the timeline.
+            Row {
+                id: streamHandles
+                z: 30
+                visible: monitor.isSource && media !== null && media.hasVideo === true && media.hasAudio === true
+                anchors { bottom: parent.bottom; bottomMargin: 6; horizontalCenter: parent.horizontalCenter }
+                spacing: 6
+                readonly property var media: monitor.isSource && session.sourcePath !== "" ? mediaPool.get(session.sourcePath) : null
+                function dragItem(streams) {
+                    const m = media || ({})
+                    return { path: session.sourcePath, name: (m.name || "") + (streams === 1 ? qsTr(" [V]") : qsTr(" [A]")),
+                             inUs: session.sourceIn, outUs: session.sourceOut, streams: streams }
+                }
+                Repeater {
+                    model: [{ streams: 1, label: "▣", tip: qsTr("Drag Video Only") }, { streams: 2, label: "∿", tip: qsTr("Drag Audio Only") }]
+                    Rectangle {
+                        id: handle
+                        required property var modelData
+                        objectName: modelData.streams === 1 ? "dragVideoOnly" : "dragAudioOnly"
+                        width: 26
+                        height: 20
+                        radius: 3
+                        color: handleArea.containsMouse ? Qt.rgba(1, 1, 1, 0.25) : Qt.rgba(0, 0, 0, 0.55)
+                        border.color: Qt.rgba(1, 1, 1, 0.3)
+                        Text { anchors.centerIn: parent; text: handle.modelData.label; color: "white"; font.pixelSize: 12 }
+                        MouseArea {
+                            id: handleArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            property bool dragging: false
+                            property point start
+                            onPressed: (event) => { start = Qt.point(event.x, event.y); dragging = false }
+                            onPositionChanged: (event) => {
+                                if (!pressed)
+                                    return
+                                if (!dragging && Math.hypot(event.x - start.x, event.y - start.y) > 5) {
+                                    dragging = true
+                                    Ui.beginMediaDrag(streamHandles.dragItem(handle.modelData.streams), ["premiercro/media"])
+                                }
+                                if (dragging) {
+                                    const q = mapToItem(Ui.dragProxy.parent, event.x, event.y)
+                                    Ui.dragProxy.x = q.x - Ui.dragProxy.width / 2
+                                    Ui.dragProxy.y = q.y - Ui.dragProxy.height / 2
+                                }
+                            }
+                            onReleased: if (dragging) { dragging = false; Ui.endMediaDrag() }
+                            onCanceled: if (dragging) { dragging = false; Ui.endMediaDrag() }
+                            ToolTip.visible: containsMouse && !pressed
+                            ToolTip.text: handle.modelData.tip
+                        }
+                    }
+                }
             }
 
             // Source waveform: a sound file shows its sound, with the In/Out
@@ -1307,6 +1373,32 @@ Item {
 
     PMenu {
         id: monitorMenu
+        // Source: the recent clips, then Close and Close All.
+        Repeater {
+            model: monitor.isSource ? Ui.recentSources : []
+            PMenuItem {
+                required property string modelData
+                text: modelData.startsWith("sequence://") ? modelData.substring(11) : modelData.substring(modelData.lastIndexOf("/") + 1)
+                checkable: true
+                checked: session.sourcePath === modelData
+                onTriggered: session.loadSource(modelData)
+            }
+        }
+        PMenuItem {
+            objectName: "sourceClose"
+            visible: monitor.isSource; height: visible ? implicitHeight : 0
+            enabled: session.sourcePath !== ""
+            text: qsTr("Close")
+            onTriggered: monitor.closeSource()
+        }
+        PMenuItem {
+            objectName: "sourceCloseAll"
+            visible: monitor.isSource; height: visible ? implicitHeight : 0
+            enabled: Ui.recentSources.length > 0
+            text: qsTr("Close All")
+            onTriggered: monitor.closeAllSources()
+        }
+        PMenuSeparator { visible: monitor.isSource; height: visible ? implicitHeight : 0 }
         PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "multicam.view"; checkable: true; checked: Ui.multicamView }
         PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "view.comparison"; checkable: true; checked: Ui.comparisonView }
         PMenu {

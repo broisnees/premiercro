@@ -1477,7 +1477,7 @@ double Timeline::keyTime(const Clip &clip, qint64 frame) const
 // ---- Editing ----------------------------------------------------------------------
 
 QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, bool insert, qint64 inUs, qint64 outUs,
-                                  qint64 fitLength)
+                                  qint64 fitLength, int streams)
 {
     MediaInfo info;
     if (path.startsWith("sequence://")) {
@@ -1557,7 +1557,8 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
             (onVideo ? video : audio) = at;
             (onVideo ? audio : video) = state.trackOfKind(!onVideo, number);
         }
-        const bool wantVideo = track >= 0 || m_videoPatched, wantAudio = track >= 0 || m_audioPatched;
+        const bool wantVideo = (track >= 0 || m_videoPatched) && streams != 2;
+        const bool wantAudio = (track >= 0 || m_audioPatched) && streams != 1;
         if (fitLength > 0 && inUs >= 0 && outUs > inUs && !info.isStill) {
             // Fit to Fill: make room for exactly fitLength frames, place no
             // more than that, then stretch the clip over the marked source.

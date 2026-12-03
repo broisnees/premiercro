@@ -927,7 +927,7 @@ Item {
                             if (media.transition !== undefined)
                                 return
                             timeline.placeMedia(media.mediaPath || media.path, tl.dropFrame, timeline.trackAtRow(row),
-                                                (drop.modifiers & Qt.ControlModifier) !== 0, media.inUs, media.outUs)
+                                                (drop.modifiers & Qt.ControlModifier) !== 0, media.inUs, media.outUs, 0, media.streams || 0)
                             drop.accept()
                         }
                     }
