@@ -4837,12 +4837,15 @@ private slots:
         text->params["size"] = Param{60, {}};
         text->params["background"] = Param{100, {}};
         QImage frame = Compositor::flatten(compositor.layers(state, second / 2, 1.0), QSize(160, 90));
+        // A band of rows around the middle: each system's font sets the
+        // glyphs a little higher or lower.
         int dark = 0, white = 0;
-        for (int x = 40; x < 120; ++x) {
-            const QColor p(frame.pixel(x, 45));
-            dark += p.value() < 100;
-            white += p.value() > 140 && p.saturation() < 80;
-        }
+        for (int y = 39; y <= 51; y += 3)
+            for (int x = 40; x < 120; ++x) {
+                const QColor p(frame.pixel(x, y));
+                dark += p.value() < 100;
+                white += p.value() > 140 && p.saturation() < 80;
+            }
         QVERIFY2(dark > 2 && white > 5, qPrintable(QString("%1 %2").arg(dark).arg(white)));
         QVERIFY(QColor(frame.pixel(5, 5)).red() > 150); // the clip elsewhere
         // Timecode burn-in in its box near the bottom.
