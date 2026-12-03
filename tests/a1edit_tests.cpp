@@ -6293,6 +6293,40 @@ private slots:
         qInfo().noquote() << report.join(", ");
     }
 
+    void formantShifterMovesTheEnvelope()
+    {
+        constexpr int n = 48000 * 2;
+        // A 150 Hz buzz whose harmonics peak at 750 Hz, a vowel-ish formant.
+        std::vector<float> in(size_t(n) * 2);
+        for (int i = 0; i < n; ++i) {
+            double v = 0;
+            for (int h = 1; h * 150 < 8000; ++h) {
+                const double hz = h * 150.0, oct = std::log2(hz / 750);
+                v += 0.05 * std::exp(-oct * oct * 4) * std::sin(2 * M_PI * hz * i / 48000);
+            }
+            in[size_t(i) * 2] = in[size_t(i) * 2 + 1] = float(v);
+        }
+        auto level = [&](const std::vector<float> &b, double hz) { return amplitudeAt(b, n / 2, n, hz); };
+        Effect e = rackEffect("formantShift", {{"shift", 12}});
+        QCOMPARE(audiorack::latency(e, 0, 48000), 2048);
+        const auto up = runThrough(QVector<Effect>{e}, in);
+        // An octave up: the peak moves to 1500 Hz and 750 Hz falls back.
+        QVERIFY2(level(up, 1500) > 3 * level(up, 750), qPrintable(QString("%1 vs %2").arg(level(up, 1500)).arg(level(up, 750))));
+        QVERIFY(level(in, 750) > 3 * level(in, 1500));
+        // The pitch stays: no energy between the harmonics.
+        QVERIFY(level(up, 1575) < 0.05 * level(up, 1500));
+        // Down an octave: the peak moves to 375 Hz, so 450 Hz leads.
+        e.params["shift"] = Param{-12, {}};
+        const auto down = runThrough(QVector<Effect>{e}, in);
+        QVERIFY2(level(down, 450) > 2 * level(down, 750) && level(down, 450) > 5 * level(down, 900), qPrintable(QString("%1 %2 %3 %4").arg(level(down, 300)).arg(level(down, 450)).arg(level(down, 750)).arg(level(down, 900))));
+        // Neutral passes the signal unchanged (after the latency).
+        e.params["shift"] = Param{0, {}};
+        const auto same = runThrough(QVector<Effect>{e}, in);
+        QVERIFY(std::abs(level(same, 750) - level(in, 750)) < 0.02 * level(in, 750));
+        for (float v : up)
+            QVERIFY(std::isfinite(v) && std::abs(v) < 2);
+    }
+
     void pitchShifterMeasuresRight()
     {
         auto near = [](double value, double wanted, double tolerance) { return std::abs(value - wanted) <= tolerance; };

@@ -2009,6 +2009,10 @@ static QVector<EffectDef> builtinCatalog()
                    {"attack", tr("Attack"), 10, 0.1, 100, 0.1, 1, " ms"},
                    {"release", tr("Release"), 100, 10, 1000, 1, 0, " ms"},
                    {"makeup", tr("Make-up Gain"), 0, 0, 30, 0.5, 1, " dB"}}, {}});
+        d.append({"formantShift", tr("Formant Shifter"), "Audio Effects/Time and Pitch", false, false,
+                  {{"shift", tr("Formant Shift"), 0, -12, 12, 0.1, 1, " st"},
+                   {"mix", tr("Mix"), 100, 0, 100, 1, 0, " %"},
+                   {"output", tr("Output Gain"), 0, -20, 20, 0.1, 1, " dB"}}, {}});
         d.append({"pitch", tr("Pitch Shifter"), "Audio Effects/Time and Pitch", false, false,
                   {{"semitones", tr("Semitones"), 0, -24, 24, 1, 0, ""},
                    {"cents", tr("Cents"), 0, -100, 100, 1, 0, ""},

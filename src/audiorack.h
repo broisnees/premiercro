@@ -112,6 +112,7 @@ std::unique_ptr<AudioNode> makeSpecialNode(const QString &type);
 std::unique_ptr<AudioNode> makeToneNode(const QString &type);
 std::unique_ptr<AudioNode> makeReverbNode(const QString &type);
 std::unique_ptr<AudioNode> makePitchNode(const QString &type);
+int formantShiftLatency(int rate);
 std::unique_ptr<AudioNode> makeRestoreNode(const QString &type);
 std::unique_ptr<AudioNode> makeCreativeNode(const QString &type);
 int creativeLatency(const Effect &e, double time, int rate);

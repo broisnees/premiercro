@@ -1,4 +1,5 @@
-// Time and pitch: the Pitch Shifter, a phase vocoder.
+// Time and pitch: the Pitch Shifter, a phase vocoder, and the Formant
+// Shifter.
 #include "audiorack.h"
 
 using namespace Qt::StringLiterals;
@@ -166,11 +167,110 @@ private:
     Smoothed m_mix;
 };
 
+// ---- Formant Shifter -------------------------------------------------------------------------
+// A voice's character without its pitch: each frame's spectral envelope
+// (the log magnitude smoothed by keeping only its first 1.8 ms of
+// cepstrum, under the harmonics' spacing for any voice) is read `ratio`
+// lower, so every bin is scaled by envelope(k / ratio) / envelope(k): the
+// formants move up (ratio > 1) or down while the harmonics stay where they
+// are. A deep male voice up 3 semitones sounds smaller; down, larger.
+
+class FormantShifterNode : public AudioNode {
+public:
+    static int sizeFor(int rate) { return rate > 50000 ? 4096 : 2048; }
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const int size = sizeFor(rate);
+        if (size != m_stft.size() || rate != m_rate) {
+            m_stft.setup(size);
+            m_cepstrum.setup(size);
+            m_work.assign(size_t(size), {});
+            m_env.assign(size_t(size / 2 + 1), 0.0f);
+            m_lifter.assign(size_t(size), 0.0f);
+            // Quefrencies up to 1.8 ms (voices up to ~550 Hz keep their pitch out), tapered (a raised cosine) so the
+            // envelope doesn't ripple.
+            const int keep = std::max(8, int(rate * 0.0018));
+            for (int q = 0; q <= keep; ++q) {
+                const float w = float(0.5 + 0.5 * std::cos(M_PI * q / (keep + 1))) / float(size);
+                m_lifter[size_t(q)] = w;
+                if (q > 0)
+                    m_lifter[size_t(size - q)] = w;
+            }
+            m_rate = rate;
+        }
+        const float ratio = float(std::exp2(std::clamp(e.param(u"shift"_s, time), -12.0, 12.0) / 12));
+        m_mix.set(std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0));
+        m_output.set(dbToGain(e.param(u"output"_s, time)));
+        const int n = size, half = n / 2;
+        const bool neutral = std::abs(ratio - 1) < 1e-4f;
+        m_dry.resize(size_t(n) + 8);
+        m_dryScratch.assign(samples, samples + size_t(frames) * 2);
+        m_stft.process(samples, frames, [&](int, std::complex<float> *spectrum) {
+            if (neutral)
+                return;
+            // The log magnitude, mirrored, to the cepstrum and back smoothed.
+            for (int k = 0; k <= half; ++k) {
+                const float lm = std::log(std::abs(spectrum[k]) + 1e-9f);
+                m_work[size_t(k)] = lm;
+                if (k > 0 && k < half)
+                    m_work[size_t(n - k)] = lm;
+            }
+            m_cepstrum.inverse(m_work.data());
+            for (int q = 0; q < n; ++q)
+                m_work[size_t(q)] = m_work[size_t(q)].real() * m_lifter[size_t(q)];
+            m_cepstrum.forward(m_work.data());
+            for (int k = 0; k <= half; ++k)
+                m_env[size_t(k)] = m_work[size_t(k)].real();
+            constexpr float most = 3.0f; // ±26 dB
+            for (int k = 1; k <= half; ++k) {
+                const float from = std::min(float(half), float(k) / ratio);
+                const int a = int(from);
+                const int b = std::min(half, a + 1);
+                const float t = from - float(a);
+                const float there = m_env[size_t(a)] * (1 - t) + m_env[size_t(b)] * t;
+                spectrum[k] *= std::exp(std::clamp(there - m_env[size_t(k)], -most, most));
+            }
+        });
+        const double glide = std::exp(-1.0 / (0.01 * rate));
+        for (int i = 0; i < frames; ++i) {
+            m_dry.write(m_dryScratch[size_t(i) * 2], m_dryScratch[size_t(i) * 2 + 1]);
+            const double mix = m_mix.next(glide), out = m_output.next(glide);
+            for (int c = 0; c < 2; ++c)
+                samples[i * 2 + c] = float((m_dry.read(c, n) * (1 - mix) + samples[i * 2 + c] * mix) * out);
+            m_dry.advance();
+        }
+    }
+    void reset() override
+    {
+        m_stft.clear();
+        m_dry.clear();
+        m_mix.reset();
+        m_output.reset();
+    }
+    int latency() const override { return m_stft.size(); }
+
+private:
+    Stft m_stft;
+    Fft m_cepstrum;
+    std::vector<std::complex<float>> m_work;
+    std::vector<float> m_env, m_lifter, m_dryScratch;
+    DelayLine m_dry;
+    Smoothed m_mix, m_output;
+    int m_rate = 0;
+};
+
 }
 
 std::unique_ptr<AudioNode> makePitchNode(const QString &type)
 {
     if (type == "pitch")
         return std::make_unique<PitchShifterNode>();
+    if (type == "formantShift")
+        return std::make_unique<FormantShifterNode>();
     return nullptr;
+}
+
+int formantShiftLatency(int rate)
+{
+    return FormantShifterNode::sizeFor(rate);
 }

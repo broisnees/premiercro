@@ -119,6 +119,8 @@ int latency(const Effect &e, double time, int rate)
         return restore;
     if (const int creative = creativeLatency(e, time, rate))
         return creative;
+    if (e.type == QLatin1String("formantShift"))
+        return formantShiftLatency(rate);
     if (e.type == QLatin1String("filterCurve"))
         return kFilterCurveBlock + filterCurveTaps(e) / 2;
     if (e.type == QLatin1String("fftFilter")) {
