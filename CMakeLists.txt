@@ -126,8 +126,11 @@ function(a1edit_add_resources target)
     qt_add_resources(${target} ${target}_assets PREFIX "/" BASE "${SRC}"
         FILES ${ASSET_FILES} "${CMAKE_CURRENT_BINARY_DIR}/qmldir")
     # The same qsb step as qmake: SPIR-V plus GLSL, HLSL and MSL, served
-    # at :/shaders/<name>.qsb.
-    qt_add_shaders(${target} ${target}_shaders PREFIX "/" BASE "${SRC}"
+    # at :/shaders/<name>.qsb. PRECOMPILE (Windows only) stores Direct3D
+    # bytecode made by fxc at build time: left as HLSL source, the shaders
+    # are compiled by D3DCompile when first drawn, which for these large
+    # shaders takes minutes and freezes the monitor (or stalls an export).
+    qt_add_shaders(${target} ${target}_shaders PREFIX "/" BASE "${SRC}" PRECOMPILE
         GLSL "100 es,120,150" HLSL 50 MSL 12 FILES ${SHADER_FILES})
 endfunction()
 
