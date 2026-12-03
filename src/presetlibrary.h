@@ -12,6 +12,9 @@ class Timeline;
 class PresetLibrary : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList presets READ presets NOTIFY changed)
+    // The built-in audio chains (Enhance Speech, Podcast Cleanup...), listed
+    // like presets, with "builtin:<key>" paths applyPreset() knows.
+    Q_PROPERTY(QVariantList builtInPresets READ builtInPresets CONSTANT)
     Q_PROPERTY(QVariantList templates READ templates NOTIFY changed)
     // Lumetri looks: the built-in .cube files and the ones I've imported.
     Q_PROPERTY(QVariantList looks READ looks NOTIFY changed)
@@ -26,6 +29,7 @@ public:
     explicit PresetLibrary(Timeline *timeline, const QString &directory = {}, QObject *parent = nullptr);
 
     QVariantList presets() const;   // [{name, path, video, effects: [names], type, description}]
+    QVariantList builtInPresets() const;
     QVariantList templates() const; // [{name, path, builtIn, description, seconds, folder}]
     QStringList templateFolders() const;
     Q_INVOKABLE bool addTemplateFolder(const QString &folder);

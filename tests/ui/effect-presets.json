@@ -14,5 +14,11 @@
  { "eval": "Ui.run('internal.savePreset:' + timeline.clipAt(0, 10) + ':' + timeline.clip(timeline.clipAt(0, 10)).effects.findIndex(e => e.type === 'blur'))" },
  { "wait": 300 },
  { "check": "savePresetDialog.opened", "note": "the star on an effect opens the same dialog" },
- { "eval": "savePresetDialog.close()" }
+ { "eval": "savePresetDialog.close()" },
+ { "eval": "Ui.showPanel ? Ui.showPanel('effects') : 0; Ui.transitionClipboard = { find: () => { let hit = null; (function f(o) { if (!o || hit) return; if (o.rows !== undefined && o.newCustomBin !== undefined) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return hit } }" },
+ { "wait": 300 },
+ { "check": "(() => { const p = Ui.transitionClipboard.find(); return p && p.rows.some(r => r.folder && r.key === 'Audio Chains') && p.rows.some(r => r.preset && r.path === 'builtin:enhanceSpeech') })()", "note": "the Effects panel lists the built-in Audio Chains" },
+ { "eval": "const t = timeline.tracks.find(t => !t.video); const id = timeline.clipAt(t.index, 30); timeline.selectIds([id]); const p = Ui.transitionClipboard.find(); p.apply(p.rows.find(r => r.path === 'builtin:podcastCleanup')); Ui.transitionClipboard.id = id" },
+ { "wait": 300 },
+ { "check": "['highpass', 'dehummer', 'denoise', 'mouthDeclick', 'deesser', 'compressor', 'loudnessMaximizer'].every(type => timeline.clip(Ui.transitionClipboard.id).effects.some(e => e.type === type))", "note": "and Podcast Cleanup puts its whole chain on the clip" }
 ]

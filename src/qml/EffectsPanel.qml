@@ -27,7 +27,8 @@ Item {
     function keyOf(item) { return item.preset ? "p:" + item.path : (item.transition ? "t:" : "e:") + item.type }
     function itemFor(key) {
         if (key.startsWith("p:"))
-            return library.presets.map(p => ({ folder: false, preset: true, name: p.name, path: p.path, video: p.video, transition: false, type: "" }))
+            return library.presets.concat(library.builtInPresets)
+                                  .map(p => ({ folder: false, preset: true, name: p.name, path: p.path, video: p.video, transition: false, type: "" }))
                                   .find(p => p.path === key.substring(2)) || null
         const transition = key.startsWith("t:"), type = key.substring(2)
         return catalog.find(c => c.type === type && !!c.transition === transition) || null
@@ -73,6 +74,15 @@ Item {
                 for (const p of presetItems)
                     list.push({ folder: false, depth: 1, preset: true, name: p.name, path: p.path, video: p.video,
                                 transition: false, type: "", source: p.source })
+        }
+        // Audio Chains: the built-in restoration and speech chains.
+        const chains = library.builtInPresets.filter(p => filter === "" || p.name.toLowerCase().indexOf(filter) >= 0)
+        if (chains.length > 0) {
+            list.push({ folder: true, name: qsTr("Audio Chains"), depth: 0, key: "Audio Chains" })
+            if (openFolders["Audio Chains"] !== false || filter !== "")
+                for (const p of chains)
+                    list.push({ folder: false, depth: 1, preset: true, name: p.name, path: p.path, video: false,
+                                transition: false, type: "", source: "" })
         }
         // Lumetri Presets: the built-in looks in Premiere's five subfolders,
         // plus imported ones under Creative.

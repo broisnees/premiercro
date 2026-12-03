@@ -7,6 +7,7 @@
 #include "effects.h"
 #include "timeline.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -169,6 +170,97 @@ QString PresetLibrary::fileNameFor(const QString &directory, const QString &name
     return path;
 }
 
+namespace {
+
+// The built-in audio chains (restoration and speech), as effect lists:
+// path "builtin:<key>", effects made from their defaults with these values.
+struct BuiltInChain {
+    const char *key, *name, *description;
+    QList<QPair<const char *, QList<QPair<const char *, double>>>> effects;
+};
+
+const QList<BuiltInChain> &builtInChains()
+{
+    static const QList<BuiltInChain> chains{
+        {"enhanceSpeech", QT_TRANSLATE_NOOP("PresetLibrary", "Enhance Speech"),
+         QT_TRANSLATE_NOOP("PresetLibrary", "High pass, DeNoise, DeEsser, compressor and limiter: a clean, even voice in one go."),
+         {{"highpass", {{"cutoff", 80}, {"slope", 3}}},
+          {"denoise", {{"amount", 45}}},
+          {"deesser", {{"threshold", -30}, {"reduction", 8}}},
+          {"compressor", {{"threshold", -24}, {"ratio", 3}, {"knee", 6}, {"attack", 5}, {"release", 120}, {"autoMakeup", 1}}},
+          {"limiter", {{"ceiling", -1}, {"lookahead", 5}, {"release", 80}}}}},
+        {"podcastCleanup", QT_TRANSLATE_NOOP("PresetLibrary", "Podcast Cleanup"),
+         QT_TRANSLATE_NOOP("PresetLibrary", "Rumble, hum and noise out, mouth clicks and sibilance tamed, levelled for streaming."),
+         {{"highpass", {{"cutoff", 70}, {"slope", 3}}},
+          {"dehummer", {{"frequency", 2}, {"harmonics", 4}, {"reduction", 30}}},
+          {"denoise", {{"amount", 35}}},
+          {"mouthDeclick", {}},
+          {"deesser", {{"threshold", -32}, {"reduction", 6}}},
+          {"compressor", {{"threshold", -22}, {"ratio", 2.5}, {"knee", 8}, {"attack", 8}, {"release", 150}, {"autoMakeup", 1}}},
+          {"loudnessMaximizer", {{"threshold", -3}, {"ceiling", -1}, {"release", 200}, {"clip", 10}}}}},
+        {"interviewRescue", QT_TRANSLATE_NOOP("PresetLibrary", "Interview Rescue"),
+         QT_TRANSLATE_NOOP("PresetLibrary", "For a noisy, roomy location interview: strong noise and reverb reduction, hum out, voice brought forward."),
+         {{"highpass", {{"cutoff", 100}, {"slope", 3}}},
+          {"dehummer", {{"frequency", 2}, {"harmonics", 6}, {"reduction", 40}, {"track", 1}}},
+          {"denoise", {{"amount", 65}}},
+          {"dereverb", {{"amount", 50}}},
+          {"compressor", {{"threshold", -26}, {"ratio", 3}, {"knee", 6}, {"attack", 5}, {"release", 120}, {"autoMakeup", 1}}}}},
+        {"vinylRestore", QT_TRANSLATE_NOOP("PresetLibrary", "Vinyl Restore"),
+         QT_TRANSLATE_NOOP("PresetLibrary", "Clicks, crackle, surface hiss and rumble taken out of a record transfer."),
+         {{"highpass", {{"cutoff", 25}, {"slope", 3}}},
+          {"declick", {{"sensitivity", 60}, {"width", 2}}},
+          {"decrackle", {{"sensitivity", 55}}},
+          {"dehiss", {{"reduction", 10}, {"frequency", 4000}}}}},
+        {"phoneCall", QT_TRANSLATE_NOOP("PresetLibrary", "Phone Call Cleanup"),
+         QT_TRANSLATE_NOOP("PresetLibrary", "A recorded call made clearer: the band it carries, its hiss down, the level evened out."),
+         {{"highpass", {{"cutoff", 200}, {"slope", 3}}},
+          {"lowpass", {{"cutoff", 4000}, {"slope", 3}}},
+          {"denoise", {{"amount", 40}}},
+          {"compressor", {{"threshold", -28}, {"ratio", 4}, {"knee", 6}, {"attack", 3}, {"release", 100}, {"autoMakeup", 1}}}}},
+    };
+    return chains;
+}
+
+const BuiltInChain *builtInChain(const QString &path)
+{
+    if (!path.startsWith(QLatin1String("builtin:")))
+        return nullptr;
+    for (const BuiltInChain &c : builtInChains())
+        if (path.mid(8) == QLatin1String(c.key))
+            return &c;
+    return nullptr;
+}
+
+QJsonArray builtInEffects(const BuiltInChain &chain)
+{
+    QJsonArray list;
+    for (const auto &[type, values] : chain.effects) {
+        Effect e = effects::make(QString::fromLatin1(type));
+        for (const auto &[key, value] : values)
+            e.params[QString::fromLatin1(key)] = Param{value, {}};
+        list.append(effectToJson(e));
+    }
+    return list;
+}
+
+}
+
+QVariantList PresetLibrary::builtInPresets() const
+{
+    QVariantList list;
+    for (const BuiltInChain &chain : builtInChains()) {
+        QStringList names;
+        for (const auto &effect : chain.effects)
+            if (const EffectDef *def = effects::find(QString::fromLatin1(effect.first)))
+                names.append(def->name);
+        list.append(QVariantMap{{"name", QCoreApplication::translate("PresetLibrary", chain.name)},
+                                {"path", QStringLiteral("builtin:") + QLatin1String(chain.key)}, {"video", false}, {"effects", names},
+                                {"source", QString()}, {"type", QStringLiteral("scale")}, {"builtIn", true},
+                                {"description", QCoreApplication::translate("PresetLibrary", chain.description)}});
+    }
+    return list;
+}
+
 QVariantList PresetLibrary::presets() const
 {
     QVariantList list;
@@ -292,6 +384,9 @@ bool PresetLibrary::savePreset(const QString &name, int clipId, const QVariantLi
 
 bool PresetLibrary::applyPreset(const QString &path, const QVariantList &clipIds)
 {
+    if (const BuiltInChain *chain = builtInChain(path))
+        return m_timeline->applyEffects(clipIds, builtInEffects(*chain),
+                                        tr("Apply %1").arg(QCoreApplication::translate("PresetLibrary", chain->name)), "scale", 0);
     // Presets from before types kept their keys from the In Point.
     const QJsonObject json = readJson(path);
     return m_timeline->applyEffects(clipIds, json.value("effects").toArray(), tr("Apply %1").arg(json.value("name").toString()),

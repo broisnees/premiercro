@@ -9204,6 +9204,27 @@ private slots:
         const QVariantList other = timeline.placeMedia(m_colors, 400);
         QVERIFY(library.applyPreset(library.presets().first().toMap().value("path").toString(), {other[0]}));
         QVERIFY(timeline.state().find(other[0].toInt())->effect("blur"));
+
+        // The built-in audio chains sit apart from mine, and apply whole.
+        QCOMPARE(library.builtInPresets().size(), 5);
+        QCOMPARE(library.presets().size(), 1);
+        int audio = 0;
+        for (const QVariant &id : other)
+            if (!timeline.state().find(id.toInt())->video)
+                audio = id.toInt();
+        QVERIFY(audio);
+        {
+            QVERIFY(library.applyPreset(QStringLiteral("builtin:enhanceSpeech"), {audio}));
+            const Clip *c = timeline.state().find(audio);
+            QStringList types;
+            for (const Effect &e : c->effects)
+                types << e.type;
+            for (const char *type : {"highpass", "denoise", "deesser", "compressor", "limiter"})
+                QVERIFY2(types.contains(QLatin1String(type)), type);
+            QCOMPARE(c->effect("compressor")->param("ratio", 0), 3.0);
+            QCOMPARE(c->effect("highpass")->param("cutoff", 0), 80.0);
+        }
+        QVERIFY(!library.applyPreset(QStringLiteral("builtin:nothing"), {other[0]}));
     }
 
     void importsPremierePresets()
