@@ -3697,6 +3697,68 @@ private slots:
         timeline.undo();
         QCOMPARE(timeline.state().tracks[audio].effects[0].params.value("ratio").value, 4.0);
     }
+    void audioEffectsHoldUpEverywhere()
+    {
+        const int rate = 48000;
+        std::vector<float> noise(size_t(rate) * 2);
+        uint32_t seed = 21;
+        for (float &x : noise) { seed = seed * 1664525u + 1013904223u; x = float(int32_t(seed)) / 2147483648.0f * 0.5f; }
+        QStringList loudSilence, chunkDiffer;
+        for (const EffectDef &def : effects::catalog()) {
+            if (def.video || def.intrinsic || def.type.startsWith("ladspa") || def.type.contains(':'))
+                continue;
+            // Extremes: every value at its minimum, then at its maximum.
+            // Extremes may stack a lot of gain (a parametric EQ at every
+            // maximum is +240 dB at 20 kHz), so the test is that the output
+            // stays finite and settles, not that it stays small: an unstable
+            // filter keeps growing.
+            auto blowsUp = [&](const Effect &e) {
+                const auto out = runThrough(QVector<Effect>{e}, noise);
+                const size_t q = out.size() / 4;
+                double early = 0, late = 0;
+                for (size_t i = 0; i < out.size(); ++i) {
+                    if (!std::isfinite(out[i]))
+                        return true;
+                    if (i >= q && i < 2 * q)
+                        early = std::max(early, double(std::abs(out[i])));
+                    if (i >= 3 * q)
+                        late = std::max(late, double(std::abs(out[i])));
+                }
+                return late > 1e12 || late > 8 * early + 1e-3;
+            };
+            for (int end = 0; end < 2; ++end) {
+                Effect e = effects::make(def.type);
+                for (const ParamDef &p : def.params)
+                    e.params[p.key] = Param{end ? p.max : p.min, {}};
+                if (blowsUp(e)) {
+                    // Which value alone does it, to say so.
+                    QStringList culprits;
+                    for (const ParamDef &p : def.params) {
+                        Effect one = effects::make(def.type);
+                        one.params[p.key] = Param{end ? p.max : p.min, {}};
+                        if (blowsUp(one))
+                            culprits << p.key;
+                    }
+                    QFAIL(qPrintable(def.type + (end ? " blows up at maximum: " : " blows up at minimum: ") + culprits.join(", ")));
+                }
+            }
+            const Effect e = effects::make(def.type);
+            // Silence in, silence out (no hiss, hum or offset of its own).
+            const std::vector<float> quiet = runThrough(QVector<Effect>{e}, std::vector<float>(size_t(rate) * 2, 0.0f));
+            float most = 0;
+            for (float x : quiet) most = std::max(most, std::abs(x));
+            if (most > 1e-5f)
+                loudSilence << QString("%1 (%2)").arg(def.type).arg(most);
+            // The same sound whatever the block size.
+            const std::vector<float> small = runThrough(QVector<Effect>{e}, noise, 64), big = runThrough(QVector<Effect>{e}, noise, 4096);
+            float worst = 0;
+            for (size_t i = 0; i < small.size(); ++i) worst = std::max(worst, std::abs(small[i] - big[i]));
+            if (worst > 1e-4f)
+                chunkDiffer << QString("%1 (%2)").arg(def.type).arg(worst);
+        }
+        QVERIFY2(loudSilence.isEmpty(), qPrintable("not silent: " + loudSilence.join(", ")));
+        QVERIFY2(chunkDiffer.isEmpty(), qPrintable("block size changes: " + chunkDiffer.join(", ")));
+    }
     void clipAudioProcessingRoundTrips()
     {
         if (m_tone.isEmpty())

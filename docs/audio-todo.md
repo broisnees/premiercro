@@ -514,7 +514,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **227 / 500 done**.
 464. [ ] Recording: monitor input
 465. [ ] Recording: overdub with latency correction
 466. [ ] Effect presets: save/load user presets for every audio effect
-467. [ ] Effect presets: factory presets menu in the effect header
+467. [x] Effect presets: factory presets menu in the effect header
 468. [ ] Effect A/B compare and reset per audio effect
 469. [ ] Effect "preview" (play the selection with the effect while the dialog is open)
 470. [ ] Macros (Audacity): apply a chain of effects to many clips at once
@@ -547,9 +547,9 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **227 / 500 done**.
 ## P. Quality, tests and performance (8)
 
 493. [ ] Offline effect test harness: run any effect on test signals, measure response/THD/levels
-494. [ ] Every audio effect passes "finite under extreme parameters" test
-495. [ ] Every audio effect passes "silence in → silence out (or tail) " test
-496. [ ] Every audio effect bit-stable across chunk sizes (64 vs 4096 frames)
+494. [x] Every audio effect passes "finite under extreme parameters" test
+495. [x] Every audio effect passes "silence in → silence out (or tail) " test
+496. [x] Every audio effect bit-stable across chunk sizes (64 vs 4096 frames)
 497. [x] Whole audio chain perf budget measured on 2 threads
 498. [ ] Effects allocate nothing in the audio thread after setup
 499. [ ] Documentation page listing every audio effect, what it does, and its parameters
