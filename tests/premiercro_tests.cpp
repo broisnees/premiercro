@@ -6371,6 +6371,47 @@ private slots:
         QVERIFY(std::abs(opacity.keys[0].outSpeed - 1.5) < 1e-6);
     }
 
+    // A software render timing, run by hand: PCRO_BENCH="lumetri blur half"
+    // bin/test renderBenchmark (any of plain, lumetri, blur, twirl, half).
+    void renderBenchmark()
+    {
+        if (qEnvironmentVariableIsEmpty("PCRO_BENCH") || m_colors.isEmpty())
+            QSKIP("bench only");
+        const QString file = m_media.filePath("bench.mp4");
+        if (!QFileInfo::exists(file))
+            QVERIFY(ffmpeg({"-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=4", "-c:v", "libx264", "-pix_fmt", "yuv420p", file}));
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(MediaInfo::probe(file), -1, -1, 0, 0, 3, false, true, false).first();
+        const QString mode = qEnvironmentVariable("PCRO_BENCH");
+        if (mode.contains("lumetri")) {
+            state.addEffect(id, "lumetri");
+            state.find(id)->effects.last().params["exposure"] = Param{0.5, {}};
+            state.find(id)->effects.last().params["saturation"] = Param{140, {}};
+        }
+        if (mode.contains("blur")) {
+            state.addEffect(id, "blur");
+            state.find(id)->effects.last().params["blurriness"] = Param{20, {}};
+        }
+        if (mode.contains("twirl")) {
+            state.addEffect(id, "twirl");
+            state.find(id)->effects.last().params["angle"] = Param{90, {}};
+        }
+        Compositor compositor(RenderOptions{false});
+        const double scale = mode.contains("half") ? 0.5 : 1.0;
+        QElapsedTimer timer;
+        timer.start();
+        qint64 build = 0;
+        for (int f = 0; f < 60; ++f) {
+            QElapsedTimer t;
+            t.start();
+            const FrameLayers layers = compositor.layers(state, f, scale);
+            build += t.nsecsElapsed();
+            const QImage image = Compositor::flatten(layers, QSize(1920 * scale, 1080 * scale));
+            QVERIFY(!image.isNull());
+        }
+        qInfo() << mode << "60 frames:" << timer.elapsed() << "ms, layers()" << build / 1000000 << "ms";
+    }
+
     void localTemplateFolders()
     {
         QTemporaryDir data, shared;

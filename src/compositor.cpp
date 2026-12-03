@@ -16,6 +16,7 @@
 #include "mediainfo.h"
 #include "mediajobs.h"
 #include "videodecoder.h"
+#include "parallel.h"
 
 #include <QCryptographicHash>
 #include <QJsonDocument>
@@ -511,33 +512,39 @@ void boxBlur(QImage &image, int radius)
         return;
     image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
     const int w = image.width(), h = image.height();
-    std::vector<quint32> line(size_t(qMax(w, h)));
+    // One detach, then raw rows: scanLine() on a shared image checks each call.
+    uchar *bits = image.bits();
+    const qsizetype stride = image.bytesPerLine();
     auto pass = [&](bool horizontal) {
         const int count = horizontal ? h : w, length = horizontal ? w : h;
-        for (int i = 0; i < count; ++i) {
-            auto at = [&](int j) -> quint32 & {
-                return horizontal ? reinterpret_cast<quint32 *>(image.scanLine(i))[j]
-                                  : reinterpret_cast<quint32 *>(image.scanLine(j))[i];
-            };
-            for (int j = 0; j < length; ++j)
-                line[j] = at(j);
-            int sum[4] = {0, 0, 0, 0};
-            const int window = radius * 2 + 1;
-            for (int j = -radius; j <= radius; ++j) {
-                const quint32 p = line[qBound(0, j, length - 1)];
-                for (int c = 0; c < 4; ++c)
-                    sum[c] += (p >> (c * 8)) & 0xff;
+        parallelFor(count, qint64(w) * h, [&](int first, int last) {
+            std::vector<quint32> line(static_cast<size_t>(length));
+            for (int i = first; i < last; ++i) {
+                auto at = [&](int j) -> quint32 & {
+                    return horizontal ? reinterpret_cast<quint32 *>(bits + i * stride)[j]
+                                      : reinterpret_cast<quint32 *>(bits + j * stride)[i];
+                };
+                for (int j = 0; j < length; ++j)
+                    line[size_t(j)] = at(j);
+                int sum[4] = {0, 0, 0, 0};
+                const int window = radius * 2 + 1;
+                for (int j = -radius; j <= radius; ++j) {
+                    const quint32 p = line[size_t(qBound(0, j, length - 1))];
+                    for (int c = 0; c < 4; ++c)
+                        sum[c] += (p >> (c * 8)) & 0xff;
+                }
+                for (int j = 0; j < length; ++j) {
+                    quint32 out = 0;
+                    for (int c = 0; c < 4; ++c)
+                        out |= quint32(sum[c] / window) << (c * 8);
+                    at(j) = out;
+                    const quint32 add = line[size_t(qBound(0, j + radius + 1, length - 1))],
+                                  drop = line[size_t(qBound(0, j - radius, length - 1))];
+                    for (int c = 0; c < 4; ++c)
+                        sum[c] += int((add >> (c * 8)) & 0xff) - int((drop >> (c * 8)) & 0xff);
+                }
             }
-            for (int j = 0; j < length; ++j) {
-                quint32 out = 0;
-                for (int c = 0; c < 4; ++c)
-                    out |= quint32(sum[c] / window) << (c * 8);
-                at(j) = out;
-                const quint32 add = line[qBound(0, j + radius + 1, length - 1)], drop = line[qBound(0, j - radius, length - 1)];
-                for (int c = 0; c < 4; ++c)
-                    sum[c] += int((add >> (c * 8)) & 0xff) - int((drop >> (c * 8)) & 0xff);
-            }
-        }
+        });
     };
     for (int k = 0; k < 3; ++k) {
         pass(true);
@@ -566,31 +573,35 @@ void gaussianBlur(QImage &image, double sigma)
     for (float &k : kernel)
         k /= total;
     const int w = image.width(), h = image.height();
-    std::vector<quint32> line(size_t(qMax(w, h)));
+    uchar *bits = image.bits();
+    const qsizetype stride = image.bytesPerLine();
     auto pass = [&](bool horizontal) {
         const int count = horizontal ? h : w, length = horizontal ? w : h;
-        for (int i = 0; i < count; ++i) {
-            auto at = [&](int j) -> quint32 & {
-                return horizontal ? reinterpret_cast<quint32 *>(image.scanLine(i))[j]
-                                  : reinterpret_cast<quint32 *>(image.scanLine(j))[i];
-            };
-            for (int j = 0; j < length; ++j)
-                line[size_t(j)] = at(j);
-            for (int j = 0; j < length; ++j) {
-                float sum[4] = {0, 0, 0, 0};
-                for (int k = -reach; k <= reach; ++k) {
-                    // Edges repeat, as the GPU's clamped sampler does.
-                    const quint32 p = line[size_t(qBound(0, j + k, length - 1))];
-                    const float weight = kernel[size_t(k + reach)];
+        parallelFor(count, qint64(w) * h * reach, [&](int first, int last) {
+            std::vector<quint32> line(static_cast<size_t>(length));
+            for (int i = first; i < last; ++i) {
+                auto at = [&](int j) -> quint32 & {
+                    return horizontal ? reinterpret_cast<quint32 *>(bits + i * stride)[j]
+                                      : reinterpret_cast<quint32 *>(bits + j * stride)[i];
+                };
+                for (int j = 0; j < length; ++j)
+                    line[size_t(j)] = at(j);
+                for (int j = 0; j < length; ++j) {
+                    float sum[4] = {0, 0, 0, 0};
+                    for (int k = -reach; k <= reach; ++k) {
+                        // Edges repeat, as the GPU's clamped sampler does.
+                        const quint32 p = line[size_t(qBound(0, j + k, length - 1))];
+                        const float weight = kernel[size_t(k + reach)];
+                        for (int c = 0; c < 4; ++c)
+                            sum[c] += weight * float((p >> (c * 8)) & 0xff);
+                    }
+                    quint32 out = 0;
                     for (int c = 0; c < 4; ++c)
-                        sum[c] += weight * float((p >> (c * 8)) & 0xff);
+                        out |= quint32(qBound(0, int(sum[c] + 0.5f), 255)) << (c * 8);
+                    at(j) = out;
                 }
-                quint32 out = 0;
-                for (int c = 0; c < 4; ++c)
-                    out |= quint32(qBound(0, int(sum[c] + 0.5f), 255)) << (c * 8);
-                at(j) = out;
             }
-        }
+        });
     };
     pass(true);
     pass(false);
@@ -2576,9 +2587,13 @@ void Compositor::grade(QImage &image, const ColorParams &color)
     const bool premultiplied = image.format() == QImage::Format_RGBA8888_Premultiplied;
     if (image.format() != QImage::Format_RGBA8888 && !premultiplied)
         image = image.convertToFormat(QImage::Format_RGBA8888);
-    for (int y = 0; y < image.height(); ++y) {
-        uchar *p = image.scanLine(y);
-        for (int x = 0; x < image.width(); ++x, p += 4) {
+    uchar *bits = image.bits();
+    const qsizetype stride = image.bytesPerLine();
+    const int width = image.width(), height = image.height();
+    parallelFor(height, qint64(width) * height, [&](int first, int last) {
+    for (int y = first; y < last; ++y) {
+        uchar *p = bits + y * stride;
+        for (int x = 0; x < width; ++x, p += 4) {
             const float a = p[3] / 255.0f;
             if (a <= 0)
                 continue;
@@ -2587,7 +2602,7 @@ void Compositor::grade(QImage &image, const ColorParams &color)
             gradePixel(r, g, b, color);
             if (color.lut)
                 color.lut->apply(r, g, b);
-            const float v = vignetteFactor((x + 0.5f) / image.width(), (y + 0.5f) / image.height(), color);
+            const float v = vignetteFactor((x + 0.5f) / width, (y + 0.5f) / height, color);
             r = std::clamp(r * v, 0.0f, 1.0f); g = std::clamp(g * v, 0.0f, 1.0f); b = std::clamp(b * v, 0.0f, 1.0f);
             const float scale = premultiplied ? a : 1.0f;
             p[0] = uchar(std::lround(r * scale * 255));
@@ -2595,6 +2610,7 @@ void Compositor::grade(QImage &image, const ColorParams &color)
             p[2] = uchar(std::lround(b * scale * 255));
         }
     }
+    });
 }
 
 QImage Compositor::flatten(const FrameLayers &frame, QSize size)

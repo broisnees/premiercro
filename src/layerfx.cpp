@@ -3,6 +3,7 @@
 #include "compositor.h"
 #include "effects.h"
 #include "maskshape.h"
+#include "parallel.h"
 #include "timelinestate.h"
 
 #include <QColor>
@@ -97,33 +98,47 @@ struct Img {
 
 Img toImg(const QImage &image)
 {
-    const QImage in = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    // ARGB32 premultiplied (what the layers mostly are) reads as it is.
+    const bool argb = image.format() == QImage::Format_ARGB32_Premultiplied;
+    const QImage in = argb ? image : image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     Img img;
     img.w = in.width();
     img.h = in.height();
     img.px.resize(size_t(img.w) * img.h);
-    for (int y = 0; y < img.h; ++y) {
-        const uchar *s = in.constScanLine(y);
-        for (int x = 0; x < img.w; ++x, s += 4)
-            img.px[size_t(y) * img.w + x] = {s[0] / 255.0f, s[1] / 255.0f, s[2] / 255.0f, s[3] / 255.0f};
-    }
+    parallelFor(img.h, qint64(img.w) * img.h, [&](int first, int last) {
+        for (int y = first; y < last; ++y) {
+            if (argb) {
+                const QRgb *s = reinterpret_cast<const QRgb *>(in.constScanLine(y));
+                for (int x = 0; x < img.w; ++x)
+                    img.px[size_t(y) * img.w + x] = {qRed(s[x]) / 255.0f, qGreen(s[x]) / 255.0f, qBlue(s[x]) / 255.0f, qAlpha(s[x]) / 255.0f};
+                continue;
+            }
+            const uchar *s = in.constScanLine(y);
+            for (int x = 0; x < img.w; ++x, s += 4)
+                img.px[size_t(y) * img.w + x] = {s[0] / 255.0f, s[1] / 255.0f, s[2] / 255.0f, s[3] / 255.0f};
+        }
+    });
     return img;
 }
 
 QImage fromImg(const Img &img)
 {
     QImage out(img.w, img.h, QImage::Format_RGBA8888_Premultiplied);
-    for (int y = 0; y < img.h; ++y) {
-        uchar *d = out.scanLine(y);
-        for (int x = 0; x < img.w; ++x, d += 4) {
-            const V4 c = img.px[size_t(y) * img.w + x];
-            const float a = clampf(c.w, 0, 1);
-            d[0] = uchar(std::lround(clampf(c.x, 0, a) * 255));
-            d[1] = uchar(std::lround(clampf(c.y, 0, a) * 255));
-            d[2] = uchar(std::lround(clampf(c.z, 0, a) * 255));
-            d[3] = uchar(std::lround(a * 255));
+    uchar *bits = out.bits();
+    const qsizetype stride = out.bytesPerLine();
+    parallelFor(img.h, qint64(img.w) * img.h, [&](int first, int last) {
+        for (int y = first; y < last; ++y) {
+            uchar *d = bits + y * stride;
+            for (int x = 0; x < img.w; ++x, d += 4) {
+                const V4 c = img.px[size_t(y) * img.w + x];
+                const float a = clampf(c.w, 0, 1);
+                d[0] = uchar(clampf(c.x, 0, a) * 255 + 0.5f);
+                d[1] = uchar(clampf(c.y, 0, a) * 255 + 0.5f);
+                d[2] = uchar(clampf(c.z, 0, a) * 255 + 0.5f);
+                d[3] = uchar(a * 255 + 0.5f);
+            }
         }
-    }
+    });
     return out;
 }
 
@@ -1354,9 +1369,11 @@ void apply(QImage &image, const QVector<Pass> &passes)
         next.px.resize(current.px.size());
         const Runner runner{pass, current, picture.isNull() ? nullptr : &overlay, pass.p,
                             float(current.w) / std::max(1, current.h), {1.0f / current.w, 1.0f / current.h}};
-        for (int y = 0; y < current.h; ++y)
-            for (int x = 0; x < current.w; ++x)
-                next.px[size_t(y) * current.w + x] = runner.run({(x + 0.5f) / current.w, (y + 0.5f) / current.h});
+        parallelFor(current.h, qint64(current.w) * current.h, [&](int first, int last) {
+            for (int y = first; y < last; ++y)
+                for (int x = 0; x < current.w; ++x)
+                    next.px[size_t(y) * current.w + x] = runner.run({(x + 0.5f) / current.w, (y + 0.5f) / current.h});
+        });
         if (pass.mask.shape > 0) {
             // Only inside the mask: the pass mixed over what came in.
             const QImage cover = maskCoverage(pass.mask, QSize(current.w, current.h));
