@@ -86,11 +86,11 @@ Window {
             closed()
         }
     }
-    // The title bar's close button goes the same way, signals and all.
-    onClosing: (close) => {
-        close.accepted = false
-        dialog.close()
-    }
+    // The title bar's close button goes the same way, signals and all. The
+    // close is accepted, never refused: quitting asks every window that has
+    // been shown to close, and one refusal (even from a hidden dialog) left
+    // the app running with its main window gone.
+    onClosing: dialog.close()
 
     // Escape reaches here from any field that doesn't take it itself.
     FocusScope {
