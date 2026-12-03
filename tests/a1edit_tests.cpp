@@ -5219,6 +5219,40 @@ private slots:
         QVERIFY(amplitudeAt(out, n / 4, n, 200) > 0.05);
     }
 
+    void audioEffectsRunAtEveryRate()
+    {
+        // Every audio effect, at its defaults, at the common rates: noise in,
+        // something finite and sensible out, and EQ corners where they are
+        // set whatever the rate.
+        QStringList bad;
+        for (const EffectDef &def : effects::catalog()) {
+            if (def.video || def.layer)
+                continue;
+            for (int rate : {32000, 44100, 88200, 96000, 192000}) {
+                std::vector<float> in(size_t(rate / 2) * 2);
+                uint32_t seed = 7;
+                for (float &x : in) { seed = seed * 1664525u + 1013904223u; x = float(int32_t(seed)) / 2147483648.0f * 0.3f; }
+                const auto out = runThrough(QVector<Effect>{rackEffect(def.type)}, in, 512, rate);
+                double peak = 0;
+                bool finite = true;
+                for (float x : out) {
+                    finite &= std::isfinite(x);
+                    peak = std::max(peak, double(std::abs(x)));
+                }
+                if (!finite || peak > 20)
+                    bad << QString("%1 @ %2: %3").arg(def.type).arg(rate).arg(finite ? QString::number(peak) : "NaN");
+            }
+        }
+        QVERIFY2(bad.isEmpty(), qPrintable(bad.join(", ")));
+        // A 1 kHz bell of +12 dB is +12 dB at 1 kHz at every rate.
+        for (int rate : {44100, 96000, 192000}) {
+            const int n = rate;
+            const auto out = runThrough(QVector<Effect>{rackEffect("parametricEq", {{"gain3", 12}, {"frequency3", 1000}, {"q3", 2}})}, sine(1000, 0.05, n, rate), 512, rate);
+            const double db = 20 * std::log10(amplitudeAt(out, n / 2, n, 1000, rate) / 0.05);
+            QVERIFY2(std::abs(db - 12) < 0.3, qPrintable(QString("%1 Hz: %2 dB").arg(rate).arg(db)));
+        }
+    }
+
     void plotSpectrumMeasuresRight()
     {
         // 440 Hz at -6 dBFS: its bin reads -6 dB in every window, the peak
