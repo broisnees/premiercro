@@ -2035,6 +2035,15 @@ static QVector<EffectDef> builtinCatalog()
                    {"attack", tr("Attack"), 10, 0.1, 100, 0.1, 1, " ms"},
                    {"release", tr("Release"), 100, 10, 1000, 1, 0, " ms"},
                    {"makeup", tr("Make-up Gain"), 0, 0, 30, 0.5, 1, " dB"}}, {}});
+        d.append({"pitchCorrect", tr("Pitch Correction"), "Audio Effects/Time and Pitch", false, false,
+                  {{"key", tr("Key"), 0, 0, 11, 1, 0, "", {"C", "C♯/D♭", "D", "D♯/E♭", "E", "F", "F♯/G♭", "G", "G♯/A♭", "A", "A♯/B♭", "B"}, false},
+                   {"scale", tr("Scale"), 0, 0, 5, 1, 0, "", {tr("Chromatic"), tr("Major"), tr("Minor"), tr("Major Pentatonic"), tr("Minor Pentatonic"), tr("Blues")}, false},
+                   {"speed", tr("Retune Speed"), 40, 0, 400, 1, 0, " ms"},
+                   {"amount", tr("Amount"), 100, 0, 100, 1, 0, " %"},
+                   {"reference", tr("Reference A4"), 440, 400, 480, 0.1, 1, " Hz", {}, false},
+                   {"formant", tr("Preserve Formants"), 1, 0, 1, 1, 0, "", {}, false},
+                   {"mix", tr("Mix"), 100, 0, 100, 1, 0, " %"},
+                   {"output", tr("Output Gain"), 0, -20, 20, 0.1, 1, " dB"}}, {}});
         d.append({"formantShift", tr("Formant Shifter"), "Audio Effects/Time and Pitch", false, false,
                   {{"shift", tr("Formant Shift"), 0, -12, 12, 0.1, 1, " st"},
                    {"mix", tr("Mix"), 100, 0, 100, 1, 0, " %"},

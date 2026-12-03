@@ -1,5 +1,5 @@
-// Time and pitch: the Pitch Shifter, a phase vocoder, and the Formant
-// Shifter.
+// Time and pitch: the Pitch Shifter, a phase vocoder, the Formant
+// Shifter, and Pitch Correction (detection driving the Pitch Shifter).
 #include "audiorack.h"
 
 using namespace Qt::StringLiterals;
@@ -259,10 +259,175 @@ private:
     int m_rate = 0;
 };
 
+// ---- Pitch Correction --------------------------------------------------------------------------
+// Pulls a voice to the nearest note of a key and scale. The pitch is found
+// with the YIN difference function (the cumulative-mean-normalised squared
+// difference of the signal and itself one lag later; the first dip under
+// a threshold is the period, refined by a parabola) on a 12 kHz copy every
+// 256 samples; the correction to the nearest note allowed glides there in
+// Retune Speed (0 is the hard, stepped robot sound) and drives the Pitch
+// Shifter hop by hop. Unvoiced sound (breaths, consonants) is left alone,
+// and a held note only moves on once the voice is clearly nearer another.
+
+class PitchCorrectNode : public AudioNode {
+public:
+    static int sizeFor(int rate) { return rate > 50000 ? 4096 : 2048; }
+    PitchCorrectNode() : m_inner(effects::make(u"pitch"_s))
+    {
+        m_inner.params[u"precision"_s].value = 1;
+        m_inner.params[u"cents"_s].value = 0;
+    }
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        if (m_rate != rate) {
+            m_step = std::max(1, int(std::lround(rate / 12000.0)));
+            m_detectRate = double(rate) / m_step;
+            m_down.design(LowPass, std::min(2500.0, m_detectRate * 0.4), 0, 0.707, rate);
+            m_maxLag = int(m_detectRate / 60);
+            m_minLag = std::max(2, int(m_detectRate / 1200));
+            m_window = int(m_maxLag * 1.5);
+            m_ring.assign(size_t(m_window + m_maxLag + 2), 0.0f);
+            m_frame.assign(m_ring.size(), 0.0f);
+            m_diff.assign(size_t(m_maxLag + 2), 0.0f);
+            m_rate = rate;
+            m_fill = m_since = m_phase = 0;
+        }
+        const int key = std::clamp(int(e.param(u"key"_s, time)), 0, 11);
+        static const int scales[6] = {0xFFF, 0xAB5, 0x5AD, 0x295, 0x4A9, 0x4E9};
+        const int mask = scales[std::clamp(int(e.param(u"scale"_s, time)), 0, 5)];
+        const double reference = std::clamp(e.param(u"reference"_s, time), 400.0, 480.0);
+        const double speedMs = std::max(0.0, e.param(u"speed"_s, time));
+        const double amount = std::clamp(e.param(u"amount"_s, time) / 100, 0.0, 1.0);
+        m_inner.params[u"formant"_s].value = e.param(u"formant"_s, time);
+        m_inner.params[u"mix"_s].value = e.param(u"mix"_s, time);
+        const int hop = sizeFor(rate) / 8;
+        int at = 0;
+        while (at < frames) {
+            const int n = std::min(frames - at, hop - m_since);
+            float *block = samples + size_t(at) * 2;
+            for (int i = 0; i < n; ++i) {
+                const float mono = m_down.run(0.5f * (block[i * 2] + block[i * 2 + 1]), 0);
+                if (++m_phase >= m_step) {
+                    m_phase = 0;
+                    m_ring[size_t(m_fill)] = mono;
+                    m_fill = (m_fill + 1) % int(m_ring.size());
+                }
+            }
+            m_since += n;
+            if (m_since >= hop) {
+                m_since = 0;
+                double target = 0;
+                const double hz = detect();
+                if (hz > 0) {
+                    const double note = 69 + 12 * std::log2(hz / reference);
+                    m_note = nearest(note, key, mask);
+                    target = (m_note - note) * amount;
+                } else {
+                    m_note = -1000;
+                }
+                const double k = speedMs <= 0 ? 0.0 : std::exp(-hop / (speedMs * 0.001 * rate));
+                m_correction = target + (m_correction - target) * k;
+                m_inner.params[u"semitones"_s].value = m_correction;
+            }
+            m_shifter.process(m_inner, time, block, n, rate);
+            at += n;
+        }
+        m_output.set(dbToGain(e.param(u"output"_s, time)));
+        if (std::abs(m_output.target - 1) > 1e-9 || std::abs(m_output.value - 1) > 1e-9) {
+            const double k = std::exp(-1.0 / (0.01 * rate));
+            for (int i = 0; i < frames; ++i) {
+                const double g = m_output.next(k);
+                samples[i * 2] = float(samples[i * 2] * g);
+                samples[i * 2 + 1] = float(samples[i * 2 + 1] * g);
+            }
+        }
+    }
+    void reset() override
+    {
+        m_shifter.reset();
+        m_down.clear();
+        std::fill(m_ring.begin(), m_ring.end(), 0.0f);
+        m_correction = 0;
+        m_note = -1000;
+        m_output.reset();
+    }
+    int latency() const override { return m_shifter.latency(); }
+    // The last pitch found, in Hz (0 when unvoiced); for tests.
+    double lastHz() const { return m_lastHz; }
+
+private:
+    // The nearest note `mask` allows (bit i: i semitones above the key),
+    // keeping the one held unless the voice is well past halfway.
+    double nearest(double note, int key, int mask) const
+    {
+        auto allowed = [&](int n) { return (mask >> (((n - key) % 12 + 12) % 12)) & 1; };
+        if (m_note > -999 && allowed(int(m_note)) && std::abs(note - m_note) < 0.65)
+            return m_note;
+        int best = int(std::lround(note));
+        double distance = 1e9;
+        for (int d = -6; d <= 6; ++d) {
+            const int n = int(std::lround(note)) + d;
+            if (allowed(n) && std::abs(n - note) < distance) {
+                distance = std::abs(n - note);
+                best = n;
+            }
+        }
+        return best;
+    }
+    double detect()
+    {
+        const int size = int(m_ring.size());
+        double energy = 0;
+        for (int i = 0; i < size; ++i) {
+            m_frame[size_t(i)] = m_ring[size_t((m_fill + i) % size)];
+            energy += double(m_frame[size_t(i)]) * m_frame[size_t(i)];
+        }
+        m_lastHz = 0;
+        if (energy / size < 1e-6) // under -60 dB
+            return 0;
+        const float *x = m_frame.data();
+        double running = 0;
+        m_diff[0] = 1;
+        for (int lag = 1; lag <= m_maxLag; ++lag) {
+            double d = 0;
+            for (int j = 0; j < m_window; ++j) {
+                const double v = x[j] - x[j + lag];
+                d += v * v;
+            }
+            running += d;
+            m_diff[size_t(lag)] = float(running > 0 ? d * lag / running : 1);
+        }
+        int lag = -1;
+        for (int t = m_minLag; t < m_maxLag; ++t)
+            if (m_diff[size_t(t)] < 0.15f) {
+                while (t + 1 < m_maxLag && m_diff[size_t(t + 1)] < m_diff[size_t(t)])
+                    ++t;
+                lag = t;
+                break;
+            }
+        if (lag < 0)
+            return 0;
+        const double a = m_diff[size_t(lag - 1)], b = m_diff[size_t(lag)], c = m_diff[size_t(lag + 1)];
+        const double bend = a - 2 * b + c;
+        const double refined = lag + (bend > 0 ? 0.5 * (a - c) / bend : 0.0);
+        m_lastHz = m_detectRate / refined;
+        return m_lastHz;
+    }
+    PitchShifterNode m_shifter;
+    Effect m_inner;
+    Biquad m_down;
+    std::vector<float> m_ring, m_frame, m_diff;
+    Smoothed m_output;
+    double m_detectRate = 12000, m_correction = 0, m_note = -1000, m_lastHz = 0;
+    int m_rate = 0, m_step = 4, m_maxLag = 0, m_minLag = 2, m_window = 0, m_fill = 0, m_since = 0, m_phase = 0;
+};
+
 }
 
 std::unique_ptr<AudioNode> makePitchNode(const QString &type)
 {
+    if (type == "pitchCorrect")
+        return std::make_unique<PitchCorrectNode>();
     if (type == "pitch")
         return std::make_unique<PitchShifterNode>();
     if (type == "formantShift")

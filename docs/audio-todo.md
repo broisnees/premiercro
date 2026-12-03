@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **402 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **403 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -242,7 +242,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **402 / 500 done**.
 216. [ ] Maintain Audio Pitch for speed changes upgraded to WSOLA/phase vocoder
 217. [x] Reverse clip audio (Audacity Reverse)
 218. [x] Vocoder (Audacity): carrier track/tone, bands, output
-219. [ ] Auto-Tune style pitch correction (scale, speed)
+219. [x] Auto-Tune style pitch correction (scale, speed)
 220. [x] Harmonizer (pitch + dry)
 221. [x] Octaver (sub octave)
 222. [x] Frequency shifter (Hilbert)

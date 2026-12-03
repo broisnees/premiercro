@@ -6415,6 +6415,61 @@ private slots:
         QVERIFY(amplitudeAt(runThrough(QVector<Effect>{e}, sine(12000, 0.1, n)), n / 2, n, 12000) < 0.02);
     }
 
+    void pitchCorrectionPullsToTheScale()
+    {
+        constexpr int n = 48000 * 3;
+        auto hzOf = [](const std::vector<float> &b, double from, double to) {
+            double first = -1, last = -1;
+            int count = 0;
+            for (int i = int(from * 48000) + 1; i < int(to * 48000); ++i) {
+                const float a = b[size_t(i - 1) * 2], c = b[size_t(i) * 2];
+                if (a < 0 && c >= 0) {
+                    const double at = i - 1 + a / (a - c);
+                    if (first < 0)
+                        first = at;
+                    else
+                        ++count;
+                    last = at;
+                }
+            }
+            return count * 48000.0 / (last - first);
+        };
+        auto corrected = [&](double hz, int scale, double amount = 100, double speed = 40) {
+            Effect e = rackEffect("pitchCorrect", {{"scale", scale}, {"amount", amount}, {"speed", speed}, {"formant", 0}});
+            return hzOf(runThrough(QVector<Effect>{e}, sine(hz, 0.3, n), 512), 1.5, 2.8);
+        };
+        QCOMPARE(audiorack::latency(rackEffect("pitchCorrect"), 0, 48000), 2048);
+        // A sharp A (446 Hz, +23 cents) comes back to 440.
+        double got = corrected(446, 0);
+        QVERIFY2(std::abs(got - 440) < 1.5, qPrintable(QString::number(got)));
+        // Flat of A♯: chromatic takes it to 466.16; C major has no A♯, so A.
+        got = corrected(460, 0);
+        QVERIFY2(std::abs(got - 466.16) < 1.5, qPrintable(QString::number(got)));
+        got = corrected(460, 1);
+        QVERIFY2(std::abs(got - 440) < 1.5, qPrintable(QString::number(got)));
+        // Half the amount goes half way; none leaves it be; a hard retune
+        // lands the same.
+        got = corrected(446, 0, 50);
+        QVERIFY2(std::abs(got - std::sqrt(440.0 * 446)) < 1, qPrintable(QString::number(got)));
+        got = corrected(446, 0, 0);
+        QVERIFY2(std::abs(got - 446) < 1, qPrintable(QString::number(got)));
+        got = corrected(446, 0, 100, 0);
+        QVERIFY2(std::abs(got - 440) < 1.5, qPrintable(QString::number(got)));
+        // A low voice too (G2, 98 Hz, sung 30 cents sharp).
+        got = corrected(98 * std::exp2(0.3 / 12), 0);
+        QVERIFY2(std::abs(got - 98) < 0.6, qPrintable(QString::number(got)));
+        // Noise isn't a note: passes without breaking up.
+        std::vector<float> noise(size_t(n) * 2);
+        quint32 seed = 7;
+        for (float &v : noise) {
+            seed = seed * 1664525u + 1013904223u;
+            v = float(int(seed >> 9) - (1 << 22)) / float(1 << 22) * 0.1f;
+        }
+        const auto out = runThrough(QVector<Effect>{rackEffect("pitchCorrect")}, noise);
+        for (float v : out)
+            QVERIFY(std::isfinite(v) && std::abs(v) < 1);
+    }
+
     void formantShifterMovesTheEnvelope()
     {
         constexpr int n = 48000 * 2;
