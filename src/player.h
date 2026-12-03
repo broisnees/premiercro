@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audiodsp.h"
 #include "audiofeed.h"
 #include "audioout.h"
 #include "compositor.h"
@@ -50,6 +51,10 @@ class Player : public QObject {
     // Audio Meters' Solo buttons: 0 none, 1 left, 2 right (shared by every player).
     Q_PROPERTY(int soloChannel READ soloChannel WRITE setSoloChannel NOTIFY soloChannelChanged)
     Q_PROPERTY(QVariantList trackLevels READ trackLevels NOTIFY levelsChanged)
+    // Audio Meters' Ballistics ("digital", "ppm", "vu", "k14", "k20") and
+    // the digital meter's fall in dB/s: how levelLeft/levelRight move.
+    Q_PROPERTY(QString meterBallistics READ meterBallistics WRITE setMeterBallistics NOTIFY optionsChanged)
+    Q_PROPERTY(double meterDecay READ meterDecay WRITE setMeterDecay NOTIFY optionsChanged)
     Q_PROPERTY(bool useProxies READ useProxies WRITE setUseProxies NOTIFY optionsChanged)
     // Playback statistics (Show Dropped Frame Indicator): frames shown per
     // second over the last half second of playing, and the frames skipped
@@ -104,6 +109,33 @@ public:
     void reportDisplayCost(double ms);
     bool highQuality() const { return m_highQuality; }
     void setHighQuality(bool on);
+    QString meterBallistics() const { return m_meterBallistics; }
+    void setMeterBallistics(const QString &mode)
+    {
+        if (mode == m_meterBallistics)
+            return;
+        m_meterBallistics = mode;
+        applyMeterMode();
+        emit optionsChanged();
+    }
+    double meterDecay() const { return m_meterDecay; }
+    void setMeterDecay(double decay)
+    {
+        if (decay == m_meterDecay || decay <= 0)
+            return;
+        m_meterDecay = decay;
+        applyMeterMode();
+        emit optionsChanged();
+    }
+    void applyMeterMode()
+    {
+        const dsp::MeterBallistics::Mode mode = m_meterBallistics == QLatin1String("ppm") ? dsp::MeterBallistics::Ppm
+                                                : m_meterBallistics == QLatin1String("vu")  ? dsp::MeterBallistics::Vu
+                                                : m_meterBallistics.startsWith(QLatin1Char('k')) ? dsp::MeterBallistics::K
+                                                                                                 : dsp::MeterBallistics::Digital;
+        for (auto &meter : m_ballistics)
+            meter.setMode(mode, m_meterDecay);
+    }
     double levelLeft() const { return m_levels[0]; }
     double levelRight() const { return m_levels[1]; }
     QString audioError() const { return m_audioError; }
@@ -248,6 +280,9 @@ private:
     QElapsedTimer m_prerollClock;
     double m_latency = 0;
     double m_levels[2] = {0, 0};
+    dsp::MeterBallistics m_ballistics[2];
+    QString m_meterBallistics = QStringLiteral("digital");
+    double m_meterDecay = 45; // what the old fixed 0.92 per 16 ms fell at
     QString m_audioError;
     QAudioSink *m_sink = nullptr;
     std::unique_ptr<AudioOut> m_native; // ALSA or JACK, in place of m_sink

@@ -121,6 +121,16 @@ float AudioFeed::takePeak(int channel)
     return peak;
 }
 
+void AudioFeed::takeMeanSquares(double out[2])
+{
+    std::lock_guard lock(m_mutex);
+    for (int c = 0; c < 2; ++c) {
+        out[c] = m_squaredFrames > 0 ? m_sumSquares[c] / double(m_squaredFrames) : 0.0;
+        m_sumSquares[c] = 0;
+    }
+    m_squaredFrames = 0;
+}
+
 QVector<float> AudioFeed::takeTrackPeaks()
 {
     std::lock_guard lock(m_mutex);
@@ -177,10 +187,16 @@ qint64 AudioFeed::readData(char *data, qint64 maxSize)
                 m_read = 0;
             }
         }
+        double squares[2] = {0, 0};
         for (qint64 i = 0; i < take; ++i) {
             m_peak[0] = qMax(m_peak[0], std::abs(out[i * 2]));
             m_peak[1] = qMax(m_peak[1], std::abs(out[i * 2 + 1]));
+            squares[0] += double(out[i * 2]) * out[i * 2];
+            squares[1] += double(out[i * 2 + 1]) * out[i * 2 + 1];
         }
+        m_sumSquares[0] += squares[0];
+        m_sumSquares[1] += squares[1];
+        m_squaredFrames += frames; // what the device played, silence included
     }
     m_wake.notify_all();
     applySolo(out.data(), frames, solo.load(std::memory_order_relaxed));

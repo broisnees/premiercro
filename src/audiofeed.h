@@ -64,6 +64,8 @@ public:
     void burst(const SequenceSet &scene, qint64 sample, qint64 count);
     void stop();
     float takePeak(int channel);
+    // Mean square of each channel since the last call (0 when nothing played).
+    void takeMeanSquares(double out[2]);
     QVector<float> takeTrackPeaks();
 
     bool isSequential() const override { return true; }
@@ -104,5 +106,7 @@ private:
     std::vector<float> m_buffer; // stereo at the device's rate
     qint64 m_read = 0;
     float m_peak[2] = {0, 0};
+    double m_sumSquares[2] = {0, 0};
+    qint64 m_squaredFrames = 0;
     SwrContext *m_swr = nullptr; // producer thread only
 };

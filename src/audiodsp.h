@@ -485,6 +485,55 @@ private:
     std::vector<std::complex<float>> m_frame;
 };
 
+// How a level meter moves (Audio Meters' Ballistics), fed a block's peak
+// and mean square every display tick:
+//  Digital: instant rise, falls at `decay` dB/s.
+//  PPM: IEC 60268-10 Type I, 5 ms rise, falls 20 dB in 1.7 s.
+//  VU: RMS with a 300 ms rise to 99 %, as a needle.
+//  K: RMS averaged over 600 ms (Katz's K-14/K-20; the scale moves, not this).
+// RMS modes read AES17 (a sine reads its peak), so 0 dBFS lines up.
+class MeterBallistics {
+public:
+    enum Mode { Digital, Ppm, Vu, K };
+    void setMode(Mode mode, double decayDbPerSecond = 45)
+    {
+        m_mode = mode;
+        m_decay = std::max(1.0, decayDbPerSecond);
+    }
+    Mode mode() const { return m_mode; }
+    double feed(double peak, double meanSquare, double seconds)
+    {
+        seconds = std::max(0.0, seconds);
+        switch (m_mode) {
+        case Digital:
+            m_level = std::max(peak, m_level * std::pow(10.0, -m_decay * seconds / 20));
+            break;
+        case Ppm:
+            if (peak > m_level)
+                m_level += (peak - m_level) * (1 - std::exp(-seconds / 0.005));
+            else
+                m_level = std::max(peak, m_level * std::pow(10.0, -(20 / 1.7) * seconds / 20));
+            break;
+        case Vu:
+        case K: {
+            // 99 % in t is 4.6 time constants.
+            const double tau = (m_mode == Vu ? 0.3 : 0.6) / 4.6;
+            m_meanSquare += (meanSquare - m_meanSquare) * (1 - std::exp(-seconds / tau));
+            m_level = std::sqrt(2 * std::max(0.0, m_meanSquare));
+            break;
+        }
+        }
+        return m_level;
+    }
+    double level() const { return m_level; }
+    void reset() { m_level = m_meanSquare = 0; }
+
+private:
+    Mode m_mode = Digital;
+    double m_decay = 45;
+    double m_level = 0, m_meanSquare = 0;
+};
+
 // ITU-R BS.1770 loudness: K-weighting, 100 ms blocks, momentary (400 ms),
 // short-term (3 s), gated integrated loudness, loudness range (EBU Tech
 // 3342) and 4x oversampled true peak.

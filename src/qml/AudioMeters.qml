@@ -2,8 +2,9 @@ import QtQuick
 
 // Program output levels, like Premiere's Audio Meters panel. The context
 // menu picks the range (24 to 120 dB), Dynamic or Static peak holds,
-// valleys and the color gradient; the red caps light on clipping and a
-// click resets them. S buttons under the meters solo a channel.
+// valleys and the color gradient, the Ballistics (Digital, PPM, VU, K-14,
+// K-20) and how fast a digital meter falls; the red caps light on clipping
+// and hold until clicked. S buttons under the meters solo a channel.
 Rectangle {
     id: meters
     objectName: "audioMeters"
@@ -16,6 +17,11 @@ Rectangle {
     readonly property bool showValleys: prefs.meterValleys === true
     readonly property bool gradientOn: prefs.meterGradient !== false
     readonly property bool soloButtons: prefs.meterSolo !== false
+    readonly property string ballistics: prefs.meterBallistics || "digital"
+    // K-System meters put their 0 at -14 or -20 dBFS.
+    readonly property int kOffset: ballistics === "k14" ? 14 : ballistics === "k20" ? 20 : 0
+    Binding { target: program; property: "meterBallistics"; value: meters.ballistics }
+    Binding { target: program; property: "meterDecay"; value: prefs.meterDecay > 0 ? prefs.meterDecay : 45 }
     // Held peaks and valleys (linear), and whether each channel clipped.
     property var peaks: [0, 0]
     property var valleys: [1, 1]
@@ -70,7 +76,8 @@ Rectangle {
                 height: 10
                 Text {
                     anchors.right: parent.right
-                    text: modelData
+                    // On a K meter the scale reads from its reference.
+                    text: meters.kOffset ? (modelData + meters.kOffset > 0 ? "+" : "") + (modelData + meters.kOffset) : modelData
                     color: Style.textFaint
                     font.pixelSize: 9
                 }
@@ -164,7 +171,8 @@ Rectangle {
     }
     Text {
         anchors { bottom: parent.bottom; bottomMargin: 5; horizontalCenter: parent.horizontalCenter }
-        text: "dB"
+        objectName: "meterUnit"
+        text: meters.ballistics === "vu" ? "VU" : meters.ballistics === "ppm" ? "PPM" : meters.kOffset ? "K-" + meters.kOffset : "dB"
         color: Style.textFaint
         font.pixelSize: 9
     }
@@ -185,6 +193,34 @@ Rectangle {
                 checkable: true
                 checked: meters.range === modelData
                 onTriggered: prefs.set("meterRange", modelData)
+            }
+        }
+        PMenuSeparator {}
+        PMenu {
+            title: qsTr("Ballistics")
+            Repeater {
+                model: [["digital", qsTr("Digital Peak")], ["ppm", qsTr("PPM (IEC Type I)")], ["vu", qsTr("VU")], ["k14", qsTr("K-14")], ["k20", qsTr("K-20")]]
+                PMenuItem {
+                    required property var modelData
+                    text: modelData[1]
+                    checkable: true
+                    checked: meters.ballistics === modelData[0]
+                    onTriggered: prefs.set("meterBallistics", modelData[0])
+                }
+            }
+        }
+        PMenu {
+            title: qsTr("Peak Decay")
+            enabled: meters.ballistics === "digital"
+            Repeater {
+                model: [[12, qsTr("Slow (12 dB/s)")], [24, qsTr("Medium (24 dB/s)")], [45, qsTr("Fast (45 dB/s)")], [90, qsTr("Very Fast (90 dB/s)")]]
+                PMenuItem {
+                    required property var modelData
+                    text: modelData[1]
+                    checkable: true
+                    checked: prefs.meterDecay === modelData[0]
+                    onTriggered: prefs.set("meterDecay", modelData[0])
+                }
             }
         }
         PMenuSeparator {}

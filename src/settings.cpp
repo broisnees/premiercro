@@ -283,6 +283,8 @@ QVariantMap Settings::defaults()
         {"exportTemplates", QVariantMap{}},
         {"meterPeaks", "dynamic"},
         {"meterValleys", false},
+        {"meterBallistics", "digital"}, // digital, ppm, vu, k14, k20
+        {"meterDecay", 45},             // dB/s, digital
         {"meterGradient", true},
         {"meterSolo", true},
         {"monitorDroppedFrames", false},

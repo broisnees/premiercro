@@ -491,6 +491,8 @@ void Player::pause()
         m_prefetch = false;
     }
     m_levels[0] = m_levels[1] = 0;
+    for (auto &meter : m_ballistics)
+        meter.reset();
     m_trackLevels.fill(0.0f);
     emit levelsChanged();
     emit playingChanged();
@@ -651,9 +653,12 @@ void Player::tick()
     // Meters move at about 60 Hz; the clock ticks every 4 ms so frames
     // land on time, but redrawing every meter that often costs the GUI.
     if (m_feed && (!m_levelsClock.isValid() || m_levelsClock.elapsed() >= 16)) {
+        const double seconds = m_levelsClock.isValid() ? std::min<qint64>(m_levelsClock.elapsed(), 250) / 1000.0 : 0.016;
         m_levelsClock.restart();
+        double meanSquares[2];
+        m_feed->takeMeanSquares(meanSquares);
         for (int channel = 0; channel < 2; ++channel)
-            m_levels[channel] = qMax(double(m_feed->takePeak(channel)), m_levels[channel] * 0.92);
+            m_levels[channel] = m_ballistics[channel].feed(m_feed->takePeak(channel), meanSquares[channel], seconds);
         const QVector<float> peaks = m_feed->takeTrackPeaks();
         if (m_trackLevels.size() != peaks.size())
             m_trackLevels = QVector<float>(peaks.size(), 0.0f);

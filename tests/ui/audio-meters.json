@@ -31,5 +31,12 @@
  },
  {
   "eval": "program.soloChannel = 0; prefs.set('meterRange', 60); prefs.set('meterValleys', false)"
- }
+ },
+ { "eval": "prefs.set('meterBallistics', 'k14')" },
+ { "wait": 100 },
+ { "check": "program.meterBallistics === 'k14' && Ui.transitionClipboard.kOffset === 14 && (function f(o) { if (!o) return null; if (o.objectName === 'meterUnit') return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(Ui.transitionClipboard).text === 'K-14'", "note": "K-14 ballistics reach the player and the scale reads from -14 dBFS" },
+ { "eval": "prefs.set('meterBallistics', 'digital'); prefs.set('meterDecay', 12)" },
+ { "wait": 100 },
+ { "check": "program.meterBallistics === 'digital' && program.meterDecay === 12", "note": "Peak Decay sets how fast the digital meter falls" },
+ { "eval": "prefs.set('meterDecay', 45)" }
 ]

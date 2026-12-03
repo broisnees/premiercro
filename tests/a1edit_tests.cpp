@@ -4779,6 +4779,43 @@ private slots:
             QVERIFY2(std::abs(loudest[0] - rate / 4) <= 1 && std::abs(loudest[1] - rate * 3 / 8) <= 1, qPrintable(QString("%1 %2").arg(loudest[0]).arg(loudest[1])));
         }
     }
+    void meterBallisticsMeasureRight()
+    {
+        using dsp::MeterBallistics;
+        auto db = [](double x) { return 20 * std::log10(std::max(x, 1e-12)); };
+        // A full-scale sine (peak 1, mean square 0.5) in 16 ms ticks.
+        auto run = [](MeterBallistics &m, double peak, double meanSquare, double seconds) {
+            for (double t = 0; t < seconds - 1e-9; t += 0.016)
+                m.feed(peak, meanSquare, 0.016);
+            return m.level();
+        };
+        MeterBallistics digital;
+        digital.setMode(MeterBallistics::Digital, 24);
+        QCOMPARE(digital.feed(1, 0.5, 0.016), 1.0); // instant rise
+        // then falls 24 dB a second
+        QVERIFY(std::abs(db(run(digital, 0, 0, 1.008)) + 24.2) < 0.5);
+        MeterBallistics ppm;
+        ppm.setMode(MeterBallistics::Ppm);
+        QVERIFY(db(run(ppm, 1, 0.5, 0.016)) > -0.5);
+        QVERIFY(std::abs(db(run(ppm, 0, 0, 1.696)) + 20) < 0.5); // 20 dB in 1.7 s
+        // VU: a sine reads its peak once settled, and is about 99 % there at 300 ms.
+        MeterBallistics vu;
+        vu.setMode(MeterBallistics::Vu);
+        QVERIFY(std::abs(db(run(vu, 1, 0.5, 0.304)) - 20 * std::log10(std::sqrt(0.99))) < 0.15);
+        QVERIFY(std::abs(db(run(vu, 1, 0.5, 2))) < 0.01);
+        // A short burst barely moves it, where a peak meter jumps.
+        MeterBallistics burst;
+        burst.setMode(MeterBallistics::Vu);
+        QVERIFY(db(run(burst, 1, 0.5, 0.016)) < -6);
+        // K: slower (600 ms to 99 %).
+        MeterBallistics k;
+        k.setMode(MeterBallistics::K);
+        MeterBallistics vu2;
+        vu2.setMode(MeterBallistics::Vu);
+        QVERIFY(db(run(k, 1, 0.5, 0.304)) < db(run(vu2, 1, 0.5, 0.304)) - 0.3);
+        QVERIFY(std::abs(db(run(k, 1, 0.5, 0.304)) - 20 * std::log10(std::sqrt(0.99))) < 0.15); // 608 ms in all
+    }
+
     void spectralEditMeasuresRight()
     {
         // 500 Hz and 3 kHz together; edit the band 2-4 kHz in the middle second.
