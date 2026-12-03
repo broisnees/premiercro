@@ -702,7 +702,17 @@ double Settings::availableRamGb() const
 QString Settings::findProgram(const QStringList &names)
 {
     for (const QString &name : names) {
-        const QString found = QStandardPaths::findExecutable(name);
+        // The Windows and macOS packages ship ffmpeg beside the binary, and
+        // that copy does run: QProcess::start("ffmpeg") resolves it, because
+        // CreateProcess searches the application's own directory before PATH.
+        // findExecutable() reads PATH only, so without this a bundled ffmpeg
+        // is reported missing while every ffmpeg job keeps working -- the
+        // startup compatibility report then tells people to install a program
+        // they already have. Passing the directory explicitly keeps the
+        // PATHEXT handling that appends .exe on Windows.
+        QString found = QStandardPaths::findExecutable(name, {QCoreApplication::applicationDirPath()});
+        if (found.isEmpty())
+            found = QStandardPaths::findExecutable(name);
         if (!found.isEmpty())
             return found;
     }
