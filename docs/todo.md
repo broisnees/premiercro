@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1339 working, 4 partial, 0 not built, 90 not planned, out of 1433.
+**Count.** 1340 working, 3 partial, 0 not built, 90 not planned, out of 1433.
 
 ### 1. Menus
 
@@ -1567,7 +1567,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Additive adds B color to A then subtracts
 - [x] Dip to Black affects lower tracks
 - [x] Film Dissolve blends in linear (gamma 1.0) space
-- [~] Morph Cut uses face tracking and interpolation, needs analysis (interpolation done: a background ffmpeg minterpolate render of the frames either side of the cut, with "Analyzing in background" and a held-frame cross-fade until it's ready; no face tracking)
+- [x] Morph Cut uses face tracking and interpolation (a background render: the frames either side of the cut, the incoming one aligned on the speaker's face, motion-compensated in-betweens, then the face carried from its outgoing place and size to its incoming one; a held-frame cross-fade until it's ready)
 - [x] Non-Additive avoids brightening
 
 #### 6.3 Audio Effects (25.x)
@@ -2190,3 +2190,46 @@ From screenshots of Premiere 25.x/26.
 - [x] Color Mode effect: Luminance (Contrast, Pivot, Exposure, Black), Chroma (Temperature, Tint, Saturation), Detail (Texture, Sharpness), each group with reset and on/off; Color Controls button
 - [x] Color Management > Sequence Clip: Input Gamut Compression, Input Tone Mapping with Exposure, Highlight Saturation and Knee; Apply to all clip instances
 
+
+### 11. Premiere detail audit (2026-12-03)
+
+Compared against Premiere 25.x/26 screenshots the user sent and Premiere's
+documented menus. Adobe-only cloud services stay `[-]`.
+
+**Timeline**
+
+- [x] Timeline Display Settings (wrench) in Premiere's order: Source Clip Name and Label, Video Thumbnails, Video Keyframes, Video Names, Video Fade Handles | Audio Clip Header on Small Tracks, Audio Waveform, Audio Keyframes, Audio Names, Audio Fade Handles, Audio Type Badges, Audio Channel Labels | Clip Markers, Duplicate Frame Markers, Through Edits, FX Badges, Proxy Badges, Sequence Label Color | Composite Preview During Trim | Minimize/Expand All Tracks, Save/Manage Presets | Customize Video/Audio Header
+- [x] Fade handles at a clip's top corners: drag inward to fade with the default transition
+- [x] Stereo clips split into L and R lanes with channel labels on tall tracks
+- [x] Essential Sound type badge (Dialogue, Music, SFX, Ambience) beside fx
+- [x] Clip right-click menu in Premiere's order; video-only and audio-only rows shown per clip
+- [x] Clip menu: Duplicate, Ignore Transcript, Auto-Tag Audio Types, Enhance Audio >, Remix >, Reveal in Finder…
+- [ ] Clip menu: Separate Crosstalk (two dialogue mics: duck each where the other speaker is louder)
+- [-] Clip menu: License…, Replace With After Effects Composition, Find Adobe Stock Audio (Adobe services)
+- [-] Generative Extend (Adobe Firefly)
+- [ ] Track header R button, "Enable track for recording", beside the mic (arms the track; the mic starts the take)
+- [ ] Program Monitor edit overlay while dragging media onto it: Insert, Overwrite, Replace, Place On Top, Append Above, Append, Overwrite (with source) zones
+
+**Voice-over**
+
+- [ ] Voice-Over Record Settings dialog (right-click the mic): Name, Source (input device), Input (channel), Countdown Sound Cues, Preroll N s, Postroll N s, a level meter with a -54..0 dB scale, Close
+- [ ] Preroll (playback starts N seconds early; recording starts at the playhead), postroll (playback runs on N seconds after stop) and the countdown cues
+
+**Audio Track Mixer**
+
+- [x] Automation mode pill: the mode's name with a coloured check badge (green Read, amber Latch/Touch, red Write); a strip-narrow Off/Read/Latch/Touch/Write menu
+- [ ] Safe During Write on the right-click of each fader, pan knob and effect parameter
+- [ ] Switch to Touch after Write (Premiere's panel menu option)
+
+**Text panel (text-based editing)**
+
+- [ ] Filler words: find "um", "uh" and the like in the transcript, highlight, and delete them from the sequence in one go
+- [ ] Pauses: show pauses longer than a set length as […] and delete them in one go
+
+**Effects panel**
+
+- [x] Clicking an effect picks that one row, not its whole folder
+
+**Media drags**
+
+- [x] The drag label and the timeline ghost clip follow the pointer exactly; the label hides over the timeline
