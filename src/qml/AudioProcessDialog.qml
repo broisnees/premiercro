@@ -203,6 +203,7 @@ PDialog {
         op = preset || (catalog[which][0].op)
         resetValues()
         report = ""
+        levels = op === "clipFix" ? clipOps.levelHistogram(ids) : []
         open()
     }
     function resetValues() {
@@ -280,7 +281,18 @@ PDialog {
             close()
         }
     }
-    onOpChanged: { resetValues(); spectrum = null; measured = null; report = "" }
+    onOpChanged: { resetValues(); spectrum = null; measured = null; report = ""; levels = op === "clipFix" ? clipOps.levelHistogram(ids) : [] }
+    // Clip Fix: the clips' level histogram, for how many samples the threshold catches.
+    property var levels: []
+    onIdsChanged: if (op === "clipFix") levels = clipOps.levelHistogram(ids)
+    readonly property real caught: {
+        if (op !== "clipFix" || levels.length !== 201)
+            return -1
+        const from = Math.min(200, Math.floor(Number(values.threshold || 95) * 2))
+        let n = 0
+        for (let i = from; i < 201; ++i) n += levels[i]
+        return n
+    }
 
     ColumnLayout {
         width: parent.width
@@ -421,6 +433,15 @@ PDialog {
                 if (!clipOps.writeText(path, dialog.csv()))
                     Ui.toast(qsTr("Couldn't write %1").arg(path))
             })
+        }
+        Text {
+            objectName: "clipFixCount"
+            visible: dialog.caught >= 0
+            Layout.fillWidth: true
+            text: dialog.caught === 0 ? qsTr("No samples reach the threshold.")
+                                      : qsTr("%L1 sample(s) at or over the threshold will be rebuilt.").arg(dialog.caught)
+            color: dialog.caught > 0 ? Style.text : Style.textDim
+            font.pixelSize: Style.body
         }
         Text {
             visible: dialog.report !== ""

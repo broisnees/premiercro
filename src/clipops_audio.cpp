@@ -399,6 +399,24 @@ int ClipOps::markAudio(const QVariantList &ids, const QString &op, const QVarian
     return added;
 }
 
+QVariantList ClipOps::levelHistogram(const QVariantList &ids)
+{
+    const TimelineState &state = m_timeline->state();
+    std::vector<qint64> counts(201, 0);
+    for (const QVariant &v : ids) {
+        const Clip *clip = state.find(v.toInt());
+        if (!clip || clip->video || clip->kind != "media")
+            continue;
+        int64_t before = 0, body = 0;
+        for (float sample : readClip(state, *clip, 0, &before, &body))
+            ++counts[size_t(std::min(200, int(std::abs(sample) * 200)))];
+    }
+    QVariantList list;
+    for (qint64 c : counts)
+        list.append(c);
+    return list;
+}
+
 QVariantMap ClipOps::audioStats(int id)
 {
     const TimelineState &state = m_timeline->state();

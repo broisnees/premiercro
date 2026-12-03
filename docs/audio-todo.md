@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **426 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **427 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -373,7 +373,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **426 / 500 done**.
 335. [x] Spectrogram view for audio clips (Audacity's track view)
 336. [x] Spectrogram settings: window, size, scale (linear, log, mel, bark, ERB), gain/range, colors
 337. [x] Multi-view (waveform + spectrogram) for a clip
-338. [ ] Clip Fix threshold UI with clipped-sample count
+338. [x] Clip Fix threshold UI with clipped-sample count
 339. [x] Find Clipping (Audacity): mark clipped regions as markers
 340. [x] Silence Finder / Label Sounds (Audacity): markers at silences or sounds
 341. [x] Truncate Silence (Audacity): detect, truncate or compress silences in a clip

@@ -134,5 +134,12 @@
  { "check": "audioProcessDialog.last && audioProcessDialog.last.op === 'amplify' && audioProcessDialog.last.options.gain === -3", "note": "the last process is remembered with its settings" },
  { "eval": "const t = Ui.transitionClipboard; t.pr2 = timeline.clip(t.b).path; timeline.selectIds([t.b]); Ui.run('clip.repeatAudioProcess')" },
  { "wait": 800 },
- { "check": "timeline.clip(Ui.transitionClipboard.b).path !== Ui.transitionClipboard.pr2", "note": "Repeat Last Audio Process runs it again on the selection" }
+ { "check": "timeline.clip(Ui.transitionClipboard.b).path !== Ui.transitionClipboard.pr2", "note": "Repeat Last Audio Process runs it again on the selection" },
+ { "eval": "audioProcessDialog.close(); timeline.selectIds([Ui.transitionClipboard.b]); audioProcessDialog.openFor('process', 'clipFix'); audioProcessDialog.ids = [Ui.transitionClipboard.b]; audioProcessDialog.setValue('threshold', 1)" },
+ { "wait": 300 },
+ { "check": "audioProcessDialog.levels.length === 201 && audioProcessDialog.caught > 1000", "note": "Clip Fix counts the samples a low threshold would catch" },
+ { "eval": "audioProcessDialog.setValue('threshold', 100)" },
+ { "wait": 100 },
+ { "check": "audioProcessDialog.caught === 0", "note": "and none at full scale" },
+ { "eval": "audioProcessDialog.close()" }
 ]

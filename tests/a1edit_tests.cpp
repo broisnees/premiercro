@@ -3912,6 +3912,16 @@ private slots:
         QCOMPARE(ops.markAudio({clip}, "sounds", {{"threshold", -40.0}}), 1);
         QCOMPARE(timeline.state().markers.size(), 1);
         QCOMPARE(ops.markAudio({clip}, "clipping", {}), 0);
+        // The level histogram counts every sample once, none at full scale.
+        {
+            const QVariantList levels = ops.levelHistogram({clip});
+            QCOMPARE(levels.size(), 201);
+            qint64 total = 0;
+            for (const QVariant &v : levels)
+                total += v.toLongLong();
+            QVERIFY(total > 48000 * 2 * 1.9);
+            QCOMPARE(levels.last().toLongLong(), 0);
+        }
         // Generated media land in the pool.
         const QString made = ops.generateAudio("tone", {{"seconds", 2.0}, {"hz", 440.0}}, folder, 0);
         QVERIFY(!made.isEmpty() && pool.info(made) && pool.info(made)->hasAudio);

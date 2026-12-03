@@ -142,6 +142,10 @@ public:
     // Clip statistics: {peakDb, rmsDb, dcLeft, dcRight, lufs, truePeakDb,
     // lra, clipped, seconds} of the clip's sound as its media has it.
     Q_INVOKABLE QVariantMap audioStats(int id);
+    // How many samples of the clips reach each level: 201 counts, entry i
+    // for |sample| in [i/200, (i+1)/200) of full scale, the last at or over
+    // it. Clip Fix's dialog sums them to show what a threshold catches.
+    Q_INVOKABLE QVariantList levelHistogram(const QVariantList &ids);
     // Foreground (In/Out, or the clip) vs background (its quietest second):
     // {foregroundDb, backgroundDb, differenceDb, passes (WCAG 20 dB), backgroundStart}.
     Q_INVOKABLE QVariantMap audioContrast(int id);
