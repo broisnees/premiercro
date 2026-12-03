@@ -6695,6 +6695,38 @@ private slots:
         QVERIFY(audiorack::response("simpleNotch", {{"center", 1000}, {"q", 5}, {"notchOnly", 1}}, {1000})[0].toDouble() > -0.1);
     }
 
+    void parametricEqLinearPhase()
+    {
+        constexpr int rate = 48000, n = rate * 2;
+        const QVariantMap values{{"gain3", 9}, {"q3", 2}, {"lowGain", -6}, {"hpOn", 1}, {"hpFrequency", 60}, {"hpSlope", 2}};
+        Effect minimum = rackEffect("parametricEq", values), linear = minimum;
+        linear.params["phase"] = Param{1, {}};
+        QCOMPARE(audiorack::latency(minimum, 0, rate), 0);
+        const int delay = audiorack::latency(linear, 0, rate);
+        QCOMPARE(delay, 256 + 4096);
+        // The same magnitudes as the minimum-phase bands.
+        for (double hz : {80.0, 200.0, 1000.0, 3000.0, 10000.0}) {
+            auto db = [&](const Effect &e) { return 20 * std::log10(amplitudeAt(runThrough(QVector<Effect>{e}, sine(hz, 0.1, n)), n / 2, n, hz) / 0.1); };
+            QVERIFY2(std::abs(db(linear) - db(minimum)) < 0.5, qPrintable(QString("%1 Hz: %2 vs %3").arg(hz).arg(db(linear)).arg(db(minimum))));
+        }
+        // A click comes out symmetric about the latency: no phase shift.
+        std::vector<float> click(size_t(rate) * 2, 0.0f);
+        click[size_t(1000) * 2] = click[size_t(1000) * 2 + 1] = 1.0f;
+        const auto out = runThrough(QVector<Effect>{linear}, click, 300);
+        int peak = 0;
+        for (int i = 0; i < rate; ++i)
+            if (std::abs(out[size_t(i) * 2]) > std::abs(out[size_t(peak) * 2]))
+                peak = i;
+        QCOMPARE(peak, 1000 + delay);
+        for (int k = 1; k < 2000; ++k)
+            QVERIFY(std::abs(out[size_t(peak + k) * 2] - out[size_t(peak - k) * 2]) < 1e-4);
+        // The editor's curve doesn't change with the phase.
+        QVariantMap linearValues = values;
+        linearValues.insert("phase", 1);
+        QVERIFY(std::abs(audiorack::response("parametricEq", linearValues, {1000})[0].toDouble()
+                         - audiorack::response("parametricEq", values, {1000})[0].toDouble()) < 1e-6);
+    }
+
     void formantShifterMovesTheEnvelope()
     {
         constexpr int n = 48000 * 2;

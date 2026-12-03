@@ -1268,6 +1268,7 @@ static QVector<EffectDef> builtinCatalog()
                   {{"master", tr("Master Gain"), 0, -30, 30, 0.1, 1, " dB"},
                    {"autoGain", tr("Auto Gain"), 0, 0, 1, 1, 0, "", {}, false},
                    {"propQ", tr("Proportional Q"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"phase", tr("Phase"), 0, 0, 1, 1, 0, "", {tr("Minimum (zero latency)"), tr("Linear (no phase shift)")}, false},
                    {"hpOn", tr("HP Enable"), 0, 0, 1, 1, 0, "", {}, false},
                    {"hpFrequency", tr("HP Frequency"), 60, 10, 20000, 1, 0, " Hz"},
                    {"hpSlope", tr("HP Slope"), 1, 0, 5, 1, 0, "", {tr("6 dB/Octave"), tr("12 dB/Octave"), tr("18 dB/Octave"), tr("24 dB/Octave"), tr("36 dB/Octave"), tr("48 dB/Octave")}, false},

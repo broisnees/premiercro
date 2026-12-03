@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **414 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **415 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -191,7 +191,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **414 / 500 done**.
 168. [x] Parametric Equalizer: drag nodes on the curve, wheel for Q
 169. [x] Parametric Equalizer: proportional Q
 170. [x] Parametric Equalizer: output auto-gain
-171. [ ] Linear-phase mode (FFT convolution) for the Parametric Equalizer
+171. [x] Linear-phase mode (FFT convolution) for the Parametric Equalizer
 172. [x] Graphic EQ: constant-Q, band interaction compensated so sliders mean what they say
 173. [x] Graphic EQ (Audacity): draw curve mode with any number of points
 174. [x] Filter Curve EQ (Audacity): free curve, linear/log frequency, FIR length

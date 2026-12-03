@@ -121,6 +121,9 @@ int latency(const Effect &e, double time, int rate)
         return creative;
     if (e.type == QLatin1String("tape"))
         return tapeLatency(rate);
+    if (e.type == QLatin1String("parametricEq") && e.param(QStringLiteral("phase"), time) >= 0.5
+        && e.param(QStringLiteral("listen"), time) < 0.5)
+        return kFilterCurveBlock + (rate > 50000 ? 16384 : 8192) / 2;
     if (e.type == QLatin1String("pitchCorrect"))
         return rate > 50000 ? 4096 : 2048;
     if (e.type == QLatin1String("formantShift"))

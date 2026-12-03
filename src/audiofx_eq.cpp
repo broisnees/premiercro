@@ -231,6 +231,106 @@ private:
     Smoothed m_output;
 };
 
+// A linear-phase FIR built from a magnitude curve (frequency sampling,
+// Blackman-windowed, centered: symmetric, so linear phase), run as
+// uniformly partitioned convolution in blocks of kFilterCurveBlock with
+// both channels in one complex FFT (left real, right imaginary). The delay
+// is a block plus half the taps.
+class LinearFir {
+public:
+    static constexpr int B = kFilterCurveBlock;
+    template <typename DbAt>
+    void design(DbAt &&dbAt, int taps, int rate)
+    {
+        const bool resized = taps != m_taps || m_input.empty();
+        m_taps = taps;
+        // The curve on a grid of `taps` bins, zero phase, to an impulse.
+        m_big.setup(taps);
+        m_h.resize(size_t(taps));
+        for (int k = 0; k <= taps / 2; ++k) {
+            const float g = float(dbToGain(dbAt(double(k) * rate / taps)));
+            m_h[size_t(k)] = g;
+            if (k > 0 && k < taps / 2)
+                m_h[size_t(taps - k)] = g;
+        }
+        m_big.inverse(m_h.data());
+        m_impulse.resize(size_t(taps));
+        for (int n = 0; n < taps; ++n) {
+            const double w = 0.42 - 0.5 * std::cos(2 * M_PI * n / taps) + 0.08 * std::cos(4 * M_PI * n / taps);
+            m_impulse[size_t(n)] = float(m_h[size_t((n + taps / 2) % taps)].real() / taps * w);
+        }
+        const int parts = taps / B;
+        m_fft.setup(2 * B);
+        if (resized)
+            m_filter.assign(size_t(parts), std::vector<std::complex<float>>(size_t(2 * B)));
+        for (int p = 0; p < parts; ++p) {
+            auto &spectrum = m_filter[size_t(p)];
+            std::fill(spectrum.begin(), spectrum.end(), std::complex<float>());
+            for (int n = 0; n < B; ++n)
+                spectrum[size_t(n)] = m_impulse[size_t(p * B + n)];
+            m_fft.forward(spectrum.data());
+        }
+        if (resized) {
+            m_input.assign(size_t(2 * B), {});
+            m_output.assign(size_t(B), {});
+            m_delayLine.assign(size_t(parts), std::vector<std::complex<float>>(size_t(2 * B)));
+            m_sum.assign(size_t(2 * B), {});
+            m_head = 0;
+            m_fill = 0;
+        }
+    }
+    bool ready() const { return m_taps > 0; }
+    int latency() const { return m_taps > 0 ? B + m_taps / 2 : 0; }
+    void process(float *samples, int frames)
+    {
+        for (int i = 0; i < frames; ++i) {
+            m_input[size_t(B + m_fill)] = {samples[i * 2], samples[i * 2 + 1]};
+            samples[i * 2] = m_output[size_t(m_fill)].real();
+            samples[i * 2 + 1] = m_output[size_t(m_fill)].imag();
+            if (++m_fill == B) {
+                m_fill = 0;
+                block();
+            }
+        }
+    }
+    void clear()
+    {
+        std::fill(m_input.begin(), m_input.end(), std::complex<float>());
+        std::fill(m_output.begin(), m_output.end(), std::complex<float>());
+        for (auto &spectrum : m_delayLine)
+            std::fill(spectrum.begin(), spectrum.end(), std::complex<float>());
+        m_fill = 0;
+    }
+
+private:
+    void block()
+    {
+        const int parts = int(m_filter.size());
+        // The newest spectrum (last block and this one) into the delay line.
+        m_head = (m_head + parts - 1) % parts;
+        auto &newest = m_delayLine[size_t(m_head)];
+        std::copy(m_input.begin(), m_input.end(), newest.begin());
+        m_fft.forward(newest.data());
+        std::fill(m_sum.begin(), m_sum.end(), std::complex<float>());
+        for (int p = 0; p < parts; ++p) {
+            const auto &x = m_delayLine[size_t((m_head + p) % parts)];
+            const auto &h = m_filter[size_t(p)];
+            for (int k = 0; k < 2 * B; ++k)
+                m_sum[size_t(k)] += x[size_t(k)] * h[size_t(k)];
+        }
+        m_fft.inverse(m_sum.data());
+        const float scale = 1.0f / (2 * B);
+        for (int n = 0; n < B; ++n)
+            m_output[size_t(n)] = m_sum[size_t(B + n)] * scale;
+        std::copy(m_input.begin() + B, m_input.end(), m_input.begin());
+    }
+    Fft m_fft, m_big;
+    std::vector<std::vector<std::complex<float>>> m_filter, m_delayLine;
+    std::vector<std::complex<float>> m_input, m_output, m_sum, m_h;
+    std::vector<float> m_impulse;
+    int m_taps = 0, m_fill = 0, m_head = 0;
+};
+
 // ---- Parametric Equalizer --------------------------------------------------------------
 // Audition's layout: a high pass, a low shelf, five peaks, a high shelf and
 // a low pass, plus master gain.
@@ -317,6 +417,38 @@ public:
             return;
         }
         const int n = configure(e, time, m_bands);
+        // Linear Phase: the static curve (all bands as Stereo, none
+        // Dynamic) as one symmetric FIR, so nothing smears in time: the
+        // price is latency, half the taps plus a block.
+        if (e.param(u"phase"_s, time) >= 0.5) {
+            const int taps = linearTaps(rate);
+            std::array<double, kBands * 4> now{};
+            for (int b = 0; b < kBands; ++b) {
+                const bool used = b < n && m_bands[b].on;
+                now[size_t(b * 4)] = used ? m_bands[b].octave.target : 0;
+                now[size_t(b * 4 + 1)] = used ? m_bands[b].gain.target : 0;
+                now[size_t(b * 4 + 2)] = used ? m_bands[b].q.target : 0;
+                now[size_t(b * 4 + 3)] = used ? 1 + int(m_bands[b].shape) : 0;
+            }
+            if (now != m_firKey || rate != m_firRate || !m_fir.ready()) {
+                m_firKey = now;
+                m_firRate = rate;
+                for (int b = 0; b < n; ++b) {
+                    m_firBands[b] = m_bands[b];
+                    m_firBands[b].step(0, rate);
+                }
+                m_fir.design([&](double hz) {
+                    double db = 0;
+                    for (int b = 0; b < n; ++b)
+                        if (m_firBands[b].on)
+                            db += m_firBands[b].filter.responseDb(std::max(hz, 1.0), rate);
+                    return std::clamp(db, -120.0, 48.0);
+                }, taps, rate);
+            }
+            m_fir.process(samples, frames);
+            applyMaster(e, time, samples, frames, rate);
+            return;
+        }
         // Per band (the five middle ones): Dynamic (its gain applies as the
         // band's own level rises over Threshold, all of it 10 dB over: a
         // cut that only bites on the harsh notes, a lift only when there is
@@ -384,6 +516,12 @@ public:
                 }
             }
         }
+        applyMaster(e, time, samples, frames, rate);
+    }
+    // Taps for Linear Phase: about 170 ms (8192 at 48 kHz), so 30 Hz still lands.
+    static int linearTaps(int rate) { return rate > 50000 ? 16384 : 8192; }
+    void applyMaster(const Effect &e, double time, float *samples, int frames, int rate)
+    {
         double offset = 0;
         if (e.param(u"autoGain"_s, time) >= 0.5) {
             // Worked out again only when a band moves.
@@ -409,6 +547,7 @@ public:
         for (Band &b : m_bands)
             b.reset();
         m_listen.reset();
+        m_fir.clear();
         m_master.reset();
         for (int i = 0; i < 5; ++i) {
             m_detector[i].clear();
@@ -418,6 +557,10 @@ public:
     }
 
 private:
+    LinearFir m_fir;
+    Band m_firBands[kBands];
+    std::array<double, kBands * 4> m_firKey{};
+    int m_firRate = 0;
     bool m_dynamic[5] = {};
     Biquad m_detector[5];
     double m_detDesign[5][3] = {};
@@ -944,106 +1087,27 @@ private:
 // both channels at once as the real and imaginary parts of one transform.
 class FilterCurveNode : public AudioNode {
 public:
-    static constexpr int B = kFilterCurveBlock;
     void process(const Effect &e, double time, float *samples, int frames, int rate) override
     {
         const int taps = filterCurveTaps(e);
         const QString curve = e.strings.value(u"curve"_s).toString();
         const double range = e.param(u"range"_s, 0), scale = e.param(u"scale"_s, 0), output = e.param(u"output"_s, time);
         if (taps != m_taps || rate != m_rate || curve != m_curve || range != m_range || scale != m_scale || output != m_output) {
-            design(e, taps, rate);
+            m_fir.design([&](double hz) { return filterCurveDb(e, hz); }, taps, rate);
+            m_taps = taps;
+            m_rate = rate;
             m_curve = curve;
             m_range = range;
             m_scale = scale;
             m_output = output;
         }
-        for (int i = 0; i < frames; ++i) {
-            m_input[size_t(B + m_fill)] = {samples[i * 2], samples[i * 2 + 1]};
-            samples[i * 2] = m_output_block[size_t(m_fill)].real();
-            samples[i * 2 + 1] = m_output_block[size_t(m_fill)].imag();
-            if (++m_fill == B) {
-                m_fill = 0;
-                block();
-            }
-        }
+        m_fir.process(samples, frames);
     }
-    void reset() override
-    {
-        std::fill(m_input.begin(), m_input.end(), std::complex<float>());
-        std::fill(m_output_block.begin(), m_output_block.end(), std::complex<float>());
-        for (auto &spectrum : m_delayLine)
-            std::fill(spectrum.begin(), spectrum.end(), std::complex<float>());
-        m_fill = 0;
-    }
+    void reset() override { m_fir.clear(); }
 
 private:
-    void design(const Effect &e, int taps, int rate)
-    {
-        const bool resized = taps != m_taps || m_input.empty();
-        m_taps = taps;
-        m_rate = rate;
-        // The curve on a grid of `taps` bins, zero phase, to an impulse.
-        Fft big;
-        big.setup(taps);
-        std::vector<std::complex<float>> h(static_cast<size_t>(taps));
-        for (int k = 0; k <= taps / 2; ++k) {
-            const float g = float(dbToGain(filterCurveDb(e, double(k) * rate / taps)));
-            h[size_t(k)] = g;
-            if (k > 0 && k < taps / 2)
-                h[size_t(taps - k)] = g;
-        }
-        big.inverse(h.data());
-        // Centered at taps/2 and windowed: symmetric, so linear phase.
-        std::vector<float> impulse(static_cast<size_t>(taps));
-        for (int n = 0; n < taps; ++n) {
-            const double w = 0.42 - 0.5 * std::cos(2 * M_PI * n / taps) + 0.08 * std::cos(4 * M_PI * n / taps);
-            impulse[size_t(n)] = float(h[size_t((n + taps / 2) % taps)].real() / taps * w);
-        }
-        const int parts = taps / B;
-        m_fft.setup(2 * B);
-        m_filter.assign(size_t(parts), std::vector<std::complex<float>>(size_t(2 * B)));
-        for (int p = 0; p < parts; ++p) {
-            auto &spectrum = m_filter[size_t(p)];
-            std::fill(spectrum.begin(), spectrum.end(), std::complex<float>());
-            for (int n = 0; n < B; ++n)
-                spectrum[size_t(n)] = impulse[size_t(p * B + n)];
-            m_fft.forward(spectrum.data());
-        }
-        if (resized) {
-            m_input.assign(size_t(2 * B), {});
-            m_output_block.assign(size_t(B), {});
-            m_delayLine.assign(size_t(parts), std::vector<std::complex<float>>(size_t(2 * B)));
-            m_sum.assign(size_t(2 * B), {});
-            m_head = 0;
-            m_fill = 0;
-        }
-    }
-    void block()
-    {
-        const int parts = int(m_filter.size());
-        // The newest spectrum (last block and this one) into the delay line.
-        m_head = (m_head + parts - 1) % parts;
-        auto &newest = m_delayLine[size_t(m_head)];
-        std::copy(m_input.begin(), m_input.end(), newest.begin());
-        m_fft.forward(newest.data());
-        std::fill(m_sum.begin(), m_sum.end(), std::complex<float>());
-        for (int p = 0; p < parts; ++p) {
-            const auto &x = m_delayLine[size_t((m_head + p) % parts)];
-            const auto &h = m_filter[size_t(p)];
-            for (int k = 0; k < 2 * B; ++k)
-                m_sum[size_t(k)] += x[size_t(k)] * h[size_t(k)];
-        }
-        m_fft.inverse(m_sum.data());
-        const float scale = 1.0f / (2 * B);
-        for (int n = 0; n < B; ++n)
-            m_output_block[size_t(n)] = m_sum[size_t(B + n)] * scale;
-        std::copy(m_input.begin() + B, m_input.end(), m_input.begin());
-    }
-
-    Fft m_fft;
-    std::vector<std::vector<std::complex<float>>> m_filter, m_delayLine;
-    std::vector<std::complex<float>> m_input, m_output_block, m_sum;
-    int m_taps = 0, m_rate = 0, m_fill = 0, m_head = 0;
+    LinearFir m_fir;
+    int m_taps = 0, m_rate = 0;
     QString m_curve;
     double m_range = NAN, m_scale = NAN, m_output = NAN;
 };
