@@ -4183,6 +4183,74 @@ private slots:
         }
         QVERIFY2(octave[1] > -15 && octave[0] < -30, qPrintable(QString("%1 vs %2 dB").arg(octave[1]).arg(octave[0])));
     }
+    void dynamicsExtrasMeasureRight()
+    {
+        const int rate = 48000;
+        auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };
+        // Auto Release: 150 ms after a 20 ms burst the quiet bed is back as
+        // far as with a plain 50 ms release; after two loud seconds it is
+        // still held 6 dB or more further down.
+        auto bedAfter = [&](double loudSeconds, bool autoRelease) {
+            const int loud = int(loudSeconds * rate), from = rate / 2, frames = from + loud + rate / 2;
+            std::vector<float> in(size_t(frames) * 2);
+            for (int i = 0; i < frames; ++i) {
+                const double a = i >= from && i < from + loud ? 0.9 : 0.05;
+                in[size_t(i) * 2] = in[size_t(i) * 2 + 1] = float(a * std::sin(2 * M_PI * 1000 * i / rate));
+            }
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("compressor", {{"threshold", -20}, {"ratio", 10}, {"knee", 0},
+                {"attack", 1}, {"release", 50}, {"autoRelease", autoRelease ? 1 : 0}})}, in);
+            const int at = from + loud + rate * 15 / 100;
+            return db(amplitudeAt(out, at - 480, at + 480, 1000), 0.05);
+        };
+        const double shortAuto = bedAfter(0.02, true), longAuto = bedAfter(2, true), longPlain = bedAfter(2, false);
+        // (A burst lets go as fast as the plain release; a long stretch is held.)
+        QVERIFY2(std::abs(shortAuto - longPlain) < 0.5 && longPlain > -2 && longAuto < longPlain - 6,
+                 qPrintable(QString("short %1, long %2, plain %3").arg(shortAuto).arg(longAuto).arg(longPlain)));
+        // Dynamics AutoGate with a Range of -20 dB: a closed gate turns
+        // the sound down 20 dB, not to silence.
+        {
+            const std::vector<float> in = sine(1000, 0.001, rate);
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("dynamics", {{"gateOn", 1}, {"gateThreshold", -40}, {"gateRange", -20}, {"compOn", 0}})}, in);
+            const double g = db(amplitudeAt(out, rate / 2, rate, 1000), 0.001);
+            QVERIFY2(std::abs(g + 20) < 1, qPrintable(QString::number(g)));
+        }
+        // Expander 2:1 under -40 dB: -50 dB in comes out at -60; at -80 the
+        // 40 dB it would take is held to the 30 dB Range.
+        for (const auto &[levelDb, expect] : {std::pair{-50.0, -60.0}, std::pair{-80.0, -110.0}}) {
+            const double a = std::pow(10.0, levelDb / 20);
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("expander", {{"threshold", -40}, {"ratio", 2}, {"knee", 0}, {"range", 30}, {"detect", 1}})}, sine(1000, a, rate));
+            const double got = 20 * std::log10(amplitudeAt(out, rate / 2, rate, 1000));
+            QVERIFY2(std::abs(got - expect) < 1, qPrintable(QString("%1 -> %2").arg(levelDb).arg(got)));
+        }
+        // Hard Limiter: a 6 dB soft knee bends a -3 dB sine under a -1 dB
+        // ceiling (it starts 6 dB under), never past it; Apply Makeup Gain
+        // brings a -6 dB ceiling's output back to 0 dB peaks.
+        {
+            const Effect knee = rackEffect("limiter", {{"ceiling", -1}, {"knee", 6}});
+            const std::vector<float> out = runThrough(QVector<Effect>{knee}, sine(1000, 0.708, rate));
+            float peak = 0;
+            for (int i = rate / 2; i < rate; ++i) peak = std::max(peak, std::abs(out[size_t(i) * 2]));
+            QVERIFY2(peak < 0.708f * 0.94f && peak <= float(std::pow(10.0, -1.0 / 20)) + 1e-6f, qPrintable(QString::number(peak)));
+            const std::vector<float> made = runThrough(QVector<Effect>{rackEffect("limiter", {{"ceiling", -6}, {"makeup", 1}})}, sine(1000, 1.0, rate));
+            float top = 0;
+            for (int i = rate / 2; i < rate; ++i) top = std::max(top, std::abs(made[size_t(i) * 2]));
+            QVERIFY2(top > 0.97f && top <= 1.0001f, qPrintable(QString::number(top)));
+        }
+        // Dynamics Limiter with lookahead: never over its -6 dB threshold,
+        // and the rack reports the delay.
+        {
+            const Effect e = rackEffect("dynamics", {{"compOn", 0}, {"limOn", 1}, {"limThreshold", -6}, {"limLookahead", 5}});
+            QCOMPARE(audiorack::latency(e, 0, rate), int(0.005 * rate) + 1);
+            std::vector<float> in = sine(1000, 0.2, rate);
+            for (int i = rate / 2; i < rate; ++i)
+                for (int c = 0; c < 2; ++c)
+                    in[size_t(i) * 2 + c] *= 5; // a sudden jump to 0 dB
+            const std::vector<float> out = runThrough(QVector<Effect>{e}, in);
+            float peak = 0;
+            for (float x : out) peak = std::max(peak, std::abs(x));
+            QVERIFY2(peak <= float(std::pow(10.0, -6.0 / 20)) + 1e-6f, qPrintable(QString::number(peak)));
+        }
+    }
     void imageAndModulationMeasureRight()
     {
         // Stereo Expander: width 0 is mono; Bass Mono keeps lows centred

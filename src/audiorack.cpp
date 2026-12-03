@@ -110,6 +110,10 @@ int latency(const Effect &e, double time, int rate)
     auto ms = [&](const char *key, double most) { return int(std::clamp(e.param(QString::fromLatin1(key), time), 0.0, most) * 0.001 * rate); };
     if (e.type == QLatin1String("compressor"))
         return ms("lookahead", 20);
+    if (e.type == QLatin1String("dynamics")) {
+        const int look = e.param(QStringLiteral("limOn"), time) >= 0.5 ? ms("limLookahead", 10) : 0;
+        return look > 0 ? look + 1 : 0;
+    }
     if (e.type == QLatin1String("limiter")) {
         const int look = ms("lookahead", 20);
         return look > 0 ? look + 1 : 0;

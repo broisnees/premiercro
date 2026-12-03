@@ -399,16 +399,20 @@ private:
 // when the peak comes out of the delay. Latency = lookahead + 1 samples.
 class LookaheadLimiter {
 public:
-    void setup(int lookahead)
+    // `hold` keeps each reduction that many samples longer before it
+    // starts to release (Audacity's Hold).
+    void setup(int lookahead, int hold = 0)
     {
         lookahead = std::max(0, lookahead);
-        if (lookahead == m_look && !m_delay[0].empty())
+        hold = std::max(0, hold);
+        if (lookahead == m_look && hold == m_holdExtra && !m_delay[0].empty())
             return;
         m_look = lookahead;
+        m_holdExtra = hold;
         for (auto &d : m_delay)
             d.assign(size_t(m_look) + 1, 0.0f);
         m_box.assign(size_t(m_look) + 1, 1.0);
-        m_hold.setup(m_look + 2);
+        m_hold.setup(m_look + 2 + m_holdExtra);
         clear();
     }
     void clear()
@@ -416,7 +420,7 @@ public:
         for (auto &d : m_delay)
             std::fill(d.begin(), d.end(), 0.0f);
         std::fill(m_box.begin(), m_box.end(), 1.0);
-        m_hold.setup(m_look + 2);
+        m_hold.setup(m_look + 2 + m_holdExtra);
         m_sum = double(m_box.size());
         m_index = 0;
         m_released = 1;
@@ -424,11 +428,16 @@ public:
         gainNow = 1;
     }
     int latency() const { return m_look > 0 ? m_look + 1 : 0; }
-    // Limits one stereo sample in place.
-    inline void run(float &l, float &r, double ceiling, double release)
+    // Limits one stereo sample in place. A `knee` (dB) starts the bend
+    // that far under the ceiling, soft, still never past it.
+    inline void run(float &l, float &r, double ceiling, double release, double knee = 0)
     {
         const double peak = std::max(std::abs(l), std::abs(r));
-        const double need = peak > ceiling ? ceiling / peak : 1.0;
+        double need = peak > ceiling ? ceiling / peak : 1.0;
+        if (knee > 0 && peak > 1e-9) {
+            const double reduce = compressionDb(gainToDb(peak), gainToDb(ceiling), 1000, 2 * knee);
+            need = std::min(need, dbToGain(-reduce));
+        }
         const double held = m_hold.push(need);
         m_released = held < m_released ? held : held + (m_released - held) * release;
         double gain;
@@ -463,7 +472,7 @@ public:
     double gainNow = 1;
 
 private:
-    int m_look = -1;
+    int m_look = -1, m_holdExtra = 0;
     std::vector<float> m_delay[2];
     std::vector<double> m_box;
     SlidingMin m_hold;
@@ -555,6 +564,12 @@ public:
         int mode = 0;         // 0 compress, 1 expand downward, 2 compress upward
         double range = 96;    // most dB an expander may take, or upward may add
         double floor = -200;  // upward: no lift for what is under this (noise)
+        // Program-dependent release (compress only): a fast stage for
+        // transients and a slow one that builds under sustained reduction,
+        // the larger winning, so a lone peak lets go in tens of
+        // milliseconds and a long loud stretch over a second or more.
+        bool autoRelease = false;
+        double slowAttack = 0, slowRelease = 0; // coefficient()s
     };
     void setSidechain(double hz, double rate)
     {
@@ -571,6 +586,7 @@ public:
         for (auto &f : m_hp) f.clear();
         m_det[0] = m_det[1] = {};
         m_ball[0] = m_ball[1] = {};
+        m_slow[0] = m_slow[1] = {};
     }
     // Reduction in dB per channel (negative = boost, for upward).
     inline void run(float l, float r, const Settings &s, double &reduceL, double &reduceR)
@@ -593,6 +609,8 @@ public:
                 target = compressionDb(levels[c], s.threshold, s.ratio, s.knee);
             // Expansion opens (reduction falls) on the attack, as a gate does.
             out[c] = s.mode == 1 ? m_ball[c].run(target, s.release, s.attack) : m_ball[c].run(target, s.attack, s.release);
+            if (s.autoRelease && s.mode == 0)
+                out[c] = std::max(out[c], m_slow[c].run(target, s.slowAttack, s.slowRelease));
         }
         reduceL = out[0];
         reduceR = out[1];
@@ -602,7 +620,7 @@ private:
     Biquad m_hp[2];
     double m_hpHz = -1, m_hpRate = 0;
     Detector m_det[2];
-    Ballistics m_ball[2];
+    Ballistics m_ball[2], m_slow[2];
 };
 
 // Polyphase 2x/4x oversampling for nonlinear effects (Kaiser-windowed sinc,

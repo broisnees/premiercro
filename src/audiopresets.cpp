@@ -57,6 +57,12 @@ QHash<QString, QVector<Preset>> build()
         {QT_TRANSLATE_NOOP("AudioPresets", "Limit to -1 dB (streaming)"), {{"ceiling", -1}, {"inputBoost", 0}, {"lookahead", 7}, {"release", 80}}},
         {QT_TRANSLATE_NOOP("AudioPresets", "Limit to -3 dB"), {{"ceiling", -3}, {"inputBoost", 0}, {"lookahead", 7}, {"release", 80}}},
         {QT_TRANSLATE_NOOP("AudioPresets", "Loud Master (+6 dB)"), {{"ceiling", -1}, {"inputBoost", 6}, {"lookahead", 7}, {"release", 60}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Soft Limit, Makeup (Audacity)"), {{"ceiling", -3}, {"knee", 2}, {"hold", 1}, {"lookahead", 1}, {"release", 20}, {"makeup", 1}}},
+    };
+    p["expander"] = {
+        {QT_TRANSLATE_NOOP("AudioPresets", "Tame Room Tone"), {{"threshold", -45}, {"ratio", 2}, {"knee", 6}, {"range", 12}, {"attack", 2}, {"release", 200}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Dialogue Cleanup"), {{"threshold", -38}, {"ratio", 3}, {"knee", 6}, {"range", 20}, {"attack", 1}, {"release", 150}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Drum Bleed"), {{"threshold", -30}, {"ratio", 4}, {"knee", 3}, {"range", 30}, {"attack", 0.5}, {"release", 80}, {"detect", 1}}},
     };
     p["noiseGate"] = {
         {QT_TRANSLATE_NOOP("AudioPresets", "Voice"), {{"threshold", -45}, {"reduction", -18}, {"attack", 5}, {"hold", 120}, {"decay", 200}}},

@@ -75,6 +75,9 @@ public:
         const double gateAttack = coefficient(e.param(u"gateAttack"_s, time), rate);
         const double gateRelease = coefficient(e.param(u"gateRelease"_s, time), rate);
         const int hold = int(e.param(u"gateHold"_s, time) * 0.001 * rate);
+        // Range: how far a closed gate turns down (-96 dB: silence, as Premiere's AutoGate).
+        const double gateRange = std::clamp(e.param(u"gateRange"_s, time), -96.0, 0.0);
+        const double gateFloor = gateRange <= -96 ? 0.0 : dbToGain(gateRange);
         const double compThreshold = e.param(u"compThreshold"_s, time), compRatio = std::max(1.0, e.param(u"compRatio"_s, time));
         const double compAttack = coefficient(e.param(u"compAttack"_s, time), rate);
         const double compRelease = coefficient(e.param(u"compRelease"_s, time), rate);
@@ -82,6 +85,12 @@ public:
         const double makeup = e.param(u"compAuto"_s, time) >= 0.5 ? -compThreshold * (1 - 1 / compRatio) / 2
                                                                   : e.param(u"compMakeup"_s, time);
         const double expThreshold = e.param(u"expThreshold"_s, time), expRatio = std::max(1.0, e.param(u"expRatio"_s, time));
+        const double expKnee = std::clamp(e.param(u"expKnee"_s, time), 0.0, 24.0);
+        const double expRange = std::clamp(e.param(u"expRange"_s, time), 0.0, 96.0);
+        const int limLook = limit ? int(std::clamp(e.param(u"limLookahead"_s, time), 0.0, 10.0) * 0.001 * rate) : 0;
+        if (limLook > 0)
+            m_lookahead.setup(limLook);
+        m_lookLatency = limLook > 0 ? m_lookahead.latency() : 0;
         const double limCeiling = dbToGain(e.param(u"limThreshold"_s, time));
         const double limRelease = coefficient(std::max(0.1, e.param(u"limRelease"_s, time)), rate);
         const double detectAttack = coefficient(0.1, rate), detectRelease = coefficient(30, rate);
@@ -93,24 +102,30 @@ public:
             const double levelDb = gainToDb(m_detector.run(peak, detectAttack, detectRelease));
             double gain = 1;
             if (gate) {
-                // Opens above the threshold, holds, then closes.
-                if (levelDb > gateThreshold)
+                // Opens above the threshold, holds, then closes; once open
+                // it stays so down to 4 dB under (hysteresis: no chatter
+                // on a level that hovers at the threshold).
+                if (levelDb > gateThreshold || (m_holdLeft > 0 && levelDb > gateThreshold - 4))
                     m_holdLeft = hold;
                 const double target = m_holdLeft > 0 ? 1.0 : 0.0;
                 if (m_holdLeft > 0)
                     --m_holdLeft;
                 m_gate = target + (m_gate - target) * (target > m_gate ? gateAttack : gateRelease);
-                gain *= m_gate;
+                gain *= gateFloor + (1 - gateFloor) * m_gate;
             }
             if (comp)
                 gain *= dbToGain(-m_comp.run(compressDb(levelDb, compThreshold, compRatio), compAttack, compRelease));
-            if (expand) {
-                const double under = std::max(0.0, expThreshold - levelDb);
-                gain *= dbToGain(-m_expand.run(std::min(96.0, under * (expRatio - 1)), detectAttack, expandRelease));
-            }
+            if (expand)
+                gain *= dbToGain(-m_expand.run(expansionDb(levelDb, expThreshold, expRatio, expKnee, expRange), detectAttack, expandRelease));
             gain *= m_makeup.next(k);
             double l = samples[i * 2] * gain, r = samples[i * 2 + 1] * gain;
-            if (limit) {
+            if (limit && limLook > 0) {
+                // Looking ahead: down before the peak, never past the threshold.
+                float fl = float(l), fr = float(r);
+                m_lookahead.run(fl, fr, limCeiling, limRelease);
+                l = std::clamp(double(fl), -limCeiling, limCeiling);
+                r = std::clamp(double(fr), -limCeiling, limCeiling);
+            } else if (limit) {
                 const double peakOut = std::max(std::abs(l), std::abs(r));
                 const double wanted = peakOut > limCeiling ? limCeiling / peakOut : 1.0;
                 m_limit = wanted < m_limit ? wanted : wanted + (m_limit - wanted) * limRelease;
@@ -132,10 +147,14 @@ public:
         m_gate = 1;
         m_holdLeft = 0;
         m_limit = 1;
+        m_lookahead.clear();
         m_makeup.reset();
     }
+    int latency() const override { return m_lookLatency; }
 
 private:
+    LookaheadLimiter m_lookahead;
+    int m_lookLatency = 0;
     Follower m_detector;
     Ballistics m_comp, m_expand;
     double m_gate = 1, m_limit = 1;
@@ -415,6 +434,14 @@ public:
         set.rms = e.param(u"detect"_s, time) < 0.5;
         set.rmsCoef = coefficient(10, rate);
         set.link = std::clamp(e.param(u"link"_s, time) / 100, 0.0, 1.0);
+        set.autoRelease = e.param(u"autoRelease"_s, time) >= 0.5;
+        if (set.autoRelease) {
+            // Release becomes the fast stage's (at most 100 ms); the slow
+            // stage builds over 400 ms and lets go over 1.5 s.
+            set.release = coefficient(std::clamp(e.param(u"release"_s, time), 1.0, 100.0), rate);
+            set.slowAttack = coefficient(400, rate);
+            set.slowRelease = coefficient(1500, rate);
+        }
         set.sidechainHz = e.param(u"sidechainHp"_s, time);
         m_control.setSidechain(set.sidechainHz, rate);
         const bool keyed = audiorack::sidechainOf(e) > 0;
@@ -472,6 +499,49 @@ private:
     Smoothed m_makeup, m_mix;
 };
 
+// ---- Expander -------------------------------------------------------------------------
+// Downward expansion: under Threshold the level falls Ratio times faster
+// (2:1 turns 10 dB under into 20 dB under), bending over a soft Knee, at
+// most Range dB. Gentler than a gate for room tone and bleed between
+// lines. Opens on Attack, closes on Release.
+
+class ExpanderNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        GainControl::Settings set;
+        set.mode = 1;
+        set.threshold = e.param(u"threshold"_s, time);
+        set.ratio = std::max(1.0, e.param(u"ratio"_s, time));
+        set.knee = std::clamp(e.param(u"knee"_s, time), 0.0, 24.0);
+        set.range = std::clamp(e.param(u"range"_s, time), 0.0, 96.0);
+        set.attack = coefficient(std::max(0.0, e.param(u"attack"_s, time)), rate);
+        set.release = coefficient(std::max(1.0, e.param(u"release"_s, time)), rate);
+        set.rms = e.param(u"detect"_s, time) < 0.5;
+        set.rmsCoef = coefficient(10, rate);
+        set.link = 1;
+        float worst = 0;
+        for (int i = 0; i < frames; ++i) {
+            double rl, rr;
+            m_control.run(samples[i * 2], samples[i * 2 + 1], set, rl, rr);
+            worst = std::max(worst, float(rl));
+            samples[i * 2] = float(samples[i * 2] * dbToGain(-rl));
+            samples[i * 2 + 1] = float(samples[i * 2 + 1] * dbToGain(-rr));
+        }
+        meter = {worst, 0, 0, 0};
+    }
+    void reset() override
+    {
+        m_control.clear();
+        meter = {};
+    }
+    const std::array<float, 4> *bandMeter() const override { return &meter; }
+    std::array<float, 4> meter{};
+
+private:
+    GainControl m_control;
+};
+
 // ---- Hard Limiter ------------------------------------------------------------------------
 // Premiere's Hard Limiter: Input Boost, then a lookahead brickwall at
 // Maximum Amplitude that no sample crosses; Link Channels or each on its own.
@@ -480,30 +550,35 @@ class HardLimiterNode : public AudioNode {
 public:
     void process(const Effect &e, double time, float *samples, int frames, int rate) override
     {
-        const double ceiling = dbToGain(std::min(0.0, e.param(u"ceiling"_s, time)));
+        const double ceilingDb = std::min(0.0, e.param(u"ceiling"_s, time)), ceiling = dbToGain(ceilingDb);
         m_input.set(dbToGain(e.param(u"inputBoost"_s, time)));
         const double release = coefficient(std::max(1.0, e.param(u"release"_s, time)), rate);
         const int look = int(std::clamp(e.param(u"lookahead"_s, time), 0.0, 20.0) * 0.001 * rate);
+        const int hold = int(std::clamp(e.param(u"hold"_s, time), 0.0, 50.0) * 0.001 * rate);
+        const double knee = std::clamp(e.param(u"knee"_s, time), 0.0, 10.0);
+        // Apply Makeup Gain (Audacity): what the ceiling took, given back,
+        // so the limited sound peaks at 0 dB.
+        const double makeup = e.param(u"makeup"_s, time) >= 0.5 ? dbToGain(-ceilingDb) : 1.0;
         const bool link = e.param(u"link"_s, time) >= 0.5;
         for (auto &l : m_limit)
-            l.setup(look);
+            l.setup(look, hold);
         const double glide = std::exp(-1.0 / (0.01 * rate));
         float worst = 0;
         for (int i = 0; i < frames; ++i) {
             const float in = float(m_input.next(glide));
             float l = samples[i * 2] * in, r = samples[i * 2 + 1] * in;
             if (link) {
-                m_limit[0].run(l, r, ceiling, release);
+                m_limit[0].run(l, r, ceiling, release, knee);
                 worst = std::max(worst, float(-gainToDb(m_limit[0].gainNow)));
             } else {
                 float z0 = 0, z1 = 0;
-                m_limit[0].run(l, z0, ceiling, release);
-                m_limit[1].run(z1, r, ceiling, release);
+                m_limit[0].run(l, z0, ceiling, release, knee);
+                m_limit[1].run(z1, r, ceiling, release, knee);
                 worst = std::max(worst, float(-gainToDb(std::min(m_limit[0].gainNow, m_limit[1].gainNow))));
             }
             // A last guard for rounding: the ceiling is a promise.
-            samples[i * 2] = std::clamp(l, float(-ceiling), float(ceiling));
-            samples[i * 2 + 1] = std::clamp(r, float(-ceiling), float(ceiling));
+            samples[i * 2] = float(std::clamp(l, float(-ceiling), float(ceiling)) * makeup);
+            samples[i * 2 + 1] = float(std::clamp(r, float(-ceiling), float(ceiling)) * makeup);
         }
         meter = {worst, 0, 0, 0};
     }
@@ -910,6 +985,8 @@ std::unique_ptr<AudioNode> makeDynamicsNode(const QString &type)
         return std::make_unique<LevelerNode>();
     if (type == "clipper")
         return std::make_unique<ClipperNode>();
+    if (type == "expander")
+        return std::make_unique<ExpanderNode>();
     if (type == "autoDuck")
         return std::make_unique<AutoDuckNode>();
     return nullptr;

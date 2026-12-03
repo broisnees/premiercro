@@ -5,14 +5,14 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **239 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **246 / 500 done**.
 
 ## A. DSP foundation (30)
 
 1. [x] Shared gain computer: threshold, ratio, soft knee (quadratic), upward/downward, expansion and gating in one function
 2. [x] Shared level detector: peak, RMS (window in ms) and true-peak modes
 3. [x] Detector ballistics in the log domain (attack/release on dB reduction, not on the linear envelope)
-4. [ ] Program-dependent (auto) release option
+4. [x] Program-dependent (auto) release option
 5. [x] Lookahead delay line shared by compressors and limiters, with latency reported
 6. [x] Stereo link amount (0-100 %) between channel detectors
 7. [x] Sidechain high-pass filter for detectors
@@ -136,18 +136,18 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **239 / 500 done**.
 116. [ ] Tube-modeled Compressor: oversampled saturation
 117. [x] Hard Limiter: lookahead brickwall, true-peak, no overs
 118. [x] Hard Limiter: Link channels, release, input boost glide
-119. [ ] Dynamics: gate with hysteresis and range (not just open/close)
-120. [ ] Dynamics: expander with knee
-121. [ ] Dynamics: limiter with lookahead
+119. [x] Dynamics: gate with hysteresis and range (not just open/close)
+120. [x] Dynamics: expander with knee
+121. [x] Dynamics: limiter with lookahead
 122. [ ] Dynamics: auto makeup like Premiere
 123. [x] Noise Gate (Audacity): threshold, level reduction, attack, hold, decay, gate frequencies above
 124. [ ] Noise Gate: analyze noise level helper
 125. [ ] Compressor (Audacity 3.6 style): threshold, makeup, knee, ratio, lookahead, attack, release, and a curve preview
-126. [ ] Limiter (Audacity 3.6 style): soft/hard, input gain, limit to, hold, apply makeup
+126. [x] Limiter (Audacity 3.6 style): soft/hard, input gain, limit to, hold, apply makeup
 127. [x] Upward compressor
 128. [x] Transient shaper (attack/sustain)
 129. [x] De-Esser rebuilt: band-split, split-band vs wideband mode, listen to sidechain
-130. [ ] De-Esser: male/female presets
+130. [x] De-Esser: male/female presets
 131. [x] Auto Duck (Audacity): duck music under a control track (voice)
 132. [x] Auto Duck: duck amount, inner/outer fade, threshold, max pause
 133. [x] Sidechain compressor from another track
@@ -169,7 +169,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **239 / 500 done**.
 149. [x] Presets for Hard Limiter (-0.1, -1 dBTP, -3)
 150. [x] Presets for Noise Gate (Voice, Drum)
 151. [ ] Dynamics: soft clip oversampled
-152. [ ] Expander: downward expander effect with ratio and range
+152. [x] Expander: downward expander effect with ratio and range
 153. [ ] Ducking in Essential Sound (Music tagged clips duck under Dialogue)
 154. [ ] Essential Sound Dialogue: Reduce Noise uses new DeNoise
 155. [ ] Essential Sound Dialogue: Reduce Rumble (HPF), DeHum, DeEss, Reduce Reverb use rebuilt effects
