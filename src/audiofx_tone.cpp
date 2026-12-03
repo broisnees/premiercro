@@ -667,7 +667,7 @@ private:
 // harmonic of a sine, T3 = 4x³ - 3x the third, T5 the fifth) scaled back
 // by A: new harmonics only, none of the tone itself, and nothing folding
 // back. They're filtered above the corner again and mixed under the
-// untouched signal. Tape makes odd harmonics, Tube even, Warm both; Drive
+// untouched signal. Odd (tape), even (tube) or both (warm); Drive
 // evens the level out so quiet highs are excited nearly as much as loud.
 
 class ExciterNode : public AudioNode {
@@ -690,11 +690,11 @@ public:
             m_rate = rate;
             m_hz = hz;
         }
-        const int character = std::clamp(int(e.param(u"character"_s, time)), 0, 2);
+        const int character = std::clamp(int(e.param(u"mode"_s, time)), 0, 2);
         const double g = 1 + std::clamp(e.param(u"drive"_s, time), 0.0, 100.0) * 0.2;
         const double even = character == 0 ? 0.0 : character == 1 ? 1.0 : 0.6;
         const double odd = character == 0 ? 1.0 : character == 1 ? 0.0 : 0.6;
-        m_amount.set(std::clamp(e.param(u"amount"_s, time), 0.0, 100.0) / 100);
+        m_amount.set(std::clamp(e.param(u"amount"_s, time), 0.0, 200.0) / 100);
         m_output.set(dbToGain(e.param(u"output"_s, time)));
         const double k = std::exp(-1.0 / (0.01 * rate));
         const int latency = latencyFor();

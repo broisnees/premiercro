@@ -464,20 +464,113 @@ private:
 
 class GraphicNode : public AudioNode {
 public:
-    explicit GraphicNode(int count) : m_count(count), m_bands(size_t(count)) {}
-    static void configure(const Effect &e, double time, int count, Band *bands)
+    explicit GraphicNode(int count) : m_count(count), m_bands(size_t(count)), m_targets(size_t(count), 0.0), m_gains(size_t(count), 0.0) {}
+    // The sliders (scaled by Range, as Audition's Range: 48 dB is 1:1).
+    static void targets(const Effect &e, double time, int count, double *out)
     {
         static const Keys keys("band", 30);
-        const std::vector<double> &centers = graphicBands(count);
-        const double q = graphicQ(count);
-        // Range scales the sliders, as Audition's Range does (48 dB is 1:1).
         const double scale = e.param(u"range"_s, time) / 48.0;
         for (int i = 0; i < count; ++i)
-            bands[i].set(Peak, centers[size_t(i)], e.param(keys[i], time) * scale, q);
+            out[i] = e.param(keys[i], time) * scale;
+    }
+    static bool matched(const Effect &e, double time) { return e.param(u"accuracy"_s, time) >= 0.5; }
+    // Matched: neighbouring bells add up where they overlap, so a slider
+    // alone isn't what's heard at its frequency. Solve for the gains that
+    // make the response at every center exactly its slider: Newton steps
+    // g += B⁻¹ (target - response(g)), with B the bands' responses at the
+    // centers per dB of gain (the peaking filter's dB curve is nearly
+    // proportional to its gain, so three or four steps land within 0.1 dB).
+    static void solve(int count, const double *target, double *gains, int rate)
+    {
+        const std::vector<double> &centers = graphicBands(count);
+        const double q = graphicQ(count);
+        const double nyquistish = 0.45 * rate;
+        auto response = [&](int band, double gain, double hz) {
+            Biquad f;
+            f.design(Peak, centers[size_t(band)], gain, q, rate);
+            return f.responseDb(hz, rate);
+        };
+        // B, by unit gain (12 dB, then scaled, for the curve's shape).
+        double m[30][31];
+        for (int j = 0; j < count; ++j)
+            for (int i = 0; i < count; ++i)
+                m[j][i] = centers[size_t(j)] < nyquistish ? response(i, 12, centers[size_t(j)]) / 12 : (i == j ? 1.0 : 0.0);
+        // LU without pivoting is fine: B is diagonally dominant enough for
+        // these Qs; plain Gaussian elimination on a copy for each step.
+        for (int i = 0; i < count; ++i)
+            gains[i] = target[i];
+        for (int step = 0; step < 4; ++step) {
+            double a[30][31];
+            for (int j = 0; j < count; ++j) {
+                double actual = 0;
+                for (int i = 0; i < count; ++i)
+                    actual += centers[size_t(j)] < nyquistish ? response(i, gains[i], centers[size_t(j)]) : (i == j ? gains[i] : 0.0);
+                for (int i = 0; i < count; ++i)
+                    a[j][i] = m[j][i];
+                a[j][count] = target[j] - actual;
+            }
+            for (int c = 0; c < count; ++c) {
+                int pivot = c;
+                for (int r = c + 1; r < count; ++r)
+                    if (std::abs(a[r][c]) > std::abs(a[pivot][c]))
+                        pivot = r;
+                if (pivot != c)
+                    for (int k = 0; k <= count; ++k)
+                        std::swap(a[c][k], a[pivot][k]);
+                for (int r = c + 1; r < count; ++r) {
+                    const double f = a[r][c] / a[c][c];
+                    for (int k = c; k <= count; ++k)
+                        a[r][k] -= f * a[c][k];
+                }
+            }
+            double change = 0;
+            for (int c = count - 1; c >= 0; --c) {
+                double v = a[c][count];
+                for (int k = c + 1; k < count; ++k)
+                    v -= a[c][k] * a[k][count];
+                a[c][count] = v / a[c][c];
+            }
+            for (int i = 0; i < count; ++i) {
+                const double next = std::clamp(gains[i] + a[i][count], -40.0, 40.0);
+                change = std::max(change, std::abs(next - gains[i]));
+                gains[i] = next;
+            }
+            if (change < 0.01)
+                break;
+        }
+    }
+    static void configure(const Effect &e, double time, int count, Band *bands, int rate = 48000)
+    {
+        const std::vector<double> &centers = graphicBands(count);
+        const double q = graphicQ(count);
+        double target[30], gains[30];
+        targets(e, time, count, target);
+        if (matched(e, time))
+            solve(count, target, gains, rate);
+        else
+            std::copy(target, target + count, gains);
+        for (int i = 0; i < count; ++i)
+            bands[i].set(Peak, centers[size_t(i)], gains[i], q);
     }
     void process(const Effect &e, double time, float *samples, int frames, int rate) override
     {
-        configure(e, time, m_count, m_bands.data());
+        // The solve runs only when a slider (or the rate) moves.
+        double target[30];
+        targets(e, time, m_count, target);
+        const bool match = matched(e, time);
+        if (rate != m_rate || match != m_matched || !std::equal(target, target + m_count, m_targets.begin())) {
+            std::copy(target, target + m_count, m_targets.begin());
+            if (match)
+                solve(m_count, target, m_gains.data(), rate);
+            else
+                std::copy(target, target + m_count, m_gains.begin());
+            m_rate = rate;
+            m_matched = match;
+        }
+        const std::vector<double> &centers = graphicBands(m_count);
+        const double q = graphicQ(m_count);
+        for (int i = 0; i < m_count; ++i)
+            m_bands[size_t(i)].set(Peak, centers[size_t(i)], m_gains[size_t(i)], q);
         runBands(m_bands, m_count, samples, frames, rate);
         m_master.set(dbToGain(e.param(u"master"_s, time)));
         applyGain(m_master, samples, frames, rate);
@@ -492,7 +585,10 @@ public:
 private:
     int m_count;
     std::vector<Band> m_bands;
+    std::vector<double> m_targets, m_gains;
     Smoothed m_master;
+    int m_rate = 0;
+    bool m_matched = false;
 };
 
 // ---- Scientific Filter -----------------------------------------------------------------
@@ -1034,7 +1130,7 @@ double eqResponseDb(const Effect &e, double hz, double rate)
     if (type.startsWith("graphicEq")) {
         const int count = type.mid(9).toInt();
         Band bands[30];
-        GraphicNode::configure(e, 0, count, bands);
+        GraphicNode::configure(e, 0, count, bands, int(rate));
         return total(bands, count) + e.param(u"master"_s, 0);
     }
     if (type == "scientificFilter") {
@@ -1055,4 +1151,9 @@ double eqResponseDb(const Effect &e, double hz, double rate)
     if (type == "filterCurve")
         return filterCurveDb(e, hz);
     return NAN;
+}
+
+std::vector<double> audiorack::graphicBandCenters(int count)
+{
+    return graphicBands(count);
 }

@@ -76,6 +76,8 @@ double tailSeconds(const Effect &e, double time);
 // parameter values (missing ones take their defaults); empty if the effect
 // isn't one.
 QVariantList response(const QString &type, const QVariantMap &values, const QVariantList &hz);
+// The Graphic Equalizer's band centers (10, 20 or 30 bands), in Hz.
+std::vector<double> graphicBandCenters(int count);
 // A dynamics effect's static curve: the output level in dB for a steady
 // input at `inDb` (NaN for effects that aren't dynamics), for the editors'
 // transfer graphs.

@@ -20,14 +20,17 @@ namespace {
 
 class PitchShifterNode : public AudioNode {
 public:
+    // Frames per frame length: 8 by default; Pitch Correction, whose shifts
+    // are a semitone or less, gets by with 4 at half the cost.
+    void setOverlap(int overlap) { m_overlap = overlap; }
     void process(const Effect &e, double time, float *samples, int frames, int rate) override
     {
         static const int sizes[3] = {1024, 2048, 4096};
         int size = sizes[std::clamp(int(e.param(u"precision"_s, time)), 0, 2)];
         if (rate > 50000)
             size *= 2;
-        if (size != m_stft.size()) {
-            m_stft.setup(size, 8);
+        if (size != m_stft.size() || m_stft.hop() * m_overlap != size) {
+            m_stft.setup(size, m_overlap);
             const int bins = size / 2 + 1;
             for (auto &c : m_ch) {
                 c.lastPhase.assign(size_t(bins), 0.0f);
@@ -165,6 +168,7 @@ private:
     std::vector<std::complex<float>> m_out;
     DelayLine m_dry;
     Smoothed m_mix;
+    int m_overlap = 8;
 };
 
 // ---- Formant Shifter -------------------------------------------------------------------------
@@ -264,7 +268,7 @@ private:
 // with the YIN difference function (the cumulative-mean-normalised squared
 // difference of the signal and itself one lag later; the first dip under
 // a threshold is the period, refined by a parabola) on a 12 kHz copy every
-// 256 samples; the correction to the nearest note allowed glides there in
+// 512 samples; the correction to the nearest note allowed glides there in
 // Retune Speed (0 is the hard, stepped robot sound) and drives the Pitch
 // Shifter hop by hop. Unvoiced sound (breaths, consonants) is left alone,
 // and a held note only moves on once the voice is clearly nearer another.
@@ -274,6 +278,7 @@ public:
     static int sizeFor(int rate) { return rate > 50000 ? 4096 : 2048; }
     PitchCorrectNode() : m_inner(effects::make(u"pitch"_s))
     {
+        m_shifter.setOverlap(4);
         m_inner.params[u"precision"_s].value = 1;
         m_inner.params[u"cents"_s].value = 0;
     }
@@ -300,7 +305,7 @@ public:
         const double amount = std::clamp(e.param(u"amount"_s, time) / 100, 0.0, 1.0);
         m_inner.params[u"formant"_s].value = e.param(u"formant"_s, time);
         m_inner.params[u"mix"_s].value = e.param(u"mix"_s, time);
-        const int hop = sizeFor(rate) / 8;
+        const int hop = sizeFor(rate) / 4; // the shifter's hop
         int at = 0;
         while (at < frames) {
             const int n = std::min(frames - at, hop - m_since);
@@ -314,6 +319,7 @@ public:
                 }
             }
             m_since += n;
+            // Pitch every hop (about 10 ms): plenty for the glide.
             if (m_since >= hop) {
                 m_since = 0;
                 double target = 0;

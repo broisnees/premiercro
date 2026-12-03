@@ -6381,7 +6381,7 @@ private slots:
     {
         constexpr int n = 48000 * 2;
         auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };
-        Effect e = rackEffect("exciter", {{"frequency", 2000}, {"drive", 60}, {"amount", 60}, {"character", 0}});
+        Effect e = rackEffect("exciter", {{"frequency", 2000}, {"drive", 60}, {"amount", 60}, {"mode", 0}});
         const int delay = audiorack::latency(e, 0, 48000);
         QVERIFY(delay > 0);
         // Tape: odd harmonics of a 4 kHz tone, the tone itself untouched.
@@ -6391,7 +6391,7 @@ private slots:
         QVERIFY2(third > -40 && third < -6, qPrintable(QString::number(third)));
         QVERIFY(db(amplitudeAt(out, n / 2, n, 8000), 0.3) < third - 30);
         // Tube: even ones.
-        e.params["character"] = Param{1, {}};
+        e.params["mode"] = Param{1, {}};
         out = runThrough(QVector<Effect>{e}, sine(4000, 0.3, n));
         const double second = db(amplitudeAt(out, n / 2, n, 8000), 0.3);
         QVERIFY2(second > -40, qPrintable(QString::number(second)));
@@ -6403,7 +6403,7 @@ private slots:
             worst = std::max(worst, double(std::abs(out[size_t(i) * 2] - low[size_t(i - delay) * 2])));
         QVERIFY2(worst < 0.003, qPrintable(QString::number(worst)));
         // Oversampled: 9 kHz's third (27 kHz) doesn't fold back to 21 kHz.
-        e.params["character"] = Param{0, {}};
+        e.params["mode"] = Param{0, {}};
         out = runThrough(QVector<Effect>{e}, sine(9000, 0.3, n));
         QVERIFY2(db(amplitudeAt(out, n / 2, n, 21000), 0.3) < -70, qPrintable(QString::number(db(amplitudeAt(out, n / 2, n, 21000), 0.3))));
     }
@@ -6552,6 +6552,44 @@ private slots:
         const auto out = runThrough(QVector<Effect>{rackEffect("pitchCorrect")}, noise);
         for (float v : out)
             QVERIFY(std::isfinite(v) && std::abs(v) < 1);
+    }
+
+    void graphicEqSlidersMeanWhatTheySay()
+    {
+        constexpr int rate = 48000;
+        auto measure = [&](const Effect &e, double hz) {
+            const std::vector<float> out = runThrough(QVector<Effect>{e}, sine(hz, 0.05, rate));
+            return 20 * std::log10(amplitudeAt(out, rate / 2, rate, hz) / 0.05);
+        };
+        for (int count : {10, 20, 30}) {
+            const QString type = QString("graphicEq%1").arg(count);
+            // Every slider at +6: classic bells pile up past +6 in the
+            // middle; matched reads +6 at the centers.
+            QVariantMap flat, zigzag;
+            for (int i = 1; i <= count; ++i) {
+                flat.insert(QString("band%1").arg(i), 6.0);
+                zigzag.insert(QString("band%1").arg(i), i % 2 ? 6.0 : -6.0);
+            }
+            Effect classic = rackEffect(type, flat);
+            classic.params["accuracy"] = Param{0, {}};
+            const Effect matched = rackEffect(type, flat);
+            QVERIFY2(measure(classic, 1000) > 7, qPrintable(type + " classic " + QString::number(measure(classic, 1000))));
+            QVERIFY2(std::abs(measure(matched, 1000) - 6) < 0.3, qPrintable(type + " matched " + QString::number(measure(matched, 1000))));
+            // Alternating ±6 lands each slider's own value at its center (below 16 kHz).
+            const Effect zig = rackEffect(type, zigzag);
+            int checked = 0;
+            for (int i = 0; i < count; i += std::max(1, count / 6)) {
+                const double hz = audiorack::graphicBandCenters(count)[size_t(i)];
+                if (hz > 16000)
+                    continue;
+                const double want = (i + 1) % 2 ? 6.0 : -6.0, got = measure(zig, hz);
+                QVERIFY2(std::abs(got - want) < 0.5, qPrintable(QString("%1 %2 Hz: %3").arg(type).arg(hz).arg(got)));
+                ++checked;
+            }
+            QVERIFY(checked >= 4);
+            // The editor's curve agrees with what's heard.
+            QVERIFY(std::abs(audiorack::response(type, flat, {1000})[0].toDouble() - 6) < 0.3);
+        }
     }
 
     void formantShifterMovesTheEnvelope()

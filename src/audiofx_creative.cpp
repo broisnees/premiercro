@@ -512,54 +512,6 @@ private:
     Smoothed m_mix, m_out;
 };
 
-// ---- Exciter --------------------------------------------------------------------------------
-// The highs above Frequency are saturated (odd: a soft clip; even: a
-// rectifier) and the new harmonics, high-passed again, are added back.
-
-class ExciterNode : public AudioNode {
-public:
-    void process(const Effect &e, double time, float *samples, int frames, int rate) override
-    {
-        const double hz = std::clamp(e.param(u"frequency"_s, time), 500.0, 15000.0);
-        if (hz != m_hz || rate != m_rate) {
-            m_hz = hz;
-            m_rate = rate;
-            for (int s = 0; s < 2; ++s) {
-                m_in[s].design(HighPass, std::min(hz, rate * 0.4), 0, M_SQRT1_2, rate);
-                m_out[s].design(HighPass, std::min(hz, rate * 0.4), 0, M_SQRT1_2, rate);
-            }
-        }
-        const double drive = 1 + std::clamp(e.param(u"drive"_s, time), 0.0, 100.0) / 100 * 19;
-        const bool even = e.param(u"mode"_s, time) >= 0.5;
-        m_amount.set(std::clamp(e.param(u"amount"_s, time) / 100, 0.0, 2.0));
-        const double g = glideFor(rate);
-        for (int i = 0; i < frames; ++i) {
-            const double amount = m_amount.next(g);
-            for (int c = 0; c < 2; ++c) {
-                const float x = samples[i * 2 + c];
-                const float h = m_in[1].run(m_in[0].run(x, c), c);
-                const float s = even ? float(std::abs(h * drive) / drive) : float(std::tanh(h * drive) / drive);
-                const float harmonics = m_out[1].run(m_out[0].run(s, c), c);
-                samples[i * 2 + c] = float(x + harmonics * amount);
-            }
-        }
-    }
-    void reset() override
-    {
-        for (int s = 0; s < 2; ++s) {
-            m_in[s].clear();
-            m_out[s].clear();
-        }
-        m_amount.reset();
-    }
-
-private:
-    double m_hz = -1;
-    int m_rate = 0;
-    Biquad m_in[2], m_out[2];
-    Smoothed m_amount;
-};
-
 // ---- Stereo tools -----------------------------------------------------------------------------
 
 // Haas: one side a few milliseconds late reads as wide (not mono-safe).
@@ -1009,7 +961,6 @@ std::unique_ptr<AudioNode> makeCreativeNode(const QString &type)
     if (type == "voiceFilter") return std::make_unique<VoiceFilterNode>();
     if (type == "tapeSaturation") return std::make_unique<SaturationNode>(true);
     if (type == "tubeSaturation") return std::make_unique<SaturationNode>(false);
-    if (type == "exciter") return std::make_unique<ExciterNode>();
     if (type == "haas") return std::make_unique<HaasNode>();
     if (type == "midSide") return std::make_unique<MidSideNode>();
     if (type == "stereoRotation") return std::make_unique<StereoRotationNode>();

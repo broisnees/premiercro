@@ -1343,6 +1343,7 @@ static QVector<EffectDef> builtinCatalog()
         d.append({"graphicEq10", tr("Graphic Equalizer (10 Bands)"), "Audio Effects/Filter and EQ", false, false,
                   {{"master", tr("Master Gain"), 0, -20, 20, 0.1, 1, " dB"},
                    {"range", tr("Range"), 48, 1, 96, 1, 0, " dB", {}, false},
+                   {"accuracy", tr("Band Response"), 1, 0, 1, 1, 0, "", {tr("Classic (bands add up)"), tr("Matched (sliders exact)")}, false},
                    {"band1", tr("31.25 Hz"), 0, -24, 24, 0.1, 1, " dB"},
                    {"band2", tr("62.5 Hz"), 0, -24, 24, 0.1, 1, " dB"},
                    {"band3", tr("125 Hz"), 0, -24, 24, 0.1, 1, " dB"},
@@ -1356,6 +1357,7 @@ static QVector<EffectDef> builtinCatalog()
         d.append({"graphicEq20", tr("Graphic Equalizer (20 Bands)"), "Audio Effects/Filter and EQ", false, false,
                   {{"master", tr("Master Gain"), 0, -20, 20, 0.1, 1, " dB"},
                    {"range", tr("Range"), 48, 1, 96, 1, 0, " dB", {}, false},
+                   {"accuracy", tr("Band Response"), 1, 0, 1, 1, 0, "", {tr("Classic (bands add up)"), tr("Matched (sliders exact)")}, false},
                    {"band1", tr("31 Hz"), 0, -24, 24, 0.1, 1, " dB"},
                    {"band2", tr("44 Hz"), 0, -24, 24, 0.1, 1, " dB"},
                    {"band3", tr("63 Hz"), 0, -24, 24, 0.1, 1, " dB"},
@@ -1379,6 +1381,7 @@ static QVector<EffectDef> builtinCatalog()
         d.append({"graphicEq30", tr("Graphic Equalizer (30 Bands)"), "Audio Effects/Filter and EQ", false, false,
                   {{"master", tr("Master Gain"), 0, -20, 20, 0.1, 1, " dB"},
                    {"range", tr("Range"), 48, 1, 96, 1, 0, " dB", {}, false},
+                   {"accuracy", tr("Band Response"), 1, 0, 1, 1, 0, "", {tr("Classic (bands add up)"), tr("Matched (sliders exact)")}, false},
                    {"band1", tr("25 Hz"), 0, -24, 24, 0.1, 1, " dB"},
                    {"band2", tr("31.5 Hz"), 0, -24, 24, 0.1, 1, " dB"},
                    {"band3", tr("40 Hz"), 0, -24, 24, 0.1, 1, " dB"},
@@ -1898,7 +1901,8 @@ static QVector<EffectDef> builtinCatalog()
                   {{"frequency", tr("Frequency"), 3000, 500, 15000, 10, 0, " Hz"},
                    {"drive", tr("Drive"), 50, 0, 100, 0.5, 0, " %"},
                    {"amount", tr("Amount"), 30, 0, 200, 0.5, 0, " %"},
-                   {"mode", tr("Harmonics"), 0, 0, 1, 1, 0, "", {tr("Odd"), tr("Even")}, false}}, {}});
+                   {"mode", tr("Harmonics"), 0, 0, 2, 1, 0, "", {tr("Odd (tape)"), tr("Even (tube)"), tr("Both (warm)")}, false},
+                   {"output", tr("Output Gain"), 0, -20, 20, 0.1, 1, " dB"}}, {}});
         d.append({"haas", tr("Haas Widener"), "Audio Effects/Stereo Imagery", false, false,
                   {{"delay", tr("Delay"), 15, 0, 40, 0.1, 1, " ms"},
                    {"side", tr("Delayed Side"), 0, 0, 1, 1, 0, "", {tr("Right"), tr("Left")}, false},
@@ -1951,12 +1955,6 @@ static QVector<EffectDef> builtinCatalog()
                   {{"width", tr("Stereo Width"), 100, 0, 300, 1, 0, " %"},
                    {"center", tr("Center Channel Pan"), 0, -100, 100, 0.5, 0, ""},
                    {"bassMono", tr("Bass Mono Below"), 0, 0, 500, 1, 0, " Hz", {}, false}}, {}});
-        d.append({"exciter", tr("Exciter"), "Audio Effects/Special", false, false,
-                  {{"frequency", tr("Frequency"), 3000, 800, 12000, 10, 0, " Hz"},
-                   {"drive", tr("Drive"), 40, 0, 100, 1, 0, " %"},
-                   {"amount", tr("Amount"), 30, 0, 100, 1, 0, " %"},
-                   {"character", tr("Character"), 0, 0, 2, 1, 0, "", {tr("Tape (odd)"), tr("Tube (even)"), tr("Warm (both)")}, false},
-                   {"output", tr("Output Gain"), 0, -20, 20, 0.1, 1, " dB"}}, {}});
         d.append({"distortion", tr("Distortion"), "Audio Effects/Special", false, false,
                   {{"type", tr("Distortion Type"), 2, 0, 10, 1, 0, "",
                     {tr("Hard Clipping"), tr("Soft Clipping"), tr("Soft Overdrive"), tr("Medium Overdrive"), tr("Hard Overdrive"),
@@ -2041,7 +2039,7 @@ static QVector<EffectDef> builtinCatalog()
                    {"speed", tr("Retune Speed"), 40, 0, 400, 1, 0, " ms"},
                    {"amount", tr("Amount"), 100, 0, 100, 1, 0, " %"},
                    {"reference", tr("Reference A4"), 440, 400, 480, 0.1, 1, " Hz", {}, false},
-                   {"formant", tr("Preserve Formants"), 1, 0, 1, 1, 0, "", {}, false},
+                   {"formant", tr("Preserve Formants"), 0, 0, 1, 1, 0, "", {}, false},
                    {"mix", tr("Mix"), 100, 0, 100, 1, 0, " %"},
                    {"output", tr("Output Gain"), 0, -20, 20, 0.1, 1, " dB"}}, {}});
         d.append({"formantShift", tr("Formant Shifter"), "Audio Effects/Time and Pitch", false, false,
