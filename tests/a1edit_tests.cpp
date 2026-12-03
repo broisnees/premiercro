@@ -5169,6 +5169,21 @@ private slots:
         node->processWide(fx, 0, stereo.data(), n, 2, 48000);
         QVERIFY(stereo == voice);
     }
+    void phaserSweepsWithoutZipper()
+    {
+        // A fast, deep sweep on a low tone: coefficient steps every 16
+        // samples would put sidebands around 3 kHz (48000 / 16 ± 200 Hz).
+        constexpr int n = 48000;
+        const auto out = runThrough(QVector<Effect>{rackEffect("phaser", {{"rate", 8}, {"depth", 100}, {"intensity", 100}, {"mix", 100}})}, sine(200, 0.5, n));
+        double worst = 0;
+        for (double hz : {2800.0, 3200.0, 5800.0, 6200.0})
+            worst = std::max(worst, amplitudeAt(out, n / 4, n, hz));
+        const double db = 20 * std::log10(std::max(worst, 1e-12) / 0.5);
+        qInfo("phaser zipper sidebands at %.1f dB", db);
+        QVERIFY2(db < -120, qPrintable(QString::number(db))); // -104 dB when it stepped
+        QVERIFY(amplitudeAt(out, n / 4, n, 200) > 0.05);
+    }
+
     void effectTailsRingPastTheClip()
     {
         // Half a second of tone, then nothing on the track: its Delay's

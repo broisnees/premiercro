@@ -30,13 +30,19 @@ public:
             // counted from the start of play, not of the block, so the
             // sound is the same whatever the block size.
             if (m_step == 0) {
+                // Where the corner will be in 16 samples; the coefficient
+                // glides there a sample at a time, so the sweep never steps.
                 for (int c = 0; c < 2; ++c) {
-                    const double p = m_phase + startPhase + c * spread;
+                    const double p = m_phase + modRate * 16 / rate + startPhase + c * spread;
                     const double wave = triangle ? 1 - std::abs(2 * (p - std::floor(p)) - 1) : 0.5 + 0.5 * std::sin(2 * M_PI * p);
                     const double hz = upper * std::exp2(-depth * 5 * (1 - wave));
                     const double t = std::tan(M_PI * std::min(hz, rate * 0.45) / rate);
-                    m_coefficient[c] = (t - 1) / (t + 1);
+                    const double target = (t - 1) / (t + 1);
+                    if (!m_primed)
+                        m_coefficient[c] = target;
+                    m_slope[c] = (target - m_coefficient[c]) / 16;
                 }
+                m_primed = true;
                 m_phase = std::fmod(m_phase + modRate * 16 / rate, 1.0);
             }
             const int end = std::min(frames, start + 16 - m_step);
@@ -46,6 +52,7 @@ public:
                 for (int c = 0; c < 2; ++c) {
                     const float dry = samples[i * 2 + c];
                     float x = dry + m_last[c] * feedback;
+                    m_coefficient[c] += m_slope[c];
                     const float a = float(m_coefficient[c]);
                     for (int s = 0; s < stages; ++s) {
                         const float y = a * x + m_z[c][s];
@@ -67,6 +74,8 @@ public:
         m_last = {};
         m_phase = 0;
         m_step = 0;
+        m_primed = false;
+        m_slope = {};
         m_mix.reset();
         m_output.reset();
     }
@@ -76,7 +85,8 @@ private:
     int m_step = 0; // samples into the current 16
     std::array<std::array<float, kMaxStages>, 2> m_z{};
     std::array<float, 2> m_last{};
-    std::array<double, 2> m_coefficient{};
+    std::array<double, 2> m_coefficient{}, m_slope{};
+    bool m_primed = false;
     double m_phase = 0;
     Smoothed m_mix, m_output;
 };
