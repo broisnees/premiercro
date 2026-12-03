@@ -54,5 +54,9 @@
  { "eval": "timeline.setTrackEffect(Ui.transitionClipboard.track, 0, 'pitch')" },
  { "check": "const ms = timeline.tracks.find(t => t.index === Ui.transitionClipboard.track).fxLatencyMs; ms > 42 && ms < 47", "note": "a track reports its insert chain's delay (Pitch Shifter: 2048 samples)" },
  { "eval": "timeline.setTrackEffect(Ui.transitionClipboard.track, 0, '')" },
- { "check": "(function f(o) { if (!o) return null; if (o.objectName === 'mixCorrelation' && o.visible) return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(mixerPanel) !== null && Math.abs(program.correlation) <= 1", "note": "the master strip shows the mix's phase correlation" }
+ { "check": "(function f(o) { if (!o) return null; if (o.objectName === 'mixCorrelation' && o.visible) return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(mixerPanel) !== null && Math.abs(program.correlation) <= 1", "note": "the master strip shows the mix's phase correlation" },
+ { "eval": "prefs.set('meterRms', true)" },
+ { "wait": 200 },
+ { "check": "(function f(o) { if (!o) return null; if (o.objectName === 'mixerMeterRms' && o.visible) return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(mixerPanel) !== null", "note": "with Show RMS the master strip's meters show RMS too" },
+ { "eval": "prefs.set('meterRms', false)" }
 ]

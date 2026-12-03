@@ -61,6 +61,9 @@ class Player : public QObject {
     Q_PROPERTY(double truePeakDb READ truePeakDb NOTIFY levelsChanged)
     // The mix's phase correlation, -1 to +1, smoothed over about 300 ms.
     Q_PROPERTY(double correlation READ correlation NOTIFY levelsChanged)
+    // RMS of each channel over about 300 ms, as linear amplitude like levelLeft.
+    Q_PROPERTY(double rmsLeft READ rmsLeft NOTIFY levelsChanged)
+    Q_PROPERTY(double rmsRight READ rmsRight NOTIFY levelsChanged)
     Q_PROPERTY(double meterDecay READ meterDecay WRITE setMeterDecay NOTIFY optionsChanged)
     Q_PROPERTY(bool useProxies READ useProxies WRITE setUseProxies NOTIFY optionsChanged)
     // Playback statistics (Show Dropped Frame Indicator): frames shown per
@@ -120,6 +123,8 @@ public:
     double shortTermLufs() const { return m_loudnessReadings[1]; }
     double truePeakDb() const { return m_loudnessReadings[2]; }
     double correlation() const { return m_correlation; }
+    double rmsLeft() const { return std::sqrt(m_rmsPower[0]); }
+    double rmsRight() const { return std::sqrt(m_rmsPower[1]); }
     Q_INVOKABLE void resetLoudness()
     {
         if (m_feed)
@@ -306,6 +311,7 @@ private:
     dsp::MeterBallistics m_ballistics[2];
     double m_loudnessReadings[3] = {-120, -120, -120};
     double m_correlation = 0;
+    double m_rmsPower[2] = {0, 0};
     QString m_meterBallistics = QStringLiteral("digital");
     double m_meterDecay = 45; // what the old fixed 0.92 per 16 ms fell at
     QString m_audioError;

@@ -284,6 +284,7 @@ QVariantMap Settings::defaults()
         {"exportTemplates", QVariantMap{}},
         {"meterPeaks", "dynamic"},
         {"meterValleys", false},
+        {"meterRms", false},            // an RMS bar inside each peak bar
         {"meterBallistics", "digital"}, // digital, ppm, vu, k14, k20
         {"meterDecay", 45},             // dB/s, digital
         {"meterLoudness", true},        // short-term LUFS and true peak under the meters

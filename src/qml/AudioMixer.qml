@@ -105,6 +105,7 @@ Item {
     component Meter: Rectangle {
         id: meterBar
         property real level   // linear peak
+        property real rms: -1 // linear RMS, drawn as a brighter core with Show RMS; -1 none
         property real held: -90
         readonly property real dbLevel: level <= 0.000001 ? -90 : 20 * Math.log10(level)
         width: 6
@@ -127,6 +128,15 @@ Item {
                     GradientStop { position: 1.0; color: "#2d8a3f" }
                 }
             }
+        }
+        Rectangle {
+            objectName: "mixerMeterRms"
+            visible: meterBar.rms >= 0 && prefs.meterRms === true
+            anchors.bottom: parent.bottom
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.max(2, parent.width - 2)
+            height: parent.height * (1 - mixer.meterPosition(meterBar.rms <= 0.000001 ? -90 : 20 * Math.log10(meterBar.rms)))
+            color: Qt.rgba(1, 1, 1, 0.45)
         }
         // Peak hold.
         Rectangle {
@@ -294,6 +304,8 @@ Item {
         property real value
         property real levelLeft
         property real levelRight
+        property real rmsLeft: -1
+        property real rmsRight: -1
         property bool safe: false      // Safe During Write: an amber cap
         signal moved(real db)
         signal held(bool down)
@@ -357,8 +369,8 @@ Item {
             y: faderTrack.y
             height: faderTrack.height
             spacing: 2
-            Meter { height: parent.height; level: faderItem.levelLeft }
-            Meter { height: parent.height; level: faderItem.levelRight }
+            Meter { height: parent.height; level: faderItem.levelLeft; rms: faderItem.rmsLeft }
+            Meter { height: parent.height; level: faderItem.levelRight; rms: faderItem.rmsRight }
         }
         Repeater {
             model: faderItem.height > 260 ? [0, -6, -12, -18, -24, -30, -36, -42, -48, -54] : [0, -12, -24, -36, -48]
@@ -975,6 +987,8 @@ Item {
                 value: strip.volume
                 levelLeft: strip.master ? program.levelLeft : strip.level
                 levelRight: strip.master ? program.levelRight : strip.level
+                rmsLeft: strip.master ? program.rmsLeft : -1
+                rmsRight: strip.master ? program.rmsRight : -1
                 safe: strip.safeVolume
                 onMoved: (dbValue) => strip.writeVolume(dbValue)
                 onHeld: (down) => strip.touching = down

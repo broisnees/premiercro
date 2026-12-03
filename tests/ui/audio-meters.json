@@ -42,5 +42,9 @@
  { "eval": "prefs.set('meterBallistics', 'digital'); prefs.set('meterDecay', 12)" },
  { "wait": 100 },
  { "check": "program.meterBallistics === 'digital' && program.meterDecay === 12", "note": "Peak Decay sets how fast the digital meter falls" },
- { "eval": "prefs.set('meterDecay', 45)" }
+ { "eval": "prefs.set('meterDecay', 45)" },
+ { "eval": "prefs.set('meterRms', true)" },
+ { "wait": 200 },
+ { "check": "(function f(o, n) { if (!o) return null; if (o.objectName === n) return o; for (const c of Array.from(o.children || [])) { const r = f(c, n); if (r) return r } return null })(programPanel.Window.window.contentItem, 'meterRms0').visible && program.rmsLeft >= 0", "note": "Show RMS puts an RMS core in each meter bar" },
+ { "eval": "prefs.set('meterRms', false)" }
 ]

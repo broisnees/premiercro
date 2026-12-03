@@ -498,6 +498,7 @@ void Player::pause()
         m_prefetch = false;
     }
     m_levels[0] = m_levels[1] = 0;
+    m_rmsPower[0] = m_rmsPower[1] = 0;
     for (auto &meter : m_ballistics)
         meter.reset();
     m_trackLevels.fill(0.0f);
@@ -681,8 +682,11 @@ void Player::tick()
         m_levelsClock.restart();
         double meanSquares[2];
         m_feed->takeMeanSquares(meanSquares);
-        for (int channel = 0; channel < 2; ++channel)
+        const double rmsK = std::exp(-seconds / 0.3);
+        for (int channel = 0; channel < 2; ++channel) {
             m_levels[channel] = m_ballistics[channel].feed(m_feed->takePeak(channel), meanSquares[channel], seconds);
+            m_rmsPower[channel] = m_rmsPower[channel] * rmsK + meanSquares[channel] * (1 - rmsK);
+        }
         double sums[3];
         m_feed->takeCorrelationSums(sums);
         if (sums[1] + sums[2] > 1e-9) {

@@ -15,6 +15,7 @@ Rectangle {
     readonly property int range: prefs.meterRange > 0 ? prefs.meterRange : 60
     readonly property bool staticPeaks: prefs.meterPeaks === "static"
     readonly property bool showValleys: prefs.meterValleys === true
+    readonly property bool showRms: prefs.meterRms === true
     readonly property bool gradientOn: prefs.meterGradient !== false
     readonly property bool soloButtons: prefs.meterSolo !== false
     readonly property string ballistics: prefs.meterBallistics || "digital"
@@ -131,6 +132,16 @@ Rectangle {
                             visible: !meters.gradientOn
                             color: meters.db(bar.modelData) > -6 ? "#e0c341" : "#58c26b"
                         }
+                    }
+                    // RMS (300 ms) as a brighter core inside the peak bar.
+                    Rectangle {
+                        objectName: "meterRms" + bar.index
+                        visible: meters.showRms
+                        anchors.bottom: parent.bottom
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: parent.width - 4
+                        height: parent.height * meters.fraction(bar.index === 0 ? program.rmsLeft : program.rmsRight)
+                        color: Qt.rgba(1, 1, 1, 0.45)
                     }
                     // Peak hold.
                     Rectangle {
@@ -262,6 +273,7 @@ Rectangle {
         PMenuSeparator {}
         PMenuItem { text: qsTr("Show Loudness (LUFS, True Peak)"); checkable: true; checked: meters.showLoudness; onTriggered: prefs.set("meterLoudness", checked) }
         PMenuItem { text: qsTr("Show Valleys"); checkable: true; checked: meters.showValleys; onTriggered: prefs.set("meterValleys", checked) }
+        PMenuItem { text: qsTr("Show RMS"); checkable: true; checked: meters.showRms; onTriggered: prefs.set("meterRms", checked) }
         PMenuItem { text: qsTr("Show Color Gradient"); checkable: true; checked: meters.gradientOn; onTriggered: prefs.set("meterGradient", checked) }
         PMenuItem { text: qsTr("Solo Buttons"); checkable: true; checked: meters.soloButtons; onTriggered: { prefs.set("meterSolo", checked); if (!checked) program.soloChannel = 0 } }
     }
