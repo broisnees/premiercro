@@ -50,8 +50,10 @@ Rectangle {
         Ui.tool = id
     }
 
-    readonly property int cell: 34
+    readonly property int cell: 26
     readonly property int columns: Math.max(1, Math.floor((width - 8) / (cell + 4)))
+    // The strip's width for a given width: just wide enough for its columns.
+    function fitWidth(w) { const n = Math.max(1, Math.round((w - 10) / (cell + 4))); return n * (cell + 4) + 10 }
 
     Flow {
         anchors { top: parent.top; topMargin: 8; horizontalCenter: parent.horizontalCenter }
@@ -69,7 +71,7 @@ Rectangle {
                 width: panel.cell
                 height: panel.cell
                 icon: tool.icon
-                iconSize: 19
+                iconSize: 15
                 tip: tool.tip
                 shortcut: tool.key
                 selected: active
@@ -81,7 +83,7 @@ Rectangle {
                     visible: slot.modelData.length > 1
                     anchors { right: parent.right; bottom: parent.bottom; margins: 1 }
                     name: "cornerTriangle"
-                    size: 8
+                    size: 6
                     color: slot.active ? "white" : Style.textDim
                 }
                 PMenu {

@@ -1,4 +1,5 @@
 #include "presetlibrary.h"
+#include "apppaths.h"
 
 #include "colorlut.h"
 #include "compositor.h"
@@ -24,7 +25,7 @@
 PresetLibrary::PresetLibrary(Timeline *timeline, const QString &directory, QObject *parent)
     : QObject(parent), m_timeline(timeline),
       m_directory(!directory.isEmpty() ? directory
-                  : QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/a1edit")
+                  : apppaths::writable(QStandardPaths::GenericDataLocation) + "/a1edit")
 {
 }
 
@@ -358,7 +359,7 @@ QString PresetLibrary::templateThumbnail(const QString &path)
         return {};
     const TimelineState &sequence = m_timeline->state();
     const QSize size = QSize(std::max(16, sequence.width), std::max(16, sequence.height)).scaled(320, 180, Qt::KeepAspectRatio);
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/a1edit/template-thumbs";
+    const QString dir = apppaths::writable(QStandardPaths::GenericCacheLocation) + "/a1edit/template-thumbs";
     const QString key = QString::number(qHash(path + "|" + info.lastModified().toString(Qt::ISODateWithMs) + "|"
                                               + QString::number(size.width()) + "x" + QString::number(size.height())), 16);
     const QString file = dir + "/" + key + ".png";

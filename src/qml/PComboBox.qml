@@ -57,7 +57,7 @@ ComboBox {
     // Premiere's list: rows lit by a quiet gray under the pointer, the
     // current entry marked by a blue check. Rows never move: the list is
     // exactly as tall as its rows, so it only scrolls when it can't fit.
-    readonly property int rowHeight: 26
+    readonly property int rowHeight: 22
     delegate: ItemDelegate {
         id: option
         required property int index

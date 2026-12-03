@@ -282,8 +282,10 @@ bool VideoDecoder::position(qint64 us)
     us = qMax<qint64>(0, us);
     const bool before = m_hasCur && us < m_curUs && !(m_promoted && us >= m_seekUs);
     const bool farAhead = m_hasCur && us > m_curUs + kForwardDecodeLimitUs && !(m_eof && !m_hasNext);
-    if ((!m_hasCur && !m_hasNext) || before || farAhead)
+    if ((!m_hasCur && !m_hasNext) || before || farAhead) {
         seek(us);
+        m_refill = before;
+    }
 
     for (int i = 0; i < kMaxFramesPerRequest && m_open; ++i) {
         if (!m_hasNext) {
@@ -301,6 +303,8 @@ bool VideoDecoder::position(qint64 us)
             m_nextUs = at;
         }
         if (m_nextUs <= us) {
+            if (m_refill && m_hasCur)
+                keepBehind(m_curUs, m_nextUs);
             av_frame_unref(m_cur);
             av_frame_move_ref(m_cur, m_next);
             m_hasCur = true;
@@ -381,7 +385,17 @@ VideoFramePtr VideoDecoder::frame(qint64 us)
         m_frameUs = index;
         return m_frame;
     }
-    if (!position(us))
+    if (!m_still && m_hasCur && us < m_curUs) {
+        qint64 start = 0;
+        if (VideoFramePtr hit = cachedBehind(qMax<qint64>(0, us), &start)) {
+            m_frame = hit;
+            m_frameUs = start;
+            return m_frame;
+        }
+    }
+    const bool ok = position(us);
+    m_refill = false;
+    if (!ok)
         return m_frame;
     const qint64 at = m_still ? 0 : m_curUs;
     if (m_frame && m_frameUs == at)
@@ -392,6 +406,40 @@ VideoFramePtr VideoDecoder::frame(qint64 us)
         m_frameUs = at;
     }
     return m_frame;
+}
+
+void VideoDecoder::keepBehind(qint64 from, qint64 until)
+{
+    constexpr qint64 kBudget = 384ll << 20;
+    if (m_back.count(from))
+        return;
+    VideoFramePtr frame = normalize();
+    if (!frame)
+        return;
+    const qint64 bytes = qint64(frame->width) * frame->height * (frame->format == VideoFrame::RGBA ? 4 : frame->deep() ? 3 : 2) * 3 / 4;
+    m_back.emplace(from, Cached{frame, until, bytes});
+    m_backBytes += bytes;
+    // Keep the frames nearest the one just decoded: drop from whichever end
+    // lies farther from it.
+    while (m_backBytes > kBudget && m_back.size() > 1) {
+        auto first = m_back.begin();
+        auto last = std::prev(m_back.end());
+        auto drop = (from - first->first) >= (last->first - from) ? first : last;
+        m_backBytes -= drop->second.bytes;
+        m_back.erase(drop);
+    }
+}
+
+VideoFramePtr VideoDecoder::cachedBehind(qint64 us, qint64 *start) const
+{
+    auto it = m_back.upper_bound(us);
+    if (it == m_back.begin())
+        return nullptr;
+    --it;
+    if (us >= it->second.until)
+        return nullptr;
+    *start = it->first;
+    return it->second.frame;
 }
 
 VideoFramePtr VideoDecoder::normalize()

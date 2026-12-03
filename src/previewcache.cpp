@@ -186,7 +186,10 @@ int PreviewCache::cost(const SequenceSet &scene, qint64 frame)
                 live = true;
         }
     }
-    if (heavy || layers >= 3)
+    // The monitors composite layers on the GPU, so a few stacked clips play
+    // live (yellow); red is for what really can't: nested sequences,
+    // adjustment layers, blurs, or a deep stack.
+    if (heavy || layers >= 5)
         return 2;
     return live || layers >= 2 ? 1 : 0;
 }

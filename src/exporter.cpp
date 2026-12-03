@@ -1,4 +1,5 @@
 #include "exporter.h"
+#include "apppaths.h"
 #include "mediainfo.h"
 #include "captionexport.h"
 #include "p2export.h"
@@ -383,7 +384,7 @@ QString Exporter::pixelFormat(const Preset &preset, const Settings &s)
         return profile == "main10" || deep ? "p010le" : "yuv420p";
     if (id == "vp9")
         return s.alpha ? "yuva420p" : profile == "2" || hdrSpace(s) ? "yuv420p10le" : "yuv420p";
-    if (isProres(id) && ff::proresHardwareActive())
+    if (isProres(id) && id != "mxf_prores" && ff::proresHardwareActive())
         return profile.startsWith("4444") ? "ayuv64le" : "p210le"; // VideoToolbox's input formats
     if (isProres(id))
         return profile.startsWith("4444") ? (s.alpha && !s.alphaOnly ? "yuva444p10le" : "yuv444p10le") : "yuv422p10le";
@@ -577,7 +578,8 @@ QStringList videoArguments(const Exporter::Preset &preset, const Exporter::Setti
         if (s.alpha)
             a += QStringList{"-auto-alt-ref", "0"};
     } else if (isProres(id)) {
-        const QStringList prores = ff::proresArguments(profile, Exporter::pixelFormat(preset, s));
+        // FFmpeg 9 can't mux VideoToolbox ProRes into MXF: software there.
+        const QStringList prores = ff::proresArguments(profile, Exporter::pixelFormat(preset, s), id != "mxf_prores");
         a += prores.mid(0, prores.indexOf("-pix_fmt")); // the pixel format is set with the others
         if (prores.contains("prores_ks") && profile.startsWith("4444") && s.alpha)
             a += QStringList{"-alpha_bits", "16"};
@@ -2276,7 +2278,7 @@ void Exporter::clearFinished()
 
 QString Exporter::presetFolder()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/Export Presets";
+    return apppaths::writable(QStandardPaths::AppDataLocation) + "/Export Presets";
 }
 
 namespace {

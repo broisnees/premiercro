@@ -57,7 +57,7 @@ void ScriptDriver::next()
     if (!m_window)
         return;
     if (m_index >= m_steps.size()) {
-        QTextStream(stdout) << (m_failures ? "script: FAILED\n" : "script: ok\n");
+        QTextStream(stdout) << (m_failures ? "script: FAILED\n" : "script: ok\n") << Qt::flush;
         QCoreApplication::exit(m_failures ? 1 : 0);
         return;
     }
@@ -183,6 +183,7 @@ void ScriptDriver::next()
             out << "  " << code << " = " << result.toString() << "\n";
         }
     } else if (step.contains("quit")) {
+        QTextStream(stdout) << (m_failures ? "script: FAILED\n" : "script: ok\n") << Qt::flush;
         QCoreApplication::exit(m_failures ? 1 : step.value("quit").toInt());
         return;
     }

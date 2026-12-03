@@ -172,12 +172,23 @@ PDialog {
             }
         }
         ScrollView {
+            id: pageScroll
+            objectName: "prefPageScroll"
             WheelScroller {}
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth
+            // Only the shown page sets the scroll height (StackLayout alone
+            // takes the tallest page's), and each page opens at its top.
+            contentHeight: pages.children[pages.currentIndex] ? pages.children[pages.currentIndex].implicitHeight : 0
+            Connections {
+                target: dialog
+                function onCategoryChanged() { pageScroll.contentItem.contentY = 0 }
+            }
             StackLayout {
+                id: pages
                 width: parent.width
+                height: pageScroll.contentHeight
                 currentIndex: dialog.category
 
                 ColumnLayout { // General

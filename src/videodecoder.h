@@ -1,5 +1,7 @@
 #pragma once
 
+#include <map>
+
 #include "ffmpeg.h"
 
 #include <QImage>
@@ -148,4 +150,14 @@ private:
     SwsContext *m_normalizeSws = nullptr;
     VideoFramePtr m_frame;
     qint64 m_frameUs = -1;
+    // Scrubbing backward: a seek goes back to the keyframe and decodes up
+    // to the target, so the frames passed on the way are kept here (start
+    // us -> frame and the us it lasts until) and the next steps back are
+    // free. Bounded by bytes, the frames nearest the last target kept.
+    struct Cached { VideoFramePtr frame; qint64 until; qint64 bytes; };
+    std::map<qint64, Cached> m_back;
+    qint64 m_backBytes = 0;
+    bool m_refill = false;
+    void keepBehind(qint64 from, qint64 until);
+    VideoFramePtr cachedBehind(qint64 us, qint64 *start) const;
 };

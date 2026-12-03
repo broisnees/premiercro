@@ -1,4 +1,5 @@
 #include "keymap.h"
+#include "apppaths.h"
 
 #include <QClipboard>
 #include <QCoreApplication>
@@ -19,7 +20,7 @@
 
 Keymap::Keymap(const QString &file, QObject *parent)
     : QObject(parent),
-      m_file(file.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+      m_file(file.isEmpty() ? apppaths::writable(QStandardPaths::GenericConfigLocation)
                                   + "/a1edit/keyboard.json"
                             : file),
       m_profile(file.isEmpty())
@@ -291,7 +292,7 @@ QString Keymap::presetDirectory() const
 #else
     const QString system = "Linux";
 #endif
-    return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/A1Edit/" + folder
+    return apppaths::writable(QStandardPaths::DocumentsLocation) + "/A1Edit/" + folder
          + "/Profile-" + user + "/" + system;
 }
 

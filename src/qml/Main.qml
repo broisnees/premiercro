@@ -559,7 +559,15 @@ ApplicationWindow {
             { id: "edit.clear", label: qsTr("Clear"), category: qsTr("Edit"), keys: ["Delete", "Backspace"], run: () => win.deleteSelection(false) },
             { id: "edit.rippleDelete", label: qsTr("Ripple Delete"), category: qsTr("Edit"), keys: ["Shift+Delete", "Alt+Backspace"], run: () => win.deleteSelection(true) },
             { id: "edit.duplicate", label: qsTr("Duplicate"), category: qsTr("Edit"), keys: ["Ctrl+Shift+/"], enabled: () => timeline.selection.length > 0,
-              run: () => { if (timeline.copySelection()) timeline.paste(timeline.duration, false) } },
+              // The copy lands right after the selection, on the same tracks.
+              run: () => {
+                  const clips = timeline.selection.map(id => timeline.clip(id)).filter(c => c && c.length > 0)
+                  if (clips.length === 0)
+                      return
+                  const from = Math.min(...clips.map(c => c.start))
+                  const to = Math.max(...clips.map(c => c.start + c.length))
+                  timeline.duplicateClips(timeline.selection, to - from, 0)
+              } },
             { id: "edit.selectAll", label: qsTr("Select All"), category: qsTr("Edit"), keys: ["Ctrl+A"], run: () => timeline.selectAll() },
             { id: "edit.selectMatching", label: qsTr("Select All Matching"), category: qsTr("Edit"), keys: [], enabled: () => timeline.selection.length > 0, run: () => timeline.selectAllMatching() },
             { id: "edit.deselectAll", label: qsTr("Deselect All"), category: qsTr("Edit"), keys: ["Ctrl+Shift+A"], run: () => timeline.clearSelection() },
@@ -2325,7 +2333,7 @@ ApplicationWindow {
         frameA.SplitView.preferredWidth = Math.max(260, win.width * sizes.a)
         frameC.SplitView.preferredWidth = Math.max(240, win.width * (sizes.c || 0.24))
         frameD.SplitView.preferredWidth = Math.max(240, win.width * sizes.d)
-        toolsFrame.SplitView.preferredWidth = Math.max(40, Math.min(260, sizes.tools || 40))
+        toolsFrame.SplitView.preferredWidth = toolsFrame.fitWidth(Math.max(40, Math.min(260, sizes.tools || 40)))
         sizesApplied = true
     }
     onWidthChanged: if (!sizesApplied) Qt.callLater(applySizes)
@@ -2405,7 +2413,15 @@ ApplicationWindow {
                     }
                     DockFrame { id: frameD; slot: "D"; SplitView.preferredWidth: 420; SplitView.minimumWidth: 240; onWidthChanged: if (bottomRow.resizing) sizeSaver.restart() }
                     // Drag its edges to widen it: the buttons wrap into more columns.
-                    ToolsPanel { id: toolsFrame; objectName: "toolsPanel"; SplitView.preferredWidth: 40; SplitView.minimumWidth: 40; SplitView.maximumWidth: 260; onWidthChanged: if (bottomRow.resizing) sizeSaver.restart() }
+                    ToolsPanel {
+                        id: toolsFrame; objectName: "toolsPanel"; SplitView.preferredWidth: 40; SplitView.minimumWidth: 40; SplitView.maximumWidth: 260
+                        onWidthChanged: if (bottomRow.resizing) sizeSaver.restart()
+                        // Let go of the divider and the strip snaps to fit its columns.
+                        Connections {
+                            target: bottomRow
+                            function onResizingChanged() { if (!bottomRow.resizing) toolsFrame.SplitView.preferredWidth = toolsFrame.fitWidth(toolsFrame.width) }
+                        }
+                    }
                     TimelinePanels { id: timelineFrame; SplitView.fillWidth: true; SplitView.minimumWidth: 500 }
                     AudioMeters { SplitView.preferredWidth: 48; SplitView.minimumWidth: 48; SplitView.maximumWidth: 48 }
                 }

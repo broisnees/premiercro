@@ -47,6 +47,8 @@ bool proresHardwareActive();
 // The ProRes encoder arguments for `profile` (proxy, lt, standard, hq,
 // 4444, 4444xq), hardware when allowed and available. `pixelFormat` is
 // the software encoder's input format; the hardware one swaps it for its own.
-QStringList proresArguments(const QString &profile, const QString &pixelFormat);
+// allowHardware false: always prores_ks (VideoToolbox's ProRes can't be
+// muxed into MXF by FFmpeg 9).
+QStringList proresArguments(const QString &profile, const QString &pixelFormat, bool allowHardware = true);
 
 }

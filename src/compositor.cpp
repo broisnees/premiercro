@@ -1,4 +1,5 @@
 #include "compositor.h"
+#include "apppaths.h"
 
 #include "maskshape.h"
 #include "colorlut.h"
@@ -42,7 +43,7 @@ namespace {
 
 QString &cacheDirectory()
 {
-    static QString directory = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/a1edit";
+    static QString directory = apppaths::writable(QStandardPaths::GenericCacheLocation) + "/a1edit";
     return directory;
 }
 

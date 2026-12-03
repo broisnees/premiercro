@@ -1,6 +1,7 @@
 // a1edit: a non-linear video editor in the shape of Premiere Pro.
 
 #include "audioautotag.h"
+#include "apppaths.h"
 #include "audiopreview.h"
 #include "audiodecoder.h"
 #include "cli.h"
@@ -40,6 +41,7 @@
 #include "theme.h"
 #include "timeline.h"
 #include "translator.h"
+#include "trimcursors.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -60,6 +62,19 @@
 
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_MACOS
+    // Opened from the Finder or the Dock, an app gets launchd's bare PATH,
+    // without Homebrew, so ffmpeg and ffprobe (export, previews, scans)
+    // would not be found. Add Homebrew's folders when they're missing.
+    {
+        QByteArray path = qgetenv("PATH");
+        const QList<QByteArray> parts = path.split(':');
+        for (const QByteArray &dir : {QByteArray("/usr/local/bin"), QByteArray("/opt/homebrew/bin")})
+            if (!parts.contains(dir))
+                path = dir + (path.isEmpty() ? QByteArray() : ":" + path);
+        qputenv("PATH", path);
+    }
+#endif
     const bool command = cli::handles(argc, argv);
     // Commands never show a window. With a display they still connect to it,
     // which is what lets Vulkan render exports on the GPU; without one they
@@ -533,6 +548,8 @@ int main(int argc, char *argv[])
     QQmlContext *context = engine.rootContext();
     context->setContextProperty("translator", &translator);
     context->setContextProperty("theme", &theme);
+    static TrimCursors trimCursors;
+    context->setContextProperty("trimCursors", &trimCursors);
     context->setContextProperty("previews", PreviewCache::instance());
     context->setContextProperty("audioTap", AudioTap::instance());
     context->setContextProperty("voiceOver", &voiceOver);

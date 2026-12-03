@@ -225,15 +225,15 @@ Rectangle {
     }
     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
 
-    // Premiere's tall rounded cells, as high as the track: the source patch,
-    // the lock between them, then the track target.
+    // Compact rounded cells on the controls' row: the source patch, the
+    // lock between them, then the track target.
     readonly property color cellBlue: Style.light ? Qt.lighter(Style.accent, 1.05) : "#2f68d8"
-    readonly property real cellHeight: Math.round(Math.max(18, height - 7))
+    readonly property real cellHeight: Math.min(20, Math.max(16, height - 6))
     readonly property bool lockFirst: buttons.indexOf("lock") >= 0
     Row {
         id: cells
         x: 4
-        y: 3
+        y: Math.max(2, Math.round(Math.min(header.baseHeight, header.height) / 2 - 3 - header.cellHeight / 2))
         spacing: 3
         // Source patch: where Insert and Overwrite put the Source clip.
         // Click moves it here (or switches it off and on); Alt-click
@@ -241,9 +241,9 @@ Rectangle {
         Rectangle {
             id: patchCell
             objectName: "patch"
-            width: 28
+            width: 24
             height: header.cellHeight
-            radius: 5
+            radius: 4
             color: header.isTarget && header.patched ? header.cellBlue : targetMouse.containsMouse ? Style.hover : "transparent"
             border.width: header.isTarget && !header.patched ? 1 : 0
             border.color: header.cellBlue
@@ -318,16 +318,16 @@ Rectangle {
             PTip { visible: targetMouse.containsMouse; text: qsTr("Source patching: Insert and Overwrite land here. Click to switch off, Alt-click to leave a gap, drag to another track, Shift-drag to move video and audio together, Ctrl-drag to switch tracks on or off, Ctrl+Alt-drag to toggle the gap") }
         }
         Loader {
-            y: Math.min(header.baseHeight, header.height) / 2 - 3 - height / 2
+            y: (header.cellHeight - height) / 2
             active: header.lockFirst
             sourceComponent: lockButton
         }
         // Track target: Paste, Match Frame and Up/Down edits use it.
         Rectangle {
             id: targetCell
-            width: 28
+            width: 24
             height: header.cellHeight
-            radius: 5
+            radius: 4
             objectName: "target"
             color: header.targeted ? header.cellBlue : targetCellMouse.containsMouse ? Style.hover : "transparent"
             Text {

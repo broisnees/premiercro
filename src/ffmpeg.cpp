@@ -122,10 +122,10 @@ static bool proresHardwareWorks()
 
 bool proresHardwareActive() { return g_proresHardware && proresHardwareWorks(); }
 
-QStringList proresArguments(const QString &profile, const QString &pixelFormat)
+QStringList proresArguments(const QString &profile, const QString &pixelFormat, bool allowHardware)
 {
     static const QHash<QString, QString> numbers{{"proxy", "0"}, {"lt", "1"}, {"standard", "2"}, {"hq", "3"}, {"4444", "4"}, {"4444xq", "5"}};
-    if (proresHardwareActive()) {
+    if (allowHardware && proresHardwareActive()) {
         static const QHash<QString, QString> names{{"proxy", "proxy"}, {"lt", "lt"}, {"standard", "standard"}, {"hq", "hq"}, {"4444", "4444"}, {"4444xq", "xq"}};
         const bool full = profile.startsWith("4444");
         return {"-c:v", "prores_videotoolbox", "-profile:v", names.value(profile, "hq"), "-pix_fmt", full ? "ayuv64le" : "p210le"};

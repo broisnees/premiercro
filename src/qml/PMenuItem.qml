@@ -16,10 +16,10 @@ MenuItem {
     text: command ? Ui.commandLabel(command) : subMenu ? subMenu.title : ""
     enabled: command ? Ui.commandEnabled(command) : true
     onTriggered: if (command) Ui.run(command)
-    implicitHeight: 28
-    implicitWidth: 290
+    implicitHeight: 22
+    implicitWidth: 230
     font.family: Style.font
-    font.pixelSize: Style.body + 1
+    font.pixelSize: Style.body
     arrow: Icon {
         x: item.width - width - 8
         anchors.verticalCenter: parent.verticalCenter
@@ -40,7 +40,7 @@ MenuItem {
         spacing: 24
         Text {
             Layout.fillWidth: true
-            leftPadding: 24
+            leftPadding: 22
             text: item.text
             font: item.font
             color: !item.enabled ? Style.textFaint : item.highlighted ? "white" : Style.strong

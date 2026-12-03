@@ -92,7 +92,22 @@ Item {
         if (row === resizingRow)
             return resizingHeight
         const t = tracks[row]
-        return t && t.height > 0 ? t.height : trackHeight
+        const h = t && t.height > 0 ? t.height : trackHeight
+        return zoomScale === 1 ? h : Math.max(22, Math.min(400, Math.round(h * zoomScale)))
+    }
+    // While a round end of the vertical zoom bar is dragged, every track
+    // scales by this, live; the release stores the heights.
+    property real zoomScale: 1
+    function commitZoomScale() {
+        const s = zoomScale
+        if (s === 1)
+            return
+        const fit = (h) => Math.max(22, Math.min(400, Math.round(h * s)))
+        for (const t of tracks)
+            if (t.height > 0)
+                timeline.setTrackHeight(t.index, fit(t.height))
+        prefs.set("timelineTrackHeight", Math.max(24, Math.min(160, Math.round(prefs.timelineTrackHeight * s))))
+        zoomScale = 1
     }
     function rowY(row) { return rowOffsets[Math.max(0, Math.min(row, rowOffsets.length - 1))] }
     function rowAt(y) {
@@ -1232,17 +1247,22 @@ Item {
                                     preventStealing: true
                                     cursorShape: Qt.SizeVerCursor
                                     property real pressY
-                                    property real startHeight
-                                    onPressed: (event) => { pressY = mapToItem(vZoomBar, 0, event.y).y; startHeight = prefs.timelineTrackHeight }
+                                    onPressed: (event) => { pressY = mapToItem(vZoomBar, 0, event.y).y; tl.zoomScale = 1 }
                                     onPositionChanged: (event) => {
                                         if (!pressed)
                                             return
                                         const dy = mapToItem(vZoomBar, 0, event.y).y - pressY
                                         // A shorter bar shows fewer, taller tracks.
-                                        const h = Math.round(startHeight * Math.pow(1.01, modelData === 1 ? -dy : dy))
-                                        prefs.set("timelineTrackHeight", Math.max(24, Math.min(160, h)))
+                                        tl.zoomScale = Math.pow(1.01, modelData === 1 ? -dy : dy)
                                     }
-                                    onDoubleClicked: prefs.set("timelineTrackHeight", 44)
+                                    onReleased: tl.commitZoomScale()
+                                    onCanceled: tl.commitZoomScale()
+                                    onDoubleClicked: {
+                                        for (const t of tl.tracks)
+                                            if (t.height > 0)
+                                                timeline.setTrackHeight(t.index, 0)
+                                        prefs.set("timelineTrackHeight", 44)
+                                    }
                                 }
                             }
                         }

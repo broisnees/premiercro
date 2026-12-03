@@ -171,7 +171,7 @@ Item {
                     required property string modelData
                     required property int index
                     readonly property bool current: modelData === frame.currentId
-                    onCurrentChanged: if (current) Qt.callLater(() => { if (tab && tabStrip && typeof tabStrip.scrollTo === "function") tabStrip.ensureVisible(tab) })
+                    onCurrentChanged: if (current) Qt.callLater(tabStrip.ensureVisible, tab)
                     TextMetrics { id: boldMetrics; font.family: Style.font; font.pixelSize: Style.body; font.weight: Font.DemiBold; text: tabLabel.text }
                     width: Math.ceil(boldMetrics.advanceWidth) + 22
                     height: parent.height

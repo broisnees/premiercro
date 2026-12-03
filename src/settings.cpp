@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "apppaths.h"
 
 #include <QCoreApplication>
 
@@ -26,7 +27,7 @@
 
 Settings::Settings(const QString &file, QObject *parent)
     : QQmlPropertyMap(this, parent),
-      m_file(file.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+      m_file(file.isEmpty() ? apppaths::writable(QStandardPaths::GenericConfigLocation)
                                   + "/a1edit/preferences.json"
                             : file)
 {
@@ -44,7 +45,7 @@ Settings::~Settings()
 
 QVariantMap Settings::defaults()
 {
-    const QString cache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/a1edit";
+    const QString cache = apppaths::writable(QStandardPaths::GenericCacheLocation) + "/a1edit";
     return {
         // General
         {"generalStartup", "home"},
@@ -721,7 +722,7 @@ QVariantList Settings::compatibilityIssues()
                                   {"detail", tr("8 GB or more is recommended for HD editing; 16 GB for 4K. Lower Memory > RAM reserved for other applications, or use proxies.")}});
     if (QAudioDevice output = QMediaDevices::defaultAudioOutput(); output.isNull())
         issues.append(QVariantMap{{"title", tr("No audio output device")}, {"detail", tr("Playback will be silent. Check Preferences > Audio Hardware.")}});
-    const QStorageInfo cacheDisk(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation));
+    const QStorageInfo cacheDisk(apppaths::writable(QStandardPaths::GenericCacheLocation));
     if (cacheDisk.isValid() && cacheDisk.bytesAvailable() < qint64(5) * 1024 * 1024 * 1024)
         issues.append(QVariantMap{{"title", tr("Little free disk space for the media cache")},
                                   {"detail", tr("%1 GB free on %2. Previews and proxies need room; choose another Media Cache location.")

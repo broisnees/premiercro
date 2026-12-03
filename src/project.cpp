@@ -1,4 +1,5 @@
 #include "project.h"
+#include "apppaths.h"
 
 #include "mediapool.h"
 #include "timeline.h"
@@ -26,7 +27,7 @@ constexpr int kFormatVersion = 2;
 Project::Project(MediaPool *pool, Timeline *timeline, const QString &stateDirectory, QObject *parent)
     : QObject(parent), m_pool(pool), m_timeline(timeline),
       m_stateDirectory(!stateDirectory.isEmpty() ? stateDirectory
-                       : QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/a1edit")
+                       : apppaths::writable(QStandardPaths::GenericStateLocation) + "/a1edit")
 {
     connect(m_pool, &MediaPool::edited, this, [this] {
         const bool was = dirty();
@@ -278,7 +279,7 @@ QString Project::recordingsFolder() const
     // Scratch Disks > Captured Audio.
     const QString choice = m_settings.value("scratchCapturedAudio").toString();
     if (choice == "project" && m_path.isEmpty())
-        return QStandardPaths::writableLocation(QStandardPaths::MusicLocation) + "/A1Edit Recordings";
+        return apppaths::writable(QStandardPaths::MusicLocation) + "/A1Edit Recordings";
     return scratchFolder("capturedAudio");
 }
 
@@ -352,9 +353,9 @@ QString Project::scratchFolder(const QString &kind) const
                                                {"ingest", "Ingested Media"}};
     const QString choice = m_settings.value(keys.value(kind)).toString();
     const QString name = names.value(kind, kind);
-    const QString cache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/a1edit";
+    const QString cache = apppaths::writable(QStandardPaths::GenericCacheLocation) + "/a1edit";
     if (choice == "documents")
-        return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/A1Edit/" + name;
+        return apppaths::writable(QStandardPaths::DocumentsLocation) + "/A1Edit/" + name;
     if (choice == "cache" || choice.isEmpty() || (choice == "project" && m_path.isEmpty())) {
         // The media cache folder (Preferences) holds previews by default,
         // as it always has: previews/ for both.

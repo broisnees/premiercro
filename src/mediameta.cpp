@@ -420,10 +420,35 @@ QString captionsFor(const QString &path, bool *closed)
         const QString text = QString::fromUtf8(file.readAll());
         return suffix.compare("vtt", Qt::CaseInsensitive) == 0 ? vttToSrt(text) : text;
     }
+    // Ask ffprobe first what the file carries: the CEA-608 pass below
+    // decodes every frame of the video, minutes of CPU for a long 4K clip,
+    // so it runs only when the video stream says it has captions.
+    bool hasSubtitles = false, hasClosedCaptions = false;
+    {
+        QProcess probe;
+        probe.start("ffprobe", {"-v", "error", "-show_entries", "stream=codec_type,closed_captions", "-of", "csv=p=0", path});
+        if (!probe.waitForFinished(15000)) {
+            probe.kill();
+            probe.waitForFinished(1000);
+            return {};
+        }
+        for (const QString &line : QString::fromUtf8(probe.readAllStandardOutput()).split('\n', Qt::SkipEmptyParts)) {
+            const QStringList fields = line.trimmed().split(',');
+            if (fields.value(0) == "subtitle")
+                hasSubtitles = true;
+            else if (fields.value(0) == "video" && fields.value(1) == "1")
+                hasClosedCaptions = true;
+        }
+    }
+    QString text;
     // A text subtitle stream (mov_text, SubRip, WebVTT, ASS) in the file.
-    QString text = runFfmpeg({"-v", "error", "-i", path, "-map", "0:s:0", "-f", "srt", "-"});
-    if (!text.trimmed().isEmpty())
-        return text;
+    if (hasSubtitles) {
+        text = runFfmpeg({"-v", "error", "-i", path, "-map", "0:s:0", "-f", "srt", "-"});
+        if (!text.trimmed().isEmpty())
+            return text;
+    }
+    if (!hasClosedCaptions)
+        return {};
     // CEA-608 closed captions carried in the video stream.
     QString escapedPath = path;
     escapedPath.replace("\\", "\\\\\\\\").replace("'", "\\\\\\'").replace(":", "\\\\:").replace(",", "\\\\,");

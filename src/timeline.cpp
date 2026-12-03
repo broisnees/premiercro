@@ -1,4 +1,5 @@
 #include "timeline.h"
+#include <QSet>
 
 #include "captionimport.h"
 
@@ -2201,11 +2202,50 @@ bool Timeline::rippleDeleteGap(int track, qint64 frame)
     auto follows = [&](const TimelineState &state, int t) {
         return state.editable(t) && (t == track || state.tracks[t].syncLock);
     };
+    bool blocked = false;
     for (const Clip &clip : m_state.clips)
-        if (follows(m_state, clip.track) && clip.start < to && clip.end() > from) {
-            emit message(tr("The gap can't close: another track has clips in it."));
-            return false;
+        if (follows(m_state, clip.track) && clip.start < to && clip.end() > from)
+            blocked = true;
+    if (blocked) {
+        // Sync-locked tracks have clips across the gap: close it on this
+        // track alone, taking linked partners along when they have room.
+        const qint64 shift = to - from;
+        QSet<int> moving, links;
+        for (const Clip &clip : m_state.clips)
+            if (clip.track == track && clip.start >= to) {
+                moving.insert(clip.id);
+                if (clip.link)
+                    links.insert(clip.link);
+            }
+        QSet<int> partners;
+        for (const Clip &clip : m_state.clips)
+            if (clip.link && links.contains(clip.link) && !moving.contains(clip.id))
+                partners.insert(clip.id);
+        bool partnersFit = true;
+        for (const Clip &p : m_state.clips) {
+            if (!partners.contains(p.id))
+                continue;
+            if (!m_state.editable(p.track) || p.start - shift < 0) {
+                partnersFit = false;
+                break;
+            }
+            for (const Clip &other : m_state.clips)
+                if (other.track == p.track && !partners.contains(other.id) && !moving.contains(other.id)
+                    && other.start < p.end() - shift && other.end() > p.start - shift) {
+                    partnersFit = false;
+                    break;
+                }
+            if (!partnersFit)
+                break;
         }
+        if (partnersFit)
+            moving.unite(partners);
+        return edit(tr("Ripple Delete"), [&](TimelineState &state) {
+            for (Clip &clip : state.clips)
+                if (moving.contains(clip.id))
+                    clip.start -= shift;
+        });
+    }
     return edit(tr("Ripple Delete"), [&](TimelineState &state) {
         for (Clip &clip : state.clips)
             if (follows(state, clip.track) && clip.start >= to)

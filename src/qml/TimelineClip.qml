@@ -872,7 +872,17 @@ Item {
         enabled: Ui.tool === "select" || Ui.tool === "ripple" || Ui.tool === "roll" || Ui.tool === "rateStretch"
         hoverEnabled: true
         preventStealing: true
-        cursorShape: Qt.SizeHorCursor
+        // Premiere's trim cursors: red bracket, yellow for ripple, a double
+        // bracket for roll; Rate Stretch keeps the plain resize arrow.
+        readonly property string cursorKind: Ui.tool === "ripple" ? "ripple" : Ui.tool === "roll" ? "roll" : Ui.tool === "rateStretch" ? "" : "trim"
+        function applyCursor() {
+            if (cursorKind === "" || typeof trimCursors === "undefined")
+                cursorShape = Qt.SizeHorCursor
+            else
+                trimCursors.apply(edge, cursorKind, head)
+        }
+        onCursorKindChanged: applyCursor()
+        Component.onCompleted: applyCursor()
         property real pressX
         onEntered: Ui.statusHint = Ui.tool === "select" ? qsTr("To trim, drag edge. Use Ctrl to ripple trim, Alt to trim one side of a linked clip.") : ""
         onExited: if (!pressed) Ui.statusHint = ""

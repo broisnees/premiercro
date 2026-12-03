@@ -1,4 +1,5 @@
 #include "sequencesettings.h"
+#include "apppaths.h"
 
 #include <QDir>
 #include <QFile>
@@ -242,7 +243,7 @@ SequencePresets::SequencePresets(QObject *parent)
 
 QString SequencePresets::folder()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/Sequence Presets";
+    return apppaths::writable(QStandardPaths::AppDataLocation) + "/Sequence Presets";
 }
 
 namespace {
