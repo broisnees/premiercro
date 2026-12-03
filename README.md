@@ -11,45 +11,62 @@ audio meters.
 
 ## What works
 
-- **Import** video, audio and stills (anything FFmpeg reads) through the
-  desktop file chooser or by dropping files on the window.
-- **Source monitor** with In/Out marks, then **Insert** (`,`) and
-  **Overwrite** (`.`) into the sequence at the playhead on the targeted tracks.
-- **Timeline** with linked video and audio, drag to move across time and
-  tracks (overwrite, or insert with Ctrl when dropping from the bin), edge trims,
-  snapping, markers, sequence In/Out, Lift and Extract, add tracks, lock,
-  mute, solo and hide.
-- **Tools**: Selection, Track Select Forward, Ripple Edit, Rolling Edit,
-  Razor, Slip and Hand.
-- **Effect Controls** per clip: position, scale, rotation, opacity and volume,
-  with Premiere's scrubbable numbers. Slider drags merge into one undo step.
-- **Transitions**: cross dissolve and audio crossfade on a cut (`Ctrl+D`,
-  `Ctrl+Shift+D`), or a fade from or to black on a free edge.
-- **Playback** with J/K/L shuttle, playback resolution, loop, safe margins
-  and live audio meters.
-- **Export** to H.264 or H.265 on the NVIDIA encoder, x264, x265 or ProRes 422
-  HQ, for the whole sequence or In to Out.
-- **Undo history** panel, atomic saves (`.pcro`, JSON), and an autosave every
-  30 seconds that the next launch offers back after a crash.
+Nearly all of Premiere Pro's editing surface: `docs/todo.md` tracks 1,423
+items from Premiere's menus, panels, shortcuts, preferences, effects and
+export settings, and about 1,300 of them work. The main areas:
+
+- **Projects**: several sequences per project, bins, list, icon and
+  freeform views, subclips, Interpret Footage, proxies, Link Media, Project
+  Manager, autosave with crash recovery, and AAF, XML, EDL and ALE
+  interchange.
+- **Timeline**: every Premiere tool (Selection, Track Select, Ripple, Roll,
+  Rate Stretch, Razor, Slip, Slide, Pen, Hand, Zoom, Type). Also trim mode,
+  sync locks, track targeting, markers, groups, nests, multi-camera editing,
+  captions, adjustment layers and render previews.
+- **Effects**: Motion, Opacity and Time Remapping, about 200 video and
+  audio effects and transitions, and keyframes with value and speed graphs.
+  Masks on Opacity, Lumetri and most video effects, with tracking. Effect
+  presets.
+- **Color**: the Lumetri Color panel (Basic, Creative looks and LUTs,
+  curves, wheels, HSL Secondary, vignette), Comparison View and Apply Match,
+  Lumetri Scopes, and HDR and log footage tone-mapped to the sequence.
+- **Graphics**: text, shapes, images and video clips as layers in one
+  graphic, with layer groups. Responsive design, text styles, Roll/Crawl,
+  templates (built in, your own, and local folders), and typing in the
+  Program Monitor.
+- **Audio**: the Audio Track and Audio Clip mixers with automation,
+  submixes, sends, five inserts per track and a Mix track. Also Essential
+  Sound, loudness matching, voice-over recording, and meters with solo.
+- **Export**: H.264, H.265, AV1, VP9, ProRes, DNxHR, image sequences and
+  audio formats, on hardware encoders where the GPU has them, with captions,
+  markers and metadata.
+- **Interface**: Premiere's workspaces and rearrangeable panels, remappable
+  shortcuts with Premiere, Avid and Final Cut Pro 7 layouts, and the
+  monitors' overlays, guides, rulers and button editor. Translated into
+  German, Spanish, French, Japanese and Nepali.
 
 ## How it's fast
 
-- **GPU decode**: NVDEC through CUDA on NVIDIA, VAAPI elsewhere, with a
+- **GPU decode**: NVDEC through CUDA on NVIDIA, VAAPI elsewhere on Linux,
+  VideoToolbox on macOS and D3D11VA on Windows, with a
   fallback to multithreaded software decoding per file the moment the
   hardware refuses a stream. VAAPI is skipped on NVIDIA, where its driver can
   hang instead of failing.
 - **GPU compositing**: the monitors draw every layer through the Qt Quick
   scene graph (Vulkan or OpenGL), so scale, rotation, opacity and dissolves
-  cost the GPU, not the CPU. Frames are decoded only as large as the monitor
-  shows them.
+  cost the GPU, not the CPU, and so do Lumetri (one 3D LUT), the effect
+  passes, masks and blend modes. Frames go up as YUV (10-bit and HDR as
+  16-bit textures) and convert in shaders, decoded only as large as the
+  monitor shows them.
 - **Prefetch**: a render thread keeps six frames ahead while playing, and
   scrubbing always renders the latest request and drops the rest.
 - **Audio** is mixed a quarter second ahead on its own thread, so a slow
   decode plays silence for a moment rather than stalling the UI.
 
-Export renders on the CPU with the same layer list the monitor draws, so what
-plays is what renders, and pipes frames to `ffmpeg` for encoding. A 5-second
-1080p sequence exports in about 2 seconds with NVENC on an RTX 2060 Super.
+Export renders with the same QRhi renderer as the monitors, offscreen
+(Vulkan, Metal, D3D11, or OpenGL through EGL when headless), so what plays is
+what renders, and pipes frames to `ffmpeg` for encoding. Without a GPU, the
+software renderer runs the same math, spread across the CPU cores.
 
 ## Keys
 
@@ -102,14 +119,16 @@ Needs `qt6-base`, `qt6-declarative`, `qt6-multimedia`, `qt6-svg`,
 `qt6-wayland` and `ffmpeg`.
 
 ```sh
-bin/build      # build/premiercro
-bin/test       # 34 tests: edits, decoders, compositor, export, recovery
-bin/install    # makepkg -fsi, adds it to the app launcher
+bin/build        # build/premiercro
+bin/test         # about 180 unit tests: edits, decoders, both renderers, export, audio
+bin/uitest-fast  # 139 scripted UI tests, in parallel under Xvfb
+bin/install      # makepkg -fsi, adds it to the app launcher
 ```
 
 ## Not built yet
 
-Keyframes, clip speed, titles and text, color correction, effects beyond
-Motion/Opacity/Volume, nested sequences, multiple sequences, proxies and
-audio track mixing are next. Monitor previews upload RGBA frames; moving the
-YUV to RGB conversion into a shader is the next step for 4K playback.
+What's left is mostly what needs other hardware, platforms or services:
+5.1 and multichannel mixing (the mixer is stereo), Windows and macOS builds
+that haven't run in CI yet, free-floating panels, and Adobe-only formats and
+cloud features (Team Projects, Frame.io, .mogrt). `docs/todo.md` has the full
+list, with notes on the partly working items.
