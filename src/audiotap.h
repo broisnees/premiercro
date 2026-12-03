@@ -28,6 +28,8 @@ public:
     Q_INVOKABLE QVariantList spectrum(bool input, int bands = 96) const;
     Q_INVOKABLE QVariantList reduction() const;      // per multiband band, dB
     Q_INVOKABLE QVariantList levels(bool input) const; // [left, right] peak in dB
+    // Left/right phase correlation of the kept audio, -1 to +1 (0 if silent).
+    Q_INVOKABLE double correlation(bool input) const;
     // Loudness meter readings by key ("c<clip>:<index>" or "t<bus>:<slot>"),
     // and an EQ's response at `hz` for the editors' curves (audiorack.cpp).
     Q_INVOKABLE QVariantMap loudness(const QString &key) const;

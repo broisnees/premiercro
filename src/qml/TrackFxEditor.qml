@@ -84,6 +84,10 @@ Window {
     readonly property string trackName: { const t = timeline.tracks.find(t => t.index === track); return t ? t.name : "" }
     property var spectrum: []
     property var inputLevels: [-90, -90]
+    // Stereo image effects show the phase correlation going in and out.
+    readonly property bool stereoType: ["stereo", "haas", "midSide", "stereoRotation", "monoSum", "polarity", "phaseAlign",
+                                        "autoPan", "vocalReduction", "doppler", "audioInvert", "swapChannels"].includes(type)
+    property var correlation: [0, 0]
     property var outputLevels: [-90, -90]
     property var reduction: [0, 0, 0, 0]
 
@@ -248,6 +252,8 @@ Window {
             editor.spectrum = audioTap.spectrum(input, 120)
             editor.inputLevels = audioTap.levels(true)
             editor.outputLevels = audioTap.levels(false)
+            if (editor.stereoType)
+                editor.correlation = [audioTap.correlation(true), audioTap.correlation(false)]
             editor.reduction = audioTap.reduction()
             if (editor.dynamicsType) {
                 const keep = 150
@@ -1150,6 +1156,39 @@ Window {
                 id: rows
                 width: parent.width
                 spacing: 4
+                RowLayout {
+                    objectName: "stereoCorrelation"
+                    visible: editor.stereoType
+                    width: rows.width
+                    height: visible ? 26 : 0
+                    spacing: 8
+                    Text { Layout.preferredWidth: 140; text: qsTr("Correlation"); color: Style.text; font.pixelSize: Style.body }
+                    Repeater {
+                        model: [[qsTr("In"), 0], [qsTr("Out"), 1]]
+                        RowLayout {
+                            required property var modelData
+                            readonly property real value: editor.correlation[modelData[1]] || 0
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: parent.modelData[0]; color: Style.textDim; font.pixelSize: Style.small }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 8
+                                color: "#0b0b0b"
+                                border.color: Style.line
+                                Rectangle { x: parent.width / 2; width: 1; height: parent.height; color: Style.textFaint }
+                                Rectangle {
+                                    readonly property real at: (parent.parent.value + 1) / 2 * parent.width
+                                    x: Math.min(at, parent.width / 2)
+                                    width: Math.max(2, Math.abs(at - parent.width / 2))
+                                    height: parent.height
+                                    color: parent.parent.value < 0 ? Style.danger : "#4cbf5c"
+                                }
+                            }
+                            Text { text: parent.value.toFixed(2); color: Style.text; font.pixelSize: Style.small; Layout.preferredWidth: 32 }
+                        }
+                    }
+                }
                 Repeater {
                     model: editor.fx ? editor.fx.params : []
                     Item {

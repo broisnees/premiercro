@@ -113,6 +113,20 @@ QVariantList AudioTap::levels(bool input) const
     return {std::max(-90.0, 20.0 * std::log10(double(std::max(1e-9f, peak[0])))), std::max(-90.0, 20.0 * std::log10(double(std::max(1e-9f, peak[1]))))};
 }
 
+double AudioTap::correlation(bool input) const
+{
+    QMutexLocker lock(&m_mutex);
+    const std::vector<float> &from = input ? m_before : m_after;
+    double lr = 0, ll = 0, rr = 0;
+    for (size_t i = 0; i + 1 < from.size(); i += 2) {
+        lr += double(from[i]) * from[i + 1];
+        ll += double(from[i]) * from[i];
+        rr += double(from[i + 1]) * from[i + 1];
+    }
+    const double norm = std::sqrt(ll * rr);
+    return norm > 1e-12 ? std::clamp(lr / norm, -1.0, 1.0) : 0.0;
+}
+
 QVariantList AudioTap::presets(const QString &type) const
 {
     return audiopresets::forType(type);

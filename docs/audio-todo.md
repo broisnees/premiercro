@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **448 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **449 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -400,7 +400,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **448 / 500 done**.
 ## K. Stereo and spatial (20)
 
 361. [x] Stereo Expander rebuilt: width with mono-safe low frequencies (bass mono below X Hz)
-362. [ ] Stereo Expander: correlation meter in the editor
+362. [x] Stereo Expander: correlation meter in the editor
 363. [x] Mid/Side encoder/decoder effect
 364. [x] Haas widener
 365. [x] Stereo to mono (sum) with phase-safe options
