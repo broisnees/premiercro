@@ -4160,6 +4160,34 @@ private slots:
         tap->setTrack(-1);
     }
 
+    void distortionCurveMatchesWhatItPlays()
+    {
+        // The editor's waveshaper curve is the shape the node applies: a
+        // slow sine through Distortion (no oversampling, no DC block, full
+        // mix) lands on the curve sample for sample.
+        Effect e = effects::make("distortion");
+        e.params["type"].value = 2; // Soft Overdrive
+        e.params["drive"].value = 60;
+        e.params["oversample"].value = 0;
+        e.params["dcBlock"].value = 0;
+        e.params["mix"].value = 100;
+        e.params["output"].value = 0;
+        QVariantMap values;
+        for (auto it = e.params.cbegin(); it != e.params.cend(); ++it)
+            values.insert(it.key(), it.value().value);
+        const QVariantList curve = audiorack::waveshape("distortion", values, {-1.0, -0.5, 0.0, 0.5, 1.0});
+        QCOMPARE(curve.size(), 5);
+        QVERIFY(std::abs(curve[2].toDouble()) < 1e-9);
+        QVERIFY(curve[3].toDouble() > 0.5 && curve[3].toDouble() < 1.0); // bent up
+        QVERIFY(std::abs(curve[4].toDouble() - 1) < 1e-6);
+        QVERIFY(std::abs(curve[1].toDouble() + curve[3].toDouble()) < 1e-9); // symmetric
+        QVERIFY(audiorack::waveshape("reverb", values, {0.5}).isEmpty());
+        auto node = audiorack::make("distortion");
+        std::vector<float> buf(2048 * 2, 0.5f);
+        node->process(e, 0, buf.data(), 2048, 48000);
+        QVERIFY2(std::abs(buf[2000 * 2] - curve[3].toDouble()) < 1e-3, qPrintable(QString::number(buf[2000 * 2])));
+    }
+
     void removeSilencesCutsTheGaps()
     {
         // 6 s: tone, 2 s of silence, tone, a 0.3 s pause, tone.

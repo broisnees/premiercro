@@ -84,6 +84,11 @@ std::vector<double> graphicBandCenters(int count);
 double transferDb(const Effect &e, double inDb);
 // The same over a list of input levels, from parameter values.
 QVariantList transfer(const QString &type, const QVariantMap &values, const QVariantList &inDb);
+// Distortion's waveshaper: the output for each input sample value (-1..1),
+// before Mix and Output Gain, as the editor's curve draws it ({} for other
+// effects).
+double distortionShape(const Effect &e, double x);
+QVariantList waveshape(const QString &type, const QVariantMap &values, const QVariantList &x);
 }
 
 // Loudness readings from meters in the mix, read by their editors.

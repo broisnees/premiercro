@@ -287,6 +287,19 @@ QVariantList transfer(const QString &type, const QVariantMap &values, const QVar
     return out;
 }
 
+QVariantList waveshape(const QString &type, const QVariantMap &values, const QVariantList &x)
+{
+    if (type != QLatin1String("distortion"))
+        return {};
+    Effect e = effects::make(type);
+    for (auto it = values.begin(); it != values.end(); ++it)
+        e.params[it.key()] = Param{it.value().toDouble(), {}};
+    QVariantList out;
+    for (const QVariant &v : x)
+        out.append(distortionShape(e, v.toDouble()));
+    return out;
+}
+
 QVariantList response(const QString &type, const QVariantMap &values, const QVariantList &hz)
 {
     Effect e = effects::make(type);
@@ -370,4 +383,8 @@ QVariantList AudioTap::response(const QString &type, const QVariantMap &values, 
 QVariantList AudioTap::transfer(const QString &type, const QVariantMap &values, const QVariantList &inDb) const
 {
     return audiorack::transfer(type, values, inDb);
+}
+QVariantList AudioTap::waveshape(const QString &type, const QVariantMap &values, const QVariantList &x) const
+{
+    return audiorack::waveshape(type, values, x);
 }

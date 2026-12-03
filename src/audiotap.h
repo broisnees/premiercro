@@ -37,6 +37,8 @@ public:
     Q_INVOKABLE QVariantList response(const QString &type, const QVariantMap &values, const QVariantList &hz) const;
     // A dynamics effect's static curve: output dB for each input dB.
     Q_INVOKABLE QVariantList transfer(const QString &type, const QVariantMap &values, const QVariantList &inDb) const;
+    // Distortion's waveshaper curve: output for each input value in -1..1.
+    Q_INVOKABLE QVariantList waveshape(const QString &type, const QVariantMap &values, const QVariantList &x) const;
     // The effect's built-in presets: [{name, values}] (audiopresets.h).
     Q_INVOKABLE QVariantList presets(const QString &type) const;
 

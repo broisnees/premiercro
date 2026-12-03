@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **457 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **458 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -355,7 +355,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **457 / 500 done**.
 320. [x] Walkie-talkie effect
 321. [x] Lo-fi effect (bit depth, sample rate, noise)
 322. [x] Saturation drive auto-gain (louder ≠ better)
-323. [ ] Waveshaper curve editor
+323. [x] Waveshaper curve editor
 324. [x] Perf: oversampled distortion < 2 % of one core
 325. [x] Distortion mix and output gain smoothed
 

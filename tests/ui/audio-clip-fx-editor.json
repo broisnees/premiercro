@@ -46,5 +46,9 @@
  { "eval": "trackFxEditor.close(); const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'stereo'); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
  { "wait": 300 },
  { "check": "trackFxEditor.width === trackFxEditor.defaultWidth + 120", "note": "and it reopens at the size it was left at" },
- { "eval": "trackFxEditor.resetSize(); trackFxEditor.close(); prefs.set('fxEditorSizes', {})" }
+ { "eval": "trackFxEditor.resetSize(); trackFxEditor.close(); prefs.set('fxEditorSizes', {})" },
+ { "eval": "timeline.addEffect([Ui.transitionClipboard.id], 'distortion'); const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'distortion'); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
+ { "wait": 400 },
+ { "check": "(function () { const c = (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(trackFxEditor.contentItem, 'distortionCurve'); return c && c.visible && c.curve.length === 129 })()", "note": "Distortion's editor draws its waveshaper curve" },
+ { "eval": "trackFxEditor.close()" }
 ]

@@ -776,3 +776,23 @@ std::unique_ptr<AudioNode> makeToneNode(const QString &type)
         return std::make_unique<StereoExpanderNode>();
     return nullptr;
 }
+
+namespace audiorack {
+double distortionShape(const Effect &e, double x)
+{
+    // As DistortionNode shapes each (oversampled) sample, at time 0.
+    const int type = std::clamp(int(e.param(u"type"_s, 0)), 0, 10);
+    const double a = std::clamp(e.param(u"drive"_s, 0) / 100, 0.0, 1.0);
+    const double aPos = a * std::clamp(e.param(u"positive"_s, 0) / 100, 0.0, 1.0);
+    const double aNeg = a * std::clamp(e.param(u"negative"_s, 0) / 100, 0.0, 1.0);
+    const double b = std::clamp(e.param(u"param2"_s, 0) / 100, 0.0, 1.0);
+    const double t = dbToGain(std::min(0.0, e.param(u"threshold"_s, 0)));
+    const double floor = dbToGain(e.param(u"noiseFloor"_s, 0));
+    const int repeats = std::clamp(int(e.param(u"repeats"_s, 0)), 1, 5);
+    if (type == 8 && std::abs(x) < floor)
+        return 0;
+    for (int r = 0; r < repeats; ++r)
+        x = shape(type, x, x >= 0 ? aPos : aNeg, b, t);
+    return x;
+}
+}

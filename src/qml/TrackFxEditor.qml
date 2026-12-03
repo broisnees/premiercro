@@ -1193,6 +1193,47 @@ Window {
                 id: rows
                 width: parent.width
                 spacing: 4
+                // Distortion: its waveshaper, output against input, with
+                // the straight line it bends away from.
+                Canvas {
+                    id: shapeCanvas
+                    objectName: "distortionCurve"
+                    visible: editor.type === "distortion"
+                    width: Math.min(rows.width, 260)
+                    height: visible ? 160 : 0
+                    property var curve: {
+                        if (!visible || !editor.fx)
+                            return []
+                        const xs = []
+                        for (let i = 0; i <= 128; ++i)
+                            xs.push(-1 + i / 64)
+                        return audioTap.waveshape("distortion", editor.valueMap(), xs)
+                    }
+                    onCurveChanged: requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        ctx.fillStyle = "#0b0b0b"
+                        ctx.fillRect(0, 0, width, height)
+                        const xOf = (v) => (v + 1) / 2 * width, yOf = (v) => height * (1 - (Math.max(-1.2, Math.min(1.2, v)) + 1.2) / 2.4)
+                        ctx.strokeStyle = Style.line
+                        ctx.lineWidth = 1
+                        ctx.beginPath(); ctx.moveTo(0, yOf(0)); ctx.lineTo(width, yOf(0)); ctx.moveTo(xOf(0), 0); ctx.lineTo(xOf(0), height); ctx.stroke()
+                        ctx.strokeStyle = Style.textFaint
+                        ctx.beginPath(); ctx.moveTo(xOf(-1), yOf(-1)); ctx.lineTo(xOf(1), yOf(1)); ctx.stroke()
+                        const c = curve
+                        if (c.length < 2)
+                            return
+                        ctx.strokeStyle = Style.accent
+                        ctx.lineWidth = 2
+                        ctx.beginPath()
+                        for (let i = 0; i < c.length; ++i) {
+                            const x = xOf(-1 + i / 64), y = yOf(c[i])
+                            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+                        }
+                        ctx.stroke()
+                    }
+                }
                 RowLayout {
                     objectName: "stereoCorrelation"
                     visible: editor.stereoType
