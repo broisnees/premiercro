@@ -91,7 +91,10 @@ const QVector<Info> &all()
         {"wipeDown", QT_TRANSLATE_NOOP("Effects", "Wipe Down"), "Video Transitions/Wipe", Wipe, true, false},
         {"crossfade", QT_TRANSLATE_NOOP("Effects", "Constant Gain"), "Audio Transitions/Crossfade", 0, false},
         {"constantPower", QT_TRANSLATE_NOOP("Effects", "Constant Power"), "Audio Transitions/Crossfade", 0, false},
-        {"exponential", QT_TRANSLATE_NOOP("Effects", "Exponential Fade"), "Audio Transitions/Crossfade", 0, false}};
+        {"exponential", QT_TRANSLATE_NOOP("Effects", "Exponential Fade"), "Audio Transitions/Crossfade", 0, false},
+        {"logarithmic", QT_TRANSLATE_NOOP("Effects", "Logarithmic Fade"), "Audio Transitions/Crossfade", 0, false},
+        {"sCurve", QT_TRANSLATE_NOOP("Effects", "S-Curve"), "Audio Transitions/Crossfade", 0, false},
+        {"powerSCurve", QT_TRANSLATE_NOOP("Effects", "Equal Power S-Curve"), "Audio Transitions/Crossfade", 0, false}};
     return list;
 }
 
@@ -253,6 +256,22 @@ QImage gradientImage(const QString &path)
     return *it;
 }
 
+}
+
+double audioFadeGain(const QString &type, double t, bool incoming)
+{
+    t = std::clamp(incoming ? t : 1 - t, 0.0, 1.0);
+    if (type == "constantPower")
+        return std::sin(t * M_PI / 2);
+    if (type == "exponential")
+        return t * t; // slow start: the old Exponential Fade
+    if (type == "logarithmic")
+        return std::log10(1 + 9 * t); // fast start, the ear's curve reversed
+    if (type == "sCurve")
+        return 0.5 - 0.5 * std::cos(t * M_PI); // halves sum to one: constant gain, eased ends
+    if (type == "powerSCurve")
+        return std::sin(M_PI / 2 * (t * t * (3 - 2 * t))); // squares sum to one: constant power, eased ends
+    return t;
 }
 
 double shapedProgress(const QVariantMap &settings, double t)

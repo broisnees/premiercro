@@ -89,7 +89,8 @@ QtObject {
                         vrChromaLeaks: qsTr("VR Chroma Leaks"), vrGradientWipe: qsTr("VR Gradient Wipe"), vrIrisWipe: qsTr("VR Iris Wipe"),
                         vrLightLeaks: qsTr("VR Light Leaks"), vrLightRays: qsTr("VR Light Rays"), vrMobiusZoom: qsTr("VR Mobius Zoom"),
                         vrRandomBlocks: qsTr("VR Random Blocks"), vrSphericalBlur: qsTr("VR Spherical Blur"),
-                        crossfade: qsTr("Constant Gain"), constantPower: qsTr("Constant Power"), exponential: qsTr("Exponential Fade") })
+                        crossfade: qsTr("Constant Gain"), constantPower: qsTr("Constant Power"), exponential: qsTr("Exponential Fade"),
+                        logarithmic: qsTr("Logarithmic Fade"), sCurve: qsTr("S-Curve"), powerSCurve: qsTr("Equal Power S-Curve") })
     // In the Effects panel's order; the old one-way wipes are Wipe with a direction now.
     readonly property var videoTransitions: ["cubeSpin", "flipOver", "additive", "dissolve", "dipBlack", "dipWhite", "film",
                                              "morphCut", "nonAdditive", "vrChromaLeaks", "vrGradientWipe", "vrIrisWipe",
@@ -99,7 +100,7 @@ QtObject {
                                              "checkerWipe", "checkerBoard", "clockWipe", "gradientWipe", "inset", "paintSplatter",
                                              "pinwheel", "radialWipe", "randomBlocks", "randomWipe", "spiralBoxes", "venetianBlinds",
                                              "wedgeWipe", "wipe", "zigZagBlocks", "crossZoom"]
-    readonly property var audioTransitions: ["crossfade", "constantPower", "exponential"]
+    readonly property var audioTransitions: ["crossfade", "constantPower", "exponential", "logarithmic", "sCurve", "powerSCurve"]
     property var registry: null
 
     // ---- Workspaces ----------------------------------------------------------------

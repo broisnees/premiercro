@@ -83,7 +83,7 @@ EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, 
             if (!audio)
                 t = transitions::shapedProgress(clip.transInSettings, t);
             if (audio) {
-                s.opacity *= type == "constantPower" ? std::sin(t * M_PI / 2) : type == "exponential" ? t * t : t;
+                s.opacity *= transitions::audioFadeGain(type, t, true);
             } else if (transitions::twoSided(type)) {
                 // Drawn from both pictures by transitions::pairLayers().
             } else if (dip(type)) {
@@ -129,7 +129,7 @@ EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, 
             if (!audio)
                 t = transitions::shapedProgress(clip.transOutSettings, t);
             if (audio) {
-                s.opacity *= type == "constantPower" ? std::cos(t * M_PI / 2) : type == "exponential" ? (1 - t) * (1 - t) : 1 - t;
+                s.opacity *= transitions::audioFadeGain(type, t, false);
             } else if (dip(type)) {
                 s.dipColor = type == "dipWhite" ? Qt::white : Qt::black;
                 if (neighbor) {

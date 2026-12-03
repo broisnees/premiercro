@@ -60,6 +60,7 @@
 #include "remix.h"
 #include "mediameta.h"
 #include "timelinestate.h"
+#include "transitions.h"
 #include "translator.h"
 #include "keymap.h"
 #include "settings.h"
@@ -3938,6 +3939,30 @@ private slots:
             if (c.start >= 20 * fps)
                 pasted += c.duration;
         QCOMPARE(pasted, fps); // a's last half second and a2's first
+    }
+
+    void audioCrossfadeCurvesKeepTheirPromise()
+    {
+        for (const QString type : {"crossfade", "constantPower", "exponential", "logarithmic", "sCurve", "powerSCurve"}) {
+            QVERIFY(transitions::find(type));
+            QVERIFY2(std::abs(transitions::audioFadeGain(type, 0, true)) < 1e-9, qPrintable(type));
+            QVERIFY2(std::abs(transitions::audioFadeGain(type, 1, true) - 1) < 1e-9, qPrintable(type));
+            double last = -1;
+            for (double t = 0; t <= 1.0001; t += 0.05) {
+                const double in = transitions::audioFadeGain(type, t, true), out = transitions::audioFadeGain(type, t, false);
+                QVERIFY2(in >= last - 1e-12, qPrintable(type)); // rises all the way
+                last = in;
+                if (type == "crossfade" || type == "sCurve")
+                    QVERIFY2(std::abs(in + out - 1) < 1e-9, qPrintable(type));
+                if (type == "constantPower" || type == "powerSCurve")
+                    QVERIFY2(std::abs(in * in + out * out - 1) < 1e-9, qPrintable(type));
+            }
+        }
+        // Logarithmic is up quickly, Exponential late, the S-curves ease at both ends.
+        QVERIFY(transitions::audioFadeGain("logarithmic", 0.25, true) > 0.5);
+        QVERIFY(transitions::audioFadeGain("exponential", 0.25, true) < 0.1);
+        QVERIFY(transitions::audioFadeGain("sCurve", 0.05, true) < 0.01);
+        QVERIFY(transitions::audioFadeGain("powerSCurve", 0.05, true) < transitions::audioFadeGain("constantPower", 0.05, true) / 4);
     }
 
     void removeSilencesCutsTheGaps()

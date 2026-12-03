@@ -63,6 +63,9 @@ Params paramsFor(const QString &type, const QVariantMap &settings, double progre
 // Effect Controls' Start and End sliders: how far along the transition is
 // at `t` of its duration, every video transition.
 double shapedProgress(const QVariantMap &settings, double t);
+// An audio transition's gain on one side at progress t (0..1): the incoming
+// clip rises, the outgoing one falls along the mirrored curve.
+double audioFadeGain(const QString &type, double t, bool incoming);
 
 // Effect Controls' A and B previews: `type` at `progress` from `from` to
 // `to` (same size), including the per-clip dissolves, dips and zooms.
