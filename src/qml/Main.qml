@@ -1164,6 +1164,11 @@ ApplicationWindow {
               run: () => { const a = win.markOf("in"), b = win.markOf("out"); Ui.player().playRange(Math.max(0, a), b >= 0 ? b : Ui.player().duration) } },
             { id: "play.shuttleSlowLeft", label: qsTr("Shuttle Slow Left"), category: qsTr("Playback"), keys: ["Shift+J"], run: () => Ui.player().shuttleSlow(-1) },
             { id: "play.shuttleSlowRight", label: qsTr("Shuttle Slow Right"), category: qsTr("Playback"), keys: ["Shift+L"], run: () => Ui.player().shuttleSlow(1) },
+            // Audacity's Play-at-Speed, for transcribing: slower or faster, same pitch.
+            { id: "play.atSpeed05", label: qsTr("Play at 50% Speed"), category: qsTr("Playback"), keys: [], run: () => Ui.player().playAtSpeed(0.5) },
+            { id: "play.atSpeed075", label: qsTr("Play at 75% Speed"), category: qsTr("Playback"), keys: [], run: () => Ui.player().playAtSpeed(0.75) },
+            { id: "play.atSpeed125", label: qsTr("Play at 125% Speed"), category: qsTr("Playback"), keys: [], run: () => Ui.player().playAtSpeed(1.25) },
+            { id: "play.atSpeed15", label: qsTr("Play at 150% Speed"), category: qsTr("Playback"), keys: [], run: () => Ui.player().playAtSpeed(1.5) },
             { id: "play.inToOutRoll", label: qsTr("Play In to Out with Preroll/Postroll"), category: qsTr("Playback"), keys: ["Shift+Space"],
               run: () => {
                   const p = Ui.player(), f = Math.round(p.fps), a = win.markOf("in"), b = win.markOf("out")

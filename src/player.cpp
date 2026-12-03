@@ -540,6 +540,18 @@ void Player::shuttle(int direction)
     startPlayback();
 }
 
+void Player::playAtSpeed(double speed)
+{
+    if (m_state.duration() <= 0 || !std::isfinite(speed))
+        return;
+    speed = qBound(0.1, speed, 4.0);
+    m_stopAt = -1;
+    if (m_position >= lastFrame())
+        m_position = 0;
+    m_rate = speed;
+    startPlayback();
+}
+
 void Player::shuttleSlow(int direction)
 {
     if (direction == 0) {

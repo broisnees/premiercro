@@ -167,5 +167,9 @@
  { "wait": 300 },
  { "check": "timeline.clip(Ui.transitionClipboard.b).path !== Ui.transitionClipboard.path2 && timeline.clip(Ui.transitionClipboard.b).path.indexOf('Processed') >= 0", "note": "running it processes the clip" },
  { "eval": "audioProcessDialog.deleteMacro('Clean and Flip'); audioProcessDialog.close()" },
- { "check": "audioProcessDialog.macroNames.length === 0", "note": "and Delete removes it" }
+ { "check": "audioProcessDialog.macroNames.length === 0", "note": "and Delete removes it" },
+ { "eval": "program.seek(0); Ui.activePanel = 'timeline'; Ui.run('play.atSpeed075')" },
+ { "wait": 200 },
+ { "check": "program.playing && program.rate === 0.75", "note": "Play at 75% Speed plays on at three quarters" },
+ { "eval": "program.pause()" }
 ]

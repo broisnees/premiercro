@@ -175,6 +175,9 @@ public:
     Q_INVOKABLE void shuttle(int direction); // J, K, L
     // Shift+J / Shift+L: slow shuttle, a quarter speed first, then half.
     Q_INVOKABLE void shuttleSlow(int direction);
+    // Audacity's Play-at-Speed (transcription): plays on at `speed`
+    // (0.1 to 4), the sound keeping its pitch as shuttling does.
+    Q_INVOKABLE void playAtSpeed(double speed);
     Q_INVOKABLE void playRange(qint64 from, qint64 to);
     // Effect Controls' Play Audio: one clip's audio alone, from `from` to
     // its end (looping with `loop`). Ends with pause().
