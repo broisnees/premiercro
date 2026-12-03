@@ -9,6 +9,9 @@
 #include <QFileInfo>
 #include <QMutex>
 #include <QSet>
+#include "parallel.h"
+
+#include <QThread>
 #include <QThreadPool>
 #include <QtEndian>
 #include <cstring>
@@ -27,6 +30,7 @@ QThreadPool *pool()
     static QThreadPool *p = [] {
         auto *created = new QThreadPool;
         created->setMaxThreadCount(1); // one at a time, behind playback
+        created->setThreadPriority(QThread::LowPriority);
         return created;
     }();
     return p;
@@ -274,6 +278,7 @@ void request(const QString &path, int rate)
         running.insert(key);
     }
     pool()->start([path, rate, out, key] {
+        becomeBackgroundThread();
         if (ready(path, rate).isEmpty())
             make(path, rate, out);
         QMutexLocker lock(&mutex);
