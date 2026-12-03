@@ -1065,7 +1065,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Sum multichannel outputs to mono in Source Monitor
 - [x] Play audio while scrubbing in Source and Program Monitors
 - [x] Maintain pitch while shuttling
-- [~] Mute input during timeline recording
+- [x] Mute input during timeline recording
 - [x] Generate waveforms automatically during import
 - [x] Render audio when rendering video
 - [x] Extend buffer for audio playback (fixes dropouts)
@@ -1283,7 +1283,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Clear media cache
 - [-] Reset plugin loading cache
 - [-] Disable third-party plugins (one time only)
-- [~] Alt+Shift preselects both preferences and plugin cache
+- [x] Alt+Shift preselects both preferences and the media cache (there is no plugin cache)
 - [x] Buttons: Continue (apply and launch), Cancel/Quit
 
 ### 6. Effects and transitions (Effects panel, 24.x/25.x)
@@ -1951,7 +1951,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Teletext
 - [x] Open Subtitling
 - [x] Australian OP-47
-- [~] Subtitle)
+- [x] Subtitle)
 - [x] Color Matte... (size/timebase/PAR, then Color Picker, then name)
 - [x] Universal Counting Leader... (size/timebase/PAR/sample rate, then setup: Wipe Color, Background Color, Line Color, Target Color, Numeral Color, Cue Blip on Out, Cue Blip on 2, Cue Blip at all Second Starts; 11 seconds long; double-click to re-edit)
 - [x] Transparent Video
@@ -2154,7 +2154,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Styles**
 
-- [~] Track Style / Linked Style / Master Style dropdown
+- [x] Track Style / Linked Style / Master Style dropdown
 - [x] create
 - [x] push
 - [x] sync
