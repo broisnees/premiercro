@@ -1228,10 +1228,12 @@ Window {
                                 onToggled: editor.set(modelData.key, checked ? 1 : 0)
                             }
                             PSlider {
+                                objectName: "fxSlider_" + modelData.key
                                 visible: modelData.choices.length === 0 && (modelData.animatable || modelData.max - modelData.min > 1)
                                 Layout.fillWidth: true
                                 from: modelData.min; to: modelData.max
                                 value: modelData.value
+                                resetValue: modelData.defaultValue !== undefined ? modelData.defaultValue : NaN
                                 onMoved: editor.set(modelData.key, Math.round(value / modelData.step) * modelData.step)
                             }
                             HotNumber {

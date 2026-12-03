@@ -25,5 +25,14 @@
  { "eval": "timeline.addEffect([Ui.transitionClipboard.id], 'stereo'); const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'stereo'); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
  { "wait": 400 },
  { "check": "trackFxEditor.stereoType && (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(trackFxEditor.contentItem, 'stereoCorrelation').visible && Math.abs(audioTap.correlation(true)) <= 1", "note": "the Stereo Expander's editor shows the correlation in and out" },
+ { "eval": "trackFxEditor.close()" },
+ { "eval": "const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'stereo'); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
+ { "wait": 300 },
+ { "eval": "const p = trackFxEditor.fx.params.find(p => p.animatable && p.max - p.min > 1); Ui.transitionClipboard.key = p.key; Ui.transitionClipboard.def = p.defaultValue; trackFxEditor.set(p.key, p.max); const s = (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(trackFxEditor.contentItem, 'fxSlider_' + p.key); Ui.transitionClipboard.slider = s" },
+ { "wait": 200 },
+ { "check": "trackFxEditor.value(Ui.transitionClipboard.key) !== Ui.transitionClipboard.def && !isNaN(Ui.transitionClipboard.slider.resetValue)", "note": "the editor's sliders know their default" },
+ { "eval": "Ui.transitionClipboard.slider.resetToDefault()" },
+ { "wait": 200 },
+ { "check": "Math.abs(trackFxEditor.value(Ui.transitionClipboard.key) - Ui.transitionClipboard.def) < 1e-6", "note": "double-click puts a slider back to its default" },
  { "eval": "trackFxEditor.close()" }
 ]

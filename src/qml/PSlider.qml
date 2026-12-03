@@ -12,6 +12,40 @@ Slider {
     property bool filled: true
     // Smaller in dense bars (the Project panel's).
     property real handleSize: 15
+    // Double-click puts it back to `resetValue` (when set); Shift-drag moves
+    // it ten times finer. Both report through moved(), as a drag does.
+    property real resetValue: NaN
+    property bool fineDrag: !isNaN(resetValue)
+    function resetToDefault() {
+        if (isNaN(resetValue))
+            return
+        value = resetValue
+        moved()
+    }
+    TapHandler {
+        enabled: !isNaN(slider.resetValue)
+        acceptedButtons: Qt.LeftButton
+        onDoubleTapped: slider.resetToDefault()
+    }
+    MouseArea {
+        anchors.fill: parent
+        enabled: slider.fineDrag
+        property real startX
+        property real startValue
+        onPressed: (mouse) => {
+            if (!(mouse.modifiers & Qt.ShiftModifier)) {
+                mouse.accepted = false // a plain drag is the slider's own
+                return
+            }
+            startX = mouse.x
+            startValue = slider.value
+        }
+        onPositionChanged: (mouse) => {
+            const span = (slider.to - slider.from) / Math.max(1, slider.availableWidth)
+            slider.value = Math.max(Math.min(slider.from, slider.to), Math.min(Math.max(slider.from, slider.to), startValue + (mouse.x - startX) * span * 0.1))
+            slider.moved()
+        }
+    }
     implicitHeight: 22
     focusPolicy: Qt.NoFocus
     readonly property real centerPosition: centered ? (0 - from) / (to - from) : 0
