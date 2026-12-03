@@ -822,6 +822,22 @@ ApplicationWindow {
                   if (done > 0)
                       toast.show(qsTr("Auto EQ for Speech: %n clip(s) equalized.", "", done))
               } },
+            // Audacity's Align Tracks: each track's selected audio moves as one block.
+            { id: "clip.align.startToZero", label: qsTr("Align Start to Zero"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id)),
+              run: () => clipOps.alignClips(timeline.selection, "startToZero", program.position) },
+            { id: "clip.align.startToCursor", label: qsTr("Align Start to Playhead"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id)),
+              run: () => clipOps.alignClips(timeline.selection, "startToCursor", program.position) },
+            { id: "clip.align.endToCursor", label: qsTr("Align End to Playhead"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id)),
+              run: () => clipOps.alignClips(timeline.selection, "endToCursor", program.position) },
+            { id: "clip.align.together", label: qsTr("Align Together"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id)),
+              run: () => clipOps.alignClips(timeline.selection, "together", program.position) },
+            { id: "clip.align.endToEnd", label: qsTr("Align End to End"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id)),
+              run: () => clipOps.alignClips(timeline.selection, "endToEnd", program.position) },
             { id: "clip.copyAudioEffectChain", label: qsTr("Copy Audio Effect Chain"), category: qsTr("Clip"), keys: [],
               enabled: () => timeline.selection.some(id => timeline.clipAudioEffectsJson(id).length > 0),
               run: () => {
@@ -1782,6 +1798,14 @@ ApplicationWindow {
                 Cmd { command: "clip.extractAudio" }
                 Cmd { command: "clip.bypassAudioEffects" }
                 Cmd { command: "clip.autoEqSpeech" }
+                AppMenu {
+                    title: qsTr("Align Tracks")
+                    Cmd { command: "clip.align.startToZero" }
+                    Cmd { command: "clip.align.startToCursor" }
+                    Cmd { command: "clip.align.endToCursor" }
+                    Cmd { command: "clip.align.together" }
+                    Cmd { command: "clip.align.endToEnd" }
+                }
                 Cmd { command: "clip.copyAudioEffectChain" }
                 Cmd { command: "clip.pasteAudioEffectChain" }
             }

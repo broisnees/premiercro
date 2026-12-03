@@ -141,5 +141,10 @@
  { "eval": "audioProcessDialog.setValue('threshold', 100)" },
  { "wait": 100 },
  { "check": "audioProcessDialog.caught === 0", "note": "and none at full scale" },
- { "eval": "audioProcessDialog.close()" }
+ { "eval": "audioProcessDialog.close()" },
+ { "eval": "Ui.transitionClipboard.at = timeline.clip(Ui.transitionClipboard.b).start; timeline.selectIds([Ui.transitionClipboard.b]); program.seek(Ui.transitionClipboard.at + 40); Ui.run('clip.align.startToCursor')" },
+ { "wait": 100 },
+ { "check": "timeline.clip(Ui.transitionClipboard.b).start === Ui.transitionClipboard.at + 40", "note": "Align Start to Playhead moves the selected audio to the playhead" },
+ { "eval": "timeline.undo()" },
+ { "check": "timeline.clip(Ui.transitionClipboard.b).start === Ui.transitionClipboard.at", "note": "and undoes in one step" }
 ]

@@ -139,6 +139,11 @@ public:
     // boxiness (350-900 Hz) build up (audioprocess::speechEqMoves); clips
     // that need none get none. One undo step; how many clips got one.
     Q_INVOKABLE int autoEqSpeech(const QVariantList &ids);
+    // Audacity's Align Tracks, with each track's chosen clips moving as one
+    // block: "startToZero", "startToCursor", "endToCursor", "together"
+    // (every block starts where the earliest does) or "endToEnd" (blocks
+    // follow one another in track order). Returns how many tracks moved.
+    Q_INVOKABLE int alignClips(const QVariantList &ids, const QString &mode, qint64 cursor);
     // Clip statistics: {peakDb, rmsDb, dcLeft, dcRight, lufs, truePeakDb,
     // lra, clipped, seconds} of the clip's sound as its media has it.
     Q_INVOKABLE QVariantMap audioStats(int id);

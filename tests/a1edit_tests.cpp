@@ -3848,6 +3848,56 @@ private slots:
         QVERIFY2(loudSilence.isEmpty(), qPrintable("not silent: " + loudSilence.join(", ")));
         QVERIFY2(chunkDiffer.isEmpty(), qPrintable("block size changes: " + chunkDiffer.join(", ")));
     }
+    void alignTracksMovesEachTrackAsABlock()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("beep.wav");
+        QVERIFY(audioprocess::writeWav(path, sine(440, 0.3, 48000), 48000));
+        MediaPool pool;
+        pool.load({path}, {});
+        Timeline timeline(&pool);
+        ClipOps ops(&timeline, &pool);
+        QList<int> audioTracks;
+        for (int t = 0; t < timeline.state().tracks.size(); ++t)
+            if (!timeline.state().tracks[t].video)
+                audioTracks.append(t);
+        QVERIFY(audioTracks.size() >= 2);
+        const qint64 fps = qint64(std::lround(timeline.state().fps()));
+        auto put = [&](qint64 at, int track) {
+            int id = -1;
+            for (const QVariant &v : timeline.placeMedia(path, at, track, false, -1, -1, 0, 2))
+                id = v.toInt();
+            return id;
+        };
+        const int a = put(2 * fps, audioTracks[0]), a2 = put(4 * fps, audioTracks[0]), b = put(7 * fps, audioTracks[1]);
+        QVERIFY(a >= 0 && a2 >= 0 && b >= 0);
+        auto startOf = [&](int id) { return timeline.state().find(id)->start; };
+        const QVariantList all{a, a2, b};
+        // Start to Zero: each track's block keeps its own spacing.
+        QCOMPARE(ops.alignClips(all, "startToZero", 0), 2);
+        QCOMPARE(startOf(a), 0);
+        QCOMPARE(startOf(a2), 2 * fps);
+        QCOMPARE(startOf(b), 0);
+        timeline.undo();
+        QCOMPARE(startOf(b), 7 * fps);
+        // Together: every block starts where the earliest does.
+        QCOMPARE(ops.alignClips(all, "together", 0), 1);
+        QCOMPARE(startOf(b), 2 * fps);
+        timeline.undo();
+        // End to Cursor: the block ends at the cursor.
+        QCOMPARE(ops.alignClips({a, a2}, "endToCursor", 10 * fps), 1);
+        QCOMPARE(timeline.state().find(a2)->end(), 10 * fps);
+        QCOMPARE(startOf(a), 10 * fps - 3 * fps);
+        timeline.undo();
+        // End to End: track 2 starts where track 1's block ends.
+        QCOMPARE(ops.alignClips(all, "endToEnd", 0), 1);
+        QCOMPARE(startOf(b), timeline.state().find(a2)->end());
+        timeline.undo();
+        QCOMPARE(ops.alignClips(all, "startToCursor", 2 * fps), 1);
+        QCOMPARE(startOf(b), 2 * fps);
+        QCOMPARE(ops.alignClips(all, "nonsense", 0), 0);
+    }
+
     void removeSilencesCutsTheGaps()
     {
         // 6 s: tone, 2 s of silence, tone, a 0.3 s pause, tone.

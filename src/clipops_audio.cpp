@@ -653,3 +653,56 @@ QString ClipOps::generateAudio(const QString &kind, const QVariantMap &options, 
     }
     return path;
 }
+
+int ClipOps::alignClips(const QVariantList &ids, const QString &mode, qint64 cursor)
+{
+    static const QStringList modes{"startToZero", "startToCursor", "endToCursor", "together", "endToEnd"};
+    if (!modes.contains(mode))
+        return 0;
+    const TimelineState &state = m_timeline->state();
+    struct Block { QList<int> ids; qint64 from = std::numeric_limits<qint64>::max(), to = 0; };
+    QMap<int, Block> blocks; // by display row
+    const QVector<int> order = state.displayOrder();
+    for (const QVariant &v : ids) {
+        const Clip *clip = state.find(v.toInt());
+        if (!clip || clip->video || blocks.value(order.indexOf(clip->track)).ids.contains(clip->id))
+            continue;
+        Block &b = blocks[order.indexOf(clip->track)];
+        b.ids.append(clip->id);
+        b.from = std::min(b.from, clip->start);
+        b.to = std::max(b.to, clip->end());
+    }
+    if (blocks.isEmpty())
+        return 0;
+    qint64 earliest = std::numeric_limits<qint64>::max();
+    for (const Block &b : std::as_const(blocks))
+        earliest = std::min(earliest, b.from);
+    QVector<QPair<QList<int>, qint64>> moves;
+    qint64 next = earliest;
+    for (const Block &b : std::as_const(blocks)) {
+        qint64 to = b.from;
+        if (mode == "startToZero")
+            to = 0;
+        else if (mode == "startToCursor")
+            to = cursor;
+        else if (mode == "endToCursor")
+            to = cursor - (b.to - b.from);
+        else if (mode == "together")
+            to = earliest;
+        else { // endToEnd
+            to = next;
+            next = to + (b.to - b.from);
+        }
+        to = std::max<qint64>(0, to);
+        if (to != b.from)
+            moves.append({b.ids, to - b.from});
+    }
+    if (moves.isEmpty())
+        return 0;
+    int moved = 0;
+    m_timeline->editWith(tr("Align Tracks"), [&](TimelineState &st) {
+        for (const auto &m : std::as_const(moves))
+            moved += st.move(m.first, m.second, 0) ? 1 : 0;
+    });
+    return moved;
+}
