@@ -261,11 +261,12 @@ VideoDecoder *Compositor::video(qint64 key, const QString &path)
     return it->second.decoder.get();
 }
 
-AudioDecoder *Compositor::audio(qint64 key, const QString &path)
+AudioDecoder *Compositor::audio(qint64 key, const QString &path, int channels, bool raw)
 {
     auto it = m_audio.find(key);
-    if (it == m_audio.end() || it->second.path != path || stale(path, &it->second.epoch)) {
-        AudioEntry entry{std::make_unique<AudioDecoder>(path, TimelineState::sampleRate), path, 0, g_fileEpoch.load()};
+    if (it == m_audio.end() || it->second.path != path || stale(path, &it->second.epoch)
+        || it->second.decoder->raw() != raw || (raw && it->second.decoder->outputChannels() != channels)) {
+        AudioEntry entry{std::make_unique<AudioDecoder>(path, TimelineState::sampleRate, channels, raw), path, 0, g_fileEpoch.load()};
         it = m_audio.insert_or_assign(key, std::move(entry)).first;
     }
     it->second.used = m_tick;
@@ -1997,15 +1998,61 @@ void Compositor::mixAudio(const TimelineState &state, qint64 startSample, int fr
     mixAudio(set, startSample, frames, out);
 }
 
-void Compositor::mixAudio(const SequenceSet &set, qint64 startSample, int frames, float *out, QVector<float> *trackPeaks)
+int Compositor::mixChannels(const SequenceSettings &settings)
 {
+    if (settings.audioMix == QLatin1String("5.1"))
+        return 6;
+    if (settings.audioMix == QLatin1String("multichannel"))
+        return std::clamp(settings.audioChannels, 2, 32);
+    return 2;
+}
+
+void Compositor::mixAudio(const SequenceSet &set, qint64 startSample, int frames, float *out, QVector<float> *trackPeaks, int channels)
+{
+    const TimelineState *root = set.find(set.root);
+    const int mixCh = root ? mixChannels(root->settings) : 2;
+    channels = std::clamp(channels, 1, 32);
     // Rendered audio previews play where they're current (Preferences >
-    // Audio > Render audio when rendering video).
-    if (m_options.usePreviews && AudioPreviews::instance()->read(set.root, startSample, frames, out, trackPeaks))
+    // Audio > Render audio when rendering video); they hold the stereo mix.
+    if (mixCh == 2 && channels == 2 && m_options.usePreviews
+        && AudioPreviews::instance()->read(set.root, startSample, frames, out, trackPeaks))
         return;
     ++m_tick;
-    mix(set, set.root, startSample, frames, out, trackPeaks, 0);
-    for (int i = 0; i < frames * 2; ++i)
+    if (mixCh == channels) {
+        mix(set, set.root, startSample, frames, out, trackPeaks, 0, mixCh);
+    } else {
+        std::vector<float> wide(size_t(frames) * mixCh);
+        mix(set, set.root, startSample, frames, wide.data(), trackPeaks, 0, mixCh);
+        std::fill(out, out + size_t(frames) * channels, 0.0f);
+        constexpr float k = 0.70710678f;
+        for (int i = 0; i < frames; ++i) {
+            const float *in = wide.data() + size_t(i) * mixCh;
+            float l = in[0], r = mixCh > 1 ? in[1] : in[0];
+            if (mixCh == 6) {
+                // ITU-R BS.775 fold-down: center and surrounds at -3 dB, no LFE.
+                l += k * (in[2] + in[4]);
+                r += k * (in[2] + in[5]);
+            } else {
+                for (int c = 2; c < mixCh; ++c)
+                    (c % 2 ? r : l) += k * in[c];
+            }
+            float *o = out + size_t(i) * channels;
+            if (channels == 1) {
+                o[0] = 0.5f * (l + r);
+            } else if (mixCh == 2) {
+                // A stereo mix asked for more channels: on the first two.
+                o[0] = l;
+                o[1] = r;
+            } else if (channels == 2) {
+                o[0] = l;
+                o[1] = r;
+            } else {
+                for (int c = 0; c < std::min(channels, mixCh); ++c)
+                    o[c] = in[c];
+            }
+        }
+    }
+    for (int i = 0; i < frames * channels; ++i)
         out[i] = std::clamp(out[i], -1.0f, 1.0f);
     trim(m_tick > 4 ? m_tick - 4 : 0);
 }
@@ -2086,9 +2133,10 @@ void Compositor::readClipAudio(const SequenceSet &set, int sequenceId, const Tim
 }
 
 void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample, int frames, float *out,
-                     QVector<float> *trackPeaks, int depth)
+                     QVector<float> *trackPeaks, int depth, int outChannels)
 {
-    std::fill(out, out + size_t(frames) * 2, 0.0f);
+    const int outCh = std::clamp(outChannels, 2, 32);
+    std::fill(out, out + size_t(frames) * outCh, 0.0f);
     const TimelineState *state = set.find(sequenceId);
     if (!state || frames <= 0 || depth > 6)
         return;
@@ -2102,6 +2150,9 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
     std::vector<float> source;
     std::vector<float> scratch(size_t(frames) * 2);
     std::vector<std::vector<float>> buses(state->tracks.size());
+    // 5.1 and Adaptive tracks in a 5.1 or Multichannel mix: a bus as wide
+    // as the mix, fed every source channel.
+    std::vector<std::vector<float>> wide(state->tracks.size());
     const double samplesPerFrame = double(TimelineState::sampleRate) * state->fpsDen / state->fpsNum;
     const qint64 endSample = startSample + frames;
 
@@ -2122,6 +2173,53 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         const double firstFrame = from / samplesPerFrame;
         const double sourceStart = clip.reverse ? (clip.in + (clip.end() - firstFrame) * clip.speed) * samplesPerFrame
                                                 : clip.sourceAt(firstFrame) * samplesPerFrame;
+        if (outCh > 2 && (track.kind == QLatin1String("5.1") || track.kind == QLatin1String("adaptive")) && clip.kind == "media"
+            && !forcedOffline(clip.path)) {
+            // Every channel of the media: 5.1 as L, R, C, LFE, Ls, Rs; an
+            // Adaptive track's source channels in order, through its routes.
+            const bool adaptive = track.kind == QLatin1String("adaptive");
+            const int srcCh = adaptive ? std::clamp(track.routes.isEmpty() ? outCh : int(track.routes.size()), 1, 32) : 6;
+            AudioDecoder *decoder = audio(decoderKey(sequenceId, clip.id) ^ (qint64(adaptive ? 0x5a : 0x51) << 48), clip.path, srcCh, adaptive);
+            std::vector<float> multi(size_t(count) * srcCh);
+            if (decoder->isOpen()) {
+                if (std::abs(clip.speed - 1) < 1e-9 && !clip.reverse) {
+                    decoder->read(std::llround(sourceStart), count, multi.data());
+                } else {
+                    const int need = int(std::ceil(count * clip.speed)) + 2;
+                    std::vector<float> raw(size_t(need) * srcCh);
+                    decoder->read(std::llround(clip.reverse ? sourceStart - need + 1 : sourceStart), need, raw.data());
+                    for (int i = 0; i < count; ++i) {
+                        const double position = clip.reverse ? (need - 1) - i * clip.speed : i * clip.speed;
+                        const int a = qBound(0, int(position), need - 1), b = qMin(a + 1, need - 1);
+                        const float f = float(position - a);
+                        for (int c = 0; c < srcCh; ++c)
+                            multi[size_t(i) * srcCh + c] = raw[size_t(a) * srcCh + c] * (1 - f) + raw[size_t(b) * srcCh + c] * f;
+                    }
+                }
+            }
+            std::vector<float> &bus = wide[clip.track];
+            if (bus.empty())
+                bus.assign(size_t(frames) * outCh, 0.0f);
+            float *target = bus.data() + (from - startSample) * outCh;
+            for (int i = 0; i < count; i += 64) {
+                const double frame = (from + i) / samplesPerFrame;
+                const double time = clip.sourceAt(frame);
+                const bool bypass = clip.param("volume", "bypass", time, 0) >= 0.5;
+                double gain = (bypass ? 1.0 : dbToGain(clip.param("volume", "level", time, 0))) * edgeState(*state, clip, frame, true).opacity;
+                for (const Effect &effect : clip.effects)
+                    if (effect.enabled && effect.type == "gain")
+                        gain *= dbToGain(effect.param("gain", time));
+                const int end = qMin(count, i + 64);
+                for (int c = 0; c < srcCh; ++c) {
+                    const int o = adaptive ? (c < track.routes.size() ? track.routes[c] : (c < outCh ? c : -1)) : (c < outCh ? c : -1);
+                    if (o < 0 || o >= outCh)
+                        continue;
+                    for (int j = i; j < end; ++j)
+                        target[size_t(j) * outCh + o] += float(multi[size_t(j) * srcCh + c] * gain);
+                }
+            }
+            continue;
+        }
         if (std::abs(clip.speed - 1) < 1e-9 && !clip.reverse) {
             readClipAudio(set, sequenceId, *state, clip, sourceStart, count, scratch.data(), depth);
         } else if (clip.maintainPitch && !clip.reverse) {
@@ -2306,7 +2404,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
     if (trackPeaks && trackPeaks->size() < state->tracks.size() + submixCount)
         trackPeaks->resize(state->tracks.size() + submixCount);
     auto runBus = [&](const Track &track, int busId, std::vector<float> &bus, float *destination, int peakIndex,
-                      const QVector<Send> &sends) {
+                      const QVector<Send> &sends, bool toMix) {
         bool hasFx = false;
         for (const Effect &effect : track.effects)
             hasFx |= effect.enabled;
@@ -2342,7 +2440,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         float peak = 0;
         for (int i = 0; i < frames; i += 64) {
             const double frame = (startSample + i) / samplesPerFrame;
-            const double gain = dbToGain(track.volumeAt(frame)) * (destination == out ? dbToGain(state->masterAt(frame)) : 1.0);
+            const double gain = dbToGain(track.volumeAt(frame)) * (toMix ? dbToGain(state->masterAt(frame)) : 1.0);
             const double pan = qBound(-1.0, track.panAt(frame) / 100.0, 1.0);
             const float left = float(gain * (pan > 0 ? 1 - pan : 1.0));
             const float right = float(gain * (pan < 0 ? 1 + pan : 1.0));
@@ -2370,22 +2468,100 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         if (trackPeaks && peakIndex < trackPeaks->size())
             (*trackPeaks)[peakIndex] = qMax((*trackPeaks)[peakIndex], peak);
     };
+    // A stereo bus into a wider mix. 5.1: the surround panner, its left
+    // and right (the bus's own pan) split front to rear, some to the
+    // center, and the LFE fed low-passed at 120 Hz. Multichannel: channels 1 and 2.
+    std::vector<float> front(outCh > 2 ? size_t(frames) * 2 : 0);
+    auto place = [&](const Track &track, int busId) {
+        if (outCh != 6) {
+            for (int j = 0; j < frames; ++j) {
+                out[size_t(j) * outCh] += front[size_t(j) * 2];
+                out[size_t(j) * outCh + 1] += front[size_t(j) * 2 + 1];
+            }
+            return;
+        }
+        const double y = qBound(-1.0, track.surroundY / 100.0, 1.0);
+        const float f = float(std::sqrt((1 + y) / 2)), r = float(std::sqrt((1 - y) / 2));
+        const float c = float(qBound(0.0, track.center / 100.0, 1.0));
+        const float lfe = track.lfe <= -95.9 ? 0.0f : float(dbToGain(track.lfe));
+        float &state = m_lfeState[(qint64(sequenceId) << 32) | busId];
+        const float a = float(1 - std::exp(-2 * M_PI * 120.0 / TimelineState::sampleRate));
+        for (int j = 0; j < frames; ++j) {
+            const float l = front[size_t(j) * 2], rt = front[size_t(j) * 2 + 1];
+            float *o = out + size_t(j) * 6;
+            o[0] += l * (1 - c) * f;
+            o[1] += rt * (1 - c) * f;
+            o[2] += 0.5f * (l + rt) * c * f;
+            state += a * (0.5f * (l + rt) - state);
+            o[3] += state * lfe;
+            o[4] += l * r;
+            o[5] += rt * r;
+        }
+    };
     for (int t = 0; t < state->tracks.size(); ++t) {
         const Track &track = state->tracks[t];
         if (track.video || track.muted || (anySolo && !track.solo))
             continue;
+        if (!wide[t].empty()) {
+            // A 5.1 or Adaptive track: its effects work on the front pair,
+            // then its volume (and the Mix's) on every channel.
+            std::vector<float> &bus = wide[t];
+            bool hasFx = false;
+            for (const Effect &effect : track.effects)
+                hasFx |= effect.enabled;
+            if (hasFx) {
+                std::vector<float> pair(size_t(frames) * 2);
+                for (int j = 0; j < frames; ++j) {
+                    pair[size_t(j) * 2] = bus[size_t(j) * outCh];
+                    pair[size_t(j) * 2 + 1] = bus[size_t(j) * outCh + 1];
+                }
+                FxEntry &entry = m_audioFx[(qint64(sequenceId) << 32) | 0x7fff0000 | t];
+                if (!entry.fx) {
+                    entry.fx = std::make_unique<AudioFx>();
+                    if (depth == 0)
+                        entry.fx->setTag(QStringLiteral("t%1").arg(t));
+                }
+                if (entry.nextSample != startSample)
+                    entry.fx->reset();
+                entry.fx->process(track.effects, startSample / samplesPerFrame, pair.data(), frames, TimelineState::sampleRate);
+                entry.nextSample = endSample;
+                for (int j = 0; j < frames; ++j) {
+                    bus[size_t(j) * outCh] = pair[size_t(j) * 2];
+                    bus[size_t(j) * outCh + 1] = pair[size_t(j) * 2 + 1];
+                }
+            }
+            float peak = 0;
+            for (int i = 0; i < frames; i += 64) {
+                const double frame = (startSample + i) / samplesPerFrame;
+                const float gain = float(dbToGain(track.volumeAt(frame)) * dbToGain(state->masterAt(frame)));
+                const int end = qMin(frames, i + 64);
+                for (int j = i * outCh; j < end * outCh; ++j) {
+                    const float v = bus[size_t(j)] * gain;
+                    out[j] += v;
+                    peak = qMax(peak, std::abs(v));
+                }
+            }
+            if (trackPeaks && t < trackPeaks->size())
+                (*trackPeaks)[t] = qMax((*trackPeaks)[t], peak);
+        }
         bool hasFx = false;
         for (const Effect &effect : track.effects)
             hasFx |= effect.enabled;
         std::vector<float> &bus = buses[t];
-        if (bus.empty() && !hasFx)
+        if (bus.empty() && (!hasFx || !wide[t].empty()))
             continue;
         if (bus.empty())
             bus.assign(size_t(frames) * 2, 0.0f);
         const bool toSubmix = track.output >= 0 && track.output < submixCount;
         if (toSubmix)
             submixFed[track.output] = true;
-        runBus(track, t, bus, toSubmix ? submixBuses[track.output].data() : out, t, track.sends);
+        if (toSubmix || outCh == 2) {
+            runBus(track, t, bus, toSubmix ? submixBuses[track.output].data() : out, t, track.sends, !toSubmix);
+        } else {
+            std::fill(front.begin(), front.end(), 0.0f);
+            runBus(track, t, bus, front.data(), t, track.sends, true);
+            place(track, t);
+        }
     }
     for (int i = 0; i < submixCount; ++i) {
         const Track &submix = state->submixes[i];
@@ -2394,7 +2570,13 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             hasFx |= effect.enabled;
         if (submix.muted || (!submixFed[i] && !hasFx))
             continue;
-        runBus(submix, TimelineState::kSubmixBase + i, submixBuses[i], out, int(state->tracks.size()) + i, {});
+        if (outCh == 2) {
+            runBus(submix, TimelineState::kSubmixBase + i, submixBuses[i], out, int(state->tracks.size()) + i, {}, true);
+        } else {
+            std::fill(front.begin(), front.end(), 0.0f);
+            runBus(submix, TimelineState::kSubmixBase + i, submixBuses[i], front.data(), int(state->tracks.size()) + i, {}, true);
+            place(submix, TimelineState::kSubmixBase + i);
+        }
     }
 }
 

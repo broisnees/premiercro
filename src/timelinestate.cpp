@@ -1764,6 +1764,25 @@ bool TimelineState::setTrackFlag(int track, const QString &flag, const QVariant 
         t.name = value.toString().left(64);
         return true;
     }
+    if (flag == "surroundY") {
+        t.surroundY = qBound(-100.0, value.toDouble(), 100.0);
+        return true;
+    }
+    if (flag == "center") {
+        t.center = qBound(0.0, value.toDouble(), 100.0);
+        return true;
+    }
+    if (flag == "lfe") {
+        t.lfe = qBound(-96.0, value.toDouble(), 15.0);
+        return true;
+    }
+    if (flag == "routes") {
+        t.routes.clear();
+        for (const QVariant &r : value.toList())
+            if (t.routes.size() < 32)
+                t.routes.append(qBound(-1, r.toInt(), 31));
+        return true;
+    }
     bool *target = flag == "hidden" ? &t.hidden : flag == "muted" ? &t.muted : flag == "solo" ? &t.solo
                  : flag == "locked" ? &t.locked : flag == "syncLock" ? &t.syncLock : nullptr;
     if (!target || *target == value.toBool())
@@ -2252,6 +2271,8 @@ QJsonObject TimelineState::toJson() const
                                       {"keyframes", track.keyframes}, {"volume", track.volume},
                                       {"pan", track.pan}, {"name", track.name}, {"height", track.height},
                                       {"automation", track.automation}, {"kind", track.kind}, {"output", track.output},
+                                      {"surroundY", track.surroundY}, {"center", track.center}, {"lfe", track.lfe},
+                                      {"routes", [&track] { QJsonArray a; for (int r : track.routes) a.append(r); return a; }()},
                                       {"sends", [&track] {
                                            QJsonArray list;
                                            for (const Send &send : track.sends)
@@ -2421,6 +2442,12 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         const QString mode = object.value("automation").toString("read");
         track.automation = QStringList{"off", "read", "latch", "touch", "write"}.contains(mode) ? mode : QString("read");
         track.kind = object.value("kind").toString();
+        track.surroundY = std::clamp(object.value("surroundY").toDouble(100), -100.0, 100.0);
+        track.center = std::clamp(object.value("center").toDouble(0), 0.0, 100.0);
+        track.lfe = std::clamp(object.value("lfe").toDouble(-96), -96.0, 15.0);
+        for (const QJsonValue r : object.value("routes").toArray())
+            if (track.routes.size() < 32)
+                track.routes.append(std::clamp(r.toInt(-1), -1, 31));
         track.volumeAuto = paramFromJson(object.value("volumeAuto"));
         track.panAuto = paramFromJson(object.value("panAuto"));
         for (const QJsonValue fx : object.value("effects").toArray())

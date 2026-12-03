@@ -22,6 +22,10 @@ Item {
 
     // ---- Values that follow the playhead ------------------------------------------
     property var values: ({})     // track index -> {volume, pan, automated}
+    // The sequence's mix: 5.1 gives standard tracks the surround panner;
+    // Multichannel lets Adaptive tracks route to its channels.
+    readonly property string mixType: (timeline.sequenceSettings || {}).audioMix || "stereo"
+    readonly property int mixChannels: mixType === "5.1" ? 6 : mixType === "multichannel" ? Math.max(2, (timeline.sequenceSettings || {}).audioChannels || 2) : 2
     property var clipsHere: ({})  // track index -> clip map (clip mixer)
     function refresh() {
         const next = {}
@@ -141,6 +145,78 @@ Item {
     }
 
     // Pan knob: drag up or down to turn; double-click to center.
+    // The 5.1 panner: a puck on a square, left/right across and front/rear
+    // up and down, with the share sent to the center and the LFE level.
+    component SurroundPad: Item {
+        id: pad
+        property real panX: 0
+        property real panY: 100
+        property real center: 0
+        property real lfe: -96
+        signal movedTo(real x, real y)
+        signal centerEdited(real value)
+        signal lfeEdited(real value)
+        width: 80
+        height: 56
+        Rectangle {
+            id: square
+            objectName: "surroundPad"
+            width: 44; height: 44
+            y: 2
+            color: Style.field
+            border.color: Style.line
+            radius: 3
+            // Speakers: L, C, R across the front, Ls and Rs at the back.
+            Repeater {
+                model: [[0, 0], [0.5, 0], [1, 0], [0, 1], [1, 1]]
+                delegate: Rectangle {
+                    required property var modelData
+                    width: 4; height: 4; radius: 2
+                    color: Style.textFaint
+                    x: modelData[0] * (square.width - 4); y: modelData[1] * (square.height - 4)
+                }
+            }
+            Rectangle {
+                width: 9; height: 9; radius: 4.5
+                color: Style.accent
+                x: (pad.panX + 100) / 200 * (square.width - 9)
+                y: (100 - pad.panY) / 200 * (square.height - 9)
+            }
+            MouseArea {
+                anchors.fill: parent
+                preventStealing: true
+                cursorShape: Qt.CrossCursor
+                function emitAt(e) {
+                    const x = Math.round(Math.max(-100, Math.min(100, e.x / width * 200 - 100)))
+                    const y = Math.round(Math.max(-100, Math.min(100, 100 - e.y / height * 200)))
+                    pad.movedTo(x, y)
+                }
+                onPressed: (e) => emitAt(e)
+                onPositionChanged: (e) => emitAt(e)
+                onDoubleClicked: pad.movedTo(0, 100)
+            }
+        }
+        Column {
+            x: 48
+            y: 0
+            spacing: 2
+            Text { text: qsTr("C"); color: Style.textDim; font.pixelSize: 9 }
+            HotNumber {
+                objectName: "surroundCenter"
+                width: 32
+                value: pad.center; from: 0; to: 100; decimals: 0; suffix: "%"
+                onEdited: (v) => pad.centerEdited(v)
+            }
+            Text { text: qsTr("LFE"); color: Style.textDim; font.pixelSize: 9 }
+            HotNumber {
+                objectName: "surroundLfe"
+                width: 32
+                value: pad.lfe; from: -96; to: 15; decimals: 0
+                onEdited: (v) => pad.lfeEdited(v)
+            }
+        }
+    }
+
     component PanKnob: Item {
         id: knob
         property real value
@@ -658,11 +734,49 @@ Item {
             }
             Item { visible: strip.master && !mixer.clipMixer; Layout.preferredHeight: 16 }
 
+            readonly property string trackKind: strip.trackInfo.kind || ""
+            readonly property bool surroundPan: !strip.master && !mixer.clipMixer && mixer.mixType === "5.1"
+                                                && trackKind !== "5.1" && trackKind !== "adaptive"
             PanKnob {
                 Layout.alignment: Qt.AlignHCenter
-                visible: !strip.master
+                visible: !strip.master && !parent.surroundPan && !(parent.trackKind === "5.1" && mixer.mixChannels > 2 && !mixer.clipMixer)
+                         && !(parent.trackKind === "adaptive" && mixer.mixChannels > 2 && !mixer.clipMixer)
                 value: strip.pan
                 onEdited: (value) => strip.writePan(value)
+            }
+            SurroundPad {
+                Layout.alignment: Qt.AlignHCenter
+                visible: parent.surroundPan
+                panX: strip.pan
+                panY: strip.trackInfo.surroundY !== undefined ? strip.trackInfo.surroundY : 100
+                center: strip.trackInfo.center || 0
+                lfe: strip.trackInfo.lfe !== undefined ? strip.trackInfo.lfe : -96
+                onMovedTo: (x, y) => { strip.writePan(x); timeline.setTrackFlag(strip.trackIndex, "surroundY", y) }
+                onCenterEdited: (v) => timeline.setTrackFlag(strip.trackIndex, "center", v)
+                onLfeEdited: (v) => timeline.setTrackFlag(strip.trackIndex, "lfe", v)
+            }
+            // A 5.1 track plays its channels straight through; an Adaptive
+            // one routes them.
+            Item {
+                Layout.alignment: Qt.AlignHCenter
+                visible: !strip.master && !mixer.clipMixer && mixer.mixChannels > 2 && (parent.trackKind === "5.1" || parent.trackKind === "adaptive")
+                width: 80; height: 56
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 6
+                    text: parent.parent.trackKind === "5.1" ? qsTr("5.1") : qsTr("Adaptive")
+                    color: Style.textDim
+                    font.pixelSize: Style.small
+                }
+                PButton {
+                    objectName: "adaptiveRouting"
+                    visible: parent.parent.trackKind === "adaptive"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 26
+                    compact: true
+                    text: qsTr("Routing…")
+                    onClicked: routingPopup.openFor(strip.trackIndex, strip.trackInfo)
+                }
             }
             Item { visible: strip.master; Layout.preferredHeight: 46 }
 
@@ -870,6 +984,60 @@ Item {
                 Item { Layout.fillWidth: true }
                 Text { text: timeline.timecode(timeline.duration); color: Style.textDim; font.pixelSize: Style.body; font.features: { "tnum": 1 } }
             }
+        }
+    }
+
+    // An Adaptive track's routing: which output channel each source channel
+    // of its clips feeds (Premiere's Audio Channel Mapping for the track).
+    Popup {
+        id: routingPopup
+        objectName: "adaptiveRoutingPopup"
+        property int track: -1
+        property var routes: []
+        function openFor(index, info) {
+            track = index
+            const list = (info.routes || []).slice()
+            const count = Math.max(list.length, mixer.mixChannels)
+            for (let i = list.length; i < count; ++i)
+                list.push(i < mixer.mixChannels ? i : -1)
+            routes = list
+            open()
+        }
+        readonly property var outputNames: {
+            const names = [qsTr("Off")]
+            const surround = [qsTr("L"), qsTr("R"), qsTr("C"), qsTr("LFE"), qsTr("Ls"), qsTr("Rs")]
+            for (let i = 0; i < mixer.mixChannels; ++i)
+                names.push(mixer.mixChannels === 6 ? surround[i] : qsTr("Channel %1").arg(i + 1))
+            return names
+        }
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        padding: 12
+        background: Rectangle { color: Style.panel; border.color: Style.line; radius: 4 }
+        contentItem: ColumnLayout {
+            spacing: 6
+            Text { text: qsTr("Track Routing"); color: Style.text; font.pixelSize: Style.body; font.weight: Font.DemiBold }
+            Repeater {
+                model: routingPopup.routes.length
+                delegate: RowLayout {
+                    id: routeRow
+                    required property int index
+                    Text { Layout.preferredWidth: 90; text: qsTr("Source %1").arg(routeRow.index + 1); color: Style.textDim; font.pixelSize: Style.small }
+                    PComboBox {
+                        objectName: "route_" + routeRow.index
+                        Layout.preferredWidth: 120
+                        model: routingPopup.outputNames
+                        currentIndex: routingPopup.routes[routeRow.index] + 1
+                        onActivated: (i) => {
+                            const next = routingPopup.routes.slice()
+                            next[routeRow.index] = i - 1
+                            routingPopup.routes = next
+                            timeline.setTrackFlag(routingPopup.track, "routes", next)
+                        }
+                    }
+                }
+            }
+            PButton { Layout.alignment: Qt.AlignRight; text: qsTr("Close"); onClicked: routingPopup.close() }
         }
     }
 }

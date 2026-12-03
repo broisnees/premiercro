@@ -333,7 +333,7 @@ Exporter::Settings Exporter::Settings::fromMap(const QVariantMap &map)
     s.maxKbps = qMax(0, s.maxKbps);
     s.audioKbps = qBound(32, s.audioKbps, 640);
     s.sampleRate = QList<int>{32000, 44100, 48000, 96000}.contains(s.sampleRate) ? s.sampleRate : 48000;
-    s.channels = s.channels == 1 ? 1 : 2;
+    s.channels = s.channels == 1 ? 1 : std::clamp(s.channels, 2, 32); // 6 is 5.1; more, a Multichannel sequence's
     s.keyframeDistance = qBound(0, s.keyframeDistance, 1000);
     s.hdrWhite = qBound(80, s.hdrWhite, 1000);
     s.limiterLevel = qBound(90.0, s.limiterLevel, 109.0);
@@ -708,7 +708,13 @@ QStringList audioArguments(const Exporter::Preset &preset, const Exporter::Setti
         }
         a += QStringList{"-b:a", QString::number(kbps) + "k"};
     }
-    a += QStringList{"-ar", QString::number(rate), "-ac", QString::number(s.channels)};
+    // What each codec can carry: MP3 and MPEG-1 audio two channels, AC-3
+    // 5.1, AAC 7.1; PCM any.
+    const int channels = codec == "libmp3lame" || codec == "mp2" ? qMin(s.channels, 2)
+                       : codec == "ac3" || codec == "eac3"       ? qMin(s.channels, 6)
+                       : codec == "aac"                          ? qMin(s.channels, 8)
+                                                                 : s.channels;
+    a += QStringList{"-ar", QString::number(rate), "-ac", QString::number(channels)};
     return a;
 }
 
@@ -1173,8 +1179,8 @@ QString Exporter::loudnessFilter(const QString &rawAudio, const Settings &s, dou
 {
     const QString target = QString("I=%1:TP=%2:LRA=11").arg(s.loudnessTarget).arg(s.truePeak);
     QProcess ffmpeg;
-    ffmpeg.start("ffmpeg", {"-hide_banner", "-nostats", "-f", "s16le", "-ar", QString::number(TimelineState::sampleRate), "-ac", "2",
-                            "-i", rawAudio, "-af", "loudnorm=" + target + ":print_format=json", "-f", "null", "-"});
+    ffmpeg.start("ffmpeg", {"-hide_banner", "-nostats", "-f", "s16le", "-ar", QString::number(TimelineState::sampleRate),
+                            "-ac", QString::number(s.channels > 2 ? s.channels : 2), "-i", rawAudio, "-af", "loudnorm=" + target + ":print_format=json", "-f", "null", "-"});
     if (!ffmpeg.waitForFinished(-1) || ffmpeg.exitCode() != 0)
         return {};
     const QByteArray log = ffmpeg.readAllStandardError();
@@ -1423,14 +1429,18 @@ bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const 
         Compositor compositor(mixOptions);
         const qint64 first = state.framesToSamples(from), last = state.framesToSamples(to);
         constexpr int kChunk = 8192;
-        std::vector<float> mix(kChunk * 2);
-        std::vector<qint16> pcm(kChunk * 2);
+        // 5.1 and Multichannel exports carry the sequence's channels (a
+        // stereo sequence on the first pair); everything else the stereo mix.
+        const int rawChannels = settings.channels > 2 ? settings.channels : 2;
+        std::vector<float> mix(size_t(kChunk) * rawChannels);
+        std::vector<qint16> pcm(size_t(kChunk) * rawChannels);
         for (qint64 at = first; at < last; at += kChunk) {
             const int count = int(qMin<qint64>(kChunk, last - at));
-            compositor.mixAudio(scene, at, count, mix.data());
-            for (int i = 0; i < count * 2; ++i)
+            compositor.mixAudio(scene, at, count, mix.data(), nullptr, rawChannels);
+            for (int i = 0; i < count * rawChannels; ++i)
                 pcm[i] = qint16(std::lround(std::clamp(mix[i], -1.0f, 1.0f) * 32767));
-            if (audio.write(reinterpret_cast<const char *>(pcm.data()), qint64(count) * 4) != qint64(count) * 4)
+            const qint64 bytes = qint64(count) * rawChannels * 2;
+            if (audio.write(reinterpret_cast<const char *>(pcm.data()), bytes) != bytes)
                 return fail(tr("Can't write the temporary audio file: %1").arg(audio.errorString()));
             if (!progress(0.1 * double(at - first) / qMax<qint64>(1, last - first)))
                 return fail(tr("Export canceled."));
@@ -1603,7 +1613,7 @@ bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const 
         if (!audioOnly)
             a += {"-f", "rawvideo", "-pix_fmt", deep ? "rgba64le" : "rgba", "-s", QString("%1x%2").arg(rendered.width()).arg(rendered.height()),
                   "-framerate", QString("%1/%2").arg(qint64(fpsNum) * (interlaced ? 2 : 1)).arg(fpsDen), "-i", "pipe:0"};
-        a += {"-f", "s16le", "-ar", QString::number(TimelineState::sampleRate), "-ac", "2", "-i", audio.fileName()};
+        a += {"-f", "s16le", "-ar", QString::number(TimelineState::sampleRate), "-ac", QString::number(settings.channels > 2 ? settings.channels : 2), "-i", audio.fileName()};
         if (withSides)
             a += sideInputs;
         return a;

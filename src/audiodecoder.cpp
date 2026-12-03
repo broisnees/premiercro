@@ -14,11 +14,12 @@ QString mixdownType = QStringLiteral("all");
 std::atomic<int> mixdownGeneration{0};
 }
 
-AudioDecoder::AudioDecoder(const QString &path, int sampleRate)
-    : m_rate(sampleRate)
+AudioDecoder::AudioDecoder(const QString &path, int sampleRate, int channels, bool raw)
+    : m_rate(sampleRate), m_out(raw ? std::clamp(channels, 1, 32) : channels == 6 ? 6 : 2), m_raw(raw)
 {
-    // Compressed audio conformed earlier reads from its .cfa instead.
-    const QString conformed = conform::ready(path, sampleRate);
+    // Compressed audio conformed earlier reads from its .cfa instead (a
+    // stereo fold, so 5.1 reads decode the media itself).
+    const QString conformed = m_out == 2 ? conform::ready(path, sampleRate) : QString();
     m_conformed = !conformed.isEmpty();
     const QString file = m_conformed ? conformed : path;
     if (avformat_open_input(&m_format, file.toUtf8().constData(), nullptr, nullptr) < 0) {
@@ -50,7 +51,7 @@ AudioDecoder::AudioDecoder(const QString &path, int sampleRate)
     m_open = m_packet && m_frame;
     // Anything but plain PCM gets conformed in the background for next time.
     const bool pcm = m_codec->codec_id >= AV_CODEC_ID_PCM_S16LE && m_codec->codec_id < AV_CODEC_ID_ADPCM_IMA_QT;
-    if (m_open && !m_conformed && !pcm && conform::enabled())
+    if (m_open && m_out == 2 && !m_conformed && !pcm && conform::enabled())
         conform::request(path, sampleRate);
 }
 
@@ -106,7 +107,16 @@ bool AudioDecoder::setUpResampler(const AVFrame *frame)
     swr_free(&m_swr);
     AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
     std::vector<double> matrix;
-    if (m_pick >= 0 && m_pick < layout.nb_channels) {
+    if (m_raw) {
+        // Source channel i to output i.
+        av_channel_layout_default(&stereo, m_out);
+        matrix.assign(size_t(layout.nb_channels) * m_out, 0.0);
+        for (int i = 0; i < std::min(m_out, layout.nb_channels); ++i)
+            matrix[size_t(i) * layout.nb_channels + i] = 1.0;
+    } else if (m_out == 6) {
+        // libswresample's own mapping between layouts; stereo lands on L and R.
+        stereo = AV_CHANNEL_LAYOUT_5POINT1;
+    } else if (m_pick >= 0 && m_pick < layout.nb_channels) {
         // The picked channel, at full level, on both sides; or a pair, one
         // to each side.
         matrix.assign(size_t(layout.nb_channels) * 2, 0.0);
@@ -210,12 +220,12 @@ void AudioDecoder::append(const AVFrame *frame)
     if (capacity <= 0)
         return;
     const size_t old = m_fifo.size();
-    m_fifo.resize(old + size_t(capacity) * 2);
+    m_fifo.resize(old + size_t(capacity) * m_out);
     uint8_t *out[1] = {reinterpret_cast<uint8_t *>(m_fifo.data() + old)};
     const int got = frame ? swr_convert(m_swr, out, capacity, const_cast<const uint8_t **>(frame->extended_data),
                                         frame->nb_samples)
                           : swr_convert(m_swr, out, capacity, nullptr, 0);
-    m_fifo.resize(old + size_t(qMax(0, got)) * 2);
+    m_fifo.resize(old + size_t(qMax(0, got)) * m_out);
 }
 
 bool AudioDecoder::decodeMore()
@@ -272,7 +282,7 @@ bool AudioDecoder::decodeMore()
 
 void AudioDecoder::read(qint64 sample, int frames, float *out)
 {
-    std::memset(out, 0, sizeof(float) * size_t(frames) * 2);
+    std::memset(out, 0, sizeof(float) * size_t(frames) * m_out);
     if (!m_open || frames <= 0)
         return;
 
@@ -286,11 +296,11 @@ void AudioDecoder::read(qint64 sample, int frames, float *out)
             break;
 
     const qint64 have = available();
-    const float *data = m_fifo.data() + m_head * 2;
+    const float *data = m_fifo.data() + m_head * m_out;
     const qint64 from = qMax(sample, m_fifoStart);
     const qint64 to = qMin(sample + frames, m_fifoStart + have);
     if (to > from)
-        std::memcpy(out + (from - sample) * 2, data + (from - m_fifoStart) * 2, sizeof(float) * size_t(to - from) * 2);
+        std::memcpy(out + (from - sample) * m_out, data + (from - m_fifoStart) * m_out, sizeof(float) * size_t(to - from) * m_out);
 
     // Drop what is behind the read position so the buffer stays small during
     // playback, and remember that it's gone.
@@ -300,7 +310,7 @@ void AudioDecoder::read(qint64 sample, int frames, float *out)
         m_fifoStart += drop;
         m_floor = qMax(m_floor, m_fifoStart);
         if (m_head > 65536) {
-            m_fifo.erase(m_fifo.begin(), m_fifo.begin() + m_head * 2);
+            m_fifo.erase(m_fifo.begin(), m_fifo.begin() + m_head * m_out);
             m_head = 0;
         }
     }

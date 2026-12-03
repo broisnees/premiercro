@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1322 working, 21 partial, 0 not built, 90 not planned, out of 1433.
+**Count.** 1326 working, 17 partial, 0 not built, 90 not planned, out of 1433.
 
 ### 1. Menus
 
@@ -1729,9 +1729,9 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Audio**
 
-- [~] Mix (Stereo, 5.1, Multichannel, Mono) (Mono exports mono; 5.1 and Multichannel are kept but the mixer is stereo)
-- [~] number of channels for multichannel (kept with the sequence; the mixer is stereo)
-- [~] audio track table (Track Name, Track Type: Standard / Mono / Adaptive / 5.1, Pan/Balance) (names, pan and Mono are real; Adaptive and 5.1 play as Standard)
+- [x] Mix (Stereo, 5.1, Multichannel, Mono): 5.1 mixes L, R, C, LFE, Ls, Rs with a surround panner on stereo tracks (front/rear, center, LFE); Multichannel mixes its channel count; playback and stereo exports hear the ITU fold-down
+- [x] number of channels for multichannel (the mix has that many; Adaptive tracks route source channels to them)
+- [x] audio track table (Track Name, Track Type: Standard / Mono / Adaptive / 5.1, Pan/Balance): 5.1 tracks carry all six channels; Adaptive tracks route each source channel (Audio Track Mixer > Routing…)
 - [x] Add, Delete
 - [x] default 3 Standard audio tracks
 - [x] Save Preset
@@ -1783,7 +1783,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Audio Format (for H.264/HEVC/MPEG**
 
-- [~] AAC, Dolby Digital, MPEG), Audio Codec, Sample Rate, Channels (Mono, Stereo, 5.1; downmix only for 5.1 to stereo and stereo to mono), Audio Quality, Bitrate [kbps], Precedence (Bitrate / Sample Rate) (no 5.1: the mix is stereo)
+- [x] AAC, Dolby Digital, MPEG), Audio Codec, Sample Rate, Channels (Mono, Stereo, 5.1, and a Multichannel sequence's count: the sequence's own channels, each codec capped at what it carries), Audio Quality, Bitrate [kbps], Precedence (Bitrate / Sample Rate)
 
 **Multiplexer**
 

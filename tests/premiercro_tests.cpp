@@ -5089,6 +5089,88 @@ private slots:
         QVERIFY(peak[0] > 0.99f);
     }
 
+    void surroundMix()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // A 5.1 file with a tone on its center channel only, and a stereo one.
+        const QString center = m_media.filePath("center51.wav"), stereo = m_media.filePath("front.wav");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "sine=f=440:d=1:sample_rate=48000", "-filter_complex", "[0]pan=5.1|FC=c0[a]", "-map", "[a]", center}));
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "sine=f=440:d=1:sample_rate=48000", "-ac", "2", stereo}));
+        const auto energy = [](const std::vector<float> &buffer, int channels, int channel) {
+            double sum = 0;
+            for (size_t i = channel; i < buffer.size(); i += channels)
+                sum += double(buffer[i]) * buffer[i];
+            return sum;
+        };
+        TimelineState state = TimelineState::makeDefault();
+        state.settings.audioMix = "5.1";
+        QCOMPARE(Compositor::mixChannels(state.settings), 6);
+        const QList<int> placed = state.place(MediaInfo::probe(center), -1, -1, 0, 0, 3, false);
+        QVERIFY(!placed.isEmpty());
+        const Clip *clip = state.find(placed.last());
+        QCOMPARE(state.tracks[clip->track].kind, QString("5.1"));
+        Compositor compositor(RenderOptions{false});
+        std::vector<float> six(4800 * 6);
+        compositor.mixAudio(single(state), 4800, 4800, six.data(), nullptr, 6);
+        QVERIFY2(energy(six, 6, 2) > 10, qPrintable(QString::number(energy(six, 6, 2))));
+        QVERIFY(energy(six, 6, 0) < 1e-3 && energy(six, 6, 1) < 1e-3 && energy(six, 6, 4) < 1e-3);
+        // Asked for stereo, the center folds into both sides at -3 dB.
+        std::vector<float> two(4800 * 2);
+        compositor.mixAudio(single(state), 4800, 4800, two.data(), nullptr, 2);
+        QVERIFY(std::abs(energy(two, 2, 0) / energy(six, 6, 2) - 0.5) < 0.05);
+
+        // A stereo clip on a standard track: the surround panner moves it.
+        TimelineState pan = TimelineState::makeDefault();
+        pan.settings.audioMix = "5.1";
+        const int id = pan.place(MediaInfo::probe(stereo), -1, -1, 0, 0, 3, false).last();
+        const int track = pan.find(id)->track;
+        QVERIFY(pan.tracks[track].kind.isEmpty());
+        compositor.mixAudio(single(pan), 4800, 4800, six.data(), nullptr, 6);
+        QVERIFY(energy(six, 6, 0) > 10 && energy(six, 6, 4) < 1e-3); // front by default
+        pan.setTrackFlag(track, "surroundY", -100);
+        compositor.mixAudio(single(pan), 4800, 4800, six.data(), nullptr, 6);
+        QVERIFY(energy(six, 6, 0) < 1e-3 && energy(six, 6, 4) > 10 && energy(six, 6, 5) > 10); // rear
+        pan.setTrackFlag(track, "surroundY", 100);
+        pan.setTrackFlag(track, "center", 100);
+        pan.setTrackFlag(track, "lfe", 0);
+        compositor.mixAudio(single(pan), 4800, 4800, six.data(), nullptr, 6);
+        QVERIFY(energy(six, 6, 0) < 1e-3 && energy(six, 6, 2) > 10 && energy(six, 6, 3) > 0.3); // center, and some LFE
+        // Saved with the project.
+        const TimelineState loaded = TimelineState::fromJson(pan.toJson());
+        QCOMPARE(loaded.tracks[track].center, 100.0);
+        QCOMPARE(loaded.tracks[track].lfe, 0.0);
+
+        // Multichannel: an Adaptive track routes each source channel.
+        const QString quad = m_media.filePath("quad.wav");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "sine=f=440:d=1:sample_rate=48000", "-filter_complex", "[0]pan=4.0|FL=c0[a]", "-map", "[a]", quad}));
+        TimelineState multi = TimelineState::makeDefault();
+        multi.settings.audioMix = "multichannel";
+        multi.settings.audioChannels = 4;
+        const int q = multi.place(MediaInfo::probe(quad), -1, -1, 0, 0, 3, false).last();
+        const int qt = multi.find(q)->track;
+        QCOMPARE(multi.tracks[qt].kind, QString("adaptive"));
+        std::vector<float> four(4800 * 4);
+        compositor.mixAudio(single(multi), 4800, 4800, four.data(), nullptr, 4);
+        QVERIFY(energy(four, 4, 0) > 10 && energy(four, 4, 3) < 1e-3);
+        multi.setTrackFlag(qt, "routes", QVariantList{3, 1, 2, 0});
+        compositor.mixAudio(single(multi), 4800, 4800, four.data(), nullptr, 4);
+        QVERIFY(energy(four, 4, 0) < 1e-3 && energy(four, 4, 3) > 10);
+
+        // A 5.1 export writes all six channels.
+        const QString out = m_media.filePath("surround.wav");
+        Exporter::Settings settings;
+        settings.channels = 6;
+        QString error;
+        QVERIFY2(Exporter::run(single(state), 0, 20, out, "wav", [](double) { return true; }, &error, false, {}, nullptr, settings),
+                 qPrintable(error));
+        QCOMPARE(MediaInfo::probe(out).channels, 6);
+        AudioDecoder decoder(out, 48000, 6);
+        std::vector<float> back(4800 * 6);
+        decoder.read(4800, 4800, back.data());
+        QVERIFY(energy(back, 6, 2) > 10 && energy(back, 6, 0) < 1e-2);
+    }
+
     void sequenceClipColorSettings()
     {
         // Input Gamut Compression: a Rec. 2020 green past Rec. 709 keeps

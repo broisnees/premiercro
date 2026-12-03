@@ -10,7 +10,11 @@
 // silence, so the mixer never has to special-case edges.
 class AudioDecoder {
 public:
-    explicit AudioDecoder(const QString &path, int sampleRate = 48000);
+    // `channels` 2 reads stereo (folded per the mixdown type); 6 reads 5.1
+    // (L, R, C, LFE, Ls, Rs) for a 5.1 track in a 5.1 sequence. With `raw`,
+    // `channels` source channels come out in their own order (an Adaptive
+    // track routes them), missing ones silent.
+    explicit AudioDecoder(const QString &path, int sampleRate = 48000, int channels = 2, bool raw = false);
     ~AudioDecoder();
 
     AudioDecoder(const AudioDecoder &) = delete;
@@ -20,7 +24,9 @@ public:
     int sampleRate() const { return m_rate; }
     bool atEnd() const { return m_eof && available() == 0; }
 
-    // Fills `frames` stereo frames (2 floats each) starting at `sample`,
+    int outputChannels() const { return m_out; }
+    bool raw() const { return m_raw; }
+    // Fills `frames` frames (outputChannels() floats each) starting at `sample`,
     // counted from the start of the media at sampleRate().
     void read(qint64 sample, int frames, float *out);
 
@@ -48,9 +54,11 @@ private:
     bool decodeMore();
     bool setUpResampler(const AVFrame *frame);
     void append(const AVFrame *frame);
-    qint64 available() const { return qint64(m_fifo.size() / 2) - m_head; }
+    qint64 available() const { return qint64(m_fifo.size() / size_t(m_out)) - m_head; }
 
     int m_rate;
+    int m_out = 2;
+    bool m_raw = false;
     bool m_open = false;
     bool m_conformed = false;
     AVFormatContext *m_format = nullptr;

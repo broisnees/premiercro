@@ -138,6 +138,8 @@ PDialog {
         if (seq.pixelAspect && Math.abs(seq.pixelAspect - 1) > 0.001) s.pixelAspect = seq.pixelAspect
         if (seq.audioRate) s.sampleRate = seq.audioRate
         if (seq.audioMix === "mono") s.channels = 1
+        if (seq.audioMix === "5.1") s.channels = 6
+        if (seq.audioMix === "multichannel") s.channels = Math.max(2, seq.audioChannels || 2)
         s.maxDepth = !!seq.maxBitDepth
         s.maxQuality = !!seq.maxRenderQuality
         // A closed-caption or Teletext track exports in its standard's file.
@@ -650,7 +652,14 @@ PDialog {
                     }
                     Row2 {
                         label: qsTr("Channels")
-                        Choice { key: "channels"; options: [{ value: 1, label: qsTr("Mono") }, { value: 2, label: qsTr("Stereo") }] }
+                        Choice { key: "channels"; options: {
+                            const list = [{ value: 1, label: qsTr("Mono") }, { value: 2, label: qsTr("Stereo") }, { value: 6, label: qsTr("5.1") }]
+                            const seq = timeline.sequenceSettings || {}
+                            const n = seq.audioMix === "multichannel" ? seq.audioChannels || 0 : 0
+                            if (n > 2 && n !== 6)
+                                list.push({ value: n, label: qsTr("Multichannel (%n channels)", "", n) })
+                            return list
+                        } }
                     }
                     Row2 {
                         readonly property string codec: dialog.opts.audioCodec !== "" && dialog.caps.audioCodecs.indexOf(dialog.opts.audioCodec) >= 0 ? dialog.opts.audioCodec : dialog.caps.audioCodecs[0] || ""

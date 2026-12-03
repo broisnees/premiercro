@@ -1212,6 +1212,8 @@ QVariantList Timeline::tracks() const
         list.append(QVariantMap{{"index", track}, {"kind", m_state.tracks[track].kind}, {"name", m_state.trackName(track)}, {"label", m_state.trackLabel(track)},
                                 {"video", t.video}, {"hidden", t.hidden}, {"muted", t.muted}, {"solo", t.solo},
                                 {"locked", t.locked}, {"volume", t.volume}, {"pan", t.pan}, {"height", t.height},
+                                {"surroundY", t.surroundY}, {"center", t.center}, {"lfe", t.lfe},
+                                {"routes", [&t] { QVariantList r; for (int v : t.routes) r.append(v); return r; }()},
                                 {"syncLock", t.syncLock}, {"keyframes", t.keyframes}, {"empty", [&] {
                                      for (const Clip &clip : m_state.clips)
                                          if (clip.track == track)
@@ -2342,7 +2344,7 @@ bool Timeline::setLinked(bool linked)
 
 bool Timeline::setTrackFlag(int track, const QString &flag, const QVariant &value)
 {
-    const bool continuous = flag == "volume" || flag == "pan";
+    const bool continuous = flag == "volume" || flag == "pan" || flag == "surroundY" || flag == "center" || flag == "lfe";
     return edit(continuous ? tr("Track %1").arg(flag == "pan" ? tr("Pan") : tr("Volume")) : tr("Track Setting"),
                 [&](TimelineState &state) { state.setTrackFlag(track, flag, value); },
                 continuous ? QString("track:%1:%2").arg(track).arg(flag) : QString());

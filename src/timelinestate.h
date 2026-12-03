@@ -48,6 +48,14 @@ struct Track {
     Param panAuto;
     QString automation = "read"; // off, read, latch, touch, write
     QString kind;                // audio track type: "" standard, mono, adaptive, 5.1
+    // In a 5.1 sequence: the panner's front (100) to rear (-100) position,
+    // how much goes to the center channel (0..100 %) and the LFE send (dB,
+    // -96 off). An Adaptive track routes each source channel to an output
+    // channel (routes[source] = output 0..31, -1 off; empty: in order).
+    double surroundY = 100;
+    double center = 0;
+    double lfe = -96;
+    QVector<int> routes;
     int output = -1;             // -1 the Mix, else a submix index
     QVector<Send> sends;         // up to five
     double volumeAt(double frame) const { return automation != "off" && volumeAuto.animated() ? volumeAuto.at(frame) : volume; }

@@ -174,10 +174,15 @@ public:
     FrameLayers layers(const SequenceSet &set, qint64 frame, double scale);
     FrameLayers layers(const TimelineState &state, qint64 frame, double scale);
 
-    // Mixes `frames` stereo frames from `startSample`. `trackPeaks`, if given,
-    // gets each audio track's peak (by track index) for the mixer's meters.
+    // Mixes `frames` frames of `channels` channels each from `startSample`.
+    // `trackPeaks`, if given, gets each audio track's peak (by track index)
+    // for the mixer's meters. A 5.1 sequence mixes L, R, C, LFE, Ls, Rs and a
+    // Multichannel one its own count (mixChannels); asked for stereo, either
+    // folds down, so playback and stereo exports hear the whole mix.
     void mixAudio(const SequenceSet &set, qint64 startSample, int frames, float *out,
-                  QVector<float> *trackPeaks = nullptr);
+                  QVector<float> *trackPeaks = nullptr, int channels = 2);
+    // The channels a sequence mixes to: 2, 6 for 5.1, or Multichannel's count.
+    static int mixChannels(const SequenceSettings &settings);
     void mixAudio(const TimelineState &state, qint64 startSample, int frames, float *out);
 
     static QImage offlineImage(const QString &name, QSize size);
@@ -257,11 +262,11 @@ private:
                int onlyTrack = -1, bool matteSource = false);
     QImage banner(const QString &text, QSize size);
     void mix(const SequenceSet &set, int sequenceId, qint64 startSample, int frames, float *out,
-             QVector<float> *trackPeaks, int depth);
+             QVector<float> *trackPeaks, int depth, int outChannels = 2);
     void readClipAudio(const SequenceSet &set, int sequenceId, const TimelineState &state, const Clip &clip,
                        double sourceSample, int frames, float *out, int depth);
     VideoDecoder *video(qint64 key, const QString &path);
-    AudioDecoder *audio(qint64 key, const QString &path);
+    AudioDecoder *audio(qint64 key, const QString &path, int channels = 2, bool raw = false);
     // Time and Video effects (fx_time.cpp): the frame Posterize Time holds,
     // Echo and Ghosting turning the layer into a stack of the clip's frames,
     // and the burn-ins drawn over the clip with its motion.
@@ -289,6 +294,7 @@ private:
     std::unordered_map<qint64, AudioEntry> m_audio;
     struct FxEntry { std::unique_ptr<AudioFx> fx; qint64 nextSample = -1; };
     std::unordered_map<qint64, FxEntry> m_audioFx;
+    std::unordered_map<qint64, float> m_lfeState; // the 5.1 panner's LFE low-pass, per bus
     RenderOptions m_options;
     quint64 m_tick = 0;
     // Maintain Audio Pitch, Rendered qualities: each grain's shift, keyed by

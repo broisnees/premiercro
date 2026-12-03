@@ -1,0 +1,16 @@
+[
+ { "run": "window.audioMixer" },
+ { "wait": 300 },
+ { "eval": "Ui.activePanel = 'mixer'; const info = timeline.sequenceInfo(timeline.activeSequence); const s = Object.assign({}, timeline.sequenceSettings); s.audioMix = '5.1'; timeline.applySequenceSettings(info.width, info.height, info.fpsNum, info.fpsDen, s, false); Ui.transitionClipboard = { track: timeline.tracks.find(t => !t.video && !t.kind).index, find: function f(o, n) { if (!o) return null; if (o.objectName === n && o.visible !== false) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null } }" },
+ { "wait": 400 },
+ { "check": "mixerPanel.mixType === '5.1' && mixerPanel.mixChannels === 6 && Ui.transitionClipboard.find(mixerPanel, 'surroundPad') !== null", "note": "a 5.1 sequence gives standard tracks the surround panner" },
+ { "click": "(function () { const pads = []; (function f(o) { if (!o) return; if (o.objectName === 'surroundPad' && o.visible) pads.push(o); for (const c of Array.from(o.children || [])) f(c) })(mixerPanel); const p = pads[0].mapToItem(null, pads[0].width / 2, pads[0].height - 3); return [p.x, p.y] })()" },
+ { "wait": 300 },
+ { "check": "timeline.tracks.some(t => !t.video && t.surroundY < -60)", "note": "dragging the puck to the bottom pans to the rear" },
+ { "eval": "timeline.setTrackFlag(Ui.transitionClipboard.track, 'center', 40)" },
+ { "check": "timeline.tracks.find(t => t.index === Ui.transitionClipboard.track).center === 40", "note": "center share is the track's" },
+ { "eval": "const info = timeline.sequenceInfo(timeline.activeSequence); const s = Object.assign({}, timeline.sequenceSettings); s.audioMix = 'stereo'; timeline.applySequenceSettings(info.width, info.height, info.fpsNum, info.fpsDen, s, false)" },
+ { "wait": 300 },
+ { "check": "Ui.transitionClipboard.find(mixerPanel, 'surroundPad') === null", "note": "a stereo sequence keeps the pan knob" },
+ { "quit": 0 }
+]
