@@ -1392,6 +1392,97 @@ Window {
                         ctx.stroke()
                     }
                 }
+                // Phaser: the response of its all-pass cascade at the
+                // sweep's current point, so the notches move as it plays.
+                Canvas {
+                    id: phaserCanvas
+                    objectName: "phaserNotches"
+                    visible: editor.type === "phaser"
+                    width: Math.min(rows.width, 320)
+                    height: visible ? 140 : 0
+                    property real lfo: 0
+                    property real cornerHz: 0
+                    property int notchCount: 0
+                    Timer {
+                        interval: 33
+                        repeat: true
+                        running: phaserCanvas.visible && editor.visible
+                        onTriggered: {
+                            const v = editor.valueMap()
+                            phaserCanvas.lfo = (phaserCanvas.lfo + Math.max(0.01, v.rate || 0.3) * 0.033) % 1
+                            phaserCanvas.requestPaint()
+                        }
+                    }
+                    // |H| of the whole effect at hz: the cascade A^N inside
+                    // the feedback loop, blended with the dry signal.
+                    function response(v, a, hz) {
+                        const fs = 48000, w = 2 * Math.PI * hz / fs
+                        const cr = Math.cos(w), ci = -Math.sin(w)   // z^-1
+                        // A = (a + z^-1) / (1 + a z^-1)
+                        const nr = a + cr, ni = ci, dr = 1 + a * cr, di = a * ci
+                        const dd = dr * dr + di * di
+                        const ar = (nr * dr + ni * di) / dd, ai = (ni * dr - nr * di) / dd
+                        let pr = 1, pi = 0
+                        const stages = Math.max(1, Math.min(12, Math.round(v.stages || 1)))
+                        for (let s = 0; s < stages; ++s) {
+                            const r = pr * ar - pi * ai
+                            pi = pr * ai + pi * ar
+                            pr = r
+                        }
+                        const fb = Math.max(-0.95, Math.min(0.95, (v.feedback || 0) / 100))
+                        const qr = 1 - fb * pr, qi = -fb * pi, qd = qr * qr + qi * qi
+                        const tr = (pr * qr + pi * qi) / qd, ti = (pi * qr - pr * qi) / qd
+                        const k = (v.intensity === undefined ? 100 : v.intensity) / 100
+                        const mix = (v.mix === undefined ? 100 : v.mix) / 100
+                        const hr = (1 + k * tr) / (1 + k), hi = k * ti / (1 + k)
+                        const or_ = 1 - mix + mix * hr, oi = mix * hi
+                        return Math.sqrt(or_ * or_ + oi * oi)
+                    }
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        ctx.fillStyle = "#0b0b0b"
+                        ctx.fillRect(0, 0, width, height)
+                        if (!editor.fx)
+                            return
+                        const v = editor.valueMap()
+                        const p = lfo + (v.startPhase || 0) / 360
+                        const triangle = (v.wave || 0) >= 0.5
+                        const wave = triangle ? 1 - Math.abs(2 * (p - Math.floor(p)) - 1) : 0.5 + 0.5 * Math.sin(2 * Math.PI * p)
+                        const upper = Math.max(20, Math.min(21600, v.upper || 3000))
+                        const hz = upper * Math.pow(2, -(v.depth || 0) / 100 * 5 * (1 - wave))
+                        cornerHz = hz
+                        const t = Math.tan(Math.PI * Math.min(hz, 21600) / 48000), a = (t - 1) / (t + 1)
+                        const lo = Math.log(20), hi = Math.log(20000)
+                        const xOf = (f) => (Math.log(f) - lo) / (hi - lo) * width
+                        const yOf = (db) => height * (6 - Math.max(-36, Math.min(6, db))) / 42
+                        ctx.strokeStyle = Style.line
+                        ctx.lineWidth = 1
+                        ctx.beginPath()
+                        for (const f of [100, 1000, 10000]) { ctx.moveTo(xOf(f), 0); ctx.lineTo(xOf(f), height) }
+                        ctx.moveTo(0, yOf(0)); ctx.lineTo(width, yOf(0))
+                        ctx.stroke()
+                        ctx.strokeStyle = Style.accent
+                        ctx.lineWidth = 2
+                        ctx.beginPath()
+                        let prev = 0, falling = false, notches = 0
+                        for (let i = 0; i <= width; i += 2) {
+                            const f = Math.exp(lo + i / width * (hi - lo))
+                            const g = response(v, a, f), db = 20 * Math.log(Math.max(1e-6, g)) / Math.LN10
+                            if (i > 0 && db > prev && falling && prev < -6)
+                                ++notches
+                            if (i > 0)
+                                falling = db < prev
+                            prev = db
+                            if (i === 0) ctx.moveTo(i, yOf(db)); else ctx.lineTo(i, yOf(db))
+                        }
+                        ctx.stroke()
+                        notchCount = notches
+                        ctx.fillStyle = Style.textFaint
+                        ctx.font = "10px sans-serif"
+                        ctx.fillText(Math.round(hz) + " Hz", 4, 12)
+                    }
+                }
                 RowLayout {
                     objectName: "stereoCorrelation"
                     visible: editor.stereoType

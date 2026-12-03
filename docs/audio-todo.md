@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **461 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **462 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -288,7 +288,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **461 / 500 done**.
 259. [x] LFO shape choice on Chorus/Flanger/Phaser
 260. [x] Stereo phase offset on all LFOs
 261. [x] Flanger (Premiere): special effects and inverted modes verified
-262. [ ] Phaser editor: animated notch display
+262. [x] Phaser editor: animated notch display
 263. [x] Modulation effects: smoothed rate changes
 264. [x] Bit crusher / sample-rate reducer
 265. [x] Tremolo with tempo sync
