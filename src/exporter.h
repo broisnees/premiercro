@@ -124,6 +124,15 @@ public:
         bool usePreviews = false;
         bool useProxies = false;
         bool importIntoProject = false;
+        // Destinations > FTP: the finished export sent to a server as well
+        // (by curl). The password is kept out of saved presets.
+        bool ftp = false;
+        QString ftpServer;
+        int ftpPort = 21;
+        QString ftpDirectory;     // under the login folder; "/..." from the root
+        QString ftpUser, ftpPassword;
+        int ftpRetries = 3;
+        bool ftpDeleteLocal = false; // to the trash once every file is up
         static Settings fromMap(const QVariantMap &map);
         QVariantMap toMap() const;
     };
@@ -206,6 +215,12 @@ public:
     static bool run(const SequenceSet &scene, qint64 from, qint64 to, const QString &path, const QString &presetId,
                     const std::function<bool(double)> &progress, QString *error, bool preferGpu,
                     const RenderOptions &options, QString *renderer, const Settings &settings);
+    // Sends an export's files to the FTP destination: the file at `path`
+    // with its sidecars, or the folder an export made there (a P2 card).
+    static bool ftpUpload(const QString &path, const Settings &settings, const std::function<bool(double)> &progress,
+                          QString *error);
+    // The files an export at `path` wrote, as {local path, path on the server}.
+    static QList<QPair<QString, QString>> outputFiles(const QString &path);
     // Match Source (Rewrap): the file whose frames [from, to) of the root
     // can be copied as they are (one untouched media clip at the sequence's
     // size and rate, in an essence MXF carries), and where in it to start.
@@ -235,6 +250,10 @@ signals:
     void previewReady(const QString &url);
 
 private:
+    // run() without the destinations: the render and encode alone.
+    static bool encode(const SequenceSet &scene, qint64 from, qint64 to, const QString &path, const QString &presetId,
+                       const std::function<bool(double)> &progress, QString *error, bool preferGpu,
+                       const RenderOptions &options, QString *renderer, const Settings &settings);
     void runJob(int index);
 
     SequenceSet m_scene;

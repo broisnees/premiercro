@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1350 working, 2 partial, 9 not built, 92 not planned, out of 1453.
+**Count.** 1351 working, 1 partial, 9 not built, 93 not planned, out of 1454.
 
 ### 1. Menus
 
@@ -1743,7 +1743,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 #### 7.2 Export mode (File > Export > Media, Ctrl+M)
 
 - [x] Layout (22.x+)
-- [~] Left column: Destinations list with toggles (Media File, plus social: YouTube, Vimeo, X, TikTok, Facebook, Behance, FTP, Frame.io); Quick Export from header bar (Media File and Quick Export work; the social destinations need Adobe's publishing accounts)
+- [x] Left column: Destinations list with toggles: Media File, and FTP (server, port, remote directory, login, password, retries, send the local file to the trash after upload; uploads by curl with the sidecars or the whole P2 card, folders made as needed, the password kept out of presets and preferences); Quick Export from header bar
+- [-] Social destinations (YouTube, Vimeo, X, TikTok, Facebook, Behance) and Frame.io: published through Adobe's accounts; the YouTube, Vimeo, X, Facebook and TikTok presets make the files to upload
 - [x] Settings: File Name, Location, Preset (with Preset Manager, More presets, Save preset), Format
 
 **Collapsible sections**

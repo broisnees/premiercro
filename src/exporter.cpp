@@ -26,6 +26,7 @@
 #include <QPointer>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QDirIterator>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
@@ -268,7 +269,9 @@ const std::vector<Field> &fields()
         {"truePeak", &S::truePeak}, {"metadata", &S::metadata}, {"title", &S::title}, {"author", &S::author},
         {"copyright", &S::copyright}, {"description", &S::description}, {"markers", &S::markers},
         {"startTimecode", &S::startTimecode}, {"usePreviews", &S::usePreviews}, {"useProxies", &S::useProxies},
-        {"importIntoProject", &S::importIntoProject}};
+        {"importIntoProject", &S::importIntoProject}, {"ftp", &S::ftp}, {"ftpServer", &S::ftpServer},
+        {"ftpPort", &S::ftpPort}, {"ftpDirectory", &S::ftpDirectory}, {"ftpUser", &S::ftpUser},
+        {"ftpPassword", &S::ftpPassword}, {"ftpRetries", &S::ftpRetries}, {"ftpDeleteLocal", &S::ftpDeleteLocal}};
     return list;
 }
 
@@ -347,6 +350,8 @@ Exporter::Settings Exporter::Settings::fromMap(const QVariantMap &map)
     }
     if (!captionexport::formats().contains(s.captionFormat))
         s.captionFormat = "srt";
+    s.ftpPort = qBound(1, s.ftpPort, 65535);
+    s.ftpRetries = qBound(0, s.ftpRetries, 10);
     return s;
 }
 
@@ -1329,9 +1334,118 @@ QString Exporter::rewrapSource(const SequenceSet &scene, qint64 from, qint64 to,
     return only->path;
 }
 
-bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const QString &path, const QString &presetId,
+bool Exporter::run(const SequenceSet &scene, qint64 from, qint64 to, const QString &path, const QString &presetId,
                    const std::function<bool(double)> &progress, QString *error, bool preferGpu,
-                   const RenderOptions &options, QString *rendererName, const Settings &input)
+                   const RenderOptions &options, QString *rendererName, const Settings &settings)
+{
+    if (!encode(scene, from, to, path, presetId, progress, error, preferGpu, options, rendererName, settings))
+        return false;
+    return !settings.ftp || ftpUpload(path, settings, progress, error);
+}
+
+QList<QPair<QString, QString>> Exporter::outputFiles(const QString &path)
+{
+    QList<QPair<QString, QString>> files;
+    const QFileInfo info(path);
+    const QDir dir = info.dir();
+    if (info.isFile()) {
+        files.append({info.absoluteFilePath(), info.fileName()});
+        // Sidecars: captions, XMP, the separate audio of "no muxer".
+        for (const QFileInfo &side : dir.entryInfoList({info.completeBaseName() + ".*"}, QDir::Files, QDir::Name))
+            if (side.fileName() != info.fileName())
+                files.append({side.absoluteFilePath(), side.fileName()});
+        return files;
+    }
+    // A folder of the export's name: a P2 card, an image sequence.
+    const QString folder = dir.filePath(info.completeBaseName());
+    if (!QFileInfo(folder).isDir())
+        return files;
+    QDirIterator it(folder, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString file = it.next();
+        files.append({file, info.completeBaseName() + "/" + QDir(folder).relativeFilePath(file)});
+    }
+    std::sort(files.begin(), files.end());
+    return files;
+}
+
+bool Exporter::ftpUpload(const QString &path, const Settings &s, const std::function<bool(double)> &progress, QString *error)
+{
+    auto fail = [error](const QString &message) {
+        if (error)
+            *error = message;
+        return false;
+    };
+    QString server = s.ftpServer.trimmed();
+    server.remove(QRegularExpression("^ftp://", QRegularExpression::CaseInsensitiveOption));
+    while (server.endsWith('/'))
+        server.chop(1);
+    if (server.isEmpty())
+        return fail(tr("The FTP destination has no server."));
+    const QList<QPair<QString, QString>> files = outputFiles(path);
+    if (files.isEmpty())
+        return fail(tr("Nothing to upload: %1 isn't there.").arg(QFileInfo(path).fileName()));
+    if (QStandardPaths::findExecutable("curl").isEmpty())
+        return fail(tr("The FTP destination needs curl."));
+    // The remote folder: relative to the login folder, or from the root
+    // ("%2F", RFC 1738) when it starts with a slash.
+    QString base = "ftp://" + server + ":" + QString::number(s.ftpPort) + "/";
+    const QString directory = s.ftpDirectory.trimmed();
+    if (directory.startsWith('/'))
+        base += "%2F";
+    for (const QString &part : directory.split('/', Qt::SkipEmptyParts))
+        base += QString::fromLatin1(QUrl::toPercentEncoding(part)) + "/";
+    // curl's settings go in on stdin, so the password never shows in the
+    // process list.
+    auto quoted = [](QString v) { return "\"" + v.replace('\\', "\\\\").replace('"', "\\\"") + "\""; };
+    for (int i = 0; i < files.size(); ++i) {
+        QString url = base;
+        const QStringList parts = files[i].second.split('/');
+        for (int p = 0; p < parts.size(); ++p)
+            url += QString::fromLatin1(QUrl::toPercentEncoding(parts[p])) + (p + 1 < parts.size() ? "/" : "");
+        QByteArray config;
+        config += "url = " + quoted(url).toUtf8() + "\n";
+        config += "upload-file = " + quoted(files[i].first).toUtf8() + "\n";
+        if (!s.ftpUser.isEmpty())
+            config += "user = " + quoted(s.ftpUser + ":" + s.ftpPassword).toUtf8() + "\n";
+        QProcess curl;
+        curl.start("curl", {"--silent", "--show-error", "--ftp-create-dirs", "--connect-timeout", "20", "--retry",
+                            QString::number(s.ftpRetries), "--retry-connrefused", "--config", "-"});
+        if (!curl.waitForStarted())
+            return fail(tr("The FTP destination needs curl."));
+        curl.write(config);
+        curl.closeWriteChannel();
+        while (!curl.waitForFinished(200)) {
+            if (curl.state() == QProcess::NotRunning)
+                break;
+            if (progress && !progress(1)) {
+                curl.kill();
+                curl.waitForFinished();
+                return fail(tr("Upload canceled."));
+            }
+        }
+        if (curl.exitStatus() != QProcess::NormalExit || curl.exitCode() != 0) {
+            const QString why = QString::fromUtf8(curl.readAllStandardError()).trimmed().remove(QRegularExpression("^curl: \\(\\d+\\) "));
+            return fail(tr("Exported, but the FTP upload of %1 failed: %2").arg(files[i].second, why.isEmpty() ? tr("no answer") : why));
+        }
+    }
+    if (s.ftpDeleteLocal) {
+        const QFileInfo info(path);
+        const QString folder = info.dir().filePath(info.completeBaseName());
+        if (info.isFile()) {
+            for (const auto &file : files)
+                if (!QFile::moveToTrash(file.first))
+                    QFile::remove(file.first);
+        } else if (QFileInfo(folder).isDir() && !QFile::moveToTrash(folder)) {
+            QDir(folder).removeRecursively();
+        }
+    }
+    return true;
+}
+
+bool Exporter::encode(const SequenceSet &inputScene, qint64 from, qint64 to, const QString &path, const QString &presetId,
+                      const std::function<bool(double)> &progress, QString *error, bool preferGpu,
+                      const RenderOptions &options, QString *rendererName, const Settings &input)
 {
     const TimelineState *root = inputScene.find(inputScene.root);
     if (!root)
@@ -1379,7 +1493,7 @@ bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const 
             }
         const QString fallback = codec == "mpeg2video" ? "mxf_xdcam" : codec == "prores" ? "mxf_prores" : codec == "jpeg2000" ? "mxf_jpeg2000"
                                : "mxf_dnxhr";
-        return run(inputScene, from, to, path, fallback, progress, error, preferGpu, options, rendererName, input);
+        return encode(inputScene, from, to, path, fallback, progress, error, preferGpu, options, rendererName, input);
     }
     if (to <= from)
         return fail(tr("The sequence is empty."));
@@ -2064,7 +2178,10 @@ void Exporter::runJob(int index)
             emit self->runningChanged();
             emit self->progressChanged();
             emit self->queueChanged();
-            emit self->finished(ok, copy.path, ok ? tr("Exported %1 (%2 render)").arg(QFileInfo(copy.path).fileName(), renderer) : error);
+            QString done = tr("Exported %1 (%2 render)").arg(QFileInfo(copy.path).fileName(), renderer);
+            if (copy.settings.ftp)
+                done += tr(", uploaded to %1").arg(copy.settings.ftpServer.trimmed());
+            emit self->finished(ok, copy.path, ok ? done : error);
             if (ok && copy.settings.importIntoProject)
                 emit self->importRequested(copy.path);
             // The queue carries on with the next waiting export.
@@ -2179,6 +2296,9 @@ bool Exporter::savePreset(const QString &name, const QString &presetId, const QV
         return false;
     QDir().mkpath(presetFolder());
     QVariantMap clean = Settings::fromMap(settings).toMap();
+    // Destinations aren't part of a preset (and the password never is).
+    for (auto it = clean.begin(); it != clean.end();)
+        it = it.key().startsWith("ftp") ? clean.erase(it) : std::next(it);
     const QJsonObject json{{"name", name.trimmed()}, {"format", presetId}, {"settings", QJsonObject::fromVariantMap(clean)},
                            {"application", "Premiercro"}};
     QSaveFile file(presetFileName(name.trimmed()));

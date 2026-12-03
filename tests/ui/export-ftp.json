@@ -1,0 +1,21 @@
+[
+ { "eval": "prefs.set('exportFtp', {})" },
+ { "run": "file.export" },
+ { "wait": 300 },
+ { "check": "!exportDialog.opts.ftp && !(function f(o) { if (!o) return null; if (o.objectName === 'exportFtpDestination') return o; for (const c of [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || []), Array.from(o.data || []))) { const r = c !== o && f(c); if (r) return r } return null })(exportDialog).checked", "note": "FTP starts off; Media File is always on" },
+ { "eval": "(function f(o) { if (!o) return null; if (o.objectName === 'exportFtpDestination') return o; for (const c of [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || []), Array.from(o.data || []))) { const r = c !== o && f(c); if (r) return r } return null })(exportDialog).click()" },
+ { "wait": 100 },
+ { "check": "exportDialog.opts.ftp === true && prefs.exportFtp.ftp === true", "note": "the Destinations toggle turns the FTP destination on" },
+ { "eval": "exportDialog.set('ftpServer', 'ftp.example.com'); exportDialog.set('ftpDirectory', 'deliveries'); exportDialog.set('ftpUser', 'editor'); exportDialog.ftpPassword = 'secret'" },
+ { "check": "exportDialog.settings().ftpServer === 'ftp.example.com' && exportDialog.settings().ftpPassword === 'secret' && exportDialog.settings().ftpPort === 21", "note": "the export carries the FTP fields and the password" },
+ { "check": "prefs.exportFtp.ftpServer === 'ftp.example.com' && prefs.exportFtp.ftpPassword === undefined", "note": "the fields are remembered, the password isn't" },
+ { "eval": "exportDialog.applyPreset(exportDialog.builtIns[0])" },
+ { "check": "exportDialog.opts.ftp === true && exportDialog.opts.ftpServer === 'ftp.example.com'", "note": "picking a preset leaves the destination alone" },
+ { "key": "Escape" },
+ { "wait": 200 },
+ { "run": "file.export" },
+ { "wait": 300 },
+ { "check": "exportDialog.opts.ftp === true && exportDialog.opts.ftpUser === 'editor' && exportDialog.opts.ftpDirectory === 'deliveries'", "note": "reopening the dialog brings the FTP destination back" },
+ { "eval": "exportDialog.set('ftp', false)" },
+ { "key": "Escape" }
+]

@@ -36,6 +36,8 @@ PDialog {
         const next = Object.assign({}, opts)
         next[key] = value
         opts = next
+        if (key.startsWith("ftp"))
+            rememberFtp()
     }
     // Source range: the whole sequence, In to Out, the work area bar's
     // stretch, or a custom one.
@@ -82,9 +84,21 @@ PDialog {
                                               libopus: "Opus", wmav2: qsTr("Windows Media Audio"), pcm_s24be: qsTr("Uncompressed 24-bit"),
                                               aac_m4a: "AAC" })
 
+    // Destinations > FTP: its fields come back next time, all but the
+    // password, which lasts only while the app runs.
+    property string ftpPassword: ""
+    readonly property var ftpKeys: ["ftp", "ftpServer", "ftpPort", "ftpDirectory", "ftpUser", "ftpRetries", "ftpDeleteLocal"]
+    function rememberFtp() {
+        const kept = {}
+        for (const key of ftpKeys)
+            if (opts[key] !== undefined) kept[key] = opts[key]
+        prefs.set("exportFtp", kept)
+    }
     function settings() {
         const rate = rates[rateIndex]
         const s = Object.assign({}, opts)
+        if (s.ftp)
+            s.ftpPassword = ftpPassword
         s.width = matchSequence || !hasVideo ? 0 : outWidth
         s.height = matchSequence || !hasVideo ? 0 : outHeight
         s.fpsNum = matchSequence ? 0 : rate.num
@@ -187,7 +201,11 @@ PDialog {
     readonly property var allPresets: builtIns.concat(exporter.userPresets)
     function applyPreset(p) {
         presetName = p ? p.name : ""
-        opts = sequenceDefaults()
+        // Destinations aren't part of a preset: they stay as they are.
+        const destinations = {}
+        for (const key of ftpKeys)
+            if (opts[key] !== undefined) destinations[key] = opts[key]
+        opts = Object.assign(sequenceDefaults(), destinations)
         matchSequence = true
         bitrateMbps = 0
         quality = "high"
@@ -196,7 +214,7 @@ PDialog {
             return
         presetId = p.presetId
         const s = p.settings || {}
-        opts = Object.assign(sequenceDefaults(), s)
+        opts = Object.assign(sequenceDefaults(), s, destinations)
         matchSequence = !(s.width > 0)
         if (s.width > 0) { outWidth = s.width; outHeight = s.height }
         rateIndex = Math.max(0, rates.findIndex(r => r.num === (s.fpsNum || 0) && (r.num === 0 || r.den === s.fpsDen)))
@@ -269,7 +287,7 @@ PDialog {
         outputPath = ""
         outWidth = timeline.frameWidth
         outHeight = timeline.frameHeight
-        opts = sequenceDefaults()
+        opts = Object.assign(sequenceDefaults(), prefs.exportFtp || {})
         previewFrame = Math.min(program.position, Math.max(0, timeline.duration - 1))
         retarget()
         refreshPreview()
@@ -287,6 +305,14 @@ PDialog {
             Layout.fillHeight: true
             spacing: 8
             enabled: !exporter.running
+            Heading { text: qsTr("Destinations") }
+            PCheckBox { text: qsTr("Media File"); checked: true; enabled: false }
+            PCheckBox {
+                objectName: "exportFtpDestination"
+                text: qsTr("FTP")
+                checked: !!dialog.opts.ftp
+                onToggled: dialog.set("ftp", checked)
+            }
             Heading { text: qsTr("Settings") }
             Label { text: qsTr("Preset"); dim: true }
             RowLayout {
@@ -918,6 +944,27 @@ PDialog {
                             onEditingFinished: dialog.set("startTimecode", text)
                         }
                     }
+                }
+
+                Section {
+                    title: qsTr("FTP")
+                    switchKey: "ftp"
+                    open: !!dialog.opts.ftp
+                    Row2 { label: qsTr("Server"); Field { objectName: "exportFtpServer"; key: "ftpServer"; placeholderText: "ftp.example.com" } }
+                    Row2 { label: qsTr("Port"); NumberField { key: "ftpPort"; low: 1; high: 65535 } }
+                    Row2 { label: qsTr("Remote Directory"); Field { key: "ftpDirectory" } }
+                    Row2 { label: qsTr("User Login"); Field { key: "ftpUser" } }
+                    Row2 {
+                        label: qsTr("Password")
+                        PTextField {
+                            Layout.fillWidth: true
+                            echoMode: TextInput.Password
+                            text: dialog.ftpPassword
+                            onEditingFinished: dialog.ftpPassword = text
+                        }
+                    }
+                    Row2 { label: qsTr("Retries"); NumberField { key: "ftpRetries"; low: 0; high: 10 } }
+                    Row2 { label: ""; Toggle { key: "ftpDeleteLocal"; text: qsTr("Send local file to the trash after upload") } }
                 }
 
                 Section {

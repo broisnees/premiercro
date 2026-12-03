@@ -101,6 +101,147 @@ bool ffmpeg(const QStringList &arguments)
 
 }
 
+
+#ifdef Q_OS_UNIX
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <thread>
+
+// A small FTP server on a thread of its own, enough for curl's uploads
+// (USER, PASS, PWD, CWD, MKD, EPSV, TYPE, STOR), keeping what it's sent.
+class TinyFtp {
+public:
+    TinyFtp()
+    {
+        m_control = listener(&m_port);
+        m_thread = std::thread([this] {
+            while (!m_stop) {
+                const int c = accept(m_control, 2000);
+                if (c >= 0) {
+                    session(c);
+                    ::close(c);
+                }
+            }
+        });
+    }
+    ~TinyFtp()
+    {
+        m_stop = true;
+        m_thread.join();
+        ::close(m_control);
+    }
+    int port() const { return m_port; }
+    QMap<QString, QByteArray> files() const { QMutexLocker l(&m_lock); return m_files; }
+    QString login() const { QMutexLocker l(&m_lock); return m_login; }
+
+private:
+    static int listener(int *port)
+    {
+        const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t size = sizeof a;
+        if (::bind(fd, reinterpret_cast<sockaddr *>(&a), size) != 0 || ::listen(fd, 4) != 0)
+            return -1;
+        ::getsockname(fd, reinterpret_cast<sockaddr *>(&a), &size);
+        *port = ntohs(a.sin_port);
+        return fd;
+    }
+    static bool wait(int fd, int ms)
+    {
+        pollfd p{fd, POLLIN, 0};
+        return ::poll(&p, 1, ms) > 0;
+    }
+    int accept(int fd, int ms) { return fd >= 0 && wait(fd, ms) ? ::accept(fd, nullptr, nullptr) : -1; }
+    void session(int c)
+    {
+        auto say = [c](const QString &line) { const QByteArray b = (line + "\r\n").toUtf8(); (void)!::write(c, b.data(), b.size()); };
+        say("220 ready");
+        QString cwd = "/", user;
+        int passive = -1;
+        QByteArray buffer;
+        char chunk[4096];
+        while (!m_stop) {
+            int nl;
+            while ((nl = buffer.indexOf('\n')) < 0) {
+                if (!wait(c, 5000))
+                    return;
+                const ssize_t n = ::read(c, chunk, sizeof chunk);
+                if (n <= 0)
+                    return;
+                buffer.append(chunk, n);
+            }
+            const QString line = QString::fromUtf8(buffer.left(nl)).trimmed();
+            buffer.remove(0, nl + 1);
+            const QString cmd = line.section(' ', 0, 0).toUpper(), arg = line.section(' ', 1);
+            const QString target = QDir::cleanPath(arg.startsWith('/') ? arg : cwd + "/" + arg);
+            if (cmd == "USER") {
+                user = arg;
+                say("331 password");
+            } else if (cmd == "PASS") {
+                QMutexLocker l(&m_lock);
+                m_login = user + ":" + arg;
+                say("230 in");
+            } else if (cmd == "PWD") {
+                say("257 \"" + cwd + "\"");
+            } else if (cmd == "CWD") {
+                QMutexLocker l(&m_lock);
+                if (m_dirs.contains(target)) {
+                    cwd = target;
+                    say("250 ok");
+                } else {
+                    say("550 no such folder");
+                }
+            } else if (cmd == "MKD") {
+                QMutexLocker l(&m_lock);
+                m_dirs.insert(target);
+                say("257 made");
+            } else if (cmd == "EPSV") {
+                int port = 0;
+                if (passive >= 0)
+                    ::close(passive);
+                passive = listener(&port);
+                say(QString("229 Entering Extended Passive Mode (|||%1|)").arg(port));
+            } else if (cmd == "TYPE") {
+                say("200 ok");
+            } else if (cmd == "STOR" && passive >= 0) {
+                say("150 send it");
+                const int d = accept(passive, 5000);
+                QByteArray data;
+                for (ssize_t n; d >= 0 && wait(d, 5000) && (n = ::read(d, chunk, sizeof chunk)) > 0;)
+                    data.append(chunk, n);
+                if (d >= 0)
+                    ::close(d);
+                {
+                    QMutexLocker l(&m_lock);
+                    m_files.insert(target, data);
+                }
+                say("226 stored");
+            } else if (cmd == "QUIT") {
+                say("221 bye");
+                break;
+            } else {
+                say("502 not here");
+            }
+        }
+        if (passive >= 0)
+            ::close(passive);
+    }
+
+    int m_control = -1, m_port = 0;
+    std::atomic<bool> m_stop{false};
+    std::thread m_thread;
+    mutable QMutex m_lock;
+    QMap<QString, QByteArray> m_files;
+    QSet<QString> m_dirs{"/"};
+    QString m_login;
+};
+#endif
+
 class PremiercroTests : public QObject {
     Q_OBJECT
 
@@ -3166,6 +3307,48 @@ private slots:
         QFile mxf(root + "/VIDEO/" + name + ".MXF");
         QVERIFY(mxf.open(QIODevice::ReadOnly) && mxf.seek(range.offset));
         QVERIFY(mxf.read(12) == QByteArray::fromHex("060e2b34010201010d010301"));
+    }
+
+    void exportToFtp()
+    {
+#ifndef Q_OS_UNIX
+        QSKIP("the test's FTP server is POSIX");
+#else
+        if (m_colors.isEmpty() || QStandardPaths::findExecutable("curl").isEmpty())
+            QSKIP("ffmpeg or curl isn't installed");
+        // Destinations > FTP: the export, then its upload into folders the
+        // server didn't have, with a login whose password needs quoting.
+        TinyFtp server;
+        TimelineState state = TimelineState::makeDefault();
+        state.place(MediaInfo::probe(m_colors), -1, -1, 0, 0, 3, false);
+        const QString out = m_media.filePath("ftp-out.mp4");
+        QString error;
+        const QVariantMap ftp{{"ftp", true}, {"ftpServer", "ftp://127.0.0.1"}, {"ftpPort", server.port()},
+                              {"ftpDirectory", "deliveries/day 1"}, {"ftpUser", "editor"}, {"ftpPassword", "pa\"ss\\word"},
+                              {"ftpRetries", 0}};
+        QVERIFY2(Exporter::run(single(state), 0, 10, out, "h264", [](double) { return true; }, &error, false, {}, nullptr,
+                               Exporter::Settings::fromMap(ftp)),
+                 qPrintable(error));
+        QFile local(out);
+        QVERIFY(local.open(QIODevice::ReadOnly));
+        const QMap<QString, QByteArray> files = server.files();
+        QCOMPARE(files.keys(), QStringList({"/deliveries/day 1/ftp-out.mp4"}));
+        QVERIFY(files.first() == local.readAll());
+        QCOMPARE(server.login(), QString("editor:pa\"ss\\word"));
+        // A folder export (a P2 card) goes up whole, paths kept.
+        QDir(m_media.filePath("ftpcard/CONTENTS/CLIP")).mkpath(".");
+        QFile clip(m_media.filePath("ftpcard/CONTENTS/CLIP/0001AB.XML"));
+        QVERIFY(clip.open(QIODevice::WriteOnly) && clip.write("<P2Main/>") > 0);
+        clip.close();
+        QVERIFY2(Exporter::ftpUpload(m_media.filePath("ftpcard.mxf"), Exporter::Settings::fromMap(ftp), {}, &error), qPrintable(error));
+        QCOMPARE(server.files().value("/deliveries/day 1/ftpcard/CONTENTS/CLIP/0001AB.XML"), QByteArray("<P2Main/>"));
+        // No server there: the export stands, the upload says why it failed.
+        QVariantMap nowhere = ftp;
+        nowhere["ftpPort"] = 1;
+        QVERIFY(!Exporter::ftpUpload(out, Exporter::Settings::fromMap(nowhere), {}, &error));
+        QVERIFY2(error.contains("FTP upload"), qPrintable(error));
+        QVERIFY(QFile::exists(out));
+#endif
     }
 
     void p2ClipXmlTimecode()
