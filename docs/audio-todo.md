@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **452 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **455 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -220,7 +220,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **452 / 500 done**.
 197. [x] EQ editor shows band frequencies and gains as hot numbers
 198. [x] EQ editor: solo a band (listen)
 199. [x] EQ editor: A/B compare
-200. [ ] EQ editor: undo per drag
+200. [x] EQ editor: undo per drag
 201. [x] Spectrum analyzer as an effect (Frequency Analysis window, Audacity's Plot Spectrum)
 202. [x] Plot Spectrum: size, window, axis (linear/log), export to text
 203. [x] Notch Filter: Premiere's six notches with widths, smoothed
@@ -531,7 +531,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **452 / 500 done**.
 
 ## O. Effect editors and mixer UI (12)
 
-481. [ ] Audio effect editors open from the Audio Track Mixer insert (double-click), not just Effect Controls
+481. [x] Audio effect editors open from the Audio Track Mixer insert (double-click), not just Effect Controls
 482. [x] Insert slot shows effect bypass state and opens a menu with Edit/Bypass/Remove/Presets
 483. [x] Mixer insert dropdown lists every audio effect by category (incl. new ones)
 484. [x] Dynamics editors show transfer curve + gain reduction meter
@@ -542,7 +542,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **452 / 500 done**.
 489. [x] Search finds audio effects by Audacity names too
 490. [x] Track fx editor works for clip effects as well
 491. [ ] Meters inside editors update at 30 fps without UI-thread stalls
-492. [ ] Editor parameter changes are undoable as one step per drag
+492. [x] Editor parameter changes are undoable as one step per drag
 
 ## P. Quality, tests and performance (8)
 
