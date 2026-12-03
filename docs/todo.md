@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1272 working, 61 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1273 working, 60 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -284,7 +284,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Overwrite
 - [x] Replace Footage
 - [x] Replace With Clip > From Source Monitor / From Source Monitor, Match Frame / From Bin
-- [~] Render and Replace (transcodes the media the clip uses, with handles, to ProRes; its effects stay live rather than baked in)
+- [x] Render and Replace (transcodes the media the clip uses, with handles, to ProRes; "with Effects" renders its effects and master clip effects in, Motion/Opacity/Time Remapping stay live)
 - [x] Restore Unrendered
 - [x] Enable (Shift+E)
 - [x] Link / Unlink (Ctrl+L)

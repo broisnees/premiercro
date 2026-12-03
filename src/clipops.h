@@ -61,7 +61,10 @@ public:
     // Render and Replace: each media clip's stretch (with a second of
     // handles) is transcoded into `folder` and the clip plays the new file;
     // Restore Unrendered puts the original back, trims and all.
-    Q_INVOKABLE bool renderAndReplace(const QVariantList &ids, const QString &folder);
+    // With `includeEffects`, a video clip's effects (its own and its master
+    // clip's) are rendered into the file and come off the clip; Motion,
+    // Opacity and Time Remapping stay live. Restore Unrendered puts them back.
+    Q_INVOKABLE bool renderAndReplace(const QVariantList &ids, const QString &folder, bool includeEffects = false);
     Q_INVOKABLE int restoreUnrendered(const QVariantList &ids);
     Q_INVOKABLE bool isRendered(int id) const;
     // Edit in Audio Editor: renders the audio clip's stretch of its file
@@ -150,6 +153,7 @@ private:
         QString output;
         std::function<void(bool ok, const QString &output, const QByteArray &log)> done;
     };
+    bool bakeEffects(const struct Clip &clip, const QString &folder);
     void enqueue(const QString &task, const Job &job);
     void runNext();
     void finishJob(bool ok);

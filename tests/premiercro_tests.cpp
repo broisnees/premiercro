@@ -6355,6 +6355,25 @@ private slots:
         QCOMPARE(ops.restoreUnrendered({first}), 1);
         QCOMPARE(timeline.state().find(first)->path, m_colors);
         QCOMPARE(timeline.state().find(first)->in, inBefore);
+
+        // With its effects: Black & White goes into the file and off the
+        // clip, the picture stays gray, and Restore Unrendered brings it back.
+        QVERIFY(timeline.addEffect({first}, "bw"));
+        const Clip *fresh = timeline.state().find(first);
+        const qint64 startFrame = fresh->start + 5;
+        QVERIFY(ops.renderAndReplace({first}, folder.path(), true));
+        QTRY_VERIFY_WITH_TIMEOUT(timeline.state().find(first)->path != m_colors, 60000);
+        const Clip *baked = timeline.state().find(first);
+        QVERIFY(!baked->effect("bw"));
+        QVERIFY(baked->effect("motion"));
+        Compositor compositor(RenderOptions{false});
+        const QImage frame = Compositor::flatten(compositor.layers(timeline.state(), startFrame, 0.25), QSize(160, 90));
+        const QColor c(frame.pixel(80, 45));
+        QVERIFY2(std::abs(c.red() - c.green()) < 10 && std::abs(c.green() - c.blue()) < 10 && c.value() > 20, qPrintable(c.name()));
+        QCOMPARE(ops.restoreUnrendered({first}), 1);
+        QCOMPARE(timeline.state().find(first)->path, m_colors);
+        QVERIFY(timeline.state().find(first)->effect("bw"));
+        QCOMPARE(timeline.state().find(first)->in, inBefore);
     }
 
     void clipOpsAutomateAndUsage()

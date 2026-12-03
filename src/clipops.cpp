@@ -10,6 +10,12 @@
 #include "mediainfo.h"
 #include "mediapool.h"
 #include "timeline.h"
+#include "exporter.h"
+
+#include <QCoreApplication>
+#include <QJsonArray>
+#include <QPointer>
+#include <QThread>
 
 #include <QDir>
 #include <QFileInfo>
@@ -445,7 +451,7 @@ bool ClipOps::isRendered(int id) const
     return clip && m_pool->viewState("renderedFrom").toMap().contains(clip->path);
 }
 
-bool ClipOps::renderAndReplace(const QVariantList &ids, const QString &folder)
+bool ClipOps::renderAndReplace(const QVariantList &ids, const QString &folder, bool includeEffects)
 {
     const TimelineState &state = m_timeline->state();
     QDir().mkpath(folder);
@@ -457,6 +463,10 @@ bool ClipOps::renderAndReplace(const QVariantList &ids, const QString &folder)
         const MediaInfo *media = m_pool->info(clip->path);
         if (!media || !media->valid || (clip->video && !media->hasVideo) || (!clip->video && !media->hasAudio))
             continue;
+        if (includeEffects && clip->video && bakeEffects(*clip, folder)) {
+            ++queued;
+            continue;
+        }
         // A second of handles each side, inside the file.
         const qint64 handle = 1'000'000;
         const qint64 firstUs = qMax<qint64>(0, state.framesToUs(clip->in) - handle);
@@ -497,6 +507,99 @@ bool ClipOps::renderAndReplace(const QVariantList &ids, const QString &folder)
     if (queued == 0)
         emit message(tr("Select media clips to render and replace."));
     return queued > 0;
+}
+
+// Render and Replace with effects: the clip alone in a sequence of the same
+// format, its effects on and its fixed ones at their defaults, handles
+// included, rendered to ProRes 422 HQ on a worker thread.
+bool ClipOps::bakeEffects(const Clip &stored, const QString &folder)
+{
+    const TimelineState &state = m_timeline->state();
+    Clip masterScratch;
+    const Clip &clip = state.withMasterEffects(stored, masterScratch);
+    QVector<Effect> baked;
+    for (const Effect &e : clip.effects)
+        if (const EffectDef *def = effects::find(e.type); def && !def->intrinsic && e.enabled)
+            baked.append(e);
+    if (baked.isEmpty() || clip.remap() || clip.reverse || std::abs(clip.speed - 1) > 1e-9)
+        return false;
+    const qint64 handle = state.usToFrames(1'000'000);
+    const qint64 sourceFrames = state.sourceFrames(clip);
+    const qint64 first = qMax<qint64>(0, clip.in - handle);
+    const qint64 last = sourceFrames > 0 ? qMin(sourceFrames, clip.in + clip.duration + handle) : clip.in + clip.duration + handle;
+    if (last <= first)
+        return false;
+
+    TimelineState solo = state;
+    solo.clips.clear();
+    solo.markers.clear();
+    solo.captions.clear();
+    solo.captionTracks.clear();
+    solo.masterEffects.clear();
+    Clip only = clip;
+    only.start = 0;
+    only.in = first;
+    only.duration = last - first;
+    only.transIn = only.transOut = 0;
+    only.link = 0;
+    only.group = 0;
+    only.effects.clear();
+    for (const QString &type : {QStringLiteral("motion"), QStringLiteral("opacity"), QStringLiteral("timeRemap")})
+        only.effects.append(effects::make(type));
+    only.effects += baked;
+    solo.clips.append(only);
+    for (Track &t : solo.tracks)
+        t.hidden = t.muted = false;
+    SequenceSet scene;
+    scene.root = 1;
+    scene.sequences.insert(1, solo);
+    for (const SequenceEntry &entry : m_timeline->library())
+        if (!scene.sequences.contains(entry.id) && entry.id != 1)
+            scene.sequences.insert(entry.id, entry.state);
+
+    const QString output = uniquePath(folder, QFileInfo(clip.path).completeBaseName() + tr(" Rendered"), "mov");
+    const QString original = clip.path;
+    const int clipId = clip.id;
+    const qint64 offsetUs = state.framesToUs(first);
+    QJsonArray effectJson;
+    for (const Effect &e : stored.effects)
+        if (const EffectDef *def = effects::find(e.type); def && !def->intrinsic)
+            effectJson.append(effectToJson(e));
+    emit message(tr("Rendering %1 with its effects…").arg(QFileInfo(original).fileName()));
+    QPointer<ClipOps> self(this);
+    QThread *thread = QThread::create([self, scene, last, first, output, original, clipId, offsetUs, effectJson] {
+        QString error;
+        const bool ok = Exporter::run(scene, 0, last - first, output, "prores", [](double) { return true; }, &error, false);
+        QMetaObject::invokeMethod(qApp, [self, ok, error, output, original, clipId, offsetUs, effectJson] {
+            if (!self)
+                return;
+            if (!ok || !self->m_pool->addNow(output, self->m_pool->binOf(original))) {
+                emit self->message(tr("Couldn't render %1: %2").arg(QFileInfo(original).fileName(), error.left(200)));
+                return;
+            }
+            QVariantMap rendered = self->m_pool->viewState("renderedFrom").toMap();
+            rendered.insert(output, QVariantMap{{"path", original}, {"offsetUs", offsetUs}, {"effects", effectJson.toVariantList()}});
+            self->m_pool->setViewState("renderedFrom", rendered);
+            const MediaInfo *made = self->m_pool->info(output);
+            self->m_timeline->editWith(tr("Render and Replace"), [&](TimelineState &next) {
+                Clip *c = next.find(clipId);
+                if (!c || c->path != original)
+                    return;
+                c->path = output;
+                c->name = made ? made->name : QFileInfo(output).fileName();
+                c->in = qMax<qint64>(0, c->in - next.usToFrames(offsetUs));
+                c->sourceUs = made ? made->durationUs : c->sourceUs;
+                c->effects.removeIf([](const Effect &e) {
+                    const EffectDef *def = effects::find(e.type);
+                    return def && !def->intrinsic;
+                });
+            });
+            emit self->message(tr("Rendered and replaced %1").arg(QFileInfo(original).fileName()));
+        }, Qt::QueuedConnection);
+    });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start();
+    return true;
 }
 
 QString ClipOps::audioEditor(const QString &command)
@@ -613,6 +716,9 @@ int ClipOps::restoreUnrendered(const QVariantList &ids)
             clip->in += state.usToFrames(from.value("offsetUs").toLongLong());
             if (media)
                 clip->sourceUs = media->durationUs;
+            // Effects rendered into the file come back on the clip.
+            for (const QVariant &e : from.value("effects").toList())
+                clip->effects.append(effectFromJson(QJsonObject::fromVariantMap(e.toMap())));
             ++restored;
         }
     });

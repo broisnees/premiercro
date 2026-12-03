@@ -1,0 +1,3 @@
+[
+ { "check": "commands.byId['clip.renderReplaceEffects'] !== undefined", "note": "Render and Replace with Effects is in the Clip menu" }
+]

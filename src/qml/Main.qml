@@ -580,6 +580,9 @@ ApplicationWindow {
               } },
             { id: "clip.renderReplace", label: qsTr("Render and Replace…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.some(id => timeline.clip(id).kind === "media"),
               run: () => clipOps.renderAndReplace(timeline.selection, ops.renderFolder()) },
+            { id: "clip.renderReplaceEffects", label: qsTr("Render and Replace with Effects…"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => { const c = timeline.clip(id); return c.kind === "media" && c.isVideo }),
+              run: () => clipOps.renderAndReplace(timeline.selection, ops.renderFolder(), true) },
             { id: "clip.audioRenderReplace", label: qsTr("Render and Replace"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id) && timeline.clip(id).kind === "media"),
               run: () => clipOps.renderAndReplace(timeline.selection.filter(id => !timeline.clipIsVideo(id)), ops.renderFolder()) },
             { id: "clip.restoreUnrendered", label: qsTr("Restore Unrendered"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.some(id => clipOps.isRendered(id)),
@@ -1666,6 +1669,7 @@ ApplicationWindow {
                 Cmd { command: "clip.replaceFromBin" }
             }
             Cmd { command: "clip.renderReplace" }
+            Cmd { command: "clip.renderReplaceEffects" }
             Cmd { command: "clip.editInAudioEditor" }
             Cmd { command: "clip.restoreUnrendered" }
             PMenuSeparator {}
