@@ -4035,6 +4035,28 @@ private slots:
             QVERIFY2(share < 15, qPrintable(QString::number(share)));
         }
     }
+    void modulationEffectsCostLittle()
+    {
+        // Ten seconds of stereo through each modulation effect, timed: each
+        // should take about 1 % of a core (bounded at 5 % for slow machines).
+        const auto in = sine(440, 0.5, 48000 * 10);
+        for (const QString type : {"chorus", "flanger", "phaser", "chorusModern", "vibrato", "tremolo", "wahwah", "autoPan"}) {
+            if (!effects::find(type))
+                continue;
+            const Effect fx = rackEffect(type);
+            auto node = audiorack::make(type);
+            if (!node)
+                continue;
+            std::vector<float> buf = in;
+            QElapsedTimer timer;
+            timer.start();
+            for (int at = 0; at < 48000 * 10; at += 512)
+                node->process(fx, 0, buf.data() + size_t(at) * 2, std::min(512, 48000 * 10 - at), 48000);
+            const double share = timer.nsecsElapsed() / 1e9 / 10 * 100;
+            qInfo("%s: %.2f %% of a core", qPrintable(type), share);
+            QVERIFY2(share < 5, qPrintable(type + ": " + QString::number(share)));
+        }
+    }
     void distortionAliasingMeasuresRight()
     {
         // A 5 kHz sine driven hard: oversampled, the folded-back partials
