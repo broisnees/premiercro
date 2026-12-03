@@ -68,7 +68,7 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
     namespace ap = audioprocess;
     static const QStringList ops{"normalize", "loudness", "amplify", "reverse", "fadeIn", "fadeOut", "studioFadeOut", "adjustableFade",
                                  "silence", "repair", "clipFix", "dropouts", "removeDc", "truncateSilence", "applyEffects",
-                                 "changeSpeed", "changeTempo", "changePitch", "paulstretch"};
+                                 "changeSpeed", "changeTempo", "changePitch", "paulstretch", "bleep", "mono", "resample"};
     if (!ops.contains(op))
         return 0;
     const TimelineState &state = m_timeline->state();
@@ -129,6 +129,13 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
             ap::adjustableFade(part, from, to, o.value("start", 0.0).toDouble(), o.value("end", 100.0).toDouble(), curveOf(o));
         } else if (op == "silence") {
             ap::silence(part, from, to);
+        } else if (op == "bleep") {
+            ap::bleep(part, from, to, rate, o.value("hz", 1000.0).toDouble(), o.value("level", -12.0).toDouble());
+        } else if (op == "mono") {
+            ap::toMono(part);
+        } else if (op == "resample") {
+            // Nothing to change: the clip is read at the sequence's rate
+            // (high-quality sinc resampling) and written at it.
         } else if (op == "repair") {
             if (to - from > rate / 2)
                 to = from + rate / 2; // longer gaps don't predict well
@@ -335,18 +342,37 @@ std::vector<float> ClipOps::generate(const QString &kind, const QVariantMap &o, 
                               o.value("width", 400.0).toDouble(), o.value("noiseMix", 0.25).toDouble(), amplitude);
     if (kind == "silence")
         return std::vector<float>(size_t(n) * 2, 0.0f);
+    if (kind == "roomTone")
+        return ap::roomTone({}, rate, n, false, o.value("level", -50.0).toDouble(), uint32_t(o.value("seed", 1).toUInt()));
+    if (kind == "countdown")
+        return ap::countdown(rate, o.value("seconds", 2.0).toDouble(), o.value("beeps", 1).toInt(), o.value("fps", 24.0).toDouble(),
+                             o.value("hz", 1000.0).toDouble(), o.value("level", -20.0).toDouble());
     return {};
 }
 
 QString ClipOps::generateAudio(const QString &kind, const QVariantMap &options, const QString &folder, int bin)
 {
-    const int rate = m_timeline->state().sampleRate();
-    const std::vector<float> sound = generate(kind, options, rate);
+    const TimelineState &state = m_timeline->state();
+    const int rate = state.sampleRate();
+    std::vector<float> sound;
+    const Clip *source = kind == "roomTone" ? state.find(options.value("source", -1).toInt()) : nullptr;
+    if (source && !source->video && source->kind == "media") {
+        // Room tone from a clip's own quietest second.
+        int64_t before = 0, body = 0;
+        const std::vector<float> all = readClip(state, *source, rate, &before, &body);
+        const audioprocess::Buffer part(all.begin() + ptrdiff_t(before) * 2, all.begin() + ptrdiff_t(before + body) * 2);
+        const double seconds = std::clamp(options.value("seconds", 30.0).toDouble(), 0.01, 3600.0);
+        sound = audioprocess::roomTone(part, rate, int64_t(seconds * rate), options.value("matchLevel", true).toBool(),
+                                       options.value("level", -50.0).toDouble(), uint32_t(options.value("seed", 1).toUInt()));
+    } else {
+        sound = generate(kind, options, rate);
+    }
     if (sound.empty())
         return {};
     static const QHash<QString, const char *> names{{"tone", QT_TR_NOOP("Tone")}, {"chirp", QT_TR_NOOP("Chirp")}, {"noise", QT_TR_NOOP("Noise")},
                                                      {"dtmf", QT_TR_NOOP("DTMF Tones")}, {"rhythm", QT_TR_NOOP("Rhythm Track")}, {"pluck", QT_TR_NOOP("Pluck")},
-                                                     {"risset", QT_TR_NOOP("Risset Drum")}, {"silence", QT_TR_NOOP("Silence")}};
+                                                     {"risset", QT_TR_NOOP("Risset Drum")}, {"silence", QT_TR_NOOP("Silence")},
+                                                     {"roomTone", QT_TR_NOOP("Room Tone")}, {"countdown", QT_TR_NOOP("Countdown")}};
     QDir().mkpath(folder);
     const QString path = freePath(folder, tr(names.value(kind)), "wav");
     if (!audioprocess::writeWav(path, sound, rate) || !m_pool->addNow(path, bin)) {

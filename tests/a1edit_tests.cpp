@@ -4517,6 +4517,79 @@ private slots:
             QVERIFY2(std::abs(loudest[0] - rate / 4) <= 1 && std::abs(loudest[1] - rate * 3 / 8) <= 1, qPrintable(QString("%1 %2").arg(loudest[0]).arg(loudest[1])));
         }
     }
+    void generatorsAndClipOpsMeasureRight()
+    {
+        namespace ap = audioprocess;
+        const int rate = 48000;
+        auto rms = [](const ap::Buffer &b, int64_t from, int64_t to, int c) {
+            double sum = 0;
+            for (int64_t i = from; i < to; ++i) sum += double(b[size_t(i) * 2 + size_t(c)]) * b[size_t(i) * 2 + size_t(c)];
+            return std::sqrt(sum / double(to - from));
+        };
+        // Bleep: the range becomes a -12 dBFS 1 kHz tone; around it, untouched.
+        {
+            ap::Buffer b = sine(300, 0.5, rate);
+            const ap::Buffer before = b;
+            ap::bleep(b, rate / 4, rate * 3 / 4, rate, 1000, -12);
+            QVERIFY(std::abs(amplitudeAt(b, rate * 3 / 10, rate * 7 / 10, 1000) - std::pow(10.0, -12.0 / 20)) < 0.005);
+            QVERIFY(amplitudeAt(b, rate * 3 / 10, rate * 7 / 10, 300) < 1e-3);
+            for (int i = 0; i < rate / 4; ++i)
+                QCOMPARE(b[size_t(i) * 2], before[size_t(i) * 2]);
+        }
+        // Mix Stereo Down to Mono: both sides become their average.
+        {
+            ap::Buffer b{0.2f, 0.6f, -0.4f, 0.0f};
+            ap::toMono(b);
+            QCOMPARE(b, (ap::Buffer{0.4f, 0.4f, -0.2f, -0.2f}));
+        }
+        // Room tone from a clip: dark noise at 0.01 RMS for a second, then
+        // a loud tone; the tone made has that second's level and darkness.
+        {
+            ap::Buffer source(size_t(rate) * 2 * 2);
+            uint32_t seed = 8;
+            float z[2] = {0, 0};
+            const float k = float(std::exp(-2 * M_PI * 500.0 / rate));
+            for (int i = 0; i < rate * 2; ++i)
+                for (int c = 0; c < 2; ++c) {
+                    seed = seed * 1664525u + 1013904223u;
+                    z[c] = float(int32_t(seed)) / 2147483648.0f * (1 - k) + z[c] * k;
+                    source[size_t(i) * 2 + size_t(c)] = z[c];
+                }
+            const double raw = rms(source, 0, rate, 0);
+            for (float &x : source) x *= float(0.01 / raw);
+            for (int i = rate; i < rate * 2; ++i)
+                for (int c = 0; c < 2; ++c)
+                    source[size_t(i) * 2 + size_t(c)] += float(0.5 * std::sin(2 * M_PI * 1000 * i / rate));
+            const ap::Buffer tone = ap::roomTone(source, rate, rate * 3, true, -50);
+            QCOMPARE(ap::frames(tone), int64_t(rate * 3));
+            QVERIFY2(std::abs(20 * std::log10(rms(tone, 0, rate * 3, 0) / rms(source, 0, rate, 0))) < 0.5, qPrintable(QString::number(rms(tone, 0, rate * 3, 0))));
+            auto darkness = [&](const ap::Buffer &b, int64_t from, int64_t to) {
+                double edge = 0, all = 0;
+                for (int64_t i = from + 1; i < to; ++i) {
+                    const double d = b[size_t(i) * 2] - b[size_t(i - 1) * 2];
+                    edge += d * d;
+                    all += double(b[size_t(i) * 2]) * b[size_t(i) * 2];
+                }
+                return 10 * std::log10(edge / all);
+            };
+            QVERIFY2(std::abs(darkness(tone, 0, rate * 3) - darkness(source, 0, rate)) < 3,
+                     qPrintable(QString("%1 vs %2").arg(darkness(tone, 0, rate * 3)).arg(darkness(source, 0, rate))));
+            // No source: soft air at the asked level.
+            const ap::Buffer air = ap::roomTone({}, rate, rate * 2, false, -50);
+            QVERIFY(std::abs(20 * std::log10(rms(air, 0, rate * 2, 1)) + 50) < 0.1);
+        }
+        // Countdown: a 2-pop is one frame (1/24 s) of 1 kHz at -20 dBFS, then silence.
+        {
+            const ap::Buffer pop = ap::countdown(rate, 2, 1, 24, 1000, -20);
+            QCOMPARE(ap::frames(pop), int64_t(rate * 2));
+            float peak = 0, after = 0;
+            for (int i = 0; i < rate * 2; ++i)
+                (i < rate / 24 ? peak : after) = std::max(i < rate / 24 ? peak : after, std::abs(pop[size_t(i) * 2]));
+            QVERIFY(std::abs(peak - 0.1f) < 0.002f && after == 0);
+            const ap::Buffer every = ap::countdown(rate, 8, 6, 24, 1000, -20);
+            QVERIFY(std::abs(every[size_t(rate * 5 + 12) * 2]) > 0);
+        }
+    }
     void imageAndModulationMeasureRight()
     {
         // Stereo Expander: width 0 is mono; Bass Mono keeps lows centred

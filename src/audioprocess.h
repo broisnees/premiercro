@@ -50,6 +50,11 @@ void adjustableFade(Buffer &b, int64_t from, int64_t to, double startPercent, do
 // the way a mixing engineer pulls a fader.
 void studioFadeOut(Buffer &b, int64_t from, int64_t to, int rate);
 void silence(Buffer &b, int64_t from, int64_t to);
+// Bleep: [from, to) replaced by a tone of `hz` at `db` dBFS, crossfaded
+// over 5 ms each end (censoring a word).
+void bleep(Buffer &b, int64_t from, int64_t to, int rate, double hz, double db);
+// Both channels become their average (Mix Stereo Down to Mono).
+void toMono(Buffer &b);
 // Rebuilds [from, to) from the sound either side (linear prediction).
 void repair(Buffer &b, int64_t from, int64_t to);
 // Clip Fix: runs at or over `thresholdPercent` of the peak are redrawn as
@@ -107,6 +112,15 @@ Buffer dtmf(int rate, const QString &digits, double seconds, double duty, double
 Buffer rhythm(int rate, double bpm, int beats, int bars, int sound, double amplitude);
 Buffer pluck(int rate, double hz, double seconds, double amplitude);
 Buffer rissetDrum(int rate, double hz, double seconds, double decay, double centerHz, double width, double noiseMix, double amplitude);
+// Room tone: noise with the spectrum (and, with `matchLevel`, the level)
+// of the quietest second of `source`, per channel, to fill gaps in
+// dialogue; with no source, a soft "air" (pink, dark above 8 kHz) at
+// `levelDb` RMS.
+Buffer roomTone(const Buffer &source, int rate, int64_t frames, bool matchLevel, double levelDb, uint32_t seed = 1);
+// Countdown: `seconds` long, a beep of one frame (at `fps`) of `hz` at
+// `db` dBFS at the start of each of the first `beeps` seconds; one beep
+// is the 2-pop that sits two seconds before the picture starts.
+Buffer countdown(int rate, double seconds, int beeps, double fps, double hz, double db);
 
 // 32-bit float WAV, stereo.
 bool writeWav(const QString &path, const Buffer &b, int rate);

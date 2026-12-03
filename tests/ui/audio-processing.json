@@ -51,5 +51,31 @@
  {
   "check": "mediaPool.paths().length === Ui.transitionClipboard.count + 1",
   "note": "Generate > Tone adds new media to the project"
+ },
+ {
+  "eval": "audioProcessDialog.close(); timeline.selectIds([Ui.transitionClipboard.id]); Ui.transitionClipboard.count = mediaPool.paths().length; audioProcessDialog.openFor('generate', 'roomTone'); audioProcessDialog.setValue('seconds', 2); audioProcessDialog.apply()"
+ },
+ {
+  "wait": 800
+ },
+ {
+  "check": "mediaPool.paths().length === Ui.transitionClipboard.count + 1 && mediaPool.paths().some(p => p.indexOf('Room Tone') >= 0)",
+  "note": "Generate > Room Tone makes media from the selected clip's quietest second"
+ },
+ {
+  "eval": "audioProcessDialog.openFor('process', 'mono'); audioProcessDialog.apply()"
+ },
+ {
+  "wait": 600
+ },
+ {
+  "check": "clipOps.isRendered(Ui.transitionClipboard.id)",
+  "note": "Mix Stereo Down to Mono renders the clip"
+ },
+ {
+  "eval": "Ui.run('clip.restoreUnrendered')"
+ },
+ {
+  "wait": 300
  }
 ]

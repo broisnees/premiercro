@@ -8,6 +8,7 @@
 #include <QSaveFile>
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstring>
 
 namespace audioprocess {
@@ -945,6 +946,142 @@ Buffer rissetDrum(int rate, double hz, double seconds, double decay, double cent
     for (size_t i = 0; i < mono.size(); ++i)
         mono[i] = float(raw[i] / peak * amplitude);
     return stereo(mono);
+}
+
+void bleep(Buffer &b, int64_t from, int64_t to, int rate, double hz, double db)
+{
+    from = std::clamp<int64_t>(from, 0, frames(b));
+    to = std::clamp<int64_t>(to, from, frames(b));
+    const double a = std::pow(10.0, db / 20);
+    const int64_t edge = std::max<int64_t>(1, std::min<int64_t>(int64_t(0.005 * rate), (to - from) / 2));
+    for (int64_t i = from; i < to; ++i) {
+        // Raised-cosine crossfade at each end.
+        const int64_t into = std::min(i - from, to - 1 - i);
+        const double w = into >= edge ? 1.0 : 0.5 - 0.5 * std::cos(M_PI * double(into) / double(edge));
+        const float tone = float(a * std::sin(2 * M_PI * hz * double(i - from) / rate));
+        for (int c = 0; c < 2; ++c) {
+            float &x = b[size_t(i) * 2 + size_t(c)];
+            x = float(x * (1 - w) + tone * w);
+        }
+    }
+}
+
+void toMono(Buffer &b)
+{
+    for (size_t i = 0; i + 1 < b.size(); i += 2)
+        b[i] = b[i + 1] = 0.5f * (b[i] + b[i + 1]);
+}
+
+Buffer roomTone(const Buffer &source, int rate, int64_t count, bool matchLevel, double levelDb, uint32_t seed)
+{
+    const int n = 2048, half = n / 2, bins = half + 1;
+    dsp::Fft fft;
+    fft.setup(n);
+    std::vector<std::complex<float>> frame(static_cast<size_t>(n));
+    // The power spectrum to give the noise, per channel, and its RMS.
+    std::vector<double> power[2];
+    double rms[2] = {std::pow(10.0, levelDb / 20), std::pow(10.0, levelDb / 20)};
+    const int64_t have = frames(source), second = std::min<int64_t>(rate, have);
+    bool measured = false;
+    if (second >= n) {
+        // The quietest second (by RMS, stepping 100 ms), skipping digital silence.
+        const int64_t step = std::max(1, rate / 10);
+        int64_t best = 0;
+        double bestPower = -1;
+        for (int64_t at = 0; at + second <= have; at += step) {
+            double sum = 0;
+            for (int64_t i = at; i < at + second; ++i)
+                sum += double(source[size_t(i) * 2]) * source[size_t(i) * 2] + double(source[size_t(i) * 2 + 1]) * source[size_t(i) * 2 + 1];
+            if (sum > 1e-14 * double(second) && (bestPower < 0 || sum < bestPower)) {
+                bestPower = sum;
+                best = at;
+            }
+        }
+        if (bestPower > 0) {
+            measured = true;
+            for (int c = 0; c < 2; ++c) {
+                power[c].assign(static_cast<size_t>(bins), 0.0);
+                double sum = 0;
+                for (int64_t i = best; i < best + second; ++i)
+                    sum += double(source[size_t(i) * 2 + size_t(c)]) * source[size_t(i) * 2 + size_t(c)];
+                if (matchLevel)
+                    rms[c] = std::sqrt(sum / double(second));
+                int frames = 0;
+                for (int64_t at = best; at + n <= best + second; at += half, ++frames) {
+                    for (int k = 0; k < n; ++k) {
+                        const double w = 0.5 - 0.5 * std::cos(2 * M_PI * k / n);
+                        frame[size_t(k)] = {float(source[size_t(at + k) * 2 + size_t(c)] * w), 0.0f};
+                    }
+                    fft.forward(frame.data());
+                    for (int k = 0; k < bins; ++k)
+                        power[c][size_t(k)] += std::norm(frame[size_t(k)]);
+                }
+            }
+        }
+    }
+    if (!measured) {
+        // Air: pink (power falling 3 dB an octave), dark above 8 kHz, no DC.
+        for (int c = 0; c < 2; ++c) {
+            power[c].assign(static_cast<size_t>(bins), 0.0);
+            for (int k = 1; k < bins; ++k) {
+                const double hz = double(k) * rate / n;
+                power[c][size_t(k)] = 1 / hz / (1 + std::pow(hz / 8000, 4));
+            }
+        }
+    }
+    // Random phases over the measured magnitudes, overlap-added on sine
+    // windows (their squares sum to one at a half-frame hop, so
+    // independent frames keep a steady power), then set to the level.
+    Buffer out(static_cast<size_t>(count + n) * 2, 0.0f);
+    uint32_t state = seed * 2654435761u + 1;
+    auto random = [&] { state = state * 1664525u + 1013904223u; return double(state) / 4294967296.0; };
+    for (int c = 0; c < 2; ++c) {
+        for (int64_t at = 0; at < count + half; at += half) {
+            frame[0] = 0;
+            for (int k = 1; k < bins; ++k) {
+                const double phase = 2 * M_PI * random();
+                const float m = float(std::sqrt(power[c][size_t(k)]));
+                frame[size_t(k)] = {float(m * std::cos(phase)), float(m * std::sin(phase))};
+            }
+            frame[size_t(half)] = {frame[size_t(half)].real(), 0.0f};
+            for (int k = 1; k < half; ++k)
+                frame[size_t(n - k)] = std::conj(frame[size_t(k)]);
+            fft.inverse(frame.data());
+            for (int k = 0; k < n && at + k < count + n; ++k) {
+                const double w = std::sin(M_PI * (k + 0.5) / n);
+                out[size_t(at + k) * 2 + size_t(c)] += float(frame[size_t(k)].real() * w);
+            }
+        }
+    }
+    // Drop the first half frame (one window only), then match the level.
+    out.erase(out.begin(), out.begin() + half * 2);
+    out.resize(static_cast<size_t>(count) * 2);
+    for (int c = 0; c < 2; ++c) {
+        double sum = 0;
+        for (int64_t i = 0; i < count; ++i)
+            sum += double(out[size_t(i) * 2 + size_t(c)]) * out[size_t(i) * 2 + size_t(c)];
+        const double now = std::sqrt(sum / double(std::max<int64_t>(1, count)));
+        const float g = now > 0 ? float(rms[c] / now) : 0.0f;
+        for (int64_t i = 0; i < count; ++i)
+            out[size_t(i) * 2 + size_t(c)] *= g;
+    }
+    return out;
+}
+
+Buffer countdown(int rate, double seconds, int beeps, double fps, double hz, double db)
+{
+    const int64_t total = int64_t(std::max(0.01, seconds) * rate);
+    Buffer out(static_cast<size_t>(total) * 2, 0.0f);
+    const int64_t length = std::max<int64_t>(1, int64_t(std::llround(rate / std::clamp(fps, 1.0, 240.0))));
+    const double a = std::pow(10.0, db / 20);
+    for (int beep = 0; beep < std::max(1, beeps); ++beep) {
+        const int64_t start = int64_t(beep) * rate;
+        for (int64_t i = 0; i < length && start + i < total; ++i) {
+            const float v = float(a * std::sin(2 * M_PI * hz * double(i) / rate));
+            out[size_t(start + i) * 2] = out[size_t(start + i) * 2 + 1] = v;
+        }
+    }
+    return out;
 }
 
 bool writeWav(const QString &path, const Buffer &b, int rate)

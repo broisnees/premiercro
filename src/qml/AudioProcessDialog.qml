@@ -51,6 +51,11 @@ PDialog {
             { op: "repair", name: qsTr("Repair (In/Out range, up to 0.5 s)"), fields: [] },
             { op: "dropouts", name: qsTr("Repair Dropouts"), fields: [] },
             { op: "silence", name: qsTr("Silence Audio (In/Out range)"), fields: [] },
+            { op: "bleep", name: qsTr("Bleep (In/Out range)"), fields: [
+                { key: "hz", label: qsTr("Frequency"), value: 1000, from: 100, to: 8000, step: 10, decimals: 0, suffix: " Hz" },
+                { key: "level", label: qsTr("Level"), value: -12, from: -60, to: 0, step: 0.5, decimals: 1, suffix: " dBFS" } ] },
+            { op: "mono", name: qsTr("Mix Stereo Down to Mono"), fields: [] },
+            { op: "resample", name: qsTr("Resample to the Sequence Rate"), fields: [] },
             { op: "removeDc", name: qsTr("Remove DC Offset"), fields: [] },
             { op: "applyEffects", name: qsTr("Apply Audio Effects to the File"), fields: [] },
             { op: "changeSpeed", name: qsTr("Change Speed (tempo and pitch)"), fields: [
@@ -120,7 +125,18 @@ PDialog {
                 { key: "noiseMix", label: qsTr("Amount of Noise"), value: 0.25, from: 0, to: 1, step: 0.05, decimals: 2, suffix: "" },
                 { key: "seconds", label: qsTr("Duration"), value: 2, from: 0.05, to: 30, step: 0.1, decimals: 2, suffix: " s" } ] },
             { op: "silence", name: qsTr("Silence"), fields: [
-                { key: "seconds", label: qsTr("Duration"), value: 10, from: 0.01, to: 3600, step: 1, decimals: 2, suffix: " s" } ] }
+                { key: "seconds", label: qsTr("Duration"), value: 10, from: 0.01, to: 3600, step: 1, decimals: 2, suffix: " s" } ] },
+            { op: "roomTone", name: qsTr("Room Tone"), fields: [
+                { key: "fromSelection", label: qsTr("Match the Selected Clip's Quietest Second"), check: true },
+                { key: "matchLevel", label: qsTr("Match Its Level"), check: true },
+                { key: "level", label: qsTr("Level (otherwise)"), value: -50, from: -90, to: -10, step: 0.5, decimals: 1, suffix: " dB RMS" },
+                { key: "seconds", label: qsTr("Duration"), value: 30, from: 0.01, to: 3600, step: 1, decimals: 2, suffix: " s" } ] },
+            { op: "countdown", name: qsTr("Countdown Beeps (2-Pop)"), fields: [
+                { key: "beeps", label: qsTr("Beeps (1 = a 2-pop)"), value: 1, from: 1, to: 10, step: 1, decimals: 0, suffix: "" },
+                { key: "seconds", label: qsTr("Duration"), value: 2, from: 0.1, to: 30, step: 0.1, decimals: 2, suffix: " s" },
+                { key: "fps", label: qsTr("Frame Rate"), value: 24, from: 1, to: 120, step: 0.001, decimals: 3, suffix: " fps" },
+                { key: "hz", label: qsTr("Frequency"), value: 1000, from: 100, to: 8000, step: 10, decimals: 0, suffix: " Hz" },
+                { key: "level", label: qsTr("Level"), value: -20, from: -60, to: 0, step: 0.5, decimals: 1, suffix: " dBFS" } ] }
         ]
     })
     readonly property var entries: catalog[mode] || []
@@ -170,7 +186,12 @@ PDialog {
             Ui.toast(qsTr("%1: %2 marker(s) added.").arg(entry.name).arg(added))
             close()
         } else {
-            const path = clipOps.generateAudio(entry.op, values, folder(), Ui.projectBin)
+            const options = Object.assign({}, values)
+            if (entry.op === "roomTone" && values.fromSelection) {
+                const clips = audioClips()
+                options.source = clips.length > 0 ? clips[0] : -1
+            }
+            const path = clipOps.generateAudio(entry.op, options, folder(), Ui.projectBin)
             if (path !== "")
                 Ui.toast(qsTr("Generated %1").arg(path.split("/").pop()))
             close()

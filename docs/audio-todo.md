@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **279 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **286 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -383,7 +383,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **279 / 500 done**.
 345. [ ] Noise print shown as a curve in the editor
 346. [ ] Restoration presets (Podcast Cleanup, Interview Rescue, Vinyl Restore, Phone Call)
 347. [ ] Speech enhancement chain one-click (HPF + DeNoise + DeEss + Compressor + Limiter)
-348. [ ] Room tone generator from a noise print (fill gaps)
+348. [x] Room tone generator from a noise print (fill gaps)
 349. [ ] Loudness equalization across clips (Match Loudness)
 350. [x] Repair: interpolate a dropout (zeros) automatically
 351. [x] Unit test: Clip Fix restores a clipped sine within 2 dB of the original peak
@@ -475,10 +475,10 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **279 / 500 done**.
 428. [x] Unit test: Chirp sweeps between the set frequencies
 429. [x] Unit test: DTMF tones decode
 430. [x] Unit test: Pink noise spectrum slopes -3 dB/oct ± 1
-431. [ ] Room tone / ambience generator
-432. [ ] Beep/censor tone over a range (bleep a word)
-433. [ ] Countdown beeps (2-pop)
-434. [ ] Metronome click track
+431. [x] Room tone / ambience generator
+432. [x] Beep/censor tone over a range (bleep a word)
+433. [x] Countdown beeps (2-pop)
+434. [x] Metronome click track
 435. [x] Generator dialog in the Project panel New Item menu
 
 ## N. Clip and timeline sound editing (Audacity Edit/Select/Effect operations) (45)
@@ -505,8 +505,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **279 / 500 done**.
 455. [ ] Sync-lock tracks (exists) verified for audio edits
 456. [ ] Labels track (Audacity) mapped to markers with ranges
 457. [ ] Mix and Render tracks to a new track (Audacity Mix and Render)
-458. [ ] Resample clip to the project rate (offline, high quality)
-459. [ ] Stereo track to mono (Audacity Tracks > Mix > Mix Stereo Down to Mono)
+458. [x] Resample clip to the project rate (offline, high quality)
+459. [x] Stereo track to mono (Audacity Tracks > Mix > Mix Stereo Down to Mono)
 460. [ ] Split stereo to mono (exists as Breakout) verified
 461. [ ] Align tracks (start to zero, to cursor, end to end)
 462. [ ] Recording: punch-in on a range with pre-roll
