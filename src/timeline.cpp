@@ -1636,6 +1636,60 @@ QVariantList Timeline::placeSequenceClips(const TimelineState &source, qint64 fr
     return out;
 }
 
+QVariantList Timeline::dropEdit(const QString &zone, const QString &path, qint64 frame, qint64 inUs, qint64 outUs, int streams)
+{
+    if (zone == "insert" || zone == "overwrite")
+        return placeMedia(path, frame, -1, zone == "insert", inUs, outUs, 0, streams);
+    if (zone == "append")
+        return placeMedia(path, m_state.duration(), -1, false, inUs, outUs, 0, streams);
+    if (zone != "placeOnTop" && zone != "appendAbove")
+        return {};
+    // Which kind of track leads: the picture, unless there's none.
+    const MediaInfo *info = path.startsWith("sequence://") || !m_pool ? nullptr : m_pool->info(path);
+    const bool video = streams != 2 && (!info || info->hasVideo);
+    const double fps = m_state.fps();
+    qint64 length = 0;
+    if (info && !info->isStill && info->durationUs > 0) {
+        const qint64 a = inUs >= 0 ? inUs : 0, b = outUs > a ? outUs : info->durationUs;
+        length = std::max<qint64>(1, std::llround((b - a) / 1e6 * fps));
+    } else {
+        const double still = m_pool ? m_pool->property("stillSeconds").toDouble() : 0;
+        length = std::max<qint64>(1, std::llround((still > 0 ? still : 5) * fps));
+    }
+    int number = 0;
+    qint64 at = frame;
+    if (zone == "placeOnTop") {
+        // Above every clip of that kind overlapping where it would go.
+        int highest = 0;
+        for (const Clip &clip : std::as_const(m_state.clips))
+            if (clip.video == video && clip.start < frame + length && clip.end() > frame)
+                highest = std::max(highest, m_state.trackNumber(clip.track));
+        number = highest > 0 ? highest + 1 : m_state.trackNumber(video ? m_videoTarget : m_audioTarget);
+    } else {
+        // After the topmost clip under the playhead, one track up.
+        const Clip *top = nullptr;
+        for (const Clip &clip : std::as_const(m_state.clips))
+            if (clip.video == video && clip.start <= frame && clip.end() > frame
+                && (!top || m_state.trackNumber(clip.track) > m_state.trackNumber(top->track)))
+                top = &clip;
+        if (!top)
+            return placeMedia(path, m_state.duration(), -1, false, inUs, outUs, 0, streams);
+        number = m_state.trackNumber(top->track) + 1;
+        at = top->end();
+    }
+    number = std::max(1, number);
+    // Short of tracks: add them, in the same undo step as the edit.
+    beginGesture();
+    int have = 0;
+    for (const Track &t : std::as_const(m_state.tracks))
+        have += t.video == video;
+    if (have < number)
+        edit(tr("Add Tracks"), [&](TimelineState &state) { state.addTracks(video, number - have, 999); });
+    const QVariantList placed = placeMedia(path, at, m_state.trackOfKind(video, number), false, inUs, outUs, 0, streams);
+    endGesture();
+    return placed;
+}
+
 QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, bool insert, qint64 inUs, qint64 outUs,
                                   qint64 fitLength, int streams)
 {

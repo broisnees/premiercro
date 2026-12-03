@@ -128,6 +128,12 @@ void ScriptDriver::next()
         mouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton, mods);
         for (int i = 1; i <= 12; ++i)
             mouse(QEvent::MouseMove, from + (to - from) * (i / 12.0), Qt::NoButton, Qt::LeftButton, mods);
+        // A sixth element saves a screenshot while still held, for what
+        // shows only during a drag (drop zones, ghost clips).
+        if (const QString held = a.at(5).toString(); !held.isEmpty()) {
+            QCoreApplication::processEvents();
+            m_window->grabWindow().save(held);
+        }
         mouse(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton, mods);
     } else if (step.contains("key")) {
         const QKeySequence sequence(step.value("key").toString());

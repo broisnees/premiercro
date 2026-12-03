@@ -241,6 +241,13 @@ public:
     // 2 the audio only (the Source monitor's Drag Video/Audio Only).
     Q_INVOKABLE QVariantList placeMedia(const QString &path, qint64 frame, int track = -1, bool insert = false,
                                         qint64 inUs = -1, qint64 outUs = -1, qint64 fitLength = 0, int streams = 0);
+    // Dropping media on the Program Monitor's edit overlay: `zone` is
+    // "insert" or "overwrite" (at `frame`, on the targeted tracks),
+    // "placeOnTop" (at `frame`, on the first track above every clip in the
+    // way), "appendAbove" (after the topmost clip under `frame`, one track
+    // up) or "append" (at the sequence's end). Returns the placed clips.
+    Q_INVOKABLE QVariantList dropEdit(const QString &zone, const QString &path, qint64 frame, qint64 inUs = -1,
+                                      qint64 outUs = -1, int streams = 0);
     // Timeline's "Insert and overwrite sequences as nests or individual
     // clips": on (the default) a sequence goes in as one nested clip, off
     // as its own clips.

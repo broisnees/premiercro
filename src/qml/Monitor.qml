@@ -301,6 +301,9 @@ Item {
                 property point pressAt
                 property point startPan
                 property real stepCarry: 0
+                // The Source picture drags its marked range, picture and
+                // sound, to the timeline or the Program Monitor's overlay.
+                property bool mediaDragging: false
                 // Pinch on a trackpad or touch screen zooms about the picture.
                 PinchHandler {
                     target: null
@@ -353,6 +356,20 @@ Item {
                 onPositionChanged: (event) => {
                     if (panning)
                         view.pan = Qt.point(startPan.x + event.x - pressAt.x, startPan.y + event.y - pressAt.y)
+                    if (monitor.isSource && !panning && (pressedButtons & Qt.LeftButton) && Ui.tool === "select" && session.sourcePath !== "") {
+                        if (!mediaDragging && Math.hypot(event.x - pressAt.x, event.y - pressAt.y) > 8) {
+                            mediaDragging = true
+                            const m = mediaPool.get(session.sourcePath) || ({})
+                            Ui.beginMediaDrag({ path: session.sourcePath, name: m.name || "", inUs: m.inUs !== undefined ? m.inUs : -1,
+                                                outUs: m.outUs !== undefined ? m.outUs : -1, streams: 0 },
+                                              ["premiercro/media"])
+                        }
+                        if (mediaDragging) {
+                            const q = mapToItem(Ui.dragProxy.parent, event.x, event.y)
+                            Ui.dragProxy.x = q.x - Ui.dragProxy.width / 2
+                            Ui.dragProxy.y = q.y - Ui.dragProxy.height / 2
+                        }
+                    }
                     if (shapeDraw.x >= 0 && pressed) {
                         // Shift keeps it square, as in Premiere.
                         let w = event.x - pressAt.x, h = event.y - pressAt.y
@@ -365,6 +382,11 @@ Item {
                     }
                 }
                 onReleased: {
+                    if (mediaDragging) {
+                        mediaDragging = false
+                        Ui.endMediaDrag()
+                        return
+                    }
                     if (shapeDraw.x < 0)
                         return
                     const r = shapeDraw
@@ -373,6 +395,7 @@ Item {
                     // A click without a drag makes the default size.
                     monitor.placeLayer("shape", { shape: shape }, r.x, r.y, r.width > 4 ? r.width : 0, r.height > 4 ? r.height : 0)
                 }
+                onCanceled: if (mediaDragging) { mediaDragging = false; Ui.endMediaDrag() }
                 onDoubleClicked: (event) => {
                     if (!textEditor.editAt(event.x, event.y))
                         monitor.player.togglePlay()
@@ -493,8 +516,9 @@ Item {
                 readonly property var media: monitor.isSource && session.sourcePath !== "" ? mediaPool.get(session.sourcePath) : null
                 function dragItem(streams) {
                     const m = media || ({})
+                    // The marks in microseconds (session.sourceIn is frames).
                     return { path: session.sourcePath, name: (m.name || "") + (streams === 1 ? qsTr(" [V]") : qsTr(" [A]")),
-                             inUs: session.sourceIn, outUs: session.sourceOut, streams: streams }
+                             inUs: m.inUs !== undefined ? m.inUs : -1, outUs: m.outUs !== undefined ? m.outUs : -1, streams: streams }
                 }
                 Repeater {
                     model: [{ streams: 1, label: "▣", tip: qsTr("Drag Video Only") }, { streams: 2, label: "∿", tip: qsTr("Drag Audio Only") }]
@@ -1074,6 +1098,121 @@ Item {
                             }
                             onReleased: motionPath.finishDrag()
                             onDoubleClicked: program.seek(Math.round(keyHandle.modelData.frame))
+                        }
+                    }
+                }
+            }
+
+            // Media dragged onto the Program Monitor: Premiere's edit
+            // overlay. Each zone is an edit at the playhead (on the targeted
+            // tracks, with the Source's In and Out when it comes from there):
+            // Place On Top and Append Above along the top, Insert, Overwrite
+            // (showing the source frame) and Replace across the middle, and
+            // Append along the bottom.
+            DropArea {
+                id: editDrop
+                objectName: "programEditOverlay"
+                anchors.fill: parent
+                z: 95
+                enabled: !monitor.isSource
+                keys: ["premiercro/media"]
+                property string zone: ""
+                readonly property var media: Ui.dragMedia
+                readonly property bool usable: containsDrag && !!media && media.transition === undefined
+                readonly property var zones: [
+                    { id: "placeOnTop", label: qsTr("Place On Top"), x: 0, y: 0, w: 0.5, h: 0.22 },
+                    { id: "appendAbove", label: qsTr("Append Above"), x: 0.5, y: 0, w: 0.5, h: 0.22 },
+                    { id: "insert", label: qsTr("Insert"), x: 0, y: 0.22, w: 0.25, h: 0.56 },
+                    { id: "overwrite", label: qsTr("Overwrite"), x: 0.25, y: 0.22, w: 0.5, h: 0.56 },
+                    { id: "replace", label: qsTr("Replace"), x: 0.75, y: 0.22, w: 0.25, h: 0.56 },
+                    { id: "append", label: qsTr("Append"), x: 0, y: 0.78, w: 1, h: 0.22 }
+                ]
+                function zoneAt(x, y) {
+                    const u = x / width, v = y / height
+                    const hit = zones.find(z => u >= z.x && u < z.x + z.w && v >= z.y && v < z.y + z.h)
+                    return hit ? hit.id : "overwrite"
+                }
+                // The clip under the playhead on the highest track, picture first.
+                function topClipAtPlayhead() {
+                    // timeline.tracks runs top to bottom: V3, V2, V1, A1...
+                    for (const t of timeline.tracks) {
+                        const id = timeline.clipAt(t.index, program.position)
+                        if (id)
+                            return id
+                    }
+                    return 0
+                }
+                function perform(zone, media) {
+                    const path = media.mediaPath || media.path
+                    const inUs = media.inUs !== undefined ? media.inUs : -1
+                    const outUs = media.outUs !== undefined ? media.outUs : -1
+                    if (zone === "replace") {
+                        const id = topClipAtPlayhead()
+                        if (!id) {
+                            Ui.toast(qsTr("No clip under the playhead to replace."))
+                            return []
+                        }
+                        clipOps.replaceWithClip([id], path, Math.max(0, inUs), -1)
+                        return [id]
+                    }
+                    const placed = timeline.dropEdit(zone, path, program.position, inUs, outUs, media.streams || 0)
+                    // Insert, Overwrite and Append leave the playhead after the new clip.
+                    if (placed.length > 0 && (zone === "insert" || zone === "overwrite" || zone === "append")) {
+                        let end = 0
+                        for (const id of placed) {
+                            const c = timeline.clip(id)
+                            end = Math.max(end, c.start + c.length)
+                        }
+                        program.seek(end)
+                    }
+                    return placed
+                }
+                onEntered: (drag) => { zone = zoneAt(drag.x, drag.y) }
+                onPositionChanged: (drag) => { zone = zoneAt(drag.x, drag.y) }
+                onExited: zone = ""
+                onDropped: (drop) => {
+                    const media = Ui.dragMedia
+                    const at = zoneAt(drop.x, drop.y)
+                    zone = ""
+                    if (!media || media.transition !== undefined)
+                        return
+                    Ui.activePanel = "program"
+                    perform(at, media)
+                    drop.accept()
+                }
+                Repeater {
+                    model: editDrop.usable ? editDrop.zones : []
+                    Rectangle {
+                        required property var modelData
+                        readonly property bool hot: editDrop.zone === modelData.id
+                        x: modelData.x * editDrop.width + 2
+                        y: modelData.y * editDrop.height + 2
+                        width: modelData.w * editDrop.width - 4
+                        height: modelData.h * editDrop.height - 4
+                        radius: 4
+                        color: hot ? Qt.alpha(Style.accent, 0.6) : Qt.alpha("#0d1c33", 0.78)
+                        border.color: hot ? "white" : Qt.alpha(Style.accent, 0.8)
+                        border.width: hot ? 2 : 1
+                        // The source frame in the Overwrite zone.
+                        Image {
+                            visible: parent.modelData.id === "overwrite" && !!editDrop.media
+                            anchors { horizontalCenter: parent.horizontalCenter; bottom: zoneLabel.top; bottomMargin: 6 }
+                            width: Math.min(parent.width * 0.6, 220)
+                            height: Math.min(parent.height - 40, width * 9 / 16)
+                            fillMode: Image.PreserveAspectFit
+                            asynchronous: true
+                            source: visible && (editDrop.media.mediaPath || editDrop.media.path)
+                                    ? "image://thumb/" + Math.max(0, editDrop.media.inUs || 0) + "/" + encodeURIComponent(editDrop.media.mediaPath || editDrop.media.path) : ""
+                        }
+                        Text {
+                            id: zoneLabel
+                            anchors.centerIn: parent
+                            anchors.verticalCenterOffset: parent.modelData.id === "overwrite" ? parent.height * 0.25 : 0
+                            text: parent.modelData.label
+                            color: "white"
+                            font.family: Style.font
+                            font.pixelSize: Style.body + 2
+                            font.weight: parent.hot ? Font.DemiBold : Font.Normal
                         }
                     }
                 }

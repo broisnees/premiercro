@@ -10,7 +10,7 @@ class QQmlEngine;
 
 // Replays a JSON list of input steps against the window, for interaction
 // checks without a person at the keyboard:
-//   [{"click": [x, y]}, {"drag": [x1, y1, x2, y2]}, {"key": "Ctrl+K"},
+//   [{"click": [x, y]}, {"drag": [x1, y1, x2, y2, "ctrl", "held.png"]}, {"key": "Ctrl+K"},
 //    {"wait": 300}, {"shot": "out.png"}, {"check": "timeline.duration === 90"},
 //    {"run": "edit.selectAll"}, {"quit": 0}]
 // Coordinates are window pixels. A failing check prints and exits with 1.

@@ -1,0 +1,51 @@
+[
+ { "wait": 800 },
+ { "eval": "const t = Ui.transitionClipboard = { find: (root, pred) => { let hit = null; (function f(o) { if (!o || hit) return; if (pred(o)) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(root); return hit } }; t.path = mediaPool.paths().find(x => mediaPool.get(x).hasVideo && mediaPool.get(x).hasAudio && x.endsWith('b.mp4')) || mediaPool.paths()[0]; session.loadSource(t.path); t.all = () => { const all = []; for (const tr of timeline.tracks) for (let f = 0; f < timeline.duration + 5; f += 3) { const id = timeline.clipAt(tr.index, f); if (id && !all.includes(id)) all.push(id) } return all }; t.before = t.all(); t.overlay = t.find(programPanel, o => o.objectName === 'programEditOverlay'); const s = sourcePanel.mapToItem(null, sourcePanel.width / 2, sourcePanel.height * 0.4); t.from = [Math.round(s.x), Math.round(s.y)]; t.zonePoint = (id) => { const z = t.overlay.zones.find(z => z.id === id); const p = t.overlay.mapToItem(null, (z.x + z.w / 2) * t.overlay.width, (z.y + z.h / 2) * t.overlay.height); return [Math.round(p.x), Math.round(p.y)] }; t.placed = () => t.all().filter(id => !t.before.includes(id)).map(id => timeline.clip(id)).filter(c => c.path === t.path && c.length === 120); t.v = (n) => timeline.tracks.find(tr => tr.video && tr.name === 'V' + n).index; JSON.stringify([t.from, t.zonePoint('overwrite')])" },
+ { "wait": 400 },
+ { "check": "Ui.transitionClipboard.overlay !== null && !Ui.transitionClipboard.overlay.usable", "note": "the Program Monitor has the edit overlay, hidden until media is dragged over it" },
+
+ { "eval": "program.seek(15); Ui.transitionClipboard.dur = timeline.duration" },
+ { "drag": "[Ui.transitionClipboard.from[0], Ui.transitionClipboard.from[1], Ui.transitionClipboard.zonePoint('insert')[0], Ui.transitionClipboard.zonePoint('insert')[1]]" },
+ { "wait": 300 },
+ { "check": "Ui.transitionClipboard.placed().length >= 1 && Ui.transitionClipboard.placed().every(c => c.start === 15) && timeline.duration === Ui.transitionClipboard.dur + 120", "note": "dragging the Source picture onto Insert inserts it at the playhead, pushing the rest along" },
+ { "check": "program.position === 135", "note": "and the playhead moves past it" },
+ { "key": "Ctrl+Z" },
+ { "wait": 200 },
+
+ { "eval": "program.seek(15)" },
+ { "drag": "[Ui.transitionClipboard.from[0], Ui.transitionClipboard.from[1], Ui.transitionClipboard.zonePoint('overwrite')[0], Ui.transitionClipboard.zonePoint('overwrite')[1]]" },
+ { "wait": 300 },
+ { "check": "Ui.transitionClipboard.placed().length >= 1 && Ui.transitionClipboard.placed().every(c => c.start === 15) && timeline.duration === Ui.transitionClipboard.dur", "note": "Overwrite places it over what's there" },
+ { "key": "Ctrl+Z" },
+ { "wait": 200 },
+
+ { "eval": "program.seek(15)" },
+ { "drag": "[Ui.transitionClipboard.from[0], Ui.transitionClipboard.from[1], Ui.transitionClipboard.zonePoint('placeOnTop')[0], Ui.transitionClipboard.zonePoint('placeOnTop')[1]]" },
+ { "wait": 300 },
+ { "check": "(function () { const v = Ui.transitionClipboard.placed().find(c => c.isVideo); return v && v.start === 15 && v.track === Ui.transitionClipboard.v(2) })()", "note": "Place On Top puts the picture on V2, over the clip on V1, at the playhead" },
+ { "check": "timeline.duration === Ui.transitionClipboard.dur", "note": "without moving anything" },
+ { "key": "Ctrl+Z" },
+ { "wait": 200 },
+
+ { "eval": "program.seek(15)" },
+ { "drag": "[Ui.transitionClipboard.from[0], Ui.transitionClipboard.from[1], Ui.transitionClipboard.zonePoint('appendAbove')[0], Ui.transitionClipboard.zonePoint('appendAbove')[1]]" },
+ { "wait": 300 },
+ { "check": "(function () { const v = Ui.transitionClipboard.placed().find(c => c.isVideo); const under = timeline.clip(timeline.clipAt(Ui.transitionClipboard.v(1), 15)); return v && v.start === under.start + under.length && v.track === Ui.transitionClipboard.v(2) })()", "note": "Append Above starts it where the clip under the playhead ends, a track up" },
+ { "key": "Ctrl+Z" },
+ { "wait": 200 },
+
+ { "drag": "[Ui.transitionClipboard.from[0], Ui.transitionClipboard.from[1], Ui.transitionClipboard.zonePoint('append')[0], Ui.transitionClipboard.zonePoint('append')[1]]" },
+ { "wait": 300 },
+ { "check": "Ui.transitionClipboard.placed().length >= 1 && Ui.transitionClipboard.placed().every(c => c.start === Ui.transitionClipboard.dur)", "note": "Append adds it at the end of the sequence" },
+ { "key": "Ctrl+Z" },
+ { "wait": 200 },
+
+ { "eval": "const t = Ui.transitionClipboard; t.longer = mediaPool.paths().find(x => x.endsWith('a.mp4')); session.loadSource(t.longer); program.seek(200); t.underPath = timeline.clip(timeline.clipAt(t.v(1), 200)).path" },
+ { "wait": 400 },
+ { "drag": "[Ui.transitionClipboard.from[0], Ui.transitionClipboard.from[1], Ui.transitionClipboard.zonePoint('replace')[0], Ui.transitionClipboard.zonePoint('replace')[1]]" },
+ { "wait": 300 },
+ { "check": "timeline.clip(timeline.clipAt(Ui.transitionClipboard.v(1), 200)).path === Ui.transitionClipboard.longer && Ui.transitionClipboard.underPath === Ui.transitionClipboard.path", "note": "Replace swaps the clip under the playhead for the dragged one" },
+ { "key": "Ctrl+Z" },
+ { "wait": 200 },
+ { "check": "Ui.transitionClipboard.placed().length === 0 && timeline.duration === Ui.transitionClipboard.dur", "note": "each drop was one undo" }
+]
