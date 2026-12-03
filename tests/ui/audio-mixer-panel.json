@@ -53,5 +53,6 @@
  { "check": "timeline.tracks.find(t => t.index === Ui.transitionClipboard.track).effectsOn[0] === true", "note": "and back on" },
  { "eval": "timeline.setTrackEffect(Ui.transitionClipboard.track, 0, 'pitch')" },
  { "check": "const ms = timeline.tracks.find(t => t.index === Ui.transitionClipboard.track).fxLatencyMs; ms > 42 && ms < 47", "note": "a track reports its insert chain's delay (Pitch Shifter: 2048 samples)" },
- { "eval": "timeline.setTrackEffect(Ui.transitionClipboard.track, 0, '')" }
+ { "eval": "timeline.setTrackEffect(Ui.transitionClipboard.track, 0, '')" },
+ { "check": "(function f(o) { if (!o) return null; if (o.objectName === 'mixCorrelation' && o.visible) return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(mixerPanel) !== null && Math.abs(program.correlation) <= 1", "note": "the master strip shows the mix's phase correlation" }
 ]

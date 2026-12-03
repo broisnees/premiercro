@@ -683,6 +683,14 @@ void Player::tick()
         m_feed->takeMeanSquares(meanSquares);
         for (int channel = 0; channel < 2; ++channel)
             m_levels[channel] = m_ballistics[channel].feed(m_feed->takePeak(channel), meanSquares[channel], seconds);
+        double sums[3];
+        m_feed->takeCorrelationSums(sums);
+        if (sums[1] + sums[2] > 1e-9) {
+            const double k = std::exp(-seconds / 0.3);
+            m_correlation = m_correlation * k + AudioFeed::correlation(sums) * (1 - k);
+        } else {
+            m_correlation *= 0.9; // silence drifts back to the middle
+        }
         m_loudnessReadings[0] = m_feed->momentaryLufs();
         m_loudnessReadings[1] = m_feed->shortTermLufs();
         m_loudnessReadings[2] = m_feed->truePeakDb();

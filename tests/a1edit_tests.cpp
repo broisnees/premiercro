@@ -4111,6 +4111,32 @@ private slots:
             QVERIFY2(text.contains("### " + name + "\n"), qPrintable(name + " isn't in docs/audio-effects.md"));
     }
 
+    void phaseCorrelationReadsTheStereoField()
+    {
+        auto sumsOf = [](const std::vector<float> &stereo) {
+            double sums[3] = {0, 0, 0};
+            for (size_t i = 0; i + 1 < stereo.size(); i += 2) {
+                sums[0] += double(stereo[i]) * stereo[i + 1];
+                sums[1] += double(stereo[i]) * stereo[i];
+                sums[2] += double(stereo[i + 1]) * stereo[i + 1];
+            }
+            return std::array<double, 3>{sums[0], sums[1], sums[2]};
+        };
+        std::vector<float> mono = sine(440, 0.5, 4800), flipped = mono, wide(4800 * 2);
+        for (size_t i = 0; i < flipped.size(); i += 2)
+            flipped[i + 1] = -flipped[i + 1];
+        uint32_t seed = 1;
+        for (float &v : wide) {
+            seed = seed * 1664525u + 1013904223u;
+            v = float(seed >> 8) / float(1 << 24) - 0.5f;
+        }
+        QVERIFY(AudioFeed::correlation(sumsOf(mono).data()) > 0.99);
+        QVERIFY(AudioFeed::correlation(sumsOf(flipped).data()) < -0.99);
+        QVERIFY(std::abs(AudioFeed::correlation(sumsOf(wide).data())) < 0.1);
+        const double silent[3] = {0, 0, 0};
+        QCOMPARE(AudioFeed::correlation(silent), 0.0);
+    }
+
     void removeSilencesCutsTheGaps()
     {
         // 6 s: tone, 2 s of silence, tone, a 0.3 s pause, tone.

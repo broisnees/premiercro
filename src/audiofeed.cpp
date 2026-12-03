@@ -3,6 +3,7 @@
 #include "ffmpeg.h"
 
 #include <QtMath>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -148,6 +149,21 @@ float AudioFeed::takePeak(int channel)
     return peak;
 }
 
+void AudioFeed::takeCorrelationSums(double out[3])
+{
+    std::lock_guard lock(m_mutex);
+    out[0] = m_sumLR;
+    out[1] = m_corrLL;
+    out[2] = m_corrRR;
+    m_sumLR = m_corrLL = m_corrRR = 0;
+}
+
+double AudioFeed::correlation(const double sums[3])
+{
+    const double norm = std::sqrt(sums[1] * sums[2]);
+    return norm > 1e-12 ? std::clamp(sums[0] / norm, -1.0, 1.0) : 0.0;
+}
+
 void AudioFeed::takeMeanSquares(double out[2])
 {
     std::lock_guard lock(m_mutex);
@@ -214,15 +230,19 @@ qint64 AudioFeed::readData(char *data, qint64 maxSize)
                 m_read = 0;
             }
         }
-        double squares[2] = {0, 0};
+        double squares[2] = {0, 0}, cross = 0;
         for (qint64 i = 0; i < take; ++i) {
             m_peak[0] = qMax(m_peak[0], std::abs(out[i * 2]));
             m_peak[1] = qMax(m_peak[1], std::abs(out[i * 2 + 1]));
             squares[0] += double(out[i * 2]) * out[i * 2];
             squares[1] += double(out[i * 2 + 1]) * out[i * 2 + 1];
+            cross += double(out[i * 2]) * out[i * 2 + 1];
         }
         m_sumSquares[0] += squares[0];
         m_sumSquares[1] += squares[1];
+        m_sumLR += cross;
+        m_corrLL += squares[0];
+        m_corrRR += squares[1];
         m_squaredFrames += frames; // what the device played, silence included
     }
     m_wake.notify_all();

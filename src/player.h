@@ -59,6 +59,8 @@ class Player : public QObject {
     Q_PROPERTY(double momentaryLufs READ momentaryLufs NOTIFY levelsChanged)
     Q_PROPERTY(double shortTermLufs READ shortTermLufs NOTIFY levelsChanged)
     Q_PROPERTY(double truePeakDb READ truePeakDb NOTIFY levelsChanged)
+    // The mix's phase correlation, -1 to +1, smoothed over about 300 ms.
+    Q_PROPERTY(double correlation READ correlation NOTIFY levelsChanged)
     Q_PROPERTY(double meterDecay READ meterDecay WRITE setMeterDecay NOTIFY optionsChanged)
     Q_PROPERTY(bool useProxies READ useProxies WRITE setUseProxies NOTIFY optionsChanged)
     // Playback statistics (Show Dropped Frame Indicator): frames shown per
@@ -117,6 +119,7 @@ public:
     double momentaryLufs() const { return m_loudnessReadings[0]; }
     double shortTermLufs() const { return m_loudnessReadings[1]; }
     double truePeakDb() const { return m_loudnessReadings[2]; }
+    double correlation() const { return m_correlation; }
     Q_INVOKABLE void resetLoudness()
     {
         if (m_feed)
@@ -302,6 +305,7 @@ private:
     double m_levels[2] = {0, 0};
     dsp::MeterBallistics m_ballistics[2];
     double m_loudnessReadings[3] = {-120, -120, -120};
+    double m_correlation = 0;
     QString m_meterBallistics = QStringLiteral("digital");
     double m_meterDecay = 45; // what the old fixed 0.92 per 16 ms fell at
     QString m_audioError;

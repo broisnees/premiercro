@@ -75,6 +75,11 @@ public:
     float takePeak(int channel);
     // Mean square of each channel since the last call (0 when nothing played).
     void takeMeanSquares(double out[2]);
+    // Sums for the phase correlation meter since the last take: {LR, LL, RR}.
+    void takeCorrelationSums(double out[3]);
+    // Pearson correlation of left and right from those sums: +1 mono, 0
+    // unrelated, -1 out of phase; 0 when either side is silent.
+    static double correlation(const double sums[3]);
     // BS.1770 loudness of what the device played: momentary, short-term
     // (LUFS) and the highest true peak (dBTP) since resetLoudness().
     double momentaryLufs() const { return m_momentaryLufs.load(std::memory_order_relaxed); }
@@ -123,6 +128,7 @@ private:
     qint64 m_read = 0;
     float m_peak[2] = {0, 0};
     double m_sumSquares[2] = {0, 0};
+    double m_sumLR = 0, m_corrLL = 0, m_corrRR = 0;
     dsp::LoudnessMeter m_loudness; // device thread only
     bool m_loudnessReady = false;
     std::atomic<bool> m_resetLoudness{false};

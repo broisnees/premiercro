@@ -855,7 +855,32 @@ Item {
                     }
                 }
             }
-            Item { visible: strip.master && !mixer.clipMixer; Layout.preferredHeight: 16 }
+            // Phase correlation of the mix: +1 mono-compatible, 0 wide or
+            // unrelated, below 0 (red) cancelling when folded to mono.
+            Item {
+                objectName: "mixCorrelation"
+                visible: strip.master && !mixer.clipMixer
+                Layout.preferredHeight: 16
+                Layout.fillWidth: true
+                readonly property real value: program.correlation
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.topMargin: 4
+                    anchors.bottomMargin: 4
+                    color: "#0b0b0b"
+                    border.color: Style.line
+                    Rectangle { x: parent.width / 2; width: 1; height: parent.height; color: Style.textFaint }
+                    Rectangle {
+                        readonly property real at: (parent.parent.value + 1) / 2 * parent.width
+                        x: Math.min(at, parent.width / 2)
+                        width: Math.max(2, Math.abs(at - parent.width / 2))
+                        height: parent.height
+                        color: parent.parent.value < 0 ? Style.danger : "#4cbf5c"
+                    }
+                }
+                PTip { visible: corrHover.hovered; text: qsTr("Phase correlation %1 (+1 mono, 0 wide, below 0 cancels in mono)").arg(parent.value.toFixed(2)) }
+                HoverHandler { id: corrHover }
+            }
 
             readonly property string trackKind: strip.trackInfo.kind || ""
             readonly property bool surroundPan: !strip.master && !mixer.clipMixer && mixer.mixType === "5.1"
