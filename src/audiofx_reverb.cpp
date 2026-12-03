@@ -1,5 +1,5 @@
-// Reverbs and delays: Studio Reverb and Audacity's Reverb on one feedback
-// delay network, Echo, and Delay.
+// Reverbs and delays: Studio Reverb, Audacity's Reverb, Gated and Shimmer
+// Reverb on one feedback delay network, Dattorro's Plate, Echo, and Delay.
 #include "audiorack.h"
 
 using namespace Qt::StringLiterals;
@@ -300,6 +300,276 @@ private:
     Smoothed m_dry, m_wet;
 };
 
+// ---- Plate Reverb (Dattorro) -----------------------------------------------------------------
+// Jon Dattorro's plate ("Effect Design, Part 1", JAES 1997): the input is
+// band-limited and smeared by four allpasses, then fed into a figure-eight
+// tank of two halves, each a modulated allpass, a delay, damping, an
+// allpass and a delay, every half feeding the other. Fourteen taps along
+// the tank make the stereo output. Lengths are the paper's (at 29761 Hz),
+// scaled to the rate and by Size; the decay is set in seconds.
+
+class PlateReverbNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        if (rate != m_rate) {
+            m_rate = rate;
+            const double most = 1.5 * rate / 29761.0;
+            m_pre.resize(size_t(0.25 * rate) + 2);
+            for (int k = 0; k < 4; ++k)
+                m_in[k].line.resize(size_t(kInput[k] * most) + 4);
+            for (int h = 0; h < 2; ++h) {
+                m_half[h].ap1.resize(size_t((kTank[h][0] + 16) * most) + 8);
+                m_half[h].d1.resize(size_t(kTank[h][1] * most) + 4);
+                m_half[h].ap2.line.resize(size_t(kTank[h][2] * most) + 4);
+                m_half[h].d2.resize(size_t(kTank[h][3] * most) + 4);
+            }
+            m_scale = -1;
+            reset();
+        }
+        const double scale = std::clamp(e.param(u"size"_s, time) / 100, 0.5, 1.5) * rate / 29761.0;
+        if (scale != m_scale) {
+            m_scale = scale;
+            for (int k = 0; k < 4; ++k)
+                m_in[k].length = std::max<size_t>(1, size_t(kInput[k] * scale));
+            for (int h = 0; h < 2; ++h) {
+                Half &half = m_half[h];
+                half.ap1Length = kTank[h][0] * scale;
+                half.d1Length = std::max<size_t>(1, size_t(kTank[h][1] * scale));
+                half.ap2.length = std::max<size_t>(1, size_t(kTank[h][2] * scale));
+                half.d2Length = std::max<size_t>(1, size_t(kTank[h][3] * scale));
+            }
+        }
+        const size_t preLength = std::max<size_t>(1, size_t(std::clamp(e.param(u"preDelay"_s, time), 0.0, 250.0) * 0.001 * rate));
+        const float bandwidth = float(0.05 + 0.9495 * std::clamp(e.param(u"bandwidth"_s, time) / 100, 0.0, 1.0));
+        const float damping = float(0.8 * std::clamp(e.param(u"damping"_s, time) / 100, 0.0, 1.0));
+        const double rt60 = std::clamp(e.param(u"decay"_s, time), 0.2, 30.0);
+        const double excursion = 16 * scale * std::clamp(e.param(u"modulation"_s, time) / 100, 0.0, 1.0);
+        const float width = float(std::clamp(e.param(u"width"_s, time) / 100, 0.0, 2.0));
+        // The decay multiplies twice per half: 60 dB down after rt60.
+        float gain[2];
+        for (int h = 0; h < 2; ++h) {
+            const double loop = (kTank[h][0] + kTank[h][1] + kTank[h][2] + kTank[h][3]) * scale / rate;
+            gain[h] = float(std::min(0.9999, std::pow(10.0, -1.5 * loop / rt60)));
+        }
+        const double mix = std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0);
+        m_dry.set(1 - mix * 0.5);
+        m_wet.set(mix);
+        const double glide = coefficient(10, rate);
+        auto tap = [&](const Line &l, double at) { return l.tap(std::max<size_t>(1, size_t(at * scale))); };
+        for (int i = 0; i < frames; ++i) {
+            m_pre.write((samples[i * 2] + samples[i * 2 + 1]) * 0.5f);
+            float x = m_pre.tap(preLength);
+            m_band += bandwidth * (x - m_band);
+            x = m_band;
+            x = m_in[0].run(x, 0.75f);
+            x = m_in[1].run(x, 0.75f);
+            x = m_in[2].run(x, 0.625f);
+            x = m_in[3].run(x, 0.625f);
+            m_phase += 1.0 / rate;
+            if (m_phase >= 1)
+                m_phase -= 1;
+            const double wobble[2] = {std::sin(2 * M_PI * m_phase), std::cos(2 * M_PI * m_phase)};
+            const float cross[2] = {m_half[1].out, m_half[0].out};
+            for (int h = 0; h < 2; ++h) {
+                Half &half = m_half[h];
+                float a = x + cross[h];
+                // Modulated allpass, Dattorro's sign (-0.70).
+                const float delayed = half.ap1.read(half.ap1Length + excursion * (1 + wobble[h]));
+                const float v = a + 0.7f * delayed;
+                half.ap1.write(v);
+                a = delayed - 0.7f * v;
+                half.d1.write(a);
+                a = half.d1.tap(half.d1Length);
+                half.damp = a * (1 - damping) + half.damp * damping;
+                a = half.ap2.run(half.damp * gain[h], -0.5f);
+                half.d2.write(a);
+                half.out = half.d2.tap(half.d2Length) * gain[h];
+            }
+            const Half &L = m_half[0], &R = m_half[1];
+            const float yl = 0.6f * (tap(R.d1, 266) + tap(R.d1, 2974) - tap(R.ap2.line, 1913) + tap(R.d2, 1996)
+                                     - tap(L.d1, 1990) - tap(L.ap2.line, 187) - tap(L.d2, 1066));
+            const float yr = 0.6f * (tap(L.d1, 353) + tap(L.d1, 3627) - tap(L.ap2.line, 1228) + tap(L.d2, 2673)
+                                     - tap(R.d1, 2111) - tap(R.ap2.line, 335) - tap(R.d2, 121));
+            const float mid = (yl + yr) * 0.5f, side = (yl - yr) * 0.5f * width;
+            const float dry = float(m_dry.next(glide)), wet = float(m_wet.next(glide));
+            samples[i * 2] = samples[i * 2] * dry + (mid + side) * wet;
+            samples[i * 2 + 1] = samples[i * 2 + 1] * dry + (mid - side) * wet;
+        }
+    }
+    void reset() override
+    {
+        m_pre.clear();
+        for (auto &d : m_in)
+            d.line.clear();
+        for (auto &h : m_half) {
+            h.ap1.clear();
+            h.d1.clear();
+            h.ap2.line.clear();
+            h.d2.clear();
+            h.damp = h.out = 0;
+        }
+        m_band = 0;
+        m_phase = 0;
+        m_dry.reset();
+        m_wet.reset();
+    }
+
+private:
+    static constexpr double kInput[4] = {142, 107, 379, 277};
+    static constexpr double kTank[2][4] = {{672, 4453, 1800, 3720}, {908, 4217, 2656, 3163}};
+    struct Half {
+        Line ap1, d1, d2;
+        Diffuser ap2;
+        double ap1Length = 1;
+        size_t d1Length = 1, d2Length = 1;
+        float damp = 0, out = 0;
+    };
+    int m_rate = 0;
+    double m_scale = -1, m_phase = 0;
+    float m_band = 0;
+    Line m_pre;
+    Diffuser m_in[4];
+    Half m_half[2];
+    Smoothed m_dry, m_wet;
+};
+
+// ---- Gated Reverb ---------------------------------------------------------------------------
+// The 1980s drum sound: a big, dense room cut off short. The wet tail
+// passes while the dry sound is over Threshold and for Hold after it,
+// then closes over Release.
+
+class GatedReverbNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        m_fdn.setup(rate);
+        Fdn::Settings s;
+        s.size = std::clamp(e.param(u"roomSize"_s, time) / 100, 0.0, 1.0);
+        s.decay = std::clamp(e.param(u"decay"_s, time), 0.3, 10.0);
+        s.highDecay = 0.3;
+        s.preDelay = 0.005;
+        s.early = 0.5;
+        s.diffusion = 0.9;
+        const double threshold = dbToGain(std::clamp(e.param(u"threshold"_s, time), -80.0, 0.0));
+        const int64_t hold = int64_t(std::clamp(e.param(u"hold"_s, time), 10.0, 2000.0) * 0.001 * rate);
+        const double open = coefficient(1, rate), close = coefficient(std::clamp(e.param(u"release"_s, time), 1.0, 1000.0), rate);
+        const double mix = std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0);
+        m_dry.set(1 - mix * 0.5);
+        m_wet.set(mix);
+        const double glide = coefficient(10, rate);
+        m_fdn.prepare(s);
+        for (int i = 0; i < frames; ++i) {
+            const float l = samples[i * 2], r = samples[i * 2 + 1];
+            if (std::max(std::abs(l), std::abs(r)) > threshold)
+                m_left = hold;
+            else if (m_left > 0)
+                --m_left;
+            const double target = m_left > 0 ? 1.0 : 0.0;
+            m_gate = target + (m_gate - target) * (target > m_gate ? open : close);
+            float wl, wr;
+            m_fdn.run(l, r, s, wl, wr);
+            const float g = float(m_gate) * float(m_wet.next(glide)), dry = float(m_dry.next(glide));
+            samples[i * 2] = l * dry + wl * g;
+            samples[i * 2 + 1] = r * dry + wr * g;
+        }
+    }
+    void reset() override
+    {
+        m_fdn.clear();
+        m_left = 0;
+        m_gate = 0;
+        m_dry.reset();
+        m_wet.reset();
+    }
+
+private:
+    Fdn m_fdn;
+    int64_t m_left = 0;
+    double m_gate = 0;
+    Smoothed m_dry, m_wet;
+};
+
+// ---- Shimmer Reverb -------------------------------------------------------------------------
+// A long reverb whose tail is pitched up (an octave by default) and fed
+// back in, so each pass rises: the ethereal pad of ambient guitar. The
+// shifter is two read heads sweeping a 60 ms window, crossfaded on sine
+// windows; the shifted voice is heard alongside the tail and fed back,
+// darkened and soft-limited so it can't run away.
+
+class ShimmerReverbNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        if (rate != m_rate) {
+            m_rate = rate;
+            m_window = 0.06 * rate;
+            m_shift.resize(size_t(m_window) + 8);
+            m_tone.design(LowPass, std::min(6000.0, rate * 0.4), 0, M_SQRT1_2, rate);
+            reset();
+        }
+        m_fdn.setup(rate);
+        Fdn::Settings s;
+        s.size = std::clamp(e.param(u"roomSize"_s, time) / 100, 0.0, 1.0);
+        s.decay = std::clamp(e.param(u"decay"_s, time), 0.5, 30.0);
+        s.highDecay = std::clamp(e.param(u"damping"_s, time) / 100, 0.0, 1.0);
+        s.preDelay = 0.02;
+        s.early = 0.1;
+        s.diffusion = 0.9;
+        s.modulation = 0.5;
+        const double ratio = std::pow(2.0, std::clamp(e.param(u"pitch"_s, time), -12.0, 24.0) / 12);
+        const float amount = float(std::clamp(e.param(u"shimmer"_s, time) / 100, 0.0, 1.0));
+        const float feedback = 0.9f * amount, plain = 1 - 0.5f * amount;
+        const double mix = std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0);
+        m_dry.set(1 - mix * 0.5);
+        m_wet.set(mix);
+        const double glide = coefficient(10, rate), step = (1 - ratio) / m_window;
+        m_fdn.prepare(s);
+        for (int i = 0; i < frames; ++i) {
+            const float l = samples[i * 2], r = samples[i * 2 + 1];
+            float wl, wr;
+            m_fdn.run(l + m_back[0] * feedback, r + m_back[1] * feedback, s, wl, wr);
+            m_shift.write(wl, wr);
+            const double p2 = m_head + 0.5 >= 1 ? m_head - 0.5 : m_head + 0.5;
+            const float g1 = float(std::sin(M_PI * m_head)), g2 = float(std::sin(M_PI * p2));
+            float voice[2];
+            for (int c = 0; c < 2; ++c) {
+                const float shifted = m_shift.read(c, 1 + m_head * m_window) * g1 + m_shift.read(c, 1 + p2 * m_window) * g2;
+                voice[c] = std::tanh(m_tone.run(shifted, c));
+                m_back[c] = voice[c];
+            }
+            // The shifted voice is heard as well as fed back, as on a pedal.
+            wl = wl * plain + voice[0] * amount;
+            wr = wr * plain + voice[1] * amount;
+            m_shift.advance();
+            m_head += step;
+            m_head -= std::floor(m_head);
+            const float dry = float(m_dry.next(glide)), wet = float(m_wet.next(glide));
+            samples[i * 2] = l * dry + wl * wet;
+            samples[i * 2 + 1] = r * dry + wr * wet;
+        }
+    }
+    void reset() override
+    {
+        m_fdn.clear();
+        m_shift.clear();
+        m_tone.clear();
+        m_back[0] = m_back[1] = 0;
+        m_head = 0;
+        m_dry.reset();
+        m_wet.reset();
+    }
+
+private:
+    int m_rate = 0;
+    double m_window = 1, m_head = 0;
+    float m_back[2] = {};
+    Fdn m_fdn;
+    DelayLine m_shift;
+    Biquad m_tone;
+    Smoothed m_dry, m_wet;
+};
+
 // ---- Echo (Audacity's) -------------------------------------------------------------------
 // Repeats every Delay Time, each Decay Factor quieter than the one before.
 
@@ -387,6 +657,12 @@ std::unique_ptr<AudioNode> makeReverbNode(const QString &type)
         return std::make_unique<AudacityReverbNode>();
     if (type == "echo")
         return std::make_unique<EchoNode>();
+    if (type == "plateReverb")
+        return std::make_unique<PlateReverbNode>();
+    if (type == "gatedReverb")
+        return std::make_unique<GatedReverbNode>();
+    if (type == "shimmerReverb")
+        return std::make_unique<ShimmerReverbNode>();
     if (type == "delay")
         return std::make_unique<DelayNode>();
     return nullptr;

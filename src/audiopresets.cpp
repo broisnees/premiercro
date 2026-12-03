@@ -187,6 +187,20 @@ QHash<QString, QVector<Preset>> build()
         {QT_TRANSLATE_NOOP("AudioPresets", "Strong"), {{"reduction", 24}, {"sensitivity", 8}, {"smoothing", 4}}},
         {QT_TRANSLATE_NOOP("AudioPresets", "Hiss Only"), {{"reduction", 18}, {"sensitivity", 4}, {"smoothing", 6}}},
     };
+    p["plateReverb"] = {
+        {QT_TRANSLATE_NOOP("AudioPresets", "Vocal Plate"), {{"size", 90}, {"decay", 1.8}, {"preDelay", 25}, {"damping", 40}, {"mix", 22}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Bright Snare Plate"), {{"size", 80}, {"decay", 1.2}, {"preDelay", 5}, {"damping", 10}, {"mix", 30}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Long Dark Plate"), {{"size", 140}, {"decay", 6}, {"preDelay", 40}, {"damping", 70}, {"mix", 35}}},
+    };
+    p["gatedReverb"] = {
+        {QT_TRANSLATE_NOOP("AudioPresets", "80s Snare"), {{"roomSize", 90}, {"decay", 4}, {"threshold", -24}, {"hold", 220}, {"release", 20}, {"mix", 60}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Tight Kick Room"), {{"roomSize", 50}, {"decay", 1.5}, {"threshold", -20}, {"hold", 90}, {"release", 15}, {"mix", 40}}},
+    };
+    p["shimmerReverb"] = {
+        {QT_TRANSLATE_NOOP("AudioPresets", "Octave Shimmer"), {{"pitch", 12}, {"shimmer", 45}, {"decay", 8}, {"mix", 45}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Fifth Pad"), {{"pitch", 7}, {"shimmer", 35}, {"decay", 10}, {"mix", 50}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Ambient Cloud"), {{"pitch", 12}, {"shimmer", 70}, {"decay", 20}, {"damping", 60}, {"mix", 70}}},
+    };
     p["dehiss"] = {
         {QT_TRANSLATE_NOOP("AudioPresets", "Light"), {{"reduction", 6}, {"frequency", 4000}, {"sensitivity", 30}}},
         {QT_TRANSLATE_NOOP("AudioPresets", "Tape Hiss"), {{"reduction", 15}, {"frequency", 3000}, {"sensitivity", 50}}},

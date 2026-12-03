@@ -4124,6 +4124,65 @@ private slots:
             QVERIFY2(worst < 0.024f, qPrintable(QString::number(worst)));
         }
     }
+    void reverbExtrasMeasureRight()
+    {
+        const int rate = 48000;
+        auto energy = [](const std::vector<float> &b, int from, int to) {
+            double sum = 0;
+            for (int i = from; i < to; ++i)
+                sum += double(b[size_t(i) * 2]) * b[size_t(i) * 2] + double(b[size_t(i) * 2 + 1]) * b[size_t(i) * 2 + 1];
+            return sum;
+        };
+        // Plate: an impulse's tail falls 60 dB per Decay (2 s: 30 dB in a
+        // second, within 6), and the two sides differ (a wide plate).
+        {
+            std::vector<float> in(size_t(rate) * 3 * 2, 0.0f);
+            in[0] = in[1] = 1;
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("plateReverb", {{"decay", 2}, {"damping", 0}, {"bandwidth", 100}, {"mix", 100}})}, in);
+            const double fall = 10 * std::log10(energy(out, rate * 13 / 10, rate * 14 / 10) / energy(out, rate * 3 / 10, rate * 4 / 10));
+            QVERIFY2(std::abs(fall + 30) < 6, qPrintable(QString::number(fall)));
+            double lr = 0, ll = 0, rr = 0;
+            for (int i = rate / 10; i < rate; ++i) {
+                const double l = out[size_t(i) * 2], r = out[size_t(i) * 2 + 1];
+                lr += l * r;
+                ll += l * l;
+                rr += r * r;
+            }
+            QVERIFY2(std::abs(lr / std::sqrt(ll * rr)) < 0.5, qPrintable(QString::number(lr / std::sqrt(ll * rr))));
+        }
+        // Gated: after a 50 ms burst the 3 s room is cut off; 400 ms after
+        // the burst (hold 250 + release) it is 40 dB under where it was.
+        {
+            std::vector<float> in(size_t(rate) * 2 * 2, 0.0f);
+            uint32_t seed = 5;
+            for (int i = rate / 2; i < rate / 2 + rate / 20; ++i) {
+                seed = seed * 1664525u + 1013904223u;
+                in[size_t(i) * 2] = in[size_t(i) * 2 + 1] = 0.5f * float(int32_t(seed)) / 2147483648.0f;
+            }
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("gatedReverb", {{"decay", 3}, {"hold", 250}, {"release", 30}, {"mix", 100}})}, in);
+            const int end = rate / 2 + rate / 20;
+            const double cut = 10 * std::log10((energy(out, end + rate * 45 / 100, end + rate * 55 / 100) + 1e-30) / energy(out, end + rate / 20, end + rate * 15 / 100));
+            QVERIFY2(cut < -40, qPrintable(QString::number(cut)));
+        }
+        // Shimmer: a 440 Hz note's tail grows an 880 Hz octave above it;
+        // with Shimmer at 0 there is next to none.
+        double octave[2] = {};
+        for (int amount = 0; amount < 2; ++amount) {
+            std::vector<float> in = sine(440, 0.5, rate * 3);
+            std::fill(in.begin() + rate * 2, in.end(), 0.0f);
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("shimmerReverb", {{"shimmer", amount ? 60 : 0}, {"mix", 100}})}, in);
+            // In short windows: the shifter restarts its phase every 60 ms,
+            // which a listener hears as the octave but a long DFT averages away.
+            auto level = [&](double hz) {
+                double sum = 0;
+                for (int at = rate * 23 / 10; at + 2048 <= rate * 29 / 10; at += 1024)
+                    sum += amplitudeAt(out, at, at + 2048, hz);
+                return sum;
+            };
+            octave[amount] = 20 * std::log10(level(880) / level(440));
+        }
+        QVERIFY2(octave[1] > -15 && octave[0] < -30, qPrintable(QString("%1 vs %2 dB").arg(octave[1]).arg(octave[0])));
+    }
     void imageAndModulationMeasureRight()
     {
         // Stereo Expander: width 0 is mono; Bass Mono keeps lows centred

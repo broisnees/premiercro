@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **236 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **239 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -313,11 +313,11 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **236 / 500 done**.
 281. [ ] Convolution Reverb: built-in impulses synthesized at better quality
 282. [ ] Convolution Reverb: IR file loader with resampling
 283. [ ] Surround Reverb verified at 5.1
-284. [ ] Plate reverb algorithm (Dattorro)
+284. [x] Plate reverb algorithm (Dattorro)
 285. [ ] Spring reverb
-286. [ ] Gated reverb
+286. [x] Gated reverb
 287. [ ] Reverse reverb (offline)
-288. [ ] Shimmer reverb (pitch in the loop)
+288. [x] Shimmer reverb (pitch in the loop)
 289. [ ] Reverb tail continues after the clip ends (effect tail length)
 290. [ ] Delay tail continues after the clip ends
 291. [x] Unit test: reverb RT60 within 25 % of the set decay
