@@ -38,7 +38,6 @@ void AudioAutoTagger::scan()
     m_lastIndex = index;
     const bool first = !m_seen.contains(sequence) || !edited;
     QSet<int> &seen = m_seen[sequence];
-    struct Job { int id; QString path; double from; double seconds; };
     QVector<Job> jobs;
     for (const Clip &clip : state.clips) {
         if (seen.contains(clip.id))
@@ -50,11 +49,29 @@ void AudioAutoTagger::scan()
             continue;
         jobs.append({clip.id, clip.path, double(clip.in) / state.fps(), qMin(20.0, clip.duration * clip.speed / state.fps())});
     }
+    run(jobs, sequence, m_override);
+}
+
+void AudioAutoTagger::tag(const QVariantList &ids)
+{
+    const TimelineState &state = m_timeline->state();
+    QVector<Job> jobs;
+    for (const QVariant &value : ids) {
+        const Clip *clip = state.find(value.toInt());
+        if (!clip || clip->video || clip->path.isEmpty() || clip->path.contains("://"))
+            continue;
+        jobs.append({clip->id, clip->path, double(clip->in) / state.fps(), qMin(20.0, clip->duration * clip->speed / state.fps())});
+    }
+    run(jobs, m_timeline->activeSequence(), true);
+}
+
+void AudioAutoTagger::run(const QVector<Job> &jobs, int sequence, bool replace)
+{
     if (jobs.isEmpty())
         return;
     auto *watcher = new QFutureWatcher<QVector<QPair<int, QString>>>(this);
     QPointer<Timeline> timeline = m_timeline;
-    connect(watcher, &QFutureWatcher<QVector<QPair<int, QString>>>::finished, this, [this, watcher, timeline, sequence] {
+    connect(watcher, &QFutureWatcher<QVector<QPair<int, QString>>>::finished, this, [watcher, timeline, sequence, replace] {
         watcher->deleteLater();
         if (!timeline || timeline->activeSequence() != sequence)
             return;
@@ -62,7 +79,7 @@ void AudioAutoTagger::scan()
         QHash<QString, QVariantList> byType;
         for (const auto &[id, type] : watcher->result()) {
             const Clip *clip = timeline->state().find(id);
-            if (clip && !type.isEmpty() && clip->soundType != type && (m_override || clip->soundType.isEmpty()))
+            if (clip && !type.isEmpty() && clip->soundType != type && (replace || clip->soundType.isEmpty()))
                 byType[type].append(id);
         }
         for (auto it = byType.begin(); it != byType.end(); ++it)

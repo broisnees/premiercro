@@ -379,7 +379,7 @@ QVariantList Transcriber::sequenceTranscript() const
     const double fps = qMax(1.0, state.fps());
     QSet<QString> seen; // a stereo pair broken out to mono clips says it once
     for (const Clip &clip : state.clips) {
-        if (clip.video || !clip.enabled || clip.path.isEmpty() || clip.reverse || qAbs(clip.speed - 1) > 1e-6)
+        if (clip.video || !clip.enabled || clip.ignoreTranscript || clip.path.isEmpty() || clip.reverse || qAbs(clip.speed - 1) > 1e-6)
             continue;
         if (state.validTrack(clip.track) && state.tracks[clip.track].muted)
             continue;

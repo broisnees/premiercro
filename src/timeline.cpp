@@ -2332,10 +2332,21 @@ bool Timeline::setSpeed(const QVariantList &ids, double speed, bool reverse, boo
 
 bool Timeline::setClipValue(const QVariantList &ids, const QString &key, const QVariant &value)
 {
-    const QList<int> list = idList(ids);
+    QList<int> list = idList(ids);
+    // Ignore Transcript is the clip's, video and audio alike: it goes to
+    // the linked halves too, so it reads the same from either.
+    if (key == "ignoreTranscript") {
+        QSet<int> links;
+        for (const int id : list)
+            if (const Clip *clip = m_state.find(id); clip && clip->link != 0)
+                links.insert(clip->link);
+        for (const Clip &clip : m_state.clips)
+            if (clip.link != 0 && links.contains(clip.link) && !list.contains(clip.id))
+                list.append(clip.id);
+    }
     const QString label = key == "name" ? tr("Rename") : key == "label" ? tr("Label")
                         : key == "maintainPitch" ? tr("Maintain Audio Pitch")
-                        : key == "stretchQuality" || key == "stretchMode" ? tr("Audio Stretching") : key == "soundType" ? tr("Audio Type")
+                        : key == "stretchQuality" || key == "stretchMode" ? tr("Audio Stretching") : key == "soundType" ? tr("Audio Type") : key == "ignoreTranscript" ? tr("Ignore Transcript")
                         : key == "channels" ? tr("Audio Channels") : key == "interpolation" ? tr("Time Interpolation") : key == "fieldMode" || key == "reverseFields" || key == "fieldOptions" ? tr("Field Options")
                         : key == "fit" ? tr("Scale to Frame Size") : key == "holdAt" || key == "holdFilters" ? tr("Frame Hold Options")
                         : tr("Enable");
@@ -5338,7 +5349,7 @@ QVariantMap Timeline::clip(int id, qint64 frame) const
             {"link", clip->link}, {"group", clip->group}, {"speed", clip->speed},
             {"reverse", clip->reverse},    {"label", clip->label}, {"maintainPitch", clip->maintainPitch},
             {"stretchQuality", clip->stretchQuality}, {"stretchMode", clip->stretchMode},
-            {"soundType", clip->soundType}, {"channels", clip->channels}, {"sourceChannels", clip->sourceChannels}, {"layout", clip->layout()}, {"interpolation", clip->interpolation}, {"fieldMode", clip->fieldMode}, {"reverseFields", clip->reverseFields}, {"angle", clip->angle},
+            {"soundType", clip->soundType}, {"ignoreTranscript", clip->ignoreTranscript}, {"channels", clip->channels}, {"sourceChannels", clip->sourceChannels}, {"layout", clip->layout()}, {"interpolation", clip->interpolation}, {"fieldMode", clip->fieldMode}, {"reverseFields", clip->reverseFields}, {"angle", clip->angle},
             {"holdAt", clip->holdAt}, {"holdFilters", clip->holdFilters}, {"fit", clip->fit}, {"colorClip", clip->colorClip},
             {"markers", [clip] {
                  QVariantList list;

@@ -1344,18 +1344,28 @@ Item {
     property real menuFrame: 0
     property int menuTrack: -1
 
+    // The clip's right-click menu, in Premiere's order. Rows that only mean
+    // something for one kind of clip (frame holds on video, gain on audio)
+    // appear only for it, as Premiere's do.
+    readonly property var menuData: menuClip > 0 ? timeline.clip(menuClip) : ({})
+    readonly property bool menuVideo: menuData.isVideo === true
+    readonly property bool menuAudio: menuClip > 0 && menuData.isVideo === false
+    readonly property bool menuMedia: menuData.kind === "media"
+    component VItem: PMenuItem { visible: tl.menuVideo; height: visible ? implicitHeight : 0 }
+    component AItem: PMenuItem { visible: tl.menuAudio; height: visible ? implicitHeight : 0 }
+    component VSeparator: PMenuSeparator { visible: tl.menuVideo; height: visible ? implicitHeight : 0 }
+    component ASeparator: PMenuSeparator { visible: tl.menuAudio; height: visible ? implicitHeight : 0 }
     PMenu {
         id: clipMenu
         PMenuItem { command: "edit.cut" }
         PMenuItem { command: "edit.copy" }
         PMenuItem { command: "edit.pasteAttributes" }
         PMenuItem { command: "edit.removeAttributes" }
-        PMenuSeparator {}
         PMenuItem { command: "edit.clear" }
         PMenuItem { command: "edit.rippleDelete" }
         PMenuSeparator {}
         PMenuItem { command: "edit.editOriginal" }
-        PMenuItem { command: "clip.editInAudioEditor"; visible: tl.menuClip > 0 && !timeline.clipIsVideo(tl.menuClip) }
+        AItem { command: "clip.editInAudioEditor" }
         PMenu {
             title: qsTr("Replace With Clip")
             PMenuItem { command: "clip.replaceFromSource" }
@@ -1365,73 +1375,30 @@ Item {
         PMenuItem { command: "clip.renderReplace" }
         PMenuItem { command: "clip.renderReplaceEffects" }
         PMenuItem { command: "clip.restoreUnrendered" }
-        PMenuItem { command: "clip.restoreCaptions"; visible: tl.menuClip > 0 && timeline.clip(tl.menuClip).kind === "title"; height: visible ? implicitHeight : 0 }
-        PMenuItem { command: "sequence.renderSelection" }
-        PMenuItem { command: "sequence.joinThroughEdits"; visible: timeline.throughEditCount(timeline.selection) > 0 }
+        PMenuItem { command: "clip.restoreCaptions"; visible: tl.menuData.kind === "title"; height: visible ? implicitHeight : 0 }
+        PMenuItem { command: "sequence.joinThroughEdits"; visible: timeline.throughEditCount(timeline.selection) > 0; height: visible ? implicitHeight : 0 }
+        PMenuSeparator {}
+        PMenuItem { command: "edit.duplicate" }
         PMenuSeparator {}
         PMenuItem {
             text: qsTr("Enable")
             checkable: true
-            checked: timeline.clip(tl.menuClip).enabled === true
+            checked: tl.menuData.enabled === true
             onTriggered: timeline.setClipValue(timeline.selection, "enabled", checked)
         }
-        PMenuItem { command: "clip.unlink" }
-        PMenuItem { command: "clip.link" }
-        PMenu {
-            title: qsTr("Audio Channels")
-            enabled: !timeline.clipIsVideo(tl.menuClip)
-            Repeater {
-                model: [qsTr("Stereo"), qsTr("Left Channel Only"), qsTr("Right Channel Only"), qsTr("Mono (Mix Both)"), qsTr("Swap Channels")]
-                PMenuItem {
-                    required property string modelData
-                    required property int index
-                    text: modelData
-                    checkable: true
-                    checked: (timeline.clip(tl.menuClip).channels || 0) === index
-                    onTriggered: timeline.setClipValue(timeline.selection.filter(id => !timeline.clipIsVideo(id)), "channels", index)
-                }
-            }
-        }
-        PMenuItem { command: "clip.breakoutMono" }
-        PMenuItem { text: qsTr("Essential Sound…"); onTriggered: Ui.showPanel("sound") }
+        // Unlink on a linked clip, Link on a selection that can be.
+        PMenuItem { command: "clip.unlink"; visible: tl.menuData.link !== 0 || !Ui.commandEnabled("clip.link"); height: visible ? implicitHeight : 0 }
+        PMenuItem { command: "clip.link"; visible: tl.menuData.link === 0 && Ui.commandEnabled("clip.link"); height: visible ? implicitHeight : 0 }
         PMenuItem { command: "clip.group" }
         PMenuItem { command: "clip.ungroup" }
-        PMenuItem { command: "edit.selectMatching" }
         PMenuItem { command: "clip.synchronize" }
         PMenuItem { command: "clip.mergeClips" }
         PMenuItem { command: "clip.nest" }
+        VItem { command: "sequence.makeSubsequence" }
         PMenu {
             title: qsTr("Multi-Camera")
             PMenuItem { command: "clip.multicamEnable"; checkable: true; checked: timeline.selection.some(id => timeline.multicamEnabled(id)) }
             PMenuItem { command: "clip.multicamFlatten" }
-        }
-        PMenuItem { command: "clip.sceneDetect" }
-        // Adjustment Layer: a synthetic item (matte, title, bars...) works
-        // as an adjustment layer, its effects on everything below.
-        PMenuItem {
-            objectName: "clipMenuAdjustment"
-            readonly property var menuData: tl.menuClip > 0 ? timeline.clip(tl.menuClip) : ({})
-            enabled: menuData.isVideo === true && menuData.kind !== "media" && menuData.kind !== "sequence" && menuData.kind !== "adjustment"
-            text: qsTr("Adjustment Layer")
-            checkable: true
-            checked: menuData.kind === "adjustment" || (!!menuData.item && menuData.item.adjustmentLayer === true)
-            onTriggered: timeline.setItemSettings(tl.menuClip, { adjustmentLayer: checked })
-        }
-        // Remix (music clips): to a new length, from Essential Sound's Duration.
-        PMenuItem {
-            objectName: "clipMenuRemix"
-            visible: tl.menuClip > 0 && !timeline.clipIsVideo(tl.menuClip)
-            height: visible ? implicitHeight : 0
-            text: qsTr("Remix…")
-            onTriggered: {
-                const id = tl.menuClip
-                const c = timeline.clip(id)
-                prompt.ask(qsTr("Remix to Duration (seconds)"), (c.length / timeline.fps).toFixed(1), (text) => {
-                    const seconds = parseFloat(text)
-                    if (seconds > 0 && !timeline.remix(id, Math.round(seconds * timeline.fps)))
-                        Ui.toast(qsTr("This clip can't be remixed: Remix needs music at least a few seconds long."))
-                })
-            }
         }
         PMenuSeparator {}
         PMenu {
@@ -1450,15 +1417,82 @@ Item {
         }
         PMenuSeparator {}
         PMenuItem { command: "clip.speed" }
-        PMenuItem { command: "clip.audioGain" }
-        PMenuSeparator {}
-        PMenuItem { command: "clip.frameHoldOptions" }
-        PMenuItem { command: "clip.fieldOptions" }
-        PMenuItem { command: "clip.addFrameHold" }
-        PMenuItem { command: "clip.insertFrameHold" }
+        VItem { command: "clip.sceneDetect" }
+        PMenuSeparator { visible: tl.menuMedia; height: visible ? implicitHeight : 0 }
+        // Ignore Transcript: the clip's words stay out of the Text panel's
+        // transcript and the captions made from it.
+        PMenuItem {
+            objectName: "clipMenuIgnoreTranscript"
+            visible: tl.menuMedia
+            height: visible ? implicitHeight : 0
+            text: qsTr("Ignore Transcript")
+            checkable: true
+            checked: tl.menuData.ignoreTranscript === true
+            onTriggered: timeline.setClipValue(timeline.selection, "ignoreTranscript", checked)
+        }
+        ASeparator {}
+        AItem { command: "clip.audioGain" }
+        AItem { command: "clip.audioChannels" }
+        PMenu {
+            title: qsTr("Channel Mode")
+            enabled: tl.menuAudio
+            Repeater {
+                model: [qsTr("Stereo"), qsTr("Left Channel Only"), qsTr("Right Channel Only"), qsTr("Mono (Mix Both)"), qsTr("Swap Channels")]
+                PMenuItem {
+                    required property string modelData
+                    required property int index
+                    text: modelData
+                    checkable: true
+                    checked: (timeline.clip(tl.menuClip).channels || 0) === index
+                    onTriggered: timeline.setClipValue(timeline.selection.filter(id => !timeline.clipIsVideo(id)), "channels", index)
+                }
+            }
+        }
+        AItem { command: "clip.breakoutMono" }
+        AItem {
+            objectName: "clipMenuAutoTag"
+            text: qsTr("Auto-Tag Audio Types")
+            onTriggered: autoTagger.tag(timeline.selection.filter(id => !timeline.clipIsVideo(id)))
+        }
+        PMenu {
+            title: qsTr("Enhance Audio")
+            enabled: tl.menuAudio
+            PMenuItem {
+                objectName: "clipMenuEnhance"
+                text: qsTr("Enhance Speech")
+                onTriggered: { soundTools.active = true; soundTools.item.enhance(soundTools.item.enhanceMix) }
+            }
+            PMenuItem {
+                text: qsTr("Remove Enhance Speech")
+                onTriggered: { soundTools.active = true; soundTools.item.unenhance() }
+            }
+        }
+        // Remix (music clips): to a new length, from Essential Sound's Duration.
+        PMenu {
+            title: qsTr("Remix")
+            enabled: tl.menuAudio
+            PMenuItem {
+                objectName: "clipMenuRemix"
+                text: qsTr("Remix to Duration…")
+                onTriggered: {
+                    const id = tl.menuClip
+                    const c = timeline.clip(id)
+                    prompt.ask(qsTr("Remix to Duration (seconds)"), (c.length / timeline.fps).toFixed(1), (text) => {
+                        const seconds = parseFloat(text)
+                        if (seconds > 0 && !timeline.remix(id, Math.round(seconds * timeline.fps)))
+                            Ui.toast(qsTr("This clip can't be remixed: Remix needs music at least a few seconds long."))
+                    })
+                }
+            }
+        }
+        VSeparator {}
+        VItem { command: "clip.frameHoldOptions" }
+        VItem { command: "clip.addFrameHold" }
+        VItem { command: "clip.insertFrameHold" }
+        VItem { command: "clip.fieldOptions" }
         PMenu {
             title: qsTr("Time Interpolation")
-            enabled: timeline.clipIsVideo(tl.menuClip)
+            enabled: tl.menuVideo
             Repeater {
                 model: [qsTr("Frame Sampling"), qsTr("Frame Blending"), qsTr("Optical Flow")]
                 PMenuItem {
@@ -1471,37 +1505,42 @@ Item {
                 }
             }
         }
-        PMenuItem {
+        VItem {
             command: "clip.scaleToFrame"
             checkable: true
-            checked: { const c = timeline.clip(tl.menuClip); return c.fit === undefined ? false : c.fit < 0 ? prefs.mediaScaling === "fit" : c.fit === 1 }
+            checked: { const c = tl.menuData; return c.fit === undefined ? false : c.fit < 0 ? prefs.mediaScaling === "fit" : c.fit === 1 }
         }
-        PMenuItem { command: "clip.setToFrame" }
-        PMenuItem { command: "clip.fitToFrame" }
-        PMenuItem { command: "clip.fillFrame" }
+        VItem { command: "clip.setToFrame" }
+        VItem { command: "clip.fitToFrame" }
+        VItem { command: "clip.fillFrame" }
+        // Adjustment Layer: a synthetic item (matte, title, bars...) works
+        // as an adjustment layer, its effects on everything below.
+        VItem {
+            objectName: "clipMenuAdjustment"
+            readonly property var menuData: tl.menuClip > 0 ? timeline.clip(tl.menuClip) : ({})
+            enabled: menuData.isVideo === true && menuData.kind !== "media" && menuData.kind !== "sequence" && menuData.kind !== "adjustment"
+            text: qsTr("Adjustment Layer")
+            checkable: true
+            checked: menuData.kind === "adjustment" || (!!menuData.item && menuData.item.adjustmentLayer === true)
+            onTriggered: timeline.setItemSettings(tl.menuClip, { adjustmentLayer: checked })
+        }
         PMenuSeparator {}
-        PMenuItem { command: "sequence.makeSubsequence" }
-        PMenuItem { command: "clip.removeTransitions" }
-        PMenuItem { command: "clip.revealInProject" }
-        PMenuItem { command: "clip.openInSource" }
+        PMenuItem { command: "file.linkMedia" }
+        PMenuItem {
+            enabled: tl.menuMedia
+            text: qsTr("Make Offline…")
+            onTriggered: mediaPool.makeOffline(timeline.selection.map(id => timeline.clip(id)).filter(c => c.kind === "media").map(c => c.path))
+        }
         PMenuSeparator {}
         PMenuItem { command: "clip.rename" }
         PMenuItem { command: "clip.makeSubclip" }
-        PMenuItem { command: "clip.interpret" }
-        PMenuItem { command: "file.linkMedia" }
+        PMenuItem { command: "clip.revealInProject" }
         PMenuItem {
-            enabled: tl.menuClip > 0 && timeline.clip(tl.menuClip).kind === "media"
-            text: qsTr("Make Offline")
-            onTriggered: mediaPool.makeOffline(timeline.selection.map(id => timeline.clip(id)).filter(c => c.kind === "media").map(c => c.path))
-        }
-        PMenuItem {
-            enabled: tl.menuClip > 0 && timeline.clip(tl.menuClip).kind === "media"
-            text: qsTr("Reveal in File Manager")
+            enabled: tl.menuMedia
+            text: Qt.platform.os === "osx" ? qsTr("Reveal in Finder…") : Qt.platform.os === "windows" ? qsTr("Reveal in Explorer…") : qsTr("Reveal in File Manager…")
             onTriggered: { const path = timeline.clip(tl.menuClip).path; Qt.openUrlExternally("file://" + path.substring(0, path.lastIndexOf("/"))) }
         }
         PMenuItem { command: "file.propertiesSelection" }
-        PMenuSeparator {}
-        PMenuItem { text: qsTr("Add Clip Marker"); onTriggered: timeline.addClipMarker(tl.menuClip, program.position) }
         PMenu {
             title: qsTr("Show Clip Keyframes")
             PMenuItem {
@@ -1525,8 +1564,18 @@ Item {
                 onTriggered: timeline.setTrackKeyframes(timeline.clip(tl.menuClip).track, "none")
             }
         }
+        PMenuSeparator {}
+        PMenuItem { command: "clip.openInSource" }
+        PMenuItem { command: "clip.interpret" }
+        PMenuItem { command: "edit.selectMatching" }
+        PMenuItem { command: "clip.removeTransitions" }
+        PMenuItem { command: "sequence.renderSelection" }
+        PMenuItem { text: qsTr("Add Clip Marker"); onTriggered: timeline.addClipMarker(tl.menuClip, program.position) }
         PMenuItem { command: "window.effectControls" }
     }
+    // Essential Sound's tools for the clip menu's Enhance Audio, made on
+    // first use; it works on the selection, as the panel does.
+    Loader { id: soundTools; active: false; visible: false; sourceComponent: Component { EssentialSound { visible: false } } }
 
     PMenu {
         id: gapMenu

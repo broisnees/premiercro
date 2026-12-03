@@ -1,0 +1,62 @@
+[
+ {
+  "wait": 800
+ },
+ {
+  "eval": "const p = mediaPool.paths().find(x => mediaPool.get(x).hasAudio && mediaPool.get(x).hasVideo); timeline.selectAll(); timeline.deleteSelection(false); const ids = timeline.placeMedia(p, 0, 0, false); Ui.transitionClipboard = { ids: ids, find: (pred) => { let hit = null; (function f(o) { if (!o || hit) return; if (pred(o)) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return hit } }"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard; t.audio = t.ids.find(id => !timeline.clipIsVideo(id)); t.video = t.ids.find(id => timeline.clipIsVideo(id)); const c = t.find(o => o.clipId !== undefined && o.splitChannels !== undefined); t.panel = c.panel; timeline.selectIds([t.audio]); t.panel.menuClip = t.audio"
+ },
+ {
+  "check": "Ui.transitionClipboard.panel.menuAudio && !Ui.transitionClipboard.panel.menuVideo",
+  "note": "the menu knows it's for an audio clip"
+ },
+ {
+  "eval": "Ui.transitionClipboard.panel.openClipMenu(Ui.transitionClipboard.audio)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.audio).ignoreTranscript === false",
+  "note": "a clip starts in the transcript"
+ },
+ {
+  "key": "Escape"
+ },
+ {
+  "eval": "timeline.setClipValue([Ui.transitionClipboard.audio], 'ignoreTranscript', true)"
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.audio).ignoreTranscript && timeline.clip(Ui.transitionClipboard.video).ignoreTranscript",
+  "note": "Ignore Transcript marks both halves of the linked clip"
+ },
+ {
+  "eval": "timeline.setClipValue([Ui.transitionClipboard.video], 'ignoreTranscript', false)"
+ },
+ {
+  "check": "!timeline.clip(Ui.transitionClipboard.audio).ignoreTranscript",
+  "note": "...and clearing it from the video half clears the audio too"
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard; timeline.setClipValue([t.audio], 'soundType', ''); autoTagger.tag([t.audio])"
+ },
+ {
+  "wait": 3000
+ },
+ {
+  "check": "typeof timeline.clip(Ui.transitionClipboard.audio).soundType === 'string'",
+  "note": "Auto-Tag Audio Types listens to the clip (silence leaves it untagged)"
+ },
+ {
+  "eval": "Ui.transitionClipboard.panel.menuClip = Ui.transitionClipboard.video"
+ },
+ {
+  "check": "Ui.transitionClipboard.panel.menuVideo && !Ui.transitionClipboard.panel.menuAudio",
+  "note": "...and for a video clip, the video rows"
+ }
+]

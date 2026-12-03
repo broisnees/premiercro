@@ -4,6 +4,8 @@
 #include <QObject>
 #include <QSet>
 #include <QString>
+#include <QVariantList>
+#include <QVector>
 
 class Timeline;
 
@@ -24,6 +26,9 @@ public:
     void setOverride(bool on) { m_override = on; }
     // Forget what's been seen (a project opened): its clips stay as they are.
     void reset();
+    // The clip menu's Auto-Tag Audio Types: listens to the given audio clips
+    // now and tags each, replacing any tag they had.
+    Q_INVOKABLE void tag(const QVariantList &ids);
 
     // "dialogue", "music", "sfx", "ambience", or empty for silence. `mono`
     // is `count` samples at `rate`.
@@ -32,7 +37,9 @@ public:
     static QString classifyFile(const QString &path, double fromSeconds, double seconds);
 
 private:
+    struct Job { int id; QString path; double from; double seconds; };
     void scan();
+    void run(const QVector<Job> &jobs, int sequence, bool replace);
 
     Timeline *m_timeline;
     bool m_enabled = false;

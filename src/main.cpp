@@ -535,6 +535,7 @@ int main(int argc, char *argv[])
     context->setContextProperty("voiceOver", &voiceOver);
     context->setContextProperty("mediaPool", &pool);
     context->setContextProperty("timeline", &timeline);
+    context->setContextProperty("autoTagger", &autoTagger);
     context->setContextProperty("project", &project);
     context->setContextProperty("program", &program);
     context->setContextProperty("source", &source);

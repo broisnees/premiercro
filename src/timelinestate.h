@@ -155,6 +155,7 @@ struct Clip {
     int stretchQuality = 0;
     int stretchMode = 0;
     QString soundType;          // Essential Sound: dialogue, music, sfx, ambience, or empty
+    bool ignoreTranscript = false; // left out of the sequence's transcript (Text panel, captions)
     int channels = 0;           // 0 stereo, 1 left only, 2 right only, 3 mono mix, 4 swapped, PickChannel + n source channel n alone
     static constexpr int PickChannel = 16;
     // PairChannel + n: source channels 2n and 2n+1 as left and right, a
