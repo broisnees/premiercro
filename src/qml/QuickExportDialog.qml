@@ -3,7 +3,8 @@ import QtQuick
 import QtQuick.Layouts
 
 // Quick Export from the header bar: a file name and location and a preset
-// (the Match Source - Adaptive ones or a saved one), then straight out
+// (the Match Source - Adaptive ones, one per destination such as
+// YouTube or TikTok, or a saved one), then straight out
 // with the sequence's own settings.
 PDialog {
     id: dialog

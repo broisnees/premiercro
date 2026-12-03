@@ -1,7 +1,10 @@
 [
  { "run": "file.export" },
  { "wait": 300 },
- { "check": "exportDialog.builtIns.length === 3 && exportDialog.builtIns[0].name.indexOf('Adaptive High') > 0", "note": "Match Source - Adaptive presets" },
+ { "check": "exportDialog.builtIns.length === 9 && exportDialog.builtIns[0].name.indexOf('Adaptive High') > 0", "note": "Match Source - Adaptive presets" },
+ { "check": "(() => { const yt = exportDialog.builtIns.find(p => p.name === 'YouTube 2160p 4K Ultra HD'); const tt = exportDialog.builtIns.find(p => p.destination === 'tiktok'); return yt.settings.width === 3840 && yt.settings.height === 2160 && yt.settings.videoKbps === 40000 && tt.settings.width === 1080 && tt.settings.height === 1920 })()", "note": "presets per destination: YouTube 4K, TikTok portrait" },
+ { "eval": "exportDialog.applyPreset(exportDialog.builtIns.find(p => p.destination === 'tiktok'))" },
+ { "check": "!exportDialog.matchSequence && exportDialog.settings().width === 1080 && exportDialog.settings().height === 1920 && exportDialog.settings().scaling === 'fit' && exportDialog.settings().videoKbps === 12000", "note": "picking TikTok exports 1080 x 1920, fitted, at 12 Mbps" },
  { "eval": "exportDialog.applyPreset(exportDialog.builtIns[1])" },
  { "check": "exportDialog.presetId === 'h264' && exportDialog.settings().videoKbps === Math.round(timeline.frameWidth * timeline.frameHeight * timeline.fps * 0.08 / 1000)", "note": "Adaptive Medium sets a bitrate from the frame size and rate" },
  { "key": "Escape" },

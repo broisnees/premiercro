@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1303 working, 30 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1304 working, 29 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -1871,7 +1871,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Match Source (Rewrap) for MXF OP1a
 - [x] QuickTime
 - [x] DNxHR
-- [~] Format-specific presets per destination
+- [x] Format-specific presets per destination (YouTube 1080p and 4K, Vimeo, X, Facebook, TikTok portrait: H.264 at each site's size and bitrate, in Export and Quick Export)
 
 **Still frame export (camera button in Program/Source Monitor)**
 

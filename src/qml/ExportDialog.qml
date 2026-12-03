@@ -163,7 +163,25 @@ PDialog {
                  presetId: "h264", builtIn: true,
                  settings: { bitrateMode: "vbr1", videoKbps: kbps, maxKbps: Math.round(kbps * 1.5), audioKbps: level === "low" ? 128 : 320 } }
     }
-    readonly property var builtIns: [adaptive("high"), adaptive("medium"), adaptive("low")]
+    // Presets shaped for where the file goes: H.264 at that site's size and
+    // bitrate, the sequence's frame rate. A portrait sequence turns the
+    // landscape ones on their side; TikTok is portrait whatever the sequence.
+    function destination(name, site, width, height, mbps, fixedShape) {
+        const portrait = !fixedShape && timeline.frameHeight > timeline.frameWidth
+        const kbps = Math.round(mbps * 1000)
+        return { name: name, destination: site, presetId: "h264", builtIn: true,
+                 settings: { width: portrait ? height : width, height: portrait ? width : height, scaling: "fit",
+                             bitrateMode: "vbr1", videoKbps: kbps, maxKbps: Math.round(kbps * 1.5), audioKbps: 320, sampleRate: 48000 } }
+    }
+    readonly property var destinationPresets: [
+        destination(qsTr("YouTube 1080p Full HD"), "youtube", 1920, 1080, 16),
+        destination(qsTr("YouTube 2160p 4K Ultra HD"), "youtube", 3840, 2160, 40),
+        destination(qsTr("Vimeo 1080p Full HD"), "vimeo", 1920, 1080, 20),
+        destination(qsTr("X 1080p Full HD"), "x", 1920, 1080, 10),
+        destination(qsTr("Facebook 1080p Full HD"), "facebook", 1920, 1080, 12),
+        destination(qsTr("TikTok 1080p Full HD"), "tiktok", 1080, 1920, 12, true)
+    ]
+    readonly property var builtIns: [adaptive("high"), adaptive("medium"), adaptive("low")].concat(destinationPresets)
     readonly property var allPresets: builtIns.concat(exporter.userPresets)
     function applyPreset(p) {
         presetName = p ? p.name : ""
