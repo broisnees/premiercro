@@ -369,11 +369,52 @@ QVariantList Timeline::upgradeCaptionsToGraphics(const QVariantList &ids)
                 e.params["y"].value = std::round(y);
                 break;
             }
+            // Kept so Restore Captions from Graphic can bring it back.
+            clip->item.insert("fromCaption", QVariantMap{{"track", c.track}, {"style", c.style}, {"text", c.text}});
             state.removeCaption(c.id);
             made.append(id);
         }
     });
     if (!made.isEmpty())
         selectIds(made);
+    return made;
+}
+
+QVariantList Timeline::restoreCaptionsFromGraphics(const QVariantList &ids)
+{
+    QSet<int> wanted;
+    for (const QVariant &v : ids)
+        wanted.insert(v.toInt());
+    QVariantList made;
+    editWith(tr("Restore Captions from Graphic"), [&](TimelineState &state) {
+        QList<int> gone;
+        for (const Clip &clip : std::as_const(state.clips)) {
+            if (!wanted.contains(clip.id) || clip.kind != "title")
+                continue;
+            // The caption it came from, or one from its text layers.
+            const QVariantMap from = clip.item.value("fromCaption").toMap();
+            QString text = from.value("text").toString();
+            if (text.isEmpty()) {
+                QStringList lines;
+                for (const Effect &e : clip.effects)
+                    if (e.type == "text" && !e.strings.value("text").toString().trimmed().isEmpty())
+                        lines.append(e.strings.value("text").toString().trimmed());
+                text = lines.join('\n');
+            }
+            if (text.isEmpty())
+                continue;
+            const int keepTrack = state.activeCaptionTrack;
+            if (from.contains("track") && from.value("track").toInt() < state.captionTracks.size())
+                state.activeCaptionTrack = from.value("track").toInt();
+            const int id = state.addCaption(clip.start, clip.duration, text);
+            for (Caption &c : state.captions)
+                if (c.id == id)
+                    c.style = from.value("style").toInt();
+            state.activeCaptionTrack = keepTrack;
+            made.append(id);
+            gone.append(clip.id);
+        }
+        state.clips.removeIf([&](const Clip &c) { return gone.contains(c.id); });
+    });
     return made;
 }

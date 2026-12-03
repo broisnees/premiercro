@@ -6248,6 +6248,21 @@ private slots:
         QCOMPARE(title->effect("text")->strings.value("color").toString(), QString("#ff0000"));
         QVERIFY(title->effect("text")->param("y", 0) < 0);
         QVERIFY(!timeline.state().captionAt(10));
+        // Restore Captions from Graphic: the caption comes back, the title goes.
+        const QString words = timeline.state().find(made.first().toInt())->item.value("fromCaption").toMap().value("text").toString();
+        QVERIFY(!words.isEmpty());
+        const QVariantList restored = timeline.restoreCaptionsFromGraphics(made);
+        QCOMPARE(restored.size(), 1);
+        QVERIFY(!timeline.state().find(made.first().toInt()));
+        QVERIFY(timeline.state().captionAt(10));
+        QCOMPARE(timeline.state().captionAt(10)->text, words);
+        QCOMPARE(timeline.state().captionAt(10)->duration, qint64(30));
+        // A graphic that never was a caption gives its text.
+        const int plain = timeline.addTitle(200, "From a title", 20);
+        QCOMPARE(timeline.restoreCaptionsFromGraphics({plain}).size(), 1);
+        QCOMPARE(timeline.state().captionAt(205)->text, QString("From a title"));
+        QVERIFY(timeline.upgradeCaptionsToGraphics({timeline.state().captionAt(10)->id}).size() == 1);
+        QVERIFY(timeline.removeCaption(timeline.state().captionAt(205)->id));
         // Next/previous track wraps; deleting a track takes its captions.
         QVERIFY(timeline.activateCaptionTrack(1));
         QCOMPARE(timeline.activeCaptionTrack(), 0);

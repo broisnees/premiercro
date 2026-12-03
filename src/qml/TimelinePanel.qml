@@ -1333,6 +1333,7 @@ Item {
         PMenuItem { command: "clip.renderReplace" }
         PMenuItem { command: "clip.renderReplaceEffects" }
         PMenuItem { command: "clip.restoreUnrendered" }
+        PMenuItem { command: "clip.restoreCaptions"; visible: tl.menuClip > 0 && timeline.clip(tl.menuClip).kind === "title"; height: visible ? implicitHeight : 0 }
         PMenuItem { command: "sequence.renderSelection" }
         PMenuItem { command: "sequence.joinThroughEdits"; visible: timeline.throughEditCount(timeline.selection) > 0 }
         PMenuSeparator {}

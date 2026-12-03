@@ -991,6 +991,9 @@ ApplicationWindow {
             { id: "graphics.sendToBack", label: qsTr("Arrange > Send to Back"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+Shift+["], enabled: () => graphicsPanel.layerIndex >= 0, run: () => graphicsPanel.arrange("back") },
             { id: "graphics.selectNextLayer", label: qsTr("Select > Select Next Layer"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+Alt+]"], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.selectLayer(1) },
             { id: "graphics.selectPreviousLayer", label: qsTr("Select > Select Previous Layer"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+Alt+["], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.selectLayer(-1) },
+            { id: "clip.restoreCaptions", label: qsTr("Restore Captions from Graphic"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => timeline.clip(id).kind === "title"),
+              run: () => { const made = timeline.restoreCaptionsFromGraphics(timeline.selection); if (made.length === 0) toast.show(qsTr("The selected graphics have no text to make captions from.")) } },
             { id: "graphics.upgradeCaption", label: qsTr("Upgrade Caption to Graphic"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => Ui.selectedCaption !== 0,
               run: () => { if (timeline.upgradeCaptionsToGraphics([Ui.selectedCaption]).length) { Ui.selectedCaption = 0; Ui.effectControlsRequested() } } },
             { id: "graphics.exportTemplate", label: qsTr("Export As Motion Graphics Template…"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => graphicsPanel.graphicId !== 0,
@@ -1689,6 +1692,7 @@ ApplicationWindow {
             Cmd { command: "clip.renderReplaceEffects" }
             Cmd { command: "clip.editInAudioEditor" }
             Cmd { command: "clip.restoreUnrendered" }
+            Cmd { command: "clip.restoreCaptions" }
             PMenuSeparator {}
             Cmd { command: "clip.enable" }
             Cmd { command: "clip.link" }

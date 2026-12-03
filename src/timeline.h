@@ -594,6 +594,9 @@ public:
     // Upgrade Caption to Graphic: each caption becomes a title clip styled
     // like it on the highest free video track. Returns the new clip ids.
     Q_INVOKABLE QVariantList upgradeCaptionsToGraphics(const QVariantList &ids);
+    // Restore Captions from Graphic: title clips back to captions (the
+    // caption they were upgraded from, else their text), on the caption track.
+    Q_INVOKABLE QVariantList restoreCaptionsFromGraphics(const QVariantList &ids);
     // Copied keyframes land at `atFrame`, keeping their spacing, on the
     // effect of the same type (the copied index first): [{type, index, key,
     // offset, value, interpolation}]. One undo step.
