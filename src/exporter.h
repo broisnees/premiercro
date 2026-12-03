@@ -234,8 +234,9 @@ public:
     // Measures a stereo 16-bit 48 kHz raw file with ffmpeg's loudnorm and
     // returns the second pass's filter, or empty when it's already within
     // tolerance (or can't be measured).
+    // `keepGoing` is asked while it measures; false stops it.
     static QString loudnessFilter(const QString &rawAudio, const Settings &settings, double *measured = nullptr,
-                                  int rate = 48000);
+                                  int rate = 48000, const std::function<bool()> &keepGoing = {});
     // Marks an MP4/MOV's video track as 360° video (Spherical Video V1).
     static bool injectSpherical(const QString &path, const Settings &settings, QSize size, QString *error);
 

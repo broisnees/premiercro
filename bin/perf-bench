@@ -1,0 +1,68 @@
+#!/bin/bash
+# Measures playback, scrubbing and interface stalls on a deliberately weak
+# machine: two CPU cores (taskset), Mesa's software rasterizer limited to
+# those two threads for the monitor, 1080p30 H.264 media. Runs
+# tests/perf/weak-machine.json with A1EDIT_PERF=1 and prints its PLAY,
+# SCRUB, JUMP and EDIT lines (see src/perfprobe.h for what each number is).
+#   bin/perf-bench            two cores
+#   CORES=0-3 bin/perf-bench  other cores (a taskset CPU list)
+#   RENDERER=gpu bin/perf-bench  the interface on OpenGL (llvmpipe here)
+#                             rather than Automatic, which picks software
+#   LOAD=2 bin/perf-bench     two busy loops share those cores, so each core
+#                             runs at about half speed, like an old CPU
+# The first run on a machine also compiles Mesa's shaders (tens of seconds
+# with llvmpipe); later runs keep that cache, as a real install would.
+#   BIG=100 bin/perf-bench    the three clips repeated 100 times (600
+#                             clips), to see what edits cost a long timeline
+#   APP=/other/a1edit bin/perf-bench  another build (to compare)
+# Doesn't build; run bin/build first.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+W="${PERF_DIR:-/tmp/a1edit-perf-$USER-$(echo "$ROOT" | md5sum | cut -c1-8)}"
+CORES="${CORES:-0,1}"
+APP="${APP:-$ROOT/build/a1edit}"
+mkdir -p "$W"
+if [ ! -f "$W/a.mp4" ]; then
+    ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=s=1920x1080:r=30:d=6" -f lavfi -i "sine=f=330:d=6" \
+        -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "$W/a.mp4"
+    ffmpeg -hide_banner -loglevel error -y -f lavfi -i "mandelbrot=s=1920x1080:r=30" -f lavfi -i "anoisesrc=d=4:a=0.3" \
+        -t 4 -c:v libx264 -pix_fmt yuv420p -c:a aac "$W/b.mp4"
+fi
+# Everything but Mesa's shader cache starts fresh.
+mkdir -p "$W/home/cache"
+find "$W/home" -mindepth 1 -maxdepth 2 ! -path "$W/home/cache" ! -path "$W/home/cache/mesa_shader_cache" -exec rm -rf {} + 2>/dev/null
+rm -f "$W/ui.a1edit"
+"$APP" new "$W/ui.a1edit" "$W/a.mp4" "$W/b.mp4" "$W/a.mp4" >/dev/null
+python3 - "$W/ui.a1edit" "${BIG:-1}" <<'PY'
+import copy, json, sys
+p = sys.argv[1]; d = json.load(open(p)); s = d["sequences"][0]["sequence"]
+v = sorted([c for c in s["clips"] if c["video"]], key=lambda c: c["start"])
+v[0]["transOut"] = 30; v[1]["transIn"] = 30
+base = list(s["clips"]); length = max(c["start"] + c["duration"] for c in base)
+for k in range(1, int(sys.argv[2])):
+    for c in base:
+        c = copy.deepcopy(c)
+        c["id"] += 10 * k; c["link"] += 10 * k; c["start"] += length * k
+        s["clips"].append(c)
+s["nextId"] = max(c["id"] for c in s["clips"]) + 1
+s["nextLink"] = max(c["link"] for c in s["clips"]) + 1
+json.dump(d, open(p, "w"))
+PY
+EXTRA=()
+[ "${RENDERER:-}" = gpu ] && EXTRA+=(QSG_RHI_BACKEND=opengl)
+LOADERS=()
+for ((i = 0; i < ${LOAD:-0}; ++i)); do
+    taskset -c "$CORES" bash -c 'while :; do :; done' &
+    LOADERS+=($!)
+done
+HOME="$W/home" XDG_STATE_HOME="$W/home/state" XDG_CONFIG_HOME="$W/home/config" XDG_CACHE_HOME="$W/home/cache" \
+    QT_QPA_PLATFORM=xcb QT_FORCE_STDERR_LOGGING=1 A1EDIT_PERF=1 LP_NUM_THREADS=2 \
+    A1EDIT_SCRIPT="$ROOT/tests/perf/weak-machine.json" \
+    env "${EXTRA[@]}" timeout 300 taskset -c "$CORES" xvfb-run -a -s "-screen 0 1920x1200x24" "$APP" "$W/ui.a1edit" \
+    >"$W/out.txt" 2>"$W/err.txt"
+rc=$?
+[ ${#LOADERS[@]} -gt 0 ] && kill "${LOADERS[@]}"
+grep -oE "= (PLAY|SCRUB|JUMP|EDIT|PLAY2) .*" "$W/out.txt" | cut -c3-
+grep -E "script: (error|FAILED)" "$W/out.txt"
+echo "rc=$rc (full output in $W/out.txt, $W/err.txt)"
+exit $rc

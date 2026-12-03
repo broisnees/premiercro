@@ -32,8 +32,12 @@ cmake -S "$ROOT" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DA1EDIT_TESTS=
 cmake --build "$BUILD" --parallel
 
 APP="$BUILD/A1Edit.app"
+# macOS file names ignore case, so a1edit.app and A1Edit.app are usually
+# the same folder: rename through a temporary name rather than copy.
+rm -rf "$BUILD/A1Edit-package.app"
+cp -R "$BUILD/a1edit.app" "$BUILD/A1Edit-package.app"
 rm -rf "$APP"
-cp -R "$BUILD/a1edit.app" "$APP"
+mv "$BUILD/A1Edit-package.app" "$APP"
 # CMake already copies the icon; this keeps a build made before the icon
 # existed right too.
 mkdir -p "$APP/Contents/Resources"

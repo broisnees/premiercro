@@ -71,6 +71,30 @@ void Player::countShown()
     }
 }
 
+QVariantMap Player::perfStats() const
+{
+    std::lock_guard lock(m_mutex);
+    QVariantMap map;
+    map["renderAvgMs"] = m_renderCount ? m_renderMsSum / m_renderCount : 0.0;
+    map["renderMaxMs"] = m_renderMsMax;
+    map["renderCount"] = m_renderCount;
+    map["seekAvgMs"] = m_seekCount ? m_seekMsSum / m_seekCount : 0.0;
+    map["seekMaxMs"] = m_seekMsMax;
+    map["seekCount"] = m_seekCount;
+    map["divisor"] = m_resolution > 0 ? m_resolution : m_autoDivisor;
+    map["auto"] = m_resolution == 0;
+    return map;
+}
+
+void Player::resetPerf()
+{
+    std::lock_guard lock(m_mutex);
+    m_renderMsSum = m_renderMsMax = 0;
+    m_renderCount = 0;
+    m_seekMsSum = m_seekMsMax = 0;
+    m_seekCount = 0;
+}
+
 Player::~Player()
 {
     m_timer.stop();
@@ -218,6 +242,9 @@ int resolutionStep(int divisor)
 {
     return divisor >= 16 ? 16 : divisor >= 8 ? 8 : divisor >= 4 ? 4 : divisor >= 2 ? 2 : 1;
 }
+// Auto goes no lower than this: past a quarter the picture is too soft to
+// judge, and what's still slow then is decoding, which size doesn't change.
+constexpr int kAutoLowest = 4;
 }
 
 void Player::refreshScale()
@@ -233,7 +260,7 @@ void Player::refreshScale()
 
 void Player::setResolution(int divisor)
 {
-    divisor = resolutionStep(divisor);
+    divisor = divisor <= 0 ? 0 : resolutionStep(divisor);
     if (divisor == m_resolution)
         return;
     m_resolution = divisor;
@@ -274,7 +301,7 @@ FrameLayers Player::frame() const
 double Player::previewScale() const
 {
     const double fit = m_highQuality ? 1.0 : qMin(m_viewSize.width() / m_state.width, m_viewSize.height() / m_state.height);
-    return qBound(0.05, fit, 1.0) / (m_playing ? m_resolution : m_pausedResolution);
+    return qBound(0.05, fit, 1.0) / currentDivisor();
 }
 
 qint64 Player::lastFrame() const
@@ -287,6 +314,7 @@ void Player::requestRender()
     {
         std::lock_guard lock(m_mutex);
         m_wantFrame = m_position;
+        m_wantAt = std::chrono::steady_clock::now();
         m_wantScale = previewScale();
         m_wantPending = true;
         m_prefetch = m_playing && m_rate == 1;
@@ -316,6 +344,17 @@ void Player::renderLoop()
 
         const bool requested = m_wantPending;
         const qint64 frame = requested ? m_wantFrame : nextPrefetch();
+        const auto askedAt = m_wantAt;
+        // A seek while paused: how long until its frame is handed over.
+        const bool timedSeek = requested && !m_prefetch;
+        const auto seekDone = [&] {
+            if (!timedSeek)
+                return;
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - askedAt).count();
+            m_seekMsSum += ms;
+            m_seekMsMax = std::max(m_seekMsMax, ms);
+            ++m_seekCount;
+        };
         const quint64 generation = m_generation;
         m_wantPending = false;
 
@@ -327,6 +366,7 @@ void Player::renderLoop()
             if (ready != m_ahead.end() && ready->second.generation == generation) {
                 m_frame = ready->second;
                 m_ahead.erase(ready);
+                seekDone();
                 QMetaObject::invokeMethod(this, &Player::frameReady, Qt::QueuedConnection);
                 continue;
             }
@@ -341,17 +381,26 @@ void Player::renderLoop()
         lock.unlock();
         FrameLayers result;
         bool ok = true;
+        const auto started = std::chrono::steady_clock::now();
         try {
             result = compositor.layers(scene, frame, scale);
         } catch (...) {
             ok = false;
         }
+        const double renderMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
         lock.lock();
+        // Frames made while playing are what Auto resolution watches.
+        if (m_prefetch)
+            m_renderCost = m_renderCost > 0 ? m_renderCost * 0.8 + renderMs * 0.2 : renderMs;
+        m_renderMsSum += renderMs;
+        m_renderMsMax = std::max(m_renderMsMax, renderMs);
+        ++m_renderCount;
         if (!ok || generation != m_generation)
             continue;
         result.generation = generation;
         if (requested) {
             m_frame = result;
+            seekDone();
             QMetaObject::invokeMethod(this, &Player::frameReady, Qt::QueuedConnection);
         } else {
             m_ahead.emplace(frame, result);
@@ -434,6 +483,7 @@ void Player::pause()
     if (!m_playing)
         return;
     m_playing = false;
+    m_prerolling = false;
     m_timer.stop();
     stopAudio();
     {
@@ -445,7 +495,7 @@ void Player::pause()
     emit levelsChanged();
     emit playingChanged();
     // The still frame comes back at the paused resolution.
-    if (m_pausedResolution != m_resolution) {
+    if (m_pausedResolution != playingDivisor()) {
         {
             std::lock_guard lock(m_mutex);
             ++m_generation;
@@ -507,18 +557,27 @@ void Player::startPlayback()
     const bool was = m_playing;
     m_playing = true;
     m_playFrom = m_position;
-    if (!was && m_pausedResolution != m_resolution) {
+    if (!was && m_pausedResolution != playingDivisor()) {
         std::lock_guard lock(m_mutex);
         ++m_generation;
         m_ahead.clear();
     }
     stopAudio();
-    // Shuttling plays sound too, at its speed, as Premiere does.
-    startAudio();
+    // The clock and the sound start once the first frame is there (see
+    // tick()): started at once, a slow first frame (a seek far from a
+    // keyframe) would cost a burst of dropped frames instead of a pause.
+    m_prerolling = true;
+    m_prerollClock.start();
     m_clock.start();
     m_timer.start();
-    if (!was)
+    if (!was) {
         resetStats();
+        m_dropsSeen = 0;
+        m_quickFor = 0;
+        m_stepCost = 0;
+        m_autoGaveUp = false;
+        m_adaptClock.invalidate();
+    }
     requestRender();
     if (!was)
         emit playingChanged();
@@ -528,6 +587,22 @@ void Player::startPlayback()
 
 void Player::tick()
 {
+    if (m_prerolling) {
+        bool ready;
+        {
+            std::lock_guard lock(m_mutex);
+            ready = m_frame.frame == m_position && m_frame.generation == m_generation;
+        }
+        // Not forever: a frame that never comes (an offline file still
+        // trying) mustn't keep the sound from playing.
+        if (!ready && m_prerollClock.elapsed() < 1000)
+            return;
+        m_prerolling = false;
+        // Shuttling plays sound too, at its speed, as Premiere does.
+        startAudio();
+        m_clock.start();
+        emit clockStarted();
+    }
     double elapsed = m_clock.nsecsElapsed() / 1e9;
     if (m_native && m_audioLive) {
         if (m_audioOptions.deviceClock && m_native->processedUSecs() > 0)
@@ -586,8 +661,83 @@ void Player::tick()
             m_trackLevels[i] = qMax(peaks[i], m_trackLevels[i] * 0.92f);
         emit levelsChanged();
     }
+    adaptResolution();
     if (finished)
         pause();
+}
+
+void Player::reportDisplayCost(double ms)
+{
+    if (m_playing)
+        m_displayCost = m_displayCost > 0 ? m_displayCost * 0.8 + ms * 0.2 : ms;
+}
+
+void Player::adaptResolution()
+{
+    if (m_resolution != 0 || std::abs(m_rate) != 1.0 || m_state.fps() <= 0)
+        return;
+    // A look every half second; after a change, a whole second, so the
+    // costs have been measured at the new size.
+    if (!m_adaptClock.isValid()) {
+        m_adaptClock.start();
+        m_dropsSeen = m_droppedFrames;
+        return;
+    }
+    if (m_adaptClock.elapsed() < (m_stepCost > 0 ? 1000 : 500))
+        return;
+    m_adaptClock.restart();
+    double render;
+    {
+        std::lock_guard lock(m_mutex);
+        render = m_renderCost;
+    }
+    // Making and drawing a frame overlap (the player reads ahead on its
+    // thread while the monitor draws the last one), so the slower of the
+    // two sets the pace.
+    const double cost = qMax(render, m_displayCost);
+    const double period = 1000.0 / m_state.fps();
+    const int drops = m_droppedFrames - m_dropsSeen;
+    m_dropsSeen = m_droppedFrames;
+    if (cost <= 0)
+        return;
+    int next = m_autoDivisor;
+    if (m_stepCost > 0) {
+        // The first look after stepping down for being slow: a smaller
+        // picture that costs about as much means size isn't what's slow
+        // (decoding is), so the step is undone and Auto stays put until
+        // the next play.
+        if (cost > m_stepCost * 0.75) {
+            next = m_autoDivisor / 2;
+            m_autoGaveUp = true;
+        }
+        m_stepCost = 0;
+    } else if ((cost > period * 0.85 || drops >= 3) && m_autoDivisor < kAutoLowest && !m_autoGaveUp) {
+        next = m_autoDivisor * 2;
+        // Only a step for slowness is checked afterwards; dropped frames
+        // can come from the GPU's drawing, which this cost doesn't include.
+        m_stepCost = cost > period * 0.85 ? cost : 0;
+        m_quickFor = 0;
+    } else if (drops == 0 && cost * 4 < period * 0.6 && m_autoDivisor > 1) {
+        // Twice the size is up to four times the pixels: step back up only
+        // when that would still leave room, two seconds running.
+        if (++m_quickFor >= 4) {
+            next = m_autoDivisor / 2;
+            m_quickFor = 0;
+        }
+    } else {
+        m_quickFor = 0;
+    }
+    if (next == m_autoDivisor)
+        return;
+    m_autoDivisor = qMax(1, next);
+    // Measured afresh at the new size; frames already read ahead at the
+    // old one are still worth showing.
+    {
+        std::lock_guard lock(m_mutex);
+        m_renderCost = 0;
+    }
+    m_displayCost = 0;
+    emit resolutionChanged();
 }
 
 void Player::setAudioError(const QString &error)

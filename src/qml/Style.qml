@@ -235,6 +235,11 @@ QtObject {
         cornerTriangle: { f: "M23 9 V23 H9 Z" },
         cornerDown: { f: "M5 8 H19 L12 16 Z" },
         cornerUp: { f: "M5 16 H19 L12 8 Z" },
+        // The keyframe navigator's arrows: small solid triangles.
+        // A funnel: Filter Properties.
+        funnel: { f: "M3.5 4.5 H20.5 L14 12.5 V19.5 L10 17.5 V12.5 Z" },
+        kfPrev: { f: "M16 5 V19 L7 12 Z" },
+        kfNext: { f: "M8 5 V19 L17 12 Z" },
         kfLinear: { f: "M12 4.5 L19.5 12 L12 19.5 L4.5 12 Z" },
         kfLinearEdge: { f: "M12 2.6 L21.4 12 L12 21.4 L2.6 12 Z" },
         kfBezier: { f: "M6.5 5 H17.5 L13 12 L17.5 19 H6.5 L11 12 Z" },

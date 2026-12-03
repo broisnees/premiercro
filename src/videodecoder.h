@@ -127,6 +127,10 @@ private:
     int m_stream = -1;
     AVRational m_timeBase{1, 1};
     qint64 m_startPts = 0;
+    // A frame's length, for decoding ahead to a far target: the frames
+    // nothing refers to are skipped until the last stretch (position()).
+    qint64 m_framePeriodUs = 0;
+    bool m_skippable = false; // the codec has such frames (B-frames)
     int m_rotation = 0;
     QSize m_display;
 

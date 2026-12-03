@@ -49,7 +49,11 @@ mkpath($$SHADER_OUT)
 SHADERS = $$files($$PWD/shaders/*.vert) $$files($$PWD/shaders/*.frag)
 for (shader, SHADERS) {
     name = $$basename(shader)
-    !system($$QSB --glsl $$shell_quote($$GLSL_TARGETS) --hlsl 50 --msl 12 -o $$shell_quote($$SHADER_OUT/$${name}.qsb) $$shell_quote($$shader)): error("qsb failed on $$shader")
+    QSB_ARGS = --glsl $$shell_quote($$GLSL_TARGETS) --hlsl 50 --msl 12 -o $$shell_quote($$SHADER_OUT/$${name}.qsb) $$shell_quote($$shader)
+    # On Windows, Direct3D bytecode from fxc (-c) when the Windows SDK is on
+    # the PATH: HLSL source would be compiled when first drawn, for minutes.
+    win32: system($$QSB -c $$QSB_ARGS): next()
+    !system($$QSB $$QSB_ARGS): error("qsb failed on $$shader")
 }
 
 # One resource file for QML, shaders and assets, written fresh by qmake.

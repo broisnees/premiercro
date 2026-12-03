@@ -10,6 +10,7 @@
 #include "sequencesettings.h"
 #include "focusguard.h"
 #include "gesturewatch.h"
+#include "gpuguard.h"
 #include "fx_reframe.h"
 #include "colorlut.h"
 #include "ingest.h"
@@ -20,6 +21,9 @@
 #include "ffmpeg.h"
 #include "mediapool.h"
 #include "mediaviews.h"
+#include "interfacebackend.h"
+#include "parallel.h"
+#include "perfprobe.h"
 #include "player.h"
 #include "filepicker.h"
 #include "portalfilepicker.h"
@@ -50,6 +54,7 @@
 #include <QFontDatabase>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QProcess>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -89,6 +94,18 @@ int main(int argc, char *argv[])
     if (command)
         return cli::run(argc, argv);
 
+    // The interface draws through the GPU unless A1EDIT_GPU=off, or the GPU
+    // took A1Edit down (or hung it until it was closed) twice in a row while
+    // showing the window: then Qt Quick's software renderer draws it, and the
+    // monitors composite on the CPU.
+    QString uiGpuProblem;
+    const bool softwareUi = gpuguard::mode() == gpuguard::Mode::Off || !gpuguard::begin("ui", &uiGpuProblem);
+    if (softwareUi) {
+        if (!uiGpuProblem.isEmpty())
+            qWarning("Drawing without the GPU: %s", qPrintable(uiGpuProblem));
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+    }
+
     // Matches the window to a1edit.desktop, so the compositor and the
     // launcher pick up the installed icon.
     app.setDesktopFileName("a1edit");
@@ -114,7 +131,14 @@ int main(int argc, char *argv[])
     app.installTranslator(&translator);
     Theme theme;
 
+    // Made here so the application owns it (parallel.h).
+    backgroundPool();
     Settings prefs;
+    // Before any window: the interface draws in software where the only
+    // "GPU" is a CPU rasterizer (interfacebackend.h), or where the crash
+    // guard above already ruled the GPU out; probing that GPU again could
+    // take A1Edit down with it.
+    interfacebackend::choose(softwareUi ? QStringLiteral("software") : prefs.get("graphicsInterfaceRenderer").toString());
     // Preferences > General > Language picks the catalog over Omarchy's.
     translator.setLanguageOverride(prefs.get("generalLanguage").toString());
     QObject::connect(&prefs, &Settings::changed, &translator, [&](const QString &key) {
@@ -573,6 +597,8 @@ int main(int argc, char *argv[])
     context->setContextProperty("library", &library);
     context->setContextProperty("clipOps", &clipOps);
     context->setContextProperty("platformName", QGuiApplication::platformName());
+    context->setContextProperty("softwareInterface", interfacebackend::software());
+    context->setContextProperty("interfaceRasterizer", interfacebackend::rasterizer());
     context->setContextProperty("qtVersion", QString::fromLatin1(qVersion()));
     // A scripted run (UI tests) skips the startup dialogs a person would answer.
     context->setContextProperty("scripted", !qEnvironmentVariableIsEmpty("A1EDIT_SCRIPT"));
@@ -580,8 +606,34 @@ int main(int argc, char *argv[])
     // commands once the window is up, for scripted checks and demos.
     context->setContextProperty("startupCommands", qEnvironmentVariable("A1EDIT_RUN").split(',', Qt::SkipEmptyParts));
     engine.load(QUrl("qrc:/qml/Main.qml"));
-    if (engine.rootObjects().isEmpty())
+    if (engine.rootObjects().isEmpty()) {
+        gpuguard::end("ui");
         return 1;
+    }
+    if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); window && !softwareUi) {
+        // The first frame on screen clears the crash guard's mark.
+        auto swapped = std::make_shared<QMetaObject::Connection>();
+        *swapped = QObject::connect(window, &QQuickWindow::frameSwapped, &app, [swapped] {
+            QObject::disconnect(*swapped);
+            gpuguard::end("ui");
+        }, Qt::QueuedConnection);
+        // No usable GPU device at all: Qt Quick would stop with a fatal
+        // error. Start again with the software renderer instead.
+        QObject::connect(window, &QQuickWindow::sceneGraphError, &app,
+                         [&app](QQuickWindow::SceneGraphError, const QString &message) {
+            gpuguard::block("ui", message);
+            gpuguard::end("ui");
+            QProcess::startDetached(QCoreApplication::applicationFilePath(), app.arguments().mid(1));
+            QCoreApplication::exit(3);
+        }, Qt::QueuedConnection);
+    }
+
+    // A1EDIT_PERF=1 measures stalls and frame times (perfprobe.h); scripts
+    // read it as `perf`.
+    if (PerfProbe::wanted()) {
+        auto *probe = new PerfProbe(qobject_cast<QQuickWindow *>(engine.rootObjects().first()), &program, &app);
+        context->setContextProperty("perf", probe);
+    }
 
     // a1edit [open] FILE...: a project opens, media imports.
     QVariantList files;
@@ -664,6 +716,9 @@ int main(int argc, char *argv[])
     memoryWatch.start();
 
     const int code = app.exec();
+    // Thumbnails still waiting are nobody's now; don't make the way out
+    // wait for them (only for the ones being drawn).
+    backgroundPool()->clear();
     // A preview render still going stops before the application it renders
     // with is torn down (it crashed on the way out).
     PreviewCache::instance()->shutdown();

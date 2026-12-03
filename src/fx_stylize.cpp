@@ -14,6 +14,7 @@
 #include <QtMath>
 #include <algorithm>
 #include <cmath>
+#include <QThread>
 #include <thread>
 #include <vector>
 
@@ -1522,7 +1523,7 @@ void apply(QImage &image, const QVector<StyleOp> &ops)
             }
         };
         // Every pixel stands alone, so big pictures go in bands over the cores.
-        const int bands = w * h < 65536 ? 1 : int(qBound(1u, std::thread::hardware_concurrency(), 16u));
+        const int bands = w * h < 65536 ? 1 : qBound(1, QThread::idealThreadCount(), 16);
         std::vector<std::thread> threads;
         for (int i = 1; i < bands; ++i)
             threads.emplace_back(rows, h * i / bands, h * (i + 1) / bands);

@@ -509,7 +509,16 @@ PDialog {
                 }
                 ColumnLayout { // Graphics
                     spacing: 10
-                    Row2 { label: qsTr("Preview renderer:"); Value { text: qsTr("GPU (%1)").arg(platformName === "wayland" || platformName === "xcb" ? "Vulkan/OpenGL" : platformName) } }
+                    Row2 {
+                        label: qsTr("Preview renderer:")
+                        Choice { key: "graphicsInterfaceRenderer"; values: ["auto", "gpu", "software"]; labels: [qsTr("Automatic"), qsTr("GPU"), qsTr("Software only")] }
+                    }
+                    Note {
+                        text: (softwareInterface ? (interfaceRasterizer !== "" ? qsTr("In use: software only, as the graphics device is a CPU rasterizer (%1).").arg(interfaceRasterizer)
+                                                                               : qsTr("In use: software only."))
+                                                 : qsTr("In use: GPU (%1).").arg(platformName === "wayland" || platformName === "xcb" ? "Vulkan/OpenGL" : platformName))
+                              + " " + qsTr("Software only draws the interface and monitors on the CPU, smoother on computers without a graphics card. A change takes effect when A1Edit restarts.")
+                    }
                     Row2 { label: ""; Check { key: "graphicsHardwareDecode"; text: qsTr("Hardware-accelerated decoding (NVDEC, VAAPI, VideoToolbox, D3D11)") } }
                     Row2 { label: ""; Check { key: "graphicsExportGpu"; text: qsTr("Render exports on the GPU") } }
                     Row2 {
@@ -872,7 +881,7 @@ PDialog {
                     Row2 { label: qsTr("Preroll:"); NumberField { key: "playbackPreroll"; from: 0; to: 30; suffix: qsTr("seconds") } }
                     Row2 { label: qsTr("Postroll:"); NumberField { key: "playbackPostroll"; from: 0; to: 30; suffix: qsTr("seconds") } }
                     Row2 { label: qsTr("Step forward/back many:"); NumberField { key: "playbackStepLarge"; from: 2; to: 100; suffix: qsTr("frames") } }
-                    Row2 { label: qsTr("Default playback resolution:"); Choice { key: "playbackResolution"; values: [1, 2, 4]; labels: [qsTr("Full"), qsTr("1/2"), qsTr("1/4")] } }
+                    Row2 { label: qsTr("Default playback resolution:"); Choice { key: "playbackResolution"; values: [0, 1, 2, 4]; labels: [qsTr("Auto"), qsTr("Full"), qsTr("1/2"), qsTr("1/4")] } }
                     Row2 { label: ""; Check { key: "playbackLoop"; text: qsTr("Loop playback") } }
                     Row2 { label: ""; Check { key: "playbackPauseQueue"; text: qsTr("Pause the export queue during playback") } }
                     Row2 { label: ""; PCheckBox { checked: prefs.playbackBackgroundVideo === false; onToggled: prefs.set("playbackBackgroundVideo", !checked); text: qsTr("Disable video output when in the background") } }

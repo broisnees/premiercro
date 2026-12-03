@@ -113,23 +113,41 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           # GitHub's Intel Macs are virtual machines whose GPU driver crashes
-          # creating a Metal queue; real Macs render on the GPU.
+          # creating a Metal queue; real Macs render on the GPU. Windows runs
+          # in the automatic mode, which finds its software-only adapter.
           A1EDIT_GPU: ${{ matrix.os == 'macos-15-intel' && 'off' || '' }}
+          # Qt's offscreen platform reads fonts from a folder; on Windows
+          # it finds none unless told where the system's are.
+          QT_QPA_FONTDIR: ${{ runner.os == 'Windows' && 'C:\Windows\Fonts' || '' }}
         run: ctest --test-dir build-cmake --output-on-failure
 
-      - name: Unit test diagnostics (Windows)
+      # ctest shows nothing of the Windows test binary's output; run it
+      # straight into a file and print what failed.
+      - name: Failed tests (Windows)
         if: failure() && runner.os == 'Windows'
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
+          QT_QPA_FONTDIR: C:\Windows\Fonts
         run: |
-          dumpbin /headers build-cmake\a1edit_tests.exe | Select-String subsystem
-          $env:QT_DEBUG_PLUGINS = "1"
-          & build-cmake\a1edit_tests.exe -functions 2>&1 | Select-Object -First 20
-          "functions exit code: 0x{0:X8}" -f $LASTEXITCODE
-          & build-cmake\a1edit_tests.exe -o "-,txt" initTestCase placeLinksVideoAndAudio 2>&1 | Select-Object -First 80
-          "exit code: 0x{0:X8}" -f $LASTEXITCODE
-          & ffmpeg -hide_banner -encoders 2>&1 | Select-String "libx264|h264_mf"
+          & build-cmake\a1edit_tests.exe -o "results.txt,txt" | Out-Null
+          "exit code: $LASTEXITCODE"
+          Select-String -Path results.txt -Pattern "FAIL!|Totals|Actual|Expected" -Context 0,2 | Select-Object -First 150
+
+      # Is the GPU path (Direct3D 11 on Microsoft's software adapter) what
+      # stalls exports on these machines? One export test, with the GPU on.
+      - name: GPU export check (Windows)
+        if: always() && runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $p = Start-Process -FilePath build-cmake\a1edit_tests.exe -ArgumentList "-o","-,txt","exportsAFile" -NoNewWindow -PassThru `
+            -RedirectStandardOutput gpu-check.txt
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); "TIMED OUT after 120 s" }
+          Get-Content gpu-check.txt | Select-Object -Last 30
+          "exit code: $($p.ExitCode)"
 
       - name: Package (Linux)
         if: runner.os == 'Linux'

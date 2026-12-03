@@ -99,6 +99,7 @@ QVariantMap Settings::defaults()
         // Graphics (rendering)
         {"graphicsHardwareDecode", true},
         {"graphicsExportGpu", true},
+        {"graphicsInterfaceRenderer", "auto"}, // "gpu", "software"; read at startup (interfacebackend.h)
         {"graphicsDefaultPreset", ""},
         // Export Frame remembers its folder, format and Import into Project.
         {"exportFrameFolder", ""},
@@ -128,7 +129,7 @@ QVariantMap Settings::defaults()
         {"playbackPreroll", 2},
         {"playbackPostroll", 2},
         {"playbackStepLarge", 5},
-        {"playbackResolution", 1},
+        {"playbackResolution", 0}, // Auto
         {"playbackLoop", false},
         // Timeline
         {"timelineVideoTransitionFrames", 30},

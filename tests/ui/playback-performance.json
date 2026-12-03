@@ -40,7 +40,8 @@
   "eval": "prefs.set('monitorDroppedFrames', false)"
  },
  {
-  "eval": "prefs.set('memoryReservedGb', Math.max(0, Math.floor(prefs.installedRamGb() - 0.5)))"
+  "eval": "Ui.transitionClipboard = { ballast: new Uint8Array(Math.max(0, Math.ceil((1.0 - prefs.usedRamGb()) * 1073741824))).fill(1) }; prefs.set('memoryReservedGb', Math.max(0, Math.floor(prefs.installedRamGb() - 0.5)))",
+  "note": "a lean interface (drawn in software) can sit under the 1 GB the gate allows at least, so hold enough memory to be over it"
  },
  {
   "wait": 1500
@@ -60,7 +61,7 @@
   "note": "under memory pressure playback still keeps up"
  },
  {
-  "eval": "program.pause(); prefs.set('memoryReservedGb', 4)"
+  "eval": "program.pause(); Ui.transitionClipboard = null; prefs.set('memoryReservedGb', 4)"
  },
  {
   "wait": 1200

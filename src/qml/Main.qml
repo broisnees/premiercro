@@ -1125,6 +1125,7 @@ ApplicationWindow {
             // View
             { id: "view.safeMargins", label: qsTr("Safe Margins"), category: qsTr("View"), keys: [], run: () => Ui.safeMargins = !Ui.safeMargins },
             { id: "view.proxies", label: qsTr("Toggle Proxies"), category: qsTr("View"), keys: [], run: () => program.useProxies = !program.useProxies },
+            { id: "view.resolutionAuto", label: qsTr("Playback Resolution: Auto"), category: qsTr("View"), keys: [], run: () => Ui.player().resolution = 0 },
             { id: "view.resolutionFull", label: qsTr("Playback Resolution: Full"), category: qsTr("View"), keys: [], run: () => Ui.player().resolution = 1 },
             { id: "view.resolutionHalf", label: qsTr("Playback Resolution: 1/2"), category: qsTr("View"), keys: [], run: () => Ui.player().resolution = 2 },
             { id: "view.resolutionQuarter", label: qsTr("Playback Resolution: 1/4"), category: qsTr("View"), keys: [], run: () => Ui.player().resolution = 4 },
@@ -2005,6 +2006,7 @@ ApplicationWindow {
             title: qsTr("&View")
             AppMenu {
                 title: qsTr("Playback Resolution")
+                Cmd { command: "view.resolutionAuto"; text: qsTr("Auto"); checkable: true; checked: Ui.player().resolution === 0 }
                 Cmd { command: "view.resolutionFull"; text: qsTr("Full"); checkable: true; checked: Ui.player().resolution === 1 }
                 Cmd { command: "view.resolutionHalf"; text: "1/2"; checkable: true; checked: Ui.player().resolution === 2 }
                 Cmd { command: "view.resolutionQuarter"; text: "1/4"; checkable: true; checked: Ui.player().resolution === 4 }
@@ -2286,14 +2288,21 @@ ApplicationWindow {
     // again when the set of slots changes, so first their panels go back
     // to the pool rather than being destroyed with them.
     property var floatSlots: []
+    // Is this panel shown by a floating window's frame? The frame is the
+    // nearest ancestor that says whether it floats.
+    function inFloatingWindow(item) {
+        for (let p = item ? item.parent : null; p; p = p.parent)
+            if (p.floating !== undefined)
+                return p.floating === true
+        return false
+    }
     function syncFloating() {
         const slots = Ui.floatingSlots
         if (JSON.stringify(slots) === JSON.stringify(floatSlots))
             return
         for (const id of Object.keys(Ui.panelItems)) {
             const item = Ui.panelItems[id]
-            const holderFrame = item.parent ? item.parent.parent : null
-            if (holderFrame && holderFrame.floating === true)
+            if (inFloatingWindow(item))
                 item.parent = panelPool
         }
         floatSlots = slots
