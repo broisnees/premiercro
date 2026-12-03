@@ -64,5 +64,14 @@
  { "check": "trackFxEditor.value('listen') === 4", "note": "Listen solos an EQ band" },
  { "eval": "trackFxEditor.close()" },
  { "wait": 200 },
- { "check": "timeline.trackEffects(timeline.tracks.find(t => !t.video).index, 0)[0].params.find(p => p.key === 'listen').value === 0", "note": "and stops when the editor closes" }
+ { "check": "timeline.trackEffects(timeline.tracks.find(t => !t.video).index, 0)[0].params.find(p => p.key === 'listen').value === 0", "note": "and stops when the editor closes" },
+ { "eval": "const id = timeline.clipAt(timeline.audioTarget, 30); timeline.addEffect([id], 'compressor'); Ui.transitionClipboard = { clip: id }" },
+ { "wait": 200 },
+ { "check": "timeline.audioEffectsEnabled([Ui.transitionClipboard.clip])", "note": "a clip with audio effects has them on" },
+ { "eval": "timeline.selectIds([Ui.transitionClipboard.clip]); Ui.run('clip.bypassAudioEffects')" },
+ { "wait": 200 },
+ { "check": "(c => !timeline.audioEffectsEnabled([c]) && timeline.clip(c).effects.filter(e => e.type === 'volume').every(e => e.enabled))(Ui.transitionClipboard.clip)", "note": "Bypass Audio Effects turns them all off, Volume stays" },
+ { "eval": "timeline.undo()" },
+ { "wait": 200 },
+ { "check": "timeline.audioEffectsEnabled([Ui.transitionClipboard.clip])", "note": "in one undo step" }
 ]

@@ -807,6 +807,10 @@ ApplicationWindow {
               enabled: () => timeline.selection.length > 0 || (Ui.activePanel === "project" && ops.pickedMedia().length > 0),
               run: () => Ui.activePanel === "project" && ops.pickedMedia().length > 0 ? audioGainDialog.openForMedia(ops.pickedMedia())
                                                                                      : audioGainDialog.openFor(timeline.selection) },
+            // Every audio effect of the selected clips off (or back on) at once.
+            { id: "clip.bypassAudioEffects", label: qsTr("Bypass Audio Effects"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.length > 0, checked: () => timeline.selection.length > 0 && !timeline.audioEffectsEnabled(timeline.selection),
+              run: () => timeline.setAudioEffectsEnabled(timeline.selection, !timeline.audioEffectsEnabled(timeline.selection)) },
             { id: "new.colorMatte", label: qsTr("Color Matte"), category: qsTr("File"), keys: [], run: () => win.addItem("matte") },
             { id: "new.blackVideo", label: qsTr("Black Video"), category: qsTr("File"), keys: [], run: () => win.addItem("black") },
             { id: "new.transparent", label: qsTr("Transparent Video"), category: qsTr("File"), keys: [], run: () => win.addItem("transparent") },
@@ -1753,6 +1757,7 @@ ApplicationWindow {
                 Cmd { command: "clip.separateCrosstalk" }
                 Cmd { command: "clip.audioRenderReplace" }
                 Cmd { command: "clip.extractAudio" }
+                Cmd { command: "clip.bypassAudioEffects" }
             }
             Cmd { command: "clip.sceneDetect" }
             PMenuSeparator {}

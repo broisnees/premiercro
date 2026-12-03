@@ -508,6 +508,11 @@ public:
     Q_INVOKABLE bool removeEffect(int id, int index);
     Q_INVOKABLE bool moveEffect(int id, int index, int to);
     Q_INVOKABLE bool setEffectEnabled(int id, int index, bool enabled);
+    // Every audio effect of the audio clips among `ids` on or off at once
+    // (not Volume, Channel Volume or Panner), as one undo step; and whether
+    // any of a clip's are on.
+    Q_INVOKABLE bool setAudioEffectsEnabled(const QVariantList &ids, bool enabled);
+    Q_INVOKABLE bool audioEffectsEnabled(const QVariantList &ids) const;
     Q_INVOKABLE bool setParam(int id, int index, const QString &key, double value, qint64 frame);
     // Several of one effect's values in one undo step.
     Q_INVOKABLE bool setParams(int id, int index, const QVariantMap &values, qint64 frame, const QString &undoText = QString());

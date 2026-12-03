@@ -1462,6 +1462,7 @@ Item {
         ASeparator {}
         AItem { command: "clip.audioGain" }
         AItem { command: "clip.audioChannels" }
+        AItem { command: "clip.bypassAudioEffects" }
         PMenu {
             title: qsTr("Channel Mode")
             enabled: tl.menuAudio

@@ -4344,6 +4344,43 @@ bool Timeline::setEffectEnabled(int id, int index, bool enabled)
                 [&](TimelineState &state) { state.setEffectEnabled(id, index, enabled); });
 }
 
+namespace {
+bool bypassable(const Effect &e)
+{
+    const EffectDef *def = effects::find(e.type);
+    return def && !def->video && !def->intrinsic && e.type != QLatin1String("volume") && e.type != QLatin1String("panner")
+           && e.type != QLatin1String("channelGain");
+}
+}
+
+bool Timeline::setAudioEffectsEnabled(const QVariantList &ids, bool enabled)
+{
+    bool any = false;
+    for (const int id : idList(ids))
+        if (const Clip *clip = m_state.find(id); clip && !clip->video)
+            for (const Effect &e : clip->effects)
+                any |= bypassable(e) && e.enabled != enabled;
+    if (!any)
+        return false;
+    return edit(enabled ? tr("Enable Audio Effects") : tr("Bypass Audio Effects"), [&](TimelineState &state) {
+        for (const int id : idList(ids))
+            if (const Clip *clip = state.find(id); clip && !clip->video && state.editable(clip->track))
+                for (int i = 0; i < clip->effects.size(); ++i)
+                    if (bypassable(clip->effects[i]))
+                        state.setEffectEnabled(id, i, enabled);
+    });
+}
+
+bool Timeline::audioEffectsEnabled(const QVariantList &ids) const
+{
+    for (const int id : idList(ids))
+        if (const Clip *clip = m_state.find(id); clip && !clip->video)
+            for (const Effect &e : clip->effects)
+                if (bypassable(e) && e.enabled)
+                    return true;
+    return false;
+}
+
 bool Timeline::setParam(int id, int index, const QString &key, double value, qint64 frame)
 {
     const Clip *clip = m_state.find(id);
