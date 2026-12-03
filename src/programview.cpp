@@ -29,7 +29,7 @@ public:
         const QRectF rect = view->frameRect();
         m_viewport = QRectF(rect.x() * dpr, rect.y() * dpr, rect.width() * dpr, rect.height() * dpr);
         m_frame = ProgramView::forDisplay(view->m_frame, view->m_displayMode, view->m_transparencyGrid,
-                                          m_viewport.size().toSize().boundedTo(QSize(2048, 2048)), float(view->m_displayGamma));
+                                          m_viewport.size().toSize().boundedTo(QSize(2048, 2048)), float(view->m_displayGamma), view->m_displayField);
         m_displayGamma = view->m_displayMode == "alpha" ? 1.0f : float(view->m_displayGamma);
         m_overlays.clear();
         if (view->showSafeMargins()) {
@@ -108,19 +108,31 @@ private:
 // Display Color Management with Viewer Gamma: the finished frame goes
 // through a gamma, as a nested layer, so a 2.4 broadcast picture looks on
 // this (about 2.2) display as it will on a broadcast monitor. The alpha view
-// is a mask, not a picture, and stays as it is.
-FrameLayers ProgramView::forDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize, float gamma)
+// is a mask, not a picture, and stays as it is. `field` shows one field of
+// an interlaced frame: 1 the upper, 2 the lower, 0 both.
+FrameLayers ProgramView::forDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize, float gamma,
+                                    int field)
 {
     FrameLayers out = layersForDisplay(frame, mode, grid, gridSize);
-    if (mode == "alpha" || std::abs(gamma - 1.0f) < 0.001f || out.layers.isEmpty())
+    if (mode == "alpha")
+        gamma = 1.0f;
+    const bool graded = std::abs(gamma - 1.0f) >= 0.001f;
+    if ((!graded && field <= 0) || out.layers.isEmpty())
         return out;
     Layer whole;
     whole.kind = Layer::Nested;
     whole.nested = std::make_shared<FrameLayers>(out);
     whole.size = QSizeF(out.width, out.height);
     whole.center = QPointF(out.width / 2.0, out.height / 2.0);
-    whole.color.active = true;
-    whole.color.gamma = 1.0f / gamma; // the grade raises to 1 / gamma
+    if (graded) {
+        whole.color.active = true;
+        whole.color.gamma = 1.0f / gamma; // the grade raises to 1 / gamma
+    }
+    // Display First Field / Second Field: each line of the other field
+    // repeats the one above or below it, as the deinterlace in Field
+    // Options does.
+    if (field == 1 || field == 2)
+        whole.source.fields = field;
     FrameLayers wrapped;
     wrapped.layers = {whole};
     wrapped.frame = out.frame;

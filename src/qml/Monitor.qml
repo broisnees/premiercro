@@ -87,6 +87,8 @@ Item {
     // grid, and magnification (0 fits).
     property string displayMode: "composite"
     property bool transparencyGrid: false
+    // Display First Field (1), Second Field (2) or Both Fields (0).
+    property int displayField: 0
     property alias zoom: view.zoom
     function setZoom(level) {
         view.zoom = level
@@ -124,6 +126,7 @@ Item {
                 showSafeMargins: Ui.safeMargins && !monitor.isSource
                 feedsScopes: !monitor.isSource
                 transparencyGrid: monitor.transparencyGrid
+                displayField: monitor.displayField
                 displayMode: monitor.displayMode === "alpha" ? "alpha" : "composite"
                 // Project Settings > General safe areas, and > Color Viewer
                 // Gamma while Display Color Management is on: a picture
@@ -1515,6 +1518,22 @@ Item {
             }
         }
         PMenuItem { text: qsTr("Show Transparency Grid"); checkable: true; checked: monitor.transparencyGrid; onTriggered: monitor.transparencyGrid = checked }
+        PMenu {
+            title: qsTr("Display Field")
+            Repeater {
+                model: [qsTr("Display First Field"), qsTr("Display Second Field"), qsTr("Display Both Fields")]
+                PMenuItem {
+                    required property string modelData
+                    required property int index
+                    readonly property int field: index === 2 ? 0 : index + 1
+                    objectName: "displayField" + field
+                    text: modelData
+                    checkable: true
+                    checked: monitor.displayField === field
+                    onTriggered: monitor.displayField = field
+                }
+            }
+        }
         PMenuSeparator {}
         PMenuItem { text: qsTr("Loop"); checkable: true; checked: monitor.player.loop; onTriggered: monitor.player.loop = checked }
         PMenuItem { text: qsTr("Show Dropped Frame Indicator"); checkable: true; checked: prefs.monitorDroppedFrames === true; onTriggered: prefs.set("monitorDroppedFrames", checked) }

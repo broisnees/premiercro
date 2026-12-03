@@ -1,0 +1,11 @@
+[
+ {"wait": 1200},
+ {"eval": "Ui.dragMedia = (() => { const find = (item) => { if (item.toString().indexOf('ProgramView') === 0 && item.feedsScopes) return item; for (const c of item.children) { const f = find(c); if (f) return f } return null }; return find(win.contentItem) })()"},
+ {"check": "programPanel.displayField === 0 && Ui.dragMedia.displayField === 0", "note": "the Program Monitor shows both fields to begin with"},
+ {"eval": "programPanel.displayField = 2"},
+ {"check": "Ui.dragMedia.displayField === 2", "note": "Display Second Field reaches the picture"},
+ {"wait": 300},
+ {"shot": "monitor-display-field.png"},
+ {"eval": "programPanel.displayField = 0"},
+ {"check": "Ui.dragMedia.displayField === 0", "note": "Display Both Fields goes back to whole frames"}
+]

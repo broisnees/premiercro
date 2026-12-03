@@ -31,6 +31,9 @@ class ProgramView : public QQuickRhiItem {
     // Display Color Management: what the monitor raises its picture to
     // (Viewer Gamma / 2.2); 1 leaves it as the signal is.
     Q_PROPERTY(double displayGamma MEMBER m_displayGamma NOTIFY displayChanged)
+    // Display First Field (1), Second Field (2) or Both Fields (0): an
+    // interlaced sequence's picture one field at a time.
+    Q_PROPERTY(int displayField MEMBER m_displayField NOTIFY displayChanged)
     // Aspect Ratio Correction: a pixel's width over its height, so
     // anamorphic and DV frames show at their real shape; 1 is square.
     Q_PROPERTY(double pixelAspect READ pixelAspect WRITE setPixelAspect NOTIFY frameRectChanged)
@@ -55,7 +58,7 @@ public:
     // The frame as the display options show it: in "alpha" every layer is
     // its shape in white over black; with the grid, a checkerboard of
     // `gridSize` pixels goes under everything instead of black.
-    static FrameLayers forDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize, float gamma = 1.0f);
+    static FrameLayers forDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize, float gamma = 1.0f, int field = 0);
     static FrameLayers layersForDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize);
 
 signals:
@@ -87,4 +90,5 @@ public:
     QSizeF m_titleSafe{20, 20};
     QSizeF m_actionSafe{10, 10};
     double m_displayGamma = 1.0;
+    int m_displayField = 0;
 };

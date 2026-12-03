@@ -6814,6 +6814,35 @@ private slots:
         QVERIFY(board.pixelColor(0, 0) != board.pixelColor(8, 0));
         QCOMPARE(board.pixelColor(0, 0), board.pixelColor(8, 8));
 
+        // Display First Field / Second Field: an interlaced picture whose
+        // even lines are red and odd lines blue shows all red or all blue.
+        {
+            QImage lines(8, 8, QImage::Format_RGBA8888_Premultiplied);
+            for (int y = 0; y < 8; ++y)
+                for (int x = 0; x < 8; ++x)
+                    lines.setPixelColor(x, y, y % 2 ? QColor(Qt::blue) : QColor(Qt::red));
+            FrameLayers interlaced;
+            interlaced.width = 8;
+            interlaced.height = 8;
+            Layer whole;
+            whole.kind = Layer::Image;
+            whole.image = lines;
+            whole.size = QSizeF(8, 8);
+            whole.center = QPointF(4, 4);
+            interlaced.layers = {whole};
+            QCOMPARE(ProgramView::forDisplay(interlaced, "composite", false, QSize(8, 8), 1.0f, 0).layers[0].kind, Layer::Image);
+            for (int field : {1, 2}) {
+                const FrameLayers shown = ProgramView::forDisplay(interlaced, "composite", false, QSize(8, 8), 1.0f, field);
+                QCOMPARE(shown.layers.size(), 1);
+                QCOMPARE(shown.layers[0].source.fields, field);
+                const QImage out = Compositor::flatten(shown, QSize(8, 8));
+                const QColor want = field == 1 ? QColor(Qt::red) : QColor(Qt::blue);
+                for (int y = 1; y < 7; ++y)
+                    QVERIFY2(std::abs(out.pixelColor(4, y).red() - want.red()) < 40 && std::abs(out.pixelColor(4, y).blue() - want.blue()) < 40,
+                             qPrintable(QString("field %1 line %2").arg(field).arg(y)));
+            }
+        }
+
         // The YCbCr parade: a gray picture has neutral chroma, so Cb and Cr
         // trace at the middle while Y traces at the gray's level.
         QImage gray(16, 8, QImage::Format_RGBA8888);
