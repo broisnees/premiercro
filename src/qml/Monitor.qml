@@ -146,6 +146,28 @@ Item {
                 actionSafe: Qt.size(Number(project.settings.actionSafeH), Number(project.settings.actionSafeV))
                 displayGamma: prefs.colorDisplayManagement ? Number(project.settings.viewerGamma || 2.2) / 2.2 : 1
             }
+            // In the VR view a drag looks around: across turns pan, up and
+            // down tilts, by the degrees the picture moved under the mouse;
+            // the wheel narrows or widens the field of view.
+            MouseArea {
+                objectName: "vrLook"
+                visible: monitor.vrView
+                z: 2
+                x: view.frameRect.x; y: view.frameRect.y
+                width: view.frameRect.width; height: view.frameRect.height
+                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                property point last
+                onPressed: (mouse) => last = Qt.point(mouse.x, mouse.y)
+                onPositionChanged: (mouse) => {
+                    const perPixel = monitor.vrFov / Math.max(1, width)
+                    let pan = monitor.vrPan - (mouse.x - last.x) * perPixel
+                    pan = ((pan + 180) % 360 + 360) % 360 - 180
+                    monitor.vrPan = pan
+                    monitor.vrTilt = Math.max(-90, Math.min(90, monitor.vrTilt + (mouse.y - last.y) * perPixel))
+                    last = Qt.point(mouse.x, mouse.y)
+                }
+                onWheel: (wheel) => monitor.vrFov = Math.max(10, Math.min(150, monitor.vrFov - wheel.angleDelta.y / 24))
+            }
             // VR view controls: pan, tilt and field of view while VR Video
             // is on.
             Rectangle {

@@ -6,6 +6,9 @@
  {"check": "Ui.dragMedia.vrView && Ui.dragMedia.vrPan === 120 && Ui.dragMedia.vrFov === 100", "note": "Enable turns the monitor into a camera inside the sphere, turned by pan"},
  {"wait": 400},
  {"shot": "monitor-vr-view.png"},
+ {"eval": "programPanel.vrPan = 0; programPanel.vrTilt = 0; programPanel.vrFov = 90; (() => { const find = (item) => { if (item.objectName === 'vrLook' && item.visible) return item; for (const c of item.children) { const f = find(c); if (f) return f } return null }; const a = find(win.contentItem); const p = a.mapToItem(win.contentItem, a.width / 2, a.height / 2); Ui.dragMedia = [Math.round(p.x), Math.round(p.y), Math.round(a.width)] })()"},
+ {"drag": "[Ui.dragMedia[0], Ui.dragMedia[1], Ui.dragMedia[0] - 100, Ui.dragMedia[1] + 50]"},
+ {"check": "programPanel.vrPan > 5 && programPanel.vrTilt > 2", "note": "dragging the picture looks around: left turns right, down tilts up"},
  {"eval": "programPanel.vrView = false"},
- {"check": "!Ui.dragMedia.vrView", "note": "and off again"}
+ {"check": "!programPanel.vrView && !(() => { const find = (item) => { if (item.objectName === 'vrLook' && item.visible) return item; for (const c of item.children) { const f = find(c); if (f) return f } return null }; return find(win.contentItem) })()", "note": "and off again"}
 ]
