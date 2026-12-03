@@ -1590,6 +1590,13 @@ Item {
             onTriggered: prefs.set("timelineRulerNumbers", checked)
         }
         PMenuSeparator {}
+        // The waveform and track-height options, which Premiere keeps here
+        // rather than under the wrench.
+        PMenuItem { text: qsTr("Rectified Audio Waveforms"); checkable: true; checked: prefs.timelineRectified; onTriggered: prefs.set("timelineRectified", checked) }
+        PMenuItem { text: qsTr("Logarithmic Waveform Scaling"); checkable: true; checked: prefs.timelineLogWaveforms; onTriggered: prefs.set("timelineLogWaveforms", checked) }
+        PMenuItem { text: qsTr("Dynamic Waveforms"); checkable: true; checked: prefs.timelineDynamicWaveforms; onTriggered: prefs.set("timelineDynamicWaveforms", checked) }
+        PMenuItem { text: qsTr("Animate Track Height Changes"); checkable: true; checked: prefs.timelineAnimateHeights; onTriggered: prefs.set("timelineAnimateHeights", checked) }
+        PMenuSeparator {}
         // The timeline's panel group, as the other panels' menus have it.
         PMenu {
             title: qsTr("Panel Group Settings")
@@ -1606,6 +1613,8 @@ Item {
             checked: prefs[key] === true
             onTriggered: prefs.set(key, checked)
         }
+        // Premiere's list, in Premiere's order.
+        Toggle { objectName: "showSourceNames"; key: "timelineSourceNames"; text: qsTr("Show Source Clip Name and Label") }
         PMenu {
             title: qsTr("Show Video Thumbnails")
             Repeater {
@@ -1621,23 +1630,27 @@ Item {
         }
         Toggle { key: "timelineBands"; text: qsTr("Show Video Keyframes") }
         Toggle { key: "timelineShowNames"; text: qsTr("Show Video Names") }
+        Toggle { key: "timelineVideoFades"; text: qsTr("Show Video Fade Handles") }
+        PMenuSeparator {}
+        Toggle { key: "timelineAudioClipHeader"; text: qsTr("Show Audio Clip Header on Small Tracks") }
         Toggle { key: "timelineWaveforms"; text: qsTr("Show Audio Waveform") }
         Toggle { key: "timelineAudioBands"; text: qsTr("Show Audio Keyframes") }
+        Toggle { key: "timelineAudioNames"; text: qsTr("Show Audio Names") }
+        Toggle { key: "timelineAudioFades"; text: qsTr("Show Audio Fade Handles") }
+        Toggle { key: "timelineSoundBadges"; text: qsTr("Show Audio Type Badges") }
+        Toggle { key: "timelineChannelLabels"; text: qsTr("Show Audio Channel Labels") }
+        PMenuSeparator {}
+        Toggle { key: "timelineClipMarkers"; text: qsTr("Show Clip Markers") }
         Toggle { key: "timelineDuplicateFrames"; text: qsTr("Show Duplicate Frame Markers") }
         Toggle { key: "timelineThroughEdits"; text: qsTr("Show Through Edits") }
-        Toggle { key: "timelineClipMarkers"; text: qsTr("Show Clip Markers") }
-        Toggle { key: "timelineSourceNames"; text: qsTr("Show Source Clip Name and Label") }
+        Toggle { key: "timelineFxBadges"; text: qsTr("Show FX Badges") }
+        Toggle { key: "timelineProxyBadges"; text: qsTr("Show Proxy Badges") }
+        Toggle { key: "timelineSequenceLabel"; text: qsTr("Show Sequence Label Color") }
         PMenuSeparator {}
-        Toggle { key: "timelineRectified"; text: qsTr("Rectified Audio Waveforms") }
-        Toggle { key: "timelineLogWaveforms"; text: qsTr("Logarithmic Waveform Scaling") }
-        Toggle { key: "timelineDynamicWaveforms"; text: qsTr("Dynamic Waveforms") }
         Toggle { key: "timelineTrimComposite"; text: qsTr("Composite Preview During Trim") }
-        Toggle { key: "timelineAnimateHeights"; text: qsTr("Animate Track Height Changes") }
         PMenuSeparator {}
         PMenuItem { command: "sequence.minimizeTracks" }
         PMenuItem { command: "sequence.expandTracks" }
-        PMenuItem { text: qsTr("Default Track Height"); onTriggered: timeline.setTrackHeights(2, 0) }
-        PMenuSeparator {}
         PMenuItem { text: qsTr("Save Preset…"); onTriggered: tl.saveDisplayPreset() }
         PMenuItem { text: qsTr("Manage Presets…"); onTriggered: displayPresets.open() }
         Repeater {
@@ -1652,8 +1665,5 @@ Item {
         PMenuSeparator {}
         PMenuItem { command: "timeline.customizeVideoHeader" }
         PMenuItem { command: "timeline.customizeAudioHeader" }
-        PMenuSeparator {}
-        PMenuItem { text: qsTr("Snap in Timeline"); checkable: true; checked: Ui.snapping; onTriggered: Ui.snapping = checked }
-        PMenuItem { text: qsTr("Linked Selection"); checkable: true; checked: timeline.linkedSelection; onTriggered: timeline.linkedSelection = checked }
     }
 }

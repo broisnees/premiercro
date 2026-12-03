@@ -12,6 +12,8 @@ PDialog {
     // Every setting a display preset carries.
     readonly property var keys: ["timelineThumbnails", "timelineWaveforms", "timelineShowNames", "timelineBands", "timelineAudioBands",
         "timelineDuplicateFrames", "timelineThroughEdits", "timelineClipMarkers", "timelineSourceNames", "timelineRectified",
+        "timelineVideoFades", "timelineAudioFades", "timelineAudioClipHeader", "timelineAudioNames", "timelineSoundBadges",
+        "timelineChannelLabels", "timelineFxBadges", "timelineProxyBadges", "timelineSequenceLabel",
         "timelineLogWaveforms", "timelineDynamicWaveforms", "timelineTrimComposite", "timelineAnimateHeights",
         "timelineTrackHeight", "timelineVideoHeader", "timelineAudioHeader"]
     function capture(name) {

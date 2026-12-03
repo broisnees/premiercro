@@ -25,6 +25,19 @@ Item {
     required property string transOutType
     required property real sourceUs
     required property real inUs
+    required property int layout
+    required property int channelMode
+    required property string soundType
+    required property int sequenceId
+    // A stereo clip on a track tall enough shows its left and right
+    // channels as two lanes, marked L and R, as Premiere does.
+    readonly property bool splitChannels: !isVideo && kind === "media" && layout === 2 && (channelMode === 0 || channelMode === 4)
+                                          && height >= 56
+    readonly property bool hasPrefs: typeof prefs !== "undefined"
+    // Short audio tracks drop the name row for more waveform, unless Show
+    // Audio Clip Header on Small Tracks keeps it.
+    readonly property bool showHeader: isVideo || kind !== "media" || height >= 34 || (hasPrefs && prefs.timelineAudioClipHeader)
+    readonly property real headerHeight: showHeader ? 14 : 1
     required property bool hasPrev
     required property bool hasNext
     required property real speed
@@ -67,7 +80,11 @@ Item {
                                        ? Ui.ixmlChannels(clipId, path) : ""
     readonly property string labelKind: kind === "title" ? "title" : kind === "sequence" ? "sequence" : kind === "adjustment" ? "adjustment"
                                         : kind !== "media" ? "video" : sourceUs < 0 ? "still" : link !== 0 ? "movie" : isVideo ? "video" : "audio"
-    readonly property int shownLabel: label >= 0 ? label : Style.defaultLabel(labelKind)
+    // Show Sequence Label Color: a nest takes its sequence's label from the
+    // Project panel.
+    readonly property int sequenceLabel: kind === "sequence" && hasPrefs && prefs.timelineSequenceLabel
+                                         ? (mediaPool.revision, mediaPool.labelOf("sequence://" + sequenceId)) : -1
+    readonly property int shownLabel: label >= 0 ? label : sequenceLabel >= 0 ? sequenceLabel : Style.defaultLabel(labelKind)
     readonly property color baseColor: Style.labelColor(shownLabel, kind === "title" ? Style.titleClip
                                                                : kind === "sequence" ? Style.sequenceClip
                                                                : isVideo ? Style.videoClip : Style.audioClip)
@@ -178,32 +195,69 @@ Item {
         Rectangle {
             visible: !clipItem.isVideo && clipItem.kind === "media" && clipItem.shownLabel < 0 && (typeof prefs === "undefined" || prefs.timelineWaveforms)
             x: 1
-            y: 14
+            y: clipItem.headerHeight
             width: parent.width - 2
-            height: parent.height - 15
+            height: parent.height - clipItem.headerHeight - 1
             color: clipItem.selected ? Style.audioLaneSelected : Style.audioLane
         }
-        Waveform {
-            visible: !clipItem.isVideo && clipItem.kind === "media" && (typeof prefs === "undefined" || prefs.timelineWaveforms)
-            x: clipItem.visLeft
-            y: 14
-            width: clipItem.visRight - clipItem.visLeft
-            height: parent.height - 16
-            path: clipItem.isVideo || clipItem.kind !== "media" ? "" : clipItem.path
-            startUs: clipItem.inUs + clipItem.visLeft / panel.ppf * clipItem.usPerFrame * clipItem.speed
-            endUs: clipItem.inUs + clipItem.visRight / panel.ppf * clipItem.usPerFrame * clipItem.speed
-            // Dynamic Waveforms follow the clip's volume.
-            gain: typeof prefs === "undefined" || prefs.timelineDynamicWaveforms ? Math.pow(10, clipItem.volume / 20) : 1
-            rectified: typeof prefs === "undefined" || prefs.timelineRectified
-            logarithmic: typeof prefs === "undefined" || prefs.timelineLogWaveforms
-            // On a labeled clip the waveform is a light tint of the label.
-            color: clipItem.shownLabel >= 0 ? Qt.lighter(clipItem.baseColor, clipItem.selected ? 2.6 : 2.2)
-                 : clipItem.selected ? Style.waveformSelected : Style.waveform
+        Repeater {
+            // One lane for the whole clip, or left and right.
+            model: clipItem.splitChannels ? 2 : 1
+            Waveform {
+                id: wave
+                required property int index
+                readonly property real laneHeight: (clipItem.height - clipItem.headerHeight - 2) / (clipItem.splitChannels ? 2 : 1)
+                visible: !clipItem.isVideo && clipItem.kind === "media" && (typeof prefs === "undefined" || prefs.timelineWaveforms)
+                x: clipItem.visLeft
+                y: clipItem.headerHeight + index * laneHeight
+                width: clipItem.visRight - clipItem.visLeft
+                height: laneHeight - (clipItem.splitChannels && index === 0 ? 1 : 0)
+                // Swapped channels show the source's right on the left lane.
+                channel: !clipItem.splitChannels ? -1 : clipItem.channelMode === 4 ? 1 - index : index
+                path: clipItem.isVideo || clipItem.kind !== "media" ? "" : clipItem.path
+                startUs: clipItem.inUs + clipItem.visLeft / panel.ppf * clipItem.usPerFrame * clipItem.speed
+                endUs: clipItem.inUs + clipItem.visRight / panel.ppf * clipItem.usPerFrame * clipItem.speed
+                // Dynamic Waveforms follow the clip's volume.
+                gain: typeof prefs === "undefined" || prefs.timelineDynamicWaveforms ? Math.pow(10, clipItem.volume / 20) : 1
+                rectified: typeof prefs === "undefined" || prefs.timelineRectified
+                logarithmic: typeof prefs === "undefined" || prefs.timelineLogWaveforms
+                // On a labeled clip the waveform is a light tint of the label.
+                color: clipItem.shownLabel >= 0 ? Qt.lighter(clipItem.baseColor, clipItem.selected ? 2.6 : 2.2)
+                     : clipItem.selected ? Style.waveformSelected : Style.waveform
+            // The lane's channel, in the corner, with a line between the two.
+            Rectangle {
+                visible: clipItem.splitChannels && wave.index === 0
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: -1
+                x: -wave.x
+                width: clipItem.width
+                height: 1
+                color: Qt.rgba(1, 1, 1, 0.28)
+            }
+            Rectangle {
+                visible: clipItem.splitChannels && (!clipItem.hasPrefs || prefs.timelineChannelLabels)
+                x: 2 // the lane starts at the clip's visible left edge
+                y: wave.height - height - 2
+                width: 12
+                height: 12
+                radius: 2
+                color: Qt.rgba(0, 0, 0, 0.45)
+                Text {
+                    anchors.centerIn: parent
+                    text: wave.index === 0 ? "L" : "R"
+                    color: "white"
+                    font.family: Style.font
+                    font.pixelSize: Style.small - 1
+                    font.weight: Font.DemiBold
+                }
+            }
+        }
         }
         Row {
             x: clipItem.visLeft + 5
             y: 1
             spacing: 4
+            visible: clipItem.showHeader
             Item { width: 1; height: 1 }
             // Out of sync: frames this side has slipped from its linked partner.
             Rectangle {
@@ -233,31 +287,70 @@ Item {
                 font.pixelSize: Style.body
                 font.weight: Font.Medium
                 width: Math.max(0, clipItem.visRight - clipItem.visLeft - 30 - (clipItem.syncOffset !== 0 ? 40 : 0))
-                visible: typeof prefs === "undefined" || prefs.timelineShowNames
+                visible: !clipItem.hasPrefs || (clipItem.isVideo || clipItem.kind !== "media" ? prefs.timelineShowNames : prefs.timelineAudioNames)
                 elide: Text.ElideRight
             }
         }
 
-        // The fx badge, at the clip's top right as Premiere 25 draws it: a
-        // dim "fx" until an effect is applied, then lit (yellow on video,
-        // purple on audio), outlined while something is keyframed.
-        Rectangle {
-            id: fxBadge
-            visible: clipItem.visRight - clipItem.visLeft > 34
+        // The badges at the clip's top right, each behind its Timeline
+        // Display Settings toggle: proxy, Essential Sound type, fx.
+        Row {
+            id: badges
+            visible: clipItem.showHeader && clipItem.visRight - clipItem.visLeft > 34
             x: clipItem.visRight - width - 5
             y: 2
-            width: 15
             height: 11
-            radius: 2
-            color: clipItem.modified ? (clipItem.isVideo ? "#e3c249" : "#a687d8") : "transparent"
-            border.color: clipItem.keyframed ? "white" : "transparent"
-            Text {
-                anchors.centerIn: parent
-                text: "fx"
-                font.pixelSize: 10
-                font.italic: true
-                font.bold: true
-                color: clipItem.modified ? "#1c1c1c" : Qt.rgba(1, 1, 1, 0.55)
+            spacing: 4
+            // A proxy is attached: Premiere's small "P" tag.
+            Rectangle {
+                objectName: "proxyBadge"
+                visible: clipItem.hasPrefs && prefs.timelineProxyBadges && clipItem.kind === "media"
+                         && clipItem.visRight - clipItem.visLeft > 74
+                         && (proxies.revision, proxies.proxyFile(clipItem.path) !== "")
+                width: 11
+                height: 11
+                radius: 2
+                color: Qt.rgba(1, 1, 1, 0.85)
+                Text {
+                    anchors.centerIn: parent
+                    text: "P"
+                    font.family: Style.font
+                    font.pixelSize: 9
+                    font.bold: true
+                    color: "#1c1c1c"
+                }
+            }
+            // Essential Sound type (Dialogue, Music, SFX, Ambience), just left
+            // of the fx badge, as Premiere marks tagged clips.
+            Icon {
+                objectName: "soundBadge"
+                visible: clipItem.soundType !== "" && clipItem.visRight - clipItem.visLeft > 56
+                         && (!clipItem.hasPrefs || prefs.timelineSoundBadges)
+                anchors.verticalCenter: parent.verticalCenter
+                size: 13
+                name: ({ dialogue: "soundDialogue", music: "soundMusic", sfx: "soundSfx", ambience: "soundAmbience" })[clipItem.soundType] || ""
+                color: Qt.rgba(1, 1, 1, 0.85)
+            }
+            // The fx badge, as Premiere 25 draws it: a dim "fx" until an
+            // effect is applied, then lit (yellow on video, purple on audio),
+            // outlined while something is keyframed.
+            Rectangle {
+                id: fxBadge
+                objectName: "fxBadge"
+                visible: !clipItem.hasPrefs || prefs.timelineFxBadges
+                width: 15
+                height: 11
+                radius: 2
+                color: clipItem.modified ? (clipItem.isVideo ? "#e3c249" : "#a687d8") : "transparent"
+                border.color: clipItem.keyframed ? "white" : "transparent"
+                Text {
+                    anchors.centerIn: parent
+                    text: "fx"
+                    font.pixelSize: 10
+                    font.italic: true
+                    font.bold: true
+                    color: clipItem.modified ? "#1c1c1c" : Qt.rgba(1, 1, 1, 0.55)
+                }
             }
         }
 
@@ -852,6 +945,72 @@ Item {
     }
     Edge { head: true; anchors.left: parent.left }
     Edge { head: false; anchors.right: parent.right }
+
+    // Fade handles, as Premiere 24.5 added them: a small square at the
+    // clip's top corners while the pointer is over it. Dragging one inward
+    // fades the clip in (or out) with the default transition, as long as
+    // the drag goes; a transition already there resizes from its own box.
+    HoverHandler { id: clipHover }
+    component FadeHandle: Item {
+        id: fade
+        required property bool head
+        readonly property real frames: head ? clipItem.transIn : clipItem.transOut
+        readonly property string defaultType: clipItem.isVideo ? prefs.transitionVideoDefault : prefs.transitionAudioDefault
+        property bool dragging: false
+        objectName: head ? "fadeIn" : "fadeOut"
+        visible: clipItem.hasPrefs && (clipItem.isVideo ? prefs.timelineVideoFades : prefs.timelineAudioFades)
+                 && (frames <= 0 || dragging) && clipItem.kind !== "leader" && clipItem.width >= 24 && clipItem.height >= 16
+                 && !clipItem.moving && !clipItem.trimming && clipItem.trackInfo.locked !== true
+        // Drawn while the pointer is over the clip; the corner grabs either way.
+        readonly property bool shown: clipHover.hovered || area.containsMouse || dragging
+        z: 31
+        width: 14
+        height: 14
+        // Rides the fade's inner edge while dragging.
+        x: Math.max(0, Math.min(clipItem.width - width, head ? frames * panel.ppf : clipItem.width - width - frames * panel.ppf))
+        y: 0
+        Rectangle {
+            x: fade.head ? 2 : parent.width - width - 2
+            y: 2
+            width: 8
+            height: 8
+            radius: 2
+            opacity: fade.shown ? 1 : 0
+            color: area.containsMouse || fade.dragging ? "white" : Qt.rgba(1, 1, 1, 0.8)
+            border.color: Qt.rgba(0, 0, 0, 0.6)
+        }
+        MouseArea {
+            id: area
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.SizeHorCursor
+            preventStealing: true
+            property real pressX
+            property string type
+            onPressed: (event) => {
+                pressX = mapToItem(clipItem, event.x, 0).x
+                fade.dragging = true
+                type = fade.defaultType
+                Ui.activePanel = "timeline"
+            }
+            onPositionChanged: (event) => {
+                if (!pressed)
+                    return
+                const at = mapToItem(clipItem, event.x, 0).x
+                const dx = fade.head ? at - pressX : pressX - at
+                const frames = Math.max(0, Math.min(clipItem.length, Math.round(dx / panel.ppf)))
+                const now = fade.head ? clipItem.transIn : clipItem.transOut
+                if (frames !== now)
+                    timeline.setClipTransition(clipItem.clipId, fade.head, frames, frames > 0 ? type : "")
+                panel.showHint((fade.head ? qsTr("Fade In %1") : qsTr("Fade Out %1")).arg(timeline.timecode(frames)), clipItem, at, 0)
+            }
+            onReleased: { fade.dragging = false; panel.hint = "" }
+            onCanceled: { fade.dragging = false; panel.hint = "" }
+        }
+        PTip { visible: area.containsMouse && !area.pressed; text: fade.head ? qsTr("Drag to fade in") : qsTr("Drag to fade out") }
+    }
+    FadeHandle { head: true }
+    FadeHandle { head: false }
 
     // Transitions as Premiere draws them: a labeled box on the cut, each
     // clipItem drawing its half. Click to select, drag the outer edge to change

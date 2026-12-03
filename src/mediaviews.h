@@ -39,8 +39,10 @@ class WaveformStore : public QObject {
     Q_OBJECT
 public:
     static WaveformStore *instance();
-    // Returns the peaks if ready, otherwise starts computing them.
-    QVector<float> peaks(const QString &path);
+    // Returns the peaks if ready, otherwise starts computing them: both
+    // channels together (channel -1), or the left (0) or right (1) alone.
+    QVector<float> peaks(const QString &path, int channel = -1);
+    // Left and right peaks, interleaved: L0 R0 L1 R1...
     static QVector<float> compute(const QString &path);
     static constexpr int kBucketsPerSecond = 100;
     // Preferences: compute several files at once (Audio > multithreading),
@@ -56,7 +58,8 @@ signals:
 
 private:
     QMutex m_mutex;
-    QHash<QString, QVector<float>> m_peaks;
+    QHash<QString, QVector<float>> m_peaks;  // both channels: the louder of the two
+    QHash<QString, QVector<float>> m_stereo; // interleaved left and right
     QSet<QString> m_running;
     QThreadPool *m_pool = nullptr;
     bool m_nextToMedia = false;
@@ -74,6 +77,9 @@ class WaveformItem : public QQuickPaintedItem {
     // Logarithmic Waveform Scaling: decibels up the height, so quiet
     // passages read; off draws the peaks linearly.
     Q_PROPERTY(bool logarithmic MEMBER m_logarithmic NOTIFY changed)
+    // -1 draws both channels as one; 0 and 1 the left or right alone, for
+    // a stereo clip's L and R lanes.
+    Q_PROPERTY(int channel READ channel WRITE setChannel NOTIFY changed)
 
 public:
     explicit WaveformItem(QQuickItem *parent = nullptr);
@@ -89,6 +95,8 @@ public:
     void setColor(const QColor &color);
     double gain() const { return m_gain; }
     void setGain(double gain);
+    int channel() const { return m_channel; }
+    void setChannel(int channel);
 
 signals:
     void changed();
@@ -99,6 +107,7 @@ private:
     double m_endUs = 0;
     QColor m_color{"#9fe2b0"};
     double m_gain = 1;
+    int m_channel = -1;
     bool m_rectified = true;
     bool m_logarithmic = true;
     QVector<float> m_peaks;

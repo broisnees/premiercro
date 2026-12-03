@@ -1,0 +1,137 @@
+[
+ {
+  "wait": 800
+ },
+ {
+  "eval": "const p = mediaPool.paths().find(x => mediaPool.get(x).hasAudio && mediaPool.get(x).hasVideo); timeline.selectAll(); timeline.deleteSelection(false); const ids = timeline.placeMedia(p, 0, 0, false); timeline.setTrackHeights(0, 0); timeline.setTrackHeights(1, 60); timeline.clearSelection(); Ui.transitionClipboard = { path: p, ids: ids, find: (pred) => { let hit = null; (function f(o) { if (!o || hit) return; if (pred(o)) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return hit } }"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard; t.audio = t.find(o => o.clipId !== undefined && o.splitChannels !== undefined && !o.isVideo && t.ids.indexOf(o.clipId) >= 0); t.video = t.find(o => o.clipId !== undefined && o.splitChannels !== undefined && o.isVideo && t.ids.indexOf(o.clipId) >= 0)"
+ },
+ {
+  "check": "Ui.transitionClipboard.audio !== null && Ui.transitionClipboard.video !== null",
+  "note": "the placed clip shows on the timeline as video and audio"
+ },
+ {
+  "check": "(a => a.layout !== 2 || a.splitChannels)(Ui.transitionClipboard.audio)",
+  "note": "a stereo clip on a tall track splits into L and R lanes"
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard; t.fx = t.find(o => o.objectName === 'fxBadge' && t.audio && o.parent && o.parent.parent && o.parent.parent.parent === t.audio)"
+ },
+ {
+  "check": "Ui.transitionClipboard.fx !== null && Ui.transitionClipboard.fx.visible",
+  "note": "the fx badge shows by default"
+ },
+ {
+  "eval": "prefs.set('timelineFxBadges', false)"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "!Ui.transitionClipboard.fx.visible",
+  "note": "Show FX Badges off hides it"
+ },
+ {
+  "eval": "prefs.set('timelineFxBadges', true); timeline.setClipValue([Ui.transitionClipboard.audio.clipId], 'soundType', 'dialogue')"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard; t.audio = t.find(o => o.clipId !== undefined && o.splitChannels !== undefined && !o.isVideo && t.ids.indexOf(o.clipId) >= 0); t.sound = t.find(o => o.objectName === 'soundBadge' && o.parent && o.parent.parent && o.parent.parent.parent === t.audio)"
+ },
+ {
+  "check": "Ui.transitionClipboard.audio.soundType === 'dialogue' && Ui.transitionClipboard.sound.visible",
+  "note": "a Dialogue clip wears the Dialogue badge"
+ },
+ {
+  "eval": "prefs.set('timelineSoundBadges', false)"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "!Ui.transitionClipboard.sound.visible",
+  "note": "Show Audio Type Badges off hides it"
+ },
+ {
+  "eval": "prefs.set('timelineSoundBadges', true); timeline.setTrackHeights(2, 26)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "!Ui.transitionClipboard.audio.showHeader && Ui.transitionClipboard.audio.headerHeight < 2",
+  "note": "a short audio track drops the clip header for waveform"
+ },
+ {
+  "eval": "prefs.set('timelineAudioClipHeader', true)"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "Ui.transitionClipboard.audio.showHeader",
+  "note": "Show Audio Clip Header on Small Tracks keeps it"
+ },
+ {
+  "eval": "prefs.set('timelineAudioClipHeader', false); timeline.setTrackHeights(0, 0); timeline.setTrackHeights(1, 60)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard; t.fadeIn = t.find(o => o.objectName === 'fadeIn' && o.parent === t.audio)"
+ },
+ {
+  "check": "!Ui.transitionClipboard.fadeIn.shown && Ui.transitionClipboard.fadeIn.visible",
+  "note": "fade handles stay hidden until the pointer is over the clip"
+ },
+ {
+  "eval": "const a = Ui.transitionClipboard.audio; const h = Ui.transitionClipboard.fadeIn; const p = h.mapToItem(null, 6, 6); Ui.transitionClipboard.drag = [Math.round(p.x), Math.round(p.y), Math.round(p.x + 20 * a.panel.ppf), Math.round(p.y)]; Ui.transitionClipboard.ppf = a.panel.ppf"
+ },
+ {
+  "drag": "Ui.transitionClipboard.drag"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "(c => c.transIn >= 17 && c.transIn <= 23 && c.transInType === prefs.transitionAudioDefault)(timeline.clip(Ui.transitionClipboard.audio.clipId))",
+  "note": "dragging the fade-in handle inward fades the clip in with the default audio transition"
+ },
+ {
+  "eval": "timeline.setClipTransition(Ui.transitionClipboard.audio.clipId, true, 0, ''); prefs.set('timelineAudioFades', false)"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard; const p = t.audio.mapToItem(null, 4, 4); t.drag = [Math.round(p.x) + 2, Math.round(p.y) + 2, Math.round(p.x + 2 + 20 * t.ppf), Math.round(p.y) + 2]"
+ },
+ {
+  "check": "!Ui.transitionClipboard.fadeIn.visible",
+  "note": "Show Audio Fade Handles off hides them"
+ },
+ {
+  "eval": "prefs.set('timelineAudioFades', true); prefs.set('timelineAudioNames', false)"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard; t.names = [t.audio, t.video].map(c => t.find(o => o.elide === Text.ElideRight && o.text !== undefined && o.parent && o.parent.parent && o.parent.parent.parent === c))"
+ },
+ {
+  "check": "!Ui.transitionClipboard.names[0].visible && Ui.transitionClipboard.names[1].visible",
+  "note": "Show Audio Names hides only the audio clips' names"
+ },
+ {
+  "eval": "prefs.set('timelineAudioNames', true)"
+ }
+]

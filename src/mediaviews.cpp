@@ -37,7 +37,8 @@ QVector<float> readPeaks(const QString &file, const QFileInfo &media)
     qint64 size = 0, modified = 0;
     QVector<float> peaks;
     stream >> magic >> version >> size >> modified >> peaks;
-    if (stream.status() != QDataStream::Ok || magic != 0x5043504b || version != 1 || size != media.size()
+    // Version 2 keeps left and right apart.
+    if (stream.status() != QDataStream::Ok || magic != 0x5043504b || version != 2 || size != media.size()
         || modified != media.lastModified().toMSecsSinceEpoch())
         return {};
     return peaks;
@@ -50,7 +51,7 @@ void writePeaks(const QString &file, const QFileInfo &media, const QVector<float
     if (!out.open(QIODevice::WriteOnly))
         return;
     QDataStream stream(&out);
-    stream << quint32(0x5043504b) << quint32(1) << qint64(media.size()) << qint64(media.lastModified().toMSecsSinceEpoch()) << peaks;
+    stream << quint32(0x5043504b) << quint32(2) << qint64(media.size()) << qint64(media.lastModified().toMSecsSinceEpoch()) << peaks;
     out.commit();
 }
 QMutex thumbnailMutex;
@@ -251,6 +252,7 @@ void WaveformStore::forget(const QString &path)
 {
     QMutexLocker lock(&m_mutex);
     m_peaks.remove(path);
+    m_stereo.remove(path);
 }
 
 QVector<float> WaveformStore::compute(const QString &path)
@@ -267,25 +269,36 @@ QVector<float> WaveformStore::compute(const QString &path)
     for (int block = 0; block < 6 * 3600 * kBucketsPerSecond / 64; ++block) {
         decoder.read(position, kBucket * 64, chunk.data());
         for (int b = 0; b < 64; ++b) {
-            float peak = 0;
-            for (int i = b * kBucket * 2; i < (b + 1) * kBucket * 2; ++i)
-                peak = qMax(peak, std::abs(chunk[i]));
-            peaks.append(peak);
+            float left = 0, right = 0;
+            for (int i = b * kBucket * 2; i < (b + 1) * kBucket * 2; i += 2) {
+                left = qMax(left, std::abs(chunk[i]));
+                right = qMax(right, std::abs(chunk[i + 1]));
+            }
+            peaks.append(left);
+            peaks.append(right);
         }
         position += kBucket * 64;
         if (decoder.atEnd())
             break;
     }
-    while (!peaks.isEmpty() && peaks.last() == 0)
-        peaks.removeLast();
+    while (peaks.size() >= 2 && peaks[peaks.size() - 1] == 0 && peaks[peaks.size() - 2] == 0)
+        peaks.resize(peaks.size() - 2);
     return peaks;
 }
 
-QVector<float> WaveformStore::peaks(const QString &path)
+QVector<float> WaveformStore::peaks(const QString &path, int channel)
 {
     QMutexLocker lock(&m_mutex);
-    if (m_peaks.contains(path))
-        return m_peaks.value(path);
+    if (m_peaks.contains(path)) {
+        if (channel < 0)
+            return m_peaks.value(path);
+        // One channel out of the interleaved pair.
+        const QVector<float> &both = m_stereo[path];
+        QVector<float> one(both.size() / 2);
+        for (qsizetype i = 0; i < one.size(); ++i)
+            one[i] = both[i * 2 + qBound(0, channel, 1)];
+        return one;
+    }
     if (!m_running.contains(path)) {
         m_running.insert(path);
         if (!m_pool) {
@@ -302,9 +315,13 @@ QVector<float> WaveformStore::peaks(const QString &path)
                 if (!file.isEmpty() && !peaks.isEmpty())
                     writePeaks(file, media, peaks);
             }
+            QVector<float> mix(peaks.size() / 2);
+            for (qsizetype i = 0; i < mix.size(); ++i)
+                mix[i] = qMax(peaks[i * 2], peaks[i * 2 + 1]);
             {
                 QMutexLocker lock(&m_mutex);
-                m_peaks.insert(path, peaks);
+                m_peaks.insert(path, mix);
+                m_stereo.insert(path, peaks);
                 m_running.remove(path);
             }
             QMetaObject::invokeMethod(this, [this, path] { emit ready(path); }, Qt::QueuedConnection);
@@ -320,7 +337,7 @@ WaveformItem::WaveformItem(QQuickItem *parent)
     connect(this, &WaveformItem::changed, this, [this] { update(); });
     connect(WaveformStore::instance(), &WaveformStore::ready, this, [this](const QString &path) {
         if (path == m_path) {
-            m_peaks = WaveformStore::instance()->peaks(path);
+            m_peaks = WaveformStore::instance()->peaks(path, m_channel);
             update();
         }
     });
@@ -331,7 +348,18 @@ void WaveformItem::setPath(const QString &path)
     if (path == m_path)
         return;
     m_path = path;
-    m_peaks = path.isEmpty() ? QVector<float>() : WaveformStore::instance()->peaks(path);
+    m_peaks = path.isEmpty() ? QVector<float>() : WaveformStore::instance()->peaks(path, m_channel);
+    emit changed();
+    update();
+}
+
+void WaveformItem::setChannel(int channel)
+{
+    channel = qBound(-1, channel, 1);
+    if (channel == m_channel)
+        return;
+    m_channel = channel;
+    m_peaks = m_path.isEmpty() ? QVector<float>() : WaveformStore::instance()->peaks(m_path, m_channel);
     emit changed();
     update();
 }

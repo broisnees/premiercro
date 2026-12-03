@@ -192,7 +192,8 @@ QHash<int, QByteArray> Timeline::roleNames() const
             {EnabledRole, "clipEnabled"}, {EffectCountRole, "effectCount"}, {VolumeRole, "volume"},
             {KeyframedRole, "keyframed"}, {SequenceIdRole, "sequenceId"}, {BandRole, "band"},
             {ThroughRole, "throughEdit"}, {SyncOffsetRole, "syncOffset"}, {DuplicatesRole, "duplicates"},
-            {ClipMarkersRole, "clipMarkers"}, {SourceNameRole, "sourceName"}};
+            {ClipMarkersRole, "clipMarkers"}, {SourceNameRole, "sourceName"},
+            {LayoutRole, "layout"}, {ChannelModeRole, "channelMode"}, {SoundTypeRole, "soundType"}};
 }
 
 const Timeline::Derived &Timeline::derived(int clipId) const
@@ -367,6 +368,14 @@ QVariant Timeline::data(const QModelIndex &index, int role) const
             return i >= 0 ? m_sequences[i].name : clip.name;
         }
         return clip.path.isEmpty() ? clip.name : QFileInfo(clip.path).fileName();
+    // Audio: 1 mono, 2 stereo, 6 5.1; which source channels it plays; and
+    // its Essential Sound type, for the waveform lanes and the clip's badge.
+    case LayoutRole:
+        return clip.layout();
+    case ChannelModeRole:
+        return clip.channels;
+    case SoundTypeRole:
+        return clip.soundType;
     }
     return {};
 }
