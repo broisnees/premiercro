@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **353 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **354 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -436,7 +436,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **353 / 500 done**.
 392. [x] Measure RMS (Audacity) for a selection
 393. [x] Clip statistics (peak, RMS, DC, LUFS, clipped samples) in Properties/Info
 394. [ ] Audio Track Mixer meters: peak + RMS, LUFS option
-395. [ ] Master meter: true peak and LUFS short-term readout
+395. [x] Master meter: true peak and LUFS short-term readout
 396. [x] Meter ballistics options (PPM, VU, K-14/K-20, digital)
 397. [x] Meter clip indicators that hold until clicked
 398. [ ] Spectrum analyzer panel (realtime)

@@ -9,6 +9,10 @@
   "eval": "program.pause()"
  },
  {
+  "check": "(function f(o) { if (!o) return null; if (o.objectName === 'meterShortTerm') return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(programPanel.Window.window.contentItem).text.startsWith('S ') && typeof program.shortTermLufs === 'number' && typeof program.truePeakDb === 'number'",
+  "note": "the meters show short-term loudness and the true peak under the bars"
+ },
+ {
   "check": "(function f(o) { if (!o) return null; if (o.objectName === 'audioMeters') return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(programPanel.Window.window.contentItem).range === 96",
   "note": "the meters take the 96 dB range"
  },
@@ -19,7 +23,7 @@
   "eval": "const m = (function f(o) { if (!o) return null; if (o.objectName === 'audioMeters') return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(programPanel.Window.window.contentItem); m.clipped = [true, false]; Ui.transitionClipboard = m; m.resetIndicators()"
  },
  {
-  "check": "!Ui.transitionClipboard.clipped[0] && Ui.transitionClipboard.peaks[0] === 0",
+  "check": "!Ui.transitionClipboard.clipped[0] && Ui.transitionClipboard.peaks[0] === 0 && program.truePeakDb === -120",
   "note": "Reset Indicators clears the clip light and peak holds"
  },
  {

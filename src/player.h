@@ -54,6 +54,11 @@ class Player : public QObject {
     // Audio Meters' Ballistics ("digital", "ppm", "vu", "k14", "k20") and
     // the digital meter's fall in dB/s: how levelLeft/levelRight move.
     Q_PROPERTY(QString meterBallistics READ meterBallistics WRITE setMeterBallistics NOTIFY optionsChanged)
+    // Loudness of what's playing: momentary and short-term LUFS, and the
+    // highest true peak since resetLoudness() (dBTP); -120 when silent.
+    Q_PROPERTY(double momentaryLufs READ momentaryLufs NOTIFY levelsChanged)
+    Q_PROPERTY(double shortTermLufs READ shortTermLufs NOTIFY levelsChanged)
+    Q_PROPERTY(double truePeakDb READ truePeakDb NOTIFY levelsChanged)
     Q_PROPERTY(double meterDecay READ meterDecay WRITE setMeterDecay NOTIFY optionsChanged)
     Q_PROPERTY(bool useProxies READ useProxies WRITE setUseProxies NOTIFY optionsChanged)
     // Playback statistics (Show Dropped Frame Indicator): frames shown per
@@ -109,6 +114,16 @@ public:
     void reportDisplayCost(double ms);
     bool highQuality() const { return m_highQuality; }
     void setHighQuality(bool on);
+    double momentaryLufs() const { return m_loudnessReadings[0]; }
+    double shortTermLufs() const { return m_loudnessReadings[1]; }
+    double truePeakDb() const { return m_loudnessReadings[2]; }
+    Q_INVOKABLE void resetLoudness()
+    {
+        if (m_feed)
+            m_feed->resetLoudness();
+        m_loudnessReadings[0] = m_loudnessReadings[1] = m_loudnessReadings[2] = -120;
+        emit levelsChanged();
+    }
     QString meterBallistics() const { return m_meterBallistics; }
     void setMeterBallistics(const QString &mode)
     {
@@ -281,6 +296,7 @@ private:
     double m_latency = 0;
     double m_levels[2] = {0, 0};
     dsp::MeterBallistics m_ballistics[2];
+    double m_loudnessReadings[3] = {-120, -120, -120};
     QString m_meterBallistics = QStringLiteral("digital");
     double m_meterDecay = 45; // what the old fixed 0.92 per 16 ms fell at
     QString m_audioError;

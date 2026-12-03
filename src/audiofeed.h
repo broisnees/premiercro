@@ -1,5 +1,7 @@
 #pragma once
 
+#include "audiodsp.h"
+
 #include "compositor.h"
 
 #include <QIODevice>
@@ -66,6 +68,12 @@ public:
     float takePeak(int channel);
     // Mean square of each channel since the last call (0 when nothing played).
     void takeMeanSquares(double out[2]);
+    // BS.1770 loudness of what the device played: momentary, short-term
+    // (LUFS) and the highest true peak (dBTP) since resetLoudness().
+    double momentaryLufs() const { return m_momentaryLufs.load(std::memory_order_relaxed); }
+    double shortTermLufs() const { return m_shortTermLufs.load(std::memory_order_relaxed); }
+    double truePeakDb() const { return m_truePeakDb.load(std::memory_order_relaxed); }
+    void resetLoudness() { m_resetLoudness.store(true, std::memory_order_relaxed); }
     QVector<float> takeTrackPeaks();
 
     bool isSequential() const override { return true; }
@@ -107,6 +115,10 @@ private:
     qint64 m_read = 0;
     float m_peak[2] = {0, 0};
     double m_sumSquares[2] = {0, 0};
+    dsp::LoudnessMeter m_loudness; // device thread only
+    bool m_loudnessReady = false;
+    std::atomic<bool> m_resetLoudness{false};
+    std::atomic<double> m_momentaryLufs{-120}, m_shortTermLufs{-120}, m_truePeakDb{-120};
     qint64 m_squaredFrames = 0;
     SwrContext *m_swr = nullptr; // producer thread only
 };

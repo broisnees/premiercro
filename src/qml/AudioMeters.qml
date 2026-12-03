@@ -18,6 +18,8 @@ Rectangle {
     readonly property bool gradientOn: prefs.meterGradient !== false
     readonly property bool soloButtons: prefs.meterSolo !== false
     readonly property string ballistics: prefs.meterBallistics || "digital"
+    readonly property bool showLoudness: prefs.meterLoudness !== false
+    function lufsText(v) { return v <= -70 ? "–" : v.toFixed(1) }
     // K-System meters put their 0 at -14 or -20 dBFS.
     readonly property int kOffset: ballistics === "k14" ? 14 : ballistics === "k20" ? 20 : 0
     Binding { target: program; property: "meterBallistics"; value: meters.ballistics }
@@ -34,6 +36,7 @@ Rectangle {
         peaks = [0, 0]
         valleys = [1, 1]
         clipped = [false, false]
+        program.resetLoudness()
     }
     function track(levels) {
         const now = Date.now()
@@ -62,7 +65,7 @@ Rectangle {
 
     Item {
         id: area
-        anchors { fill: parent; topMargin: 12; bottomMargin: meters.soloButtons ? 38 : 22; leftMargin: 6; rightMargin: 6 }
+        anchors { fill: parent; topMargin: 12; bottomMargin: (meters.soloButtons ? 38 : 22) + (meters.showLoudness ? 26 : 0); leftMargin: 6; rightMargin: 6 }
 
         Repeater {
             model: {
@@ -149,6 +152,35 @@ Rectangle {
             }
         }
     }
+    // Short-term loudness (LUFS) and the highest true peak; a click resets.
+    Column {
+        objectName: "meterLoudness"
+        visible: meters.showLoudness
+        anchors { bottom: parent.bottom; bottomMargin: meters.soloButtons ? 36 : 18; left: parent.left; leftMargin: 4; right: parent.right; rightMargin: 2 }
+        spacing: 0
+        Text {
+            objectName: "meterShortTerm"
+            width: parent.width
+            text: "S " + meters.lufsText(program.shortTermLufs)
+            color: Style.textDim
+            font.pixelSize: 9
+            elide: Text.ElideRight
+        }
+        Text {
+            objectName: "meterTruePeak"
+            width: parent.width
+            text: "TP " + meters.lufsText(program.truePeakDb)
+            color: program.truePeakDb > -1 ? "#e5534b" : Style.textDim
+            font.pixelSize: 9
+            elide: Text.ElideRight
+        }
+    }
+    MouseArea {
+        visible: meters.showLoudness
+        anchors { bottom: parent.bottom; bottomMargin: meters.soloButtons ? 36 : 18; left: parent.left; right: parent.right }
+        height: 24
+        onClicked: program.resetLoudness()
+    }
     Row {
         visible: meters.soloButtons
         anchors { bottom: parent.bottom; bottomMargin: 20; left: parent.left; leftMargin: 6 }
@@ -228,6 +260,7 @@ Rectangle {
         PMenuItem { text: qsTr("Static Peaks"); checkable: true; checked: meters.staticPeaks; onTriggered: prefs.set("meterPeaks", "static") }
         PMenuItem { text: qsTr("Reset Indicators"); onTriggered: meters.resetIndicators() }
         PMenuSeparator {}
+        PMenuItem { text: qsTr("Show Loudness (LUFS, True Peak)"); checkable: true; checked: meters.showLoudness; onTriggered: prefs.set("meterLoudness", checked) }
         PMenuItem { text: qsTr("Show Valleys"); checkable: true; checked: meters.showValleys; onTriggered: prefs.set("meterValleys", checked) }
         PMenuItem { text: qsTr("Show Color Gradient"); checkable: true; checked: meters.gradientOn; onTriggered: prefs.set("meterGradient", checked) }
         PMenuItem { text: qsTr("Solo Buttons"); checkable: true; checked: meters.soloButtons; onTriggered: { prefs.set("meterSolo", checked); if (!checked) program.soloChannel = 0 } }

@@ -285,6 +285,7 @@ QVariantMap Settings::defaults()
         {"meterValleys", false},
         {"meterBallistics", "digital"}, // digital, ppm, vu, k14, k20
         {"meterDecay", 45},             // dB/s, digital
+        {"meterLoudness", true},        // short-term LUFS and true peak under the meters
         {"meterGradient", true},
         {"meterSolo", true},
         {"monitorDroppedFrames", false},

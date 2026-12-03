@@ -199,6 +199,15 @@ qint64 AudioFeed::readData(char *data, qint64 maxSize)
         m_squaredFrames += frames; // what the device played, silence included
     }
     m_wake.notify_all();
+    // Loudness of the mix as heard (before Solo, like the meters).
+    if (!m_loudnessReady || m_resetLoudness.exchange(false, std::memory_order_relaxed)) {
+        m_loudness.setup(m_options.sampleRate > 0 ? m_options.sampleRate : 48000);
+        m_loudnessReady = true;
+    }
+    m_loudness.run(out.data(), int(frames));
+    m_momentaryLufs.store(m_loudness.momentary(), std::memory_order_relaxed);
+    m_shortTermLufs.store(m_loudness.shortTerm(), std::memory_order_relaxed);
+    m_truePeakDb.store(m_loudness.truePeakDb(), std::memory_order_relaxed);
     applySolo(out.data(), frames, solo.load(std::memory_order_relaxed));
     std::vector<float> mapped;
     const float *device = out.data();

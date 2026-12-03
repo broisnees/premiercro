@@ -659,6 +659,9 @@ void Player::tick()
         m_feed->takeMeanSquares(meanSquares);
         for (int channel = 0; channel < 2; ++channel)
             m_levels[channel] = m_ballistics[channel].feed(m_feed->takePeak(channel), meanSquares[channel], seconds);
+        m_loudnessReadings[0] = m_feed->momentaryLufs();
+        m_loudnessReadings[1] = m_feed->shortTermLufs();
+        m_loudnessReadings[2] = m_feed->truePeakDb();
         const QVector<float> peaks = m_feed->takeTrackPeaks();
         if (m_trackLevels.size() != peaks.size())
             m_trackLevels = QVector<float>(peaks.size(), 0.0f);
