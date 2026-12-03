@@ -259,6 +259,13 @@ struct TimelineState {
         bool operator==(const TextStyle &) const = default;
     };
     QVector<TextStyle> textStyles;
+    // Master clip effects, by media path: effects on the master clip that
+    // every clip of that media gets ahead of its own (kept the same in every
+    // sequence of a project). A clip with masterOff set goes without.
+    QHash<QString, QVector<Effect>> masterEffects;
+    // `stored` with its media's master effects after its fixed ones, in
+    // `scratch`; `stored` itself when there are none.
+    const Clip &withMasterEffects(const Clip &stored, Clip &scratch) const;
     // The style a caption burns in with: its own, its track's, or the default.
     CaptionStyle captionStyleFor(const Caption &caption) const;
     const CaptionStyle *findCaptionStyle(int id) const;

@@ -1366,7 +1366,8 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
         // Where each clip's layers start, for transitions::pairLayers().
         QVector<QPair<int, int>> starts;
         for (const int index : state->clipsOnTrack(track)) {
-            const Clip &clip = state->clips[index];
+            Clip masterScratch;
+            const Clip &clip = state->withMasterEffects(state->clips[index], masterScratch);
             starts.append({index, int(out->layers.size())});
             if (!clip.enabled || !clipSpan(*state, clip).active(frame))
                 continue;
@@ -1971,10 +1972,12 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
     const double samplesPerFrame = double(TimelineState::sampleRate) * state->fpsDen / state->fpsNum;
     const qint64 endSample = startSample + frames;
 
-    for (const Clip &clip : state->clips) {
-        const Track &track = state->tracks[clip.track];
-        if (track.video || track.muted || (anySolo && !track.solo) || !clip.enabled)
+    for (const Clip &stored : state->clips) {
+        const Track &track = state->tracks[stored.track];
+        if (track.video || track.muted || (anySolo && !track.solo) || !stored.enabled)
             continue;
+        Clip masterScratch;
+        const Clip &clip = state->withMasterEffects(stored, masterScratch);
         const ClipSpan span = clipSpan(*state, clip);
         const qint64 from = qMax(startSample, state->framesToSamples(span.from));
         const qint64 to = qMin(endSample, state->framesToSamples(span.to));

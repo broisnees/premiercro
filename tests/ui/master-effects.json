@@ -1,0 +1,65 @@
+[
+ {
+  "eval": "Ui.activePanel = 'timeline'; const v = timeline.tracks.filter(t => t.video).map(t => timeline.clipAt(t.index, 10)).find(id => id > 0); Ui.transitionClipboard = { id: v, path: timeline.clip(v).path }; timeline.selectSingle(v, false); Ui.showPanel('effectControls')"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "eval": "(function f(o) { if (!o) return; if (o.objectName === 'ecSourceChip') o.clicked(); for (const c of Array.from(o.children || [])) f(c) })(effectControlsPanel)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "effectControlsPanel.masterMode === true",
+  "note": "the Master chip shows the master clip's effects"
+ },
+ {
+  "eval": "(function f(o) { if (!o) return; if (o.objectName === 'masterAdd') { const i = o.choices.findIndex(e => e.type === 'bw'); o.activated(i + 1) } for (const c of Array.from(o.children || [])) f(c) })(effectControlsPanel)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.masterEffects(Ui.transitionClipboard.path).length === 1 && effectControlsPanel.masterList.length === 1",
+  "note": "Add Effect puts Black & White on the master clip"
+ },
+ {
+  "eval": "(function f(o) { if (!o) return; if (o.objectName === 'masterParam_0_amount') o.edited(40); for (const c of Array.from(o.children || [])) f(c) })(effectControlsPanel)"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "timeline.masterEffects(Ui.transitionClipboard.path)[0].params[0].value === 40",
+  "note": "its Amount edits in place"
+ },
+ {
+  "shot": "master-effects.png"
+ },
+ {
+  "eval": "(function f(o) { if (!o) return; if (o.objectName === 'ecSequenceChip') o.clicked(); for (const c of Array.from(o.children || [])) f(c) })(effectControlsPanel)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "!effectControlsPanel.masterMode && !timeline.clip(Ui.transitionClipboard.id).effects.some(e => e.type === 'bw')",
+  "note": "the clip's own effects don't list it"
+ },
+ {
+  "eval": "timeline.setMasterEffectsEnabled([Ui.transitionClipboard.path], false)"
+ },
+ {
+  "check": "!timeline.masterEffectsEnabled(Ui.transitionClipboard.path)",
+  "note": "Disable Masterclip Effects"
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "check": "timeline.masterEffectsEnabled(Ui.transitionClipboard.path)",
+  "note": "undoable"
+ }
+]

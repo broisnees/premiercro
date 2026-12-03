@@ -117,6 +117,8 @@ public:
     const TimelineState *sequenceState(int id) const;
     // One undoable edit across every sequence at once; false if nothing changed.
     bool editAllWith(const QString &label, const std::function<void(QVector<SequenceEntry> &)> &apply);
+    bool editMasterEffects(const QString &label, const std::function<bool(QVector<Effect> &)> &change, const QString &path,
+                           const QString &mergeKey = {});
 
     double fps() const { return m_state.fps(); }
     // The sequence is the same but its media changed on disk: players draw and
@@ -424,6 +426,19 @@ public:
 
     // Effects and keyframes; `frame` is the playhead, turned into source time.
     Q_INVOKABLE bool addEffect(const QVariantList &ids, const QString &type);
+    // Master clip effects (TimelineState::masterEffects), by media path, the
+    // same in every sequence; each change is one undo step across them.
+    Q_INVOKABLE QVariantList masterEffects(const QString &path) const;
+    Q_INVOKABLE bool addMasterEffect(const QString &path, const QString &type);
+    Q_INVOKABLE bool removeMasterEffect(const QString &path, int index);
+    Q_INVOKABLE bool setMasterParam(const QString &path, int index, const QString &key, double value);
+    Q_INVOKABLE bool setMasterEffectEnabled(const QString &path, int index, bool enabled);
+    // Project panel > Disable/Enable Masterclip Effects: every master effect
+    // of those media off or on.
+    Q_INVOKABLE bool setMasterEffectsEnabled(const QStringList &paths, bool enabled);
+    Q_INVOKABLE bool masterEffectsEnabled(const QString &path) const;
+    // MasterCommand's undo and redo: the map into every sequence.
+    void applyMasterEffects(const QHash<QString, QVector<Effect>> &map);
     Q_INVOKABLE bool removeEffect(int id, int index);
     Q_INVOKABLE bool moveEffect(int id, int index, int to);
     Q_INVOKABLE bool setEffectEnabled(int id, int index, bool enabled);

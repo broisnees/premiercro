@@ -68,6 +68,37 @@ private:
     QElapsedTimer m_clock;
 };
 
+// Master clip effects: the project's map before and after, put in every
+// sequence without reloading the open one (so the selection stays).
+class MasterCommand : public QUndoCommand {
+public:
+    using Map = QHash<QString, QVector<Effect>>;
+    MasterCommand(Timeline *timeline, Map before, Map after, const QString &text, const QString &mergeKey)
+        : m_timeline(timeline), m_before(std::move(before)), m_after(std::move(after)), m_mergeKey(mergeKey)
+    {
+        setText(text);
+        m_clock.start();
+    }
+    void undo() override { m_timeline->applyMasterEffects(m_before); }
+    void redo() override { m_timeline->applyMasterEffects(m_after); }
+    int id() const override { return m_mergeKey.isEmpty() ? -1 : 2; }
+    bool mergeWith(const QUndoCommand *other) override
+    {
+        const auto *command = dynamic_cast<const MasterCommand *>(other);
+        if (!command || command->m_mergeKey != m_mergeKey || m_clock.elapsed() > 1500)
+            return false;
+        m_after = command->m_after;
+        m_clock.restart();
+        return true;
+    }
+
+private:
+    Timeline *m_timeline;
+    Map m_before, m_after;
+    QString m_mergeKey;
+    QElapsedTimer m_clock;
+};
+
 // Adding, removing or nesting sequences: the whole set before and after.
 class LibraryCommand : public QUndoCommand {
 public:
@@ -606,7 +637,19 @@ bool Timeline::editLibrary(const QString &label, const QVector<SequenceEntry> &n
         emit message(tr("The project is read-only: turn off Project > Project Read-Only to edit."));
         return false;
     }
-    m_undo.push(new LibraryCommand(this, library(), m_active, next, active, label));
+    // Master clip effects are the project's: every sequence gets the same.
+    // A change made to all of them wins; otherwise new or copied sequences
+    // take the ones the project has now.
+    QVector<SequenceEntry> shared = next;
+    bool allChanged = !shared.isEmpty(), consistent = true;
+    for (const SequenceEntry &entry : shared) {
+        allChanged &= !(entry.state.masterEffects == m_state.masterEffects);
+        consistent &= entry.state.masterEffects == shared.first().state.masterEffects;
+    }
+    const auto masters = allChanged && consistent ? shared.first().state.masterEffects : m_state.masterEffects;
+    for (SequenceEntry &entry : shared)
+        entry.state.masterEffects = masters;
+    m_undo.push(new LibraryCommand(this, library(), m_active, shared, active, label));
     return true;
 }
 
@@ -3421,6 +3464,128 @@ bool Timeline::addEffect(const QVariantList &ids, const QString &type)
         emit message(def->video ? tr("Select a video clip to apply %1.").arg(def->name)
                                 : tr("Select an audio clip to apply %1.").arg(def->name));
     return done;
+}
+
+QVariantList Timeline::masterEffects(const QString &path) const
+{
+    QVariantList list;
+    const QVector<Effect> effectsHere = m_state.masterEffects.value(path);
+    for (int i = 0; i < effectsHere.size(); ++i) {
+        const Effect &effect = effectsHere[i];
+        const EffectDef *def = effects::find(effect.type);
+        if (!def)
+            continue;
+        QVariantList params;
+        for (const ParamDef &p : def->params)
+            params.append(QVariantMap{{"key", p.key}, {"label", p.label}, {"value", effect.param(p.key, 0)},
+                                      {"defaultValue", p.defaultValue}, {"min", p.min}, {"max", p.max}, {"step", p.step},
+                                      {"decimals", p.decimals}, {"suffix", p.suffix}, {"choices", p.choices}});
+        list.append(QVariantMap{{"index", i}, {"type", effect.type}, {"name", def->name}, {"enabled", effect.enabled},
+                                {"video", def->video}, {"params", params}});
+    }
+    return list;
+}
+
+void Timeline::applyMasterEffects(const QHash<QString, QVector<Effect>> &map)
+{
+    m_state.masterEffects = map;
+    for (SequenceEntry &entry : m_sequences)
+        entry.state.masterEffects = map;
+    emit changed();
+    emit stateChanged();
+}
+
+bool Timeline::editMasterEffects(const QString &label, const std::function<bool(QVector<Effect> &)> &change, const QString &path,
+                                 const QString &mergeKey)
+{
+    if (m_readOnly) {
+        emit message(tr("The project is read-only: turn off Project > Project Read-Only to edit."));
+        return false;
+    }
+    auto next = m_state.masterEffects;
+    QVector<Effect> list = next.value(path);
+    if (!change(list))
+        return false;
+    if (list.isEmpty())
+        next.remove(path);
+    else
+        next.insert(path, list);
+    if (next == m_state.masterEffects)
+        return false;
+    m_undo.push(new MasterCommand(this, m_state.masterEffects, next, label, mergeKey));
+    return true;
+}
+
+bool Timeline::addMasterEffect(const QString &path, const QString &type)
+{
+    const EffectDef *def = effects::find(type);
+    if (!def || def->intrinsic || def->layer || path.isEmpty())
+        return false;
+    return editMasterEffects(tr("Apply %1 to Master Clip").arg(def->name), [&](QVector<Effect> &list) {
+        list.append(effects::make(type));
+        return true;
+    }, path);
+}
+
+bool Timeline::removeMasterEffect(const QString &path, int index)
+{
+    return editMasterEffects(tr("Remove Master Clip Effect"), [&](QVector<Effect> &list) {
+        if (index < 0 || index >= list.size())
+            return false;
+        list.removeAt(index);
+        return true;
+    }, path);
+}
+
+bool Timeline::setMasterParam(const QString &path, int index, const QString &key, double value)
+{
+    return editMasterEffects(tr("Master Clip Effect"), [&](QVector<Effect> &list) {
+        if (index < 0 || index >= list.size())
+            return false;
+        Effect &e = list[index];
+        const EffectDef *def = effects::find(e.type);
+        double v = value;
+        for (const ParamDef &p : def ? def->params : QVector<ParamDef>{})
+            if (p.key == key)
+                v = qBound(p.min, value, p.max);
+        e.params[key].value = v;
+        e.params[key].keys.clear();
+        return true;
+    }, path, QString("master:%1:%2:%3").arg(path).arg(index).arg(key));
+}
+
+bool Timeline::setMasterEffectEnabled(const QString &path, int index, bool enabled)
+{
+    return editMasterEffects(enabled ? tr("Enable Master Clip Effect") : tr("Disable Master Clip Effect"), [&](QVector<Effect> &list) {
+        if (index < 0 || index >= list.size())
+            return false;
+        list[index].enabled = enabled;
+        return true;
+    }, path);
+}
+
+bool Timeline::setMasterEffectsEnabled(const QStringList &paths, bool enabled)
+{
+    if (m_readOnly)
+        return false;
+    auto next = m_state.masterEffects;
+    for (const QString &path : paths) {
+        auto it = next.find(path);
+        if (it != next.end())
+            for (Effect &e : *it)
+                e.enabled = enabled;
+    }
+    if (next == m_state.masterEffects)
+        return false;
+    m_undo.push(new MasterCommand(this, m_state.masterEffects, next,
+                                  enabled ? tr("Enable Masterclip Effects") : tr("Disable Masterclip Effects"), QString()));
+    return true;
+}
+
+bool Timeline::masterEffectsEnabled(const QString &path) const
+{
+    const QVector<Effect> list = m_state.masterEffects.value(path);
+    return std::any_of(list.begin(), list.end(), [](const Effect &e) { return e.enabled; });
 }
 
 bool Timeline::removeEffect(int id, int index)

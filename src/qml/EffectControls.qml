@@ -37,6 +37,15 @@ Item {
     readonly property real leftWidth: timelineView ? Math.max(330, width * split) : width - 14
     readonly property real laneWidth: timelineView ? Math.max(40, width - leftWidth - 14) : 0
     readonly property var anyClip: videoId ? videoClip : audioClip
+    // The Master chip: the master clip's effects (every clip of the media
+    // gets them) instead of this clip's own.
+    property bool masterMode: false
+    readonly property string masterPath: anyClip.kind === "media" ? (anyClip.path || "") : ""
+    property var masterList: []
+    function refreshMaster() { masterList = masterMode && masterPath ? timeline.masterEffects(masterPath) : [] }
+    onMasterModeChanged: refreshMaster()
+    onMasterPathChanged: { if (!masterPath) masterMode = false; refreshMaster() }
+    Connections { target: timeline; function onChanged() { if (controls.masterMode) controls.refreshMaster() } }
     // Pin to Clip (the panel menu): the lane spans the clip; unpinned, the
     // whole sequence, so keys line up with the timeline.
     property bool pinned: true
@@ -523,6 +532,7 @@ Item {
                     property string label
                     property bool current: false
                     signal clicked()
+                    signal doubleClicked()
                     TextMetrics { id: chipMetrics; font.family: Style.font; font.pixelSize: Style.body; text: chip.label }
                     width: Math.min(chipMetrics.advanceWidth + 15 + 6 + 20, (controls.leftWidth - 24) / 2)
                     height: 26
@@ -547,20 +557,23 @@ Item {
                             elide: Text.ElideRight
                         }
                     }
-                    MouseArea { id: chipMouse; anchors.fill: parent; hoverEnabled: true; onClicked: chip.clicked() }
+                    MouseArea { id: chipMouse; anchors.fill: parent; hoverEnabled: true; onClicked: chip.clicked(); onDoubleClicked: chip.doubleClicked() }
                 }
                 Chip {
                     objectName: "ecSourceChip"
                     icon: "film"
-                    label: qsTr("Source · %1").arg(controls.anyClip.name || "")
-                    onClicked: Ui.run("clip.openInSource")
-                    PTip { visible: parent.hovered; text: qsTr("Open the master clip in the Source Monitor") }
+                    current: controls.masterMode
+                    label: qsTr("Master · %1").arg(controls.anyClip.name || "")
+                    onClicked: if (controls.masterPath) controls.masterMode = true
+                    onDoubleClicked: Ui.run("clip.openInSource")
+                    PTip { visible: parent.hovered; text: qsTr("The master clip's effects, on every clip of this media (double-click opens it in the Source Monitor)") }
                     readonly property bool hovered: chipHover.hovered
                     HoverHandler { id: chipHover }
                 }
                 Chip {
                     objectName: "ecSequenceChip"
-                    current: true
+                    current: !controls.masterMode
+                    onClicked: controls.masterMode = false
                     icon: "insertNest"
                     label: ((timeline.openSequences.find(s => s.id === timeline.activeSequence) || {}).name || qsTr("Sequence")) + " · " + (controls.anyClip.name || "")
                 }
@@ -634,14 +647,138 @@ Item {
                 id: column
                 width: parent.width
 
-                SectionHeader { visible: controls.videoId !== 0; text: qsTr("Video") }
+                // Master clip effects: plain values, no keyframes.
+                Column {
+                    objectName: "masterEffects"
+                    visible: controls.masterMode
+                    width: parent.width
+                    spacing: 2
+                    Text {
+                        x: 8
+                        width: parent.width - 16
+                        visible: controls.masterList.length === 0
+                        topPadding: 8
+                        wrapMode: Text.Wrap
+                        text: qsTr("No master clip effects. Effects added here apply to every clip of %1, in every sequence, ahead of each clip's own.").arg(controls.anyClip.name || "")
+                        color: Style.textFaint
+                        font.pixelSize: Style.small
+                    }
+                    Repeater {
+                        model: controls.masterList
+                        Column {
+                            id: masterBlock
+                            required property var modelData
+                            width: column.width
+                            Rectangle {
+                                width: parent.width
+                                height: 26
+                                color: Style.panelAlt
+                                Row {
+                                    x: 6
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 8
+                                    PCheckBox {
+                                        objectName: "masterEnabled_" + masterBlock.modelData.index
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        checked: masterBlock.modelData.enabled
+                                        onToggled: timeline.setMasterEffectEnabled(controls.masterPath, masterBlock.modelData.index, checked)
+                                    }
+                                    Text { anchors.verticalCenter: parent.verticalCenter; text: masterBlock.modelData.name; color: Style.text; font.pixelSize: Style.body; font.weight: Font.DemiBold }
+                                }
+                                IconButton {
+                                    objectName: "masterRemove_" + masterBlock.modelData.index
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 6
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    icon: "trash"
+                                    iconSize: 12
+                                    tip: qsTr("Remove from the master clip")
+                                    onClicked: timeline.removeMasterEffect(controls.masterPath, masterBlock.modelData.index)
+                                }
+                            }
+                            Repeater {
+                                model: masterBlock.modelData.params
+                                RowLayout {
+                                    id: masterParam
+                                    required property var modelData
+                                    width: column.width
+                                    height: 24
+                                    spacing: 8
+                                    readonly property bool isChoice: (modelData.choices || []).length > 0
+                                    readonly property bool isSwitch: !isChoice && modelData.min === 0 && modelData.max === 1 && modelData.step === 1
+                                    Item { Layout.preferredWidth: 38; height: 1 }
+                                    Text { Layout.preferredWidth: 130; text: masterParam.modelData.label; color: Style.text; font.pixelSize: Style.body; elide: Text.ElideRight }
+                                    HotNumber {
+                                        objectName: "masterParam_" + masterBlock.modelData.index + "_" + masterParam.modelData.key
+                                        visible: !masterParam.isChoice && !masterParam.isSwitch
+                                        value: masterParam.modelData.value
+                                        from: masterParam.modelData.min; to: masterParam.modelData.max
+                                        step: masterParam.modelData.step; decimals: masterParam.modelData.decimals
+                                        suffix: masterParam.modelData.suffix
+                                        onEdited: (v) => timeline.setMasterParam(controls.masterPath, masterBlock.modelData.index, masterParam.modelData.key, v)
+                                    }
+                                    PComboBox {
+                                        visible: masterParam.isChoice
+                                        Layout.preferredWidth: 160
+                                        model: masterParam.modelData.choices || []
+                                        currentIndex: Math.round(masterParam.modelData.value)
+                                        onActivated: (i) => timeline.setMasterParam(controls.masterPath, masterBlock.modelData.index, masterParam.modelData.key, i)
+                                    }
+                                    PCheckBox {
+                                        visible: masterParam.isSwitch
+                                        checked: masterParam.modelData.value >= 0.5
+                                        onToggled: timeline.setMasterParam(controls.masterPath, masterBlock.modelData.index, masterParam.modelData.key, checked ? 1 : 0)
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                }
+                            }
+                        }
+                    }
+                    // Add Effect: the video or audio ones, by name.
+                    RowLayout {
+                        width: column.width
+                        height: 34
+                        spacing: 8
+                        Item { Layout.preferredWidth: 2; height: 1 }
+                        PComboBox {
+                            id: masterAdd
+                            objectName: "masterAdd"
+                            Layout.preferredWidth: 240
+                            boxed: true
+                            readonly property var choices: controls.masterMode
+                                ? timeline.effectCatalog().filter(e => !e.transition && e.video === (controls.anyClip.isVideo === true)).sort((a, b) => a.name.localeCompare(b.name))
+                                : []
+                            model: [qsTr("Add Effect…")].concat(choices.map(e => e.name))
+                            onActivated: (i) => {
+                                if (i > 0)
+                                    timeline.addMasterEffect(controls.masterPath, choices[i - 1].type)
+                                currentIndex = 0
+                            }
+                        }
+                    }
+                    // Or drop one from the Effects panel.
+                    DropArea {
+                        width: column.width
+                        height: 60
+                        keys: ["premiercro/effect"]
+                        onDropped: (drop) => {
+                            const effect = Ui.dragMedia
+                            if (effect && !effect.transition && !effect.look && !effect.preset)
+                                timeline.addMasterEffect(controls.masterPath, effect.type)
+                            drop.accept()
+                        }
+                        Text { anchors.centerIn: parent; text: qsTr("Drop an effect here"); color: Style.textFaint; font.pixelSize: Style.small }
+                    }
+                }
+
+                SectionHeader { visible: controls.videoId !== 0 && !controls.masterMode; text: qsTr("Video") }
                 Repeater {
-                    model: controls.videoId ? (controls.videoClip.effects || []).length : 0
+                    model: controls.videoId && !controls.masterMode ? (controls.videoClip.effects || []).length : 0
                     EffectBlock { required property int index; clipId: controls.videoId; fx: controls.videoClip.effects[index] }
                 }
-                SectionHeader { visible: controls.audioId !== 0; text: qsTr("Audio") }
+                SectionHeader { visible: controls.audioId !== 0 && !controls.masterMode; text: qsTr("Audio") }
                 Repeater {
-                    model: controls.audioId ? (controls.audioClip.effects || []).length : 0
+                    model: controls.audioId && !controls.masterMode ? (controls.audioClip.effects || []).length : 0
                     EffectBlock { required property int index; clipId: controls.audioId; fx: controls.audioClip.effects[index] }
                 }
                 Item { width: 1; height: 24 }

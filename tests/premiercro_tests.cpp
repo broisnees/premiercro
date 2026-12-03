@@ -1336,6 +1336,67 @@ private slots:
         QVERIFY(!clip.remap());
     }
 
+    void masterClipEffects()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        const QVariantList ids = timeline.placeMedia(m_colors, 0);
+        QVERIFY(ids.size() >= 1);
+        const int video = ids[0].toInt();
+        const QString path = timeline.state().find(video)->path;
+        QVERIFY(timeline.addMasterEffect(path, "bw"));
+        QVERIFY(!timeline.addMasterEffect(path, "motion")); // fixed effects stay the clip's
+        QCOMPARE(timeline.masterEffects(path).size(), 1);
+        // Every clip of that media gets it ahead of its own effects.
+        QVERIFY(timeline.addEffect({video}, "blur"));
+        Clip scratch;
+        const Clip &shown = timeline.state().withMasterEffects(*timeline.state().find(video), scratch);
+        QStringList types;
+        for (const Effect &e : shown.effects)
+            types.append(e.type);
+        QCOMPARE(types, (QStringList{"motion", "opacity", "timeRemap", "bw", "blur"}));
+        // Its audio clip doesn't take a video effect.
+        if (ids.size() > 1) {
+            Clip audioScratch;
+            const Clip *audio = timeline.state().find(ids[1].toInt());
+            QCOMPARE(&timeline.state().withMasterEffects(*audio, audioScratch), audio);
+        }
+        // It renders: the colour bars come out gray.
+        Compositor compositor(RenderOptions{false});
+        QImage frame = Compositor::flatten(compositor.layers(timeline.state(), 5, 0.25), QSize(160, 90));
+        const QColor c(frame.pixel(20, 45));
+        QVERIFY2(std::abs(c.red() - c.green()) < 8 && std::abs(c.green() - c.blue()) < 8, qPrintable(c.name()));
+        // Off for the media, and on again.
+        QVERIFY(timeline.setMasterEffectsEnabled({path}, false));
+        QVERIFY(!timeline.masterEffectsEnabled(path));
+        frame = Compositor::flatten(compositor.layers(timeline.state(), 5, 0.25), QSize(160, 90));
+        const QColor colored(frame.pixel(20, 45));
+        QVERIFY2(std::abs(colored.red() - colored.blue()) > 30 || std::abs(colored.red() - colored.green()) > 30, qPrintable(colored.name()));
+        QVERIFY(timeline.setMasterEffectsEnabled({path}, true));
+        // Amount at 0 leaves the colour; past the range it clamps.
+        QVERIFY(timeline.setMasterParam(path, 0, "amount", 0));
+        frame = Compositor::flatten(compositor.layers(timeline.state(), 5, 0.25), QSize(160, 90));
+        const QColor none(frame.pixel(20, 45));
+        QVERIFY2(std::abs(none.red() - none.blue()) > 30 || std::abs(none.red() - none.green()) > 30, qPrintable(none.name()));
+        QVERIFY(timeline.setMasterParam(path, 0, "amount", 500));
+        QCOMPARE(timeline.masterEffects(path)[0].toMap().value("params").toList()[0].toMap().value("value").toDouble(), 100.0);
+        // A new sequence shares them; saved and loaded they come back.
+        const int second = timeline.newSequence("Two", 1920, 1080, 30, 1, 3, 3);
+        QVERIFY(second > 0);
+        QCOMPARE(timeline.masterEffects(path).size(), 1);
+        const TimelineState loaded = TimelineState::fromJson(timeline.state().toJson());
+        QCOMPARE(loaded.masterEffects.value(path).size(), 1);
+        // Undo takes the effect off.
+        timeline.openSequence(1);
+        QVERIFY(timeline.removeMasterEffect(path, 0));
+        QVERIFY(timeline.masterEffects(path).isEmpty());
+        timeline.undo();
+        QCOMPARE(timeline.masterEffects(path).size(), 1);
+    }
+
     void remixMusic()
     {
         if (m_tone.isEmpty())

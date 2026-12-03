@@ -2038,6 +2038,15 @@ Item {
             text: qsTr("Make Offline")
             onTriggered: mediaPool.makeOffline(bin.selected.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://")))
         }
+        // Master clip effects off for these media, or on again.
+        PMenuItem {
+            objectName: "toggleMasterEffects"
+            readonly property var paths: bin.selected.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://"))
+            readonly property bool anyOn: paths.some(p => timeline.masterEffectsEnabled(p))
+            enabled: paths.some(p => timeline.masterEffects(p).length > 0)
+            text: anyOn || !enabled ? qsTr("Disable Masterclip Effects") : qsTr("Enable Masterclip Effects")
+            onTriggered: timeline.setMasterEffectsEnabled(paths, !anyOn)
+        }
         PMenuSeparator {}
         PMenu {
             title: qsTr("Proxy")

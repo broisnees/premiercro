@@ -171,6 +171,32 @@ double Clip::sourceAt(double frame) const
     return in + (frame - start) * speed;
 }
 
+const Clip &TimelineState::withMasterEffects(const Clip &stored, Clip &scratch) const
+{
+    if (masterEffects.isEmpty() || stored.kind != "media" || stored.item.value("masterOff").toBool())
+        return stored;
+    const auto it = masterEffects.constFind(stored.path);
+    if (it == masterEffects.constEnd())
+        return stored;
+    QVector<Effect> mine;
+    for (const Effect &e : it.value())
+        if (const EffectDef *def = effects::find(e.type); def && def->video == stored.video)
+            mine.append(e);
+    if (mine.isEmpty())
+        return stored;
+    scratch = stored;
+    int at = 0;
+    while (at < scratch.effects.size()) {
+        const EffectDef *def = effects::find(scratch.effects[at].type);
+        if (!def || !def->intrinsic)
+            break;
+        ++at;
+    }
+    for (int i = 0; i < mine.size(); ++i)
+        scratch.effects.insert(at + i, mine[i]);
+    return scratch;
+}
+
 double Clip::responsiveFrames(double t) const
 {
     const double intro = std::max(0.0, item.value("introFrames").toDouble());
@@ -2274,6 +2300,17 @@ QJsonObject TimelineState::toJson() const
                                 list.append(QJsonObject{{"id", s.id}, {"name", s.name}, {"look", effectToJson(s.look)}});
                             return list;
                         }()},
+                       {"masterEffects", [this] {
+                            QJsonObject map;
+                            for (auto it = masterEffects.begin(); it != masterEffects.end(); ++it) {
+                                QJsonArray list;
+                                for (const Effect &e : it.value())
+                                    list.append(effectToJson(e));
+                                if (!list.isEmpty())
+                                    map.insert(it.key(), list);
+                            }
+                            return map;
+                        }()},
                        {"nextId", nextId},
                        {"nextLink", nextLink},
                        {"in", double(inPoint)},
@@ -2319,6 +2356,17 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         TimelineState::TextStyle style{o.value("id").toInt(), o.value("name").toString(), effectFromJson(o.value("look").toObject())};
         if (style.id > 0 && style.look.type == "text")
             state.textStyles.append(style);
+    }
+    const QJsonObject masters = json.value("masterEffects").toObject();
+    for (auto it = masters.begin(); it != masters.end(); ++it) {
+        QVector<Effect> list;
+        for (const QJsonValue value : it.value().toArray()) {
+            const Effect e = effectFromJson(value.toObject());
+            if (const EffectDef *def = effects::find(e.type); def && !def->intrinsic && !def->layer)
+                list.append(e);
+        }
+        if (!list.isEmpty())
+            state.masterEffects.insert(it.key(), list);
     }
     std::sort(state.captions.begin(), state.captions.end(), [](const Caption &a, const Caption &b) { return a.start < b.start; });
     state.nextId = json.value("nextId").toInt(1);
