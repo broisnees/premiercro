@@ -3995,6 +3995,24 @@ private slots:
         QCOMPARE(last->transIn, 6);
         QCOMPARE(last->transOut, 0);
         QCOMPARE(first->transIn, 0);
+
+        // Crossfade Tracks: a clip on the next track overlapping the last
+        // one's final half second; the two fade across that half second.
+        int other = -1;
+        for (int t = track + 1; t < timeline.state().tracks.size() && other < 0; ++t)
+            if (!timeline.state().tracks[t].video)
+                other = t;
+        QVERIFY(other > 0);
+        ClipOps ops(&timeline, &pool);
+        int late = -1;
+        for (const QVariant &v : timeline.placeMedia(path, 3 * fps - fps / 2, other, false, -1, -1, 0, 2))
+            late = v.toInt();
+        QVERIFY(late > 0);
+        QVERIFY(!ops.crossfadeTracks({ids[0], late}, "constantPower")); // no overlap
+        QVERIFY(ops.crossfadeTracks({ids[2], late}, "constantPower"));
+        QCOMPARE(timeline.state().find(ids[2].toInt())->transOut, fps / 2);
+        QCOMPARE(timeline.state().find(late)->transIn, fps / 2);
+        QCOMPARE(timeline.state().find(late)->transInType, QString("constantPower"));
     }
 
     void removeSilencesCutsTheGaps()

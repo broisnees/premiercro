@@ -828,6 +828,9 @@ ApplicationWindow {
             { id: "clip.duplicateToNewTrack", label: qsTr("Duplicate to New Track"), category: qsTr("Clip"), keys: [],
               enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id)),
               run: () => clipOps.duplicateToNewTrack(timeline.selection) },
+            { id: "clip.crossfadeTracks", label: qsTr("Crossfade Tracks"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.filter(id => !timeline.clipIsVideo(id)).length >= 2,
+              run: () => clipOps.crossfadeTracks(timeline.selection, prefs.transitionAudioDefault || "constantPower") },
             // Audacity's Align Tracks: each track's selected audio moves as one block.
             { id: "clip.align.startToZero", label: qsTr("Align Start to Zero"), category: qsTr("Clip"), keys: [],
               enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id)),
@@ -1806,6 +1809,7 @@ ApplicationWindow {
                 Cmd { command: "clip.autoEqSpeech" }
                 Cmd { command: "clip.trimAudioToRange" }
                 Cmd { command: "clip.duplicateToNewTrack" }
+                Cmd { command: "clip.crossfadeTracks" }
                 AppMenu {
                     title: qsTr("Align Tracks")
                     Cmd { command: "clip.align.startToZero" }

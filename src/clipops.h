@@ -151,6 +151,10 @@ public:
     // copied onto a new track per source track, at the same time, with the
     // source track's mix settings. Returns the new tracks' indexes.
     Q_INVOKABLE QVariantList duplicateToNewTrack(const QVariantList &ids);
+    // Audacity's Crossfade Tracks: of two chosen audio clips on different
+    // tracks that overlap, the one that starts first fades out across the
+    // overlap and the other fades in, along `type`'s audio transition curve.
+    Q_INVOKABLE bool crossfadeTracks(const QVariantList &ids, const QString &type);
     Q_INVOKABLE int alignClips(const QVariantList &ids, const QString &mode, qint64 cursor);
     // Clip statistics: {peakDb, rmsDb, dcLeft, dcRight, lufs, truePeakDb,
     // lra, clipped, seconds} of the clip's sound as its media has it.

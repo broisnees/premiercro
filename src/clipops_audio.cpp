@@ -785,3 +785,40 @@ QVariantList ClipOps::duplicateToNewTrack(const QVariantList &ids)
     });
     return made;
 }
+
+bool ClipOps::crossfadeTracks(const QVariantList &ids, const QString &type)
+{
+    const TimelineState &state = m_timeline->state();
+    QVector<const Clip *> chosen;
+    for (const QVariant &v : ids)
+        if (const Clip *clip = state.find(v.toInt()); clip && !clip->video && !chosen.contains(clip))
+            chosen.append(clip);
+    // The best overlapping pair on two tracks: the longest overlap.
+    const Clip *out = nullptr, *in = nullptr;
+    qint64 best = 0;
+    for (const Clip *a : std::as_const(chosen))
+        for (const Clip *b : std::as_const(chosen)) {
+            if (a->track == b->track || a->start > b->start || (a->start == b->start && a->id > b->id))
+                continue;
+            const qint64 overlap = std::min(a->end(), b->end()) - b->start;
+            if (overlap > best) {
+                best = overlap;
+                out = a;
+                in = b;
+            }
+        }
+    if (!out || !in) {
+        emit message(tr("Select two audio clips on different tracks that overlap."));
+        return false;
+    }
+    const int outId = out->id, inId = in->id;
+    const qint64 length = best;
+    return m_timeline->editWith(tr("Crossfade Tracks"), [&](TimelineState &next) {
+        // Ends of a fade sit at the clip's ends, so the outgoing one fades
+        // over its last `length` frames only when it ends inside the other.
+        const Clip *a = next.find(outId);
+        if (a && a->end() <= next.find(inId)->end())
+            next.setTransition(outId, false, length, type);
+        next.setTransition(inId, true, length, type);
+    });
+}
