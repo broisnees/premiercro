@@ -252,9 +252,23 @@ Window {
         binauralizer: [{ name: qsTr("Turn Left"), values: { pan: 90, tilt: 0, roll: 0 } }, { name: qsTr("Turn Right"), values: { pan: -90, tilt: 0, roll: 0 } },
                        { name: qsTr("Look Up"), values: { pan: 0, tilt: 45, roll: 0 } }]
     })
+    // The built-in presets (audiopresets.cpp) and this editor's own, by name.
+    function presetList(kind) {
+        const list = audioTap.presets(kind)
+        for (const p of (presets[kind] || []))
+            if (!list.some(q => q.name === p.name))
+                list.push(p)
+        return list
+    }
+    // Every value at once, as one undo step: (Default) puts them all back.
     function applyPreset(values) {
+        const all = {}
         for (const p of fx.params)
-            set(p.key, values === null ? p.defaultValue : (values[p.key] !== undefined ? values[p.key] : p.value))
+            all[p.key] = values === null ? p.defaultValue : (values[p.key] !== undefined ? values[p.key] : p.value)
+        if (clipId)
+            timeline.setParams(clipId, effectIndex, all, program.position, qsTr("Apply Preset"))
+        else
+            timeline.setTrackEffectParams(track, slot, all, qsTr("Apply Preset"))
     }
 
     ColumnLayout {
@@ -285,7 +299,8 @@ Window {
             PComboBox {
                 Layout.fillWidth: true
                 boxed: true
-                readonly property var list: [{ name: qsTr("(Default)"), values: null }].concat(editor.presets[editor.type] || [])
+                objectName: "fxPresetBox"
+                readonly property var list: [{ name: qsTr("(Default)"), values: null }].concat(editor.presetList(editor.type))
                 model: list.map(p => p.name)
                 onActivated: (index) => editor.applyPreset(list[index].values)
             }

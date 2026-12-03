@@ -1,4 +1,5 @@
 #include "audiotap.h"
+#include "audiopresets.h"
 
 #include "timelinestate.h"
 
@@ -110,4 +111,9 @@ QVariantList AudioTap::levels(bool input) const
         for (int c = 0; c < 2; ++c)
             peak[c] = std::max(peak[c], std::abs(from[i * 2 + c]));
     return {std::max(-90.0, 20.0 * std::log10(double(std::max(1e-9f, peak[0])))), std::max(-90.0, 20.0 * std::log10(double(std::max(1e-9f, peak[1]))))};
+}
+
+QVariantList AudioTap::presets(const QString &type) const
+{
+    return audiopresets::forType(type);
 }

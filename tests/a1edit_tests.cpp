@@ -23,6 +23,7 @@
 #include "audiofx.h"
 #include "audiorack.h"
 #include "audioprocess.h"
+#include "audiopresets.h"
 #include "colorlut.h"
 #include "previewcache.h"
 #include "clipops.h"
@@ -3652,6 +3653,49 @@ private slots:
             const auto isolated = run(rackEffect("vocalReduction", {{"action", 1}}), in);
             QVERIFY(std::abs(db(at(isolated, 1000), 0.3)) < 1 && db(at(isolated, 2000), 0.3) < -30);
         }
+    }
+    void audioPresetsAreValid()
+    {
+        int checked = 0;
+        for (const EffectDef &def : effects::catalog()) {
+            if (def.video)
+                continue;
+            for (const QVariant &v : audiopresets::forType(def.type)) {
+                const QVariantMap preset = v.toMap();
+                QVERIFY(!preset.value("name").toString().isEmpty());
+                const QVariantMap values = preset.value("values").toMap();
+                QVERIFY(!values.isEmpty());
+                for (auto it = values.begin(); it != values.end(); ++it) {
+                    const auto p = std::find_if(def.params.begin(), def.params.end(), [&](const ParamDef &d) { return d.key == it.key(); });
+                    QVERIFY2(p != def.params.end(), qPrintable(def.type + ": " + preset.value("name").toString() + " sets unknown " + it.key()));
+                    const double x = it.value().toDouble();
+                    QVERIFY2(x >= p->min && x <= p->max, qPrintable(def.type + "." + it.key() + " out of range"));
+                }
+                // And it plays: a second of noise through it stays finite.
+                Effect e = rackEffect(def.type, values);
+                std::vector<float> in(48000 * 2);
+                uint32_t seed = 4;
+                for (float &x : in) { seed = seed * 1664525u + 1013904223u; x = float(int32_t(seed)) / 2147483648.0f * 0.3f; }
+                for (float x : runThrough(QVector<Effect>{e}, in))
+                    QVERIFY(std::isfinite(x) && std::abs(x) < 8);
+                ++checked;
+            }
+        }
+        QVERIFY(checked > 60);
+        for (const char *type : {"multiband", "compressor", "limiter", "noiseGate", "deesser", "parametricEq", "graphicEq10", "pitch", "chorus", "audacityReverb", "reverb", "delay", "distortion"})
+            QVERIFY2(audiopresets::has(type), type);
+        // A preset on a track effect is one undo step.
+        MediaPool pool;
+        Timeline timeline(&pool);
+        int audio = -1;
+        for (int t = 0; t < timeline.state().tracks.size(); ++t)
+            if (!timeline.state().tracks[t].video) { audio = t; break; }
+        QVERIFY(timeline.setTrackEffect(audio, 0, "compressor"));
+        const QVariantMap heavy = audiopresets::forType("compressor")[3].toMap().value("values").toMap();
+        QVERIFY(timeline.setTrackEffectParams(audio, 0, heavy, "Apply Preset"));
+        QCOMPARE(timeline.state().tracks[audio].effects[0].params.value("ratio").value, 10.0);
+        timeline.undo();
+        QCOMPARE(timeline.state().tracks[audio].effects[0].params.value("ratio").value, 4.0);
     }
     void clipAudioProcessingRoundTrips()
     {

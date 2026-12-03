@@ -1350,6 +1350,26 @@ Item {
                 Item { Layout.fillWidth: true }
             }
 
+            // Built-in presets of an audio effect (Premiere's Presets menu in the header).
+            RowLayout {
+                id: presetRow
+                readonly property var list: block.clipId === controls.audioId && block.fx.intrinsic === false ? audioTap.presets(block.fx.type) : []
+                visible: list.length > 0
+                width: controls.leftWidth
+                height: 26
+                spacing: 6
+                Item { Layout.preferredWidth: 40 }
+                Text { Layout.preferredWidth: 108; text: qsTr("Presets"); color: Style.text; font.pixelSize: Style.body }
+                PComboBox {
+                    objectName: "effectPresetBox"
+                    Layout.preferredWidth: 180
+                    displayText: qsTr("Choose…")
+                    model: presetRow.list.map(p => p.name)
+                    onActivated: (index) => timeline.setParams(block.clipId, block.fx.index, presetRow.list[index].values, program.position, qsTr("Apply Preset"))
+                }
+                Item { Layout.fillWidth: true }
+            }
+
             // Text, colors and choices (titles, tints, keys).
             Repeater {
                 id: stringRows

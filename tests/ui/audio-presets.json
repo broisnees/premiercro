@@ -1,0 +1,14 @@
+[
+ { "eval": "const t = timeline.tracks.find(t => !t.video); timeline.setTrackEffect(t.index, 0, 'compressor'); Ui.transitionClipboard = { track: t.index }; trackFxEditor.show(t.index, 0)" },
+ { "wait": 400 },
+ { "check": "trackFxEditor.visible && trackFxEditor.presetList('compressor').some(p => p.name === 'Heavy Squash') && trackFxEditor.presetList('compressor').some(p => p.name === 'Voice Leveler')", "note": "The track effect editor's Presets list the built-in presets with its own" },
+ { "eval": "trackFxEditor.applyPreset(trackFxEditor.presetList('compressor').find(p => p.name === 'Heavy Squash').values)" },
+ { "wait": 200 },
+ { "check": "trackFxEditor.value('ratio') === 10 && trackFxEditor.value('threshold') === -36", "note": "Choosing one sets every value" },
+ { "eval": "timeline.undo()" },
+ { "wait": 200 },
+ { "check": "trackFxEditor.value('ratio') === 4", "note": "and one Undo takes it back" },
+ { "eval": "trackFxEditor.close(); const id = timeline.clipAt(timeline.audioTarget, 30); timeline.selectIds([id]); timeline.addEffect([id], 'multiband'); Ui.transitionClipboard.clip = id" },
+ { "wait": 400 },
+ { "check": "audioTap.presets('multiband').length === 12 && audioTap.presets('multiband')[0].name === 'Broadcast'", "note": "Multiband has Premiere's twelve presets" }
+]

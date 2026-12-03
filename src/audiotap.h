@@ -33,6 +33,8 @@ public:
     Q_INVOKABLE QVariantMap loudness(const QString &key) const;
     Q_INVOKABLE void resetLoudness(const QString &key);
     Q_INVOKABLE QVariantList response(const QString &type, const QVariantMap &values, const QVariantList &hz) const;
+    // The effect's built-in presets: [{name, values}] (audiopresets.h).
+    Q_INVOKABLE QVariantList presets(const QString &type) const;
 
 signals:
     void trackChanged();

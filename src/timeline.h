@@ -327,6 +327,8 @@ public:
     Q_INVOKABLE bool setTrackEffect(int track, int slot, const QString &type); // empty type clears the slot
     Q_INVOKABLE bool setTrackEffectEnabled(int track, int slot, bool enabled);
     Q_INVOKABLE bool setTrackEffectParam(int track, int slot, const QString &key, double value);
+    // Several values at once (a preset), as one undo step.
+    Q_INVOKABLE bool setTrackEffectParams(int track, int slot, const QVariantMap &values, const QString &undoText = QString());
     Q_INVOKABLE bool setTrackEffectString(int track, int slot, const QString &key, const QString &value); // a file an effect reads
     Q_INVOKABLE bool setTrackAutomation(int track, const QString &mode);
     // Writes a volume ("volume", dB) or pan ("pan") automation point at `frame`.

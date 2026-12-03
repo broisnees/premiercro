@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **215 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **227 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -63,7 +63,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **215 / 500 done**.
 49. [x] Gain reduction meters per band published for the editor
 50. [ ] Input and output level meters per band
 51. [ ] Spectrum (input or output, per Spectrum on Input) published for the editor
-52. [ ] Presets: Broadcast, Classical Master, Enhance Highs, Enhance Lows, Pop Master, Rap Master, Rock Master, Hip Hop Master, Voice/Dialogue, Podcast Voice, De-mud, Tame Sibilance
+52. [x] Presets: Broadcast, Classical Master, Enhance Highs, Enhance Lows, Pop Master, Rap Master, Rock Master, Hip Hop Master, Voice/Dialogue, Podcast Voice, De-mud, Tame Sibilance
 53. [ ] Editor: draggable crossover lines over the spectrum
 54. [ ] Editor: per-band threshold handles drawn on the spectrum
 55. [ ] Editor: band selector, per-band knobs (Threshold, Gain, Ratio, Attack, Release), Solo/Bypass
@@ -165,9 +165,9 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **215 / 500 done**.
 145. [x] Unit test: gate attenuates below threshold by range
 146. [x] Unit test: auto duck reduces music by the amount while voice plays
 147. [x] Unit test: attack/release time constants measured within 20 %
-148. [ ] Presets for Dynamics Processing (Voice Leveler, Broadcast Limiter, Gentle Glue, Heavy Squash)
-149. [ ] Presets for Hard Limiter (-0.1, -1 dBTP, -3)
-150. [ ] Presets for Noise Gate (Voice, Drum)
+148. [x] Presets for Dynamics Processing (Voice Leveler, Broadcast Limiter, Gentle Glue, Heavy Squash)
+149. [x] Presets for Hard Limiter (-0.1, -1 dBTP, -3)
+150. [x] Presets for Noise Gate (Voice, Drum)
 151. [ ] Dynamics: soft clip oversampled
 152. [ ] Expander: downward expander effect with ratio and range
 153. [ ] Ducking in Essential Sound (Music tagged clips duck under Dialogue)
@@ -215,8 +215,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **215 / 500 done**.
 192. [ ] Unit test: Graphic EQ band at +12 measures +12 ± 1 dB at its center
 193. [ ] Unit test: Filter Curve EQ follows its points within 1 dB
 194. [x] Unit test: filters stable (no blow-up) when automated 20 Hz↔20 kHz per block
-195. [ ] Presets: Parametric EQ (Vocal Presence, Low Cut, Loudness, De-Mud, Air, Phone)
-196. [ ] Presets: Graphic EQ (Rock, Pop, Jazz, Classical, Speech)
+195. [x] Presets: Parametric EQ (Vocal Presence, Low Cut, Loudness, De-Mud, Air, Phone)
+196. [x] Presets: Graphic EQ (Rock, Pop, Jazz, Classical, Speech)
 197. [ ] EQ editor shows band frequencies and gains as hot numbers
 198. [ ] EQ editor: solo a band (listen)
 199. [ ] EQ editor: A/B compare
@@ -258,7 +258,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **215 / 500 done**.
 232. [ ] Pitch Shifter: crossfade window adapts to the pitch period (less warble on voice)
 233. [ ] Speed/Duration dialog: audio quality choice (Fast/High)
 234. [ ] Time Remapping keeps pitch when asked
-235. [ ] Pitch Shifter presets (Chipmunk, Deep Voice, Octave Up/Down, Robot)
+235. [x] Pitch Shifter presets (Chipmunk, Deep Voice, Octave Up/Down, Robot)
 236. [ ] Formant shift effect (voice gender)
 237. [ ] Varispeed/tape effect with wow/flutter
 238. [ ] Time-stretch clip offline into a new file (render)
@@ -283,7 +283,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **215 / 500 done**.
 254. [x] Unit test: tremolo depth and rate measured
 255. [ ] Unit test: phaser notches move between min and max
 256. [ ] Unit test: chorus with mix 0 is transparent
-257. [ ] Presets: Chorus (Subtle, Wide, 80s), Flanger (Jet, Metallic), Phaser (Slow, Fast, Deep)
+257. [x] Presets: Chorus (Subtle, Wide, 80s), Flanger (Jet, Metallic), Phaser (Slow, Fast, Deep)
 258. [ ] Modulation effects keep phase across chunk boundaries (no clicks)
 259. [ ] LFO shape choice on Chorus/Flanger/Phaser
 260. [ ] Stereo phase offset on all LFOs
@@ -308,7 +308,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **215 / 500 done**.
 276. [x] Studio Reverb rebuilt (Premiere): room size, decay, early reflections, diffusion, high/low damping, pre-delay, width, dry/wet levels
 277. [x] Studio Reverb: FDN (8-line feedback delay network) with modulation (no metallic ring)
 278. [x] Reverb (Audacity): room size, pre-delay, reverberance, damping, tone low/high, wet gain, dry gain, stereo width, wet only
-279. [ ] Reverb presets: Vocal I/II, Bathroom, Small Room Bright/Dark, Medium Room, Large Room, Church Hall, Cathedral, Big Cave (Audacity's list)
+279. [x] Reverb presets: Vocal I/II, Bathroom, Small Room Bright/Dark, Medium Room, Large Room, Church Hall, Cathedral, Big Cave (Audacity's list)
 280. [ ] Convolution Reverb: partitioned FFT convolution (long IRs in real time)
 281. [ ] Convolution Reverb: built-in impulses synthesized at better quality
 282. [ ] Convolution Reverb: IR file loader with resampling
@@ -326,14 +326,14 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **215 / 500 done**.
 294. [x] Reverb: freeze mode
 295. [ ] Reverb: early reflections only mode
 296. [ ] Ducking delay (echo ducks under the dry signal)
-297. [ ] Slapback preset
+297. [x] Slapback preset
 298. [x] Delay: highpass/lowpass in the feedback path
 299. [x] Reverb: low cut / high cut on the wet signal
 300. [ ] Reverb editor: decay curve drawing
 301. [ ] Delay editor: tap display
 302. [x] Perf: Studio Reverb < 2 % of one core
 303. [x] Reverb mono compatibility (width 0 = mono)
-304. [ ] Room simulation presets for dialogue (car, phone booth, hallway, outdoor)
+304. [x] Room simulation presets for dialogue (car, phone booth, hallway, outdoor)
 305. [ ] Convolution: wet-only output for sends
 
 ## I. Distortion and saturation (20)
@@ -350,7 +350,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **215 / 500 done**.
 315. [ ] Guitar Suite: distortion oversampled
 316. [ ] Unit test: aliasing below -60 dB for a 5 kHz sine at drive 100 % (oversampled)
 317. [x] Unit test: distortion with drive 0 is transparent
-318. [ ] Presets: Distortion (Warm Overdrive, Fuzz Box, Radio Crunch, Megaphone)
+318. [x] Presets: Distortion (Warm Overdrive, Fuzz Box, Radio Crunch, Megaphone)
 319. [x] Megaphone / bullhorn effect
 320. [x] Walkie-talkie effect
 321. [x] Lo-fi effect (bit depth, sample rate, noise)

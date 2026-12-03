@@ -2549,6 +2549,22 @@ bool Timeline::setTrackEffectParam(int track, int slot, const QString &key, doub
     }, QString("trackfx:%1:%2:%3").arg(track).arg(slot).arg(key));
 }
 
+bool Timeline::setTrackEffectParams(int track, int slot, const QVariantMap &values, const QString &undoText)
+{
+    if (!m_state.bus(track) || slot < 0 || slot >= m_state.bus(track)->effects.size())
+        return false;
+    return edit(undoText.isEmpty() ? tr("Track Effect") : undoText, [&](TimelineState &state) {
+        Effect &e = (*state.bus(track)).effects[slot];
+        if (const EffectDef *def = effects::find(e.type))
+            for (const ParamDef &p : def->params)
+                if (values.contains(p.key)) {
+                    Param &param = e.params[p.key];
+                    param.keys.clear(); // a preset sets the value outright
+                    param.value = qBound(p.min, values.value(p.key).toDouble(), p.max);
+                }
+    });
+}
+
 bool Timeline::setTrackEffectString(int track, int slot, const QString &key, const QString &value)
 {
     if (!m_state.bus(track) || slot < 0 || slot >= m_state.bus(track)->effects.size())
