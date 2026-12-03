@@ -113,23 +113,25 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           # GitHub's Intel Macs are virtual machines whose GPU driver crashes
-          # creating a Metal queue; real Macs render on the GPU.
-          A1EDIT_GPU: ${{ matrix.os == 'macos-15-intel' && 'off' || '' }}
+          # creating a Metal queue, and its Windows machines have no GPU;
+          # real machines render on the GPU.
+          A1EDIT_GPU: ${{ (matrix.os == 'macos-15-intel' || runner.os == 'Windows') && 'off' || '' }}
         run: ctest --test-dir build-cmake --output-on-failure
 
-      - name: Unit test diagnostics (Windows)
-        if: failure() && runner.os == 'Windows'
+      # Is the GPU path (Direct3D 11 on Microsoft's software adapter) what
+      # stalls exports on these machines? One export test, with the GPU on.
+      - name: GPU export check (Windows)
+        if: always() && runner.os == 'Windows'
+        continue-on-error: true
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          dumpbin /headers build-cmake\a1edit_tests.exe | Select-String subsystem
-          $env:QT_DEBUG_PLUGINS = "1"
-          & build-cmake\a1edit_tests.exe -functions 2>&1 | Select-Object -First 20
-          "functions exit code: 0x{0:X8}" -f $LASTEXITCODE
-          & build-cmake\a1edit_tests.exe -o "-,txt" initTestCase placeLinksVideoAndAudio 2>&1 | Select-Object -First 80
-          "exit code: 0x{0:X8}" -f $LASTEXITCODE
-          & ffmpeg -hide_banner -encoders 2>&1 | Select-String "libx264|h264_mf"
+          $p = Start-Process -FilePath build-cmake\a1edit_tests.exe -ArgumentList "-o","-,txt","exportsAFile" -NoNewWindow -PassThru `
+            -RedirectStandardOutput gpu-check.txt
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); "TIMED OUT after 120 s" }
+          Get-Content gpu-check.txt | Select-Object -Last 30
+          "exit code: $($p.ExitCode)"
 
       - name: Package (Linux)
         if: runner.os == 'Linux'

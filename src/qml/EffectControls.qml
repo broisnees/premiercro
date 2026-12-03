@@ -102,15 +102,25 @@ Item {
         if (ak !== audioKey) { audioKey = ak; audioClip = a }
     }
     onVisibleChanged: if (visible && stale) refresh()
-    onVideoIdChanged: refresh()
-    onAudioIdChanged: refresh()
+    onVideoIdChanged: { resetView(); refresh() }
+    onAudioIdChanged: { resetView(); refresh() }
     Connections { target: timeline; function onChanged() { controls.refresh() } }
     // Values follow the playhead (for keyframes), no faster than needed.
     Connections { target: program; function onPositionChanged() { if ((controls.videoId || controls.audioId) && !refreshTimer.running) refreshTimer.start() } }
     Timer { id: refreshTimer; interval: program.playing ? 100 : 33; onTriggered: controls.refresh() }
 
-    function laneX(frame) { return (frame - clipStart) / clipLength * laneWidth }
-    readonly property real lanePxPerFrame: laneWidth / clipLength
+    // The part of the clip the lanes show, as fractions of it: the zoom
+    // bar under the lanes narrows it, as in Premiere.
+    property real viewStart: 0
+    property real viewEnd: 1
+    readonly property real viewSpan: Math.max(1e-6, viewEnd - viewStart)
+    function resetView() { viewStart = 0; viewEnd = 1 }
+    onPinnedChanged: resetView()
+    // The first and last frame the lanes show.
+    readonly property real viewFirst: clipStart + viewStart * clipLength
+    readonly property real viewFrames: viewSpan * clipLength
+    function laneX(frame) { return ((frame - clipStart) / clipLength - viewStart) / viewSpan * laneWidth }
+    readonly property real lanePxPerFrame: laneWidth / viewFrames
 
     // Keyframe drag: picked keys preview at frame + keyDrag until release,
     // which moves them all as one undo step.
@@ -155,7 +165,7 @@ Item {
         keyHintAt = Qt.point(Math.max(4, Math.min(controls.width - 120, p.x + 12)), Math.max(0, p.y - 26))
         keyHint = text
     }
-    function frameAtLane(x) { return Math.round(clipStart + Math.max(0, Math.min(1, x / laneWidth)) * (clipLength - 1)) }
+    function frameAtLane(x) { return Math.round(clipStart + Math.max(0, Math.min(1, viewStart + x / laneWidth * viewSpan)) * (clipLength - 1)) }
     // The playhead as the panel's time display shows it: the project's
     // display format, or with Show Audio Time Units the seconds then audio
     // samples at the sequence's rate or milliseconds (Project Settings > Audio Display
@@ -586,25 +596,64 @@ Item {
                     label: ((timeline.openSequences.find(s => s.id === timeline.activeSequence) || {}).name || qsTr("Sequence")) + " · " + (controls.anyClip.name || "")
                 }
             }
+            // Premiere's time ruler over the lanes: timecodes and ticks for
+            // the part of the clip shown, and the playhead's blue tab.
             Item {
                 id: laneHeader
+                objectName: "ecRuler"
                 x: controls.leftWidth
                 width: controls.laneWidth
                 height: parent.height
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width
-                    height: 20
-                    radius: 3
-                    color: Style.videoClip
-                    Text { x: 4; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 8; text: controls.anyClip.name || ""; color: "#0e1a2c"; font.pixelSize: Style.small; elide: Text.ElideRight }
+                clip: true
+                readonly property real ppf: controls.lanePxPerFrame
+                readonly property int nominal: Math.max(1, Math.round(timeline.fps))
+                // The tick spacing: the smallest step whose labels stay apart.
+                readonly property real major: {
+                    const units = [1, 2, 5, 10].filter(u => u < nominal)
+                    for (const sec of [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600])
+                        units.push(sec * nominal)
+                    for (const u of units)
+                        if (u * ppf >= 86)
+                            return u
+                    return units[units.length - 1]
                 }
-                Rectangle {
-                    visible: program.position >= controls.clipStart && program.position < controls.clipStart + controls.clipLength
+                readonly property int parts: major === 1 ? 1 : major === 2 ? 2 : (major % 5 === 0 ? 5 : 4)
+                readonly property real minor: major / parts
+                readonly property real firstTick: Math.floor(controls.viewFirst / major) * major
+                readonly property int tickCount: Math.min(400, Math.ceil(width / Math.max(1, minor * ppf)) + parts + 1)
+                Repeater {
+                    model: laneHeader.tickCount
+                    Rectangle {
+                        required property int index
+                        readonly property real frame: laneHeader.firstTick + index * laneHeader.minor
+                        readonly property bool isMajor: index % laneHeader.parts === 0
+                        x: Math.round(controls.laneX(frame))
+                        anchors.bottom: parent.bottom
+                        width: 1
+                        height: isMajor ? 9 : 4
+                        color: Style.gray(0.42)
+                        Text {
+                            visible: parent.isMajor
+                            x: 3
+                            y: -13
+                            text: controls.audioUnits ? controls.timeText(parent.frame) : timeline.timecode(Math.round(parent.frame))
+                            color: Style.textDim
+                            font.family: Style.font
+                            font.pixelSize: 10
+                            font.features: { "tnum": 1 }
+                        }
+                    }
+                }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
+                Item {
+                    objectName: "ecPlayhead"
+                    visible: program.position >= controls.viewFirst && program.position <= controls.viewFirst + controls.viewFrames
                     x: controls.laneX(program.position)
-                    width: 1
                     height: parent.height
-                    color: Style.accent
+                    z: 3
+                    Rectangle { x: -6; y: 2; width: 12; height: 8; radius: 2; color: Style.accent }
+                    Rectangle { x: -3.5; y: 6.5; width: 7; height: 7; rotation: 45; color: Style.accent }
+                    Rectangle { x: 0; y: 9; width: 1; height: parent.height - 9; color: Style.accent }
                 }
                 // Sequence markers over the clip, as in Premiere's Effect
                 // Controls time ruler.
@@ -646,6 +695,17 @@ Item {
                 width: controls.laneWidth
                 height: Math.max(column.implicitHeight, propertyFlick.height)
                 z: -1
+            }
+            // The playhead through every lane, unbroken between effects.
+            Rectangle {
+                objectName: "ecLanePlayhead"
+                visible: controls.timelineView && program.position >= controls.viewFirst && program.position <= controls.viewFirst + controls.viewFrames
+                x: Math.round(controls.leftWidth + controls.laneX(program.position))
+                y: propertyFlick.contentY
+                width: 1
+                height: propertyFlick.height
+                color: Style.accent
+                z: 5
             }
             contentHeight: column.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
@@ -779,12 +839,12 @@ Item {
                     }
                 }
 
-                SectionHeader { visible: controls.videoId !== 0 && !controls.masterMode; text: qsTr("Video") }
+                SectionHeader { visible: controls.videoId !== 0 && !controls.masterMode; text: qsTr("Video"); clipData: controls.videoId ? controls.videoClip : null }
                 Repeater {
                     model: controls.videoId && !controls.masterMode ? (controls.videoClip.effects || []).length : 0
                     EffectBlock { required property int index; clipId: controls.videoId; fx: controls.videoClip.effects[index] }
                 }
-                SectionHeader { visible: controls.audioId !== 0 && !controls.masterMode; text: qsTr("Audio") }
+                SectionHeader { visible: controls.audioId !== 0 && !controls.masterMode; text: qsTr("Audio"); audio: true; clipData: controls.videoId ? null : controls.audioClip }
                 Repeater {
                     model: controls.audioId && !controls.masterMode ? (controls.audioClip.effects || []).length : 0
                     EffectBlock { required property int index; clipId: controls.audioId; fx: controls.audioClip.effects[index] }
@@ -793,26 +853,116 @@ Item {
             }
         }
 
-        // Footer: the current time, Filter Properties, Pin to Clip and Snap.
+        // Premiere's zoom bar under the lanes: drag its round ends to zoom
+        // in on part of the clip, the bar between them to pan, double-click
+        // to see the whole clip again.
+        Item {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 18
+            visible: controls.timelineView
+            Rectangle { anchors.fill: parent; color: Style.panel }
+            Item {
+                id: ecZoomBar
+                objectName: "ecZoomBar"
+                x: controls.leftWidth + 2
+                width: controls.laneWidth - 4
+                anchors.verticalCenter: parent.verticalCenter
+                height: 14
+                readonly property real knob: 13
+                readonly property real room: Math.max(1, width - knob)
+                // At least a second, or the whole clip when shorter.
+                readonly property real least: Math.min(1, timeline.fps / controls.clipLength)
+                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 8; radius: 4; color: Style.gray(0.17) }
+                Rectangle {
+                    id: ecThumb
+                    x: controls.viewStart * ecZoomBar.room
+                    width: controls.viewSpan * ecZoomBar.room + ecZoomBar.knob
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 12
+                    radius: 6
+                    color: ecThumbMouse.containsMouse || ecThumbMouse.pressed ? Style.gray(0.50) : Style.gray(0.42)
+                    MouseArea {
+                        id: ecThumbMouse
+                        anchors { fill: parent; leftMargin: ecZoomBar.knob; rightMargin: ecZoomBar.knob }
+                        hoverEnabled: true
+                        preventStealing: true
+                        property real pressX
+                        property real startFrom
+                        onPressed: (event) => { pressX = mapToItem(ecZoomBar, event.x, 0).x; startFrom = controls.viewStart }
+                        onPositionChanged: (event) => {
+                            if (!pressed)
+                                return
+                            const span = controls.viewSpan
+                            const start = Math.max(0, Math.min(1 - span, startFrom + (mapToItem(ecZoomBar, event.x, 0).x - pressX) / ecZoomBar.room))
+                            controls.viewStart = start
+                            controls.viewEnd = start + span
+                        }
+                        onDoubleClicked: controls.resetView()
+                    }
+                }
+                Repeater {
+                    model: 2
+                    Rectangle {
+                        id: ecKnob
+                        required property int index
+                        objectName: index === 0 ? "ecZoomStart" : "ecZoomEnd"
+                        readonly property bool first: index === 0
+                        x: first ? ecThumb.x : ecThumb.x + ecThumb.width - ecZoomBar.knob
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: ecZoomBar.knob
+                        height: ecZoomBar.knob
+                        radius: width / 2
+                        color: Style.gray(0.13)
+                        border.width: 2
+                        border.color: ecKnobMouse.containsMouse || ecKnobMouse.pressed ? Style.strong : Style.text
+                        MouseArea {
+                            id: ecKnobMouse
+                            anchors { fill: parent; margins: -3 }
+                            hoverEnabled: true
+                            preventStealing: true
+                            cursorShape: Qt.SizeHorCursor
+                            onPositionChanged: (event) => {
+                                if (!pressed)
+                                    return
+                                const f = Math.max(0, Math.min(1, (mapToItem(ecZoomBar, event.x, 0).x - ecZoomBar.knob / 2) / ecZoomBar.room))
+                                if (ecKnob.first)
+                                    controls.viewStart = Math.min(f, controls.viewEnd - ecZoomBar.least)
+                                else
+                                    controls.viewEnd = Math.max(f, controls.viewStart + ecZoomBar.least)
+                            }
+                            onDoubleClicked: controls.resetView()
+                        }
+                    }
+                }
+            }
+        }
+
+        // Footer: the current time on the left; Filter Properties, Pin to
+        // Clip, the timeline view, audio playback and Snap on the right.
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 24
+            Layout.preferredHeight: 26
             color: Style.panelAlt
-            Row {
-                x: 8
+            Rectangle { width: parent.width; height: 1; color: Style.border }
+            Text {
+                objectName: "ecTime"
+                x: 10
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 6
-                Text {
-                    objectName: "ecTime"
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: controls.timeText(program.position)
-                    color: Style.accent
-                    font.pixelSize: Style.body
-                    font.features: { "tnum": 1 }
-                }
+                text: controls.timeText(program.position)
+                color: Style.accent
+                font.family: Style.font
+                font.pixelSize: Style.body + 1
+                font.features: { "tnum": 1 }
+            }
+            Row {
+                anchors.right: parent.right
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 4
                 IconButton {
-                    icon: "search"
-                    iconSize: 12
+                    objectName: "ecFilter"
+                    icon: "funnel"
+                    iconSize: 13
                     checked: controls.onlyKeyframed
                     tip: qsTr("Filter Properties: show only keyframed properties")
                     onClicked: controls.onlyKeyframed = !controls.onlyKeyframed
@@ -929,14 +1079,71 @@ Item {
         onCanceled: controls.keyMarquee = Qt.rect(0, 0, 0, 0)
     }
 
+    // The keyframe navigator's buttons: a bare glyph, as in Premiere.
+    component NavButton: Item {
+        id: nav
+        property string icon
+        property color ink: Style.text
+        property real iconSize: 14
+        property string tip
+        signal clicked()
+        width: 19
+        height: 22
+        Icon { anchors.centerIn: parent; name: nav.icon; size: nav.iconSize; color: navMouse.containsMouse && nav.enabled ? Style.strong : nav.ink }
+        MouseArea { id: navMouse; anchors.fill: parent; hoverEnabled: true; enabled: nav.enabled; onClicked: nav.clicked() }
+        PTip { visible: navMouse.containsMouse && nav.tip !== ""; text: nav.tip }
+    }
+
     component SectionHeader: Rectangle {
+        id: section
         property alias text: label.text
+        // The clip whose span the lane shows here, as Premiere's clip bar
+        // under the time ruler; null for none.
+        property var clipData: null
+        property bool audio: false
         width: parent ? parent.width : 0
-        height: 28
+        height: 25
         color: Style.panelAlt
         Text { id: label; x: 10; anchors.verticalCenter: parent.verticalCenter; color: Style.strong; font.family: Style.font; font.pixelSize: Style.body + 1 }
         Icon { x: controls.leftWidth - 26; anchors.verticalCenter: parent.verticalCenter; name: "cornerUp"; size: 12; color: Style.text }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
+        Item {
+            x: controls.leftWidth
+            width: controls.laneWidth
+            height: parent.height
+            clip: true
+            visible: controls.timelineView
+            Rectangle {
+                objectName: "ecClipBar"
+                visible: !!section.clipData && section.clipData.length > 0
+                readonly property real from: controls.laneX(section.clipData ? section.clipData.start : 0)
+                readonly property real to: controls.laneX(section.clipData ? section.clipData.start + section.clipData.length : 0)
+                x: Math.max(0, from)
+                width: Math.max(2, Math.min(parent.width, to) - x)
+                y: 2
+                height: parent.height - 5
+                color: section.audio ? "#1d6a45" : "#1c5b7a"
+                Text {
+                    x: 5
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - 10
+                    text: section.clipData ? (section.clipData.name || "") : ""
+                    color: "white"
+                    font.family: Style.font
+                    font.pixelSize: Style.small + 1
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+            }
+            Rectangle {
+                visible: program.position >= controls.viewFirst && program.position <= controls.viewFirst + controls.viewFrames
+                x: controls.laneX(program.position)
+                width: 1
+                height: parent.height
+                color: Style.accent
+                z: 2
+            }
+        }
     }
 
     component BlockHeader: Rectangle {
@@ -1017,12 +1224,20 @@ Item {
         // heading's lane, so a collapsed effect still shows its timing.
         // Click picks all the keys there, drag moves them together,
         // double-click goes there.
+        Rectangle {
+            visible: controls.timelineView && program.position >= controls.viewFirst && program.position <= controls.viewFirst + controls.viewFrames
+            x: controls.leftWidth + controls.laneX(program.position)
+            width: 1
+            height: parent.height
+            color: Style.accent
+        }
         Item {
             id: summaryLane
             objectName: "summaryLane"
             x: controls.leftWidth
             width: controls.laneWidth
             height: parent.height
+            clip: true
             visible: blockHeader.summaryKeys.length > 0
             Repeater {
                 model: blockHeader.summaryKeys
@@ -1035,11 +1250,15 @@ Item {
                     x: controls.laneX(shownFrame) - width / 2
                     width: 12
                     height: parent.height
-                    Icon {
+                    // Premiere's summary mark: a small dot.
+                    Rectangle {
                         anchors.centerIn: parent
-                        name: "kfLinear"
-                        size: 11
-                        color: summaryKey.picked ? Style.accent : summaryMouse.containsMouse ? Style.strong : Style.gray(0.6)
+                        width: summaryMouse.containsMouse || summaryMouse.pressed ? 9 : 8
+                        height: width
+                        radius: width / 2
+                        color: summaryKey.picked ? Style.accent : summaryMouse.containsMouse ? Style.strong : Style.gray(0.62)
+                        border.width: 1
+                        border.color: Style.light ? "#5a5a5a" : "#111111"
                     }
                     MouseArea {
                         id: summaryMouse
@@ -1203,8 +1422,8 @@ Item {
                             paramKeys: propertyRow.params.filter(p => p && p.animated).map(p => p.key)
                             laneLeft: controls.leftWidth
                             laneWidth: controls.laneWidth
-                            clipStart: controls.clipStart
-                            clipLength: controls.clipLength
+                            clipStart: controls.viewFirst
+                            clipLength: controls.viewFrames
                             locked: propertyRow.locked
                         }
                     }
@@ -1429,14 +1648,41 @@ Item {
                 onActivated: (index) => timeline.setParam(propertyRow.clipId, propertyRow.effectIndex, propertyRow.row.param.key, index, program.position)
             }
         }
+        // Premiere's keyframe navigator: previous, add/remove (blue on a
+        // keyframe), next; the arrows dim when there's no key that way.
         Row {
-            x: controls.leftWidth - 88
+            objectName: "ecKeyNavigator"
+            x: controls.leftWidth - 92
             anchors.verticalCenter: parent.verticalCenter
-            opacity: propertyRow.animated ? 1 : 0
-            enabled: propertyRow.animated
-            IconButton { width: 18; icon: "chevronLeft"; iconSize: 12; tip: qsTr("Go to Previous Keyframe"); onClicked: program.seek(timeline.nextKey(propertyRow.clipId, program.position, false)) }
-            IconButton { width: 18; icon: propertyRow.onKey ? "keyframe" : "keyframeOutline"; iconSize: 13; checked: propertyRow.onKey; tip: qsTr("Add/Remove Keyframe"); onClicked: propertyRow.toggleKeyAll() }
-            IconButton { width: 18; icon: "chevronRight"; iconSize: 12; tip: qsTr("Go to Next Keyframe"); onClicked: program.seek(timeline.nextKey(propertyRow.clipId, program.position, true)) }
+            visible: propertyRow.animated
+            spacing: 0
+            readonly property bool hasPrev: propertyRow.keyFrames.some(k => k.frame < program.position - 0.5)
+            readonly property bool hasNext: propertyRow.keyFrames.some(k => k.frame > program.position + 0.5)
+            NavButton {
+                iconSize: 17
+                icon: "kfPrev"
+                enabled: parent.hasPrev
+                ink: enabled ? Style.gray(0.62) : Style.gray(0.3)
+                tip: qsTr("Go to Previous Keyframe")
+                onClicked: program.seek(timeline.nextKey(propertyRow.clipId, program.position, false))
+            }
+            NavButton {
+                objectName: "ecAddKey"
+                icon: propertyRow.onKey ? "kfLinear" : "keyframeOutline"
+                iconSize: 13
+                enabled: !propertyRow.locked
+                ink: propertyRow.onKey ? Style.accent : Style.gray(0.62)
+                tip: qsTr("Add/Remove Keyframe")
+                onClicked: propertyRow.toggleKeyAll()
+            }
+            NavButton {
+                iconSize: 17
+                icon: "kfNext"
+                enabled: parent.hasNext
+                ink: enabled ? Style.gray(0.62) : Style.gray(0.3)
+                tip: qsTr("Go to Next Keyframe")
+                onClicked: program.seek(timeline.nextKey(propertyRow.clipId, program.position, true))
+            }
         }
         IconButton {
             x: controls.leftWidth - 30
@@ -1459,15 +1705,17 @@ Item {
             x: controls.leftWidth
             width: controls.laneWidth
             height: parent.height
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 1; color: Style.line; visible: propertyRow.animated }
+            clip: true
+            // A hairline between rows, as Premiere draws its lanes.
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.gray(0.1) }
             // Empty lane: click deselects keyframes, drag draws a marquee
             // that can span rows; Shift or Ctrl adds to the selection.
             MarqueeArea { anchors.fill: parent }
             Rectangle {
-                visible: program.position >= controls.clipStart && program.position < controls.clipStart + controls.clipLength
+                visible: program.position >= controls.viewFirst && program.position <= controls.viewFirst + controls.viewFrames
                 x: controls.laneX(program.position)
                 width: 1; height: parent.height
-                color: Qt.alpha(Style.accent, 0.7)
+                color: Style.accent
             }
             Repeater {
                 model: propertyRow.keyFrames
@@ -1490,7 +1738,7 @@ Item {
                     }
                     readonly property real shownFrame: modelData.frame + (picked && controls.keyDragging ? controls.keyDrag : 0)
                     x: controls.laneX(shownFrame) - width / 2
-                    width: 14
+                    width: 18
                     height: propertyRow.height
                     z: picked ? 2 : 1
                     Connections {
@@ -1508,14 +1756,14 @@ Item {
                     Icon {
                         anchors.centerIn: parent
                         name: keyItem.shape + "Edge"
-                        size: keyMouse.containsMouse || keyMouse.pressed ? 15 : 14
-                        color: Style.light ? "#5a5a5a" : "#111111"
+                        size: keyMouse.containsMouse || keyMouse.pressed ? 20 : 19
+                        color: Style.light ? "#5a5a5a" : "#161616"
                     }
                     Icon {
                         anchors.centerIn: parent
                         name: keyItem.shape
-                        size: keyMouse.containsMouse || keyMouse.pressed ? 15 : 14
-                        color: keyItem.picked ? Style.accent : keyMouse.containsMouse ? Style.strong : keyItem.current ? "#9cc8f5" : Style.gray(0.82)
+                        size: keyMouse.containsMouse || keyMouse.pressed ? 20 : 19
+                        color: keyItem.picked ? Style.accent : keyMouse.containsMouse ? "#ffffff" : Style.gray(0.86)
                     }
                     MouseArea {
                         id: keyMouse

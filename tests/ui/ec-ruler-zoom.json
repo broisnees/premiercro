@@ -1,0 +1,42 @@
+[
+ {
+  "eval": "const id = timeline.clipAt(timeline.videoTarget, 30); timeline.selectIds([id]); const fx = timeline.clip(id).effects; const m = fx.findIndex(e => e.type === 'motion'); timeline.setAnimated(id, m, 'scale', true, 20); timeline.toggleKey(id, m, 'scale', 60); program.seek(30); Ui.showPanel('effectControls'); Ui.transitionClipboard = {}"
+ },
+ {
+  "wait": 500
+ },
+ {
+  "check": "(() => { const all = []; (function f(o) { if (!o) return; if (o.objectName) all.push(o.objectName + (o.visible ? '' : '-')); for (const c of Array.from(o.children || [])) f(c) })(effectControlsPanel); return ['ecRuler', 'ecPlayhead', 'ecClipBar', 'ecZoomBar', 'ecLanePlayhead', 'ecKeyNavigator'].every(n => all.includes(n)) })()",
+  "note": "the time ruler, its playhead, the clip bar, the lane playhead, the navigator and the zoom bar show"
+ },
+ {
+  "eval": "const keys = []; (function f(o) { if (!o) return; if (o.objectName === 'ecKey' && o.visible) keys.push(o); for (const c of Array.from(o.children || [])) f(c) })(effectControlsPanel); keys.sort((a, b) => a.modelData.frame - b.modelData.frame); Ui.transitionClipboard.keyX = keys.map(k => k.mapToItem(null, k.width / 2, 0).x)"
+ },
+ {
+  "check": "Ui.transitionClipboard.keyX.length === 2",
+  "note": "two Scale keys on the lane"
+ },
+ {
+  "eval": "program.seek(20)"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "(() => { let nav = null; (function f(o) { if (!o || nav) return; if (o.objectName === 'ecAddKey' && o.visible) nav = o; for (const c of Array.from(o.children || [])) f(c) })(effectControlsPanel); return nav && nav.icon === 'kfLinear' })()",
+  "note": "on a keyframe the navigator's diamond fills"
+ },
+ {
+  "eval": "let k = null; (function f(o) { if (!o || k) return; if (o.objectName === 'ecZoomEnd' && o.visible) k = o; for (const c of Array.from(o.children || [])) f(c) })(effectControlsPanel); const p = k.mapToItem(null, k.width / 2, k.height / 2); let s = null; (function f(o) { if (!o || s) return; if (o.objectName === 'ecZoomStart' && o.visible) s = o; for (const c of Array.from(o.children || [])) f(c) })(effectControlsPanel); const q = s.mapToItem(null, s.width / 2, s.height / 2); Ui.transitionClipboard.drag = [p.x, p.y, q.x + (p.x - q.x) * 0.5, p.y]"
+ },
+ {
+  "drag": "Ui.transitionClipboard.drag"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "(() => { const keys = []; (function f(o) { if (!o) return; if (o.objectName === 'ecKey' && o.visible) keys.push(o); for (const c of Array.from(o.children || [])) f(c) })(effectControlsPanel); keys.sort((a, b) => a.modelData.frame - b.modelData.frame); const x = keys.map(k => k.mapToItem(null, k.width / 2, 0).x); return x[1] - x[0] > (Ui.transitionClipboard.keyX[1] - Ui.transitionClipboard.keyX[0]) * 1.6 })()",
+  "note": "dragging the zoom bar's end in spreads the keys apart"
+ }
+]
