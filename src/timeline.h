@@ -362,7 +362,8 @@ public:
     // effects before slot `index`) between the In and Out points, or over
     // the whole clip when they don't cover part of it, and stores the noise
     // spectrum in that effect as one undo step. Returns the seconds heard,
-    // 0 when there was nothing to learn from.
+    // 0 when there was nothing to learn from. On a DeHummer it learns the
+    // hum instead: 50 or 60 Hz and how many harmonics stand out.
     Q_INVOKABLE double captureNoiseProfile(int id, int index);
     // Sets each clip's volume so it plays at `target` LUFS; returns how many.
     Q_INVOKABLE int matchLoudness(const QVariantList &ids, double target);

@@ -1250,6 +1250,27 @@ Window {
                 id: rows
                 width: parent.width
                 spacing: 4
+                // DeHummer on a clip: learn the hum's base and harmonics from
+                // the In/Out range (or the clip), as Get Noise Profile does.
+                RowLayout {
+                    objectName: "learnHumRow"
+                    visible: editor.type === "dehummer" && editor.clipId > 0
+                    width: rows.width
+                    height: visible ? 24 : 0
+                    spacing: 8
+                    property string note: ""
+                    PButton {
+                        objectName: "learnHum"
+                        implicitHeight: 20
+                        text: qsTr("Learn Hum")
+                        onClicked: {
+                            const seconds = timeline.captureNoiseProfile(editor.clipId, editor.effectIndex)
+                            parent.note = seconds > 0 ? qsTr("Learnt from %1 s").arg(seconds.toFixed(1))
+                                                      : qsTr("No hum found: set In/Out over a part with hum")
+                        }
+                    }
+                    Text { Layout.fillWidth: true; text: parent.note; color: Style.textDim; font.pixelSize: Style.small; elide: Text.ElideRight }
+                }
                 // Spectral repair: the input spectrum, and over it the gain
                 // each band gets right now (0 dB at the top line).
                 Canvas {

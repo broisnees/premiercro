@@ -3061,8 +3061,10 @@ double Timeline::measureLoudness(int id)
 double Timeline::captureNoiseProfile(int id, int index)
 {
     const Clip *clip = m_state.find(id);
-    if (!clip || clip->video || index < 0 || index >= clip->effects.size() || clip->effects[index].type != "noiseReduction")
+    if (!clip || clip->video || index < 0 || index >= clip->effects.size()
+        || (clip->effects[index].type != "noiseReduction" && clip->effects[index].type != "dehummer"))
         return 0;
+    const bool hum = clip->effects[index].type == "dehummer";
     // The clip alone, through the effects before this one, at unity.
     SequenceSet set = scene();
     TimelineState alone = m_state;
@@ -3105,6 +3107,51 @@ double Timeline::captureNoiseProfile(int id, int index)
     const int block = 4096;
     for (qint64 at = 0; at < frames; at += block)
         compositor.mixAudio(set, from + at, int(std::min<qint64>(block, frames - at)), buffer.data() + at * 2);
+    if (hum) {
+        // The hum's profile: 50 or 60 Hz by which family of harmonics
+        // stands further above the spectrum beside it, then how many of
+        // that family's harmonics stand at least 10 dB clear.
+        const qint64 n = std::min<qint64>(frames, qint64(rate) * 20);
+        auto power = [&](double hz) {
+            const double k = 2 * std::cos(2 * M_PI * hz / rate);
+            double s1 = 0, s2 = 0;
+            for (qint64 i = 0; i < n; ++i) {
+                const double w = 0.5 - 0.5 * std::cos(2 * M_PI * double(i) / double(n - 1));
+                const double s0 = w * 0.5 * (buffer[size_t(i) * 2] + buffer[size_t(i) * 2 + 1]) + k * s1 - s2;
+                s2 = s1;
+                s1 = s0;
+            }
+            return std::max(1e-20, s1 * s1 + s2 * s2 - k * s1 * s2);
+        };
+        // How far harmonic h of base stands above the spectrum a quarter
+        // of the base either side, in dB.
+        auto clearance = [&](double base, int h) {
+            const double at = power(base * h), side = 0.5 * (power(base * h - base / 4) + power(base * h + base / 4));
+            return 10 * std::log10(at / side);
+        };
+        double score[2] = {0, 0};
+        for (int b = 0; b < 2; ++b)
+            for (int h = 1; h <= 4; ++h)
+                score[b] += std::max(0.0, clearance(b ? 60.0 : 50.0, h));
+        const int which = score[1] > score[0] ? 1 : 0;
+        if (std::max(score[0], score[1]) < 10) {
+            emit message(tr("No mains hum found in what was heard."));
+            return 0;
+        }
+        const double base = which ? 60.0 : 50.0;
+        int harmonics = 1;
+        for (int h = 1; h <= 8; ++h)
+            if (clearance(base, h) >= 10)
+                harmonics = h;
+        if (!edit(tr("Learn Hum"), [&](TimelineState &state) {
+                if (Clip *target = state.find(id); target && index < target->effects.size()) {
+                    target->effects[index].params["frequency"] = Param{double(which), {}};
+                    target->effects[index].params["harmonics"] = Param{double(harmonics), {}};
+                }
+            }))
+            return 0;
+        return double(frames) / rate;
+    }
     const std::vector<float> profile = noiseprofile::measure(buffer.data(), int(frames), rate);
     if (profile.empty())
         return 0;

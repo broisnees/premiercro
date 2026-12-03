@@ -83,5 +83,9 @@
  { "eval": "timeline.addEffect([Ui.transitionClipboard.id], 'dehiss'); const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'dehiss'); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
  { "wait": 400 },
  { "check": "(function () { const g = (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(trackFxEditor.contentItem, 'gainMask'); return g && g.visible && g.height > 0 && trackFxEditor.spectralType && trackFxEditor.maskDb.length === 120 && trackFxEditor.inputSpectrum.length === 120 })()", "note": "Spectral repair editors draw the input spectrum and the gain each band gets" },
+ { "eval": "trackFxEditor.close()" },
+ { "eval": "timeline.addEffect([Ui.transitionClipboard.id], 'dehummer'); const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'dehummer'); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
+ { "wait": 300 },
+ { "check": "(function () { const r = (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(trackFxEditor.contentItem, 'learnHumRow'); return r && r.visible && r.height > 0 })()", "note": "DeHummer's clip editor offers Learn Hum" },
  { "eval": "trackFxEditor.close()" }
 ]

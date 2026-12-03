@@ -1990,6 +1990,34 @@ const Desc *ladspa_descriptor(unsigned long i) { return i == 0 ? &gain : i == 1 
         QVERIFY2(levelAt(0.5) > -4 && levelAt(1.6) < -20, qPrintable(QString("%1 %2").arg(levelAt(0.5)).arg(levelAt(1.6))));
     }
 
+    void dehummerLearnsTheHum()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // 60 Hz hum with three harmonics under some noise.
+        const QString humFile = m_media.filePath("hum60.wav");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "aevalsrc=0.2*sin(2*PI*60*t)+0.1*sin(2*PI*120*t)+0.08*sin(2*PI*180*t)+0.02*(random(0)-0.5):d=3:s=48000", humFile}));
+        MediaPool pool;
+        pool.load({humFile}, {});
+        Timeline timeline(&pool);
+        int id = 0;
+        for (const QVariant &v : timeline.placeMedia(humFile, 0))
+            if (const Clip *c = timeline.state().find(v.toInt()); c && !c->video)
+                id = c->id;
+        QVERIFY(id);
+        QVERIFY(timeline.addEffect({id}, "dehummer"));
+        const Clip *clip = timeline.state().find(id);
+        int index = -1;
+        for (int i = 0; i < clip->effects.size(); ++i)
+            if (clip->effects[i].type == "dehummer")
+                index = i;
+        QVERIFY(index >= 0);
+        QVERIFY(timeline.captureNoiseProfile(id, index) > 1);
+        const Effect &fx = timeline.state().find(id)->effects[index];
+        QCOMPARE(fx.params.value("frequency").value, 1.0);   // 60 Hz
+        QCOMPARE(fx.params.value("harmonics").value, 3.0);
+    }
+
     void conformedAudio()
     {
         if (m_tone.isEmpty())
