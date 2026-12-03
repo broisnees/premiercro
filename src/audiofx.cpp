@@ -73,11 +73,18 @@ void AudioFx::processWide(const QVector<Effect> &effects, double time, float *sa
 
 void AudioFx::process(const QVector<Effect> &effects, double time, float *samples, int frames, int rate)
 {
+    if (m_modern.size() < size_t(effects.size()))
+        m_modern.resize(size_t(effects.size()));
     for (int slot = 0; slot < effects.size(); ++slot) {
         // An obsolete effect plays as its replacement.
-        Effect replacement;
-        const bool obsolete = effects::modernize(effects[slot], &replacement);
-        const Effect &e = obsolete ? replacement : effects[slot];
+        Modern &modern = m_modern[size_t(slot)];
+        if (!modern.made || !(modern.source == effects[slot])) {
+            modern.source = effects[slot];
+            modern.replacement = Effect();
+            modern.obsolete = effects::modernize(effects[slot], &modern.replacement);
+            modern.made = true;
+        }
+        const Effect &e = modern.obsolete ? modern.replacement : effects[slot];
         if (!e.enabled)
             continue;
         if (m_rack.process(slot, e, time, samples, frames, rate))

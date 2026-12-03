@@ -31,6 +31,13 @@ public:
 
 private:
     AudioRack m_rack; // one node per effect
+    // Each slot's obsolete effect as its replacement, made again only when
+    // the stored effect changes (so a running chain doesn't allocate).
+    struct Modern {
+        Effect source, replacement;
+        bool obsolete = false, made = false;
+    };
+    std::vector<Modern> m_modern;
 public:
     // Gain reduction per band in dB, for the editor's meters (last block).
     std::array<float, 4> bandReduction{};

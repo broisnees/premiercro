@@ -13,6 +13,8 @@
 #include <QtTest>
 #include <QVector3D>
 #include <atomic>
+#include <cstdlib>
+#include <new>
 
 #include "audioautotag.h"
 #include "audiopreview.h"
@@ -248,6 +250,26 @@ private:
     QString m_login;
 };
 #endif
+
+// Counts heap allocations on the thread that asks (effects must not
+// allocate while they run, after their first blocks).
+namespace allocCount {
+thread_local bool counting = false;
+thread_local long count = 0;
+}
+void *operator new(std::size_t size)
+{
+    if (allocCount::counting)
+        ++allocCount::count;
+    if (void *p = std::malloc(size ? size : 1))
+        return p;
+    throw std::bad_alloc();
+}
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete(void *p, std::size_t) noexcept { std::free(p); }
+void *operator new[](std::size_t size) { return operator new(size); }
+void operator delete[](void *p) noexcept { std::free(p); }
+void operator delete[](void *p, std::size_t) noexcept { std::free(p); }
 
 class A1EditTests : public QObject {
     Q_OBJECT
@@ -5217,6 +5239,36 @@ private slots:
         qInfo("phaser zipper sidebands at %.1f dB", db);
         QVERIFY2(db < -120, qPrintable(QString::number(db))); // -104 dB when it stepped
         QVERIFY(amplitudeAt(out, n / 4, n, 200) > 0.05);
+    }
+
+    void audioEffectsDontAllocateWhileRunning()
+    {
+        QStringList allocating;
+        for (const EffectDef &def : effects::catalog()) {
+            if (def.video || def.layer)
+                continue;
+            const QVector<Effect> chain{rackEffect(def.type)};
+            AudioFx fx;
+            std::vector<float> block(size_t(512) * 2);
+            uint32_t seed = 3;
+            auto fill = [&] { for (float &x : block) { seed = seed * 1664525u + 1013904223u; x = float(int32_t(seed)) / 2147483648.0f * 0.3f; } };
+            // Settle: the first blocks may size buffers and design filters.
+            for (int i = 0; i < 8; ++i) {
+                fill();
+                fx.process(chain, i * 512 / 48000.0, block.data(), 512, 48000);
+            }
+            allocCount::count = 0;
+            allocCount::counting = true;
+            for (int i = 8; i < 24; ++i) {
+                fill();
+                fx.process(chain, 0.1, block.data(), 512, 48000);
+            }
+            allocCount::counting = false;
+            if (allocCount::count > 0)
+                allocating << QString("%1 (%2)").arg(def.type).arg(allocCount::count);
+        }
+        qInfo("allocating: %s", qPrintable(allocating.join(", ")));
+        QVERIFY2(allocating.isEmpty(), qPrintable(allocating.join(", ")));
     }
 
     void audioEffectsRunAtEveryRate()
