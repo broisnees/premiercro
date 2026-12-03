@@ -101,7 +101,10 @@ Item {
         view.pan = Qt.point(0, 0)
     }
     readonly property var resolutions: [1, 2, 4, 8, 16]
-    function resolutionName(divisor) { return divisor === 1 ? qsTr("Full") : "1/" + divisor }
+    // Playback Resolution also offers Auto (0): Full, stepping down while
+    // frames can't keep up.
+    readonly property var playbackResolutions: [0].concat(resolutions)
+    function resolutionName(divisor) { return divisor === 0 ? qsTr("Auto") : divisor === 1 ? qsTr("Full") : "1/" + divisor }
     readonly property var displayModes: monitor.isSource
         ? [["composite", qsTr("Composite Video")], ["alpha", qsTr("Alpha")]]
         : [["composite", qsTr("Composite Video")], ["alpha", qsTr("Alpha")], ["allScopes", qsTr("All Scopes")],
@@ -1721,9 +1724,11 @@ Item {
             PComboBox {
                 visible: !monitor.isSource
                 Layout.preferredWidth: 84
-                model: monitor.resolutions.map(r => monitor.resolutionName(r))
-                currentIndex: Math.max(0, monitor.resolutions.indexOf(monitor.player.resolution))
-                onActivated: (index) => monitor.player.resolution = monitor.resolutions[index]
+                // Auto names the step it's at while it has stepped down.
+                model: monitor.playbackResolutions.map(r => r === 0 && monitor.player.currentDivisor > 1 && monitor.player.playing
+                                                            ? qsTr("Auto") + " 1/" + monitor.player.currentDivisor : monitor.resolutionName(r))
+                currentIndex: Math.max(0, monitor.playbackResolutions.indexOf(monitor.player.resolution))
+                onActivated: (index) => monitor.player.resolution = monitor.playbackResolutions[index]
             }
             Text {
                 text: {
@@ -1797,7 +1802,7 @@ Item {
         PMenu {
             title: qsTr("Playback Resolution")
             Repeater {
-                model: monitor.resolutions
+                model: monitor.playbackResolutions
                 PMenuItem {
                     required property int modelData
                     text: monitor.resolutionName(modelData)

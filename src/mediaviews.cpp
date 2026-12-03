@@ -2,6 +2,7 @@
 
 #include "audiodecoder.h"
 #include "compositor.h"
+#include "parallel.h"
 #include "videodecoder.h"
 
 #include <QCoreApplication>
@@ -63,7 +64,8 @@ public:
         const qint64 us = id.section('/', 0, 0).toLongLong();
         const QString path = QUrl::fromPercentEncoding(id.section('/', 1).toUtf8());
         QPointer<ThumbnailResponse> self(this);
-        QThreadPool::globalInstance()->start([self, path, us, size] {
+        backgroundPool()->start([self, path, us, size] {
+            becomeBackgroundThread();
             const QImage image = ThumbnailProvider::render(path, us, size);
             QMetaObject::invokeMethod(qApp, [self, image] {
                 if (!self)
@@ -132,7 +134,8 @@ public:
         const qint64 us = id.section('/', 1, 1).toLongLong();
         const QString mode = id.section('/', 2, 2);
         QPointer<SequenceThumbResponse> self(this);
-        QThreadPool::globalInstance()->start([self, sequenceId, us, mode, size] {
+        backgroundPool()->start([self, sequenceId, us, mode, size] {
+            becomeBackgroundThread();
             const QImage image = SequenceThumbProvider::render(sequenceId, us, mode, size);
             QMetaObject::invokeMethod(qApp, [self, image] {
                 if (!self)
@@ -232,9 +235,12 @@ void ThumbnailProvider::setCacheLimit(int count)
 void WaveformStore::setOptions(bool multithreaded, bool nextToMedia, const QString &cacheFolder)
 {
     QMutexLocker lock(&m_mutex);
-    if (!m_pool)
+    if (!m_pool) {
         m_pool = new QThreadPool(this);
-    m_pool->setMaxThreadCount(multithreaded ? qMax(2, QThread::idealThreadCount() / 2) : 1);
+        m_pool->setThreadPriority(QThread::LowPriority); // behind playback (and becomeBackgroundThread)
+    }
+    // Half the cores at most: on two, one stays for playback.
+    m_pool->setMaxThreadCount(multithreaded ? qMax(1, QThread::idealThreadCount() / 2) : 1);
     m_nextToMedia = nextToMedia;
     m_cacheFolder = cacheFolder;
 }
@@ -304,9 +310,11 @@ QVector<float> WaveformStore::peaks(const QString &path, int channel)
         if (!m_pool) {
             m_pool = new QThreadPool(this);
             m_pool->setMaxThreadCount(1);
+            m_pool->setThreadPriority(QThread::LowPriority);
         }
         const QString file = cacheFileFor(path);
         m_pool->start([this, path, file] {
+            becomeBackgroundThread();
             // From the media cache when the file is unchanged since.
             const QFileInfo media(path);
             QVector<float> peaks = file.isEmpty() ? QVector<float>() : readPeaks(file, media);

@@ -6,10 +6,12 @@
 #include "scopes.h"
 
 #include <QElapsedTimer>
-#include <QPainter>
 #include <QPointer>
 #include <QQuickWindow>
-#include <QSGImageNode>
+#include <QPainter>
+#include <QQuickPaintedItem>
+#include <QSGRendererInterface>
+#include <chrono>
 #include <cmath>
 
 namespace {
@@ -72,25 +74,8 @@ public:
                              result->pixelSize.height(), QImage::Format_RGBA8888);
                 if (flip)
                     image = image.flipped(Qt::Vertical);
-                // Scopes measure the signal, not the display: undo the
-                // monitor's Viewer Gamma first.
-                if (std::abs(gamma - 1.0f) > 0.001f && !viewport.isEmpty()) {
-                    image = image.copy(viewport);
-                    uchar table[256];
-                    for (int i = 0; i < 256; ++i)
-                        table[i] = uchar(std::lround(255.0 * std::pow(i / 255.0, 1.0 / gamma)));
-                    for (int y = 0; y < image.height(); ++y) {
-                        uchar *line = image.scanLine(y);
-                        for (int x = 0; x < image.width(); ++x)
-                            for (int c = 0; c < 3; ++c)
-                                line[4 * x + c] = table[line[4 * x + c]];
-                    }
-                    ScopeSource::instance()->deliver(image);
-                    delete result;
-                    return;
-                }
                 if (!viewport.isEmpty())
-                    ScopeSource::instance()->deliver(image.copy(viewport));
+                    ProgramView::feedScopes(image.copy(viewport), gamma);
                 delete result;
             };
             QRhiResourceUpdateBatch *batch = rhi()->nextResourceUpdateBatch();
@@ -110,6 +95,27 @@ private:
     QElapsedTimer m_scopeClock;
 };
 
+}
+
+void ProgramView::feedScopes(QImage image, float gamma)
+{
+    if (image.isNull())
+        return;
+    // Scopes measure the signal, not the display: undo the monitor's
+    // Viewer Gamma first.
+    if (std::abs(gamma - 1.0f) > 0.001f) {
+        image = image.convertToFormat(QImage::Format_RGBA8888);
+        uchar table[256];
+        for (int i = 0; i < 256; ++i)
+            table[i] = uchar(std::lround(255.0 * std::pow(i / 255.0, 1.0 / gamma)));
+        for (int y = 0; y < image.height(); ++y) {
+            uchar *line = image.scanLine(y);
+            for (int x = 0; x < image.width(); ++x)
+                for (int c = 0; c < 3; ++c)
+                    line[4 * x + c] = table[line[4 * x + c]];
+        }
+    }
+    ScopeSource::instance()->deliver(image);
 }
 
 // Display Color Management with Viewer Gamma: the finished frame goes
@@ -215,93 +221,179 @@ FrameLayers ProgramView::layersForDisplay(const FrameLayers &frame, const QStrin
     return out;
 }
 
+namespace {
+// Draws the software path's picture: the monitor's black, the flattened
+// frame scaled into place, the safe margins. A child item rather than the
+// view itself: nodes returned from a QQuickRhiItem's own updatePaintNode
+// were drawn out of place by the software renderer.
+class FlatPicture : public QQuickPaintedItem {
+public:
+    explicit FlatPicture(ProgramView *view)
+        : QQuickPaintedItem(view), m_view(view)
+    {
+        setOpaquePainting(true);
+    }
+
+    void paint(QPainter *painter) override { m_view->paintFlat(painter); }
+
+private:
+    ProgramView *m_view;
+};
+}
+
 ProgramView::ProgramView(QQuickItem *parent)
     : QQuickRhiItem(parent)
 {
     setAlphaBlending(false);
-    connect(this, &ProgramView::displayChanged, this, [this] { update(); });
+    connect(this, &ProgramView::displayChanged, this, [this] {
+        refresh();
+        flattenLater();
+    });
     // While a panel is being resized, the GPU scales the frame it has; the
     // player decodes at the new size once the drag settles.
     m_resize.setSingleShot(true);
     m_resize.setInterval(120);
     connect(&m_resize, &QTimer::timeout, this, &ProgramView::pushViewSize);
+    connect(&m_resize, &QTimer::timeout, this, &ProgramView::flattenLater);
     // While scopes are open, redraw now and then so they catch every change,
     // even when nothing else asks for a new frame.
     m_scopeTick.setInterval(110);
     connect(&m_scopeTick, &QTimer::timeout, this, [this] {
-        if (m_feedsScopes && ScopeSource::instance()->wanted() && isVisible())
-            update();
+        if (m_feedsScopes && ScopeSource::instance()->wanted() && isVisible()) {
+            refresh();
+            // Drawn in software, the scopes are fed when a frame is
+            // flattened; a still frame needs one more for scopes just opened.
+            if (software() && !m_flatFedScopes)
+                flattenLater();
+        }
     });
     m_scopeTick.start();
+}
+
+ProgramView::~ProgramView()
+{
+    {
+        std::lock_guard lock(m_flatMutex);
+        m_flatQuit = true;
+        m_flatJob = nullptr;
+    }
+    m_flatWake.notify_all();
+    if (m_flatThread.joinable())
+        m_flatThread.join();
+}
+
+bool ProgramView::software() const
+{
+    QQuickWindow *w = window();
+    return w && w->rendererInterface() && w->rendererInterface()->graphicsApi() == QSGRendererInterface::Software;
+}
+
+void ProgramView::flattenLater()
+{
+    if (!software() || !isVisible())
+        return;
+    if (!m_picture) {
+        m_picture = new FlatPicture(this);
+        m_picture->setSize(size());
+    }
+    const qreal dpr = window()->effectiveDevicePixelRatio();
+    // Playback Resolution (and Auto's step down) shrinks the picture drawn,
+    // which is most of the work here; the scene graph scales it back up.
+    const int divisor = m_player ? m_player->currentDivisor() : 1;
+    const QSize size = (frameRect().size() * dpr / divisor).toSize().boundedTo(QSize(4096, 4096));
+    if (size.width() < 2 || size.height() < 2 || m_frame.layers.isEmpty())
+        return;
+    const FrameLayers frame = m_frame;
+    const QString mode = m_displayMode;
+    const bool grid = m_transparencyGrid;
+    const float gamma = float(m_displayGamma);
+    const int field = m_displayField;
+    const bool vr = m_vrView;
+    const double vrPan = m_vrPan, vrTilt = m_vrTilt, vrFov = m_vrFov;
+    const int vrLayout = m_vrLayout == "overUnder" ? 1 : m_vrLayout == "sideBySide" ? 2 : 0;
+    const bool scopes = m_feedsScopes && ScopeSource::instance()->wanted();
+    auto job = [this, frame, mode, grid, gamma, field, vr, vrPan, vrTilt, vrFov, vrLayout, scopes, size] {
+        const auto started = std::chrono::steady_clock::now();
+        FrameLayers shown = forDisplay(frame, mode, grid, size, gamma, field);
+        if (vr)
+            shown = vrViewOf(shown, vrPan, vrTilt, vrFov, 0, vrLayout);
+        QImage image;
+        try {
+            image = Compositor::flatten(shown, size);
+        } catch (...) {
+            return;
+        }
+        if (scopes)
+            feedScopes(image, mode == "alpha" ? 1.0f : gamma);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+        QMetaObject::invokeMethod(this, [this, image, ms, scopes] {
+            m_flat = image;
+            m_flatFedScopes = scopes;
+            if (m_player)
+                m_player->reportDisplayCost(ms);
+            refresh();
+        }, Qt::QueuedConnection);
+    };
+    {
+        std::lock_guard lock(m_flatMutex);
+        m_flatJob = job;
+        if (!m_flatThread.joinable())
+            m_flatThread = std::thread([this] { flattenLoop(); });
+    }
+    m_flatWake.notify_all();
+}
+
+void ProgramView::flattenLoop()
+{
+    std::unique_lock lock(m_flatMutex);
+    while (true) {
+        m_flatWake.wait(lock, [this] { return m_flatQuit || m_flatJob; });
+        if (m_flatQuit)
+            return;
+        // Only the newest frame matters: one that arrived while the last
+        // was being drawn replaces any still waiting.
+        std::function<void()> job = std::move(m_flatJob);
+        m_flatJob = nullptr;
+        lock.unlock();
+        job();
+        lock.lock();
+    }
+}
+
+QSGNode *ProgramView::updatePaintNode(QSGNode *old, UpdatePaintNodeData *data)
+{
+    return software() ? nullptr : QQuickRhiItem::updatePaintNode(old, data);
+}
+
+void ProgramView::refresh()
+{
+    update();
+    if (m_picture)
+        m_picture->update();
+}
+
+void ProgramView::paintFlat(QPainter *painter)
+{
+    painter->fillRect(boundingRect(), QColor("#0b0b0b"));
+    const QRectF frame = frameRect();
+    if (!m_flat.isNull()) {
+        painter->setRenderHint(QPainter::SmoothPixmapTransform);
+        painter->drawImage(frame, m_flat);
+    }
+    if (!m_safe)
+        return;
+    for (const QSizeF percent : {m_actionSafe, m_titleSafe}) {
+        const double ix = qBound(0.0, percent.width(), 90.0) / 200.0, iy = qBound(0.0, percent.height(), 90.0) / 200.0;
+        const QRectF r = frame.adjusted(frame.width() * ix, frame.height() * iy, -frame.width() * ix, -frame.height() * iy);
+        painter->setPen(QPen(QColor(255, 255, 255, 120), 1));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawRect(r);
+    }
 }
 
 QQuickRhiItemRenderer *ProgramView::createRenderer()
 {
     return new MonitorRenderer;
-}
-
-QSGNode *ProgramView::updatePaintNode(QSGNode *old, UpdatePaintNodeData *data)
-{
-    QQuickWindow *view = window();
-    if (!view || !view->rendererInterface() || view->rendererInterface()->graphicsApi() != QSGRendererInterface::Software)
-        return QQuickRhiItem::updatePaintNode(old, data);
-    // No GPU device to draw with: the CPU compositor makes the picture,
-    // drawn as an image (what MonitorRenderer does, less the speed).
-    const qreal dpr = view->effectiveDevicePixelRatio();
-    const QSize pixels = (size() * dpr).toSize();
-    if (pixels.isEmpty()) {
-        delete old;
-        return nullptr;
-    }
-    QImage picture(pixels, QImage::Format_ARGB32_Premultiplied);
-    picture.fill(QColor("#0b0b0b"));
-    const QRectF rect = frameRect();
-    const QRectF viewport(rect.x() * dpr, rect.y() * dpr, rect.width() * dpr, rect.height() * dpr);
-    const QSize frameSize = viewport.size().toSize().boundedTo(QSize(2048, 2048)).expandedTo(QSize(1, 1));
-    // Viewer Gamma is applied below, after the scopes have their copy.
-    FrameLayers frame = forDisplay(m_frame, m_displayMode, m_transparencyGrid, frameSize, 1.0f, m_displayField);
-    if (m_vrView)
-        frame = vrViewOf(frame, m_vrPan, m_vrTilt, m_vrFov, 0, m_vrLayout == "overUnder" ? 1 : m_vrLayout == "sideBySide" ? 2 : 0);
-    QPainter painter(&picture);
-    painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    if (!frame.layers.isEmpty() && !viewport.isEmpty()) {
-        QImage flat = Compositor::flatten(frame, frameSize);
-        if (m_feedsScopes && ScopeSource::instance()->wanted())
-            ScopeSource::instance()->deliver(flat.convertToFormat(QImage::Format_RGBA8888));
-        const double gamma = m_displayMode == "alpha" ? 1.0 : m_displayGamma;
-        if (std::abs(gamma - 1.0) >= 0.001) {
-            uchar table[256];
-            for (int i = 0; i < 256; ++i)
-                table[i] = uchar(std::lround(255.0 * std::pow(i / 255.0, 1.0 / gamma)));
-            flat = flat.convertToFormat(QImage::Format_ARGB32);
-            for (int y = 0; y < flat.height(); ++y) {
-                uchar *line = flat.scanLine(y);
-                for (int x = 0; x < flat.width() * 4; ++x)
-                    if (x % 4 != 3)
-                        line[x] = table[line[x]];
-            }
-        }
-        painter.drawImage(viewport, flat);
-    }
-    if (showSafeMargins()) {
-        for (const QSizeF percent : {m_actionSafe, m_titleSafe}) {
-            const double ix = qBound(0.0, percent.width(), 90.0) / 200.0, iy = qBound(0.0, percent.height(), 90.0) / 200.0;
-            painter.setPen(QPen(QColor(255, 255, 255, 120), dpr));
-            painter.setBrush(Qt::NoBrush);
-            painter.drawRect(viewport.adjusted(viewport.width() * ix, viewport.height() * iy, -viewport.width() * ix,
-                                               -viewport.height() * iy));
-        }
-    }
-    painter.end();
-    auto *node = static_cast<QSGImageNode *>(old);
-    if (!node) {
-        node = view->createImageNode();
-        node->setOwnsTexture(true);
-        node->setFiltering(QSGTexture::Linear);
-    }
-    node->setTexture(view->createTextureFromImage(picture));
-    node->setRect(boundingRect());
-    return node;
 }
 
 void ProgramView::setPlayer(Player *player)
@@ -314,18 +406,20 @@ void ProgramView::setPlayer(Player *player)
     if (m_player) {
         connect(m_player, &Player::frameReady, this, [this] {
             m_frame = m_player->frame();
-            update();
+            refresh();
+            flattenLater();
         });
         connect(m_player, &Player::durationChanged, this, [this] {
             emit frameRectChanged();
-            update();
+            refresh();
         });
         pushViewSize();
         m_frame = m_player->frame();
+        flattenLater();
     }
     emit playerChanged();
     emit frameRectChanged();
-    update();
+    refresh();
 }
 
 void ProgramView::setShowSafeMargins(bool on)
@@ -334,7 +428,7 @@ void ProgramView::setShowSafeMargins(bool on)
         return;
     m_safe = on;
     emit showSafeMarginsChanged();
-    update();
+    refresh();
 }
 
 void ProgramView::setPan(QPointF pan)
@@ -343,7 +437,7 @@ void ProgramView::setPan(QPointF pan)
         return;
     m_pan = pan;
     emit frameRectChanged();
-    update();
+    refresh();
 }
 
 void ProgramView::setZoom(double zoom)
@@ -353,7 +447,8 @@ void ProgramView::setZoom(double zoom)
     m_zoom = zoom;
     pushViewSize();
     emit frameRectChanged();
-    update();
+    refresh();
+    flattenLater();
 }
 
 void ProgramView::setPixelAspect(double aspect)
@@ -364,7 +459,8 @@ void ProgramView::setPixelAspect(double aspect)
     m_pixelAspect = aspect;
     pushViewSize();
     emit frameRectChanged();
-    update();
+    refresh();
+    flattenLater();
 }
 
 QRectF ProgramView::frameRect() const
@@ -390,9 +486,11 @@ void ProgramView::pushViewSize()
 void ProgramView::geometryChange(const QRectF &next, const QRectF &old)
 {
     QQuickRhiItem::geometryChange(next, old);
+    if (m_picture)
+        m_picture->setSize(next.size());
     m_resize.start();
     emit frameRectChanged();
-    update();
+    refresh();
 }
 
 void ProgramView::itemChange(ItemChange change, const ItemChangeData &value)
@@ -400,4 +498,6 @@ void ProgramView::itemChange(ItemChange change, const ItemChangeData &value)
     QQuickRhiItem::itemChange(change, value);
     if (change == ItemDevicePixelRatioHasChanged || change == ItemSceneChange)
         pushViewSize();
+    if (change == ItemVisibleHasChanged || change == ItemSceneChange)
+        flattenLater();
 }

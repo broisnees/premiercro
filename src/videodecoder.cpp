@@ -1,6 +1,7 @@
 #include "videodecoder.h"
 
 #include "colorlut.h"
+#include "parallel.h"
 #include "rawsdk.h"
 
 #include <QThread>
@@ -54,6 +55,12 @@ VideoDecoder::VideoDecoder(const QString &path, bool hardware)
     m_timeBase = stream->time_base;
     m_startPts = stream->start_time != AV_NOPTS_VALUE ? stream->start_time : 0;
     m_rotation = ff::displayRotation(stream);
+    if (stream->avg_frame_rate.num > 0 && stream->avg_frame_rate.den > 0)
+        m_framePeriodUs = av_rescale(1'000'000, stream->avg_frame_rate.den, stream->avg_frame_rate.num);
+    {
+        const AVCodecID id = stream->codecpar->codec_id;
+        m_skippable = id == AV_CODEC_ID_H264 || id == AV_CODEC_ID_HEVC || id == AV_CODEC_ID_MPEG2VIDEO || id == AV_CODEC_ID_MPEG4;
+    }
 
     const AVCodecParameters *par = stream->codecpar;
     double width = par->width;
@@ -153,7 +160,10 @@ bool VideoDecoder::openCodec(bool hardware)
         }
     }
     if (!m_hardware) {
-        m_codec->thread_count = qBound(1, QThread::idealThreadCount(), 8);
+        // As many threads as cores, but one on a background thread
+        // (parallel.h): thumbnails and waveforms already run side by side
+        // there, and threads of their own would crowd out playback.
+        m_codec->thread_count = isBackgroundThread() ? 1 : qBound(1, QThread::idealThreadCount(), 8);
         m_codec->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
     }
 
@@ -285,10 +295,21 @@ bool VideoDecoder::position(qint64 us)
     if ((!m_hasCur && !m_hasNext) || before || farAhead)
         seek(us);
 
+    // Decoding far ahead (a seek lands on the keyframe before the target,
+    // a fast scrub runs ahead of the decoder) passes frames nobody will
+    // see. Those no other frame refers to (most B-frames) needn't be
+    // decoded at all, which saves a third or more of the way on long-GOP
+    // camera files. The last stretch decodes everything, with room for the
+    // frames still inside a threaded decoder and B-frame reordering, so
+    // the target itself is never one skipped.
+    const qint64 margin = m_framePeriodUs * (2 * qMax(1, m_codec->thread_count) + 16);
+    const bool skipAhead = m_skippable && !m_hardware && m_framePeriodUs > 0;
     for (int i = 0; i < kMaxFramesPerRequest && m_open; ++i) {
         if (!m_hasNext) {
             if (m_eof)
                 break;
+            if (skipAhead)
+                m_codec->skip_frame = m_hasCur && us - m_curUs > margin ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
             qint64 at = 0;
             if (!decodeInto(m_next, &at)) {
                 if (!m_open)
@@ -311,6 +332,8 @@ bool VideoDecoder::position(qint64 us)
         }
         break;
     }
+    if (skipAhead && m_codec)
+        m_codec->skip_frame = AVDISCARD_DEFAULT;
     if (!m_hasCur && m_hasNext) {
         // Asked for a time before the first frame (or the seek landed late):
         // show the first frame we have.

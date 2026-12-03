@@ -6,11 +6,18 @@
 #include <QPointer>
 #include <QQuickRhiItem>
 #include <QTimer>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
+#include <thread>
+
+class QPainter;
 
 // A monitor. Draws the player's layers with GpuRenderer inside Qt Quick's
-// own graphics device, so decoding is the only CPU work per frame. Under Qt
-// Quick's software renderer (no usable GPU, or A1EDIT_GPU=off) it composites
-// on the CPU instead, as export does without a GPU.
+// own graphics device, so decoding is the only CPU work per frame. When Qt
+// Quick draws in software (no usable GPU: see interfacebackend.h), the
+// layers are flattened on the CPU instead, on a thread of the view's own,
+// and shown as an image.
 class ProgramView : public QQuickRhiItem {
     Q_OBJECT
     Q_PROPERTY(Player *player READ player WRITE setPlayer NOTIFY playerChanged)
@@ -50,6 +57,7 @@ class ProgramView : public QQuickRhiItem {
 
 public:
     explicit ProgramView(QQuickItem *parent = nullptr);
+    ~ProgramView() override;
 
     Player *player() const { return m_player; }
     void setPlayer(Player *player);
@@ -62,6 +70,8 @@ public:
     double pixelAspect() const { return m_pixelAspect; }
     void setPixelAspect(double aspect);
     void setPan(QPointF pan);
+    // The software path's picture, for the item that shows it.
+    void paintFlat(QPainter *painter);
 
     // Read by the renderer during synchronize.
     FrameLayers m_frame;
@@ -72,6 +82,9 @@ public:
     // The VR view of a finished frame: `fx` is a layerfx::viewPass.
     static FrameLayers vrViewOf(const FrameLayers &frame, double pan, double tilt, double fov, double aspect, int layout);
     static FrameLayers layersForDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize);
+    // Hands the Lumetri Scopes the picture as the signal is: `image` is
+    // what the monitor shows, through a Viewer Gamma of `gamma`.
+    static void feedScopes(QImage image, float gamma);
 
 signals:
     void playerChanged();
@@ -82,12 +95,26 @@ signals:
 
 protected:
     QQuickRhiItemRenderer *createRenderer() override;
-    QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *data) override;
     void geometryChange(const QRectF &next, const QRectF &old) override;
     void itemChange(ItemChange change, const ItemChangeData &value) override;
+    QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *data) override;
 
 private:
     void pushViewSize();
+    void refresh(); // update(), and the software picture's too
+    // The software path: whether Qt Quick draws without a GPU, and asking
+    // the flattening thread for the current frame as an image.
+    bool software() const;
+    void flattenLater();
+    void flattenLoop();
+    QQuickItem *m_picture = nullptr; // shows m_flat
+    QImage m_flat;            // the last flattened frame (GUI thread)
+    bool m_flatFedScopes = false;
+    std::thread m_flatThread;
+    std::mutex m_flatMutex;
+    std::condition_variable m_flatWake;
+    std::function<void()> m_flatJob; // the newest frame to flatten; older ones are dropped
+    bool m_flatQuit = false;
 
     QPointer<Player> m_player;
     QTimer m_resize;
