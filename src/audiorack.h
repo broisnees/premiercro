@@ -107,6 +107,7 @@ private:
 std::unique_ptr<AudioNode> makeEqNode(const QString &type);
 std::unique_ptr<AudioNode> makeDynamicsNode(const QString &type);
 std::unique_ptr<AudioNode> makeModulationNode(const QString &type);
+int tapeLatency(int rate);
 std::unique_ptr<AudioNode> makeSpaceNode(const QString &type);
 std::unique_ptr<AudioNode> makeSpecialNode(const QString &type);
 std::unique_ptr<AudioNode> makeToneNode(const QString &type);

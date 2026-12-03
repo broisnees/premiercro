@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **399 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **400 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -260,7 +260,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **399 / 500 done**.
 234. [ ] Time Remapping keeps pitch when asked
 235. [x] Pitch Shifter presets (Chipmunk, Deep Voice, Octave Up/Down, Robot)
 236. [x] Formant shift effect (voice gender)
-237. [ ] Varispeed/tape effect with wow/flutter
+237. [x] Varispeed/tape effect with wow/flutter
 238. [ ] Time-stretch clip offline into a new file (render)
 239. [x] Pitch Shifter: stereo phase coherent (left/right share phases)
 240. [x] Perf: pitch shifter under 3 % of one core

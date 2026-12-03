@@ -1448,6 +1448,17 @@ static QVector<EffectDef> builtinCatalog()
                    {"feedback", tr("Feedback"), 0, -95, 95, 0.5, 1, " %"},
                    {"mix", tr("Mix"), 50, 0, 100, 0.5, 1, " %"},
                    {"output", tr("Output Gain"), 0, -20, 20, 0.1, 1, " dB"}}, {}});
+        d.append({"tape", tr("Tape"), "Audio Effects/Modulation", false, false,
+                  {{"wow", tr("Wow"), 30, 0, 100, 1, 0, " %"},
+                   {"wowRate", tr("Wow Rate"), 0.6, 0.1, 4, 0.01, 2, " Hz"},
+                   {"flutter", tr("Flutter"), 20, 0, 100, 1, 0, " %"},
+                   {"flutterRate", tr("Flutter Rate"), 7, 3, 20, 0.1, 1, " Hz"},
+                   {"drive", tr("Saturation"), 30, 0, 100, 1, 0, " %"},
+                   {"bump", tr("Head Bump"), 2, 0, 6, 0.1, 1, " dB"},
+                   {"highCut", tr("High Cut"), 15000, 3000, 20000, 10, 0, " Hz"},
+                   {"hiss", tr("Hiss"), -90, -90, -30, 0.5, 1, " dB"},
+                   {"mix", tr("Mix"), 100, 0, 100, 1, 0, " %"},
+                   {"output", tr("Output Gain"), 0, -20, 20, 0.1, 1, " dB"}}, {}});
         d.append({"flanger", tr("Flanger"), "Audio Effects/Modulation", false, false,
                   {{"initial", tr("Initial Delay Time"), 0.5, 0.1, 20, 0.05, 2, " ms"},
                    {"final", tr("Final Delay Time"), 3, 0.1, 20, 0.05, 2, " ms"},

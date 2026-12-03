@@ -1,4 +1,5 @@
-// Modulation and delays: Phaser, Flanger, Analog Delay and Multitap Delay.
+// Modulation and delays: Phaser, Flanger, Analog Delay, Multitap Delay and
+// Tape (wow and flutter).
 #include "audiorack.h"
 
 using namespace Qt::StringLiterals;
@@ -302,10 +303,97 @@ private:
     Smoothed m_delay[4], m_level[4], m_mix;
 };
 
+// ---- Tape ------------------------------------------------------------------------------
+// A tape machine: the transport's slow wow (with a wandering drift) and
+// fast flutter bend the pitch through a moving delay around 5 ms, the
+// heads saturate softly, the low-frequency head bump lifts the bass, the
+// top rolls off and hiss sits under it all. Both channels share the
+// transport, as on a real deck.
+
+class TapeNode : public AudioNode {
+public:
+    static int latencyFor(int rate) { return int(std::lround(0.005 * rate)); }
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const double bump = e.param(u"bump"_s, time), highCut = std::min(e.param(u"highCut"_s, time), 0.45 * rate);
+        if (m_rate != rate || bump != m_bumpDb || highCut != m_highCut) {
+            if (m_rate != rate) {
+                m_line.resize(size_t(rate * 0.012));
+                m_line.clear();
+            }
+            m_bump.design(Peak, 90, bump, 0.9, rate);
+            m_top.design(LowPass, highCut, 0, 0.6, rate);
+            m_rate = rate;
+            m_bumpDb = bump;
+            m_highCut = highCut;
+        }
+        const double center = latencyFor(rate);
+        // Depths in samples: up to 2 ms of wow (about 0.75 % at 0.6 Hz) and
+        // 0.15 ms of flutter (about 0.65 % at 7 Hz).
+        const double wow = std::clamp(e.param(u"wow"_s, time) / 100, 0.0, 1.0) * 0.002 * rate;
+        const double flutter = std::clamp(e.param(u"flutter"_s, time) / 100, 0.0, 1.0) * 0.00015 * rate;
+        const double wowRate = e.param(u"wowRate"_s, time), flutterRate = e.param(u"flutterRate"_s, time);
+        const double drive = std::clamp(e.param(u"drive"_s, time) / 100, 0.0, 1.0);
+        const double hiss = e.param(u"hiss"_s, time) <= -89.9 ? 0.0 : dbToGain(e.param(u"hiss"_s, time));
+        m_mix.set(std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0));
+        m_output.set(dbToGain(e.param(u"output"_s, time)));
+        m_wow.set(wow);
+        m_flutter.set(flutter);
+        const double k = std::exp(-1.0 / (0.02 * rate));
+        // The drift: noise smoothed to well under a hertz.
+        const double driftK = std::exp(-2 * M_PI * 0.3 / rate);
+        const double g = 1 + drive * 3;
+        for (int i = 0; i < frames; ++i) {
+            m_wowPhase = std::fmod(m_wowPhase + wowRate / rate, 1.0);
+            m_flutterPhase = std::fmod(m_flutterPhase + flutterRate / rate, 1.0);
+            m_drift = m_drift * driftK + (1 - driftK) * noise() * 40;
+            const double w = m_wow.next(k), f = m_flutter.next(k), mix = m_mix.next(k), out = m_output.next(k);
+            const double offset = w * (0.75 * std::sin(2 * M_PI * m_wowPhase) + 0.25 * std::clamp(m_drift, -1.0, 1.0))
+                + f * std::sin(2 * M_PI * m_flutterPhase);
+            m_line.write(samples[i * 2], samples[i * 2 + 1]);
+            for (int c = 0; c < 2; ++c) {
+                double y = m_line.readCubic(c, center + offset);
+                if (drive > 0)
+                    y = y * (1 - drive) + drive * std::tanh(y * g) / g; // unity when quiet
+                y = m_top.run(m_bump.run(float(y), c), c);
+                if (hiss > 0)
+                    y += noise() * hiss;
+                const double dry = m_line.read(c, center);
+                samples[i * 2 + c] = float((dry * (1 - mix) + y * mix) * out);
+            }
+            m_line.advance();
+        }
+    }
+    void reset() override
+    {
+        m_line.clear();
+        m_bump.clear();
+        m_top.clear();
+        m_mix.reset(); m_output.reset(); m_wow.reset(); m_flutter.reset();
+        m_wowPhase = m_flutterPhase = m_drift = 0;
+    }
+    int latency() const override { return m_rate ? latencyFor(m_rate) : 0; }
+
+private:
+    double noise()
+    {
+        m_seed = m_seed * 1664525u + 1013904223u;
+        return double(m_seed >> 8) / double(1u << 23) - 1.0;
+    }
+    DelayLine m_line;
+    Biquad m_bump, m_top;
+    Smoothed m_mix, m_output, m_wow, m_flutter;
+    double m_wowPhase = 0, m_flutterPhase = 0.37, m_drift = 0, m_bumpDb = 1e9, m_highCut = 0;
+    quint32 m_seed = 12345;
+    int m_rate = 0;
+};
+
 }
 
 std::unique_ptr<AudioNode> makeModulationNode(const QString &type)
 {
+    if (type == "tape")
+        return std::make_unique<TapeNode>();
     if (type == "phaser")
         return std::make_unique<PhaserNode>();
     if (type == "flanger")
@@ -315,4 +403,9 @@ std::unique_ptr<AudioNode> makeModulationNode(const QString &type)
     if (type == "multitapDelay")
         return std::make_unique<MultitapNode>();
     return nullptr;
+}
+
+int tapeLatency(int rate)
+{
+    return TapeNode::latencyFor(rate);
 }

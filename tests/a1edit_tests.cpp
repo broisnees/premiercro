@@ -6293,6 +6293,54 @@ private slots:
         qInfo().noquote() << report.join(", ");
     }
 
+    void tapeWobblesThePitch()
+    {
+        constexpr int n = 48000 * 3;
+        const auto in = sine(1000, 0.3, n);
+        // Clean settings: just the 5 ms the rack compensates.
+        Effect e = rackEffect("tape", {{"wow", 0}, {"flutter", 0}, {"drive", 0}, {"bump", 0}, {"highCut", 20000}});
+        const int delay = audiorack::latency(e, 0, 48000);
+        QCOMPARE(delay, 240);
+        auto out = runThrough(QVector<Effect>{e}, in);
+        double worst = 0;
+        for (int i = 10000; i < n; ++i)
+            worst = std::max(worst, double(std::abs(out[size_t(i) * 2] - in[size_t(i - delay) * 2])));
+        QVERIFY2(worst < 0.01, qPrintable(QString::number(worst)));
+        // Full wow: the pitch moves by under a percent, but does move; the
+        // average stays put.
+        auto pitchSpread = [&](const std::vector<float> &b) {
+            std::vector<double> crossings;
+            for (int i = 4800; i < n; ++i)
+                if (b[size_t(i - 1) * 2] < 0 && b[size_t(i) * 2] >= 0)
+                    crossings.push_back(i - 1 + b[size_t(i - 1) * 2] / (b[size_t(i - 1) * 2] - b[size_t(i) * 2]));
+            double low = 1e9, high = 0, sum = 0;
+            int count = 0;
+            for (size_t j = 10; j < crossings.size(); j += 10) {
+                const double hz = 10 * 48000 / (crossings[j] - crossings[j - 10]);
+                low = std::min(low, hz);
+                high = std::max(high, hz);
+                sum += hz;
+                ++count;
+            }
+            return std::array<double, 3>{low, high, sum / count};
+        };
+        e.params["wow"] = Param{100, {}};
+        out = runThrough(QVector<Effect>{e}, in);
+        auto spread = pitchSpread(out);
+        QVERIFY2(spread[1] - spread[0] > 6 && spread[1] - spread[0] < 25, qPrintable(QString("%1..%2").arg(spread[0]).arg(spread[1])));
+        QVERIFY(std::abs(spread[2] - 1000) < 1);
+        // Saturation squashes a hot signal; quiet ones pass at unity.
+        e = rackEffect("tape", {{"wow", 0}, {"flutter", 0}, {"drive", 100}, {"bump", 0}, {"highCut", 20000}});
+        out = runThrough(QVector<Effect>{e}, sine(1000, 0.9, n));
+        QVERIFY(amplitudeAt(out, n / 2, n, 1000) < 0.6);
+        out = runThrough(QVector<Effect>{e}, sine(1000, 0.01, n));
+        QVERIFY(std::abs(amplitudeAt(out, n / 2, n, 1000) - 0.01) < 0.0005);
+        // The head bump lifts the bass, the high cut takes the top.
+        e = rackEffect("tape", {{"wow", 0}, {"flutter", 0}, {"drive", 0}, {"bump", 6}, {"highCut", 5000}});
+        QVERIFY(amplitudeAt(runThrough(QVector<Effect>{e}, sine(90, 0.1, n)), n / 2, n, 90) > 0.18);
+        QVERIFY(amplitudeAt(runThrough(QVector<Effect>{e}, sine(12000, 0.1, n)), n / 2, n, 12000) < 0.02);
+    }
+
     void formantShifterMovesTheEnvelope()
     {
         constexpr int n = 48000 * 2;

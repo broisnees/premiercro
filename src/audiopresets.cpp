@@ -138,6 +138,12 @@ QHash<QString, QVector<Preset>> build()
         {QT_TRANSLATE_NOOP("AudioPresets", "Jet Flanger"), {{"mode", 1}, {"rate", 0.15}, {"depth", 100}, {"feedback", 80}, {"mix", 50}}},
         {QT_TRANSLATE_NOOP("AudioPresets", "Metallic Flanger"), {{"mode", 1}, {"rate", 2}, {"depth", 30}, {"feedback", 90}, {"mix", 60}}},
     };
+    p["tape"] = {
+        {QT_TRANSLATE_NOOP("AudioPresets", "Studio Reel"), {{"wow", 5}, {"flutter", 5}, {"drive", 25}, {"bump", 2}, {"highCut", 18000}, {"hiss", -90}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Old Cassette"), {{"wow", 45}, {"wowRate", 0.8}, {"flutter", 40}, {"drive", 45}, {"bump", 3}, {"highCut", 9000}, {"hiss", -55}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Worn VHS"), {{"wow", 70}, {"wowRate", 0.4}, {"flutter", 60}, {"flutterRate", 11}, {"drive", 50}, {"bump", 1}, {"highCut", 6000}, {"hiss", -48}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Warped Record"), {{"wow", 100}, {"wowRate", 0.55}, {"flutter", 10}, {"drive", 10}, {"bump", 0}, {"highCut", 12000}, {"hiss", -90}}},
+    };
     p["flanger"] = {
         {QT_TRANSLATE_NOOP("AudioPresets", "Jet"), {{"initial", 0.3}, {"final", 6}, {"feedback", 70}, {"rate", 0.15}, {"mix", 50}}},
         {QT_TRANSLATE_NOOP("AudioPresets", "Metallic"), {{"initial", 0.5}, {"final", 2}, {"feedback", 85}, {"rate", 1.5}, {"mix", 60}}},
