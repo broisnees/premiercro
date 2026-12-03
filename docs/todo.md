@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1300 working, 33 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1301 working, 32 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -694,7 +694,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Presets dropdown (Adobe Premiere Pro Default, Avid Media Composer, Final Cut Pro 7, Custom), Save As, Delete
 - [x] Ctrl+Shift while opening the dialog adds a Clipboard button that copies the list as text
 - [x] Numpad + and - are reserved for relative timecode entry
-- [~] Shortcut file format .kys, stored in Documents/Adobe/Premiere Pro/<version>/Profile-<user>/Win/
+- [x] Shortcut file format .kys, stored in Documents/Adobe/Premiere Pro/<version>/Profile-<user>/Win/ (saved presets are .kys XML in Documents/Premiercro/<version>/Profile-<user>/<Win|Mac|Linux>/; Export and Import read and write .kys, Premiere's own files map by command name)
 
 ### 3. Panels
 

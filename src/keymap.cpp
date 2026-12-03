@@ -1,6 +1,7 @@
 #include "keymap.h"
 
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QDir>
 #include <QGuiApplication>
 #include <QFile>
@@ -13,12 +14,15 @@
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QRegularExpression>
+#include <QXmlStreamReader>
+#include <QXmlStreamWriter>
 
 Keymap::Keymap(const QString &file, QObject *parent)
     : QObject(parent),
       m_file(file.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
                                   + "/premiercro/keyboard.json"
-                            : file)
+                            : file),
+      m_profile(file.isEmpty())
 {
     load();
 }
@@ -271,7 +275,24 @@ QString Keymap::defaultPresetName()
 
 QString Keymap::presetDirectory() const
 {
-    return QFileInfo(m_file).absolutePath() + "/keyboard-presets";
+    if (!m_profile)
+        return QFileInfo(m_file).absolutePath() + "/keyboard-presets";
+    // Premiere's place: Documents/Adobe/Premiere Pro/<version>/Profile-<user>/Win.
+    QString user = qEnvironmentVariable("USER", qEnvironmentVariable("USERNAME"));
+    user.replace(QRegularExpression(R"([/\\:*?"<>|])"), "_");
+    if (user.isEmpty())
+        user = "User";
+    const QStringList version = QCoreApplication::applicationVersion().split('.');
+    const QString folder = version.size() >= 2 ? version[0] + "." + version[1] : QStringLiteral("1.0");
+#if defined(Q_OS_WIN)
+    const QString system = "Win";
+#elif defined(Q_OS_MACOS)
+    const QString system = "Mac";
+#else
+    const QString system = "Linux";
+#endif
+    return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/Premiercro/" + folder
+         + "/Profile-" + user + "/" + system;
 }
 
 // Names become file names; anything a file system could trip on goes.
@@ -279,7 +300,190 @@ QString Keymap::presetFile(const QString &name) const
 {
     QString safe = name.trimmed();
     safe.replace(QRegularExpression(R"([/\\:*?"<>|])"), "_");
-    return presetDirectory() + "/" + safe + ".json";
+    return presetDirectory() + "/" + safe + ".kys";
+}
+
+// ---- .kys -------------------------------------------------------------------
+
+namespace {
+// Windows virtual-key codes, which .kys files store.
+const QList<QPair<int, int>> &virtualKeys()
+{
+    static const QList<QPair<int, int>> list = [] {
+        QList<QPair<int, int>> l;
+        for (int c = 0; c < 26; ++c)
+            l.append({Qt::Key_A + c, 0x41 + c});
+        for (int c = 0; c < 10; ++c)
+            l.append({Qt::Key_0 + c, 0x30 + c});
+        for (int c = 0; c < 24; ++c)
+            l.append({Qt::Key_F1 + c, 0x70 + c});
+        l += {{Qt::Key_Space, 0x20}, {Qt::Key_Return, 0x0D}, {Qt::Key_Enter, 0x0D}, {Qt::Key_Backspace, 0x08},
+              {Qt::Key_Tab, 0x09}, {Qt::Key_Escape, 0x1B}, {Qt::Key_Delete, 0x2E}, {Qt::Key_Insert, 0x2D},
+              {Qt::Key_Home, 0x24}, {Qt::Key_End, 0x23}, {Qt::Key_PageUp, 0x21}, {Qt::Key_PageDown, 0x22},
+              {Qt::Key_Left, 0x25}, {Qt::Key_Up, 0x26}, {Qt::Key_Right, 0x27}, {Qt::Key_Down, 0x28},
+              {Qt::Key_Asterisk, 0x6A}, {Qt::Key_Plus, 0x6B}, {Qt::Key_Semicolon, 0xBA}, {Qt::Key_Equal, 0xBB},
+              {Qt::Key_Comma, 0xBC}, {Qt::Key_Minus, 0xBD}, {Qt::Key_Period, 0xBE}, {Qt::Key_Slash, 0xBF},
+              {Qt::Key_QuoteLeft, 0xC0}, {Qt::Key_BracketLeft, 0xDB}, {Qt::Key_Backslash, 0xDC},
+              {Qt::Key_BracketRight, 0xDD}, {Qt::Key_Apostrophe, 0xDE}};
+        return l;
+    }();
+    return list;
+}
+
+// Premiere's own command names for the commands that have the same job;
+// everything else is written as cmd.<my id> and read back the same way.
+const QList<QPair<QString, QString>> &premiereNames()
+{
+    static const QList<QPair<QString, QString>> list{
+        {"edit.undo", "cmd.edit.undo"}, {"edit.redo", "cmd.edit.redo"}, {"edit.cut", "cmd.edit.cut"},
+        {"edit.copy", "cmd.edit.copy"}, {"edit.paste", "cmd.edit.paste"}, {"edit.selectAll", "cmd.edit.selectall"},
+        {"file.save", "cmd.file.save"}, {"file.saveAs", "cmd.file.saveas"}, {"file.import", "cmd.file.import"},
+        {"file.newProject", "cmd.file.new.project"}, {"file.newSequence", "cmd.file.new.sequence"},
+        {"file.exportMedia", "cmd.file.export.media"}, {"play.toggle", "cmd.transport.playstop"}};
+    return list;
+}
+}
+
+QByteArray Keymap::toKys(const QJsonObject &keys, const QString &name)
+{
+    QByteArray out;
+    QXmlStreamWriter xml(&out);
+    xml.setAutoFormatting(true);
+    xml.setAutoFormattingIndent(-1);
+    xml.writeStartDocument();
+    xml.writeStartElement("PremiereData");
+    xml.writeAttribute("Version", "3");
+    xml.writeStartElement("KeyboardShortcuts");
+    xml.writeAttribute("Name", name);
+    xml.writeAttribute("Application", "Premiercro");
+    // Commands in panel scopes go under that panel's context, as Premiere's do.
+    QMap<QString, QStringList> contexts;
+    for (auto it = keys.begin(); it != keys.end(); ++it)
+        contexts[scopeOf(it.key()).isEmpty() ? QStringLiteral("global") : scopeOf(it.key())].append(it.key());
+    for (auto context = contexts.begin(); context != contexts.end(); ++context) {
+        xml.writeStartElement("context." + context.key());
+        for (const QString &id : std::as_const(context.value())) {
+            QString command = "cmd." + id;
+            for (const auto &pair : premiereNames())
+                if (pair.first == id)
+                    command = pair.second;
+            const QJsonArray list = keys.value(id).toArray();
+            if (list.isEmpty()) { // a command with no key, kept so loading it clears the default
+                xml.writeStartElement("item");
+                xml.writeTextElement("commandname", command);
+                xml.writeTextElement("virtualkey", "0");
+                xml.writeEndElement();
+            }
+            for (const QJsonValue value : list) {
+                const QKeySequence sequence = QKeySequence::fromString(value.toString(), QKeySequence::PortableText);
+                if (sequence.isEmpty())
+                    continue;
+                const QKeyCombination combination = sequence[0];
+                int code = 0;
+                for (const auto &[qt, vk] : virtualKeys())
+                    if (qt == int(combination.key()))
+                        code = vk;
+                const Qt::KeyboardModifiers mods = combination.keyboardModifiers();
+                xml.writeStartElement("item");
+                xml.writeTextElement("commandname", command);
+                if (code) {
+                    xml.writeTextElement("virtualkey", QString::number(code));
+                } else { // a key with no virtual code: its character
+                    xml.writeTextElement("virtualkey", "0");
+                    xml.writeTextElement("character", QKeySequence(combination.key()).toString(QKeySequence::PortableText));
+                }
+                xml.writeTextElement("modifier.ctrl", (mods & Qt::ControlModifier) ? "true" : "false");
+                xml.writeTextElement("modifier.shift", (mods & Qt::ShiftModifier) ? "true" : "false");
+                xml.writeTextElement("modifier.alt", (mods & Qt::AltModifier) ? "true" : "false");
+                xml.writeTextElement("modifier.meta", (mods & Qt::MetaModifier) ? "true" : "false");
+                xml.writeEndElement();
+            }
+        }
+        xml.writeEndElement();
+    }
+    xml.writeEndElement();
+    xml.writeEndElement();
+    xml.writeEndDocument();
+    return out;
+}
+
+QJsonObject Keymap::fromKys(const QByteArray &data, QString *name)
+{
+    QXmlStreamReader xml(data);
+    QHash<QString, QStringList> keys;
+    QStringList order;
+    bool premiere = false;
+    QHash<QString, QString> item;
+    bool inItem = false;
+    QString field;
+    while (!xml.atEnd()) {
+        const auto token = xml.readNext();
+        if (token == QXmlStreamReader::StartElement) {
+            const QString tag = xml.name().toString();
+            if (tag == "PremiereData")
+                premiere = true;
+            else if (tag == "KeyboardShortcuts" && name && xml.attributes().hasAttribute("Name"))
+                *name = xml.attributes().value("Name").toString();
+            if (tag == "item" || tag.startsWith("item.")) {
+                inItem = true;
+                item.clear();
+            }
+            field = tag.toLower();
+        } else if (token == QXmlStreamReader::Characters && inItem && !xml.isWhitespace()) {
+            item[field] += xml.text().toString().trimmed();
+        } else if (token == QXmlStreamReader::EndElement) {
+            const QString tag = xml.name().toString();
+            field.clear();
+            if (!inItem || !(tag == "item" || tag.startsWith("item.")))
+                continue;
+            inItem = false;
+            QString command = item.value("commandname");
+            if (command.isEmpty())
+                continue;
+            QString id;
+            for (const auto &pair : premiereNames())
+                if (pair.second.compare(command, Qt::CaseInsensitive) == 0)
+                    id = pair.first;
+            if (id.isEmpty())
+                id = command.startsWith("cmd.") ? command.mid(4) : command;
+            if (!keys.contains(id)) {
+                keys.insert(id, {});
+                order.append(id);
+            }
+            // Virtual keys in decimal or hex; Premiere sets flag bits above the code.
+            const QString text = item.value("virtualkey");
+            bool ok = false;
+            const qint64 raw = text.startsWith("0x", Qt::CaseInsensitive) ? text.mid(2).toLongLong(&ok, 16) : text.toLongLong(&ok);
+            const int vk = int(raw & 0xFF);
+            QString key;
+            for (const auto &[qt, code] : virtualKeys())
+                if (ok && code == vk && key.isEmpty())
+                    key = QKeySequence(qt).toString(QKeySequence::PortableText);
+            if (key.isEmpty())
+                key = item.value("character");
+            if (key.isEmpty())
+                continue;
+            const auto on = [&](const char *flag) { return item.value(flag).compare("true", Qt::CaseInsensitive) == 0 || item.value(flag) == "1"; };
+            QString sequence;
+            if (on("modifier.meta"))
+                sequence += "Meta+";
+            if (on("modifier.ctrl"))
+                sequence += "Ctrl+";
+            if (on("modifier.alt"))
+                sequence += "Alt+";
+            if (on("modifier.shift"))
+                sequence += "Shift+";
+            sequence = normalize(sequence + key);
+            if (!sequence.isEmpty() && !keys[id].contains(sequence))
+                keys[id].append(sequence);
+        }
+    }
+    QJsonObject out;
+    if (!premiere || xml.hasError())
+        return out;
+    for (const QString &id : std::as_const(order))
+        out.insert(id, QJsonArray::fromStringList(keys.value(id)));
+    return out;
 }
 
 // The other built-in layouts Premiere ships: Avid Media Composer and Final
@@ -367,11 +571,17 @@ QStringList Keymap::presets() const
     for (const auto &preset : builtinPresets())
         list.append(preset.first);
     QDir dir(presetDirectory());
-    for (const QFileInfo &info : dir.entryInfoList({"*.json"}, QDir::Files, QDir::Name)) {
+    QFileInfoList files = dir.entryInfoList({"*.kys"}, QDir::Files, QDir::Name);
+    files += QDir(legacyPresetDirectory()).entryInfoList({"*.json"}, QDir::Files, QDir::Name);
+    for (const QFileInfo &info : std::as_const(files)) {
         QFile file(info.absoluteFilePath());
         if (!file.open(QIODevice::ReadOnly))
             continue;
-        const QString name = QJsonDocument::fromJson(file.readAll()).object().value("name").toString(info.completeBaseName());
+        QString name = info.completeBaseName();
+        if (info.suffix() == "kys")
+            fromKys(file.readAll(), &name);
+        else
+            name = QJsonDocument::fromJson(file.readAll()).object().value("name").toString(name);
         if (!list.contains(name))
             list.append(name);
     }
@@ -393,7 +603,10 @@ bool Keymap::exportTo(const QString &path, const QString &name) const
     if (!file.open(QIODevice::WriteOnly))
         return false;
     const QString title = name.isEmpty() ? (m_preset.isEmpty() ? tr("Custom") : m_preset) : name;
-    file.write(QJsonDocument(QJsonObject{{"premiercroKeyboard", 1}, {"name", title}, {"keys", snapshot()}}).toJson());
+    if (path.endsWith(".kys", Qt::CaseInsensitive))
+        file.write(toKys(snapshot(), title));
+    else
+        file.write(QJsonDocument(QJsonObject{{"premiercroKeyboard", 1}, {"name", title}, {"keys", snapshot()}}).toJson());
     return file.commit();
 }
 
@@ -448,13 +661,10 @@ bool Keymap::loadPreset(const QString &name)
         emit changed();
         return true;
     }
-    QFile file(presetFile(name));
-    if (!file.open(QIODevice::ReadOnly))
+    const QJsonObject keys = presetKeys(name);
+    if (keys.isEmpty())
         return false;
-    const QJsonObject object = QJsonDocument::fromJson(file.readAll()).object();
-    if (!object.value("keys").isObject())
-        return false;
-    apply(object.value("keys").toObject());
+    apply(keys);
     m_preset = name;
     save();
     emit changed();
@@ -463,7 +673,10 @@ bool Keymap::loadPreset(const QString &name)
 
 bool Keymap::deletePreset(const QString &name)
 {
-    if (name == defaultPresetName() || builtinPreset(name) || !QFile::remove(presetFile(name)))
+    if (name == defaultPresetName() || builtinPreset(name))
+        return false;
+    const bool removed = QFile::remove(presetFile(name));
+    if (!QFile::remove(legacyPresetFile(name)) && !removed)
         return false;
     if (m_preset == name)
         m_preset.clear();
@@ -478,11 +691,22 @@ QString Keymap::importFrom(const QString &path)
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return {};
+    const QByteArray data = file.readAll();
     QJsonParseError error;
-    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &error);
-    if (error.error != QJsonParseError::NoError || !document.isObject())
-        return {};
-    const QJsonObject object = document.object();
+    const QJsonDocument document = QJsonDocument::fromJson(data, &error);
+    QJsonObject object;
+    if (error.error == QJsonParseError::NoError && document.isObject()) {
+        object = document.object();
+    } else {
+        // Premiere's .kys XML.
+        QString title;
+        const QJsonObject keys = fromKys(data, &title);
+        if (keys.isEmpty())
+            return {};
+        object = QJsonObject{{"keys", keys}};
+        if (!title.isEmpty())
+            object.insert("name", title);
+    }
     // My own export, or the bare overrides keyboard.json holds.
     QJsonObject keys = object.value("keys").isObject() ? object.value("keys").toObject() : object;
     bool known = false;
@@ -500,4 +724,28 @@ QString Keymap::importFrom(const QString &path)
     emit presetsChanged();
     emit changed();
     return name;
+}
+
+QString Keymap::legacyPresetDirectory() const
+{
+    return QFileInfo(m_file).absolutePath() + "/keyboard-presets";
+}
+
+QString Keymap::legacyPresetFile(const QString &name) const
+{
+    QString safe = name.trimmed();
+    safe.replace(QRegularExpression(R"([/\\:*?"<>|])"), "_");
+    return legacyPresetDirectory() + "/" + safe + ".json";
+}
+
+// A saved preset's keys: its .kys, or the .json earlier versions saved.
+QJsonObject Keymap::presetKeys(const QString &name) const
+{
+    QFile kys(presetFile(name));
+    if (kys.open(QIODevice::ReadOnly))
+        return fromKys(kys.readAll());
+    QFile json(legacyPresetFile(name));
+    if (json.open(QIODevice::ReadOnly))
+        return QJsonDocument::fromJson(json.readAll()).object().value("keys").toObject();
+    return {};
 }

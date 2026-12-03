@@ -7241,6 +7241,61 @@ private slots:
         QVERIFY(!fresh.deletePreset(Keymap::defaultPresetName()));
     }
 
+    void keyboardKysFiles()
+    {
+        QTemporaryDir dir;
+        Keymap keymap(dir.path() + "/keyboard.json");
+        keymap.define("edit.undo", "Undo", "Edit", {"Ctrl+Z"});
+        keymap.define("tool.razor", "Razor Tool", "Tools", {"C"});
+        keymap.define("panel.timeline.nudgeLeft", "Nudge Left", "Timeline", {"Alt+Left"});
+        keymap.define("sequence.snap", "Snap", "Sequence", {"S"});
+        keymap.setKeys("tool.razor", {"Ctrl+Shift+F5", "["});
+        keymap.setKeys("sequence.snap", {});
+        // Saved presets are Premiere's .kys XML, in a folder of their own.
+        QVERIFY(keymap.savePreset("Mine"));
+        QVERIFY(QFile::exists(keymap.presetFolder() + "/Mine.kys"));
+        QFile file(keymap.presetFolder() + "/Mine.kys");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray xml = file.readAll();
+        QVERIFY(xml.contains("<PremiereData Version=\"3\">"));
+        QVERIFY(xml.contains("<commandname>cmd.edit.undo</commandname>"));
+        QVERIFY(xml.contains("<context.timeline>"));
+        QVERIFY(xml.contains("<virtualkey>116</virtualkey>")); // F5
+        QVERIFY(xml.contains("<virtualkey>219</virtualkey>")); // [
+        keymap.resetAll();
+        QVERIFY(keymap.loadPreset("Mine"));
+        QCOMPARE(keymap.keys("tool.razor"), QStringList({"Ctrl+Shift+F5", "["}));
+        QCOMPARE(keymap.keys("panel.timeline.nudgeLeft"), QStringList{"Alt+Left"});
+        QVERIFY(keymap.keys("sequence.snap").isEmpty()); // no key survives as none
+        // A .kys written by Premiere: hex keys with flag bits, item.N tags,
+        // its command names and ones Premiercro doesn't have.
+        write(dir.path() + "/premiere.kys", R"(<?xml version="1.0" encoding="UTF-8"?>
+<PremiereData Version="3">
+ <KeyboardShortcuts Name="From Premiere">
+  <context.global>
+   <item.0><commandname>cmd.edit.undo</commandname><virtualkey>0x80000055</virtualkey><modifier.ctrl>true</modifier.ctrl></item.0>
+   <item.1><commandname>cmd.tool.razor</commandname><virtualkey>66</virtualkey></item.1>
+   <item.2><commandname>cmd.something.adobe.only</commandname><virtualkey>81</virtualkey></item.2>
+  </context.global>
+ </KeyboardShortcuts>
+</PremiereData>)");
+        QCOMPARE(keymap.importFrom(dir.path() + "/premiere.kys"), QString("From Premiere"));
+        QCOMPARE(keymap.keys("edit.undo"), QStringList{"Ctrl+U"});
+        QCOMPARE(keymap.keys("tool.razor"), QStringList{"B"});
+        QVERIFY(QFile::exists(keymap.presetFolder() + "/From Premiere.kys"));
+        // Export picks the format by extension; XML that isn't a preset is refused.
+        QVERIFY(keymap.exportTo(dir.path() + "/out.kys"));
+        QCOMPARE(Keymap::fromKys([&] { QFile f(dir.path() + "/out.kys"); f.open(QIODevice::ReadOnly); return f.readAll(); }()).value("tool.razor").toArray().first().toString(), QString("B"));
+        write(dir.path() + "/other.kys", "<html><item><commandname>x</commandname></item></html>");
+        QCOMPARE(keymap.importFrom(dir.path() + "/other.kys"), QString());
+        // Presets saved as .json by earlier versions still list and load.
+        write(dir.path() + "/keyboard-presets/Old.json", R"({"premiercroKeyboard": 1, "name": "Old", "keys": {"tool.razor": ["R"]}})");
+        QVERIFY(keymap.presets().contains("Old"));
+        QVERIFY(keymap.loadPreset("Old"));
+        QCOMPARE(keymap.keys("tool.razor"), QStringList{"R"});
+        QVERIFY(keymap.deletePreset("Old"));
+    }
+
     // ---- Translations -------------------------------------------------------------------
 
     void translatorLanguageOverride()

@@ -625,6 +625,9 @@ int main(int argc, char *argv[])
     memoryWatch.start();
 
     const int code = app.exec();
+    // A preview render still going stops before the application it renders
+    // with is torn down (it crashed on the way out).
+    PreviewCache::instance()->shutdown();
     // The player goes before an analysis that's still running would call it.
     reframe::onAnalyzed({});
     return code;

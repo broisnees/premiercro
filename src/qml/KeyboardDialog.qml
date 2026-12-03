@@ -149,11 +149,11 @@ PDialog {
                                 () => keymap.deletePreset(name))
                 }
             }
-            PButton { text: qsTr("Import…"); onClicked: win.openFiles("keyboardImport", qsTr("Import Keyboard Shortcuts"), false, qsTr("Keyboard shortcuts"), ["*.json"]) }
+            PButton { text: qsTr("Import…"); onClicked: win.openFiles("keyboardImport", qsTr("Import Keyboard Shortcuts"), false, qsTr("Keyboard shortcuts"), ["*.kys", "*.json"]) }
             PButton {
                 text: qsTr("Export…")
                 onClicked: win.saveFile("keyboardExport", qsTr("Export Keyboard Shortcuts"),
-                                        (keymap.currentPreset || dialog.customName) + ".json", qsTr("Keyboard shortcuts"), ["*.json"])
+                                        (keymap.currentPreset || dialog.customName) + ".kys", qsTr("Keyboard shortcuts"), ["*.kys", "*.json"])
             }
             PButton {
                 objectName: "keyboardClipboard"

@@ -36,10 +36,16 @@ PreviewCache::PreviewCache(QObject *parent)
 
 PreviewCache::~PreviewCache()
 {
+    shutdown();
+}
+
+void PreviewCache::shutdown()
+{
     m_cancel = true;
     if (m_thread) {
         m_thread->wait();
         delete m_thread;
+        m_thread = nullptr;
     }
 }
 

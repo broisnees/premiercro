@@ -25,6 +25,9 @@ class PreviewCache : public QObject {
 public:
     static PreviewCache *instance();
     ~PreviewCache() override;
+    // Stops a render still running and waits for its thread: at quit, before
+    // the application it draws with goes away.
+    void shutdown();
 
     // The current scene, from the main thread on every edit.
     void setScene(const SequenceSet &scene);
