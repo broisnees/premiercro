@@ -379,6 +379,11 @@ public:
     // dips only where they're loud enough, more often the higher it is.
     Q_INVOKABLE int duck(const QVariantList &ids, double reduceDb, int fadeFrames,
                          const QStringList &against = {"dialogue"}, double sensitivity = -1);
+    // Envelope follower to automation: the selected audio clip on the top
+    // track is the key; every other selected audio clip gets volume keys
+    // from its smoothed loudness, dipping by up to amountDb where the key
+    // is loud (invert false) or where it is quiet (invert true).
+    Q_INVOKABLE int followEnvelope(const QVariantList &ids, double amountDb, bool invert, int releaseFrames = 6);
     // Clip > Separate Crosstalk: two or more dialogue mics recorded at
     // once each pick up the other speakers. Wherever another mic is
     // `marginDb` louder than this one (and someone is speaking), this

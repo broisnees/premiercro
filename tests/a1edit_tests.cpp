@@ -1955,6 +1955,41 @@ const Desc *ladspa_descriptor(unsigned long i) { return i == 0 ? &gain : i == 1 
                  qPrintable(QString("%1 %2").arg(levelAt(0.5)).arg(levelAt(1.6))));
     }
 
+    void envelopeFollowerWritesVolumeKeys()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // The key sounds, falls silent for its middle second, sounds again.
+        const QString gap = m_media.filePath("follow-gap.wav");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "aevalsrc=if(between(t\\,1\\,2)\\,0\\,0.5*sin(2*PI*300*t)):d=3:s=48000", gap}));
+        MediaPool pool;
+        pool.load({m_tone, gap}, {});
+        Timeline timeline(&pool);
+        auto audioOf = [&](const QVariantList &ids) {
+            for (const QVariant &id : ids)
+                if (const Clip *c = timeline.state().find(id.toInt()); c && !c->video)
+                    return id.toInt();
+            return 0;
+        };
+        const int key = audioOf(timeline.placeMedia(gap, 0));
+        QVERIFY(key);
+        const int music = audioOf(timeline.placeMedia(m_tone, 0, timeline.state().find(key)->track + 1));
+        QVERIFY(music);
+        QCOMPARE(timeline.followEnvelope({music}, 12, false), 0);   // nothing to follow
+        const double fps = timeline.state().fps();
+        auto levelAt = [&](double seconds) {
+            const Clip *m = timeline.state().find(music);
+            return m->effect("volume")->params["level"].at(m->sourceAt(seconds * fps));
+        };
+        // Ducking: down while the key sounds, back up in its silence.
+        QCOMPARE(timeline.followEnvelope({key, music}, 12, false), 1);
+        QVERIFY2(levelAt(0.5) < -10 && levelAt(1.6) > -1, qPrintable(QString("%1 %2").arg(levelAt(0.5)).arg(levelAt(1.6))));
+        QVERIFY(timeline.state().find(key)->effect("volume")->params["level"].keys.isEmpty());
+        // Following: the other way round, and replacing the keys, not adding.
+        QCOMPARE(timeline.followEnvelope({music, key}, 24, true), 1);
+        QVERIFY2(levelAt(0.5) > -4 && levelAt(1.6) < -20, qPrintable(QString("%1 %2").arg(levelAt(0.5)).arg(levelAt(1.6))));
+    }
+
     void conformedAudio()
     {
         if (m_tone.isEmpty())

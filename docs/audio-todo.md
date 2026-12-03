@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **465 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **466 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -155,7 +155,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **465 / 500 done**.
 135. [x] Vocal rider (target loudness, range)
 136. [x] Loudness maximizer (lookahead limiter + soft clip)
 137. [x] Clipper (hard/soft, oversampled)
-138. [ ] Envelope follower to automation (for creative ducking)
+138. [x] Envelope follower to automation (for creative ducking)
 139. [x] Parallel (NY) compression mix knob on all compressors
 140. [x] Compressor detector stereo link options (max, average, independent)
 141. [x] Gain reduction history graph in editors

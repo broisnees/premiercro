@@ -3374,6 +3374,74 @@ int Timeline::separateCrosstalk(const QVariantList &ids, double reduceDb, double
     return changed;
 }
 
+int Timeline::followEnvelope(const QVariantList &ids, double amountDb, bool invert, int releaseFrames)
+{
+    const Clip *key = nullptr;
+    QList<int> targets;
+    for (const int id : idList(ids)) {
+        const Clip *clip = m_state.find(id);
+        if (!clip || clip->video || clip->kind != "media")
+            continue;
+        targets.append(id);
+        if (!key || clip->track < key->track || (clip->track == key->track && clip->start < key->start))
+            key = clip;
+    }
+    if (!key || targets.size() < 2) {
+        emit message(tr("Select the clip to follow, on the top track, and the clips whose volume should follow it."));
+        return 0;
+    }
+    targets.removeAll(key->id);
+    qint64 from = key->start, to = key->end();
+    for (const int id : std::as_const(targets)) {
+        const Clip *clip = m_state.find(id);
+        from = std::min(from, clip->start);
+        to = std::max(to, clip->end());
+    }
+    // The key's loudness, 0 at -60 dBFS or quieter up to 1 at its loudest,
+    // following rises at once and falls over releaseFrames.
+    const QVector<float> levels = clipLevels(*key, m_state.fps(), from, to - from);
+    const float loudest = levels.isEmpty() ? -120 : *std::max_element(levels.begin(), levels.end());
+    if (loudest <= -60) {
+        emit message(tr("The clip to follow is silent."));
+        return 0;
+    }
+    std::vector<double> envelope(size_t(levels.size()));
+    const double fall = 1.0 / std::max(1, releaseFrames);
+    double held = 0;
+    for (int i = 0; i < levels.size(); ++i) {
+        const double v = std::clamp((levels[i] + 60.0) / (loudest + 60.0), 0.0, 1.0);
+        held = v >= held ? v : std::max(v, held - fall);
+        envelope[size_t(i)] = held;
+    }
+    amountDb = std::clamp(amountDb, 0.0, 96.0);
+    int changed = 0;
+    edit(invert ? tr("Volume Follows Clip") : tr("Duck Under Clip"), [&](TimelineState &state) {
+        for (const int id : std::as_const(targets)) {
+            Clip *clip = state.find(id);
+            Effect *volume = clip && state.editable(clip->track) ? clip->effect("volume") : nullptr;
+            if (!volume)
+                continue;
+            Param &level = volume->params["level"];
+            // Following again replaces the keys rather than adding to them.
+            const double base = level.value;
+            level.keys.clear();
+            level.value = base;
+            double last = 1e9;
+            for (qint64 f = clip->start; f < clip->end(); ++f) {
+                const double e = envelope[size_t(f - from)];
+                const double gain = std::clamp(base - amountDb * (invert ? 1 - e : e), -96.0, 15.0);
+                // Keys only where the level moves, plus the last frame.
+                if (std::abs(gain - last) >= 0.5 || f == clip->end() - 1) {
+                    level.setKey(clip->sourceAt(double(f)), gain, 0);
+                    last = gain;
+                }
+            }
+            ++changed;
+        }
+    });
+    return changed;
+}
+
 int Timeline::duck(const QVariantList &ids, double reduceDb, int fadeFrames, const QStringList &against, double sensitivity)
 {
     const QList<int> targets = idList(ids);

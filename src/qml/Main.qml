@@ -824,6 +824,12 @@ ApplicationWindow {
                   if (done > 0)
                       toast.show(qsTr("Auto EQ for Speech: %n clip(s) equalized.", "", done))
               } },
+            { id: "clip.duckUnderTopClip", label: qsTr("Envelope Follower: Duck Under Top Clip"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.filter(id => !timeline.clipIsVideo(id)).length >= 2,
+              run: () => timeline.followEnvelope(timeline.selection, 12, false) },
+            { id: "clip.followTopClip", label: qsTr("Envelope Follower: Volume Follows Top Clip"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.filter(id => !timeline.clipIsVideo(id)).length >= 2,
+              run: () => timeline.followEnvelope(timeline.selection, 24, true) },
             { id: "clip.trimAudioToRange", label: qsTr("Trim Audio to In/Out"), category: qsTr("Clip"), keys: [],
               enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id)),
               run: () => clipOps.trimToRange(timeline.selection) },
@@ -1821,6 +1827,8 @@ ApplicationWindow {
                 Cmd { command: "clip.bypassAudioEffects" }
                 Cmd { command: "clip.autoEqSpeech" }
                 Cmd { command: "clip.trimAudioToRange" }
+                Cmd { command: "clip.duckUnderTopClip" }
+                Cmd { command: "clip.followTopClip" }
                 Cmd { command: "clip.duplicateToNewTrack" }
                 Cmd { command: "clip.crossfadeTracks" }
                 Cmd { command: "clip.mixAndRender" }

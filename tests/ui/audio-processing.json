@@ -177,5 +177,6 @@
  { "check": "Ui.transitionClipboard.clipItem.tipText().indexOf('Duration:') > 0 && /Loudness: -?[0-9.]+ LUFS, peak -?[0-9.]+ dBTP/.test(Ui.transitionClipboard.clipItem.tipText())", "note": "an audio clip's tooltip has its timing and, once measured, its loudness" },
  { "eval": "Ui.run('sequence.analyzeLoudness')" },
  { "wait": 4000 },
- { "check": "!clipOps.busy && clipOps.lastLoudness().lufs < 0 && clipOps.lastLoudness().lufs > -70 && clipOps.lastLoudness().seconds > 1", "note": "Sequence > Analyze Loudness measures the whole mix in the background" }
+ { "check": "!clipOps.busy && clipOps.lastLoudness().lufs < 0 && clipOps.lastLoudness().lufs > -70 && clipOps.lastLoudness().seconds > 1", "note": "Sequence > Analyze Loudness measures the whole mix in the background" },
+ { "check": "Ui.commandLabel('clip.duckUnderTopClip').indexOf('Duck') >= 0 && Ui.commandLabel('clip.followTopClip').indexOf('Follows') >= 0", "note": "Envelope Follower commands exist in Audio Options" }
 ]
