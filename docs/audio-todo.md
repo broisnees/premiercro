@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **188 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **196 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -38,7 +38,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **188 / 500 done**.
 27. [x] Hilbert transformer (allpass pair) for frequency shifter and envelope
 28. [x] Phase vocoder core with phase locking (identity/scaled)
 29. [ ] WSOLA core for time stretching speech
-30. [ ] Resampler (windowed sinc, quality levels) for speed change and sample rate conversion
+30. [x] Resampler (windowed sinc, quality levels) for speed change and sample rate conversion
 
 ## B. Multiband Compressor rewrite (40)
 
@@ -232,12 +232,12 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **188 / 500 done**.
 206. [x] Pitch Shifter rebuilt: phase-vocoder (formant optional) instead of a two-tap delay
 207. [x] Pitch Shifter: Precision (low/medium/high latency), Formant preservation
 208. [x] Pitch Shifter: Semitones ±24, cents, ratio display
-209. [ ] Change Pitch (Audacity): from/to note, semitones, frequency, percent
-210. [ ] Change Tempo (Audacity): percent, BPM, length; high quality stretching
-211. [ ] Change Speed (Audacity): RPM presets (33⅓, 45, 78), percent
+209. [x] Change Pitch (Audacity): from/to note, semitones, frequency, percent
+210. [x] Change Tempo (Audacity): percent, BPM, length; high quality stretching
+211. [x] Change Speed (Audacity): RPM presets (33⅓, 45, 78), percent
 212. [ ] Change Speed and Pitch together (vari-speed) as a clip operation
-213. [ ] Paulstretch (Audacity): stretch factor, time resolution
-214. [ ] Sliding Stretch (Audacity): tempo and pitch that change over the clip
+213. [x] Paulstretch (Audacity): stretch factor, time resolution
+214. [x] Sliding Stretch (Audacity): tempo and pitch that change over the clip
 215. [ ] Time stretch with transient preservation
 216. [ ] Maintain Audio Pitch for speed changes upgraded to WSOLA/phase vocoder
 217. [x] Reverse clip audio (Audacity Reverse)
@@ -251,8 +251,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **188 / 500 done**.
 225. [ ] Tape stop / start effect
 226. [ ] Pitch detection readout (Audacity's Plot Spectrum peak)
 227. [x] Unit test: pitch +12 doubles the frequency of a sine (within 1 %)
-228. [ ] Unit test: Change Tempo keeps pitch and changes length by the factor
-229. [ ] Unit test: Paulstretch output length = factor × input
+228. [x] Unit test: Change Tempo keeps pitch and changes length by the factor
+229. [x] Unit test: Paulstretch output length = factor × input
 230. [x] Unit test: Reverse is exact
 231. [x] Pitch Shifter latency compensated
 232. [ ] Pitch Shifter: crossfade window adapts to the pitch period (less warble on voice)

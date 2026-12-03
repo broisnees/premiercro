@@ -52,7 +52,18 @@ PDialog {
             { op: "dropouts", name: qsTr("Repair Dropouts"), fields: [] },
             { op: "silence", name: qsTr("Silence Audio (In/Out range)"), fields: [] },
             { op: "removeDc", name: qsTr("Remove DC Offset"), fields: [] },
-            { op: "applyEffects", name: qsTr("Apply Audio Effects to the File"), fields: [] }
+            { op: "applyEffects", name: qsTr("Apply Audio Effects to the File"), fields: [] },
+            { op: "changeSpeed", name: qsTr("Change Speed (tempo and pitch)"), fields: [
+                { key: "percent", label: qsTr("Percent Change"), value: 0, from: -99, to: 4900, step: 1, decimals: 2, suffix: " %" } ] },
+            { op: "changeTempo", name: qsTr("Change Tempo (keeps pitch)"), fields: [
+                { key: "percent", label: qsTr("Percent Change"), value: 0, from: -95, to: 3000, step: 1, decimals: 2, suffix: " %" },
+                { key: "endPercent", label: qsTr("Ending Change (Sliding Stretch)"), value: 0, from: -95, to: 3000, step: 1, decimals: 2, suffix: " %" } ] },
+            { op: "changePitch", name: qsTr("Change Pitch (keeps tempo)"), fields: [
+                { key: "semitones", label: qsTr("Semitones"), value: 0, from: -24, to: 24, step: 0.1, decimals: 2, suffix: "" },
+                { key: "formant", label: qsTr("Preserve Formants"), check: true } ] },
+            { op: "paulstretch", name: qsTr("Paulstretch"), fields: [
+                { key: "factor", label: qsTr("Stretch Factor"), value: 10, from: 1, to: 10000, step: 1, decimals: 1, suffix: "×" },
+                { key: "resolution", label: qsTr("Time Resolution"), value: 0.25, from: 0.01, to: 10, step: 0.01, decimals: 3, suffix: " s" } ] }
         ],
         analyze: [
             { op: "clipping", name: qsTr("Find Clipping"), fields: [

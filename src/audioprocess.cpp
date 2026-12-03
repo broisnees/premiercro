@@ -1,6 +1,8 @@
 #include "audioprocess.h"
 
 #include "audiodsp.h"
+#include "audiofx.h"
+#include "effects.h"
 
 #include <QFile>
 #include <QSaveFile>
@@ -124,7 +126,7 @@ std::vector<double> windowLevels(const Buffer &b, int rate, int64_t &window)
 {
     window = std::max<int64_t>(1, rate / 100);
     const int64_t n = frames(b);
-    std::vector<double> out(size_t((n + window - 1) / window));
+    std::vector<double> out(static_cast<size_t>((n + window - 1) / window));
     for (size_t w = 0; w < out.size(); ++w) {
         double l = 0, r = 0;
         const int64_t a = int64_t(w) * window, e = std::min(n, a + window);
@@ -525,6 +527,207 @@ QVector<int64_t> findBeats(const Buffer &b, int rate, double thresholdPercent)
     return out;
 }
 
+// ---- Time and pitch ----
+
+Buffer resample(const Buffer &b, double ratio)
+{
+    ratio = std::clamp(ratio, 0.01, 100.0);
+    const int64_t in = frames(b), out = int64_t(std::floor(double(in) / ratio));
+    Buffer o(size_t(std::max<int64_t>(0, out)) * 2, 0.0f);
+    // A Kaiser-windowed sinc, 32 zero crossings each side at the lower of
+    // the two Nyquists, tabulated at 512 steps per crossing.
+    constexpr int kZeros = 32, kSteps = 512;
+    static const std::vector<float> table = [] {
+        std::vector<float> t(static_cast<size_t>(kZeros * kSteps + 1));
+        auto bessel0 = [](double x) {
+            double sum = 1, term = 1;
+            for (int k = 1; k < 40; ++k) {
+                term *= (x / (2 * k)) * (x / (2 * k));
+                sum += term;
+            }
+            return sum;
+        };
+        const double beta = 9, norm = bessel0(beta);
+        for (int i = 0; i <= kZeros * kSteps; ++i) {
+            const double x = double(i) / kSteps, r = x / kZeros;
+            const double sinc = i == 0 ? 1.0 : std::sin(M_PI * x) / (M_PI * x);
+            t[size_t(i)] = float(sinc * bessel0(beta * std::sqrt(std::max(0.0, 1 - r * r))) / norm);
+        }
+        return t;
+    }();
+    const double cutoff = std::min(1.0, 1 / ratio) * 0.97;
+    const double reach = kZeros / cutoff;
+    for (int64_t i = 0; i < out; ++i) {
+        const double t = double(i) * ratio;
+        const int64_t first = int64_t(std::ceil(t - reach)), last = int64_t(std::floor(t + reach));
+        double l = 0, r = 0;
+        for (int64_t j = std::max<int64_t>(0, first); j <= std::min(in - 1, last); ++j) {
+            const double x = std::abs(t - double(j)) * cutoff * kSteps;
+            const int k = int(x);
+            if (k >= kZeros * kSteps)
+                continue;
+            const double f = x - k;
+            const double w = (table[size_t(k)] * (1 - f) + table[size_t(k + 1)] * f) * cutoff;
+            l += b[size_t(j) * 2] * w;
+            r += b[size_t(j) * 2 + 1] * w;
+        }
+        o[size_t(i) * 2] = float(l);
+        o[size_t(i) * 2 + 1] = float(r);
+    }
+    return o;
+}
+
+Buffer changeSpeed(const Buffer &b, double percent)
+{
+    return resample(b, 1 + std::clamp(percent, -99.0, 4900.0) / 100);
+}
+
+Buffer changeTempo(const Buffer &b, int rate, double percent, double endPercent)
+{
+    const int64_t in = frames(b);
+    const int window = std::max(64, int(0.04 * rate)) & ~1, hop = window / 2, search = int(0.012 * rate);
+    if (in < window * 2)
+        return b;
+    std::vector<float> hann(static_cast<size_t>(window));
+    for (int k = 0; k < window; ++k)
+        hann[size_t(k)] = float(0.5 - 0.5 * std::cos(2 * M_PI * k / window)); // periodic: sums to 1 at half overlap
+    std::vector<float> mono(static_cast<size_t>(in));
+    for (int64_t i = 0; i < in; ++i)
+        mono[size_t(i)] = 0.5f * (b[size_t(i) * 2] + b[size_t(i) * 2 + 1]);
+    const double from = 1 + std::clamp(percent, -95.0, 3000.0) / 100, to = 1 + std::clamp(endPercent, -95.0, 3000.0) / 100;
+    // The output length follows from the average tempo across the input.
+    Buffer o;
+    o.reserve(size_t(double(in) / std::min(from, to) + window) * 2);
+    double position = 0; // nominal input position of the next grain
+    int64_t previous = -1; // where the last grain was taken
+    int64_t k = 0;
+    while (true) {
+        const double progress = std::clamp(position / double(in), 0.0, 1.0);
+        const double tempo = from + (to - from) * progress;
+        int64_t take = int64_t(position);
+        if (take >= in)
+            break;
+        if (previous >= 0) {
+            // Where the last grain would naturally go on: find the spot near
+            // `take` whose start looks most like that (coarse, then fine).
+            const int64_t natural = previous + hop;
+            auto m = [&](int64_t i) { return i < in ? double(mono[size_t(i)]) : 0.0; };
+            auto score = [&](int64_t at, int step) {
+                double sum = 0;
+                for (int j = 0; j < hop; j += step)
+                    sum += m(natural + j) * m(at + j);
+                return sum;
+            };
+            int64_t best = take;
+            double bestScore = -1e300;
+            const int64_t last = std::min<int64_t>(take + search, std::max<int64_t>(0, in - hop));
+            for (int64_t at = std::max<int64_t>(0, take - search); at <= last; at += 4) {
+                const double sc = score(at, 4);
+                if (sc > bestScore) { bestScore = sc; best = at; }
+            }
+            const int64_t coarse = best;
+            bestScore = -1e300;
+            for (int64_t at = std::max<int64_t>(0, coarse - 4); at <= coarse + 4; ++at) {
+                const double sc = score(at, 1);
+                if (sc > bestScore) {
+                    bestScore = sc;
+                    best = at;
+                }
+            }
+            take = best;
+        }
+        const size_t base = size_t(k * hop) * 2;
+        if (o.size() < base + size_t(window) * 2)
+            o.resize(base + size_t(window) * 2, 0.0f);
+        for (int j = 0; j < window; ++j) {
+            // The first grain has nothing before it: full level until its fall.
+            const float w = k == 0 && j < hop ? 1.0f : hann[size_t(j)];
+            if (take + j >= in)
+                break;
+            o[base + size_t(j) * 2] += b[size_t(take + j) * 2] * w;
+            o[base + size_t(j) * 2 + 1] += b[size_t(take + j) * 2 + 1] * w;
+        }
+        previous = take;
+        position += hop * tempo;
+        ++k;
+    }
+    o.resize(size_t(k * hop) * 2);
+    return o;
+}
+
+Buffer changePitch(const Buffer &b, int rate, double semitones, bool keepFormants)
+{
+    Effect e = effects::make(QStringLiteral("pitch"));
+    e.params[QStringLiteral("semitones")] = Param{std::clamp(semitones, -24.0, 24.0), {}};
+    e.params[QStringLiteral("cents")] = Param{0, {}};
+    e.params[QStringLiteral("formant")] = Param{keepFormants ? 1.0 : 0.0, {}};
+    e.params[QStringLiteral("precision")] = Param{2, {}};
+    e.params[QStringLiteral("mix")] = Param{100, {}};
+    const QVector<Effect> chain{e};
+    const int latency = AudioFx::latency(chain, 0, rate);
+    Buffer padded(b);
+    padded.resize(b.size() + size_t(latency) * 2, 0.0f);
+    AudioFx fx;
+    for (int64_t at = 0; at < frames(padded); at += 4096)
+        fx.process(chain, 0, padded.data() + size_t(at) * 2, int(std::min<int64_t>(4096, frames(padded) - at)), rate);
+    return Buffer(padded.begin() + ptrdiff_t(latency) * 2, padded.end());
+}
+
+Buffer paulstretch(const Buffer &b, int rate, double factor, double resolution)
+{
+    factor = std::clamp(factor, 1.0, 10000.0);
+    int size = 256;
+    while (size < resolution * rate && size < (1 << 20))
+        size *= 2;
+    const int64_t in = frames(b);
+    const int hopOut = size / 4;
+    const double hopIn = hopOut / factor;
+    const int bins = size / 2;
+    dsp::Fft fft;
+    fft.setup(size);
+    std::vector<float> window(static_cast<size_t>(size));
+    for (int k = 0; k < size; ++k)
+        window[size_t(k)] = float(0.5 - 0.5 * std::cos(2 * M_PI * k / size));
+    const int64_t count = int64_t(double(in) / hopIn) + 1;
+    Buffer o(size_t(count * hopOut + size) * 2, 0.0f);
+    std::vector<std::complex<float>> frame(static_cast<size_t>(size));
+    uint32_t seed = 2463534242u;
+    auto random = [&] { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return float(seed) / 4294967296.0f; };
+    const float scale = 1.0f / (float(size) * 1.5f);
+    for (int64_t n = 0; n < count; ++n) {
+        const int64_t start = int64_t(double(n) * hopIn) - size / 2;
+        // Both channels in one FFT (left real, right imaginary).
+        for (int k = 0; k < size; ++k) {
+            const int64_t i = start + k;
+            const bool inside = i >= 0 && i < in;
+            frame[size_t(k)] = {inside ? b[size_t(i) * 2] * window[size_t(k)] : 0.0f, inside ? b[size_t(i) * 2 + 1] * window[size_t(k)] : 0.0f};
+        }
+        fft.forward(frame.data());
+        // Split, keep magnitudes, give each bin one random phase (the same on
+        // both sides, so the image holds), rebuild the pair.
+        std::vector<std::complex<float>> rebuilt(static_cast<size_t>(size));
+        for (int k = 1; k < bins; ++k) {
+            const std::complex<float> z = frame[size_t(k)], zc = std::conj(frame[size_t(size - k)]);
+            const float l = std::abs((z + zc) * 0.5f), r = std::abs((z - zc) * 0.5f);
+            const std::complex<float> phase = std::polar(1.0f, float(2 * M_PI) * random());
+            const std::complex<float> L = l * phase, R = r * phase;
+            rebuilt[size_t(k)] = L + std::complex<float>(0, 1) * R;
+            rebuilt[size_t(size - k)] = std::conj(L) + std::complex<float>(0, 1) * std::conj(R);
+        }
+        fft.inverse(rebuilt.data());
+        const size_t base = size_t(n * hopOut) * 2;
+        for (int k = 0; k < size; ++k) {
+            o[base + size_t(k) * 2] += rebuilt[size_t(k)].real() * window[size_t(k)] * scale;
+            o[base + size_t(k) * 2 + 1] += rebuilt[size_t(k)].imag() * window[size_t(k)] * scale;
+        }
+    }
+    // Drop the half window of lead-in, and keep factor × the input's length.
+    const int64_t lead = size / 2, keep = int64_t(double(in) * factor);
+    Buffer trimmed(o.begin() + ptrdiff_t(std::min<int64_t>(lead, frames(o))) * 2, o.end());
+    trimmed.resize(size_t(std::min<int64_t>(keep, frames(trimmed))) * 2);
+    return trimmed;
+}
+
 // ---- Generators ----
 
 namespace {
@@ -565,7 +768,7 @@ Buffer tone(int rate, int64_t frames, Wave wave, double hz, double amplitude)
 
 Buffer chirp(int rate, int64_t count, Wave wave, double fromHz, double toHz, double fromAmp, double toAmp, bool logarithmic)
 {
-    std::vector<float> mono(size_t(std::max<int64_t>(0, count)));
+    std::vector<float> mono(static_cast<size_t>(std::max<int64_t>(0, count)));
     double phase = 0;
     for (int64_t i = 0; i < count; ++i) {
         const double x = count > 1 ? double(i) / double(count - 1) : 0;
@@ -582,7 +785,7 @@ Buffer chirp(int rate, int64_t count, Wave wave, double fromHz, double toHz, dou
 Buffer noise(int rate, int64_t count, Noise kind, double amplitude, uint32_t seed)
 {
     Q_UNUSED(rate)
-    std::vector<float> mono(size_t(std::max<int64_t>(0, count)));
+    std::vector<float> mono(static_cast<size_t>(std::max<int64_t>(0, count)));
     uint32_t s = seed ? seed : 1;
     auto white = [&] {
         s ^= s << 13;
@@ -721,7 +924,7 @@ Buffer rissetDrum(int rate, double hz, double seconds, double decay, double cent
     // 2.3 times the pitch), a low sine, and band-passed noise, each with
     // its own exponential decay.
     const int64_t total = int64_t(seconds * rate);
-    std::vector<float> mono(size_t(std::max<int64_t>(0, total)));
+    std::vector<float> mono(static_cast<size_t>(std::max<int64_t>(0, total)));
     dsp::Biquad band;
     band.design(dsp::BandPass, std::clamp(centerHz, 20.0, rate * 0.45), 0, std::max(0.1, centerHz / std::max(1.0, width)), rate);
     uint32_t s = 99;

@@ -67,7 +67,8 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
 {
     namespace ap = audioprocess;
     static const QStringList ops{"normalize", "loudness", "amplify", "reverse", "fadeIn", "fadeOut", "studioFadeOut", "adjustableFade",
-                                 "silence", "repair", "clipFix", "dropouts", "removeDc", "truncateSilence", "applyEffects"};
+                                 "silence", "repair", "clipFix", "dropouts", "removeDc", "truncateSilence", "applyEffects",
+                                 "changeSpeed", "changeTempo", "changePitch", "paulstretch"};
     if (!ops.contains(op))
         return 0;
     const TimelineState &state = m_timeline->state();
@@ -142,6 +143,15 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
         } else if (op == "truncateSilence") {
             part = ap::truncateSilence(part, rate, o.value("threshold", -40.0).toDouble(), o.value("minDuration", 0.5).toDouble(),
                                        o.value("mode", 0).toInt(), o.value("truncateTo", 0.5).toDouble(), o.value("compress", 50.0).toDouble());
+        } else if (op == "changeSpeed") {
+            part = ap::changeSpeed(part, o.value("percent", 0.0).toDouble());
+        } else if (op == "changeTempo") {
+            const double percent = o.value("percent", 0.0).toDouble();
+            part = ap::changeTempo(part, rate, percent, o.value("endPercent", percent).toDouble());
+        } else if (op == "changePitch") {
+            part = ap::changePitch(part, rate, o.value("semitones", 0.0).toDouble(), o.value("formant", false).toBool());
+        } else if (op == "paulstretch") {
+            part = ap::paulstretch(part, rate, o.value("factor", 10.0).toDouble(), o.value("resolution", 0.25).toDouble());
         } else if (op == "applyEffects") {
             // The clip's audio effects (not Volume, Panner, Channel Volume),
             // played through and fed early by their latency so the result
@@ -201,7 +211,9 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
         {"reverse", QT_TR_NOOP("Reverse")}, {"fadeIn", QT_TR_NOOP("Fade In")}, {"fadeOut", QT_TR_NOOP("Fade Out")},
         {"studioFadeOut", QT_TR_NOOP("Studio Fade Out")}, {"adjustableFade", QT_TR_NOOP("Adjustable Fade")}, {"silence", QT_TR_NOOP("Silence Audio")},
         {"repair", QT_TR_NOOP("Repair")}, {"clipFix", QT_TR_NOOP("Clip Fix")}, {"dropouts", QT_TR_NOOP("Repair Dropouts")},
-        {"removeDc", QT_TR_NOOP("Remove DC Offset")}, {"truncateSilence", QT_TR_NOOP("Truncate Silence")}, {"applyEffects", QT_TR_NOOP("Apply Audio Effects")}};
+        {"removeDc", QT_TR_NOOP("Remove DC Offset")}, {"truncateSilence", QT_TR_NOOP("Truncate Silence")}, {"applyEffects", QT_TR_NOOP("Apply Audio Effects")},
+        {"changeSpeed", QT_TR_NOOP("Change Speed")}, {"changeTempo", QT_TR_NOOP("Change Tempo")}, {"changePitch", QT_TR_NOOP("Change Pitch")},
+        {"paulstretch", QT_TR_NOOP("Paulstretch")}};
     m_timeline->editWith(tr(names.value(op)), [&](TimelineState &next) {
         for (const Done &d : done) {
             Clip *c = next.find(d.id);

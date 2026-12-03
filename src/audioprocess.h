@@ -78,6 +78,22 @@ Buffer truncateSilence(const Buffer &b, int rate, double thresholdDb, double min
 // Beat Finder: onsets of energy rising over `thresholdPercent` of the peak.
 QVector<int64_t> findBeats(const Buffer &b, int rate, double thresholdPercent);
 
+// ---- Time and pitch ----
+// Windowed-sinc resampling by `ratio` (2 = half as many samples, an
+// octave up when played at the same rate). Change Speed: both tempo and
+// pitch move by 1 + percent/100.
+Buffer resample(const Buffer &b, double ratio);
+Buffer changeSpeed(const Buffer &b, double percent);
+// Change Tempo without changing pitch (WSOLA: overlapping 40 ms grains,
+// each placed where it best continues the last). Sliding Stretch: the
+// tempo change glides from `percent` to `endPercent` over the stretch.
+Buffer changeTempo(const Buffer &b, int rate, double percent, double endPercent);
+// Change Pitch without changing tempo: a phase vocoder (formants kept or not).
+Buffer changePitch(const Buffer &b, int rate, double semitones, bool keepFormants);
+// Paulstretch: extreme stretching by `factor` (spectra with random phases
+// over windows of `resolution` seconds).
+Buffer paulstretch(const Buffer &b, int rate, double factor, double resolution);
+
 // ---- Generators ----
 enum Wave { Sine, Square, Sawtooth, SquareNoAlias, Triangle };
 Buffer tone(int rate, int64_t frames, Wave wave, double hz, double amplitude);

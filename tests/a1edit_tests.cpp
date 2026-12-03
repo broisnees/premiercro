@@ -3473,6 +3473,54 @@ private slots:
             }
         }
     }
+    void timeAndPitchProcessingMeasureRight()
+    {
+        namespace ap = audioprocess;
+        const int rate = 48000;
+        auto seconds = [&](const ap::Buffer &b) { return double(b.size() / 2) / rate; };
+        const ap::Buffer a440 = sine(440, 0.5, rate * 2);
+        // Resample / Change Speed: +100 % is half as long, an octave up, and
+        // what would alias (15 kHz going to 30 kHz) is filtered away.
+        {
+            const ap::Buffer fast = ap::changeSpeed(a440, 100);
+            QVERIFY(std::abs(seconds(fast) - 1.0) < 0.001);
+            QVERIFY(std::abs(amplitudeAt(fast, 4800, 43200, 880) - 0.5) < 0.01);
+            const ap::Buffer high = ap::resample(sine(15000, 0.5, rate), 2);
+            float most = 0;
+            for (size_t i = 2000; i < high.size() - 2000; ++i) most = std::max(most, std::abs(high[i]));
+            QVERIFY2(most < 0.005f, qPrintable(QString::number(most)));
+            const ap::Buffer slow = ap::resample(sine(1000, 0.5, rate), 0.5);
+            QVERIFY(std::abs(amplitudeAt(slow, 4800, 91200, 500) - 0.5) < 0.01);
+        }
+        // Change Tempo: 50 % faster is 2/3 as long, still 440 Hz, same level.
+        {
+            const ap::Buffer quick = ap::changeTempo(a440, rate, 50, 50);
+            QVERIFY2(std::abs(seconds(quick) - 2.0 / 1.5) < 0.03, qPrintable(QString::number(seconds(quick))));
+            const double kept = amplitudeAt(quick, 4800, int(quick.size() / 2) - 4800, 440);
+            QVERIFY2(std::abs(20 * std::log10(kept / 0.5)) < 1, qPrintable(QString::number(kept)));
+            QVERIFY(amplitudeAt(quick, 4800, int(quick.size() / 2) - 4800, 660) < 0.02);
+            const ap::Buffer slower = ap::changeTempo(a440, rate, -50, -50);
+            QVERIFY(std::abs(seconds(slower) - 4.0) < 0.06);
+            // Sliding Stretch from 0 % to +100 %: ln 2 of the length.
+            const ap::Buffer slide = ap::changeTempo(sine(440, 0.5, rate * 4), rate, 0, 100);
+            QVERIFY2(std::abs(seconds(slide) - 4 * std::log(2.0)) < 0.06, qPrintable(QString::number(seconds(slide))));
+        }
+        // Change Pitch: +12 semitones is 880 Hz, same length.
+        {
+            const ap::Buffer up = ap::changePitch(a440, rate, 12, false);
+            QCOMPARE(up.size(), a440.size());
+            QVERIFY2(amplitudeAt(up, 9600, 86400, 880) > 0.4 && amplitudeAt(up, 9600, 86400, 440) < 0.02,
+                     qPrintable(QString("%1 %2").arg(amplitudeAt(up, 9600, 86400, 880)).arg(amplitudeAt(up, 9600, 86400, 440))));
+        }
+        // Paulstretch: four times as long, still mostly 440 Hz.
+        {
+            const ap::Buffer long4 = ap::paulstretch(a440, rate, 4, 0.25);
+            QVERIFY2(std::abs(seconds(long4) - 8) < 0.3, qPrintable(QString::number(seconds(long4))));
+            const int mid = int(long4.size() / 4);
+            QVERIFY(amplitudeAt(long4, mid - rate / 2, mid + rate / 2, 440) > 10 * amplitudeAt(long4, mid - rate / 2, mid + rate / 2, 1000));
+            for (float v : long4) QVERIFY(std::isfinite(v));
+        }
+    }
     void clipAudioProcessingRoundTrips()
     {
         if (m_tone.isEmpty())

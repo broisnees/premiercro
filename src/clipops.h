@@ -115,7 +115,10 @@ public:
     // curve 0 linear 1 log 2 exp 3 S 4 equal power}, adjustableFade {start,
     // end, curve}, silence, repair, clipFix {threshold, reduce}, dropouts,
     // removeDc, truncateSilence {threshold, minDuration, mode, truncateTo,
-    // compress}, applyEffects (bakes the clip's audio effects in). Range
+    // compress}, applyEffects (bakes the clip's audio effects in),
+    // changeSpeed {percent}, changeTempo {percent, endPercent (Sliding
+    // Stretch)}, changePitch {semitones, formant}, paulstretch {factor,
+    // resolution}. Range
     // operations (adjustableFade, silence, repair) take the In/Out points
     // inside the clip, else the whole clip. One undo step; how many clips.
     Q_INVOKABLE int processAudio(const QVariantList &ids, const QString &op, const QVariantMap &options, const QString &folder);
