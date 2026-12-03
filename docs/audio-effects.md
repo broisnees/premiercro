@@ -277,6 +277,8 @@ Also found as: Compressor.
 | Attack | 0.0 to 500.0 ms | 10.0 ms |
 | Release | 0 to 5000 ms | 100 ms |
 | Output Gain | -30.0 to 30.0 dB | 0.0 dB |
+| Detector | Peak / RMS | Peak |
+| Knee | 0.0 to 24.0 dB | 0.0 dB |
 
 ### Transient Shaper
 

@@ -6452,6 +6452,14 @@ private slots:
         const double squeezed = toneThrough(single, 1000, 0.5);
         QVERIFY2(std::abs(squeezed + 10.5) < 1.5, qPrintable(QString::number(squeezed)));
         QVERIFY(std::abs(toneThrough(single, 1000, 0.01)) < 0.5); // under the threshold
+        // A tone right at the threshold: untouched with the hard knee, down
+        // by 3/4 of 24/8 = 2.25 dB in the middle of a 24 dB soft knee; the
+        // RMS detector reads a sine as its peak, so the squeeze matches.
+        QVERIFY(std::abs(toneThrough(single, 1000, 0.1)) < 0.5);
+        const double kneed = toneThrough({rackEffect("singleBand", {{"threshold", -20}, {"ratio", 4}, {"knee", 24}})}, 1000, 0.1);
+        QVERIFY2(std::abs(kneed + 2.25) < 0.75, qPrintable(QString::number(kneed)));
+        const double rmsSqueezed = toneThrough({rackEffect("singleBand", {{"threshold", -20}, {"ratio", 4}, {"detector", 1}})}, 1000, 0.5);
+        QVERIFY2(std::abs(rmsSqueezed + 10.5) < 1.5, qPrintable(QString::number(rmsSqueezed)));
         QVector<Effect> tube{rackEffect("tubeCompressor", {{"threshold", -30}, {"ratio", 8}})};
         QVERIFY(toneThrough(tube, 1000, 0.5) < -10);
         // Dynamics: the gate shuts a quiet tone, the compressor squeezes a loud one.

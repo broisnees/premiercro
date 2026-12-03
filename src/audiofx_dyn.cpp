@@ -246,15 +246,17 @@ public:
         m_output.set(dbToGain(e.param(u"output"_s, time)));
         const double k = std::exp(-1.0 / (0.01 * rate));
         // The tube model listens to a short RMS and bends over a 6 dB knee;
-        // the single band reacts to peaks with a hard knee.
-        const double rms = coefficient(5, rate), knee = m_tube ? 6 : 0;
+        // the single band reacts to peaks with a hard knee unless told to
+        // listen to RMS or given a knee.
+        const bool useRms = m_tube || e.param(u"detector"_s, time) >= 0.5;
+        const double rms = coefficient(5, rate), knee = m_tube ? 6 : std::clamp(e.param(u"knee"_s, time), 0.0, 24.0);
         for (auto &dc : m_dc)
             dc.setup(10, rate);
         for (int i = 0; i < frames; ++i) {
             const double in = m_input.next(k);
             double l = samples[i * 2] * in, r = samples[i * 2 + 1] * in;
             double levelDb;
-            if (m_tube) {
+            if (useRms) {
                 m_power = (l * l + r * r) / 2 + (m_power - (l * l + r * r) / 2) * rms;
                 levelDb = 10 * std::log10(std::max(m_power * 2, 1e-12)); // RMS of a sine reads as its peak
             } else {

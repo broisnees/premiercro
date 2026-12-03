@@ -1195,7 +1195,9 @@ static QVector<EffectDef> builtinCatalog()
                    {"ratio", tr("Ratio"), 4, 1, 30, 0.1, 1, ":1"},
                    {"attack", tr("Attack"), 10, 0, 500, 0.5, 1, " ms"},
                    {"release", tr("Release"), 100, 0, 5000, 1, 0, " ms"},
-                   {"output", tr("Output Gain"), 0, -30, 30, 0.1, 1, " dB"}}, {}});
+                   {"output", tr("Output Gain"), 0, -30, 30, 0.1, 1, " dB"},
+                   {"detector", tr("Detector"), 0, 0, 1, 1, 0, "", {tr("Peak"), tr("RMS")}, false},
+                   {"knee", tr("Knee"), 0, 0, 24, 0.1, 1, " dB"}}, {}});
         d.append({"tubeCompressor", tr("Tube-modeled Compressor"), "Audio Effects/Amplitude and Compression", false, false,
                   {{"input", tr("Input Gain"), 0, -30, 30, 0.1, 1, " dB"},
                    {"threshold", tr("Threshold"), -20, -60, 0, 0.1, 1, " dB"},
