@@ -4768,6 +4768,30 @@ private slots:
             QVERIFY2(std::abs(loudest[0] - rate / 4) <= 1 && std::abs(loudest[1] - rate * 3 / 8) <= 1, qPrintable(QString("%1 %2").arg(loudest[0]).arg(loudest[1])));
         }
     }
+    void panLawsMeasureRight()
+    {
+        double l, r;
+        // Centre: 0, -3, -4.5 and -6 dB a side; hard pans are full on their side.
+        const double centre[4] = {0, -3.01, -4.52, -6.02};
+        for (int law = 0; law < 4; ++law) {
+            dsp::panGains(0, law, l, r);
+            QVERIFY2(std::abs(dsp::gainToDb(l) - centre[law]) < 0.02 && std::abs(l - r) < 1e-12, qPrintable(QString::number(dsp::gainToDb(l))));
+            dsp::panGains(-1, law, l, r);
+            QVERIFY(std::abs(l - 1) < 1e-12 && r < 1e-6);
+            dsp::panGains(1, law, l, r);
+            QVERIFY(std::abs(r - 1) < 1e-12 && l < 1e-6);
+        }
+        // Constant power keeps l² + r² = 1 across the sweep.
+        for (double p = -1; p <= 1; p += 0.1) {
+            dsp::panGains(p, 1, l, r);
+            QVERIFY(std::abs(l * l + r * r - 1) < 1e-9);
+        }
+        // The sequence setting round-trips, and anything else stays Balance.
+        SequenceSettings s = SequenceSettings::fromMap({{"panLaw", "-4.5"}});
+        QCOMPARE(s.panLaw, QStringLiteral("-4.5"));
+        QCOMPARE(SequenceSettings::fromMap(s.toMap()).panLaw, QStringLiteral("-4.5"));
+        QCOMPARE(SequenceSettings::fromMap({{"panLaw", "-9"}}).panLaw, QStringLiteral("balance"));
+    }
     void dspPiecesMeasureRight()
     {
         constexpr int rate = 48000, n = 4800; // 10 Hz bins; 3100 Hz makes 310 whole periods

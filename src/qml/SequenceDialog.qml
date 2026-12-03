@@ -82,7 +82,7 @@ PDialog {
         f.fpsDen = p.fpsDen
         const s = Object.assign({}, f.settings)
         for (const key of ["editingMode", "pixelAspect", "fieldOrder", "workingColorSpace", "audioRate", "previewFormat", "previewWidth",
-                           "previewHeight", "maxBitDepth", "maxRenderQuality", "compositeLinear", "audioMix", "audioChannels", "vrProjection", "vrLayout",
+                           "previewHeight", "maxBitDepth", "maxRenderQuality", "compositeLinear", "audioMix", "audioChannels", "panLaw", "vrProjection", "vrLayout",
                            "vrHorizontal", "vrVertical"])
             if (p[key] !== undefined)
                 s[key] = p[key]
@@ -371,6 +371,16 @@ PDialog {
                         model: values.map(v => qsTr("%1 Hz").arg(v))
                         currentIndex: Math.max(0, values.indexOf(dialog.form.settings.audioRate))
                         onActivated: (index) => dialog.setS("audioRate", values[index])
+                    }
+                    Label { text: qsTr("Pan Law:") }
+                    PComboBox {
+                        objectName: "panLawBox"
+                        Layout.preferredWidth: 240
+                        boxed: true
+                        readonly property var values: ["balance", "-3", "-4.5", "-6"]
+                        model: [qsTr("Balance (0 dB center)"), qsTr("-3 dB (constant power)"), qsTr("-4.5 dB"), qsTr("-6 dB (linear)")]
+                        currentIndex: Math.max(0, values.indexOf(dialog.form.settings.panLaw || "balance"))
+                        onActivated: (index) => dialog.setS("panLaw", values[index])
                     }
                     Heading { text: qsTr("Video Previews") }
                     Label { text: qsTr("Preview File Format:") }

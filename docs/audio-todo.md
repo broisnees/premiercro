@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **329 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **331 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -404,13 +404,13 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **329 / 500 done**.
 363. [x] Mid/Side encoder/decoder effect
 364. [x] Haas widener
 365. [x] Stereo to mono (sum) with phase-safe options
-366. [ ] Channel balance / pan law choice (0, -3, -4.5, -6 dB)
+366. [x] Channel balance / pan law choice (0, -3, -4.5, -6 dB)
 367. [x] Stereo rotation
 368. [ ] Binaural panner for stereo (HRTF-lite)
 369. [ ] Vectorscope / goniometer in Lumetri-like audio scopes panel
 370. [ ] Phase correlation meter on the Audio Track Mixer master
 371. [ ] Upmix stereo → 5.1
-372. [ ] Downmix 5.1 → stereo with ITU coefficients
+372. [x] Downmix 5.1 → stereo with ITU coefficients
 373. [x] Unit test: width 0 gives L == R
 374. [x] Unit test: width 100 is transparent
 375. [x] Unit test: bass mono below crossover

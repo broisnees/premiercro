@@ -2203,6 +2203,8 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
     // as the mix, fed every source channel.
     std::vector<std::vector<float>> wide(state->tracks.size());
     const double samplesPerFrame = double(m_rate) * state->fpsDen / state->fpsNum;
+    const QString &law = state->settings.panLaw;
+    const int panLaw = law == QLatin1String("-3") ? 1 : law == QLatin1String("-4.5") ? 2 : law == QLatin1String("-6") ? 3 : 0;
     const qint64 endSample = startSample + frames;
     // Plugin delay compensation: a track whose inserts delay the sound by
     // L samples has its clips mixed L samples ahead, so what comes out of
@@ -2469,9 +2471,10 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
                 sideLeft = dbToGain(sides->param("left", time));
                 sideRight = dbToGain(sides->param("right", time));
             }
-            const double pan = qBound(-1.0, clip.param("panner", "pan", time, 0) / 100.0, 1.0);
-            const float left = float(gain * sideLeft * (pan > 0 ? 1 - pan : 1.0));
-            const float right = float(gain * sideRight * (pan < 0 ? 1 + pan : 1.0));
+            double panLeft, panRight;
+            dsp::panGains(clip.param("panner", "pan", time, 0) / 100.0, panLaw, panLeft, panRight);
+            const float left = float(gain * sideLeft * panLeft);
+            const float right = float(gain * sideRight * panRight);
             const int end = qMin(count, i + 64);
             for (int j = i; j < end; ++j) {
                 target[j * 2] += scratch[j * 2] * left;
@@ -2558,9 +2561,10 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         for (int i = 0; i < frames; i += 64) {
             const double frame = (startSample + i) / samplesPerFrame;
             const double gain = dbToGain(track.volumeAt(frame)) * (toMix ? dbToGain(state->masterAt(frame)) : 1.0);
-            const double pan = qBound(-1.0, track.panAt(frame) / 100.0, 1.0);
-            const float left = float(gain * (pan > 0 ? 1 - pan : 1.0));
-            const float right = float(gain * (pan < 0 ? 1 + pan : 1.0));
+            double panLeft, panRight;
+            dsp::panGains(track.panAt(frame) / 100.0, panLaw, panLeft, panRight);
+            const float left = float(gain * panLeft);
+            const float right = float(gain * panRight);
             const int end = qMin(frames, i + 64);
             for (int j = i; j < end; ++j) {
                 // A Mono track type sums its channels before the pan.

@@ -35,7 +35,7 @@ QVariantMap SequenceSettings::toMap() const
             {"audioRate", audioRate}, {"audioSamples", audioSamples},
             {"previewFormat", previewFormat},   {"previewWidth", previewWidth}, {"previewHeight", previewHeight},
             {"maxBitDepth", maxBitDepth},       {"maxRenderQuality", maxRenderQuality},
-            {"compositeLinear", compositeLinear}, {"audioMix", audioMix},
+            {"compositeLinear", compositeLinear}, {"audioMix", audioMix}, {"panLaw", panLaw},
             {"audioChannels", audioChannels},   {"vrProjection", vrProjection}, {"vrLayout", vrLayout},
             {"vrHorizontal", vrHorizontal},     {"vrVertical", vrVertical}};
 }
@@ -72,6 +72,7 @@ SequenceSettings SequenceSettings::fromMap(const QVariantMap &map, const Sequenc
     if (map.contains("compositeLinear"))
         s.compositeLinear = map.value("compositeLinear").toBool();
     text("audioMix", s.audioMix, {"stereo", "mono", "5.1", "multichannel"});
+    text("panLaw", s.panLaw, {"balance", "-3", "-4.5", "-6"});
     if (map.contains("audioChannels"))
         s.audioChannels = qBound(1, map.value("audioChannels").toInt(), 32);
     if (s.audioMix == "mono")

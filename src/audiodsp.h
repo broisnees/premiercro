@@ -191,6 +191,34 @@ struct Follower {
     }
 };
 
+// Left and right gains for a pan in [-1, 1] by a pan law: 0 balance (the
+// near side stays at full level), 1 -3 dB (constant power), 2 -4.5 dB
+// (between the two), 3 -6 dB (linear). Hard left or right is 1 on that side
+// for every law.
+inline void panGains(double pan, int law, double &left, double &right)
+{
+    pan = std::clamp(pan, -1.0, 1.0);
+    const double p = (pan + 1) / 2; // 0 left .. 1 right
+    switch (law) {
+    case 1:
+        left = std::cos(p * M_PI / 2);
+        right = std::sin(p * M_PI / 2);
+        break;
+    case 2:
+        left = std::sqrt((1 - p) * std::cos(p * M_PI / 2));
+        right = std::sqrt(p * std::sin(p * M_PI / 2));
+        break;
+    case 3:
+        left = 1 - p;
+        right = p;
+        break;
+    default:
+        left = pan > 0 ? 1 - pan : 1.0;
+        right = pan < 0 ? 1 + pan : 1.0;
+        break;
+    }
+}
+
 // Flushes denormal floats to zero while it lives (FTZ and DAZ on x86, FZ on
 // ARM): a recursive filter's tail decaying into denormals otherwise costs
 // a hundred times the work per sample on many CPUs. The mode is restored

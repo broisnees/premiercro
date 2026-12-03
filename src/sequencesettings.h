@@ -28,6 +28,10 @@ struct SequenceSettings {
     bool maxRenderQuality = false;
     bool compositeLinear = false;       // Composite in Linear Color
     QString audioMix = "stereo";        // stereo, mono, 5.1, multichannel
+    // Pan law: how loud a centred pan is against a hard one. "balance" (the
+    // default) turns the far side down only; "-3", "-4.5" and "-6" dB keep
+    // the power, split the difference, or keep the sum (linear).
+    QString panLaw = "balance";
     int audioChannels = 2;
     QString vrProjection = "none";      // none, equirectangular
     QString vrLayout = "mono";          // mono, overUnder, sideBySide
