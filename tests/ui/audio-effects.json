@@ -34,5 +34,5 @@
  { "eval": "timeline.addEffect([timeline.clipAt(timeline.audioTarget, 30)], 'convolutionReverb')" },
  { "eval": "win.picked('effectFile:' + timeline.clipAt(timeline.audioTarget, 30) + ':' + (timeline.clip(timeline.clipAt(timeline.audioTarget, 30)).effects.length - 1) + ':impulseFile', ['/tmp/room.wav'])" },
  { "check": "timeline.clip(timeline.clipAt(timeline.audioTarget, 30)).effects.find(e => e.type === 'convolutionReverb').strings[0].value === '/tmp/room.wav'", "note": "and so does a clip's, from Effect Controls" },
- { "check": "['channelMixer', 'phaser', 'flanger', 'analogDelay', 'multitapDelay', 'graphicEq10', 'scientificFilter', 'surroundReverb', 'loudnessMeter', 'vocalEnhancer'].every(t => mixerPanel.catalog.some(e => e.type === t))", "note": "the new effects are in the mixer's slot menus" }
+ { "check": "['audioChannelMixer', 'phaser', 'flanger', 'analogDelay', 'multitapDelay', 'graphicEq10', 'scientificFilter', 'surroundReverb', 'loudnessMeter', 'vocalEnhancer'].every(t => mixerPanel.catalog.some(e => e.type === t))", "note": "the new effects are in the mixer's slot menus" }
 ]
