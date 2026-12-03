@@ -1,0 +1,771 @@
+#include "audioprocess.h"
+
+#include "audiodsp.h"
+
+#include <QFile>
+#include <QSaveFile>
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace audioprocess {
+
+namespace {
+
+double rmsOf(const Buffer &b)
+{
+    if (b.empty())
+        return 0;
+    double sum = 0;
+    for (float v : b)
+        sum += double(v) * v;
+    return std::sqrt(sum / double(b.size()));
+}
+
+// Linear prediction coefficients (order `order`) fitted to the segments in
+// `parts` by least squares over every whole window in each (the covariance
+// method: no window, so a steady tone is predicted without decay), with a
+// touch of ridge for stability: x[t] ≈ Σ a[j] x[t-j], a[0] unused.
+std::vector<double> lpc(const std::vector<std::vector<double>> &parts, int order)
+{
+    const size_t p = size_t(order);
+    std::vector<double> m(p * p, 0.0), v(p, 0.0), a(p + 1, 0.0);
+    for (const std::vector<double> &x : parts)
+        for (size_t t = p; t < x.size(); ++t)
+            for (size_t i = 0; i < p; ++i) {
+                const double xi = x[t - 1 - i];
+                v[i] += xi * x[t];
+                for (size_t j = 0; j < p; ++j)
+                    m[i * p + j] += xi * x[t - 1 - j];
+            }
+    double trace = 0;
+    for (size_t i = 0; i < p; ++i)
+        trace += m[i * p + i];
+    if (trace <= 1e-12)
+        return a;
+    for (size_t i = 0; i < p; ++i)
+        m[i * p + i] += trace / double(p) * 1e-9 + 1e-15;
+    // Gaussian elimination with partial pivoting.
+    for (size_t col = 0; col < p; ++col) {
+        size_t pivot = col;
+        for (size_t r = col + 1; r < p; ++r)
+            if (std::abs(m[r * p + col]) > std::abs(m[pivot * p + col]))
+                pivot = r;
+        if (std::abs(m[pivot * p + col]) < 1e-30)
+            return std::vector<double>(p + 1, 0.0);
+        if (pivot != col) {
+            for (size_t j = 0; j < p; ++j)
+                std::swap(m[col * p + j], m[pivot * p + j]);
+            std::swap(v[col], v[pivot]);
+        }
+        for (size_t r = col + 1; r < p; ++r) {
+            const double f = m[r * p + col] / m[col * p + col];
+            for (size_t j = col; j < p; ++j)
+                m[r * p + j] -= f * m[col * p + j];
+            v[r] -= f * v[col];
+        }
+    }
+    for (size_t i = p; i-- > 0;) {
+        double sum = v[i];
+        for (size_t j = i + 1; j < p; ++j)
+            sum -= m[i * p + j] * a[j + 1];
+        a[i + 1] = sum / m[i * p + i];
+    }
+    return a;
+}
+
+// Fills channel `c` of [from, to) by prediction from both sides, cross-faded.
+void lpcFill(Buffer &b, int c, int64_t from, int64_t to)
+{
+    const int64_t total = frames(b), gap = to - from;
+    if (gap <= 0)
+        return;
+    const int64_t context = std::clamp<int64_t>(gap * 4, 64, 2048);
+    const int64_t leftFrom = std::max<int64_t>(0, from - context), rightTo = std::min(total, to + context);
+    std::vector<std::vector<double>> sides(2);
+    float most = 0;
+    for (int64_t i = leftFrom; i < from; ++i)
+        sides[0].push_back(b[size_t(i) * 2 + size_t(c)]);
+    for (int64_t i = to; i < rightTo; ++i)
+        sides[1].push_back(b[size_t(i) * 2 + size_t(c)]);
+    for (const auto &side : sides)
+        for (double v : side)
+            most = std::max(most, float(std::abs(v)));
+    const int64_t shortest = std::min(int64_t(sides[0].size()), int64_t(sides[1].size()));
+    const int order = int(std::clamp<int64_t>(shortest / 4, 2, 32));
+    const std::vector<double> a = shortest > order * 2 ? lpc(sides, order) : std::vector<double>(static_cast<size_t>(order) + 1, 0.0);
+    auto at = [&](int64_t i) { return i >= 0 && i < total ? double(b[size_t(i) * 2 + size_t(c)]) : 0.0; };
+    std::vector<double> fwd(static_cast<size_t>(gap)), bwd(static_cast<size_t>(gap));
+    const double limit = std::max(1e-6, double(most) * 1.5);
+    for (int64_t t = 0; t < gap; ++t) {
+        double f = 0;
+        for (int j = 1; j <= order; ++j) {
+            const int64_t i = from + t - j;
+            f += a[size_t(j)] * (i >= from ? fwd[size_t(i - from)] : at(i));
+        }
+        fwd[size_t(t)] = std::clamp(f, -limit, limit);
+    }
+    for (int64_t t = gap - 1; t >= 0; --t) {
+        double v = 0;
+        for (int j = 1; j <= order; ++j) {
+            const int64_t i = from + t + j;
+            v += a[size_t(j)] * (i < to ? bwd[size_t(i - from)] : at(i));
+        }
+        bwd[size_t(t)] = std::clamp(v, -limit, limit);
+    }
+    for (int64_t t = 0; t < gap; ++t) {
+        const double w = double(t + 1) / double(gap + 1);
+        b[size_t(from + t) * 2 + size_t(c)] = float(fwd[size_t(t)] * (1 - w) + bwd[size_t(t)] * w);
+    }
+}
+
+// RMS level in dB per 10 ms window (the louder channel).
+std::vector<double> windowLevels(const Buffer &b, int rate, int64_t &window)
+{
+    window = std::max<int64_t>(1, rate / 100);
+    const int64_t n = frames(b);
+    std::vector<double> out(size_t((n + window - 1) / window));
+    for (size_t w = 0; w < out.size(); ++w) {
+        double l = 0, r = 0;
+        const int64_t a = int64_t(w) * window, e = std::min(n, a + window);
+        for (int64_t i = a; i < e; ++i) {
+            l += double(b[size_t(i) * 2]) * b[size_t(i) * 2];
+            r += double(b[size_t(i) * 2 + 1]) * b[size_t(i) * 2 + 1];
+        }
+        out[w] = 10 * std::log10(std::max(std::max(l, r) / double(std::max<int64_t>(1, e - a)), 1e-20));
+    }
+    return out;
+}
+
+}
+
+// ---- Levels ----
+
+Stats stats(const Buffer &b, int rate)
+{
+    Stats s;
+    const int64_t n = frames(b);
+    if (n == 0)
+        return s;
+    double peak = 0, sum = 0, dl = 0, dr = 0;
+    for (int64_t i = 0; i < n; ++i) {
+        const float l = b[size_t(i) * 2], r = b[size_t(i) * 2 + 1];
+        peak = std::max({peak, double(std::abs(l)), double(std::abs(r))});
+        sum += double(l) * l + double(r) * r;
+        dl += l;
+        dr += r;
+        s.clipped += (std::abs(l) >= 0.99999f) + (std::abs(r) >= 0.99999f);
+    }
+    s.peakDb = dsp::gainToDb(peak);
+    s.rmsDb = dsp::gainToDb(std::sqrt(sum / double(n * 2)));
+    s.dcLeft = dl / double(n);
+    s.dcRight = dr / double(n);
+    dsp::LoudnessMeter meter;
+    meter.setup(rate);
+    meter.run(b.data(), int(std::min<int64_t>(n, INT32_MAX)));
+    s.lufs = meter.integrated();
+    s.truePeakDb = meter.truePeakDb();
+    s.lra = meter.range();
+    return s;
+}
+
+double contrastDb(const Buffer &foreground, const Buffer &background)
+{
+    return dsp::gainToDb(rmsOf(foreground)) - dsp::gainToDb(rmsOf(background));
+}
+
+void removeDc(Buffer &b)
+{
+    const int64_t n = frames(b);
+    if (n == 0)
+        return;
+    for (int c = 0; c < 2; ++c) {
+        double sum = 0;
+        for (int64_t i = 0; i < n; ++i)
+            sum += b[size_t(i) * 2 + size_t(c)];
+        const float mean = float(sum / double(n));
+        for (int64_t i = 0; i < n; ++i)
+            b[size_t(i) * 2 + size_t(c)] -= mean;
+    }
+}
+
+void normalize(Buffer &b, double peakDb, bool removeDcOffset, bool independent)
+{
+    if (removeDcOffset)
+        removeDc(b);
+    const double target = dsp::dbToGain(peakDb);
+    float peak[2] = {0, 0};
+    for (size_t i = 0; i < b.size(); ++i)
+        peak[i % 2] = std::max(peak[i % 2], std::abs(b[i]));
+    if (!independent)
+        peak[0] = peak[1] = std::max(peak[0], peak[1]);
+    for (int c = 0; c < 2; ++c) {
+        if (peak[c] <= 0)
+            continue;
+        const float g = float(target / peak[c]);
+        for (size_t i = size_t(c); i < b.size(); i += 2)
+            b[i] *= g;
+    }
+}
+
+bool normalizeLoudness(Buffer &b, int rate, double target, bool rms)
+{
+    double now;
+    if (rms) {
+        const double level = rmsOf(b);
+        if (level <= 1e-9)
+            return false;
+        now = dsp::gainToDb(level);
+    } else {
+        dsp::LoudnessMeter meter;
+        meter.setup(rate);
+        meter.run(b.data(), int(frames(b)));
+        now = meter.integrated();
+        if (now <= -69.9)
+            return false;
+    }
+    amplify(b, target - now);
+    return true;
+}
+
+void amplify(Buffer &b, double db)
+{
+    const float g = float(dsp::dbToGain(db));
+    for (float &v : b)
+        v *= g;
+}
+
+// ---- Editing ----
+
+void reverse(Buffer &b)
+{
+    const int64_t n = frames(b);
+    for (int64_t i = 0, j = n - 1; i < j; ++i, --j) {
+        std::swap(b[size_t(i) * 2], b[size_t(j) * 2]);
+        std::swap(b[size_t(i) * 2 + 1], b[size_t(j) * 2 + 1]);
+    }
+}
+
+double fadeGain(Curve curve, double x)
+{
+    x = std::clamp(x, 0.0, 1.0);
+    switch (curve) {
+    case Linear: return x;
+    case Logarithmic: // linear in dB over 60 dB, then to silence
+        return x <= 0 ? 0.0 : std::pow(10.0, (x - 1) * 3) * std::min(1.0, x * 20);
+    case Exponential: return x * x * x;
+    case SCurve: return 0.5 - 0.5 * std::cos(M_PI * x);
+    case EqualPower: return std::sin(0.5 * M_PI * x);
+    }
+    return x;
+}
+
+void fade(Buffer &b, int64_t from, int64_t to, bool in, Curve curve)
+{
+    from = std::clamp<int64_t>(from, 0, frames(b));
+    to = std::clamp<int64_t>(to, from, frames(b));
+    const double length = double(std::max<int64_t>(1, to - from));
+    for (int64_t i = from; i < to; ++i) {
+        const double x = double(i - from) / length;
+        const float g = float(fadeGain(curve, in ? x : 1 - x));
+        b[size_t(i) * 2] *= g;
+        b[size_t(i) * 2 + 1] *= g;
+    }
+    if (!in) // after a fade out comes silence
+        for (int64_t i = to; i < frames(b); ++i)
+            b[size_t(i) * 2] = b[size_t(i) * 2 + 1] = 0;
+}
+
+void adjustableFade(Buffer &b, int64_t from, int64_t to, double startPercent, double endPercent, Curve curve)
+{
+    from = std::clamp<int64_t>(from, 0, frames(b));
+    to = std::clamp<int64_t>(to, from, frames(b));
+    const double a = startPercent / 100, e = endPercent / 100, length = double(std::max<int64_t>(1, to - from));
+    for (int64_t i = from; i < to; ++i) {
+        const double x = double(i - from) / length;
+        // The curve shapes the move whichever way it goes.
+        const double shaped = a <= e ? fadeGain(curve, x) : 1 - fadeGain(curve, 1 - x);
+        const float g = float(a + (e - a) * shaped);
+        b[size_t(i) * 2] *= g;
+        b[size_t(i) * 2 + 1] *= g;
+    }
+}
+
+void studioFadeOut(Buffer &b, int64_t from, int64_t to, int rate)
+{
+    from = std::clamp<int64_t>(from, 0, frames(b));
+    to = std::clamp<int64_t>(to, from, frames(b));
+    dsp::Biquad lp;
+    const double length = double(std::max<int64_t>(1, to - from));
+    for (int64_t i = from; i < to; ++i) {
+        const double x = double(i - from) / length;
+        if ((i - from) % 64 == 0) {
+            const double hz = std::min(20000.0, rate * 0.45) * std::pow(200.0 / 20000.0, x);
+            lp.design(dsp::LowPass, std::max(100.0, hz), 0, M_SQRT1_2, rate);
+        }
+        const float g = float(fadeGain(SCurve, 1 - x));
+        for (int c = 0; c < 2; ++c)
+            b[size_t(i) * 2 + size_t(c)] = lp.run(b[size_t(i) * 2 + size_t(c)], c) * g;
+    }
+    for (int64_t i = to; i < frames(b); ++i)
+        b[size_t(i) * 2] = b[size_t(i) * 2 + 1] = 0;
+}
+
+void silence(Buffer &b, int64_t from, int64_t to)
+{
+    from = std::clamp<int64_t>(from, 0, frames(b));
+    to = std::clamp<int64_t>(to, from, frames(b));
+    std::fill(b.begin() + ptrdiff_t(from) * 2, b.begin() + ptrdiff_t(to) * 2, 0.0f);
+}
+
+void repair(Buffer &b, int64_t from, int64_t to)
+{
+    from = std::clamp<int64_t>(from, 0, frames(b));
+    to = std::clamp<int64_t>(to, from, frames(b));
+    for (int c = 0; c < 2; ++c)
+        lpcFill(b, c, from, to);
+}
+
+int clipFix(Buffer &b, double thresholdPercent, double reduceDb)
+{
+    const int64_t n = frames(b);
+    float peak = 0;
+    for (float v : b)
+        peak = std::max(peak, std::abs(v));
+    if (peak <= 0)
+        return 0;
+    const float level = peak * float(std::clamp(thresholdPercent, 1.0, 100.0) / 100) - 1e-7f;
+    amplify(b, -std::abs(reduceDb));
+    const float scaled = level * float(dsp::dbToGain(-std::abs(reduceDb)));
+    int fixed = 0;
+    for (int c = 0; c < 2; ++c) {
+        auto x = [&](int64_t i) -> float & { return b[size_t(i) * 2 + size_t(c)]; };
+        for (int64_t i = 2; i + 2 < n; ++i) {
+            if (std::abs(x(i)) < scaled)
+                continue;
+            int64_t e = i;
+            while (e + 2 < n && std::abs(x(e)) >= scaled && (x(e) > 0) == (x(i) > 0))
+                ++e;
+            // [i, e) is the flat top: a cubic through the two samples either
+            // side (their slopes), as the wave would have gone.
+            const int64_t a = i - 1, z = e;
+            if (z - a >= 2 && a >= 1 && z + 1 < n) {
+                const double y0 = x(a), y1 = x(z);
+                const double m0 = (x(a) - x(a - 1)) * double(z - a), m1 = (x(z + 1) - x(z)) * double(z - a);
+                for (int64_t k = i; k < e; ++k) {
+                    const double t = double(k - a) / double(z - a), t2 = t * t, t3 = t2 * t;
+                    const double v = (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * m1;
+                    // Never back inside the clip level: it was at least that loud.
+                    x(k) = float(x(i) > 0 ? std::max(v, double(scaled)) : std::min(v, -double(scaled)));
+                }
+                ++fixed;
+            }
+            i = e;
+        }
+    }
+    return fixed;
+}
+
+int fixDropouts(Buffer &b, int rate, double longestMs)
+{
+    const int64_t n = frames(b), longest = int64_t(longestMs * 0.001 * rate);
+    int fixed = 0;
+    for (int64_t i = 1; i < n; ++i) {
+        if (b[size_t(i) * 2] != 0 || b[size_t(i) * 2 + 1] != 0)
+            continue;
+        int64_t e = i;
+        while (e < n && b[size_t(e) * 2] == 0 && b[size_t(e) * 2 + 1] == 0)
+            ++e;
+        const bool inside = e < n && std::abs(b[size_t(i - 1) * 2]) + std::abs(b[size_t(i - 1) * 2 + 1]) > 1e-4f
+                            && std::abs(b[size_t(e) * 2]) + std::abs(b[size_t(e) * 2 + 1]) > 1e-4f;
+        if (inside && e - i >= 2 && e - i <= longest) {
+            repair(b, i, e);
+            ++fixed;
+        }
+        i = e;
+    }
+    return fixed;
+}
+
+// ---- Detection ----
+
+QVector<Span> findClipping(const Buffer &b, int startRun, int stopRun, double level)
+{
+    QVector<Span> out;
+    const int64_t n = frames(b);
+    const float at = float(level);
+    int64_t runStart = -1, run = 0, quiet = 0, last = -1;
+    for (int64_t i = 0; i < n; ++i) {
+        const bool clipped = std::abs(b[size_t(i) * 2]) >= at || std::abs(b[size_t(i) * 2 + 1]) >= at;
+        if (clipped) {
+            if (run == 0 && runStart < 0)
+                runStart = i;
+            ++run;
+            quiet = 0;
+            last = i;
+        } else if (runStart >= 0) {
+            if (run < startRun && quiet == 0) {
+                runStart = -1; // too short to call clipping
+                run = 0;
+                continue;
+            }
+            if (++quiet >= stopRun) {
+                if (run >= startRun)
+                    out.append({runStart, last + 1});
+                runStart = -1;
+                run = 0;
+                quiet = 0;
+            }
+        }
+    }
+    if (runStart >= 0 && run >= startRun)
+        out.append({runStart, last + 1});
+    return out;
+}
+
+QVector<Span> findSounds(const Buffer &b, int rate, double thresholdDb, double minSilence, double minSound)
+{
+    int64_t window = 1;
+    const std::vector<double> levels = windowLevels(b, rate, window);
+    QVector<Span> out;
+    for (size_t w = 0; w < levels.size();) {
+        if (levels[w] < thresholdDb) {
+            ++w;
+            continue;
+        }
+        size_t e = w;
+        while (e < levels.size() && levels[e] >= thresholdDb)
+            ++e;
+        Span s{int64_t(w) * window, std::min(frames(b), int64_t(e) * window)};
+        if (!out.isEmpty() && double(s.from - out.last().to) < minSilence * rate)
+            out.last().to = s.to;
+        else
+            out.append(s);
+        w = e;
+    }
+    out.erase(std::remove_if(out.begin(), out.end(), [&](const Span &s) { return double(s.to - s.from) < minSound * rate; }), out.end());
+    return out;
+}
+
+QVector<Span> findSilences(const Buffer &b, int rate, double thresholdDb, double minDuration)
+{
+    int64_t window = 1;
+    const std::vector<double> levels = windowLevels(b, rate, window);
+    QVector<Span> out;
+    for (size_t w = 0; w < levels.size();) {
+        if (levels[w] >= thresholdDb) {
+            ++w;
+            continue;
+        }
+        size_t e = w;
+        while (e < levels.size() && levels[e] < thresholdDb)
+            ++e;
+        const Span s{int64_t(w) * window, std::min(frames(b), int64_t(e) * window)};
+        if (double(s.to - s.from) >= minDuration * rate)
+            out.append(s);
+        w = e;
+    }
+    return out;
+}
+
+Buffer truncateSilence(const Buffer &b, int rate, double thresholdDb, double minDuration, int mode, double truncateTo,
+                       double compressPercent, QVector<Span> *removed)
+{
+    const QVector<Span> silences = findSilences(b, rate, thresholdDb, std::max(minDuration, truncateTo));
+    const int64_t keepMin = int64_t(truncateTo * rate), fadeLength = std::max<int64_t>(1, rate / 100);
+    Buffer out;
+    out.reserve(b.size());
+    int64_t at = 0;
+    auto copy = [&](int64_t from, int64_t to) { out.insert(out.end(), b.begin() + ptrdiff_t(from) * 2, b.begin() + ptrdiff_t(to) * 2); };
+    for (const Span &s : silences) {
+        const int64_t length = s.to - s.from;
+        int64_t keep = mode == 0 ? keepMin : std::max(keepMin, int64_t(double(length) * std::clamp(compressPercent, 0.0, 100.0) / 100));
+        keep = std::min(keep, length);
+        if (keep >= length)
+            continue;
+        // Keep the silence's first and last halves of `keep`, cross-faded.
+        const int64_t head = s.from + keep / 2, tail = s.to - (keep - keep / 2);
+        copy(at, head);
+        const int64_t fadeN = std::min<int64_t>({fadeLength, int64_t(out.size() / 2), b.size() / 2 - tail});
+        const int64_t base = int64_t(out.size() / 2) - fadeN;
+        for (int64_t k = 0; k < fadeN; ++k) {
+            const float w = float(k + 1) / float(fadeN + 1);
+            for (int c = 0; c < 2; ++c) {
+                float &o = out[size_t(base + k) * 2 + size_t(c)];
+                o = o * (1 - w) + b[size_t(tail + k) * 2 + size_t(c)] * w;
+            }
+        }
+        at = tail + fadeN;
+        if (removed)
+            removed->append({head, tail});
+    }
+    copy(at, frames(b));
+    return out;
+}
+
+QVector<int64_t> findBeats(const Buffer &b, int rate, double thresholdPercent)
+{
+    int64_t window = 1;
+    const std::vector<double> levels = windowLevels(b, rate, window);
+    double top = -200;
+    for (double l : levels)
+        top = std::max(top, l);
+    const double bar = top + 20 * std::log10(std::clamp(thresholdPercent, 1.0, 100.0) / 100);
+    QVector<int64_t> out;
+    bool above = false; // until the level falls 6 dB under the bar again
+    for (size_t w = 0; w < levels.size(); ++w) {
+        if (!above && levels[w] >= bar) {
+            if (out.isEmpty() || int64_t(w) * window - out.last() > rate / 10)
+                out.append(int64_t(w) * window);
+            above = true;
+        } else if (above && levels[w] < bar - 6) {
+            above = false;
+        }
+    }
+    return out;
+}
+
+// ---- Generators ----
+
+namespace {
+
+double waveAt(Wave wave, double phase, double hz, int rate)
+{
+    phase -= std::floor(phase);
+    switch (wave) {
+    case Sine: return std::sin(2 * M_PI * phase);
+    case Square: return phase < 0.5 ? 1.0 : -1.0;
+    case Sawtooth: return 2 * phase - 1;
+    case Triangle: return phase < 0.5 ? 4 * phase - 1 : 3 - 4 * phase;
+    case SquareNoAlias: {
+        // The odd harmonics up to Nyquist (Audacity's "Square, no alias").
+        double v = 0;
+        for (int h = 1; h * hz < rate / 2.0; h += 2)
+            v += std::sin(2 * M_PI * phase * h) / h;
+        return v * 4 / M_PI;
+    }
+    }
+    return 0;
+}
+
+Buffer stereo(const std::vector<float> &mono)
+{
+    Buffer out(mono.size() * 2);
+    for (size_t i = 0; i < mono.size(); ++i)
+        out[i * 2] = out[i * 2 + 1] = mono[i];
+    return out;
+}
+
+}
+
+Buffer tone(int rate, int64_t frames, Wave wave, double hz, double amplitude)
+{
+    return chirp(rate, frames, wave, hz, hz, amplitude, amplitude, false);
+}
+
+Buffer chirp(int rate, int64_t count, Wave wave, double fromHz, double toHz, double fromAmp, double toAmp, bool logarithmic)
+{
+    std::vector<float> mono(size_t(std::max<int64_t>(0, count)));
+    double phase = 0;
+    for (int64_t i = 0; i < count; ++i) {
+        const double x = count > 1 ? double(i) / double(count - 1) : 0;
+        const double hz = logarithmic && fromHz > 0 && toHz > 0 ? fromHz * std::pow(toHz / fromHz, x) : fromHz + (toHz - fromHz) * x;
+        const double amp = logarithmic && fromAmp > 0 && toAmp > 0 ? fromAmp * std::pow(toAmp / fromAmp, x) : fromAmp + (toAmp - fromAmp) * x;
+        mono[size_t(i)] = float(amp * waveAt(wave, phase, hz, rate));
+        phase += hz / rate;
+        if (phase >= 1)
+            phase -= std::floor(phase);
+    }
+    return stereo(mono);
+}
+
+Buffer noise(int rate, int64_t count, Noise kind, double amplitude, uint32_t seed)
+{
+    Q_UNUSED(rate)
+    std::vector<float> mono(size_t(std::max<int64_t>(0, count)));
+    uint32_t s = seed ? seed : 1;
+    auto white = [&] {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        return double(s) / 2147483648.0 - 1;
+    };
+    double b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, brown = 0;
+    std::vector<double> raw(mono.size());
+    double peak = 1e-12;
+    for (size_t i = 0; i < mono.size(); ++i) {
+        const double w = white();
+        double v = w;
+        if (kind == Pink) { // Paul Kellet's refined filter
+            b0 = 0.99886 * b0 + w * 0.0555179;
+            b1 = 0.99332 * b1 + w * 0.0750759;
+            b2 = 0.96900 * b2 + w * 0.1538520;
+            b3 = 0.86650 * b3 + w * 0.3104856;
+            b4 = 0.55000 * b4 + w * 0.5329522;
+            b5 = -0.7616 * b5 - w * 0.0168980;
+            v = b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362;
+            b6 = w * 0.115926;
+        } else if (kind == Brown) { // leaky integration
+            brown = 0.998 * brown + w * 0.0625;
+            v = brown;
+        }
+        raw[i] = v;
+        peak = std::max(peak, std::abs(v));
+    }
+    // Scaled so the loudest sample is `amplitude` (as Audacity does).
+    for (size_t i = 0; i < mono.size(); ++i)
+        mono[i] = float(raw[i] / peak * amplitude);
+    return stereo(mono);
+}
+
+Buffer dtmf(int rate, const QString &digits, double seconds, double duty, double amplitude)
+{
+    static const char *keys = "123A456B789C*0#D";
+    static const double rows[4] = {697, 770, 852, 941}, cols[4] = {1209, 1336, 1477, 1633};
+    QVector<int> codes;
+    for (const QChar ch : digits.toUpper()) {
+        const char *at = std::strchr(keys, ch.toLatin1());
+        if (ch.toLatin1() && at)
+            codes.append(int(at - keys));
+    }
+    const int64_t total = int64_t(seconds * rate);
+    std::vector<float> mono(size_t(std::max<int64_t>(0, total)), 0.0f);
+    if (codes.isEmpty() || total <= 0)
+        return stereo(mono);
+    const int n = codes.size();
+    const double d = std::clamp(duty, 1.0, 100.0) / 100;
+    const int64_t toneLength = int64_t(double(total) * d / n);
+    const int64_t gapLength = n > 1 ? int64_t(double(total) * (1 - d) / (n - 1)) : 0;
+    int64_t at = 0;
+    for (int k = 0; k < n && at < total; ++k) {
+        const double f1 = rows[codes[k] / 4], f2 = cols[codes[k] % 4];
+        const int64_t ramp = std::min<int64_t>(rate / 500, toneLength / 4); // 2 ms edges, no clicks
+        for (int64_t i = 0; i < toneLength && at + i < total; ++i) {
+            double env = 1;
+            if (i < ramp) env = double(i) / ramp;
+            else if (toneLength - i < ramp) env = double(toneLength - i) / ramp;
+            mono[size_t(at + i)] = float(amplitude * env * 0.5 * (std::sin(2 * M_PI * f1 * i / rate) + std::sin(2 * M_PI * f2 * i / rate)));
+        }
+        at += toneLength + gapLength;
+    }
+    return stereo(mono);
+}
+
+Buffer rhythm(int rate, double bpm, int beats, int bars, int sound, double amplitude)
+{
+    bpm = std::clamp(bpm, 30.0, 300.0);
+    beats = std::clamp(beats, 1, 20);
+    bars = std::clamp(bars, 1, 1000);
+    const double beatSeconds = 60 / bpm;
+    const int64_t total = int64_t(beatSeconds * beats * bars * rate);
+    std::vector<float> mono(size_t(total), 0.0f);
+    for (int k = 0; k < beats * bars; ++k) {
+        const bool accent = k % beats == 0;
+        const int64_t start = int64_t(k * beatSeconds * rate);
+        const double hz = (sound == 2 ? 1760.0 : sound == 3 ? 560.0 : 1000.0) * (accent ? 1.5 : 1.0);
+        const double length = sound == 1 ? 0.005 : sound == 2 ? 0.25 : 0.05;
+        const int64_t n = std::min<int64_t>(int64_t(length * rate), total - start);
+        uint32_t s = 12345u + uint32_t(k);
+        for (int64_t i = 0; i < n; ++i) {
+            const double t = double(i) / rate, env = std::exp(-t / (length / 4));
+            double v;
+            if (sound == 1) { // a click: a burst of noise
+                s = s * 1664525u + 1013904223u;
+                v = double(int32_t(s)) / 2147483648.0;
+            } else if (sound == 3) { // two detuned squares, cowbell-like
+                v = 0.5 * (waveAt(Square, hz * t, hz, rate) + waveAt(Square, hz * 1.48 * t, hz, rate));
+            } else {
+                v = std::sin(2 * M_PI * hz * t);
+            }
+            mono[size_t(start + i)] = float(amplitude * env * v * (accent ? 1.0 : 0.8));
+        }
+    }
+    return stereo(mono);
+}
+
+Buffer pluck(int rate, double hz, double seconds, double amplitude)
+{
+    // Karplus–Strong: a noise burst circulating through an averaging delay.
+    const int64_t total = int64_t(seconds * rate);
+    const int period = std::max(2, int(std::lround(rate / std::max(20.0, hz))));
+    std::vector<float> ring(static_cast<size_t>(period)), mono(static_cast<size_t>(std::max<int64_t>(0, total)));
+    uint32_t s = 7;
+    for (float &v : ring) {
+        s = s * 1664525u + 1013904223u;
+        v = float(double(int32_t(s)) / 2147483648.0);
+    }
+    size_t at = 0;
+    float peak = 1e-9f;
+    for (int64_t i = 0; i < total; ++i) {
+        const size_t next = (at + 1) % ring.size();
+        const float out = ring[at];
+        ring[at] = 0.996f * 0.5f * (ring[at] + ring[next]);
+        at = next;
+        mono[size_t(i)] = out;
+        peak = std::max(peak, std::abs(out));
+    }
+    // A short fade at the end so it doesn't stop with a click.
+    const int64_t tail = std::min<int64_t>(total, rate / 50);
+    for (int64_t i = 0; i < total; ++i) {
+        double g = amplitude / peak;
+        if (total - i < tail)
+            g *= double(total - i) / double(tail);
+        mono[size_t(i)] = float(mono[size_t(i)] * g);
+    }
+    return stereo(mono);
+}
+
+Buffer rissetDrum(int rate, double hz, double seconds, double decay, double centerHz, double width, double noiseMix, double amplitude)
+{
+    // Jean-Claude Risset's drum: an inharmonic body (partials at 1.6, 2.2,
+    // 2.3 times the pitch), a low sine, and band-passed noise, each with
+    // its own exponential decay.
+    const int64_t total = int64_t(seconds * rate);
+    std::vector<float> mono(size_t(std::max<int64_t>(0, total)));
+    dsp::Biquad band;
+    band.design(dsp::BandPass, std::clamp(centerHz, 20.0, rate * 0.45), 0, std::max(0.1, centerHz / std::max(1.0, width)), rate);
+    uint32_t s = 99;
+    const double tau = std::max(0.01, decay);
+    double peak = 1e-9;
+    std::vector<double> raw(mono.size());
+    for (int64_t i = 0; i < total; ++i) {
+        const double t = double(i) / rate;
+        s = s * 1664525u + 1013904223u;
+        const double white = double(int32_t(s)) / 2147483648.0;
+        const double noise = band.run(float(white), 0) * std::exp(-t / (tau * 0.3));
+        const double body = (std::sin(2 * M_PI * hz * 1.6 * t) + std::sin(2 * M_PI * hz * 2.2 * t) + std::sin(2 * M_PI * hz * 2.3 * t)) / 3
+                            * std::exp(-t / (tau * 0.5));
+        const double low = std::sin(2 * M_PI * hz * 0.1 * t) * std::exp(-t / tau);
+        raw[size_t(i)] = (1 - noiseMix) * (0.6 * body + 0.4 * low) + noiseMix * noise * 4;
+        peak = std::max(peak, std::abs(raw[size_t(i)]));
+    }
+    for (size_t i = 0; i < mono.size(); ++i)
+        mono[i] = float(raw[i] / peak * amplitude);
+    return stereo(mono);
+}
+
+bool writeWav(const QString &path, const Buffer &b, int rate)
+{
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    const uint32_t dataBytes = uint32_t(b.size() * sizeof(float));
+    auto u32 = [&](uint32_t v) { file.write(reinterpret_cast<const char *>(&v), 4); };
+    auto u16 = [&](uint16_t v) { file.write(reinterpret_cast<const char *>(&v), 2); };
+    file.write("RIFF", 4);
+    u32(36 + dataBytes);
+    file.write("WAVEfmt ", 8);
+    u32(16);
+    u16(3); // IEEE float
+    u16(2);
+    u32(uint32_t(rate));
+    u32(uint32_t(rate) * 8);
+    u16(8);
+    u16(32);
+    file.write("data", 4);
+    u32(dataBytes);
+    file.write(reinterpret_cast<const char *>(b.data()), qint64(dataBytes));
+    return file.commit();
+}
+
+}

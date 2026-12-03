@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **143 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **188 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -119,8 +119,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **143 / 500 done**.
 102. [ ] Crackle removal (vinyl)
 103. [x] Click Removal (Audacity): threshold and max spike width, interpolated repair
 104. [ ] Automatic Click Remover rewritten with an AR model detector and LPC interpolation
-105. [ ] Clip Fix (Audacity): reconstruct clipped peaks with cubic/LPC
-106. [ ] Repair (Audacity): LPC interpolation across a short selected range
+105. [x] Clip Fix (Audacity): reconstruct clipped peaks with cubic/LPC
+106. [x] Repair (Audacity): LPC interpolation across a short selected range
 107. [x] Unit test: white noise under a tone, the tone keeps its level and the noise drops by the set amount
 108. [x] Unit test: Output Noise Only + output = input
 109. [x] Unit test: click is removed, the rest is bit-identical-ish
@@ -240,7 +240,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **143 / 500 done**.
 214. [ ] Sliding Stretch (Audacity): tempo and pitch that change over the clip
 215. [ ] Time stretch with transient preservation
 216. [ ] Maintain Audio Pitch for speed changes upgraded to WSOLA/phase vocoder
-217. [ ] Reverse clip audio (Audacity Reverse)
+217. [x] Reverse clip audio (Audacity Reverse)
 218. [ ] Vocoder (Audacity): carrier track/tone, bands, output
 219. [ ] Auto-Tune style pitch correction (scale, speed)
 220. [x] Harmonizer (pitch + dry)
@@ -253,7 +253,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **143 / 500 done**.
 227. [x] Unit test: pitch +12 doubles the frequency of a sine (within 1 %)
 228. [ ] Unit test: Change Tempo keeps pitch and changes length by the factor
 229. [ ] Unit test: Paulstretch output length = factor × input
-230. [ ] Unit test: Reverse is exact
+230. [x] Unit test: Reverse is exact
 231. [x] Pitch Shifter latency compensated
 232. [ ] Pitch Shifter: crossfade window adapts to the pitch period (less warble on voice)
 233. [ ] Speed/Duration dialog: audio quality choice (Fast/High)
@@ -364,7 +364,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **143 / 500 done**.
 326. [ ] Automatic Click Remover: Premiere params (threshold, complexity) + detection overlay
 327. [ ] Automatic Phase Correction (Premiere): time alignment between L/R
 328. [ ] Phase invert per channel
-329. [ ] DC offset removal (Audacity Normalize option)
+329. [x] DC offset removal (Audacity Normalize option)
 330. [ ] Mono-maker below a frequency
 331. [x] Hum removal: auto-detect 50/60 Hz
 332. [ ] Spectral repair: paint a time-frequency area and fill from neighbours
@@ -374,23 +374,23 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **143 / 500 done**.
 336. [ ] Spectrogram settings: window, size, scale (linear, log, mel, bark, ERB), gain/range, colors
 337. [ ] Multi-view (waveform + spectrogram) for a clip
 338. [ ] Clip Fix threshold UI with clipped-sample count
-339. [ ] Find Clipping (Audacity): mark clipped regions as markers
-340. [ ] Silence Finder / Label Sounds (Audacity): markers at silences or sounds
-341. [ ] Truncate Silence (Audacity): detect, truncate or compress silences in a clip
+339. [x] Find Clipping (Audacity): mark clipped regions as markers
+340. [x] Silence Finder / Label Sounds (Audacity): markers at silences or sounds
+341. [x] Truncate Silence (Audacity): detect, truncate or compress silences in a clip
 342. [ ] Remove silences in the timeline (ripple delete detected gaps)
-343. [ ] Sound Finder (marks regions of sound)
-344. [ ] Beat Finder (marks beats)
+343. [x] Sound Finder (marks regions of sound)
+344. [x] Beat Finder (marks beats)
 345. [ ] Noise print shown as a curve in the editor
 346. [ ] Restoration presets (Podcast Cleanup, Interview Rescue, Vinyl Restore, Phone Call)
 347. [ ] Speech enhancement chain one-click (HPF + DeNoise + DeEss + Compressor + Limiter)
 348. [ ] Room tone generator from a noise print (fill gaps)
 349. [ ] Loudness equalization across clips (Match Loudness)
-350. [ ] Repair: interpolate a dropout (zeros) automatically
-351. [ ] Unit test: Clip Fix restores a clipped sine within 2 dB of the original peak
-352. [ ] Unit test: Truncate Silence shortens a clip with gaps by the expected amount
-353. [ ] Unit test: Find Clipping finds the clipped runs
-354. [ ] Unit test: Label Sounds finds three tone bursts
-355. [ ] Unit test: DC removal leaves mean 0
+350. [x] Repair: interpolate a dropout (zeros) automatically
+351. [x] Unit test: Clip Fix restores a clipped sine within 2 dB of the original peak
+352. [x] Unit test: Truncate Silence shortens a clip with gaps by the expected amount
+353. [x] Unit test: Find Clipping finds the clipped runs
+354. [x] Unit test: Label Sounds finds three tone bursts
+355. [x] Unit test: DC removal leaves mean 0
 356. [x] DeHummer: auto frequency
 357. [ ] Spectral repair perf (offline, progress bar)
 358. [ ] Hum/buzz profile from a selection
@@ -422,9 +422,9 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **143 / 500 done**.
 
 ## L. Loudness, metering and analysis (35)
 
-381. [ ] Loudness Normalization (Audacity): normalize a clip to LUFS or RMS target (offline)
-382. [ ] Normalize (Audacity): peak, remove DC, independent channels
-383. [ ] Amplify (Audacity): new peak amplitude, allow clipping
+381. [x] Loudness Normalization (Audacity): normalize a clip to LUFS or RMS target (offline)
+382. [x] Normalize (Audacity): peak, remove DC, independent channels
+383. [x] Amplify (Audacity): new peak amplitude, allow clipping
 384. [ ] Audio Gain dialog: Normalize to LUFS option
 385. [ ] Match Loudness across selected clips (Essential Sound Auto-Match)
 386. [ ] Loudness Meter: short-term/momentary history graph
@@ -433,8 +433,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **143 / 500 done**.
 389. [ ] Export: loudness report (integrated, LRA, TP) after export
 390. [ ] Contrast analysis (Audacity): foreground vs background RMS for WCAG
 391. [ ] Plot Spectrum window
-392. [ ] Measure RMS (Audacity) for a selection
-393. [ ] Clip statistics (peak, RMS, DC, LUFS, clipped samples) in Properties/Info
+392. [x] Measure RMS (Audacity) for a selection
+393. [x] Clip statistics (peak, RMS, DC, LUFS, clipped samples) in Properties/Info
 394. [ ] Audio Track Mixer meters: peak + RMS, LUFS option
 395. [ ] Master meter: true peak and LUFS short-term readout
 396. [ ] Meter ballistics options (PPM, VU, K-14/K-20, digital)
@@ -442,10 +442,10 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **143 / 500 done**.
 398. [ ] Spectrum analyzer panel (realtime)
 399. [ ] Spectrogram analyzer panel (realtime)
 400. [ ] Phase scope panel
-401. [ ] Unit test: Loudness Normalization hits target ±0.5 LU
-402. [ ] Unit test: Normalize peak hits target ±0.1 dB
-403. [ ] Unit test: Contrast measures 20 dB for a 20 dB difference
-404. [ ] Unit test: clip statistics on a known sine
+401. [x] Unit test: Loudness Normalization hits target ±0.5 LU
+402. [x] Unit test: Normalize peak hits target ±0.1 dB
+403. [x] Unit test: Contrast measures 20 dB for a 20 dB difference
+404. [x] Unit test: clip statistics on a known sine
 405. [ ] Loudness standards presets (EBU R128 -23, ATSC A/85 -24, Spotify -14, YouTube -14, Apple -16, Podcast -16, Netflix -27 dialog)
 406. [ ] Dialogue-gated loudness (speech detection)
 407. [ ] Peak meter decay rate setting
@@ -460,35 +460,35 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **143 / 500 done**.
 
 ## M. Generators (20)
 
-416. [ ] Tone generator (Audacity): sine/square/saw/square-no-alias, frequency, amplitude, duration
-417. [ ] Chirp generator: start/end frequency and amplitude, linear/log interpolation
-418. [ ] Noise generator: white/pink/brownian, amplitude, duration
-419. [ ] DTMF tones generator: sequence, duty cycle, amplitude
-420. [ ] Silence generator (insert silence into a clip/timeline)
-421. [ ] Rhythm Track generator: tempo, beats per bar, number of bars, beat sound
-422. [ ] Pluck generator
-423. [ ] Risset drum generator
+416. [x] Tone generator (Audacity): sine/square/saw/square-no-alias, frequency, amplitude, duration
+417. [x] Chirp generator: start/end frequency and amplitude, linear/log interpolation
+418. [x] Noise generator: white/pink/brownian, amplitude, duration
+419. [x] DTMF tones generator: sequence, duty cycle, amplitude
+420. [x] Silence generator (insert silence into a clip/timeline)
+421. [x] Rhythm Track generator: tempo, beats per bar, number of bars, beat sound
+422. [x] Pluck generator
+423. [x] Risset drum generator
 424. [ ] Bars and Tone audio verified at -20 dBFS 1 kHz
-425. [ ] Generated media appear in the Project panel as audio clips (no files needed until export)
-426. [ ] Generators render to WAV beside the project
-427. [ ] Unit test: Tone frequency and amplitude exact
-428. [ ] Unit test: Chirp sweeps between the set frequencies
-429. [ ] Unit test: DTMF tones decode
-430. [ ] Unit test: Pink noise spectrum slopes -3 dB/oct ± 1
+425. [x] Generated media appear in the Project panel as audio clips (no files needed until export)
+426. [x] Generators render to WAV beside the project
+427. [x] Unit test: Tone frequency and amplitude exact
+428. [x] Unit test: Chirp sweeps between the set frequencies
+429. [x] Unit test: DTMF tones decode
+430. [x] Unit test: Pink noise spectrum slopes -3 dB/oct ± 1
 431. [ ] Room tone / ambience generator
 432. [ ] Beep/censor tone over a range (bleep a word)
 433. [ ] Countdown beeps (2-pop)
 434. [ ] Metronome click track
-435. [ ] Generator dialog in the Project panel New Item menu
+435. [x] Generator dialog in the Project panel New Item menu
 
 ## N. Clip and timeline sound editing (Audacity Edit/Select/Effect operations) (45)
 
-436. [ ] Process clip audio offline with any effect (Audacity "Apply effect" = render and replace with effects)
-437. [ ] Fade In / Fade Out (Audacity) on clip audio with curves (linear, log, exp, S-curve)
-438. [ ] Adjustable Fade (Audacity): fade type, mid-fade, start/end gain, units
+436. [x] Process clip audio offline with any effect (Audacity "Apply effect" = render and replace with effects)
+437. [x] Fade In / Fade Out (Audacity) on clip audio with curves (linear, log, exp, S-curve)
+438. [x] Adjustable Fade (Audacity): fade type, mid-fade, start/end gain, units
 439. [ ] Crossfade Clips (Audacity) between adjacent clips
 440. [ ] Crossfade Tracks
-441. [ ] Studio Fade Out
+441. [x] Studio Fade Out
 442. [ ] Audio transitions: Constant Gain, Constant Power, Exponential Fade verified curves
 443. [ ] Audio transitions: Logarithmic, S-curve, Equal power variations
 444. [ ] Clip gain envelope (Audacity Envelope tool) = volume keyframes, smoothed playback
@@ -499,7 +499,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **143 / 500 done**.
 449. [ ] Zoom to sample level in the timeline waveform
 450. [ ] Snap to zero crossings (Audacity "At Zero Crossings")
 451. [ ] Split cut / split delete (Audacity) on audio
-452. [ ] Silence audio (Audacity Edit > Silence) on a range
+452. [x] Silence audio (Audacity Edit > Silence) on a range
 453. [ ] Duplicate a range to a new track
 454. [ ] Trim audio to range
 455. [ ] Sync-lock tracks (exists) verified for audio edits

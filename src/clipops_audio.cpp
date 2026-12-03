@@ -1,0 +1,345 @@
+// ClipOps' Audacity-style sound editing: process a clip's audio in place
+// (rendered to a new WAV), mark what it hears, show its statistics, and
+// generate tones, noise and rhythms as new media.
+#include "clipops.h"
+
+#include "audiodecoder.h"
+#include "audiofx.h"
+#include "audioprocess.h"
+#include "compositor.h"
+#include "effects.h"
+#include "mediainfo.h"
+#include "mediapool.h"
+#include "timeline.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QJsonObject>
+#include <cmath>
+
+namespace {
+
+QString freePath(const QString &folder, const QString &base, const QString &suffix)
+{
+    QString path = QDir(folder).filePath(base + '.' + suffix);
+    for (int n = 2; QFileInfo::exists(path); ++n)
+        path = QDir(folder).filePath(QStringLiteral("%1 %2.%3").arg(base).arg(n).arg(suffix));
+    return path;
+}
+
+audioprocess::Curve curveOf(const QVariantMap &o)
+{
+    return audioprocess::Curve(std::clamp(o.value("curve", 0).toInt(), 0, 4));
+}
+
+// The clip's sound from its media (folded or picked as it plays), with up
+// to `handle` frames either side; `before` gets how many came first.
+std::vector<float> readClip(const TimelineState &state, const Clip &clip, int64_t handle, int64_t *before, int64_t *body)
+{
+    const int rate = state.sampleRate();
+    AudioDecoder decoder(clip.path, rate);
+    if (!decoder.isOpen())
+        return {};
+    if (clip.channels >= Clip::PairChannel)
+        decoder.setPick(2 * (clip.channels - Clip::PairChannel), 2 * (clip.channels - Clip::PairChannel) + 1);
+    else
+        decoder.setPick(clip.channels >= Clip::PickChannel ? clip.channels - Clip::PickChannel : -1);
+    const int64_t start = state.framesToSamples(clip.in);
+    const int64_t length = state.framesToSamples(clip.duration);
+    const int64_t total = clip.sourceUs > 0 ? int64_t(double(clip.sourceUs) * rate / 1e6) : start + length + handle;
+    const int64_t first = std::max<int64_t>(0, start - handle);
+    const int64_t last = std::min(total, start + length + handle);
+    if (last <= first)
+        return {};
+    std::vector<float> out(size_t(last - first) * 2);
+    for (int64_t at = first; at < last; at += 8192) {
+        const int n = int(std::min<int64_t>(8192, last - at));
+        decoder.read(at, n, out.data() + size_t(at - first) * 2);
+    }
+    *before = start - first;
+    *body = std::min(length, last - start);
+    return out;
+}
+
+}
+
+int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVariantMap &o, const QString &folder)
+{
+    namespace ap = audioprocess;
+    static const QStringList ops{"normalize", "loudness", "amplify", "reverse", "fadeIn", "fadeOut", "studioFadeOut", "adjustableFade",
+                                 "silence", "repair", "clipFix", "dropouts", "removeDc", "truncateSilence", "applyEffects"};
+    if (!ops.contains(op))
+        return 0;
+    const TimelineState &state = m_timeline->state();
+    const int rate = state.sampleRate();
+    QDir().mkpath(folder);
+    struct Done {
+        int id;
+        QString original, made;
+        qint64 oldIn, newIn, oldDuration, newDuration;
+        QVariantList effects; // baked in
+    };
+    QVector<Done> done;
+    QStringList skipped;
+    for (const QVariant &v : ids) {
+        const Clip *clip = state.find(v.toInt());
+        if (!clip || clip->video || clip->kind != "media" || !state.editable(clip->track))
+            continue;
+        if (std::abs(clip->speed - 1) > 1e-9 || clip->reverse || std::abs(MediaInfo::interpretation(clip->path) - 1) > 1e-6) {
+            skipped << clip->name;
+            continue;
+        }
+        int64_t before = 0, body = 0;
+        std::vector<float> all = readClip(state, *clip, rate, &before, &body);
+        if (all.empty() || body <= 0)
+            continue;
+        ap::Buffer part(all.begin() + ptrdiff_t(before) * 2, all.begin() + ptrdiff_t(before + body) * 2);
+        // A range inside the clip: In/Out where they cover part of it.
+        int64_t from = 0, to = body;
+        if (state.inPoint >= 0 && state.outPoint > state.inPoint) {
+            const qint64 a = std::max(clip->start, state.inPoint), b = std::min(clip->end(), state.outPoint);
+            if (b > a) {
+                from = state.framesToSamples(a - clip->start);
+                to = std::min(body, int64_t(state.framesToSamples(b - clip->start)));
+            }
+        }
+        const int64_t seconds = int64_t(o.value("seconds", 1.0).toDouble() * rate);
+        QVariantList baked;
+        int64_t newIn = before;
+        if (op == "normalize") {
+            ap::normalize(part, o.value("peak", -1.0).toDouble(), o.value("removeDc", true).toBool(), o.value("independent", false).toBool());
+        } else if (op == "loudness") {
+            if (!ap::normalizeLoudness(part, rate, o.value("target", -23.0).toDouble(), o.value("rms", false).toBool()))
+                continue;
+        } else if (op == "amplify") {
+            ap::amplify(part, o.value("gain", 0.0).toDouble());
+        } else if (op == "reverse") {
+            // The whole read, handles too, so trimming still works after.
+            ap::reverse(all);
+            newIn = int64_t(all.size() / 2) - before - body;
+            part.assign(all.begin() + ptrdiff_t(newIn) * 2, all.begin() + ptrdiff_t(newIn + body) * 2);
+        } else if (op == "fadeIn") {
+            ap::fade(part, 0, std::min(body, seconds), true, curveOf(o));
+        } else if (op == "fadeOut") {
+            ap::fade(part, std::max<int64_t>(0, body - seconds), body, false, curveOf(o));
+        } else if (op == "studioFadeOut") {
+            ap::studioFadeOut(part, std::max<int64_t>(0, body - seconds), body, rate);
+        } else if (op == "adjustableFade") {
+            ap::adjustableFade(part, from, to, o.value("start", 0.0).toDouble(), o.value("end", 100.0).toDouble(), curveOf(o));
+        } else if (op == "silence") {
+            ap::silence(part, from, to);
+        } else if (op == "repair") {
+            if (to - from > rate / 2)
+                to = from + rate / 2; // longer gaps don't predict well
+            ap::repair(part, from, to);
+        } else if (op == "clipFix") {
+            ap::clipFix(part, o.value("threshold", 95.0).toDouble(), o.value("reduce", 3.0).toDouble());
+        } else if (op == "dropouts") {
+            if (ap::fixDropouts(part, rate) == 0)
+                continue;
+        } else if (op == "removeDc") {
+            ap::removeDc(part);
+        } else if (op == "truncateSilence") {
+            part = ap::truncateSilence(part, rate, o.value("threshold", -40.0).toDouble(), o.value("minDuration", 0.5).toDouble(),
+                                       o.value("mode", 0).toInt(), o.value("truncateTo", 0.5).toDouble(), o.value("compress", 50.0).toDouble());
+        } else if (op == "applyEffects") {
+            // The clip's audio effects (not Volume, Panner, Channel Volume),
+            // played through and fed early by their latency so the result
+            // lines up; then they come off the clip.
+            QVector<Effect> chain;
+            for (const Effect &e : clip->effects) {
+                const EffectDef *def = effects::find(e.type);
+                if (def && !def->video && !def->intrinsic && e.enabled) {
+                    chain.append(e);
+                    baked.append(effectToJson(e).toVariantMap());
+                }
+            }
+            if (chain.isEmpty())
+                continue;
+            AudioFx fx;
+            const int latency = AudioFx::latency(chain, 0, rate);
+            ap::Buffer padded(part);
+            padded.resize(part.size() + size_t(latency) * 2, 0.0f);
+            for (int64_t at = 0; at < int64_t(padded.size() / 2); at += 1024) {
+                const int n = int(std::min<int64_t>(1024, int64_t(padded.size() / 2) - at));
+                const double frame = clip->in + state.samplesToFrames(double(at));
+                fx.process(chain, frame, padded.data() + size_t(at) * 2, n, rate);
+            }
+            part.assign(padded.begin() + ptrdiff_t(latency) * 2, padded.end());
+        }
+        // Handles back around the processed part.
+        std::vector<float> out;
+        out.reserve(all.size());
+        out.insert(out.end(), all.begin(), all.begin() + ptrdiff_t(newIn) * 2);
+        out.insert(out.end(), part.begin(), part.end());
+        out.insert(out.end(), all.begin() + ptrdiff_t(newIn + body) * 2, all.end());
+        const QString name = QFileInfo(clip->path).completeBaseName() + tr(" Processed");
+        const QString path = freePath(folder, name, "wav");
+        if (!ap::writeWav(path, out, rate) || !m_pool->addNow(path, m_pool->binOf(clip->path))) {
+            emit message(tr("Couldn't write %1.").arg(QFileInfo(path).fileName()));
+            continue;
+        }
+        const int64_t newBody = int64_t(part.size() / 2);
+        const qint64 newDuration = newBody == body ? clip->duration : std::max<qint64>(1, qint64(std::floor(state.samplesToFrames(double(newBody)))));
+        done.append({clip->id, clip->path, path, clip->in, qint64(std::llround(state.samplesToFrames(double(newIn)))), clip->duration, newDuration, baked});
+    }
+    if (!skipped.isEmpty())
+        emit message(tr("Set the speed back to 100 % to process %1.").arg(skipped.join(", ")));
+    if (done.isEmpty())
+        return 0;
+    QVariantMap rendered = m_pool->viewState("renderedFrom").toMap();
+    for (const Done &d : done) {
+        // Restore Unrendered adds the offset back and puts back what changed.
+        QVariantMap from{{"path", d.original}, {"offsetUs", state.framesToUs(d.oldIn - d.newIn)}, {"effects", d.effects}};
+        if (d.newDuration != d.oldDuration)
+            from.insert("duration", d.oldDuration);
+        rendered.insert(d.made, from);
+    }
+    m_pool->setViewState("renderedFrom", rendered);
+    static const QHash<QString, const char *> names{
+        {"normalize", QT_TR_NOOP("Normalize")}, {"loudness", QT_TR_NOOP("Loudness Normalization")}, {"amplify", QT_TR_NOOP("Amplify")},
+        {"reverse", QT_TR_NOOP("Reverse")}, {"fadeIn", QT_TR_NOOP("Fade In")}, {"fadeOut", QT_TR_NOOP("Fade Out")},
+        {"studioFadeOut", QT_TR_NOOP("Studio Fade Out")}, {"adjustableFade", QT_TR_NOOP("Adjustable Fade")}, {"silence", QT_TR_NOOP("Silence Audio")},
+        {"repair", QT_TR_NOOP("Repair")}, {"clipFix", QT_TR_NOOP("Clip Fix")}, {"dropouts", QT_TR_NOOP("Repair Dropouts")},
+        {"removeDc", QT_TR_NOOP("Remove DC Offset")}, {"truncateSilence", QT_TR_NOOP("Truncate Silence")}, {"applyEffects", QT_TR_NOOP("Apply Audio Effects")}};
+    m_timeline->editWith(tr(names.value(op)), [&](TimelineState &next) {
+        for (const Done &d : done) {
+            Clip *c = next.find(d.id);
+            if (!c || c->path != d.original)
+                continue;
+            const MediaInfo *made = m_pool->info(d.made);
+            c->path = d.made;
+            c->name = made ? made->name : QFileInfo(d.made).fileName();
+            c->in = d.newIn;
+            c->duration = d.newDuration;
+            c->sourceUs = made ? made->durationUs : c->sourceUs;
+            if (c->channels >= Clip::PickChannel)
+                c->channels = 0; // the new file is that channel already
+            if (!d.effects.isEmpty())
+                c->effects.erase(std::remove_if(c->effects.begin(), c->effects.end(), [](const Effect &e) {
+                                     const EffectDef *def = effects::find(e.type);
+                                     return def && !def->video && !def->intrinsic && e.enabled;
+                                 }),
+                                 c->effects.end());
+        }
+    });
+    return int(done.size());
+}
+
+int ClipOps::markAudio(const QVariantList &ids, const QString &op, const QVariantMap &o)
+{
+    namespace ap = audioprocess;
+    const TimelineState &state = m_timeline->state();
+    const int rate = state.sampleRate();
+    QVector<Marker> found;
+    for (const QVariant &v : ids) {
+        const Clip *clip = state.find(v.toInt());
+        if (!clip || clip->video || clip->kind != "media")
+            continue;
+        int64_t before = 0, body = 0;
+        std::vector<float> all = readClip(state, *clip, 0, &before, &body);
+        if (all.empty())
+            continue;
+        const double speed = std::max(1e-6, clip->speed);
+        auto frameOf = [&](int64_t sample) { return clip->start + qint64(std::floor(state.samplesToFrames(double(sample)) / speed)); };
+        auto add = [&](const ap::Span &s, const QString &name, int color) {
+            Marker m;
+            m.frame = frameOf(s.from);
+            m.duration = std::max<qint64>(0, frameOf(s.to) - m.frame);
+            m.name = name;
+            m.color = color;
+            found.append(m);
+        };
+        if (op == "clipping") {
+            for (const ap::Span &s : ap::findClipping(all, o.value("startRun", 3).toInt(), o.value("stopRun", 3).toInt()))
+                add(s, tr("Clipping"), 1);
+        } else if (op == "sounds") {
+            int n = 0;
+            for (const ap::Span &s : ap::findSounds(all, rate, o.value("threshold", -30.0).toDouble(), o.value("minSilence", 1.0).toDouble(),
+                                                     o.value("minSound", 0.1).toDouble()))
+                add(s, tr("Sound %1").arg(++n), 0);
+        } else if (op == "silences") {
+            for (const ap::Span &s : ap::findSilences(all, rate, o.value("threshold", -40.0).toDouble(), o.value("minDuration", 1.0).toDouble()))
+                add(s, tr("Silence"), 4);
+        } else if (op == "beats") {
+            for (int64_t at : ap::findBeats(all, rate, o.value("threshold", 65.0).toDouble()))
+                add({at, at}, tr("Beat"), 6);
+        }
+    }
+    if (found.isEmpty()) {
+        emit message(tr("Nothing found."));
+        return 0;
+    }
+    int added = 0;
+    m_timeline->editWith(tr("Add Markers"), [&](TimelineState &next) {
+        for (const Marker &m : std::as_const(found)) {
+            if (next.markerAt(m.frame) >= 0)
+                continue; // one marker per frame
+            auto at = std::lower_bound(next.markers.begin(), next.markers.end(), m.frame, [](const Marker &a, qint64 f) { return a.frame < f; });
+            next.markers.insert(at, m);
+            ++added;
+        }
+    });
+    return added;
+}
+
+QVariantMap ClipOps::audioStats(int id)
+{
+    const TimelineState &state = m_timeline->state();
+    const Clip *clip = state.find(id);
+    if (!clip || clip->video || clip->kind != "media")
+        return {};
+    int64_t before = 0, body = 0;
+    const std::vector<float> all = readClip(state, *clip, 0, &before, &body);
+    if (all.empty())
+        return {};
+    const audioprocess::Stats s = audioprocess::stats(all, state.sampleRate());
+    return {{"peakDb", s.peakDb}, {"rmsDb", s.rmsDb}, {"dcLeft", s.dcLeft}, {"dcRight", s.dcRight}, {"lufs", s.lufs},
+            {"truePeakDb", s.truePeakDb}, {"lra", s.lra}, {"clipped", qint64(s.clipped)}, {"seconds", double(all.size() / 2) / state.sampleRate()}};
+}
+
+std::vector<float> ClipOps::generate(const QString &kind, const QVariantMap &o, int rate)
+{
+    namespace ap = audioprocess;
+    const double seconds = std::clamp(o.value("seconds", 30.0).toDouble(), 0.01, 3600.0);
+    const int64_t n = int64_t(seconds * rate);
+    const double amplitude = std::clamp(o.value("amplitude", 0.8).toDouble(), 0.0, 1.0);
+    const ap::Wave wave = ap::Wave(std::clamp(o.value("wave", 0).toInt(), 0, 4));
+    if (kind == "tone")
+        return ap::tone(rate, n, wave, o.value("hz", 440.0).toDouble(), amplitude);
+    if (kind == "chirp")
+        return ap::chirp(rate, n, wave, o.value("fromHz", 440.0).toDouble(), o.value("toHz", 1320.0).toDouble(), o.value("fromAmplitude", amplitude).toDouble(),
+                         o.value("toAmplitude", amplitude).toDouble(), o.value("logarithmic", false).toBool());
+    if (kind == "noise")
+        return ap::noise(rate, n, ap::Noise(std::clamp(o.value("type", 0).toInt(), 0, 2)), amplitude, uint32_t(o.value("seed", 1).toUInt()));
+    if (kind == "dtmf")
+        return ap::dtmf(rate, o.value("digits", "0123456789").toString(), seconds, o.value("duty", 55.0).toDouble(), amplitude);
+    if (kind == "rhythm")
+        return ap::rhythm(rate, o.value("bpm", 120.0).toDouble(), o.value("beats", 4).toInt(), o.value("bars", 16).toInt(), o.value("sound", 0).toInt(), amplitude);
+    if (kind == "pluck")
+        return ap::pluck(rate, o.value("hz", 220.0).toDouble(), seconds, amplitude);
+    if (kind == "risset")
+        return ap::rissetDrum(rate, o.value("hz", 100.0).toDouble(), seconds, o.value("decay", 2.0).toDouble(), o.value("centerHz", 500.0).toDouble(),
+                              o.value("width", 400.0).toDouble(), o.value("noiseMix", 0.25).toDouble(), amplitude);
+    if (kind == "silence")
+        return std::vector<float>(size_t(n) * 2, 0.0f);
+    return {};
+}
+
+QString ClipOps::generateAudio(const QString &kind, const QVariantMap &options, const QString &folder, int bin)
+{
+    const int rate = m_timeline->state().sampleRate();
+    const std::vector<float> sound = generate(kind, options, rate);
+    if (sound.empty())
+        return {};
+    static const QHash<QString, const char *> names{{"tone", QT_TR_NOOP("Tone")}, {"chirp", QT_TR_NOOP("Chirp")}, {"noise", QT_TR_NOOP("Noise")},
+                                                     {"dtmf", QT_TR_NOOP("DTMF Tones")}, {"rhythm", QT_TR_NOOP("Rhythm Track")}, {"pluck", QT_TR_NOOP("Pluck")},
+                                                     {"risset", QT_TR_NOOP("Risset Drum")}, {"silence", QT_TR_NOOP("Silence")}};
+    QDir().mkpath(folder);
+    const QString path = freePath(folder, tr(names.value(kind)), "wav");
+    if (!audioprocess::writeWav(path, sound, rate) || !m_pool->addNow(path, bin)) {
+        emit message(tr("Couldn't write %1.").arg(QFileInfo(path).fileName()));
+        return {};
+    }
+    return path;
+}

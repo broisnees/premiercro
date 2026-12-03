@@ -1,0 +1,55 @@
+[
+ {
+  "eval": "const ids = []; for (const t of timeline.tracks) { const id = timeline.clipAt(t.index, 30); if (id && !timeline.clipIsVideo(id)) ids.push(id) } Ui.transitionClipboard = { id: ids[0], path: timeline.clip(ids[0]).path }; timeline.selectIds([ids[0]]); Ui.run('clip.processAudio')"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "audioProcessDialog.visible && audioProcessDialog.mode === 'process' && audioProcessDialog.ids.length === 1 && audioProcessDialog.op === 'normalize'",
+  "note": "Clip > Audio Processing > Process Audio opens on Normalize for the selected sound"
+ },
+ {
+  "shot": "audio-processing.png"
+ },
+ {
+  "eval": "audioProcessDialog.op = 'amplify'; audioProcessDialog.setValue('gain', -6); audioProcessDialog.apply()"
+ },
+ {
+  "wait": 500
+ },
+ {
+  "check": "!audioProcessDialog.visible && timeline.clip(Ui.transitionClipboard.id).path !== Ui.transitionClipboard.path && clipOps.isRendered(Ui.transitionClipboard.id)",
+  "note": "Amplify renders a processed copy the clip now plays"
+ },
+ {
+  "eval": "Ui.run('clip.restoreUnrendered')"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.id).path === Ui.transitionClipboard.path",
+  "note": "Restore Unrendered brings the original back"
+ },
+ {
+  "eval": "audioProcessDialog.openFor('analyze', 'stats'); audioProcessDialog.apply()"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "audioProcessDialog.visible && audioProcessDialog.report.indexOf('LUFS') >= 0",
+  "note": "Statistics reports peak, loudness and the rest"
+ },
+ {
+  "eval": "audioProcessDialog.close(); Ui.transitionClipboard.count = mediaPool.paths().length; audioProcessDialog.openFor('generate', 'tone'); audioProcessDialog.setValue('seconds', 2); audioProcessDialog.apply()"
+ },
+ {
+  "wait": 500
+ },
+ {
+  "check": "mediaPool.paths().length === Ui.transitionClipboard.count + 1",
+  "note": "Generate > Tone adds new media to the project"
+ }
+]

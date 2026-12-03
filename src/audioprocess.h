@@ -1,0 +1,98 @@
+#pragma once
+
+#include <QString>
+#include <QVector>
+#include <cstdint>
+#include <vector>
+
+// Offline sound editing on whole stretches of audio, the operations
+// Audacity runs on a selection: Normalize, Loudness Normalization, Amplify,
+// Reverse, fades, Clip Fix, Repair, Truncate Silence, Find Clipping, Label
+// Sounds, statistics, and the generators (Tone, Chirp, Noise, DTMF, Rhythm
+// Track, Pluck, Risset Drum). Buffers are interleaved stereo floats.
+namespace audioprocess {
+
+using Buffer = std::vector<float>;
+struct Span {
+    int64_t from = 0, to = 0; // frames, `to` exclusive
+    bool operator==(const Span &) const = default;
+};
+
+inline int64_t frames(const Buffer &b) { return int64_t(b.size() / 2); }
+
+// ---- Levels ----
+struct Stats {
+    double peakDb = -200, rmsDb = -200, dcLeft = 0, dcRight = 0, lufs = -70, truePeakDb = -200, lra = 0;
+    int64_t clipped = 0; // samples at or over full scale (|x| >= 0.99999)
+};
+Stats stats(const Buffer &b, int rate);
+// Foreground vs background RMS difference in dB (Audacity's Contrast).
+double contrastDb(const Buffer &foreground, const Buffer &background);
+
+void removeDc(Buffer &b);
+// Peak to `peakDb`; `independent` normalizes each channel on its own.
+void normalize(Buffer &b, double peakDb, bool removeDcOffset, bool independent);
+// Integrated loudness (LUFS) or RMS to `target`; false if silent.
+bool normalizeLoudness(Buffer &b, int rate, double target, bool rms);
+void amplify(Buffer &b, double db);
+
+// ---- Editing ----
+void reverse(Buffer &b);
+enum Curve { Linear, Logarithmic, Exponential, SCurve, EqualPower };
+// Gain for a fade-in at position x (0..1) along `curve`.
+double fadeGain(Curve curve, double x);
+// Fade in (gain 0 → 1) or out over [from, to).
+void fade(Buffer &b, int64_t from, int64_t to, bool in, Curve curve);
+// Adjustable Fade: gain moves from `startPercent` to `endPercent` (0..100,
+// over 100 boosts) along `curve`.
+void adjustableFade(Buffer &b, int64_t from, int64_t to, double startPercent, double endPercent, Curve curve);
+// Studio Fade Out: an S-curve fade with a low-pass closing from 20 kHz,
+// the way a mixing engineer pulls a fader.
+void studioFadeOut(Buffer &b, int64_t from, int64_t to, int rate);
+void silence(Buffer &b, int64_t from, int64_t to);
+// Rebuilds [from, to) from the sound either side (linear prediction).
+void repair(Buffer &b, int64_t from, int64_t to);
+// Clip Fix: runs at or over `thresholdPercent` of the peak are redrawn as
+// the curve through their neighbours would go; the whole is first turned
+// down `reduceDb` so the new peaks fit. Returns how many runs were fixed.
+int clipFix(Buffer &b, double thresholdPercent, double reduceDb);
+// Short runs of digital silence inside sound (dropouts), repaired; the count.
+int fixDropouts(Buffer &b, int rate, double longestMs = 20);
+
+// ---- Detection ----
+// Runs of at least `startRun` samples at `level` (of full scale) or over,
+// ended by `stopRun` samples under it (Audacity's Find Clipping).
+QVector<Span> findClipping(const Buffer &b, int startRun = 3, int stopRun = 3, double level = 0.99);
+// Stretches of sound above `thresholdDb` (RMS over 10 ms), gaps under
+// `minSilence` seconds bridged, sounds under `minSound` dropped
+// (Audacity's Label Sounds / Sound Finder).
+QVector<Span> findSounds(const Buffer &b, int rate, double thresholdDb, double minSilence, double minSound);
+// Silences at least `minDuration` seconds under `thresholdDb`.
+QVector<Span> findSilences(const Buffer &b, int rate, double thresholdDb, double minDuration);
+// Truncate Silence: each silence cut to `truncateTo` seconds (mode 0) or
+// shortened to `compressPercent` of its length (mode 1, never under
+// truncateTo), with 10 ms crossfades at the joins. `removed` gets the
+// stretches taken out, in input frames.
+Buffer truncateSilence(const Buffer &b, int rate, double thresholdDb, double minDuration, int mode, double truncateTo,
+                       double compressPercent, QVector<Span> *removed = nullptr);
+// Beat Finder: onsets of energy rising over `thresholdPercent` of the peak.
+QVector<int64_t> findBeats(const Buffer &b, int rate, double thresholdPercent);
+
+// ---- Generators ----
+enum Wave { Sine, Square, Sawtooth, SquareNoAlias, Triangle };
+Buffer tone(int rate, int64_t frames, Wave wave, double hz, double amplitude);
+Buffer chirp(int rate, int64_t frames, Wave wave, double fromHz, double toHz, double fromAmp, double toAmp, bool logarithmic);
+enum Noise { White, Pink, Brown };
+Buffer noise(int rate, int64_t frames, Noise kind, double amplitude, uint32_t seed = 1);
+// DTMF: `digits` (0-9, A-D, *, #) spread over `seconds`, `duty` percent tone.
+Buffer dtmf(int rate, const QString &digits, double seconds, double duty, double amplitude);
+// Rhythm Track: `bars` of `beats` at `bpm`, first beat accented;
+// sound 0 metronome tick, 1 click, 2 ping, 3 cowbell-ish.
+Buffer rhythm(int rate, double bpm, int beats, int bars, int sound, double amplitude);
+Buffer pluck(int rate, double hz, double seconds, double amplitude);
+Buffer rissetDrum(int rate, double hz, double seconds, double decay, double centerHz, double width, double noiseMix, double amplitude);
+
+// 32-bit float WAV, stereo.
+bool writeWav(const QString &path, const Buffer &b, int rate);
+
+}

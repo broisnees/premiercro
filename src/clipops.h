@@ -108,6 +108,30 @@ public:
     // Motion Tracking preset: 0 slower, 1 default, 2 faster.
     Q_INVOKABLE int autoReframe(int width, int height, const QString &name, int motionPreset = 1);
 
+    // Audacity's Effect menu on clip audio, rendered into a new WAV in
+    // `folder` that the clip then plays (Restore Unrendered goes back).
+    // `op`: normalize {peak, removeDc, independent}, loudness {target, rms},
+    // amplify {gain}, reverse, fadeIn / fadeOut / studioFadeOut {seconds,
+    // curve 0 linear 1 log 2 exp 3 S 4 equal power}, adjustableFade {start,
+    // end, curve}, silence, repair, clipFix {threshold, reduce}, dropouts,
+    // removeDc, truncateSilence {threshold, minDuration, mode, truncateTo,
+    // compress}, applyEffects (bakes the clip's audio effects in). Range
+    // operations (adjustableFade, silence, repair) take the In/Out points
+    // inside the clip, else the whole clip. One undo step; how many clips.
+    Q_INVOKABLE int processAudio(const QVariantList &ids, const QString &op, const QVariantMap &options, const QString &folder);
+    // Analyze > Find Clipping / Label Sounds / Silence Finder / Beat Finder
+    // on clip audio, as sequence markers: `op` clipping {startRun, stopRun},
+    // sounds {threshold, minSilence, minSound}, silences {threshold,
+    // minDuration}, beats {threshold}. How many markers were added.
+    Q_INVOKABLE int markAudio(const QVariantList &ids, const QString &op, const QVariantMap &options);
+    // Clip statistics: {peakDb, rmsDb, dcLeft, dcRight, lufs, truePeakDb,
+    // lra, clipped, seconds} of the clip's sound as its media has it.
+    Q_INVOKABLE QVariantMap audioStats(int id);
+    // Generate: `kind` tone, chirp, noise, dtmf, rhythm, pluck, risset,
+    // silence, as a WAV in `folder` imported into `bin`. Returns its path.
+    Q_INVOKABLE QString generateAudio(const QString &kind, const QVariantMap &options, const QString &folder, int bin);
+    static std::vector<float> generate(const QString &kind, const QVariantMap &options, int rate);
+
     Q_INVOKABLE void cancel();
 
     // Project panel: how often each item is used over every sequence, as

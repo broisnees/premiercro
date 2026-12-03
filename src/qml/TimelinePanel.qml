@@ -1387,6 +1387,15 @@ Item {
         PMenuItem { command: "edit.editOriginal" }
         AItem { command: "clip.editInAudioEditor" }
         PMenu {
+            title: qsTr("Audio Processing")
+            PMenuItem { command: "clip.processAudio" }
+            PMenuItem { command: "clip.normalizeAudio" }
+            PMenuItem { command: "clip.reverseAudio" }
+            PMenuItem { command: "clip.truncateSilence" }
+            PMenuItem { command: "clip.applyAudioEffects" }
+            PMenuItem { command: "clip.analyzeAudio" }
+        }
+        PMenu {
             title: qsTr("Replace With Clip")
             PMenuItem { command: "clip.replaceFromSource" }
             PMenuItem { command: "clip.replaceFromSourceMatch" }

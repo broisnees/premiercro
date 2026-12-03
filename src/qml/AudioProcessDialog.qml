@@ -1,0 +1,250 @@
+import QtQuick
+import QtQuick.Layouts
+
+// Audacity's Effect, Analyze and Generate menus for clip audio: pick an
+// operation, set its values, and it renders into a new file the clip plays
+// (Restore Unrendered goes back), adds markers, or adds new media.
+PDialog {
+    id: dialog
+    title: mode === "generate" ? qsTr("Generate Audio") : mode === "analyze" ? qsTr("Analyze Audio") : qsTr("Process Audio")
+    width: 460
+    property string mode: "process"
+    property var ids: []
+    property string op: ""
+    property var values: ({})
+    readonly property var curves: [qsTr("Linear"), qsTr("Logarithmic"), qsTr("Exponential"), qsTr("S-Curve"), qsTr("Equal Power")]
+    readonly property var waves: [qsTr("Sine"), qsTr("Square"), qsTr("Sawtooth"), qsTr("Square, No Alias"), qsTr("Triangle")]
+    // Each operation's values: {key, label, value, from, to, step, decimals, suffix} or {key, label, value, choices} or {key, label, check}.
+    readonly property var catalog: ({
+        process: [
+            { op: "normalize", name: qsTr("Normalize"), fields: [
+                { key: "peak", label: qsTr("Peak Amplitude"), value: -1, from: -60, to: 0, step: 0.1, decimals: 1, suffix: " dB" },
+                { key: "removeDc", label: qsTr("Remove DC Offset"), check: true },
+                { key: "independent", label: qsTr("Normalize Channels Independently"), check: false } ] },
+            { op: "loudness", name: qsTr("Loudness Normalization"), fields: [
+                { key: "rms", label: qsTr("Normalize"), value: 0, choices: [qsTr("Perceived Loudness (LUFS)"), qsTr("RMS")] },
+                { key: "target", label: qsTr("To"), value: -23, from: -70, to: 0, step: 0.5, decimals: 1, suffix: " LUFS/dB" } ] },
+            { op: "amplify", name: qsTr("Amplify"), fields: [
+                { key: "gain", label: qsTr("Amplification"), value: 0, from: -60, to: 60, step: 0.1, decimals: 1, suffix: " dB" } ] },
+            { op: "reverse", name: qsTr("Reverse"), fields: [] },
+            { op: "fadeIn", name: qsTr("Fade In"), fields: [
+                { key: "seconds", label: qsTr("Length"), value: 1, from: 0.01, to: 60, step: 0.1, decimals: 2, suffix: " s" },
+                { key: "curve", label: qsTr("Curve"), value: 3, choices: dialog.curves } ] },
+            { op: "fadeOut", name: qsTr("Fade Out"), fields: [
+                { key: "seconds", label: qsTr("Length"), value: 1, from: 0.01, to: 60, step: 0.1, decimals: 2, suffix: " s" },
+                { key: "curve", label: qsTr("Curve"), value: 3, choices: dialog.curves } ] },
+            { op: "studioFadeOut", name: qsTr("Studio Fade Out"), fields: [
+                { key: "seconds", label: qsTr("Length"), value: 3, from: 0.1, to: 60, step: 0.1, decimals: 2, suffix: " s" } ] },
+            { op: "adjustableFade", name: qsTr("Adjustable Fade (In/Out range)"), fields: [
+                { key: "start", label: qsTr("Start"), value: 0, from: 0, to: 400, step: 1, decimals: 0, suffix: " %" },
+                { key: "end", label: qsTr("End"), value: 100, from: 0, to: 400, step: 1, decimals: 0, suffix: " %" },
+                { key: "curve", label: qsTr("Curve"), value: 0, choices: dialog.curves } ] },
+            { op: "truncateSilence", name: qsTr("Truncate Silence"), fields: [
+                { key: "threshold", label: qsTr("Threshold"), value: -40, from: -80, to: -10, step: 1, decimals: 0, suffix: " dB" },
+                { key: "minDuration", label: qsTr("Duration"), value: 0.5, from: 0.01, to: 30, step: 0.05, decimals: 2, suffix: " s" },
+                { key: "mode", label: qsTr("Action"), value: 0, choices: [qsTr("Truncate Detected Silence"), qsTr("Compress Excess Silence")] },
+                { key: "truncateTo", label: qsTr("Truncate to"), value: 0.5, from: 0, to: 30, step: 0.05, decimals: 2, suffix: " s" },
+                { key: "compress", label: qsTr("Compress to"), value: 50, from: 0, to: 99, step: 1, decimals: 0, suffix: " %" } ] },
+            { op: "clipFix", name: qsTr("Clip Fix"), fields: [
+                { key: "threshold", label: qsTr("Threshold of Clipping"), value: 95, from: 1, to: 100, step: 0.5, decimals: 1, suffix: " %" },
+                { key: "reduce", label: qsTr("Reduce Amplitude by"), value: 3, from: 0, to: 30, step: 0.5, decimals: 1, suffix: " dB" } ] },
+            { op: "repair", name: qsTr("Repair (In/Out range, up to 0.5 s)"), fields: [] },
+            { op: "dropouts", name: qsTr("Repair Dropouts"), fields: [] },
+            { op: "silence", name: qsTr("Silence Audio (In/Out range)"), fields: [] },
+            { op: "removeDc", name: qsTr("Remove DC Offset"), fields: [] },
+            { op: "applyEffects", name: qsTr("Apply Audio Effects to the File"), fields: [] }
+        ],
+        analyze: [
+            { op: "clipping", name: qsTr("Find Clipping"), fields: [
+                { key: "startRun", label: qsTr("Start Threshold"), value: 3, from: 1, to: 100, step: 1, decimals: 0, suffix: qsTr(" samples") },
+                { key: "stopRun", label: qsTr("Stop Threshold"), value: 3, from: 1, to: 100, step: 1, decimals: 0, suffix: qsTr(" samples") } ] },
+            { op: "sounds", name: qsTr("Label Sounds"), fields: [
+                { key: "threshold", label: qsTr("Threshold"), value: -30, from: -100, to: 0, step: 1, decimals: 0, suffix: " dB" },
+                { key: "minSilence", label: qsTr("Minimum Silence"), value: 1, from: 0.01, to: 60, step: 0.05, decimals: 2, suffix: " s" },
+                { key: "minSound", label: qsTr("Minimum Label Interval"), value: 0.1, from: 0.01, to: 60, step: 0.05, decimals: 2, suffix: " s" } ] },
+            { op: "silences", name: qsTr("Silence Finder"), fields: [
+                { key: "threshold", label: qsTr("Threshold"), value: -40, from: -100, to: 0, step: 1, decimals: 0, suffix: " dB" },
+                { key: "minDuration", label: qsTr("Minimum Duration"), value: 1, from: 0.05, to: 60, step: 0.05, decimals: 2, suffix: " s" } ] },
+            { op: "beats", name: qsTr("Beat Finder"), fields: [
+                { key: "threshold", label: qsTr("Threshold"), value: 65, from: 1, to: 100, step: 1, decimals: 0, suffix: " %" } ] },
+            { op: "stats", name: qsTr("Statistics"), fields: [] }
+        ],
+        generate: [
+            { op: "tone", name: qsTr("Tone"), fields: [
+                { key: "wave", label: qsTr("Waveform"), value: 0, choices: dialog.waves },
+                { key: "hz", label: qsTr("Frequency"), value: 440, from: 1, to: 24000, step: 1, decimals: 1, suffix: " Hz" },
+                { key: "amplitude", label: qsTr("Amplitude"), value: 0.8, from: 0, to: 1, step: 0.01, decimals: 2, suffix: "" },
+                { key: "seconds", label: qsTr("Duration"), value: 30, from: 0.01, to: 3600, step: 1, decimals: 2, suffix: " s" } ] },
+            { op: "chirp", name: qsTr("Chirp"), fields: [
+                { key: "wave", label: qsTr("Waveform"), value: 0, choices: dialog.waves },
+                { key: "fromHz", label: qsTr("Frequency Start"), value: 440, from: 1, to: 24000, step: 1, decimals: 1, suffix: " Hz" },
+                { key: "toHz", label: qsTr("Frequency End"), value: 1320, from: 1, to: 24000, step: 1, decimals: 1, suffix: " Hz" },
+                { key: "fromAmplitude", label: qsTr("Amplitude Start"), value: 0.8, from: 0, to: 1, step: 0.01, decimals: 2, suffix: "" },
+                { key: "toAmplitude", label: qsTr("Amplitude End"), value: 0.1, from: 0, to: 1, step: 0.01, decimals: 2, suffix: "" },
+                { key: "logarithmic", label: qsTr("Logarithmic"), check: false },
+                { key: "seconds", label: qsTr("Duration"), value: 30, from: 0.01, to: 3600, step: 1, decimals: 2, suffix: " s" } ] },
+            { op: "noise", name: qsTr("Noise"), fields: [
+                { key: "type", label: qsTr("Noise Type"), value: 0, choices: [qsTr("White"), qsTr("Pink"), qsTr("Brownian")] },
+                { key: "amplitude", label: qsTr("Amplitude"), value: 0.8, from: 0, to: 1, step: 0.01, decimals: 2, suffix: "" },
+                { key: "seconds", label: qsTr("Duration"), value: 30, from: 0.01, to: 3600, step: 1, decimals: 2, suffix: " s" } ] },
+            { op: "dtmf", name: qsTr("DTMF Tones"), fields: [
+                { key: "digits", label: qsTr("DTMF Sequence"), text: "0123456789" },
+                { key: "duty", label: qsTr("Tone/Silence Ratio"), value: 55, from: 1, to: 100, step: 1, decimals: 0, suffix: " %" },
+                { key: "amplitude", label: qsTr("Amplitude"), value: 0.8, from: 0, to: 1, step: 0.01, decimals: 2, suffix: "" },
+                { key: "seconds", label: qsTr("Duration"), value: 1, from: 0.01, to: 600, step: 0.1, decimals: 2, suffix: " s" } ] },
+            { op: "rhythm", name: qsTr("Rhythm Track"), fields: [
+                { key: "bpm", label: qsTr("Tempo"), value: 120, from: 30, to: 300, step: 1, decimals: 0, suffix: " BPM" },
+                { key: "beats", label: qsTr("Beats per Bar"), value: 4, from: 1, to: 20, step: 1, decimals: 0, suffix: "" },
+                { key: "bars", label: qsTr("Number of Bars"), value: 16, from: 1, to: 1000, step: 1, decimals: 0, suffix: "" },
+                { key: "sound", label: qsTr("Beat Sound"), value: 0, choices: [qsTr("Metronome Tick"), qsTr("Click"), qsTr("Ping"), qsTr("Cowbell")] },
+                { key: "amplitude", label: qsTr("Amplitude"), value: 0.8, from: 0, to: 1, step: 0.01, decimals: 2, suffix: "" } ] },
+            { op: "pluck", name: qsTr("Pluck"), fields: [
+                { key: "hz", label: qsTr("Pitch"), value: 220, from: 20, to: 4000, step: 1, decimals: 1, suffix: " Hz" },
+                { key: "seconds", label: qsTr("Duration"), value: 1, from: 0.05, to: 30, step: 0.1, decimals: 2, suffix: " s" } ] },
+            { op: "risset", name: qsTr("Risset Drum"), fields: [
+                { key: "hz", label: qsTr("Frequency"), value: 100, from: 20, to: 2000, step: 1, decimals: 1, suffix: " Hz" },
+                { key: "decay", label: qsTr("Decay"), value: 2, from: 0.05, to: 10, step: 0.05, decimals: 2, suffix: " s" },
+                { key: "centerHz", label: qsTr("Center Frequency of Noise"), value: 500, from: 50, to: 10000, step: 10, decimals: 0, suffix: " Hz" },
+                { key: "width", label: qsTr("Width of Noise Band"), value: 400, from: 10, to: 5000, step: 10, decimals: 0, suffix: " Hz" },
+                { key: "noiseMix", label: qsTr("Amount of Noise"), value: 0.25, from: 0, to: 1, step: 0.05, decimals: 2, suffix: "" },
+                { key: "seconds", label: qsTr("Duration"), value: 2, from: 0.05, to: 30, step: 0.1, decimals: 2, suffix: " s" } ] },
+            { op: "silence", name: qsTr("Silence"), fields: [
+                { key: "seconds", label: qsTr("Duration"), value: 10, from: 0.01, to: 3600, step: 1, decimals: 2, suffix: " s" } ] }
+        ]
+    })
+    readonly property var entries: catalog[mode] || []
+    readonly property var entry: entries.find(e => e.op === op) || entries[0] || ({ fields: [] })
+    property string report: ""
+
+    function audioClips() { return timeline.selection.filter(id => !timeline.clipIsVideo(id) && timeline.clip(id).kind === "media") }
+    function openFor(which, preset) {
+        mode = which
+        if (which !== "generate") {
+            ids = audioClips()
+            if (ids.length === 0) {
+                Ui.toast(qsTr("Select audio clips first."))
+                return
+            }
+        }
+        op = preset || (catalog[which][0].op)
+        resetValues()
+        report = ""
+        open()
+    }
+    function resetValues() {
+        const next = {}
+        for (const f of entry.fields)
+            next[f.key] = f.check !== undefined ? f.check : f.text !== undefined ? f.text : f.value
+        values = next
+    }
+    function setValue(key, v) { const next = Object.assign({}, values); next[key] = v; values = next }
+    function folder() {
+        return project.path !== "" ? project.path.substring(0, project.path.lastIndexOf("/")) + "/Processed Audio" : prefs.cacheDirectory + "/Processed Audio"
+    }
+    function apply() {
+        if (mode === "process") {
+            const done = clipOps.processAudio(ids, entry.op, values, folder())
+            Ui.toast(done > 0 ? qsTr("%1: %2 clip(s) processed.").arg(entry.name).arg(done) : qsTr("%1 changed nothing.").arg(entry.name))
+            close()
+        } else if (mode === "analyze") {
+            if (entry.op === "stats") {
+                const s = clipOps.audioStats(ids[0])
+                report = s.seconds === undefined ? qsTr("No sound to measure.")
+                    : qsTr("Peak %1 dBFS · True peak %2 dBTP · RMS %3 dB\nIntegrated %4 LUFS · Loudness range %5 LU\nDC offset %6 / %7 · Clipped samples %8 · %9 s")
+                        .arg(s.peakDb.toFixed(2)).arg(s.truePeakDb.toFixed(2)).arg(s.rmsDb.toFixed(2)).arg(s.lufs.toFixed(1)).arg(s.lra.toFixed(1))
+                        .arg(s.dcLeft.toFixed(5)).arg(s.dcRight.toFixed(5)).arg(s.clipped).arg(s.seconds.toFixed(2))
+                return
+            }
+            const added = clipOps.markAudio(ids, entry.op, values)
+            Ui.toast(qsTr("%1: %2 marker(s) added.").arg(entry.name).arg(added))
+            close()
+        } else {
+            const path = clipOps.generateAudio(entry.op, values, folder(), Ui.projectBin)
+            if (path !== "")
+                Ui.toast(qsTr("Generated %1").arg(path.split("/").pop()))
+            close()
+        }
+    }
+    onOpChanged: resetValues()
+
+    ColumnLayout {
+        width: parent.width
+        spacing: 8
+        RowLayout {
+            spacing: 10
+            Text { Layout.preferredWidth: 150; text: qsTr("Operation"); color: Style.text; font.pixelSize: Style.body }
+            PComboBox {
+                objectName: "audioProcessOp"
+                Layout.fillWidth: true
+                model: dialog.entries.map(e => e.name)
+                currentIndex: Math.max(0, dialog.entries.findIndex(e => e.op === dialog.op))
+                onActivated: (index) => dialog.op = dialog.entries[index].op
+            }
+        }
+        Repeater {
+            model: dialog.entry.fields
+            delegate: RowLayout {
+                id: fieldRow
+                required property var modelData
+                spacing: 10
+                Text { Layout.preferredWidth: 150; text: fieldRow.modelData.label; color: Style.text; font.pixelSize: Style.body; elide: Text.ElideRight }
+                HotNumber {
+                    visible: fieldRow.modelData.from !== undefined
+                    value: visible ? Number(dialog.values[fieldRow.modelData.key]) : 0
+                    from: fieldRow.modelData.from !== undefined ? fieldRow.modelData.from : 0
+                    to: fieldRow.modelData.to !== undefined ? fieldRow.modelData.to : 1
+                    step: fieldRow.modelData.step || 1
+                    decimals: fieldRow.modelData.decimals || 0
+                    suffix: fieldRow.modelData.suffix || ""
+                    onEdited: (v) => dialog.setValue(fieldRow.modelData.key, v)
+                }
+                PComboBox {
+                    visible: fieldRow.modelData.choices !== undefined
+                    Layout.preferredWidth: 220
+                    model: visible ? fieldRow.modelData.choices : []
+                    currentIndex: visible ? Number(dialog.values[fieldRow.modelData.key]) : 0
+                    onActivated: (index) => dialog.setValue(fieldRow.modelData.key, index)
+                }
+                PCheckBox {
+                    visible: fieldRow.modelData.check !== undefined
+                    text: ""
+                    checked: dialog.values[fieldRow.modelData.key] === true
+                    onToggled: dialog.setValue(fieldRow.modelData.key, checked)
+                }
+                PTextField {
+                    visible: fieldRow.modelData.text !== undefined
+                    Layout.preferredWidth: 200
+                    text: visible ? String(dialog.values[fieldRow.modelData.key]) : ""
+                    onEditingFinished: dialog.setValue(fieldRow.modelData.key, text)
+                }
+            }
+        }
+        Text {
+            visible: dialog.report !== ""
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: dialog.report
+            color: Style.text
+            font.pixelSize: Style.body
+        }
+        Text {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: dialog.mode === "process" ? qsTr("The clip plays a processed copy of its sound; Clip > Restore Unrendered brings the original back.")
+                : dialog.mode === "analyze" ? qsTr("Findings become sequence markers.")
+                : qsTr("The new sound is added to the Project panel.")
+            color: Style.textDim
+            font.pixelSize: Style.small
+            renderType: Text.NativeRendering
+        }
+    }
+    buttons: [
+        PButton { text: qsTr("Close"); onClicked: dialog.close() },
+        PButton {
+            objectName: "audioProcessApply"
+            text: dialog.mode === "generate" ? qsTr("Generate") : dialog.mode === "analyze" ? qsTr("Analyze") : qsTr("Apply")
+            primary: true
+            onClicked: dialog.apply()
+        }
+    ]
+}

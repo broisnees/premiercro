@@ -716,6 +716,8 @@ int ClipOps::restoreUnrendered(const QVariantList &ids)
             clip->in += state.usToFrames(from.value("offsetUs").toLongLong());
             if (media)
                 clip->sourceUs = media->durationUs;
+            if (from.contains("duration")) // Truncate Silence shortened it
+                clip->duration = from.value("duration").toLongLong();
             // Effects rendered into the file come back on the clip.
             for (const QVariant &e : from.value("effects").toList())
                 clip->effects.append(effectFromJson(QJsonObject::fromVariantMap(e.toMap())));

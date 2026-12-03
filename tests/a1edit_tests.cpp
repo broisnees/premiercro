@@ -22,6 +22,7 @@
 #include "audiofeed.h"
 #include "audiofx.h"
 #include "audiorack.h"
+#include "audioprocess.h"
 #include "colorlut.h"
 #include "previewcache.h"
 #include "clipops.h"
@@ -3338,6 +3339,171 @@ private slots:
         }
     }
 
+    void audioProcessingMeasuresRight()
+    {
+        namespace ap = audioprocess;
+        const int rate = 48000;
+        auto peakOf = [](const ap::Buffer &b) { float p = 0; for (float v : b) p = std::max(p, std::abs(v)); return p; };
+        // Normalize: peak lands on the target; DC goes.
+        {
+            ap::Buffer b = sine(440, 0.25, rate);
+            for (float &v : b) v += 0.1f;
+            ap::normalize(b, -1, true, false);
+            QVERIFY(std::abs(20 * std::log10(peakOf(b)) + 1) < 0.1);
+            const ap::Stats st = ap::stats(b, rate);
+            QVERIFY(std::abs(st.dcLeft) < 1e-4 && std::abs(st.dcRight) < 1e-4);
+        }
+        // Loudness Normalization: integrated loudness at the target ± 0.5 LU.
+        {
+            ap::Buffer b = sine(1000, 0.05, rate * 5);
+            QVERIFY(ap::normalizeLoudness(b, rate, -16, false));
+            QVERIFY2(std::abs(ap::stats(b, rate).lufs + 16) < 0.5, qPrintable(QString::number(ap::stats(b, rate).lufs)));
+            QVERIFY(ap::normalizeLoudness(b, rate, -20, true));
+            QVERIFY(std::abs(ap::stats(b, rate).rmsDb + 20) < 0.05);
+        }
+        // Statistics on a known sine: peak -6 dB, RMS -9 dB, nothing clipped.
+        {
+            const ap::Stats st = ap::stats(sine(1000, 0.5, rate), rate);
+            QVERIFY(std::abs(st.peakDb + 6.02) < 0.05 && std::abs(st.rmsDb + 9.03) < 0.05 && st.clipped == 0);
+        }
+        // Contrast: a 20 dB difference measures 20.
+        QVERIFY(std::abs(ap::contrastDb(sine(500, 0.5, rate), sine(500, 0.05, rate)) - 20) < 0.01);
+        // Reverse is exact (twice gives the original back).
+        {
+            const ap::Buffer a = sine(333, 0.4, 1001);
+            ap::Buffer b = a;
+            ap::reverse(b);
+            QCOMPARE(b[0], a[2000]);
+            ap::reverse(b);
+            QVERIFY(b == a);
+        }
+        // Fades: start silent, end full; a fade out leaves silence after.
+        for (int curve = 0; curve <= 4; ++curve) {
+            QVERIFY(ap::fadeGain(ap::Curve(curve), 0) < 1e-6 && std::abs(ap::fadeGain(ap::Curve(curve), 1) - 1) < 1e-6);
+            ap::Buffer b(size_t(rate) * 2, 0.5f);
+            ap::fade(b, 0, rate / 2, false, ap::Curve(curve));
+            QVERIFY(std::abs(b[0] - 0.5f) < 1e-3 && b[size_t(rate) * 3 / 2] == 0.0f && b[size_t(rate) - 2] < 0.01f);
+        }
+        // Clip Fix: a sine clipped at 50 % of its peak comes back within 2 dB.
+        {
+            ap::Buffer b = sine(200, 0.8, rate);
+            for (float &v : b) v = std::clamp(v, -0.4f, 0.4f);
+            QVERIFY(ap::clipFix(b, 95, 0) > 0);
+            QVERIFY2(std::abs(20 * std::log10(peakOf(b) / 0.8)) < 2, qPrintable(QString::number(peakOf(b))));
+        }
+        // Repair and dropouts: a 3 ms hole in a tone is filled closely.
+        {
+            const ap::Buffer clean = sine(300, 0.5, rate);
+            ap::Buffer b = clean;
+            ap::silence(b, 10000, 10144);
+            QCOMPARE(ap::fixDropouts(b, rate), 1);
+            float worst = 0;
+            for (size_t i = 0; i < b.size(); ++i) worst = std::max(worst, std::abs(b[i] - clean[i]));
+            QVERIFY2(worst < 0.02f, qPrintable(QString::number(worst)));
+        }
+        // Find Clipping: three runs found, short single peaks ignored.
+        {
+            ap::Buffer b = sine(100, 0.5, rate);
+            for (int run : {1000, 20000, 40000})
+                for (int i = run; i < run + 10; ++i) b[size_t(i) * 2] = 1.0f;
+            b[size_t(30000) * 2] = 1.0f; // one sample: not clipping
+            const QVector<ap::Span> found = ap::findClipping(b);
+            QCOMPARE(found.size(), 3);
+            QCOMPARE(found[1].from, int64_t(20000));
+            QCOMPARE(found[1].to, int64_t(20010));
+        }
+        // Label Sounds: three bursts with silence between.
+        ap::Buffer bursts(size_t(rate) * 6 * 2, 0.0f);
+        for (int k = 0; k < 3; ++k) {
+            const ap::Buffer t = sine(800, 0.5, rate / 2);
+            std::copy(t.begin(), t.end(), bursts.begin() + ptrdiff_t(k * 2 * rate) * 2);
+        }
+        {
+            const QVector<ap::Span> sounds = ap::findSounds(bursts, rate, -30, 0.5, 0.1);
+            QCOMPARE(sounds.size(), 3);
+            QVERIFY(std::abs(sounds[1].from - 2 * rate) < rate / 50);
+            QCOMPARE(ap::findBeats(bursts, rate, 50).size(), 3);
+        }
+        // Truncate Silence: three 1.5 s gaps (and the 1.5 s tail) cut to
+        // 0.5 s each: 4 s shorter, within a window.
+        {
+            QVector<ap::Span> removed;
+            const ap::Buffer out = ap::truncateSilence(bursts, rate, -40, 0.5, 0, 0.5, 50, &removed);
+            QCOMPARE(removed.size(), 3);
+            const double seconds = double(out.size() / 2) / rate;
+            QVERIFY2(std::abs(seconds - 3.0) < 0.05, qPrintable(QString::number(seconds)));
+            const ap::Buffer half = ap::truncateSilence(bursts, rate, -40, 0.5, 1, 0.1, 50);
+            QVERIFY(std::abs(double(half.size() / 2) / rate - (6 - 2.25)) < 0.05);
+        }
+        // Generators.
+        {
+            const ap::Buffer t = ap::tone(rate, rate, ap::Sine, 1000, 0.5);
+            QVERIFY(std::abs(amplitudeAt(t, 0, rate, 1000) - 0.5) < 0.005);
+            const ap::Buffer sq = ap::tone(rate, rate, ap::SquareNoAlias, 1000, 0.5);
+            QVERIFY(std::abs(amplitudeAt(sq, 0, rate, 3000) / amplitudeAt(sq, 0, rate, 1000) - 1.0 / 3) < 0.01);
+            const ap::Buffer c = ap::chirp(rate, rate * 2, ap::Sine, 200, 2000, 0.5, 0.5, false);
+            QVERIFY(amplitudeAt(c, 0, rate / 10, 245) > 0.3 && amplitudeAt(c, rate * 19 / 10, rate * 2, 1955) > 0.3);
+            // DTMF "5": 770 + 1336 Hz, none of the other rows/columns.
+            const ap::Buffer d = ap::dtmf(rate, "5", 0.5, 100, 0.8);
+            QVERIFY(amplitudeAt(d, 0, rate / 2, 770) > 0.3 && amplitudeAt(d, 0, rate / 2, 1336) > 0.3);
+            QVERIFY(amplitudeAt(d, 0, rate / 2, 697) < 0.02 && amplitudeAt(d, 0, rate / 2, 1209) < 0.02);
+            // Pink noise falls ~3 dB per octave (between 250 Hz-1 kHz and 2-8 kHz bands).
+            const ap::Buffer pink = ap::noise(rate, rate * 8, ap::Pink, 0.5);
+            dsp::Stft stft;
+            stft.setup(4096);
+            std::vector<double> power(2049, 0.0);
+            ap::Buffer copy = pink;
+            stft.processStereo(copy.data(), int(copy.size() / 2), [&](std::complex<float> *l, std::complex<float> *) {
+                for (int k = 0; k < 2049; ++k) power[size_t(k)] += std::norm(l[k]);
+            });
+            auto band = [&](double lo, double hi) {
+                double sum = 0; int n = 0;
+                for (int k = int(lo * 4096 / rate); k <= int(hi * 4096 / rate); ++k) { sum += power[size_t(k)]; ++n; }
+                return 10 * std::log10(sum / n);
+            };
+            const double slope = (band(2000, 8000) - band(250, 1000)) / 3; // dB per octave
+            QVERIFY2(std::abs(slope + 3) < 1, qPrintable(QString::number(slope)));
+            const ap::Buffer r = ap::rhythm(rate, 120, 4, 2, 0, 0.8);
+            QCOMPARE(int64_t(r.size() / 2), int64_t(rate) * 4);
+            QCOMPARE(ap::findBeats(r, rate, 30).size(), 8);
+            for (const QString &kind : {"pluck", "risset", "noise", "silence"}) {
+                const std::vector<float> g = ClipOps::generate(kind, {{"seconds", 1}}, rate);
+                QCOMPARE(int(g.size()), rate * 2);
+                for (float v : g) QVERIFY(std::isfinite(v) && std::abs(v) <= 1.0f);
+            }
+        }
+    }
+    void clipAudioProcessingRoundTrips()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_tone}, {});
+        Timeline timeline(&pool);
+        ClipOps ops(&timeline, &pool);
+        int clip = -1;
+        for (const QVariant &id : timeline.placeMedia(m_tone, 0))
+            if (!timeline.state().tracks[timeline.state().find(id.toInt())->track].video)
+                clip = id.toInt();
+        QVERIFY(clip >= 0);
+        const QVariantMap before = ops.audioStats(clip);
+        QVERIFY(before.value("seconds").toDouble() > 1.9);
+        const QString folder = m_media.filePath("processed");
+        QCOMPARE(ops.processAudio({clip}, "normalize", {{"peak", -3.0}}, folder), 1);
+        const Clip *now = timeline.state().find(clip);
+        QVERIFY(now->path.startsWith(folder));
+        QVERIFY(std::abs(ops.audioStats(clip).value("peakDb").toDouble() + 3) < 0.1);
+        QVERIFY(ops.isRendered(clip));
+        QCOMPARE(ops.restoreUnrendered({clip}), 1);
+        QCOMPARE(timeline.state().find(clip)->path, m_tone);
+        // Find what plays: one sound, no clipping; then stats agree.
+        QCOMPARE(ops.markAudio({clip}, "sounds", {{"threshold", -40.0}}), 1);
+        QCOMPARE(timeline.state().markers.size(), 1);
+        QCOMPARE(ops.markAudio({clip}, "clipping", {}), 0);
+        // Generated media land in the pool.
+        const QString made = ops.generateAudio("tone", {{"seconds", 2.0}, {"hz", 440.0}}, folder, 0);
+        QVERIFY(!made.isEmpty() && pool.info(made) && pool.info(made)->hasAudio);
+    }
     void autoDuckFollowsTheKeyTrack()
     {
         const int rate = 48000;

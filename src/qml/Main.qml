@@ -635,6 +635,26 @@ ApplicationWindow {
                               : timeline.selection.map(id => timeline.clip(id).path).filter((p, i, all) => p && all.indexOf(p) === i)
                   clipOps.extractAudio(paths, prefs.cacheDirectory + "/Extracted", Ui.projectBin)
               } },
+            // Audacity's Effect, Analyze and Generate menus for clip audio.
+            { id: "clip.processAudio", label: qsTr("Process Audio…"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
+              run: () => audioProcessDialog.openFor("process") },
+            { id: "clip.normalizeAudio", label: qsTr("Normalize…"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
+              run: () => audioProcessDialog.openFor("process", "normalize") },
+            { id: "clip.loudnessNormalize", label: qsTr("Loudness Normalization…"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
+              run: () => audioProcessDialog.openFor("process", "loudness") },
+            { id: "clip.reverseAudio", label: qsTr("Reverse Audio"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
+              run: () => clipOps.processAudio(audioProcessDialog.audioClips(), "reverse", {}, audioProcessDialog.folder()) },
+            { id: "clip.truncateSilence", label: qsTr("Truncate Silence…"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
+              run: () => audioProcessDialog.openFor("process", "truncateSilence") },
+            { id: "clip.clipFix", label: qsTr("Clip Fix…"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
+              run: () => audioProcessDialog.openFor("process", "clipFix") },
+            { id: "clip.applyAudioEffects", label: qsTr("Apply Audio Effects to File"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
+              run: () => clipOps.processAudio(audioProcessDialog.audioClips(), "applyEffects", {}, audioProcessDialog.folder()) },
+            { id: "clip.analyzeAudio", label: qsTr("Analyze Audio…"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
+              run: () => audioProcessDialog.openFor("analyze") },
+            { id: "clip.findClipping", label: qsTr("Find Clipping"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
+              run: () => Ui.toast(qsTr("Find Clipping: %1 marker(s) added.").arg(clipOps.markAudio(audioProcessDialog.audioClips(), "clipping", {}))) },
+            { id: "new.generateAudio", label: qsTr("Generate Audio…"), category: qsTr("File"), keys: [], run: () => audioProcessDialog.openFor("generate") },
             { id: "clip.synchronize", label: qsTr("Synchronize…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 1,
               run: () => clipSyncDialog.openSync(timeline.selection) },
             { id: "clip.mergeClips", label: qsTr("Merge Clips…"), category: qsTr("Clip"), keys: [], enabled: () => ops.pickedMedia().length > 1,
@@ -1587,6 +1607,7 @@ ApplicationWindow {
                 Cmd { command: "new.adjustment" }
                 Cmd { command: "new.bars" }
                 Cmd { command: "new.hdBars" }
+                Cmd { command: "new.generateAudio" }
                 Cmd { command: "new.offlineFile" }
             Cmd { command: "new.leader" }
                 Cmd { command: "new.blackVideo" }
@@ -1748,6 +1769,19 @@ ApplicationWindow {
             Cmd { command: "clip.renderReplace" }
             Cmd { command: "clip.renderReplaceEffects" }
             Cmd { command: "clip.editInAudioEditor" }
+            AppMenu {
+                title: qsTr("Audio Processing")
+                Cmd { command: "clip.processAudio" }
+                Cmd { command: "clip.normalizeAudio" }
+                Cmd { command: "clip.loudnessNormalize" }
+                Cmd { command: "clip.reverseAudio" }
+                Cmd { command: "clip.truncateSilence" }
+                Cmd { command: "clip.clipFix" }
+                Cmd { command: "clip.applyAudioEffects" }
+                PMenuSeparator {}
+                Cmd { command: "clip.analyzeAudio" }
+                Cmd { command: "clip.findClipping" }
+            }
             Cmd { command: "clip.restoreUnrendered" }
             Cmd { command: "clip.restoreCaptions" }
             PMenuSeparator {}
@@ -2646,6 +2680,7 @@ ApplicationWindow {
     // Menus, project panel and workspaces
     ClipSyncDialog { id: clipSyncDialog }
     SceneDetectDialog { id: sceneDetectDialog }
+    AudioProcessDialog { id: audioProcessDialog }
     SequenceToolsDialog { id: sequenceToolsDialog }
     EditSubclipDialog { id: editSubclipDialog }
     AutomateDialog { id: automateDialog }
