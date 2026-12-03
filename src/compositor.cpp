@@ -1810,6 +1810,43 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             }
             if (auto lut = lumetri::bakeStack(colorStack, time))
                 layer.color.lut = lut;
+            // Input LUT: Lumetri's Basic Correction one, or the source
+            // clip's from Color Management. It runs first, so the numbers
+            // the shader would apply ahead of the table go into it too.
+            {
+                QString inputLut;
+                for (const Effect &effect : clip.effects)
+                    if (effect.type == "lumetri" && effect.enabled && !effect.strings.value("inputLut").toString().isEmpty()
+                        && effect.param("basicOn", time) >= 0.5) {
+                        inputLut = effect.strings.value("inputLut").toString();
+                        break;
+                    }
+                if (inputLut.isEmpty() && clip.kind == "media")
+                    inputLut = colorpipe::inputLut(mediaPath);
+                if (!inputLut.isEmpty()) {
+                    ColorParams &c = layer.color;
+                    const ColorParams numbers = c;
+                    const QString key = QString("%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14,%15,%16,%17,%18,%19")
+                                            .arg(numbers.exposure).arg(numbers.contrast).arg(numbers.highlights).arg(numbers.shadows)
+                                            .arg(numbers.whites).arg(numbers.blacks).arg(numbers.temperature).arg(numbers.tint)
+                                            .arg(numbers.saturation).arg(numbers.vibrance).arg(numbers.bw).arg(numbers.invert)
+                                            .arg(numbers.tintAmount).arg(numbers.tintBlack.name()).arg(numbers.tintWhite.name())
+                                            .arg(numbers.brightness).arg(numbers.gamma).arg(numbers.active).arg(QString());
+                    auto combined = lumetri::bakeWithInput(inputLut, [numbers](float &r, float &g, float &b) {
+                        if (numbers.active)
+                            gradeColor(r, g, b, numbers);
+                    }, key, numbers.lut);
+                    if (combined && combined != numbers.lut) {
+                        ColorParams neutral;
+                        neutral.active = true;
+                        neutral.vignette = numbers.vignette;
+                        neutral.vignetteMid = numbers.vignetteMid;
+                        neutral.vignetteFeather = numbers.vignetteFeather;
+                        neutral.lut = combined;
+                        c = neutral;
+                    }
+                }
+            }
             // A masked Lumetri or color effect keeps the grade to its mask
             // (the first one masked: the stack is graded as one).
             for (const Effect &effect : clip.effects)

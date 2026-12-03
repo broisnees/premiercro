@@ -586,6 +586,41 @@ private slots:
         QCOMPARE(*std::max_element(audio.begin(), audio.end()), 0.0f);
     }
 
+    void inputLutRunsFirst()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // An inverting 2-point cube: red becomes cyan.
+        const QString cube = m_media.filePath("invert.cube");
+        write(cube, "LUT_3D_SIZE 2\n1 1 1\n0 1 1\n1 0 1\n0 0 1\n1 1 0\n0 1 0\n1 0 0\n0 0 0\n");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> ids = state.place(info, -1, -1, 0, 0, 3, false);
+        Compositor compositor(RenderOptions{false});
+        auto at = [&] { return QColor(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)).pixel(32, 24)); };
+        QVERIFY(at().red() > 200 && at().green() < 60);
+        // Lumetri's Basic Correction Input LUT.
+        Effect lumetri = effects::make("lumetri");
+        lumetri.strings.insert("inputLut", cube);
+        state.find(ids[0])->effects.append(lumetri);
+        QColor c = at();
+        QVERIFY2(c.red() < 60 && c.green() > 200 && c.blue() > 200, qPrintable(c.name()));
+        // The Basic numbers apply after it: Exposure down darkens the cyan.
+        state.find(ids[0])->effects.last().params["exposure"] = Param{-2, {}};
+        c = at();
+        QVERIFY2(c.red() < 40 && c.green() < 150 && c.green() > 10, qPrintable(c.name()));
+        // Basic Correction off: no input LUT either.
+        state.find(ids[0])->effects.last().params["basicOn"] = Param{0, {}};
+        QVERIFY(at().red() > 200);
+        state.find(ids[0])->effects.removeLast();
+        // The source clip's own (Color Management): every use of the file.
+        colorpipe::setInputLut(m_colors, cube);
+        c = at();
+        colorpipe::setInputLut(m_colors, {});
+        QVERIFY2(c.red() < 60 && c.green() > 200, qPrintable(c.name()));
+        QVERIFY(at().red() > 200);
+    }
+
     void dragIsOneUndoStep()
     {
         if (m_colors.isEmpty())

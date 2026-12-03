@@ -1,0 +1,17 @@
+[
+ { "eval": "Ui.showPanel('colorManagement'); const v = timeline.tracks.filter(t => t.video).map(t => timeline.clipAt(t.index, 10)).find(id => id > 0); timeline.selectSingle(v, false); Ui.activePanel = 'timeline'; program.seek(10); Ui.transitionClipboard = { id: v, path: timeline.clip(v).path }" },
+ { "wait": 500 },
+ { "check": "Ui.frameOf('colorManagement') !== '' && colorManagementPanel.visible && colorManagementPanel.sourcePath === Ui.transitionClipboard.path", "note": "Window > Color Management shows the selected clip's source" },
+ { "check": "colorManagementPanel.mediaSpace === 'Rec. 709' && colorManagementPanel.override === -1", "note": "an SDR file uses its media color space" },
+ { "eval": "colorManagementPanel.setProject('hdrGraphicsWhite', 300)" },
+ { "check": "Number(project.settings.hdrGraphicsWhite) === 300", "note": "Project settings change from the panel" },
+ { "eval": "Ui.transitionClipboard.before = program.grabColor ? 0 : 0; mediaPool.setColorOverride([Ui.transitionClipboard.path], 99)" },
+ { "check": "mediaPool.colorOverride(Ui.transitionClipboard.path) === 99 && colorManagementPanel.override === 99", "note": "Preserve RGB turns input color management off for the file" },
+ { "eval": "mediaPool.setColorOverride([Ui.transitionClipboard.path], -1); const dir = Qt.resolvedUrl('.'); Ui.transitionClipboard.lut = '/tmp/premiercro-cm-invert.cube'; mediaPool.setInputLut([Ui.transitionClipboard.path], Ui.transitionClipboard.lut)" },
+ { "check": "mediaPool.inputLut(Ui.transitionClipboard.path) === Ui.transitionClipboard.lut", "note": "Input LUT is kept per source clip" },
+ { "eval": "colorManagementPanel.setSeq('workingColorSpace', 'rec2100hlg')" },
+ { "check": "timeline.sequenceSettings.workingColorSpace === 'rec2100hlg' && colorManagementPanel.workingName === 'Rec. 2100 HLG'", "note": "Color Setup sets the sequence's working color space" },
+ { "eval": "timeline.undo(); mediaPool.setInputLut([Ui.transitionClipboard.path], '')" },
+ { "check": "timeline.sequenceSettings.workingColorSpace === 'rec709' && mediaPool.inputLut(Ui.transitionClipboard.path) === ''", "note": "and back" },
+ { "quit": 0 }
+]

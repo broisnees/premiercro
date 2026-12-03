@@ -107,6 +107,10 @@ public:
     // 0 Rec. 709, 3.. a camera log), and what detection finds.
     Q_INVOKABLE void setColorOverride(const QStringList &paths, int transfer);
     Q_INVOKABLE int colorOverride(const QString &path) const { return m_colorOverrides.value(path, -1); }
+    // Color Management > Source Clip > Input LUT: a .cube each use of the
+    // file goes through first ("" for none).
+    Q_INVOKABLE void setInputLut(const QStringList &paths, const QString &lut);
+    Q_INVOKABLE QString inputLut(const QString &path) const { return m_inputLuts.value(path); }
     // Modify > Audio Channels: how the media's audio goes into a sequence,
     // over the Default Audio Tracks preference. -1 follows the preference,
     // 0 keeps it one clip, 1 is a mono clip per channel, 2 stereo pairs,
@@ -212,6 +216,7 @@ private:
     QSet<QString> m_forcedOffline;
     QSet<QString> m_hidden;
     QHash<QString, int> m_colorOverrides;
+    QHash<QString, QString> m_inputLuts;
     QHash<QString, int> m_audioFormats;
     QHash<QString, QPair<double, bool>> m_masterSpeeds;
     QHash<QString, QPair<int, int>> m_interpreted;

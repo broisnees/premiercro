@@ -97,7 +97,7 @@ QtObject {
     // workspace until it is reset, as in Premiere.
     readonly property var allPanels: ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "program",
                                       "project", "effects", "graphics", "markers", "history", "text", "sound",
-                                      "info", "metadata", "events", "progress", "browser", "reference", "timecode", "properties", "templates"]
+                                      "info", "metadata", "events", "progress", "browser", "reference", "timecode", "properties", "templates", "colorManagement"]
     readonly property var builtInWorkspaces: [
         { id: "editing", name: qsTr("Editing"),
           frames: { A: ["source", "effectControls", "mixer", "lumetri", "scopes"], B: ["program"], C: [],
@@ -108,7 +108,7 @@ QtObject {
                     D: ["effects", "graphics", "history", "lumetri", "scopes"] },
           sizes: { a: 0.36, c: 0.34, d: 0.22, top: 0.55 } },
         { id: "color", name: qsTr("Color"),
-          frames: { A: ["scopes", "source", "effectControls"], B: ["program"], C: ["lumetri"],
+          frames: { A: ["scopes", "source", "effectControls", "colorManagement"], B: ["program"], C: ["lumetri"],
                     D: ["project", "effects", "markers", "history", "mixer", "graphics"] },
           sizes: { a: 0.3, c: 0.24, d: 0.24, top: 0.58 } },
         { id: "effects", name: qsTr("Effects"),
@@ -171,7 +171,7 @@ QtObject {
                     D: ["browser", "info", "markers"] },
           sizes: { a: 0.44, c: 0.26, d: 0.3, top: 0.6 } },
         { id: "allPanels", name: qsTr("All Panels"),
-          frames: { A: ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "metadata", "timecode"],
+          frames: { A: ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "metadata", "timecode", "colorManagement"],
                     B: ["program", "reference"], C: ["properties", "templates", "graphics", "sound", "text", "effects"],
                     D: ["project", "browser", "markers", "history", "info", "events", "progress"] },
           sizes: { a: 0.34, c: 0.22, d: 0.28, top: 0.52 } }
@@ -318,6 +318,7 @@ QtObject {
         case "timecode": return qsTr("Timecode")
         case "properties": return qsTr("Properties")
         case "templates": return qsTr("Graphics Templates")
+        case "colorManagement": return qsTr("Color Management")
         }
         return id
     }
@@ -343,7 +344,7 @@ QtObject {
             movePanel(id, frameOf("project") || "D", -1)
     }
     function defaultSlot(id) {
-        return ["program", "reference"].includes(id) ? "B" : ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "timecode"].includes(id) ? "A" : "D"
+        return ["program", "reference"].includes(id) ? "B" : ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "timecode", "colorManagement"].includes(id) ? "A" : "D"
     }
     function frameOf(id) {
         for (const slot of Object.keys(layout.frames || {}))

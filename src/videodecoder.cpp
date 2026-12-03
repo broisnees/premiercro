@@ -429,11 +429,15 @@ VideoFramePtr VideoDecoder::normalize()
     // Project Settings > Color Manage Auto Detected Log: camera log footage
     // is converted to the Rec. 709 sequence like HDR is.
     // Source Settings can say otherwise, for this file only.
-    if (result->transfer == VideoFrame::Sdr) {
-        if (const int generation = colorpipe::logGeneration(); generation != m_logGeneration) {
-            m_logGeneration = generation;
-            m_logOverride = colorpipe::logOverride(m_path);
-        }
+    if (const int generation = colorpipe::logGeneration(); generation != m_logGeneration) {
+        m_logGeneration = generation;
+        m_logOverride = colorpipe::logOverride(m_path);
+    }
+    // Color Management > Preserve RGB: no input color management at all,
+    // HDR and log files taken as the plain values they hold.
+    if (m_logOverride == colorpipe::PreserveRgb) {
+        result->transfer = VideoFrame::Sdr;
+    } else if (result->transfer == VideoFrame::Sdr) {
         if (m_logOverride >= 0) {
             if (m_logOverride > 0)
                 result->transfer = m_logOverride;

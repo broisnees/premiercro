@@ -361,6 +361,16 @@ Item {
                     key: "basic"
                     title: qsTr("Basic Correction")
                     resetKeys: ["temperature", "tint", "exposure", "contrast", "highlights", "shadows", "whites", "blacks", "saturation", "vibrance"]
+                    // Input LUT: a camera or technical LUT ahead of the grade
+                    // (the source clip's own one is in Color Management).
+                    Sub { text: qsTr("Input LUT") }
+                    InputLutBox {
+                        objectName: "lumetriInputLut"
+                        x: 12
+                        width: parent.width - 24
+                        value: panel.text("inputLut", "")
+                        onPicked: (path) => panel.setText("inputLut", path)
+                    }
                     Sub { text: qsTr("White Balance") }
                     Item {
                         width: parent.width

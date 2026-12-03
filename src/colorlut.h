@@ -28,6 +28,9 @@ Options &options();
 // each is decoded to scene light, its gamut taken to Rec. 709 and the
 // highlights rolled off into the Rec. 709 sequence.
 enum LogTransfer { SLog3 = 3, VLog = 4, LogC3 = 5, FLog = 6, AppleLog = 7 };
+// An override that turns input color management off for a file (Color
+// Management > Preserve RGB): HDR and log values pass through as they are.
+constexpr int PreserveRgb = 99;
 // The log encoding a file says it was shot in (its metadata, or the camera
 // XML some put inside), 0 for none. Read once per file and remembered.
 int logTransferFor(const QString &path);
@@ -39,6 +42,10 @@ void setLogOverride(const QString &path, int transfer);
 int logOverride(const QString &path);
 // Bumps on every override change, so decoders look again.
 int logGeneration();
+// Color Management > Source Clip > Input LUT: a .cube every use of the
+// file goes through first ("" for none).
+void setInputLut(const QString &path, const QString &lut);
+QString inputLut(const QString &path);
 // Software path of the conversion, the same math as the shader's.
 void logToSdr(float rgb[3], int transfer);
 }
@@ -93,6 +100,13 @@ Effect withSections(const Effect &lumetri);
 bool writeCube(const QString &path, const QVector<const Effect *> &effects, double time,
                const std::function<void(float &, float &, float &)> &before, int size = 33,
                const QString &title = {}, QString *error = nullptr);
+
+// An Input LUT ahead of everything: `input` (a .cube), then `middle` (the
+// Basic Correction numbers the shader would apply), then `after` (the rest
+// of the grade, may be null), as one table. `middleKey` names `middle` for
+// the cache. Without a readable input LUT it returns `after`.
+std::shared_ptr<const ColorLut> bakeWithInput(const QString &inputPath, const std::function<void(float &, float &, float &)> &middle,
+                                              const QString &middleKey, const std::shared_ptr<const ColorLut> &after);
 
 // Reads an Adobe/Resolve .cube 3D LUT; empty on failure. Cached by path and
 // modification time.

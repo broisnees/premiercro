@@ -1237,6 +1237,7 @@ ApplicationWindow {
             { id: "window.metadata", label: qsTr("Metadata"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("metadata") },
             { id: "window.events", label: qsTr("Events"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("events") },
             { id: "window.properties", label: qsTr("Properties"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("properties") },
+            { id: "window.colorManagement", label: qsTr("Color Management"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("colorManagement") },
             { id: "window.graphicsTemplates", label: qsTr("Graphics Templates"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("templates") },
             { id: "window.progress", label: qsTr("Progress"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("progress") },
             { id: "window.text", label: qsTr("Text"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("text") },
@@ -2111,6 +2112,7 @@ ApplicationWindow {
             Cmd { command: "window.timecode" }
             Cmd { command: "window.events" }
             Cmd { command: "window.properties" }
+            Cmd { command: "window.colorManagement" }
             Cmd { command: "window.progress" }
             Cmd { command: "window.lumetri" }
             Cmd { command: "window.scopes" }
@@ -2230,6 +2232,7 @@ ApplicationWindow {
         TimecodePanel { id: timecodePanel }
         PropertiesPanel { id: propertiesPanel }
         GraphicsTemplatesPanel { id: templatesPanel }
+        ColorManagementPanel { id: colorManagementPanel }
         Component {
             id: binPanelComponent
             ProjectPanel {}
@@ -2241,7 +2244,7 @@ ApplicationWindow {
                               scopes: scopesPanel, program: programPanel, project: projectPanel, effects: effectsPanel,
                               graphics: graphicsPanel, markers: markersPanel, history: historyPanel, text: textPanel, sound: soundPanel,
                               info: infoPanel, metadata: metadataPanel, events: eventsPanel, progress: progressPanel, browser: browserPanel, reference: referencePanel,
-                              timecode: timecodePanel, properties: propertiesPanel, templates: templatesPanel }
+                              timecode: timecodePanel, properties: propertiesPanel, templates: templatesPanel, colorManagement: colorManagementPanel }
             // Bin tabs and windows saved in the layout come back with it.
             win.restoreBinPanels()
         }

@@ -1422,6 +1422,46 @@ std::shared_ptr<const ColorLut> lumetri::bakeStack(const QVector<const Effect *>
     return lut;
 }
 
+std::shared_ptr<const ColorLut> lumetri::bakeWithInput(const QString &inputPath, const std::function<void(float &, float &, float &)> &middle,
+                                                       const QString &middleKey, const std::shared_ptr<const ColorLut> &after)
+{
+    const std::shared_ptr<const ColorLut> input = loadCube(inputPath);
+    if (!input)
+        return after;
+    const QString key = QString("input:%1|%2|%3|%4").arg(inputPath).arg(QFileInfo(inputPath).lastModified().toMSecsSinceEpoch())
+                            .arg(middleKey).arg(quintptr(after.get()));
+    if (auto cached = bakedCache().get(key))
+        return cached;
+    const bool tetra = colorpipe::options().tetrahedral;
+    auto lut = std::make_shared<ColorLut>();
+    lut->size = kLutSize;
+    lut->image = QImage(kLutSize * kLutSize, kLutSize, QImage::Format_RGBA8888);
+    const float step = 1.0f / (kLutSize - 1);
+    for (int gi = 0; gi < kLutSize; ++gi) {
+        uchar *line = lut->image.scanLine(gi);
+        for (int bi = 0; bi < kLutSize; ++bi)
+            for (int ri = 0; ri < kLutSize; ++ri) {
+                float r = ri * step, g = gi * step, b = bi * step;
+                tetra ? input->applyTetrahedral(r, g, b) : input->apply(r, g, b);
+                if (middle)
+                    middle(r, g, b);
+                r = std::clamp(r, 0.0f, 1.0f);
+                g = std::clamp(g, 0.0f, 1.0f);
+                b = std::clamp(b, 0.0f, 1.0f);
+                if (after)
+                    tetra ? after->applyTetrahedral(r, g, b) : after->apply(r, g, b);
+                uchar *px = line + (bi * kLutSize + ri) * 4;
+                px[0] = uchar(std::lround(std::clamp(r, 0.0f, 1.0f) * 255));
+                px[1] = uchar(std::lround(std::clamp(g, 0.0f, 1.0f) * 255));
+                px[2] = uchar(std::lround(std::clamp(b, 0.0f, 1.0f) * 255));
+                px[3] = 255;
+            }
+    }
+    std::shared_ptr<const ColorLut> done = lut;
+    bakedCache().put(key, done);
+    return done;
+}
+
 std::shared_ptr<const ColorLut> lumetri::bake(const Effect &e, double time)
 {
     return bakeStack({&e}, time);
@@ -1537,6 +1577,23 @@ int logOverride(const QString &path)
 int logGeneration()
 {
     return overrideGeneration.load();
+}
+
+static QHash<QString, QString> inputLuts;
+
+void setInputLut(const QString &path, const QString &lut)
+{
+    QMutexLocker lock(&overrideMutex);
+    if (lut.isEmpty())
+        inputLuts.remove(path);
+    else
+        inputLuts.insert(path, lut);
+}
+
+QString inputLut(const QString &path)
+{
+    QMutexLocker lock(&overrideMutex);
+    return inputLuts.value(path);
 }
 
 QString logTransferName(int transfer)
