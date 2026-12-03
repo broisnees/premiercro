@@ -2285,22 +2285,31 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             if (bus.empty())
                 bus.assign(size_t(frames) * outCh, 0.0f);
             float *target = bus.data() + (from - startSample) * outCh;
-            for (int i = 0; i < count; i += 64) {
-                const double frame = (from + i) / samplesPerFrame;
+            // Gain at a sample of the chunk; ramped between 64-sample
+            // points so automation and fades never step (zipper).
+            auto gainAt = [&](int at) {
+                const double frame = (from + at) / samplesPerFrame;
                 const double time = clip.sourceAt(frame);
                 const bool bypass = clip.param("volume", "bypass", time, 0) >= 0.5;
                 double gain = (bypass ? 1.0 : dbToGain(clip.param("volume", "level", time, 0))) * edgeState(*state, clip, frame, true).opacity;
                 for (const Effect &effect : clip.effects)
                     if (effect.enabled && effect.type == "gain")
                         gain *= dbToGain(effect.param("gain", time));
+                return gain;
+            };
+            double gainStart = gainAt(0);
+            for (int i = 0; i < count; i += 64) {
                 const int end = qMin(count, i + 64);
+                const double gainEnd = gainAt(end);
+                const double slope = (gainEnd - gainStart) / (end - i);
                 for (int c = 0; c < srcCh; ++c) {
                     const int o = adaptive ? (c < track.routes.size() ? track.routes[c] : (c < outCh ? c : -1)) : (c < outCh ? c : -1);
                     if (o < 0 || o >= outCh)
                         continue;
                     for (int j = i; j < end; ++j)
-                        target[size_t(j) * outCh + o] += float(multi[size_t(j) * srcCh + c] * gain);
+                        target[size_t(j) * outCh + o] += float(multi[size_t(j) * srcCh + c] * (gainStart + slope * (j - i)));
                 }
+                gainStart = gainEnd;
             }
             continue;
         }
@@ -2457,8 +2466,11 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         if (bus.empty())
             bus.assign(size_t(frames) * 2, 0.0f);
         float *target = bus.data() + (from - windowStart) * 2;
-        for (int i = 0; i < count; i += 64) {
-            const double frame = (from + i) / samplesPerFrame;
+        // Left and right gains at a sample of the chunk (volume, fades,
+        // Gain, Channel Volume, pan), ramped between 64-sample points so
+        // automation and fades never step (zipper).
+        auto gainsAt = [&](int at, float &left, float &right) {
+            const double frame = (from + at) / samplesPerFrame;
             const double time = clip.sourceAt(frame);
             const bool bypass = clip.param("volume", "bypass", time, 0) >= 0.5;
             double gain = (bypass ? 1.0 : dbToGain(clip.param("volume", "level", time, 0)))
@@ -2473,13 +2485,23 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             }
             double panLeft, panRight;
             dsp::panGains(clip.param("panner", "pan", time, 0) / 100.0, panLaw, panLeft, panRight);
-            const float left = float(gain * sideLeft * panLeft);
-            const float right = float(gain * sideRight * panRight);
+            left = float(gain * sideLeft * panLeft);
+            right = float(gain * sideRight * panRight);
+        };
+        float leftStart, rightStart;
+        gainsAt(0, leftStart, rightStart);
+        for (int i = 0; i < count; i += 64) {
             const int end = qMin(count, i + 64);
+            float leftEnd, rightEnd;
+            gainsAt(end, leftEnd, rightEnd);
+            const float leftStep = (leftEnd - leftStart) / float(end - i), rightStep = (rightEnd - rightStart) / float(end - i);
             for (int j = i; j < end; ++j) {
-                target[j * 2] += scratch[j * 2] * left;
-                target[j * 2 + 1] += scratch[j * 2 + 1] * right;
+                const float k = float(j - i);
+                target[j * 2] += scratch[j * 2] * (leftStart + leftStep * k);
+                target[j * 2 + 1] += scratch[j * 2 + 1] * (rightStart + rightStep * k);
             }
+            leftStart = leftEnd;
+            rightStart = rightEnd;
         }
     }
 
@@ -2558,17 +2580,27 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
                 submixFed[send.target] = true;
             }
         float peak = 0;
-        for (int i = 0; i < frames; i += 64) {
-            const double frame = (startSample + i) / samplesPerFrame;
+        // Fader (and Mix) and pan, ramped between 64-sample points.
+        auto gainsAt = [&](int at, float &left, float &right) {
+            const double frame = (startSample + at) / samplesPerFrame;
             const double gain = dbToGain(track.volumeAt(frame)) * (toMix ? dbToGain(state->masterAt(frame)) : 1.0);
             double panLeft, panRight;
             dsp::panGains(track.panAt(frame) / 100.0, panLaw, panLeft, panRight);
-            const float left = float(gain * panLeft);
-            const float right = float(gain * panRight);
+            left = float(gain * panLeft);
+            right = float(gain * panRight);
+        };
+        float leftStart, rightStart;
+        gainsAt(0, leftStart, rightStart);
+        const bool mono = track.kind == QLatin1String("mono");
+        for (int i = 0; i < frames; i += 64) {
             const int end = qMin(frames, i + 64);
+            float leftEnd, rightEnd;
+            gainsAt(end, leftEnd, rightEnd);
+            const float leftStep = (leftEnd - leftStart) / float(end - i), rightStep = (rightEnd - rightStart) / float(end - i);
             for (int j = i; j < end; ++j) {
+                const float left = leftStart + leftStep * float(j - i), right = rightStart + rightStep * float(j - i);
                 // A Mono track type sums its channels before the pan.
-                if (track.kind == QLatin1String("mono"))
+                if (mono)
                     bus[size_t(j) * 2] = bus[size_t(j) * 2 + 1] = 0.5f * (bus[size_t(j) * 2] + bus[size_t(j) * 2 + 1]);
                 const float l = bus[size_t(j) * 2] * left, r = bus[size_t(j) * 2 + 1] * right;
                 bus[size_t(j) * 2] = l;
@@ -2577,6 +2609,8 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
                 destination[j * 2 + 1] += r;
                 peak = qMax(peak, qMax(std::abs(l), std::abs(r)));
             }
+            leftStart = leftEnd;
+            rightStart = rightEnd;
         }
         for (const Send &send : sends)
             if (!send.preFader && send.target >= 0 && send.target < submixCount) {

@@ -5133,6 +5133,56 @@ private slots:
         node->processWide(fx, 0, stereo.data(), n, 2, 48000);
         QVERIFY(stereo == voice);
     }
+    void mixerGainsRampWithoutSteps()
+    {
+        // Two seconds of DC at 0.5, so the mix shows the gain itself.
+        QTemporaryDir dir;
+        const QString path = dir.filePath("dc.wav");
+        QVERIFY(audioprocess::writeWav(path, std::vector<float>(size_t(48000) * 2 * 2, 0.5f), 48000));
+        const MediaInfo info = MediaInfo::probe(path);
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> ids = state.place(info, -1, -1, 0, 0, 3, false);
+        QCOMPARE(ids.size(), 1);
+        const qint64 fadeFrames = qint64(std::round(state.fps() * 0.5));
+        QVERIFY(state.setTransition(ids[0], true, fadeFrames, "constantPower"));
+        Compositor compositor(RenderOptions{false});
+        std::vector<float> audio(size_t(48000) * 2);
+        for (int at = 0; at < 48000; at += 1000)
+            compositor.mixAudio(state, at, 1000, audio.data() + size_t(at) * 2);
+        // Constant Power: sin(t·π/2) through the fade, then full.
+        const double fadeSamples = fadeFrames * 48000.0 / state.fps();
+        const int mid = int(fadeSamples / 2 - 48000.0 / state.fps() / 2);
+        QVERIFY2(std::abs(audio[size_t(mid) * 2] / 0.5 - std::sqrt(0.5)) < 0.01, qPrintable(QString::number(audio[size_t(mid) * 2] / 0.5)));
+        QVERIFY(std::abs(audio[size_t(fadeSamples + 1000) * 2] - 0.5f) < 1e-4);
+        // Sample to sample it moves smoothly: no 64-sample stairs.
+        double step = 0;
+        for (int i = 1; i < int(fadeSamples); ++i)
+            step = std::max(step, double(std::abs(audio[size_t(i) * 2] - audio[size_t(i - 1) * 2])));
+        const double slope = 0.5 * (M_PI / 2) / fadeSamples; // steepest rise of 0.5·sin
+        QVERIFY2(step < slope * 2, qPrintable(QString("step %1, slope %2").arg(step).arg(slope)));
+        // Volume automation too: a keyframed jump from -40 dB to 0 dB over a frame.
+        TimelineState ramp = TimelineState::makeDefault();
+        const int id = ramp.place(info, -1, -1, 0, 0, 3, false).first();
+        const Clip *clip = ramp.find(id);
+        int volume = -1;
+        for (int i = 0; i < clip->effects.size(); ++i)
+            if (clip->effects[i].type == "volume")
+                volume = i;
+        QVERIFY(volume >= 0);
+        QVERIFY(ramp.setAnimated(id, volume, "level", true, 10));
+        ramp.setParam(id, volume, "level", -40, 10);
+        ramp.setParam(id, volume, "level", 0, 11);
+        QVERIFY(ramp.find(id)->effects[volume].params["level"].keys.size() >= 2);
+        std::vector<float> out(size_t(48000) * 2);
+        for (int at = 0; at < 48000; at += 1000)
+            compositor.mixAudio(ramp, at, 1000, out.data() + size_t(at) * 2);
+        double jump = 0;
+        for (int i = 1; i < 48000; ++i)
+            jump = std::max(jump, double(std::abs(out[size_t(i) * 2] - out[size_t(i - 1) * 2])));
+        // Stepping every 64 samples the jump would be ~ 0.5 / (1600 / 64) = 0.02.
+        QVERIFY2(jump < 0.002, qPrintable(QString::number(jump)));
+    }
+
     void panLawsMeasureRight()
     {
         double l, r;

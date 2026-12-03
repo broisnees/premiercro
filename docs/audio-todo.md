@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **354 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **358 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -17,7 +17,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **354 / 500 done**.
 6. [x] Stereo link amount (0-100 %) between channel detectors
 7. [x] Sidechain high-pass filter for detectors
 8. [x] Fast dB/gain conversions (no per-sample `pow`/`log10` in the hot loops)
-9. [ ] Per-block parameter smoothing for every gain so automation never zippers
+9. [x] Per-block parameter smoothing for every gain so automation never zippers
 10. [x] Linkwitz-Riley 4th-order crossover with matching all-pass compensation
 11. [x] N-band crossover tree that sums back to a flat, all-pass response
 12. [x] Denormal protection (flush-to-zero / tiny DC offset) in all recursive filters
@@ -489,11 +489,11 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **354 / 500 done**.
 439. [ ] Crossfade Clips (Audacity) between adjacent clips
 440. [ ] Crossfade Tracks
 441. [x] Studio Fade Out
-442. [ ] Audio transitions: Constant Gain, Constant Power, Exponential Fade verified curves
+442. [x] Audio transitions: Constant Gain, Constant Power, Exponential Fade verified curves
 443. [ ] Audio transitions: Logarithmic, S-curve, Equal power variations
-444. [ ] Clip gain envelope (Audacity Envelope tool) = volume keyframes, smoothed playback
+444. [x] Clip gain envelope (Audacity Envelope tool) = volume keyframes, smoothed playback
 445. [x] Volume keyframes interpolate in dB (natural fades), not linear amplitude
-446. [ ] Pan keyframes smoothed (no zipper)
+446. [x] Pan keyframes smoothed (no zipper)
 447. [ ] Effect parameter automation interpolated per sample block, not per chunk
 448. [ ] Draw tool: edit individual samples when zoomed in (Audacity)
 449. [ ] Zoom to sample level in the timeline waveform
