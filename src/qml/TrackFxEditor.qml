@@ -122,6 +122,12 @@ Window {
     readonly property bool modulationType: ["chorus", "ensemble", "flanger", "rotary", "vibrato", "stereoDelay", "phaser"].includes(type)
     property real monoLoss: 0
     property var scopePoints: []
+    // Spectral repair effects: how much each band is turned down right now,
+    // measured as output over input and smoothed, with the input under it.
+    readonly property bool spectralType: ["noiseReduction", "denoise", "adaptiveNoise", "dehiss", "windReduction", "dereverb", "dehummer",
+                                          "decrackle", "debreath", "deplosive", "vocalReduction", "fftFilter", "filterCurve"].includes(type)
+    property var maskDb: []
+    property var inputSpectrum: []
     property var correlation: [0, 0]
     property var outputLevels: [-90, -90]
     property var reduction: [0, 0, 0, 0]
@@ -330,6 +336,18 @@ Window {
                 editor.monoLoss = audioTap.monoLoss(false)
             if (editor.stereoType)
                 editor.scopePoints = audioTap.goniometer(false, 1024)
+            if (editor.spectralType) {
+                const before = audioTap.spectrum(true, 120), after = input ? audioTap.spectrum(false, 120) : editor.spectrum
+                const old = editor.maskDb, mask = []
+                for (let b = 0; b < before.length; ++b) {
+                    // Only where there is something to measure; bands of
+                    // silence keep their last reading.
+                    const now = before[b] > -80 ? Math.max(-48, Math.min(6, after[b] - before[b])) : (old.length > b ? old[b] : 0)
+                    mask.push(old.length > b ? old[b] * 0.8 + now * 0.2 : now)
+                }
+                editor.maskDb = mask
+                editor.inputSpectrum = before
+            }
             editor.reduction = audioTap.reduction()
             if (editor.dynamicsType) {
                 const keep = 150
@@ -1232,6 +1250,53 @@ Window {
                 id: rows
                 width: parent.width
                 spacing: 4
+                // Spectral repair: the input spectrum, and over it the gain
+                // each band gets right now (0 dB at the top line).
+                Canvas {
+                    objectName: "gainMask"
+                    visible: editor.spectralType
+                    width: rows.width
+                    height: visible ? 110 : 0
+                    readonly property var mask: editor.maskDb
+                    onMaskChanged: if (visible) requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        ctx.fillStyle = "#0b0b0b"
+                        ctx.fillRect(0, 0, width, height)
+                        const zero = 12, yMask = (db) => zero + (height - zero - 2) * Math.min(1, -Math.min(0, db) / 48)
+                        ctx.fillStyle = Style.textFaint
+                        ctx.font = "9px sans-serif"
+                        for (const [hz, label] of [[100, "100"], [1000, "1k"], [10000, "10k"]]) {
+                            const x = Math.log(hz / 20) / Math.log(1000) * width
+                            ctx.fillRect(x, 0, 1, height)
+                            ctx.fillText(label, x + 2, height - 3)
+                        }
+                        ctx.fillText(qsTr("Gain applied (0 to -48 dB)"), 3, 9)
+                        ctx.fillRect(0, zero, width, 1)
+                        const spec = editor.inputSpectrum, m = mask
+                        if (spec.length > 1) {
+                            ctx.beginPath()
+                            ctx.moveTo(0, height)
+                            for (let i = 0; i < spec.length; ++i)
+                                ctx.lineTo((i + 0.5) / spec.length * width, height * (1 - Math.max(0, Math.min(1, (spec[i] + 90) / 90))))
+                            ctx.lineTo(width, height)
+                            ctx.closePath()
+                            ctx.fillStyle = Qt.rgba(0.6, 0.6, 0.6, 0.25)
+                            ctx.fill()
+                        }
+                        if (m.length > 1) {
+                            ctx.strokeStyle = Style.accent
+                            ctx.lineWidth = 2
+                            ctx.beginPath()
+                            for (let i = 0; i < m.length; ++i) {
+                                const x = (i + 0.5) / m.length * width
+                                if (i === 0) ctx.moveTo(x, yMask(m[i])); else ctx.lineTo(x, yMask(m[i]))
+                            }
+                            ctx.stroke()
+                        }
+                    }
+                }
                 // Noise Reduction: the captured noise print over frequency.
                 Canvas {
                     id: printCanvas
