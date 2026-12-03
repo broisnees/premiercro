@@ -999,6 +999,43 @@ private slots:
         QCOMPARE(MediaInfo::interpretation(m_colors), 1.0);
     }
 
+    void syntheticAsAdjustmentLayer()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Clip > Adjustment Layer on a Color Matte: instead of covering the
+        // red clip below, its Black & White greys it.
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        const QVariantList made = timeline.addSynthetic("matte", 0, 5, {});
+        QVERIFY(!made.isEmpty());
+        const int matte = made.first().toInt();
+        const int v1 = timeline.state().find(matte)->track, v2 = timeline.state().trackOfKind(true, 2);
+        int picture = 0;
+        for (const QVariant &id : timeline.placeMedia(m_colors, 0, v2))
+            if (timeline.state().find(id.toInt())->video)
+                picture = id.toInt();
+        QVERIFY(picture);
+        // The matte above the picture.
+        auto stacked = [&]() {
+            TimelineState s = timeline.state();
+            s.find(matte)->track = v2;
+            s.find(picture)->track = v1;
+            return s;
+        };
+        TimelineState state = stacked();
+        Compositor compositor(RenderOptions{false});
+        auto pixel = [&](const TimelineState &s) { return Compositor::flatten(compositor.layers(s, 2, 1.0), QSize(64, 48)).pixelColor(32, 24); };
+        const QColor covered = pixel(state);
+        QVERIFY2(covered.blue() > covered.red(), qPrintable(covered.name())); // the matte's blue
+        QVERIFY(timeline.setItemSettings(matte, {{"adjustmentLayer", true}}));
+        QVERIFY(timeline.addEffect({matte}, "bw"));
+        const QColor grey = pixel(stacked());
+        QVERIFY2(std::abs(grey.red() - grey.green()) < 12 && std::abs(grey.green() - grey.blue()) < 12 && grey.red() > 20,
+                 qPrintable(grey.name()));
+    }
+
     void subclipsAndOffline()
     {
         if (m_colors.isEmpty())

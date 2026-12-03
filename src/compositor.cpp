@@ -1422,7 +1422,20 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             bool ok = true;
             QString stabilizing, mediaPath = clip.path;
             double flowFactor = 0;
-            if (clip.kind == "transparent") {
+            // Clip > Adjustment Layer on a synthetic item makes it one.
+            const bool adjusts = clip.kind == "adjustment"
+                                 || (clip.kind != "media" && clip.kind != "sequence" && clip.item.value("adjustmentLayer").toBool());
+            if (adjusts) {
+                // An adjustment layer re-renders everything below it with
+                // its own effects on top, at its opacity.
+                auto below = std::make_shared<FrameLayers>();
+                below->layers = out->layers;
+                below->width = state->width;
+                below->height = state->height;
+                layer.kind = Layer::Nested;
+                layer.nested = below;
+                layer.size = QSizeF(W, H) * motionScale;
+            } else if (clip.kind == "transparent") {
                 continue;
             } else if (clip.kind == "matte" || clip.kind == "black") {
                 layer.kind = Layer::Solid;
@@ -1439,16 +1452,6 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 layer.image = leaderImage((item * scale).toSize(), (clip.in + frame - clip.start) / state->fps(), state->fps(),
                                           (clip.in + clip.duration) / state->fps(), LeaderStyle::from(clip.item));
                 layer.size = item * motionScale;
-            } else if (clip.kind == "adjustment") {
-                // An adjustment layer re-renders everything below it with
-                // its own effects on top, at its opacity.
-                auto below = std::make_shared<FrameLayers>();
-                below->layers = out->layers;
-                below->width = state->width;
-                below->height = state->height;
-                layer.kind = Layer::Nested;
-                layer.nested = below;
-                layer.size = QSizeF(W, H) * motionScale;
             } else if (clip.kind == "title") {
                 // A graphic: every layer drawn into one frame-sized image,
                 // re-rendered only when a layer or its keyframed values change.

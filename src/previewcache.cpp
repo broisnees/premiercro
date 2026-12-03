@@ -163,7 +163,7 @@ int PreviewCache::cost(const SequenceSet &scene, qint64 frame)
         if (!visibleVideo(*state, clip) || !clipSpan(*state, clip).active(double(frame)))
             continue;
         ++layers;
-        if (clip.kind == "sequence" || clip.kind == "adjustment")
+        if (clip.kind == "sequence" || clip.kind == "adjustment" || clip.item.value("adjustmentLayer").toBool())
             heavy = true;
         if (clip.speed != 1.0 || clip.reverse)
             live = true;

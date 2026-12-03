@@ -1324,6 +1324,15 @@ Item {
         PMenuSeparator {}
         PMenuItem { command: "edit.editOriginal" }
         PMenuItem { command: "clip.editInAudioEditor"; visible: tl.menuClip > 0 && !timeline.clipIsVideo(tl.menuClip) }
+        PMenu {
+            title: qsTr("Replace With Clip")
+            PMenuItem { command: "clip.replaceFromSource" }
+            PMenuItem { command: "clip.replaceFromSourceMatch" }
+            PMenuItem { command: "clip.replaceFromBin" }
+        }
+        PMenuItem { command: "clip.renderReplace" }
+        PMenuItem { command: "clip.renderReplaceEffects" }
+        PMenuItem { command: "clip.restoreUnrendered" }
         PMenuItem { command: "sequence.renderSelection" }
         PMenuItem { command: "sequence.joinThroughEdits"; visible: timeline.throughEditCount(timeline.selection) > 0 }
         PMenuSeparator {}
@@ -1355,7 +1364,42 @@ Item {
         PMenuItem { command: "clip.group" }
         PMenuItem { command: "clip.ungroup" }
         PMenuItem { command: "edit.selectMatching" }
+        PMenuItem { command: "clip.synchronize" }
+        PMenuItem { command: "clip.mergeClips" }
         PMenuItem { command: "clip.nest" }
+        PMenu {
+            title: qsTr("Multi-Camera")
+            PMenuItem { command: "clip.multicamEnable"; checkable: true; checked: timeline.selection.some(id => timeline.multicamEnabled(id)) }
+            PMenuItem { command: "clip.multicamFlatten" }
+        }
+        PMenuItem { command: "clip.sceneDetect" }
+        // Adjustment Layer: a synthetic item (matte, title, bars...) works
+        // as an adjustment layer, its effects on everything below.
+        PMenuItem {
+            objectName: "clipMenuAdjustment"
+            readonly property var menuData: tl.menuClip > 0 ? timeline.clip(tl.menuClip) : ({})
+            enabled: menuData.isVideo === true && menuData.kind !== "media" && menuData.kind !== "sequence" && menuData.kind !== "adjustment"
+            text: qsTr("Adjustment Layer")
+            checkable: true
+            checked: menuData.kind === "adjustment" || (menuData.item && menuData.item.adjustmentLayer === true)
+            onTriggered: timeline.setItemSettings(tl.menuClip, { adjustmentLayer: checked })
+        }
+        // Remix (music clips): to a new length, from Essential Sound's Duration.
+        PMenuItem {
+            objectName: "clipMenuRemix"
+            visible: tl.menuClip > 0 && !timeline.clipIsVideo(tl.menuClip)
+            height: visible ? implicitHeight : 0
+            text: qsTr("Remix…")
+            onTriggered: {
+                const id = tl.menuClip
+                const c = timeline.clip(id)
+                prompt.ask(qsTr("Remix to Duration (seconds)"), (c.length / timeline.fps).toFixed(1), (text) => {
+                    const seconds = parseFloat(text)
+                    if (seconds > 0 && !timeline.remix(id, Math.round(seconds * timeline.fps)))
+                        Ui.toast(qsTr("This clip can't be remixed: Remix needs music at least a few seconds long."))
+                })
+            }
+        }
         PMenuSeparator {}
         PMenu {
             title: qsTr("Label")
@@ -1410,6 +1454,16 @@ Item {
         PMenuItem { command: "clip.makeSubclip" }
         PMenuItem { command: "clip.interpret" }
         PMenuItem { command: "file.linkMedia" }
+        PMenuItem {
+            enabled: tl.menuClip > 0 && timeline.clip(tl.menuClip).kind === "media"
+            text: qsTr("Make Offline")
+            onTriggered: mediaPool.makeOffline(timeline.selection.map(id => timeline.clip(id)).filter(c => c.kind === "media").map(c => c.path))
+        }
+        PMenuItem {
+            enabled: tl.menuClip > 0 && timeline.clip(tl.menuClip).kind === "media"
+            text: qsTr("Reveal in File Manager")
+            onTriggered: { const path = timeline.clip(tl.menuClip).path; Qt.openUrlExternally("file://" + path.substring(0, path.lastIndexOf("/"))) }
+        }
         PMenuItem { command: "file.propertiesSelection" }
         PMenuSeparator {}
         PMenuItem { text: qsTr("Add Clip Marker"); onTriggered: timeline.addClipMarker(tl.menuClip, program.position) }
