@@ -239,6 +239,10 @@ QVariantMap Settings::defaults()
         {"meterRange", 60},
         {"timelineShowMix", true},
         {"timelineNestSequences", true},
+        // Monitor Overlays: what each corner shows, per monitor.
+        {"monitorOverlays", false},
+        {"overlaySettings", QVariantMap{{"topLeft", "name"}, {"topRight", "timecode"}, {"bottomLeft", "none"},
+                                        {"bottomRight", "duration"}, {"opacity", 70}, {"size", 14}, {"playback", true}}},
         {"meterPeaks", "dynamic"},
         {"meterValleys", false},
         {"meterGradient", true},

@@ -41,6 +41,16 @@ ApplicationWindow {
     // A folder for whoever asks, handed to `done(path)` (Preferences and
     // Project Settings fields with a Browse… button).
     property var pendingFolderCallback: null
+    // A file for whoever asks, handed to `done(path)` (Overlay Settings'
+    // Import and Export).
+    property var pendingFileCallback: null
+    function chooseFile(save, heading, name, filterName, patterns, done) {
+        pendingFileCallback = done
+        if (save)
+            saveFile("fileCallback", heading, name, filterName, patterns)
+        else
+            openFiles("fileCallback", heading, false, filterName, patterns)
+    }
     function chooseFolder(heading, done) {
         pendingFolderCallback = done
         openFolder("folderCallback", heading)
@@ -72,7 +82,12 @@ ApplicationWindow {
         nativeSave.open()
     }
     function picked(purpose, paths) {
-        if (purpose === "folderCallback") {
+        if (purpose === "fileCallback") {
+            const done = win.pendingFileCallback
+            win.pendingFileCallback = null
+            if (done && paths.length > 0)
+                done(paths[0])
+        } else if (purpose === "folderCallback") {
             const done = win.pendingFolderCallback
             win.pendingFolderCallback = null
             if (done && paths.length > 0)
@@ -2420,6 +2435,43 @@ ApplicationWindow {
     FieldOptionsDialog { id: fieldOptionsDialog }
     SourceSettingsDialog { id: sourceSettingsDialog }
     AudioChannelsDialog { id: audioChannelsDialog; objectName: "audioChannelsDialog" }
+    OverlaySettingsDialog { id: overlaySettingsDialog }
+    // Gang Source and Program: either playhead moving takes the other the
+    // same distance.
+    QtObject {
+        id: gang
+        property real sourceLast: 0
+        property real programLast: 0
+        property bool moving: false
+        function arm() { sourceLast = source.position; programLast = program.position }
+    }
+    Connections { target: Ui; function onGangMonitorsChanged() { gang.arm() } }
+    Connections {
+        target: program
+        function onPositionChanged() {
+            const delta = program.position - gang.programLast
+            gang.programLast = program.position
+            if (!Ui.gangMonitors || gang.moving || session.sourcePath === "" || delta === 0)
+                return
+            gang.moving = true
+            source.seek(Math.max(0, Math.min(source.duration - 1, source.position + delta)))
+            gang.sourceLast = source.position
+            gang.moving = false
+        }
+    }
+    Connections {
+        target: source
+        function onPositionChanged() {
+            const delta = source.position - gang.sourceLast
+            gang.sourceLast = source.position
+            if (!Ui.gangMonitors || gang.moving || delta === 0)
+                return
+            gang.moving = true
+            program.seek(Math.max(0, Math.min(Math.max(0, timeline.duration - 1), program.position + delta)))
+            gang.programLast = program.position
+            gang.moving = false
+        }
+    }
     CreateCaptionsDialog { id: createCaptionsDialog }
     ReplaceFontsDialog { id: replaceFontsDialog }
     SavePresetDialog { id: savePresetDialog }

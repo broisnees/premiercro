@@ -1,0 +1,61 @@
+[
+ {
+  "eval": "prefs.set('overlaySettings', { topLeft: 'name', topRight: 'timecode', bottomLeft: 'format', bottomRight: 'frame', opacity: 80, size: 14, playback: true }); prefs.set('monitorOverlays', true); program.seek(15)"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "(function () { const o = (function f(x) { if (!x) return null; if (x.objectName === 'monitorOverlays') return x; for (const c of Array.from(x.children || [])) { const r = f(c); if (r) return r } return null })(programPanel); if (!o || !o.visible) return false; let tr = null, br = null; (function g(x) { if (!x) return; if (x.objectName === 'overlay_topRight') tr = x; if (x.objectName === 'overlay_bottomRight') br = x; for (const c of Array.from(x.children || [])) g(c) })(o); return tr && tr.value === program.timecode(15) && br.value === '15' })()",
+  "note": "Overlays print the timecode and frame number in the Program monitor's corners"
+ },
+ {
+  "shot": "monitor-overlays.png"
+ },
+ {
+  "eval": "overlaySettingsDialog.openDialog()"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "overlaySettingsDialog.visible && overlaySettingsDialog.values.topLeft === 'name'",
+  "note": "Overlay Settings opens with the current corners"
+ },
+ {
+  "eval": "overlaySettingsDialog.setValue('topLeft', 'duration'); overlaySettingsDialog.apply(); overlaySettingsDialog.close(); prefs.set('monitorOverlays', false)"
+ },
+ {
+  "check": "prefs.overlaySettings.topLeft === 'duration'",
+  "note": "its choices are kept"
+ },
+ {
+  "eval": "const p = mediaPool.paths().find(x => mediaPool.get(x).hasVideo); session.loadSource(p); source.seek(10); program.seek(20); Ui.gangMonitors = true"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "eval": "program.seek(25)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "source.position === 15",
+  "note": "with Gang Source and Program on, the Source playhead follows the Program's move"
+ },
+ {
+  "eval": "source.seek(12)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "program.position === 22",
+  "note": "and the other way round"
+ },
+ {
+  "eval": "Ui.gangMonitors = false"
+ }
+]

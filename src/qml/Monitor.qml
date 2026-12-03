@@ -362,6 +362,66 @@ Item {
                 Rectangle { anchors.fill: parent; color: "transparent"; border.color: Style.accent; border.width: 1 }
             }
 
+            // Overlays: text in the picture's corners, as Overlay Settings
+            // says (View > Overlays in the monitor menu).
+            Item {
+                id: overlayText
+                objectName: "monitorOverlays"
+                z: 20
+                x: view.x + view.frameRect.x
+                y: view.y + view.frameRect.y
+                width: view.frameRect.width
+                height: view.frameRect.height
+                readonly property var cfg: prefs.overlaySettings || ({})
+                visible: prefs.monitorOverlays === true && !monitor.empty && (cfg.playback !== false || !monitor.player.playing)
+                opacity: (cfg.opacity || 70) / 100
+                function textFor(kind) {
+                    const p = monitor.player
+                    const pos = p.position
+                    switch (kind) {
+                    case "timecode": return p.timecode(pos)
+                    case "name": return monitor.isSource ? session.sourceName : (timeline.sequenceInfo(timeline.activeSequence).name || "")
+                    case "duration": return p.timecode(Math.max(0, p.duration))
+                    case "frame": return String(pos)
+                    case "inOut": {
+                        const a = monitor.isSource ? session.sourceIn : timeline.inPoint, b = monitor.isSource ? session.sourceOut : timeline.outPoint
+                        return (a >= 0 ? p.timecode(a) : "--") + " / " + (b >= 0 ? p.timecode(Math.max(0, b - 1)) : "--")
+                    }
+                    case "marker": {
+                        if (monitor.isSource)
+                            return ""
+                        const m = timeline.markers.find(m => pos >= m.frame && pos < m.frame + Math.max(1, m.duration))
+                        return m ? m.name : ""
+                    }
+                    case "format": return p.frameWidth + "×" + p.frameHeight + " · " + (Math.round(p.fps * 100) / 100) + " fps"
+                    }
+                    return ""
+                }
+                Repeater {
+                    model: ["topLeft", "topRight", "bottomLeft", "bottomRight"]
+                    Rectangle {
+                        required property string modelData
+                        readonly property string value: { monitor.player.position; timeline.markers; return overlayText.textFor(overlayText.cfg[modelData] || "none") }
+                        objectName: "overlay_" + modelData
+                        visible: value !== ""
+                        x: modelData.endsWith("Left") ? 6 : overlayText.width - width - 6
+                        y: modelData.startsWith("top") ? 6 : overlayText.height - height - 6
+                        width: label.implicitWidth + 10
+                        height: label.implicitHeight + 4
+                        radius: 2
+                        color: Qt.rgba(0, 0, 0, 0.55)
+                        Text {
+                            id: label
+                            anchors.centerIn: parent
+                            text: parent.value
+                            color: "white"
+                            font.pixelSize: overlayText.cfg.size || 14
+                            font.family: "monospace"
+                        }
+                    }
+                }
+            }
+
             // Drag Video Only / Drag Audio Only: handles under the Source
             // picture that drag just the picture or just the sound of the
             // marked range to the timeline.
@@ -1459,6 +1519,9 @@ Item {
         PMenuItem { text: qsTr("Loop"); checkable: true; checked: monitor.player.loop; onTriggered: monitor.player.loop = checked }
         PMenuItem { text: qsTr("Show Dropped Frame Indicator"); checkable: true; checked: prefs.monitorDroppedFrames === true; onTriggered: prefs.set("monitorDroppedFrames", checked) }
         PMenuItem { text: qsTr("Safe Margins"); checkable: true; checked: Ui.safeMargins; onTriggered: Ui.safeMargins = checked; visible: !monitor.isSource }
+        PMenuItem { objectName: "overlaysToggle"; text: qsTr("Overlays"); checkable: true; checked: prefs.monitorOverlays === true; onTriggered: prefs.set("monitorOverlays", checked) }
+        PMenuItem { text: qsTr("Overlay Settings…"); onTriggered: overlaySettingsDialog.openDialog() }
+        PMenuItem { text: qsTr("Gang Source and Program"); checkable: true; checked: Ui.gangMonitors; onTriggered: Ui.gangMonitors = checked }
         PMenuItem { objectName: "aspectCorrection"; text: qsTr("Aspect Ratio Correction"); checkable: true; checked: prefs.monitorAspectCorrection !== false; onTriggered: prefs.set("monitorAspectCorrection", checked) }
         PMenuItem { text: qsTr("Toggle Proxies"); checkable: true; checked: monitor.player.useProxies; onTriggered: monitor.player.useProxies = checked }
         PMenuSeparator { visible: !monitor.isSource; height: visible ? implicitHeight : 0 }
