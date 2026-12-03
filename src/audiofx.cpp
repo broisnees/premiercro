@@ -174,46 +174,6 @@ void AudioFx::process(const QVector<Effect> &effects, double time, float *sample
             runFilter(nextFilter(HighPass, e.param("cutoff", time), 0, 0.707));
         } else if (e.type == "lowpass") {
             runFilter(nextFilter(LowPass, e.param("cutoff", time), 0, 0.707));
-        } else if (e.type == "reverb") {
-            // Freeverb (Jezar at Dreampoint, public domain), tuned for 44.1
-            // kHz and scaled to the rate; the right side is spread a little.
-            if (m_reverbRate != rate) {
-                static const int combTuning[8] = {1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617};
-                static const int allpassTuning[4] = {556, 441, 341, 225};
-                for (int side = 0; side < 2; ++side) {
-                    for (int i = 0; i < 8; ++i)
-                        m_combs[side][i] = Line{std::vector<float>(size_t((combTuning[i] + side * 23) * rate / 44100.0) + 1, 0.0f)};
-                    for (int i = 0; i < 4; ++i)
-                        m_allpasses[side][i] = Line{std::vector<float>(size_t((allpassTuning[i] + side * 23) * rate / 44100.0) + 1, 0.0f)};
-                }
-                m_reverbRate = rate;
-            }
-            const float room = float(0.7 + e.param("roomSize", time) / 100 * 0.28);
-            const float damp = float(e.param("damping", time) / 100 * 0.4);
-            const float width = float(e.param("width", time) / 100);
-            const float wet = float(e.param("mix", time) / 100), dry = 1 - wet * 0.5f;
-            for (int i = 0; i < frames; ++i) {
-                const float input = (samples[i * 2] + samples[i * 2 + 1]) * 0.015f;
-                float out[2] = {0, 0};
-                for (int side = 0; side < 2; ++side) {
-                    for (Line &comb : m_combs[side]) {
-                        const float y = comb.buffer[comb.index];
-                        comb.store = y * (1 - damp) + comb.store * damp;
-                        comb.buffer[comb.index] = input + comb.store * room;
-                        comb.index = (comb.index + 1) % comb.buffer.size();
-                        out[side] += y;
-                    }
-                    for (Line &allpass : m_allpasses[side]) {
-                        const float buffered = allpass.buffer[allpass.index];
-                        allpass.buffer[allpass.index] = out[side] + buffered * 0.5f;
-                        allpass.index = (allpass.index + 1) % allpass.buffer.size();
-                        out[side] = buffered - out[side];
-                    }
-                }
-                const float wet1 = wet * (width / 2 + 0.5f) * 3, wet2 = wet * ((1 - width) / 2) * 3;
-                samples[i * 2] = samples[i * 2] * dry + out[0] * wet1 + out[1] * wet2;
-                samples[i * 2 + 1] = samples[i * 2 + 1] * dry + out[1] * wet1 + out[0] * wet2;
-            }
         } else if (e.type == "dehummer") {
             // Narrow notches on the mains frequency and its harmonics.
             const double base = e.param("frequency", time) >= 0.5 ? 60 : 50;
@@ -308,19 +268,6 @@ void AudioFx::process(const QVector<Effect> &effects, double time, float *sample
                 const float mid = (samples[i * 2] + samples[i * 2 + 1]) / 2, side = (samples[i * 2] - samples[i * 2 + 1]) / 2 * width;
                 samples[i * 2] = mid * (center > 0 ? 1 - center : 1) + side;
                 samples[i * 2 + 1] = mid * (center < 0 ? 1 + center : 1) - side;
-            }
-        } else if (e.type == "delay") {
-            const size_t length = size_t(std::clamp(e.param("time", time), 1.0, 2000.0) * 0.001 * rate) * 2;
-            if (m_delay.size() != length) {
-                m_delay.assign(length, 0.0f);
-                m_delayIndex = 0;
-            }
-            const float feedback = float(e.param("feedback", time) / 100), mix = float(e.param("mix", time) / 100);
-            for (int i = 0; i < frames * 2; ++i) {
-                const float delayed = m_delay[m_delayIndex];
-                m_delay[m_delayIndex] = samples[i] + delayed * feedback;
-                m_delayIndex = (m_delayIndex + 1) % length;
-                samples[i] = samples[i] * (1 - mix) + delayed * mix;
             }
         }
     }

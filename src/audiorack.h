@@ -87,5 +87,6 @@ std::unique_ptr<AudioNode> makeModulationNode(const QString &type);
 std::unique_ptr<AudioNode> makeSpaceNode(const QString &type);
 std::unique_ptr<AudioNode> makeSpecialNode(const QString &type);
 std::unique_ptr<AudioNode> makeToneNode(const QString &type);
+std::unique_ptr<AudioNode> makeReverbNode(const QString &type);
 // Gain in dB at `hz` for EQ types, NaN for anything else.
 double eqResponseDb(const Effect &e, double hz, double rate);

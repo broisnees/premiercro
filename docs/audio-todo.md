@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **86 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **103 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -29,7 +29,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **86 / 500 done**.
 18. [x] Stereo-aware STFT that shares one gain mask between channels (no image wander)
 19. [ ] Sample-rate-independent coefficient design (all effects correct at 32/44.1/48/88.2/96/192 kHz)
 20. [ ] Biquad topology switch to TPT/SVF for filters that are modulated fast (no zipper, stable at high Q)
-21. [ ] Fractional delay with cubic (Hermite) interpolation
+21. [x] Fractional delay with cubic (Hermite) interpolation
 22. [ ] Allpass interpolated delay for modulation effects
 23. [ ] White, pink (Voss-McCartney / Paul Kellet) and brown noise sources
 24. [ ] Band-limited oscillators (PolyBLEP saw/square, sine table)
@@ -75,7 +75,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **86 / 500 done**.
 61. [x] Unit test: a loud band is reduced by the ratio, the other bands untouched
 62. [x] Unit test: limiter holds the ceiling with Brickwall on
 63. [x] Unit test: no NaN/denormals with silence, DC, full-scale noise
-64. [ ] Perf: under 1 % of one core at 48 kHz stereo on this machine
+64. [x] Perf: under 1 % of one core at 48 kHz stereo on this machine
 65. [x] Mid/Side mode (compress Mid and Side separately)
 66. [ ] Sidechain input from another track for ducking per band
 67. [x] Knee width parameter exposed
@@ -124,7 +124,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **86 / 500 done**.
 107. [x] Unit test: white noise under a tone, the tone keeps its level and the noise drops by the set amount
 108. [x] Unit test: Output Noise Only + output = input
 109. [ ] Unit test: click is removed, the rest is bit-identical-ish
-110. [ ] Perf: spectral DeNoise under 3 % of one core at 48 kHz stereo
+110. [x] Perf: spectral DeNoise under 3 % of one core at 48 kHz stereo
 
 ## D. Dynamics (50)
 
@@ -300,14 +300,14 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **86 / 500 done**.
 
 ## H. Delay and reverb (35)
 
-271. [ ] Delay rebuilt: smoothed time (tape-like glide), filtered feedback, ping-pong, stereo
+271. [x] Delay rebuilt: smoothed time (tape-like glide), filtered feedback, ping-pong, stereo
 272. [ ] Delay: tempo sync (note values)
-273. [ ] Echo (Audacity): delay time, decay factor
+273. [x] Echo (Audacity): delay time, decay factor
 274. [ ] Analog Delay: saturation in loop, Trash and Spread verified
 275. [ ] Multitap Delay: per-tap pan and filters
-276. [ ] Studio Reverb rebuilt (Premiere): room size, decay, early reflections, diffusion, high/low damping, pre-delay, width, dry/wet levels
-277. [ ] Studio Reverb: FDN (8-line feedback delay network) with modulation (no metallic ring)
-278. [ ] Reverb (Audacity): room size, pre-delay, reverberance, damping, tone low/high, wet gain, dry gain, stereo width, wet only
+276. [x] Studio Reverb rebuilt (Premiere): room size, decay, early reflections, diffusion, high/low damping, pre-delay, width, dry/wet levels
+277. [x] Studio Reverb: FDN (8-line feedback delay network) with modulation (no metallic ring)
+278. [x] Reverb (Audacity): room size, pre-delay, reverberance, damping, tone low/high, wet gain, dry gain, stereo width, wet only
 279. [ ] Reverb presets: Vocal I/II, Bathroom, Small Room Bright/Dark, Medium Room, Large Room, Church Hall, Cathedral, Big Cave (Audacity's list)
 280. [ ] Convolution Reverb: partitioned FFT convolution (long IRs in real time)
 281. [ ] Convolution Reverb: built-in impulses synthesized at better quality
@@ -320,19 +320,19 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **86 / 500 done**.
 288. [ ] Shimmer reverb (pitch in the loop)
 289. [ ] Reverb tail continues after the clip ends (effect tail length)
 290. [ ] Delay tail continues after the clip ends
-291. [ ] Unit test: reverb RT60 within 25 % of the set decay
-292. [ ] Unit test: delay echoes land at the set time ± 1 sample
-293. [ ] Unit test: feedback < 100 % always decays
-294. [ ] Reverb: freeze mode
+291. [x] Unit test: reverb RT60 within 25 % of the set decay
+292. [x] Unit test: delay echoes land at the set time ± 1 sample
+293. [x] Unit test: feedback < 100 % always decays
+294. [x] Reverb: freeze mode
 295. [ ] Reverb: early reflections only mode
 296. [ ] Ducking delay (echo ducks under the dry signal)
 297. [ ] Slapback preset
-298. [ ] Delay: highpass/lowpass in the feedback path
-299. [ ] Reverb: low cut / high cut on the wet signal
+298. [x] Delay: highpass/lowpass in the feedback path
+299. [x] Reverb: low cut / high cut on the wet signal
 300. [ ] Reverb editor: decay curve drawing
 301. [ ] Delay editor: tap display
-302. [ ] Perf: Studio Reverb < 2 % of one core
-303. [ ] Reverb mono compatibility (width 0 = mono)
+302. [x] Perf: Studio Reverb < 2 % of one core
+303. [x] Reverb mono compatibility (width 0 = mono)
 304. [ ] Room simulation presets for dialogue (car, phone booth, hallway, outdoor)
 305. [ ] Convolution: wet-only output for sends
 
@@ -550,7 +550,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **86 / 500 done**.
 494. [ ] Every audio effect passes "finite under extreme parameters" test
 495. [ ] Every audio effect passes "silence in → silence out (or tail) " test
 496. [ ] Every audio effect bit-stable across chunk sizes (64 vs 4096 frames)
-497. [ ] Whole audio chain perf budget measured on 2 threads
+497. [x] Whole audio chain perf budget measured on 2 threads
 498. [ ] Effects allocate nothing in the audio thread after setup
 499. [ ] Documentation page listing every audio effect, what it does, and its parameters
 500. [ ] Changelog entry for the audio overhaul

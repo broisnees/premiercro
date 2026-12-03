@@ -1555,9 +1555,30 @@ static QVector<EffectDef> builtinCatalog()
                   {{"cutoff", tr("Cutoff"), 8000, 200, 20000, 10, 0, " Hz"}}, {}});
         d.append({"reverb", tr("Studio Reverb"), "Audio Effects/Reverb", false, false,
                   {{"roomSize", tr("Room Size"), 50, 0, 100, 0.5, 1, " %"},
-                   {"damping", tr("Damping"), 50, 0, 100, 0.5, 1, " %"},
-                   {"width", tr("Width"), 100, 0, 100, 0.5, 1, " %"},
-                   {"mix", tr("Mix"), 25, 0, 100, 0.5, 1, " %"}}, {}});
+                   {"decay", tr("Decay"), 1.8, 0.1, 30, 0.05, 2, " s"},
+                   {"preDelay", tr("Pre-Delay"), 10, 0, 250, 0.5, 1, " ms"},
+                   {"early", tr("Early Reflections"), 30, 0, 100, 0.5, 1, " %"},
+                   {"diffusion", tr("Diffusion"), 70, 0, 100, 0.5, 1, " %"},
+                   {"damping", tr("High Frequency Damping"), 50, 0, 100, 0.5, 1, " %"},
+                   {"lowCut", tr("Low Frequency Cut"), 80, 10, 1000, 1, 0, " Hz"},
+                   {"highCut", tr("High Frequency Cut"), 9000, 1000, 20000, 10, 0, " Hz"},
+                   {"width", tr("Width"), 100, 0, 200, 0.5, 1, " %"},
+                   {"mix", tr("Mix"), 25, 0, 100, 0.5, 1, " %"},
+                   {"freeze", tr("Freeze"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+        d.append({"audacityReverb", tr("Reverb"), "Audio Effects/Reverb", false, false,
+                  {{"roomSize", tr("Room Size"), 75, 0, 100, 0.5, 0, " %"},
+                   {"preDelay", tr("Pre-delay"), 10, 0, 200, 0.5, 0, " ms"},
+                   {"reverberance", tr("Reverberance"), 50, 0, 100, 0.5, 0, " %"},
+                   {"damping", tr("Damping"), 50, 0, 100, 0.5, 0, " %"},
+                   {"toneLow", tr("Tone Low"), 100, 0, 100, 0.5, 0, " %"},
+                   {"toneHigh", tr("Tone High"), 100, 0, 100, 0.5, 0, " %"},
+                   {"wetGain", tr("Wet Gain"), -1, -20, 10, 0.1, 1, " dB"},
+                   {"dryGain", tr("Dry Gain"), -1, -20, 10, 0.1, 1, " dB"},
+                   {"width", tr("Stereo Width"), 100, 0, 100, 0.5, 0, " %"},
+                   {"wetOnly", tr("Wet Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+        d.append({"echo", tr("Echo"), "Audio Effects/Delay and Echo", false, false,
+                  {{"delay", tr("Delay Time"), 1, 0.001, 10, 0.001, 3, " s", {}, false},
+                   {"decay", tr("Decay Factor"), 0.5, 0, 0.99, 0.01, 2, ""}}, {}});
         d.append({"denoise", tr("DeNoise"), "Audio Effects/Noise Reduction/Restoration", false, false,
                   {{"amount", tr("Amount"), 40, 0, 100, 0.5, 0, " %"},
                    {"focus", tr("Processing Focus"), 0, 0, 4, 1, 0, "",
@@ -1688,7 +1709,10 @@ static QVector<EffectDef> builtinCatalog()
         d.append({"delay", tr("Delay"), "Audio Effects/Delay and Echo", false, false,
                   {{"time", tr("Delay"), 250, 1, 2000, 1, 0, " ms"},
                    {"feedback", tr("Feedback"), 30, 0, 95, 0.5, 1, " %"},
-                   {"mix", tr("Mix"), 30, 0, 100, 0.5, 1, " %"}}, {}});
+                   {"mix", tr("Mix"), 30, 0, 100, 0.5, 1, " %"},
+                   {"pingPong", tr("Ping-Pong"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"lowCut", tr("Feedback Low Cut"), 20, 10, 2000, 1, 0, " Hz"},
+                   {"highCut", tr("Feedback High Cut"), 20000, 500, 20000, 10, 0, " Hz"}}, {}});
         // Masks on the effects that run as passes of their own (and the
         // blurs, which run as one when masked) and on the color effects:
         // the effect changes the picture only inside the mask, as in

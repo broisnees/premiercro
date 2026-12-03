@@ -73,6 +73,8 @@ std::unique_ptr<AudioNode> make(const QString &type)
         return node;
     if (auto node = makeToneNode(type))
         return node;
+    if (auto node = makeReverbNode(type))
+        return node;
     return makeSpecialNode(type);
 }
 

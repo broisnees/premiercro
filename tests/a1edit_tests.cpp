@@ -4,6 +4,7 @@
 #include <QPainter>
 #include <QProcess>
 #include <QAudioDevice>
+#include <QElapsedTimer>
 #include <QMediaDevices>
 #include <QSignalSpy>
 #include <QtEndian>
@@ -3685,6 +3686,115 @@ private slots:
         for (int i = latency; i < frames; ++i)
             diff = std::max(diff, double(std::abs(none[size_t(i) * 2] - input[size_t(i - latency) * 2])));
         QVERIFY2(diff < 1e-4, qPrintable(QString::number(diff)));
+    }
+
+    void reverbsAndDelaysMeasureRight()
+    {
+        auto near = [](double value, double wanted, double tolerance) { return std::abs(value - wanted) <= tolerance; };
+        const int rate = 48000;
+        auto impulse = [&](int frames) {
+            std::vector<float> v(size_t(frames) * 2, 0.0f);
+            v[0] = v[1] = 1.0f;
+            return v;
+        };
+        // RT60 by Schroeder backward integration: the -5 to -25 dB slope, times 3.
+        auto rt60 = [&](const std::vector<float> &out) {
+            const size_t n = out.size() / 2;
+            std::vector<double> energy(n + 1, 0.0);
+            for (size_t i = n; i-- > 0;)
+                energy[i] = energy[i + 1] + double(out[i * 2]) * out[i * 2] + double(out[i * 2 + 1]) * out[i * 2 + 1];
+            const double total = energy[0];
+            double t5 = -1, t25 = -1;
+            for (size_t i = 0; i < n; ++i) {
+                const double db = 10 * std::log10(std::max(energy[i] / total, 1e-30));
+                if (t5 < 0 && db <= -5) t5 = double(i) / rate;
+                if (t25 < 0 && db <= -25) { t25 = double(i) / rate; break; }
+            }
+            return (t25 - t5) * 3;
+        };
+        for (double decay : {0.8, 2.0, 4.0}) {
+            QVector<Effect> verb{rackEffect("reverb", {{"decay", decay}, {"mix", 100}, {"preDelay", 0}, {"damping", 0}, {"lowCut", 10}, {"highCut", 20000}})};
+            std::vector<float> out = runThrough(verb, impulse(rate * 8));
+            out[0] = out[1] = 0; // the dry click
+            const double measured = rt60(out);
+            QVERIFY2(near(measured, decay, decay * 0.25), qPrintable(QString("%1 s set, %2 s measured").arg(decay).arg(measured)));
+        }
+        // Audacity's Reverb: more reverberance rings longer; Wet Only has no dry.
+        {
+            std::vector<float> a = runThrough(QVector<Effect>{rackEffect("audacityReverb", {{"reverberance", 20}, {"wetOnly", 1}})}, impulse(rate * 6));
+            std::vector<float> b = runThrough(QVector<Effect>{rackEffect("audacityReverb", {{"reverberance", 90}, {"wetOnly", 1}})}, impulse(rate * 6));
+            QVERIFY(std::abs(a[0]) < 1e-3f);
+            QVERIFY2(rt60(b) > rt60(a) * 2, qPrintable(QString("%1 %2").arg(rt60(a)).arg(rt60(b))));
+        }
+        // Freeze: once the input stops the tail holds its level.
+        {
+            QVector<Effect> frozen{rackEffect("reverb", {{"freeze", 1}, {"mix", 100}})};
+            QVector<Effect> filling{rackEffect("reverb", {{"freeze", 0}, {"mix", 100}, {"decay", 30}})};
+            AudioFx fx;
+            std::vector<float> noise(size_t(rate) * 2);
+            quint32 seed = 5;
+            for (float &v : noise) { seed = seed * 1664525u + 1013904223u; v = (float(seed >> 8) / float(1u << 24) - 0.5f) * 0.5f; }
+            fx.process(filling, 0, noise.data(), rate, rate);
+            std::vector<float> silence(size_t(rate) * 2 * 3, 0.0f);
+            fx.process(frozen, 0, silence.data(), rate * 3, rate);
+            auto energyAt = [&](int second) {
+                double e = 0;
+                for (int i = second * rate; i < second * rate + rate / 2; ++i)
+                    e += silence[size_t(i) * 2] * silence[size_t(i) * 2];
+                return e;
+            };
+            QVERIFY2(energyAt(0) > 1e-3 && energyAt(2) > energyAt(0) * 0.5, qPrintable(QString("%1 %2").arg(energyAt(0)).arg(energyAt(2))));
+        }
+        // Echo: repeats every 0.25 s, each half the one before.
+        {
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("echo", {{"delay", 0.25}, {"decay", 0.5}})}, impulse(rate));
+            QCOMPARE(out[size_t(rate / 4) * 2], 0.5f);
+            QCOMPARE(out[size_t(rate / 2) * 2], 0.25f);
+            QCOMPARE(out[size_t(rate / 4 - 1) * 2], 0.0f);
+        }
+        // Delay: the first echo lands 250 ms later to the sample; ping-pong
+        // puts the first repeat left, the second right.
+        {
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("delay", {{"time", 250}, {"feedback", 50}, {"mix", 100}})}, impulse(rate));
+            int loudest = 0;
+            for (int i = 1; i < rate * 3 / 8; ++i)
+                if (std::abs(out[size_t(i) * 2]) > std::abs(out[size_t(loudest) * 2])) loudest = i;
+            QVERIFY2(std::abs(loudest - rate / 4) <= 1, qPrintable(QString::number(loudest)));
+            const std::vector<float> pp = runThrough(QVector<Effect>{rackEffect("delay", {{"time", 100}, {"feedback", 80}, {"mix", 100}, {"pingPong", 1}})}, impulse(rate));
+            auto around = [&](int at, int c) { float m = 0; for (int i = at - 3; i <= at + 3; ++i) m = std::max(m, std::abs(pp[size_t(i) * 2 + c])); return m; };
+            QVERIFY(around(4800, 0) > 0.3f && around(4800, 1) < 0.01f);
+            QVERIFY(around(9600, 1) > 0.2f && around(9600, 0) < 0.01f);
+        }
+    }
+
+    void audioEffectsAreCheap()
+    {
+        // Every rack effect at its defaults on 4 s of 48 kHz stereo, in
+        // 512-frame chunks: each must cost under 4 % of one core here, so a
+        // track or two of them stays light on an old machine.
+        const int rate = 48000, frames = rate * 4;
+        std::vector<float> input(size_t(frames) * 2);
+        quint32 seed = 9;
+        for (size_t i = 0; i < input.size(); ++i) {
+            seed = seed * 1664525u + 1013904223u;
+            input[i] = float(0.3 * std::sin(2 * M_PI * 220 * double(i / 2) / rate) + (double(seed >> 8) / (1u << 24) - 0.5) * 0.1);
+        }
+        QStringList report;
+        for (const EffectDef &def : effects::catalog()) {
+            if (def.video || def.category.contains("Obsolete") || !audiorack::make(def.type) || def.type.startsWith("ladspa:"))
+                continue;
+            QVector<Effect> chain{effects::make(def.type)};
+            AudioFx fx;
+            std::vector<float> buffer = input;
+            QElapsedTimer timer;
+            timer.start();
+            for (int at = 0; at < frames; at += 512)
+                fx.process(chain, 0, buffer.data() + size_t(at) * 2, std::min(512, frames - at), rate);
+            const double share = timer.nsecsElapsed() / 1e9 / 4.0 * 100;
+            report << QString("%1 %2%").arg(def.type).arg(share, 0, 'f', 2);
+            QVERIFY2(share < 4.0, qPrintable(QString("%1 costs %2 % of a core").arg(def.type).arg(share)));
+        }
+        qInfo().noquote() << report.join(", ");
     }
 
     void reverbAndDenoise()
