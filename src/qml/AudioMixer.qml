@@ -655,6 +655,18 @@ Item {
                         }
                     }
                 }
+                // The insert chain's delay, when it has one.
+                Text {
+                    objectName: "mixerFxLatency"
+                    // In the last slot's corner, while that slot is free.
+                    visible: !strip.master && (strip.trackInfo.fxLatencyMs || 0) >= 0.05 && !(strip.trackInfo.effectNames || [])[4]
+                    anchors { right: parent.right; rightMargin: 14; top: parent.top; topMargin: 5 * 16 - 12 }
+                    text: qsTr("%1 ms").arg(Number(strip.trackInfo.fxLatencyMs || 0).toFixed(1))
+                    color: "#555"
+                    font.pixelSize: 8
+                    PTip { text: qsTr("Delay through this track's effects (compensated in playback)"); visible: latencyMouse.containsMouse }
+                    MouseArea { id: latencyMouse; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
+                }
                 // Sends: under the inserts, as in Premiere's box.
                 Rectangle {
                     visible: !strip.master && !strip.submix

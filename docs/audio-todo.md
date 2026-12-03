@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **408 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **409 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -522,7 +522,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **408 / 500 done**.
 472. [x] Repeat last audio effect (Ctrl+R)
 473. [x] Effect chain copy/paste between clips and tracks
 474. [x] Clip effect bypass all (audio) toggle
-475. [ ] Chain latency shown per track
+475. [x] Chain latency shown per track
 476. [x] Clip-level audio effects tail (reverb rings past the clip edge)
 477. [ ] Track freeze (render track effects to a temporary file, unfreeze)
 478. [ ] Audio scrubbing at sample level with Shift (Audacity Scrub/Seek)

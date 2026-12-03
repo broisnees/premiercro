@@ -1215,6 +1215,18 @@ QString Timeline::formatText() const
         .arg(rate, 0, 'f', std::abs(rate - std::round(rate)) < 0.001 ? 0 : 2);
 }
 
+
+// How much an insert chain delays its track (enabled effects only), in ms,
+// for the mixer to show.
+static double chainLatencyMs(const QVector<Effect> &chain, int rate)
+{
+    int samples = 0;
+    for (const Effect &e : chain)
+        if (e.enabled && !e.type.isEmpty())
+            samples += audiorack::latency(e, 0, rate);
+    return samples * 1000.0 / rate;
+}
+
 QVariantList Timeline::tracks() const
 {
     QVariantList list;
@@ -1244,7 +1256,8 @@ QVariantList Timeline::tracks() const
                                      for (const Effect &e : t.effects)
                                          on.append(e.enabled);
                                      return on;
-                                 }()}});
+                                 }()},
+                                {"fxLatencyMs", chainLatencyMs(t.effects, m_state.sampleRate())}});
     }
     return list;
 }
@@ -2826,7 +2839,8 @@ QVariantList Timeline::submixes() const
                                 {"label", QString("S%1").arg(i + 1)}, {"muted", t.muted}, {"solo", t.solo}, {"kind", t.kind},
                                 {"surroundY", t.surroundY}, {"center", t.center}, {"lfe", t.lfe},
                                 {"volume", t.volume}, {"pan", t.pan}, {"automation", t.automation}, {"safe", t.safe},
-                                {"effectCount", int(t.effects.size())}, {"effectNames", names}, {"effectsOn", on}});
+                                {"effectCount", int(t.effects.size())}, {"effectNames", names}, {"effectsOn", on},
+                                {"fxLatencyMs", chainLatencyMs(t.effects, m_state.sampleRate())}});
     }
     return list;
 }

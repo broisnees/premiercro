@@ -51,5 +51,7 @@
  { "check": "timeline.tracks.find(t => t.index === Ui.transitionClipboard.track).effectsOn[0] === false", "note": "a bypassed insert is reported to the mixer, which strikes it through" },
  { "eval": "timeline.setTrackEffectEnabled(Ui.transitionClipboard.track, 0, true)" },
  { "check": "timeline.tracks.find(t => t.index === Ui.transitionClipboard.track).effectsOn[0] === true", "note": "and back on" },
+ { "eval": "timeline.setTrackEffect(Ui.transitionClipboard.track, 0, 'pitch')" },
+ { "check": "const ms = timeline.tracks.find(t => t.index === Ui.transitionClipboard.track).fxLatencyMs; ms > 42 && ms < 47", "note": "a track reports its insert chain's delay (Pitch Shifter: 2048 samples)" },
  { "eval": "timeline.setTrackEffect(Ui.transitionClipboard.track, 0, '')" }
 ]
