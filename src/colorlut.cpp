@@ -13,6 +13,8 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QTextStream>
+#include <QXmlStreamReader>
+#include <QtEndian>
 #include <algorithm>
 #include <cmath>
 #include <list>
@@ -499,13 +501,43 @@ std::shared_ptr<const ColorLut> lumetri::loadCube(const QString &path, QString *
             *error = file.errorString();
         return {};
     }
-    // The .cube format: optional TITLE and DOMAIN lines, LUT_3D_SIZE N,
-    // then N^3 "r g b" rows with red changing fastest.
-    QTextStream in(&file);
     int size = 0;
     float domainMin[3] = {0, 0, 0}, domainMax[3] = {1, 1, 1};
     QVector<float> values;
-    while (!in.atEnd()) {
+    // A SpeedGrade .look: XML whose <LUT> holds the size and the entries as
+    // hex 32-bit floats (writeLook()).
+    const bool look = info.suffix().compare("look", Qt::CaseInsensitive) == 0;
+    if (look) {
+        QXmlStreamReader xml(&file);
+        bool inLut = false;
+        QString sizeText, dataText;
+        while (!xml.atEnd()) {
+            xml.readNext();
+            if (xml.isStartElement() && xml.name().compare(QLatin1String("LUT"), Qt::CaseInsensitive) == 0)
+                inLut = true;
+            else if (xml.isEndElement() && xml.name().compare(QLatin1String("LUT"), Qt::CaseInsensitive) == 0)
+                inLut = false;
+            else if (inLut && xml.isStartElement() && xml.name() == QLatin1String("size"))
+                sizeText = xml.readElementText();
+            else if (inLut && xml.isStartElement() && xml.name() == QLatin1String("data"))
+                dataText = xml.readElementText();
+        }
+        size = sizeText.remove('"').trimmed().toInt();
+        const QByteArray bytes = QByteArray::fromHex(dataText.remove('"').simplified().remove(' ').toLatin1());
+        if (size < 2 || size > 128 || bytes.size() < qsizetype(size) * size * size * 3 * 4) {
+            if (error)
+                *error = QCoreApplication::translate("Lumetri", "%1 has no 3D LUT in it (Premiercro reads the LUT a .look carries).")
+                             .arg(info.fileName());
+            return {};
+        }
+        values.resize(size * size * size * 3);
+        for (int i = 0; i < values.size(); ++i)
+            values[i] = qFromLittleEndian<float>(bytes.constData() + qsizetype(i) * 4);
+    }
+    // The .cube format: optional TITLE and DOMAIN lines, LUT_3D_SIZE N,
+    // then N^3 "r g b" rows with red changing fastest.
+    QTextStream in(&file);
+    while (!look && !in.atEnd()) {
         const QString line = in.readLine().trimmed();
         if (line.isEmpty() || line.startsWith('#'))
             continue;
@@ -1516,6 +1548,58 @@ std::shared_ptr<const ColorLut> lumetri::bakeWithInput(const QString &inputPath,
 std::shared_ptr<const ColorLut> lumetri::bake(const Effect &e, double time)
 {
     return bakeStack({&e}, time);
+}
+
+// Every entry of the table worked out exactly, red fastest.
+static QVector<float> tableOf(const QVector<const Effect *> &effects, double time,
+                              const std::function<void(float &, float &, float &)> &before, int size)
+{
+    QString key;
+    const QVector<ColorOp> ops = opsOf(effects, time, key);
+    QVector<float> out;
+    out.reserve(size * size * size * 3);
+    const float step = 1.0f / float(size - 1);
+    for (int bi = 0; bi < size; ++bi)
+        for (int gi = 0; gi < size; ++gi)
+            for (int ri = 0; ri < size; ++ri) {
+                float r = ri * step, g = gi * step, b = bi * step;
+                if (before)
+                    before(r, g, b);
+                for (const ColorOp &op : ops)
+                    op.apply(r, g, b);
+                out << std::clamp(r, 0.0f, 1.0f) << std::clamp(g, 0.0f, 1.0f) << std::clamp(b, 0.0f, 1.0f);
+            }
+    return out;
+}
+
+bool lumetri::writeLook(const QString &path, const QVector<const Effect *> &effects, double time,
+                        const std::function<void(float &, float &, float &)> &before, int size, const QString &title,
+                        QString *error)
+{
+    size = std::clamp(size, 2, 128);
+    const QVector<float> table = tableOf(effects, time, before, size);
+    QByteArray bytes(table.size() * 4, Qt::Uninitialized);
+    for (int i = 0; i < table.size(); ++i)
+        qToLittleEndian<float>(table[i], bytes.data() + qsizetype(i) * 4);
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        if (error)
+            *error = file.errorString();
+        return false;
+    }
+    // Written as SpeedGrade does, the values in literal quotes; the grade
+    // travels as the baked table, so <shaders> is empty.
+    const QString name = title.toHtmlEscaped().remove("--");
+    QByteArray text = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<look>\n";
+    text += "  <!-- Created by Premiercro" + (name.isEmpty() ? QByteArray() : ": " + name.toUtf8()) + " -->\n";
+    text += "  <shaders/>\n  <LUT>\n    <size>\"" + QByteArray::number(size) + "\"</size>\n";
+    text += "    <data>\"" + bytes.toHex().toUpper() + "\"</data>\n  </LUT>\n</look>\n";
+    if (file.write(text) != text.size() || !file.commit()) {
+        if (error)
+            *error = file.errorString();
+        return false;
+    }
+    return true;
 }
 
 bool lumetri::writeCube(const QString &path, const QVector<const Effect *> &effects, double time,

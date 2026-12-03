@@ -6453,6 +6453,34 @@ private slots:
         QVERIFY(!lumetri::writeCube("/nonexistent-dir/x.cube", {&e}, 0, {}, 33, {}, &error));
     }
 
+    // Save .look: SpeedGrade's XML with the table, read back the same as
+    // the .cube of the grade.
+    void lumetriSavesLook()
+    {
+        Effect e = effects::make("lumetri");
+        e.strings["curveRed"] = "0,0;0.5,0.7;1,1";
+        e.params["gammaL"] = Param{-20, {}};
+        const QString cubePath = m_media.filePath("same.cube"), lookPath = m_media.filePath("same.look");
+        QString error;
+        QVERIFY2(lumetri::writeLook(lookPath, {&e}, 0, {}, 17, "same", &error), qPrintable(error));
+        QVERIFY(lumetri::writeCube(cubePath, {&e}, 0, {}, 17, "same", &error));
+        QFile file(lookPath);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray text = file.readAll();
+        QVERIFY(text.contains("<look>") && text.contains("<LUT>") && text.contains("<size>\"17\"</size>"));
+        const auto look = lumetri::loadCube(lookPath, &error), cube = lumetri::loadCube(cubePath, &error);
+        QVERIFY2(look && cube && look->size == 17, qPrintable(error));
+        QCOMPARE(look->image, cube->image);
+        // A .look without a table says so.
+        const QString empty = m_media.filePath("empty.look");
+        QFile bare(empty);
+        QVERIFY(bare.open(QIODevice::WriteOnly));
+        bare.write("<?xml version=\"1.0\"?><look><shaders/></look>");
+        bare.close();
+        QVERIFY(!lumetri::loadCube(empty, &error));
+        QVERIFY(error.contains("empty.look"));
+    }
+
     void scopeVariantsAndEyedropper()
     {
         // Left half pure red, right half mid grey.

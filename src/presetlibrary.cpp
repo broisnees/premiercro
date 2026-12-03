@@ -63,7 +63,7 @@ QVariantList PresetLibrary::looks() const
     QVariantList list;
     auto add = [&](const QString &folder, bool builtIn) {
         QDir dir(folder);
-        const QStringList files = dir.entryList({"*.cube", "*.CUBE"}, QDir::Files, QDir::Name);
+        const QStringList files = dir.entryList({"*.cube", "*.CUBE", "*.look", "*.LOOK"}, QDir::Files, QDir::Name);
         for (const QString &file : files) {
             // "teal-and-orange.cube" reads as "Teal And Orange".
             QString name = QFileInfo(file).completeBaseName().replace('-', ' ').replace('_', ' ');
@@ -96,7 +96,7 @@ QString PresetLibrary::importLook(const QString &source)
     QDir().mkpath(lookDir());
     QString target = QDir(lookDir()).filePath(QFileInfo(source).fileName());
     for (int n = 2; QFileInfo::exists(target); ++n)
-        target = QDir(lookDir()).filePath(QString("%1 %2.cube").arg(QFileInfo(source).completeBaseName()).arg(n));
+        target = QDir(lookDir()).filePath(QString("%1 %2.%3").arg(QFileInfo(source).completeBaseName()).arg(n).arg(QFileInfo(source).suffix()));
     if (!QFile::copy(source, target)) {
         emit message(tr("Couldn't copy %1 into the looks folder.").arg(QFileInfo(source).fileName()));
         return {};
@@ -130,9 +130,13 @@ bool PresetLibrary::saveLumetriCube(const QString &path, const QVariantMap &valu
     basic.saturation = float(effect.param("saturation", 0));
     basic.vibrance = float(effect.param("vibrance", 0));
     QString error;
-    const bool ok = lumetri::writeCube(path, {&effect}, 0, [&](float &r, float &g, float &b) { gradeColor(r, g, b, basic); },
-                                       33, QFileInfo(path).completeBaseName(), &error);
-    emit message(ok ? tr("Saved %1").arg(QFileInfo(path).fileName()) : tr("Couldn't save the .cube: %1").arg(error));
+    // A .look path saves SpeedGrade's format, anything else a .cube.
+    const bool look = QFileInfo(path).suffix().compare("look", Qt::CaseInsensitive) == 0;
+    const auto basicFirst = [&](float &r, float &g, float &b) { gradeColor(r, g, b, basic); };
+    const bool ok = look ? lumetri::writeLook(path, {&effect}, 0, basicFirst, 33, QFileInfo(path).completeBaseName(), &error)
+                         : lumetri::writeCube(path, {&effect}, 0, basicFirst, 33, QFileInfo(path).completeBaseName(), &error);
+    emit message(ok ? tr("Saved %1").arg(QFileInfo(path).fileName())
+                    : tr("Couldn't save the %1: %2").arg(look ? ".look" : ".cube", error));
     return ok;
 }
 

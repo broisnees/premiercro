@@ -243,7 +243,8 @@ Item {
     }
     Timer { id: autoTimer; interval: 1500; onTriggered: if (panel.autoPending) panel.finishAuto() }
 
-    // Save .cube: the grade as the panel holds it, Basic Correction first.
+    // Save .cube / .look: the grade as the panel holds it, Basic Correction
+    // first (the path's extension picks the format).
     function saveCube(path) { return library.saveLumetriCube(path, values, strings) }
 
     // ---- Layout ----------------------------------------------------------------
@@ -328,6 +329,7 @@ Item {
             PMenu {
                 id: lumetriMenu
                 PMenuItem { text: qsTr("Save .cube…"); enabled: panel.targetId !== 0; onTriggered: Ui.run("lumetri.saveCube") }
+                PMenuItem { objectName: "lumetriSaveLook"; text: qsTr("Save .look…"); enabled: panel.targetId !== 0; onTriggered: Ui.run("lumetri.saveLook") }
                 PMenuItem { text: qsTr("Browse for a Look…"); onTriggered: Ui.run("lumetri.browseLook") }
                 PMenuSeparator {}
                 PMenuItem {

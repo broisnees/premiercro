@@ -1,0 +1,9 @@
+[
+ { "eval": "Ui.showPanel('lumetri'); program.seek(20)" },
+ { "wait": 500 },
+ { "check": "Ui.commandLabel('lumetri.saveLook') === 'Save .look…' && Ui.commandEnabled('lumetri.saveLook')", "note": "Lumetri's menu offers Save .look… for the clip under the playhead" },
+ { "eval": "lumetriPanel.set('gammaL', -25)" },
+ { "eval": "lumetriPanel.saveCube(project.path.replace(/[^/]*$/, '') + 'graded.look')" },
+ { "check": "library.importLook(project.path.replace(/[^/]*$/, '') + 'graded.look') !== ''", "note": "the saved .look reads back and imports as a look" },
+ { "check": "library.looks.some(l => l.path.endsWith('.look'))", "note": "and shows in the Looks list" }
+]

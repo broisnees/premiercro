@@ -167,7 +167,7 @@ ApplicationWindow {
         }
         else if (purpose === "transitionGradient")
             Ui.transitionGradientPicked(paths[0])
-        else if (purpose === "lumetriCube")
+        else if (purpose === "lumetriCube" || purpose === "lumetriLook")
             lumetriPanel.saveCube(paths[0])
         else if (purpose === "layerFile")
             graphicsPanel.layerFromFile(paths[0])
@@ -992,6 +992,8 @@ ApplicationWindow {
             { id: "markers.clearAll", label: qsTr("Clear All Markers"), category: qsTr("Markers"), keys: ["Ctrl+Alt+Shift+M"], enabled: () => timeline.markers.length > 0, run: () => timeline.clearMarkers() },
             { id: "lumetri.saveCube", label: qsTr("Save .cube…"), category: qsTr("Color"), keys: [], enabled: () => lumetriPanel.targetId !== 0,
               run: () => win.saveFile("lumetriCube", qsTr("Save .cube"), (lumetriPanel.target.name || "Lumetri").replace(/\.[^.]*$/, "") + ".cube", qsTr("Cube LUTs"), ["*.cube"]) },
+            { id: "lumetri.saveLook", label: qsTr("Save .look…"), category: qsTr("Color"), keys: [], enabled: () => lumetriPanel.targetId !== 0,
+              run: () => win.saveFile("lumetriLook", qsTr("Save .look"), (lumetriPanel.target.name || "Lumetri").replace(/\.[^.]*$/, "") + ".look", qsTr("SpeedGrade Looks"), ["*.look"]) },
             // Graphics and Titles, Effect Controls and caption tracks.
             { id: "graphics.newVerticalText", label: qsTr("New Layer > Vertical Text"), category: qsTr("Graphics and Titles"), keys: [],
               run: () => graphicsPanel.newLayer("text", { orientation: "Vertical", text: qsTr("Text") }) },
@@ -1268,7 +1270,7 @@ ApplicationWindow {
             { id: "captions.toggle", label: qsTr("Show Captions"), category: qsTr("Captions"), keys: [], run: () => timeline.showCaptions = !timeline.showCaptions },
             { id: "window.markers", label: qsTr("Markers"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("markers") },
             { id: "lumetri.browseLook", label: qsTr("Browse for a Look…"), category: qsTr("Color"), keys: [],
-              run: () => win.openFiles("look", qsTr("Choose a Look (.cube LUT)"), false, qsTr("Cube LUTs"), ["*.cube", "*.CUBE"]) },
+              run: () => win.openFiles("look", qsTr("Choose a Look (.cube LUT or .look)"), false, qsTr("Looks"), ["*.cube", "*.CUBE", "*.look", "*.LOOK"]) },
             { id: "window.scopes", label: qsTr("Lumetri Scopes"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("scopes") },
             { id: "window.lumetri", label: qsTr("Lumetri Color"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("lumetri") },
             { id: "effects.importPremiere", label: qsTr("Import Premiere Pro Presets…"), category: qsTr("File"), keys: [],

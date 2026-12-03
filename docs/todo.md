@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1336 working, 7 partial, 0 not built, 90 not planned, out of 1433.
+**Count.** 1337 working, 6 partial, 0 not built, 90 not planned, out of 1433.
 
 ### 1. Menus
 
@@ -2061,7 +2061,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Export**
 
-- [~] Save .cube / .look from the Lumetri panel menu (.cube; .look is an Adobe SpeedGrade format)
+- [x] Save .cube / .look from the Lumetri panel menu (.look is SpeedGrade's XML carrying the grade as its 3D LUT; .look files with a LUT also import as Looks)
 
 #### 9.2 Lumetri Scopes
 

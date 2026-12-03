@@ -100,6 +100,12 @@ Effect withSections(const Effect &lumetri);
 bool writeCube(const QString &path, const QVector<const Effect *> &effects, double time,
                const std::function<void(float &, float &, float &)> &before, int size = 33,
                const QString &title = {}, QString *error = nullptr);
+// The same table as a SpeedGrade .look (Lumetri's Save .look): XML with
+// the 3D LUT in <LUT><size>"N"</size><data>"…"</data></LUT>, its entries
+// 32-bit little-endian floats in hex, red fastest. loadCube() reads these.
+bool writeLook(const QString &path, const QVector<const Effect *> &effects, double time,
+               const std::function<void(float &, float &, float &)> &before, int size = 33,
+               const QString &title = {}, QString *error = nullptr);
 
 // An Input LUT ahead of everything: `input` (a .cube), then `middle` (the
 // Basic Correction numbers the shader would apply), then `after` (the rest
