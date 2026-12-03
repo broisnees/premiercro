@@ -22,6 +22,9 @@ ColumnLayout {
 
     // Short-term loudness around the radar, one value per degree.
     property var history: []
+    // The meter's history graph: [{t, m, s}] (seconds, momentary, short-term).
+    property var trend: []
+    readonly property real trendSeconds: 120
     property real lastSeconds: -1
     onLiveChanged: {
         if (paused)
@@ -29,9 +32,22 @@ ColumnLayout {
         reading = live
         if (reading.seconds === undefined)
             return
-        if (reading.seconds < lastSeconds)
+        if (reading.seconds < lastSeconds) {
             history = []
+            trend = []
+        }
         lastSeconds = reading.seconds
+        if (!radar) {
+            // The meter's graph: momentary and short-term over the last
+            // two minutes, a point every tenth of a second at most.
+            const last = trend.length > 0 ? trend[trend.length - 1] : null
+            if (!last || reading.seconds - last.t >= 0.1) {
+                const kept = trend.filter(p => reading.seconds - p.t <= trendSeconds)
+                kept.push({ t: reading.seconds, m: reading.momentary, s: reading.shortTerm })
+                trend = kept
+            }
+            return
+        }
         const slot = Math.floor(reading.seconds / (speed / 360)) % 360
         const next = history.slice()
         while (next.length < 360)
@@ -193,6 +209,50 @@ ColumnLayout {
         }
     }
 
+    // Momentary (thin) and short-term (thick) loudness over time, on the
+    // bars' scale, with the target line.
+    Canvas {
+        id: trendCanvas
+        objectName: "loudnessTrend"
+        visible: !panel.radar
+        Layout.fillWidth: true
+        Layout.preferredHeight: 110
+        renderStrategy: Canvas.Cooperative
+        property var points: panel.trend
+        onPointsChanged: requestPaint()
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.reset()
+            ctx.fillStyle = "#0b0b0b"
+            ctx.fillRect(0, 0, width, height)
+            const yOf = (lufs) => height * (1 - Math.max(0, Math.min(1, (lufs - panel.target + 18) / 27)))
+            ctx.strokeStyle = "rgba(255,255,255,0.5)"
+            ctx.lineWidth = 1
+            ctx.beginPath(); ctx.moveTo(0, yOf(panel.target)); ctx.lineTo(width, yOf(panel.target)); ctx.stroke()
+            const pts = points
+            if (pts.length < 2)
+                return
+            const end = pts[pts.length - 1].t
+            const xOf = (t) => width * (1 - (end - t) / panel.trendSeconds)
+            for (const [key, colour, w] of [["m", "rgba(76,191,92,0.55)", 1], ["s", "#e8c341", 2]]) {
+                ctx.strokeStyle = colour
+                ctx.lineWidth = w
+                ctx.beginPath()
+                let pen = false
+                for (const p of pts) {
+                    const v = p[key]
+                    if (v === undefined || v <= -119) { pen = false; continue }
+                    if (pen) ctx.lineTo(xOf(p.t), yOf(v)); else ctx.moveTo(xOf(p.t), yOf(v))
+                    pen = true
+                }
+                ctx.stroke()
+            }
+        }
+        Text { x: 4; y: 2; text: qsTr("Short-term"); color: "#e8c341"; font.pixelSize: 9 }
+        Text { x: 64; y: 2; text: qsTr("Momentary"); color: "#4cbf5c"; font.pixelSize: 9 }
+        Text { anchors.right: parent.right; anchors.rightMargin: 4; y: 2; text: qsTr("last %1 s").arg(panel.trendSeconds); color: Style.textFaint; font.pixelSize: 9 }
+    }
+
     RowLayout {
         spacing: 8
         PButton {
@@ -204,6 +264,7 @@ ColumnLayout {
             onClicked: {
                 audioTap.resetLoudness(panel.host.meterKey)
                 panel.history = []
+                panel.trend = []
                 panel.lastSeconds = -1
             }
         }

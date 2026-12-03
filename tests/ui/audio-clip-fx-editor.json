@@ -15,5 +15,11 @@
  { "check": "trackFxEditor.fx.params[0].value === trackFxEditor.fx.params[0].min", "note": "and applying it puts them back" },
  { "eval": "trackFxEditor.deleteUserPreset('My Room')" },
  { "check": "trackFxEditor.userPresets('reverb').length === 0", "note": "Delete Preset removes it" },
+ { "eval": "trackFxEditor.close()" },
+ { "eval": "timeline.addEffect([Ui.transitionClipboard.id], 'loudnessMeter'); const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'loudnessMeter'); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
+ { "wait": 400 },
+ { "eval": "const t = (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(trackFxEditor.contentItem, 'loudnessTrend'); Ui.transitionClipboard.trend = t; const panel = t.parent; panel.trend = [{ t: 1, m: -20, s: -22 }, { t: 2, m: -18, s: -21 }, { t: 3, m: -30, s: -24 }]" },
+ { "wait": 200 },
+ { "check": "Ui.transitionClipboard.trend.visible && Ui.transitionClipboard.trend.height >= 100 && Ui.transitionClipboard.trend.points.length === 3", "note": "the Loudness Meter draws momentary and short-term history under its bars" },
  { "eval": "trackFxEditor.close()" }
 ]

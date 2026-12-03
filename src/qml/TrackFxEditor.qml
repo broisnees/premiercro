@@ -95,7 +95,7 @@ Window {
     width: type === "multiband" ? 560 : type === "denoise" ? 640 : type === "parametricEq" ? 780 : type === "graphicEq30" ? 980
          : type === "graphicEq20" ? 760 : eqType ? 600 : meterType ? 520 : 460
     height: type === "multiband" ? 620 : type === "denoise" ? 400 : type === "parametricEq" ? 540 : eqType ? 480
-          : type === "loudnessRadar" ? 600 : meterType ? 420 : Math.min(560, 120 + (fx ? fx.params.length : 0) * 30)
+          : type === "loudnessRadar" ? 600 : meterType ? 520 : Math.min(560, 120 + (fx ? fx.params.length : 0) * 30)
 
     // A/B compare: two sets of settings to flip between; switching stores
     // what's on now in its slot and brings back the other (a first switch
