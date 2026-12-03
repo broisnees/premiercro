@@ -113,9 +113,9 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           # GitHub's Intel Macs are virtual machines whose GPU driver crashes
-          # creating a Metal queue, and its Windows machines have no GPU;
-          # real machines render on the GPU.
-          A1EDIT_GPU: ${{ (matrix.os == 'macos-15-intel' || runner.os == 'Windows') && 'off' || '' }}
+          # creating a Metal queue; real Macs render on the GPU. Windows runs
+          # in the automatic mode, which finds its software-only adapter.
+          A1EDIT_GPU: ${{ matrix.os == 'macos-15-intel' && 'off' || '' }}
         run: ctest --test-dir build-cmake --output-on-failure
 
       # ctest shows nothing of the Windows test binary's output; run it
