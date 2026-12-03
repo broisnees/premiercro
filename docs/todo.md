@@ -1707,7 +1707,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Editing Mode
 - [x] Timebase
 - [x] Video: Frame Size H x V
-- [~] Video: Pixel Aspect Ratio (exports and Export Settings follow it; the monitors show square pixels)
+- [x] Video: Pixel Aspect Ratio (exports and Export Settings follow it; the monitors show non-square pixels at their shape, with Aspect Ratio Correction in the monitor menu)
 - [~] Video: Fields (exports interlace in this field order; playback shows whole frames)
 - [x] Video: Display Format
 - [~] Video: Working Color Space (exports default to it, Rec. 2100 PQ/HLG included; compositing stays Rec. 709)
@@ -1925,7 +1925,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 8.2 List View columns
 
-- [~] Name, Label, Frame Rate, Media Start, Media End, Media Duration, Video In Point, Video Out Point, Video Duration, Audio In Point, Audio Out Point, Audio Duration, Video Info, Video Usage, Audio Usage, Tape Name, Description, Comment, Log Note, Capture Settings, Status, Offline Properties, Scene, Shot, Client, Good, Media File Path, Media Type, Captured, Audio Info, Proxy, Proxy Media File Path, Color Space? (unsure), Subclip start/end
+- [x] Name, Label, Frame Rate, Media Start, Media End, Media Duration, Video In Point, Video Out Point, Video Duration, Audio In Point, Audio Out Point, Audio Duration, Video Info, Video Usage, Audio Usage, Tape Name, Description, Comment, Log Note, Capture Settings, Status, Offline Properties, Scene, Shot, Client, Good, Media File Path, Media Type, Captured, Audio Info, Proxy, Proxy Media File Path, Color Space? (unsure), Subclip start/end
 - [x] Column chooser: panel menu > Metadata Display
 
 #### 8.3 New Item menu

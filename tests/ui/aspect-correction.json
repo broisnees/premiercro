@@ -1,0 +1,32 @@
+[
+ {
+  "eval": "const r = programPanel.frameRectForTest(); Ui.transitionClipboard = { square: r.width / r.height }; const s = Object.assign({}, timeline.sequenceSettings, { pixelAspect: 1.5 }); timeline.applySequenceSettings(timeline.frameWidth, timeline.frameHeight, timeline.sequenceSettings.fpsNum || 30, timeline.sequenceSettings.fpsDen || 1, s)"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "Math.abs(timeline.sequenceSettings.pixelAspect - 1.5) < 0.001",
+  "note": "the sequence takes a 1.5 pixel aspect"
+ },
+ {
+  "check": "(function () { const r = programPanel.frameRectForTest(); return Math.abs(r.width / r.height - Ui.transitionClipboard.square * 1.5) < 0.02 })()",
+  "note": "the Program monitor shows the frame 1.5 times as wide"
+ },
+ {
+  "shot": "aspect-correction.png"
+ },
+ {
+  "eval": "prefs.set('monitorAspectCorrection', false)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "(function () { const r = programPanel.frameRectForTest(); return Math.abs(r.width / r.height - Ui.transitionClipboard.square) < 0.02 })()",
+  "note": "Aspect Ratio Correction off shows square pixels"
+ },
+ {
+  "eval": "prefs.set('monitorAspectCorrection', true)"
+ }
+]

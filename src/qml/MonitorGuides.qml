@@ -11,7 +11,8 @@ Item {
     readonly property rect frame: picture.frameRect
     readonly property real frameW: Math.max(1, timeline.frameWidth)
     readonly property real frameH: Math.max(1, timeline.frameHeight)
-    readonly property real s: frame.width / frameW
+    readonly property real s: frame.height / frameH
+    readonly property real sx: frame.width / frameW // wider with non-square pixels
     readonly property bool rulers: prefs.programRulers === true
     readonly property bool showGuides: prefs.programGuides === true
     readonly property bool locked: prefs.programGuidesLocked === true
@@ -127,7 +128,7 @@ Item {
     }
 
     // Screen and sequence coordinates.
-    function toFrameX(x) { return (x - frame.x) / s }
+    function toFrameX(x) { return (x - frame.x) / sx }
     function toFrameY(y) { return (y - frame.y) / s }
     function targets(orientation) {
         const size = orientation === "v" ? frameW : frameH
@@ -174,7 +175,7 @@ Item {
             required property var modelData
             required property int index
             readonly property bool vertical: modelData.o === "v"
-            x: vertical ? root.frame.x + modelData.pos * root.s - 3 : 0
+            x: vertical ? root.frame.x + modelData.pos * root.sx - 3 : 0
             y: vertical ? 0 : root.frame.y + modelData.pos * root.s - 3
             width: vertical ? 7 : root.width
             height: vertical ? root.height : 7
@@ -223,7 +224,7 @@ Item {
         visible: root.pending !== null
         z: 3
         readonly property bool vertical: root.pending !== null && root.pending.o === "v"
-        x: vertical ? root.frame.x + root.pending.pos * root.s : 0
+        x: vertical ? root.frame.x + root.pending.pos * root.sx : 0
         y: vertical || root.pending === null ? 0 : root.frame.y + root.pending.pos * root.s
         width: vertical ? 1 : root.width
         height: vertical ? root.height : 1
@@ -260,7 +261,7 @@ Item {
             onPaint: {
                 const ctx = getContext("2d")
                 ctx.reset()
-                const s = root.s
+                const s = ruler.vertical ? root.s : root.sx
                 if (s <= 0)
                     return
                 const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000]

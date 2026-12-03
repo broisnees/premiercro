@@ -35,6 +35,7 @@ public:
     Q_INVOKABLE void create(const QStringList &paths);
     Q_INVOKABLE void cancelAll();
     Q_INVOKABLE QString status(const QString &path) const; // none, queued, encoding, ready
+    Q_INVOKABLE QString proxyFile(const QString &path) const; // the attached proxy, or ""
     Q_INVOKABLE bool remove(const QString &path);
 
 signals:

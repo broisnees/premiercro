@@ -31,6 +31,9 @@ class ProgramView : public QQuickRhiItem {
     // Display Color Management: what the monitor raises its picture to
     // (Viewer Gamma / 2.2); 1 leaves it as the signal is.
     Q_PROPERTY(double displayGamma MEMBER m_displayGamma NOTIFY displayChanged)
+    // Aspect Ratio Correction: a pixel's width over its height, so
+    // anamorphic and DV frames show at their real shape; 1 is square.
+    Q_PROPERTY(double pixelAspect READ pixelAspect WRITE setPixelAspect NOTIFY frameRectChanged)
 
 public:
     explicit ProgramView(QQuickItem *parent = nullptr);
@@ -43,6 +46,8 @@ public:
     double zoom() const { return m_zoom; }
     void setZoom(double zoom);
     QPointF pan() const { return m_pan; }
+    double pixelAspect() const { return m_pixelAspect; }
+    void setPixelAspect(double aspect);
     void setPan(QPointF pan);
 
     // Read by the renderer during synchronize.
@@ -73,6 +78,7 @@ private:
     QTimer m_scopeTick;
     bool m_safe = false;
     double m_zoom = 0;
+    double m_pixelAspect = 1;
     QPointF m_pan;
 public:
     bool m_feedsScopes = false;

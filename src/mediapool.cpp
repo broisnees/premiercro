@@ -304,6 +304,7 @@ QVariantMap MediaPool::get(const QString &path) const
     const auto roles = roleNames();
     for (auto it = roles.begin(); it != roles.end(); ++it)
         map.insert(QString::fromUtf8(it.value()), data(index(row), it.key()));
+    map.insert("pixelAspect", m_items[row].info.pixelAspect);
     return map;
 }
 

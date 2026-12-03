@@ -52,6 +52,12 @@ QString ProxyManager::status(const QString &path) const
     return QFileInfo::exists(Compositor::proxyPathFor(path)) ? QStringLiteral("ready") : QStringLiteral("none");
 }
 
+QString ProxyManager::proxyFile(const QString &path) const
+{
+    const QString file = Compositor::proxyPathFor(path);
+    return QFileInfo::exists(file) ? file : QString();
+}
+
 void ProxyManager::create(const QStringList &paths)
 {
     for (const QString &path : paths) {

@@ -83,6 +83,11 @@ Item {
         { id: "mediaType", title: qsTr("Media Type"), width: 90 },
         { id: "filePath", title: qsTr("Media File Path"), width: 240 },
         { id: "proxy", title: qsTr("Proxy"), width: 70 },
+        { id: "proxyPath", title: qsTr("Proxy Media File Path"), width: 240 },
+        { id: "colorSpace", title: qsTr("Color Space"), width: 110 },
+        { id: "captured", title: qsTr("Captured"), width: 70 },
+        { id: "captureSettings", title: qsTr("Capture Settings"), width: 120 },
+        { id: "offlineProps", title: qsTr("Offline Properties"), width: 140 },
         { id: "subclipStart", title: qsTr("Subclip Start"), width: 96, mono: true },
         { id: "subclipEnd", title: qsTr("Subclip End"), width: 96, mono: true }
     ]
@@ -499,6 +504,25 @@ Item {
                  : item.isSubclip ? qsTr("Subclip") : item.isStill ? qsTr("Still Image") : item.hasVideo ? qsTr("Movie") : qsTr("Audio")
         case "filePath": return item.isBin || item.isSearchBin || item.isSequence ? "" : (item.mediaPath || item.path)
         case "proxy": { proxies.revision; return item.isBin || item.isSearchBin || item.isSequence || item.isSubclip ? "" : proxies.status(item.path) === "ready" ? qsTr("Attached") : "" }
+        case "proxyPath": { proxies.revision; return item.isBin || item.isSearchBin || item.isSequence || item.isSubclip ? "" : proxies.proxyFile(item.path) }
+        case "colorSpace": {
+            if (item.isBin || item.isSearchBin || item.isSequence || !item.hasVideo)
+                return ""
+            const forced = mediaPool.colorOverride(item.mediaPath || item.path)
+            const log = forced >= 0 ? forced : mediaPool.detectedLog(item.mediaPath || item.path)
+            return mediaPool.logName(Math.max(0, log))
+        }
+        // Media brought in from a file is never captured from tape; an
+        // offline file's own spec is what it was logged as.
+        case "captured": return item.isBin || item.isSearchBin || item.isSequence || item.isSubclip ? "" : qsTr("No")
+        case "captureSettings": return item.isBin || item.isSearchBin || item.isSequence || item.isSubclip ? "" : qsTr("None")
+        case "offlineProps": {
+            if (!item.offline || item.isBin || item.isSearchBin)
+                return ""
+            const spec = mediaPool.offlineSpec(item.path)
+            const fps = spec.fpsNum > 0 && spec.fpsDen > 0 ? Math.round(spec.fpsNum / spec.fpsDen * 100) / 100 : 0
+            return spec.width ? spec.width + "×" + spec.height + (fps ? ", " + fps + " fps" : "") : qsTr("Media Offline")
+        }
         case "subclipStart": return item.isSubclip ? tc(item, timecodeStart(item) + item.inUs) : ""
         case "subclipEnd": return item.isSubclip ? tc(item, timecodeStart(item) + item.outUs - frameUs(item)) : ""
         case "good": return meta.good === true

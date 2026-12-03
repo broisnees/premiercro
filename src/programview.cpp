@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "programview.h"
 
 #include "gpurenderer.h"
@@ -253,9 +254,20 @@ void ProgramView::setZoom(double zoom)
     update();
 }
 
+void ProgramView::setPixelAspect(double aspect)
+{
+    aspect = std::clamp(aspect > 0 ? aspect : 1.0, 0.25, 4.0);
+    if (qFuzzyCompare(aspect, m_pixelAspect))
+        return;
+    m_pixelAspect = aspect;
+    pushViewSize();
+    emit frameRectChanged();
+    update();
+}
+
 QRectF ProgramView::frameRect() const
 {
-    const double w = m_player ? m_player->frameWidth() : 16;
+    const double w = (m_player ? m_player->frameWidth() : 16) * m_pixelAspect;
     const double h = m_player ? m_player->frameHeight() : 9;
     const double fit = m_zoom > 0 ? m_zoom : qMin(width() / w, height() / h);
     if (fit <= 0)

@@ -1,0 +1,13 @@
+[
+ {
+  "eval": "const p = mediaPool.paths().find(x => mediaPool.get(x).hasVideo); Ui.transitionClipboard = { item: Object.assign({}, mediaPool.get(p), { path: p }) }"
+ },
+ {
+  "check": "(function f(o) { if (!o) return null; if (o.columnDefs !== undefined && o.cellValue !== undefined) return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(projectPanel) !== null",
+  "note": "the Project panel's columns are reachable"
+ },
+ {
+  "check": "(function () { const bin = (function f(o) { if (!o) return null; if (o.columnDefs !== undefined && o.cellValue !== undefined) return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(projectPanel); const it = Ui.transitionClipboard.item; return ['proxyPath', 'colorSpace', 'captured', 'captureSettings', 'offlineProps'].every(id => bin.columnDefs.some(c => c.id === id)) && bin.cellValue(it, 'colorSpace') !== '' && bin.cellValue(it, 'captured') === 'No' && bin.cellValue(it, 'offlineProps') === '' })()",
+  "note": "Proxy Media File Path, Color Space, Captured, Capture Settings and Offline Properties columns"
+ }
+]

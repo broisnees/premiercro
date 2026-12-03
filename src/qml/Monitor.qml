@@ -27,11 +27,11 @@ Item {
     // a size, when dragged), in sequence pixels.
     function placeLayer(type, strings, x, y, w, h) {
         const r = view.frameRect
-        const s = r.width / timeline.frameWidth
-        const left = (x - r.x) / s, top = (y - r.y) / s
+        const sx = r.width / timeline.frameWidth, s = r.height / timeline.frameHeight
+        const left = (x - r.x) / sx, top = (y - r.y) / s
         const extra = {}
         if (w > 0 && h > 0) {
-            extra.width = Math.round(w / s)
+            extra.width = Math.round(w / sx)
             extra.height = Math.round(h / s)
             extra.x = Math.round(left + extra.width / 2 - timeline.frameWidth / 2)
             extra.y = Math.round(top + extra.height / 2 - timeline.frameHeight / 2)
@@ -106,6 +106,11 @@ Item {
                 anchors.fill: parent
                 anchors.leftMargin: multicamView.visible || comparison.visible ? parent.width / 2 : 0
                 player: monitor.player
+                // Non-square pixels at their real shape: the sequence's for
+                // the Program monitor, the media's (as interpreted) for Source.
+                pixelAspect: prefs.monitorAspectCorrection === false ? 1
+                             : monitor.isSource ? (session.sourcePath !== "" && !session.sourcePath.startsWith("sequence://") ? (mediaPool.get(session.sourcePath).pixelAspect || 1) : 1)
+                             : (timeline.sequenceSettings.pixelAspect || 1)
                 showSafeMargins: Ui.safeMargins && !monitor.isSource
                 feedsScopes: !monitor.isSource
                 transparencyGrid: monitor.transparencyGrid
@@ -231,7 +236,7 @@ Item {
                 PinchHandler {
                     target: null
                     property real startZoom: 1
-                    onActiveChanged: if (active) startZoom = view.zoom > 0 ? view.zoom : view.frameRect.width / Math.max(1, timeline.frameWidth)
+                    onActiveChanged: if (active) startZoom = view.zoom > 0 ? view.zoom : view.frameRect.height / Math.max(1, timeline.frameHeight)
                     onActiveScaleChanged: if (active) view.zoom = Math.max(0.05, Math.min(8, startZoom * activeScale))
                 }
                 onPressed: (event) => {
@@ -261,11 +266,11 @@ Item {
                         if (textEditor.editAt(event.x, event.y))
                             return
                         const r = view.frameRect
-                        const s = r.width / timeline.frameWidth
+                        const sx = r.width / timeline.frameWidth, s = r.height / timeline.frameHeight
                         const id = timeline.addTitle(program.position, qsTr("Title"), Math.round(prefs.timelineStillSeconds * timeline.fps))
                         if (id) {
                             const fx = timeline.clip(id).effects.findIndex(e => e.type === "motion")
-                            timeline.setParam(id, fx, "x", (event.x - r.x) / s - timeline.frameWidth / 2, program.position)
+                            timeline.setParam(id, fx, "x", (event.x - r.x) / sx - timeline.frameWidth / 2, program.position)
                             timeline.setParam(id, fx, "y", (event.y - r.y) / s - timeline.frameHeight / 2, program.position)
                             timeline.selectIds([id])
                             // Straight into typing, the placeholder selected.
@@ -305,7 +310,7 @@ Item {
                 }
                 onWheel: (wheel) => {
                     if (wheel.modifiers & (Qt.ControlModifier | Qt.AltModifier)) {
-                        const current = view.zoom > 0 ? view.zoom : view.frameRect.width / timeline.frameWidth
+                        const current = view.zoom > 0 ? view.zoom : view.frameRect.height / timeline.frameHeight
                         view.zoom = Math.max(0.05, Math.min(8, current * (wheel.angleDelta.y > 0 ? 1.2 : 1 / 1.2)))
                     } else if (view.zoom > 0 && (wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0)) {
                         // A trackpad swipe pans the zoomed picture.
@@ -653,7 +658,8 @@ Item {
                 property int clipId: 0
                 property var textLayer: null
                 readonly property rect frame: view.frameRect
-                readonly property real s: frame.width / Math.max(1, timeline.frameWidth)
+                readonly property real s: frame.height / Math.max(1, timeline.frameHeight)
+                readonly property real sx: frame.width / Math.max(1, timeline.frameWidth) // wider with non-square pixels
 
                 // The text layer under a point in this item, from the selected
                 // titles or the top clip at the playhead.
@@ -671,7 +677,7 @@ Item {
                             if (l.type !== "text")
                                 continue
                             // Into the layer's own (unrotated) space.
-                            const dx = (x - frame.x) / s - l.cx, dy = (y - frame.y) / s - l.cy
+                            const dx = (x - frame.x) / sx - l.cx, dy = (y - frame.y) / s - l.cy
                             const a = -l.rotation * Math.PI / 180
                             const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a)
                             const pad = l.fontSize * 0.3
@@ -729,9 +735,9 @@ Item {
                     id: textBox
                     readonly property var l: textEditor.textLayer || ({ cx: 0, cy: 0, w: 0, h: 0, rotation: 0, fontSize: 10 })
                     readonly property real pad: l.fontSize * 0.3 * textEditor.s
-                    width: l.w * textEditor.s + pad * 2
+                    width: l.w * textEditor.sx + pad * 2
                     height: l.h * textEditor.s + pad * 2
-                    x: textEditor.frame.x + l.cx * textEditor.s - width / 2
+                    x: textEditor.frame.x + l.cx * textEditor.sx - width / 2
                     y: textEditor.frame.y + l.cy * textEditor.s - height / 2
                     rotation: l.rotation
                     Rectangle {
@@ -803,7 +809,8 @@ Item {
                 visible: overlay.visible && pathData.points !== undefined
                 property var pathData: ({})
                 readonly property rect frame: view.frameRect
-                readonly property real s: frame.width / Math.max(1, timeline.frameWidth)
+                readonly property real s: frame.height / Math.max(1, timeline.frameHeight)
+                readonly property real sx: frame.width / Math.max(1, timeline.frameWidth) // wider with non-square pixels
                 function refresh() { pathData = overlay.clipId && overlay.wanted ? timeline.motionPath(overlay.clipId) : ({}) }
                 // A key handle being dragged, in frame pixels: drawn there and
                 // moved on release (an edit mid-drag rebuilds the handles).
@@ -834,16 +841,16 @@ Item {
                         ctx.lineWidth = 1
                         ctx.setLineDash([3, 3])
                         ctx.beginPath()
-                        const f = motionPath.frame, sc = motionPath.s
-                        ctx.moveTo(f.x + pts[0].x * sc, f.y + pts[0].y * sc)
+                        const f = motionPath.frame, sc = motionPath.s, scx = motionPath.sx
+                        ctx.moveTo(f.x + pts[0].x * scx, f.y + pts[0].y * sc)
                         for (let i = 1; i < pts.length; ++i)
-                            ctx.lineTo(f.x + pts[i].x * sc, f.y + pts[i].y * sc)
+                            ctx.lineTo(f.x + pts[i].x * scx, f.y + pts[i].y * sc)
                         ctx.stroke()
                         // Dots mark frames, closer together where motion is slow.
                         ctx.setLineDash([])
                         ctx.fillStyle = "rgba(255,255,255,0.5)"
                         for (const p of pts)
-                            ctx.fillRect(f.x + p.x * sc - 1, f.y + p.y * sc - 1, 2, 2)
+                            ctx.fillRect(f.x + p.x * scx - 1, f.y + p.y * sc - 1, 2, 2)
                     }
                 }
                 Repeater {
@@ -853,7 +860,7 @@ Item {
                         objectName: "motionKey"
                         required property var modelData
                         readonly property bool dragged: motionPath.dragFrame >= 0 && Math.abs(modelData.frame - motionPath.dragFrame) < 0.5
-                        x: motionPath.frame.x + (dragged ? motionPath.dragAt.x : modelData.x) * motionPath.s - 5
+                        x: motionPath.frame.x + (dragged ? motionPath.dragAt.x : modelData.x) * motionPath.sx - 5
                         y: motionPath.frame.y + (dragged ? motionPath.dragAt.y : modelData.y) * motionPath.s - 5
                         width: 10; height: 10
                         color: Math.abs(modelData.frame - program.position) < 0.5 ? Style.accent : "white"
@@ -877,7 +884,7 @@ Item {
                                     return
                                 const p = mapToItem(monitor, event.x, event.y)
                                 motionPath.dragFrame = keyHandle.modelData.frame
-                                motionPath.dragAt = Qt.point(startX + timeline.frameWidth / 2 + (p.x - start.x) / motionPath.s,
+                                motionPath.dragAt = Qt.point(startX + timeline.frameWidth / 2 + (p.x - start.x) / motionPath.sx,
                                                              startY + timeline.frameHeight / 2 + (p.y - start.y) / motionPath.s)
                             }
                             onReleased: motionPath.finishDrag()
@@ -930,7 +937,8 @@ Item {
                 onDrawingChanged: { drawn = []; refresh() }
                 Connections { target: timeline; function onChanged() { maskOverlay.refresh() } function onSelectionChanged() { maskOverlay.refresh() } }
                 Connections { target: program; function onPositionChanged() { if (!program.playing) maskOverlay.refresh() } }
-                readonly property real s: view.frameRect.width / Math.max(1, timeline.frameWidth)
+                readonly property real s: view.frameRect.height / Math.max(1, timeline.frameHeight)
+                readonly property real sx: view.frameRect.width / Math.max(1, timeline.frameWidth) // wider with non-square pixels
                 // Layer fractions to this item's pixels, and back.
                 function toView(u, v) {
                     const g = geo
@@ -939,11 +947,11 @@ Item {
                     const dx = (u - 0.5) * g.w - g.ax, dy = (v - 0.5) * g.h - g.ay
                     const a = g.rotation * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a)
                     const px = g.cx + g.ax + c * dx - sn * dy, py = g.cy + g.ay + sn * dx + c * dy
-                    return Qt.point(view.frameRect.x + px * s, view.frameRect.y + py * s)
+                    return Qt.point(view.frameRect.x + px * sx, view.frameRect.y + py * s)
                 }
                 function toLayer(x, y) {
                     const g = geo
-                    const px = (x - view.frameRect.x) / s - g.cx - g.ax, py = (y - view.frameRect.y) / s - g.cy - g.ay
+                    const px = (x - view.frameRect.x) / sx - g.cx - g.ax, py = (y - view.frameRect.y) / s - g.cy - g.ay
                     const a = -g.rotation * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a)
                     const lx = c * px - sn * py + g.ax, ly = sn * px + c * py + g.ay
                     return Qt.point(lx / g.w + 0.5, ly / g.h + 0.5)
@@ -1094,10 +1102,11 @@ Item {
                 Connections { target: timeline; function onChanged() { overlay.refresh() } function onSelectionChanged() { overlay.refresh() } }
                 Connections { target: program; function onPositionChanged() { if (overlay.wanted) overlay.refresh() } }
                 visible: wanted && bounds.valid === true
-                readonly property real s: view.frameRect.width / Math.max(1, timeline.frameWidth)
-                x: view.frameRect.x + ((bounds.cx || 0) - (bounds.w || 0) / 2) * s
+                readonly property real s: view.frameRect.height / Math.max(1, timeline.frameHeight)
+                readonly property real sx: view.frameRect.width / Math.max(1, timeline.frameWidth) // wider with non-square pixels
+                x: view.frameRect.x + ((bounds.cx || 0) - (bounds.w || 0) / 2) * sx
                 y: view.frameRect.y + ((bounds.cy || 0) - (bounds.h || 0) / 2) * s
-                width: (bounds.w || 0) * s
+                width: (bounds.w || 0) * sx
                 height: (bounds.h || 0) * s
                 rotation: bounds.rotation || 0
 
@@ -1126,7 +1135,7 @@ Item {
                     onPositionChanged: (event) => {
                         const p = mapToItem(monitor, event.x, event.y)
                         // Snap in Program Monitor: edges and center onto guides.
-                        const to = guideLayer.snapMotion(overlay.bounds, startX + (p.x - start.x) / overlay.s, startY + (p.y - start.y) / overlay.s)
+                        const to = guideLayer.snapMotion(overlay.bounds, startX + (p.x - start.x) / overlay.sx, startY + (p.y - start.y) / overlay.s)
                         overlay.set("x", to.x)
                         overlay.set("y", to.y)
                     }
@@ -1245,7 +1254,7 @@ Item {
                     property bool dragged
                     onPressed: (event) => {
                         startX = event.x
-                        startZoom = view.zoom > 0 ? view.zoom : view.frameRect.width / Math.max(1, timeline.frameWidth)
+                        startZoom = view.zoom > 0 ? view.zoom : view.frameRect.height / Math.max(1, timeline.frameHeight)
                         dragged = false
                     }
                     onPositionChanged: (event) => {
@@ -1358,6 +1367,7 @@ Item {
         PMenuItem { text: qsTr("Loop"); checkable: true; checked: monitor.player.loop; onTriggered: monitor.player.loop = checked }
         PMenuItem { text: qsTr("Show Dropped Frame Indicator"); checkable: true; checked: prefs.monitorDroppedFrames === true; onTriggered: prefs.set("monitorDroppedFrames", checked) }
         PMenuItem { text: qsTr("Safe Margins"); checkable: true; checked: Ui.safeMargins; onTriggered: Ui.safeMargins = checked; visible: !monitor.isSource }
+        PMenuItem { objectName: "aspectCorrection"; text: qsTr("Aspect Ratio Correction"); checkable: true; checked: prefs.monitorAspectCorrection !== false; onTriggered: prefs.set("monitorAspectCorrection", checked) }
         PMenuItem { text: qsTr("Toggle Proxies"); checkable: true; checked: monitor.player.useProxies; onTriggered: monitor.player.useProxies = checked }
         PMenuSeparator { visible: !monitor.isSource; height: visible ? implicitHeight : 0 }
         PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "view.rulers"; checkable: true; checked: prefs.programRulers === true }

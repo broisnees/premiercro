@@ -234,6 +234,7 @@ QVariantMap Settings::defaults()
                                               "spacer", "lift", "extract", "exportFrame", "loop", "safe", "proxy"}},
         // Program Monitor rulers and guides (View menu).
         {"programRulers", false},
+        {"monitorAspectCorrection", true},
         {"monitorDroppedFrames", false},
         {"programGuides", true},
         {"guideTemplates", QVariantList()},
