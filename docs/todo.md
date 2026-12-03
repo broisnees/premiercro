@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1330 working, 13 partial, 0 not built, 90 not planned, out of 1433.
+**Count.** 1333 working, 10 partial, 0 not built, 90 not planned, out of 1433.
 
 ### 1. Menus
 
@@ -1079,7 +1079,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 5.4 Audio Hardware
 
-- [~] Device Class (Windows: MME, ASIO; macOS: CoreAudio)
+- [x] Device Class (Linux: PulseAudio/PipeWire through Qt Multimedia, or ALSA and JACK driven directly; Windows: WASAPI and macOS: CoreAudio through Qt Multimedia; ASIO not offered)
 - [x] Default Input
 - [x] Default Output
 - [x] Clock
@@ -1090,7 +1090,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [-] I/O Buffer Size (macOS)
 - [-] Clock Source (macOS)
 - [-] Attempt to force hardware to document sample rate (macOS)
-- [~] For a Linux build, map Device Class to PipeWire/PulseAudio/ALSA/JACK
+- [x] For a Linux build, map Device Class to PipeWire/PulseAudio/ALSA/JACK
 
 #### 5.5 Auto Save
 
@@ -1216,7 +1216,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Step forward/back many
 - [-] Pause Media Encoder queue during playback
 - [-] Enable Mercury Transmit
-- [~] Audio Device / Primary Audio Device
+- [x] Audio Device / Primary Audio Device (Playback lists every class's outputs)
 - [x] Audio offset
 - [-] Video Device list: Device Name, Video Stream on/off, Video Offset, Audio Stream on/off, Setup
 - [x] Disable video output when in the background

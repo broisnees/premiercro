@@ -16,6 +16,7 @@ struct SwrContext;
 // Audio Hardware.
 struct AudioOutputOptions {
     QByteArray deviceId;      // empty is the system default
+    QString deviceClass;      // "" or "pulse" through Qt Multimedia; "alsa" or "jack" directly (AudioOut)
     int bufferMs = 80;
     bool extendBuffer = false; // mix a second ahead instead of a quarter
     int sampleRate = 48000;   // the device's; the mix is always 48 kHz

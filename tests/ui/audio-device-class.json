@@ -1,0 +1,21 @@
+[
+ { "eval": "preferencesDialog.open(3)" },
+ { "wait": 300 },
+ { "check": "program.audioDeviceClasses().map(c => c.id).join() === 'pulse,alsa,jack'", "note": "Device Class offers PulseAudio, ALSA and JACK" },
+ { "check": "(function f(o){ if (!o) return false; if (o.objectName === 'deviceClassChoice') return o.currentIndex === 0; for (const c of (o.children || []).concat(o.contentItem ? [o.contentItem] : [], o.data || [])) if (c !== o && f(c)) return true; return false })(preferencesDialog)", "note": "the Device Class combo shows PulseAudio" },
+ { "eval": "prefs.set('audioClass', 'alsa'); prefs.set('audioDevice', 'null')" },
+ { "wait": 200 },
+ { "check": "program.audioDevices('alsa').length >= 1", "note": "ALSA lists its outputs" },
+ { "eval": "preferencesDialog.close(); program.seek(0); program.play()" },
+ { "wait": 600 },
+ { "check": "program.playing && program.position > 3 && !program.audioError", "note": "playback runs through ALSA (its null device) without an audio error" },
+ { "eval": "program.pause(); prefs.set('audioClass', 'pulse'); prefs.set('audioDevice', '')" },
+ { "eval": "program.play()" },
+ { "wait": 400 },
+ { "check": "program.playing && program.position > 3", "note": "and back through PulseAudio" },
+ { "eval": "program.pause()" },
+ { "eval": "preferencesDialog.open(12)" },
+ { "wait": 300 },
+ { "check": "(function f(o){ if (!o) return false; if (o.objectName === 'playbackAudioDevice') return o.choices.some(c => c.cls === 'alsa') && o.choices[o.currentIndex].cls === 'pulse'; for (const c of (o.children || []).concat(o.contentItem ? [o.contentItem] : [], o.data || [])) if (c !== o && f(c)) return true; return false })(preferencesDialog)", "note": "Playback's Audio Device lists every class's outputs and shows the current one" },
+ { "eval": "preferencesDialog.close()" }
+]

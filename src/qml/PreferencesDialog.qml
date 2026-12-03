@@ -329,15 +329,39 @@ PDialog {
                     id: hardware
                     spacing: 10
                     // What the chosen output can do: its channels and rates.
-                    readonly property var info: prefs.audioOutputInfo(prefs.audioDevice)
+                    // ALSA's plug layer resamples and remaps anything; JACK runs at its server's rate.
+                    readonly property var info: nativeClass ? {"channels": 8, "minRate": 44100, "maxRate": 192000, "name": ""}
+                                                            : prefs.audioOutputInfo(prefs.audioDevice)
                     readonly property var rates: [44100, 48000, 88200, 96000, 176400, 192000].filter(r => r >= info.minRate && r <= info.maxRate)
                     // The rate the buffer size is counted in.
                     readonly property int rate: prefs.audioForceDocumentRate ? 48000 : prefs.audioSampleRate
+                    // pulse goes through Qt Multimedia; alsa and jack are driven directly.
+                    readonly property string deviceClass: prefs.audioClass || "pulse"
+                    readonly property bool nativeClass: deviceClass === "alsa" || deviceClass === "jack"
                     Row2 {
                         label: qsTr("Device Class:")
-                        Value { text: prefs.audioDeviceClass() }
+                        PComboBox {
+                            objectName: "deviceClassChoice"
+                            Layout.preferredWidth: 340
+                            readonly property var classes: program.audioDeviceClasses()
+                            model: classes.map(c => c.available ? c.name : qsTr("%1 (not installed)").arg(c.name))
+                            currentIndex: Math.max(0, classes.findIndex(c => c.id === hardware.deviceClass))
+                            onActivated: (index) => {
+                                if (!classes[index].available || classes[index].id === hardware.deviceClass) {
+                                    currentIndex = Qt.binding(() => Math.max(0, classes.findIndex(c => c.id === hardware.deviceClass)))
+                                    return
+                                }
+                                // Device ids belong to a class: start from its default.
+                                prefs.set("audioDevice", "")
+                                prefs.set("audioClass", classes[index].id)
+                            }
+                        }
                     }
-                    Note { text: qsTr("Qt Multimedia reaches the sound server through PulseAudio here, which PipeWire also serves. ALSA and JACK aren't offered by this Qt build.") }
+                    Note {
+                        text: hardware.deviceClass === "alsa" ? qsTr("ALSA plays straight to the sound card (or an ALSA plugin such as dmix), bypassing the sound server, at the rate and channels below.")
+                            : hardware.deviceClass === "jack" ? qsTr("JACK plays through the running JACK server at its rate and period; Premiercro's ports connect to the playback ports chosen below.")
+                            : qsTr("%1: Qt Multimedia reaches the sound server through PulseAudio, which PipeWire also serves.").arg(prefs.audioDeviceClass())
+                    }
                     Row2 {
                         label: qsTr("Default Input:")
                         PComboBox {
@@ -352,8 +376,9 @@ PDialog {
                     Row2 {
                         label: qsTr("Default Output:")
                         PComboBox {
+                            objectName: "outputChoice"
                             Layout.preferredWidth: 340
-                            readonly property var outputs: prefs.audioOutputs()
+                            readonly property var outputs: hardware.nativeClass ? program.audioDevices(hardware.deviceClass) : prefs.audioOutputs()
                             model: outputs.map(o => o.name)
                             currentIndex: Math.max(0, outputs.findIndex(o => o.id === prefs.audioDevice))
                             onActivated: (index) => prefs.set("audioDevice", outputs[index].id)
@@ -843,7 +868,21 @@ PDialog {
                     Heading { text: qsTr("Audio Device") }
                     Row2 {
                         label: qsTr("Device:")
-                        Value { text: prefs.audioOutputInfo(prefs.audioDevice).name; elide: Text.ElideRight; Layout.preferredWidth: 200 }
+                        // The primary audio device: every output of every class this
+                        // system offers, as "Class: device"; picking one sets both.
+                        PComboBox {
+                            objectName: "playbackAudioDevice"
+                            Layout.preferredWidth: 300
+                            readonly property var choices: program.audioDeviceClasses().filter(c => c.available).reduce((all, c) =>
+                                all.concat((c.id === "pulse" ? prefs.audioOutputs() : program.audioDevices(c.id))
+                                    .map(d => ({ "cls": c.id, "id": d.id, "name": c.name + ": " + d.name }))), [])
+                            model: choices.map(c => c.name)
+                            currentIndex: Math.max(0, choices.findIndex(c => c.cls === (prefs.audioClass || "pulse") && c.id === prefs.audioDevice))
+                            onActivated: (index) => {
+                                prefs.set("audioClass", choices[index].cls)
+                                prefs.set("audioDevice", choices[index].id)
+                            }
+                        }
                         PButton { text: qsTr("Audio Hardware…"); onClicked: dialog.category = 3 }
                     }
                     Row2 { label: qsTr("Offset:"); NumberField { key: "playbackAudioOffsetMs"; from: -1000; to: 1000; suffix: qsTr("ms") } }

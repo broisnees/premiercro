@@ -62,6 +62,7 @@ QVariantMap Settings::defaults()
         {"audioLargeVolumeStep", 6}, // dB for Shift+[ and Shift+]
         // Audio hardware
         {"audioDevice", ""},
+        {"audioClass", "pulse"}, // Audio Hardware > Device Class: pulse, alsa or jack (AudioOut)
         {"audioBufferMs", 80},
         // The rest of Premiere's Audio and Audio Hardware pages. Mixdown is
         // how 5.1 folds to stereo: front, front + rear, front + LFE, or all.

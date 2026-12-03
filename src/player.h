@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audiofeed.h"
+#include "audioout.h"
 #include "compositor.h"
 #include "timelinestate.h"
 
@@ -98,6 +99,10 @@ public:
     void setSoloChannel(int which);
     void setLoop(bool loop);
 
+    // Audio Hardware > Device Class: the classes this system offers and a
+    // class's devices (AudioOut).
+    Q_INVOKABLE static QVariantList audioDeviceClasses() { return AudioOut::classes(); }
+    Q_INVOKABLE static QVariantList audioDevices(const QString &deviceClass) { return AudioOut::devices(deviceClass); }
     Q_INVOKABLE void seek(qint64 frame);
     // A seek from dragging the playhead: also plays a few milliseconds of
     // sound at the new spot when audio scrubbing is on.
@@ -200,11 +205,13 @@ private:
     QTimer m_scrubIdle;
     bool m_scrubAudio = true;
     bool ensureAudio();
+    bool ensureNativeAudio();
     QElapsedTimer m_clock;
     double m_latency = 0;
     double m_levels[2] = {0, 0};
     QString m_audioError;
     QAudioSink *m_sink = nullptr;
+    std::unique_ptr<AudioOut> m_native; // ALSA or JACK, in place of m_sink
     AudioFeed *m_feed = nullptr;
     void countShown();
     double m_measuredFps = 0;

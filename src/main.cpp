@@ -133,6 +133,7 @@ int main(int argc, char *argv[])
     // Preferences that reach into the engine.
     auto applyAudio = [&] {
         AudioOutputOptions audio;
+        audio.deviceClass = prefs.get("audioClass").toString();
         audio.deviceId = prefs.get("audioDevice").toByteArray();
         audio.bufferMs = prefs.get("audioBufferMs").toInt();
         audio.extendBuffer = prefs.get("audioExtendBuffer").toBool();

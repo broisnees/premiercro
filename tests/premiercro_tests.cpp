@@ -50,6 +50,7 @@
 #include "keymap.h"
 #include "settings.h"
 #include "videodecoder.h"
+#include "audioout.h"
 
 namespace {
 
@@ -5087,6 +5088,48 @@ private slots:
         float peak[3] = {0.7518f, 0.7518f, 0.7518f};
         hdr::toSdr(peak, VideoFrame::Pq);
         QVERIFY(peak[0] > 0.99f);
+    }
+
+    // Audio Hardware > Device Class: ALSA and JACK outputs beside Qt's.
+    void nativeAudioOutputs()
+    {
+        const QVariantList classes = AudioOut::classes();
+        QCOMPARE(classes.size(), 3);
+        QCOMPARE(classes[0].toMap()["id"].toString(), QString("pulse"));
+        QCOMPARE(classes[1].toMap()["id"].toString(), QString("alsa"));
+        QCOMPARE(classes[2].toMap()["id"].toString(), QString("jack"));
+        QString error;
+        // An unknown class doesn't open.
+        QVERIFY(!AudioOut::open("oss", "", 48000, 2, 80, &error));
+        QVERIFY(!error.isEmpty());
+        if (classes[1].toMap()["available"].toBool()) {
+            QVERIFY(!AudioOut::devices("alsa").isEmpty());
+            // ALSA's null device swallows frames at the asked rate.
+            error.clear();
+            auto out = AudioOut::open("alsa", "null", 48000, 2, 80, &error);
+            QVERIFY2(out, qPrintable(error));
+            QCOMPARE(out->sampleRate(), 48000);
+            QCOMPARE(out->channels(), 2);
+            QByteArray tone(48000 * 2 * 4, 0);
+            QBuffer feed(&tone);
+            feed.open(QIODevice::ReadOnly);
+            QVERIFY(out->start(&feed));
+            QVERIFY(out->active());
+            QTRY_VERIFY_WITH_TIMEOUT(out->processedUSecs() > 50'000, 3000);
+            out->stop();
+            QVERIFY(!out->active());
+            // A device that doesn't exist reports why.
+            error.clear();
+            QVERIFY(!AudioOut::open("alsa", "no_such_device_xyz", 48000, 2, 80, &error));
+            QVERIFY(!error.isEmpty());
+        }
+        if (classes[2].toMap()["available"].toBool() && qEnvironmentVariableIsEmpty("JACK_DEFAULT_SERVER")) {
+            // Without a running JACK server, opening fails cleanly (no server is started).
+            error.clear();
+            auto jack = AudioOut::open("jack", "system", 48000, 2, 80, &error);
+            if (!jack)
+                QVERIFY(!error.isEmpty());
+        }
     }
 
     void surroundMix()

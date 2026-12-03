@@ -76,6 +76,7 @@ Player::~Player()
     m_timer.stop();
     if (m_sink)
         m_sink->stop();
+    m_native.reset();
     {
         std::lock_guard lock(m_mutex);
         m_quit = true;
@@ -191,6 +192,7 @@ void Player::setAudioOutput(const AudioOutputOptions &input)
     pause();
     delete m_sink;
     m_sink = nullptr;
+    m_native.reset();
     delete m_feed;
     m_feed = nullptr;
     if (was)
@@ -527,7 +529,13 @@ void Player::startPlayback()
 void Player::tick()
 {
     double elapsed = m_clock.nsecsElapsed() / 1e9;
-    if (m_sink && m_audioLive) {
+    if (m_native && m_audioLive) {
+        if (m_audioOptions.deviceClock && m_native->processedUSecs() > 0)
+            elapsed = m_native->processedUSecs() / 1e6 - m_native->queuedSeconds();
+        else
+            elapsed -= m_latency;
+        elapsed -= m_audioOffset;
+    } else if (m_sink && m_audioLive) {
         // The sound card's clock: what it has played, less what still
         // waits in its buffer. Otherwise the system timer, less the latency.
         if (m_audioOptions.deviceClock && m_sink->processedUSecs() > 0) {
@@ -599,13 +607,45 @@ void Player::scrub(qint64 frame)
     // About two frames of sound, at least 40 ms, so a slow drag still talks.
     const qint64 samples = qMax<qint64>(TimelineState::sampleRate / 25, m_state.framesToSamples(2));
     m_feed->burst(m_scene, m_state.framesToSamples(m_position), samples);
-    if (m_sink->state() != QAudio::ActiveState && m_sink->state() != QAudio::IdleState)
+    if (m_native) {
+        if (!m_native->active())
+            m_native->start(m_feed);
+    } else if (m_sink->state() != QAudio::ActiveState && m_sink->state() != QAudio::IdleState) {
         m_sink->start(m_feed);
+    }
     m_scrubIdle.start();
+}
+
+bool Player::ensureNativeAudio()
+{
+    if (m_native)
+        return true;
+    AudioOutputOptions options = m_audioOptions;
+    QString error;
+    m_native = AudioOut::open(options.deviceClass, QString::fromUtf8(options.deviceId),
+                              options.sampleRate > 0 ? options.sampleRate : TimelineState::sampleRate, options.channels,
+                              options.bufferMs * (options.extendBuffer ? 2 : 1), &error);
+    if (!m_native) {
+        setAudioError(tr("%1 Playing without sound.").arg(error));
+        return false;
+    }
+    if (m_native->channels() != options.channels) {
+        options.channels = m_native->channels();
+        options.mapLeft = 0;
+        options.mapRight = qMin(1, options.channels - 1);
+    }
+    options.sampleRate = m_native->sampleRate();
+    options.usePreviews = m_options.usePreviews;
+    m_feed = new AudioFeed(true, options);
+    m_feed->open(QIODevice::ReadOnly);
+    setAudioError({});
+    return true;
 }
 
 bool Player::ensureAudio()
 {
+    if (m_audioOptions.deviceClass == QLatin1String("alsa") || m_audioOptions.deviceClass == QLatin1String("jack"))
+        return ensureNativeAudio();
     if (!m_sink) {
         QAudioDevice device = QMediaDevices::defaultAudioOutput();
         for (const QAudioDevice &candidate : QMediaDevices::audioOutputs())
@@ -661,6 +701,15 @@ void Player::startAudio()
         return;
     m_scrubIdle.stop();
     m_feed->start(audioScene(), m_state.framesToSamples(m_position), m_rate);
+    if (m_native) {
+        if (!m_native->start(m_feed)) {
+            setAudioError(tr("%1 Playing without sound.").arg(m_native->error()));
+            return;
+        }
+        m_audioLive = true;
+        m_latency = m_native->latencySeconds();
+        return;
+    }
     m_sink->start(m_feed);
     if (m_sink->error() != QAudio::NoError) {
         setAudioError(tr("The audio device refused to start; playing without sound."));
@@ -676,6 +725,8 @@ void Player::stopAudio()
 {
     if (m_sink)
         m_sink->stop();
+    if (m_native)
+        m_native->stop();
     if (m_feed)
         m_feed->stop();
     m_audioLive = false;
