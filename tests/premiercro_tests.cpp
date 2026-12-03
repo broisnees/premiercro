@@ -1138,6 +1138,39 @@ private slots:
         QVERIFY(nested);
     }
 
+    void sequenceAsIndividualClips()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // With nests off, a sequence placed in another brings its clips (in
+        // its marked range) rather than one nested clip.
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        const int first = timeline.activeSequence();
+        QVERIFY(!timeline.placeMedia(m_colors, 0).isEmpty());
+        const qint64 length = timeline.state().duration();
+        const int second = timeline.newSequence("Edit", timeline.state().width, timeline.state().height, timeline.state().fpsNum, timeline.state().fpsDen);
+        QVERIFY(second > 0);
+        const QString path = QString("sequence://%1").arg(first);
+        timeline.setProperty("nestSequences", false);
+        const QVariantList ids = timeline.placeMedia(path, 10, -1, false, timeline.state().framesToUs(5), timeline.state().framesToUs(15));
+        QCOMPARE(ids.size(), 2);
+        for (const QVariant &id : ids) {
+            const Clip *c = timeline.state().find(id.toInt());
+            QVERIFY(c && c->kind != "sequence" && c->path == m_colors);
+            QCOMPARE(c->start, qint64(10));
+            QCOMPARE(c->duration, qint64(10));
+            QCOMPARE(c->in, qint64(5));
+        }
+        // Nests on: one nested clip per stream.
+        timeline.setProperty("nestSequences", true);
+        const QVariantList nested = timeline.placeMedia(path, 100);
+        QVERIFY(!nested.isEmpty());
+        QCOMPARE(timeline.state().find(nested.first().toInt())->kind, QString("sequence"));
+        QCOMPARE(timeline.state().find(nested.first().toInt())->duration, length);
+    }
+
     void placeOneStream()
     {
         if (m_colors.isEmpty())

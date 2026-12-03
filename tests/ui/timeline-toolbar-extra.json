@@ -1,0 +1,26 @@
+[
+ {
+  "check": "timeline.nestSequences === true",
+  "note": "sequences go in as nests by default"
+ },
+ {
+  "eval": "(function f(o) { if (!o) return; if (o.objectName === 'nestSequencesButton') o.clicked(); for (const c of Array.from(o.children || [])) f(c) })(timelinePanel)"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "timeline.nestSequences === false && prefs.timelineNestSequences === false",
+  "note": "the toolbar button switches to individual clips"
+ },
+ {
+  "shot": "timeline-toolbar.png"
+ },
+ {
+  "eval": "prefs.set('timelineNestSequences', true)"
+ },
+ {
+  "check": "(function f(o) { if (!o) return false; if (o.objectName === 'captionOptionsButton' && o.visible) return true; for (const c of Array.from(o.children || [])) if (f(c)) return true; return false })(timelinePanel)",
+  "note": "Caption Track Options sits in the toolbar"
+ }
+]

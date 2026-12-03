@@ -238,6 +238,7 @@ QVariantMap Settings::defaults()
         // Audio Meters panel menu.
         {"meterRange", 60},
         {"timelineShowMix", true},
+        {"timelineNestSequences", true},
         {"meterPeaks", "dynamic"},
         {"meterValleys", false},
         {"meterGradient", true},

@@ -390,10 +390,44 @@ Item {
                 }
                 RowLayout {
                 spacing: 8
+                IconButton {
+                    objectName: "nestSequencesButton"
+                    chip: true; icon: "insertNest"; iconSize: 17
+                    tip: timeline.nestSequences ? qsTr("Insert and overwrite sequences as nests (click for individual clips)")
+                                                : qsTr("Insert and overwrite sequences as individual clips (click for nests)")
+                    checked: timeline.nestSequences
+                    onClicked: prefs.set("timelineNestSequences", !timeline.nestSequences)
+                }
+                Binding { target: timeline; property: "nestSequences"; value: prefs.timelineNestSequences !== false }
                 IconButton { chip: true; icon: "magnet"; iconSize: 18; tip: qsTr("Snap in Timeline"); shortcut: "S"; checked: Ui.snapping; onClicked: Ui.snapping = !Ui.snapping }
                 IconButton { chip: true; icon: "link"; iconSize: 18; tip: qsTr("Linked Selection"); checked: timeline.linkedSelection; onClicked: timeline.linkedSelection = !timeline.linkedSelection }
                 IconButton { icon: "addMarker"; iconSize: 16; tip: qsTr("Add Marker"); shortcut: "M"; onClicked: Ui.run("markers.add") }
                 IconButton { icon: "wrench"; iconSize: 17; tip: qsTr("Timeline Display Settings"); onClicked: displayMenu.popup(this, 0, height) }
+                // Caption track options: show them, pick the active track, add one.
+                IconButton {
+                    objectName: "captionOptionsButton"
+                    text: "CC"
+                    tip: qsTr("Caption Track Options")
+                    onClicked: captionOptionsMenu.popup(this, 0, height)
+                    PMenu {
+                        id: captionOptionsMenu
+                        PMenuItem { text: qsTr("Show Captions"); checkable: true; checked: timeline.showCaptions; onTriggered: timeline.showCaptions = checked }
+                        PMenuSeparator {}
+                        Repeater {
+                            model: timeline.captionTracks
+                            PMenuItem {
+                                required property var modelData
+                                text: modelData.name
+                                checkable: true
+                                checked: modelData.index === timeline.activeCaptionTrack
+                                onTriggered: timeline.setActiveCaptionTrack(modelData.index)
+                            }
+                        }
+                        PMenuSeparator {}
+                        PMenuItem { command: "captions.newTrack" }
+                        PMenuItem { command: "captions.import" }
+                    }
+                }
                 Item { Layout.fillWidth: true }
                 Text {
                     text: timeline.formatText

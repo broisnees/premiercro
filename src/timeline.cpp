@@ -1476,6 +1476,67 @@ double Timeline::keyTime(const Clip &clip, qint64 frame) const
 
 // ---- Editing ----------------------------------------------------------------------
 
+QVariantList Timeline::placeSequenceClips(const TimelineState &source, qint64 frame, int track, bool insert, qint64 inUs,
+                                          qint64 outUs, int streams)
+{
+    TimelineState copy = source;
+    const qint64 from = inUs >= 0 ? copy.usToFrames(inUs) : 0;
+    const qint64 to = outUs > 0 ? copy.usToFrames(outUs) : copy.duration();
+    if (to <= from)
+        return {};
+    for (int t = 0; t < copy.tracks.size(); ++t) {
+        copy.clearRange(t, to, std::numeric_limits<qint64>::max() / 4);
+        if (from > 0)
+            copy.clearRange(t, 0, from);
+    }
+    // Track numbers count from the targeted (or dropped-on) tracks.
+    int videoBase = 1, audioBase = 1;
+    if (m_state.validTrack(track)) {
+        (m_state.tracks[track].video ? videoBase : audioBase) = m_state.trackNumber(track);
+    } else {
+        if (m_state.validTrack(m_videoTarget))
+            videoBase = m_state.trackNumber(m_videoTarget);
+        if (m_state.validTrack(m_audioTarget))
+            audioBase = m_state.trackNumber(m_audioTarget);
+    }
+    QVector<Clip> clips;
+    for (Clip clip : std::as_const(copy.clips)) {
+        if ((clip.video && streams == 2) || (!clip.video && streams == 1))
+            continue;
+        if ((clip.video && !m_videoPatched && track < 0) || (!clip.video && !m_audioPatched && track < 0))
+            continue;
+        clip.start -= from;
+        const int number = copy.trackNumber(clip.track) + (clip.video ? videoBase : audioBase) - 1;
+        clip.track = number;          // a number for now; a track below
+        clips.append(clip);
+    }
+    if (clips.isEmpty())
+        return {};
+    QList<int> ids;
+    edit(insert ? tr("Insert Sequence Clips") : tr("Overwrite Sequence Clips"), [&](TimelineState &state) {
+        // Tracks up to the highest number needed, then numbers to tracks.
+        int needVideo = 0, needAudio = 0;
+        for (const Clip &c : std::as_const(clips))
+            (c.video ? needVideo : needAudio) = qMax(c.video ? needVideo : needAudio, c.track);
+        int haveVideo = 0, haveAudio = 0;
+        for (const Track &t : std::as_const(state.tracks))
+            (t.video ? haveVideo : haveAudio)++;
+        if (needVideo > haveVideo)
+            state.addTracks(true, needVideo - haveVideo, 999);
+        if (needAudio > haveAudio)
+            state.addTracks(false, needAudio - haveAudio, 999);
+        QVector<Clip> placed = clips;
+        for (Clip &c : placed)
+            c.track = state.trackOfKind(c.video, c.track);
+        ids = state.paste(placed, frame, insert);
+    });
+    setSelection(QSet<int>(ids.begin(), ids.end()));
+    QVariantList out;
+    for (const int id : std::as_const(ids))
+        out.append(id);
+    return out;
+}
+
 QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, bool insert, qint64 inUs, qint64 outUs,
                                   qint64 fitLength, int streams)
 {
@@ -1505,6 +1566,11 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
         SequenceEntry entry = m_sequences[index];
         if (id == m_active)
             entry.state = m_state;
+        // "Insert and overwrite sequences as nests or individual clips" off:
+        // the sequence's own clips (in its marked range) come in, each on the
+        // track of its number counted from the target.
+        if (!m_nestSequences && fitLength == 0 && id != m_active)
+            return placeSequenceClips(entry.state, frame, track, insert, inUs, outUs, streams);
         info = sequenceMedia(entry);
     } else {
         const MediaInfo *found = m_pool ? m_pool->info(path) : nullptr;

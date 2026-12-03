@@ -235,6 +235,10 @@ public:
     // 2 the audio only (the Source monitor's Drag Video/Audio Only).
     Q_INVOKABLE QVariantList placeMedia(const QString &path, qint64 frame, int track = -1, bool insert = false,
                                         qint64 inUs = -1, qint64 outUs = -1, qint64 fitLength = 0, int streams = 0);
+    // Timeline's "Insert and overwrite sequences as nests or individual
+    // clips": on (the default) a sequence goes in as one nested clip, off
+    // as its own clips.
+    Q_PROPERTY(bool nestSequences MEMBER m_nestSequences NOTIFY nestSequencesChanged)
     Q_INVOKABLE int addTitle(qint64 frame, const QString &text, qint64 frames = -1);
     // New Item: a synthetic clip with the dialog's settings (Clip::item).
     Q_INVOKABLE QVariantList addSynthetic(const QString &kind, qint64 frame, qint64 frames, const QVariantMap &item = {});
@@ -690,6 +694,7 @@ public:
     void setEditPrefs(const EditPrefs &prefs) { m_prefs = prefs; }
 
 signals:
+    void nestSequencesChanged();
     void maskTrackingChanged();
     void readOnlyChanged();
     void maskTracked(int id, int frames);
@@ -758,6 +763,9 @@ private:
     bool m_thinLinear = true;
     int m_thinIntervalMs = 0;
     bool m_videoPatched = true;
+    bool m_nestSequences = true;
+    QVariantList placeSequenceClips(const TimelineState &source, qint64 frame, int track, bool insert, qint64 inUs, qint64 outUs,
+                                    int streams);
     EditPrefs m_prefs;
     bool m_audioPatched = true;
     bool m_maskTracking = false;

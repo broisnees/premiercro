@@ -784,7 +784,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] overflow values
 - [x] +N / -N relative
 - [x] .N absolute frame number
-- [~] Buttons, left to right: Insert and overwrite sequences as nests or individual clips, Snap in Timeline (S), Linked Selection, Add Marker, Timeline Display Settings (wrench), Caption track options
+- [x] Buttons, left to right: Insert and overwrite sequences as nests or individual clips, Snap in Timeline (S), Linked Selection, Add Marker, Timeline Display Settings (wrench), Caption track options
 - [x] Time ruler
 - [x] work area bar (optional)
 - [x] playhead (blue)
@@ -952,7 +952,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Commands**
 
-- [~] Render Effects In to Out (Enter, red only), Render In to Out (red and yellow), Render Audio, Render Selection, Delete Render Files, Delete Render Files In to Out
+- [x] Render Effects In to Out (Enter, red only), Render In to Out (red and yellow), Render Audio, Render Selection, Delete Render Files, Delete Render Files In to Out
 - [x] Preview files move with edits and get trimmed when a segment changes
 - [x] "Play after rendering previews" preference
 - [x] Export can "Use Previews"
