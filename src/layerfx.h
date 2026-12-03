@@ -2,6 +2,7 @@
 
 #include <QImage>
 #include <QPointF>
+#include <QRectF>
 #include <QSizeF>
 #include <QString>
 #include <QStringList>
@@ -29,7 +30,23 @@ struct Pass {
     // Another track's picture, stretched over the layer (Lighting Effects'
     // Bump Layer); the renderers draw it first.
     std::shared_ptr<FrameLayers> input;
+    // The effect's own mask: it changes the picture only inside (or, when
+    // inverted, outside), feathered, at the mask's opacity.
+    struct Mask {
+        int shape = 0; // maskshape's kinds; 0 none
+        QRectF rect;   // fractions of the layer
+        double rotation = 0, expansion = 0, feather = 0, opacity = 1;
+        bool invert = false;
+        QVector<QPointF> points;
+        QSizeF layerSize;
+    } mask;
 };
+
+// The mask's coverage at `size` pixels, 0..255 (Grayscale8), inverted and
+// scaled by its opacity already.
+QImage maskCoverage(const Pass::Mask &mask, QSize size);
+// Reads an effect's mask parameters into `mask` (shape 0 when it has none).
+void readMask(const Effect &effect, double time, QSizeF layerSize, Pass::Mask *mask);
 
 // What add() needs to know about the clip at this frame. Points and sizes
 // are in the clip's frame: the picture as fitted into the sequence, before

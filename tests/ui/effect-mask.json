@@ -1,0 +1,11 @@
+[
+ { "eval": "const id = timeline.clipAt(timeline.videoTarget, 30); timeline.selectIds([id]); timeline.addEffect([id], 'twirl'); const fx = timeline.clip(id).effects; Ui.transitionClipboard = { id: id, index: fx[fx.length - 1].index }; program.seek(30); Ui.showPanel('effectControls')" },
+ { "wait": 300 },
+ { "check": "timeline.clip(Ui.transitionClipboard.id).effects[Ui.transitionClipboard.index].type === 'twirl'", "note": "a Twirl on the clip" },
+ { "eval": "Ui.pickMask(Ui.transitionClipboard.id, Ui.transitionClipboard.index); timeline.setMaskShape(Ui.transitionClipboard.id, 30, 1, Ui.transitionClipboard.index)" },
+ { "wait": 300 },
+ { "check": "timeline.clip(Ui.transitionClipboard.id).effects[Ui.transitionClipboard.index].params.find(p => p.key === 'maskShape').value === 1 && timeline.undoText === 'Create Mask'", "note": "Create Ellipse Mask on the Twirl" },
+ { "check": "(() => { const o = timeline.maskOutline(Ui.transitionClipboard.id, 30, 1920, 1080, Ui.transitionClipboard.index); return o.shape === 1 && o.outline.length > 8 })()", "note": "the Program Monitor gets the Twirl's mask outline" },
+ { "check": "(() => { let found = 0; (function f(o) { if (!o) return; if (o.objectName === 'maskOverlay' && o.visible && o.effect === Ui.transitionClipboard.index) found++; for (const c of Array.from(o.children || [])) f(c) })(programPanel); return found === 1 })()", "note": "and shows it to edit" },
+ { "shot": "effect-mask.png" }
+]

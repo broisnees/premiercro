@@ -3759,8 +3759,8 @@ int firstEffect(const Clip &clip, const QString &type)
 int maskEffect(const Clip &clip, int effect)
 {
     if (effect >= 0 && effect < clip.effects.size()) {
-        const QString &type = clip.effects[effect].type;
-        if (type == "opacity" || type == "lumetri")
+        const EffectDef *def = effects::find(clip.effects[effect].type);
+        if (def && std::any_of(def->params.begin(), def->params.end(), [](const ParamDef &p) { return p.key == "maskShape"; }))
             return effect;
     }
     return firstEffect(clip, "opacity");

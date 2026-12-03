@@ -3517,6 +3517,53 @@ private slots:
         QVERIFY(meanDifference(plain, Compositor::flatten(compositor.layers(state, 10, 1.0), QSize(160, 90))) < 0.5);
     }
 
+    void effectMasks()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Ramp replaces the picture; with a mask over the left half, the
+        // right half stays the plain card.
+        const QImage plain = layerFxCpu("vrSharpen", {{"amount", 0}});
+        const QImage whole = layerFxCpu("ramp", {{"shape", 0}});
+        const QVariantMap left{{"shape", 0}, {"maskShape", 2}, {"maskX", 25}, {"maskY", 50}, {"maskWidth", 50}, {"maskHeight", 100}, {"maskFeather", 0}};
+        const QImage masked = layerFxCpu("ramp", left);
+        const auto same = [](const QImage &a, const QImage &b, int x, int y) {
+            const QColor p(a.pixel(x, y)), q(b.pixel(x, y));
+            return std::abs(p.red() - q.red()) + std::abs(p.green() - q.green()) + std::abs(p.blue() - q.blue()) < 12;
+        };
+        QVERIFY(!same(plain, whole, 20, 27) || !same(plain, whole, 76, 27)); // the ramp changes the picture
+        QVERIFY(same(masked, whole, 20, 27));
+        QVERIFY(same(masked, plain, 76, 27));
+        // Inverted, the other way round.
+        QVariantMap inverted = left;
+        inverted["maskInvert"] = 1;
+        const QImage flipped = layerFxCpu("ramp", inverted);
+        QVERIFY(same(flipped, plain, 20, 27));
+        QVERIFY(same(flipped, whole, 76, 27));
+        // The mask calls take any effect with a mask of its own.
+        Timeline timeline;
+        timeline.setSequenceFormat(1920, 1080, 30, 1);
+        const int id = timeline.addTitle(0, "Masked", 60);
+        QVERIFY(timeline.addEffect({id}, "twirl"));
+        const int twirl = timeline.state().find(id)->effects.size() - 1;
+        QVERIFY(timeline.setMaskShape(id, 0, 1, twirl));
+        QCOMPARE(timeline.state().find(id)->effects[twirl].param("maskShape", 0), 1.0);
+        QVERIFY(effects::find("twirl")->params.size() > 10);
+        // A masked Gaussian Blur blurs inside the mask only.
+        const QImage sharp = layerFxCpu("vrSharpen", {{"amount", 0}});
+        const QImage blurred = layerFxCpu("blur", {{"blurriness", 40}, {"maskShape", 2}, {"maskX", 25}, {"maskY", 50}, {"maskWidth", 50}, {"maskHeight", 100}, {"maskFeather", 0}});
+        double inside = 0, outside = 0;
+        for (int y = 5; y < 49; ++y)
+            for (int x = 0; x < 96; ++x) {
+                const QColor a(sharp.pixel(x, y)), b(blurred.pixel(x, y));
+                const int d = std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue());
+                (x < 44 ? inside : x > 52 ? outside : inside) += x >= 44 && x <= 52 ? 0 : d;
+            }
+        QVERIFY2(inside > 2000 && outside < 200, qPrintable(QString("%1 %2").arg(inside).arg(outside)));
+        QVERIFY(std::any_of(effects::find("alphaAdjust")->params.begin(), effects::find("alphaAdjust")->params.end(),
+                            [](const ParamDef &p) { return p.key == "maskOnly"; }));
+    }
+
     void layerFxOnBothRenderers()
     {
         if (m_colors.isEmpty())
@@ -3563,7 +3610,9 @@ private slots:
             {"vrProjection", {{"pan", 45}, {"hfov", 180}}},
             {"vrRotateSphere", {{"pan", 90}, {"tilt", 20}}},
             {"vrSharpen", {{"amount", 50}}},
-            {"rollingShutter", {}}};
+            {"rollingShutter", {}},
+            // A masked effect: the ramp only over the left half.
+            {"ramp", {{"shape", 1}, {"maskShape", 2}, {"maskX", 25}, {"maskWidth", 50}, {"maskHeight", 100}, {"maskFeather", 0}}}};
         for (const auto &c : cases) {
             TimelineState state;
             const QImage cpu = layerFxCpu(c.first, c.second, {}, &state);

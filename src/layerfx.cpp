@@ -2,6 +2,7 @@
 
 #include "compositor.h"
 #include "effects.h"
+#include "maskshape.h"
 #include "timelinestate.h"
 
 #include <QColor>
@@ -1297,6 +1298,44 @@ void add(QVector<Pass> &passes, const Effect &e, const Context &c)
         passes.append(pass);
 }
 
+QImage maskCoverage(const Pass::Mask &mask, QSize size)
+{
+    const QSizeF layer = mask.layerSize.isEmpty() ? QSizeF(size) : mask.layerSize;
+    const QRectF box(mask.rect.x() * layer.width(), mask.rect.y() * layer.height(), mask.rect.width() * layer.width(),
+                     mask.rect.height() * layer.height());
+    QImage cover = maskshape::coverage(mask.shape, box, mask.rotation, mask.expansion, mask.feather, mask.points, layer, size)
+                       .convertToFormat(QImage::Format_Grayscale8);
+    const double opacity = std::clamp(mask.opacity, 0.0, 1.0);
+    for (int y = 0; y < cover.height(); ++y) {
+        uchar *line = cover.scanLine(y);
+        for (int x = 0; x < cover.width(); ++x) {
+            const int c = mask.invert ? 255 - line[x] : line[x];
+            line[x] = uchar(std::lround(c * opacity));
+        }
+    }
+    return cover;
+}
+
+void readMask(const Effect &effect, double time, QSizeF layerSize, Pass::Mask *mask)
+{
+    *mask = {};
+    mask->shape = int(effect.param("maskShape", time));
+    if (mask->shape <= 0) {
+        mask->shape = 0;
+        return;
+    }
+    const double w = effect.param("maskWidth", time) / 100, h = effect.param("maskHeight", time) / 100;
+    mask->rect = QRectF(effect.param("maskX", time) / 100 - w / 2, effect.param("maskY", time) / 100 - h / 2, w, h);
+    mask->feather = effect.param("maskFeather", time);
+    mask->expansion = effect.param("maskExpansion", time);
+    mask->opacity = effect.param("maskOpacity", time) / 100;
+    mask->rotation = effect.param("maskRotation", time);
+    mask->invert = effect.param("maskInvert", time) >= 0.5;
+    mask->layerSize = layerSize;
+    if (mask->shape >= maskshape::Polygon)
+        mask->points = maskshape::parsePoints(effect.strings.value("maskPoints").toString());
+}
+
 void apply(QImage &image, const QVector<Pass> &passes)
 {
     if (passes.isEmpty() || image.isNull())
@@ -1318,6 +1357,19 @@ void apply(QImage &image, const QVector<Pass> &passes)
         for (int y = 0; y < current.h; ++y)
             for (int x = 0; x < current.w; ++x)
                 next.px[size_t(y) * current.w + x] = runner.run({(x + 0.5f) / current.w, (y + 0.5f) / current.h});
+        if (pass.mask.shape > 0) {
+            // Only inside the mask: the pass mixed over what came in.
+            const QImage cover = maskCoverage(pass.mask, QSize(current.w, current.h));
+            for (int y = 0; y < current.h; ++y) {
+                const uchar *c = cover.constScanLine(y);
+                for (int x = 0; x < current.w; ++x) {
+                    const float t = c[x] / 255.0f;
+                    V4 &out = next.px[size_t(y) * current.w + x];
+                    const V4 &in = current.px[size_t(y) * current.w + x];
+                    out = {in.x + (out.x - in.x) * t, in.y + (out.y - in.y) * t, in.z + (out.z - in.z) * t, in.w + (out.w - in.w) * t};
+                }
+            }
+        }
         current = std::move(next);
     }
     image = fromImg(current);

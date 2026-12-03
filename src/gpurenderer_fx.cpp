@@ -74,6 +74,24 @@ GpuRenderer::Texture *GpuRenderer::applyFx(QRhiCommandBuffer *cb, Texture *layer
                 picture = uploaded->texture;
             }
         }
+        QRhiTexture *maskTexture = nullptr;
+        if (pass.mask.shape > 0) {
+            const QImage cover = layerfx::maskCoverage(pass.mask, size);
+            QImage red(size, QImage::Format_RGBA8888);
+            for (int y = 0; y < size.height(); ++y) {
+                const uchar *c = cover.constScanLine(y);
+                uchar *out = red.scanLine(y);
+                for (int x = 0; x < size.width(); ++x) {
+                    out[x * 4] = c[x];
+                    out[x * 4 + 1] = out[x * 4 + 2] = 0;
+                    out[x * 4 + 3] = 255;
+                }
+            }
+            if (Texture *uploaded = acquire(size, QRhiTexture::RGBA8, false)) {
+                updates->uploadTexture(uploaded->texture, red);
+                maskTexture = uploaded->texture;
+            }
+        }
         // The pipeline for this render pass format.
         const QVector<quint32> format = target->pass->serializedFormat();
         const QByteArray key(reinterpret_cast<const char *>(format.constData()), format.size() * sizeof(quint32));
@@ -107,6 +125,7 @@ GpuRenderer::Texture *GpuRenderer::applyFx(QRhiCommandBuffer *cb, Texture *layer
         u.info2[0] = flip ? 1 : 0;
         u.info2[1] = layer.silhouette ? 1 : 0;
         u.info2[2] = pictureFlipped ? 1 : 0;
+        u.info2[3] = maskTexture ? 1 : 0;
         u.sil[0] = float(layer.silhouetteColor.redF());
         u.sil[1] = float(layer.silhouetteColor.greenF());
         u.sil[2] = float(layer.silhouetteColor.blueF());
@@ -114,7 +133,7 @@ GpuRenderer::Texture *GpuRenderer::applyFx(QRhiCommandBuffer *cb, Texture *layer
         std::memcpy(u.p, pass.p, sizeof(u.p));
         Draw *draw = nextDraw();
         updates->updateDynamicBuffer(draw->uniforms, 0, sizeof(FxUniforms), &u);
-        bind(draw, current->texture, picture);
+        bind(draw, current->texture, picture, maskTexture);
 
         cb->beginPass(target->target, Qt::transparent, {1.0f, 0}, updates);
         cb->setGraphicsPipeline(pipeline);

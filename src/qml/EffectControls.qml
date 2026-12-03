@@ -244,7 +244,12 @@ Item {
         }
         // A shape shows Roundness only as a rectangle and Sides only as a polygon.
         const shapeKind = fx.type === "shape" ? ((fx.strings.find(s => s.key === "shape") || {}).value || "Rectangle") : ""
-        const list = fx.params
+        // Effects with a mask of their own: the mask tools first, as on
+        // Opacity, and the mask's rows after the effect's own.
+        if (byKey.maskShape)
+            rows.push({ kind: "maskTools", param: byKey.maskShape, label: "" })
+        const maskKeys = ["maskShape", "maskX", "maskY", "maskWidth", "maskHeight", "maskRotation", "maskFeather", "maskOpacity", "maskExpansion", "maskInvert"]
+        const list = fx.params.filter(p => !byKey.maskShape || !maskKeys.includes(p.key))
         for (let i = 0; i < list.length; ++i) {
             const p = list[i]
             if ((p.key === "corner" && shapeKind !== "" && shapeKind !== "Rectangle") || (p.key === "sides" && shapeKind !== "" && shapeKind !== "Polygon"))
@@ -265,6 +270,8 @@ Item {
             else
                 rows.push({ kind: "param", param: p, label: p.label })
         }
+        if (byKey.maskShape)
+            maskRows()
         return rows
     }
 

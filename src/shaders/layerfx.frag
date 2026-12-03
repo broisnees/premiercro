@@ -15,13 +15,14 @@ layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform LayerFx {
     mat4 mvp;
     vec4 info;  // kind, aspect (width / height), texel width, texel height
-    vec4 info2; // flip t0 vertically, silhouette on, flip t1 vertically
+    vec4 info2; // flip t0 vertically, silhouette on, flip t1 vertically, masked
     vec4 sil;   // silhouette color
     vec4 p[24]; // the effect's numbers, laid out per kind in layerfx.cpp
 };
 
 layout(binding = 1) uniform sampler2D t0; // the layer so far (premultiplied)
 layout(binding = 2) uniform sampler2D t1; // a picture drawn on the CPU (Lightning) or another track (Bump Layer)
+layout(binding = 3) uniform sampler2D t2; // the effect's mask coverage in red, when info2.w is set
 
 const float PI = 3.14159265358979;
 
@@ -749,6 +750,9 @@ void main()
         outc = src(q);
     }
 
+    // The effect's mask: the pass shows only where it covers.
+    if (info2.w > 0.5)
+        outc = mix(here, outc, texture(t2, vUv).r);
     if (info2.y > 0.5)
         outc = vec4(sil.rgb * outc.a, outc.a);
     fragColor = outc;

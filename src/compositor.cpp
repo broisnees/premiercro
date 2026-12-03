@@ -1607,6 +1607,30 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 const bool lower = (MediaInfo::knownFieldOrder(clip.path) == "lower") != clip.reverseFields;
                 layer.source.fields = clip.fieldMode == 2 ? 3 : lower ? 2 : 1;
             }
+            // Appends an effect's pass over the layer, with `masked`'s mask;
+            // points and sizes are in the clip's frame before Motion's
+            // scale. Returns where its passes start.
+            const auto addLayerPass = [&](const Effect &effect, const Effect &masked) {
+                layerfx::Context context;
+                context.time = time;
+                context.seconds = (frame - clip.start) / state->fps();
+                context.frame = QSizeF(layer.size.width() / qMax(1e-6, motionScale * widthScale),
+                                       layer.size.height() / qMax(1e-6, motionScale));
+                context.scale = scale;
+                context.motionScale = motionScale;
+                context.clip = &clip;
+                context.fps = state->fps();
+                context.background = m_options.backgroundJobs;
+                const int before = layer.fx.size();
+                layerfx::add(layer.fx, effect, context);
+                if (masked.param("maskShape", time) >= 1) {
+                    layerfx::Pass::Mask mask;
+                    layerfx::readMask(masked, time, layer.size, &mask);
+                    for (int i = before; i < layer.fx.size(); ++i)
+                        layer.fx[i].mask = mask;
+                }
+                return before;
+            };
             QVector<const Effect *> colorStack; // baked into one table after the loop
             std::deque<Effect> measured;        // the auto corrections' curves (fx_auto.cpp)
             std::deque<Effect> sectioned;       // Lumetri with its turned-off sections neutral
@@ -1684,6 +1708,14 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 } else if (effect.type == "crop") {
                     layer.crop = QMarginsF(effect.param("left", time) / 100, effect.param("top", time) / 100,
                                            effect.param("right", time) / 100, effect.param("bottom", time) / 100);
+                } else if ((effect.type == "blur" || effect.type == "fastBlur") && effect.param("maskShape", time) >= 1) {
+                    // A masked blur runs as a lens-blur pass of its own, so it
+                    // blurs only inside its mask: a disk as wide as the
+                    // Gaussian's spread (sigma is a third of Blurriness).
+                    Effect lens = effects::make("cameraBlur");
+                    const double frameHeight = layer.size.height() / qMax(1e-6, motionScale);
+                    lens.params["percent"] = Param{2 * effect.param("blurriness", time) / 3 / qMax(1.0, 0.05 * frameHeight) * 100, {}};
+                    addLayerPass(lens, effect);
                 } else if (effect.type == "blur") {
                     layer.blur += effect.param("blurriness", time);
                 } else if (effect.type == "directionalBlur") {
@@ -1752,20 +1784,8 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     src.unsharpRadius = float(effect.param("radius", time));
                     src.unsharpThreshold = float(effect.param("threshold", time) / 255);
                 } else if (layerfx::handles(effect.type)) {
-                    // Effects with a pass of their own over the layer; points
-                    // and sizes are in the clip's frame before Motion's scale.
-                    layerfx::Context context;
-                    context.time = time;
-                    context.seconds = (frame - clip.start) / state->fps();
-                    context.frame = QSizeF(layer.size.width() / qMax(1e-6, motionScale * widthScale),
-                                           layer.size.height() / qMax(1e-6, motionScale));
-                    context.scale = scale;
-                    context.motionScale = motionScale;
-                    context.clip = &clip;
-                    context.fps = state->fps();
-                    context.background = m_options.backgroundJobs;
-                    const int before = layer.fx.size();
-                    layerfx::add(layer.fx, effect, context);
+                    // Effects with a pass of their own over the layer.
+                    const int before = addLayerPass(effect, effect);
                     if (const int number = layerfx::inputTrack(effect, time); number > 0 && layer.fx.size() > before)
                         for (int i = 0, seen = 0; i < state->tracks.size(); ++i)
                             if (state->tracks[i].video && ++seen == number) {

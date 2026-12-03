@@ -2074,7 +2074,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Header: sequence name, clip name (Master/clip toggle for master clip effects)
 - [x] Show/Hide Timeline View button; mini timeline zoomed to clip In/Out when Pin to Clip is on
 - [x] Current time display, Filter Properties (show only keyframed/edited properties), Play only the audio for this clip, Toggle looping audio playback
-- [~] Each effect: twirl, fx bypass toggle, Reset Effect, masks (Create ellipse mask, Create 4-point polygon mask, Free draw bezier) (masks are on Opacity and Lumetri Color, with every shape editable in the Program Monitor; other effects have none)
+- [~] Each effect: twirl, fx bypass toggle, Reset Effect, masks (Create ellipse mask, Create 4-point polygon mask, Free draw bezier) (masks on Opacity, Lumetri Color, Gaussian and Fast Blur, and every effect that runs as a pass of its own (distort, generate, keying, lighting, immersive); color and stylize effects folded into the source pass have none yet)
 
 **Each property**
 

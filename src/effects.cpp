@@ -1,6 +1,7 @@
 #include "effects.h"
 
 #include "fx_stylize.h"
+#include "layerfx.h"
 #include "transitions.h"
 
 #include <QCoreApplication>
@@ -1526,6 +1527,27 @@ const QVector<EffectDef> &catalog()
                   {{"time", tr("Delay"), 250, 1, 2000, 1, 0, " ms"},
                    {"feedback", tr("Feedback"), 30, 0, 95, 0.5, 1, " %"},
                    {"mix", tr("Mix"), 30, 0, 100, 0.5, 1, " %"}}, {}});
+        // Masks on the effects that run as passes of their own (and the
+        // blurs, which run as one when masked): the effect changes the
+        // picture only inside the mask, as in Premiere.
+        for (EffectDef &def : d) {
+            if (!layerfx::handles(def.type) && def.type != "blur" && def.type != "fastBlur")
+                continue;
+            if (std::any_of(def.params.begin(), def.params.end(), [](const ParamDef &p) { return p.key == "maskShape"; }))
+                continue;
+            def.params += QVector<ParamDef>{
+                {"maskShape", tr("Mask"), 0, 0, 4, 1, 0, "", {tr("None"), tr("Ellipse"), tr("Rectangle"), tr("4-Point Polygon"), tr("Free Draw Bezier")}, false},
+                {"maskX", tr("Mask Center X"), 50, -100, 200, 0.2, 1, " %"},
+                {"maskY", tr("Mask Center Y"), 50, -100, 200, 0.2, 1, " %"},
+                {"maskWidth", tr("Mask Width"), 50, 0, 300, 0.2, 1, " %"},
+                {"maskHeight", tr("Mask Height"), 50, 0, 300, 0.2, 1, " %"},
+                {"maskRotation", tr("Mask Rotation"), 0, -36000, 36000, 0.5, 1, "°"},
+                {"maskFeather", tr("Mask Feather"), 10, 0, 1000, 0.5, 1, ""},
+                {"maskOpacity", tr("Mask Opacity"), 100, 0, 100, 0.5, 1, " %"},
+                {"maskExpansion", tr("Mask Expansion"), 0, -1000, 1000, 0.5, 1, ""},
+                {"maskInvert", tr("Inverted"), 0, 0, 1, 1, 0, "", {}, false}};
+            def.strings.append({"maskPoints", tr("Mask Points"), "", "hidden"});
+        }
         return d;
     }();
     return list;
