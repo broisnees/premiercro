@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1304 working, 29 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1305 working, 28 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -1808,7 +1808,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Metadata**
 
-- [~] Export Options (Create Sidecar File, Embed in Output File, Embed and Create Sidecar, Minimum required, None), Export Template (New, Edit), Include markers, Set Start Timecode, Metadata dialog button (title, author, copyright and description fields in the section instead of templates and a dialog)
+- [x] Export Options (Create Sidecar File, Embed in Output File, Embed and Create Sidecar, Minimum required, None), Export Template (New, Edit), Include markers, Set Start Timecode, Metadata dialog button (Export Template: New saves the title, author, copyright, description and markers fields by name, Edit overwrites, Delete; the fields sit in the section instead of a dialog)
 
 **General**
 

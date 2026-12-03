@@ -1,0 +1,15 @@
+[
+ { "eval": "prefs.set('exportTemplates', {})" },
+ { "run": "file.export" },
+ { "wait": 300 },
+ { "eval": "exportDialog.set('metadata', 'embed'); exportDialog.set('author', 'Studio A'); exportDialog.set('copyright', '© 2026 Studio A')" },
+ { "check": "exportDialog.saveMetadataTemplate('Studio A') && exportDialog.metadataTemplate === 'Studio A' && prefs.exportTemplates['Studio A'].author === 'Studio A'", "note": "New saves the metadata fields under a name" },
+ { "eval": "exportDialog.set('author', ''); exportDialog.set('copyright', ''); exportDialog.applyMetadataTemplate('')" },
+ { "check": "exportDialog.metadataTemplate === '' && exportDialog.settings().author === ''", "note": "None leaves the fields as they are" },
+ { "check": "exportDialog.applyMetadataTemplate('Studio A') && exportDialog.settings().author === 'Studio A' && exportDialog.settings().copyright === '© 2026 Studio A'", "note": "picking the template fills the fields in" },
+ { "eval": "exportDialog.set('author', 'Studio B'); exportDialog.saveMetadataTemplate(exportDialog.metadataTemplate)" },
+ { "check": "prefs.exportTemplates['Studio A'].author === 'Studio B'", "note": "Edit overwrites the template with the fields" },
+ { "eval": "exportDialog.deleteMetadataTemplate('Studio A')" },
+ { "check": "Object.keys(prefs.exportTemplates).length === 0 && exportDialog.metadataTemplate === ''", "note": "Delete removes it" },
+ { "key": "Escape" }
+]

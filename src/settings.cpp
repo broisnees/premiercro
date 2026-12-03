@@ -247,6 +247,9 @@ QVariantMap Settings::defaults()
         {"monitorOverlays", false},
         {"overlaySettings", QVariantMap{{"topLeft", "name"}, {"topRight", "timecode"}, {"bottomLeft", "none"},
                                         {"bottomRight", "duration"}, {"opacity", 70}, {"size", 14}, {"playback", true}}},
+        // Export > Metadata > Export Template: saved sets of the metadata
+        // fields, by name.
+        {"exportTemplates", QVariantMap{}},
         {"meterPeaks", "dynamic"},
         {"meterValleys", false},
         {"meterGradient", true},

@@ -203,6 +203,40 @@ PDialog {
         audioKbps = s.audioKbps || 320
         retarget()
     }
+    // Export Templates: the metadata fields saved by name in preferences.
+    readonly property var metadataKeys: ["title", "author", "copyright", "description", "markers"]
+    property string metadataTemplate: ""
+    function saveMetadataTemplate(name) {
+        name = String(name || "").trim()
+        if (name === "")
+            return false
+        const fields = {}
+        for (const key of metadataKeys)
+            if (opts[key] !== undefined) fields[key] = opts[key]
+        const all = Object.assign({}, prefs.exportTemplates || {})
+        all[name] = fields
+        prefs.set("exportTemplates", all)
+        metadataTemplate = name
+        return true
+    }
+    function applyMetadataTemplate(name) {
+        metadataTemplate = name
+        const fields = (prefs.exportTemplates || {})[name]
+        if (!fields)
+            return false
+        const next = Object.assign({}, opts)
+        for (const key of metadataKeys)
+            if (fields[key] !== undefined) next[key] = fields[key]
+        opts = next
+        return true
+    }
+    function deleteMetadataTemplate(name) {
+        const all = Object.assign({}, prefs.exportTemplates || {})
+        delete all[name]
+        prefs.set("exportTemplates", all)
+        if (metadataTemplate === name)
+            metadataTemplate = ""
+    }
     // Files picked for the dialog (Main.qml forwards purposes "export:…").
     function picked(what, paths) {
         if (what === "lut") set("lut", paths[0])
@@ -826,6 +860,36 @@ PDialog {
                         Choice { key: "metadata"; fieldWidth: 210
                                  options: [{ value: "embed", label: qsTr("Embed in Output File") }, { value: "sidecar", label: qsTr("Create Sidecar File") },
                                            { value: "both", label: qsTr("Embed and Create Sidecar") }, { value: "minimal", label: qsTr("Minimum required") }, { value: "none", label: qsTr("None") }] }
+                    }
+                    // Export Template: the fields below saved under a name
+                    // (New), picked to fill them in, or overwritten (Edit).
+                    Row2 {
+                        label: qsTr("Export Template")
+                        visible: dialog.opts.metadata !== "none"
+                        PComboBox {
+                            id: templateBox
+                            objectName: "exportTemplateBox"
+                            Layout.preferredWidth: 130
+                            boxed: true
+                            readonly property var names: Object.keys(prefs.exportTemplates || {}).sort()
+                            model: [qsTr("None")].concat(names)
+                            currentIndex: Math.max(0, names.indexOf(dialog.metadataTemplate) + 1)
+                            onActivated: (index) => dialog.applyMetadataTemplate(index > 0 ? names[index - 1] : "")
+                        }
+                        PButton {
+                            text: qsTr("New…"); compact: true
+                            onClicked: prompt.ask(qsTr("New Export Template"), dialog.opts.title || qsTr("My Template"), (name) => dialog.saveMetadataTemplate(name))
+                        }
+                        PButton {
+                            text: qsTr("Edit"); compact: true
+                            enabled: dialog.metadataTemplate !== ""
+                            onClicked: dialog.saveMetadataTemplate(dialog.metadataTemplate)
+                        }
+                        PButton {
+                            text: qsTr("Delete"); compact: true
+                            enabled: dialog.metadataTemplate !== ""
+                            onClicked: dialog.deleteMetadataTemplate(dialog.metadataTemplate)
+                        }
                     }
                     Row2 { label: qsTr("Title"); visible: dialog.opts.metadata !== "none"; Field { key: "title" } }
                     Row2 { label: qsTr("Author"); visible: dialog.opts.metadata !== "none"; Field { key: "author" } }
