@@ -5061,6 +5061,24 @@ private slots:
         QCOMPARE(fftPeak, 1000 + audiorack::latency(flat, 0, 48000));
     }
 
+    void parametricListenSolosABand()
+    {
+        auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };
+        constexpr int n = 48000;
+        // Listen on Band 3 (1 kHz, Q 2): 1 kHz passes, far off is gone,
+        // whatever the band's gain.
+        const QVariantMap listen{{"listen", 5}, {"frequency3", 1000}, {"q3", 2}, {"gain3", -12}};
+        const auto on = runThrough(QVector<Effect>{rackEffect("parametricEq", listen)}, sine(1000, 0.2, n));
+        const auto off = runThrough(QVector<Effect>{rackEffect("parametricEq", listen)}, sine(8000, 0.2, n));
+        QVERIFY2(std::abs(db(amplitudeAt(on, n / 2, n, 1000), 0.2)) < 0.5, qPrintable(QString::number(db(amplitudeAt(on, n / 2, n, 1000), 0.2))));
+        QVERIFY(db(amplitudeAt(off, n / 2, n, 8000), 0.2) < -20);
+        // Off, the EQ is itself again.
+        QVariantMap normal = listen;
+        normal["listen"] = 0;
+        const auto eq = runThrough(QVector<Effect>{rackEffect("parametricEq", normal)}, sine(1000, 0.2, n));
+        QVERIFY(std::abs(db(amplitudeAt(eq, n / 2, n, 1000), 0.2) + 12) < 0.5);
+    }
+
     void parametricDynamicAndMidSide()
     {
         auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };

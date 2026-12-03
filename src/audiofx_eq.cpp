@@ -301,6 +301,17 @@ public:
     {
         static const Keys dynKey("dynamic", 5), threshKey("threshold", 5), channelKey("channel", 5), gainKey("gain", 5),
             freqKey("frequency", 5), qKey("q", 5);
+        // Listen: only the region one band works on (a band pass at its
+        // frequency and Q), to find the frequency by ear.
+        if (const int listen = std::clamp(int(e.param(u"listen"_s, time)), 0, 9); listen > 0) {
+            static const QString hzKeys[9] = {u"hpFrequency"_s, u"lowFrequency"_s, u"frequency1"_s, u"frequency2"_s, u"frequency3"_s,
+                                              u"frequency4"_s, u"frequency5"_s, u"highFrequency"_s, u"lpFrequency"_s};
+            static const QString qKeys[9] = {{}, u"lowQ"_s, u"q1"_s, u"q2"_s, u"q3"_s, u"q4"_s, u"q5"_s, u"highQ"_s, {}};
+            const QString &qk = qKeys[listen - 1];
+            m_listen.set(BandPass, e.param(hzKeys[listen - 1], time), 0, qk.isEmpty() ? 1.0 : std::max(0.3, e.param(qk, time)));
+            runBands(&m_listen, 1, samples, frames, rate);
+            return;
+        }
         const int n = configure(e, time, m_bands);
         // Per band (the five middle ones): Dynamic (its gain applies as the
         // band's own level rises over Threshold, all of it 10 dB over: a
@@ -393,6 +404,7 @@ public:
     {
         for (Band &b : m_bands)
             b.reset();
+        m_listen.reset();
         m_master.reset();
         for (int i = 0; i < 5; ++i) {
             m_detector[i].clear();
@@ -408,6 +420,7 @@ private:
     Follower m_follow[5];
     double m_env[5] = {};
     Band m_bands[kBands];
+    Band m_listen;
     Smoothed m_master;
     std::array<double, 7 * 4> m_autoKey{};
     int m_autoRate = 0;

@@ -1320,7 +1320,9 @@ static QVector<EffectDef> builtinCatalog()
                    {"highQ", tr("High Shelf Q"), 0.71, 0.1, 10, 0.01, 2, ""},
                    {"lpOn", tr("LP Enable"), 0, 0, 1, 1, 0, "", {}, false},
                    {"lpFrequency", tr("LP Frequency"), 15000, 10, 20000, 1, 0, " Hz"},
-                   {"lpSlope", tr("LP Slope"), 1, 0, 5, 1, 0, "", {tr("6 dB/Octave"), tr("12 dB/Octave"), tr("18 dB/Octave"), tr("24 dB/Octave"), tr("36 dB/Octave"), tr("48 dB/Octave")}, false}}, {}});
+                   {"lpSlope", tr("LP Slope"), 1, 0, 5, 1, 0, "", {tr("6 dB/Octave"), tr("12 dB/Octave"), tr("18 dB/Octave"), tr("24 dB/Octave"), tr("36 dB/Octave"), tr("48 dB/Octave")}, false},
+                   // Solo a band: hear only the part of the sound it works on.
+                   {"listen", tr("Listen"), 0, 0, 9, 1, 0, "", {tr("Off"), tr("HP"), tr("Low Shelf"), tr("Band 1"), tr("Band 2"), tr("Band 3"), tr("Band 4"), tr("Band 5"), tr("High Shelf"), tr("LP")}, false}}, {}});
         d.append({"loudnessContour", tr("Loudness Contour"), "Audio Effects/Filter and EQ", false, false,
                   {{"level", tr("Listening Level Below Reference"), 20, 0, 40, 0.5, 1, " dB"},
                    {"amount", tr("Amount"), 100, 0, 100, 0.5, 0, " %"},

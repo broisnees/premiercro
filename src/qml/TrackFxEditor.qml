@@ -69,7 +69,35 @@ Window {
     height: type === "multiband" ? 620 : type === "denoise" ? 400 : type === "parametricEq" ? 540 : eqType ? 480
           : type === "loudnessRadar" ? 600 : meterType ? 420 : Math.min(560, 120 + (fx ? fx.params.length : 0) * 30)
 
+    // A/B compare: two sets of settings to flip between; switching stores
+    // what's on now in its slot and brings back the other (a first switch
+    // starts B as a copy of A).
+    property string abSlot: "a"
+    property var abStore: ({})
+    function switchAb(to) {
+        if (to === abSlot || !fx)
+            return
+        const store = Object.assign({}, abStore)
+        store[abSlot] = valueMap()
+        if (store[to])
+            applyPreset(store[to])
+        abStore = store
+        abSlot = to
+    }
+    function copyAb() {
+        const store = Object.assign({}, abStore)
+        store[abSlot === "a" ? "b" : "a"] = valueMap()
+        abStore = store
+    }
+    function resetAb() {
+        abStore = {}
+        abSlot = "a"
+    }
+    // Listen (an EQ band solo) is for while the editor is open.
+    onVisibleChanged: if (!visible && fx && param("listen") && value("listen") !== 0) set("listen", 0)
+
     function show(trackIndex, slotIndex) {
+        resetAb()
         clipId = 0
         effectIndex = -1
         reductionHistory = []
@@ -83,6 +111,8 @@ Window {
         requestActivate()
     }
     function showClip(id, index) {
+        if (id !== clipId || index !== effectIndex)
+            resetAb()
         reductionHistory = []
         inputHistory = []
         const c = timeline.clip(id)
@@ -348,6 +378,28 @@ Window {
                 model: list.map(e => e.name)
                 currentIndex: list.findIndex(e => e.index === editor.effectIndex)
                 onActivated: (i) => editor.showClip(editor.clipId, list[i].index)
+            }
+            Row {
+                spacing: 2
+                Repeater {
+                    model: ["a", "b"]
+                    PButton {
+                        required property string modelData
+                        objectName: "ab" + modelData.toUpperCase()
+                        compact: true
+                        checkable: true
+                        checked: editor.abSlot === modelData
+                        text: modelData.toUpperCase()
+                        implicitWidth: 26
+                        onClicked: { editor.switchAb(modelData); checked = Qt.binding(() => editor.abSlot === modelData) }
+                    }
+                }
+                PButton {
+                    compact: true
+                    text: editor.abSlot === "a" ? qsTr("A→B") : qsTr("B→A")
+                    implicitWidth: 44
+                    onClicked: editor.copyAb()
+                }
             }
             Text { text: qsTr("Presets:"); color: Style.textDim; font.pixelSize: Style.body }
             PComboBox {

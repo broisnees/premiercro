@@ -268,6 +268,27 @@ ColumnLayout {
         }
     }
 
+    // Listen: hear only the region one band works on (click again to stop).
+    RowLayout {
+        visible: panel.parametric
+        spacing: 8
+        Text { text: qsTr("Listen"); color: Style.textDim; font.pixelSize: Style.small; Layout.preferredWidth: 40 }
+        Repeater {
+            model: panel.parametric ? panel.handles : []
+            PButton {
+                required property var modelData
+                required property int index
+                objectName: "eqListen" + index
+                compact: true
+                checkable: true
+                checked: panel.host.value("listen") === index + 1
+                text: modelData.label
+                implicitWidth: 34
+                onClicked: panel.host.set("listen", checked ? index + 1 : 0)
+            }
+        }
+    }
+
     // ---- Graphic bands ---------------------------------------------------------------------
     Item {
         id: sliderRow

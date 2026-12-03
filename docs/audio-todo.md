@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **379 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **382 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -218,8 +218,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **379 / 500 done**.
 195. [x] Presets: Parametric EQ (Vocal Presence, Low Cut, Loudness, De-Mud, Air, Phone)
 196. [x] Presets: Graphic EQ (Rock, Pop, Jazz, Classical, Speech)
 197. [x] EQ editor shows band frequencies and gains as hot numbers
-198. [ ] EQ editor: solo a band (listen)
-199. [ ] EQ editor: A/B compare
+198. [x] EQ editor: solo a band (listen)
+199. [x] EQ editor: A/B compare
 200. [ ] EQ editor: undo per drag
 201. [ ] Spectrum analyzer as an effect (Frequency Analysis window, Audacity's Plot Spectrum)
 202. [ ] Plot Spectrum: size, window, axis (linear/log), export to text
@@ -515,7 +515,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **379 / 500 done**.
 465. [ ] Recording: overdub with latency correction
 466. [ ] Effect presets: save/load user presets for every audio effect
 467. [x] Effect presets: factory presets menu in the effect header
-468. [ ] Effect A/B compare and reset per audio effect
+468. [x] Effect A/B compare and reset per audio effect
 469. [ ] Effect "preview" (play the selection with the effect while the dialog is open)
 470. [ ] Macros (Audacity): apply a chain of effects to many clips at once
 471. [ ] Batch process audio files (Macro on files) from the Project panel
