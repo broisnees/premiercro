@@ -753,6 +753,27 @@ Item {
                     }
                     PMenuItem { text: qsTr("None"); onTriggered: timeline.setTrackEffect(strip.trackIndex, slotMenu.slot, "") }
                     PMenuSeparator {}
+                    PMenuItem {
+                        text: qsTr("Copy Effect Chain")
+                        enabled: timeline.trackEffectsJson(strip.trackIndex).length > 0
+                        onTriggered: Ui.effectChainClipboard = timeline.trackEffectsJson(strip.trackIndex)
+                    }
+                    PMenuItem {
+                        text: qsTr("Paste Effect Chain")
+                        enabled: !!Ui.effectChainClipboard
+                        onTriggered: timeline.pasteTrackEffects(strip.trackIndex, Ui.effectChainClipboard, true)
+                    }
+                    PMenuItem {
+                        text: qsTr("Paste Effect Chain into Free Slots")
+                        enabled: !!Ui.effectChainClipboard
+                        onTriggered: timeline.pasteTrackEffects(strip.trackIndex, Ui.effectChainClipboard, false)
+                    }
+                    PMenuItem {
+                        text: qsTr("Paste Effect Chain to Selected Clips")
+                        enabled: !!Ui.effectChainClipboard && timeline.selection.length > 0
+                        onTriggered: timeline.applyEffects(timeline.selection, Ui.effectChainClipboard, qsTr("Paste Effect Chain"))
+                    }
+                    PMenuSeparator {}
                     // Submenus come in through insertMenu; a Repeater can't make menus.
                     Instantiator {
                         model: mixer.categories

@@ -265,6 +265,8 @@ QtObject {
     property string trimFrame: ""
     // A cut or copied transition: { video, type, frames }.
     property var transitionClipboard: null
+    // A copied audio effect chain (Timeline effect JSON), for mixer inserts and clips.
+    property var effectChainClipboard: null
     // Trim Forward/Backward Many: Preferences > Trim > Large Trim Offset,
     // or for an edit between audio clips the Audio Large Trim Offset (audio
     // samples or milliseconds, per Project Settings > Audio Display Format),

@@ -2418,6 +2418,53 @@ const Desc *ladspa_descriptor(unsigned long i) { return i == 0 ? &gain : i == 1 
         QCOMPARE(timeline.masterVolumeAt(50), -3.0);
     }
 
+    void effectChainsCopyBetweenTracksAndClips()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("chain.wav");
+        QVERIFY(audioprocess::writeWav(path, sine(440, 0.3, 48000 * 2), 48000));
+        MediaPool pool;
+        pool.load({path}, {});
+        Timeline timeline(&pool);
+        QList<int> audio;
+        for (int i = 0; i < timeline.state().tracks.size(); ++i)
+            if (!timeline.state().tracks[i].video)
+                audio.append(i);
+        QVERIFY(audio.size() >= 2);
+        const int a = audio[0], b = audio[1];
+        QVERIFY(timeline.setTrackEffect(a, 0, "delay"));
+        QVERIFY(timeline.setTrackEffectParam(a, 0, "time", 400));
+        QVERIFY(timeline.setTrackEffect(a, 1, "compressor"));
+        const QJsonArray chain = timeline.trackEffectsJson(a);
+        QCOMPARE(chain.size(), 2);
+        // Replace, then fill the free slots up to five.
+        QVERIFY(timeline.setTrackEffect(b, 0, "reverb"));
+        QVERIFY(timeline.pasteTrackEffects(b, chain, true));
+        QCOMPARE(timeline.state().tracks[b].effects.size(), 2);
+        QCOMPARE(timeline.state().tracks[b].effects[0].type, QString("delay"));
+        QCOMPARE(timeline.state().tracks[b].effects[0].params.value("time").value, 400.0);
+        QVERIFY(timeline.pasteTrackEffects(b, chain, false));
+        QVERIFY(timeline.pasteTrackEffects(b, chain, false));
+        QCOMPARE(timeline.state().tracks[b].effects.size(), 5);
+        timeline.undo();
+        QCOMPARE(timeline.state().tracks[b].effects.size(), 4);
+        // A clip's chain leaves out its intrinsic effects and its keys.
+        int clip = -1;
+        for (const QVariant &id : timeline.placeMedia(path, 0))
+            clip = id.toInt();
+        QVERIFY(clip >= 0);
+        QVERIFY(timeline.clipAudioEffectsJson(clip).isEmpty());
+        QVERIFY(timeline.applyEffects({clip}, chain, "Paste Effect Chain"));
+        const QJsonArray fromClip = timeline.clipAudioEffectsJson(clip);
+        QCOMPARE(fromClip.size(), 2);
+        QVERIFY(timeline.pasteTrackEffects(b, fromClip, true));
+        QCOMPARE(timeline.state().tracks[b].effects.size(), 2);
+        // The same chain again changes nothing.
+        QVERIFY(!timeline.pasteTrackEffects(b, fromClip, true));
+        // Nothing usable to paste: no change.
+        QVERIFY(!timeline.pasteTrackEffects(a, QJsonArray(), true));
+    }
+
     void safeDuringWrite()
     {
         // Safe During Write on a track's fader, pan and an insert effect's

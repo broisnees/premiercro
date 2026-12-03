@@ -2529,6 +2529,59 @@ bool Timeline::setTrackEffect(int track, int slot, const QString &type)
     });
 }
 
+QJsonArray Timeline::trackEffectsJson(int track) const
+{
+    QJsonArray list;
+    if (const Track *bus = m_state.bus(track))
+        for (const Effect &e : bus->effects)
+            if (!e.type.isEmpty())
+                list.append(effectToJson(e));
+    return list;
+}
+
+QJsonArray Timeline::clipAudioEffectsJson(int id) const
+{
+    QJsonArray list;
+    const Clip *clip = m_state.find(id);
+    if (!clip || clip->video)
+        return list;
+    for (Effect e : clip->effects) {
+        const EffectDef *def = effects::find(e.type);
+        if (!def || def->video || def->intrinsic)
+            continue;
+        for (Param &p : e.params)
+            p.keys.clear();
+        list.append(effectToJson(e));
+    }
+    return list;
+}
+
+bool Timeline::pasteTrackEffects(int track, const QJsonArray &list, bool replace)
+{
+    if (!m_state.bus(track) || m_state.bus(track)->video)
+        return false;
+    QVector<Effect> chain;
+    for (const QJsonValue &v : list) {
+        Effect e = effectFromJson(v.toObject());
+        const EffectDef *def = effects::find(e.type);
+        if (!def || def->video || def->intrinsic)
+            continue;
+        for (Param &p : e.params)
+            p.keys.clear();
+        chain.append(e);
+    }
+    if (chain.isEmpty())
+        return false;
+    return edit(tr("Paste Track Effects"), [&](TimelineState &state) {
+        QVector<Effect> &fx = (*state.bus(track)).effects;
+        if (replace)
+            fx.clear();
+        for (const Effect &e : std::as_const(chain))
+            if (fx.size() < 5)
+                fx.append(e);
+    });
+}
+
 bool Timeline::setTrackEffectEnabled(int track, int slot, bool enabled)
 {
     if (!m_state.bus(track) || slot < 0 || slot >= m_state.bus(track)->effects.size())

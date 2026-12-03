@@ -330,6 +330,14 @@ public:
     // Several values at once (a preset), as one undo step.
     Q_INVOKABLE bool setTrackEffectParams(int track, int slot, const QVariantMap &values, const QString &undoText = QString());
     Q_INVOKABLE bool setTrackEffectString(int track, int slot, const QString &key, const QString &value); // a file an effect reads
+    // Effect chains: a track's inserts as JSON (static values; track
+    // automation stays with the track), a clip's audio effects (not the
+    // intrinsic Volume, Channel Volume and Panner) the same way, and a chain
+    // pasted onto a track, replacing its inserts or filling the free slots
+    // (five at most). Keys a clip effect had are dropped on a track.
+    Q_INVOKABLE QJsonArray trackEffectsJson(int track) const;
+    Q_INVOKABLE QJsonArray clipAudioEffectsJson(int id) const;
+    Q_INVOKABLE bool pasteTrackEffects(int track, const QJsonArray &effects, bool replace);
     Q_INVOKABLE bool setTrackAutomation(int track, const QString &mode);
     // Writes a volume ("volume", dB) or pan ("pan") automation point at `frame`.
     Q_INVOKABLE bool writeTrackAutomation(int track, const QString &key, double value, qint64 frame);

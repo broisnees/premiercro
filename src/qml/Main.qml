@@ -814,6 +814,19 @@ ApplicationWindow {
             { id: "clip.bypassAudioEffects", label: qsTr("Bypass Audio Effects"), category: qsTr("Clip"), keys: [],
               enabled: () => timeline.selection.length > 0, checked: () => timeline.selection.length > 0 && !timeline.audioEffectsEnabled(timeline.selection),
               run: () => timeline.setAudioEffectsEnabled(timeline.selection, !timeline.audioEffectsEnabled(timeline.selection)) },
+            // Audio effect chains between clips and mixer tracks (AudioMixer's insert menu pastes them on tracks).
+            { id: "clip.copyAudioEffectChain", label: qsTr("Copy Audio Effect Chain"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => timeline.clipAudioEffectsJson(id).length > 0),
+              run: () => {
+                  const id = timeline.selection.find(id => timeline.clipAudioEffectsJson(id).length > 0)
+                  if (id !== undefined) {
+                      Ui.effectChainClipboard = timeline.clipAudioEffectsJson(id)
+                      toast.show(qsTr("Copied %n audio effect(s).", "", Ui.effectChainClipboard.length))
+                  }
+              } },
+            { id: "clip.pasteAudioEffectChain", label: qsTr("Paste Audio Effect Chain"), category: qsTr("Clip"), keys: [],
+              enabled: () => !!Ui.effectChainClipboard && timeline.selection.length > 0,
+              run: () => timeline.applyEffects(timeline.selection, Ui.effectChainClipboard, qsTr("Paste Effect Chain")) },
             { id: "new.colorMatte", label: qsTr("Color Matte"), category: qsTr("File"), keys: [], run: () => win.addItem("matte") },
             { id: "new.blackVideo", label: qsTr("Black Video"), category: qsTr("File"), keys: [], run: () => win.addItem("black") },
             { id: "new.transparent", label: qsTr("Transparent Video"), category: qsTr("File"), keys: [], run: () => win.addItem("transparent") },
@@ -1761,6 +1774,8 @@ ApplicationWindow {
                 Cmd { command: "clip.audioRenderReplace" }
                 Cmd { command: "clip.extractAudio" }
                 Cmd { command: "clip.bypassAudioEffects" }
+                Cmd { command: "clip.copyAudioEffectChain" }
+                Cmd { command: "clip.pasteAudioEffectChain" }
             }
             Cmd { command: "clip.sceneDetect" }
             PMenuSeparator {}
