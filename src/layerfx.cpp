@@ -22,7 +22,7 @@ namespace {
 enum Kind {
     CornerPin = 1, Basic3D, Magnify, Offset, Spherize, Twirl, WaveWarp, Turbulent, Ramp, FourColor, LensFlare,
     Lightning, AlphaAdjust, ColorKey, LumaKey, Lighting, CameraBlur, Flicker, VrBlur, VrChroma, VrGradients,
-    VrDenoise, VrGlitch, VrFractal, VrGlow, VrPlaneToSphere, VrRotate, VrSharpen, RollingShutter
+    VrDenoise, VrGlitch, VrFractal, VrGlow, VrPlaneToSphere, VrRotate, VrSharpen, RollingShutter, VrView
 };
 
 // ---- A little GLSL in C++, so apply() reads like layerfx.frag ----------------
@@ -779,6 +779,18 @@ struct Runner {
                 const V3 c = straight(here) + (straight(here) - straight(blurred)) * pf(0, 1);
                 outc = v4(clamp(c, 0, 1) * here.w, here.w);
             }
+        } else if (kind == VrView) {
+            V3 d{(uv.x * 2 - 1) * pf(4, 0), (1 - uv.y * 2) * pf(4, 1), 1};
+            d = d * (1 / std::sqrt(dot(d, d)));
+            const V3 v{dot(pc(1), d), dot(pc(2), d), dot(pc(3), d)};
+            V2 q = localOf(v);
+            q.x -= std::floor(q.x);
+            const int layout = int(pf(0, 0) + 0.5f);
+            if (layout == 1)
+                q.y *= 0.5f;
+            else if (layout == 2)
+                q.x *= 0.5f;
+            outc = src(q);
         } else if (kind == RollingShutter) {
             const int scan = int(pf(0, 3) + 0.5f);
             const float along = scan == 0 ? uv.y : scan == 1 ? 1 - uv.y : scan == 2 ? uv.x : 1 - uv.x;
@@ -1392,4 +1404,18 @@ void apply(QImage &image, const QVector<Pass> &passes)
     image = fromImg(current);
 }
 
+Pass viewPass(double pan, double tilt, double fov, double aspect, int layout)
+{
+    Pass pass;
+    pass.kind = VrView;
+    double r[3][3];
+    rotationRows(qDegreesToRadians(pan), qDegreesToRadians(tilt), 0, r);
+    for (int i = 0; i < 3; ++i)
+        put(pass, 1 + i, float(r[i][0]), float(r[i][1]), float(r[i][2]));
+    const double halfX = std::tan(qDegreesToRadians(qBound(10.0, fov, 150.0)) / 2);
+    put(pass, 0, float(layout));
+    put(pass, 4, float(halfX), float(halfX / std::max(0.1, aspect)));
+    return pass;
 }
+
+} // namespace layerfx

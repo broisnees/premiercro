@@ -34,6 +34,14 @@ class ProgramView : public QQuickRhiItem {
     // Display First Field (1), Second Field (2) or Both Fields (0): an
     // interlaced sequence's picture one field at a time.
     Q_PROPERTY(int displayField MEMBER m_displayField NOTIFY displayChanged)
+    // VR Video > Enable: an equirectangular sequence seen through a flat
+    // camera, turned by vrPan and vrTilt (degrees), vrFov degrees across;
+    // vrLayout "mono", "overUnder" or "sideBySide".
+    Q_PROPERTY(bool vrView MEMBER m_vrView NOTIFY displayChanged)
+    Q_PROPERTY(double vrPan MEMBER m_vrPan NOTIFY displayChanged)
+    Q_PROPERTY(double vrTilt MEMBER m_vrTilt NOTIFY displayChanged)
+    Q_PROPERTY(double vrFov MEMBER m_vrFov NOTIFY displayChanged)
+    Q_PROPERTY(QString vrLayout MEMBER m_vrLayout NOTIFY displayChanged)
     // Aspect Ratio Correction: a pixel's width over its height, so
     // anamorphic and DV frames show at their real shape; 1 is square.
     Q_PROPERTY(double pixelAspect READ pixelAspect WRITE setPixelAspect NOTIFY frameRectChanged)
@@ -59,6 +67,8 @@ public:
     // its shape in white over black; with the grid, a checkerboard of
     // `gridSize` pixels goes under everything instead of black.
     static FrameLayers forDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize, float gamma = 1.0f, int field = 0);
+    // The VR view of a finished frame: `fx` is a layerfx::viewPass.
+    static FrameLayers vrViewOf(const FrameLayers &frame, double pan, double tilt, double fov, double aspect, int layout);
     static FrameLayers layersForDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize);
 
 signals:
@@ -91,4 +101,7 @@ public:
     QSizeF m_actionSafe{10, 10};
     double m_displayGamma = 1.0;
     int m_displayField = 0;
+    bool m_vrView = false;
+    double m_vrPan = 0, m_vrTilt = 0, m_vrFov = 90;
+    QString m_vrLayout = "mono";
 };

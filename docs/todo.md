@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1308 working, 25 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1309 working, 24 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -1738,7 +1738,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **VR Video tab**
 
-- [~] Projection (None / Equirectangular), Layout (Monoscopic / Stereoscopic Over/Under / Stereoscopic Side by Side), Captured View horizontal and vertical degrees (exports carry them as spherical metadata; the monitors have no VR view)
+- [x] Projection (None / Equirectangular), Layout (Monoscopic / Stereoscopic Over/Under / Stereoscopic Side by Side), Captured View horizontal and vertical degrees (exports carry them as spherical metadata; the monitors' VR Video > Enable looks around the sphere by pan, tilt and field of view, one eye of a stereo layout)
 
 #### 7.2 Export mode (File > Export > Media, Ctrl+M)
 

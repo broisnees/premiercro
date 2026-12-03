@@ -2,6 +2,7 @@
 #include "programview.h"
 
 #include "gpurenderer.h"
+#include "layerfx.h"
 #include "scopes.h"
 
 #include <QElapsedTimer>
@@ -30,6 +31,10 @@ public:
         m_viewport = QRectF(rect.x() * dpr, rect.y() * dpr, rect.width() * dpr, rect.height() * dpr);
         m_frame = ProgramView::forDisplay(view->m_frame, view->m_displayMode, view->m_transparencyGrid,
                                           m_viewport.size().toSize().boundedTo(QSize(2048, 2048)), float(view->m_displayGamma), view->m_displayField);
+        if (view->m_vrView)
+            m_frame = ProgramView::vrViewOf(m_frame, view->m_vrPan, view->m_vrTilt, view->m_vrFov,
+                                            0, // the frame's own shape: the view fills the frame
+                                            view->m_vrLayout == "overUnder" ? 1 : view->m_vrLayout == "sideBySide" ? 2 : 0);
         m_displayGamma = view->m_displayMode == "alpha" ? 1.0f : float(view->m_displayGamma);
         m_overlays.clear();
         if (view->showSafeMargins()) {
@@ -141,6 +146,25 @@ FrameLayers ProgramView::forDisplay(const FrameLayers &frame, const QString &mod
     wrapped.generation = out.generation;
     wrapped.transparent = out.transparent;
     return wrapped;
+}
+
+FrameLayers ProgramView::vrViewOf(const FrameLayers &frame, double pan, double tilt, double fov, double aspect, int layout)
+{
+    if (frame.layers.isEmpty())
+        return frame;
+    Layer whole;
+    whole.kind = Layer::Nested;
+    whole.nested = std::make_shared<FrameLayers>(frame);
+    whole.size = QSizeF(frame.width, frame.height);
+    whole.center = QPointF(frame.width / 2.0, frame.height / 2.0);
+    whole.fx.append(layerfx::viewPass(pan, tilt, fov, aspect > 0 ? aspect : double(frame.width) / std::max(1, frame.height), layout));
+    FrameLayers out;
+    out.layers = {whole};
+    out.frame = frame.frame;
+    out.width = frame.width;
+    out.height = frame.height;
+    out.generation = frame.generation;
+    return out;
 }
 
 FrameLayers ProgramView::layersForDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize)

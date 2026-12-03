@@ -721,6 +721,19 @@ void main()
             vec3 c = straight(here) + (straight(here) - straight(blurred)) * p[0].y;
             outc = vec4(clamp(c, 0.0, 1.0) * here.a, here.a);
         }
+    } else if (kind == 30) {
+        // The monitors' VR view: a flat camera at the sphere's center,
+        // turned by the rows p[1..3], tan of half its field of view across
+        // and down in p[4].xy, reading the equirectangular picture (one eye
+        // of a stereo layout: p[0].x 1 over/under, 2 side by side).
+        vec3 d = normalize(vec3((uv.x * 2.0 - 1.0) * p[4].x, (1.0 - uv.y * 2.0) * p[4].y, 1.0));
+        vec3 v = vec3(dot(p[1].xyz, d), dot(p[2].xyz, d), dot(p[3].xyz, d));
+        vec2 q = localOf(v);
+        q.x = fract(q.x);
+        int eyes = int(p[0].x + 0.5);
+        if (eyes == 1) q.y *= 0.5;
+        else if (eyes == 2) q.x *= 0.5;
+        outc = src(q);
     } else if (kind == 29) {
         // Rolling Shutter Repair: each line was read a little later than
         // the one before; move it back by the camera's motion over that

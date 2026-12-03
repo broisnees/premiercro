@@ -89,6 +89,12 @@ Item {
     property bool transparencyGrid: false
     // Display First Field (1), Second Field (2) or Both Fields (0).
     property int displayField: 0
+    // VR Video > Enable: the equirectangular picture through a flat camera,
+    // turned by pan and tilt, fov degrees across.
+    property bool vrView: false
+    property real vrPan: 0
+    property real vrTilt: 0
+    property real vrFov: 90
     property alias zoom: view.zoom
     function setZoom(level) {
         view.zoom = level
@@ -127,6 +133,11 @@ Item {
                 feedsScopes: !monitor.isSource
                 transparencyGrid: monitor.transparencyGrid
                 displayField: monitor.displayField
+                vrView: monitor.vrView
+                vrPan: monitor.vrPan
+                vrTilt: monitor.vrTilt
+                vrFov: monitor.vrFov
+                vrLayout: monitor.isSource ? "mono" : (timeline.sequenceSettings.vrLayout || "mono")
                 displayMode: monitor.displayMode === "alpha" ? "alpha" : "composite"
                 // Project Settings > General safe areas, and > Color Viewer
                 // Gamma while Display Color Management is on: a picture
@@ -134,6 +145,29 @@ Item {
                 titleSafe: Qt.size(Number(project.settings.titleSafeH), Number(project.settings.titleSafeV))
                 actionSafe: Qt.size(Number(project.settings.actionSafeH), Number(project.settings.actionSafeV))
                 displayGamma: prefs.colorDisplayManagement ? Number(project.settings.viewerGamma || 2.2) / 2.2 : 1
+            }
+            // VR view controls: pan, tilt and field of view while VR Video
+            // is on.
+            Rectangle {
+                objectName: "vrControls"
+                visible: monitor.vrView
+                z: 3
+                anchors { top: parent.top; right: parent.right; margins: 8 }
+                width: vrRow.implicitWidth + 12
+                height: vrRow.implicitHeight + 8
+                radius: 4
+                color: Qt.rgba(0, 0, 0, 0.6)
+                RowLayout {
+                    id: vrRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    Text { text: qsTr("Pan"); color: "white"; font.pixelSize: Style.small }
+                    HotNumber { from: -180; to: 180; decimals: 0; suffix: "°"; value: monitor.vrPan; onEdited: (v) => monitor.vrPan = v }
+                    Text { text: qsTr("Tilt"); color: "white"; font.pixelSize: Style.small }
+                    HotNumber { from: -90; to: 90; decimals: 0; suffix: "°"; value: monitor.vrTilt; onEdited: (v) => monitor.vrTilt = v }
+                    Text { text: qsTr("FOV"); color: "white"; font.pixelSize: Style.small }
+                    HotNumber { from: 10; to: 150; decimals: 0; suffix: "°"; value: monitor.vrFov; onEdited: (v) => monitor.vrFov = v }
+                }
             }
             HoverHandler { id: hudHover; enabled: !monitor.isSource && prefs.colorHud }
             // Show Dropped Frame Indicator: a light in the corner, green while
@@ -1518,6 +1552,11 @@ Item {
             }
         }
         PMenuItem { text: qsTr("Show Transparency Grid"); checkable: true; checked: monitor.transparencyGrid; onTriggered: monitor.transparencyGrid = checked }
+        PMenu {
+            title: qsTr("VR Video")
+            PMenuItem { objectName: "vrEnable"; text: qsTr("Enable"); checkable: true; checked: monitor.vrView; onTriggered: monitor.vrView = checked }
+            PMenuItem { text: qsTr("Reset View"); enabled: monitor.vrView; onTriggered: { monitor.vrPan = 0; monitor.vrTilt = 0; monitor.vrFov = 90 } }
+        }
         PMenu {
             title: qsTr("Display Field")
             Repeater {

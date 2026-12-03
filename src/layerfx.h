@@ -65,6 +65,10 @@ struct Context {
 bool handles(const QString &type);
 // Appends the effect's pass, if it does anything at these settings.
 void add(QVector<Pass> &passes, const Effect &effect, const Context &context);
+// The monitors' VR view: an equirectangular picture seen through a flat
+// camera turned by pan and tilt (degrees), `fov` degrees across, at the
+// view's width over height; layout 0 mono, 1 over/under, 2 side by side.
+Pass viewPass(double pan, double tilt, double fov, double aspect, int layout);
 // Runs the passes over a premultiplied picture on the CPU.
 void apply(QImage &image, const QVector<Pass> &passes);
 // The video track (counted from the bottom, 1 up) a pass wants drawn as

@@ -6843,6 +6843,33 @@ private slots:
             }
         }
 
+        // VR Video: the equirectangular frame through a flat camera. The
+        // sphere's front (the middle half across) is green, its back red;
+        // facing forward shows green, turned around shows red.
+        {
+            QImage sphere(64, 32, QImage::Format_RGBA8888_Premultiplied);
+            for (int y = 0; y < 32; ++y)
+                for (int x = 0; x < 64; ++x)
+                    sphere.setPixelColor(x, y, x >= 16 && x < 48 ? QColor(Qt::green) : QColor(Qt::red));
+            FrameLayers vr;
+            vr.width = 64;
+            vr.height = 32;
+            Layer whole;
+            whole.kind = Layer::Image;
+            whole.image = sphere;
+            whole.size = QSizeF(64, 32);
+            whole.center = QPointF(32, 16);
+            vr.layers = {whole};
+            const QImage front = Compositor::flatten(ProgramView::vrViewOf(vr, 0, 0, 60, 0, 0), QSize(64, 32));
+            QVERIFY(front.pixelColor(32, 16).green() > 200 && front.pixelColor(32, 16).red() < 60);
+            QVERIFY(front.pixelColor(2, 16).green() > 200); // 60 degrees across stays inside the front half
+            const QImage back = Compositor::flatten(ProgramView::vrViewOf(vr, 180, 0, 60, 0, 0), QSize(64, 32));
+            QVERIFY(back.pixelColor(32, 16).red() > 200 && back.pixelColor(32, 16).green() < 60);
+            // Turned a quarter, the view's middle sits on the seam between the two.
+            const QImage side = Compositor::flatten(ProgramView::vrViewOf(vr, 90, 0, 60, 0, 0), QSize(64, 32));
+            QVERIFY(side.pixelColor(10, 16) != side.pixelColor(54, 16));
+        }
+
         // The YCbCr parade: a gray picture has neutral chroma, so Cb and Cr
         // trace at the middle while Y traces at the gray's level.
         QImage gray(16, 8, QImage::Format_RGBA8888);
