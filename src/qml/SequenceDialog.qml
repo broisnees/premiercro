@@ -244,6 +244,7 @@ PDialog {
 
             // ---- Settings ----
             ScrollView {
+                WheelScroller {}
                 id: settingsScroll
                 contentWidth: availableWidth
                 GridLayout {

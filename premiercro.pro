@@ -7,3 +7,7 @@ TEMPLATE = app
 
 include(src/sources.pri)
 SOURCES += src/main.cpp
+
+# macOS: the bundle says why it wants the microphone, without which the
+# system refuses voice-over recording.
+macx: QMAKE_INFO_PLIST = assets/Info.plist

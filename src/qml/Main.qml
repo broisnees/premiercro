@@ -1306,7 +1306,8 @@ ApplicationWindow {
             { id: "view.importGuides", label: qsTr("Import Guides…"), category: qsTr("View"), keys: [], run: () => win.openFiles("importGuides", qsTr("Import Guides"), false, qsTr("Guides"), ["*.guides", "*.json"]) },
             { id: "view.exportGuides", label: qsTr("Export Guides…"), category: qsTr("View"), keys: [], enabled: () => programPanel.guides.guides.length > 0,
               run: () => win.saveFile("exportGuides", qsTr("Export Guides"), timeline.activeName + ".guides", qsTr("Guides"), ["*.guides"]) },
-            { id: "view.snapGuides", label: qsTr("Snap in Program Monitor"), category: qsTr("View"), keys: [], run: () => prefs.set("programSnapGuides", !prefs.programSnapGuides) }
+            { id: "view.snapGuides", label: qsTr("Snap in Program Monitor"), category: qsTr("View"), keys: [], run: () => prefs.set("programSnapGuides", !prefs.programSnapGuides) },
+            { id: "view.grid", label: qsTr("Show Grid"), category: qsTr("View"), keys: ["Ctrl+'"], run: () => prefs.set("programGrid", !prefs.programGrid) }
         ]
         readonly property var byId: {
             const map = {}
@@ -2050,6 +2051,7 @@ ApplicationWindow {
                 Cmd { command: "view.importGuides" }
                 Cmd { command: "view.exportGuides" }
             }
+            Cmd { command: "view.grid"; checkable: true; checked: prefs.programGrid === true }
             Cmd { command: "view.snapGuides"; checkable: true; checked: prefs.programSnapGuides === true }
             PMenuSeparator {}
             Cmd { command: "monitor.buttonEditor" }

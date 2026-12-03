@@ -17,6 +17,16 @@ Item {
     readonly property bool showGuides: prefs.programGuides === true
     readonly property bool locked: prefs.programGuidesLocked === true
     readonly property bool snapping: prefs.programSnapGuides === true
+    // View > Show Grid: a grid over the frame, its cells a fraction of the
+    // frame's height (square cells), which clips snap to as well.
+    readonly property bool grid: prefs.programGrid === true
+    readonly property int gridDivisions: Math.max(2, Number(prefs.programGridDivisions) || 8)
+    readonly property real gridStep: frameH / gridDivisions
+    // While a clip is dragged: the other clips' edges and centers it can
+    // line up with ({v: [x...], h: [y...]}, sequence pixels), and the lines
+    // it lines up on right now, drawn across the monitor as in Premiere.
+    property var others: ({ v: [], h: [] })
+    property var hits: []
     readonly property int rulerSize: 16
     readonly property string key: "guides:" + timeline.activeSequence
     property var guides: []               // [{o: "h" | "v", pos, color}]
@@ -132,7 +142,33 @@ Item {
     function toFrameY(y) { return (y - frame.y) / s }
     function targets(orientation) {
         const size = orientation === "v" ? frameW : frameH
-        return [0, size / 2, size].concat(guides.filter(g => g.o === orientation).map(g => g.pos))
+        let list = [0, size / 2, size].concat(guides.filter(g => g.o === orientation).map(g => g.pos))
+        list = list.concat(others[orientation] || [])
+        if (grid)
+            for (let t = gridStep; t < size - 0.5; t += gridStep)
+                list.push(orientation === "v" ? size / 2 + Math.round((t - size / 2) / gridStep) * gridStep : t)
+        return list
+    }
+    // The other video clips at the playhead, for snapMotion to line up with.
+    function collectOthers(exceptId, frame) {
+        const v = [], h = []
+        for (const t of timeline.tracks) {
+            if (!t.video)
+                continue
+            const id = timeline.clipAt(t.index, frame)
+            if (id <= 0 || id === exceptId)
+                continue
+            const b = timeline.clipBounds(id, frame, prefs.mediaScaling === "fit")
+            if (!b.valid || Math.abs(b.rotation || 0) > 0.01)
+                continue
+            v.push(b.cx - b.w / 2, b.cx, b.cx + b.w / 2)
+            h.push(b.cy - b.h / 2, b.cy, b.cy + b.h / 2)
+        }
+        others = { v: v, h: h }
+    }
+    function endMotion() {
+        others = { v: [], h: [] }
+        hits = []
     }
     // The nearest target within six screen pixels, or the value as it was.
     function snapValue(orientation, value) {
@@ -149,21 +185,33 @@ Item {
     // Motion x/y for a clip being dragged, nudged so an edge or its center
     // lands on a guide or the frame's edges and center. Bounds come from
     // timeline.clipBounds (center cx/cy and size w/h in sequence pixels).
-    function snapMotion(bounds, x, y) {
-        if (!snapping)
-            return Qt.point(x, y)
+    // `free` (Ctrl held) moves without snapping; the lines still show when
+    // something lines up exactly.
+    function snapMotion(bounds, x, y, free) {
         const snapAxis = (orientation, offset, center, half) => {
             const c = center + offset
-            let shift = 0, distance = 6 / Math.max(0.0001, s)
+            let shift = 0, distance = (snapping && !free ? 6 : 0.5) / Math.max(0.0001, s)
             for (const t of targets(orientation))
                 for (const edge of [c - half, c, c + half])
                     if (Math.abs(t - edge) < distance) {
                         distance = Math.abs(t - edge)
                         shift = t - edge
                     }
-            return offset + shift
+            return snapping && !free ? offset + shift : offset
         }
-        return Qt.point(snapAxis("v", x, frameW / 2, (bounds.w || 0) / 2), snapAxis("h", y, frameH / 2, (bounds.h || 0) / 2))
+        const out = Qt.point(snapAxis("v", x, frameW / 2, (bounds.w || 0) / 2), snapAxis("h", y, frameH / 2, (bounds.h || 0) / 2))
+        // Every edge or center sitting on a target, after the snap.
+        const lines = []
+        const mark = (orientation, values) => {
+            for (const t of targets(orientation))
+                if (values.some(v => Math.abs(v - t) < 0.5) && !lines.some(l => l.o === orientation && Math.abs(l.pos - t) < 0.5))
+                    lines.push({ o: orientation, pos: t })
+        }
+        const cx = frameW / 2 + out.x, cy = frameH / 2 + out.y, hw = (bounds.w || 0) / 2, hh = (bounds.h || 0) / 2
+        mark("v", [cx - hw, cx, cx + hw])
+        mark("h", [cy - hh, cy, cy + hh])
+        hits = lines
+        return out
     }
 
     // Guides across the whole monitor, so they line up with things outside
@@ -219,6 +267,59 @@ Item {
             }
         }
     }
+    // The grid, inside the frame.
+    Canvas {
+        id: gridCanvas
+        visible: root.grid
+        x: root.frame.x
+        y: root.frame.y
+        width: root.frame.width
+        height: root.frame.height
+        z: 1
+        property real step: root.gridStep
+        onStepChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onVisibleChanged: if (visible) requestPaint()
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.reset()
+            ctx.lineWidth = 1
+            const sy = height / root.frameH, sx = width / root.frameW
+            for (let t = root.gridStep; t < root.frameH - 0.5; t += root.gridStep) {
+                const y = Math.round(t * sy) + 0.5
+                ctx.strokeStyle = Math.abs(t - root.frameH / 2) < 0.5 ? "rgba(255,255,255,0.42)" : "rgba(255,255,255,0.2)"
+                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke()
+            }
+            // Columns from the center out, so the middle one is always there.
+            const half = root.frameW / 2
+            for (let k = -Math.floor(half / root.gridStep); k <= Math.floor(half / root.gridStep); ++k) {
+                const t = half + k * root.gridStep
+                if (t <= 0.5 || t >= root.frameW - 0.5)
+                    continue
+                const x = Math.round(t * sx) + 0.5
+                ctx.strokeStyle = k === 0 ? "rgba(255,255,255,0.42)" : "rgba(255,255,255,0.2)"
+                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke()
+            }
+        }
+    }
+
+    // Alignment lines while a clip is dragged: wherever its edges or center
+    // meet the frame's, a guide's or another clip's.
+    Repeater {
+        model: root.hits
+        Rectangle {
+            required property var modelData
+            readonly property bool vertical: modelData.o === "v"
+            x: vertical ? Math.round(root.frame.x + modelData.pos * root.sx) : 0
+            y: vertical ? 0 : Math.round(root.frame.y + modelData.pos * root.s)
+            width: vertical ? 1 : root.width
+            height: vertical ? root.height : 1
+            color: "#4fd6f5"
+            z: 5
+        }
+    }
+
     // The guide being dragged, with its position.
     Rectangle {
         visible: root.pending !== null

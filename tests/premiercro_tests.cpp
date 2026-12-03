@@ -3,6 +3,10 @@
 #include <QJsonDocument>
 #include <QPainter>
 #include <QProcess>
+#include <QAudioDevice>
+#include <QMediaDevices>
+#include <QSignalSpy>
+#include <QtEndian>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -50,6 +54,7 @@
 #include "keymap.h"
 #include "settings.h"
 #include "videodecoder.h"
+#include "voiceover.h"
 #include "audioout.h"
 
 namespace {
@@ -7916,6 +7921,69 @@ private slots:
         }
         Settings reopened(dir.path() + "/preferences.json");
         QCOMPARE(reopened.get("monitorProgramButtons").toStringList(), QStringList({"play", "spacer", "addMarker"}));
+    }
+
+    // Voice-over takes are written straight from the input as WAV: the
+    // header must describe the samples exactly, whatever the input gives.
+    void voiceOverWavHeader()
+    {
+        auto u16 = [](const QByteArray &h, int at) { return qFromLittleEndian<quint16>(h.constData() + at); };
+        auto u32 = [](const QByteArray &h, int at) { return qFromLittleEndian<quint32>(h.constData() + at); };
+        QAudioFormat mono;
+        mono.setSampleRate(48000);
+        mono.setChannelCount(1);
+        mono.setSampleFormat(QAudioFormat::Int16);
+        QByteArray h = VoiceOver::wavHeader(mono, 96000);
+        QCOMPARE(h.size(), 44);
+        QCOMPARE(h.left(4), QByteArray("RIFF"));
+        QCOMPARE(u32(h, 4), quint32(36 + 96000));
+        QCOMPARE(h.mid(8, 8), QByteArray("WAVEfmt "));
+        QCOMPARE(u16(h, 20), quint16(1)); // PCM
+        QCOMPARE(u16(h, 22), quint16(1));
+        QCOMPARE(u32(h, 24), quint32(48000));
+        QCOMPARE(u32(h, 28), quint32(96000)); // bytes a second
+        QCOMPARE(u16(h, 32), quint16(2));
+        QCOMPARE(u16(h, 34), quint16(16));
+        QCOMPARE(h.mid(36, 4), QByteArray("data"));
+        QCOMPARE(u32(h, 40), quint32(96000));
+
+        QAudioFormat stereoFloat;
+        stereoFloat.setSampleRate(44100);
+        stereoFloat.setChannelCount(2);
+        stereoFloat.setSampleFormat(QAudioFormat::Float);
+        h = VoiceOver::wavHeader(stereoFloat, 0);
+        QCOMPARE(u16(h, 20), quint16(3)); // IEEE float
+        QCOMPARE(u16(h, 22), quint16(2));
+        QCOMPARE(u32(h, 28), quint32(44100 * 8));
+        QCOMPARE(u16(h, 32), quint16(8));
+        QCOMPARE(u16(h, 34), quint16(32));
+
+        // A take written through the header decodes at its length.
+        if (QStandardPaths::findExecutable("ffprobe").isEmpty())
+            QSKIP("ffprobe not installed");
+        const QString path = m_media.filePath("take.wav");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(VoiceOver::wavHeader(mono, 96000));
+        file.write(QByteArray(96000, '\0'));
+        file.close();
+        QProcess probe;
+        probe.start("ffprobe", {"-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path});
+        QVERIFY(probe.waitForFinished());
+        QCOMPARE(QString::fromUtf8(probe.readAllStandardOutput()).trimmed().toDouble(), 1.0);
+    }
+
+    // With no input device the button says so instead of failing silently.
+    void voiceOverWithoutMicrophone()
+    {
+        if (!QMediaDevices::defaultAudioInput().isNull())
+            QSKIP("this machine has a microphone");
+        VoiceOver voice;
+        QSignalSpy messages(&voice, &VoiceOver::message);
+        QVERIFY(!voice.start(0, 0, m_media.filePath("takes")));
+        QVERIFY(!voice.recording());
+        QCOMPARE(messages.size(), 1);
+        QVERIFY(messages.first().first().toString().contains("microphone"));
     }
 
 private:

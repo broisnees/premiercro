@@ -50,6 +50,7 @@ PDialog {
             color: Style.field
             border.color: Style.fieldBorder
             ListView {
+                WheelScroller {}
                 objectName: "pluginFolders"
                 anchors.fill: parent
                 anchors.margins: 1

@@ -31,15 +31,16 @@ Item {
     opacity: enabled ? 1 : 0.35
 
     readonly property color ink: selected ? Style.accentText
-                               : (chip || segment) && checked ? (Style.light ? "white" : "#1e1e1e")
+                               : chip && checked ? (Style.light ? "white" : "#1e1e1e")
+                               : segment && checked ? Style.strong
                                : checked ? Style.accent
                                : mouse.containsMouse ? Style.strong : tint
 
     Rectangle {
         anchors.fill: parent
-        radius: button.chip || button.selected || button.segment ? 6 : Math.max(3, Style.radius)
+        radius: button.chip || button.selected ? 6 : button.segment ? 4 : Math.max(3, Style.radius)
         color: button.selected ? (mouse.pressed ? Qt.darker(Style.accent, 1.15) : mouse.containsMouse ? Qt.lighter(Style.accent, 1.12) : Style.accent)
-               : button.segment && button.checked ? (mouse.pressed ? Style.gray(0.70) : mouse.containsMouse ? Style.gray(0.90) : Style.gray(0.82))
+               : button.segment && button.checked ? (mouse.pressed ? Style.gray(0.26) : mouse.containsMouse ? Style.gray(0.36) : Style.gray(0.32))
                : button.chip
                ? (button.checked ? (mouse.pressed ? Style.gray(0.70) : mouse.containsMouse ? Style.gray(0.90) : Style.gray(0.82))
                                  : (mouse.pressed ? Style.pressed : mouse.containsMouse ? Style.gray(0.30) : Style.gray(0.235)))
@@ -50,8 +51,10 @@ Item {
         border.color: Style.fieldBorder
         Behavior on color { ColorAnimation { duration: 80 } }
     }
+    // On whole pixels, so glyphs stay crisp and line up from button to button.
     Row {
-        anchors.centerIn: parent
+        x: Math.round((button.width - width) / 2)
+        y: Math.round((button.height - height) / 2)
         spacing: 5
         Icon {
             visible: button.icon !== ""

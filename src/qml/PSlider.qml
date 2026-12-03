@@ -10,6 +10,8 @@ Slider {
     property var trackColors: []
     property bool centered: false
     property bool filled: true
+    // Smaller in dense bars (the Project panel's).
+    property real handleSize: 15
     implicitHeight: 22
     focusPolicy: Qt.NoFocus
     readonly property real centerPosition: centered ? (0 - from) / (to - from) : 0
@@ -45,11 +47,11 @@ Slider {
     handle: Rectangle {
         x: slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)
         y: slider.topPadding + slider.availableHeight / 2 - height / 2
-        width: 15
-        height: 15
-        radius: 7.5
+        width: slider.handleSize
+        height: slider.handleSize
+        radius: slider.handleSize / 2
         color: Style.panel
-        border.width: 2
+        border.width: slider.handleSize < 13 ? 1.5 : 2
         border.color: slider.pressed || slider.hovered ? Style.strong : Style.gray(0.80)
     }
 }

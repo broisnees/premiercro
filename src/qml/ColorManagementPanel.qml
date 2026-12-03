@@ -86,6 +86,7 @@ Item {
     }
 
     Flickable {
+        WheelScroller {}
         anchors.fill: parent
         anchors.margins: 8
         contentHeight: column.height + 16

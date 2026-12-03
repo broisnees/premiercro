@@ -424,6 +424,7 @@ PDialog {
 
         // ---- Middle: the sections ----
         ScrollView {
+            WheelScroller {}
             id: scroll
             Layout.fillWidth: true
             Layout.fillHeight: true

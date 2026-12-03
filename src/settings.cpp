@@ -268,6 +268,8 @@ QVariantMap Settings::defaults()
         {"r3dSdkPath", ""},
         {"programGuidesLocked", false},
         {"programSnapGuides", true},
+        {"programGrid", false},       // View > Show Grid over the Program Monitor's frame
+        {"programGridDivisions", 8},  // its rows; columns are square, from the center
         // ---- Premiere 25 pages, beyond the keys above ----
         // General: double-clicking a bin (plain, with Ctrl, with Alt) opens
         // it in place, in a new tab or in a new window; a project file

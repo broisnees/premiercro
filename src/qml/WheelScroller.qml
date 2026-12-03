@@ -19,6 +19,10 @@ WheelHandler {
         flick = item
         if (flick && parent !== flick)
             parent = flick
+        // Content stops at its edges, as native lists do: no rubber band
+        // past them, and a view whose content fits doesn't move at all.
+        if (flick)
+            flick.boundsBehavior = Flickable.StopAtBounds
     }
     enabled: flick !== null
     property real lineStep: 20 * 3
@@ -56,7 +60,10 @@ WheelHandler {
             // A trackpad swipe opens with an empty begin event: keep it if
             // this view can scroll at all, or the swipe that follows goes
             // elsewhere. Otherwise, at the edge, the panel around takes it.
-            event.accepted = event.phase === Qt.ScrollBegin && (canX || canY)
+            // The glide a trackpad keeps sending after the fingers lift
+            // ends at the edge too, rather than carrying on in the panel
+            // around.
+            event.accepted = (event.phase === Qt.ScrollBegin || event.phase === Qt.ScrollMomentum) && (canX || canY)
             return
         }
         flick.cancelFlick()

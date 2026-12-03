@@ -228,7 +228,7 @@ Rectangle {
     // Premiere's tall rounded cells, as high as the track: the source patch,
     // the lock between them, then the track target.
     readonly property color cellBlue: Style.light ? Qt.lighter(Style.accent, 1.05) : "#2f68d8"
-    readonly property real cellHeight: Math.max(18, height - 7)
+    readonly property real cellHeight: Math.round(Math.max(18, height - 7))
     readonly property bool lockFirst: buttons.indexOf("lock") >= 0
     Row {
         id: cells
@@ -241,7 +241,7 @@ Rectangle {
         Rectangle {
             id: patchCell
             objectName: "patch"
-            width: 26
+            width: 28
             height: header.cellHeight
             radius: 5
             color: header.isTarget && header.patched ? header.cellBlue : targetMouse.containsMouse ? Style.hover : "transparent"

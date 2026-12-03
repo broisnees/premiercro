@@ -78,6 +78,7 @@ PDialog {
             radius: Style.radius
             border.color: commentField.activeFocus ? Style.accent : Style.fieldBorder
             ScrollView {
+                WheelScroller {}
                 anchors.fill: parent
                 anchors.margins: 1
                 TextArea {

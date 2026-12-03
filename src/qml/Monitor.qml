@@ -1260,9 +1260,36 @@ Item {
                 }
             }
 
+            // Drags in the monitor edit at most once a frame: the values a
+            // drag sets gather here and land together as one edit, so the
+            // picture, Effect Controls and Properties redraw once per frame
+            // however fast the pointer moves.
+            Item {
+                id: liveEdit
+                objectName: monitor.isSource ? "" : "liveEdit"
+                property var pending: ({})
+                function set(clip, index, key, value) {
+                    const k = clip + ":" + index
+                    if (!pending[k])
+                        pending[k] = { clip: clip, index: index, values: {} }
+                    pending[k].values[key] = value
+                    if (!flushTimer.running)
+                        flushTimer.start()
+                }
+                function flush() {
+                    flushTimer.stop()
+                    const list = pending
+                    pending = ({})
+                    for (const k in list)
+                        timeline.setParams(list[k].clip, list[k].index, list[k].values, program.position)
+                }
+                Timer { id: flushTimer; interval: 16; onTriggered: liveEdit.flush() }
+            }
+
             // Transform handles for the selected video clip (Motion).
             Item {
                 id: overlay
+                objectName: monitor.isSource ? "" : "transformOverlay"
                 readonly property bool wanted: !monitor.isSource && Ui.tool === "select" && !program.playing
                                                && timeline.selection.length > 0 && timeline.selection.length <= 2
                 property int clipId: 0
@@ -1289,13 +1316,34 @@ Item {
                 visible: wanted && bounds.valid === true
                 readonly property real s: view.frameRect.height / Math.max(1, timeline.frameHeight)
                 readonly property real sx: view.frameRect.width / Math.max(1, timeline.frameWidth) // wider with non-square pixels
-                x: view.frameRect.x + ((bounds.cx || 0) - (bounds.w || 0) / 2) * sx
-                y: view.frameRect.y + ((bounds.cy || 0) - (bounds.h || 0) / 2) * s
-                width: (bounds.w || 0) * sx
-                height: (bounds.h || 0) * s
-                rotation: bounds.rotation || 0
+                // While dragging, the handles follow the pointer at once from
+                // the values the drag has set (`live`), not from the edit,
+                // which lands at most once a frame behind them.
+                property var live: ({})
+                readonly property real liveScale: live.scale !== undefined ? live.scale / Math.max(0.0001, bounds.scale || 100) : 1
+                readonly property real shownCx: live.x !== undefined ? timeline.frameWidth / 2 + live.x : (bounds.cx || 0)
+                readonly property real shownCy: live.y !== undefined ? timeline.frameHeight / 2 + live.y : (bounds.cy || 0)
+                readonly property real shownW: (bounds.w || 0) * liveScale
+                readonly property real shownH: (bounds.h || 0) * liveScale
+                x: view.frameRect.x + (shownCx - shownW / 2) * sx
+                y: view.frameRect.y + (shownCy - shownH / 2) * s
+                width: shownW * sx
+                height: shownH * s
+                rotation: live.rotation !== undefined ? live.rotation : bounds.rotation || 0
 
-                function set(key, value) { timeline.setParam(overlay.clipId, overlay.bounds.motionIndex, key, value, program.position) }
+                function set(key, value) {
+                    const next = Object.assign({}, live)
+                    next[key] = value
+                    live = next
+                    liveEdit.set(overlay.clipId, overlay.bounds.motionIndex, key, value)
+                }
+                // The drag is over: its last values land now, inside the
+                // drag's undo step, and the handles go back to the clip's own.
+                function finish() {
+                    liveEdit.flush()
+                    live = ({})
+                    guideLayer.endMotion()
+                }
 
                 Rectangle {
                     anchors.fill: parent
@@ -1308,6 +1356,7 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.SizeAllCursor
+                    preventStealing: true
                     property point start
                     property real startX
                     property real startY
@@ -1316,14 +1365,27 @@ Item {
                         start = mapToItem(monitor, event.x, event.y)
                         startX = overlay.bounds.x
                         startY = overlay.bounds.y
+                        guideLayer.collectOthers(overlay.clipId, program.position)
                     }
                     onPositionChanged: (event) => {
+                        if (!pressed)
+                            return
                         const p = mapToItem(monitor, event.x, event.y)
-                        // Snap in Program Monitor: edges and center onto guides.
-                        const to = guideLayer.snapMotion(overlay.bounds, startX + (p.x - start.x) / overlay.sx, startY + (p.y - start.y) / overlay.s)
-                        overlay.set("x", to.x)
-                        overlay.set("y", to.y)
+                        let dx = (p.x - start.x) / overlay.sx, dy = (p.y - start.y) / overlay.s
+                        // Shift keeps the move straight across or up and down.
+                        if (event.modifiers & Qt.ShiftModifier) {
+                            if (Math.abs(dx) > Math.abs(dy)) dy = 0
+                            else dx = 0
+                        }
+                        // Snap in Program Monitor: an edge or the center onto
+                        // the frame's, a guide, the grid or another clip.
+                        // Ctrl (Cmd) moves freely.
+                        const to = guideLayer.snapMotion(overlay.bounds, startX + dx, startY + dy, (event.modifiers & Qt.ControlModifier) !== 0)
+                        overlay.set("x", (event.modifiers & Qt.ShiftModifier) && dx === 0 ? startX : to.x)
+                        overlay.set("y", (event.modifiers & Qt.ShiftModifier) && dy === 0 ? startY : to.y)
                     }
+                    onReleased: overlay.finish()
+                    onCanceled: overlay.finish()
                     // Double-click a title's text to type into it, as in Premiere.
                     onDoubleClicked: (event) => {
                         const p = mapToItem(textEditor, event.x, event.y)
@@ -1349,11 +1411,17 @@ Item {
                                 const c = overlay.mapToItem(monitor, overlay.width / 2, overlay.height / 2)
                                 return Math.hypot(p.x - c.x, p.y - c.y)
                             }
+                            preventStealing: true
                             onPressed: (event) => {
                                 startDistance = Math.max(1, distance(mapToItem(monitor, event.x, event.y)))
                                 startScale = overlay.bounds.scale
                             }
-                            onPositionChanged: (event) => overlay.set("scale", startScale * distance(mapToItem(monitor, event.x, event.y)) / startDistance)
+                            onPositionChanged: (event) => {
+                                if (pressed)
+                                    overlay.set("scale", Math.max(0, startScale * distance(mapToItem(monitor, event.x, event.y)) / startDistance))
+                            }
+                            onReleased: overlay.finish()
+                            onCanceled: overlay.finish()
                         }
                     }
                 }
@@ -1378,12 +1446,17 @@ Item {
                             startAngle = angle(mapToItem(monitor, event.x, event.y))
                             startRotation = overlay.bounds.rotation
                         }
+                        preventStealing: true
                         onPositionChanged: (event) => {
+                            if (!pressed)
+                                return
                             let r = startRotation + angle(mapToItem(monitor, event.x, event.y)) - startAngle
                             if (event.modifiers & Qt.ShiftModifier)
                                 r = Math.round(r / 15) * 15
                             overlay.set("rotation", r)
                         }
+                        onReleased: overlay.finish()
+                        onCanceled: overlay.finish()
                     }
                 }
                 // Points of the clip's effects (Corner Pin, Ramp, Lens Flare...).
@@ -1394,6 +1467,7 @@ Item {
                     clipId: overlay.clipId
                     bounds: overlay.bounds
                     position: program.position
+                    editor: liveEdit
                 }
             }
         }
@@ -1610,6 +1684,7 @@ Item {
         PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "view.addGuide" }
         PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "view.lockGuides"; checkable: true; checked: prefs.programGuidesLocked === true }
         PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "view.clearGuides" }
+        PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "view.grid"; checkable: true; checked: prefs.programGrid === true }
         PMenuItem { visible: !monitor.isSource; height: visible ? implicitHeight : 0; command: "view.snapGuides"; checkable: true; checked: prefs.programSnapGuides === true }
         PMenuSeparator {}
         PMenuItem { text: qsTr("Button Editor…"); onTriggered: Ui.buttonEditorRequested(monitor.role) }

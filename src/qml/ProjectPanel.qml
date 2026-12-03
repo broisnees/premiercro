@@ -1168,7 +1168,7 @@ Item {
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 38
+            Layout.preferredHeight: 30
             color: Style.header
             // Premiere's bin bar: the write lock (a green pencil while the
             // project can be edited), the three views as a set, the size
@@ -1177,23 +1177,24 @@ Item {
                 anchors.fill: parent
                 anchors.leftMargin: 6
                 anchors.rightMargin: 6
-                spacing: 4
+                spacing: 1
                 IconButton {
                     objectName: "projectLock"
                     icon: bin.readOnly ? "lock" : "pencil"
-                    iconSize: 17
+                    iconSize: 15
                     tint: bin.readOnly ? Style.danger : "#5ec27a"
                     tip: bin.readOnly ? qsTr("The project is read-only; click to make it writable") : qsTr("The project is writable; click to make it read-only")
                     onClicked: bin.command("readOnly")
                 }
                 Item { width: 4; height: 1 }
-                IconButton { segment: true; icon: "listView"; iconSize: 18; tip: qsTr("List View"); shortcut: "Ctrl+Page Up"; checked: bin.listMode; onClicked: bin.viewMode = "list" }
-                IconButton { segment: true; icon: "iconView"; iconSize: 18; tip: qsTr("Icon View"); shortcut: "Ctrl+Page Down"; checked: bin.viewMode === "icon"; onClicked: bin.viewMode = "icon" }
-                IconButton { segment: true; objectName: "freeformButton"; icon: "freeform"; iconSize: 18; tip: qsTr("Freeform View"); checked: bin.freeformMode; onClicked: bin.viewMode = "freeform" }
+                IconButton { segment: true; implicitWidth: 24; implicitHeight: 22; icon: "listView"; iconSize: 15; tip: qsTr("List View"); shortcut: "Ctrl+Page Up"; checked: bin.listMode; onClicked: bin.viewMode = "list" }
+                IconButton { segment: true; implicitWidth: 24; implicitHeight: 22; icon: "iconView"; iconSize: 15; tip: qsTr("Icon View"); shortcut: "Ctrl+Page Down"; checked: bin.viewMode === "icon"; onClicked: bin.viewMode = "icon" }
+                IconButton { segment: true; implicitWidth: 24; implicitHeight: 22; objectName: "freeformButton"; icon: "freeform"; iconSize: 15; tip: qsTr("Freeform View"); checked: bin.freeformMode; onClicked: bin.viewMode = "freeform" }
                 Item { width: 4; height: 1 }
                 PSlider {
                     filled: false
-                    Layout.preferredWidth: 110
+                    handleSize: 11
+                    Layout.preferredWidth: 84
                     visible: !bin.listMode
                     from: bin.freeformMode ? 60 : 100
                     to: bin.freeformMode ? 400 : 280
@@ -1210,16 +1211,16 @@ Item {
                 IconButton {
                     visible: bin.viewMode === "icon"
                     icon: "sortIcon"
-                    iconSize: 17
+                    iconSize: 15
                     tip: qsTr("Sort Icons")
                     onClicked: sortIconsMenu.popup(this, 0, -sortIconsMenu.implicitHeight)
                 }
                 Item { Layout.fillWidth: true }
-                IconButton { icon: "automate"; iconSize: 17; tip: qsTr("Automate to Sequence"); enabled: Ui.commandEnabled("project.automate"); onClicked: Ui.run("project.automate") }
-                IconButton { icon: "newBin"; iconSize: 17; tip: qsTr("New Bin"); shortcut: "Ctrl+/"; onClicked: bin.newBin() }
-                IconButton { icon: "import"; iconSize: 17; tip: qsTr("Import"); shortcut: "Ctrl+I"; onClicked: Ui.run("file.import") }
-                IconButton { icon: "newItem"; iconSize: 16; tip: qsTr("New Item"); onClicked: newItemMenu.popup(this, 0, -newItemMenu.implicitHeight) }
-                IconButton { icon: "trashOutline"; iconSize: 17; tip: qsTr("Clear"); shortcut: "Delete"; enabled: bin.selected.length > 0; onClicked: Ui.run("project.removeItem") }
+                IconButton { icon: "automate"; iconSize: 15; tip: qsTr("Automate to Sequence"); enabled: Ui.commandEnabled("project.automate"); onClicked: Ui.run("project.automate") }
+                IconButton { icon: "newBin"; iconSize: 15; tip: qsTr("New Bin"); shortcut: "Ctrl+/"; onClicked: bin.newBin() }
+                IconButton { icon: "import"; iconSize: 15; tip: qsTr("Import"); shortcut: "Ctrl+I"; onClicked: Ui.run("file.import") }
+                IconButton { icon: "newItem"; iconSize: 15; tip: qsTr("New Item"); onClicked: newItemMenu.popup(this, 0, -newItemMenu.implicitHeight) }
+                IconButton { icon: "trashOutline"; iconSize: 15; tip: qsTr("Clear"); shortcut: "Delete"; enabled: bin.selected.length > 0; onClicked: Ui.run("project.removeItem") }
             }
         }
     }

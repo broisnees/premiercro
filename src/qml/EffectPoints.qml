@@ -10,6 +10,9 @@ Item {
     property var bounds: ({})
     property var handles: []
     property real position: 0
+    // The monitor's once-a-frame editor (set, flush); without one each
+    // move edits at once.
+    property var editor: null
 
     // Keep in step with layerfx::pointKeys().
     readonly property var pointKeys: ({
@@ -130,9 +133,15 @@ Item {
                     const p = mapToItem(points, event.x, event.y)
                     const x = startX + (p.x - start.x) / Math.max(1, points.width) * points.frameW
                     const y = startY + (p.y - start.y) / Math.max(1, points.height) * points.frameH
-                    timeline.setParam(points.clipId, handle.modelData.index, handle.modelData.xKey, x, points.position)
-                    timeline.setParam(points.clipId, handle.modelData.index, handle.modelData.yKey, y, points.position)
+                    if (points.editor) {
+                        points.editor.set(points.clipId, handle.modelData.index, handle.modelData.xKey, x)
+                        points.editor.set(points.clipId, handle.modelData.index, handle.modelData.yKey, y)
+                    } else {
+                        timeline.setParam(points.clipId, handle.modelData.index, handle.modelData.xKey, x, points.position)
+                        timeline.setParam(points.clipId, handle.modelData.index, handle.modelData.yKey, y, points.position)
+                    }
                 }
+                onReleased: if (points.editor) points.editor.flush()
                 PTip { visible: parent.containsMouse && !parent.pressed; text: handle.modelData.name }
             }
         }

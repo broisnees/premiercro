@@ -54,62 +54,76 @@ ComboBox {
         border.color: box.visualFocus ? Style.accent : box.hovered ? Style.gray(0.50) : Style.gray(0.38)
         opacity: box.enabled ? 1 : 0.5
     }
+    // Premiere's list: rows lit by a quiet gray under the pointer, the
+    // current entry marked by a blue check. Rows never move: the list is
+    // exactly as tall as its rows, so it only scrolls when it can't fit.
+    readonly property int rowHeight: 26
     delegate: ItemDelegate {
         id: option
         required property int index
         required property var modelData
         readonly property bool divided: box.sections.indexOf(index) >= 0
+        readonly property bool current: box.currentIndex === index
         width: ListView.view ? ListView.view.width : box.width
-        height: 24 + (divided ? 7 : 0)
+        height: box.rowHeight + (divided ? 7 : 0)
         highlighted: box.highlightedIndex === index
+        hoverEnabled: true
         padding: 0
         contentItem: Item {
             Rectangle { visible: option.divided; y: 3; x: 6; width: parent.width - 12; height: 1; color: Style.line }
-            Row {
+            Icon {
+                x: 8
+                y: (option.divided ? 7 : 0) + (box.rowHeight - height) / 2
+                name: "check"
+                size: 12
+                color: Style.accent
+                visible: option.current
+            }
+            Text {
+                x: 26
                 y: option.divided ? 7 : 0
-                height: 24
-                spacing: 6
-                Item { width: 4; height: 1 }
-                Icon {
-                    anchors.verticalCenter: parent.verticalCenter
-                    name: "check"
-                    size: 12
-                    color: option.highlighted ? "white" : Style.text
-                    opacity: box.currentIndex === option.index ? 1 : 0
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: box.textRole ? (Array.isArray(box.model) ? option.modelData[box.textRole] : option.model[box.textRole]) : option.modelData
-                    color: option.highlighted ? "white" : Style.text
-                    font: box.font
-                }
+                width: parent.width - x - 8
+                height: box.rowHeight
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                text: box.textRole ? (Array.isArray(box.model) ? option.modelData[box.textRole] : option.model[box.textRole]) : option.modelData
+                color: option.current ? Style.accent : option.highlighted ? Style.strong : Style.text
+                font: box.font
             }
         }
         background: Rectangle {
-            x: 2
             y: option.divided ? 7 : 0
-            width: parent.width - 4
-            height: 24
+            width: parent.width
+            height: box.rowHeight
             radius: 4
-            color: option.highlighted ? Style.accent : "transparent"
+            color: option.highlighted ? Style.gray(0.30) : "transparent"
         }
     }
     popup: Popup {
-        y: box.height + 1
-        width: Math.max(box.width, 170)
-        implicitHeight: Math.min(contentItem.implicitHeight + 6, 520)
+        y: box.height + 2
+        width: Math.max(box.width, 150)
         padding: 4
+        implicitHeight: Math.min(list.contentHeight + topPadding + bottomPadding, 520)
+        // Opens straight away, the list built once per opening.
+        enter: null
+        exit: null
         contentItem: ListView {
-            clip: true
-            implicitHeight: contentHeight
+            id: list
+            clip: contentHeight > height + 0.5
+            interactive: contentHeight > height + 0.5
             model: box.popup.visible ? box.delegateModel : null
-            currentIndex: box.highlightedIndex
             boundsBehavior: Flickable.StopAtBounds
+            highlightFollowsCurrentItem: false
+            // A long list opens with the current entry in view.
+            onCountChanged: if (count > 0 && box.currentIndex >= 0) positionViewAtIndex(box.currentIndex, ListView.Contain)
+            WheelScroller {}
+            ScrollBar.vertical: PScrollBar {}
         }
+        // Concentric with the rows: their radius (4) plus the padding.
         background: Rectangle {
             color: Style.menu
             border.color: Style.tipBorder
-            radius: 6
+            radius: 8
         }
     }
 }

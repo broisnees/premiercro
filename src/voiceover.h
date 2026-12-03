@@ -1,21 +1,24 @@
 #pragma once
 
+#include <QAudioFormat>
 #include <QByteArray>
 #include <QObject>
 #include <QPointer>
+#include <functional>
 #include <memory>
 
-class QMediaCaptureSession;
-class QAudioInput;
-class QAudioOutput;
+class QAudioSink;
 class QAudioSource;
+class QFile;
 class QIODevice;
-class QMediaRecorder;
 
 // Voice-over recording, as Premiere's microphone button on an audio track:
 // records the default (or chosen) input to a WAV file while the sequence
 // plays, then hands the file back with where it belongs on the timeline.
-// It also meters the input, for the mixer's Meter Input(s) Only.
+// It also meters the input, for the mixer's Meter Input(s) Only. One audio
+// source on the input does both: its samples go to the meter and, during
+// a take, straight into the file (and to the speakers when the input
+// plays through), so no media encoder has to start.
 class VoiceOver : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
@@ -47,6 +50,9 @@ public:
     Q_INVOKABLE bool start(int track, qint64 frame, const QString &folder);
     Q_INVOKABLE void stop();
 
+    // A RIFF/WAVE header for samples in `format`, sized for `dataBytes`.
+    static QByteArray wavHeader(const QAudioFormat &format, qint64 dataBytes);
+
 signals:
     void recordingChanged();
     void levelChanged();
@@ -58,12 +64,19 @@ signals:
 
 private:
     void updateMeter();
-    std::unique_ptr<QMediaCaptureSession> m_session;
-    std::unique_ptr<QAudioInput> m_input;
-    std::unique_ptr<QAudioOutput> m_output;
-    std::unique_ptr<QMediaRecorder> m_recorder;
-    std::unique_ptr<QAudioSource> m_meter;
-    QIODevice *m_meterDevice = nullptr;
+    // Runs `then` once the system lets the app use the microphone (asking
+    // the first time); says how to allow it when it doesn't.
+    void withMicrophone(const std::function<void()> &then);
+    bool openSource();
+    void closeSource();
+    void finishFile();
+    std::unique_ptr<QAudioSource> m_source;
+    QIODevice *m_sourceDevice = nullptr;
+    std::unique_ptr<QAudioSink> m_playThrough;
+    QIODevice *m_playThroughDevice = nullptr;
+    std::unique_ptr<QFile> m_file;
+    qint64 m_dataBytes = 0;
+    bool m_asking = false;
     QByteArray m_inputId;
     bool m_recording = false;
     bool m_metering = false;

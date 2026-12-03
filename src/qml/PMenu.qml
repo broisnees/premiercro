@@ -6,7 +6,8 @@ import QtQuick.Controls.Basic
 Menu {
     id: menu
     implicitWidth: 300
-    padding: 6
+    // Concentric corners: the menu's radius is the rows' (4) plus this inset.
+    padding: 5
     // Submenus open flush against the parent's edge, aligned to the row.
     overlap: 3
     font.family: Style.font
@@ -25,14 +26,14 @@ Menu {
         // Soft drop shadow so a submenu reads as a layer above its parent.
         Rectangle {
             anchors { fill: parent; topMargin: 3; leftMargin: 1; rightMargin: -3; bottomMargin: -5 }
-            radius: 10
+            radius: 11
             color: "#50000000"
         }
         Rectangle {
             anchors.fill: parent
             color: Qt.alpha(Style.menu, 0.97)
             border.color: Style.tipBorder
-            radius: 8
+            radius: 9
         }
     }
 }

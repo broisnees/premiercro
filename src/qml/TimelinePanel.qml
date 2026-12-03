@@ -107,11 +107,17 @@ Item {
         return Ui.snapping ? timeline.snap(frame, Math.max(1, Math.round(10 / ppf)), exclude || [], trimReturn >= 0 ? trimReturn : program.position) : frame
     }
     function razorFrame(x) { return snap(frameAt(x), []) }
+    // The furthest out the ruler goes: the whole sequence across the view,
+    // as Premiere stops, so zooming out never leaves the lanes half empty.
+    readonly property real minPpf: Math.max(0.002, Math.min(80, (lanes.width - 60) / Math.max(1, timeline.duration + timeline.fps * 10)))
     function zoomBy(factor, anchorX) {
         const ax = anchorX === undefined ? Math.min(lanes.width / 2, program.position * ppf - lanes.contentX) : anchorX
         const frame = (lanes.contentX + ax) / ppf
-        Ui.pxPerFrame = Math.max(0.01, Math.min(80, ppf * factor))
-        lanes.contentX = Math.max(0, frame * Ui.pxPerFrame - ax)
+        Ui.pxPerFrame = Math.max(minPpf, Math.min(80, ppf * factor))
+        // The frame under the pointer stays under it; the view never runs
+        // past either end.
+        const maxX = Math.max(0, (timeline.duration + Math.max(300, timeline.fps * 60)) * Ui.pxPerFrame - lanes.width)
+        lanes.contentX = Math.max(0, Math.min(maxX, frame * Ui.pxPerFrame - ax))
     }
     // Page Up / Page Down: a screen of time back or forward; the playhead
     // goes to the left edge of the new view, as in Premiere.
@@ -452,7 +458,7 @@ Item {
                 IconButton { text: "−"; tip: qsTr("Zoom Out (-)"); onClicked: tl.zoomBy(1 / 1.5) }
                 PSlider {
                     Layout.preferredWidth: 120
-                    from: Math.log(0.01)
+                    from: Math.log(tl.minPpf)
                     to: Math.log(80)
                     value: Math.log(Ui.pxPerFrame)
                     onMoved: tl.zoomBy(Math.exp(value) / Ui.pxPerFrame)

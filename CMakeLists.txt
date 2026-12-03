@@ -141,7 +141,9 @@ set_target_properties(premiercro PROPERTIES
     MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
     # bin/package-macos.sh makes premiercro.icns from src/icon.svg.
-    MACOSX_BUNDLE_ICON_FILE premiercro.icns)
+    MACOSX_BUNDLE_ICON_FILE premiercro.icns
+    # Ours adds the microphone's usage description for voice-overs.
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/assets/Info.plist.in")
 if(APPLE AND EXISTS "${CMAKE_CURRENT_BINARY_DIR}/premiercro.icns")
     target_sources(premiercro PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/premiercro.icns")
     set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/premiercro.icns" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)

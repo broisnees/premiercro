@@ -15,6 +15,10 @@ Item {
         width: 24
         height: 24
         anchors.centerIn: parent
+        // `c`: how far the drawing sits off the middle of its 24-unit box
+        // (measured), taken back so every glyph is centered in its button.
+        anchors.horizontalCenterOffset: -(root.glyph.c ? root.glyph.c[0] : 0) * root.size / 24
+        anchors.verticalCenterOffset: -(root.glyph.c ? root.glyph.c[1] : 0) * root.size / 24
         scale: root.size / 24
         preferredRendererType: Shape.CurveRenderer
 

@@ -1627,6 +1627,7 @@ Item {
     Component {
         id: textEditor
         ScrollView {
+            WheelScroller {}
             property var entry
             property int clipId
             property int effectIndex

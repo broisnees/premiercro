@@ -44,6 +44,7 @@
 #include <QFileInfo>
 #include <QFile>
 #include <QFont>
+#include <QFontDatabase>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QGuiApplication>
@@ -81,7 +82,14 @@ int main(int argc, char *argv[])
     // default distance-field text looks soft.
     QQuickStyle::setStyle("Basic");
     QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
+    // The system's own interface font, as native apps (and Premiere, with
+    // Adobe Clean) use one: SF Pro on macOS, Segoe UI on Windows; Noto Sans
+    // on Linux, where desktops differ.
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+    QFont font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
+#else
     QFont font("Noto Sans");
+#endif
     font.setPixelSize(11);
     font.setHintingPreference(QFont::PreferFullHinting);
     app.setFont(font);
