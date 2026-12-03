@@ -2,13 +2,17 @@
 
 #include <QImage>
 #include <QPoint>
+#include <QPointF>
+#include <QVector>
 
 #include <vector>
 
-// The Object Mask (Selection Mask) tool: the object under a click, found by
-// growing a region out from it through similar color and stopping at
-// edges, with its holes filled. Premiere's tool is a trained segmenter;
-// this finds objects that stand apart from what's around them by color.
+// The Object Mask (Selection Mask) tool: the object under a click. A region
+// grown out from it through similar color seeds a GrabCut graph cut (color
+// models of object and background, cut along the picture's edges), and the
+// result's outline becomes the mask. Premiere's tool is a trained
+// segmenter; this finds objects that stand apart from their surroundings
+// by color and edges.
 namespace objectmask {
 
 struct Selection {
@@ -20,5 +24,8 @@ struct Selection {
 // `seed` in pixels of `picture`; works at up to 360 pixels across and
 // returns the selection at that size.
 Selection select(const QImage &picture, QPoint seed);
+// The selection's outer edge as a polygon in its pixels (traced clockwise
+// through edge pixel centers), simplified to at most `maxPoints` points.
+QVector<QPointF> outline(const Selection &selection, int maxPoints = 64);
 
 }

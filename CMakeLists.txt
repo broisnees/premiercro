@@ -115,8 +115,9 @@ set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/qmldir" PROPERTIES QT_R
 file(GLOB I18N_FILES CONFIGURE_DEPENDS "${SRC}/i18n/*.json")
 file(GLOB TEMPLATE_FILES CONFIGURE_DEPENDS "${SRC}/templates/*.json")
 file(GLOB LOOK_FILES CONFIGURE_DEPENDS "${SRC}/looks/*.cube")
+file(GLOB MODEL_FILES CONFIGURE_DEPENDS "${SRC}/models/*.xml") # the face cascade (facefind.cpp)
 file(GLOB SHADER_FILES CONFIGURE_DEPENDS "${SRC}/shaders/*.vert" "${SRC}/shaders/*.frag")
-set(ASSET_FILES ${QML_FILES} ${I18N_FILES} ${TEMPLATE_FILES} ${LOOK_FILES} "${SRC}/skill/SKILL.md" "${SRC}/icon.svg")
+set(ASSET_FILES ${QML_FILES} ${I18N_FILES} ${TEMPLATE_FILES} ${LOOK_FILES} ${MODEL_FILES} "${SRC}/skill/SKILL.md" "${SRC}/icon.svg")
 
 # Resources go on each executable so nothing depends on static
 # initializers surviving the link. Each gets its own names: two targets

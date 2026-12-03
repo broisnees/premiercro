@@ -74,6 +74,8 @@ TEMPLATE_FILES = $$files($$PWD/templates/*.json)
 for (file, TEMPLATE_FILES): RESOURCE_LINES += "<file alias=\"templates/$$basename(file)\">$$file</file>"
 LOOK_FILES = $$files($$PWD/looks/*.cube)
 for (file, LOOK_FILES): RESOURCE_LINES += "<file alias=\"looks/$$basename(file)\">$$file</file>"
+MODEL_FILES = $$files($$PWD/models/*.xml)
+for (file, MODEL_FILES): RESOURCE_LINES += "<file alias=\"models/$$basename(file)\">$$file</file>"
 RESOURCE_LINES += "<file alias=\"skill/SKILL.md\">$$PWD/skill/SKILL.md</file>"
 RESOURCE_LINES += "<file alias=\"icon.svg\">$$PWD/icon.svg</file>"
 RESOURCE_LINES += "</qresource></RCC>"

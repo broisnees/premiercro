@@ -40,6 +40,7 @@
 #include "gpurenderer.h"
 #include "interchange.h"
 #include "maskshape.h"
+#include "objectmask.h"
 #include "mediapool.h"
 #include "presetlibrary.h"
 #include "rawsdk.h"
@@ -5378,51 +5379,40 @@ private slots:
         QVERIFY(timeline.clip(b).value("colorClip").toMap().isEmpty());
     }
 
-    // A drawn face: a skin-toned head with eyes and a mouth on a backdrop.
-    static QImage drawnFace(QSize size, QRect head, bool features, QColor backdrop = QColor(40, 70, 140))
-    {
-        QImage image(size, QImage::Format_RGB32);
-        image.fill(backdrop);
-        QPainter p(&image);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(224, 172, 140));
-        p.drawEllipse(head);
-        p.drawRect(QRect(head.center().x() - head.width() / 5, head.bottom() - 4, head.width() * 2 / 5, head.height() / 4));
-        if (features) {
-            p.setBrush(QColor(40, 25, 20));
-            const int ew = std::max(4, head.width() / 7), eh = std::max(3, head.height() / 12);
-            p.drawEllipse(QRect(head.left() + head.width() * 3 / 10 - ew / 2, head.top() + head.height() * 2 / 5 - eh / 2, ew, eh));
-            p.drawEllipse(QRect(head.left() + head.width() * 7 / 10 - ew / 2, head.top() + head.height() * 2 / 5 - eh / 2, ew, eh));
-            p.setBrush(QColor(120, 40, 40));
-            p.drawEllipse(QRect(head.center().x() - head.width() / 6, head.top() + head.height() * 3 / 4, head.width() / 3, head.height() / 12));
-        }
-        return image;
-    }
-
     void findFaces()
     {
-        // A face is found where it is.
-        const QImage face = drawnFace(QSize(640, 360), QRect(380, 60, 140, 180), true);
-        const QVector<QRectF> found = facefind::faces(face);
-        QCOMPARE(found.size(), 1);
-        QVERIFY2(found.first().contains(QPointF(450.0 / 640, 130.0 / 360)), qPrintable(QString("%1 %2 %3 %4").arg(found.first().x()).arg(found.first().y()).arg(found.first().width()).arg(found.first().height())));
-        // Two faces, two boxes.
-        QImage two = drawnFace(QSize(640, 360), QRect(60, 80, 120, 156), true);
-        {
-            QPainter p(&two);
-            p.drawImage(QRect(380, 0, 260, 360), drawnFace(QSize(260, 360), QRect(70, 70, 120, 156), true), QRect(0, 0, 260, 360));
-        }
-        QCOMPARE(facefind::faces(two).size(), 2);
-        // A skin-toned blob without features isn't a face, nor is a wall the
-        // color of skin, nor a picture with no skin at all.
-        QVERIFY(facefind::faces(drawnFace(QSize(640, 360), QRect(380, 60, 140, 180), false)).isEmpty());
+        // The cascade loads, and finds the three astronauts' faces where
+        // they are (heads at about 24%, 48% and 73% across).
+        QVERIFY(facefind::usesCascade());
+        const QString crewPath = QFINDTESTDATA("data/apollo11-crew.jpg");
+        const QImage crew(crewPath);
+        QVERIFY(!crew.isNull());
+        QVector<QRectF> found = facefind::faces(crew);
+        auto boxes = [&] {
+            QStringList out;
+            for (const QRectF &r : found)
+                out << QString("(%1 %2 %3 %4)").arg(r.x(), 0, 'f', 2).arg(r.y(), 0, 'f', 2).arg(r.width(), 0, 'f', 2).arg(r.height(), 0, 'f', 2);
+            return out.join(' ');
+        };
+        QVERIFY2(found.size() == 3, qPrintable(boxes()));
+        for (const QPointF head : {QPointF(0.24, 0.40), QPointF(0.48, 0.23), QPointF(0.73, 0.40)})
+            QVERIFY2(std::any_of(found.begin(), found.end(), [&](const QRectF &r) { return r.contains(head); }), qPrintable(boxes()));
+        // A black-and-white print: the cascade alone, still every face.
+        found = facefind::faces(crew.convertToFormat(QImage::Format_Grayscale8));
+        for (const QPointF head : {QPointF(0.24, 0.40), QPointF(0.48, 0.23), QPointF(0.73, 0.40)})
+            QVERIFY2(std::any_of(found.begin(), found.end(), [&](const QRectF &r) { return r.contains(head); }), qPrintable(boxes()));
+        // At HD size too (scaled down inside), and nothing in plain pictures.
+        found = facefind::faces(crew.scaled(1920, 1509));
+        QVERIFY2(found.size() == 3, qPrintable(boxes()));
         QImage wall(640, 360, QImage::Format_RGB32);
         wall.fill(QColor(224, 172, 140));
         QVERIFY(facefind::faces(wall).isEmpty());
         QImage sky(640, 360, QImage::Format_RGB32);
         sky.fill(QColor(90, 140, 220));
         QVERIFY(facefind::faces(sky).isEmpty());
+        // The moon behind them alone (the left edge, no one in it) has none.
+        QVERIFY(facefind::faces(crew.copy(0, 0, 60, 120)).isEmpty());
+        const QImage face = crew;
 
         // Edit > Find Faces picks the media with faces out of the project.
         const QString withFace = m_media.filePath("face.png"), without = m_media.filePath("noface.png");
@@ -5440,10 +5430,10 @@ private slots:
         QVERIFY(!pool.findingFaces());
 
         // Lumetri's Face Detection keys Apply Match on the faces found.
-        const QImage reference = drawnFace(QSize(640, 360), QRect(100, 80, 140, 180), true, QColor(20, 120, 60));
+        const QImage reference = crew.flipped(Qt::Horizontal);
         const QVariantMap keyed = colormatch::wheelsToMatch(face, reference, true);
         QCOMPARE(keyed.value("faces").toBool(), true);
-        QCOMPARE(keyed.value("faceCount").toInt(), 1);
+        QCOMPARE(keyed.value("faceCount").toInt(), 3);
         QCOMPARE(colormatch::wheelsToMatch(face, reference, false).value("faceCount").toInt(), 0);
     }
 
@@ -5475,31 +5465,49 @@ private slots:
         const int id = timeline.placeMedia(still, 0).first().toInt();
         QVERIFY(id);
         const TimelineState &state = timeline.state();
-        // The bar: a rectangle, turned with it.
+        // The bar: its outline, a turned four-sided polygon.
         QVariantMap mask = timeline.objectMask(id, 5, 200.0 / 640, 180.0 / 360);
         QVERIFY2(!mask.isEmpty(), "nothing masked");
         QCOMPARE(timeline.undoText(), QString("Object Mask"));
-        QCOMPARE(mask.value("maskShape").toInt(), 2);
-        const double turned = std::fmod(mask.value("maskRotation").toDouble() + 360, 180);
-        QVERIFY2(std::abs(turned - 30) < 4, qPrintable(QString::number(turned)));
+        QCOMPARE(mask.value("maskShape").toInt(), int(maskshape::Polygon));
+        const QVector<QPointF> barOutline = maskshape::parsePoints(mask.value("maskPoints").toString());
+        QVERIFY2(barOutline.size() >= 4 && barOutline.size() <= 12, qPrintable(mask.value("maskPoints").toString()));
+        QCOMPARE(state.find(id)->effect("opacity")->strings.value("maskPoints").toString(), mask.value("maskPoints").toString());
         QVERIFY2(std::abs(mask.value("maskX").toDouble() - 31.25) < 2 && std::abs(mask.value("maskY").toDouble() - 50) < 3,
                  qPrintable(QString("%1 %2").arg(mask.value("maskX").toDouble()).arg(mask.value("maskY").toDouble())));
         Compositor compositor(RenderOptions{false});
-        QImage out = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(state.width, state.height) / 4);
+        QImage out = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(state.width, state.height) / 2);
         auto at = [&](double x, double y) { return QColor(out.pixel(int(x / 640 * out.width()), int(y / 360 * out.height()))); };
-        QVERIFY(at(200, 180).red() > 180);       // the bar stays
+        QVERIFY(at(200, 180).red() > 180);       // the bar stays, end to end
+        QVERIFY(at(200 + 60 * 0.866, 180 + 60 * 0.5).red() > 180);
         QVERIFY(at(480, 180).green() < 30);      // the disc is masked away
         QVERIFY(at(40, 40).red() < 30);          // and so is the background
-        // The disc: an ellipse round it.
+        // Its box's corners aren't the bar (a box mask would keep them).
+        QVERIFY2(at(140, 230).red() < 30 && at(260, 130).red() < 30,
+                 qPrintable(QString("%1 %2").arg(at(140, 230).red()).arg(at(260, 130).red())));
+        // The disc: a round outline, its box's corners left out.
         timeline.undo();
+        QVERIFY(state.find(id)->effect("opacity")->strings.value("maskPoints").toString().isEmpty());
         mask = timeline.objectMask(id, 5, 470.0 / 640, 175.0 / 360);
-        QCOMPARE(mask.value("maskShape").toInt(), 1);
+        QCOMPARE(mask.value("maskShape").toInt(), int(maskshape::Polygon));
         QVERIFY2(std::abs(mask.value("maskX").toDouble() - 75) < 2 && std::abs(mask.value("maskWidth").toDouble() - 18.75) < 3
                      && std::abs(mask.value("maskHeight").toDouble() - 33.3) < 5,
                  qPrintable(QString("%1 %2 %3").arg(mask.value("maskX").toDouble()).arg(mask.value("maskWidth").toDouble()).arg(mask.value("maskHeight").toDouble())));
-        out = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(state.width, state.height) / 4);
-        QVERIFY(at(480, 180).green() > 150);
+        out = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(state.width, state.height) / 2);
+        QVERIFY(at(480, 180).green() > 150 && at(480, 128).green() > 150 && at(532, 180).green() > 150);
         QVERIFY(at(200, 180).red() < 30);
+        QVERIFY2(at(530, 230).green() < 60 && at(430, 130).green() < 60, qPrintable(QString::number(at(530, 230).green())));
+        // In a photo: the moon behind the Apollo 11 crew, the astronauts
+        // in front of it left out.
+        {
+            const QImage crew(QFINDTESTDATA("data/apollo11-crew.jpg"));
+            const objectmask::Selection moon = objectmask::select(crew, QPoint(150, 60));
+            const double fx = double(moon.width) / crew.width(), fy = double(moon.height) / crew.height();
+            auto picked = [&](int x, int y) { return moon.inside[size_t(int(y * fy)) * moon.width + int(x * fx)] != 0; };
+            QVERIFY(picked(150, 60) && picked(330, 50) && picked(100, 120)); // the moon, both sides of Collins
+            QVERIFY(!picked(240, 90) && !picked(120, 160));                     // not Collins's or Armstrong's face
+            QVERIFY(!picked(20, 20) && !picked(480, 30));                       // nor the dark backdrop
+        }
         // A click on the plain background finds nothing to mask.
         QVERIFY(timeline.objectMask(id, 5, 0.02, 0.5).isEmpty() || timeline.objectMask(id, 5, 0.02, 0.5).value("maskWidth").toDouble() > 50);
     }
@@ -5572,14 +5580,20 @@ private slots:
     {
         if (m_colors.isEmpty())
             QSKIP("ffmpeg isn't installed");
-        // A face on the right, and a bright, busier block on the left that
-        // would draw the eye of plain saliency.
-        QImage still = drawnFace(QSize(640, 360), QRect(400, 70, 140, 180), true);
+        // A face on the right (one astronaut's head and shoulders from the
+        // crew photo), and a bright, busier block on the left that would
+        // draw the eye of plain saliency.
+        QImage still(640, 360, QImage::Format_RGB32);
+        still.fill(QColor(40, 40, 46));
         {
+            const QImage crew(QFINDTESTDATA("data/apollo11-crew.jpg"));
+            QVERIFY(!crew.isNull());
             QPainter p(&still);
+            p.drawImage(QRect(380, 40, 180, 220), crew, QRect(190, 30, 110, 134));
             p.fillRect(QRect(30, 100, 160, 160), Qt::white);
             p.fillRect(QRect(60, 130, 100, 100), Qt::black);
         }
+        QCOMPARE(facefind::faces(still).size(), 1);
         const QString png = m_media.filePath("reframe-face.png"), video = m_media.filePath("reframe-face.mp4");
         QVERIFY(still.save(png));
         QVERIFY(ffmpeg({"-loop", "1", "-i", png, "-t", "1", "-r", "10", "-c:v", "libx264", "-pix_fmt", "yuv420p", video}));

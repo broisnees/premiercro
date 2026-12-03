@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1337 working, 6 partial, 0 not built, 90 not planned, out of 1433.
+**Count.** 1339 working, 4 partial, 0 not built, 90 not planned, out of 1433.
 
 ### 1. Menus
 
@@ -245,7 +245,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Select All Matching
 - [x] Deselect All (Ctrl+Shift+A)
 - [x] Find (Ctrl+F)
-- [~] Find Faces
+- [x] Find Faces (OpenCV's Viola-Jones frontal face cascade, evaluated in-app; the media with faces are picked out)
 - [x] Label > Select Label Group, plus one entry per label color
 - [x] Remove Unused
 - [x] Consolidate Duplicates
@@ -476,7 +476,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Zoom (Z)
 - [x] Type (Text) (T)
 - [x] Vertical Type
-- [~] Object Mask (Selection Mask)
+- [x] Object Mask (Selection Mask) (a GrabCut graph cut from the click, traced into a polygon mask that follows the object's outline)
 - [-] Generative Extend
 
 **Tool behaviors**

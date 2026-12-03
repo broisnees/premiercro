@@ -4302,62 +4302,54 @@ QVariantMap Timeline::objectMask(int id, qint64 frame, double fx, double fy)
         emit message(tr("Object Mask: nothing there stands apart from its surroundings."));
         return {};
     }
-    // The selection in the layer's own space (unturned, centered on 0).
+    // Its outline, in the layer's own space (unturned, centered on 0), as
+    // a polygon mask: the box round it, the points relative to the box.
     const double px = double(size.width()) / selection.width, py = double(size.height()) / selection.height;
     const double turn = -layer->rotation * M_PI / 180, c = std::cos(turn), sn = std::sin(turn);
-    std::vector<QPointF> points;
-    points.reserve(size_t(selection.area));
-    for (int y = 0; y < selection.height; ++y)
-        for (int x = 0; x < selection.width; ++x)
-            if (selection.inside[size_t(y) * selection.width + x]) {
-                const QPointF d = QPointF((x + 0.5) * px, (y + 0.5) * py) - layer->center - layer->anchor;
-                points.emplace_back(c * d.x() - sn * d.y() + layer->anchor.x(), sn * d.x() + c * d.y() + layer->anchor.y());
-            }
-    double mx = 0, my = 0;
-    for (const QPointF &p : points) {
-        mx += p.x();
-        my += p.y();
+    QVector<QPointF> points;
+    for (const QPointF &q : objectmask::outline(selection, 64)) {
+        const QPointF d = QPointF(q.x() * px, q.y() * py) - layer->center - layer->anchor;
+        points.append(QPointF(c * d.x() - sn * d.y() + layer->anchor.x(), sn * d.x() + c * d.y() + layer->anchor.y()));
     }
-    mx /= points.size();
-    my /= points.size();
-    double cxx = 0, cyy = 0, cxy = 0;
-    for (const QPointF &p : points) {
-        cxx += (p.x() - mx) * (p.x() - mx);
-        cyy += (p.y() - my) * (p.y() - my);
-        cxy += (p.x() - mx) * (p.y() - my);
-    }
-    cxx /= points.size();
-    cyy /= points.size();
-    cxy /= points.size();
-    // Its main axis, and its extent along that axis and across.
-    const double angle = 0.5 * std::atan2(2 * cxy, cxx - cyy);
-    const double ca = std::cos(angle), sa = std::sin(angle);
-    double u0 = 1e18, u1 = -1e18, v0 = 1e18, v1 = -1e18;
-    for (const QPointF &p : points) {
-        const double u = (p.x() - mx) * ca + (p.y() - my) * sa, v = -(p.x() - mx) * sa + (p.y() - my) * ca;
-        u0 = std::min(u0, u);
-        u1 = std::max(u1, u);
-        v0 = std::min(v0, v);
-        v1 = std::max(v1, v);
-    }
-    const double boxW = u1 - u0 + px, boxH = v1 - v0 + py;
-    const double fill = points.size() * px * py / std::max(1e-9, boxW * boxH);
-    // Boxy things get a rectangle, round ones an ellipse a little larger
-    // than their spread so the edge isn't cut.
-    const bool rectangle = fill > 0.88;
-    const double lambda1 = (cxx + cyy) / 2 + std::sqrt(std::pow((cxx - cyy) / 2, 2) + cxy * cxy);
-    const double lambda2 = std::max(0.0, (cxx + cyy) / 2 - std::sqrt(std::pow((cxx - cyy) / 2, 2) + cxy * cxy));
-    const double width = rectangle ? boxW : 4 * std::sqrt(lambda1) * 1.05, height = rectangle ? boxH : 4 * std::sqrt(lambda2) * 1.05;
-    const double centerU = rectangle ? (u0 + u1) / 2 : 0, centerV = rectangle ? (v0 + v1) / 2 : 0;
-    const double cx = mx + centerU * ca - centerV * sa, cy = my + centerU * sa + centerV * ca;
-    QVariantMap values{{"maskShape", rectangle ? 2 : 1},
-                       {"maskX", std::round((cx / layer->size.width() + 0.5) * 1000) / 10},
-                       {"maskY", std::round((cy / layer->size.height() + 0.5) * 1000) / 10},
-                       {"maskWidth", std::round(width / layer->size.width() * 1000) / 10},
-                       {"maskHeight", std::round(height / layer->size.height() * 1000) / 10},
-                       {"maskRotation", std::round(angle * 180 / M_PI * 10) / 10}};
-    if (!setParams(id, index, values, frame, tr("Object Mask")))
+    if (points.size() < 3) {
+        emit message(tr("Object Mask: nothing there stands apart from its surroundings."));
         return {};
+    }
+    double x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18;
+    for (const QPointF &q : points) {
+        x0 = std::min(x0, q.x());
+        y0 = std::min(y0, q.y());
+        x1 = std::max(x1, q.x());
+        y1 = std::max(y1, q.y());
+    }
+    // Half a sampled pixel out on every side: the trace runs through the
+    // edge pixels' centers.
+    x0 -= px / 2;
+    y0 -= py / 2;
+    x1 += px / 2;
+    y1 += py / 2;
+    const double boxW = std::max(1e-6, x1 - x0), boxH = std::max(1e-6, y1 - y0);
+    const QPointF middle((x0 + x1) / 2, (y0 + y1) / 2);
+    QVector<QPointF> relative;
+    for (const QPointF &q : points)
+        relative.append(QPointF((q.x() - middle.x()) / boxW, (q.y() - middle.y()) / boxH));
+    const QString outline = maskshape::formatPoints(relative);
+    QVariantMap values{{"maskShape", maskshape::Polygon},
+                       {"maskX", std::round((middle.x() / layer->size.width() + 0.5) * 1000) / 10},
+                       {"maskY", std::round((middle.y() / layer->size.height() + 0.5) * 1000) / 10},
+                       {"maskWidth", std::round(boxW / layer->size.width() * 1000) / 10},
+                       {"maskHeight", std::round(boxH / layer->size.height() * 1000) / 10},
+                       {"maskRotation", 0.0}};
+    const double time = keyTime(*clip, frame);
+    const bool done = edit(tr("Object Mask"), [&](TimelineState &state) {
+        for (auto it = values.begin(); it != values.end(); ++it)
+            state.setParam(id, index, it.key(), it.value().toDouble(), time);
+        if (Clip *target = state.find(id))
+            target->effects[index].strings["maskPoints"] = outline;
+    });
+    if (!done)
+        return {};
+    values.insert("maskPoints", outline);
     return values;
 }
 
