@@ -1867,6 +1867,9 @@ bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const 
         clip.interlaced = interlaced;
         clip.height = height;
         clip.startTimecode = formatTimecode(startFrame, outputRate);
+        // A drop-frame start (";") stays drop-frame on NTSC rates.
+        if (fpsDen == 1001 && settings.startTimecode.contains(';'))
+            clip.startTimecode = clip.startTimecode.left(8) + ';' + clip.startTimecode.mid(9);
         clip.bitsPerSample = audioCodecOf(*preset, settings) == "pcm_s16le" ? 16 : 24;
         clip.created = QDateTime::currentDateTime().toOffsetFromUtc(QDateTime::currentDateTime().offsetFromUtc());
         QString cardError;

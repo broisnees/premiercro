@@ -115,8 +115,15 @@ QByteArray clipXml(const QString &root, const Clip &clip, int audioChannels)
     xml.writeAttribute("Class", "100");
     xml.writeCharacters(QString("AVC-I_%1/%2").arg(clip.height).arg(rateName(clip)));
     xml.writeEndElement();
-    xml.writeTextElement("FrameRate", rateName(clip));
-    xml.writeTextElement("StartTimecode", clip.startTimecode);
+    // NTSC rates say on FrameRate whether the timecode drops frames (P2
+    // writes the timecode with colons either way; readers such as Adobe's
+    // put the semicolon back from the flag).
+    xml.writeStartElement("FrameRate");
+    if (clip.fpsDen == 1001)
+        xml.writeAttribute("DropFrameFlag", clip.startTimecode.contains(';') ? "true" : "false");
+    xml.writeCharacters(rateName(clip));
+    xml.writeEndElement();
+    xml.writeTextElement("StartTimecode", QString(clip.startTimecode).replace(';', ':'));
     xml.writeTextElement("StartBinaryGroup", "00000000");
     xml.writeTextElement("AspectRatio", "16:9");
     index("VideoIndex", videoPath(root, clip.name));

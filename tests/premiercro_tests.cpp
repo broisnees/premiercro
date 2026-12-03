@@ -3168,6 +3168,25 @@ private slots:
         QVERIFY(mxf.read(12) == QByteArray::fromHex("060e2b34010201010d010301"));
     }
 
+    void p2ClipXmlTimecode()
+    {
+        // NTSC rates flag drop-frame on FrameRate, as P2 cameras write it and
+        // Adobe's P2 reader expects; the timecode itself keeps colons.
+        p2::Clip clip;
+        clip.name = "0001AB";
+        clip.frames = 29;
+        clip.startTimecode = "01:00:00;00";
+        const QString drop = QString::fromUtf8(p2::clipXml(m_media.path(), clip, 2));
+        QVERIFY(drop.contains("<Duration>29</Duration>") && drop.contains("<EditUnit>1001/30000</EditUnit>"));
+        QVERIFY(drop.contains("<FrameRate DropFrameFlag=\"true\">59.94i</FrameRate>"));
+        QVERIFY(drop.contains("<StartTimecode>01:00:00:00</StartTimecode>"));
+        clip.startTimecode = "01:00:00:00";
+        QVERIFY(QString::fromUtf8(p2::clipXml(m_media.path(), clip, 2)).contains("<FrameRate DropFrameFlag=\"false\">59.94i</FrameRate>"));
+        clip.fpsNum = 25;
+        clip.fpsDen = 1;
+        QVERIFY(QString::fromUtf8(p2::clipXml(m_media.path(), clip, 2)).contains("<FrameRate>50i</FrameRate>"));
+    }
+
     void avidLogExchange()
     {
         // One row per source with its tracks and the part the sequence plays.

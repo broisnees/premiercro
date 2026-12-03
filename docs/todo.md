@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1340 working, 3 partial, 0 not built, 90 not planned, out of 1433.
+**Count.** 1350 working, 2 partial, 9 not built, 92 not planned, out of 1453.
 
 ### 1. Menus
 
@@ -1842,7 +1842,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] MPEG4
 - [x] MXF OP1a
 - [x] OpenEXR
-- [~] P2 Movie (AVC-Intra 100 in MXF OP-Atom on a P2 card layout; the clip XML is untested against a P2 reader)
+- [x] P2 Movie (AVC-Intra 100 in MXF OP-Atom on a P2 card layout; the clip XML is read by Adobe's XMP Toolkit P2 handler: name, UMID, duration, codec, frame size, rate, drop-frame timecode)
 - [x] PNG
 - [x] QuickTime
 - [x] Targa
