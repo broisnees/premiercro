@@ -146,5 +146,11 @@
  { "wait": 100 },
  { "check": "timeline.clip(Ui.transitionClipboard.b).start === Ui.transitionClipboard.at + 40", "note": "Align Start to Playhead moves the selected audio to the playhead" },
  { "eval": "timeline.undo()" },
- { "check": "timeline.clip(Ui.transitionClipboard.b).start === Ui.transitionClipboard.at", "note": "and undoes in one step" }
+ { "check": "timeline.clip(Ui.transitionClipboard.b).start === Ui.transitionClipboard.at", "note": "and undoes in one step" },
+ { "eval": "Ui.transitionClipboard.tracks = timeline.tracks.length; timeline.selectIds([Ui.transitionClipboard.b]); Ui.run('clip.duplicateToNewTrack')" },
+ { "wait": 200 },
+ { "check": "timeline.tracks.length === Ui.transitionClipboard.tracks + 1 && timeline.clipAt(timeline.tracks.length - 1, timeline.clip(Ui.transitionClipboard.b).start) > 0", "note": "Duplicate to New Track copies the audio onto a new track at the same time" },
+ { "eval": "timeline.undo()" },
+ { "wait": 100 },
+ { "check": "timeline.tracks.length === Ui.transitionClipboard.tracks", "note": "and undoes in one step" }
 ]

@@ -147,6 +147,10 @@ public:
     // between In and Out (linked video trims along); clips wholly outside go.
     // Returns how many clips changed.
     Q_INVOKABLE int trimToRange(const QVariantList &ids);
+    // Audacity's Duplicate: the chosen audio (just In..Out when both are set)
+    // copied onto a new track per source track, at the same time, with the
+    // source track's mix settings. Returns the new tracks' indexes.
+    Q_INVOKABLE QVariantList duplicateToNewTrack(const QVariantList &ids);
     Q_INVOKABLE int alignClips(const QVariantList &ids, const QString &mode, qint64 cursor);
     // Clip statistics: {peakDb, rmsDb, dcLeft, dcRight, lufs, truePeakDb,
     // lra, clipped, seconds} of the clip's sound as its media has it.

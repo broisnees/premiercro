@@ -743,3 +743,45 @@ int ClipOps::trimToRange(const QVariantList &ids)
     });
     return changed;
 }
+
+QVariantList ClipOps::duplicateToNewTrack(const QVariantList &ids)
+{
+    const TimelineState &state = m_timeline->state();
+    const bool ranged = state.inPoint >= 0 && state.outPoint > state.inPoint;
+    const qint64 from = ranged ? state.inPoint : std::numeric_limits<qint64>::min();
+    const qint64 to = ranged ? state.outPoint : std::numeric_limits<qint64>::max();
+    QMap<int, QList<int>> byTrack;
+    for (const QVariant &v : ids)
+        if (const Clip *clip = state.find(v.toInt()); clip && !clip->video && clip->end() > from && clip->start < to
+            && !byTrack.value(clip->track).contains(clip->id))
+            byTrack[clip->track].append(clip->id);
+    if (byTrack.isEmpty())
+        return {};
+    QVariantList made;
+    m_timeline->editWith(tr("Duplicate to New Track"), [&](TimelineState &next) {
+        for (auto it = byTrack.cbegin(); it != byTrack.cend(); ++it) {
+            if (next.tracks.size() >= 64)
+                break;
+            Track track = next.tracks[it.key()];
+            track.solo = false;
+            track.locked = false;
+            if (!track.name.isEmpty())
+                track.name = tr("%1 Copy").arg(track.name);
+            next.tracks.append(track);
+            const int index = int(next.tracks.size()) - 1;
+            for (const int id : it.value()) {
+                Clip copy = *next.find(id);
+                copy.id = next.nextId++;
+                copy.link = 0;
+                copy.track = index;
+                next.clips.append(copy);
+                if (copy.start < from)
+                    next.trim(copy.id, true, from - copy.start, false);
+                if (const Clip *c = next.find(copy.id); c && c->end() > to)
+                    next.trim(copy.id, false, to - c->end(), false);
+            }
+            made.append(index);
+        }
+    });
+    return made;
+}

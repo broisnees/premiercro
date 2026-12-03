@@ -3909,6 +3909,24 @@ private slots:
         QVERIFY(!timeline.state().find(b));
         timeline.undo();
         QCOMPARE(timeline.state().find(a2)->end(), 5 * fps);
+        // Duplicate: In..Out of track 1 onto one new track, same times.
+        const int tracksBefore = int(timeline.state().tracks.size()), clipsBefore = int(timeline.state().clips.size());
+        const QVariantList made = ops.duplicateToNewTrack({a, a2});
+        QCOMPARE(made.size(), 1);
+        QCOMPARE(int(timeline.state().tracks.size()), tracksBefore + 1);
+        QVERIFY(!timeline.state().tracks.last().video);
+        QCOMPARE(int(timeline.state().clips.size()), clipsBefore + 2);
+        qint64 lo = std::numeric_limits<qint64>::max(), hi = 0;
+        for (const Clip &c : timeline.state().clips)
+            if (c.track == made[0].toInt()) {
+                lo = std::min(lo, c.start);
+                hi = std::max(hi, c.end());
+            }
+        QCOMPARE(lo, 2 * fps + fps / 2);
+        QCOMPARE(hi, 4 * fps + fps / 2);
+        QCOMPARE(timeline.state().find(a)->start, 2 * fps); // the originals stay whole
+        timeline.undo();
+        QCOMPARE(int(timeline.state().tracks.size()), tracksBefore);
     }
 
     void removeSilencesCutsTheGaps()

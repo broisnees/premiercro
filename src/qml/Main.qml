@@ -825,6 +825,9 @@ ApplicationWindow {
             { id: "clip.trimAudioToRange", label: qsTr("Trim Audio to In/Out"), category: qsTr("Clip"), keys: [],
               enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id)),
               run: () => clipOps.trimToRange(timeline.selection) },
+            { id: "clip.duplicateToNewTrack", label: qsTr("Duplicate to New Track"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id)),
+              run: () => clipOps.duplicateToNewTrack(timeline.selection) },
             // Audacity's Align Tracks: each track's selected audio moves as one block.
             { id: "clip.align.startToZero", label: qsTr("Align Start to Zero"), category: qsTr("Clip"), keys: [],
               enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id)),
@@ -1802,6 +1805,7 @@ ApplicationWindow {
                 Cmd { command: "clip.bypassAudioEffects" }
                 Cmd { command: "clip.autoEqSpeech" }
                 Cmd { command: "clip.trimAudioToRange" }
+                Cmd { command: "clip.duplicateToNewTrack" }
                 AppMenu {
                     title: qsTr("Align Tracks")
                     Cmd { command: "clip.align.startToZero" }
