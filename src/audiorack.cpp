@@ -87,6 +87,8 @@ std::unique_ptr<AudioNode> make(const QString &type)
         return node;
     if (auto node = makeRestoreNode(type))
         return node;
+    if (auto node = makeCreativeNode(type))
+        return node;
     return makeSpecialNode(type);
 }
 
@@ -98,6 +100,8 @@ int latency(const Effect &e, double time, int rate)
         return rate > 50000 ? 2048 : 1024;
     if (const int restore = restoreLatency(e, time, rate))
         return restore;
+    if (const int creative = creativeLatency(e.type, rate))
+        return creative;
     if (e.type == QLatin1String("pitch")) {
         static const int sizes[3] = {1024, 2048, 4096};
         const int size = sizes[std::clamp(int(e.param(QStringLiteral("precision"), time)), 0, 2)];

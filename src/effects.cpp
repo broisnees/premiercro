@@ -1665,6 +1665,73 @@ static QVector<EffectDef> builtinCatalog()
                    {"decay", tr("Room Reverb Time"), 1, 0.1, 8, 0.05, 2, " s"},
                    {"gain", tr("Output Gain"), 0, -12, 12, 0.1, 1, " dB"},
                    {"reverbOnly", tr("Output Reverb Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+        d.append({"octaver", tr("Octaver"), "Audio Effects/Modulation", false, false,
+                  {{"sub1", tr("One Octave Down"), 70, 0, 200, 1, 0, " %"},
+                   {"sub2", tr("Two Octaves Down"), 0, 0, 200, 1, 0, " %"},
+                   {"up", tr("One Octave Up"), 0, 0, 200, 1, 0, " %"},
+                   {"dry", tr("Dry"), 100, 0, 100, 1, 0, " %"},
+                   {"tone", tr("Tone"), 800, 100, 5000, 10, 0, " Hz"}}, {}});
+        d.append({"tapeStop", tr("Tape Stop"), "Audio Effects/Time and Pitch", false, false,
+                  {{"speed", tr("Tape Speed"), 100, 0, 100, 0.5, 1, " %"}}, {}});
+        d.append({"vocoder", tr("Vocoder"), "Audio Effects/Modulation", false, false,
+                  {{"carrier", tr("Carrier"), 0, 0, 2, 1, 0, "", {tr("Sawtooth"), tr("Noise"), tr("Sidechain Track")}, false},
+                   {"sidechain", tr("Sidechain"), 0, 0, 16, 1, 0, "", sidechainChoices(), false},
+                   {"pitch", tr("Carrier Pitch"), 110, 20, 2000, 1, 1, " Hz"},
+                   {"bands", tr("Bands"), 16, 4, 32, 1, 0, "", {}, false},
+                   {"release", tr("Release"), 30, 1, 500, 1, 0, " ms"},
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"},
+                   {"output", tr("Output Gain"), 0, -24, 24, 0.1, 1, " dB"}}, {}});
+        d.append({"comb", tr("Comb Filter"), "Audio Effects/Filter and EQ", false, false,
+                  {{"frequency", tr("Frequency"), 200, 20, 5000, 1, 1, " Hz"},
+                   {"feedback", tr("Amount"), 70, -95, 95, 0.5, 1, " %"},
+                   {"mode", tr("Mode"), 1, 0, 1, 1, 0, "", {tr("Feedforward"), tr("Feedback")}, false},
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
+        d.append({"formantFilter", tr("Formant Filter"), "Audio Effects/Filter and EQ", false, false,
+                  {{"vowel", tr("Vowel (A E I O U)"), 0, 0, 4, 0.01, 2, ""},
+                   {"shift", tr("Formant Shift"), 0, -12, 12, 0.1, 1, " st"},
+                   {"resonance", tr("Resonance"), 1, 0.25, 4, 0.05, 2, "×"},
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
+        d.append({"phaseRotator", tr("Phase Rotator"), "Audio Effects/Filter and EQ", false, false,
+                  {{"stages", tr("Stages"), 4, 0, 8, 1, 0, "", {}, false},
+                   {"frequency", tr("Frequency"), 150, 20, 2000, 1, 0, " Hz"}}, {}});
+        d.append({"voiceFilter", tr("Voice Filter"), "Audio Effects/Special", false, false,
+                  {{"type", tr("Type"), 0, 0, 4, 1, 0, "", {tr("Telephone"), tr("AM Radio"), tr("Megaphone"), tr("Walkie-Talkie"), tr("Lo-Fi")}, false},
+                   {"amount", tr("Amount"), 50, 0, 100, 0.5, 0, " %"},
+                   {"noise", tr("Line Noise"), 0, 0, 100, 0.5, 0, " %"},
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
+        d.append({"tapeSaturation", tr("Tape Saturation"), "Audio Effects/Special", false, false,
+                  {{"drive", tr("Drive"), 30, 0, 100, 0.5, 0, " %"},
+                   {"warmth", tr("Warmth"), 40, 0, 100, 0.5, 0, " %"},
+                   {"wowFlutter", tr("Wow and Flutter"), 0, 0, 100, 0.5, 0, " %"},
+                   {"hiss", tr("Hiss"), 0, 0, 100, 0.5, 0, " %"},
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"},
+                   {"output", tr("Output Gain"), 0, -24, 24, 0.1, 1, " dB"}}, {}});
+        d.append({"tubeSaturation", tr("Tube Saturation"), "Audio Effects/Special", false, false,
+                  {{"drive", tr("Drive"), 30, 0, 100, 0.5, 0, " %"},
+                   {"bias", tr("Bias (Even Harmonics)"), 40, 0, 100, 0.5, 0, " %"},
+                   {"tone", tr("Tone"), 12000, 1000, 20000, 50, 0, " Hz"},
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"},
+                   {"output", tr("Output Gain"), 0, -24, 24, 0.1, 1, " dB"}}, {}});
+        d.append({"exciter", tr("Exciter"), "Audio Effects/Special", false, false,
+                  {{"frequency", tr("Frequency"), 3000, 500, 15000, 10, 0, " Hz"},
+                   {"drive", tr("Drive"), 50, 0, 100, 0.5, 0, " %"},
+                   {"amount", tr("Amount"), 30, 0, 200, 0.5, 0, " %"},
+                   {"mode", tr("Harmonics"), 0, 0, 1, 1, 0, "", {tr("Odd"), tr("Even")}, false}}, {}});
+        d.append({"haas", tr("Haas Widener"), "Audio Effects/Stereo Imagery", false, false,
+                  {{"delay", tr("Delay"), 15, 0, 40, 0.1, 1, " ms"},
+                   {"side", tr("Delayed Side"), 0, 0, 1, 1, 0, "", {tr("Right"), tr("Left")}, false},
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
+        d.append({"midSide", tr("Mid/Side"), "Audio Effects/Stereo Imagery", false, false,
+                  {{"mode", tr("Mode"), 2, 0, 2, 1, 0, "", {tr("Encode (L/R to M/S)"), tr("Decode (M/S to L/R)"), tr("Adjust Mid and Side")}, false},
+                   {"midGain", tr("Mid Level"), 0, -60, 12, 0.1, 1, " dB"},
+                   {"sideGain", tr("Side Level"), 0, -60, 12, 0.1, 1, " dB"}}, {}});
+        d.append({"stereoRotation", tr("Stereo Rotation"), "Audio Effects/Stereo Imagery", false, false,
+                  {{"angle", tr("Angle"), 0, -90, 90, 0.5, 1, "°"}}, {}});
+        d.append({"vocalReduction", tr("Vocal Reduction and Isolation"), "Audio Effects/Stereo Imagery", false, false,
+                  {{"action", tr("Action"), 0, 0, 3, 1, 0, "", {tr("Remove Vocals"), tr("Isolate Vocals"), tr("Remove Vocals to Mono"), tr("Remove Center Classic (Mono)")}, false},
+                   {"strength", tr("Strength"), 2, 0.1, 50, 0.1, 1, ""},
+                   {"lowCut", tr("Low Cut for Vocals"), 120, 0, 2000, 1, 0, " Hz"},
+                   {"highCut", tr("High Cut for Vocals"), 9000, 500, 24000, 10, 0, " Hz"}}, {}});
         d.append({"chorus", tr("Chorus/Flanger"), "Audio Effects/Modulation", false, false,
                   {{"mode", tr("Mode"), 0, 0, 1, 1, 0, "", {tr("Chorus"), tr("Flanger")}, false},
                    {"voices", tr("Voices"), 3, 1, 6, 1, 0, "", {}, false},

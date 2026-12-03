@@ -99,6 +99,8 @@ std::unique_ptr<AudioNode> makeToneNode(const QString &type);
 std::unique_ptr<AudioNode> makeReverbNode(const QString &type);
 std::unique_ptr<AudioNode> makePitchNode(const QString &type);
 std::unique_ptr<AudioNode> makeRestoreNode(const QString &type);
+std::unique_ptr<AudioNode> makeCreativeNode(const QString &type);
+int creativeLatency(const QString &type, int rate);
 // Latency of the restoration nodes (Click Remover, DeReverb, Noise Reduction).
 int restoreLatency(const Effect &e, double time, int rate);
 

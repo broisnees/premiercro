@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **196 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **215 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -201,13 +201,13 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **196 / 500 done**.
 178. [ ] Scientific Filter: correct Chebyshev and Elliptic design checked against reference
 179. [ ] FFT Filter: point curve interpolated in log frequency, phase-free
 180. [x] Tilt EQ
-181. [ ] Telephone / radio filter effect
+181. [x] Telephone / radio filter effect
 182. [ ] Match EQ (match the spectrum of a reference clip)
 183. [ ] Auto EQ for speech (pull down boxiness/mud)
 184. [ ] Resonant filter with envelope (auto-filter)
-185. [ ] Comb filter effect
-186. [ ] Formant filter (vowel shaper)
-187. [ ] All-pass phase rotator (for voice peaks)
+185. [x] Comb filter effect
+186. [x] Formant filter (vowel shaper)
+187. [x] All-pass phase rotator (for voice peaks)
 188. [ ] Loudness compensation (Fletcher-Munson) EQ
 189. [ ] Response curve shown live in Effect Controls for every EQ/filter
 190. [x] Unit test: every EQ curve matches its design within 0.5 dB
@@ -225,7 +225,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **196 / 500 done**.
 202. [ ] Plot Spectrum: size, window, axis (linear/log), export to text
 203. [ ] Notch Filter: Premiere's six notches with widths, smoothed
 204. [ ] Simple Notch: output notch only
-205. [ ] Vocal Reduction and Isolation (Audacity): remove/isolate center, low/high cut
+205. [x] Vocal Reduction and Isolation (Audacity): remove/isolate center, low/high cut
 
 ## F. Time and pitch (35)
 
@@ -241,14 +241,14 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **196 / 500 done**.
 215. [ ] Time stretch with transient preservation
 216. [ ] Maintain Audio Pitch for speed changes upgraded to WSOLA/phase vocoder
 217. [x] Reverse clip audio (Audacity Reverse)
-218. [ ] Vocoder (Audacity): carrier track/tone, bands, output
+218. [x] Vocoder (Audacity): carrier track/tone, bands, output
 219. [ ] Auto-Tune style pitch correction (scale, speed)
 220. [x] Harmonizer (pitch + dry)
-221. [ ] Octaver (sub octave)
+221. [x] Octaver (sub octave)
 222. [x] Frequency shifter (Hilbert)
 223. [x] Ring modulator
 224. [ ] Doppler effect
-225. [ ] Tape stop / start effect
+225. [x] Tape stop / start effect
 226. [ ] Pitch detection readout (Audacity's Plot Spectrum peak)
 227. [x] Unit test: pitch +12 doubles the frequency of a sine (within 1 %)
 228. [x] Unit test: Change Tempo keeps pitch and changes length by the factor
@@ -293,7 +293,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **196 / 500 done**.
 264. [x] Bit crusher / sample-rate reducer
 265. [ ] Tremolo with tempo sync
 266. [ ] Stereo chorus with mono compatibility check
-267. [ ] Vintage tape chorus (wow/flutter)
+267. [x] Vintage tape chorus (wow/flutter)
 268. [ ] Pitch-modulated vibrato with depth in cents
 269. [x] Unit test: modulation effects finite under extreme params
 270. [ ] Perf: chorus/phaser < 1 % of one core
@@ -342,8 +342,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **196 / 500 done**.
 307. [x] Distortion (Audacity): types Hard Clipping, Soft Clipping, Soft Overdrive, Medium Overdrive, Hard Overdrive, Cubic Curve, Even Harmonics, Expand and Compress, Leveller, Rectifier, Hard Limiter 1413
 308. [x] Distortion: DC block, threshold, noise floor, parameter 1/2, repeats
 309. [ ] Distortion (Premiere): positive/negative curves
-310. [ ] Tape saturation
-311. [ ] Tube saturation (asymmetric, even harmonics)
+310. [x] Tape saturation
+311. [x] Tube saturation (asymmetric, even harmonics)
 312. [ ] Exciter / harmonic enhancer (Mastering's exciter rebuilt)
 313. [x] Bit crusher
 314. [ ] Guitar Suite: amps as proper cabinet IR + tone stack
@@ -351,10 +351,10 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **196 / 500 done**.
 316. [ ] Unit test: aliasing below -60 dB for a 5 kHz sine at drive 100 % (oversampled)
 317. [x] Unit test: distortion with drive 0 is transparent
 318. [ ] Presets: Distortion (Warm Overdrive, Fuzz Box, Radio Crunch, Megaphone)
-319. [ ] Megaphone / bullhorn effect
-320. [ ] Walkie-talkie effect
-321. [ ] Lo-fi effect (bit depth, sample rate, noise)
-322. [ ] Saturation drive auto-gain (louder ≠ better)
+319. [x] Megaphone / bullhorn effect
+320. [x] Walkie-talkie effect
+321. [x] Lo-fi effect (bit depth, sample rate, noise)
+322. [x] Saturation drive auto-gain (louder ≠ better)
 323. [ ] Waveshaper curve editor
 324. [ ] Perf: oversampled distortion < 2 % of one core
 325. [x] Distortion mix and output gain smoothed
@@ -401,11 +401,11 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **196 / 500 done**.
 
 361. [x] Stereo Expander rebuilt: width with mono-safe low frequencies (bass mono below X Hz)
 362. [ ] Stereo Expander: correlation meter in the editor
-363. [ ] Mid/Side encoder/decoder effect
-364. [ ] Haas widener
+363. [x] Mid/Side encoder/decoder effect
+364. [x] Haas widener
 365. [ ] Stereo to mono (sum) with phase-safe options
 366. [ ] Channel balance / pan law choice (0, -3, -4.5, -6 dB)
-367. [ ] Stereo rotation
+367. [x] Stereo rotation
 368. [ ] Binaural panner for stereo (HRTF-lite)
 369. [ ] Vectorscope / goniometer in Lumetri-like audio scopes panel
 370. [ ] Phase correlation meter on the Audio Track Mixer master
@@ -416,7 +416,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **196 / 500 done**.
 375. [ ] Unit test: bass mono below crossover
 376. [ ] Auto-pan with tempo sync
 377. [ ] Stereo delay (independent L/R times)
-378. [ ] Center channel extractor
+378. [x] Center channel extractor
 379. [ ] Panner - Ambisonics verified
 380. [ ] Binauralizer verified
 

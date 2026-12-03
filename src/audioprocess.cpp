@@ -488,7 +488,7 @@ Buffer truncateSilence(const Buffer &b, int rate, double thresholdDb, double min
         // Keep the silence's first and last halves of `keep`, cross-faded.
         const int64_t head = s.from + keep / 2, tail = s.to - (keep - keep / 2);
         copy(at, head);
-        const int64_t fadeN = std::min<int64_t>({fadeLength, int64_t(out.size() / 2), b.size() / 2 - tail});
+        const int64_t fadeN = std::min<int64_t>({fadeLength, int64_t(out.size() / 2), frames(b) - tail});
         const int64_t base = int64_t(out.size() / 2) - fadeN;
         for (int64_t k = 0; k < fadeN; ++k) {
             const float w = float(k + 1) / float(fadeN + 1);

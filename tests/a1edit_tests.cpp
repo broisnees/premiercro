@@ -3521,6 +3521,138 @@ private slots:
             for (float v : long4) QVERIFY(std::isfinite(v));
         }
     }
+    void creativeEffectsMeasureRight()
+    {
+        const int rate = 48000;
+        auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };
+        auto run = [&](const Effect &e, const std::vector<float> &in) { return runThrough(QVector<Effect>{e}, in); };
+        // Octaver: one and two octaves down, one up.
+        {
+            const std::vector<float> in = sine(200, 0.5, rate);
+            const auto sub1 = run(rackEffect("octaver", {{"sub1", 100}, {"dry", 0}}), in);
+            QVERIFY2(amplitudeAt(sub1, 9600, 48000, 100) > 0.1, qPrintable(QString::number(amplitudeAt(sub1, 9600, 48000, 100))));
+            const auto sub2 = run(rackEffect("octaver", {{"sub1", 0}, {"sub2", 100}, {"dry", 0}}), in);
+            QVERIFY(amplitudeAt(sub2, 9600, 48000, 50) > 0.1);
+            const auto up = run(rackEffect("octaver", {{"sub1", 0}, {"up", 100}, {"dry", 0}}), in);
+            QVERIFY(amplitudeAt(up, 9600, 48000, 400) > 0.1 && amplitudeAt(up, 9600, 48000, 200) < 0.01);
+        }
+        // Tape Stop at half speed: an octave down.
+        {
+            const auto half = run(rackEffect("tapeStop", {{"speed", 50}}), sine(1000, 0.5, rate));
+            QVERIFY(amplitudeAt(half, 24000, 48000, 500) > 0.4 && amplitudeAt(half, 24000, 48000, 1000) < 0.02);
+        }
+        // Vocoder: a 1 kHz modulator on noise keeps the noise near 1 kHz;
+        // a 100 Hz sawtooth on the sidechain carries noise's shape.
+        {
+            const auto out = run(rackEffect("vocoder", {{"carrier", 1}}), sine(1000, 0.5, rate));
+            double nearBand = 0, far = 0;
+            for (int hz = 900; hz <= 1100; hz += 25) nearBand += amplitudeAt(out, 9600, 48000, hz);
+            for (int hz = 3900; hz <= 4100; hz += 25) far += amplitudeAt(out, 9600, 48000, hz);
+            QVERIFY2(db(nearBand, far) > 20, qPrintable(QString::number(db(nearBand, far))));
+            std::vector<float> saw(size_t(rate) * 2);
+            for (int i = 0; i < rate; ++i) saw[size_t(i) * 2] = saw[size_t(i) * 2 + 1] = float(2 * std::fmod(100.0 * i / rate, 1.0) - 1) * 0.3f;
+            std::vector<float> mod(size_t(rate) * 2);
+            uint32_t seed = 9;
+            for (float &v : mod) { seed = seed * 1664525u + 1013904223u; v = float(int32_t(seed)) / 2147483648.0f * 0.3f; }
+            AudioFx fx;
+            const Effect voc = rackEffect("vocoder", {{"carrier", 2}, {"sidechain", 1}});
+            for (int at = 0; at < rate; at += 1024) {
+                fx.setSidechains({saw.data() + size_t(at) * 2});
+                fx.process(QVector<Effect>{voc}, 0, mod.data() + size_t(at) * 2, std::min(1024, rate - at), rate);
+            }
+            QVERIFY2(db(amplitudeAt(mod, 9600, 48000, 1000), amplitudeAt(mod, 9600, 48000, 1050)) > 15,
+                     qPrintable(QString::number(db(amplitudeAt(mod, 9600, 48000, 1000), amplitudeAt(mod, 9600, 48000, 1050)))));
+        }
+        // Comb (feedback, 200 Hz): its harmonics pass, the frequencies between sink.
+        {
+            const Effect comb = rackEffect("comb", {{"frequency", 200}, {"feedback", 90}});
+            const double on = amplitudeAt(run(comb, sine(400, 0.3, rate)), 24000, 48000, 400);
+            const double off = amplitudeAt(run(comb, sine(500, 0.3, rate)), 24000, 48000, 500);
+            QVERIFY2(std::abs(db(on, 0.3)) < 1.5 && db(off, on) < -15, qPrintable(QString("%1 %2").arg(on).arg(off)));
+        }
+        // Formant Filter on A: the first formant (730 Hz) stands over 1.6 kHz.
+        {
+            const Effect a = rackEffect("formantFilter", {{"vowel", 0}});
+            QVERIFY(db(amplitudeAt(run(a, sine(730, 0.3, rate)), 24000, 48000, 730), amplitudeAt(run(a, sine(1600, 0.3, rate)), 24000, 48000, 1600)) > 10);
+        }
+        // Phase Rotator: every level kept.
+        for (int hz : {60, 150, 1000, 8000})
+            QVERIFY(std::abs(db(amplitudeAt(run(rackEffect("phaseRotator", {{"stages", 8}}), sine(hz, 0.3, rate)), 24000, 48000, hz), 0.3)) < 0.1);
+        // Voice Filter (Telephone): 100 Hz and 8 kHz cut, 1 kHz kept.
+        {
+            const Effect phone = rackEffect("voiceFilter", {{"type", 0}, {"amount", 0}});
+            QVERIFY(std::abs(db(amplitudeAt(run(phone, sine(1000, 0.1, rate)), 24000, 48000, 1000), 0.1)) < 1);
+            QVERIFY(db(amplitudeAt(run(phone, sine(100, 0.1, rate)), 24000, 48000, 100), 0.1) < -15);
+            QVERIFY(db(amplitudeAt(run(phone, sine(8000, 0.1, rate)), 24000, 48000, 8000), 0.1) < -15);
+            for (int type = 0; type <= 4; ++type)
+                for (float v : run(rackEffect("voiceFilter", {{"type", type}, {"amount", 100}, {"noise", 50}}), sine(500, 0.9, rate)))
+                    QVERIFY(std::isfinite(v) && std::abs(v) < 2);
+        }
+        // Saturation: tape makes odd harmonics, tube with bias even ones; the
+        // dry path lines up with the wet (no comb at half mix); the reported
+        // latency is where an impulse comes out.
+        {
+            const auto tape = run(rackEffect("tapeSaturation", {{"drive", 100}, {"warmth", 0}}), sine(1000, 0.5, rate));
+            QVERIFY(db(amplitudeAt(tape, 24000, 48000, 3000), amplitudeAt(tape, 24000, 48000, 1000)) > -40);
+            QVERIFY(db(amplitudeAt(tape, 24000, 48000, 2000), amplitudeAt(tape, 24000, 48000, 1000)) < -60);
+            const auto tube = run(rackEffect("tubeSaturation", {{"drive", 100}, {"bias", 80}, {"tone", 20000}}), sine(1000, 0.5, rate));
+            QVERIFY(db(amplitudeAt(tube, 24000, 48000, 2000), amplitudeAt(tube, 24000, 48000, 1000)) > -30);
+            const auto half = run(rackEffect("tubeSaturation", {{"drive", 0}, {"bias", 0}, {"tone", 20000}, {"mix", 50}}), sine(5000, 0.1, rate));
+            QVERIFY2(std::abs(db(amplitudeAt(half, 24000, 48000, 5000), 0.1)) < 1, qPrintable(QString::number(db(amplitudeAt(half, 24000, 48000, 5000), 0.1))));
+            for (const QString &type : {"tubeSaturation", "tapeSaturation", "vocalReduction"}) {
+                const Effect e = rackEffect(type, type == "tubeSaturation" ? QVariantMap{{"drive", 0}, {"bias", 0}, {"tone", 20000}} : QVariantMap{{"drive", 0}, {"warmth", 0}});
+                std::vector<float> click(size_t(rate) * 2, 0.0f);
+                click[size_t(10000) * 2] = 0.5f;
+                click[size_t(10000) * 2 + 1] = type == "vocalReduction" ? -0.5f : 0.5f; // all side: kept
+                const auto out = run(e, click);
+                int at = 0;
+                for (int i = 0; i < rate; ++i) if (std::abs(out[size_t(i) * 2]) > std::abs(out[size_t(at) * 2])) at = i;
+                QVERIFY2(std::abs(at - 10000 - audiorack::latency(e, 0, rate)) <= 1, qPrintable(QString("%1: %2 vs %3").arg(type).arg(at - 10000).arg(audiorack::latency(e, 0, rate))));
+            }
+        }
+        // Exciter: harmonics above 3 kHz, the lows untouched.
+        {
+            const Effect ex = rackEffect("exciter", {{"drive", 100}, {"amount", 100}});
+            const auto high = run(ex, sine(5000, 0.3, rate));
+            QVERIFY(amplitudeAt(high, 24000, 48000, 15000) > 0.003);
+            QVERIFY(std::abs(db(amplitudeAt(run(ex, sine(300, 0.3, rate)), 24000, 48000, 300), 0.3)) < 0.5);
+        }
+        // Haas: the right side 15 ms late.
+        {
+            std::vector<float> click(size_t(rate) * 2, 0.0f);
+            click[size_t(1000) * 2] = click[size_t(1000) * 2 + 1] = 1.0f;
+            const auto out = run(rackEffect("haas", {{"delay", 15}}), click);
+            QVERIFY(out[size_t(1000) * 2] > 0.99f);
+            int at = 0;
+            for (int i = 0; i < 4000; ++i) if (out[size_t(i) * 2 + 1] > out[size_t(at) * 2 + 1]) at = i;
+            QCOMPARE(at, 1000 + 720);
+        }
+        // Mid/Side: encode then decode is the identity; Stereo Rotation by 90°.
+        {
+            std::vector<float> in = sine(440, 0.3, 4800);
+            for (size_t i = 1; i < in.size(); i += 2) in[i] *= -0.5f;
+            const auto back = runThrough(QVector<Effect>{rackEffect("midSide", {{"mode", 0}}), rackEffect("midSide", {{"mode", 1}})}, in);
+            for (size_t i = 0; i < in.size(); ++i) QVERIFY(std::abs(back[i] - in[i]) < 1e-5f);
+            const auto turned = run(rackEffect("stereoRotation", {{"angle", 90}}), in);
+            for (int i = 100; i < 4800; ++i) {
+                QVERIFY(std::abs(turned[size_t(i) * 2] + in[size_t(i) * 2 + 1]) < 1e-4f);
+                QVERIFY(std::abs(turned[size_t(i) * 2 + 1] - in[size_t(i) * 2]) < 1e-4f);
+            }
+        }
+        // Vocal Reduction: a centered tone goes, one all in the sides stays;
+        // Isolate the other way round.
+        {
+            std::vector<float> in = sine(1000, 0.3, rate * 2), side = sine(2000, 0.3, rate * 2);
+            for (size_t i = 0; i < in.size(); i += 2) { in[i] += side[i]; in[i + 1] -= side[i + 1]; }
+            const int lag = audiorack::latency(rackEffect("vocalReduction"), 0, rate);
+            auto at = [&](const std::vector<float> &v, double hz) { std::vector<float> s(v.begin() + lag * 2, v.end()); return amplitudeAt(s, 24000, 72000, hz); };
+            const auto removed = run(rackEffect("vocalReduction", {{"action", 0}}), in);
+            QVERIFY2(db(at(removed, 1000), 0.3) < -30 && std::abs(db(at(removed, 2000), 0.3)) < 1,
+                     qPrintable(QString("%1 %2").arg(db(at(removed, 1000), 0.3)).arg(db(at(removed, 2000), 0.3))));
+            const auto isolated = run(rackEffect("vocalReduction", {{"action", 1}}), in);
+            QVERIFY(std::abs(db(at(isolated, 1000), 0.3)) < 1 && db(at(isolated, 2000), 0.3) < -30);
+        }
+    }
     void clipAudioProcessingRoundTrips()
     {
         if (m_tone.isEmpty())
