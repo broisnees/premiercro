@@ -28,10 +28,38 @@ Window {
     // The effect's values by key, for the curve functions.
     function valueMap() {
         const m = {}
-        if (fx)
+        if (fx) {
             for (const p of fx.params)
                 m[p.key] = p.value
+            for (const s of fx.strings || [])
+                if (s.value !== undefined)
+                    m[s.key] = s.value
+        }
         return m
+    }
+    // User presets, every effect's own list in prefs (audioUserPresets:
+    // {type: [{name, values}]}), offered after the built-in ones.
+    function userPresets(kind) {
+        const all = prefs.audioUserPresets || {}
+        return (all[kind] || []).map(p => ({ name: p.name, values: p.values, user: true }))
+    }
+    function saveUserPreset(name) {
+        name = name.trim()
+        if (!fx || name === "")
+            return
+        const all = Object.assign({}, prefs.audioUserPresets || {})
+        const list = (all[type] || []).filter(p => p.name !== name)
+        list.push({ name: name, values: valueMap() })
+        list.sort((a, b) => a.name.localeCompare(b.name))
+        all[type] = list
+        prefs.set("audioUserPresets", all)
+    }
+    function deleteUserPreset(name) {
+        const all = Object.assign({}, prefs.audioUserPresets || {})
+        all[type] = (all[type] || []).filter(p => p.name !== name)
+        if (all[type].length === 0)
+            delete all[type]
+        prefs.set("audioUserPresets", all)
     }
     // Noise floor: the quietest tenth of the input heard so far (dB), or
     // NaN with under two seconds heard.
@@ -339,7 +367,7 @@ Window {
         for (const p of (presets[kind] || []))
             if (!list.some(q => q.name === p.name))
                 list.push(p)
-        return list
+        return list.concat(userPresets(kind))
     }
     // Every value at once, as one undo step: (Default) puts them all back.
     function applyPreset(values) {
@@ -407,8 +435,34 @@ Window {
                 boxed: true
                 objectName: "fxPresetBox"
                 readonly property var list: [{ name: qsTr("(Default)"), values: null }].concat(editor.presetList(editor.type))
-                model: list.map(p => p.name)
+                model: list.map(p => p.user ? "★ " + p.name : p.name)
                 onActivated: (index) => editor.applyPreset(list[index].values)
+            }
+            IconButton {
+                objectName: "fxPresetMenu"
+                icon: "more"
+                iconSize: 14
+                tip: qsTr("Save or delete your presets")
+                onClicked: userPresetMenu.popup()
+            }
+            PMenu {
+                id: userPresetMenu
+                PMenuItem {
+                    text: qsTr("Save Preset…")
+                    onTriggered: presetPrompt.ask(qsTr("Save Preset"), "", (text) => editor.saveUserPreset(text))
+                }
+                PMenu {
+                    title: qsTr("Delete Preset")
+                    enabled: editor.userPresets(editor.type).length > 0
+                    Repeater {
+                        model: editor.userPresets(editor.type)
+                        PMenuItem {
+                            required property var modelData
+                            text: modelData.name
+                            onTriggered: editor.deleteUserPreset(modelData.name)
+                        }
+                    }
+                }
             }
         }
 
@@ -1180,4 +1234,6 @@ Window {
             }
         }
     }
+
+    PromptDialog { id: presetPrompt }
 }

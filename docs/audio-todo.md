@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **404 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **405 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -513,7 +513,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **404 / 500 done**.
 463. [ ] Recording: input level meter and gain
 464. [ ] Recording: monitor input
 465. [ ] Recording: overdub with latency correction
-466. [ ] Effect presets: save/load user presets for every audio effect
+466. [x] Effect presets: save/load user presets for every audio effect
 467. [x] Effect presets: factory presets menu in the effect header
 468. [x] Effect A/B compare and reset per audio effect
 469. [ ] Effect "preview" (play the selection with the effect while the dialog is open)

@@ -1,9 +1,58 @@
 [
- { "eval": "const id = timeline.clipAt(timeline.audioTarget, 30); timeline.selectIds([id]); timeline.addEffect([id], 'reverb'); Ui.transitionClipboard = { id: id }" },
- { "run": "window.audioClipEffectEditor" },
- { "wait": 400 },
- { "check": "trackFxEditor.visible && trackFxEditor.clipId === Ui.transitionClipboard.id && trackFxEditor.type === 'reverb'", "note": "Window > Audio Clip Effect Editor opens on the selected clip's effect" },
- { "eval": "const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.intrinsic); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
- { "check": "trackFxEditor.clipId === Ui.transitionClipboard.id && trackFxEditor.fx.intrinsic === true", "note": "and switches between the clip's effects" },
- { "eval": "trackFxEditor.close()" }
+ {
+  "eval": "const id = timeline.clipAt(timeline.audioTarget, 30); timeline.selectIds([id]); timeline.addEffect([id], 'reverb'); Ui.transitionClipboard = { id: id }"
+ },
+ {
+  "run": "window.audioClipEffectEditor"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "trackFxEditor.visible && trackFxEditor.clipId === Ui.transitionClipboard.id && trackFxEditor.type === 'reverb'",
+  "note": "Window > Audio Clip Effect Editor opens on the selected clip's effect"
+ },
+ {
+  "eval": "const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.intrinsic); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)"
+ },
+ {
+  "check": "trackFxEditor.clipId === Ui.transitionClipboard.id && trackFxEditor.fx.intrinsic === true",
+  "note": "and switches between the clip's effects"
+ },
+ {
+  "eval": "const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'reverb'); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index); prefs.set('audioUserPresets', {}); trackFxEditor.set(trackFxEditor.fx.params[0].key, trackFxEditor.fx.params[0].min); trackFxEditor.saveUserPreset('My Room')"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "trackFxEditor.userPresets('reverb').length === 1 && trackFxEditor.presetList('reverb').some(p => p.user && p.name === 'My Room')",
+  "note": "Save Preset adds the editor's values as a user preset"
+ },
+ {
+  "eval": "const key = trackFxEditor.fx.params[0].key; Ui.transitionClipboard.key = key; trackFxEditor.applyPreset(null)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "eval": "trackFxEditor.applyPreset(trackFxEditor.userPresets('reverb')[0].values)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "trackFxEditor.fx.params[0].value === trackFxEditor.fx.params[0].min",
+  "note": "and applying it puts them back"
+ },
+ {
+  "eval": "trackFxEditor.deleteUserPreset('My Room')"
+ },
+ {
+  "check": "trackFxEditor.userPresets('reverb').length === 0",
+  "note": "Delete Preset removes it"
+ },
+ {
+  "eval": "trackFxEditor.close()"
+ }
 ]
