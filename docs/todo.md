@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1298 working, 35 partial, 0 not built, 90 not planned, out of 1423.
+**Count.** 1300 working, 33 partial, 0 not built, 90 not planned, out of 1423.
 
 ### 1. Menus
 
@@ -598,8 +598,8 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Shift-drag the playhead snaps to edits and markers
 - [x] Shift-click Eye or Mute affects all tracks of that type
 - [x] Shift-click Sync Lock toggles all tracks of that type
-- [~] Alt+wheel scrolls horizontally on Windows
-- [~] mouse wheel default is horizontal on Windows (Ctrl switches to vertical)
+- [x] Alt+wheel scrolls horizontally on Windows (with Horizontal mouse scrolling the plain wheel goes across, Ctrl+wheel up and down, Alt+wheel zooms as in Premiere's current builds)
+- [x] mouse wheel default is horizontal on Windows (Ctrl switches to vertical); vertical on macOS
 
 #### 2.4 Program Monitor panel
 

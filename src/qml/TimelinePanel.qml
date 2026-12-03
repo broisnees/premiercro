@@ -715,6 +715,7 @@ Item {
 
                 Flickable {
                     id: lanes
+                    objectName: "timelineLanes"
                     anchors { fill: parent; rightMargin: vZoomBar.width }
                     clip: true
                     interactive: false
@@ -1131,14 +1132,21 @@ Item {
                     acceptedButtons: Qt.NoButton
                     onWheel: (wheel) => {
                         const pixel = wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0
-                        if (wheel.modifiers & (Qt.AltModifier | Qt.ControlModifier)) {
+                        const across = prefs.timelineMouseScroll !== "vertical"
+                        // Horizontal scrolling (Windows): Ctrl scrolls up and
+                        // down instead; Alt zooms. Vertical (macOS): Ctrl and
+                        // Alt zoom.
+                        const ctrlVertical = across && (wheel.modifiers & Qt.ControlModifier) && !(wheel.modifiers & Qt.AltModifier)
+                        if (ctrlVertical && !pixel) {
+                            lanes.contentY = Math.max(0, Math.min(lanes.contentHeight - lanes.height, lanes.contentY - (wheel.angleDelta.y || wheel.angleDelta.x)))
+                        } else if (wheel.modifiers & (Qt.AltModifier | Qt.ControlModifier)) {
                             // A trackpad zooms in proportion to the swipe; a wheel a step a notch.
                             tl.zoomBy(pixel ? Math.exp(wheel.pixelDelta.y * 0.01) : wheel.angleDelta.y > 0 ? 1.25 : 0.8, wheel.x)
                         } else if (pixel) {
                             // A trackpad scrolls both ways at once, one to one, as native views do.
                             lanes.contentX = Math.max(0, Math.min(lanes.contentWidth - lanes.width, lanes.contentX - wheel.pixelDelta.x))
                             lanes.contentY = Math.max(0, Math.min(lanes.contentHeight - lanes.height, lanes.contentY - wheel.pixelDelta.y))
-                        } else if (wheel.angleDelta.x === 0 && ((wheel.modifiers & Qt.ShiftModifier) !== 0) === (prefs.timelineMouseScroll !== "vertical")) {
+                        } else if (wheel.angleDelta.x === 0 && ((wheel.modifiers & Qt.ShiftModifier) !== 0) === across) {
                             // Timeline Mouse Scrolling: the plain wheel goes
                             // across (Shift: up and down), or the other way round.
                             lanes.contentY = Math.max(0, Math.min(lanes.contentHeight - lanes.height, lanes.contentY - wheel.angleDelta.y))

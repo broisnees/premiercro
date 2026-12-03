@@ -65,7 +65,7 @@ void ScriptDriver::next()
     int delay = 60;
     // A click or drag may give its coordinates as an expression that
     // returns the array, to aim at items found at run time.
-    for (const QString &name : {QStringLiteral("click"), QStringLiteral("drag")})
+    for (const QString &name : {QStringLiteral("click"), QStringLiteral("drag"), QStringLiteral("wheel")})
         if (step.value(name).isString()) {
             QQmlContext *context = m_engine->contextForObject(m_window) ? m_engine->contextForObject(m_window) : m_engine->rootContext();
             QQmlExpression expression(context, m_window, step.value(name).toString());

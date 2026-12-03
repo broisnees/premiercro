@@ -153,7 +153,11 @@ QVariantMap Settings::defaults()
         {"timelineAudioHeader", QStringList{"syncLock", "lock", "mute", "solo", "voiceOver", "keyframes", "name", "volume", "meter"}},
         {"timelineWorkArea", false},
         {"timelineRulerNumbers", true},
+#ifdef Q_OS_MACOS
+        {"timelineMouseScroll", "vertical"}, // Premiere's defaults: vertical on macOS, horizontal elsewhere
+#else
         {"timelineMouseScroll", "horizontal"},
+#endif
         {"timelineFocusAfterEdit", true},
         {"timelineReturnToStart", true},
         {"timelineOutOfSync", true},
