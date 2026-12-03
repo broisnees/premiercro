@@ -1,0 +1,14 @@
+[
+ { "eval": "Ui.showPanel('lumetri'); program.seek(20)" },
+ { "wait": 500 },
+ { "check": "lumetriPanel.targetId > 0", "note": "the Lumetri panel targets the clip under the playhead" },
+ { "check": "(function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(lumetriPanel, 'hslDenoise') !== null && (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(lumetriPanel, 'hslBlur') !== null && (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(lumetriPanel, 'lumetriHdrRange') !== null", "note": "HSL Secondary has Refine's Denoise and Blur; Color Wheels has HDR Range" },
+ { "eval": "lumetriPanel.set('hslOn', 1); lumetriPanel.set('hslSaturation', 0); lumetriPanel.set('hslDenoise', 40); lumetriPanel.set('hslBlur', 25); lumetriPanel.set('wheelHdrRange', 300)" },
+ { "wait": 300 },
+ { "check": "lumetriPanel.value('hslDenoise', 0) === 40 && lumetriPanel.value('hslBlur', 0) === 25 && lumetriPanel.value('wheelHdrRange', 100) === 300", "note": "the values land on the clip's Lumetri" },
+ { "eval": "program.seek(21)" },
+ { "wait": 800 },
+ { "check": "program.position === 21", "note": "the Program Monitor renders the refined key" },
+ { "run": "edit.undo" },
+ { "check": "lumetriPanel.value('wheelHdrRange', 100) === 100", "note": "each change undoes on its own" }
+]

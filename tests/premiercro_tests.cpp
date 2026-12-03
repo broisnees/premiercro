@@ -5680,6 +5680,29 @@ private slots:
                 > std::abs(bright.y() - 0.75f) + std::abs(bright.z() - 0.75f) + std::abs(bright.x() - 1.0f));
     }
 
+    // Color Wheels & Match > HDR Range: the level the wheels span.
+    void lumetriWheelHdrRange()
+    {
+        Effect e = effects::make("lumetri");
+        QCOMPARE(e.param("wheelHdrRange", 0), 100.0);
+        e.params["gammaL"] = Param{30, {}};
+        auto run = [&](double range, float v) {
+            e.params["wheelHdrRange"] = Param{range, {}};
+            const auto lut = lumetri::bake(e, 0);
+            float r = v, g = v, b = v;
+            if (lut)
+                lut->apply(r, g, b);
+            return r;
+        };
+        // At 100 the midtones wheel pivots on SDR white; at 400 on a level
+        // four times higher, so the same push lifts a midtone further.
+        const float sdr = run(100, 0.25f), hdr = run(400, 0.25f);
+        QVERIFY2(sdr > 0.27f && hdr > sdr + 0.05f, qPrintable(QString("%1 %2").arg(sdr).arg(hdr)));
+        // With no wheel moved, the range alone changes nothing.
+        e.params["gammaL"] = Param{0, {}};
+        QVERIFY(std::abs(run(400, 0.4f) - 0.4f) < 0.01f);
+    }
+
     void lumetriSectionSwitches()
     {
         Effect lumetri = effects::make("lumetri");
@@ -5748,6 +5771,54 @@ private slots:
         for (const QPoint p : {QPoint(32, 24), QPoint(3, 3), QPoint(60, 44), QPoint(20, 24)})
             QVERIFY2(std::abs(brightness(gpu, p.x(), p.y()) - brightness(cpu, p.x(), p.y())) < 0.12,
                      qPrintable(QString("(%1, %2) gpu %3 cpu %4").arg(p.x()).arg(p.y()).arg(brightness(gpu, p.x(), p.y())).arg(brightness(cpu, p.x(), p.y()))));
+    }
+
+    // HSL Secondary > Refine: Denoise drops specks from the key, Blur
+    // softens its edge.
+    void lumetriHslRefine()
+    {
+        QImage picture(200, 200, QImage::Format_RGB32);
+        picture.fill(QColor(0, 0, 200));
+        for (int y = 60; y < 140; ++y)
+            for (int x = 60; x < 140; ++x)
+                picture.setPixelColor(x, y, QColor(220, 20, 20));
+        for (const QPoint p : {QPoint(20, 20), QPoint(30, 170), QPoint(170, 30)})
+            picture.setPixelColor(p, QColor(220, 20, 20));
+        const QString path = m_media.filePath("specks.png");
+        QVERIFY(picture.save(path));
+        TimelineState state = TimelineState::makeDefault();
+        state.width = 200;
+        state.height = 200;
+        const QList<int> ids = state.place(MediaInfo::probe(path), -1, -1, 0, 0, 3, false);
+        QVERIFY(!ids.isEmpty());
+        QVERIFY(state.addEffect(ids.first(), "lumetri"));
+        Effect *lumetri = state.find(ids.first())->effect("lumetri");
+        // Red, keyed and made gray.
+        for (const auto &[key, value] : std::initializer_list<std::pair<const char *, double>>{
+                 {"hslOn", 1}, {"hslHue", 0}, {"hslRange", 30}, {"hslSoftness", 0}, {"hslSaturation", 0}})
+            lumetri->params[key] = Param{value, {}};
+        Compositor compositor(RenderOptions{false});
+        auto render = [&] { return Compositor::flatten(compositor.layers(state, 1, 1.0), QSize(200, 200)); };
+        auto chroma = [](const QImage &image, int x, int y) {
+            const QColor c = image.pixelColor(x, y);
+            return std::max({c.red(), c.green(), c.blue()}) - std::min({c.red(), c.green(), c.blue()});
+        };
+        const QImage plain = render();
+        QVERIFY2(chroma(plain, 100, 100) < 40, qPrintable(QString::number(chroma(plain, 100, 100)))); // the block goes gray
+        QVERIFY(chroma(plain, 20, 20) < 40);                                                          // and so do the specks
+        QVERIFY(chroma(plain, 146, 100) > 150);                                                       // blue stays blue
+        lumetri->params["hslDenoise"] = Param{100, {}};
+        const QImage denoised = render();
+        QVERIFY2(chroma(denoised, 20, 20) > 120, qPrintable(QString::number(chroma(denoised, 20, 20)))); // specks drop out of the key
+        QVERIFY(chroma(denoised, 170, 30) > 120);
+        QVERIFY2(chroma(denoised, 100, 100) < 40, qPrintable(QString::number(chroma(denoised, 100, 100)))); // the block stays keyed
+        lumetri->params["hslDenoise"] = Param{0, {}};
+        lumetri->params["hslBlur"] = Param{60, {}};
+        const QImage blurred = render();
+        // The key's edge spreads: blue just outside the block grays a little.
+        QVERIFY2(chroma(blurred, 143, 100) < chroma(plain, 143, 100) - 10,
+                 qPrintable(QString("%1 %2").arg(chroma(blurred, 143, 100)).arg(chroma(plain, 143, 100))));
+        QVERIFY(chroma(blurred, 100, 100) < 40);
     }
 
     void maskOpacityAndRotation()

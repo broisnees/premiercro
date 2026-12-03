@@ -538,7 +538,7 @@ Item {
                 Section {
                     key: "wheels"
                     title: qsTr("Color Wheels & Match")
-                    resetKeys: ["liftX", "liftY", "liftL", "gammaX", "gammaY", "gammaL", "gainX", "gainY", "gainL"]
+                    resetKeys: ["liftX", "liftY", "liftL", "gammaX", "gammaY", "gammaL", "gainX", "gainY", "gainL", "wheelHdrRange"]
                     // Color Match: the Program Monitor's Comparison View holds
                     // the reference; Apply Match sets the wheels to it.
                     RowLayout {
@@ -574,6 +574,9 @@ Item {
                         ColorWheel { label: qsTr("Midtones"); keyX: "gammaX"; keyY: "gammaY"; keyL: "gammaL" }
                         ColorWheel { label: qsTr("Highlights"); keyX: "gainX"; keyY: "gainY"; keyL: "gainL" }
                     }
+                    // The level the wheels span, for HDR material: above 100 the
+                    // highlights wheel reaches past SDR white.
+                    LumSlider { objectName: "lumetriHdrRange"; key: "wheelHdrRange"; label: qsTr("HDR Range"); from: 100; to: 1000; decimals: 0; fallback: 100 }
                 }
 
                 // ---- HSL Secondary ----
@@ -582,7 +585,7 @@ Item {
                     title: qsTr("HSL Secondary")
                     resetKeys: ["hslOn", "hslHue", "hslRange", "hslSoftness", "hslSatMin", "hslLumMin", "hslLumMax", "hslHueShift", "hslSaturation", "hslLuminance",
                                 "hslInvert", "hslPreview", "hslWheels", "hslMidX", "hslMidY", "hslLowX", "hslLowY", "hslHighX", "hslHighY",
-                                "hslTemperature", "hslTint", "hslContrast"]
+                                "hslTemperature", "hslTint", "hslContrast", "hslDenoise", "hslBlur"]
                     PCheckBox {
                         x: 12
                         text: qsTr("Key on a color range")
@@ -689,6 +692,9 @@ Item {
                             onToggled: panel.set("hslInvert", checked ? 1 : 0)
                         }
                     }
+                    Sub { text: qsTr("Refine") }
+                    LumSlider { objectName: "hslDenoise"; key: "hslDenoise"; label: qsTr("Denoise"); from: 0; to: 100 }
+                    LumSlider { objectName: "hslBlur"; key: "hslBlur"; label: qsTr("Blur"); from: 0; to: 100 }
                     Sub { text: qsTr("Correction") }
                     RowLayout {
                         x: 12

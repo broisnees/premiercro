@@ -1379,6 +1379,8 @@ FrameLayers Compositor::layers(const SequenceSet &set, qint64 frame, double scal
     return result;
 }
 
+static void refineKey(Layer &layer);
+
 void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, double scale, int depth, FrameLayers *out,
                        int onlyTrack, bool matteSource)
 {
@@ -1828,8 +1830,10 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                             }
                 }
             }
-            if (auto lut = lumetri::bakeStack(colorStack, time))
-                layer.color.lut = lut;
+            // The numbers and the stack's table, with the input LUT folded in.
+            const auto finishColor = [&](ColorParams c, const QVector<const Effect *> &stack) {
+            if (auto lut = lumetri::bakeStack(stack, time))
+                c.lut = lut;
             // Input LUT: Lumetri's Basic Correction one, or the source
             // clip's from Color Management. It runs first, so the numbers
             // the shader would apply ahead of the table go into it too.
@@ -1844,7 +1848,6 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 if (inputLut.isEmpty() && clip.kind == "media")
                     inputLut = colorpipe::inputLut(mediaPath);
                 if (!inputLut.isEmpty()) {
-                    ColorParams &c = layer.color;
                     const ColorParams numbers = c;
                     const QString key = QString("%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14,%15,%16,%17,%18,%19")
                                             .arg(numbers.exposure).arg(numbers.contrast).arg(numbers.highlights).arg(numbers.shadows)
@@ -1867,6 +1870,41 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     }
                 }
             }
+            return c;
+            };
+            const ColorParams numbers = layer.color;
+            layer.color = finishColor(numbers, colorStack);
+            // HSL Secondary > Refine (Denoise, Blur) works on the key as a
+            // picture: the grade without the secondary and the key alone,
+            // so the layer can be mixed by a smoothed matte (refineKey()).
+            layer.keyRefine = {};
+            for (int i = 0; i < colorStack.size(); ++i) {
+                const Effect &e = *colorStack[i];
+                if (e.type != "lumetri" || e.param("hslOn", time) < 0.5)
+                    continue;
+                const float denoise = float(e.param("hslDenoise", time)), blurAmount = float(e.param("hslBlur", time));
+                if (denoise <= 0 && blurAmount <= 0)
+                    break;
+                Effect &without = sectioned.emplace_back(e), &inside = sectioned.emplace_back(e), &keyOnly = sectioned.emplace_back(e);
+                without.params["hslOn"] = Param{0, {}};
+                inside.params["hslForceKey"] = Param{1, {}};
+                inside.params["hslPreview"] = Param{0, {}};
+                keyOnly.params["hslPreview"] = Param{3, {}};
+                QVector<const Effect *> withoutStack = colorStack, insideStack = colorStack, keyStack = colorStack.mid(0, i + 1);
+                withoutStack[i] = &without;
+                insideStack[i] = &inside;
+                keyStack[i] = &keyOnly;
+                ColorParams keyNumbers = numbers;
+                keyNumbers.vignette = 0;
+                layer.keyRefine.active = true;
+                layer.keyRefine.without = finishColor(numbers, withoutStack);
+                layer.keyRefine.inside = finishColor(numbers, insideStack);
+                layer.keyRefine.preview = int(std::lround(e.param("hslPreview", time)));
+                layer.keyRefine.key = finishColor(keyNumbers, keyStack);
+                layer.keyRefine.denoise = std::clamp(denoise / 100, 0.0f, 1.0f);
+                layer.keyRefine.blur = std::clamp(blurAmount / 100, 0.0f, 1.0f);
+                break;
+            }
             // A masked Lumetri or color effect keeps the grade to its mask
             // (the first one masked: the stack is graded as one).
             for (const Effect &effect : clip.effects)
@@ -1884,6 +1922,8 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                         m.points = maskshape::parsePoints(effect.strings.value("maskPoints").toString());
                     break;
                 }
+            if (layer.keyRefine.active)
+                refineKey(layer);
             if (const Effect *op = clip.effect("opacity"); op && op->enabled) {
                 layer.maskShape = int(op->param("maskShape", time));
                 if (layer.maskShape > 0) {
@@ -2936,6 +2976,132 @@ static void processSource(QImage &image, const SourceParams &p, double pixelScal
         }
         });
     }
+}
+
+// A float plane blurred with a box of `radius` pixels each way, rows then
+// columns (running sums, so any radius costs the same).
+static void boxBlur(std::vector<float> &plane, int w, int h, int radius)
+{
+    if (radius < 1 || w < 2 || h < 2)
+        return;
+    std::vector<float> line;
+    auto pass = [&](int count, int length, auto at) {
+        line.resize(size_t(length));
+        for (int i = 0; i < count; ++i) {
+            double sum = 0;
+            for (int k = -radius; k <= radius; ++k)
+                sum += at(i, std::clamp(k, 0, length - 1));
+            for (int j = 0; j < length; ++j) {
+                line[size_t(j)] = float(sum / (2 * radius + 1));
+                sum += at(i, std::min(j + radius + 1, length - 1)) - at(i, std::max(j - radius, 0));
+            }
+            for (int j = 0; j < length; ++j)
+                at(i, j) = line[size_t(j)];
+        }
+    };
+    pass(h, w, [&](int y, int x) -> float & { return plane[size_t(y) * w + x]; });
+    pass(w, h, [&](int x, int y) -> float & { return plane[size_t(y) * w + x]; });
+}
+
+// HSL Secondary > Refine: grades the layer's source three ways (in full,
+// without the secondary, and to its key), denoises and blurs the key, mixes
+// the two grades by it, and leaves the layer an Image with nothing else to
+// grade. Denoise blurs a little and pulls the key back to hard, so specks
+// drop out and pinholes fill; Blur softens its edge.
+static void refineKey(Layer &layer)
+{
+    const Layer::KeyRefine refine = layer.keyRefine;
+    layer.keyRefine = {};
+    if (layer.silhouette || layer.kind == Layer::Solid || layer.kind == Layer::Transition)
+        return;
+    QSize pixels = layer.kind == Layer::Frame && layer.frame ? layer.frame->display
+                   : layer.kind == Layer::Image                ? layer.image.size()
+                                                               : layer.size.toSize();
+    pixels = pixels.boundedTo(QSize(4096, 4096)).expandedTo(QSize(1, 1));
+    QImage source = sourceImage(layer, pixels);
+    if (source.isNull())
+        return;
+    if (layer.source.active())
+        processSource(source, layer.source, 1.0);
+    source = source.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    QImage inside = source, without = source, key = source;
+    Compositor::grade(inside, refine.inside);
+    Compositor::grade(without, refine.without);
+    Compositor::grade(key, refine.key);
+    const int w = source.width(), h = source.height();
+    std::vector<float> matte(size_t(w) * h);
+    for (int y = 0; y < h; ++y) {
+        const uchar *p = key.constScanLine(y);
+        for (int x = 0; x < w; ++x) {
+            const int a = p[x * 4 + 3];
+            matte[size_t(y) * w + x] = a > 0 ? std::min(1.0f, p[x * 4] / float(a)) : 0.0f;
+        }
+    }
+    const int size = std::max(w, h);
+    if (refine.denoise > 0) {
+        boxBlur(matte, w, h, std::max(1, int(std::lround(refine.denoise * size * 0.004))));
+        const float t = 0.3f * refine.denoise;
+        for (float &v : matte)
+            v = std::clamp((v - t) / std::max(0.05f, 1 - 2 * t), 0.0f, 1.0f);
+    }
+    if (refine.blur > 0) {
+        const int radius = std::max(1, int(std::lround(refine.blur * size * 0.04 / 1.7)));
+        for (int i = 0; i < 3; ++i) // three boxes: close to a Gaussian
+            boxBlur(matte, w, h, radius);
+    }
+    // A Lumetri mask still keeps the whole grade inside it.
+    QImage cover;
+    const Layer::ColorMask &m = layer.colorMask;
+    if (m.shape > 0) {
+        const QRectF box(m.rect.x() * layer.size.width(), m.rect.y() * layer.size.height(), m.rect.width() * layer.size.width(),
+                         m.rect.height() * layer.size.height());
+        cover = maskshape::coverage(m.shape, box, m.rotation, m.expansion, m.feather, m.points, layer.size, source.size());
+    }
+    QImage out(source.size(), QImage::Format_RGBA8888_Premultiplied);
+    parallelFor(h, qint64(w) * h, [&](int first, int last) {
+        for (int y = first; y < last; ++y) {
+            const uchar *a = without.constScanLine(y), *b = inside.constScanLine(y), *o = source.constScanLine(y);
+            const uchar *c = cover.isNull() ? nullptr : cover.constScanLine(y);
+            uchar *d = out.scanLine(y);
+            for (int x = 0; x < w; ++x) {
+                const float k = matte[size_t(y) * w + x];
+                float t = 1;
+                if (c) {
+                    t = c[x] / 255.0f;
+                    if (m.invert)
+                        t = 1 - t;
+                    t *= float(m.opacity);
+                }
+                float graded[3];
+                for (int ch = 0; ch < 3; ++ch)
+                    graded[ch] = a[x * 4 + ch] + (b[x * 4 + ch] - a[x * 4 + ch]) * k;
+                // The key previews, on the refined key.
+                const float alpha = o[x * 4 + 3];
+                if (refine.preview == 1) {
+                    const float gray = 0.2126f * graded[0] + 0.7152f * graded[1] + 0.0722f * graded[2];
+                    for (float &v : graded)
+                        v = gray + (v - gray) * k;
+                } else if (refine.preview == 2) {
+                    for (float &v : graded)
+                        v *= k;
+                } else if (refine.preview == 3) {
+                    for (float &v : graded)
+                        v = k * alpha;
+                }
+                for (int ch = 0; ch < 3; ++ch)
+                    d[x * 4 + ch] = uchar(std::clamp(std::lround(o[x * 4 + ch] + (graded[ch] - o[x * 4 + ch]) * t), 0L, 255L));
+                d[x * 4 + 3] = o[x * 4 + 3];
+            }
+        }
+    });
+    layer.kind = Layer::Image;
+    layer.image = out;
+    layer.frame.reset();
+    layer.nested.reset();
+    layer.source = {};
+    layer.color = {};
+    layer.colorMask = {};
+    layer.toneMap = {};
 }
 
 void Compositor::grade(QImage &image, const ColorParams &color)

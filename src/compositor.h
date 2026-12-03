@@ -108,6 +108,17 @@ struct Layer {
         bool invert = false;
         QVector<QPointF> points;
     } colorMask;
+    // HSL Secondary's Refine: the secondary's key made a picture, denoised
+    // and blurred, mixing the grade without the secondary (`without`) into
+    // one with its correction everywhere (`inside`). `key` grades to the key
+    // in gray; `preview` is the key preview to show on the result. Built
+    // into an Image layer before drawing, so both renderers agree.
+    struct KeyRefine {
+        bool active = false;
+        ColorParams without, inside, key;
+        float denoise = 0, blur = 0; // 0..1
+        int preview = 0;
+    } keyRefine;
     double blur = 0;                      // radius in sequence pixels
     double blurAngle = -1;                // degrees for a directional blur; -1 blurs every way
     // Track Matte Key: another track's picture in sequence space (drawn on

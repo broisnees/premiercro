@@ -258,6 +258,7 @@ struct Look {
     // The other Hue Saturation Curves; each is empty when neutral.
     ToneCurve hueHue, hueLuma, lumaSat, satSat;
     float lift[3] = {0, 0, 0}, gamma[3] = {0, 0, 0}, gain[3] = {0, 0, 0};
+    float wheelRange = 1; // HDR Range / 100: the level the wheels treat as their white
     bool hsl = false;
     float hslHue = 0, hslRange = 30, hslSoftness = 0.3f, hslSatMin = 0.1f, hslLumMin = 0, hslLumMax = 1;
     float hslShift = 0, hslSaturation = 1, hslLuminance = 0;
@@ -268,6 +269,8 @@ struct Look {
     float hslLow[3] = {0, 0, 0}, hslMid[3] = {0, 0, 0}, hslHigh[3] = {0, 0, 0};
     bool hslInvert = false;
     int hslPreview = 0;
+    // Refine's "inside" grade: the correction everywhere, as if all were keyed.
+    bool hslForce = false;
 
     void apply(float &r, float &g, float &b) const;
 };
@@ -352,11 +355,11 @@ void Look::apply(float &r, float &g, float &b) const
     // Color wheels: lift for shadows, gamma for midtones, gain for highlights.
     float rgb[3] = {r, g, b};
     for (int c = 0; c < 3; ++c) {
-        float v = rgb[c];
+        float v = rgb[c] / wheelRange;
         v = v + lift[c] * (1 - v);
         v = std::pow(std::max(v, 0.0f), 1 / std::max(0.05f, 1 + gamma[c]));
         v = v * (1 + gain[c]);
-        rgb[c] = v;
+        rgb[c] = v * wheelRange;
     }
     r = rgb[0];
     g = rgb[1];
@@ -377,6 +380,8 @@ void Look::apply(float &r, float &g, float &b) const
         key *= std::clamp((lum - hslLumMin) / 0.05f + 0.5f, 0.0f, 1.0f) * std::clamp((hslLumMax - lum) / 0.05f + 0.5f, 0.0f, 1.0f);
         if (hslInvert)
             key = 1 - key;
+        if (hslForce)
+            key = 1;
         if (key > 0) {
             float nr, ng, nb;
             hsvToRgb(h + hslShift / 360, std::clamp(s * hslSaturation, 0.0f, 1.0f), std::clamp(v + hslLuminance, 0.0f, 1.0f), nr, ng, nb);
@@ -602,6 +607,7 @@ static bool lookOf(const Effect &e, double time, Look &look, QString &key)
     const Wheel wheels[] = {{"liftX", "liftY", "liftL", look.lift, 0.25f, 0.25f},
                             {"gammaX", "gammaY", "gammaL", look.gamma, 0.5f, 0.6f},
                             {"gainX", "gainY", "gainL", look.gain, 0.5f, 0.6f}};
+    look.wheelRange = float(std::clamp(e.param("wheelHdrRange", time), 100.0, 1000.0) / 100);
     for (const Wheel &wheel : wheels) {
         float color[3];
         lumetri::wheelColor(e.param(wheel.x, time), e.param(wheel.y, time), color);
@@ -628,6 +634,7 @@ static bool lookOf(const Effect &e, double time, Look &look, QString &key)
         look.hslContrast = float(e.param("hslContrast", time));
         look.hslInvert = e.param("hslInvert", time) >= 0.5;
         look.hslPreview = int(std::lround(e.param("hslPreview", time)));
+        look.hslForce = e.params.contains("hslForceKey") && e.param("hslForceKey", time) >= 0.5;
         const bool threeWay = e.param("hslWheels", time) >= 0.5;
         float color[3];
         lumetri::wheelColor(e.param("hslMidX", time), e.param("hslMidY", time), color);
@@ -646,7 +653,7 @@ static bool lookOf(const Effect &e, double time, Look &look, QString &key)
                 look.hslHigh[c] = color[c] * 0.3f;
         }
         any |= look.hslShift != 0 || std::abs(look.hslSaturation - 1) > 1e-4f || look.hslLuminance != 0 || look.hslTemperature != 0
-               || look.hslTint != 0 || look.hslContrast != 0 || look.hslPreview != 0;
+               || look.hslTint != 0 || look.hslContrast != 0 || look.hslPreview != 0 || look.hslForce;
         for (int c = 0; c < 3; ++c)
             any |= look.hslLow[c] != 0 || look.hslMid[c] != 0 || look.hslHigh[c] != 0;
     }
@@ -661,12 +668,12 @@ static bool lookOf(const Effect &e, double time, Look &look, QString &key)
         keyStream << '|' << look.shadowTint[c] << '|' << look.highlightTint[c] << '|' << look.lift[c] << '|'
                   << look.gamma[c] << '|' << look.gain[c];
     keyStream << '|' << look.master.toString() << '|' << look.red.toString() << '|' << look.green.toString() << '|'
-              << look.blue.toString() << '|' << look.hueSat.toString() << '|' << look.hueHue.toString() << '|'
+              << look.blue.toString() << '|' << look.wheelRange << '|' << look.hueSat.toString() << '|' << look.hueHue.toString() << '|'
               << look.hueLuma.toString() << '|' << look.lumaSat.toString() << '|' << look.satSat.toString() << '|' << look.hsl << '|' << look.hslHue << '|'
               << look.hslRange << '|' << look.hslSoftness << '|' << look.hslSatMin << '|' << look.hslLumMin << '|'
               << look.hslLumMax << '|' << look.hslShift << '|' << look.hslSaturation << '|' << look.hslLuminance
               << '|' << look.hslTemperature << '|' << look.hslTint << '|' << look.hslContrast << '|' << look.hslInvert << '|'
-              << look.hslPreview;
+              << look.hslPreview << '|' << look.hslForce;
     for (int c = 0; c < 3; ++c)
         keyStream << '|' << look.hslLow[c] << '|' << look.hslMid[c] << '|' << look.hslHigh[c];
     keyStream.flush();

@@ -513,6 +513,10 @@ static QVector<EffectDef> builtinCatalog()
                    {"gainX", tr("Highlights X"), 0, -1, 1, 0.005, 3, ""},
                    {"gainY", tr("Highlights Y"), 0, -1, 1, 0.005, 3, ""},
                    {"gainL", tr("Highlights Level"), 0, -100, 100, 0.5, 1, ""},
+                   // HDR Range: the signal level the wheels span, in percent
+                   // of SDR white; above 100 the highlights wheel reaches
+                   // further up and shadows and midtones pivot higher.
+                   {"wheelHdrRange", tr("HDR Range"), 100, 100, 1000, 1, 0, ""},
                    // HSL Secondary
                    {"hslOn", tr("HSL Secondary"), 0, 0, 1, 1, 0, "", {}, false},
                    {"hslHue", tr("Key Hue"), 0, 0, 360, 1, 0, "°"},
@@ -525,6 +529,9 @@ static QVector<EffectDef> builtinCatalog()
                    {"hslSaturation", tr("Key Saturation"), 100, 0, 200, 0.5, 1, ""},
                    {"hslLuminance", tr("Key Lightness"), 0, -100, 100, 0.5, 1, ""},
                    {"hslInvert", tr("Invert Mask"), 0, 0, 1, 1, 0, "", {}, false},
+                   // Refine: the key as a picture, specks removed and its edge softened.
+                   {"hslDenoise", tr("Refine Denoise"), 0, 0, 100, 0.5, 1, ""},
+                   {"hslBlur", tr("Refine Blur"), 0, 0, 100, 0.5, 1, ""},
                    {"hslPreview", tr("Key Preview"), 0, 0, 3, 1, 0, "", {tr("Off"), tr("Color/Gray"), tr("Color/Black"), tr("White/Black")}, false},
                    {"hslWheels", tr("Correction Wheels"), 0, 0, 1, 1, 0, "", {tr("Single"), tr("Three-Way")}, false},
                    {"hslMidX", tr("Correction X"), 0, -1, 1, 0.005, 3, ""},

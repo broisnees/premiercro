@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1334 working, 9 partial, 0 not built, 90 not planned, out of 1433.
+**Count.** 1336 working, 7 partial, 0 not built, 90 not planned, out of 1433.
 
 ### 1. Menus
 
@@ -2043,12 +2043,12 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Comparison View toggle
 - [x] Apply Match
 - [x] Face Detection checkbox (Apply Match keys on the faces it finds in both frames, or on skin anywhere when it finds none)
-- [~] Shadows, Midtones, Highlights wheels each with brightness slider; HDR Range
+- [x] Shadows, Midtones, Highlights wheels each with brightness slider; HDR Range
 
 **HSL Secondary**
 
 - [x] Key: Set color eyedropper, add color, remove color; H, S, L range sliders with feather; Color/Gray toggle (preview mode: Color/Gray, Color/Black, White/Black); Invert Mask; Reset
-- [~] Refine: Denoise, Blur
+- [x] Refine: Denoise, Blur (the key made a picture: Denoise drops specks and fills pinholes, Blur softens its edge; both renderers draw the refined layer)
 - [x] Correction: single wheel or three-way (Shadows/Midtones/Highlights) toggle, Temperature, Tint, Contrast, Sharpen, Saturation (Sharpen is the Creative one; the key is a color table, so nothing spatial runs inside it)
 
 **Vignette**

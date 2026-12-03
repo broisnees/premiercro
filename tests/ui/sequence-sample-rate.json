@@ -1,0 +1,12 @@
+[
+ { "eval": "prefs.set('audioClass', 'alsa'); prefs.set('audioDevice', 'null'); prefs.set('audioSampleRate', 48000)" },
+ { "eval": "timeline.applySequenceSettings(timeline.frameWidth, timeline.frameHeight, Math.round(timeline.fps * 1000), 1000, Object.assign({}, timeline.sequenceSettings, { audioRate: 44100 }))" },
+ { "check": "timeline.sequenceSettings.audioRate === 44100", "note": "the sequence's audio sample rate is 44.1 kHz" },
+ { "eval": "program.seek(0); program.play()" },
+ { "wait": 600 },
+ { "check": "program.playing && program.position > 3 && !program.audioError", "note": "it plays, mixed at 44.1 kHz and resampled for the 48 kHz device (ALSA's null)" },
+ { "eval": "program.pause()" },
+ { "eval": "timeline.applySequenceSettings(timeline.frameWidth, timeline.frameHeight, Math.round(timeline.fps * 1000), 1000, Object.assign({}, timeline.sequenceSettings, { audioRate: 48000 }))" },
+ { "check": "timeline.sequenceSettings.audioRate === 48000", "note": "and back to 48 kHz" },
+ { "eval": "prefs.set('audioClass', 'pulse'); prefs.set('audioDevice', '')" }
+]
