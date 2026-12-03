@@ -6946,6 +6946,20 @@ private slots:
         }
     }
 
+    void everyEffectTypeIsUnique()
+    {
+        // Two definitions under one type (the audio and video Echo were) and
+        // one of them is never made: whichever comes first wins.
+        QSet<QString> seen;
+        QStringList twice;
+        for (const EffectDef &def : effects::catalog()) {
+            if (seen.contains(def.type))
+                twice << def.type;
+            seen.insert(def.type);
+        }
+        QVERIFY2(twice.isEmpty(), qPrintable(twice.join(", ")));
+    }
+
     void audioInvertAndChannelMixerKeepTheirOwnTypes()
     {
         // The audio Invert and Channel Mixer have types of their own, so
