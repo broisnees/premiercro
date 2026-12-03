@@ -298,8 +298,76 @@ public:
     }
     void process(const Effect &e, double time, float *samples, int frames, int rate) override
     {
+        static const Keys dynKey("dynamic", 5), threshKey("threshold", 5), channelKey("channel", 5), gainKey("gain", 5),
+            freqKey("frequency", 5), qKey("q", 5);
         const int n = configure(e, time, m_bands);
-        runBands(m_bands, n, samples, frames, rate);
+        // Per band (the five middle ones): Dynamic (its gain applies as the
+        // band's own level rises over Threshold, all of it 10 dB over: a
+        // cut that only bites on the harsh notes, a lift only when there is
+        // something to lift) and Channel (Stereo, Mid or Side alone).
+        int mode[kBands] = {};
+        bool anyDynamic = false;
+        double threshold[5] = {}, setGain[5] = {};
+        for (int i = 0; i < 5; ++i) {
+            mode[1 + i] = std::clamp(int(e.param(channelKey[i], time)), 0, 2);
+            m_dynamic[i] = e.param(dynKey[i], time) >= 0.5 && m_bands[1 + i].on;
+            anyDynamic |= m_dynamic[i];
+            threshold[i] = e.param(threshKey[i], time);
+            setGain[i] = e.param(gainKey[i], time);
+            if (m_dynamic[i]) {
+                const double design[3] = {e.param(freqKey[i], time), std::max(0.3, e.param(qKey[i], time)), double(rate)};
+                if (!std::equal(design, design + 3, m_detDesign[i])) {
+                    m_detector[i].design(BandPass, design[0], 0, design[1], rate);
+                    std::copy(design, design + 3, m_detDesign[i]);
+                }
+            }
+        }
+        bool anyMs = false;
+        for (int b = 0; b < n; ++b)
+            anyMs |= mode[b] != 0;
+        if (!anyDynamic && !anyMs) {
+            runBands(m_bands, n, samples, frames, rate);
+        } else {
+            const double k = SmoothFilter::glide(32, rate);
+            const double attack = coefficient(5, rate), release = coefficient(120, rate);
+            for (int start = 0; start < frames; start += 32) {
+                const int end = std::min(frames, start + 32);
+                // The bands' levels on this step's input.
+                for (int i = 0; i < 5; ++i) {
+                    if (!m_dynamic[i])
+                        continue;
+                    for (int s = start; s < end; ++s) {
+                        const float l = samples[s * 2], r = samples[s * 2 + 1];
+                        const float x = mode[1 + i] == 2 ? 0.5f * (l - r) : 0.5f * (l + r);
+                        const double y = m_detector[i].run(x, 0);
+                        m_env[i] = m_follow[i].run(y * y, attack, release);
+                    }
+                    const double levelDb = 10 * std::log10(std::max(2 * m_env[i], 1e-12)); // a sine's peak
+                    const double amount = std::clamp((levelDb - threshold[i]) / 10, 0.0, 1.0);
+                    m_bands[1 + i].gain.set(setGain[i] * amount);
+                }
+                for (int b = 0; b < n; ++b) {
+                    Band &band = m_bands[b];
+                    band.step(k, rate);
+                    if (!band.on)
+                        continue;
+                    if (mode[b] == 0) {
+                        for (int s = start; s < end; ++s) {
+                            samples[s * 2] = band.filter.run(samples[s * 2], 0);
+                            samples[s * 2 + 1] = band.filter.run(samples[s * 2 + 1], 1);
+                        }
+                    } else {
+                        // Mid or Side alone: the other passes untouched.
+                        for (int s = start; s < end; ++s) {
+                            float mid = 0.5f * (samples[s * 2] + samples[s * 2 + 1]), side = 0.5f * (samples[s * 2] - samples[s * 2 + 1]);
+                            (mode[b] == 1 ? mid : side) = band.filter.run(mode[b] == 1 ? mid : side, 0);
+                            samples[s * 2] = mid + side;
+                            samples[s * 2 + 1] = mid - side;
+                        }
+                    }
+                }
+            }
+        }
         double offset = 0;
         if (e.param(u"autoGain"_s, time) >= 0.5) {
             // Worked out again only when a band moves.
@@ -325,9 +393,19 @@ public:
         for (Band &b : m_bands)
             b.reset();
         m_master.reset();
+        for (int i = 0; i < 5; ++i) {
+            m_detector[i].clear();
+            m_follow[i] = {};
+            m_env[i] = 0;
+        }
     }
 
 private:
+    bool m_dynamic[5] = {};
+    Biquad m_detector[5];
+    double m_detDesign[5][3] = {};
+    Follower m_follow[5];
+    double m_env[5] = {};
     Band m_bands[kBands];
     Smoothed m_master;
     std::array<double, 7 * 4> m_autoKey{};

@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **335 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **337 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -185,8 +185,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **335 / 500 done**.
 162. [x] Highpass/Lowpass: slope choice (6/12/18/24/36/48 dB/oct) and resonance
 163. [x] Bandpass and Notch: smoothed, stable at high Q
 164. [x] Parametric Equalizer: band types per band (bell, shelf, notch, HP, LP, tilt)
-165. [ ] Parametric Equalizer: dynamic EQ per band (threshold/ratio)
-166. [ ] Parametric Equalizer: Mid/Side per band
+165. [x] Parametric Equalizer: dynamic EQ per band (threshold/ratio)
+166. [x] Parametric Equalizer: Mid/Side per band
 167. [ ] Parametric Equalizer: analyzer (pre/post) in the editor
 168. [ ] Parametric Equalizer: drag nodes on the curve, wheel for Q
 169. [x] Parametric Equalizer: proportional Q

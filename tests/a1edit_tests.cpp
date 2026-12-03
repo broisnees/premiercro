@@ -4768,6 +4768,40 @@ private slots:
             QVERIFY2(std::abs(loudest[0] - rate / 4) <= 1 && std::abs(loudest[1] - rate * 3 / 8) <= 1, qPrintable(QString("%1 %2").arg(loudest[0]).arg(loudest[1])));
         }
     }
+    void parametricDynamicAndMidSide()
+    {
+        auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };
+        constexpr int n = 48000;
+        // A dynamic cut on band 4 (3 kHz, -12 dB, threshold -30 dB): a quiet
+        // note passes, a loud one is cut nearly all the way.
+        const QVariantMap dynamic{{"gain4", -12}, {"frequency4", 3000}, {"q4", 2}, {"dynamic4", 1}, {"threshold4", -30}};
+        const auto quiet = runThrough(QVector<Effect>{rackEffect("parametricEq", dynamic)}, sine(3000, 0.01, n));
+        const auto loud = runThrough(QVector<Effect>{rackEffect("parametricEq", dynamic)}, sine(3000, 0.5, n));
+        QVERIFY2(std::abs(db(amplitudeAt(quiet, 24000, n, 3000), 0.01)) < 0.5, qPrintable(QString::number(db(amplitudeAt(quiet, 24000, n, 3000), 0.01))));
+        QVERIFY2(db(amplitudeAt(loud, 24000, n, 3000), 0.5) < -10, qPrintable(QString::number(db(amplitudeAt(loud, 24000, n, 3000), 0.5))));
+        // Static (Dynamic off) it cuts both by 12 dB.
+        QVariantMap fixed = dynamic;
+        fixed["dynamic4"] = 0;
+        const auto quietFixed = runThrough(QVector<Effect>{rackEffect("parametricEq", fixed)}, sine(3000, 0.01, n));
+        QVERIFY(std::abs(db(amplitudeAt(quietFixed, 24000, n, 3000), 0.01) + 12) < 0.5);
+        // Band 2 on Mid only (+12 dB at 1 kHz): a centred tone rises, an
+        // out-of-phase one (pure side) doesn't move.
+        const QVariantMap mid{{"gain2", 12}, {"frequency2", 1000}, {"channel2", 1}};
+        std::vector<float> centred = sine(1000, 0.1, n), side = sine(1000, 0.1, n);
+        for (int i = 0; i < n; ++i)
+            side[size_t(i) * 2 + 1] = -side[size_t(i) * 2 + 1];
+        const auto c = runThrough(QVector<Effect>{rackEffect("parametricEq", mid)}, centred);
+        const auto s = runThrough(QVector<Effect>{rackEffect("parametricEq", mid)}, side);
+        QVERIFY(std::abs(db(amplitudeAt(c, 24000, n, 1000), 0.1) - 12) < 0.3);
+        QVERIFY(std::abs(db(amplitudeAt(s, 24000, n, 1000), 0.1)) < 0.3);
+        // and on Side, the other way round.
+        QVariantMap sideOnly = mid;
+        sideOnly["channel2"] = 2;
+        const auto c2 = runThrough(QVector<Effect>{rackEffect("parametricEq", sideOnly)}, centred);
+        const auto s2 = runThrough(QVector<Effect>{rackEffect("parametricEq", sideOnly)}, side);
+        QVERIFY(std::abs(db(amplitudeAt(c2, 24000, n, 1000), 0.1)) < 0.3);
+        QVERIFY(std::abs(db(amplitudeAt(s2, 24000, n, 1000), 0.1) - 12) < 0.3);
+    }
     void matchEqMeasuresRight()
     {
         namespace ap = audioprocess;
