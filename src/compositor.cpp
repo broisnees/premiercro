@@ -2460,7 +2460,11 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             }
             if (entry.nextSample != from)
                 entry.fx->reset();
-            entry.fx->process(clip.effects, clip.sourceAt(readFrom / samplesPerFrame), scratch.data(), count, m_rate);
+            {
+                const double startTime = clip.sourceAt(readFrom / samplesPerFrame);
+                const double perSample = count > 0 ? (clip.sourceAt((readFrom + count) / samplesPerFrame) - startTime) / count : 0;
+                entry.fx->process(clip.effects, startTime, scratch.data(), count, m_rate, std::abs(perSample) > 0 ? perSample : 0);
+            }
             entry.nextSample = to;
         }
 
@@ -2569,7 +2573,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             if (entry.nextSample != startSample)
                 entry.fx->reset();
             entry.fx->setSidechains(keys);
-            entry.fx->process(track.effects, startSample / samplesPerFrame, bus.data(), frames, m_rate);
+            entry.fx->process(track.effects, startSample / samplesPerFrame, bus.data(), frames, m_rate, 1.0 / samplesPerFrame);
             entry.nextSample = endSample;
             reduction = entry.fx->bandReduction;
         }

@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **468 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **469 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -494,7 +494,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **468 / 500 done**.
 444. [x] Clip gain envelope (Audacity Envelope tool) = volume keyframes, smoothed playback
 445. [x] Volume keyframes interpolate in dB (natural fades), not linear amplitude
 446. [x] Pan keyframes smoothed (no zipper)
-447. [ ] Effect parameter automation interpolated per sample block, not per chunk
+447. [x] Effect parameter automation interpolated per sample block, not per chunk
 448. [ ] Draw tool: edit individual samples when zoomed in (Audacity)
 449. [ ] Zoom to sample level in the timeline waveform
 450. [ ] Snap to zero crossings (Audacity "At Zero Crossings")

@@ -14,7 +14,10 @@ public:
     // Processes `frames` interleaved stereo samples in place. `time` is the
     // clip's source time at the first sample (for keyframes) and `rate` the
     // sample rate.
-    void process(const QVector<Effect> &effects, double time, float *samples, int frames, int rate);
+    // `timePerSample` is how far `time` moves each sample; when it is given,
+    // an effect with keyframed parameters runs in 64-sample slices, each at
+    // its own time, so automation moves smoothly rather than per chunk.
+    void process(const QVector<Effect> &effects, double time, float *samples, int frames, int rate, double timePerSample = 0);
     // The same chain on a bus of `channels` interleaved channels (5.1,
     // ambisonic, multichannel): wide effects take the whole bus, the rest
     // the first two channels, in chain order.

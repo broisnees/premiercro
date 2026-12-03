@@ -71,7 +71,7 @@ void AudioFx::processWide(const QVector<Effect> &effects, double time, float *sa
     }
 }
 
-void AudioFx::process(const QVector<Effect> &effects, double time, float *samples, int frames, int rate)
+void AudioFx::process(const QVector<Effect> &effects, double time, float *samples, int frames, int rate, double timePerSample)
 {
     if (m_modern.size() < size_t(effects.size()))
         m_modern.resize(size_t(effects.size()));
@@ -87,7 +87,18 @@ void AudioFx::process(const QVector<Effect> &effects, double time, float *sample
         const Effect &e = modern.obsolete ? modern.replacement : effects[slot];
         if (!e.enabled)
             continue;
-        if (m_rack.process(slot, e, time, samples, frames, rate))
+        bool keyed = false;
+        if (timePerSample > 0 && frames > 64)
+            for (auto it = e.params.cbegin(); it != e.params.cend() && !keyed; ++it)
+                keyed = it->animated();
+        bool ran = false;
+        if (keyed) {
+            for (int at = 0; at < frames; at += 64)
+                ran = m_rack.process(slot, e, time + at * timePerSample, samples + size_t(at) * 2, std::min(64, frames - at), rate);
+        } else {
+            ran = m_rack.process(slot, e, time, samples, frames, rate);
+        }
+        if (ran)
             if (const AudioNode *node = m_rack.node(slot))
                 if (const std::array<float, 4> *meter = node->bandMeter())
                     bandReduction = *meter;

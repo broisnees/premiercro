@@ -4763,6 +4763,23 @@ private slots:
         QCOMPARE(at("dynamics", {{"compOn", 1}, {"compThreshold", -20}, {"compRatio", 2}, {"limOn", 1}, {"limThreshold", -12}}, 0), -12.0);
         QVERIFY(std::isnan(at("parametricEq", {}, 0)));
     }
+    void keyframedEffectsMoveWithinAChunk()
+    {
+        // Output keyed from -40 dB to 0 dB across one 4096-sample chunk (on
+        // a Distortion mixed fully dry): with the time each sample moves,
+        // the middle is near -20 dB, behind by the 10 ms glide, not -40.
+        Effect gain = effects::make("distortion");
+        gain.params["mix"] = Param{0, {}};
+        Param &g = gain.params["output"];
+        g.setKey(0, -40);
+        g.setKey(1, 0);
+        std::vector<float> dc(4096 * 2, 0.5f);
+        AudioFx fx;
+        fx.process({gain}, 0, dc.data(), 4096, 48000, 1.0 / 4096);
+        const double middle = 20 * std::log10(std::abs(dc[2048 * 2]) / 0.5), end = 20 * std::log10(std::abs(dc[4000 * 2]) / 0.5);
+        QVERIFY2(middle > -30 && middle < -12 && end > -9, qPrintable(QString("%1 %2").arg(middle).arg(end)));
+    }
+
     void clickModelDetectorMeasuresRight()
     {
         // Small clicks on a bright tone hide from the second difference (the
