@@ -4,15 +4,56 @@
 #include <array>
 #include <cmath>
 #include <complex>
+#include <cstdint>
+#include <cstring>
 #include <vector>
+#if defined(__SSE__) || defined(_M_X64) || defined(__x86_64__)
+#include <xmmintrin.h>
+#define A1_DSP_MXCSR 1
+#endif
 
 // Small DSP pieces the audio effects share: biquads (direct form II
 // transposed, state per channel), parameter smoothing, delay lines, envelope
 // followers and a radix-2 FFT. Nothing here allocates once it is set up.
 namespace dsp {
 
-inline double dbToGain(double db) { return std::pow(10.0, db / 20); }
-inline double gainToDb(double gain) { return 20 * std::log10(std::max(gain, 1e-12)); }
+// dB and gain without pow/log10 (they run per sample in the dynamics):
+// the exponent bits do the powers of two and short series the rest, within
+// 2e-7 relative and 1e-8 dB of the library functions; outside the double's
+// normal range (and for inf/NaN) the library takes over.
+inline double dbToGain(double db)
+{
+    const double x = db * 0.16609640474436813; // log2(10) / 20
+    if (!(x > -1020 && x < 1020))
+        return std::pow(10.0, db / 20);
+    const double n = std::floor(x + 0.5);
+    const double f = (x - n) * 0.6931471805599453; // |f| <= ln 2 / 2
+    const double p = 1 + f * (1 + f * (0.5 + f * (1.0 / 6 + f * (1.0 / 24 + f * (1.0 / 120 + f * (1.0 / 720))))));
+    const uint64_t bits = uint64_t(int64_t(n) + 1023) << 52;
+    double scale;
+    std::memcpy(&scale, &bits, sizeof scale);
+    return p * scale;
+}
+inline double gainToDb(double gain)
+{
+    const double g = std::max(gain, 1e-12);
+    if (!(g < 1e300))
+        return 20 * std::log10(g);
+    uint64_t bits;
+    std::memcpy(&bits, &g, sizeof bits);
+    int e = int((bits >> 52) & 0x7ff) - 1023;
+    bits = (bits & 0x000fffffffffffffULL) | 0x3ff0000000000000ULL;
+    double m;
+    std::memcpy(&m, &bits, sizeof m); // the mantissa, in [1, 2)
+    if (m > 1.4142135623730951) {
+        m *= 0.5;
+        ++e;
+    }
+    // ln m = 2 atanh s, s = (m - 1) / (m + 1), |s| <= 0.172.
+    const double s = (m - 1) / (m + 1), s2 = s * s;
+    const double ln = 2 * s * (1 + s2 * (1.0 / 3 + s2 * (0.2 + s2 * (1.0 / 7 + s2 / 9))));
+    return (ln + e * 0.6931471805599453) * 8.685889638065037; // 20 / ln 10
+}
 // One-pole coefficient for a time constant in milliseconds.
 inline double coefficient(double ms, double rate) { return ms <= 0 ? 0.0 : std::exp(-1.0 / (ms * 0.001 * rate)); }
 
@@ -148,6 +189,40 @@ struct Follower {
         const double k = level > env ? attack : release;
         return env = level + (env - level) * k;
     }
+};
+
+// Flushes denormal floats to zero while it lives (FTZ and DAZ on x86, FZ on
+// ARM): a recursive filter's tail decaying into denormals otherwise costs
+// a hundred times the work per sample on many CPUs. The mode is restored
+// when it goes out of scope.
+class ScopedFlushDenormals {
+public:
+    ScopedFlushDenormals()
+    {
+#if defined(A1_DSP_MXCSR)
+        m_saved = _mm_getcsr();
+        _mm_setcsr(m_saved | 0x8040); // FTZ (bit 15) and DAZ (bit 6)
+#elif defined(__aarch64__)
+        uint64_t fpcr;
+        __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
+        m_saved = fpcr;
+        fpcr |= uint64_t(1) << 24;
+        __asm__ __volatile__("msr fpcr, %0" : : "r"(fpcr));
+#endif
+    }
+    ~ScopedFlushDenormals()
+    {
+#if defined(A1_DSP_MXCSR)
+        _mm_setcsr(unsigned(m_saved));
+#elif defined(__aarch64__)
+        __asm__ __volatile__("msr fpcr, %0" : : "r"(m_saved));
+#endif
+    }
+    ScopedFlushDenormals(const ScopedFlushDenormals &) = delete;
+    ScopedFlushDenormals &operator=(const ScopedFlushDenormals &) = delete;
+
+private:
+    [[maybe_unused]] uint64_t m_saved = 0;
 };
 
 // DC blocker: subtracts a one-pole low-passed copy (corner `hz`), so a

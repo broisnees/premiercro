@@ -4565,6 +4565,23 @@ private slots:
         env.gateOff();
         for (int i = 0; i < rate; ++i) v = env.run();
         QVERIFY(v == 0 && env.stage == dsp::Adsr::Idle);
+        // The fast dB conversions match the library's.
+        for (double db = -239; db < 300; db += 0.37) {
+            QVERIFY(std::abs(dsp::dbToGain(db) / std::pow(10.0, db / 20) - 1) < 1e-6);
+            QVERIFY(std::abs(dsp::gainToDb(std::pow(10.0, db / 20)) - db) < 1e-6);
+        }
+        QCOMPARE(dsp::gainToDb(0), -240.0);
+        QCOMPARE(dsp::dbToGain(-std::numeric_limits<double>::infinity()), 0.0);
+        QVERIFY(std::isnan(dsp::gainToDb(std::nan(""))));
+        // Denormals flush to zero inside the guard, and come back after it.
+        {
+            volatile float tiny = 1e-38f, scale = 0.001f;
+            {
+                const dsp::ScopedFlushDenormals flush;
+                QCOMPARE(float(tiny * scale), 0.0f);
+            }
+            QVERIFY(float(tiny * scale) != 0.0f);
+        }
         // The DC blocker takes out an offset and passes 1 kHz.
         dsp::DcBlocker dc;
         dc.setup(10, rate);

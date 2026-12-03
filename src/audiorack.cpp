@@ -22,6 +22,7 @@ bool AudioRack::process(int slot, const Effect &e, double time, float *samples, 
         return false;
     const int source = audiorack::sidechainOf(e);
     node->sidechain = source > 0 && source <= int(keys.size()) ? keys[size_t(source - 1)] : nullptr;
+    const dsp::ScopedFlushDenormals flush;
     node->process(e, time, samples, frames, rate);
     return true;
 }
@@ -48,6 +49,7 @@ bool AudioRack::processWide(int slot, const Effect &e, double time, float *sampl
     AudioNode *node = m_nodes[slot].get();
     if (!node || !node->wide())
         return false;
+    const dsp::ScopedFlushDenormals flush;
     node->processWide(e, time, samples, frames, channels, rate);
     return true;
 }
