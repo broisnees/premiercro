@@ -3988,6 +3988,142 @@ private slots:
             QVERIFY2(burstDb > -3 && tailDb < -6, qPrintable(QString("burst %1 dB, tail %2 dB").arg(burstDb).arg(tailDb)));
         }
     }
+    void restorationExtrasMeasureRight()
+    {
+        const int rate = 48000;
+        auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };
+        uint32_t seed = 3;
+        auto noise = [&] { seed = seed * 1664525u + 1013904223u; return float(int32_t(seed)) / 2147483648.0f; };
+        auto rms = [](const std::vector<float> &b, int from, int to, int c = 0) {
+            double sum = 0;
+            for (int i = from; i < to; ++i)
+                sum += double(b[size_t(i) * 2 + c]) * b[size_t(i) * 2 + c];
+            return std::sqrt(sum / std::max(1, to - from));
+        };
+        // DeHiss: hiss over a 500 Hz tone; the hiss (seen in the second
+        // difference, where the tone is 25 dB under it) drops 6 dB or more,
+        // the tone keeps its level.
+        {
+            std::vector<float> in = sine(500, 0.3, rate * 4);
+            for (float &x : in) x += 0.01f * noise();
+            const Effect e = rackEffect("dehiss", {{"reduction", 12}, {"frequency", 3000}});
+            const int delay = audiorack::latency(e, 0, rate);
+            const std::vector<float> out = runThrough(QVector<Effect>{e}, in);
+            auto hiss = [&](const std::vector<float> &b, int shift) {
+                double sum = 0;
+                for (int i = rate * 2; i < rate * 3; ++i) {
+                    const double d = b[size_t(i + shift) * 2] - 2 * b[size_t(i + shift - 1) * 2] + b[size_t(i + shift - 2) * 2];
+                    sum += d * d;
+                }
+                return std::sqrt(sum);
+            };
+            QVERIFY2(db(hiss(out, delay), hiss(in, 0)) < -6, qPrintable(QString::number(db(hiss(out, delay), hiss(in, 0)))));
+            QVERIFY(std::abs(db(amplitudeAt(out, rate * 2 + delay, rate * 3 + delay, 500), 0.3)) < 1);
+        }
+        // Wind: an 80 Hz rumble that differs between the channels (sine and
+        // cosine, uncorrelated) is turned down 5 dB or more; the same rumble
+        // alike in both (a bass note) is kept; a 1 kHz tone above is kept.
+        for (int alike = 0; alike < 2; ++alike) {
+            std::vector<float> in(size_t(rate) * 3 * 2);
+            for (int i = 0; i < rate * 3; ++i) {
+                const double ph = 2 * M_PI * 80 * i / rate, tone = 0.1 * std::sin(2 * M_PI * 1000 * i / rate);
+                in[size_t(i) * 2] = float(0.3 * std::sin(ph) + tone);
+                in[size_t(i) * 2 + 1] = float(0.3 * (alike ? std::sin(ph) : std::cos(ph)) + tone);
+            }
+            const Effect e = rackEffect("windReduction");
+            const int delay = audiorack::latency(e, 0, rate);
+            const std::vector<float> out = runThrough(QVector<Effect>{e}, in);
+            const double low = db(amplitudeAt(out, rate + delay, rate * 2 + delay, 80), 0.3);
+            QVERIFY2(alike ? std::abs(low) < 1 : low < -5, qPrintable(QString("alike %1: %2 dB").arg(alike).arg(low)));
+            QVERIFY(std::abs(db(amplitudeAt(out, rate + delay, rate * 2 + delay, 1000), 0.1)) < 1);
+        }
+        // DePlosive: a 60 ms 50 Hz burst over a 1 kHz tone comes out at
+        // half its height or less; the tone around it is untouched.
+        {
+            std::vector<float> in = sine(1000, 0.1, rate * 3);
+            const int at = rate * 2, length = rate * 6 / 100;
+            for (int i = 0; i < length; ++i) {
+                const float v = float(0.6 * (0.5 - 0.5 * std::cos(2 * M_PI * i / length)) * std::sin(2 * M_PI * 50 * i / rate));
+                in[size_t(at + i) * 2] += v;
+                in[size_t(at + i) * 2 + 1] += v;
+            }
+            const Effect e = rackEffect("deplosive");
+            const int delay = audiorack::latency(e, 0, rate);
+            const std::vector<float> out = runThrough(QVector<Effect>{e}, in);
+            float peakIn = 0, peakOut = 0;
+            for (int i = at; i < at + length + rate / 50; ++i) {
+                peakIn = std::max(peakIn, std::abs(in[size_t(i) * 2]));
+                peakOut = std::max(peakOut, std::abs(out[size_t(i + delay) * 2]));
+            }
+            QVERIFY2(peakOut < 0.5f * peakIn, qPrintable(QString("%1 -> %2").arg(peakIn).arg(peakOut)));
+            QVERIFY(std::abs(db(amplitudeAt(out, rate + delay, rate * 3 / 2 + delay, 1000), 0.1)) < 0.5);
+        }
+        // DeBreath: a voiced word, a breathy hiss 25 dB under it, the word
+        // again. The breath drops 9 dB or more, the words keep their level.
+        {
+            std::vector<float> in(size_t(rate) * 4 * 2, 0.0f);
+            float last = 0;
+            for (int i = 0; i < rate * 4; ++i) {
+                const double t = double(i) / rate;
+                float v = 0;
+                if (t < 1.5 || (t >= 2.5 && t < 4)) {
+                    for (int h = 1; h <= 3; ++h)
+                        v += float((0.25 - 0.05 * h) * std::sin(2 * M_PI * 150 * h * t));
+                } else if (t >= 1.7 && t < 2.3) {
+                    const float u = noise();
+                    v = 0.01f * (u - last);
+                    last = u;
+                }
+                in[size_t(i) * 2] = in[size_t(i) * 2 + 1] = v;
+            }
+            const Effect e = rackEffect("debreath", {{"reduction", 12}});
+            const int delay = audiorack::latency(e, 0, rate);
+            const std::vector<float> out = runThrough(QVector<Effect>{e}, in);
+            auto shifted = [&](int from, int to) { return rms(out, from + delay, to + delay); };
+            const double breath = db(shifted(rate * 18 / 10, rate * 22 / 10), rms(in, rate * 18 / 10, rate * 22 / 10));
+            const double word = db(shifted(rate * 3 / 10, rate * 13 / 10), rms(in, rate * 3 / 10, rate * 13 / 10));
+            QVERIFY2(breath < -9 && std::abs(word) < 0.5, qPrintable(QString("breath %1 dB, word %2 dB").arg(breath).arg(word)));
+        }
+        // DeCrackle: a dense spray of small clicks on a tone; what is left
+        // of them is 8 dB down or more, and a clean tone passes exactly.
+        {
+            const std::vector<float> clean = sine(440, 0.3, rate * 2);
+            std::vector<float> crackled = clean;
+            for (int at = 1000; at < rate * 2 - 10; at += 150 + int(std::abs(noise()) * 200)) {
+                const float v = 0.08f * (noise() > 0 ? 1 : -1) * (0.5f + 0.5f * std::abs(noise()));
+                crackled[size_t(at) * 2] += v;
+                crackled[size_t(at) * 2 + 1] += v;
+            }
+            const Effect e = rackEffect("decrackle");
+            const int delay = audiorack::latency(e, 0, rate);
+            const std::vector<float> out = runThrough(QVector<Effect>{e}, crackled);
+            double before = 0, after = 0;
+            for (int i = rate / 2; i + delay < rate * 2; ++i) {
+                before += std::pow(crackled[size_t(i) * 2] - clean[size_t(i) * 2], 2);
+                after += std::pow(out[size_t(i + delay) * 2] - clean[size_t(i) * 2], 2);
+            }
+            QVERIFY2(10 * std::log10(after / before) < -8, qPrintable(QString::number(10 * std::log10(after / before))));
+            const std::vector<float> untouched = runThrough(QVector<Effect>{e}, clean);
+            for (int i = 0; i + delay < rate * 2; ++i)
+                QVERIFY(std::abs(untouched[size_t(i + delay) * 2] - clean[size_t(i) * 2]) < 1e-6f);
+        }
+        // Mouth De-click: small ticks on a tone are rebuilt (five times
+        // smaller or better).
+        {
+            const std::vector<float> clean = sine(220, 0.3, rate);
+            std::vector<float> ticked = clean;
+            for (int at = 3000; at < rate - 3000; at += 2500)
+                for (int c = 0; c < 2; ++c)
+                    ticked[size_t(at) * 2 + c] += 0.12f;
+            const Effect e = rackEffect("mouthDeclick");
+            const int delay = audiorack::latency(e, 0, rate);
+            const std::vector<float> out = runThrough(QVector<Effect>{e}, ticked);
+            float worst = 0;
+            for (int i = 2000; i + delay < rate; ++i)
+                worst = std::max(worst, std::abs(out[size_t(i + delay) * 2] - clean[size_t(i) * 2]));
+            QVERIFY2(worst < 0.024f, qPrintable(QString::number(worst)));
+        }
+    }
     void imageAndModulationMeasureRight()
     {
         // Stereo Expander: width 0 is mono; Bass Mono keeps lows centred

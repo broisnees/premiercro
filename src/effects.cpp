@@ -1660,6 +1660,32 @@ static QVector<EffectDef> builtinCatalog()
                    {"release", tr("Release"), 100, 10, 1000, 5, 0, " ms"},
                    {"mode", tr("Output"), 0, 0, 1, 1, 0, "", {tr("Reduce"), tr("Residue")}, false}},
                   {{"profile", tr("Noise Profile"), "", "noiseProfile"}}});
+        d.append({"mouthDeclick", tr("Mouth De-click"), "Audio Effects/Noise Reduction/Restoration", false, false,
+                  {{"sensitivity", tr("Sensitivity"), 60, 0, 100, 0.5, 0, ""},
+                   {"width", tr("Max Click Width"), 2, 0.1, 5, 0.1, 1, " ms"},
+                   {"clicksOnly", tr("Output Clicks Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+        d.append({"decrackle", tr("DeCrackle"), "Audio Effects/Noise Reduction/Restoration", false, false,
+                  {{"sensitivity", tr("Sensitivity"), 50, 0, 100, 0.5, 0, ""},
+                   {"crackleOnly", tr("Output Crackle Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+        d.append({"dehiss", tr("DeHiss"), "Audio Effects/Noise Reduction/Restoration", false, false,
+                  {{"reduction", tr("Reduction"), 12, 0, 40, 0.5, 1, " dB"},
+                   {"frequency", tr("Frequency"), 3000, 500, 16000, 10, 0, " Hz"},
+                   {"sensitivity", tr("Sensitivity"), 50, 0, 100, 0.5, 0, ""},
+                   {"hissOnly", tr("Output Hiss Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+        d.append({"windReduction", tr("Wind Noise Reduction"), "Audio Effects/Noise Reduction/Restoration", false, false,
+                  {{"reduction", tr("Reduction"), 24, 0, 40, 0.5, 1, " dB"},
+                   {"frequency", tr("Frequency"), 200, 40, 500, 1, 0, " Hz"},
+                   {"sensitivity", tr("Sensitivity"), 50, 0, 100, 0.5, 0, ""},
+                   {"removedOnly", tr("Output Wind Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+        d.append({"deplosive", tr("DePlosive"), "Audio Effects/Noise Reduction/Restoration", false, false,
+                  {{"reduction", tr("Reduction"), 18, 0, 40, 0.5, 1, " dB"},
+                   {"frequency", tr("Frequency"), 150, 40, 500, 1, 0, " Hz"},
+                   {"sensitivity", tr("Sensitivity"), 50, 0, 100, 0.5, 0, ""},
+                   {"removedOnly", tr("Output Plosives Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
+        d.append({"debreath", tr("DeBreath"), "Audio Effects/Noise Reduction/Restoration", false, false,
+                  {{"reduction", tr("Reduction"), 12, 0, 40, 0.5, 1, " dB"},
+                   {"sensitivity", tr("Sensitivity"), 50, 0, 100, 0.5, 0, ""},
+                   {"breathsOnly", tr("Output Breaths Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
         d.append({"dereverb", tr("DeReverb"), "Audio Effects/Noise Reduction/Restoration", false, false,
                   {{"amount", tr("Amount"), 40, 0, 100, 0.5, 0, " %"},
                    {"decay", tr("Room Reverb Time"), 1, 0.1, 8, 0.05, 2, " s"},

@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **227 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **236 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -111,12 +111,12 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **227 / 500 done**.
 94. [ ] DeHummer: tracking notches that follow drift of mains frequency (±1 Hz)
 95. [ ] DeHummer: Q per harmonic, and a "Filter" choice (Notch/Comb)
 96. [x] DeHummer: Output Hum Only
-97. [ ] Hiss reduction (high-band spectral gate) as part of DeNoise focus "Higher"
-98. [ ] Wind noise reduction (low-band adaptive high-pass)
-99. [ ] Plosive/pop reduction (low-frequency burst detector + HPF)
-100. [ ] Breath reduction (detect broadband low-level breaths between words)
-101. [ ] Mouth click removal (de-click tuned for speech)
-102. [ ] Crackle removal (vinyl)
+97. [~] Hiss reduction (high-band spectral gate) as part of DeNoise focus "Higher" (standalone DeHiss done)
+98. [x] Wind noise reduction (low-band adaptive high-pass)
+99. [x] Plosive/pop reduction (low-frequency burst detector + HPF)
+100. [x] Breath reduction (detect broadband low-level breaths between words)
+101. [x] Mouth click removal (de-click tuned for speech)
+102. [x] Crackle removal (vinyl)
 103. [x] Click Removal (Audacity): threshold and max spike width, interpolated repair
 104. [ ] Automatic Click Remover rewritten with an AR model detector and LPC interpolation
 105. [x] Clip Fix (Audacity): reconstruct clipped peaks with cubic/LPC

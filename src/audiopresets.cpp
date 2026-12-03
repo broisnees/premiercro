@@ -187,6 +187,27 @@ QHash<QString, QVector<Preset>> build()
         {QT_TRANSLATE_NOOP("AudioPresets", "Strong"), {{"reduction", 24}, {"sensitivity", 8}, {"smoothing", 4}}},
         {QT_TRANSLATE_NOOP("AudioPresets", "Hiss Only"), {{"reduction", 18}, {"sensitivity", 4}, {"smoothing", 6}}},
     };
+    p["dehiss"] = {
+        {QT_TRANSLATE_NOOP("AudioPresets", "Light"), {{"reduction", 6}, {"frequency", 4000}, {"sensitivity", 30}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Tape Hiss"), {{"reduction", 15}, {"frequency", 3000}, {"sensitivity", 50}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Camera Preamp"), {{"reduction", 20}, {"frequency", 1500}, {"sensitivity", 60}}},
+    };
+    p["windReduction"] = {
+        {QT_TRANSLATE_NOOP("AudioPresets", "Light Breeze"), {{"reduction", 12}, {"frequency", 150}, {"sensitivity", 40}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Strong Wind"), {{"reduction", 30}, {"frequency", 300}, {"sensitivity", 70}}},
+    };
+    p["deplosive"] = {
+        {QT_TRANSLATE_NOOP("AudioPresets", "Gentle"), {{"reduction", 10}, {"frequency", 120}, {"sensitivity", 40}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Close Mic"), {{"reduction", 24}, {"frequency", 200}, {"sensitivity", 70}}},
+    };
+    p["debreath"] = {
+        {QT_TRANSLATE_NOOP("AudioPresets", "Soften Breaths"), {{"reduction", 8}, {"sensitivity", 50}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Remove Breaths"), {{"reduction", 30}, {"sensitivity", 60}}},
+    };
+    p["decrackle"] = {
+        {QT_TRANSLATE_NOOP("AudioPresets", "Light Crackle"), {{"sensitivity", 35}}},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Worn Vinyl"), {{"sensitivity", 75}}},
+    };
     return p;
 }
 

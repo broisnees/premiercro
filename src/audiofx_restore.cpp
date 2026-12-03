@@ -1,8 +1,10 @@
-// Restoration: DeHummer, Automatic Click Remover, DeReverb and Noise
-// Reduction (with a captured noise profile).
+// Restoration: DeHummer, Automatic Click Remover (and its mouth-click
+// tuning), DeReverb, DeHiss, Wind Noise Reduction, DePlosive, DeBreath,
+// DeCrackle and Noise Reduction (with a captured noise profile).
 #include "audiorack.h"
 
 #include <QByteArray>
+#include <limits>
 
 using namespace Qt::StringLiterals;
 using namespace dsp;
@@ -110,6 +112,11 @@ private:
 
 class ClickRemoverNode : public AudioNode {
 public:
+    // `speech` tunes it for mouth clicks: the level it holds a click
+    // against follows the voice over 8 ms rather than 50 (speech moves
+    // fast, and a tick is small next to a vowel but big next to the gap
+    // after it), and the detector leans further into the highs.
+    explicit ClickRemoverNode(bool speech = false) : m_speech(speech) {}
     static int delayFor(int rate) { return int(0.013 * rate) + 8; }
 
     void process(const Effect &e, double time, float *samples, int frames, int rate) override
@@ -132,14 +139,16 @@ public:
         const double factor = 14 - sensitivity * 0.11;
         const int widest = std::clamp(int(e.param(u"width"_s, time) * 0.001 * rate), 2, int(0.005 * rate));
         const bool clicksOnly = e.param(u"clicksOnly"_s, time) >= 0.5;
-        const double k = std::exp(-1.0 / (0.05 * rate));
+        const double k = std::exp(-1.0 / ((m_speech ? 0.008 : 0.05) * rate));
         for (int i = 0; i < frames; ++i) {
             for (int c = 0; c < 2; ++c) {
                 Channel &ch = m_ch[c];
                 const float x = samples[i * 2 + c];
                 ch.buffer[size_t(m_at & m_mask)] = x;
                 ch.original[size_t(m_at & m_mask)] = x;
-                const float e2 = x - 2 * ch.original[size_t((m_at - 1) & m_mask)] + ch.original[size_t((m_at - 2) & m_mask)];
+                const float x1 = ch.original[size_t((m_at - 1) & m_mask)], x2 = ch.original[size_t((m_at - 2) & m_mask)];
+                // Second difference; for speech the third (one more zero at DC).
+                const float e2 = m_speech ? x - 3 * x1 + 3 * x2 - ch.original[size_t((m_at - 3) & m_mask)] : x - 2 * x1 + x2;
                 const double power = double(e2) * e2;
                 const bool warm = ch.seen > m_context * 4;
                 const bool hit = warm && power > factor * factor * ch.level && std::abs(e2) > 2e-3f;
@@ -265,6 +274,7 @@ private:
     }
 
     Channel m_ch[2];
+    bool m_speech = false;
     int m_rate = 0, m_delay = 0, m_context = 0;
     int64_t m_at = 0, m_mask = 0;
     std::vector<double> m_scratch;
@@ -355,6 +365,347 @@ private:
     int64_t m_frame = 0;
     std::vector<float> m_history, m_smoothed, m_gain, m_raw;
     Smoothed m_out;
+};
+
+// ---- DeHiss ---------------------------------------------------------------------------------
+// Broadband hiss (tape, preamps, a camera's own noise) is a steady floor
+// in the upper bands. Each bin's floor is followed by minimum statistics
+// (Martin's method): the least of its smoothed power over the last 1.5 s,
+// kept as six quarter-second minima, so it settles on the noise between
+// words and notes without a profile and follows noise that changes.
+// Bins near that floor (raised by Sensitivity) are turned down by up to
+// Reduction, a Wiener-style gain smoothed across neighbours and allowed to
+// fall only so fast (no musical noise). Only the band from Frequency up is
+// touched, faded in over the octave below. Output Hiss Only plays what is
+// taken away.
+
+class DeHissNode : public AudioNode {
+public:
+    static int sizeFor(int rate) { return rate > 50000 ? 2048 : 1024; }
+
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const int size = sizeFor(rate);
+        if (size != m_stft.size() || rate != m_rate) {
+            m_rate = rate;
+            m_stft.setup(size);
+            m_bins = size / 2 + 1;
+            m_smoothed.assign(size_t(m_bins), 0.0f);
+            m_slow.assign(size_t(m_bins), 0.0f);
+            m_part.assign(size_t(m_bins), 0.0f);
+            m_windows.assign(size_t(m_bins * kWindows), std::numeric_limits<float>::max());
+            m_gain.assign(size_t(m_bins), 1.0f);
+            m_raw.assign(size_t(m_bins), 1.0f);
+            m_weight.assign(size_t(m_bins), 0.0f);
+            m_from = -1;
+            m_partFrames = std::max(1, int(std::lround(0.25 * rate / m_stft.hop())));
+            m_frames = m_inPart = m_window = 0;
+        }
+        const double from = std::clamp(e.param(u"frequency"_s, time), 500.0, 16000.0);
+        if (from != m_from) {
+            m_from = from;
+            for (int k = 0; k < m_bins; ++k) {
+                const double hz = double(k) * rate / size;
+                // 0 an octave under Frequency, 1 at it, smooth between.
+                const double x = hz <= 0 ? 0 : std::clamp(std::log2(hz / from) + 1, 0.0, 1.0);
+                m_weight[size_t(k)] = float(0.5 - 0.5 * std::cos(M_PI * x));
+            }
+        }
+        const float least = float(dbToGain(-std::clamp(e.param(u"reduction"_s, time), 0.0, 40.0)));
+        // The floor found by minima sits under the noise's mean, by about
+        // 3 dB at this smoothing; Sensitivity adds 0..12 dB on top.
+        const float over = float(std::pow(10.0, (3 + 0.12 * std::clamp(e.param(u"sensitivity"_s, time), 0.0, 100.0)) / 10));
+        const bool hissOnly = e.param(u"hissOnly"_s, time) >= 0.5;
+        const double hopSeconds = double(m_stft.hop()) / m_rate;
+        const float release = float(dbToGain(-60 * hopSeconds / 0.15));
+        m_stft.processStereo(samples, frames, [&](std::complex<float> *l, std::complex<float> *r) {
+            const bool endOfPart = m_inPart + 1 >= m_partFrames;
+            for (int k = 0; k < m_bins; ++k) {
+                const float power = std::norm(l[k]) + std::norm(r[k]);
+                // The floor follows a well-smoothed power (its minima stay
+                // near the noise's mean); the gain compares a quicker one.
+                float &slow = m_slow[size_t(k)], &s = m_smoothed[size_t(k)];
+                slow = m_frames ? 0.9f * slow + 0.1f * power : power;
+                s = m_frames ? 0.5f * s + 0.5f * power : power;
+                float &part = m_part[size_t(k)];
+                part = m_inPart ? std::min(part, slow) : slow;
+                float f = part;
+                for (int w = 0; w < kWindows; ++w)
+                    f = std::min(f, m_windows[size_t(w * m_bins + k)]);
+                if (endOfPart)
+                    m_windows[size_t(m_window * m_bins + k)] = part;
+                const float g = s > 1e-24f ? 1 - over * f / s : 1;
+                m_raw[size_t(k)] = std::clamp(g, least, 1.0f);
+            }
+            for (int k = 0; k < m_bins; ++k) {
+                const int a = std::max(0, k - 2), b = std::min(m_bins - 1, k + 2);
+                float sum = 0;
+                for (int j = a; j <= b; ++j)
+                    sum += m_raw[size_t(j)];
+                float &g = m_gain[size_t(k)];
+                g = std::min(1.0f, std::max(sum / float(b - a + 1), g * release));
+                const float w = m_weight[size_t(k)];
+                const float applied = 1 - w * (1 - g);
+                const float out = hissOnly ? 1 - applied : applied;
+                l[k] *= out;
+                r[k] *= out;
+            }
+            ++m_frames;
+            if (endOfPart) {
+                m_inPart = 0;
+                m_window = (m_window + 1) % kWindows;
+            } else {
+                ++m_inPart;
+            }
+        });
+    }
+    void reset() override
+    {
+        m_stft.clear();
+        std::fill(m_smoothed.begin(), m_smoothed.end(), 0.0f);
+        std::fill(m_slow.begin(), m_slow.end(), 0.0f);
+        std::fill(m_windows.begin(), m_windows.end(), std::numeric_limits<float>::max());
+        std::fill(m_gain.begin(), m_gain.end(), 1.0f);
+        m_frames = m_inPart = m_window = 0;
+    }
+    int latency() const override { return m_stft.latency(); }
+
+private:
+    static constexpr int kWindows = 6; // of a quarter second: the floor is the least of 1.5 s
+    Stft m_stft;
+    int m_rate = 0, m_bins = 0, m_partFrames = 1, m_inPart = 0, m_window = 0;
+    int64_t m_frames = 0;
+    double m_from = -1;
+    std::vector<float> m_smoothed, m_slow, m_part, m_windows, m_gain, m_raw, m_weight;
+};
+
+// ---- Wind Noise Reduction and DePlosive ------------------------------------------------------
+// Both are bursts in the low band. The sound is split at Frequency
+// (Linkwitz-Riley, so the bands sum flat); the low band is allowed to be
+// only so loud next to the band above, and whatever it has beyond that is
+// turned down, by at most Reduction. Wind is also told apart by how little
+// the two microphones agree: buffeting is uncorrelated, a bass note is
+// not, so correlated lows earn up to 12 dB more room. Plosives are told by
+// their onset: the low band jumping 6 dB over its own recent level, caught
+// with 1 ms attack. A few milliseconds of lookahead lets the gain be down
+// when the burst arrives. Output Removed Only plays what is taken away.
+
+class LowBurstNode : public AudioNode {
+public:
+    explicit LowBurstNode(bool plosive) : m_plosive(plosive) {}
+    static int lookFor(bool plosive, int rate) { return int((plosive ? 0.003 : 0.01) * rate); }
+
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const double frequency = std::clamp(e.param(u"frequency"_s, time), 40.0, 500.0);
+        if (rate != m_rate || frequency != m_frequency) {
+            if (rate != m_rate) {
+                m_look = lookFor(m_plosive, rate);
+                m_low.resize(size_t(m_look) + 2);
+                m_high.resize(size_t(m_look) + 2);
+                m_split.clear();
+            }
+            m_rate = rate;
+            m_frequency = frequency;
+            m_split.design(frequency, rate);
+        }
+        const float least = float(dbToGain(-std::clamp(e.param(u"reduction"_s, time), 0.0, 40.0)));
+        const double sensitivity = std::clamp(e.param(u"sensitivity"_s, time), 0.0, 100.0);
+        // How loud the lows may be next to the highs: +12 dB at 0 down to -12 dB at 100.
+        const double room = dbToGain(12 - 0.24 * sensitivity);
+        const bool removedOnly = e.param(u"removedOnly"_s, time) >= 0.5;
+        const double att = coefficient(m_plosive ? 1 : 10, rate), rel = coefficient(m_plosive ? 40 : 150, rate);
+        const double slow = coefficient(300, rate), corrK = coefficient(50, rate);
+        const double gAtt = coefficient(m_plosive ? 0.5 : 5, rate), gRel = coefficient(m_plosive ? 60 : 250, rate);
+        for (int i = 0; i < frames; ++i) {
+            float lo[2], hi[2];
+            for (int c = 0; c < 2; ++c)
+                m_split.run(samples[i * 2 + c], c, lo[c], hi[c]);
+            const double lowLevel = std::sqrt(0.5 * (double(lo[0]) * lo[0] + double(lo[1]) * lo[1]));
+            const double highLevel = std::sqrt(0.5 * (double(hi[0]) * hi[0] + double(hi[1]) * hi[1]));
+            const double lowEnv = m_lowEnv.run(lowLevel, att, rel);
+            const double highEnv = m_highEnv.run(highLevel, att, m_plosive ? coefficient(120, rate) : rel);
+            double allowed = room * highEnv;
+            bool bursting = true;
+            if (m_plosive) {
+                m_lowSlow = lowEnv + (m_lowSlow - lowEnv) * slow;
+                bursting = lowEnv > 2 * m_lowSlow;
+            } else {
+                m_lr = double(lo[0]) * lo[1] + (m_lr - double(lo[0]) * lo[1]) * corrK;
+                m_ll = double(lo[0]) * lo[0] + (m_ll - double(lo[0]) * lo[0]) * corrK;
+                m_rr = double(lo[1]) * lo[1] + (m_rr - double(lo[1]) * lo[1]) * corrK;
+                const double corr = m_ll * m_rr > 1e-24 ? std::clamp(m_lr / std::sqrt(m_ll * m_rr), 0.0, 1.0) : 0.0;
+                allowed *= 1 + 3 * corr;
+            }
+            double target = 1;
+            if (bursting && lowEnv > 1e-7 && lowEnv > allowed)
+                target = std::max(double(least), allowed / lowEnv);
+            m_gain = target + (m_gain - target) * (target < m_gain ? gAtt : gRel);
+            m_low.write(lo[0], lo[1]);
+            m_high.write(hi[0], hi[1]);
+            const float g = float(m_gain);
+            for (int c = 0; c < 2; ++c) {
+                const float l = m_low.read(c, m_look), h = m_high.read(c, m_look);
+                samples[i * 2 + c] = removedOnly ? l * (1 - g) : l * g + h;
+            }
+            m_low.advance();
+            m_high.advance();
+        }
+    }
+    void reset() override
+    {
+        m_split.clear();
+        m_low.clear();
+        m_high.clear();
+        m_lowEnv = {};
+        m_highEnv = {};
+        m_lowSlow = m_lr = m_ll = m_rr = 0;
+        m_gain = 1;
+    }
+    int latency() const override { return m_look; }
+
+private:
+    bool m_plosive;
+    int m_rate = 0, m_look = 0;
+    double m_frequency = 0, m_lowSlow = 0, m_lr = 0, m_ll = 0, m_rr = 0, m_gain = 1;
+    Lr4Split m_split;
+    DelayLine m_low, m_high;
+    Follower m_lowEnv, m_highEnv;
+};
+
+// ---- DeBreath -------------------------------------------------------------------------------
+// A breath is quiet next to the words around it and breathy: more of it
+// above 1 kHz than below, where voiced sound keeps its weight. The level is
+// held against the loudest speech of the last couple of seconds; a stretch
+// that is under it by Sensitivity's margin (12 to 30 dB) yet not silence,
+// and leans to the highs, is turned down by Reduction, with 10 ms of
+// lookahead so it is down when the breath starts. Output Breaths Only
+// plays what is taken away.
+
+class DeBreathNode : public AudioNode {
+public:
+    static int lookFor(int rate) { return int(0.01 * rate); }
+
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        if (rate != m_rate) {
+            m_rate = rate;
+            m_look = lookFor(rate);
+            m_delay.resize(size_t(m_look) + 2);
+            m_split.design(1000, rate);
+        }
+        const double least = dbToGain(-std::clamp(e.param(u"reduction"_s, time), 0.0, 40.0));
+        const double margin = 30 - 0.18 * std::clamp(e.param(u"sensitivity"_s, time), 0.0, 100.0);
+        const double under = std::pow(10.0, -margin / 10); // in power
+        const bool breathsOnly = e.param(u"breathsOnly"_s, time) >= 0.5;
+        const double k = coefficient(15, rate), peakAtt = coefficient(1, rate), peakRel = coefficient(2000, rate);
+        const double gAtt = coefficient(10, rate), gRel = coefficient(80, rate);
+        for (int i = 0; i < frames; ++i) {
+            const float l = samples[i * 2], r = samples[i * 2 + 1];
+            float lo, hi;
+            m_split.run(0.5f * (l + r), 0, lo, hi);
+            m_lowPower = double(lo) * lo + (m_lowPower - double(lo) * lo) * k;
+            m_highPower = double(hi) * hi + (m_highPower - double(hi) * hi) * k;
+            const double total = m_lowPower + m_highPower;
+            m_peak.run(total, peakAtt, peakRel);
+            const bool breath = total > 1e-9 && total > m_peak.env * 1e-6 && total < m_peak.env * under && m_highPower > m_lowPower;
+            const double target = breath ? least : 1.0;
+            m_gain = target + (m_gain - target) * (target < m_gain ? gAtt : gRel);
+            m_delay.write(l, r);
+            const float g = float(m_gain);
+            for (int c = 0; c < 2; ++c) {
+                const float x = m_delay.read(c, m_look);
+                samples[i * 2 + c] = breathsOnly ? x * (1 - g) : x * g;
+            }
+            m_delay.advance();
+        }
+    }
+    void reset() override
+    {
+        m_split.clear();
+        m_delay.clear();
+        m_peak = {};
+        m_lowPower = m_highPower = 0;
+        m_gain = 1;
+    }
+    int latency() const override { return m_look; }
+
+private:
+    int m_rate = 0, m_look = 0;
+    double m_lowPower = 0, m_highPower = 0, m_gain = 1;
+    Lr4Split m_split;
+    DelayLine m_delay;
+    Follower m_peak;
+};
+
+// ---- DeCrackle ------------------------------------------------------------------------------
+// Vinyl crackle is a dense spray of clicks a sample or two wide, too many
+// and too small for the click remover's repair. Above 2.5 kHz each sample
+// is held against the median of the five around it; one that stands out
+// from that median by more than Sensitivity's multiple of the band's
+// typical level is a crackle, and the sample becomes the median of the
+// five sound samples around it (on any rising or falling stretch that is
+// the sample itself, so music passes unchanged). Two samples of delay.
+
+class DeCrackleNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        if (rate != m_rate) {
+            m_rate = rate;
+            m_split.design(std::min(2500.0, rate * 0.2), rate);
+            reset();
+        }
+        const float factor = float(8 - 0.06 * std::clamp(e.param(u"sensitivity"_s, time), 0.0, 100.0));
+        const bool crackleOnly = e.param(u"crackleOnly"_s, time) >= 0.5;
+        const float k = float(coefficient(5, rate));
+        for (int i = 0; i < frames; ++i) {
+            for (int c = 0; c < 2; ++c) {
+                Channel &ch = m_ch[c];
+                const float x = samples[i * 2 + c];
+                float lo, hi;
+                m_split.run(x, c, lo, hi);
+                std::copy(ch.high + 1, ch.high + 5, ch.high);
+                ch.high[4] = hi;
+                std::copy(ch.dry + 1, ch.dry + 5, ch.dry);
+                ch.dry[4] = x;
+                float sorted[5];
+                std::copy(ch.high, ch.high + 5, sorted);
+                std::nth_element(sorted, sorted + 2, sorted + 5);
+                const float median = sorted[2], centre = ch.high[2];
+                const float dev = std::abs(centre - median);
+                const bool crackle = ch.warm > 64 && dev > factor * ch.level && dev > 1e-4f;
+                // A crackle barely moves the level, so the next is still seen.
+                const float sample = std::abs(centre);
+                ch.level = k * ch.level + (1 - k) * std::min(sample, 3 * ch.level + 1e-6f);
+                if (ch.warm <= 64)
+                    ++ch.warm;
+                float fix = 0;
+                if (crackle) {
+                    std::copy(ch.dry, ch.dry + 5, sorted);
+                    std::nth_element(sorted, sorted + 2, sorted + 5);
+                    fix = ch.dry[2] - sorted[2];
+                }
+                samples[i * 2 + c] = crackleOnly ? fix : ch.dry[2] - fix;
+            }
+        }
+    }
+    void reset() override
+    {
+        m_split.clear();
+        for (auto &ch : m_ch)
+            ch = {};
+    }
+    int latency() const override { return 2; }
+
+private:
+    struct Channel {
+        float high[5] = {}, dry[5] = {}, level = 0;
+        int warm = 0;
+    };
+    int m_rate = 0;
+    Lr4Split m_split;
+    Channel m_ch[2];
 };
 
 // ---- Noise Reduction ------------------------------------------------------------------------
@@ -534,13 +885,33 @@ std::unique_ptr<AudioNode> makeRestoreNode(const QString &type)
         return std::make_unique<DeReverbNode>();
     if (type == "noiseReduction")
         return std::make_unique<NoiseReductionNode>();
+    if (type == "mouthDeclick")
+        return std::make_unique<ClickRemoverNode>(true);
+    if (type == "dehiss")
+        return std::make_unique<DeHissNode>();
+    if (type == "windReduction")
+        return std::make_unique<LowBurstNode>(false);
+    if (type == "deplosive")
+        return std::make_unique<LowBurstNode>(true);
+    if (type == "debreath")
+        return std::make_unique<DeBreathNode>();
+    if (type == "decrackle")
+        return std::make_unique<DeCrackleNode>();
     return nullptr;
 }
 
 int restoreLatency(const Effect &e, double time, int rate)
 {
-    if (e.type == "declick")
+    if (e.type == "declick" || e.type == "mouthDeclick")
         return ClickRemoverNode::delayFor(rate);
+    if (e.type == "dehiss")
+        return DeHissNode::sizeFor(rate);
+    if (e.type == "windReduction" || e.type == "deplosive")
+        return LowBurstNode::lookFor(e.type == "deplosive", rate);
+    if (e.type == "debreath")
+        return DeBreathNode::lookFor(rate);
+    if (e.type == "decrackle")
+        return 2;
     if (e.type == "dereverb")
         return DeReverbNode::sizeFor(rate);
     if (e.type == "noiseReduction")
