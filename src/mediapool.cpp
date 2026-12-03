@@ -162,6 +162,7 @@ void MediaPool::clear()
         colorpipe::setLogOverride(it.key(), -1);
     m_colorOverrides.clear();
     m_audioFormats.clear();
+    m_masterSpeeds.clear();
     m_offlineFiles.clear();
     publishOffline();
     clearInterpretations();
@@ -629,6 +630,26 @@ void MediaPool::setAudioFormat(const QStringList &paths, int format)
     }
 }
 
+void MediaPool::setMasterSpeed(const QStringList &paths, double speed, bool reverse)
+{
+    speed = std::clamp(speed, 0.01, 100.0);
+    bool changed = false;
+    for (const QString &path : paths) {
+        if (rowOf(path) < 0 || (std::abs(masterSpeed(path) - speed) < 1e-9 && masterReverse(path) == reverse))
+            continue;
+        if (std::abs(speed - 1) < 1e-9 && !reverse)
+            m_masterSpeeds.remove(path);
+        else
+            m_masterSpeeds.insert(path, {speed, reverse});
+        changed = true;
+    }
+    if (changed) {
+        emit organizationChanged();
+        emit edited();
+        bump();
+    }
+}
+
 void MediaPool::setColorOverride(const QStringList &paths, int transfer)
 {
     bool changed = false;
@@ -957,6 +978,9 @@ QJsonObject MediaPool::organization() const
     QJsonObject audioFormats;
     for (auto it = m_audioFormats.begin(); it != m_audioFormats.end(); ++it)
         audioFormats.insert(it.key(), it.value());
+    QJsonObject masterSpeeds;
+    for (auto it = m_masterSpeeds.begin(); it != m_masterSpeeds.end(); ++it)
+        masterSpeeds.insert(it.key(), QJsonArray{it->first, it->second});
     QJsonObject interpret;
     for (auto it = m_interpreted.begin(); it != m_interpreted.end(); ++it)
         interpret.insert(it.key(), QJsonArray{it->first, it->second});
@@ -968,7 +992,7 @@ QJsonObject MediaPool::organization() const
     QJsonObject positions;
     for (auto it = m_freeform.begin(); it != m_freeform.end(); ++it)
         positions.insert(it.key(), QJsonArray{it->x(), it->y()});
-    return QJsonObject{{"bins", binArray}, {"placement", placement}, {"labels", labels}, {"hidden", hidden}, {"colorOverride", colorOverrides}, {"audioFormat", audioFormats},
+    return QJsonObject{{"bins", binArray}, {"placement", placement}, {"labels", labels}, {"hidden", hidden}, {"colorOverride", colorOverrides}, {"audioFormat", audioFormats}, {"masterSpeed", masterSpeeds},
                        {"subclips", subclipArray}, {"offline", offline}, {"interpret", interpret},
                        {"pixelAspect", aspects}, {"fieldOrder", fields},
                        {"freeform", QJsonObject{{"positions", positions}, {"tileSize", m_freeformTileSize}}},
@@ -1035,6 +1059,12 @@ void MediaPool::setOrganization(const QJsonObject &json)
     const QJsonObject audioFormats = json.value("audioFormat").toObject();
     for (auto it = audioFormats.begin(); it != audioFormats.end(); ++it)
         m_audioFormats.insert(it.key(), std::clamp(it.value().toInt(), -1, 3));
+    m_masterSpeeds.clear();
+    const QJsonObject masterSpeeds = json.value("masterSpeed").toObject();
+    for (auto it = masterSpeeds.begin(); it != masterSpeeds.end(); ++it) {
+        const QJsonArray pair = it.value().toArray();
+        m_masterSpeeds.insert(it.key(), {std::clamp(pair.at(0).toDouble(1), 0.01, 100.0), pair.at(1).toBool()});
+    }
     emit sourceSettingsChanged();
     publishOffline();
     QSet<QString> reprobe;

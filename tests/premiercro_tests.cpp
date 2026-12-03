@@ -586,6 +586,44 @@ private slots:
         QCOMPARE(*std::max_element(audio.begin(), audio.end()), 0.0f);
     }
 
+    void masterClipAudioGain()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_tone}, {});
+        Timeline timeline(&pool);
+        timeline.placeMedia(m_tone, 0);
+        timeline.placeMedia(m_tone, 90);
+        Compositor compositor(RenderOptions{false});
+        const auto loudest = [&](qint64 from) {
+            std::vector<float> audio(4800 * 2);
+            compositor.mixAudio(timeline.state(), from, 4800, audio.data());
+            float peak = 0;
+            for (float v : audio)
+                peak = std::max(peak, std::abs(v));
+            return peak;
+        };
+        const float before = loudest(0), laterBefore = loudest(48000LL * 3);
+        QVERIFY2(before > 0.05f && laterBefore > 0.05f, qPrintable(QString("%1 %2 clips %3").arg(before).arg(laterBefore).arg(timeline.state().clips.size())));
+        const double filePeak = timeline.mediaPeakDb(m_tone);
+        QVERIFY2(filePeak > -30 && filePeak < -10, qPrintable(QString::number(filePeak)));
+        // -6 dB on the master clip: every instance plays at half.
+        QVERIFY(timeline.setMasterAudioGain({m_tone}, -6, false));
+        QCOMPARE(timeline.masterAudioGain(m_tone), -6.0);
+        QVERIFY2(std::abs(loudest(0) / before - 0.501f) < 0.03f, qPrintable(QString::number(loudest(0) / before)));
+        QVERIFY(std::abs(loudest(48000LL * 3) / laterBefore - 0.501f) < 0.03f);
+        // Adjust adds to it; one undo step back; 0 dB removes it.
+        QVERIFY(timeline.setMasterAudioGain({m_tone}, 3, true));
+        QCOMPARE(timeline.masterAudioGain(m_tone), -3.0);
+        timeline.undo();
+        QCOMPARE(timeline.masterAudioGain(m_tone), -6.0);
+        QCOMPARE(timeline.state().masterEffects.value(m_tone).size(), 1);
+        QVERIFY(timeline.setMasterAudioGain({m_tone}, 0, false));
+        QVERIFY(!timeline.state().masterEffects.contains(m_tone));
+        QVERIFY(!timeline.setMasterAudioGain({m_tone}, 0, false)); // nothing to change
+    }
+
     void showsOfflineMedia()
     {
         TimelineState state = TimelineState::makeDefault();
@@ -1261,6 +1299,39 @@ private slots:
         QCOMPARE(again.audioFormat(stereo), 1);
         pool.setAudioFormat({stereo}, -1);
         QCOMPARE(pool.audioFormat(stereo), -1);
+    }
+
+    void masterClipSpeed()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        const QList<int> plain = [&] { QList<int> l; for (const QVariant &v : timeline.placeMedia(m_colors, 0)) l.append(v.toInt()); return l; }();
+        QVERIFY(!plain.isEmpty());
+        const qint64 natural = timeline.state().find(plain.first())->duration;
+        // 50% on the master clip: new instances run twice as long, reversed;
+        // the one already placed keeps its speed.
+        pool.setMasterSpeed({m_colors}, 0.5, true);
+        QCOMPARE(pool.masterSpeed(m_colors), 0.5);
+        const QVariantList placed = timeline.placeMedia(m_colors, 300);
+        QVERIFY(!placed.isEmpty());
+        for (const QVariant &v : placed) {
+            const Clip *clip = timeline.state().find(v.toInt());
+            QVERIFY(std::abs(clip->speed - 0.5) < 0.01);
+            QVERIFY(clip->reverse);
+            QVERIFY(std::abs(clip->duration - natural * 2) <= 1);
+        }
+        QCOMPARE(timeline.state().find(plain.first())->speed, 1.0);
+        // Saved with the project's media; 100% forward clears it.
+        MediaPool again;
+        again.load({m_colors}, {});
+        again.setOrganization(pool.organization());
+        QCOMPARE(again.masterSpeed(m_colors), 0.5);
+        QVERIFY(again.masterReverse(m_colors));
+        pool.setMasterSpeed({m_colors}, 1, false);
+        QVERIFY(!pool.organization().value("masterSpeed").toObject().contains(m_colors));
     }
 
     void duckAgainstTypesAndSensitivity()

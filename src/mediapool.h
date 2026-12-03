@@ -113,6 +113,11 @@ public:
     // 3 mono played as stereo.
     Q_INVOKABLE void setAudioFormat(const QStringList &paths, int format);
     Q_INVOKABLE int audioFormat(const QString &path) const { return m_audioFormats.value(path, -1); }
+    // Speed/Duration on master clips: the speed (1 normal) and direction new
+    // instances of the media get when placed; ones already placed keep theirs.
+    Q_INVOKABLE void setMasterSpeed(const QStringList &paths, double speed, bool reverse);
+    Q_INVOKABLE double masterSpeed(const QString &path) const { return m_masterSpeeds.value(path, {1.0, false}).first; }
+    Q_INVOKABLE bool masterReverse(const QString &path) const { return m_masterSpeeds.value(path, {1.0, false}).second; }
     Q_INVOKABLE int detectedLog(const QString &path) const;
     Q_INVOKABLE QString logName(int transfer) const;
     QVariantList subclips() const; // [{key, id, name, path, inUs, outUs}]
@@ -208,6 +213,7 @@ private:
     QSet<QString> m_hidden;
     QHash<QString, int> m_colorOverrides;
     QHash<QString, int> m_audioFormats;
+    QHash<QString, QPair<double, bool>> m_masterSpeeds;
     QHash<QString, QPair<int, int>> m_interpreted;
     QHash<QString, double> m_aspects;      // Interpret Footage pixel aspect
     QHash<QString, QString> m_fieldOrders; // Interpret Footage field order

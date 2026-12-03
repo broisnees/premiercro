@@ -756,7 +756,11 @@ ApplicationWindow {
             // Clip
             { id: "clip.rename", label: qsTr("Rename…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0,
               run: () => prompt.ask(qsTr("Rename Clip"), timeline.clip(timeline.selection[0]).name, (text) => timeline.setClipValue(timeline.selection, "name", text)) },
-            { id: "clip.audioGain", label: qsTr("Audio Gain…"), category: qsTr("Clip"), keys: ["G"], enabled: () => timeline.selection.length > 0, run: () => audioGainDialog.openFor(timeline.selection) },
+            // With the Project panel active, Audio Gain works on the picked master clips.
+            { id: "clip.audioGain", label: qsTr("Audio Gain…"), category: qsTr("Clip"), keys: ["G"],
+              enabled: () => timeline.selection.length > 0 || (Ui.activePanel === "project" && ops.pickedMedia().length > 0),
+              run: () => Ui.activePanel === "project" && ops.pickedMedia().length > 0 ? audioGainDialog.openForMedia(ops.pickedMedia())
+                                                                                     : audioGainDialog.openFor(timeline.selection) },
             { id: "new.colorMatte", label: qsTr("Color Matte"), category: qsTr("File"), keys: [], run: () => win.addItem("matte") },
             { id: "new.blackVideo", label: qsTr("Black Video"), category: qsTr("File"), keys: [], run: () => win.addItem("black") },
             { id: "new.transparent", label: qsTr("Transparent Video"), category: qsTr("File"), keys: [], run: () => win.addItem("transparent") },
@@ -764,7 +768,11 @@ ApplicationWindow {
             { id: "new.leader", label: qsTr("Universal Counting Leader"), category: qsTr("File"), keys: [],
               run: () => win.addItem("leader") },
             { id: "new.adjustment", label: qsTr("Adjustment Layer"), category: qsTr("File"), keys: [], run: () => win.addItem("adjustment") },
-            { id: "clip.speed", label: qsTr("Speed/Duration…"), category: qsTr("Clip"), keys: ["Ctrl+R"], enabled: () => timeline.selection.length > 0, run: () => speedDialog.openFor(timeline.selection) },
+            // With the Project panel active, on the picked master clips.
+            { id: "clip.speed", label: qsTr("Speed/Duration…"), category: qsTr("Clip"), keys: ["Ctrl+R"],
+              enabled: () => timeline.selection.length > 0 || (Ui.activePanel === "project" && ops.pickedMedia().length > 0),
+              run: () => Ui.activePanel === "project" && ops.pickedMedia().length > 0 ? speedDialog.openForMedia(ops.pickedMedia())
+                                                                                     : speedDialog.openFor(timeline.selection) },
             { id: "clip.insert", label: qsTr("Insert"), category: qsTr("Clip"), keys: [","], run: () => ops.editSource(false) },
             { id: "clip.overwrite", label: qsTr("Overwrite"), category: qsTr("Clip"), keys: ["."], run: () => ops.editSource(true) },
             { id: "clip.enable", label: qsTr("Enable"), category: qsTr("Clip"), keys: ["Shift+E"], enabled: () => timeline.selection.length > 0,

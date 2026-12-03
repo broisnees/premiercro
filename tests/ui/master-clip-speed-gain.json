@@ -1,0 +1,18 @@
+[
+ { "eval": "Ui.showPanel('project'); Ui.activePanel = 'project'; Ui.projectSelection = [mediaPool.paths().find(p => p.endsWith('/a.mp4'))]; timeline.selectIds([])" },
+ { "wait": 200 },
+ { "check": "Ui.commandEnabled('clip.audioGain') && Ui.commandEnabled('clip.speed')", "note": "with the Project panel active, Audio Gain and Speed/Duration work on the picked master clip" },
+ { "run": "clip.audioGain" },
+ { "wait": 600 },
+ { "check": "audioGainDialog.opened && audioGainDialog.paths.length === 1 && audioGainDialog.ids.length === 0 && audioGainDialog.peak > -40", "note": "Audio Gain opens on the master clip and shows the file's peak" },
+ { "eval": "audioGainDialog.apply(-6, false); audioGainDialog.close()" },
+ { "wait": 200 },
+ { "check": "Math.abs(timeline.masterAudioGain(Ui.projectSelection[0]) + 6) < 0.01 && timeline.undoText === 'Audio Gain'", "note": "the gain goes on the master clip, in one undo step" },
+ { "check": "(() => { const id = timeline.clipAt(timeline.audioTarget, 30); return id > 0 && timeline.clip(id).isVideo === false })()", "note": "the instance already in the sequence plays it (a master effect)" },
+ { "run": "clip.speed" },
+ { "wait": 400 },
+ { "check": "speedDialog.opened && speedDialog.paths.length === 1", "note": "Speed/Duration opens on the master clip" },
+ { "eval": "mediaPool.setMasterSpeed(speedDialog.paths, 2, false); speedDialog.close(); Ui.transitionClipboard = { ids: timeline.placeMedia(Ui.projectSelection[0], 400) }" },
+ { "wait": 300 },
+ { "check": "Ui.transitionClipboard.ids.length > 0 && Ui.transitionClipboard.ids.every(id => Math.abs(timeline.clip(id).speed - 2) < 0.01)", "note": "clips placed after run at the master clip's speed" }
+]

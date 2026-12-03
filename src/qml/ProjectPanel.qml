@@ -2058,6 +2058,20 @@ Item {
             PMenuItem { command: "clip.audioChannels" }
             PMenuItem { command: "clip.modifyTimecode" }
         }
+        // On master clips: the speed new instances get, and a gain every
+        // instance plays at.
+        PMenuItem {
+            objectName: "masterSpeedItem"
+            enabled: bin.menuItem && !bin.menuItem.isSubclip && !bin.menuItem.isStill
+            text: qsTr("Speed/Duration…")
+            onTriggered: speedDialog.openForMedia(bin.selected.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://")))
+        }
+        PMenuItem {
+            objectName: "masterGainItem"
+            enabled: bin.menuItem && !bin.menuItem.isSubclip && bin.menuItem.hasAudio === true
+            text: qsTr("Audio Gain…")
+            onTriggered: audioGainDialog.openForMedia(bin.selected.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://")))
+        }
         PMenuItem { visible: bin.menuItem && bin.menuItem.isSubclip === true; height: visible ? implicitHeight : 0; command: "clip.editSubclip" }
         PMenuItem { visible: bin.menuItem && bin.menuItem.offline === true; height: visible ? implicitHeight : 0; command: "file.editOffline" }
         PMenuItem { command: "file.linkMedia" }

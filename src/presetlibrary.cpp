@@ -199,12 +199,25 @@ QVariantList PresetLibrary::templates() const
     directories += folders;
     for (const QString &directory : std::as_const(directories)) {
         const bool local = folders.contains(directory);
-        // Local folders are read in place, subfolders too, exported .pgt
-        // files with them; anything without layers isn't a template.
-        QDirIterator it(directory, local ? QStringList{"*.json", "*.pgt"} : QStringList{"*.json"}, QDir::Files,
-                        local ? QDirIterator::Subdirectories : QDirIterator::NoIteratorFlags);
-        while (it.hasNext()) {
-            const QString path = it.next();
+        // Local folders are read in place with their subfolders (three deep
+        // at most, a couple of thousand files, so a folder picked by mistake
+        // can't stall the panels), exported .pgt files too; anything without
+        // layers isn't a template.
+        QStringList files;
+        QStringList level{directory};
+        for (int depth = 0; !level.isEmpty() && files.size() < 2000 && depth <= (local ? 3 : 0); ++depth) {
+            QStringList next;
+            for (const QString &folder : std::as_const(level)) {
+                const QDir dir(folder);
+                for (const QFileInfo &file : dir.entryInfoList(local ? QStringList{"*.json", "*.pgt"} : QStringList{"*.json"}, QDir::Files, QDir::Name))
+                    files.append(file.filePath());
+                if (local && next.size() < 400)
+                    for (const QFileInfo &sub : dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name))
+                        next.append(sub.filePath());
+            }
+            level = next;
+        }
+        for (const QString &path : std::as_const(files)) {
             const QJsonObject json = readJson(path);
             if (local && json.value("layers").toArray().isEmpty())
                 continue;

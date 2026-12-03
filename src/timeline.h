@@ -249,6 +249,13 @@ public:
     Q_INVOKABLE bool rateStretch(int id, bool head, qint64 delta);
     Q_INVOKABLE bool setAudioLevel(const QVariantList &ids, double db, bool relative);
     Q_INVOKABLE double peakDb(int id) const;
+    // Audio Gain on master clips (the Project panel): a master Amplify
+    // named Audio Gain, so every instance of the media plays at that gain;
+    // relative adds to what it had. 0 dB set removes it.
+    Q_INVOKABLE bool setMasterAudioGain(const QStringList &paths, double db, bool relative);
+    Q_INVOKABLE double masterAudioGain(const QString &path) const;
+    // The loudest sample in the whole file, in dB (-96 when silent).
+    Q_INVOKABLE double mediaPeakDb(const QString &path) const;
     Q_INVOKABLE bool moveClips(const QVariantList &ids, qint64 frames, int rows);
     // Alt-drag: copies of the clips, moved by `frames` and `rows`.
     Q_INVOKABLE bool duplicateClips(const QVariantList &ids, qint64 frames, int rows);

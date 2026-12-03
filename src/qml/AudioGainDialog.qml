@@ -1,16 +1,41 @@
 import QtQuick
 import QtQuick.Layouts
 
-// Audio Gain (G): set, adjust, or normalize the selected audio clips,
+// Audio Gain (G): set, adjust, or normalize the selected audio clips, or
+// with the Project panel active the picked master clips (every instance),
 // showing the loudest peak they play.
 PDialog {
     id: dialog
     title: qsTr("Audio Gain")
     width: 420
     property var ids: []
+    // Master clips (the Project panel): their media paths, with ids empty.
+    property var paths: []
     property real peak: -96
     property int mode: 2
+    function openForMedia(list) {
+        paths = list.filter(p => mediaPool.get(p).hasAudio !== false)
+        ids = []
+        if (paths.length === 0) {
+            Ui.toast(qsTr("Pick master clips with sound to change their gain."))
+            return
+        }
+        // The peak the instances play: the file's, with the gain it has.
+        let loudest = -96
+        for (const p of paths)
+            loudest = Math.max(loudest, timeline.mediaPeakDb(p) + timeline.masterAudioGain(p))
+        peak = loudest
+        setField.text = String(Math.round(timeline.masterAudioGain(paths[0]) * 10) / 10)
+        open()
+    }
+    function apply(db, relative) {
+        if (paths.length > 0)
+            timeline.setMasterAudioGain(paths, db, relative)
+        else
+            timeline.setAudioLevel(ids, db, relative)
+    }
     function openFor(selection) {
+        paths = []
         ids = selection.filter(id => !timeline.clipIsVideo(id))
         if (ids.length === 0) {
             Ui.toast(qsTr("Select audio clips to change their gain."))
@@ -47,11 +72,11 @@ PDialog {
             primary: true
             onClicked: {
                 if (dialog.mode === 0)
-                    timeline.setAudioLevel(dialog.ids, Number(setField.text), false)
+                    dialog.apply(Number(setField.text), false)
                 else if (dialog.mode === 1)
-                    timeline.setAudioLevel(dialog.ids, Number(adjustField.text), true)
+                    dialog.apply(Number(adjustField.text), true)
                 else
-                    timeline.setAudioLevel(dialog.ids, Number(peakField.text) - dialog.peak, true)
+                    dialog.apply(Number(peakField.text) - dialog.peak, true)
                 dialog.close()
             }
         }

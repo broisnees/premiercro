@@ -1603,6 +1603,21 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
     if (monoStereo)
         info.channels = 2;
     const double stillSeconds = m_pool ? m_pool->property("stillSeconds").toDouble() : 0;
+    // Speed/Duration set on the master clip: placed like Fit to Fill, over
+    // the marked source at that speed.
+    bool masterReverse = false;
+    if (m_pool && !path.startsWith("sequence://") && fitLength <= 0 && !info.isStill && info.durationUs > 0) {
+        const double speed = m_pool->masterSpeed(path);
+        masterReverse = m_pool->masterReverse(path);
+        if (std::abs(speed - 1) > 1e-9 || masterReverse) {
+            if (inUs < 0)
+                inUs = 0;
+            if (outUs <= inUs)
+                outUs = info.durationUs;
+            const qint64 natural = m_state.usToFrames(outUs) - m_state.usToFrames(inUs);
+            fitLength = std::max<qint64>(1, qint64(std::llround(natural / speed)));
+        }
+    }
     const bool wasEmpty = m_state.clips.isEmpty();
     QList<int> ids;
     edit(insert ? tr("Insert %1").arg(info.name) : tr("Overwrite %1").arg(info.name), [&](TimelineState &state) {
@@ -1642,6 +1657,7 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
                 if (Clip *clip = state.find(id)) {
                     clip->speed = double(natural) / double(fitLength);
                     clip->duration = fitLength;
+                    clip->reverse = masterReverse;
                 }
             return;
         }
@@ -1768,6 +1784,81 @@ double Timeline::peakDb(int id) const
     float peak = 0;
     for (qint64 at = first; at < first + count; at += 8192) {
         const int n = int(qMin<qint64>(8192, first + count - at));
+        decoder.read(at, n, buffer.data());
+        for (int i = 0; i < n * 2; ++i)
+            peak = qMax(peak, std::abs(buffer[i]));
+    }
+    return peak <= 1e-6 ? -96 : 20 * std::log10(peak);
+}
+
+namespace {
+// The master Amplify that Audio Gain on a master clip keeps.
+int masterGainIndex(const QVector<Effect> &list)
+{
+    for (int i = 0; i < list.size(); ++i)
+        if (list[i].type == "gain" && list[i].strings.value("masterGain").toBool())
+            return i;
+    return -1;
+}
+}
+
+bool Timeline::setMasterAudioGain(const QStringList &paths, double db, bool relative)
+{
+    if (paths.isEmpty() || !std::isfinite(db))
+        return false;
+    if (m_readOnly) {
+        emit message(tr("The project is read-only: turn off Project > Project Read-Only to edit."));
+        return false;
+    }
+    auto next = m_state.masterEffects;
+    for (const QString &path : paths) {
+        if (path.isEmpty())
+            continue;
+        QVector<Effect> list = next.value(path);
+        const int at = masterGainIndex(list);
+        const double before = at >= 0 ? list[at].params.value("gain").value : 0;
+        const double value = std::clamp(relative ? before + db : db, -96.0, 30.0);
+        if (std::abs(value) < 0.005) {
+            if (at >= 0)
+                list.removeAt(at);
+        } else if (at >= 0) {
+            list[at].params["gain"] = Param{value, {}};
+        } else {
+            Effect gain = effects::make("gain");
+            gain.params["gain"] = Param{value, {}};
+            gain.strings["masterGain"] = true;
+            gain.strings["instanceName"] = tr("Audio Gain");
+            list.prepend(gain);
+        }
+        if (list.isEmpty())
+            next.remove(path);
+        else
+            next.insert(path, list);
+    }
+    if (next == m_state.masterEffects)
+        return false;
+    m_undo.push(new MasterCommand(this, m_state.masterEffects, next, tr("Audio Gain"), QString()));
+    return true;
+}
+
+double Timeline::masterAudioGain(const QString &path) const
+{
+    const QVector<Effect> list = m_state.masterEffects.value(path);
+    const int at = masterGainIndex(list);
+    return at >= 0 ? list[at].params.value("gain").value : 0;
+}
+
+double Timeline::mediaPeakDb(const QString &path) const
+{
+    constexpr int rate = 16000;
+    AudioDecoder decoder(path, rate);
+    if (!decoder.isOpen())
+        return -96;
+    const qint64 count = qint64(MediaInfo::probe(path).durationUs * rate / 1000000);
+    std::vector<float> buffer(8192 * 2);
+    float peak = 0;
+    for (qint64 at = 0; at < count; at += 8192) {
+        const int n = int(qMin<qint64>(8192, count - at));
         decoder.read(at, n, buffer.data());
         for (int i = 0; i < n * 2; ++i)
             peak = qMax(peak, std::abs(buffer[i]));

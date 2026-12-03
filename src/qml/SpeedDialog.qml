@@ -7,7 +7,22 @@ PDialog {
     title: qsTr("Clip Speed / Duration")
     width: 380
     property var ids: []
+    // Master clips (the Project panel): the speed new instances get.
+    property var paths: []
+    function openForMedia(list) {
+        paths = list.filter(p => !mediaPool.get(p).isStill)
+        ids = []
+        if (paths.length === 0) {
+            Ui.toast(qsTr("Stills have no speed."))
+            return
+        }
+        speedField.text = Math.round(mediaPool.masterSpeed(paths[0]) * 1000) / 10
+        durationField.text = qsTr("for clips placed from now on")
+        reverseBox.checked = mediaPool.masterReverse(paths[0])
+        open()
+    }
     function openFor(selection) {
+        paths = []
         ids = selection
         const clip = timeline.clip(selection[0])
         speedField.text = Math.round((clip.speed || 1) * 1000) / 10
@@ -52,7 +67,7 @@ PDialog {
             model: [qsTr("Polyphonic"), qsTr("Monophonic")]
         }
         Item { width: 1 }
-        PCheckBox { id: rippleBox; text: qsTr("Ripple Edit, Shifting Trailing Clips") }
+        PCheckBox { id: rippleBox; text: qsTr("Ripple Edit, Shifting Trailing Clips"); enabled: dialog.paths.length === 0 }
     }
     buttons: [
         PButton { text: qsTr("Cancel"); onClicked: dialog.close() },
@@ -60,6 +75,11 @@ PDialog {
             text: qsTr("OK")
             primary: true
             onClicked: {
+                if (dialog.paths.length > 0) {
+                    mediaPool.setMasterSpeed(dialog.paths, Number(speedField.text) / 100, reverseBox.checked)
+                    dialog.close()
+                    return
+                }
                 timeline.setSpeed(dialog.ids, Number(speedField.text) / 100, reverseBox.checked, rippleBox.checked)
                 timeline.setClipValue(dialog.ids, "maintainPitch", pitchBox.checked)
                 timeline.setClipValue(dialog.ids, "stretchQuality", [2, 1, 0][qualityBox.currentIndex])
