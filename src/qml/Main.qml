@@ -943,7 +943,7 @@ ApplicationWindow {
             { id: "sequence.previousGapTrack", label: qsTr("Go to Previous Gap in Track"), category: qsTr("Sequence"), keys: [],
               run: () => program.seek(timeline.gapOnTrack(timeline.videoTarget, program.position, false)) },
             { id: "sequence.selectionFollowsPlayhead", label: qsTr("Selection Follows Playhead"), category: qsTr("Sequence"), keys: [],
-              run: () => { Ui.selectionFollowsPlayhead = !Ui.selectionFollowsPlayhead; if (Ui.selectionFollowsPlayhead) timeline.selectAtPlayhead(program.position) } },
+              run: () => { Ui.selectionFollowsPlayhead = !Ui.selectionFollowsPlayhead; if (Ui.selectionFollowsPlayhead && !timeline.selectAtPlayhead(program.position)) timeline.clearSelection() } },
             { id: "sequence.makeSubsequence", label: qsTr("Make Subsequence"), category: qsTr("Sequence"), keys: ["Shift+U"], enabled: () => timeline.selection.length > 0, run: () => timeline.makeSubsequence() },
             { id: "sequence.reverseMatchFrame", label: qsTr("Reverse Match Frame"), category: qsTr("Sequence"), keys: ["Shift+R"], enabled: () => session.sourcePath !== "",
               run: () => {
@@ -1058,7 +1058,7 @@ ApplicationWindow {
             { id: "markers.previous", label: qsTr("Go to Previous Marker"), category: qsTr("Markers"), keys: ["Ctrl+Shift+M"], run: () => program.seek(timeline.previousMarker(program.position)) },
             // Graphics and Titles
             { id: "graphics.newTitle", label: qsTr("New Layer > Text"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+T"],
-              run: () => { if (timeline.addTitle(program.position, qsTr("Title"), Math.round(prefs.timelineStillSeconds * timeline.fps))) Ui.effectControlsRequested() } },
+              run: () => { if (timeline.addTitle(program.position, qsTr("Title"), Ui.stillFrames())) Ui.effectControlsRequested() } },
             // Playback
             { id: "play.toggle", label: qsTr("Play-Stop Toggle"), category: qsTr("Playback"), keys: ["Space"], run: () => Ui.player().togglePlay() },
             { id: "play.shuttleLeft", label: qsTr("Shuttle Left"), category: qsTr("Playback"), keys: ["J"], run: () => Ui.player().shuttle(-1) },
@@ -1195,7 +1195,7 @@ ApplicationWindow {
               run: () => {
                   const ids = timeline.selection.filter(id => timeline.clipIsVideo(id))
                   const c = timeline.clip(ids[0])
-                  const on = c.fit < 0 ? prefs.mediaScaling !== "none" : c.fit === 1
+                  const on = c.fit < 0 ? prefs.mediaScaling === "fit" : c.fit === 1
                   timeline.setClipValue(ids, "fit", on ? 0 : 1)
               } },
             { id: "clip.fitToFrame", label: qsTr("Fit to Frame"), category: qsTr("Clip"), keys: [],
@@ -1464,7 +1464,8 @@ ApplicationWindow {
     Connections {
         target: program
         enabled: Ui.selectionFollowsPlayhead
-        function onPositionChanged() { timeline.selectAtPlayhead(program.position) }
+        // In a gap nothing is under the playhead, so nothing stays picked.
+        function onPositionChanged() { if (!timeline.selectAtPlayhead(program.position)) timeline.clearSelection() }
     }
     Connections {
         target: timeline
@@ -1781,7 +1782,7 @@ ApplicationWindow {
                 Cmd {
                     command: "clip.scaleToFrame"
                     checkable: true
-                    checked: { if (!clipMenu.opened) return false; const id = timeline.selection.find(i => timeline.clipIsVideo(i)); if (!id) return false; const c = timeline.clip(id); return c.fit < 0 ? prefs.mediaScaling !== "none" : c.fit === 1 }
+                    checked: { if (!clipMenu.opened) return false; const id = timeline.selection.find(i => timeline.clipIsVideo(i)); if (!id) return false; const c = timeline.clip(id); return c.fit < 0 ? prefs.mediaScaling === "fit" : c.fit === 1 }
                 }
                 Cmd { command: "clip.setToFrame" }
                 Cmd { command: "clip.fitToFrame" }

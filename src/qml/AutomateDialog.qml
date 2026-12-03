@@ -19,7 +19,7 @@ PDialog {
             return
         }
         overlapField.text = String(Math.round(timeline.fps))
-        stillField.text = String(Math.round(prefs.timelineStillSeconds * timeline.fps))
+        stillField.text = String(Ui.stillFrames())
         open()
     }
     function apply() {

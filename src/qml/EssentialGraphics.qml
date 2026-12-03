@@ -118,7 +118,7 @@ Item {
             made = { clipId: graphicId, index: index }
         } else {
             const id = timeline.addGraphic([{ type: type, enabled: true, params: params, strings: strings }], program.position,
-                                           Math.round(prefs.timelineStillSeconds * timeline.fps), type === "text" ? qsTr("Graphic") : qsTr("Shape"))
+                                           Ui.stillFrames(), type === "text" ? qsTr("Graphic") : qsTr("Shape"))
             if (!id)
                 return null
             const first = timeline.clip(id).effects.find(e => e.type === type)

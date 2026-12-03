@@ -336,7 +336,7 @@ Item {
                             return
                         const r = view.frameRect
                         const sx = r.width / timeline.frameWidth, s = r.height / timeline.frameHeight
-                        const id = timeline.addTitle(program.position, qsTr("Title"), Math.round(prefs.timelineStillSeconds * timeline.fps))
+                        const id = timeline.addTitle(program.position, qsTr("Title"), Ui.stillFrames())
                         if (id) {
                             const fx = timeline.clip(id).effects.findIndex(e => e.type === "motion")
                             timeline.setParam(id, fx, "x", (event.x - r.x) / sx - timeline.frameWidth / 2, program.position)
@@ -1274,7 +1274,7 @@ Item {
                     }
                     // clipBounds is empty for audio, so the first video clip wins.
                     for (const id of timeline.selection) {
-                        const b = timeline.clipBounds(id, program.position, prefs.mediaScaling !== "none")
+                        const b = timeline.clipBounds(id, program.position, prefs.mediaScaling === "fit")
                         if (b.valid && program.position >= b.start && program.position < b.end) {
                             clipId = id
                             bounds = b

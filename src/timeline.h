@@ -34,6 +34,10 @@ struct EditPrefs {
     bool surroundAsMono = false;  // 5.1 media as six mono clips
     bool multiAsMono = false;     // other multichannel media as a mono clip per channel
     bool multiAsStereo = false;   // ...or as stereo clips, channels paired 1+2, 3+4...
+    // Media > Default Media Scaling: Set to Frame Size. Placed media fits
+    // the frame through Motion > Scale, so it keeps its full resolution and
+    // scales back up sharp; Scale to Frame Size instead renders it at frame size.
+    bool setToFrame = false;
 };
 
 class Timeline : public QAbstractListModel {

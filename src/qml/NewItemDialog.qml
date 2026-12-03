@@ -77,8 +77,8 @@ PDialog {
         if (editId) {
             timeline.setItemSettings(editId, item)
         } else {
-            const seconds = leader ? 11 : prefs.timelineStillSeconds
-            const ids = timeline.addSynthetic(kind, program.position, Math.round(seconds * timeline.fps), settings())
+            const frames = leader ? Math.round(11 * timeline.fps) : Ui.stillFrames()
+            const ids = timeline.addSynthetic(kind, program.position, frames, settings())
             if (ids.length > 0 && (kind === "matte" || kind === "adjustment"))
                 Ui.effectControlsRequested()
         }

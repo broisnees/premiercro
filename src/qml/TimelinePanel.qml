@@ -339,6 +339,13 @@ Item {
             if (prefs.timelineScroll === "none" && program.playing)
                 return
             const x = program.position * tl.ppf
+            // Smooth Scroll: once the playhead reaches the middle it stays
+            // there and the sequence slides under it.
+            if (program.playing && prefs.timelineScroll === "smooth" && x > lanes.contentX + lanes.width / 2) {
+                lanes.contentX = Math.min(Math.max(0, lanes.contentWidth - lanes.width), x - lanes.width / 2)
+                if (x <= lanes.contentX + lanes.width - 30)
+                    return
+            }
             if (x > lanes.contentX + lanes.width - 30)
                 lanes.contentX = Math.max(0, program.playing ? (prefs.timelineScroll === "smooth" ? x - lanes.width / 2 : x - 30) : x - lanes.width / 2)
             else if (x < lanes.contentX)
@@ -401,6 +408,13 @@ Item {
                 Binding { target: timeline; property: "nestSequences"; value: prefs.timelineNestSequences !== false }
                 IconButton { chip: true; icon: "magnet"; iconSize: 18; tip: qsTr("Snap in Timeline"); shortcut: "S"; checked: Ui.snapping; onClicked: Ui.snapping = !Ui.snapping }
                 IconButton { chip: true; icon: "link"; iconSize: 18; tip: qsTr("Linked Selection"); checked: timeline.linkedSelection; onClicked: timeline.linkedSelection = !timeline.linkedSelection }
+                IconButton {
+                    objectName: "selectionFollowsButton"
+                    chip: true; icon: "selectionFollows"; iconSize: 18
+                    tip: qsTr("Selection Follows Playhead")
+                    checked: Ui.selectionFollowsPlayhead
+                    onClicked: Ui.run("sequence.selectionFollowsPlayhead")
+                }
                 IconButton { icon: "addMarker"; iconSize: 16; tip: qsTr("Add Marker"); shortcut: "M"; onClicked: Ui.run("markers.add") }
                 IconButton { icon: "wrench"; iconSize: 17; tip: qsTr("Timeline Display Settings"); onClicked: displayMenu.popup(this, 0, height) }
                 // Caption track options: show them, pick the active track, add one.
@@ -1450,7 +1464,7 @@ Item {
         PMenuItem {
             command: "clip.scaleToFrame"
             checkable: true
-            checked: { const c = timeline.clip(tl.menuClip); return c.fit === undefined ? false : c.fit < 0 ? prefs.mediaScaling !== "none" : c.fit === 1 }
+            checked: { const c = timeline.clip(tl.menuClip); return c.fit === undefined ? false : c.fit < 0 ? prefs.mediaScaling === "fit" : c.fit === 1 }
         }
         PMenuItem { command: "clip.setToFrame" }
         PMenuItem { command: "clip.fitToFrame" }

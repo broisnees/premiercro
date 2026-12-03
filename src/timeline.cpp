@@ -1707,6 +1707,20 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
     }
     const bool wasEmpty = m_state.clips.isEmpty();
     QList<int> ids;
+    // Set to Frame Size: the scale that fits the media in the frame, put on
+    // the clip's Motion > Scale with the renderer's own fitting off.
+    const QSizeF display = path.startsWith("sequence://") ? QSizeF() : QSizeF(MediaInfo::knownDisplaySize(path));
+    const auto setToFrame = [&](TimelineState &state, const QList<int> &placed) {
+        if (!m_prefs.setToFrame || !info.hasVideo || display.isEmpty() || state.width <= 0 || state.height <= 0)
+            return;
+        const double fit = std::min(state.width / display.width(), state.height / display.height());
+        for (const int id : placed)
+            if (Clip *clip = state.find(id); clip && clip->video) {
+                clip->fit = 0;
+                if (Effect *motion = clip->effect("motion"))
+                    motion->params["scale"].value = std::round(fit * 1000) / 10;
+            }
+    };
     edit(insert ? tr("Insert %1").arg(info.name) : tr("Overwrite %1").arg(info.name), [&](TimelineState &state) {
         int video = m_videoTarget, audio = m_audioTarget;
         if (state.validTrack(track)) {
@@ -1746,9 +1760,11 @@ QVariantList Timeline::placeMedia(const QString &path, qint64 frame, int track, 
                     clip->duration = fitLength;
                     clip->reverse = masterReverse;
                 }
+            setToFrame(state, ids);
             return;
         }
         ids = state.place(info, inUs, outUs, frame, video, audio, insert, wantVideo, wantAudio, stillSeconds > 0 ? stillSeconds : 5);
+        setToFrame(state, ids);
     });
     if (ids.isEmpty()) {
         emit message(tr("Nothing was placed: the target tracks are locked."));
@@ -3986,8 +4002,8 @@ QVariantList Timeline::sharedProperties(const QVariantList &ids, qint64 frame) c
             bool mixed = false, animated = false;
             for (int k = 0; k < having.size(); ++k) {
                 const Clip &clip = *having[k];
-                const Effect &effect = clip.effects[firstEffect(clip, type)];
-                const Param param = effect.params.value(p.key, Param{p.defaultValue, {}});
+                const int index = firstEffect(clip, type);
+                const Param param = index < 0 ? Param{p.defaultValue, {}} : clip.effects[index].params.value(p.key, Param{p.defaultValue, {}});
                 const double value = param.at(keyTime(clip, qBound(clip.start, frame, clip.end() - 1)));
                 animated = animated || !param.keys.isEmpty();
                 if (k == 0)

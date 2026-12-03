@@ -26,6 +26,12 @@ QtObject {
         const unit = video ? prefs.timelineVideoTransitionUnit : prefs.audioTransitionUnit
         return Math.max(1, Math.round(unit === "seconds" ? value * timeline.fps : value))
     }
+    // Still Image Default Duration in frames (Preferences > Timeline),
+    // given in seconds or frames.
+    function stillFrames() {
+        const value = Number(prefs.timelineStillSeconds)
+        return Math.max(1, Math.round(prefs.timelineStillUnit === "frames" ? value : value * timeline.fps))
+    }
     property string activeMonitor: "program"
     property string activePanel: "timeline"
     property string hoveredPanel: ""

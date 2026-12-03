@@ -159,7 +159,9 @@ int main(int argc, char *argv[])
     auto applyPrefs = [&] {
         RenderOptions options;
         options.hardwareDecode = prefs.get("graphicsHardwareDecode").toBool();
-        options.fitToFrame = prefs.get("mediaScaling").toString() != "none";
+        // Set to Frame Size fits through each placed clip's Motion > Scale,
+        // so only Scale to Frame Size fits in the renderer.
+        options.fitToFrame = prefs.get("mediaScaling").toString() == "fit";
         // Memory > Optimize rendering for Memory: fewer open decoders and
         // less read-ahead than the numbers below ask for.
         const bool lean = prefs.get("memoryOptimize").toString() == "memory" || memoryPressure;
@@ -235,6 +237,7 @@ int main(int argc, char *argv[])
         timelinePrefs.surroundAsMono = prefs.get("timeline51Media").toString() == "mono";
         timelinePrefs.multiAsMono = prefs.get("timelineMultiMonoMedia").toString() == "mono";
         timelinePrefs.multiAsStereo = prefs.get("timelineMultiMonoMedia").toString() == "stereo";
+        timelinePrefs.setToFrame = prefs.get("mediaScaling").toString() == "set";
         timeline.setEditPrefs(timelinePrefs);
         program.setReturnToStart(prefs.get("timelineReturnToStart").toBool());
         // Playback > Transmit offset: the external display's own delay, added

@@ -202,6 +202,8 @@ QtObject {
         trim: { s: "M12 3 V21 M5 8 V16 M19 8 V16", f: "M6 12 L10 9 V15 Z M18 12 L14 9 V15 Z", w: 1.8 },
         spacer: { s: "M4 12 H20 M4 9 V15 M20 9 V15", w: 1.6 },
         syncLock: { f: "M2.5 5 H14 V10.5 H2.5 Z M2.5 13.5 H14 V19 H2.5 Z", s: "M17 7.5 H21 V16.5 H17", w: 1.8 },
+        // The playhead's head and line over the clip it picks.
+        selectionFollows: { f: "M8.5 2.5 H15.5 V5.2 L12 8.2 L8.5 5.2 Z M2.5 11 H10.6 V18 H2.5 Z M13.4 11 H21.5 V18 H13.4 Z", s: "M12 7.5 V21.5", w: 1.6 },
         insertNest: { s: "M12 2.5 V21.5 M3 8 H9.5 M14.5 8 H21 M3 16 H9.5 M14.5 16 H21", f: "M3 10.5 H9.5 V13.5 H3 Z M14.5 10.5 H21 V13.5 H14.5 Z", w: 2 },
         transformBox: { f: "M3 3 H7 V7 H3 Z M17 3 H21 V7 H17 Z M3 17 H7 V21 H3 Z M17 17 H21 V21 H17 Z", s: "M8.5 5 H15.5 M8.5 19 H15.5 M5 8.5 V15.5 M19 8.5 V15.5", w: 1.5 },
         zoomPage: { s: "M13 3.5 H4 V20.5 H9 M13 3.5 L16 6.5 V8.5 M15.2 10.5 A4.3 4.3 0 1 1 15.19 10.5 Z M18.4 18.4 L21.5 21.5", w: 1.9 },
