@@ -171,5 +171,8 @@
  { "eval": "program.seek(0); Ui.activePanel = 'timeline'; Ui.run('play.atSpeed075')" },
  { "wait": 200 },
  { "check": "program.playing && program.rate === 0.75", "note": "Play at 75% Speed plays on at three quarters" },
- { "eval": "program.pause()" }
+ { "eval": "program.pause()" },
+ { "eval": "Ui.transitionClipboard.clipItem = (function f(o) { if (!o) return null; if (o.clipId === Ui.transitionClipboard.b && o.tipText) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c); if (r) return r } return null })(timelinePanel); Ui.transitionClipboard.clipItem.tipText()" },
+ { "wait": 1500 },
+ { "check": "Ui.transitionClipboard.clipItem.tipText().indexOf('Duration:') > 0 && /Loudness: -?[0-9.]+ LUFS, peak -?[0-9.]+ dBTP/.test(Ui.transitionClipboard.clipItem.tipText())", "note": "an audio clip's tooltip has its timing and, once measured, its loudness" }
 ]

@@ -164,6 +164,10 @@ public:
     // Clip statistics: {peakDb, rmsDb, dcLeft, dcRight, lufs, truePeakDb,
     // lra, clipped, seconds} of the clip's sound as its media has it.
     Q_INVOKABLE QVariantMap audioStats(int id);
+    // The clip's integrated loudness and true peak ({lufs, truePeakDb}) for
+    // the timeline's tooltip: from a cache, or {} while it's measured on a
+    // worker thread (loudnessMeasured() says when to ask again).
+    Q_INVOKABLE QVariantMap clipLoudness(int id);
     // How many samples of the clips reach each level: 201 counts, entry i
     // for |sample| in [i/200, (i+1)/200) of full scale, the last at or over
     // it. Clip Fix's dialog sums them to show what a threshold catches.
@@ -221,6 +225,7 @@ signals:
     void busyChanged();
     void message(const QString &text);
     void finished(const QString &task);
+    void loudnessMeasured();
 
 private:
     struct Job {
@@ -244,4 +249,5 @@ private:
     Job m_current;
     QString m_task;
     bool m_measuring = false;
+    QHash<QString, QVariantMap> m_loudness; // by clipLoudness's key; {} while measuring
 };

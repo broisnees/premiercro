@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **444 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **445 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -452,7 +452,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **444 / 500 done**.
 408. [x] Meter range setting (-60/-90/-120 dB)
 409. [x] Audio waveforms: rectified vs full, log (dB) waveform scale
 410. [x] Waveform clipping shown in red
-411. [ ] Loudness readout per clip in the timeline tooltip
+411. [x] Loudness readout per clip in the timeline tooltip
 412. [ ] Analyze sequence loudness offline (fast, multi-thread)
 413. [x] Analysis reports exportable as CSV
 414. [x] Spectral centroid / brightness analysis

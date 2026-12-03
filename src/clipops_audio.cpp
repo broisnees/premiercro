@@ -14,6 +14,8 @@
 #include "timeline.h"
 
 #include <QDir>
+#include <QFutureWatcher>
+#include <QtConcurrent>
 #include <QFileInfo>
 #include <QJsonObject>
 #include <cmath>
@@ -431,6 +433,33 @@ QVariantMap ClipOps::audioStats(int id)
     return {{"peakDb", s.peakDb}, {"rmsDb", s.rmsDb}, {"dcLeft", s.dcLeft}, {"dcRight", s.dcRight}, {"lufs", s.lufs},
             {"truePeakDb", s.truePeakDb}, {"lra", s.lra}, {"clipped", qint64(s.clipped)}, {"seconds", double(all.size() / 2) / state.sampleRate()},
             {"centroidHz", audioprocess::spectralCentroid(all, state.sampleRate())}, {"bpm", audioprocess::estimateBpm(all, state.sampleRate())}};
+}
+
+QVariantMap ClipOps::clipLoudness(int id)
+{
+    const TimelineState &state = m_timeline->state();
+    const Clip *clip = state.find(id);
+    if (!clip || clip->video || clip->kind != "media")
+        return {};
+    const QString key = QStringLiteral("%1|%2|%3|%4").arg(clip->path).arg(clip->in).arg(clip->duration).arg(clip->channels);
+    if (auto it = m_loudness.constFind(key); it != m_loudness.cend())
+        return it.value();
+    m_loudness.insert(key, {});
+    auto *watcher = new QFutureWatcher<QVariantMap>(this);
+    connect(watcher, &QFutureWatcher<QVariantMap>::finished, this, [this, watcher, key] {
+        m_loudness.insert(key, watcher->result());
+        watcher->deleteLater();
+        emit loudnessMeasured();
+    });
+    watcher->setFuture(QtConcurrent::run([state, copy = *clip]() -> QVariantMap {
+        int64_t before = 0, body = 0;
+        const std::vector<float> all = readClip(state, copy, 0, &before, &body);
+        if (all.empty())
+            return {{"lufs", -120.0}, {"truePeakDb", -120.0}};
+        const audioprocess::Stats s = audioprocess::stats(all, state.sampleRate());
+        return {{"lufs", s.lufs}, {"truePeakDb", s.truePeakDb}};
+    }));
+    return {};
 }
 
 namespace {

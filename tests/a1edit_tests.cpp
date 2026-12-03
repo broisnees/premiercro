@@ -3897,6 +3897,15 @@ private slots:
         QCOMPARE(ops.alignClips(all, "startToCursor", 2 * fps), 1);
         QCOMPARE(startOf(b), 2 * fps);
         QCOMPARE(ops.alignClips(all, "nonsense", 0), 0);
+        // The tooltip's loudness: measured in the background, then cached.
+        QVERIFY(ops.clipLoudness(a).isEmpty());
+        QSignalSpy measured(&ops, &ClipOps::loudnessMeasured);
+        QVERIFY(measured.wait(5000));
+        const QVariantMap loud = ops.clipLoudness(a);
+        // A 0.3 sine in both channels: -0.691 + 10 log10(2 * 0.045), about
+        // -11 LUFS (K-weighting is near flat at 440 Hz).
+        QVERIFY2(std::abs(loud.value("lufs").toDouble() - -11.1) < 1, qPrintable(QString::number(loud.value("lufs").toDouble())));
+        QVERIFY(loud.value("truePeakDb").toDouble() < -10 && loud.value("truePeakDb").toDouble() > -11);
         timeline.undo();
         // Trim Audio: only In..Out stays; the clip wholly outside goes.
         QCOMPARE(ops.trimToRange(all), 0); // no In/Out yet

@@ -630,6 +630,33 @@ Item {
         }
     }
 
+    // Hovering a clip: its name, start, end and duration, as Premiere's
+    // tooltip has them; audio adds its loudness, measured once in the
+    // background (clipOps.clipLoudness) and cached.
+    property int loudnessRevision: 0
+    Connections {
+        target: bodyMouse.containsMouse && !clipItem.isVideo ? clipOps : null
+        function onLoudnessMeasured() { ++clipItem.loudnessRevision }
+    }
+    function tipText() {
+        let text = clipItem.name + "\n" + qsTr("Start: %1").arg(timeline.timecode(clipItem.start))
+                 + "\n" + qsTr("End: %1").arg(timeline.timecode(clipItem.start + clipItem.length))
+                 + "\n" + qsTr("Duration: %1").arg(timeline.timecode(clipItem.length))
+        if (!clipItem.isVideo) {
+            clipItem.loudnessRevision
+            const l = clipOps.clipLoudness(clipItem.clipId)
+            text += "\n" + (l.lufs === undefined ? qsTr("Loudness: measuring…")
+                    : l.lufs <= -119 ? qsTr("Loudness: silent")
+                    : qsTr("Loudness: %1 LUFS, peak %2 dBTP").arg(l.lufs.toFixed(1)).arg(l.truePeakDb.toFixed(1)))
+        }
+        return text
+    }
+    PTip {
+        objectName: "clipTip"
+        visible: bodyMouse.containsMouse && !bodyMouse.pressed && !bodyMouse.dragging && Ui.tool === "select"
+        text: visible ? clipItem.tipText() : ""
+    }
+
     // Rubber band: opacity for video, volume for audio. Drag the line to set
     // the level; Ctrl-click (or the Pen tool) adds a keyframe; keys drag in
     // time and value.
