@@ -12,7 +12,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.1.0 -R $env:GITHUB_REPOSITORY -p "A1Edit-windows-x64.zip" -p "*setup.exe"
+          gh release download v0.1.1 -R $env:GITHUB_REPOSITORY -p "A1Edit-windows-x64.zip" -p "*setup.exe"
           Expand-Archive A1Edit-windows-x64.zip -DestinationPath zip
           Get-ChildItem zip\A1Edit | Select-Object Name, Length | Format-Table -AutoSize | Out-String -Width 200
       - name: Launch from the zip
@@ -52,6 +52,10 @@ jobs:
           "--- event log"
           Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue |
             Where-Object { $_.Message -match 'a1edit' } | Select-Object -First 5 | ForEach-Object { $_.TimeCreated; $_.Message }
+      - name: Log file
+        if: always()
+        shell: pwsh
+        run: Get-Content "$env:LOCALAPPDATA\a1edit\a1edit.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
