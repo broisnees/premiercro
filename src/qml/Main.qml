@@ -2280,14 +2280,21 @@ ApplicationWindow {
     // again when the set of slots changes, so first their panels go back
     // to the pool rather than being destroyed with them.
     property var floatSlots: []
+    // Is this panel shown by a floating window's frame? The frame is the
+    // nearest ancestor that says whether it floats.
+    function inFloatingWindow(item) {
+        for (let p = item ? item.parent : null; p; p = p.parent)
+            if (p.floating !== undefined)
+                return p.floating === true
+        return false
+    }
     function syncFloating() {
         const slots = Ui.floatingSlots
         if (JSON.stringify(slots) === JSON.stringify(floatSlots))
             return
         for (const id of Object.keys(Ui.panelItems)) {
             const item = Ui.panelItems[id]
-            const holderFrame = item.parent ? item.parent.parent : null
-            if (holderFrame && holderFrame.floating === true)
+            if (inFloatingWindow(item))
                 item.parent = panelPool
         }
         floatSlots = slots
