@@ -2234,7 +2234,7 @@ QString shapeText(const QString &text)
 QStringList searchAliases(const QString &type)
 {
     static const QHash<QString, QStringList> table = {
-        {"gain", {"Amplify", "Normalize", "Volume"}},
+        {"gain", {"Normalize", "Volume"}},
         {"compressor", {"Compressor"}},
         {"singleBand", {"Compressor"}},
         {"limiter", {"Limiter"}},

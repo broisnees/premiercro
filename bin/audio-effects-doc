@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+# Regenerates docs/audio-effects.md from the effect catalog:
+#   A1EDIT_DUMP_EFFECTS=/tmp/fx.json QT_QPA_PLATFORM=offscreen build/tests/a1edit_tests audioEffectsDocListsEveryEffect
+#   bin/audio-effects-doc /tmp/fx.json docs/audio-effects.md
+# A new effect needs a line in `desc` below.
+import json, sys
+d = json.load(open(sys.argv[1]))
+desc = {
+"audioChannelMixer": "Builds each output channel from a mix of the input channels.",
+"channelVolume": "Sets the level of each channel on its own.",
+"dynamics": "Premiere's all-in-one: Auto Gate, Compressor, Expander and Limiter in series, plus SoftClip.",
+"singleBand": "A broadband RMS compressor with a soft knee, attack, release and makeup gain.",
+"tubeCompressor": "A compressor with oversampled tube-style saturation in its gain stage, for warmth.",
+"analogDelay": "A tape/bucket-brigade style echo: every repeat is filtered and saturated, with Trash and Spread.",
+"multitapDelay": "Up to four delay taps, each with its own time, feedback, level and pan, plus a high cut.",
+"bandpass": "Passes a band around a centre frequency and cuts the rest.",
+"bass": "Boosts or cuts the low end with a shelf.",
+"treble": "Boosts or cuts the high end with a shelf.",
+"simpleNotch": "One narrow notch; can output just the notched-out sound.",
+"notch": "Up to six notches at set frequencies, for hum and tones.",
+"parametricEq": "Premiere's Parametric Equalizer: five bell bands plus high/low pass and shelves, minimum or linear phase.",
+"loudnessContour": "Equal-loudness (Fletcher-Munson) compensation, so quiet playback keeps its bass and air.",
+"autoFilter": "A resonant filter swept by an LFO or by the input's envelope.",
+"graphicEq10": "Ten octave bands; Matched mode makes each slider's gain what you hear at its frequency.",
+"graphicEq20": "Twenty half-octave bands; Matched mode solves the bands so sliders mean what they say.",
+"graphicEq30": "Thirty third-octave bands; Matched mode solves the bands so sliders mean what they say.",
+"scientificFilter": "Butterworth, Chebyshev and Elliptic low/high/band filters of a chosen order.",
+"fftFilter": "Eight gain points from 30 Hz to 16 kHz, applied by FFT filtering at a chosen FFT size.",
+"filterCurve": "Audacity's Filter Curve EQ: a drawn curve applied as a linear-phase FIR.",
+"phaser": "Swept all-pass notches with feedback, for the classic phasing swirl.",
+"tape": "Tape machine: wow, flutter and drift, saturation, head bump, high cut and hiss.",
+"flanger": "A short modulated delay with feedback; Square, Sine and Random sweeps.",
+"adaptiveNoise": "Learns the noise as it goes and reduces it, with no noise print needed.",
+"convolutionReverb": "Reverb from an impulse response: built-in rooms or your own file.",
+"doppler": "A source passing by: pitch bend, level and pan from its speed and distance.",
+"upmix51": "Spreads stereo across 5.1: centre from the common sound, surrounds from the difference.",
+"surroundReverb": "Reverb for 5.1 with a surround image and LFE level.",
+"fillLeft": "Copies the right channel into the left.",
+"fillRight": "Copies the left channel into the right.",
+"audioInvert": "Flips the polarity of every channel.",
+"swapChannels": "Swaps left and right.",
+"guitarSuite": "Compressor, distortion (fuzz, overdrive, tube), amp model and filter in a guitar-rig chain.",
+"loudnessMeter": "Measures integrated, short-term and momentary loudness (ITU-R BS.1770) and true peak.",
+"loudnessRadar": "Shows loudness history on a radar, against a target.",
+"mastering": "EQ, reverb, exciter, widener and loudness maximizer for a finishing pass.",
+"vocalEnhancer": "One-click clarity for low-toned voices, high-toned voices or music.",
+"pannerAmbisonics": "Places a source in an ambisonic (360) sound field.",
+"binauralizer": "Renders ambisonic audio for headphones, following the view's turn, tilt and roll.",
+"gain": "Raises or lowers the level by a set number of decibels.",
+"compressor": "Dynamics Processing: a drawn transfer curve with a lookahead detector and sidechain.",
+"autoDuck": "Lowers this sound while the sidechain (a voice) is speaking.",
+"multiband": "Four-band compressor with Linkwitz-Riley crossovers, per-band solo and a brickwall output limiter.",
+"limiter": "Audacity-style limiter: maximum amplitude, input boost, lookahead, hold, knee and channel link.",
+"loudnessMaximizer": "Raises loudness with a lookahead limiter up to a ceiling.",
+"expander": "Lowers quiet sounds further below a threshold, widening dynamics.",
+"noiseGate": "Turns the sound down below a threshold, with attack, hold and decay; can gate only frequencies above a set point.",
+"eq": "A simple bell EQ with low and high shelves.",
+"highpass": "Cuts below the cutoff, with slope and resonance.",
+"lowpass": "Cuts above the cutoff, with slope and resonance.",
+"bassTreble": "Audacity's Bass and Treble: two shelves and a volume.",
+"tiltEq": "Tilts the spectrum around a pivot: brighter one way, darker the other.",
+"reverb": "Studio Reverb: an algorithmic room with size, decay, damping, diffusion and width.",
+"springReverb": "A spring tank: dispersive chirps and drip.",
+"plateReverb": "A dense, bright plate.",
+"gatedReverb": "A big reverb cut short by a gate, the 80s drum sound.",
+"shimmerReverb": "Reverb with pitch-shifted feedback, for rising octaves.",
+"audacityReverb": "Audacity's Reverb: room size, pre-delay, reverberance, damping and stereo width.",
+"denoise": "Spectral noise reduction from a learned or automatic noise profile.",
+"dehummer": "Removes mains hum and its harmonics; can track the hum's drift.",
+"declick": "Finds clicks and pops and rebuilds them from the sound around them.",
+"deesser": "Tames sibilance in a frequency band; can output only the sibilance.",
+"upwardCompressor": "Brings quiet sounds up instead of loud ones down.",
+"transientShaper": "Makes attacks and sustains stronger or softer.",
+"leveler": "Rides the gain slowly toward a target level, like a broadcast leveler.",
+"clipper": "A soft or hard clipper that rounds off peaks.",
+"noiseReduction": "Audacity-style noise reduction from a captured noise profile, with sensitivity and smoothing.",
+"mouthDeclick": "Removes lip smacks and mouth clicks from dialogue.",
+"decrackle": "Removes continuous crackle, as on vinyl.",
+"dehiss": "Reduces broadband hiss above a frequency.",
+"windReduction": "Cuts wind rumble and buffeting.",
+"deplosive": "Softens plosive pops (p, b) in speech.",
+"debreath": "Lowers breaths between phrases.",
+"dereverb": "Reduces room reverb on recordings.",
+"octaver": "Adds an octave or two below, like an analog octave divider.",
+"tapeStop": "A tape machine slowing to a halt (or starting up).",
+"vocoder": "Imposes the voice's spectral envelope on a carrier.",
+"comb": "A comb filter: a short delay that makes evenly spaced notches or peaks.",
+"formantFilter": "Vowel-shaped resonances, sweepable from one vowel to another.",
+"phaseRotator": "Rotates phase to make waveforms symmetrical without changing tone.",
+"voiceFilter": "Telephone, radio and megaphone voice sounds.",
+"tapeSaturation": "Tape-style saturation with warmth, wow and flutter, and hiss.",
+"tubeSaturation": "Tube-style asymmetric saturation, oversampled.",
+"exciter": "Adds clean harmonics above a frequency for presence and air (Odd, Even or Both).",
+"haas": "Widens by delaying one side a few milliseconds.",
+"monoSum": "Folds stereo to mono.",
+"polarity": "Inverts the polarity of the left, right or both channels.",
+"phaseAlign": "Finds the delay between left and right and lines them up.",
+"midSide": "Encodes left/right to mid/side, decodes back, or sets the mid and side levels.",
+"stereoRotation": "Rotates the stereo image.",
+"vocalReduction": "Audacity's Vocal Reduction and Isolation: removes or isolates the centre.",
+"chorus": "Audacity-style Chorus/Flanger with voices, depth and feedback.",
+"ensemble": "Several detuned voices for a lush, wide sound.",
+"rotary": "A Leslie speaker: rotating horn and drum, slow or fast.",
+"stereo": "Stereo Expander: widens or narrows the image.",
+"distortion": "Audacity's Distortion types: hard and soft clipping, cubic, leveller and more.",
+"bitCrusher": "Lowers the bit depth and sample rate for a lo-fi sound.",
+"tremolo": "Modulates the volume with an LFO.",
+"wahwah": "Audacity's Wahwah: an LFO-swept resonant filter.",
+"autoWah": "A wah that follows the playing's envelope.",
+"vibrato": "Modulates the pitch with an LFO.",
+"autoPan": "Moves the sound between left and right with an LFO.",
+"ringModulator": "Multiplies the sound by a carrier for metallic, bell-like tones.",
+"frequencyShifter": "Shifts every frequency by the same amount (not a pitch shift).",
+"denoiser": "Premiere's legacy DeNoiser, kept for old projects.",
+"reverbLegacy": "Premiere's legacy Reverb, kept for old projects.",
+"pitchShifterLegacy": "Premiere's legacy PitchShifter, kept for old projects.",
+"dynamicsLegacy": "Premiere's legacy Dynamics, kept for old projects.",
+"pitchCorrect": "Pulls the pitch to the nearest note of a key and scale (auto-tune).",
+"formantShift": "Moves the formants (voice character) without changing the pitch.",
+"pitch": "Shifts the pitch by semitones and cents, with formant preservation.",
+"stereoDelay": "Separate left and right delays with feedback and cross-feedback.",
+"delay": "A delay with tempo sync, ducking, ping-pong and filtered feedback.",
+}
+missing = [e["type"] for e in d if e["type"] not in desc]
+if missing:
+    sys.exit("no description: " + ", ".join(missing))
+out = ["# Audio effects", "",
+       "Every audio effect A1Edit ships, by Effects panel folder, with what it does and its parameters.",
+       "Search in the Effects panel also finds them by their Audacity names (\"Noise Reduction\", \"Change Pitch\", ...).",
+       "Generated by `bin/audio-effects-doc`; `tests/a1edit_tests.cpp` (audioEffectsDocListsEveryEffect) fails when an effect is missing here.", ""]
+cats = {}
+for e in d:
+    cats.setdefault(e["category"].replace("Audio Effects/", ""), []).append(e)
+def fmt(v, p):
+    if p.get("choices"):
+        try: return p["choices"][int(v)]
+        except Exception: return str(v)
+    dec = p.get("decimals", 0) or 0
+    return f"{float(v):.{dec}f}"
+for cat in sorted(cats):
+    out += [f"## {cat}", ""]
+    for e in sorted(cats[cat], key=lambda e: e["name"].lower()):
+        out += [f"### {e['name']}", "", desc[e["type"]], ""]
+        if e.get("aliases"):
+            out += ["Also found as: " + ", ".join(e["aliases"]) + ".", ""]
+        ps = e.get("params", [])
+        if ps:
+            out += ["| Parameter | Range | Default |", "|---|---|---|"]
+            for p in ps:
+                suf = (" " + p["suffix"].strip()) if p.get("suffix") else ""
+                if p.get("choices"):
+                    rng = " / ".join(p["choices"])
+                elif p.get("min") == 0 and p.get("max") == 1 and not p.get("decimals"):
+                    rng = "off / on"
+                else:
+                    rng = f"{fmt(p['min'], p)} to {fmt(p['max'], p)}{suf}"
+                dv = fmt(p["defaultValue"], p) if not (p.get("min") == 0 and p.get("max") == 1 and not p.get("decimals") and not p.get("choices")) else ("on" if p["defaultValue"] else "off")
+                lab = p["label"].replace("|", "/")
+                out += [f"| {lab} | {rng.replace('|','/')} | {dv}{suf if not p.get('choices') and 'off' not in rng else ''} |"]
+            out += [""]
+open(sys.argv[2], "w").write("\n".join(out))
+print(len(d), "effects")

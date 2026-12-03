@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **441 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **442 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -552,5 +552,5 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **441 / 500 done**.
 496. [x] Every audio effect bit-stable across chunk sizes (64 vs 4096 frames)
 497. [x] Whole audio chain perf budget measured on 2 threads
 498. [x] Effects allocate nothing in the audio thread after setup
-499. [ ] Documentation page listing every audio effect, what it does, and its parameters
+499. [x] Documentation page listing every audio effect, what it does, and its parameters
 500. [ ] Changelog entry for the audio overhaul

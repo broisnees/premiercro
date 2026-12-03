@@ -4052,6 +4052,33 @@ private slots:
         QCOMPARE(early[63 * 2], 1.0f);
     }
 
+    void audioEffectsDocListsEveryEffect()
+    {
+        // docs/audio-effects.md names every listed audio effect; with
+        // A1EDIT_DUMP_EFFECTS set, the catalog goes to that file as JSON so
+        // the page can be regenerated.
+        QJsonArray dump;
+        QStringList names;
+        for (const QVariant &v : effects::catalogForQml()) {
+            const QVariantMap e = v.toMap();
+            if (e.value("video").toBool() || e.value("transition").toBool() || !e.value("category").toString().startsWith("Audio Effects"))
+                continue;
+            names.append(e.value("name").toString());
+            dump.append(QJsonObject::fromVariantMap(e));
+        }
+        if (const QByteArray out = qgetenv("A1EDIT_DUMP_EFFECTS"); !out.isEmpty()) {
+            QFile f(QString::fromLocal8Bit(out));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(dump).toJson());
+        }
+        QFile doc(QFINDTESTDATA("../docs/audio-effects.md"));
+        if (!doc.open(QIODevice::ReadOnly))
+            QSKIP("docs/audio-effects.md isn't there");
+        const QString text = QString::fromUtf8(doc.readAll());
+        for (const QString &name : std::as_const(names))
+            QVERIFY2(text.contains("### " + name + "\n"), qPrintable(name + " isn't in docs/audio-effects.md"));
+    }
+
     void removeSilencesCutsTheGaps()
     {
         // 6 s: tone, 2 s of silence, tone, a 0.3 s pause, tone.
