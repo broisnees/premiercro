@@ -18,7 +18,8 @@ struct Effect;
 // exists in the cache: Warp Stabilizer's stabilized file (vid.stab's
 // analysis, then its transform), Optical Flow's retimed file
 // (minterpolate) or a Morph Cut's in-between frames (minterpolate from the
-// last outgoing frame to the first incoming one). All run the ffmpeg binary.
+// last outgoing frame to the first incoming one, face-aligned when both
+// show a face). All run the ffmpeg binary.
 struct MediaJob {
     enum Kind { Stabilize, OpticalFlow, MorphCut };
     Kind kind = Stabilize;
@@ -43,6 +44,14 @@ struct MediaJob {
     QString incoming;
     double fromSeconds = 0, toSeconds = 0;
     int frames = 0, width = 0, height = 0;
+    // Set by runNow(): the two pictures as stills, and when a face shows in
+    // both, the incoming one moved so its face sits on the outgoing face
+    // (stillB), with how: the incoming face is `faceScale` times the
+    // outgoing one, centered at faceB where the outgoing one is at faceA.
+    QString stillA, stillB;
+    bool faceAligned = false;
+    double faceScale = 1;
+    double faceAx = 0, faceAy = 0, faceBx = 0, faceBy = 0;
 
     QString label() const;
     int steps() const { return kind == Stabilize ? 2 : 1; }

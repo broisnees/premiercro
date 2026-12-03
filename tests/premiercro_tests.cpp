@@ -4858,6 +4858,48 @@ private slots:
         Compositor::setCacheDirectory(previous);
     }
 
+    // Morph Cut tracks the face: a jump cut where the speaker's face moves
+    // and shrinks shows one face gliding between the two places, not two
+    // ghosts cross-fading.
+    void morphCutFollowsFaces()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString previous = Compositor::cacheDirectoryPath();
+        Compositor::setCacheDirectory(m_media.filePath("morphfaces"));
+        const QImage crew(QFINDTESTDATA("data/apollo11-crew.jpg"));
+        QVERIFY(!crew.isNull());
+        auto shot = [&](const QRect &where, const QString &name) {
+            QImage frame(640, 360, QImage::Format_RGB32);
+            frame.fill(QColor(30, 30, 36));
+            QPainter p(&frame);
+            p.setRenderHint(QPainter::SmoothPixmapTransform);
+            p.drawImage(where, crew, QRect(190, 30, 110, 134));
+            p.end();
+            const QString png = m_media.filePath(name + ".png"), video = m_media.filePath(name + ".mp4");
+            return frame.save(png) && ffmpeg({"-loop", "1", "-i", png, "-t", "1", "-r", "10", "-c:v", "libx264", "-pix_fmt", "yuv420p", video})
+                       ? video : QString();
+        };
+        const QString a = shot(QRect(110, 60, 180, 220), "speaker-a"), b = shot(QRect(250, 80, 160, 196), "speaker-b");
+        QVERIFY(!a.isEmpty() && !b.isEmpty());
+        const MediaJob job = MediaJob::morphCut(a, 0.5, b, 0.0, 8, 640, 360);
+        QString error;
+        QVERIFY2(MediaJobs::runNow(job, [](double) { return true; }, &error), qPrintable(error));
+        VideoDecoder render(job.output, false);
+        auto faceAt = [&](int k) {
+            const QVector<QRectF> found = facefind::faces(render.frameAt(qint64(k) * 125'000 + 10'000));
+            return found;
+        };
+        const QVector<QRectF> first = faceAt(0), middle = faceAt(4), last = faceAt(8);
+        QVERIFY(first.size() == 1 && last.size() == 1);
+        QVERIFY2(std::abs(first[0].center().x() - 200.0 / 640) < 0.05, qPrintable(QString::number(first[0].center().x())));
+        QVERIFY2(std::abs(last[0].center().x() - 330.0 / 640) < 0.05, qPrintable(QString::number(last[0].center().x())));
+        QVERIFY2(middle.size() == 1, qPrintable(QString::number(middle.size())));
+        const double mid = middle[0].center().x(), halfway = (first[0].center().x() + last[0].center().x()) / 2;
+        QVERIFY2(std::abs(mid - halfway) < 0.06, qPrintable(QString("%1 %2").arg(mid).arg(halfway)));
+        Compositor::setCacheDirectory(previous);
+    }
+
     void pagePeelAndMorphCut()
     {
         if (m_colors.isEmpty())

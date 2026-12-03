@@ -2,6 +2,7 @@
 
 #include "compositor.h"
 #include "effects.h"
+#include "facefind.h"
 #include "mediainfo.h"
 
 #include <QCoreApplication>
@@ -9,8 +10,11 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
+#include <QPainter>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QThread>
 #include <QUuid>
 #include <cmath>
@@ -60,6 +64,124 @@ MediaJob MediaJob::opticalFlow(const QString &source, double factor, int fpsNum,
     return job;
 }
 
+namespace {
+
+// One picture of `path` at `seconds`, fitted into width x height on black.
+QImage stillAt(const QString &path, double seconds, int width, int height)
+{
+    QProcess ffmpeg;
+    ffmpeg.start("ffmpeg", {"-hide_banner", "-loglevel", "error", "-ss", QString::number(seconds, 'f', 6), "-i", path,
+                            "-frames:v", "1", "-vf",
+                            QString("scale=%1:%2:force_original_aspect_ratio=decrease,pad=%1:%2:(ow-iw)/2:(oh-ih)/2,setsar=1")
+                                .arg(width).arg(height),
+                            "-f", "rawvideo", "-pix_fmt", "rgba", "-"});
+    if (!ffmpeg.waitForFinished(60'000) || ffmpeg.exitCode() != 0)
+        return {};
+    const QByteArray bytes = ffmpeg.readAllStandardOutput();
+    if (bytes.size() < qsizetype(width) * height * 4)
+        return {};
+    return QImage(reinterpret_cast<const uchar *>(bytes.constData()), width, height, width * 4, QImage::Format_RGBA8888).copy();
+}
+
+// `picture` moved by: scale `scale` about `from`, landing at `to`. Where the
+// move uncovers the frame's edge, the same move zoomed in a little further
+// fills it, so no black edges show (and no second copy of what moved).
+QImage moved(const QImage &picture, double scale, QPointF from, QPointF to)
+{
+    QImage out(picture.size(), QImage::Format_RGBA8888);
+    out.fill(Qt::black);
+    QPainter p(&out);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    auto mapping = [&](double s) {
+        QTransform t;
+        t.translate(to.x(), to.y());
+        t.scale(s, s);
+        t.translate(-from.x(), -from.y());
+        return t;
+    };
+    const QRectF frame(QPointF(0, 0), QSizeF(picture.size()));
+    double cover = scale;
+    for (int i = 0; i < 60 && !mapping(cover).mapRect(frame).contains(frame.adjusted(1, 1, -1, -1)); ++i)
+        cover *= 1.03;
+    if (cover != scale) {
+        p.setTransform(mapping(cover));
+        p.drawImage(0, 0, picture);
+    }
+    p.setTransform(mapping(scale));
+    p.drawImage(0, 0, picture);
+    return out;
+}
+
+// Morph Cut's face move: each in-between (made from the outgoing picture and
+// the incoming one aligned to it) carried from the outgoing face's place and
+// size to the incoming face's, smoothly, so the last is the incoming picture.
+bool moveFaces(const MediaJob &job, const QString &in, const QString &out)
+{
+    QProcess decode;
+    decode.start("ffmpeg", {"-hide_banner", "-loglevel", "error", "-i", in, "-f", "rawvideo", "-pix_fmt", "rgba", "-"});
+    if (!decode.waitForFinished(300'000) || decode.exitCode() != 0)
+        return false;
+    const QByteArray frames = decode.readAllStandardOutput();
+    const qsizetype frameBytes = qsizetype(job.width) * job.height * 4;
+    const int count = int(frames.size() / frameBytes);
+    if (count < 1)
+        return false;
+    QProcess encode;
+    encode.start("ffmpeg", {"-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s",
+                            QString("%1x%2").arg(job.width).arg(job.height), "-r", QString::number(job.frames), "-i", "-",
+                            "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-g", "12", "-pix_fmt", "yuv420p",
+                            "-f", "mp4", out});
+    if (!encode.waitForStarted(10'000))
+        return false;
+    for (int k = 0; k < count; ++k) {
+        const QImage frame(reinterpret_cast<const uchar *>(frames.constData() + k * frameBytes), job.width, job.height,
+                           job.width * 4, QImage::Format_RGBA8888);
+        const double t = count > 1 ? double(k) / (count - 1) : 1, eased = t * t * (3 - 2 * t);
+        const QPointF from(job.faceAx, job.faceAy), to(job.faceAx + (job.faceBx - job.faceAx) * eased,
+                                                       job.faceAy + (job.faceBy - job.faceAy) * eased);
+        const QImage step = moved(frame, std::pow(job.faceScale, eased), from, to);
+        encode.write(reinterpret_cast<const char *>(step.constBits()), frameBytes);
+        if (!encode.waitForBytesWritten(30'000))
+            return false;
+    }
+    encode.closeWriteChannel();
+    return encode.waitForFinished(300'000) && encode.exitCode() == 0;
+}
+
+// The two stills of a Morph Cut, and with a face in both, the incoming one
+// aligned to the outgoing face. False when the pictures can't be read.
+bool prepareMorph(MediaJob &job, const QString &folder, const QString &tag)
+{
+    const QImage a = stillAt(job.source, job.fromSeconds, job.width, job.height);
+    const QImage b = stillAt(job.incoming, job.toSeconds, job.width, job.height);
+    if (a.isNull() || b.isNull())
+        return false;
+    job.stillA = QDir(folder).filePath("." + tag + "-a.png");
+    job.stillB = QDir(folder).filePath("." + tag + "-b.png");
+    const QVector<QRectF> facesA = facefind::faces(a), facesB = facefind::faces(b);
+    QImage incoming = b;
+    if (!facesA.isEmpty() && !facesB.isEmpty()) {
+        // The largest face on each side (the speaker in an interview).
+        const QRectF fa = facesA.first(), fb = facesB.first();
+        const QPointF ca(fa.center().x() * job.width, fa.center().y() * job.height);
+        const QPointF cb(fb.center().x() * job.width, fb.center().y() * job.height);
+        const double scale = std::sqrt((fb.width() * fb.height()) / std::max(1e-9, fa.width() * fa.height()));
+        // A plausible jump cut: the same face, not far apart or resized much.
+        if (scale > 0.6 && scale < 1.6 && std::hypot(cb.x() - ca.x(), cb.y() - ca.y()) < 0.35 * std::max(job.width, job.height)) {
+            job.faceAligned = true;
+            job.faceScale = scale;
+            job.faceAx = ca.x();
+            job.faceAy = ca.y();
+            job.faceBx = cb.x();
+            job.faceBy = cb.y();
+            incoming = moved(b, 1 / scale, cb, ca);
+        }
+    }
+    return a.save(job.stillA) && incoming.save(job.stillB);
+}
+
+} // namespace
+
 MediaJob MediaJob::morphCut(const QString &from, double fromSeconds, const QString &to, double toSeconds, int frames,
                             int width, int height)
 {
@@ -74,7 +196,7 @@ MediaJob MediaJob::morphCut(const QString &from, double fromSeconds, const QStri
     job.height = qMax(2, height & ~1);
     const QFileInfo other(to);
     job.output = cacheName("morphcut", from,
-                           QString("%1 %2 %3 %4 %5 %6 %7x%8").arg(fromSeconds, 0, 'f', 6).arg(to).arg(other.size())
+                           QString("faces %1 %2 %3 %4 %5 %6 %7x%8").arg(fromSeconds, 0, 'f', 6).arg(to).arg(other.size())
                                .arg(other.lastModified().toMSecsSinceEpoch()).arg(toSeconds, 0, 'f', 6).arg(job.frames)
                                .arg(job.width).arg(job.height),
                            ".mp4");
@@ -103,9 +225,12 @@ QStringList MediaJob::arguments(int step, const QString &target) const
         // repeated so minterpolate has a frame past the step it fills.
         const QString fit = QString("trim=end_frame=1,setpts=PTS-STARTPTS,scale=%1:%2:force_original_aspect_ratio=decrease,"
                                     "pad=%1:%2:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p").arg(width).arg(height);
-        return QStringList{"-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-nostats",
-                           "-ss", QString::number(fromSeconds, 'f', 6), "-i", source,
-                           "-ss", QString::number(toSeconds, 'f', 6), "-i", incoming,
+        // With stills ready (runNow() makes them), those are the inputs.
+        const QStringList inputs = !stillA.isEmpty() && !stillB.isEmpty()
+                                       ? QStringList{"-i", stillA, "-i", stillB}
+                                       : QStringList{"-ss", QString::number(fromSeconds, 'f', 6), "-i", source,
+                                                     "-ss", QString::number(toSeconds, 'f', 6), "-i", incoming};
+        return QStringList{"-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-nostats"} + inputs + QStringList{
                            "-filter_complex",
                            QString("[0:v]%1[a];[1:v]%1,tpad=stop=2:stop_mode=clone[b];[a][b]concat=n=2:v=1,settb=1,setpts=N,"
                                    "minterpolate=fps=%2:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
@@ -150,12 +275,22 @@ bool MediaJobs::runNow(const MediaJob &request, const std::function<bool(double)
     // Unique partial names, so the app and an export can make the same file
     // at once without writing over each other.
     const QString tag = QUuid::createUuid().toString(QUuid::Id128).left(12);
+    // Morph Cut: its two pictures as stills first, aligned on a face.
+    if (job.kind == MediaJob::MorphCut && !prepareMorph(job, folder, tag))
+        return fail(QCoreApplication::translate("MediaJobs", "Couldn't read the frames either side of the cut."));
+    const auto removeStills = [&job] {
+        if (!job.stillA.isEmpty())
+            QFile::remove(job.stillA);
+        if (!job.stillB.isEmpty())
+            QFile::remove(job.stillB);
+    };
+    const auto finishedStills = qScopeGuard(removeStills);
     for (int step = 0; step < job.steps(); ++step) {
         const bool analysis = job.kind == MediaJob::Stabilize && step == 0;
         const QString final = analysis ? job.analysis : job.output;
         if (analysis && QFileInfo::exists(job.analysis))
             continue;
-        const QString partial = final + "." + tag + (analysis ? ".partial.trf" : ".partial.mp4");
+        QString partial = final + "." + tag + (analysis ? ".partial.trf" : ".partial.mp4");
         QProcess ffmpeg;
         ffmpeg.setWorkingDirectory(folder);
         ffmpeg.setProcessChannelMode(QProcess::SeparateChannels);
@@ -180,6 +315,17 @@ bool MediaJobs::runNow(const MediaJob &request, const std::function<bool(double)
             QFile::remove(partial);
             const QString log = QString::fromUtf8(ffmpeg.readAllStandardError()).trimmed().right(300);
             return fail(log.isEmpty() ? QCoreApplication::translate("MediaJobs", "ffmpeg failed.") : log);
+        }
+        if (job.kind == MediaJob::MorphCut && job.faceAligned) {
+            // The in-betweens were made face on face; now the faces move.
+            const QString moving = final + "." + tag + ".faces.mp4";
+            const bool ok = moveFaces(job, partial, moving);
+            QFile::remove(partial);
+            if (!ok) {
+                QFile::remove(moving);
+                return fail(QCoreApplication::translate("MediaJobs", "Couldn't move the faces between the frames."));
+            }
+            partial = moving;
         }
         QFile::remove(final);
         if (!QFile::rename(partial, final)) {

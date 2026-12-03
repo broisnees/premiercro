@@ -101,7 +101,8 @@ EdgeState edgeState(const TimelineState &state, const Clip &clip, double frame, 
             } else if (type == "morphCut" && neighbor) {
                 // Morph Cut: once its background render is ready, the
                 // build shows motion-compensated in-betweens of the frames
-                // either side of the cut (no face tracking). Until then
+                // either side of the cut, face-aligned and with the face
+                // carried from one place to the other (MediaJobs). Until then
                 // both sides hold their frame at the cut (the last outgoing
                 // one, the first incoming one) and cross-fade with an ease
                 // while both push in slightly and back out.
