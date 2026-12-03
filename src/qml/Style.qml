@@ -234,6 +234,16 @@ QtObject {
         kfAutoEdge: { f: "M12 3.6 A8.4 8.4 0 1 1 11.99 3.6 Z" },
         kfHold: { f: "M12 4.5 L4.5 12 L12 19.5 Z M12 6 H18.5 V18 H12 Z" },
         kfHoldEdge: { f: "M13 2.6 L2.6 12 L13 21.4 V19.8 H20.2 V4.2 H13 Z" },
-        sends: { s: "M4 20 L13 11 M13 11 A4 4 0 1 1 18 6 M9 12 L12 15", f: "M15 4 A3 3 0 1 1 14.99 4 Z", w: 1.8 }
+        sends: { s: "M4 20 L13 11 M13 11 A4 4 0 1 1 18 6 M9 12 L12 15", f: "M15 4 A3 3 0 1 1 14.99 4 Z", w: 1.8 },
+        // Properties panel (Premiere 25): its tabs, Clip/Source and buttons.
+        ccBox: { s: "M3 6 H21 V18 H3 Z M10.5 10 A2.3 2.3 0 1 0 10.5 14 M17.5 10 A2.3 2.3 0 1 0 17.5 14", w: 1.6 },
+        template: { s: "M5 3 H19 V21 H5 Z", f: "M8 14 L11 10 L13.5 13 L15 11.5 L17 14.5 V17 H8 Z M9 6 A1.6 1.6 0 1 1 8.99 6 Z", w: 1.5 },
+        info: { s: "M12 2.8 A9.2 9.2 0 1 1 11.99 2.8 Z M12 11 V17", f: "M12 6.4 A1.3 1.3 0 1 1 11.99 6.4 Z", w: 1.8 },
+        speedGauge: { s: "M3.5 17 A8.5 8.5 0 1 1 20.5 17 M12 15 L16 8", w: 1.8 },
+        fillFrame: { s: "M2.5 5 H21.5 V19 H2.5 Z", f: "M4.5 7 H19.5 V17 H4.5 Z", w: 1.5 },
+        fitFrame: { s: "M2.5 5 H21.5 V19 H2.5 Z", f: "M7.5 7.5 H16.5 V16.5 H7.5 Z", w: 1.5 },
+        clipBars: { s: "M4 4 V20 M4 8 H13 M4 12 H20 M4 16 H11", w: 1.8 },
+        sourceClip: { s: "M3 4 H17 V18 H3 Z M3 8 H17 M7 4 V8 M13 4 V8", f: "M15 14 H21 V21 H15 Z", w: 1.5 },
+        more: { f: "M5 10.2 A1.8 1.8 0 1 1 4.99 10.2 Z M12 10.2 A1.8 1.8 0 1 1 11.99 10.2 Z M19 10.2 A1.8 1.8 0 1 1 18.99 10.2 Z" }
     })
 }

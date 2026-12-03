@@ -3930,12 +3930,20 @@ QVariantList Timeline::sharedProperties(const QVariantList &ids, qint64 frame) c
             if (def && !types.contains(effect.type) && (def->intrinsic || def->layer))
                 types.append(effect.type);
         }
+    // Crop always shows for video (Premiere 25's Properties): the first
+    // change adds the Crop effect, so until then it reads as its defaults.
+    if (std::any_of(clips.begin(), clips.end(), [](const Clip *c) { return c->video; }) && !types.contains("crop")) {
+        const int after = std::max(int(types.indexOf("opacity")), int(types.indexOf("motion")));
+        types.insert(after + 1, "crop");
+    }
     QVariantList out;
     for (const QString &type : types) {
         const EffectDef *def = effects::find(type);
+        if (!def)
+            continue;
         QVector<const Clip *> having;
         for (const Clip *clip : clips)
-            if (firstEffect(*clip, type) >= 0)
+            if (firstEffect(*clip, type) >= 0 || (type == "crop" && clip->video))
                 having.append(clip);
         QVariantList params;
         for (const ParamDef &p : def->params) {
@@ -3968,7 +3976,7 @@ bool Timeline::setSharedProperty(const QVariantList &ids, const QString &type, c
 {
     QList<int> targets;
     for (const QVariant &id : ids)
-        if (const Clip *clip = m_state.find(id.toInt()); clip && firstEffect(*clip, type) >= 0)
+        if (const Clip *clip = m_state.find(id.toInt()); clip && (firstEffect(*clip, type) >= 0 || (type == "crop" && clip->video)))
             targets.append(clip->id);
     if (targets.isEmpty())
         return false;
@@ -3981,11 +3989,38 @@ bool Timeline::setSharedProperty(const QVariantList &ids, const QString &type, c
     return edit(targets.size() > 1 ? tr("Change %1 of %n Clips", "", int(targets.size())).arg(label) : tr("Change %1").arg(label),
                 [&](TimelineState &state) {
                     for (const int id : targets) {
+                        if (firstEffect(*state.find(id), type) < 0)
+                            state.addEffect(id, type);
                         const Clip *clip = state.find(id);
                         const int index = firstEffect(*clip, type);
-                        state.setParam(id, index, key, value, keyTime(*clip, qBound(clip->start, frame, clip->end() - 1)));
+                        if (index >= 0)
+                            state.setParam(id, index, key, value, keyTime(*clip, qBound(clip->start, frame, clip->end() - 1)));
                     }
                 });
+}
+
+bool Timeline::resetSharedProperties(const QVariantList &ids, const QString &type)
+{
+    // A Properties section's reset: its values back to the defaults on
+    // every selected clip, keyframes cleared, as one undo step.
+    const EffectDef *def = effects::find(type);
+    if (!def)
+        return false;
+    const QList<int> list = idList(ids);
+    return edit(tr("Reset %1").arg(type == "motion" ? tr("Transform") : def->name), [&](TimelineState &state) {
+        for (const int id : list) {
+            Clip *clip = state.find(id);
+            if (!clip || !state.editable(clip->track))
+                continue;
+            const int index = firstEffect(*clip, type);
+            if (index < 0)
+                continue;
+            Effect &effect = clip->effects[index];
+            for (const ParamDef &p : def->params)
+                if (propertyShown(type, p.key))
+                    effect.params[p.key] = Param{p.defaultValue, {}};
+        }
+    });
 }
 
 namespace {

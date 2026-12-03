@@ -500,6 +500,7 @@ public:
     Q_INVOKABLE QVariantList sharedProperties(const QVariantList &ids, qint64 frame) const;
     // Sets one of them on every clip in `ids`, as one undo step.
     Q_INVOKABLE bool setSharedProperty(const QVariantList &ids, const QString &type, const QString &key, double value, qint64 frame);
+    Q_INVOKABLE bool resetSharedProperties(const QVariantList &ids, const QString &type);
     // Lumetri's Apply Match: the color wheels that bring clip `id` at
     // `frame` to the look of the reference frame saved at `referencePath`
     // (colormatch.h); with `faces`, skin tones lead.
