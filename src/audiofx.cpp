@@ -13,6 +13,17 @@ int AudioFx::latency(const QVector<Effect> &effects, double time, int rate)
     return total;
 }
 
+int AudioFx::tail(const QVector<Effect> &effects, double time, int rate)
+{
+    double seconds = 0;
+    for (const Effect &stored : effects) {
+        Effect replacement;
+        const Effect &e = effects::modernize(stored, &replacement) ? replacement : stored;
+        seconds += audiorack::tailSeconds(e, time);
+    }
+    return int(std::min(seconds, 15.0) * rate);
+}
+
 void AudioFx::reset()
 {
     m_rack.reset();

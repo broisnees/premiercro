@@ -69,6 +69,9 @@ std::unique_ptr<AudioNode> make(const QString &type);
 // Samples an effect delays the sound by (STFT, lookahead), as its node
 // will, so the mixer can read that far ahead and stay in sync with picture.
 int latency(const Effect &e, double time, int rate);
+// How long the effect keeps sounding after its input stops (a reverb's
+// decay, a delay's repeats down to -60 dB), in seconds; 0 for most.
+double tailSeconds(const Effect &e, double time);
 // The gain in dB at each of `hz` for an EQ or filter effect with these
 // parameter values (missing ones take their defaults); empty if the effect
 // isn't one.

@@ -2230,8 +2230,11 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         const int clipLatency = wideClip ? 0 : AudioFx::latency(clip.effects, clip.sourceAt(span.from), m_rate);
         const qint64 shift = wideClip ? 0 : trackShift[size_t(clip.track)];
         const qint64 windowStart = startSample + shift, windowEnd = endSample + shift;
+        // Reverbs and delays among its effects ring on past its end (fed
+        // silence), as when the sound was printed with its tail.
+        const int clipTail = wideClip ? 0 : AudioFx::tail(clip.effects, clip.sourceAt(span.to), m_rate);
         const qint64 from = qMax(windowStart, spanFrom - clipLatency);
-        const qint64 to = qMin(windowEnd, spanTo);
+        const qint64 to = qMin(windowEnd, spanTo + clipTail);
         if (to <= from)
             continue;
         const int count = int(to - from);
@@ -2425,8 +2428,9 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             }
         }
 
-        // Read ahead past the clip's end: silence, not the media's handle.
-        if (clipLatency > 0 && readFrom + count > spanTo)
+        // Read ahead past the clip's end (or into its tail): silence, not
+        // the media's handle.
+        if (readFrom + count > spanTo)
             std::fill(scratch.begin() + std::max<qint64>(0, spanTo - readFrom) * 2, scratch.begin() + size_t(count) * 2, 0.0f);
 
         // Channel mapping: which source channel feeds which side.
@@ -2470,7 +2474,8 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         // Gain, Channel Volume, pan), ramped between 64-sample points so
         // automation and fades never step (zipper).
         auto gainsAt = [&](int at, float &left, float &right) {
-            const double frame = (from + at) / samplesPerFrame;
+            // A tail keeps the gain the clip ended on.
+            const double frame = double(std::min(from + at, spanTo - 1)) / samplesPerFrame;
             const double time = clip.sourceAt(frame);
             const bool bypass = clip.param("volume", "bypass", time, 0) >= 0.5;
             double gain = (bypass ? 1.0 : dbToGain(clip.param("volume", "level", time, 0)))

@@ -22,6 +22,8 @@ public:
     void reset();
     // Samples the chain delays its output by (audiorack::latency summed).
     static int latency(const QVector<Effect> &effects, double time, int rate);
+    // Samples the chain keeps sounding after its input ends (reverbs, delays).
+    static int tail(const QVector<Effect> &effects, double time, int rate);
     // Names this chain's meters for their editors ("c<clip id>", "t<bus>").
     void setTag(const QString &tag) { m_rack.tag = tag; }
     // Sidechain sources for the next block (see AudioRack::keys).

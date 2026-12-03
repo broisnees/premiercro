@@ -169,6 +169,52 @@ int latency(const Effect &e, double time, int rate)
     return 0;
 }
 
+double tailSeconds(const Effect &e, double time)
+{
+    if (!e.enabled)
+        return 0;
+    auto p = [&](const char *key, double fallback) {
+        const auto it = e.params.constFind(QString::fromLatin1(key));
+        return it == e.params.constEnd() ? fallback : e.param(QString::fromLatin1(key), time);
+    };
+    // Repeats every `delay` s at `feedback` (0..1) until 60 dB down.
+    auto repeats = [](double delay, double feedback) {
+        feedback = std::clamp(feedback, 0.0, 0.98);
+        const double count = feedback > 0.001 ? std::log(0.001) / std::log(feedback) : 0.0;
+        return delay * (1 + count);
+    };
+    const QString &t = e.type;
+    double tail = 0;
+    if (t == QLatin1String("reverb") || t == QLatin1String("springReverb") || t == QLatin1String("plateReverb")
+        || t == QLatin1String("shimmerReverb"))
+        tail = p("decay", 2) * 1.2 + p("preDelay", 0) / 1000;
+    else if (t == QLatin1String("gatedReverb"))
+        tail = 0.6;
+    else if (t == QLatin1String("surroundReverb"))
+        tail = p("decay", 1500) / 1000 * 1.2 + p("preDelay", 0) / 1000;
+    else if (t == QLatin1String("convolutionReverb"))
+        tail = 3 * p("roomSize", 100) / 100 + p("preDelay", 0) / 1000;
+    else if (t == QLatin1String("audacityReverb"))
+        tail = 1 + p("reverberance", 50) / 100 * 4 + p("preDelay", 0) / 1000;
+    else if (t == QLatin1String("reverbLegacy"))
+        tail = 3;
+    else if (t == QLatin1String("delay"))
+        tail = repeats(p("time", 250) / 1000, p("feedback", 30) / 100);
+    else if (t == QLatin1String("stereoDelay"))
+        tail = repeats(std::max(p("leftTime", 250), p("rightTime", 375)) / 1000,
+                       std::max(p("feedback", 30), p("crossFeedback", 0)) / 100);
+    else if (t == QLatin1String("analogDelay"))
+        tail = repeats(p("delay", 300) / 1000, p("feedback", 40) / 100);
+    else if (t == QLatin1String("multitapDelay")) {
+        for (int i = 1; i <= 4; ++i) {
+            const QByteArray d = "delay" + QByteArray::number(i), f = "feedback" + QByteArray::number(i);
+            tail = std::max(tail, repeats(p(d.constData(), 0), p(f.constData(), 0) / 100));
+        }
+    } else if (t == QLatin1String("echo"))
+        tail = repeats(p("delay", 1), p("decay", 0.5));
+    return std::min(tail, 15.0);
+}
+
 double transferDb(const Effect &e, double in)
 {
     using namespace dsp;

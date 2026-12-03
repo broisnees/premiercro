@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **359 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **362 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -318,8 +318,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **359 / 500 done**.
 286. [x] Gated reverb
 287. [x] Reverse reverb (offline)
 288. [x] Shimmer reverb (pitch in the loop)
-289. [ ] Reverb tail continues after the clip ends (effect tail length)
-290. [ ] Delay tail continues after the clip ends
+289. [x] Reverb tail continues after the clip ends (effect tail length)
+290. [x] Delay tail continues after the clip ends
 291. [x] Unit test: reverb RT60 within 25 % of the set decay
 292. [x] Unit test: delay echoes land at the set time ± 1 sample
 293. [x] Unit test: feedback < 100 % always decays
@@ -523,7 +523,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **359 / 500 done**.
 473. [ ] Effect chain copy/paste between clips and tracks
 474. [ ] Clip effect bypass all (audio) toggle
 475. [ ] Chain latency shown per track
-476. [ ] Clip-level audio effects tail (reverb rings past the clip edge)
+476. [x] Clip-level audio effects tail (reverb rings past the clip edge)
 477. [ ] Track freeze (render track effects to a temporary file, unfreeze)
 478. [ ] Audio scrubbing at sample level with Shift (Audacity Scrub/Seek)
 479. [ ] Play-at-speed (Audacity transcription toolbar)

@@ -5169,6 +5169,49 @@ private slots:
         node->processWide(fx, 0, stereo.data(), n, 2, 48000);
         QVERIFY(stereo == voice);
     }
+    void effectTailsRingPastTheClip()
+    {
+        // Half a second of tone, then nothing on the track: its Delay's
+        // repeats carry on after the clip ends, until they die away.
+        QTemporaryDir dir;
+        const QString path = dir.filePath("tone.wav");
+        QVERIFY(audioprocess::writeWav(path, sine(1000, 0.5, 24000), 48000));
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(MediaInfo::probe(path), -1, -1, 0, 0, 3, false).first();
+        QVERIFY(state.addEffect(id, "delay"));
+        const Clip *clip = state.find(id);
+        const int delayIndex = int(clip->effects.size()) - 1;
+        state.setParam(id, delayIndex, "time", 200, 0);
+        state.setParam(id, delayIndex, "feedback", 50, 0);
+        const double tail = audiorack::tailSeconds(state.find(id)->effects[delayIndex], 0);
+        QVERIFY2(std::abs(tail - 0.2 * (1 + std::log(0.001) / std::log(0.5))) < 1e-6, qPrintable(QString::number(tail)));
+        Compositor compositor(RenderOptions{false});
+        std::vector<float> out(size_t(48000) * 4 * 2);
+        for (int at = 0; at < 48000 * 4; at += 1000)
+            compositor.mixAudio(state, at, 1000, out.data() + size_t(at) * 2);
+        auto peak = [&](double a, double b) {
+            double p = 0;
+            for (int i = int(a * 48000); i < int(b * 48000); ++i)
+                p = std::max(p, double(std::abs(out[size_t(i) * 2])));
+            return p;
+        };
+        const double clipEnd = state.find(id)->end() / state.fps();
+        QVERIFY(peak(0.1, clipEnd - 0.05) > 0.2);
+        QVERIFY2(peak(clipEnd + 0.05, clipEnd + 0.15) > 0.05, qPrintable(QString::number(peak(clipEnd + 0.05, clipEnd + 0.15))));
+        // and stop once it's 60 dB down.
+        QVERIFY(peak(clipEnd + tail + 0.3, 4) < 1e-6);
+        // A clip faded out to silence has no tail to hear.
+        QVERIFY(state.setTransition(id, false, qint64(std::round(state.fps() * 0.1)), "crossfade"));
+        std::vector<float> faded(out.size());
+        Compositor fresh(RenderOptions{false});
+        for (int at = 0; at < 48000 * 4; at += 1000)
+            fresh.mixAudio(state, at, 1000, faded.data() + size_t(at) * 2);
+        double after = 0;
+        for (int i = int((clipEnd + 0.01) * 48000); i < 48000 * 4; ++i)
+            after = std::max(after, double(std::abs(faded[size_t(i) * 2])));
+        QVERIFY2(after < 0.02, qPrintable(QString::number(after)));
+    }
+
     void mixerGainsRampWithoutSteps()
     {
         // Two seconds of DC at 0.5, so the mix shows the gain itself.
