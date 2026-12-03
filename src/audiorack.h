@@ -30,6 +30,10 @@ public:
     // Samples the node delays its output by (lookahead, STFT).
     virtual int latency() const { return 0; }
     QString key; // where a meter publishes its readings, "" for nowhere
+    // The key signal (interleaved stereo, the same frames as the block)
+    // named by the effect's Sidechain choice, or null: another track's
+    // sound before its effects and fader.
+    const float *sidechain = nullptr;
 };
 
 class AudioRack {
@@ -43,6 +47,9 @@ public:
     AudioNode *node(int slot) const { return slot >= 0 && slot < int(m_nodes.size()) ? m_nodes[size_t(slot)].get() : nullptr; }
     void reset();
     QString tag; // "c<clip id>" or "t<bus>", for meter readings
+    // Sidechain sources for this block: keys[n - 1] is audio track n's
+    // sound (null when silent or not wanted).
+    std::vector<const float *> keys;
 
 private:
     std::vector<std::unique_ptr<AudioNode>> m_nodes;
@@ -50,6 +57,8 @@ private:
 };
 
 namespace audiorack {
+// The audio track (1 = A1) an effect's Sidechain choice names, 0 for none.
+int sidechainOf(const Effect &e);
 // nullptr when the type isn't a rack effect.
 std::unique_ptr<AudioNode> make(const QString &type);
 // Samples an effect delays the sound by (STFT, lookahead), as its node

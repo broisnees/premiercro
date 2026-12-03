@@ -20,6 +20,8 @@ bool AudioRack::process(int slot, const Effect &e, double time, float *samples, 
     AudioNode *node = m_nodes[slot].get();
     if (!node)
         return false;
+    const int source = audiorack::sidechainOf(e);
+    node->sidechain = source > 0 && source <= int(keys.size()) ? keys[size_t(source - 1)] : nullptr;
     node->process(e, time, samples, frames, rate);
     return true;
 }
@@ -58,6 +60,12 @@ void AudioRack::reset()
 }
 
 namespace audiorack {
+
+int sidechainOf(const Effect &e)
+{
+    const auto it = e.params.constFind(QStringLiteral("sidechain"));
+    return it == e.params.constEnd() ? 0 : std::max(0, int(it->value));
+}
 
 std::unique_ptr<AudioNode> make(const QString &type)
 {

@@ -1,4 +1,5 @@
 #include "compositor.h"
+#include "audiorack.h"
 #include "apppaths.h"
 
 #include "maskshape.h"
@@ -2488,6 +2489,36 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
     std::vector<bool> submixFed(submixCount, false);
     if (trackPeaks && trackPeaks->size() < state->tracks.size() + submixCount)
         trackPeaks->resize(state->tracks.size() + submixCount);
+    // Sidechain keys: each audio track's sound before its effects and fader,
+    // copied for the tracks some effect listens to.
+    std::vector<std::vector<float>> keyCopies;
+    std::vector<const float *> keys;
+    {
+        std::vector<int> audioTracks;
+        for (int t = 0; t < state->tracks.size(); ++t)
+            if (!state->tracks[t].video)
+                audioTracks.push_back(t);
+        auto want = [&](const QVector<Effect> &chain) {
+            for (const Effect &effect : chain) {
+                const int n = effect.enabled ? audiorack::sidechainOf(effect) : 0;
+                if (n <= 0 || n > int(audioTracks.size()))
+                    continue;
+                if (keys.empty()) {
+                    keys.assign(audioTracks.size(), nullptr);
+                    keyCopies.resize(audioTracks.size());
+                }
+                const int t = audioTracks[size_t(n - 1)];
+                if (!keys[size_t(n - 1)] && !buses[t].empty() && !(anySolo && !state->tracks[t].solo) && !state->tracks[t].muted) {
+                    keyCopies[size_t(n - 1)] = buses[t];
+                    keys[size_t(n - 1)] = keyCopies[size_t(n - 1)].data();
+                }
+            }
+        };
+        for (const Track &track : state->tracks)
+            want(track.effects);
+        for (const Track &submix : state->submixes)
+            want(submix.effects);
+    }
     auto runBus = [&](const Track &track, int busId, std::vector<float> &bus, float *destination, int peakIndex,
                       const QVector<Send> &sends, bool toMix) {
         bool hasFx = false;
@@ -2507,6 +2538,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             }
             if (entry.nextSample != startSample)
                 entry.fx->reset();
+            entry.fx->setSidechains(keys);
             entry.fx->process(track.effects, startSample / samplesPerFrame, bus.data(), frames, m_rate);
             entry.nextSample = endSample;
             reduction = entry.fx->bandReduction;

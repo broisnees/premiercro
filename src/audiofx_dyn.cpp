@@ -417,6 +417,7 @@ public:
         set.link = std::clamp(e.param(u"link"_s, time) / 100, 0.0, 1.0);
         set.sidechainHz = e.param(u"sidechainHp"_s, time);
         m_control.setSidechain(set.sidechainHz, rate);
+        const bool keyed = audiorack::sidechainOf(e) > 0;
         const int look = int(std::clamp(e.param(u"lookahead"_s, time), 0.0, 20.0) * 0.001 * rate);
         if (look != m_look) {
             m_look = look;
@@ -434,7 +435,10 @@ public:
         for (int i = 0; i < frames; ++i) {
             float l = samples[i * 2], r = samples[i * 2 + 1];
             double rl, rr;
-            m_control.run(l, r, set, rl, rr);
+            if (keyed) // another track's sound drives it (ducking)
+                m_control.run(sidechain ? sidechain[i * 2] : 0.0f, sidechain ? sidechain[i * 2 + 1] : 0.0f, set, rl, rr);
+            else
+                m_control.run(l, r, set, rl, rr);
             worst = std::max(worst, float(std::max(rl, rr)));
             if (m_look > 0) {
                 m_delay.write(l, r);
@@ -822,6 +826,58 @@ private:
     Oversampler m_os;
     Smoothed m_input, m_output;
 };
+// ---- Auto Duck ------------------------------------------------------------------------------
+// Audacity's Auto Duck, live: while the key track (a voice) is above the
+// Threshold, this track (music) fades down by Duck Amount over Fade Down
+// and stays there through pauses shorter than Maximum Pause; then it fades
+// back over Fade Up. Gains move in dB, linearly, like Audacity's fades.
+
+class AutoDuckNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const double amount = std::min(0.0, e.param(u"amount"_s, time));
+        const double threshold = e.param(u"threshold"_s, time);
+        const int64_t hold = int64_t(std::max(0.0, e.param(u"maxPause"_s, time)) * rate);
+        const double down = -amount / std::max(1.0, e.param(u"fadeDown"_s, time) * 0.001 * rate);
+        const double up = -amount / std::max(1.0, e.param(u"fadeUp"_s, time) * 0.001 * rate);
+        const double k = coefficient(10, rate);
+        const double thresholdPower = std::pow(10.0, threshold / 10);
+        float most = 0;
+        for (int i = 0; i < frames; ++i) {
+            const float l = sidechain ? sidechain[i * 2] : 0.0f, r = sidechain ? sidechain[i * 2 + 1] : 0.0f;
+            m_power = k * m_power + (1 - k) * std::max(double(l) * l, double(r) * r);
+            if (m_power > thresholdPower)
+                m_left = hold;
+            else if (m_left > 0)
+                --m_left;
+            const double target = m_left > 0 || m_power > thresholdPower ? amount : 0.0;
+            if (m_db > target)
+                m_db = std::max(target, m_db - down);
+            else if (m_db < target)
+                m_db = std::min(target, m_db + up);
+            const float g = float(dbToGain(m_db));
+            samples[i * 2] *= g;
+            samples[i * 2 + 1] *= g;
+            most = std::max(most, float(-m_db));
+        }
+        meter = {most, 0, 0, 0};
+    }
+    void reset() override
+    {
+        m_power = 0;
+        m_left = 0;
+        m_db = 0;
+        meter = {};
+    }
+    const std::array<float, 4> *bandMeter() const override { return &meter; }
+    std::array<float, 4> meter{};
+
+private:
+    double m_power = 0, m_db = 0;
+    int64_t m_left = 0;
+};
+
 }
 
 std::unique_ptr<AudioNode> makeDynamicsNode(const QString &type)
@@ -854,5 +910,7 @@ std::unique_ptr<AudioNode> makeDynamicsNode(const QString &type)
         return std::make_unique<LevelerNode>();
     if (type == "clipper")
         return std::make_unique<ClipperNode>();
+    if (type == "autoDuck")
+        return std::make_unique<AutoDuckNode>();
     return nullptr;
 }

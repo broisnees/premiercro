@@ -317,6 +317,14 @@ QStringList blendModeNames()
 // list only ever grows, and has room set aside, so definitions found earlier
 // never move while the audio thread holds them.
 static QVector<EffectDef> &mutableCatalog();
+// A Sidechain menu: None, then audio tracks A1 to A16.
+static QStringList sidechainChoices()
+{
+    QStringList list{tr("None")};
+    for (int n = 1; n <= 16; ++n)
+        list << QStringLiteral("A%1").arg(n);
+    return list;
+}
 static QVector<EffectDef> builtinCatalog();
 
 const QVector<EffectDef> &catalog()
@@ -1481,7 +1489,15 @@ static QVector<EffectDef> builtinCatalog()
                    {"link", tr("Channel Link"), 100, 0, 100, 1, 0, " %"},
                    {"sidechainHp", tr("Sidechain High Pass"), 0, 0, 500, 1, 0, " Hz"},
                    {"lookahead", tr("Lookahead"), 0, 0, 20, 0.5, 1, " ms", {}, false},
-                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"},
+                   {"sidechain", tr("Sidechain"), 0, 0, 16, 1, 0, "", sidechainChoices(), false}}, {}});
+        d.append({"autoDuck", tr("Auto Duck"), "Audio Effects/Amplitude and Compression", false, false,
+                  {{"sidechain", tr("Duck Under"), 1, 0, 16, 1, 0, "", sidechainChoices(), false},
+                   {"amount", tr("Duck Amount"), -12, -60, 0, 0.5, 1, " dB"},
+                   {"threshold", tr("Threshold"), -30, -70, 0, 0.5, 1, " dB"},
+                   {"maxPause", tr("Maximum Pause"), 1, 0, 5, 0.05, 2, " s"},
+                   {"fadeDown", tr("Fade Down"), 200, 0, 3000, 10, 0, " ms"},
+                   {"fadeUp", tr("Fade Up"), 500, 0, 5000, 10, 0, " ms"}}, {}});
         d.append({"multiband", tr("Multiband Compressor"), "Audio Effects/Amplitude and Compression", false, false,
                   {{"low", tr("Low Crossover"), 120, 20, 1000, 1, 0, " Hz"},
                    {"mid", tr("Mid Crossover"), 1000, 200, 8000, 1, 0, " Hz"},

@@ -24,6 +24,8 @@ public:
     static int latency(const QVector<Effect> &effects, double time, int rate);
     // Names this chain's meters for their editors ("c<clip id>", "t<bus>").
     void setTag(const QString &tag) { m_rack.tag = tag; }
+    // Sidechain sources for the next block (see AudioRack::keys).
+    void setSidechains(std::vector<const float *> keys) { m_rack.keys = std::move(keys); }
 
 private:
     AudioRack m_rack; // one node per effect

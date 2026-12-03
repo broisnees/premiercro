@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **139 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **143 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -148,9 +148,9 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **139 / 500 done**.
 128. [x] Transient shaper (attack/sustain)
 129. [x] De-Esser rebuilt: band-split, split-band vs wideband mode, listen to sidechain
 130. [ ] De-Esser: male/female presets
-131. [ ] Auto Duck (Audacity): duck music under a control track (voice)
-132. [ ] Auto Duck: duck amount, inner/outer fade, threshold, max pause
-133. [ ] Sidechain compressor from another track
+131. [x] Auto Duck (Audacity): duck music under a control track (voice)
+132. [x] Auto Duck: duck amount, inner/outer fade, threshold, max pause
+133. [x] Sidechain compressor from another track
 134. [x] Leveler / AGC (Audacity Leveller): slow gain riding to a target
 135. [x] Vocal rider (target loudness, range)
 136. [ ] Loudness maximizer (lookahead limiter + soft clip)
@@ -163,7 +163,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **139 / 500 done**.
 143. [x] Unit test: compressor static curve matches threshold/ratio/knee within 0.5 dB
 144. [x] Unit test: limiter never exceeds ceiling (sample peak) on a square wave burst
 145. [x] Unit test: gate attenuates below threshold by range
-146. [ ] Unit test: auto duck reduces music by the amount while voice plays
+146. [x] Unit test: auto duck reduces music by the amount while voice plays
 147. [x] Unit test: attack/release time constants measured within 20 %
 148. [ ] Presets for Dynamics Processing (Voice Leveler, Broadcast Limiter, Gentle Glue, Heavy Squash)
 149. [ ] Presets for Hard Limiter (-0.1, -1 dBTP, -3)

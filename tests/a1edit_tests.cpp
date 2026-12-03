@@ -3338,6 +3338,63 @@ private slots:
         }
     }
 
+    void autoDuckFollowsTheKeyTrack()
+    {
+        const int rate = 48000;
+        // The node: music at 0.5, a voice key from 1 s to 2 s. Down 12 dB
+        // within the fade, held through the pause, back up after.
+        {
+            std::vector<float> music = sine(500, 0.5, rate * 4), voice(size_t(rate) * 4 * 2, 0.0f);
+            for (int i = rate; i < rate * 2; ++i)
+                voice[size_t(i) * 2] = voice[size_t(i) * 2 + 1] = float(0.3 * std::sin(2 * M_PI * 200 * i / rate));
+            AudioFx fx;
+            const Effect duck = rackEffect("autoDuck", {{"sidechain", 1}, {"amount", -12}, {"maxPause", 0.5}, {"fadeDown", 100}, {"fadeUp", 300}});
+            for (int at = 0; at < rate * 4; at += 1024) {
+                const int n = std::min(1024, rate * 4 - at);
+                fx.setSidechains({voice.data() + size_t(at) * 2});
+                fx.process(QVector<Effect>{duck}, 0, music.data() + size_t(at) * 2, n, rate);
+            }
+            auto level = [&](double from, double to) { return 20 * std::log10(amplitudeAt(music, int(from * rate), int(to * rate), 500) / 0.5); };
+            QVERIFY2(std::abs(level(0.2, 0.9)) < 0.1, qPrintable(QString::number(level(0.2, 0.9))));
+            QVERIFY2(std::abs(level(1.2, 1.9) + 12) < 0.3, qPrintable(QString::number(level(1.2, 1.9))));
+            QVERIFY(std::abs(level(2.05, 2.45) + 12) < 0.3); // the pause holds it down
+            QVERIFY(std::abs(level(3.2, 3.9)) < 0.1);
+            // No key: nothing happens.
+            std::vector<float> plain = sine(500, 0.5, rate);
+            AudioFx alone;
+            alone.process(QVector<Effect>{duck}, 0, plain.data(), rate, rate);
+            QVERIFY(std::abs(20 * std::log10(amplitudeAt(plain, 0, rate, 500) / 0.5)) < 0.1);
+        }
+        // Through the mixer: tone on one audio track ducks under noise on another.
+        if (m_tone.isEmpty() || m_noise.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_tone, m_noise}, {});
+        Timeline timeline(&pool);
+        std::vector<int> audioTracks;
+        for (int t = 0; t < timeline.state().tracks.size(); ++t)
+            if (!timeline.state().tracks[t].video)
+                audioTracks.push_back(t);
+        QVERIFY(audioTracks.size() >= 2);
+        timeline.placeMedia(m_tone, 0, audioTracks[0]);
+        timeline.placeMedia(m_noise, 0, audioTracks[1]);
+        auto toneLevel = [&]() {
+            Compositor compositor(RenderOptions{false});
+            std::vector<float> all(size_t(rate) * 2);
+            for (int at = 0; at < rate; at += 1024)
+                compositor.mixAudio(timeline.state(), at, std::min(1024, rate - at), all.data() + size_t(at) * 2);
+            return amplitudeAt(all, rate / 2, rate, 1000);
+        };
+        const double before = toneLevel();
+        QVERIFY(before > 0.01);
+        QVERIFY(timeline.setTrackEffect(audioTracks[0], 0, "autoDuck"));
+        QVERIFY(timeline.setTrackEffectParam(audioTracks[0], 0, "sidechain", 2));
+        QVERIFY(timeline.setTrackEffectParam(audioTracks[0], 0, "threshold", -40));
+        const double ducked = toneLevel();
+        QVERIFY2(std::abs(20 * std::log10(ducked / before) + 12) < 1.5, qPrintable(QString("%1 -> %2").arg(before).arg(ducked)));
+        QVERIFY(timeline.setTrackEffectParam(audioTracks[0], 0, "sidechain", 0));
+        QVERIFY(std::abs(20 * std::log10(toneLevel() / before)) < 0.2);
+    }
     void noiseReductionMeasuresRight()
     {
         const int rate = 48000;
