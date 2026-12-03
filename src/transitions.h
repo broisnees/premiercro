@@ -12,7 +12,7 @@
 #include <QVector>
 #include <array>
 
-class TimelineState;
+struct TimelineState;
 struct Clip;
 struct FrameLayers;
 

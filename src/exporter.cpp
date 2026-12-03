@@ -453,6 +453,16 @@ QString Exporter::videoFilters(const Preset &preset, const Settings &s, QSize ou
     }
     if (!pix.isEmpty() && preset.id != "gif")
         chain << "format=" + pix;
+    // Tag the frames too: FFmpeg 7.1 and later take an encoder's color tags
+    // from the frames it gets, over the -color_* output options.
+    if (yuvFormat(pix) && preset.id != "jpeg") {
+        if (wideSpace(s) && takesHdr(preset.id)) {
+            const QString trc = s.colorSpace == "rec2100pq" ? "smpte2084" : s.colorSpace == "rec2100hlg" ? "arib-std-b67" : "bt2020-10";
+            chain << "setparams=range=tv:color_primaries=bt2020:color_trc=" + trc + ":colorspace=bt2020nc";
+        } else {
+            chain << "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
+        }
+    }
     if (preset.id == "gif")
         return (chain.isEmpty() ? QString() : chain.join(',') + ",")
                + "split[a][b];[a]palettegen=stats_mode=diff" + (s.alpha ? ":reserve_transparent=1" : ":reserve_transparent=0")

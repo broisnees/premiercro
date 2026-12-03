@@ -67,8 +67,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build pkg-config ffmpeg libavformat-dev libavcodec-dev libavutil-dev \
             libswscale-dev libswresample-dev libgl1-mesa-dev libvulkan-dev libxkbcommon-dev libegl1 \
-            libpulse-dev libxcb-cursor0 libfuse2t64 file \
-            libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer-plugins-bad1.0-0 libgstreamer-gl1.0-0
+            libpulse-dev libxcb-cursor0 libfuse2t64 file
 
       - name: Dependencies (macOS)
         if: runner.os == 'macOS'
@@ -116,7 +115,11 @@ jobs:
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
-        run: bin/package-linux.sh
+        run: |
+          # A1Edit plays media through FFmpeg; Qt's GStreamer backend would
+          # only drag GStreamer's libraries into the bundle.
+          rm -f "$QT_ROOT_DIR/plugins/multimedia/libgstreamermediaplugin.so"
+          bin/package-linux.sh
 
       - name: Package (Windows)
         if: runner.os == 'Windows'

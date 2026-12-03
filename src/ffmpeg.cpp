@@ -103,7 +103,24 @@ bool cliHasEncoder(const QString &encoder)
     return list.contains(" " + encoder + " ");
 }
 
-bool proresHardwareActive() { return g_proresHardware && cliHasEncoder("prores_videotoolbox"); }
+// Listed isn't enough for VideoToolbox's ProRes encoder: Macs without a
+// ProRes engine (Intel Macs before the T2, virtual machines) list it but
+// can't open it. Encode one frame once to find out.
+static bool proresHardwareWorks()
+{
+    static const bool works = [] {
+        if (!cliHasEncoder("prores_videotoolbox"))
+            return false;
+        QProcess process;
+        process.start("ffmpeg", {"-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=256x144:d=0.1",
+                                 "-frames:v", "1", "-c:v", "prores_videotoolbox", "-profile:v", "proxy", "-pix_fmt", "p210le",
+                                 "-f", "null", "-"});
+        return process.waitForFinished(10'000) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+    }();
+    return works;
+}
+
+bool proresHardwareActive() { return g_proresHardware && proresHardwareWorks(); }
 
 QStringList proresArguments(const QString &profile, const QString &pixelFormat)
 {
