@@ -7,6 +7,8 @@
 #include "ffmpeg.h"
 
 #include "compositor.h"
+#include "audiodecoder.h"
+#include "audiodsp.h"
 #include "gpurenderer.h"
 #include "gpuguard.h"
 
@@ -1357,6 +1359,28 @@ void conform(const Exporter::Preset &preset, const TimelineState &state, Exporte
 
 }
 
+QString Exporter::loudnessReport(const QString &path)
+{
+    constexpr int rate = 48000, chunk = 48000;
+    AudioDecoder decoder(path, rate);
+    if (!decoder.isOpen())
+        return {};
+    dsp::LoudnessMeter meter;
+    meter.setup(rate);
+    std::vector<float> buffer(size_t(chunk) * 2);
+    for (qint64 at = 0; at < qint64(rate) * 3 * 3600 && !decoder.atEnd(); at += chunk) {
+        decoder.read(at, chunk, buffer.data());
+        meter.run(buffer.data(), chunk);
+    }
+    const double integrated = meter.integrated();
+    if (!(integrated > -70))
+        return {};
+    return tr("%1 LUFS, LRA %2 LU, %3 dBTP")
+        .arg(integrated, 0, 'f', 1)
+        .arg(meter.range(), 0, 'f', 1)
+        .arg(meter.truePeakDb(), 0, 'f', 1);
+}
+
 QString Exporter::loudnessFilter(const QString &rawAudio, const Settings &s, double *measured, int rate,
                                  const std::function<bool()> &keepGoing)
 {
@@ -2418,14 +2442,18 @@ void Exporter::runJob(int index)
                 QThread::msleep(50);
             return !m_cancel.load();
         }, &error, copy.preferGpu, copy.options, &renderer, copy.settings);
-        QMetaObject::invokeMethod(self, [self, ok, copy, error, renderer] {
+        // What it measures now it's written (integrated, range, true peak).
+        const QString loudness = ok && !m_cancel.load() ? loudnessReport(copy.path) : QString();
+        QMetaObject::invokeMethod(self, [self, ok, copy, error, renderer, loudness] {
             if (!self)
                 return;
             self->m_running = false;
             self->m_status = ok ? tr("Done") : error;
             if (self->m_current >= 0 && self->m_current < self->m_queue.size()) {
                 self->m_queue[self->m_current].status = ok ? "done" : "failed";
-                self->m_queue[self->m_current].message = ok ? tr("Exported with the %1 renderer").arg(renderer) : error;
+                self->m_queue[self->m_current].message = ok ? tr("Exported with the %1 renderer").arg(renderer)
+                                                                    + (loudness.isEmpty() ? QString() : QStringLiteral(" · ") + loudness)
+                                                            : error;
             }
             const bool canceled = self->m_cancel.load();
             self->m_current = -1;
@@ -2435,6 +2463,8 @@ void Exporter::runJob(int index)
             QString done = tr("Exported %1 (%2 render)").arg(QFileInfo(copy.path).fileName(), renderer);
             if (copy.settings.ftp)
                 done += tr(", uploaded to %1").arg(copy.settings.ftpServer.trimmed());
+            if (!loudness.isEmpty())
+                done += QStringLiteral(" · ") + loudness;
             emit self->finished(ok, copy.path, ok ? done : error);
             if (ok && copy.settings.importIntoProject)
                 emit self->importRequested(copy.path);

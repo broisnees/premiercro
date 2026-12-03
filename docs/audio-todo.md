@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **385 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **387 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -429,8 +429,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **385 / 500 done**.
 385. [x] Match Loudness across selected clips (Essential Sound Auto-Match)
 386. [ ] Loudness Meter: short-term/momentary history graph
 387. [ ] Loudness Radar: drawn radar
-388. [ ] Export: loudness normalization option (target, true peak) for the whole mix
-389. [ ] Export: loudness report (integrated, LRA, TP) after export
+388. [x] Export: loudness normalization option (target, true peak) for the whole mix
+389. [x] Export: loudness report (integrated, LRA, TP) after export
 390. [x] Contrast analysis (Audacity): foreground vs background RMS for WCAG
 391. [ ] Plot Spectrum window
 392. [x] Measure RMS (Audacity) for a selection

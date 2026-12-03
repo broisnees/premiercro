@@ -5202,6 +5202,24 @@ private slots:
         QVERIFY(amplitudeAt(out, n / 4, n, 200) > 0.05);
     }
 
+    void exportLoudnessReport()
+    {
+        // A 1 kHz sine peaking at -17 dBFS on both channels: -20 dB RMS a
+        // channel, +3 for the pair, -0.7 + K-weighting's +0.7: -17 LUFS.
+        QTemporaryDir dir;
+        const QString path = dir.filePath("tone.wav");
+        QVERIFY(audioprocess::writeWav(path, sine(1000, std::pow(10.0, -17.0 / 20), 48000 * 5), 48000));
+        const QString report = Exporter::loudnessReport(path);
+        QVERIFY2(report.contains("LUFS") && report.contains("dBTP"), qPrintable(report));
+        const double lufs = report.section(' ', 0, 0).toDouble();
+        QVERIFY2(std::abs(lufs - -17.0) < 0.3, qPrintable(report));
+        QVERIFY2(report.contains("-17.0 dBTP") || report.contains("-16.9 dBTP"), qPrintable(report));
+        // Silence has nothing to report.
+        const QString quiet = dir.filePath("quiet.wav");
+        QVERIFY(audioprocess::writeWav(quiet, std::vector<float>(size_t(48000) * 2, 0.0f), 48000));
+        QVERIFY(Exporter::loudnessReport(quiet).isEmpty());
+    }
+
     void effectTailsRingPastTheClip()
     {
         // Half a second of tone, then nothing on the track: its Delay's
