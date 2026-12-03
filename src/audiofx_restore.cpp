@@ -268,6 +268,9 @@ public:
         const int widest = std::clamp(int(e.param(u"width"_s, time) * 0.001 * rate), 2, int(0.005 * rate));
         const bool clicksOnly = e.param(u"clicksOnly"_s, time) >= 0.5;
         const bool model = !m_speech && e.param(u"detector"_s, time) < 0.5;
+        // Premiere's Complexity: how detailed a model of the sound the
+        // detector and the repair use, order 4 at 0 up to 16 at 100.
+        m_order = m_speech ? kOrder : 4 + int(std::lround(std::clamp(e.param(u"complexity"_s, time), 0.0, 100.0) * 0.12));
         const int window = m_context * 4, refit = m_context;
         const double k = std::exp(-1.0 / ((m_speech ? 0.008 : 0.05) * rate));
         for (int i = 0; i < frames; ++i) {
@@ -351,6 +354,7 @@ public:
 
 private:
     static constexpr int kOrder = 16;
+    int m_order = kOrder;
     struct Channel {
         std::vector<float> buffer, original;
         double level = 0;
@@ -360,14 +364,15 @@ private:
     };
 
     // Levinson–Durbin on autocorrelation `r`: x[t] ≈ Σ a[j] x[t-j].
-    static void levinson(double *r, double *a)
+    // Only the first `order` coefficients are fitted; the rest stay 0.
+    static void levinson(double *r, double *a, int order = kOrder)
     {
         std::fill(a, a + kOrder + 1, 0.0);
         if (r[0] <= 1e-12)
             return;
         r[0] *= 1.0001; // a touch of white noise keeps it stable
         double err = r[0], tmp[kOrder + 1];
-        for (int m = 1; m <= kOrder; ++m) {
+        for (int m = 1; m <= std::clamp(order, 1, kOrder); ++m) {
             double acc = r[m];
             for (int j = 1; j < m; ++j)
                 acc -= a[j] * r[m - j];
@@ -393,7 +398,7 @@ private:
         for (int lag = 0; lag <= kOrder; ++lag)
             for (int j = lag; j < n; ++j)
                 r[lag] += seg[size_t(j)] * seg[size_t(j - lag)];
-        levinson(r, ch.a);
+        levinson(r, ch.a, m_order);
     }
 
     float at(const Channel &ch, int64_t i) const { return ch.buffer[size_t(i & m_mask)]; }
@@ -419,7 +424,7 @@ private:
                     r[lag] += seg[size_t(j)] * seg[size_t(j - lag)];
         }
         double a[kOrder + 1];
-        levinson(r, a);
+        levinson(r, a, m_order);
         // Forward from the left, backward from the right.
         std::vector<float> &fwd = m_fwd, &bwd = m_bwd;
         fwd.assign(size_t(gap + kOrder), 0.0f);

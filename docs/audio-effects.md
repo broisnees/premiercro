@@ -1027,6 +1027,7 @@ Also found as: Click Removal, Repair.
 | Sensitivity | 0 to 100 | 50 |
 | Max Click Width | 0.1 to 5.0 ms | 1.5 ms |
 | Detector | AR Model / Difference | AR Model |
+| Complexity | 0 to 100 | 100 |
 | Output Clicks Only | off / on | off |
 
 ### DeBreath

@@ -4783,6 +4783,14 @@ private slots:
                 worst[detector] = std::max(worst[detector], std::abs(out[size_t(i + delay) * 2] - clean[size_t(i) * 2]));
         }
         QVERIFY2(worst[0] < 0.03 && worst[1] > 0.06, qPrintable(QStringLiteral("AR model %1, difference %2").arg(worst[0]).arg(worst[1])));
+        // Complexity 0 is the simplest model (order 4): two tones still fit it.
+        {
+            const auto simple = runThrough(QVector<Effect>{rackEffect("declick", {{"complexity", 0}})}, clicked);
+            float off = 0;
+            for (int i = 5000; i + delay < n; ++i)
+                off = std::max(off, std::abs(simple[size_t(i + delay) * 2] - clean[size_t(i) * 2]));
+            QVERIFY2(off < 0.04, qPrintable(QString::number(off)));
+        }
         // and a clean bright tone comes through the model untouched.
         const auto out = runThrough(QVector<Effect>{rackEffect("declick")}, clean);
         float change = 0;
