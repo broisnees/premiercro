@@ -1350,6 +1350,63 @@ Item {
                 Item { Layout.fillWidth: true }
             }
 
+            // EQs and filters draw their response under Custom Setup, live
+            // as their values change (audiorack::response, as the editor uses).
+            Item {
+                id: curveBox
+                readonly property bool audioFx: block.clipId === controls.audioId && block.fx.intrinsic === false
+                readonly property var hz: { const out = []; for (let i = 0; i < 96; ++i) out.push(20 * Math.pow(1000, i / 95)); return out }
+                readonly property var values: { const v = {}; for (const p of block.fx.params || []) v[p.key] = p.value; return v }
+                readonly property var db: audioFx ? audioTap.response(block.fx.type, values, hz) : []
+                objectName: "fxResponse"
+                visible: db.length > 0
+                width: controls.leftWidth
+                height: visible ? 78 : 0
+                onDbChanged: curve.requestPaint()
+                Rectangle {
+                    x: 48; y: 4
+                    width: parent.width - 56; height: 68
+                    color: Style.panelAlt
+                    border.color: Style.border
+                    radius: 2
+                    Canvas {
+                        id: curve
+                        anchors.fill: parent
+                        anchors.margins: 1
+                        onPaint: {
+                            const ctx = getContext("2d")
+                            ctx.reset()
+                            const d = curveBox.db
+                            if (!d.length)
+                                return
+                            // ±12 dB unless the curve needs more (to ±48).
+                            let most = 12
+                            for (const v of d) most = Math.max(most, Math.min(48, Math.ceil(Math.abs(v) / 6) * 6))
+                            const y = (v) => height / 2 - Math.max(-most, Math.min(most, v)) / most * (height / 2 - 2)
+                            ctx.strokeStyle = Style.border
+                            ctx.lineWidth = 1
+                            for (const f of [100, 1000, 10000]) {
+                                const x = Math.log(f / 20) / Math.log(1000) * width
+                                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke()
+                            }
+                            ctx.beginPath(); ctx.moveTo(0, height / 2); ctx.lineTo(width, height / 2); ctx.stroke()
+                            ctx.strokeStyle = Style.accent
+                            ctx.lineWidth = 1.5
+                            ctx.beginPath()
+                            for (let i = 0; i < d.length; ++i) {
+                                const x = i / (d.length - 1) * width
+                                if (i === 0) ctx.moveTo(x, y(d[i])); else ctx.lineTo(x, y(d[i]))
+                            }
+                            ctx.stroke()
+                            ctx.fillStyle = Style.textFaint
+                            ctx.font = "9px sans-serif"
+                            ctx.fillText("+" + most, 2, 9)
+                            ctx.fillText("-" + most, 2, height - 2)
+                        }
+                    }
+                }
+            }
+
             // Built-in presets of an audio effect (Premiere's Presets menu in the header).
             RowLayout {
                 id: presetRow

@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **410 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **411 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -209,7 +209,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **410 / 500 done**.
 186. [x] Formant filter (vowel shaper)
 187. [x] All-pass phase rotator (for voice peaks)
 188. [x] Loudness compensation (Fletcher-Munson) EQ
-189. [ ] Response curve shown live in Effect Controls for every EQ/filter
+189. [x] Response curve shown live in Effect Controls for every EQ/filter
 190. [x] Unit test: every EQ curve matches its design within 0.5 dB
 191. [x] Unit test: Highpass slopes measure 6/12/.../48 dB per octave
 192. [x] Unit test: Graphic EQ band at +12 measures +12 ± 1 dB at its center
