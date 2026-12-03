@@ -30,6 +30,9 @@ public:
     Q_INVOKABLE QVariantList levels(bool input) const; // [left, right] peak in dB
     // Left/right phase correlation of the kept audio, -1 to +1 (0 if silent).
     Q_INVOKABLE double correlation(bool input) const;
+    // How much quieter the kept audio gets summed to mono, in dB
+    // (0 for mono, 3 for unrelated channels, large when they cancel).
+    Q_INVOKABLE double monoLoss(bool input) const;
     // Loudness meter readings by key ("c<clip>:<index>" or "t<bus>:<slot>"),
     // and an EQ's response at `hz` for the editors' curves (audiorack.cpp).
     Q_INVOKABLE QVariantMap loudness(const QString &key) const;

@@ -127,6 +127,21 @@ double AudioTap::correlation(bool input) const
     return norm > 1e-12 ? std::clamp(lr / norm, -1.0, 1.0) : 0.0;
 }
 
+double AudioTap::monoLoss(bool input) const
+{
+    QMutexLocker lock(&m_mutex);
+    const std::vector<float> &from = input ? m_before : m_after;
+    double stereo = 0, mono = 0;
+    for (size_t i = 0; i + 1 < from.size(); i += 2) {
+        const double l = from[i], r = from[i + 1];
+        stereo += (l * l + r * r) / 2;
+        mono += (l + r) * (l + r) / 4;
+    }
+    if (stereo < 1e-12)
+        return 0;
+    return std::min(60.0, -10 * std::log10(std::max(mono / stereo, 1e-6)));
+}
+
 QVariantList AudioTap::presets(const QString &type) const
 {
     return audiopresets::forType(type);

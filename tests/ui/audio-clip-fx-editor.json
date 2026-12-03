@@ -71,5 +71,9 @@
  { "eval": "Ui.transitionClipboard.c = (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(trackFxEditor.contentItem, 'phaserNotches'); Ui.transitionClipboard.hz1 = Ui.transitionClipboard.c.cornerHz" },
  { "wait": 500 },
  { "check": "(function () { const c = Ui.transitionClipboard.c; return c && c.visible && c.notchCount >= 2 && c.cornerHz > 20 && Math.abs(c.cornerHz - Ui.transitionClipboard.hz1) > 1 })()", "note": "Phaser's editor draws its notches and they sweep" },
+ { "eval": "trackFxEditor.close()" },
+ { "eval": "timeline.addEffect([Ui.transitionClipboard.id], 'chorus'); const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'chorus'); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
+ { "wait": 400 },
+ { "check": "(function () { const r = (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(trackFxEditor.contentItem, 'monoCompatibility'); return r && r.visible && trackFxEditor.modulationType && trackFxEditor.stereoType && trackFxEditor.monoLoss >= 0 })()", "note": "Chorus's editor checks its output summed to mono" },
  { "eval": "trackFxEditor.close()" }
 ]

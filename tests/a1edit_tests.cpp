@@ -4157,6 +4157,12 @@ private slots:
         // A second of editor ticks costs well under a tenth of a second.
         QVERIFY2(clock.elapsed() < 100, qPrintable(QString::number(clock.elapsed())));
         QVERIFY(tap->correlation(false) > 0.99);
+        QVERIFY(std::abs(tap->monoLoss(false)) < 0.01);
+        std::vector<float> wide(sound);
+        for (size_t i = 1; i < wide.size(); i += 2)
+            wide[i] = -wide[i];
+        tap->push(3, wide.data(), wide.data(), 4096, {0, 0, 0, 0}, 48000);
+        QVERIFY(tap->monoLoss(false) > 40);   // opposite channels cancel
         tap->setTrack(-1);
     }
 

@@ -116,7 +116,11 @@ Window {
     property var inputLevels: [-90, -90]
     // Stereo image effects show the phase correlation going in and out.
     readonly property bool stereoType: ["stereo", "haas", "midSide", "stereoRotation", "monoSum", "polarity", "phaseAlign",
-                                        "autoPan", "vocalReduction", "doppler", "audioInvert", "swapChannels"].includes(type)
+                                        "autoPan", "vocalReduction", "doppler", "audioInvert", "swapChannels"].includes(type) || modulationType
+    // Effects that widen with modulated or offset copies: the editor checks
+    // that their output still holds up summed to mono.
+    readonly property bool modulationType: ["chorus", "ensemble", "flanger", "rotary", "vibrato", "stereoDelay", "phaser"].includes(type)
+    property real monoLoss: 0
     property var correlation: [0, 0]
     property var outputLevels: [-90, -90]
     property var reduction: [0, 0, 0, 0]
@@ -321,6 +325,8 @@ Window {
             editor.outputLevels = audioTap.levels(false)
             if (editor.stereoType)
                 editor.correlation = [audioTap.correlation(true), audioTap.correlation(false)]
+            if (editor.modulationType)
+                editor.monoLoss = audioTap.monoLoss(false)
             editor.reduction = audioTap.reduction()
             if (editor.dynamicsType) {
                 const keep = 150
@@ -1514,6 +1520,23 @@ Window {
                             }
                             Text { text: parent.value.toFixed(2); color: Style.text; font.pixelSize: Style.small; Layout.preferredWidth: 32 }
                         }
+                    }
+                }
+                RowLayout {
+                    objectName: "monoCompatibility"
+                    visible: editor.modulationType
+                    width: rows.width
+                    height: visible ? 22 : 0
+                    spacing: 8
+                    readonly property bool risky: editor.monoLoss > 4.5
+                    Text { Layout.preferredWidth: 140; text: qsTr("Mono sum"); color: Style.text; font.pixelSize: Style.body }
+                    Text {
+                        Layout.fillWidth: true
+                        text: parent.risky ? qsTr("%1 dB quieter in mono: the copies cancel, lower Spread or Feedback").arg(editor.monoLoss.toFixed(1))
+                                           : qsTr("%1 dB quieter in mono: safe").arg(editor.monoLoss.toFixed(1))
+                        color: parent.risky ? Style.danger : Style.textDim
+                        font.pixelSize: Style.small
+                        elide: Text.ElideRight
                     }
                 }
                 Repeater {

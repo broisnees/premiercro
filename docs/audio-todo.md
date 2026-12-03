@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **463 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **464 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -292,7 +292,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **463 / 500 done**.
 263. [x] Modulation effects: smoothed rate changes
 264. [x] Bit crusher / sample-rate reducer
 265. [x] Tremolo with tempo sync
-266. [ ] Stereo chorus with mono compatibility check
+266. [x] Stereo chorus with mono compatibility check
 267. [x] Vintage tape chorus (wow/flutter)
 268. [x] Pitch-modulated vibrato with depth in cents
 269. [x] Unit test: modulation effects finite under extreme params
