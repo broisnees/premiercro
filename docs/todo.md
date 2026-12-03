@@ -969,7 +969,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 #### 4.9 Nesting, subsequences, adjustment layers
 
-- [~] Nest (Clip menu) replaces selection with a nested sequence clip; double-click to open; "Insert and overwrite sequences as nests or individual clips" button controls drop behavior. Reveal Nested Sequence Ctrl+Shift+F. Ctrl-double-click a nest opens it in Source Monitor
+- [x] Nest (Clip menu) replaces selection with a nested sequence clip; double-click to open; "Insert and overwrite sequences as nests or individual clips" button controls drop behavior. Reveal Nested Sequence Ctrl+Shift+F. Ctrl-double-click a nest opens it in Source Monitor
 - [x] Make Subsequence (Shift+U)
 - [x] Adjustment layer: File > New > Adjustment Layer, Video Settings dialog (width, height, timebase, PAR), place above clips; effects apply to all tracks below
 

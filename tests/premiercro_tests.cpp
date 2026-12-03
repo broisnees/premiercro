@@ -42,6 +42,7 @@
 #include "project.h"
 #include "theme.h"
 #include "timeline.h"
+#include "session.h"
 #include "remix.h"
 #include "mediameta.h"
 #include "timelinestate.h"
@@ -1102,6 +1103,39 @@ private slots:
         QCOMPARE(timeline.state().find(audio)->channels, 1);
         QCOMPARE(timeline.state().clips.last().channels, 2);
         Q_UNUSED(talk)
+    }
+
+    void nestInSourceMonitor()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // A nested sequence opened in the Source monitor: it plays there
+        // with its own marks, and edits into the open sequence as a nest.
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        Player program, source;
+        Session session(&pool, &timeline, &program, &source);
+        const int first = timeline.activeSequence();
+        QVERIFY(!timeline.placeMedia(m_colors, 0).isEmpty());
+        const int length = int(timeline.state().duration());
+        const int second = timeline.newSequence("Edit", timeline.state().width, timeline.state().height, timeline.state().fpsNum, timeline.state().fpsDen);
+        QVERIFY(second > 0 && timeline.activeSequence() == second);
+        session.loadSource(QString("sequence://%1").arg(first));
+        QCOMPARE(session.sourcePath(), QString("sequence://%1").arg(first));
+        QVERIFY(!session.sourceName().isEmpty());
+        QCOMPARE(int(source.duration()), length);
+        source.seek(2);
+        session.markSourceIn();
+        source.seek(length / 2);
+        session.markSourceOut();
+        QCOMPARE(session.sourceIn(), qint64(2));
+        QCOMPARE(session.sourceOut(), qint64(length / 2 + 1));
+        QVERIFY(session.editSource(false));
+        bool nested = false;
+        for (const Clip &c : timeline.state().clips)
+            nested |= c.kind == "sequence" && c.video && c.duration == length / 2 - 1;
+        QVERIFY(nested);
     }
 
     void placeOneStream()

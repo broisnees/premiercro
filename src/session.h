@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QObject>
 #include <QVariantList>
 
@@ -56,6 +57,11 @@ private:
     Timeline *m_timeline;
     Player *m_program;
     Player *m_source;
+    // The source as the pool lists it (inUs, outUs, durationUs, isStill),
+    // or a nested sequence opened in the Source monitor with its own marks.
+    QVariantMap sourceItem() const;
+    void setSourceMarks(qint64 inUs, qint64 outUs);
     QString m_sourcePath;
+    QHash<QString, QPair<qint64, qint64>> m_sequenceMarks;
     bool m_useMediaTimecode = true;
 };

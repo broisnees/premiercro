@@ -497,9 +497,14 @@ Item {
                 Ui.statusHint = ""
         }
         onEntered: if (Ui.tool === "select") Ui.statusHint = qsTr("Click to select, or drag to move clip. Use Shift, Alt, and Ctrl for other options.")
-        onDoubleClicked: {
+        onDoubleClicked: (mouse) => {
             if (clipItem.kind === "leader") {
                 Ui.leaderEditRequested(clipItem.clipId)
+                return
+            }
+            // A nest opens in the timeline; with Ctrl, in the Source monitor.
+            if (clipItem.kind === "sequence" && !(mouse.modifiers & Qt.ControlModifier)) {
+                timeline.openSequence(parseInt(String(clipItem.path).substring(11)))
                 return
             }
             session.loadSource(clipItem.path)

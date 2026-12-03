@@ -23,18 +23,20 @@ Session::Session(MediaPool *pool, Timeline *timeline, Player *program, Player *s
 
 QString Session::sourceName() const
 {
+    if (m_sourcePath.startsWith("sequence://"))
+        return m_timeline->sequenceInfo(m_sourcePath.mid(11).toInt()).value("name").toString();
     return m_sourcePath.isEmpty() ? QString() : QFileInfo(m_sourcePath).fileName();
 }
 
 qint64 Session::sourceIn() const
 {
-    const qint64 us = m_pool->get(m_sourcePath).value("inUs", -1).toLongLong();
+    const qint64 us = sourceItem().value("inUs", -1).toLongLong();
     return us < 0 ? -1 : m_source->state().usToFrames(us);
 }
 
 qint64 Session::sourceOut() const
 {
-    const qint64 us = m_pool->get(m_sourcePath).value("outUs", -1).toLongLong();
+    const qint64 us = sourceItem().value("outUs", -1).toLongLong();
     return us < 0 ? -1 : m_source->state().usToFrames(us);
 }
 
@@ -59,8 +61,46 @@ bool Session::previewFile(const QString &path)
     return true;
 }
 
+QVariantMap Session::sourceItem() const
+{
+    if (!m_sourcePath.startsWith("sequence://"))
+        return m_pool->get(m_sourcePath);
+    const auto marks = m_sequenceMarks.value(m_sourcePath, {-1, -1});
+    const TimelineState &state = m_source->state();
+    return {{"inUs", marks.first}, {"outUs", marks.second}, {"durationUs", double(state.framesToUs(state.duration()))},
+            {"isStill", false}};
+}
+
+void Session::setSourceMarks(qint64 inUs, qint64 outUs)
+{
+    if (!m_sourcePath.startsWith("sequence://")) {
+        m_pool->setMarks(m_sourcePath, inUs, outUs);
+        return;
+    }
+    m_sequenceMarks.insert(m_sourcePath, {inUs, outUs});
+    emit sourceMarksChanged();
+}
+
 void Session::loadSource(const QString &path)
 {
+    // A nested sequence (Ctrl-double-click in the timeline): the Source
+    // monitor plays that sequence, nests inside it included.
+    if (path.startsWith("sequence://")) {
+        SequenceSet scene = m_timeline->scene();
+        const int id = path.mid(11).toInt();
+        if (scene.find(id)) {
+            m_source->pause();
+            scene.root = id;
+            m_sourcePath = path;
+            m_source->setTimecodeStart(0);
+            m_source->setScene(scene);
+            const qint64 in = sourceIn();
+            m_source->seek(in >= 0 ? in : 0);
+            emit sourceChanged();
+            emit sourceMarksChanged();
+            return;
+        }
+    }
     const MediaInfo *info = path.isEmpty() ? nullptr : m_pool->info(path);
     TimelineState state = TimelineState::makeDefault(1, 1);
     if (info && info->valid) {
@@ -101,24 +141,24 @@ void Session::markSourceIn()
 {
     if (m_sourcePath.isEmpty())
         return;
-    const QVariantMap item = m_pool->get(m_sourcePath);
-    m_pool->setMarks(m_sourcePath, m_source->state().framesToUs(m_source->position()), item.value("outUs").toLongLong());
+    const QVariantMap item = sourceItem();
+    setSourceMarks(m_source->state().framesToUs(m_source->position()), item.value("outUs").toLongLong());
 }
 
 void Session::markSourceOut()
 {
     if (m_sourcePath.isEmpty())
         return;
-    const QVariantMap item = m_pool->get(m_sourcePath);
+    const QVariantMap item = sourceItem();
     // Out marks include the frame under the playhead, as in Premiere.
-    m_pool->setMarks(m_sourcePath, item.value("inUs").toLongLong(),
+    setSourceMarks(item.value("inUs").toLongLong(),
                      m_source->state().framesToUs(m_source->position() + 1));
 }
 
 void Session::clearSourceMarks()
 {
     if (!m_sourcePath.isEmpty())
-        m_pool->setMarks(m_sourcePath, -1, -1);
+        setSourceMarks(-1, -1);
 }
 
 bool Session::editSource(bool overwrite)
@@ -132,7 +172,7 @@ bool Session::editSourceFit(bool overwrite, const QString &fit)
         emit message(tr("Open a clip in the Source monitor first: double-click it in the Project panel."));
         return false;
     }
-    const QVariantMap item = m_pool->get(m_sourcePath);
+    const QVariantMap item = sourceItem();
     qint64 inUs = item.value("inUs").toLongLong(), outUs = item.value("outUs").toLongLong();
     qint64 at = m_program->position(), fitLength = 0;
     const qint64 seqIn = m_timeline->inPoint(), seqOut = m_timeline->outPoint();
