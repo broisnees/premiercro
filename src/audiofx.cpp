@@ -212,7 +212,7 @@ void AudioFx::process(const QVector<Effect> &effects, double time, float *sample
                 samples[i * 2] *= float(m_dereverbGain);
                 samples[i * 2 + 1] *= float(m_dereverbGain);
             }
-        } else if (e.type == "chorus" || e.type == "pitch") {
+        } else if (e.type == "chorus") {
             const bool pitch = e.type == "pitch";
             const size_t size = size_t(rate * 0.1) * 2; // 100 ms of stereo
             if (m_mod.size() != size) {

@@ -109,18 +109,19 @@ void Fft::run(std::complex<float> *data, bool inverse) const
     }
 }
 
-void Stft::setup(int size)
+void Stft::setup(int size, int overlap)
 {
-    if (size == m_size)
+    overlap = overlap >= 8 ? 8 : 4;
+    if (size == m_size && m_hop == size / overlap)
         return;
     m_size = size;
-    m_hop = size / 4;
+    m_hop = size / overlap;
     m_fft.setup(size);
     m_window.resize(size);
     for (int k = 0; k < size; ++k)
         m_window[k] = float(0.5 - 0.5 * std::cos(2 * M_PI * k / size));
-    // Hann in and out at a quarter hop sums to 1.5.
-    m_scale = 1.0f / (float(size) * 1.5f);
+    // Hann in and out sums to 3/8 of the overlap (1.5 at a quarter hop).
+    m_scale = 1.0f / (float(size) * 0.375f * float(overlap));
     m_frame.assign(size, {});
     m_left.assign(size / 2 + 1, {});
     m_right.assign(size / 2 + 1, {});

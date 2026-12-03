@@ -154,7 +154,8 @@ private:
 // and are summed out. The output runs `size` samples behind the input.
 class Stft {
 public:
-    void setup(int size);
+    // `overlap` frames per frame length: 4 (a quarter hop) or 8.
+    void setup(int size, int overlap = 4);
     int size() const { return m_size; }
     void clear();
     template <typename F>

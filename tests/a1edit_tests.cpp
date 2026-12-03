@@ -3797,6 +3797,75 @@ private slots:
         qInfo().noquote() << report.join(", ");
     }
 
+    void pitchShifterMeasuresRight()
+    {
+        auto near = [](double value, double wanted, double tolerance) { return std::abs(value - wanted) <= tolerance; };
+        const int rate = 48000;
+        // The strongest frequency in [lo, hi], in 1 Hz steps.
+        auto peakHz = [&](const std::vector<float> &v, double lo, double hi) {
+            double best = lo, bestAmp = 0;
+            for (double f = lo; f <= hi; f += 1) {
+                const double a = amplitudeAt(v, rate, rate * 2, f);
+                if (a > bestAmp) { bestAmp = a; best = f; }
+            }
+            return best;
+        };
+        {
+            const std::vector<float> up = runThrough(QVector<Effect>{rackEffect("pitch", {{"semitones", 12}})}, sine(440, 0.3, rate * 2));
+            QVERIFY2(near(peakHz(up, 850, 910), 880, 9), qPrintable(QString::number(peakHz(up, 850, 910))));
+            QVERIFY2(near(amplitudeAt(up, rate, rate * 2, 880), 0.3, 0.06), qPrintable(QString::number(amplitudeAt(up, rate, rate * 2, 880))));
+            QVERIFY(amplitudeAt(up, rate, rate * 2, 440) < 0.01);
+            const std::vector<float> down = runThrough(QVector<Effect>{rackEffect("pitch", {{"semitones", -5}})}, sine(1000, 0.3, rate * 2));
+            QVERIFY2(near(peakHz(down, 700, 800), 749.15, 8), qPrintable(QString::number(peakHz(down, 700, 800))));
+        }
+        // No shift: the input, 2048 samples late.
+        {
+            const std::vector<float> in = sine(440, 0.3, rate);
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("pitch")}, in);
+            double worst = 0;
+            for (int i = 4096; i < rate; ++i)
+                worst = std::max(worst, double(std::abs(out[size_t(i) * 2] - in[size_t(i - 2048) * 2])));
+            QVERIFY2(worst < 1e-4, qPrintable(QString::number(worst)));
+        }
+        // Formants: harmonics of 100 Hz under a resonance at 1 kHz. Up an
+        // octave, the strongest harmonic stays near 1 kHz with formants
+        // preserved, and moves to 2 kHz without.
+        {
+            std::vector<float> vowel(size_t(rate) * 2 * 2, 0.0f);
+            for (int h = 1; h <= 40; ++h) {
+                const double f = 100.0 * h, a = 0.05 * std::exp(-std::pow((f - 1000) / 300, 2));
+                for (int i = 0; i < rate * 2; ++i) {
+                    const float v = float(a * std::sin(2 * M_PI * f * i / rate));
+                    vowel[size_t(i) * 2] += v;
+                    vowel[size_t(i) * 2 + 1] += v;
+                }
+            }
+            auto strongest = [&](const std::vector<float> &v) {
+                double best = 0, bestAmp = 0;
+                for (int h = 1; h <= 20; ++h) {
+                    const double a = amplitudeAt(v, rate, rate * 2, 200.0 * h);
+                    if (a > bestAmp) { bestAmp = a; best = 200.0 * h; }
+                }
+                return best;
+            };
+            const double kept = strongest(runThrough(QVector<Effect>{rackEffect("pitch", {{"semitones", 12}, {"formant", 1}})}, vowel));
+            const double moved = strongest(runThrough(QVector<Effect>{rackEffect("pitch", {{"semitones", 12}})}, vowel));
+            QVERIFY2(near(kept, 1000, 200) && near(moved, 2000, 200), qPrintable(QString("%1 %2").arg(kept).arg(moved)));
+        }
+        // Every shift keeps the level (within 1 dB).
+        for (double st : {7.0, 3.0, -7.0, 5.0, -12.0}) {
+            const std::vector<float> o = runThrough(QVector<Effect>{rackEffect("pitch", {{"semitones", st}})}, sine(400, 0.3, rate * 2));
+            const double a = amplitudeAt(o, rate, rate * 2, 400 * std::exp2(st / 12.0));
+            QVERIFY2(near(20 * std::log10(a / 0.3), 0, 1), qPrintable(QString("%1: %2").arg(st).arg(a)));
+        }
+        // Mix 50 %: the dry and the shifted together, in step.
+        {
+            const std::vector<float> both = runThrough(QVector<Effect>{rackEffect("pitch", {{"semitones", 7}, {"mix", 50}})}, sine(400, 0.3, rate * 2));
+            QVERIFY(near(amplitudeAt(both, rate, rate * 2, 400), 0.15, 0.03));
+            QVERIFY(amplitudeAt(both, rate, rate * 2, 400 * std::exp2(7 / 12.0)) > 0.1);
+        }
+    }
+
     void reverbAndDenoise()
     {
         // Reverb: a click rings on after it.

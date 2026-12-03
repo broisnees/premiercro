@@ -1704,8 +1704,11 @@ static QVector<EffectDef> builtinCatalog()
                    {"release", tr("Release"), 100, 10, 1000, 1, 0, " ms"},
                    {"makeup", tr("Make-up Gain"), 0, 0, 30, 0.5, 1, " dB"}}, {}});
         d.append({"pitch", tr("Pitch Shifter"), "Audio Effects/Time and Pitch", false, false,
-                  {{"semitones", tr("Semitones"), 0, -12, 12, 1, 0, ""},
-                   {"cents", tr("Cents"), 0, -100, 100, 1, 0, ""}}, {}});
+                  {{"semitones", tr("Semitones"), 0, -24, 24, 1, 0, ""},
+                   {"cents", tr("Cents"), 0, -100, 100, 1, 0, ""},
+                   {"formant", tr("Preserve Formants"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"precision", tr("Precision"), 1, 0, 2, 1, 0, "", {tr("Low Latency"), tr("Normal"), tr("High Quality")}, false},
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
         d.append({"delay", tr("Delay"), "Audio Effects/Delay and Echo", false, false,
                   {{"time", tr("Delay"), 250, 1, 2000, 1, 0, " ms"},
                    {"feedback", tr("Feedback"), 30, 0, 95, 0.5, 1, " %"},
