@@ -834,7 +834,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [x] Delete Tracks
 - [x] Delete Empty Tracks
 - [x] Customize
-- [~] Add Audio Submix Track
+- [x] Add Audio Submix Track
 
 **Track resizing**
 

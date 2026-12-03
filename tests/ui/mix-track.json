@@ -38,5 +38,27 @@
  },
  {
   "eval": "timeline.clearTrackAutomation(-2)"
+ },
+ {
+  "eval": "const i = timeline.addSubmix(); Ui.transitionClipboard = { bus: 1000 + i }; timeline.writeTrackAutomation(1000 + i, 'volume', -3, 20); timeline.writeTrackAutomation(1000 + i, 'volume', -9, 80)"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "(function () { const lane = (function g(o) { if (!o) return null; if (o.objectName === 'submixKeys0') return o; for (const c of Array.from(o.children || [])) { const r = g(c); if (r) return r } return null })(timelinePanel); if (!lane) return false; let n = 0; (function f(o) { if (!o) return; if (o.objectName === 'trackKey' && o.visible) n++; for (const c of Array.from(o.children || [])) f(c) })(lane); return n === 2 })()",
+  "note": "a submix track gets its own row with its volume keyframes"
+ },
+ {
+  "shot": "submix-row.png"
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "key": "Ctrl+Z"
  }
 ]

@@ -35,6 +35,9 @@ Item {
     readonly property real lanesHeight: rowOffsets[rowOffsets.length - 1]
     // The Mix track under the audio tracks: the master volume and its keyframes.
     readonly property real mixHeight: prefs.timelineShowMix === false ? 0 : 34
+    // Submix tracks, a row each between the audio tracks and the Mix.
+    readonly property var submixRows: prefs.timelineShowMix === false ? [] : timeline.submixes
+    readonly property real busHeight: submixRows.length * 34
     readonly property real dividerY: videoRows < tracks.length ? rowOffsets[videoRows] - dividerHeight : lanesHeight - dividerHeight
     readonly property real viewLeft: lanes.contentX
     readonly property real viewRight: lanes.contentX + lanes.width
@@ -608,10 +611,47 @@ Item {
                     }
                     // Mix track header: its level at the playhead, and the
                     // automation mode it follows.
+                    Repeater {
+                        model: tl.submixRows
+                        Rectangle {
+                            required property var modelData
+                            required property int index
+                            objectName: "submixHeader" + index
+                            y: tl.lanesHeight + index * 34
+                            width: tl.headerWidth - 1
+                            height: 34
+                            color: Qt.darker(Style.panelAlt, 1.08)
+                            Rectangle { width: parent.width; height: 1; color: Style.border }
+                            Text {
+                                x: 10
+                                width: parent.width - 90
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: modelData.label + "  " + modelData.name
+                                color: Style.text
+                                font.pixelSize: Style.small
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                anchors { right: muteButton.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                                text: modelData.volume.toFixed(1) + " dB"
+                                color: Style.textDim
+                                font.pixelSize: Style.small
+                            }
+                            Text {
+                                id: muteButton
+                                anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                                text: "M"
+                                color: modelData.muted ? "#c9a227" : Style.textFaint
+                                font.pixelSize: Style.small
+                                font.weight: Font.DemiBold
+                                MouseArea { anchors.fill: parent; anchors.margins: -4; onClicked: timeline.setTrackFlag(modelData.index, "muted", !modelData.muted) }
+                            }
+                        }
+                    }
                     Rectangle {
                         objectName: "mixTrackHeader"
                         visible: tl.mixHeight > 0
-                        y: tl.lanesHeight
+                        y: tl.lanesHeight + tl.busHeight
                         width: tl.headerWidth - 1
                         height: tl.mixHeight
                         color: Style.panelAlt
@@ -646,7 +686,7 @@ Item {
                     interactive: false
                     boundsBehavior: Flickable.StopAtBounds
                     contentWidth: Math.max(width, (timeline.duration + Math.max(300, timeline.fps * 60)) * tl.ppf)
-                    contentHeight: Math.max(height, tl.lanesHeight + tl.mixHeight + 24)
+                    contentHeight: Math.max(height, tl.lanesHeight + tl.busHeight + tl.mixHeight + 24)
 
 
                     // The caption track: a block per caption; click to pick,
@@ -917,9 +957,28 @@ Item {
 
                     // The Mix track's lane: the master volume line; Ctrl-click
                     // (or the Pen) adds a point, drag moves one.
+                    Repeater {
+                        model: tl.submixRows
+                        Item {
+                            required property var modelData
+                            required property int index
+                            y: tl.lanesHeight + index * 34
+                            width: lanes.contentWidth
+                            height: 34
+                            z: 25
+                            Rectangle { anchors.fill: parent; color: Qt.alpha(Style.panelAlt, 0.45) }
+                            Rectangle { width: parent.width; height: 1; color: Style.border }
+                            TrackKeyframes {
+                                objectName: "submixKeys" + index
+                                anchors.fill: parent
+                                panel: tl
+                                track: ({ index: modelData.index, volume: modelData.volume, video: false })
+                            }
+                        }
+                    }
                     Rectangle {
                         visible: tl.mixHeight > 0
-                        y: tl.lanesHeight
+                        y: tl.lanesHeight + tl.busHeight
                         width: lanes.contentWidth
                         height: tl.mixHeight
                         color: Qt.alpha(Style.panelAlt, 0.6)
@@ -928,7 +987,7 @@ Item {
                     TrackKeyframes {
                         objectName: "mixTrackKeys"
                         visible: tl.mixHeight > 0
-                        y: tl.lanesHeight
+                        y: tl.lanesHeight + tl.busHeight
                         width: lanes.contentWidth
                         height: tl.mixHeight
                         panel: tl
