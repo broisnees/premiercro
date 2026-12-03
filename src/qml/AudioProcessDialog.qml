@@ -179,6 +179,44 @@ PDialog {
         Ui.toast(done > 0 ? qsTr("%1: %2 clip(s) processed.").arg(last.name).arg(done) : qsTr("%1 changed nothing.").arg(last.name))
         return done
     }
+    // Macros (Audacity's): process steps collected here, saved by name in
+    // prefs (audioMacros: {name: [{op, name, options}]}) and run in order on
+    // every selected audio clip, each step processing the last one's result.
+    property var macroSteps: []
+    readonly property var macros: prefs.audioMacros || ({})
+    readonly property var macroNames: Object.keys(macros).sort()
+    function addMacroStep() {
+        if (mode !== "process" || entry.op === "matchEq")
+            return false
+        macroSteps = macroSteps.concat([{ op: entry.op, name: entry.name, options: Object.assign({}, values) }])
+        return true
+    }
+    function saveMacro(name) {
+        name = name.trim()
+        if (name === "" || macroSteps.length === 0)
+            return false
+        const all = Object.assign({}, macros)
+        all[name] = macroSteps
+        prefs.set("audioMacros", all)
+        macroSteps = []
+        return true
+    }
+    function deleteMacro(name) {
+        const all = Object.assign({}, macros)
+        delete all[name]
+        prefs.set("audioMacros", all)
+    }
+    function runMacro(name, clips) {
+        const steps = macros[name] || []
+        clips = clips || audioClips()
+        if (steps.length === 0 || clips.length === 0)
+            return 0
+        let done = 0
+        for (const step of steps)
+            done = Math.max(done, clipOps.processAudio(clips, step.op, step.options, folder()))
+        Ui.toast(qsTr("Macro %1: %2 step(s) on %3 clip(s).").arg(name).arg(steps.length).arg(clips.length))
+        return done
+    }
     // The last Statistics or Contrast reading, for Export CSV.
     property var measured: null
     function csv() {
@@ -433,6 +471,49 @@ PDialog {
                 if (!clipOps.writeText(path, dialog.csv()))
                     Ui.toast(qsTr("Couldn't write %1").arg(path))
             })
+        }
+        RowLayout {
+            objectName: "audioMacroRow"
+            visible: dialog.mode === "process"
+            spacing: 10
+            Text {
+                Layout.preferredWidth: 150
+                text: dialog.macroSteps.length > 0 ? qsTr("Macro: %n step(s)", "", dialog.macroSteps.length) : qsTr("Macro")
+                color: Style.text
+                font.pixelSize: Style.body
+            }
+            PButton {
+                text: qsTr("Add Step")
+                enabled: dialog.entry.op !== "matchEq"
+                onClicked: dialog.addMacroStep()
+            }
+            PButton {
+                text: qsTr("Save Macro…")
+                enabled: dialog.macroSteps.length > 0
+                onClicked: prompt.ask(qsTr("Save Macro"), "", (text) => dialog.saveMacro(text))
+            }
+        }
+        RowLayout {
+            visible: dialog.mode === "process" && dialog.macroNames.length > 0
+            spacing: 10
+            Text { Layout.preferredWidth: 150; text: qsTr("Saved Macros"); color: Style.text; font.pixelSize: Style.body }
+            PComboBox {
+                id: macroPick
+                objectName: "audioMacroPick"
+                visible: dialog.macroNames.length > 0
+                Layout.fillWidth: true
+                model: dialog.macroNames
+            }
+            PButton {
+                visible: macroPick.visible
+                text: qsTr("Run")
+                onClicked: { dialog.runMacro(dialog.macroNames[macroPick.currentIndex], dialog.ids); dialog.close() }
+            }
+            PButton {
+                visible: macroPick.visible
+                text: qsTr("Delete")
+                onClicked: dialog.deleteMacro(dialog.macroNames[macroPick.currentIndex])
+            }
         }
         Text {
             objectName: "clipFixCount"

@@ -158,5 +158,14 @@
  { "check": "timeline.tracks.length === Ui.transitionClipboard.tracks + 1 && timeline.clipAt(timeline.tracks.length - 1, timeline.clip(Ui.transitionClipboard.b).start + 2) > 0", "note": "Mix and Render puts the mix on a new track" },
  { "eval": "timeline.undo()" },
  { "wait": 100 },
- { "check": "timeline.tracks.length === Ui.transitionClipboard.tracks", "note": "and undoes in one step" }
+ { "check": "timeline.tracks.length === Ui.transitionClipboard.tracks", "note": "and undoes in one step" },
+ { "eval": "prefs.set('audioMacros', {}); timeline.selectIds([Ui.transitionClipboard.b]); audioProcessDialog.openFor('process', 'removeDc'); audioProcessDialog.ids = [Ui.transitionClipboard.b]; audioProcessDialog.addMacroStep(); audioProcessDialog.op = 'reverse'; audioProcessDialog.addMacroStep()" },
+ { "wait": 100 },
+ { "check": "audioProcessDialog.macroSteps.length === 2 && audioProcessDialog.macroSteps[1].op === 'reverse'", "note": "process steps collect into a macro" },
+ { "check": "audioProcessDialog.saveMacro('Clean and Flip') && audioProcessDialog.macroNames.join() === 'Clean and Flip' && audioProcessDialog.macroSteps.length === 0", "note": "saved by name" },
+ { "eval": "Ui.transitionClipboard.path2 = timeline.clip(Ui.transitionClipboard.b).path; audioProcessDialog.runMacro('Clean and Flip', [Ui.transitionClipboard.b])" },
+ { "wait": 300 },
+ { "check": "timeline.clip(Ui.transitionClipboard.b).path !== Ui.transitionClipboard.path2 && timeline.clip(Ui.transitionClipboard.b).path.indexOf('Processed') >= 0", "note": "running it processes the clip" },
+ { "eval": "audioProcessDialog.deleteMacro('Clean and Flip'); audioProcessDialog.close()" },
+ { "check": "audioProcessDialog.macroNames.length === 0", "note": "and Delete removes it" }
 ]
