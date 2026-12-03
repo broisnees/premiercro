@@ -26,6 +26,36 @@ Window {
     property var reductionHistory: []
     property var inputHistory: []
     // The effect's values by key, for the curve functions.
+    // The repeats a delay makes, for its tap display: [{t (s), db, side}]
+    // where side is -1 left, 1 right, 0 both; down to -60 dB.
+    function delayTaps() {
+        const v = (k) => value(k)
+        const out = []
+        const repeat = (t, firstDb, gain, side, alternate) => {
+            let db = firstDb
+            for (let k = 1; k <= 32 && db > -60 && t > 0; ++k) {
+                out.push({ t: t * k, db: db, side: alternate ? (k % 2 ? -1 : 1) : side })
+                if (gain <= 0)
+                    break
+                db += 20 * Math.log10(Math.min(gain, 0.999))
+            }
+        }
+        if (type === "delay")
+            repeat(v("time") / 1000, 0, v("feedback") / 100, 0, v("pingPong") >= 0.5)
+        else if (type === "stereoDelay") {
+            repeat(v("leftTime") / 1000, 0, v("feedback") / 100, -1, false)
+            repeat(v("rightTime") / 1000, 0, v("feedback") / 100, 1, false)
+        } else if (type === "analogDelay")
+            repeat(v("delay") / 1000, 20 * Math.log10(Math.max(0.001, v("wet") / 100)), v("feedback") / 100, 0, false)
+        else if (type === "audioEcho")
+            repeat(v("delay"), 20 * Math.log10(Math.max(0.001, v("decay"))), v("decay"), 0, false)
+        else if (type === "multitapDelay")
+            for (let i = 1; i <= 4; ++i) {
+                const pan = v("pan" + i)
+                repeat(v("delay" + i), v("level" + i), v("feedback" + i) / 100, pan < -33 ? -1 : pan > 33 ? 1 : 0, false)
+            }
+        return out
+    }
     function valueMap() {
         const m = {}
         if (fx) {
@@ -1193,6 +1223,45 @@ Window {
                 id: rows
                 width: parent.width
                 spacing: 4
+                // Delays: where the repeats land and how loud, side by side
+                // (left above the line, right below; both for mono taps).
+                Canvas {
+                    id: tapCanvas
+                    objectName: "delayTaps"
+                    readonly property bool shown: ["delay", "stereoDelay", "analogDelay", "multitapDelay", "audioEcho"].includes(editor.type)
+                    visible: shown
+                    width: rows.width
+                    height: shown ? 120 : 0
+                    property var taps: shown && editor.fx ? editor.delayTaps() : []
+                    onTapsChanged: requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        ctx.fillStyle = "#0b0b0b"
+                        ctx.fillRect(0, 0, width, height)
+                        const list = taps
+                        const span = Math.max(0.5, ...list.map(t => t.t)) * 1.05
+                        const mid = height / 2
+                        ctx.strokeStyle = Style.line
+                        ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(width, mid); ctx.stroke()
+                        ctx.fillStyle = Style.textFaint
+                        ctx.font = "9px sans-serif"
+                        for (let s = 0; s <= span; s += span > 4 ? 1 : span > 1.5 ? 0.5 : 0.1) {
+                            const x = s / span * width
+                            ctx.fillRect(x, mid - 2, 1, 4)
+                        }
+                        ctx.fillText(span.toFixed(1) + " s", width - 30, height - 3)
+                        for (const tap of list) {
+                            const x = tap.t / span * width
+                            const h = Math.max(0, (tap.db + 60) / 60) * (mid - 6)
+                            ctx.fillStyle = Style.accent
+                            if (tap.side <= 0)
+                                ctx.fillRect(x - 1, mid - h, 3, h)
+                            if (tap.side >= 0)
+                                ctx.fillRect(x - 1, mid, 3, h)
+                        }
+                    }
+                }
                 // Distortion: its waveshaper, output against input, with
                 // the straight line it bends away from.
                 Canvas {

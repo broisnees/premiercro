@@ -50,5 +50,12 @@
  { "eval": "timeline.addEffect([Ui.transitionClipboard.id], 'distortion'); const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'distortion'); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
  { "wait": 400 },
  { "check": "(function () { const c = (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(trackFxEditor.contentItem, 'distortionCurve'); return c && c.visible && c.curve.length === 129 })()", "note": "Distortion's editor draws its waveshaper curve" },
+ { "eval": "trackFxEditor.close()" },
+ { "eval": "timeline.addEffect([Ui.transitionClipboard.id], 'multitapDelay'); const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'multitapDelay'); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
+ { "wait": 400 },
+ { "check": "(function () { const t = trackFxEditor.delayTaps(); return t.length === 4 && Math.abs(t[0].t - 0.5) < 1e-9 && t[0].db === -6 && t[3].db === -15 })()", "note": "Multitap Delay's editor shows its four taps where they land" },
+ { "eval": "trackFxEditor.set('feedback1', 50)" },
+ { "wait": 200 },
+ { "check": "(function () { const t = trackFxEditor.delayTaps().filter(t => t.t % 0.5 < 1e-9 && t.t <= 3.01); return t.some(x => Math.abs(x.t - 1.0) < 1e-9 && Math.abs(x.db + 12.02) < 0.1) })()", "note": "and feedback adds repeats, each 6 dB down at 50 %" },
  { "eval": "trackFxEditor.close()" }
 ]
