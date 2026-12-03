@@ -128,5 +128,11 @@
  { "check": "audioProcessDialog.spectrum && audioProcessDialog.spectrum.db.length === 4097 && audioProcessDialog.spectrum.peakHz > 0 && audioProcessDialog.report.indexOf('Hz') > 0", "note": "Plot Spectrum measures the clip and reads its peak as a note" },
  { "check": "(function f(o) { if (!o) return null; if (o.objectName === 'spectrumPlot') return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(audioProcessDialog.contentItem).visible", "note": "and draws it" },
  { "check": "clipOps.exportSpectrum(prefs.cacheDirectory + '/spectrum-test.txt', Ui.transitionClipboard.b, 1024, 0)", "note": "Export writes it as text" },
- { "eval": "audioProcessDialog.close()" }
+ { "eval": "audioProcessDialog.close()" },
+ { "eval": "const t = Ui.transitionClipboard; t.pr = timeline.clip(t.b).path; audioProcessDialog.openFor('process', 'amplify'); audioProcessDialog.ids = [t.b]; audioProcessDialog.setValue('gain', -3); audioProcessDialog.apply()" },
+ { "wait": 800 },
+ { "check": "audioProcessDialog.last && audioProcessDialog.last.op === 'amplify' && audioProcessDialog.last.options.gain === -3", "note": "the last process is remembered with its settings" },
+ { "eval": "const t = Ui.transitionClipboard; t.pr2 = timeline.clip(t.b).path; timeline.selectIds([t.b]); Ui.run('clip.repeatAudioProcess')" },
+ { "wait": 800 },
+ { "check": "timeline.clip(Ui.transitionClipboard.b).path !== Ui.transitionClipboard.pr2", "note": "Repeat Last Audio Process runs it again on the selection" }
 ]

@@ -638,6 +638,9 @@ ApplicationWindow {
             // Audacity's Effect, Analyze and Generate menus for clip audio.
             { id: "clip.processAudio", label: qsTr("Process Audio…"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
               run: () => audioProcessDialog.openFor("process") },
+            { id: "clip.repeatAudioProcess", label: qsTr("Repeat Last Audio Process"),
+              category: qsTr("Clip"), keys: [], enabled: () => !!audioProcessDialog.last && audioProcessDialog.audioClips().length > 0,
+              run: () => audioProcessDialog.repeatLast() },
             { id: "clip.normalizeAudio", label: qsTr("Normalize…"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
               run: () => audioProcessDialog.openFor("process", "normalize") },
             { id: "clip.loudnessNormalize", label: qsTr("Loudness Normalization…"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
@@ -1777,6 +1780,7 @@ ApplicationWindow {
             AppMenu {
                 title: qsTr("Audio Processing")
                 Cmd { command: "clip.processAudio" }
+                Cmd { command: "clip.repeatAudioProcess" }
                 Cmd { command: "clip.normalizeAudio" }
                 Cmd { command: "clip.loudnessNormalize" }
                 Cmd { command: "clip.reverseAudio" }

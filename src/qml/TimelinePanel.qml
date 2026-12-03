@@ -1389,6 +1389,7 @@ Item {
         PMenu {
             title: qsTr("Audio Processing")
             PMenuItem { command: "clip.processAudio" }
+            PMenuItem { command: "clip.repeatAudioProcess" }
             PMenuItem { command: "clip.normalizeAudio" }
             PMenuItem { command: "clip.reverseAudio" }
             PMenuItem { command: "clip.truncateSilence" }

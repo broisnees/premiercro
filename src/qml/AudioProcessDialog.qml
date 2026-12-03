@@ -167,6 +167,16 @@ PDialog {
     property string report: ""
     // Plot Spectrum's result (clipOps.audioSpectrum), drawn under the fields.
     property var spectrum: null
+    // The last process applied, for Repeat (Audacity's Repeat Last Effect).
+    property var last: null
+    function repeatLast() {
+        const clips = audioClips()
+        if (!last || clips.length === 0)
+            return 0
+        const done = clipOps.processAudio(clips, last.op, last.options, folder())
+        Ui.toast(done > 0 ? qsTr("%1: %2 clip(s) processed.").arg(last.name).arg(done) : qsTr("%1 changed nothing.").arg(last.name))
+        return done
+    }
     // The last Statistics or Contrast reading, for Export CSV.
     property var measured: null
     function csv() {
@@ -215,6 +225,8 @@ PDialog {
                 options.reference = ids[0]
             }
             const done = clipOps.processAudio(ids, entry.op, options, folder())
+            if (done > 0 && entry.op !== "matchEq")
+                last = { op: entry.op, name: entry.name, options: options }
             Ui.toast(done > 0 ? qsTr("%1: %2 clip(s) processed.").arg(entry.name).arg(done) : qsTr("%1 changed nothing.").arg(entry.name))
             close()
         } else if (mode === "analyze") {
