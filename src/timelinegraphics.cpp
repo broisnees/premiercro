@@ -457,3 +457,74 @@ int Timeline::replaceObsoleteAudioEffects()
         editLibrary(tr("Replace Obsolete Audio Effects"), next, m_active);
     return count;
 }
+
+// Layer groups: members carry the group's name, and grouping gathers them
+// into one run of the stack at the frontmost member, keeping their order.
+bool Timeline::groupLayers(int id, const QVariantList &indexes, const QString &name)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || clip->kind != "title")
+        return false;
+    QList<int> members;
+    for (const QVariant &v : indexes) {
+        const int i = v.toInt();
+        if (i >= 0 && i < clip->effects.size() && effects::isLayer(clip->effects[i].type) && !members.contains(i))
+            members.append(i);
+    }
+    if (members.isEmpty())
+        return false;
+    std::sort(members.begin(), members.end());
+    const QString group = name.simplified().left(80);
+    return editWith(group.isEmpty() ? tr("Ungroup Layers") : tr("Group Layers"), [&](TimelineState &state) {
+        Clip *c = state.find(id);
+        QVector<Effect> moved;
+        for (int i : members) {
+            Effect e = c->effects[i];
+            if (group.isEmpty())
+                e.strings.remove("group");
+            else
+                e.strings["group"] = group;
+            moved.append(e);
+        }
+        if (group.isEmpty()) {
+            for (int k = 0; k < members.size(); ++k)
+                c->effects[members[k]] = moved[k];
+            return;
+        }
+        for (int k = members.size() - 1; k >= 0; --k)
+            c->effects.removeAt(members[k]);
+        const int at = members.last() - (members.size() - 1);
+        for (int k = 0; k < moved.size(); ++k)
+            c->effects.insert(at + k, moved[k]);
+    });
+}
+
+bool Timeline::setLayerGroupEnabled(int id, const QString &group, bool enabled)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || group.isEmpty())
+        return false;
+    bool any = false;
+    for (const Effect &e : clip->effects)
+        any |= e.strings.value("group").toString() == group;
+    if (!any)
+        return false;
+    return editWith(enabled ? tr("Show Group") : tr("Hide Group"), [&](TimelineState &state) {
+        for (Effect &e : state.find(id)->effects)
+            if (e.strings.value("group").toString() == group)
+                e.enabled = enabled;
+    });
+}
+
+bool Timeline::renameLayerGroup(int id, const QString &from, const QString &to)
+{
+    const Clip *clip = m_state.find(id);
+    const QString name = to.simplified().left(80);
+    if (!clip || from.isEmpty() || name.isEmpty() || name == from)
+        return false;
+    return editWith(tr("Rename Group"), [&](TimelineState &state) {
+        for (Effect &e : state.find(id)->effects)
+            if (e.strings.value("group").toString() == from)
+                e.strings["group"] = name;
+    });
+}

@@ -1382,7 +1382,7 @@ Item {
             enabled: menuData.isVideo === true && menuData.kind !== "media" && menuData.kind !== "sequence" && menuData.kind !== "adjustment"
             text: qsTr("Adjustment Layer")
             checkable: true
-            checked: menuData.kind === "adjustment" || (menuData.item && menuData.item.adjustmentLayer === true)
+            checked: menuData.kind === "adjustment" || (!!menuData.item && menuData.item.adjustmentLayer === true)
             onTriggered: timeline.setItemSettings(tl.menuClip, { adjustmentLayer: checked })
         }
         // Remix (music clips): to a new length, from Essential Sound's Duration.

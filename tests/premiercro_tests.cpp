@@ -6307,6 +6307,50 @@ private slots:
         QVERIFY(std::abs(opacity.keys[0].outSpeed - 1.5) < 1e-6);
     }
 
+    void graphicLayerGroups()
+    {
+        Timeline timeline;
+        const int id = timeline.addTitle(0, "Grouped", 60);
+        QVERIFY(timeline.addLayer(id, "shape"));
+        QVERIFY(timeline.addLayer(id, "shape"));
+        QVERIFY(timeline.addLayer(id, "text"));
+        const auto layers = [&]() {
+            QList<int> out;
+            const auto &list = timeline.state().find(id)->effects;
+            for (int i = 0; i < list.size(); ++i)
+                if (effects::isLayer(list[i].type))
+                    out.append(i);
+            return out;
+        };
+        const QList<int> l = layers();
+        QCOMPARE(l.size(), 4);
+        // The back text and the front text gather next to each other at the front.
+        const QString backText = timeline.state().find(id)->effects[l[0]].strings.value("uid").toString();
+        QVERIFY(timeline.groupLayers(id, {l[0], l[3]}, "Lower Third"));
+        const auto &fx = timeline.state().find(id)->effects;
+        QCOMPARE(fx[l[2]].strings.value("group").toString(), QString("Lower Third"));
+        QCOMPARE(fx[l[3]].strings.value("group").toString(), QString("Lower Third"));
+        QCOMPARE(fx[l[2]].strings.value("uid").toString(), backText);
+        QVERIFY(!fx[l[0]].strings.contains("group"));
+        QCOMPARE(timeline.clip(id).value("effects").toList().at(l[3]).toMap().value("group").toString(), QString("Lower Third"));
+        // Hide and show the whole group, rename it, then ungroup in one undo step each.
+        QVERIFY(timeline.setLayerGroupEnabled(id, "Lower Third", false));
+        QVERIFY(!timeline.state().find(id)->effects[l[2]].enabled && !timeline.state().find(id)->effects[l[3]].enabled);
+        QVERIFY(timeline.state().find(id)->effects[l[0]].enabled);
+        QVERIFY(timeline.renameLayerGroup(id, "Lower Third", "Name Strap"));
+        QCOMPARE(timeline.state().find(id)->effects[l[3]].strings.value("group").toString(), QString("Name Strap"));
+        QVERIFY(!timeline.setLayerGroupEnabled(id, "Lower Third", true));
+        // Saved with the project.
+        const TimelineState copy = TimelineState::fromJson(timeline.state().toJson());
+        QCOMPARE(copy.find(id)->effects[l[2]].strings.value("group").toString(), QString("Name Strap"));
+        QVERIFY(timeline.groupLayers(id, {l[2], l[3]}, ""));
+        QVERIFY(!timeline.state().find(id)->effects[l[3]].strings.contains("group"));
+        timeline.undo();
+        QCOMPARE(timeline.state().find(id)->effects[l[3]].strings.value("group").toString(), QString("Name Strap"));
+        // Only a title's layers group.
+        QVERIFY(!timeline.groupLayers(id, {999}, "X"));
+    }
+
     void responsiveDesignPosition()
     {
         Timeline timeline;

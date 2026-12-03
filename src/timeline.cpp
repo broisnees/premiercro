@@ -5037,7 +5037,8 @@ QVariantMap Timeline::clip(int id, qint64 frame) const
         effectList.append(QVariantMap{{"index", i}, {"type", effect.type}, {"name", shown.isEmpty() ? def->name : shown},
                                       {"enabled", effect.enabled}, {"intrinsic", def->intrinsic},
                                       {"params", params}, {"strings", strings}, {"pin", pin},
-                                      {"styleId", effect.strings.value("styleId").toInt()}});
+                                      {"styleId", effect.strings.value("styleId").toInt()},
+                                      {"group", effect.strings.value("group").toString()}});
     }
     return {{"clipId", clip->id},          {"name", clip->name},
             {"kind", clip->kind},          {"path", clip->path},

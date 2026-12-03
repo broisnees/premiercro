@@ -552,6 +552,11 @@ public:
     // (target -1), another layer (its index) or nothing (-2), by the given
     // edges ("l", "t", "r", "b").
     Q_INVOKABLE bool pinLayer(int id, int index, int target, const QString &edges, qint64 frame);
+    // Layer groups: name the picked layers' group (empty ungroups), show or
+    // hide every member at once, rename a group.
+    Q_INVOKABLE bool groupLayers(int id, const QVariantList &indexes, const QString &name);
+    Q_INVOKABLE bool setLayerGroupEnabled(int id, const QString &group, bool enabled);
+    Q_INVOKABLE bool renameLayerGroup(int id, const QString &from, const QString &to);
     // How much key time the clip covers, for effect presets.
     Q_INVOKABLE double keySpan(int id) const;
     // Graphics and Titles (timelinegraphics.cpp), on a graphic's layers by

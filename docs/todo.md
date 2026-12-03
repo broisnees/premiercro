@@ -2148,7 +2148,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 #### 9.5 Essential Graphics (24.x) and Properties text controls (25.x)
 
 - [~] 24.x Essential Graphics: Browse tab (My Templates, Adobe Stock, local MOGRT folders, search, install) and Edit tab
-- [~] Layer list (text, shape, clip layers, groups), new layer button, show/hide, reorder, responsive design
+- [~] Layer list (text, shape, clip layers, groups), new layer button, show/hide, reorder, responsive design — groups now (Group, Ungroup, rename, collapse, hide all); clip layers are still images only, video waits on 374
 - [x] Responsive Design - Position (pin to video frame or another layer, edges)
 - [x] Align and Transform: align buttons (left/center/right/top/middle/bottom, distribute), Position, Anchor Point, Scale (lock), Rotation, Opacity
 

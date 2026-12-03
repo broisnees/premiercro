@@ -158,6 +158,61 @@ Item {
     }
     Connections { target: timeline; function onChanged() { panel.refresh() } }
     readonly property var layers: (graphic.effects || []).filter(e => e.type === "text" || e.type === "shape" || e.type === "image").reverse()
+    // Layer groups: a header row heads each run of a group's members, which
+    // fold away when the group is collapsed.
+    property var collapsed: ({})
+    readonly property Item groupButtonItem: groupButton
+    readonly property var layerRows: {
+        const out = []
+        let prev = ""
+        for (const l of layers) {
+            const g = l.group || ""
+            if (g && g !== prev) {
+                const members = layers.filter(x => x.group === g)
+                out.push({ header: true, group: g, members: members.map(x => x.index), enabled: members.some(x => x.enabled) })
+            }
+            prev = g
+            if (!g || !collapsed[g])
+                out.push({ header: false, group: g, layer: l })
+        }
+        return out
+    }
+    readonly property var groupNames: layers.map(l => l.group || "").filter((g, i, all) => g && all.indexOf(g) === i)
+    function toggleGroup(name) {
+        const next = Object.assign({}, collapsed)
+        next[name] = !next[name]
+        collapsed = next
+    }
+    function groupPicked(name) {
+        const chosen = targetLayers()
+        if (!graphicId || chosen.length === 0)
+            return false
+        // Grouping reorders the stack, so the members are picked again after.
+        const group = (id, text) => {
+            if (!timeline.groupLayers(id, chosen, text))
+                return false
+            refresh()
+            const name = text.trim().replace(/\s+/g, " ")
+            picked = layers.filter(l => l.group === name).map(l => l.index)
+            layerIndex = picked.length ? picked[0] : -1
+            return true
+        }
+        if (name !== undefined)
+            return group(graphicId, name)
+        let n = groupNames.length + 1
+        while (groupNames.includes(qsTr("Group %1").arg(n)))
+            ++n
+        const id = graphicId
+        prompt.ask(qsTr("Group Layers"), qsTr("Group %1").arg(n), (text) => group(id, text))
+        return true
+    }
+    function ungroupPicked() {
+        return graphicId !== 0 && timeline.groupLayers(graphicId, targetLayers(), "")
+    }
+    function renameGroup(name) {
+        const id = graphicId
+        prompt.ask(qsTr("Rename Group"), name, (text) => timeline.renameLayerGroup(id, name, text))
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -255,12 +310,13 @@ Item {
                 IconButton { icon: "type"; tip: qsTr("New Text Layer"); onClicked: panel.newLayer("text", {}) }
                 IconButton { icon: "rectangle"; tip: qsTr("New Rectangle"); onClicked: panel.newLayer("shape", {}) }
                 IconButton { icon: "ellipse"; tip: qsTr("New Ellipse"); onClicked: panel.newLayer("shape", { shape: "Ellipse" }) }
+                IconButton { id: groupButton; objectName: "groupLayersButton"; icon: "newBin"; enabled: panel.layers.length > 0; tip: qsTr("Group Layers (the picked ones)"); onClicked: panel.groupPicked() }
                 IconButton { icon: "folder"; tip: qsTr("Save as Template"); onClicked: Ui.run("internal.saveTemplate") }
             }
             Rectangle {
                 visible: panel.graphicId !== 0
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(160, panel.layers.length * 24 + 4)
+                Layout.preferredHeight: Math.min(160, panel.layerRows.length * 24 + 4)
                 color: Style.field
                 border.color: Style.fieldBorder
                 ListView {
@@ -268,40 +324,78 @@ Item {
                     anchors.fill: parent
                     anchors.margins: 2
                     clip: true
-                    model: panel.layers
+                    model: panel.layerRows
                     delegate: Rectangle {
+                        id: rowItem
                         required property var modelData
+                        readonly property bool isHeader: modelData.header
+                        readonly property var entry: isHeader ? null : modelData.layer
                         width: ListView.view.width
                         height: 24
-                        color: panel.picked.includes(modelData.index) || panel.layerIndex === modelData.index ? Style.selection : row.containsMouse ? Style.hover : "transparent"
+                        color: isHeader ? (row.containsMouse ? Style.hover : Style.panelAlt)
+                             : panel.picked.includes(entry.index) || panel.layerIndex === entry.index ? Style.selection : row.containsMouse ? Style.hover : "transparent"
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 6
+                            anchors.leftMargin: rowItem.isHeader ? 2 : rowItem.modelData.group ? 20 : 6
                             anchors.rightMargin: 4
                             IconButton {
-                                width: 20
-                                icon: modelData.enabled ? "eye" : "eyeOff"
-                                iconSize: 12
-                                onClicked: timeline.setEffectEnabled(panel.graphicId, modelData.index, !modelData.enabled)
+                                visible: rowItem.isHeader
+                                width: 16
+                                icon: rowItem.isHeader && panel.collapsed[rowItem.modelData.group] ? "chevronRight" : "chevronDown"
+                                iconSize: 9
+                                tip: qsTr("Expand or Collapse Group")
+                                onClicked: panel.toggleGroup(rowItem.modelData.group)
                             }
-                            readonly property string shapeKind: modelData.type === "shape" ? ((modelData.strings.find(s => s.key === "shape") || {}).value || "Rectangle") : ""
-                            Icon { name: modelData.type === "text" ? "type" : modelData.type === "image" ? "film" : parent.shapeKind === "Ellipse" ? "ellipse" : "rectangle"; size: 12; color: Style.textDim }
+                            IconButton {
+                                width: 20
+                                icon: (rowItem.isHeader ? rowItem.modelData.enabled : rowItem.entry.enabled) ? "eye" : "eyeOff"
+                                iconSize: 12
+                                onClicked: rowItem.isHeader ? timeline.setLayerGroupEnabled(panel.graphicId, rowItem.modelData.group, !rowItem.modelData.enabled)
+                                                          : timeline.setEffectEnabled(panel.graphicId, rowItem.entry.index, !rowItem.entry.enabled)
+                            }
+                            readonly property string shapeKind: !rowItem.isHeader && rowItem.entry.type === "shape" ? ((rowItem.entry.strings.find(s => s.key === "shape") || {}).value || "Rectangle") : ""
+                            Icon {
+                                name: rowItem.isHeader ? "folder" : rowItem.entry.type === "text" ? "type" : rowItem.entry.type === "image" ? "film" : parent.shapeKind === "Ellipse" ? "ellipse" : "rectangle"
+                                size: 12
+                                color: rowItem.isHeader ? Style.titleClip : Style.textDim
+                            }
                             Text {
                                 Layout.fillWidth: true
-                                text: panel.layerName(modelData)
+                                text: rowItem.isHeader ? rowItem.modelData.group : panel.layerName(rowItem.entry)
                                 color: Style.text
                                 font.pixelSize: Style.body
+                                font.weight: rowItem.isHeader ? Font.DemiBold : Font.Normal
                                 elide: Text.ElideRight
                             }
-                            IconButton { width: 20; icon: "chevronDown"; iconSize: 9; tip: qsTr("Send Backward"); onClicked: timeline.arrangeLayer(panel.graphicId, modelData.index, "backward") }
-                            IconButton { width: 20; icon: "trash"; iconSize: 11; tip: qsTr("Delete Layer"); onClicked: timeline.removeEffect(panel.graphicId, modelData.index) }
+                            IconButton { visible: !rowItem.isHeader; width: 20; icon: "chevronDown"; iconSize: 9; tip: qsTr("Send Backward"); onClicked: timeline.arrangeLayer(panel.graphicId, rowItem.entry.index, "backward") }
+                            IconButton { visible: !rowItem.isHeader; width: 20; icon: "trash"; iconSize: 11; tip: qsTr("Delete Layer"); onClicked: timeline.removeEffect(panel.graphicId, rowItem.entry.index) }
                         }
                         MouseArea {
                             id: row
                             anchors.fill: parent
                             z: -1
                             hoverEnabled: true
-                            onClicked: (event) => (Ui.activePanel = "graphics", panel.pickLayer(modelData.index, (event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) !== 0))
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onClicked: (event) => {
+                                Ui.activePanel = "graphics"
+                                const additive = (event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) !== 0
+                                // A group's header picks every member.
+                                if (rowItem.isHeader)
+                                    panel.picked = additive ? panel.picked.concat(rowItem.modelData.members.filter(i => !panel.picked.includes(i))) : rowItem.modelData.members.slice()
+                                else if (event.button === Qt.LeftButton || !panel.picked.includes(rowItem.entry.index))
+                                    panel.pickLayer(rowItem.entry.index, additive && event.button === Qt.LeftButton)
+                                if (rowItem.isHeader)
+                                    panel.layerIndex = panel.picked.length ? panel.picked[panel.picked.length - 1] : -1
+                                if (event.button === Qt.RightButton)
+                                    layerMenu.popup()
+                            }
+                            onDoubleClicked: if (rowItem.isHeader) panel.renameGroup(rowItem.modelData.group)
+                        }
+                        PMenu {
+                            id: layerMenu
+                            PMenuItem { text: qsTr("Group…"); onTriggered: panel.groupPicked() }
+                            PMenuItem { text: qsTr("Ungroup"); enabled: rowItem.modelData.group !== ""; onTriggered: panel.ungroupPicked() }
+                            PMenuItem { text: qsTr("Rename Group…"); enabled: rowItem.modelData.group !== ""; onTriggered: panel.renameGroup(rowItem.modelData.group) }
                         }
                     }
                 }
