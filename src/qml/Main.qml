@@ -1117,6 +1117,7 @@ ApplicationWindow {
             // View
             { id: "view.safeMargins", label: qsTr("Safe Margins"), category: qsTr("View"), keys: [], run: () => Ui.safeMargins = !Ui.safeMargins },
             { id: "view.proxies", label: qsTr("Toggle Proxies"), category: qsTr("View"), keys: [], run: () => program.useProxies = !program.useProxies },
+            { id: "view.resolutionAuto", label: qsTr("Playback Resolution: Auto"), category: qsTr("View"), keys: [], run: () => Ui.player().resolution = 0 },
             { id: "view.resolutionFull", label: qsTr("Playback Resolution: Full"), category: qsTr("View"), keys: [], run: () => Ui.player().resolution = 1 },
             { id: "view.resolutionHalf", label: qsTr("Playback Resolution: 1/2"), category: qsTr("View"), keys: [], run: () => Ui.player().resolution = 2 },
             { id: "view.resolutionQuarter", label: qsTr("Playback Resolution: 1/4"), category: qsTr("View"), keys: [], run: () => Ui.player().resolution = 4 },
@@ -1997,6 +1998,7 @@ ApplicationWindow {
             title: qsTr("&View")
             AppMenu {
                 title: qsTr("Playback Resolution")
+                Cmd { command: "view.resolutionAuto"; text: qsTr("Auto"); checkable: true; checked: Ui.player().resolution === 0 }
                 Cmd { command: "view.resolutionFull"; text: qsTr("Full"); checkable: true; checked: Ui.player().resolution === 1 }
                 Cmd { command: "view.resolutionHalf"; text: "1/2"; checkable: true; checked: Ui.player().resolution === 2 }
                 Cmd { command: "view.resolutionQuarter"; text: "1/4"; checkable: true; checked: Ui.player().resolution === 4 }

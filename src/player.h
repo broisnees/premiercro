@@ -9,6 +9,7 @@
 #include <QObject>
 #include <QSizeF>
 #include <QTimer>
+#include <chrono>
 #include <condition_variable>
 #include <map>
 #include <mutex>
@@ -28,7 +29,14 @@ class Player : public QObject {
     Q_PROPERTY(double fps READ fps NOTIFY durationChanged)
     Q_PROPERTY(int frameWidth READ frameWidth NOTIFY durationChanged)
     Q_PROPERTY(int frameHeight READ frameHeight NOTIFY durationChanged)
+    // View > Playback Resolution: the divisor while playing (Full 1, 1/2 up
+    // to 1/16), or 0 for Auto, which starts at Full and steps down to 1/2
+    // and 1/4 while frames take longer to make than the sequence's frame
+    // period, and back up once they're quick again. A paused frame always
+    // uses Paused Resolution.
     Q_PROPERTY(int resolution READ resolution WRITE setResolution NOTIFY resolutionChanged)
+    // The divisor in use now: Auto's current step while playing.
+    Q_PROPERTY(int currentDivisor READ currentDivisor NOTIFY resolutionChanged)
     // View > Paused Resolution: the divisor for a still frame (Full, 1/2 up
     // to 1/16), apart from the one used while playing.
     Q_PROPERTY(int pausedResolution READ pausedResolution WRITE setPausedResolution NOTIFY resolutionChanged)
@@ -89,6 +97,11 @@ public:
     void setResolution(int divisor);
     int pausedResolution() const { return m_pausedResolution; }
     void setPausedResolution(int divisor);
+    int currentDivisor() const { return m_playing ? playingDivisor() : m_pausedResolution; }
+    // Milliseconds the monitor took to draw the last frame after the
+    // player made it (the software monitor flattens it on the CPU); Auto
+    // counts that work too.
+    void reportDisplayCost(double ms);
     bool highQuality() const { return m_highQuality; }
     void setHighQuality(bool on);
     double levelLeft() const { return m_levels[0]; }
@@ -130,6 +143,10 @@ public:
     double measuredFps() const { return m_measuredFps; }
     int droppedFrames() const { return m_droppedFrames; }
     Q_INVOKABLE void resetStats();
+    // Timings for A1EDIT_PERF (perfprobe.h): how long frames take to decode
+    // and compose, and how long a seek waits for its frame.
+    QVariantMap perfStats() const;
+    void resetPerf();
 
 signals:
     void positionChanged();
@@ -141,6 +158,9 @@ signals:
     void audioErrorChanged();
     void loopChanged();
     void frameReady();
+    // Playing has its first frame and the clock runs (after play() or a
+    // seek while playing).
+    void clockStarted();
     void optionsChanged();
     void statsChanged();
 
@@ -179,6 +199,11 @@ private:
     double m_prefetchBudget = 1024.0 * 1024.0 * 1024.0;
     int m_renderWidth = 1920, m_renderHeight = 1080;
     int prefetchLimitLocked() const;
+    std::chrono::steady_clock::time_point m_wantAt; // when m_wantFrame was asked for
+    double m_renderMsSum = 0, m_renderMsMax = 0;
+    int m_renderCount = 0;
+    double m_seekMsSum = 0, m_seekMsMax = 0;
+    int m_seekCount = 0;
 
     // GUI thread only.
     TimelineState m_state;
@@ -196,10 +221,22 @@ private:
     int m_auditionClip = 0;
     bool m_auditionLoop = false;
     SequenceSet audioScene() const;
-    int m_resolution = 1;
+    int m_resolution = 0; // Auto
     int m_pausedResolution = 1;
     bool m_highQuality = false;
     void refreshScale();
+    int playingDivisor() const { return m_resolution > 0 ? m_resolution : m_autoDivisor; }
+    // Playback Resolution: Auto. Costs are smoothed milliseconds per frame;
+    // the render one is written by the render thread under m_mutex.
+    void adaptResolution();
+    int m_autoDivisor = 1;
+    double m_renderCost = 0;  // under m_mutex
+    double m_displayCost = 0;
+    int m_dropsSeen = 0;      // m_droppedFrames at the last look
+    int m_quickFor = 0;       // looks in a row with time to spare
+    double m_stepCost = 0;    // the cost that made Auto step down, until the next look
+    bool m_autoGaveUp = false; // stepping down didn't help in this play
+    QElapsedTimer m_adaptClock;
     QSizeF m_viewSize{960, 540};
     QTimer m_timer;
     QTimer m_scrubIdle;
@@ -207,6 +244,8 @@ private:
     bool ensureAudio();
     bool ensureNativeAudio();
     QElapsedTimer m_clock;
+    bool m_prerolling = false; // playing, waiting for the first frame
+    QElapsedTimer m_prerollClock;
     double m_latency = 0;
     double m_levels[2] = {0, 0};
     QString m_audioError;

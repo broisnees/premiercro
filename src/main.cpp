@@ -19,6 +19,9 @@
 #include "ffmpeg.h"
 #include "mediapool.h"
 #include "mediaviews.h"
+#include "interfacebackend.h"
+#include "parallel.h"
+#include "perfprobe.h"
 #include "player.h"
 #include "filepicker.h"
 #include "portalfilepicker.h"
@@ -99,7 +102,12 @@ int main(int argc, char *argv[])
     app.installTranslator(&translator);
     Theme theme;
 
+    // Made here so the application owns it (parallel.h).
+    backgroundPool();
     Settings prefs;
+    // Before any window: the interface draws in software where the only
+    // "GPU" is a CPU rasterizer (interfacebackend.h).
+    interfacebackend::choose(prefs.get("graphicsInterfaceRenderer").toString());
     // Preferences > General > Language picks the catalog over Omarchy's.
     translator.setLanguageOverride(prefs.get("generalLanguage").toString());
     QObject::connect(&prefs, &Settings::changed, &translator, [&](const QString &key) {
@@ -556,6 +564,8 @@ int main(int argc, char *argv[])
     context->setContextProperty("library", &library);
     context->setContextProperty("clipOps", &clipOps);
     context->setContextProperty("platformName", QGuiApplication::platformName());
+    context->setContextProperty("softwareInterface", interfacebackend::software());
+    context->setContextProperty("interfaceRasterizer", interfacebackend::rasterizer());
     context->setContextProperty("qtVersion", QString::fromLatin1(qVersion()));
     // A scripted run (UI tests) skips the startup dialogs a person would answer.
     context->setContextProperty("scripted", !qEnvironmentVariableIsEmpty("A1EDIT_SCRIPT"));
@@ -565,6 +575,13 @@ int main(int argc, char *argv[])
     engine.load(QUrl("qrc:/qml/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
+
+    // A1EDIT_PERF=1 measures stalls and frame times (perfprobe.h); scripts
+    // read it as `perf`.
+    if (PerfProbe::wanted()) {
+        auto *probe = new PerfProbe(qobject_cast<QQuickWindow *>(engine.rootObjects().first()), &program, &app);
+        context->setContextProperty("perf", probe);
+    }
 
     // a1edit [open] FILE...: a project opens, media imports.
     QVariantList files;
@@ -647,6 +664,9 @@ int main(int argc, char *argv[])
     memoryWatch.start();
 
     const int code = app.exec();
+    // Thumbnails still waiting are nobody's now; don't make the way out
+    // wait for them (only for the ones being drawn).
+    backgroundPool()->clear();
     // A preview render still going stops before the application it renders
     // with is torn down (it crashed on the way out).
     PreviewCache::instance()->shutdown();

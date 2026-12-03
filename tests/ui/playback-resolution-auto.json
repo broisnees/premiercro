@@ -1,0 +1,20 @@
+[
+ { "wait": 800 },
+ { "check": "prefs.playbackResolution === 0 && program.resolution === 0", "note": "Playback Resolution starts at Auto" },
+ { "eval": "Ui.activeMonitor = 'program'; true" },
+ { "run": "view.resolutionHalf" },
+ { "check": "program.resolution === 2 && program.currentDivisor === 1", "note": "a fixed 1/2 applies while playing; the paused frame stays Full" },
+ { "run": "view.resolutionAuto" },
+ { "check": "program.resolution === 0", "note": "View > Playback Resolution > Auto" },
+ { "eval": "program.seek(0); program.play(); ''" },
+ { "wait": 1500 },
+ { "check": "program.playing && [1, 2, 4].indexOf(program.currentDivisor) >= 0", "note": "Auto plays at Full, 1/2 or 1/4" },
+ { "check": "program.measuredFps > program.fps * 0.8", "note": "and keeps up with the sequence" },
+ { "eval": "program.pause(); ''" },
+ { "wait": 300 },
+ { "check": "program.currentDivisor === program.pausedResolution", "note": "paused, the frame is drawn at Paused Resolution again" },
+ { "eval": "program.seek(150); program.play(); ''" },
+ { "wait": 1200 },
+ { "check": "program.droppedFrames <= 3", "note": "starting far from a keyframe waits for the first frame rather than dropping a burst" },
+ { "eval": "program.pause(); ''" }
+]
