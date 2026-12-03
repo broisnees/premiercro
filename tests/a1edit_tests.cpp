@@ -3338,6 +3338,81 @@ private slots:
         }
     }
 
+    void noiseReductionMeasuresRight()
+    {
+        const int rate = 48000;
+        uint32_t seed = 11;
+        auto noise = [&] { seed = seed * 1664525u + 1013904223u; return float(int32_t(seed)) / 2147483648.0f; };
+        // Four seconds: noise throughout, a 1 kHz tone in the last two.
+        const int frames = rate * 4;
+        std::vector<float> in(size_t(frames) * 2), noiseOnly(size_t(rate) * 2);
+        for (int i = 0; i < frames; ++i)
+            for (int c = 0; c < 2; ++c) {
+                const float n = 0.03f * noise();
+                in[size_t(i) * 2 + c] = n + (i >= rate * 2 ? float(0.3 * std::sin(2 * M_PI * 1000 * i / rate)) : 0.0f);
+                if (i < rate)
+                    noiseOnly[size_t(i) * 2 + c] = n;
+            }
+        // The profile survives its text form, and reads at another size.
+        const std::vector<float> profile = noiseprofile::measure(noiseOnly.data(), rate, rate);
+        QCOMPARE(int(profile.size()), noiseprofile::sizeFor(rate) / 2 + 1);
+        const QString text = noiseprofile::encode(profile, rate);
+        QVERIFY(text.size() < 4000);
+        const std::vector<float> back = noiseprofile::decode(text, noiseprofile::sizeFor(rate), rate);
+        for (size_t k = 10; k < profile.size(); k += 50)
+            QVERIFY(std::abs(10 * std::log10(back[k] / (profile[k] * noiseprofile::sizeFor(rate)))) < 0.5);
+        QCOMPARE(int(noiseprofile::decode(text, 4096, 96000).size()), 2049);
+        QVERIFY(noiseprofile::decode(QStringLiteral("junk"), 2048, rate).empty());
+
+        Effect nr = rackEffect("noiseReduction", {{"reduction", 24}});
+        const int delay = audiorack::latency(nr, 0, rate);
+        QCOMPARE(delay, 2048 + 3 * 512);
+        auto energy = [&](const std::vector<float> &v, int from, int to, int shift) {
+            double sum = 0;
+            for (int i = from; i < to; ++i)
+                sum += double(v[size_t(i + shift) * 2]) * v[size_t(i + shift) * 2];
+            return sum;
+        };
+        auto check = [&](const Effect &effect, double wantedDb) {
+            const std::vector<float> out = runThrough(QVector<Effect>{effect}, in);
+            const double noiseDb = 10 * std::log10(energy(out, rate * 3 / 2, rate * 2 - 4096, delay) / energy(in, rate * 3 / 2, rate * 2 - 4096, 0));
+            std::vector<float> shifted(out.begin() + ptrdiff_t(delay) * 2, out.end());
+            const double tone = amplitudeAt(shifted, rate * 5 / 2, rate * 7 / 2, 1000);
+            QVERIFY2(noiseDb < wantedDb && std::abs(20 * std::log10(tone / 0.3)) < 1,
+                     qPrintable(QString("noise %1 dB, tone %2").arg(noiseDb).arg(tone)));
+        };
+        // A captured profile: the noise drops by most of the 24 dB, the tone stays.
+        nr.strings["profile"] = text;
+        check(nr, -18);
+        // None captured: it learns from the quietest second.
+        nr.strings.remove("profile");
+        check(nr, -15);
+        // Residue: the tone is (nearly) all kept out.
+        nr.strings["profile"] = text;
+        nr.params["mode"] = Param{1, {}};
+        const std::vector<float> residue = runThrough(QVector<Effect>{nr}, in);
+        std::vector<float> shifted(residue.begin() + ptrdiff_t(delay) * 2, residue.end());
+        QVERIFY(amplitudeAt(shifted, rate * 5 / 2, rate * 7 / 2, 1000) < 0.03);
+
+        // Get Noise Profile on the timeline stores it in the effect, undoably.
+        if (m_noise.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_noise}, {});
+        Timeline timeline(&pool);
+        int clip = -1;
+        for (const QVariant &id : timeline.placeMedia(m_noise, 0))
+            if (!timeline.state().tracks[timeline.state().find(id.toInt())->track].video)
+                clip = id.toInt();
+        QVERIFY(clip >= 0);
+        QVERIFY(timeline.addEffect({clip}, "noiseReduction"));
+        const int index = timeline.state().find(clip)->effects.size() - 1;
+        QVERIFY(timeline.captureNoiseProfile(clip, index) > 2.5);
+        QVERIFY(timeline.state().find(clip)->effects[index].strings.value("profile").toString().startsWith("nr1:"));
+        timeline.undo();
+        QVERIFY(timeline.state().find(clip)->effects[index].strings.value("profile").toString().isEmpty());
+        QCOMPARE(timeline.captureNoiseProfile(clip, 0), 0.0); // not a Noise Reduction
+    }
     void restorationMeasuresRight()
     {
         auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };

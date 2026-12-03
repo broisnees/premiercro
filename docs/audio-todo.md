@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **128 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **139 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -96,16 +96,16 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **128 / 500 done**.
 79. [x] Gain parameter as output makeup
 80. [x] Stereo-linked mask (one mask for both channels)
 81. [x] Latency reported and compensated
-82. [ ] New "Noise Reduction" effect with a captured noise profile (Audacity's Get Noise Profile)
-83. [ ] Capture Noise Print from a selected range of a clip (timeline In/Out)
-84. [ ] Noise profile stored in the effect (serialized spectrum), survives save/load
-85. [ ] Noise Reduction (dB) parameter
-86. [ ] Sensitivity parameter (how far above the profile counts as signal)
-87. [ ] Frequency smoothing (bands) parameter
-88. [ ] Attack/decay time parameter
-89. [ ] Reduce / Residue output modes
-90. [ ] Isolate mode (keep the noise)
-91. [ ] Learn profile automatically from the quietest second when none is captured
+82. [x] New "Noise Reduction" effect with a captured noise profile (Audacity's Get Noise Profile)
+83. [x] Capture Noise Print from a selected range of a clip (timeline In/Out)
+84. [x] Noise profile stored in the effect (serialized spectrum), survives save/load
+85. [x] Noise Reduction (dB) parameter
+86. [x] Sensitivity parameter (how far above the profile counts as signal)
+87. [x] Frequency smoothing (bands) parameter
+88. [x] Attack/decay time parameter
+89. [x] Reduce / Residue output modes
+90. [x] Isolate mode (keep the noise)
+91. [x] Learn profile automatically from the quietest second when none is captured
 92. [ ] Adaptive Noise Reduction: switch to the same shared spectral core
 93. [x] DeReverb rewritten spectrally (late-reverb power estimate per bin, subtract)
 94. [ ] DeHummer: tracking notches that follow drift of mains frequency (±1 Hz)
@@ -123,7 +123,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **128 / 500 done**.
 106. [ ] Repair (Audacity): LPC interpolation across a short selected range
 107. [x] Unit test: white noise under a tone, the tone keeps its level and the noise drops by the set amount
 108. [x] Unit test: Output Noise Only + output = input
-109. [ ] Unit test: click is removed, the rest is bit-identical-ish
+109. [x] Unit test: click is removed, the rest is bit-identical-ish
 110. [x] Perf: spectral DeNoise under 3 % of one core at 48 kHz stereo
 
 ## D. Dynamics (50)

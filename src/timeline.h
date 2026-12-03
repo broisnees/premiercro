@@ -348,6 +348,12 @@ public:
     // Essential Sound. Loudness of a clip as it plays (its effects, not its
     // volume), in LUFS, approximated by K-weighting and 400 ms gated blocks.
     Q_INVOKABLE double measureLoudness(int id);
+    // Noise Reduction's Get Noise Profile: listens to clip `id` (through the
+    // effects before slot `index`) between the In and Out points, or over
+    // the whole clip when they don't cover part of it, and stores the noise
+    // spectrum in that effect as one undo step. Returns the seconds heard,
+    // 0 when there was nothing to learn from.
+    Q_INVOKABLE double captureNoiseProfile(int id, int index);
     // Sets each clip's volume so it plays at `target` LUFS; returns how many.
     Q_INVOKABLE int matchLoudness(const QVariantList &ids, double target);
     // Music and ambience dip under dialogue: volume keyframes `reduceDb`

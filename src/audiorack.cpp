@@ -88,7 +88,7 @@ int latency(const Effect &e, double time, int rate)
         return 0;
     if (e.type == QLatin1String("denoise"))
         return rate > 50000 ? 2048 : 1024;
-    if (const int restore = restoreLatency(e.type, rate))
+    if (const int restore = restoreLatency(e, time, rate))
         return restore;
     if (e.type == QLatin1String("pitch")) {
         static const int sizes[3] = {1024, 2048, 4096};

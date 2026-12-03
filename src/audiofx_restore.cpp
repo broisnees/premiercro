@@ -1,5 +1,8 @@
-// Restoration: DeHummer, Automatic Click Remover and DeReverb.
+// Restoration: DeHummer, Automatic Click Remover, DeReverb and Noise
+// Reduction (with a captured noise profile).
 #include "audiorack.h"
+
+#include <QByteArray>
 
 using namespace Qt::StringLiterals;
 using namespace dsp;
@@ -354,6 +357,171 @@ private:
     Smoothed m_out;
 };
 
+// ---- Noise Reduction ------------------------------------------------------------------------
+// Audacity's way: a noise profile (captured from a stretch of noise alone,
+// or learnt from the quietest second heard so far) says how loud the noise
+// is in each band. A bin whose level, taken as the median of three frames
+// so a single spike can't fool it, stays under the profile raised by
+// Sensitivity is noise and drops by Noise Reduction; anything above passes.
+// Gains then spread over Frequency Smoothing bands (a geometric mean),
+// rise ahead of each sound by Attack (the output runs that much later) and
+// fall back over Release. Residue plays what was taken away.
+
+class NoiseReductionNode : public AudioNode {
+public:
+    static int attackFrames(const Effect &e, double time, int rate)
+    {
+        const int hop = noiseprofile::sizeFor(rate) / 4;
+        return std::clamp(int(std::lround(e.param(u"attack"_s, time) * 0.001 * rate / hop)), 0, 12);
+    }
+    static int latencyFor(const Effect &e, double time, int rate)
+    {
+        const int size = noiseprofile::sizeFor(rate);
+        return size + (1 + attackFrames(e, time, rate)) * (size / 4);
+    }
+
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const int size = noiseprofile::sizeFor(rate);
+        if (size != m_stft.size() || rate != m_rate) {
+            m_rate = rate;
+            m_stft.setup(size);
+            m_bins = size / 2 + 1;
+            m_text = QString();
+            m_raw.assign(size_t(m_bins * kRing), 1.0f);
+            m_power.assign(size_t(m_bins * kRing), 0.0f);
+            m_spectra.assign(size_t(m_bins * kRing * 2), {});
+            m_gain.assign(size_t(m_bins), 1.0f);
+            m_logGain.assign(size_t(m_bins), 0.0f);
+            m_learnSum.assign(size_t(m_bins), 0.0f);
+            m_learnt.clear();
+            m_frame = 0;
+            m_bestTotal = -1;
+            m_learnCount = 0;
+        }
+        const QString text = e.strings.value(u"profile"_s).toString();
+        if (text != m_text) {
+            m_text = text;
+            m_profile = noiseprofile::decode(text, size, rate);
+        }
+        const int hop = m_stft.hop();
+        const float reduce = float(dbToGain(-std::clamp(e.param(u"reduction"_s, time), 0.0, 48.0)));
+        const float sensitivity = float(std::pow(10.0, std::clamp(e.param(u"sensitivity"_s, time), 0.0, 24.0) / 10));
+        const int smoothing = std::clamp(int(e.param(u"smoothing"_s, time)), 0, 12);
+        const int attack = std::min(attackFrames(e, time, rate), kRing - 3);
+        m_attack = attack;
+        const double hopSeconds = double(hop) / rate;
+        const float attackK = float(std::pow(double(reduce), 1.0 / std::max(1, attack)));
+        const float releaseK = float(std::pow(double(reduce), hopSeconds / std::max(0.005, e.param(u"release"_s, time) * 0.001)));
+        const bool residue = e.param(u"mode"_s, time) >= 0.5;
+        const int learnFrames = std::max(1, int(1.0 / hopSeconds));
+        m_stft.processStereo(samples, frames, [&](std::complex<float> *l, std::complex<float> *r) {
+            const int64_t t = m_frame++;
+            const int row = int(t % kRing);
+            std::complex<float> *keep = &m_spectra[size_t(row * m_bins * 2)];
+            std::copy(l, l + m_bins, keep);
+            std::copy(r, r + m_bins, keep + m_bins);
+            float *power = &m_power[size_t(row * m_bins)];
+            double total = 0;
+            for (int k = 0; k < m_bins; ++k) {
+                power[k] = 0.5f * (std::norm(l[k]) + std::norm(r[k]));
+                total += power[k];
+            }
+            // Without a captured profile, the quietest second so far (not
+            // digital silence) is the noise; the bar rises slowly so a
+            // change of noise is picked up again.
+            if (m_profile.empty() && t >= 4) {
+                for (int k = 0; k < m_bins; ++k)
+                    m_learnSum[size_t(k)] += power[k];
+                m_learnTotal += total;
+                if (++m_learnCount >= learnFrames) {
+                    if (m_learnTotal > 1e-12 * m_bins * learnFrames && (m_bestTotal < 0 || m_learnTotal <= m_bestTotal)) {
+                        m_bestTotal = m_learnTotal;
+                        m_learnt.resize(size_t(m_bins));
+                        for (int k = 0; k < m_bins; ++k)
+                            m_learnt[size_t(k)] = m_learnSum[size_t(k)] / float(m_learnCount);
+                    } else if (m_bestTotal > 0) {
+                        m_bestTotal *= 1.05;
+                    }
+                    std::fill(m_learnSum.begin(), m_learnSum.end(), 0.0f);
+                    m_learnTotal = 0;
+                    m_learnCount = 0;
+                }
+            }
+            const std::vector<float> &noise = m_profile.empty() ? m_learnt : m_profile;
+            // Classify frame t-1 by the median of frames t-2, t-1 and t.
+            if (t >= 1) {
+                const float *p0 = &m_power[size_t(((t + kRing - 2) % kRing) * m_bins)];
+                const float *p1 = &m_power[size_t(((t + kRing - 1) % kRing) * m_bins)];
+                float *raw = &m_raw[size_t(((t + kRing - 1) % kRing) * m_bins)];
+                for (int k = 0; k < m_bins; ++k) {
+                    if (noise.empty()) {
+                        raw[k] = 1;
+                        continue;
+                    }
+                    const float a = t >= 2 ? p0[k] : p1[k], b = p1[k], c = power[k];
+                    const float median = std::max(std::min(a, b), std::min(std::max(a, b), c));
+                    raw[k] = median > noise[size_t(k)] * sensitivity ? 1.0f : reduce;
+                }
+            }
+            // The frame going out: Attack frames behind the newest classified.
+            const int64_t out = t - 1 - attack;
+            if (out < 0) {
+                std::fill(l, l + m_bins, std::complex<float>());
+                std::fill(r, r + m_bins, std::complex<float>());
+                return;
+            }
+            const float *rawOut = &m_raw[size_t((out % kRing) * m_bins)];
+            for (int k = 0; k < m_bins; ++k) {
+                float g = rawOut[k];
+                float ahead = attackK;
+                for (int j = 1; j <= attack; ++j, ahead *= attackK)
+                    g = std::max(g, m_raw[size_t(((out + j) % kRing) * m_bins + k)] * ahead);
+                g = std::max(g, m_gain[size_t(k)] * releaseK);
+                m_gain[size_t(k)] = g;
+                m_logGain[size_t(k)] = std::log(std::max(g, 1e-6f));
+            }
+            const std::complex<float> *sent = &m_spectra[size_t((out % kRing) * m_bins * 2)];
+            for (int k = 0; k < m_bins; ++k) {
+                float g = m_gain[size_t(k)];
+                if (smoothing > 0) {
+                    const int a = std::max(0, k - smoothing), b = std::min(m_bins - 1, k + smoothing);
+                    float sum = 0;
+                    for (int j = a; j <= b; ++j)
+                        sum += m_logGain[size_t(j)];
+                    g = std::exp(sum / float(b - a + 1));
+                }
+                const float apply = residue ? 1 - g : g;
+                l[k] = sent[k] * apply;
+                r[k] = sent[m_bins + k] * apply;
+            }
+        });
+    }
+    void reset() override
+    {
+        m_stft.clear();
+        std::fill(m_raw.begin(), m_raw.end(), 1.0f);
+        std::fill(m_power.begin(), m_power.end(), 0.0f);
+        std::fill(m_gain.begin(), m_gain.end(), 1.0f);
+        m_frame = 0;
+        // What it learnt stays: a seek shouldn't forget the noise.
+        std::fill(m_learnSum.begin(), m_learnSum.end(), 0.0f);
+        m_learnTotal = 0;
+        m_learnCount = 0;
+    }
+    int latency() const override { return m_stft.size() + (1 + m_attack) * m_stft.hop(); }
+
+private:
+    static constexpr int kRing = 16;
+    Stft m_stft;
+    int m_rate = 0, m_bins = 0, m_attack = 0, m_learnCount = 0;
+    int64_t m_frame = 0;
+    QString m_text;
+    std::vector<float> m_profile, m_learnt, m_learnSum, m_raw, m_power, m_gain, m_logGain;
+    std::vector<std::complex<float>> m_spectra;
+    double m_learnTotal = 0, m_bestTotal = -1;
+};
+
 }
 
 std::unique_ptr<AudioNode> makeRestoreNode(const QString &type)
@@ -364,14 +532,93 @@ std::unique_ptr<AudioNode> makeRestoreNode(const QString &type)
         return std::make_unique<ClickRemoverNode>();
     if (type == "dereverb")
         return std::make_unique<DeReverbNode>();
+    if (type == "noiseReduction")
+        return std::make_unique<NoiseReductionNode>();
     return nullptr;
 }
 
-int restoreLatency(const QString &type, int rate)
+int restoreLatency(const Effect &e, double time, int rate)
 {
-    if (type == "declick")
+    if (e.type == "declick")
         return ClickRemoverNode::delayFor(rate);
-    if (type == "dereverb")
+    if (e.type == "dereverb")
         return DeReverbNode::sizeFor(rate);
+    if (e.type == "noiseReduction")
+        return NoiseReductionNode::latencyFor(e, time, rate);
     return 0;
+}
+
+namespace noiseprofile {
+
+std::vector<float> measure(const float *samples, int frames, int rate)
+{
+    const int size = sizeFor(rate), bins = size / 2 + 1;
+    Stft stft;
+    stft.setup(size);
+    std::vector<double> sum(size_t(bins), 0.0);
+    int count = 0, seen = 0;
+    std::vector<float> chunk(size_t(std::min(frames, 4096)) * 2);
+    for (int at = 0; at < frames; at += 4096) {
+        const int n = std::min(4096, frames - at);
+        std::copy(samples + size_t(at) * 2, samples + size_t(at + n) * 2, chunk.begin());
+        stft.processStereo(chunk.data(), n, [&](std::complex<float> *l, std::complex<float> *r) {
+            if (++seen <= 4) // still filling
+                return;
+            for (int k = 0; k < bins; ++k)
+                sum[size_t(k)] += 0.5 * (std::norm(l[k]) + std::norm(r[k]));
+            ++count;
+        });
+    }
+    if (count < 2)
+        return {};
+    std::vector<float> profile(static_cast<size_t>(bins));
+    double total = 0;
+    for (int k = 0; k < bins; ++k) {
+        profile[size_t(k)] = float(sum[size_t(k)] / count / size);
+        total += profile[size_t(k)];
+    }
+    if (total < 1e-16)
+        return {};
+    return profile;
+}
+
+// "nr1:<rate>:<bins>:" then one byte per bin, base64: 2/3 dB steps from
+// -200 dB.
+QString encode(const std::vector<float> &profile, int rate)
+{
+    QByteArray bytes(qsizetype(profile.size()), '\0');
+    for (size_t k = 0; k < profile.size(); ++k) {
+        const double db = 10 * std::log10(std::max(double(profile[k]), 1e-20));
+        bytes[qsizetype(k)] = char(std::clamp(int(std::lround((db + 200) * 1.5)), 0, 255));
+    }
+    return u"nr1:%1:%2:"_s.arg(rate).arg(profile.size()) + QString::fromLatin1(bytes.toBase64());
+}
+
+std::vector<float> decode(const QString &text, int size, int rate)
+{
+    const QStringList parts = text.split(u':');
+    if (parts.size() != 4 || parts[0] != u"nr1"_s)
+        return {};
+    const int fromRate = parts[1].toInt(), fromBins = parts[2].toInt();
+    const QByteArray bytes = QByteArray::fromBase64(parts[3].toLatin1());
+    if (fromRate <= 0 || fromBins < 2 || bytes.size() != fromBins)
+        return {};
+    std::vector<float> source(static_cast<size_t>(fromBins));
+    for (int k = 0; k < fromBins; ++k)
+        source[size_t(k)] = float(std::pow(10.0, (uint8_t(bytes[k]) / 1.5 - 200) / 10));
+    // Bin k at `rate` is k * rate / size Hz; read the source there.
+    const int bins = size / 2 + 1;
+    const double fromSize = double(fromBins - 1) * 2;
+    std::vector<float> out(static_cast<size_t>(bins));
+    for (int k = 0; k < bins; ++k) {
+        const double hz = double(k) * rate / size;
+        const double at = std::min(hz * fromSize / fromRate, double(fromBins - 1));
+        const int i = int(at);
+        const double f = at - i;
+        const float v = i + 1 < fromBins ? float(source[size_t(i)] * (1 - f) + source[size_t(i + 1)] * f) : source[size_t(i)];
+        out[size_t(k)] = v * float(size);
+    }
+    return out;
+}
+
 }

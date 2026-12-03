@@ -90,7 +90,21 @@ std::unique_ptr<AudioNode> makeToneNode(const QString &type);
 std::unique_ptr<AudioNode> makeReverbNode(const QString &type);
 std::unique_ptr<AudioNode> makePitchNode(const QString &type);
 std::unique_ptr<AudioNode> makeRestoreNode(const QString &type);
-// Latency of the restoration nodes (Click Remover, DeReverb).
-int restoreLatency(const QString &type, int rate);
+// Latency of the restoration nodes (Click Remover, DeReverb, Noise Reduction).
+int restoreLatency(const Effect &e, double time, int rate);
+
+// Noise Reduction's captured noise profile: the mean power per STFT bin
+// (Hann, quarter hop) divided by the frame size, so it carries over to
+// another size or sample rate. Stored in the effect as text.
+namespace noiseprofile {
+// Mean noise power of `samples` (interleaved stereo) as Noise Reduction
+// would see it; empty when there is too little sound to learn from.
+std::vector<float> measure(const float *samples, int frames, int rate);
+QString encode(const std::vector<float> &profile, int rate);
+// Per bin for an STFT of `size` at `rate`; empty if `text` isn't a profile.
+std::vector<float> decode(const QString &text, int size, int rate);
+// Frame size Noise Reduction uses at a rate.
+inline int sizeFor(int rate) { return rate > 50000 ? 4096 : 2048; }
+}
 // Gain in dB at `hz` for EQ types, NaN for anything else.
 double eqResponseDb(const Effect &e, double hz, double rate);

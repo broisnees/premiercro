@@ -24,6 +24,7 @@
 #include "audiodecoder.h"
 #include "remix.h"
 #include "compositor.h"
+#include "audiorack.h"
 #include "mediapool.h"
 #include "ladspahost.h"
 
@@ -2935,6 +2936,65 @@ double Timeline::measureLoudness(int id)
     for (double b : blocks)
         if (loudness(b) > -70 && loudness(b) > relative) { gated += b; ++kept; }
     return kept ? loudness(gated / kept) : loudness(total / counted);
+}
+
+double Timeline::captureNoiseProfile(int id, int index)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || clip->video || index < 0 || index >= clip->effects.size() || clip->effects[index].type != "noiseReduction")
+        return 0;
+    // The clip alone, through the effects before this one, at unity.
+    SequenceSet set = scene();
+    TimelineState alone = m_state;
+    alone.clips = {*clip};
+    Clip &c = alone.clips.first();
+    for (int i = c.effects.size() - 1; i >= index; --i) {
+        const EffectDef *def = effects::find(c.effects[i].type);
+        if (def && def->intrinsic)
+            continue;
+        c.effects.remove(i);
+    }
+    if (Effect *volume = c.effect("volume"))
+        volume->params["level"] = Param{0, {}};
+    for (Track &t : alone.tracks) {
+        t.volume = 0;
+        t.automation = "off";
+        t.muted = false;
+        t.solo = false;
+        t.effects.clear();
+        t.output = -1;
+        t.sends.clear();
+    }
+    alone.masterVolume = 0;
+    set.sequences.insert(set.root, alone);
+    qint64 fromFrame = clip->start, toFrame = clip->end();
+    if (m_state.inPoint >= 0 && m_state.outPoint > m_state.inPoint) {
+        const qint64 a = std::max(fromFrame, m_state.inPoint), b = std::min(toFrame, m_state.outPoint);
+        if (b - a > 0) {
+            fromFrame = a;
+            toFrame = b;
+        }
+    }
+    const int rate = alone.sampleRate();
+    const qint64 from = alone.framesToSamples(fromFrame), to = alone.framesToSamples(toFrame);
+    const qint64 frames = std::min<qint64>(to - from, qint64(rate) * 60); // a minute is plenty
+    if (frames < rate / 10)
+        return 0;
+    std::vector<float> buffer(size_t(frames) * 2);
+    Compositor compositor;
+    const int block = 4096;
+    for (qint64 at = 0; at < frames; at += block)
+        compositor.mixAudio(set, from + at, int(std::min<qint64>(block, frames - at)), buffer.data() + at * 2);
+    const std::vector<float> profile = noiseprofile::measure(buffer.data(), int(frames), rate);
+    if (profile.empty())
+        return 0;
+    const QString text = noiseprofile::encode(profile, rate);
+    if (!edit(tr("Get Noise Profile"), [&](TimelineState &state) {
+            if (Clip *target = state.find(id); target && index < target->effects.size())
+                target->effects[index].strings["profile"] = text;
+        }))
+        return 0;
+    return double(frames) / rate;
 }
 
 int Timeline::matchLoudness(const QVariantList &ids, double target)

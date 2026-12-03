@@ -1370,6 +1370,7 @@ Item {
                         Layout.rightMargin: 10
                         sourceComponent: entry.kind === "text" ? textEditor : entry.kind === "color" ? colorEditor : entry.kind === "font" ? fontEditor
                                        : entry.kind === "file" ? fileEditor
+                                       : entry.kind === "noiseProfile" ? noiseProfileEditor
                                        : entry.kind === "curve" ? curveEditor : choiceEditor
                         onLoaded: { item.entry = Qt.binding(() => parent.entry); item.clipId = block.clipId; item.effectIndex = Qt.binding(() => block.fx.index) }
                     }
@@ -1973,6 +1974,44 @@ Item {
                                       qsTr("Images"), ["*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.bmp", "*.webp"])
                     }
                 }
+            }
+        }
+    }
+    // Noise Reduction's profile: captured from the In/Out range (or the
+    // clip), or learnt from the quietest second when there is none.
+    Component {
+        id: noiseProfileEditor
+        RowLayout {
+            id: profileRoot
+            property var entry
+            property int clipId
+            property int effectIndex
+            property string note: ""
+            readonly property bool captured: !!(entry && entry.value)
+            height: 22
+            spacing: 6
+            Text {
+                Layout.fillWidth: true
+                text: profileRoot.note || (profileRoot.captured ? qsTr("Captured") : qsTr("Learning from the quietest second"))
+                color: profileRoot.captured ? Style.text : Style.textFaint
+                font.pixelSize: Style.body
+                elide: Text.ElideRight
+            }
+            PButton {
+                objectName: "captureNoiseProfile"
+                implicitHeight: 20
+                text: qsTr("Get Noise Profile")
+                onClicked: {
+                    const seconds = timeline.captureNoiseProfile(profileRoot.clipId, profileRoot.effectIndex)
+                    profileRoot.note = seconds > 0 ? qsTr("Captured from %1 s").arg(seconds.toFixed(1))
+                                                   : qsTr("Nothing to learn from: set In/Out over noise alone")
+                }
+            }
+            PButton {
+                visible: profileRoot.captured
+                implicitHeight: 20
+                text: qsTr("Clear")
+                onClicked: { timeline.setString(profileRoot.clipId, profileRoot.effectIndex, "profile", ""); profileRoot.note = "" }
             }
         }
     }

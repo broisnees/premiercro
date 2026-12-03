@@ -1636,6 +1636,14 @@ static QVector<EffectDef> builtinCatalog()
                    {"mode", tr("Shape"), 1, 0, 1, 1, 0, "", {tr("Hard"), tr("Soft")}, false},
                    {"oversample", tr("Oversampling"), 2, 0, 2, 1, 0, "", {tr("Off"), tr("2x"), tr("4x")}, false},
                    {"output", tr("Output Gain"), 0, -24, 24, 0.1, 1, " dB"}}, {}});
+        d.append({"noiseReduction", tr("Noise Reduction"), "Audio Effects/Noise Reduction/Restoration", false, false,
+                  {{"reduction", tr("Noise Reduction"), 12, 0, 48, 0.5, 1, " dB"},
+                   {"sensitivity", tr("Sensitivity"), 6, 0, 24, 0.25, 2, " dB"},
+                   {"smoothing", tr("Frequency Smoothing"), 3, 0, 12, 1, 0, " bands", {}, false},
+                   {"attack", tr("Attack"), 20, 0, 120, 1, 0, " ms", {}, false},
+                   {"release", tr("Release"), 100, 10, 1000, 5, 0, " ms"},
+                   {"mode", tr("Output"), 0, 0, 1, 1, 0, "", {tr("Reduce"), tr("Residue")}, false}},
+                  {{"profile", tr("Noise Profile"), "", "noiseProfile"}}});
         d.append({"dereverb", tr("DeReverb"), "Audio Effects/Noise Reduction/Restoration", false, false,
                   {{"amount", tr("Amount"), 40, 0, 100, 0.5, 0, " %"},
                    {"decay", tr("Room Reverb Time"), 1, 0.1, 8, 0.05, 2, " s"},
