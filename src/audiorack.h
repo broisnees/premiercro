@@ -52,6 +52,9 @@ private:
 namespace audiorack {
 // nullptr when the type isn't a rack effect.
 std::unique_ptr<AudioNode> make(const QString &type);
+// Samples an effect delays the sound by (STFT, lookahead), as its node
+// will, so the mixer can read that far ahead and stay in sync with picture.
+int latency(const Effect &e, double time, int rate);
 // The gain in dB at each of `hz` for an EQ or filter effect with these
 // parameter values (missing ones take their defaults); empty if the effect
 // isn't one.

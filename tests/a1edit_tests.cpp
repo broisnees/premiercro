@@ -252,6 +252,7 @@ private:
     QTemporaryDir m_media;
     QString m_colors; // one second each of red, green, blue at 10 fps, with a 440 Hz tone
     QString m_tone;
+    QString m_noise;
 
 private slots:
     void initTestCase()
@@ -269,6 +270,8 @@ private slots:
                         "-c:v", "libx264", "-g", "5", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", m_colors}));
         m_tone = m_media.filePath("tone.wav");
         QVERIFY(ffmpeg({"-f", "lavfi", "-i", "sine=f=1000:d=2", m_tone}));
+        m_noise = m_media.filePath("noise.wav");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "anoisesrc=d=3:c=pink:a=0.3:r=48000", "-ac", "2", m_noise}));
     }
 
     // ---- Edits ----------------------------------------------------------------
@@ -927,6 +930,58 @@ const Desc *ladspa_descriptor(unsigned long i) { return i == 0 ? &gain : i == 1 
         QVERIFY(timeline.setParam(video, motion, "x", 1, 0));
         QVERIFY(timeline.setParam(video, motion, "x", 2, 0));
         QCOMPARE(stack->index(), before + 1);
+    }
+
+    void audioEffectLatencyIsCompensated()
+    {
+        if (m_noise.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Noise (not a tone, so a shift can't hide) mixed plain, then with a
+        // DeNoise at Amount 0 (transparent, but 1024 samples late) on the
+        // clip, then on the track: played through, all three line up.
+        MediaPool pool;
+        pool.load({m_noise}, {});
+        Timeline timeline(&pool);
+        const QVariantList ids = timeline.placeMedia(m_noise, 15);
+        int audioClip = -1;
+        for (const QVariant &id : ids)
+            if (!timeline.state().tracks[timeline.state().find(id.toInt())->track].video)
+                audioClip = id.toInt();
+        QVERIFY(audioClip >= 0);
+        const int audioTrack = timeline.state().find(audioClip)->track;
+        auto play = [&]() {
+            Compositor compositor(RenderOptions{false});
+            std::vector<float> all(size_t(48000) * 2 * 2);
+            for (int at = 0; at < 48000 * 2; at += 1024)
+                compositor.mixAudio(timeline.state(), at, std::min(1024, 48000 * 2 - at), all.data() + size_t(at) * 2);
+            return all;
+        };
+        const std::vector<float> plain = play();
+        double energy = 0;
+        for (float v : plain)
+            energy += v * v;
+        QVERIFY(energy > 1);
+        auto sameAs = [&](const std::vector<float> &other, const char *what) {
+            double worst = 0;
+            for (size_t i = 0; i < plain.size(); ++i)
+                worst = std::max(worst, double(std::abs(other[i] - plain[i])));
+            QVERIFY2(worst < 1e-3, qPrintable(QString("%1: %2").arg(what).arg(worst)));
+        };
+        QVERIFY(timeline.addEffect({audioClip}, "denoise"));
+        const int index = timeline.state().find(audioClip)->effects.size() - 1;
+        QVERIFY(timeline.setParam(audioClip, index, "amount", 0, 0));
+        sameAs(play(), "clip effect");
+        timeline.undo();
+        timeline.undo();
+        QVERIFY(timeline.setTrackEffect(audioTrack, 0, "denoise"));
+        QVERIFY(timeline.setTrackEffectParam(audioTrack, 0, "amount", 0));
+        // The track's chain starts with the playback, so its first 1024
+        // samples are the delay's silence; after that it matches.
+        const std::vector<float> tracked = play();
+        double worst = 0;
+        for (size_t i = 1024 * 2; i < plain.size(); ++i)
+            worst = std::max(worst, double(std::abs(tracked[i] - plain[i])));
+        QVERIFY2(worst < 1e-3, qPrintable(QString::number(worst)));
     }
 
     void masterClipAudioGain()

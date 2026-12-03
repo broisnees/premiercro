@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **46 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **48 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -25,7 +25,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **46 / 500 done**.
 14. [ ] Real-input FFT (half-size complex trick) to halve spectral effect cost
 15. [ ] STFT with selectable window (Hann, Blackman, sqrt-Hann) and overlap (50/75/87.5 %)
 16. [x] STFT latency reported, so the chain can compensate
-17. [ ] Plugin delay compensation: clip and track chains shift their output by the chain latency
+17. [x] Plugin delay compensation: clip and track chains shift their output by the chain latency
 18. [x] Stereo-aware STFT that shares one gain mask between channels (no image wander)
 19. [ ] Sample-rate-independent coefficient design (all effects correct at 32/44.1/48/88.2/96/192 kHz)
 20. [ ] Biquad topology switch to TPT/SVF for filters that are modulated fast (no zipper, stable at high Q)
@@ -95,7 +95,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **46 / 500 done**.
 78. [x] Output Noise Only gives exactly the removed part
 79. [x] Gain parameter as output makeup
 80. [x] Stereo-linked mask (one mask for both channels)
-81. [ ] Latency reported and compensated
+81. [x] Latency reported and compensated
 82. [ ] New "Noise Reduction" effect with a captured noise profile (Audacity's Get Noise Profile)
 83. [ ] Capture Noise Print from a selected range of a clip (timeline In/Out)
 84. [ ] Noise profile stored in the effect (serialized spectrum), survives save/load

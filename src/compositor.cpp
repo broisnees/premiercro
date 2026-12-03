@@ -2203,6 +2203,14 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
     std::vector<std::vector<float>> wide(state->tracks.size());
     const double samplesPerFrame = double(m_rate) * state->fpsDen / state->fpsNum;
     const qint64 endSample = startSample + frames;
+    // Plugin delay compensation: a track whose inserts delay the sound by
+    // L samples has its clips mixed L samples ahead, so what comes out of
+    // the inserts lines up with the picture (stereo buses).
+    std::vector<int> trackShift(state->tracks.size(), 0);
+    if (outCh <= 2)
+        for (int t = 0; t < int(state->tracks.size()); ++t)
+            if (!state->tracks[t].video)
+                trackShift[size_t(t)] = AudioFx::latency(state->tracks[t].effects, startSample / samplesPerFrame, m_rate);
 
     for (const Clip &stored : state->clips) {
         const Track &track = state->tracks[stored.track];
@@ -2211,18 +2219,26 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         Clip masterScratch;
         const Clip &clip = state->withMasterEffects(stored, masterScratch);
         const ClipSpan span = clipSpan(*state, clip);
-        const qint64 from = qMax(startSample, toSamples(*state, span.from));
-        const qint64 to = qMin(endSample, toSamples(*state, span.to));
+        const qint64 spanFrom = toSamples(*state, span.from), spanTo = toSamples(*state, span.to);
+        const bool wideClip = outCh > 2 && (track.kind == QLatin1String("5.1") || track.kind == QLatin1String("adaptive"))
+                              && clip.kind == "media" && !forcedOffline(clip.path);
+        // The clip's own effects' delay: its audio is read that far ahead,
+        // and its effects start that early, so nothing at its head is lost.
+        const int clipLatency = wideClip ? 0 : AudioFx::latency(clip.effects, clip.sourceAt(span.from), m_rate);
+        const qint64 shift = wideClip ? 0 : trackShift[size_t(clip.track)];
+        const qint64 windowStart = startSample + shift, windowEnd = endSample + shift;
+        const qint64 from = qMax(windowStart, spanFrom - clipLatency);
+        const qint64 to = qMin(windowEnd, spanTo);
         if (to <= from)
             continue;
         const int count = int(to - from);
+        const qint64 readFrom = from + clipLatency; // where the input is, in sequence samples
 
         // Where the clip's audio starts, in source samples, and how fast it runs.
-        const double firstFrame = from / samplesPerFrame;
+        const double firstFrame = readFrom / samplesPerFrame;
         const double sourceStart = clip.reverse ? (clip.in + (clip.end() - firstFrame) * clip.speed) * samplesPerFrame
                                                 : clip.sourceAt(firstFrame) * samplesPerFrame;
-        if (outCh > 2 && (track.kind == QLatin1String("5.1") || track.kind == QLatin1String("adaptive")) && clip.kind == "media"
-            && !forcedOffline(clip.path)) {
+        if (wideClip) {
             // Every channel of the media: 5.1 as L, R, C, LFE, Ls, Rs; an
             // Adaptive track's source channels in order, through its routes.
             const bool adaptive = track.kind == QLatin1String("adaptive");
@@ -2305,7 +2321,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             const int compare = std::min(kHop, 1024); // samples correlated
             std::fill(scratch.begin(), scratch.begin() + size_t(count) * 2, 0.0f);
             const qint64 origin = toSamples(*state, clip.start);
-            const qint64 relFrom = from - origin, relTo = to - origin;
+            const qint64 relFrom = readFrom - origin, relTo = readFrom + count - origin;
             auto floorDiv = [](qint64 a, qint64 b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
             source.resize(size_t(kGrain) * 2);
             std::vector<float> window, reference;
@@ -2385,8 +2401,8 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             // without Maintain Audio Pitch).
             const int need = int(std::ceil(count * clip.speed)) + 2;
             source.resize(size_t(need) * 2);
-            const double readFrom = clip.reverse ? sourceStart - need + 1 : sourceStart;
-            readClipAudio(set, sequenceId, *state, clip, readFrom, need, source.data(), depth);
+            const double readAt = clip.reverse ? sourceStart - need + 1 : sourceStart;
+            readClipAudio(set, sequenceId, *state, clip, readAt, need, source.data(), depth);
             for (int i = 0; i < count; ++i) {
                 const double position = clip.reverse ? (need - 1) - i * clip.speed : i * clip.speed;
                 const int a = qBound(0, int(position), need - 1);
@@ -2396,6 +2412,10 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
                 scratch[i * 2 + 1] = source[a * 2 + 1] * (1 - f) + source[b * 2 + 1] * f;
             }
         }
+
+        // Read ahead past the clip's end: silence, not the media's handle.
+        if (clipLatency > 0 && readFrom + count > spanTo)
+            std::fill(scratch.begin() + std::max<qint64>(0, spanTo - readFrom) * 2, scratch.begin() + size_t(count) * 2, 0.0f);
 
         // Channel mapping: which source channel feeds which side.
         if (clip.channels != 0 && clip.channels < Clip::PickChannel)
@@ -2424,7 +2444,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             }
             if (entry.nextSample != from)
                 entry.fx->reset();
-            entry.fx->process(clip.effects, clip.sourceAt(from / samplesPerFrame), scratch.data(), count, m_rate);
+            entry.fx->process(clip.effects, clip.sourceAt(readFrom / samplesPerFrame), scratch.data(), count, m_rate);
             entry.nextSample = to;
         }
 
@@ -2433,7 +2453,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         std::vector<float> &bus = buses[clip.track];
         if (bus.empty())
             bus.assign(size_t(frames) * 2, 0.0f);
-        float *target = bus.data() + (from - startSample) * 2;
+        float *target = bus.data() + (from - windowStart) * 2;
         for (int i = 0; i < count; i += 64) {
             const double frame = (from + i) / samplesPerFrame;
             const double time = clip.sourceAt(frame);

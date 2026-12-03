@@ -46,6 +46,17 @@ void AudioFx::design(Biquad &f, Shape shape, double frequency, double gainDb, do
     f.b0 = b0 / a0; f.b1 = b1 / a0; f.b2 = b2 / a0; f.a1 = a1 / a0; f.a2 = a2 / a0;
 }
 
+int AudioFx::latency(const QVector<Effect> &effects, double time, int rate)
+{
+    int total = 0;
+    for (const Effect &stored : effects) {
+        Effect replacement;
+        const Effect &e = effects::modernize(stored, &replacement) ? replacement : stored;
+        total += audiorack::latency(e, time, rate);
+    }
+    return total;
+}
+
 void AudioFx::reset()
 {
     m_rack.reset();

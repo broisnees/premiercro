@@ -20,6 +20,8 @@ public:
     // the first two channels, in chain order.
     void processWide(const QVector<Effect> &effects, double time, float *samples, int frames, int channels, int rate);
     void reset();
+    // Samples the chain delays its output by (audiorack::latency summed).
+    static int latency(const QVector<Effect> &effects, double time, int rate);
     // Names this chain's meters for their editors ("c<clip id>", "t<bus>").
     void setTag(const QString &tag) { m_rack.tag = tag; }
 

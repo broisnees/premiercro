@@ -74,6 +74,21 @@ std::unique_ptr<AudioNode> make(const QString &type)
     return makeSpecialNode(type);
 }
 
+int latency(const Effect &e, double time, int rate)
+{
+    if (!e.enabled)
+        return 0;
+    if (e.type == QLatin1String("denoise"))
+        return rate > 50000 ? 2048 : 1024;
+    if (e.type == QLatin1String("multiband")) {
+        const int look = int(std::clamp(e.param(QStringLiteral("lookahead"), time), 0.0, 20.0) * 0.001 * rate);
+        const int limit = int(std::clamp(e.param(QStringLiteral("limitAttack"), time), 0.0, 20.0) * 0.001 * rate);
+        const bool limiting = e.param(QStringLiteral("limitBypass"), time) < 0.5;
+        return look + (limiting && limit > 0 ? limit + 1 : 0);
+    }
+    return 0;
+}
+
 QVariantList response(const QString &type, const QVariantMap &values, const QVariantList &hz)
 {
     Effect e = effects::make(type);

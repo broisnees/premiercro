@@ -266,6 +266,7 @@ public:
         }
         m_output.set(dbToGain(e.param(u"output"_s, time)));
         const bool limit = e.param(u"limitBypass"_s, time) < 0.5;
+        m_limiting = limit;
         const double ceiling = dbToGain(e.param(u"limitThresh"_s, time) + std::min(0.0, e.param(u"margin"_s, time)));
         const int limitLook = int(std::clamp(e.param(u"limitAttack"_s, time), 0.0, 20.0) * 0.001 * rate);
         m_limiter.setup(limitLook);
@@ -378,12 +379,13 @@ public:
         meter = {};
     }
     const std::array<float, 4> *bandMeter() const override { return &meter; }
-    int latency() const override { return m_lookahead + m_limiter.latency(); }
+    int latency() const override { return std::max(0, m_lookahead) + (m_limiting ? m_limiter.latency() : 0); }
 
     std::array<float, 4> meter{};
 
 private:
     int m_rate = 0, m_lookahead = -1;
+    bool m_limiting = true;
     Lr4Split m_split[3];
     Lr4AllPass m_allpass[3];
     Smoothed m_cross[3];
