@@ -278,8 +278,10 @@ Window {
     Connections { target: timeline; function onChanged() { if (editor.visible) editor.refresh() } }
     // Keyframed and automated values follow the playhead.
     Connections { target: program; function onPositionChanged() { if (editor.visible) editor.refresh() } }
+    // 30 times a second: what one tick reads is cheap (a 120-band Goertzel
+    // spectrum of 2048 samples, peak levels; under a millisecond).
     Timer {
-        interval: 66
+        interval: 33
         repeat: true
         running: editor.visible
         onTriggered: {

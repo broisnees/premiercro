@@ -22,6 +22,7 @@
 #include "conform.h"
 #include "captionimport.h"
 #include "audiofeed.h"
+#include "audiotap.h"
 #include "audiofx.h"
 #include "audiorack.h"
 #include "audioprocess.h"
@@ -4135,6 +4136,27 @@ private slots:
         QVERIFY(std::abs(AudioFeed::correlation(sumsOf(wide).data())) < 0.1);
         const double silent[3] = {0, 0, 0};
         QCOMPARE(AudioFeed::correlation(silent), 0.0);
+    }
+
+    void editorMetersAreCheapEnoughForThirtyFps()
+    {
+        AudioTap *tap = AudioTap::instance();
+        tap->setTrack(3);
+        const std::vector<float> sound = sine(1000, 0.5, 4096);
+        tap->push(3, sound.data(), sound.data(), 4096, {0, 0, 0, 0}, 48000);
+        QElapsedTimer clock;
+        clock.start();
+        for (int i = 0; i < 30; ++i) {
+            tap->spectrum(false, 120);
+            tap->levels(true);
+            tap->levels(false);
+            tap->correlation(true);
+            tap->correlation(false);
+        }
+        // A second of editor ticks costs well under a tenth of a second.
+        QVERIFY2(clock.elapsed() < 100, qPrintable(QString::number(clock.elapsed())));
+        QVERIFY(tap->correlation(false) > 0.99);
+        tap->setTrack(-1);
     }
 
     void removeSilencesCutsTheGaps()
