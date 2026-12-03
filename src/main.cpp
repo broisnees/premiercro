@@ -64,6 +64,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
+#include <QVulkanInstance>
 #include <QDateTime>
 #include <QSysInfo>
 #include <QScreen>
@@ -153,7 +154,38 @@ int main(int argc, char *argv[])
     // showing the window: then Qt Quick's software renderer draws it, and the
     // monitors composite on the CPU.
     QString uiGpuProblem;
-    const bool softwareUi = gpuguard::mode() == gpuguard::Mode::Off || !gpuguard::begin("ui", &uiGpuProblem);
+    const bool gpuOff = gpuguard::mode() == gpuguard::Mode::Off;
+    // Which guard step the interface draws under, so the handlers further
+    // down clear or block the backend actually in use.
+    QString uiStep = QStringLiteral("ui");
+    bool softwareUi = gpuOff || !gpuguard::begin(uiStep, &uiGpuProblem);
+    // That verdict belongs to one graphics API, though, not to the card: the
+    // Direct3D 11 backend Qt Quick picks by default on Windows can stall on a
+    // driver that runs Vulkan perfectly. On an AMD Vega iGPU the render thread
+    // starts its first frame and never finishes it -- no scene graph error, no
+    // crash, just a window that never paints until it is killed, which is what
+    // the guard counts. Giving Vulkan its own step keeps the GPU for the
+    // interface instead of dropping the whole machine to the CPU, and if
+    // Vulkan hangs the same way twice that step blocks too and the software
+    // renderer takes over exactly as before. A backend asked for by hand wins
+    // over all of this (interfacebackend.h).
+    if (softwareUi && !gpuOff && qEnvironmentVariableIsEmpty("QSG_RHI_BACKEND")
+        && qEnvironmentVariableIsEmpty("QT_QUICK_BACKEND")) {
+        QString vulkanProblem;
+        if (gpuguard::begin("ui-vulkan", &vulkanProblem)) {
+            // Qt Quick makes its own instance; this only asks whether the
+            // loader and a device are there at all.
+            if (QVulkanInstance vulkan; vulkan.create()) {
+                vulkan.destroy();
+                qWarning("Drawing with Vulkan rather than the CPU: %s", qPrintable(uiGpuProblem));
+                QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);
+                uiStep = QStringLiteral("ui-vulkan");
+                softwareUi = false;
+            } else {
+                gpuguard::end("ui-vulkan");
+            }
+        }
+    }
     if (softwareUi) {
         if (!uiGpuProblem.isEmpty())
             qWarning("Drawing without the GPU: %s", qPrintable(uiGpuProblem));
@@ -664,7 +696,7 @@ int main(int argc, char *argv[])
     engine.load(QUrl("qrc:/qml/Main.qml"));
     if (engine.rootObjects().isEmpty()) {
         qCritical("The main window's QML didn't load; see the errors above.");
-        gpuguard::end("ui");
+        gpuguard::end(uiStep);
         return 1;
     }
     if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first())) {
@@ -688,16 +720,16 @@ int main(int argc, char *argv[])
     if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); window && !softwareUi) {
         // The first frame on screen clears the crash guard's mark.
         auto swapped = std::make_shared<QMetaObject::Connection>();
-        *swapped = QObject::connect(window, &QQuickWindow::frameSwapped, &app, [swapped] {
+        *swapped = QObject::connect(window, &QQuickWindow::frameSwapped, &app, [swapped, uiStep] {
             QObject::disconnect(*swapped);
-            gpuguard::end("ui");
+            gpuguard::end(uiStep);
         }, Qt::QueuedConnection);
         // No usable GPU device at all: Qt Quick would stop with a fatal
         // error. Start again with the software renderer instead.
         QObject::connect(window, &QQuickWindow::sceneGraphError, &app,
-                         [&app](QQuickWindow::SceneGraphError, const QString &message) {
-            gpuguard::block("ui", message);
-            gpuguard::end("ui");
+                         [&app, uiStep](QQuickWindow::SceneGraphError, const QString &message) {
+            gpuguard::block(uiStep, message);
+            gpuguard::end(uiStep);
             QProcess::startDetached(QCoreApplication::applicationFilePath(), app.arguments().mid(1));
             QCoreApplication::exit(3);
         }, Qt::QueuedConnection);

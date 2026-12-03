@@ -81,10 +81,12 @@ bool processAlive(qint64 pid)
 
 // A crash in the export device costs one CPU export, so one is enough to
 // stop trying; the interface retries once, so a start the user cut short
-// isn't mistaken for a driver crash.
+// isn't mistaken for a driver crash. That holds for every backend the
+// interface is drawn with ("ui", "ui-vulkan"), since closing a window that
+// is still starting looks the same whichever one is in use.
 int crashesToBlock(const QString &step)
 {
-    return step == QLatin1String("ui") ? 2 : 1;
+    return step.startsWith(QLatin1String("ui")) ? 2 : 1;
 }
 
 QJsonObject readState()
