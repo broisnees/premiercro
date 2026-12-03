@@ -142,6 +142,20 @@ double AudioTap::monoLoss(bool input) const
     return std::min(60.0, -10 * std::log10(std::max(mono / stereo, 1e-6)));
 }
 
+QVariantList AudioTap::goniometer(bool input, int count) const
+{
+    QMutexLocker lock(&m_mutex);
+    const std::vector<float> &from = input ? m_before : m_after;
+    const size_t frames = from.size() / 2, n = std::min<size_t>(std::clamp(count, 0, 4096), frames);
+    QVariantList out;
+    out.reserve(int(n) * 2);
+    for (size_t i = frames - n; i < frames; ++i) {
+        const double l = from[i * 2], r = from[i * 2 + 1];
+        out << (r - l) * M_SQRT1_2 << (l + r) * M_SQRT1_2;
+    }
+    return out;
+}
+
 QVariantList AudioTap::presets(const QString &type) const
 {
     return audiopresets::forType(type);

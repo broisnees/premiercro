@@ -4163,6 +4163,15 @@ private slots:
             wide[i] = -wide[i];
         tap->push(3, wide.data(), wide.data(), 4096, {0, 0, 0, 0}, 48000);
         QVERIFY(tap->monoLoss(false) > 40);   // opposite channels cancel
+        // Opposite channels lie on the side axis of the goniometer.
+        const QVariantList g = tap->goniometer(false, 256);
+        QCOMPARE(g.size(), 512);
+        double side = 0, mid = 0;
+        for (int i = 0; i < g.size(); i += 2) {
+            side = std::max(side, std::abs(g[i].toDouble()));
+            mid = std::max(mid, std::abs(g[i + 1].toDouble()));
+        }
+        QVERIFY(side > 0.5 && mid < 1e-6);
         tap->setTrack(-1);
     }
 

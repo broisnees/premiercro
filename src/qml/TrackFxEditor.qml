@@ -121,6 +121,7 @@ Window {
     // that their output still holds up summed to mono.
     readonly property bool modulationType: ["chorus", "ensemble", "flanger", "rotary", "vibrato", "stereoDelay", "phaser"].includes(type)
     property real monoLoss: 0
+    property var scopePoints: []
     property var correlation: [0, 0]
     property var outputLevels: [-90, -90]
     property var reduction: [0, 0, 0, 0]
@@ -327,6 +328,8 @@ Window {
                 editor.correlation = [audioTap.correlation(true), audioTap.correlation(false)]
             if (editor.modulationType)
                 editor.monoLoss = audioTap.monoLoss(false)
+            if (editor.stereoType)
+                editor.scopePoints = audioTap.goniometer(false, 1024)
             editor.reduction = audioTap.reduction()
             if (editor.dynamicsType) {
                 const keep = 150
@@ -1520,6 +1523,42 @@ Window {
                             }
                             Text { text: parent.value.toFixed(2); color: Style.text; font.pixelSize: Style.small; Layout.preferredWidth: 32 }
                         }
+                    }
+                }
+                // Goniometer: the output's left/right as a Lissajous figure,
+                // mono a vertical line, wide a cloud, out of phase sideways.
+                Canvas {
+                    id: goniometer
+                    objectName: "goniometer"
+                    visible: editor.stereoType
+                    width: visible ? 150 : 0
+                    height: visible ? 150 : 0
+                    readonly property var points: editor.scopePoints
+                    onPointsChanged: if (visible) requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        ctx.fillStyle = "#0b0b0b"
+                        ctx.fillRect(0, 0, width, height)
+                        const cx = width / 2, cy = height / 2, r = width / 2 - 4
+                        ctx.strokeStyle = Style.line
+                        ctx.lineWidth = 1
+                        ctx.beginPath()
+                        ctx.moveTo(cx, 0); ctx.lineTo(cx, height)
+                        ctx.moveTo(0, cy); ctx.lineTo(width, cy)
+                        ctx.moveTo(cx - r * 0.7, cy - r * 0.7); ctx.lineTo(cx + r * 0.7, cy + r * 0.7)
+                        ctx.moveTo(cx + r * 0.7, cy - r * 0.7); ctx.lineTo(cx - r * 0.7, cy + r * 0.7)
+                        ctx.stroke()
+                        ctx.fillStyle = Style.textFaint
+                        ctx.font = "9px sans-serif"
+                        ctx.fillText("L", 4, 12)
+                        ctx.fillText("R", width - 10, 12)
+                        ctx.fillText("M", cx + 3, 10)
+                        const p = points
+                        ctx.fillStyle = Style.accent
+                        ctx.globalAlpha = 0.6
+                        for (let i = 0; i + 1 < p.length; i += 2)
+                            ctx.fillRect(cx + Math.max(-1, Math.min(1, p[i])) * r, cy - Math.max(-1, Math.min(1, p[i + 1])) * r, 1.5, 1.5)
                     }
                 }
                 RowLayout {

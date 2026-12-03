@@ -33,6 +33,9 @@ public:
     // How much quieter the kept audio gets summed to mono, in dB
     // (0 for mono, 3 for unrelated channels, large when they cancel).
     Q_INVOKABLE double monoLoss(bool input) const;
+    // Goniometer points: the last `count` frames as [side, mid, side, mid...],
+    // mid up and side across, each scaled so full scale reaches 1.
+    Q_INVOKABLE QVariantList goniometer(bool input, int count) const;
     // Loudness meter readings by key ("c<clip>:<index>" or "t<bus>:<slot>"),
     // and an EQ's response at `hz` for the editors' curves (audiorack.cpp).
     Q_INVOKABLE QVariantMap loudness(const QString &key) const;
