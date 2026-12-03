@@ -67,6 +67,17 @@ int sidechainOf(const Effect &e)
     return it == e.params.constEnd() ? 0 : std::max(0, int(it->value));
 }
 
+double syncedSeconds(const Effect &e, double time)
+{
+    // In beats (quarter notes), in the order of the Sync menu after Off.
+    static const double beats[] = {16, 8, 4, 2, 1, 0.5, 0.25, 0.125, 1.5, 0.75, 2.0 / 3, 1.0 / 3};
+    const int choice = int(e.param(QStringLiteral("sync"), time));
+    if (choice <= 0 || choice > int(std::size(beats)))
+        return 0;
+    const double bpm = std::clamp(e.param(QStringLiteral("bpm"), time), 20.0, 300.0);
+    return beats[choice - 1] * 60 / bpm;
+}
+
 std::unique_ptr<AudioNode> make(const QString &type)
 {
     if (ladspa::isPlugin(type))

@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **257 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **262 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -279,7 +279,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **257 / 500 done**.
 250. [x] Auto-pan
 251. [x] Rotary speaker (Leslie)
 252. [x] Ensemble / string chorus
-253. [ ] LFO sync to sequence tempo (BPM)
+253. [x] LFO sync to sequence tempo (BPM)
 254. [x] Unit test: tremolo depth and rate measured
 255. [x] Unit test: phaser notches move between min and max
 256. [x] Unit test: chorus with mix 0 is transparent
@@ -291,7 +291,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **257 / 500 done**.
 262. [ ] Phaser editor: animated notch display
 263. [x] Modulation effects: smoothed rate changes
 264. [x] Bit crusher / sample-rate reducer
-265. [ ] Tremolo with tempo sync
+265. [x] Tremolo with tempo sync
 266. [ ] Stereo chorus with mono compatibility check
 267. [x] Vintage tape chorus (wow/flutter)
 268. [x] Pitch-modulated vibrato with depth in cents
@@ -301,10 +301,10 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **257 / 500 done**.
 ## H. Delay and reverb (35)
 
 271. [x] Delay rebuilt: smoothed time (tape-like glide), filtered feedback, ping-pong, stereo
-272. [ ] Delay: tempo sync (note values)
+272. [x] Delay: tempo sync (note values)
 273. [x] Echo (Audacity): delay time, decay factor
 274. [ ] Analog Delay: saturation in loop, Trash and Spread verified
-275. [ ] Multitap Delay: per-tap pan and filters
+275. [x] Multitap Delay: per-tap pan and filters
 276. [x] Studio Reverb rebuilt (Premiere): room size, decay, early reflections, diffusion, high/low damping, pre-delay, width, dry/wet levels
 277. [x] Studio Reverb: FDN (8-line feedback delay network) with modulation (no metallic ring)
 278. [x] Reverb (Audacity): room size, pre-delay, reverberance, damping, tone low/high, wet gain, dry gain, stereo width, wet only
@@ -325,7 +325,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **257 / 500 done**.
 293. [x] Unit test: feedback < 100 % always decays
 294. [x] Reverb: freeze mode
 295. [ ] Reverb: early reflections only mode
-296. [ ] Ducking delay (echo ducks under the dry signal)
+296. [x] Ducking delay (echo ducks under the dry signal)
 297. [x] Slapback preset
 298. [x] Delay: highpass/lowpass in the feedback path
 299. [x] Reverb: low cut / high cut on the wet signal

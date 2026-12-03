@@ -2425,13 +2425,19 @@ const Desc *ladspa_descriptor(unsigned long i) { return i == 0 ? &gain : i == 1 
         QVERIFY(timeline.writeTrackEffectAutomation(a, 0, "mix", 100, 100));
         QVERIFY(!timeline.writeTrackEffectAutomation(a, 0, "nope", 1, 0));
         QVERIFY(!timeline.writeTrackEffectAutomation(a, 3, "mix", 1, 0));
-        const QVariantMap mid = timeline.trackEffects(a, 50).first().toMap()["params"].toList()[2].toMap();
+        auto paramAt = [&](double time, const QString &key) {
+            for (const QVariant &p : timeline.trackEffects(a, time).first().toMap()["params"].toList())
+                if (p.toMap()["key"].toString() == key)
+                    return p.toMap();
+            return QVariantMap();
+        };
+        const QVariantMap mid = paramAt(50, "mix");
         QCOMPARE(mid["key"].toString(), QString("mix"));
         QVERIFY(mid["automated"].toBool());
         QVERIFY(std::abs(mid["value"].toDouble() - 50) < 1e-6);
         // Clearing keeps the value where the playhead is.
         QVERIFY(timeline.clearTrackAutomation(a, 25));
-        const QVariantMap after = timeline.trackEffects(a, 90).first().toMap()["params"].toList()[2].toMap();
+        const QVariantMap after = paramAt(90, "mix");
         QVERIFY(!after["automated"].toBool());
         QVERIFY(std::abs(after["value"].toDouble() - 25) < 1e-6);
     }
@@ -4328,6 +4334,58 @@ private slots:
             QVERIFY2(side / all > 0.01, qPrintable(QString::number(side / all)));
             const double level = 10 * std::log10(all / 2 / (rate * 1.5) / (0.3 * 0.3 / 2));
             QVERIFY2(std::abs(level) < 4, qPrintable(QString::number(level)));
+        }
+    }
+    void tempoSyncAndDuckingMeasureRight()
+    {
+        const int rate = 48000;
+        // Note values at 120 BPM: a bar is 2 s, a dotted eighth 0.375 s, an eighth triplet 1/6 s.
+        QCOMPARE(audiorack::syncedSeconds(rackEffect("delay", {{"sync", 3}, {"bpm", 120}}), 0), 2.0);
+        QCOMPARE(audiorack::syncedSeconds(rackEffect("delay", {{"sync", 10}, {"bpm", 120}}), 0), 0.375);
+        QVERIFY(std::abs(audiorack::syncedSeconds(rackEffect("delay", {{"sync", 12}, {"bpm", 120}}), 0) - 1.0 / 6) < 1e-12);
+        QCOMPARE(audiorack::syncedSeconds(rackEffect("delay"), 0), 0.0);
+        // A synced Delay's first repeat lands on the dotted eighth.
+        {
+            std::vector<float> in(size_t(rate) * 2, 0.0f);
+            in[0] = in[1] = 1;
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("delay", {{"sync", 10}, {"bpm", 120}, {"feedback", 0}, {"mix", 100}})}, in);
+            int loudest = 1;
+            for (int i = 1; i < rate; ++i)
+                if (std::abs(out[size_t(i) * 2]) > std::abs(out[size_t(loudest) * 2]))
+                    loudest = i;
+            QVERIFY2(std::abs(loudest - rate * 3 / 8) <= 1, qPrintable(QString::number(loudest)));
+        }
+        // A Tremolo synced to quarter notes at 120 BPM is the same as one at 2 Hz.
+        {
+            const std::vector<float> in = sine(1000, 0.5, rate);
+            const std::vector<float> synced = runThrough(QVector<Effect>{rackEffect("tremolo", {{"sync", 5}, {"bpm", 120}, {"frequency", 7}})}, in);
+            const std::vector<float> plain = runThrough(QVector<Effect>{rackEffect("tremolo", {{"frequency", 2}})}, in);
+            for (size_t i = 0; i < in.size(); ++i)
+                QVERIFY(std::abs(synced[i] - plain[i]) < 1e-6f);
+        }
+        // Ducking 20 dB: repeats under a loud dry sound come out 20 dB down.
+        {
+            std::vector<float> in = sine(1000, 0.5, rate);
+            std::fill(in.begin() + rate, in.end(), 0.0f);
+            auto echo = [&](double duck) {
+                const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("delay", {{"time", 250}, {"feedback", 0}, {"mix", 100}, {"duck", duck}})}, in);
+                return amplitudeAt(out, rate * 3 / 10, rate * 9 / 20, 1000);
+            };
+            const double dip = 20 * std::log10(echo(20) / echo(0));
+            QVERIFY2(std::abs(dip + 20) < 1, qPrintable(QString::number(dip)));
+        }
+        // Multitap: a tap panned hard left is heard on the left only.
+        {
+            std::vector<float> in(size_t(rate) * 2, 0.0f);
+            in[0] = in[1] = 1;
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("multitapDelay", {{"delay1", 0.1}, {"level1", 0}, {"pan1", -100},
+                {"level2", -96}, {"level3", -96}, {"level4", -96}, {"mix", 100}})}, in);
+            float left = 0, right = 0;
+            for (int i = rate / 20; i < rate / 5; ++i) {
+                left = std::max(left, std::abs(out[size_t(i) * 2]));
+                right = std::max(right, std::abs(out[size_t(i) * 2 + 1]));
+            }
+            QVERIFY2(left > 0.9f && right < 1e-6f, qPrintable(QString("%1 / %2").arg(left).arg(right)));
         }
     }
     void imageAndModulationMeasureRight()

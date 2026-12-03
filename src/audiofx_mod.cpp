@@ -16,7 +16,8 @@ public:
     {
         const int stages = std::clamp(int(e.param(u"stages"_s, time)), 1, kMaxStages);
         const double intensity = e.param(u"intensity"_s, time) / 100, depth = e.param(u"depth"_s, time) / 100;
-        const double modRate = e.param(u"rate"_s, time), spread = e.param(u"phase"_s, time) / 360;
+        const double synced = audiorack::syncedSeconds(e, time);
+        const double modRate = synced > 0 ? 1 / synced : e.param(u"rate"_s, time), spread = e.param(u"phase"_s, time) / 360;
         const double upper = std::clamp(e.param(u"upper"_s, time), 20.0, rate * 0.45);
         const float feedback = float(std::clamp(e.param(u"feedback"_s, time) / 100, -0.95, 0.95));
         const bool triangle = e.param(u"wave"_s, time) >= 0.5;
@@ -91,7 +92,8 @@ public:
             m_rate = rate;
         }
         const double initial = e.param(u"initial"_s, time) * 0.001 * rate, final = e.param(u"final"_s, time) * 0.001 * rate;
-        const double spread = e.param(u"stereoPhase"_s, time) / 360, modRate = e.param(u"rate"_s, time);
+        const double synced = audiorack::syncedSeconds(e, time);
+        const double spread = e.param(u"stereoPhase"_s, time) / 360, modRate = synced > 0 ? 1 / synced : e.param(u"rate"_s, time);
         const float feedback = float(std::clamp(e.param(u"feedback"_s, time) / 100, 0.0, 0.98));
         const bool inverted = e.param(u"inverted"_s, time) >= 0.5, special = e.param(u"special"_s, time) >= 0.5;
         const bool sine = e.param(u"sinusoidal"_s, time) >= 0.5;
@@ -210,6 +212,7 @@ public:
         static const QString delayKeys[4] = {u"delay1"_s, u"delay2"_s, u"delay3"_s, u"delay4"_s};
         static const QString feedbackKeys[4] = {u"feedback1"_s, u"feedback2"_s, u"feedback3"_s, u"feedback4"_s};
         static const QString levelKeys[4] = {u"level1"_s, u"level2"_s, u"level3"_s, u"level4"_s};
+        static const QString panKeys[4] = {u"pan1"_s, u"pan2"_s, u"pan3"_s, u"pan4"_s};
         if (m_rate != rate) {
             for (DelayLine &line : m_lines)
                 line.resize(size_t(rate * 2.0) + 2);
@@ -222,6 +225,26 @@ public:
             const double level = e.param(levelKeys[t], time);
             m_level[t].set(level <= -95.9 ? 0.0 : dbToGain(level));
         }
+        // Each tap placed in the stereo field (constant power, centre = as is).
+        double panL[4], panR[4];
+        for (int t = 0; t < 4; ++t) {
+            const double angle = (std::clamp(e.param(panKeys[t], time) / 100, -1.0, 1.0) + 1) * M_PI / 4;
+            panL[t] = std::cos(angle) * M_SQRT2;
+            panR[t] = std::sin(angle) * M_SQRT2;
+        }
+        // Low and High Cut on every tap, each repeat passing them again
+        // (so repeats darken as they go); off at their ends.
+        const double lowCut = std::clamp(e.param(u"lowCut"_s, time), 10.0, 2000.0), highCut = std::clamp(e.param(u"highCut"_s, time), 500.0, 20000.0);
+        const bool cutLow = lowCut > 10.5, cutHigh = highCut < 19999;
+        if (lowCut != m_lowCut || highCut != m_highCut || rate != m_filterRate) {
+            m_lowCut = lowCut;
+            m_highCut = highCut;
+            m_filterRate = rate;
+            for (int t = 0; t < 4; ++t) {
+                m_low[t].design(HighPass, lowCut, 0, M_SQRT1_2, rate);
+                m_high[t].design(LowPass, std::min(highCut, rate * 0.45), 0, M_SQRT1_2, rate);
+            }
+        }
         m_mix.set(e.param(u"mix"_s, time) / 100);
         const double glide = std::exp(-1.0 / (0.05 * rate)), k = std::exp(-1.0 / (0.01 * rate));
         for (int i = 0; i < frames; ++i) {
@@ -229,11 +252,19 @@ public:
             double wet[2] = {0, 0};
             for (int t = 0; t < 4; ++t) {
                 const double d = m_delay[t].next(glide), level = m_level[t].next(k);
-                const float l = m_lines[t].read(0, d), r = m_lines[t].read(1, d);
+                float l = m_lines[t].read(0, d), r = m_lines[t].read(1, d);
+                if (cutLow) {
+                    l = m_low[t].run(l, 0);
+                    r = m_low[t].run(r, 1);
+                }
+                if (cutHigh) {
+                    l = m_high[t].run(l, 0);
+                    r = m_high[t].run(r, 1);
+                }
                 m_lines[t].write(float(samples[i * 2] + l * feedback[t]), float(samples[i * 2 + 1] + r * feedback[t]));
                 m_lines[t].advance();
-                wet[0] += l * level;
-                wet[1] += r * level;
+                wet[0] += l * level * panL[t];
+                wet[1] += r * level * panR[t];
             }
             for (int c = 0; c < 2; ++c)
                 samples[i * 2 + c] = float(samples[i * 2 + c] * (1 - mix) + wet[c] * mix);
@@ -246,12 +277,17 @@ public:
         for (int t = 0; t < 4; ++t) {
             m_delay[t].reset();
             m_level[t].reset();
+            m_low[t].clear();
+            m_high[t].clear();
         }
         m_mix.reset();
     }
 
 private:
     DelayLine m_lines[4];
+    Biquad m_low[4], m_high[4];
+    double m_lowCut = -1, m_highCut = -1;
+    int m_filterRate = 0;
     int m_rate = 0;
     Smoothed m_delay[4], m_level[4], m_mix;
 };

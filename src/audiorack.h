@@ -59,6 +59,9 @@ private:
 namespace audiorack {
 // The audio track (1 = A1) an effect's Sidechain choice names, 0 for none.
 int sidechainOf(const Effect &e);
+// For an effect synced to tempo, the length in seconds of its Sync note
+// value (a bar, a dotted eighth...) at its Tempo; 0 when Sync is Off.
+double syncedSeconds(const Effect &e, double time);
 // nullptr when the type isn't a rack effect.
 std::unique_ptr<AudioNode> make(const QString &type);
 // Samples an effect delays the sound by (STFT, lookahead), as its node

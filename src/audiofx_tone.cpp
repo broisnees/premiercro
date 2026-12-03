@@ -200,7 +200,8 @@ public:
     void process(const Effect &e, double time, float *samples, int frames, int rate) override
     {
         const int wave = std::clamp(int(e.param(u"wave"_s, time)), 0, 4);
-        const double hz = std::max(0.01, e.param(u"frequency"_s, time));
+        const double synced = audiorack::syncedSeconds(e, time);
+        const double hz = synced > 0 ? 1 / synced : std::max(0.01, e.param(u"frequency"_s, time));
         const double start = e.param(u"phase"_s, time) / 360, stereo = e.param(u"stereoPhase"_s, time) / 360;
         m_depth.set(std::clamp(e.param(u"wet"_s, time) / 100, 0.0, 1.0));
         const double glide = std::exp(-1.0 / (0.01 * rate));
@@ -356,7 +357,8 @@ public:
     void process(const Effect &e, double time, float *samples, int frames, int rate) override
     {
         const int wave = std::clamp(int(e.param(u"wave"_s, time)), 0, 4);
-        const double hz = std::max(0.01, e.param(u"frequency"_s, time));
+        const double synced = audiorack::syncedSeconds(e, time);
+        const double hz = synced > 0 ? 1 / synced : std::max(0.01, e.param(u"frequency"_s, time));
         m_depth.set(std::clamp(e.param(u"depth"_s, time) / 100, 0.0, 1.0));
         const double glide = std::exp(-1.0 / (0.01 * rate)), soften = 1 - std::exp(-1.0 / (0.003 * rate));
         for (int i = 0; i < frames; ++i) {
@@ -496,7 +498,8 @@ public:
     {
         m_line.resize(size_t(rate * 0.1) + 8);
         const bool flanger = e.param(u"mode"_s, time) >= 0.5;
-        const double hz = std::clamp(e.param(u"rate"_s, time), 0.01, 20.0);
+        const double synced = audiorack::syncedSeconds(e, time);
+        const double hz = synced > 0 ? 1 / synced : std::clamp(e.param(u"rate"_s, time), 0.01, 20.0);
         const double depth = std::clamp(e.param(u"depth"_s, time) / 100, 0.0, 1.0);
         const float feedback = float(std::clamp(e.param(u"feedback"_s, time) / 100, 0.0, 0.95));
         const int voices = flanger ? 1 : std::clamp(int(e.param(u"voices"_s, time)), 1, 6);

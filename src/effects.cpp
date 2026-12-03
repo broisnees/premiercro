@@ -325,6 +325,12 @@ static QStringList sidechainChoices()
         list << QStringLiteral("A%1").arg(n);
     return list;
 }
+// Sync to Tempo: Off, then note values (see audiorack::syncedSeconds).
+static QStringList noteChoices()
+{
+    return {tr("Off"), tr("4 Bars"), tr("2 Bars"), tr("1 Bar"), tr("1/2"), tr("1/4"), tr("1/8"), tr("1/16"), tr("1/32"),
+            tr("1/4 Dotted"), tr("1/8 Dotted"), tr("1/4 Triplet"), tr("1/8 Triplet")};
+}
 static QVector<EffectDef> builtinCatalog();
 
 const QVector<EffectDef> &catalog()
@@ -1209,15 +1215,21 @@ static QVector<EffectDef> builtinCatalog()
                   {{"delay1", tr("Delay 1"), 0.5, 0, 2, 0.01, 2, " s"},
                    {"feedback1", tr("Feedback 1"), 0, 0, 100, 0.5, 1, " %"},
                    {"level1", tr("Level 1"), -6, -96, 6, 0.1, 1, " dB"},
+                   {"pan1", tr("Pan 1"), 0, -100, 100, 0.5, 0, ""},
                    {"delay2", tr("Delay 2"), 1.0, 0, 2, 0.01, 2, " s"},
                    {"feedback2", tr("Feedback 2"), 0, 0, 100, 0.5, 1, " %"},
                    {"level2", tr("Level 2"), -9, -96, 6, 0.1, 1, " dB"},
+                   {"pan2", tr("Pan 2"), 0, -100, 100, 0.5, 0, ""},
                    {"delay3", tr("Delay 3"), 1.5, 0, 2, 0.01, 2, " s"},
                    {"feedback3", tr("Feedback 3"), 0, 0, 100, 0.5, 1, " %"},
                    {"level3", tr("Level 3"), -12, -96, 6, 0.1, 1, " dB"},
+                   {"pan3", tr("Pan 3"), 0, -100, 100, 0.5, 0, ""},
                    {"delay4", tr("Delay 4"), 2.0, 0, 2, 0.01, 2, " s"},
                    {"feedback4", tr("Feedback 4"), 0, 0, 100, 0.5, 1, " %"},
                    {"level4", tr("Level 4"), -15, -96, 6, 0.1, 1, " dB"},
+                   {"pan4", tr("Pan 4"), 0, -100, 100, 0.5, 0, ""},
+                   {"lowCut", tr("Low Cut"), 10, 10, 2000, 1, 0, " Hz"},
+                   {"highCut", tr("High Cut"), 20000, 500, 20000, 10, 0, " Hz"},
                    {"mix", tr("Mix"), 50, 0, 100, 0.5, 1, " %"}}, {}});
         d.append({"bandpass", tr("Bandpass"), "Audio Effects/Filter and EQ", false, false,
                   {{"center", tr("Center"), 1000, 20, 20000, 1, 0, " Hz"},
@@ -1379,6 +1391,8 @@ static QVector<EffectDef> builtinCatalog()
                    {"intensity", tr("Intensity"), 100, 0, 100, 0.5, 1, " %"},
                    {"depth", tr("Depth"), 70, 0, 100, 0.5, 1, " %"},
                    {"rate", tr("Mod Rate"), 0.3, 0.01, 10, 0.01, 2, " Hz"},
+                   {"sync", tr("Sync to Tempo"), 0, 0, 12, 1, 0, "", noteChoices(), false},
+                   {"bpm", tr("Tempo"), 120, 20, 300, 0.1, 1, " BPM"},
                    {"phase", tr("Phase Difference"), 90, 0, 180, 1, 0, " °"},
                    {"startPhase", tr("LFO Start Phase"), 0, 0, 360, 1, 0, " °"},
                    {"wave", tr("LFO Shape"), 0, 0, 1, 1, 0, "", {tr("Sine"), tr("Triangle")}, false},
@@ -1392,6 +1406,8 @@ static QVector<EffectDef> builtinCatalog()
                    {"stereoPhase", tr("Stereo Phasing"), 90, 0, 360, 1, 0, " °"},
                    {"feedback", tr("Feedback"), 50, 0, 98, 0.5, 1, " %"},
                    {"rate", tr("Modulation Rate"), 0.5, 0.01, 10, 0.01, 2, " Hz"},
+                   {"sync", tr("Sync to Tempo"), 0, 0, 12, 1, 0, "", noteChoices(), false},
+                   {"bpm", tr("Tempo"), 120, 20, 300, 0.1, 1, " BPM"},
                    {"inverted", tr("Inverted"), 0, 0, 1, 1, 0, "", {}, false},
                    {"special", tr("Special Effects"), 0, 0, 1, 1, 0, "", {}, false},
                    {"sinusoidal", tr("Sinusoidal"), 1, 0, 1, 1, 0, "", {}, false},
@@ -1805,6 +1821,8 @@ static QVector<EffectDef> builtinCatalog()
                    {"voices", tr("Voices"), 3, 1, 6, 1, 0, "", {}, false},
                    {"delay", tr("Delay"), 15, 1, 40, 0.5, 1, " ms"},
                    {"rate", tr("Speed"), 0.8, 0.05, 10, 0.05, 2, " Hz"},
+                   {"sync", tr("Sync to Tempo"), 0, 0, 12, 1, 0, "", noteChoices(), false},
+                   {"bpm", tr("Tempo"), 120, 20, 300, 0.1, 1, " BPM"},
                    {"depth", tr("Depth"), 50, 0, 100, 0.5, 0, " %"},
                    {"feedback", tr("Feedback"), 20, 0, 90, 0.5, 0, " %"},
                    {"spread", tr("Stereo Spread"), 80, 0, 100, 0.5, 0, " %"},
@@ -1851,7 +1869,9 @@ static QVector<EffectDef> builtinCatalog()
                    {"phase", tr("Starting Phase"), 0, 0, 360, 1, 0, " °"},
                    {"stereoPhase", tr("Stereo Phase"), 0, 0, 180, 1, 0, " °"},
                    {"wet", tr("Wet Level"), 40, 0, 100, 0.5, 0, " %"},
-                   {"frequency", tr("Frequency"), 4, 0.1, 30, 0.05, 2, " Hz"}}, {}});
+                   {"frequency", tr("Frequency"), 4, 0.1, 30, 0.05, 2, " Hz"},
+                   {"sync", tr("Sync to Tempo"), 0, 0, 12, 1, 0, "", noteChoices(), false},
+                   {"bpm", tr("Tempo"), 120, 20, 300, 0.1, 1, " BPM"}}, {}});
         d.append({"wahwah", tr("Wahwah"), "Audio Effects/Modulation", false, false,
                   {{"frequency", tr("LFO Frequency"), 1.5, 0.1, 4, 0.05, 2, " Hz"},
                    {"phase", tr("LFO Start Phase"), 0, 0, 360, 1, 0, " °"},
@@ -1874,7 +1894,9 @@ static QVector<EffectDef> builtinCatalog()
         d.append({"autoPan", tr("Auto-Pan"), "Audio Effects/Stereo Imagery", false, false,
                   {{"wave", tr("Waveform"), 0, 0, 4, 1, 0, "", {tr("Sine"), tr("Triangle"), tr("Sawtooth"), tr("Inverse Sawtooth"), tr("Square")}, false},
                    {"frequency", tr("Rate"), 0.5, 0.01, 20, 0.01, 2, " Hz"},
-                   {"depth", tr("Depth"), 80, 0, 100, 0.5, 0, " %"}}, {}});
+                   {"depth", tr("Depth"), 80, 0, 100, 0.5, 0, " %"},
+                   {"sync", tr("Sync to Tempo"), 0, 0, 12, 1, 0, "", noteChoices(), false},
+                   {"bpm", tr("Tempo"), 120, 20, 300, 0.1, 1, " BPM"}}, {}});
         d.append({"ringModulator", tr("Ring Modulator"), "Audio Effects/Modulation", false, false,
                   {{"frequency", tr("Frequency"), 440, 1, 5000, 1, 0, " Hz"},
                    {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
@@ -1907,6 +1929,9 @@ static QVector<EffectDef> builtinCatalog()
                    {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
         d.append({"delay", tr("Delay"), "Audio Effects/Delay and Echo", false, false,
                   {{"time", tr("Delay"), 250, 1, 2000, 1, 0, " ms"},
+                   {"sync", tr("Sync to Tempo"), 0, 0, 12, 1, 0, "", noteChoices(), false},
+                   {"bpm", tr("Tempo"), 120, 20, 300, 0.1, 1, " BPM"},
+                   {"duck", tr("Ducking"), 0, 0, 30, 0.5, 1, " dB"},
                    {"feedback", tr("Feedback"), 30, 0, 95, 0.5, 1, " %"},
                    {"mix", tr("Mix"), 30, 0, 100, 0.5, 1, " %"},
                    {"pingPong", tr("Ping-Pong"), 0, 0, 1, 1, 0, "", {}, false},

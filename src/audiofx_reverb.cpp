@@ -610,7 +610,12 @@ public:
     {
         for (auto &l : m_line)
             l.resize(size_t(rate * 2.1));
-        m_time.set(std::clamp(e.param(u"time"_s, time), 1.0, 2000.0) * 0.001 * rate);
+        const double synced = audiorack::syncedSeconds(e, time);
+        m_time.set(std::clamp(synced > 0 ? synced * 1000 : e.param(u"time"_s, time), 1.0, 2000.0) * 0.001 * rate);
+        // Ducking: the repeats dip while the dry sound is loud (fully from
+        // -10 dBFS, none under -40), so echoes fill the gaps, not the words.
+        const double duck = std::clamp(e.param(u"duck"_s, time), 0.0, 30.0);
+        const double duckAttack = coefficient(5, rate), duckRelease = coefficient(250, rate);
         const float feedback = float(std::clamp(e.param(u"feedback"_s, time) / 100, 0.0, 0.98));
         m_mix.set(std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0));
         const bool pingPong = e.param(u"pingPong"_s, time) >= 0.5;
@@ -628,14 +633,20 @@ public:
                 m_line[0].write(l + tl * feedback);
                 m_line[1].write(r + tr * feedback);
             }
-            samples[i * 2] = float(l * (1 - mix) + tl * mix);
-            samples[i * 2 + 1] = float(r * (1 - mix) + tr * mix);
+            double wet = mix;
+            if (duck > 0) {
+                const double level = gainToDb(m_follow.run(std::max(std::abs(l), std::abs(r)), duckAttack, duckRelease));
+                wet *= dbToGain(-duck * std::clamp((level + 40) / 30, 0.0, 1.0));
+            }
+            samples[i * 2] = float(l * (1 - mix) + tl * wet);
+            samples[i * 2 + 1] = float(r * (1 - mix) + tr * wet);
         }
     }
     void reset() override
     {
         for (auto &l : m_line)
             l.clear();
+        m_follow = {};
         m_filter.clear();
         m_time.reset();
         m_mix.reset();
@@ -644,6 +655,7 @@ public:
 private:
     Line m_line[2];
     WetFilter m_filter;
+    Follower m_follow;
     Smoothed m_time, m_mix;
 };
 
