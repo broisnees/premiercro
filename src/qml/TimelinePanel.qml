@@ -1464,6 +1464,7 @@ Item {
         AItem { command: "clip.audioGain" }
         AItem { command: "clip.audioChannels" }
         AItem { command: "clip.bypassAudioEffects" }
+        AItem { command: "clip.autoEqSpeech" }
         AItem { command: "clip.copyAudioEffectChain" }
         AItem { command: "clip.pasteAudioEffectChain" }
         PMenu {

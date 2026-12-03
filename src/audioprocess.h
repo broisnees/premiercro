@@ -66,6 +66,12 @@ std::vector<double> plotSpectrum(const Buffer &b, int size, SpectrumWindow windo
 // The strongest bin's frequency, refined between bins (a parabola through
 // the peak in dB), and its level; NaN for no peak.
 double spectrumPeakHz(const std::vector<double> &db, int rate, double *peakDb = nullptr);
+// Auto EQ for speech: from a long-term spectrum (plotSpectrum), up to one
+// cut for mud (120-350 Hz) and one for boxiness (350-900 Hz) where a third
+// of an octave stands over the two octaves around it: each bell takes out
+// most of that excess (6 dB at most), at Q 1.4.
+struct EqMove { double hz = 0, db = 0, q = 1.4; };
+std::vector<EqMove> speechEqMoves(const std::vector<double> &db, int rate);
 // A frequency as a note ("A4", "C#5") and how many cents off it is (A4 = 440 Hz).
 QString noteName(double hz, double *cents = nullptr);
 enum Curve { Linear, Logarithmic, Exponential, SCurve, EqualPower };

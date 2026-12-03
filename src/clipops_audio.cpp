@@ -435,6 +435,47 @@ audioprocess::Buffer rangeOf(const TimelineState &state, const Clip &clip, int r
 }
 }
 
+int ClipOps::autoEqSpeech(const QVariantList &ids)
+{
+    const TimelineState &state = m_timeline->state();
+    const int rate = state.sampleRate();
+    QHash<int, Effect> made;
+    for (const QVariant &v : ids) {
+        const Clip *clip = state.find(v.toInt());
+        if (!clip || clip->video || clip->kind != "media")
+            continue;
+        const audioprocess::Buffer part = rangeOf(state, *clip, rate);
+        if (part.empty())
+            continue;
+        const auto moves = audioprocess::speechEqMoves(audioprocess::plotSpectrum(part, 8192, audioprocess::WindowHann), rate);
+        if (moves.empty())
+            continue;
+        Effect eq = effects::make("parametricEq");
+        for (size_t m = 0; m < moves.size() && m < 5; ++m) {
+            const QString n = QString::number(m + 1);
+            eq.params["band" + n].value = 1;
+            eq.params["type" + n].value = 0;
+            eq.params["frequency" + n].value = std::round(moves[m].hz);
+            eq.params["gain" + n].value = std::round(moves[m].db * 10) / 10;
+            eq.params["q" + n].value = moves[m].q;
+        }
+        // The other bands stay flat.
+        for (size_t m = moves.size(); m < 5; ++m)
+            eq.params["gain" + QString::number(m + 1)].value = 0;
+        made.insert(clip->id, eq);
+    }
+    if (made.isEmpty()) {
+        emit message(tr("No mud or boxiness to take out."));
+        return 0;
+    }
+    m_timeline->editWith(tr("Auto EQ for Speech"), [&](TimelineState &next) {
+        for (auto it = made.cbegin(); it != made.cend(); ++it)
+            if (Clip *clip = next.find(it.key()))
+                clip->effects.append(it.value());
+    });
+    return int(made.size());
+}
+
 QVariantMap ClipOps::audioSpectrum(int id, int size, int window)
 {
     const TimelineState &state = m_timeline->state();

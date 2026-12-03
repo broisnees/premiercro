@@ -134,6 +134,11 @@ public:
     // (leaving gaps), across all tracks so linked picture goes with them.
     // One undo step; how many spans were removed.
     Q_INVOKABLE int removeSilences(const QVariantList &ids, const QVariantMap &options);
+    // Auto EQ for speech: each clip's long-term spectrum is measured and a
+    // Parametric Equalizer added with cuts where mud (120-350 Hz) and
+    // boxiness (350-900 Hz) build up (audioprocess::speechEqMoves); clips
+    // that need none get none. One undo step; how many clips got one.
+    Q_INVOKABLE int autoEqSpeech(const QVariantList &ids);
     // Clip statistics: {peakDb, rmsDb, dcLeft, dcRight, lufs, truePeakDb,
     // lra, clipped, seconds} of the clip's sound as its media has it.
     Q_INVOKABLE QVariantMap audioStats(int id);

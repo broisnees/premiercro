@@ -444,6 +444,50 @@ double spectrumPeakHz(const std::vector<double> &db, int rate, double *peakDb)
     return (double(best) + offset) * rate / size;
 }
 
+std::vector<EqMove> speechEqMoves(const std::vector<double> &db, int rate)
+{
+    std::vector<EqMove> moves;
+    if (db.size() < 64 || rate <= 0)
+        return moves;
+    const double binHz = double(rate) / double((db.size() - 1) * 2);
+    // The mean power (as dB) between two frequencies.
+    auto level = [&](double from, double to) {
+        const int a = std::max(1, int(std::ceil(from / binHz))), b = std::min(int(db.size()) - 1, int(std::floor(to / binHz)));
+        double sum = 0;
+        int n = 0;
+        for (int k = a; k <= b; ++k, ++n)
+            sum += std::pow(10.0, db[size_t(k)] / 10);
+        return n ? 10 * std::log10(std::max(sum / n, 1e-20)) : -200.0;
+    };
+    auto excessAt = [&](double hz) {
+        const double third = level(hz * std::exp2(-1.0 / 6), hz * std::exp2(1.0 / 6));
+        // The surroundings: a third of an octave a whole octave either side.
+        double around = 0;
+        int n = 0;
+        for (double o = -1; o <= 1.001; o += 1.0 / 3) {
+            if (std::abs(o) < 0.4)
+                continue;
+            const double f = hz * std::exp2(o);
+            around += level(f * std::exp2(-1.0 / 6), f * std::exp2(1.0 / 6));
+            ++n;
+        }
+        return third - around / n;
+    };
+    for (const auto &[from, to] : {std::pair{120.0, 350.0}, std::pair{350.0, 900.0}}) {
+        double bestHz = 0, best = 1.5; // under 1.5 dB isn't worth a cut
+        for (double hz = from; hz <= to; hz *= std::exp2(1.0 / 12)) {
+            const double excess = excessAt(hz);
+            if (excess > best && (moves.empty() || std::abs(std::log2(hz / moves.back().hz)) > 0.66)) {
+                best = excess;
+                bestHz = hz;
+            }
+        }
+        if (bestHz > 0)
+            moves.push_back({bestHz, -std::min(6.0, best * 0.8), 1.4});
+    }
+    return moves;
+}
+
 QString noteName(double hz, double *cents)
 {
     if (!(hz > 0))

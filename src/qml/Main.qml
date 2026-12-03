@@ -815,6 +815,13 @@ ApplicationWindow {
               enabled: () => timeline.selection.length > 0, checked: () => timeline.selection.length > 0 && !timeline.audioEffectsEnabled(timeline.selection),
               run: () => timeline.setAudioEffectsEnabled(timeline.selection, !timeline.audioEffectsEnabled(timeline.selection)) },
             // Audio effect chains between clips and mixer tracks (AudioMixer's insert menu pastes them on tracks).
+            { id: "clip.autoEqSpeech", label: qsTr("Auto EQ for Speech"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id)),
+              run: () => {
+                  const done = clipOps.autoEqSpeech(timeline.selection)
+                  if (done > 0)
+                      toast.show(qsTr("Auto EQ for Speech: %n clip(s) equalized.", "", done))
+              } },
             { id: "clip.copyAudioEffectChain", label: qsTr("Copy Audio Effect Chain"), category: qsTr("Clip"), keys: [],
               enabled: () => timeline.selection.some(id => timeline.clipAudioEffectsJson(id).length > 0),
               run: () => {
@@ -1774,6 +1781,7 @@ ApplicationWindow {
                 Cmd { command: "clip.audioRenderReplace" }
                 Cmd { command: "clip.extractAudio" }
                 Cmd { command: "clip.bypassAudioEffects" }
+                Cmd { command: "clip.autoEqSpeech" }
                 Cmd { command: "clip.copyAudioEffectChain" }
                 Cmd { command: "clip.pasteAudioEffectChain" }
             }

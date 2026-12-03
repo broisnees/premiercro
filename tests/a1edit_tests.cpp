@@ -6727,6 +6727,50 @@ private slots:
                          - audiorack::response("parametricEq", values, {1000})[0].toDouble()) < 1e-6);
     }
 
+    void autoEqForSpeechCutsTheMud()
+    {
+        // Noise with a 7 dB bump around 250 Hz: one cut there, about 5 dB.
+        constexpr int rate = 48000, n = rate * 4;
+        std::vector<float> noise(size_t(n) * 2);
+        quint32 seed = 5;
+        for (int i = 0; i < n; ++i) {
+            seed = seed * 1664525u + 1013904223u;
+            noise[size_t(i) * 2] = noise[size_t(i) * 2 + 1] = float(int(seed >> 9) - (1 << 22)) / float(1 << 22) * 0.1f;
+        }
+        const auto flat = audioprocess::speechEqMoves(audioprocess::plotSpectrum(noise, 8192, audioprocess::WindowHann), rate);
+        QVERIFY2(flat.empty(), qPrintable(QString::number(flat.size())));
+        Effect bump = rackEffect("parametricEq", {{"gain1", 7}, {"frequency1", 250}, {"q1", 1.4}});
+        const auto muddy = runThrough(QVector<Effect>{bump}, noise);
+        const auto moves = audioprocess::speechEqMoves(audioprocess::plotSpectrum(muddy, 8192, audioprocess::WindowHann), rate);
+        QCOMPARE(moves.size(), size_t(1));
+        QVERIFY2(std::abs(std::log2(moves[0].hz / 250)) < 0.2, qPrintable(QString::number(moves[0].hz)));
+        QVERIFY2(moves[0].db < -3 && moves[0].db >= -6, qPrintable(QString::number(moves[0].db)));
+        // And a boxy one at 600 Hz too.
+        Effect box = rackEffect("parametricEq", {{"gain1", 7}, {"frequency1", 200}, {"q1", 1.4}, {"gain2", 6}, {"frequency2", 600}, {"q2", 1.4}});
+        const auto both = audioprocess::speechEqMoves(audioprocess::plotSpectrum(runThrough(QVector<Effect>{box}, noise), 8192, audioprocess::WindowHann), rate);
+        QCOMPARE(both.size(), size_t(2));
+        QVERIFY(std::abs(std::log2(both[1].hz / 600)) < 0.2);
+        // On the timeline: the clip gets a Parametric Equalizer that flattens it.
+        QTemporaryDir dir;
+        const QString path = dir.filePath("muddy.wav");
+        QVERIFY(audioprocess::writeWav(path, muddy, rate));
+        MediaPool pool;
+        pool.load({path}, {});
+        Timeline timeline(&pool);
+        ClipOps ops(&timeline, &pool);
+        int clip = -1;
+        for (const QVariant &id : timeline.placeMedia(path, 0))
+            clip = id.toInt();
+        QVERIFY(clip >= 0);
+        QCOMPARE(ops.autoEqSpeech({clip}), 1);
+        const Effect &eq = timeline.state().find(clip)->effects.last();
+        QCOMPARE(eq.type, QString("parametricEq"));
+        QVERIFY(std::abs(std::log2(eq.params.value("frequency1").value / 250)) < 0.2);
+        QVERIFY(eq.params.value("gain1").value < -3);
+        timeline.undo();
+        QVERIFY(timeline.state().find(clip)->effects.last().type != "parametricEq");
+    }
+
     void formantShifterMovesTheEnvelope()
     {
         constexpr int n = 48000 * 2;
