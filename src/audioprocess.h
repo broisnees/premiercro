@@ -50,6 +50,13 @@ void matchEq(Buffer &b, const Buffer &reference, int rate, double amount, double
 // and reversed back, so each sound is led in by its own reverb swelling up
 // to it; `mix` (0-100 %) sets the swell against the dry sound.
 void reverseReverb(Buffer &b, int rate, double roomSize, double decay, double mix);
+// Spectral editing (Audacity's spectral selection tools) over [from, to)
+// and lowHz..highHz, in 4096-point STFT frames at 75 % overlap with
+// raised-cosine edges in time and frequency: Delete takes the band out,
+// Gain boosts or cuts it by `gainDb`, Keep Only takes out everything else.
+// The rest of the sound comes back untouched (bit-exact outside the range).
+enum SpectralMode { SpectralDelete, SpectralGain, SpectralKeepOnly };
+void spectralEdit(Buffer &b, int rate, int64_t from, int64_t to, double lowHz, double highHz, SpectralMode mode, double gainDb = 0);
 enum Curve { Linear, Logarithmic, Exponential, SCurve, EqualPower };
 // Gain for a fade-in at position x (0..1) along `curve`.
 double fadeGain(Curve curve, double x);

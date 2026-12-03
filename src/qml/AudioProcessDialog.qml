@@ -32,6 +32,11 @@ PDialog {
             { op: "matchEq", name: qsTr("Match EQ (to the first selected clip)"), fields: [
                 { key: "amount", label: qsTr("Amount"), value: 100, from: 0, to: 100, step: 1, decimals: 0, suffix: " %" },
                 { key: "maxDb", label: qsTr("Most Change per Band"), value: 12, from: 1, to: 24, step: 0.5, decimals: 1, suffix: " dB" } ] },
+            { op: "spectralEdit", name: qsTr("Spectral Edit (In/Out range, or the whole clip)"), fields: [
+                { key: "mode", label: qsTr("Action"), value: 0, choices: [qsTr("Delete the Band"), qsTr("Boost or Cut the Band"), qsTr("Keep Only the Band")] },
+                { key: "lowHz", label: qsTr("Low Frequency"), value: 2000, from: 0, to: 24000, step: 10, decimals: 0, suffix: " Hz" },
+                { key: "highHz", label: qsTr("High Frequency"), value: 4000, from: 10, to: 24000, step: 10, decimals: 0, suffix: " Hz" },
+                { key: "gain", label: qsTr("Gain"), value: -12, from: -60, to: 24, step: 0.5, decimals: 1, suffix: " dB" } ] },
             { op: "reverseReverb", name: qsTr("Reverse Reverb"), fields: [
                 { key: "roomSize", label: qsTr("Room Size"), value: 70, from: 0, to: 100, step: 1, decimals: 0, suffix: " %" },
                 { key: "decay", label: qsTr("Decay"), value: 2.5, from: 0.1, to: 30, step: 0.1, decimals: 1, suffix: " s" },

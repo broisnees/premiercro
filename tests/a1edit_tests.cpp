@@ -4769,6 +4769,52 @@ private slots:
             QVERIFY2(std::abs(loudest[0] - rate / 4) <= 1 && std::abs(loudest[1] - rate * 3 / 8) <= 1, qPrintable(QString("%1 %2").arg(loudest[0]).arg(loudest[1])));
         }
     }
+    void spectralEditMeasuresRight()
+    {
+        // 500 Hz and 3 kHz together; edit the band 2-4 kHz in the middle second.
+        constexpr int rate = 48000;
+        audioprocess::Buffer b(size_t(rate) * 3 * 2);
+        for (int i = 0; i < rate * 3; ++i)
+            for (int c = 0; c < 2; ++c)
+                b[size_t(i) * 2 + c] = float(0.3 * std::sin(2 * M_PI * 500 * i / rate) + 0.3 * std::sin(2 * M_PI * 3000 * i / rate + c));
+        auto level = [&](const audioprocess::Buffer &x, double hz, int from, int to) {
+            // Goertzel power at hz over [from, to) of the left channel.
+            double s1 = 0, s2 = 0;
+            const double k = 2 * std::cos(2 * M_PI * hz / rate);
+            for (int i = from; i < to; ++i) {
+                const double s0 = x[size_t(i) * 2] + k * s1 - s2;
+                s2 = s1;
+                s1 = s0;
+            }
+            const double p = s1 * s1 + s2 * s2 - k * s1 * s2;
+            return 10 * std::log10(p / double(to - from) / double(to - from) * 4 + 1e-20);
+        };
+        const double before500 = level(b, 500, rate + 4800, 2 * rate - 4800), before3k = level(b, 3000, rate + 4800, 2 * rate - 4800);
+        audioprocess::Buffer deleted = b;
+        audioprocess::spectralEdit(deleted, rate, rate, 2 * rate, 2000, 4000, audioprocess::SpectralDelete);
+        QVERIFY2(level(deleted, 3000, rate + 4800, 2 * rate - 4800) < before3k - 60, qPrintable(QString::number(level(deleted, 3000, rate + 4800, 2 * rate - 4800))));
+        QVERIFY(std::abs(level(deleted, 500, rate + 4800, 2 * rate - 4800) - before500) < 0.1);
+        // Outside the range, nothing changes.
+        QVERIFY(std::abs(level(deleted, 3000, 4800, rate - 9600) - level(b, 3000, 4800, rate - 9600)) < 0.05);
+        QCOMPARE(deleted[100], b[100]);
+        QCOMPARE(deleted[size_t(rate) * 5 + 1], b[size_t(rate) * 5 + 1]);
+        // Gain cuts by its amount; Keep Only keeps the band alone.
+        audioprocess::Buffer cut = b;
+        audioprocess::spectralEdit(cut, rate, rate, 2 * rate, 2000, 4000, audioprocess::SpectralGain, -12);
+        QVERIFY2(std::abs(level(cut, 3000, rate + 4800, 2 * rate - 4800) - (before3k - 12)) < 0.2, qPrintable(QString::number(level(cut, 3000, rate + 4800, 2 * rate - 4800) - before3k)));
+        audioprocess::Buffer kept = b;
+        audioprocess::spectralEdit(kept, rate, rate, 2 * rate, 2000, 4000, audioprocess::SpectralKeepOnly);
+        QVERIFY(level(kept, 500, rate + 4800, 2 * rate - 4800) < before500 - 60);
+        QVERIFY(std::abs(level(kept, 3000, rate + 4800, 2 * rate - 4800) - before3k) < 0.1);
+        // No clicks at the edges: the largest sample step stays a sine's.
+        double step = 0, original = 0;
+        for (int i = rate - 4800; i < rate + 4800; ++i) {
+            step = std::max(step, double(std::abs(deleted[size_t(i + 1) * 2] - deleted[size_t(i) * 2])));
+            original = std::max(original, double(std::abs(b[size_t(i + 1) * 2] - b[size_t(i) * 2])));
+        }
+        QVERIFY2(step <= original * 1.01, qPrintable(QString::number(step)));
+    }
+
     void spectrogramMeasuresRight()
     {
         // A second of 1 kHz at -6 dB, then a second of 4 kHz at -26 dB.

@@ -110,5 +110,8 @@
  {
   "check": "Ui.transitionClipboard.a !== Ui.transitionClipboard.b && timeline.clip(Ui.transitionClipboard.a).path === Ui.transitionClipboard.pa && timeline.clip(Ui.transitionClipboard.b).path !== Ui.transitionClipboard.pb",
   "note": "Match EQ shapes the second clip toward the first (the reference stays as it was)"
- }
+ },
+ { "eval": "const t = Ui.transitionClipboard; t.pa = timeline.clip(t.a).path; audioProcessDialog.openFor('process', 'spectralEdit'); audioProcessDialog.ids = [t.a]; audioProcessDialog.apply()" },
+ { "wait": 800 },
+ { "check": "timeline.clip(Ui.transitionClipboard.a).path !== Ui.transitionClipboard.pa", "note": "Spectral Edit renders the clip with the band taken out" }
 ]

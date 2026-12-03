@@ -377,6 +377,93 @@ void matchEq(Buffer &b, const Buffer &reference, int rate, double amount, double
     }
 }
 
+void spectralEdit(Buffer &b, int rate, int64_t from, int64_t to, double lowHz, double highHz, SpectralMode mode, double gainDb)
+{
+    const int64_t frames = int64_t(b.size() / 2);
+    from = std::clamp<int64_t>(from, 0, frames);
+    to = std::clamp<int64_t>(to, from, frames);
+    if (to <= from || rate <= 0)
+        return;
+    constexpr int kSize = 4096, kHop = kSize / 4;
+    const int bins = kSize / 2;
+    const double binHz = double(rate) / kSize;
+    lowHz = std::max(0.0, lowHz);
+    highHz = std::min(highHz, rate / 2.0);
+    if (highHz <= lowHz)
+        return;
+    // Gain each bin gets, edges eased over two bins either side.
+    const double inside = mode == SpectralDelete ? 0.0 : mode == SpectralGain ? std::pow(10.0, gainDb / 20) : 1.0;
+    const double outside = mode == SpectralKeepOnly ? 0.0 : 1.0;
+    std::vector<double> binGain(size_t(bins + 1));
+    for (int k = 0; k <= bins; ++k) {
+        const double hz = k * binHz;
+        const double ease = 2 * binHz;
+        const double in = std::clamp(std::min(hz - (lowHz - ease), (highHz + ease) - hz) / ease, 0.0, 1.0);
+        const double w = 0.5 - 0.5 * std::cos(M_PI * in);
+        binGain[size_t(k)] = outside + (inside - outside) * w;
+    }
+    // Frames reaching into the range, with a taper of one frame in time.
+    const int64_t start = std::max<int64_t>(0, from - kSize), end = std::min(frames, to + kSize);
+    const int64_t length = end - start;
+    std::vector<double> window(kSize);
+    for (int i = 0; i < kSize; ++i)
+        window[size_t(i)] = 0.5 - 0.5 * std::cos(2 * M_PI * i / kSize);
+    // Hann analysis and synthesis at 75 % overlap sum to 1.5.
+    const double norm = 1.0 / 1.5;
+    std::vector<double> out(size_t(length) * 2, 0.0), weight(size_t(length), 0.0);
+    dsp::Fft fft;
+    fft.setup(kSize);
+    std::vector<std::complex<float>> buf(kSize);
+    auto timeGain = [&](int64_t center) {
+        // 1 inside [from, to), easing to 0 over half a frame outside it.
+        const double d = center < from ? double(from - center) : center >= to ? double(center - to + 1) : 0.0;
+        const double t = std::clamp(1.0 - d / (kSize / 2.0), 0.0, 1.0);
+        return 0.5 - 0.5 * std::cos(M_PI * t);
+    };
+    for (int64_t f = start - kSize + kHop; f < end; f += kHop) {
+        const double tg = timeGain(f + kSize / 2);
+        for (int c = 0; c < 2; ++c) {
+            for (int i = 0; i < kSize; ++i) {
+                const int64_t s = f + i;
+                const float v = s >= start && s < end ? b[size_t(s * 2 + c)] : 0.0f;
+                buf[size_t(i)] = {float(v * window[size_t(i)]), 0.0f};
+            }
+            fft.forward(buf.data());
+            for (int k = 0; k <= bins; ++k) {
+                const float g = float(1.0 + (binGain[size_t(k)] - 1.0) * tg);
+                buf[size_t(k)] *= g;
+                if (k > 0 && k < bins)
+                    buf[size_t(kSize - k)] *= g;
+            }
+            fft.inverse(buf.data());
+            for (int i = 0; i < kSize; ++i) {
+                const int64_t s = f + i - start;
+                if (s < 0 || s >= length)
+                    continue;
+                out[size_t(s * 2 + c)] += buf[size_t(i)].real() / kSize * window[size_t(i)] * norm;
+                if (c == 0)
+                    weight[size_t(s)] += window[size_t(i)] * window[size_t(i)] * norm;
+            }
+        }
+    }
+    // Only the samples the edit reached change; near the ends of the
+    // buffer, where fewer frames overlap, the window sum is divided out.
+    for (int64_t s = 0; s < length; ++s) {
+        const int64_t at = start + s;
+        const double w = weight[size_t(s)];
+        if (w < 1e-6)
+            continue;
+        for (int c = 0; c < 2; ++c) {
+            const double original = b[size_t(at * 2 + c)];
+            const double edited = out[size_t(s * 2 + c)] / w;
+            // Outside the frames' reach of the range, keep the original exactly.
+            if (at + kSize / 2 < from - kSize / 2 || at - kSize / 2 >= to + kSize / 2)
+                continue;
+            b[size_t(at * 2 + c)] = float(std::abs(edited - original) < 1e-7 ? original : edited);
+        }
+    }
+}
+
 void reverseReverb(Buffer &b, int rate, double roomSize, double decay, double mix)
 {
     const int64_t n = frames(b);
