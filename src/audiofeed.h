@@ -19,7 +19,7 @@ struct AudioOutputOptions {
     QString deviceClass;      // "" or "pulse" through Qt Multimedia; "alsa" or "jack" directly (AudioOut)
     int bufferMs = 80;
     bool extendBuffer = false; // mix a second ahead instead of a quarter
-    int sampleRate = 48000;   // the device's; the mix is always 48 kHz
+    int sampleRate = 48000;   // the device's; the mix runs at the sequence's rate
     int channels = 2;         // device channels; L and R go where mapped
     int mapLeft = 0;
     int mapRight = 1;
@@ -84,7 +84,8 @@ protected:
 private:
     qint64 available() const { return qint64(m_buffer.size() / 2) - m_read; }
     void produce();
-    void resample(std::vector<float> &chunk);
+    void resample(std::vector<float> &chunk, int mixRate);
+    int m_swrIn = 0; // the rate m_swr converts from
 
     const bool m_float;
     const AudioOutputOptions m_options;

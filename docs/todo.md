@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1333 working, 10 partial, 0 not built, 90 not planned, out of 1433.
+**Count.** 1334 working, 9 partial, 0 not built, 90 not planned, out of 1433.
 
 ### 1. Menus
 
@@ -1713,7 +1713,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 - [~] Video: Working Color Space (exports default to it, Rec. 2100 PQ/HLG included; compositing stays Rec. 709)
 - [x] Video: Auto Tone Map Media (Clip, Neutral or Filmic for HDR clips)
 - [x] Scale motion effects proportionally when changing frame size
-- [~] Audio: Sample Rate
+- [x] Audio: Sample Rate (the sequence mixes at 32, 44.1, 48 or 96 kHz; playback resamples to the device, exports and XML carry it)
 - [x] Audio: Display Format (Show Audio Time Units in the timeline menu counts the ruler and timecode in samples or ms; edits still land on frames)
 - [x] Video Previews: Preview File Format
 - [x] Video Previews: Codec

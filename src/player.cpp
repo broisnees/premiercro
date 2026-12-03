@@ -605,7 +605,7 @@ void Player::scrub(qint64 frame)
     if (!m_scrubAudio || m_playing || m_position == before || !ensureAudio())
         return;
     // About two frames of sound, at least 40 ms, so a slow drag still talks.
-    const qint64 samples = qMax<qint64>(TimelineState::sampleRate / 25, m_state.framesToSamples(2));
+    const qint64 samples = qMax<qint64>(m_state.sampleRate() / 25, m_state.framesToSamples(2));
     m_feed->burst(m_scene, m_state.framesToSamples(m_position), samples);
     if (m_native) {
         if (!m_native->active())
@@ -623,7 +623,7 @@ bool Player::ensureNativeAudio()
     AudioOutputOptions options = m_audioOptions;
     QString error;
     m_native = AudioOut::open(options.deviceClass, QString::fromUtf8(options.deviceId),
-                              options.sampleRate > 0 ? options.sampleRate : TimelineState::sampleRate, options.channels,
+                              options.sampleRate > 0 ? options.sampleRate : TimelineState::defaultSampleRate, options.channels,
                               options.bufferMs * (options.extendBuffer ? 2 : 1), &error);
     if (!m_native) {
         setAudioError(tr("%1 Playing without sound.").arg(error));
@@ -667,10 +667,10 @@ bool Player::ensureAudio()
             }
             return false;
         };
-        format.setSampleRate(options.sampleRate > 0 ? options.sampleRate : TimelineState::sampleRate);
+        format.setSampleRate(options.sampleRate > 0 ? options.sampleRate : TimelineState::defaultSampleRate);
         format.setChannelCount(options.channels);
         if (!supported()) {
-            format.setSampleRate(TimelineState::sampleRate);
+            format.setSampleRate(TimelineState::defaultSampleRate);
             format.setChannelCount(2);
             if (!supported()) {
                 setAudioError(tr("The audio device can't play 48 kHz stereo; playing without sound."));

@@ -2715,7 +2715,7 @@ double Timeline::measureLoudness(int id)
     alone.masterVolume = 0;
     set.sequences.insert(set.root, alone);
     Compositor compositor;
-    const int rate = TimelineState::sampleRate;
+    const int rate = alone.sampleRate();
     const qint64 from = alone.framesToSamples(clip->start), to = alone.framesToSamples(clip->end());
     const int block = rate * 4 / 10;
     std::vector<float> buffer(size_t(block) * 2);

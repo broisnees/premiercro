@@ -268,7 +268,7 @@ QtObject {
         const audioOnly = ids.length > 0 && ids.every(id => !timeline.clipIsVideo(id))
         if (!audioOnly)
             return Math.max(1, prefs.trimLargeOffset)
-        const seconds = timeline.audioDisplayFormat === "ms" ? prefs.trimAudioLargeOffset / 1000 : prefs.trimAudioLargeOffset / 48000
+        const seconds = timeline.audioDisplayFormat === "ms" ? prefs.trimAudioLargeOffset / 1000 : prefs.trimAudioLargeOffset / (timeline.sequenceSettings.audioRate || 48000)
         return Math.max(1, Math.ceil(seconds * timeline.fps - 1e-6))
     }
     function trimNudge(delta) {

@@ -42,7 +42,7 @@ QByteArray AudioPreviews::signature(const SequenceSet &scene, qint64 from, qint6
         return {};
     const QJsonObject whole = state->toJson();
     QJsonArray parts;
-    parts.append(QJsonArray{state->fpsNum, state->fpsDen, double(from), double(to), state->masterVolume,
+    parts.append(QJsonArray{state->fpsNum, state->fpsDen, state->sampleRate(), double(from), double(to), state->masterVolume,
                             whole.value("masterAuto"), state->masterAutomation});
     // Tracks as they sound: their heights, names and locks don't matter.
     QJsonArray tracks;

@@ -1175,11 +1175,11 @@ void conform(const Exporter::Preset &preset, const TimelineState &state, Exporte
 
 }
 
-QString Exporter::loudnessFilter(const QString &rawAudio, const Settings &s, double *measured)
+QString Exporter::loudnessFilter(const QString &rawAudio, const Settings &s, double *measured, int rate)
 {
     const QString target = QString("I=%1:TP=%2:LRA=11").arg(s.loudnessTarget).arg(s.truePeak);
     QProcess ffmpeg;
-    ffmpeg.start("ffmpeg", {"-hide_banner", "-nostats", "-f", "s16le", "-ar", QString::number(TimelineState::sampleRate),
+    ffmpeg.start("ffmpeg", {"-hide_banner", "-nostats", "-f", "s16le", "-ar", QString::number(rate),
                             "-ac", QString::number(s.channels > 2 ? s.channels : 2), "-i", rawAudio, "-af", "loudnorm=" + target + ":print_format=json", "-f", "null", "-"});
     if (!ffmpeg.waitForFinished(-1) || ffmpeg.exitCode() != 0)
         return {};
@@ -1452,7 +1452,7 @@ bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const 
     const bool hasAudio = !imageSequence && presetId != "gif";
     QString loudness;
     if (hasAudio && settings.effects && settings.loudness)
-        loudness = loudnessFilter(audio.fileName(), settings);
+        loudness = loudnessFilter(audio.fileName(), settings, nullptr, state.sampleRate());
 
     // Output size and rate: the sequence's unless Export Settings say
     // otherwise. A different shape letterboxes, crops or stretches.
@@ -1606,14 +1606,14 @@ bool Exporter::run(const SequenceSet &inputScene, qint64 from, qint64 to, const 
     if (std::abs(tempo - 1) > 1e-6)
         audioFilters << QString("atempo=%1").arg(tempo, 0, 'f', 6);
     if (!loudness.isEmpty())
-        audioFilters << loudness << "aresample=" + QString::number(TimelineState::sampleRate);
+        audioFilters << loudness << "aresample=" + QString::number(state.sampleRate());
 
     auto inputs = [&](bool withSides) {
         QStringList a{"-hide_banner", "-loglevel", "error", "-y"};
         if (!audioOnly)
             a += {"-f", "rawvideo", "-pix_fmt", deep ? "rgba64le" : "rgba", "-s", QString("%1x%2").arg(rendered.width()).arg(rendered.height()),
                   "-framerate", QString("%1/%2").arg(qint64(fpsNum) * (interlaced ? 2 : 1)).arg(fpsDen), "-i", "pipe:0"};
-        a += {"-f", "s16le", "-ar", QString::number(TimelineState::sampleRate), "-ac", QString::number(settings.channels > 2 ? settings.channels : 2), "-i", audio.fileName()};
+        a += {"-f", "s16le", "-ar", QString::number(state.sampleRate()), "-ac", QString::number(settings.channels > 2 ? settings.channels : 2), "-i", audio.fileName()};
         if (withSides)
             a += sideInputs;
         return a;

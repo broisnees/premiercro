@@ -32,10 +32,12 @@ void AudioTap::setTrack(int track)
     }
 }
 
-void AudioTap::push(int track, const float *before, const float *after, int frames, const std::array<float, 4> &reduction)
+void AudioTap::push(int track, const float *before, const float *after, int frames, const std::array<float, 4> &reduction,
+                    int rate)
 {
     if (track != m_track.load() || frames <= 0)
         return;
+    m_rate = rate;
     QMutexLocker lock(&m_mutex);
     auto keep = [frames](std::vector<float> &into, const float *from) {
         into.insert(into.end(), from, from + size_t(frames) * 2);
@@ -68,7 +70,7 @@ QVariantList AudioTap::spectrum(bool input, int bands) const
     }
     // A windowed DFT at each band's center frequency (Goertzel), so the
     // log-spaced bands each get an exact bin.
-    const double rate = TimelineState::sampleRate;
+    const double rate = m_rate.load();
     double windowSum = 0;
     std::vector<double> windowed(n);
     for (int i = 0; i < n; ++i) {

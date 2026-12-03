@@ -201,15 +201,19 @@ qint64 AudioFeed::readData(char *data, qint64 maxSize)
     return frames * bytesPerFrame;
 }
 
-// The mix is 48 kHz; a device at another rate gets it through libswresample.
-void AudioFeed::resample(std::vector<float> &chunk)
+// The mix runs at the sequence's rate; a device at another rate gets it
+// through libswresample.
+void AudioFeed::resample(std::vector<float> &chunk, int mixRate)
 {
-    if (m_options.sampleRate == TimelineState::sampleRate || m_options.sampleRate <= 0)
+    if (m_options.sampleRate == mixRate || m_options.sampleRate <= 0)
         return;
+    if (m_swr && m_swrIn != mixRate)
+        swr_free(&m_swr);
     if (!m_swr) {
+        m_swrIn = mixRate;
         AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
         if (swr_alloc_set_opts2(&m_swr, &stereo, AV_SAMPLE_FMT_FLT, m_options.sampleRate, &stereo, AV_SAMPLE_FMT_FLT,
-                                TimelineState::sampleRate, 0, nullptr) < 0
+                                mixRate, 0, nullptr) < 0
             || swr_init(m_swr) < 0) {
             swr_free(&m_swr);
             return;
@@ -249,6 +253,8 @@ void AudioFeed::produce()
         }
         const quint64 generation = m_generation;
         const SequenceSet scene = m_scene;
+        const TimelineState *root = scene.find(scene.root);
+        const int mixRate = root ? root->sampleRate() : TimelineState::defaultSampleRate;
         const qint64 at = m_next;
         const double speed = m_speed;
         lock.unlock();
@@ -306,7 +312,7 @@ void AudioFeed::produce()
             m_limit = qMax<qint64>(0, m_limit - kChunk);
         }
         std::vector<float> out = chunk;
-        resample(out);
+        resample(out, mixRate);
         m_buffer.insert(m_buffer.end(), out.begin(), out.end());
         m_next += speed == 1 ? kChunk : qint64(std::llround(speed * kChunk));
         m_ready.notify_all();

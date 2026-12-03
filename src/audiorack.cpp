@@ -81,7 +81,7 @@ QVariantList response(const QString &type, const QVariantMap &values, const QVar
         e.params[it.key()] = Param{it.value().toDouble(), {}};
     QVariantList out;
     for (const QVariant &f : hz) {
-        const double db = eqResponseDb(e, f.toDouble(), TimelineState::sampleRate);
+        const double db = eqResponseDb(e, f.toDouble(), TimelineState::defaultSampleRate);
         if (std::isnan(db))
             return {};
         out.append(db);

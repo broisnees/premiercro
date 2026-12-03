@@ -244,7 +244,10 @@ struct TimelineState {
     int fpsDen = 1;
     int width = 1920;
     int height = 1080;
-    static constexpr int sampleRate = 48000;
+    static constexpr int defaultSampleRate = 48000;
+    // Sequence Settings > Audio > Sample Rate: what the sequence mixes at
+    // (32, 44.1, 48 or 96 kHz; 48 kHz for anything else).
+    int sampleRate() const;
 
     QVector<Track> tracks;
     QVector<Clip> clips;

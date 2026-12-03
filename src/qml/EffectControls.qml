@@ -158,7 +158,7 @@ Item {
     function frameAtLane(x) { return Math.round(clipStart + Math.max(0, Math.min(1, x / laneWidth)) * (clipLength - 1)) }
     // The playhead as the panel's time display shows it: the project's
     // display format, or with Show Audio Time Units the seconds then audio
-    // samples at 48 kHz or milliseconds (Project Settings > Audio Display
+    // samples at the sequence's rate or milliseconds (Project Settings > Audio Display
     // Format).
     function timeText(frame) {
         if (!audioUnits)
@@ -167,7 +167,8 @@ Item {
         const head = timeline.smpteTimecode(Math.floor(frame)).replace(/[:;]\d+$/, "")
         if (timeline.audioDisplayFormat === "ms")
             return head + "." + String(Math.round(seconds * 1000) % 1000).padStart(3, "0")
-        return head + ":" + String(Math.round(seconds * 48000) % 48000).padStart(5, "0")
+        const rate = timeline.sequenceSettings.audioRate || 48000
+        return head + ":" + String(Math.round(seconds * rate) % rate).padStart(5, "0")
     }
 
     // The rows an effect shows. Motion groups Position and Anchor Point

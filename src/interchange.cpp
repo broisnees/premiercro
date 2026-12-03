@@ -406,7 +406,7 @@ struct XmlWriter {
         xml.writeStartElement("format");
         xml.writeStartElement("samplecharacteristics");
         xml.writeTextElement("depth", "16");
-        xml.writeTextElement("samplerate", QString::number(TimelineState::sampleRate));
+        xml.writeTextElement("samplerate", QString::number(state->sampleRate()));
         xml.writeEndElement();
         xml.writeEndElement();
         writeTracks(audioTracks, false);

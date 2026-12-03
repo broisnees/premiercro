@@ -295,6 +295,13 @@ private:
     struct FxEntry { std::unique_ptr<AudioFx> fx; qint64 nextSample = -1; };
     std::unordered_map<qint64, FxEntry> m_audioFx;
     std::unordered_map<qint64, float> m_lfeState; // the 5.1 panner's LFE low-pass, per bus
+    // The mix's sample rate: the root sequence's, nested sequences mixing at
+    // it too. Decoders and effect state are rebuilt when it changes.
+    int m_rate = TimelineState::defaultSampleRate;
+    qint64 toSamples(const TimelineState &state, qint64 frames) const
+    {
+        return frames * m_rate * state.fpsDen / state.fpsNum;
+    }
     RenderOptions m_options;
     quint64 m_tick = 0;
     // Maintain Audio Pitch, Rendered qualities: each grain's shift, keyed by

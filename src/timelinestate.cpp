@@ -272,8 +272,15 @@ TimelineState TimelineState::makeDefault(int videoTracks, int audioTracks)
 qint64 TimelineState::framesToUs(qint64 frames) const { return frames * 1'000'000 * fpsDen / fpsNum; }
 qint64 TimelineState::usToFrames(qint64 us) const { return us * fpsNum / (qint64(1'000'000) * fpsDen); }
 double TimelineState::usToFramesF(double us) const { return us * fpsNum / (1e6 * fpsDen); }
-qint64 TimelineState::framesToSamples(qint64 frames) const { return frames * sampleRate * fpsDen / fpsNum; }
-double TimelineState::samplesToFrames(double samples) const { return samples * fpsNum / (double(sampleRate) * fpsDen); }
+int TimelineState::sampleRate() const
+{
+    switch (settings.audioRate) {
+    case 32000: case 44100: case 48000: case 96000: return settings.audioRate;
+    default: return defaultSampleRate;
+    }
+}
+qint64 TimelineState::framesToSamples(qint64 frames) const { return frames * sampleRate() * fpsDen / fpsNum; }
+double TimelineState::samplesToFrames(double samples) const { return samples * fpsNum / (double(sampleRate()) * fpsDen); }
 
 qint64 TimelineState::sourceFrames(const Clip &clip) const
 {

@@ -266,7 +266,7 @@ AudioDecoder *Compositor::audio(qint64 key, const QString &path, int channels, b
     auto it = m_audio.find(key);
     if (it == m_audio.end() || it->second.path != path || stale(path, &it->second.epoch)
         || it->second.decoder->raw() != raw || (raw && it->second.decoder->outputChannels() != channels)) {
-        AudioEntry entry{std::make_unique<AudioDecoder>(path, TimelineState::sampleRate, channels, raw), path, 0, g_fileEpoch.load()};
+        AudioEntry entry{std::make_unique<AudioDecoder>(path, m_rate, channels, raw), path, 0, g_fileEpoch.load()};
         it = m_audio.insert_or_assign(key, std::move(entry)).first;
     }
     it->second.used = m_tick;
@@ -2011,6 +2011,12 @@ void Compositor::mixAudio(const SequenceSet &set, qint64 startSample, int frames
 {
     const TimelineState *root = set.find(set.root);
     const int mixCh = root ? mixChannels(root->settings) : 2;
+    if (const int rate = root ? root->sampleRate() : TimelineState::defaultSampleRate; rate != m_rate) {
+        m_rate = rate;
+        m_audio.clear();
+        m_audioFx.clear();
+        m_lfeState.clear();
+    }
     channels = std::clamp(channels, 1, 32);
     // Rendered audio previews play where they're current (Preferences >
     // Audio > Render audio when rendering video); they hold the stereo mix.
@@ -2070,7 +2076,7 @@ void Compositor::readClipAudio(const SequenceSet &set, int sequenceId, const Tim
         // Cue blips, a frame of 1 kHz each: the 2-pop two seconds before
         // the end, and as the leader's settings ask, one on its last frame
         // and one at the start of every counted second.
-        const double rate = TimelineState::sampleRate;
+        const double rate = m_rate;
         const double frameSamples = rate * state.fpsDen / state.fpsNum;
         const double end = (clip.in + clip.duration) * frameSamples;
         const double pop = end - 2 * rate;
@@ -2097,7 +2103,7 @@ void Compositor::readClipAudio(const SequenceSet &set, int sequenceId, const Tim
     if (clip.kind == "bars" || clip.kind == "hdBars") {
         // 1 kHz reference tone.
         for (int i = 0; i < frames; ++i) {
-            const float v = float(std::sin(2 * M_PI * 1000 * (sourceSample + i) / TimelineState::sampleRate));
+            const float v = float(std::sin(2 * M_PI * 1000 * (sourceSample + i) / m_rate));
             out[i * 2] = out[i * 2 + 1] = v;
         }
         return;
@@ -2153,7 +2159,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
     // 5.1 and Adaptive tracks in a 5.1 or Multichannel mix: a bus as wide
     // as the mix, fed every source channel.
     std::vector<std::vector<float>> wide(state->tracks.size());
-    const double samplesPerFrame = double(TimelineState::sampleRate) * state->fpsDen / state->fpsNum;
+    const double samplesPerFrame = double(m_rate) * state->fpsDen / state->fpsNum;
     const qint64 endSample = startSample + frames;
 
     for (const Clip &stored : state->clips) {
@@ -2163,8 +2169,8 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         Clip masterScratch;
         const Clip &clip = state->withMasterEffects(stored, masterScratch);
         const ClipSpan span = clipSpan(*state, clip);
-        const qint64 from = qMax(startSample, state->framesToSamples(span.from));
-        const qint64 to = qMin(endSample, state->framesToSamples(span.to));
+        const qint64 from = qMax(startSample, toSamples(*state, span.from));
+        const qint64 to = qMin(endSample, toSamples(*state, span.to));
         if (to <= from)
             continue;
         const int count = int(to - from);
@@ -2211,7 +2217,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
                 }
                 if (entry.nextSample != from)
                     entry.fx->reset();
-                entry.fx->processWide(clip.effects, clip.sourceAt(from / samplesPerFrame), multi.data(), count, srcCh, TimelineState::sampleRate);
+                entry.fx->processWide(clip.effects, clip.sourceAt(from / samplesPerFrame), multi.data(), count, srcCh, m_rate);
                 entry.nextSample = to;
             }
             std::vector<float> &bus = wide[clip.track];
@@ -2256,7 +2262,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             const int stride = quality == 2 ? 1 : 2;
             const int compare = std::min(kHop, 1024); // samples correlated
             std::fill(scratch.begin(), scratch.begin() + size_t(count) * 2, 0.0f);
-            const qint64 origin = state->framesToSamples(clip.start);
+            const qint64 origin = toSamples(*state, clip.start);
             const qint64 relFrom = from - origin, relTo = to - origin;
             auto floorDiv = [](qint64 a, qint64 b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
             source.resize(size_t(kGrain) * 2);
@@ -2376,7 +2382,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             }
             if (entry.nextSample != from)
                 entry.fx->reset();
-            entry.fx->process(clip.effects, clip.sourceAt(from / samplesPerFrame), scratch.data(), count, TimelineState::sampleRate);
+            entry.fx->process(clip.effects, clip.sourceAt(from / samplesPerFrame), scratch.data(), count, m_rate);
             entry.nextSample = to;
         }
 
@@ -2439,12 +2445,12 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             }
             if (entry.nextSample != startSample)
                 entry.fx->reset();
-            entry.fx->process(track.effects, startSample / samplesPerFrame, bus.data(), frames, TimelineState::sampleRate);
+            entry.fx->process(track.effects, startSample / samplesPerFrame, bus.data(), frames, m_rate);
             entry.nextSample = endSample;
             reduction = entry.fx->bandReduction;
         }
         if (tapped)
-            AudioTap::instance()->push(busId, before.data(), bus.data(), frames, reduction);
+            AudioTap::instance()->push(busId, before.data(), bus.data(), frames, reduction, m_rate);
         // Pre-fader sends take the sound before the track's volume and pan.
         for (const Send &send : sends)
             if (send.preFader && send.target >= 0 && send.target < submixCount) {
@@ -2507,7 +2513,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         const float c = float(qBound(0.0, track.center / 100.0, 1.0));
         const float lfe = track.lfe <= -95.9 ? 0.0f : float(dbToGain(track.lfe));
         float &state = m_lfeState[(qint64(sequenceId) << 32) | busId];
-        const float a = float(1 - std::exp(-2 * M_PI * 120.0 / TimelineState::sampleRate));
+        const float a = float(1 - std::exp(-2 * M_PI * 120.0 / m_rate));
         for (int j = 0; j < frames; ++j) {
             const float l = front[size_t(j) * 2], rt = front[size_t(j) * 2 + 1];
             float *o = into + size_t(j) * 6;
@@ -2541,7 +2547,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
                 }
                 if (entry.nextSample != startSample)
                     entry.fx->reset();
-                entry.fx->processWide(track.effects, startSample / samplesPerFrame, bus.data(), frames, outCh, TimelineState::sampleRate);
+                entry.fx->processWide(track.effects, startSample / samplesPerFrame, bus.data(), frames, outCh, m_rate);
                 entry.nextSample = endSample;
             }
             // Into the Mix, a wide submix, or folded into a stereo one.
@@ -2623,7 +2629,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
                 }
                 if (entry.nextSample != startSample)
                     entry.fx->reset();
-                entry.fx->processWide(submix.effects, startSample / samplesPerFrame, wideBus.data(), frames, outCh, TimelineState::sampleRate);
+                entry.fx->processWide(submix.effects, startSample / samplesPerFrame, wideBus.data(), frames, outCh, m_rate);
                 entry.nextSample = endSample;
             }
             float peak = 0;

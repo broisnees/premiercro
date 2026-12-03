@@ -5137,6 +5137,38 @@ private slots:
         }
     }
 
+    // Sequence Settings > Audio > Sample Rate: the sequence mixes at it.
+    void sequenceSampleRate()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString path = m_media.filePath("khz.wav");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "sine=f=1000:d=2:sample_rate=48000", "-ac", "2", path}));
+        // Zero crossings in one second of the mix: 2000 for 1 kHz at any rate.
+        const auto crossings = [](const std::vector<float> &buffer) {
+            int n = 0;
+            for (size_t i = 2; i < buffer.size(); i += 2)
+                n += (buffer[i - 2] < 0) != (buffer[i] < 0);
+            return n;
+        };
+        for (const int rate : {32000, 44100, 48000, 96000}) {
+            TimelineState state = TimelineState::makeDefault();
+            state.settings.audioRate = rate;
+            QCOMPARE(state.sampleRate(), rate);
+            QCOMPARE(state.framesToSamples(state.fpsNum / state.fpsDen), qint64(rate));
+            QVERIFY(!state.place(MediaInfo::probe(path), -1, -1, 0, 0, 3, false).isEmpty());
+            Compositor compositor(RenderOptions{false});
+            std::vector<float> second(size_t(rate) * 2);
+            compositor.mixAudio(single(state), rate / 4, rate, second.data());
+            const int n = crossings(second);
+            QVERIFY2(std::abs(n - 2000) <= 4, qPrintable(QString("%1 Hz: %2 crossings").arg(rate).arg(n)));
+        }
+        // Anything else mixes at 48 kHz.
+        TimelineState odd = TimelineState::makeDefault();
+        odd.settings.audioRate = 22050;
+        QCOMPARE(odd.sampleRate(), 48000);
+    }
+
     void surroundMix()
     {
         if (m_tone.isEmpty())

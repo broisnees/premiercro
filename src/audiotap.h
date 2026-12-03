@@ -21,7 +21,8 @@ public:
     void setTrack(int track);
 
     // From the mixing thread.
-    void push(int track, const float *before, const float *after, int frames, const std::array<float, 4> &reduction);
+    void push(int track, const float *before, const float *after, int frames, const std::array<float, 4> &reduction,
+              int rate = 48000);
 
     // Log-spaced levels in dB from 20 Hz to 20 kHz, `bands` of them.
     Q_INVOKABLE QVariantList spectrum(bool input, int bands = 96) const;
@@ -37,6 +38,7 @@ signals:
     void trackChanged();
 
 private:
+    std::atomic<int> m_rate{48000}; // the mix rate the kept samples run at
     explicit AudioTap(QObject *parent = nullptr) : QObject(parent) {}
     std::atomic<int> m_track{-1};
     mutable QMutex m_mutex;
