@@ -365,6 +365,24 @@ ColumnLayout {
             from: 1; to: 96; decimals: 0; suffix: " dB"
             onEdited: (v) => panel.host.set("range", v)
         }
+        // Graphic: whether the sliders are exact at their centers.
+        PComboBox {
+            objectName: "eqBandResponse"
+            visible: panel.graphicBands > 0
+            boxed: true
+            model: [qsTr("Classic"), qsTr("Matched")]
+            currentIndex: panel.host.value("accuracy")
+            onActivated: (i) => panel.host.set("accuracy", i)
+        }
+        // Parametric: minimum phase (no latency) or linear phase.
+        PComboBox {
+            objectName: "eqPhase"
+            visible: panel.type === "parametricEq"
+            boxed: true
+            model: [qsTr("Minimum Phase"), qsTr("Linear Phase")]
+            currentIndex: panel.host.value("phase")
+            onActivated: (i) => panel.host.set("phase", i)
+        }
         Text { visible: panel.fft; text: qsTr("FFT Size:"); color: Style.textDim; font.pixelSize: Style.body }
         PComboBox {
             visible: panel.fft
