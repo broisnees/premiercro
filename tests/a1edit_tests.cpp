@@ -3235,6 +3235,108 @@ private slots:
         QVERIFY2(peak < 0.5f * 1.12f, qPrintable(QString::number(peak)));
     }
 
+    void toneEffectsMeasureRight()
+    {
+        auto near = [](double value, double wanted, double tolerance) { return std::abs(value - wanted) <= tolerance; };
+        auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };
+        // Distortion: Drive 0 soft overdrive is transparent; 4x oversampled
+        // drive keeps aliases (35 kHz folded to 13 kHz) 60 dB down (40 for
+        // the hard-edged shapes).
+        QVERIFY(near(toneThrough(QVector<Effect>{rackEffect("distortion", {{"drive", 0}})}, 1000, 0.3), 0, 0.05));
+        for (int type = 0; type <= 10; ++type) {
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("distortion", {{"type", type}, {"drive", 80}})}, sine(5000, 0.5, 48000));
+            const double fundamental = amplitudeAt(out, 24000, 48000, 5000), alias = amplitudeAt(out, 24000, 48000, 13000);
+            // Hard edges (Hard Clipping, Hard Overdrive, Expand) have harmonics
+            // strong enough that some fold back even at 4x.
+            const bool hard = type == 0 || type == 4 || type == 7;
+            QVERIFY2(fundamental > 0.01 && db(alias, fundamental) < (hard ? -40 : -60), qPrintable(QString("type %1: %2 dB").arg(type).arg(db(alias, fundamental))));
+            for (float v : out)
+                QVERIFY(std::isfinite(v));
+        }
+        // Even Harmonics makes a 2nd harmonic; Cubic Curve a 3rd and no 2nd.
+        {
+            const std::vector<float> even = runThrough(QVector<Effect>{rackEffect("distortion", {{"type", 6}, {"drive", 80}})}, sine(1000, 0.5, 48000));
+            QVERIFY(db(amplitudeAt(even, 24000, 48000, 2000), amplitudeAt(even, 24000, 48000, 1000)) > -30);
+            const std::vector<float> odd = runThrough(QVector<Effect>{rackEffect("distortion", {{"type", 5}, {"drive", 100}})}, sine(1000, 0.8, 48000));
+            QVERIFY(db(amplitudeAt(odd, 24000, 48000, 3000), amplitudeAt(odd, 24000, 48000, 1000)) > -30);
+            QVERIFY(db(amplitudeAt(odd, 24000, 48000, 2000), amplitudeAt(odd, 24000, 48000, 1000)) < -80);
+        }
+        // Frequency Shifter: 1 kHz up 100 Hz lands at 1.1 kHz; the mirror
+        // at 900 Hz stays 30 dB under.
+        {
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("frequencyShifter", {{"shift", 100}})}, sine(1000, 0.3, 48000));
+            const double up = amplitudeAt(out, 24000, 48000, 1100), mirror = amplitudeAt(out, 24000, 48000, 900);
+            QVERIFY2(near(up, 0.3, 0.03) && db(mirror, up) < -30, qPrintable(QString("%1 %2").arg(up).arg(mirror)));
+        }
+        // Ring Modulator: 1 kHz x 440 Hz is 560 Hz and 1440 Hz, half each.
+        {
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("ringModulator", {{"frequency", 440}})}, sine(1000, 0.4, 48000));
+            QVERIFY(near(amplitudeAt(out, 24000, 48000, 560), 0.2, 0.02));
+            QVERIFY(near(amplitudeAt(out, 24000, 48000, 1440), 0.2, 0.02));
+            QVERIFY(amplitudeAt(out, 24000, 48000, 1000) < 0.01);
+        }
+        // Tremolo at 100 %: the level swings from silence to full.
+        {
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("tremolo", {{"wet", 100}, {"frequency", 4}})}, sine(1000, 0.5, 48000));
+            float lowest = 1, highest = 0;
+            for (int w = 0; w < 48; ++w) {
+                float peak = 0;
+                for (int i = w * 1000; i < w * 1000 + 1000; ++i)
+                    peak = std::max(peak, std::abs(out[size_t(i) * 2]));
+                lowest = std::min(lowest, peak);
+                highest = std::max(highest, peak);
+            }
+            QVERIFY2(lowest < 0.05f && highest > 0.45f, qPrintable(QString("%1 %2").arg(lowest).arg(highest)));
+        }
+        // Vibrato: 100 cents of depth moves a 1 kHz tone between about
+        // 944 Hz and 1059 Hz (zero crossings over a short window).
+        {
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("vibrato", {{"depth", 100}, {"frequency", 2}})}, sine(1000, 0.5, 48000 * 2));
+            double lowest = 1e9, highest = 0;
+            for (int start = 48000; start + 960 < 96000; start += 480) {
+                int crossings = 0;
+                double first = -1, last = -1;
+                for (int i = start; i < start + 960; ++i) {
+                    const float a = out[size_t(i) * 2], b = out[size_t(i + 1) * 2];
+                    if (a < 0 && b >= 0) {
+                        const double at = i + a / (a - b);
+                        if (first < 0) first = at;
+                        last = at;
+                        ++crossings;
+                    }
+                }
+                if (crossings > 2) {
+                    const double hz = (crossings - 1) / ((last - first) / 48000.0);
+                    lowest = std::min(lowest, hz);
+                    highest = std::max(highest, hz);
+                }
+            }
+            QVERIFY2(near(lowest, 944, 25) && near(highest, 1059, 25), qPrintable(QString("%1 %2").arg(lowest).arg(highest)));
+        }
+        // Bit Crusher: 24 bits at the full rate is transparent; 4 bits is not.
+        QVERIFY(near(toneThrough(QVector<Effect>{rackEffect("bitCrusher", {{"bits", 24}, {"rate", 48000}})}, 1000, 0.3), 0, 0.05));
+        {
+            const std::vector<float> in = sine(1000, 0.3, 48000);
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("bitCrusher", {{"bits", 4}, {"rate", 48000}})}, in);
+            double noise = 0;
+            for (size_t i = 0; i < in.size(); ++i)
+                noise = std::max(noise, double(std::abs(out[i] - in[i])));
+            QVERIFY(noise > 0.02 && noise < 0.07);
+        }
+        // Auto-Pan: the sound sits left, then right.
+        {
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("autoPan", {{"depth", 100}, {"frequency", 1}, {"wave", 4}})}, sine(500, 0.3, 48000));
+            auto side = [&](int from, int c) {
+                double sum = 0;
+                for (int i = from; i < from + 4800; ++i)
+                    sum += out[size_t(i) * 2 + c] * out[size_t(i) * 2 + c];
+                return sum;
+            };
+            QVERIFY(side(9600, 1) > side(9600, 0) * 100); // first half of the square: right
+            QVERIFY(side(33600, 0) > side(33600, 1) * 100);
+        }
+    }
+
     void rackDynamicsAndChannels()
     {
         // Single-band Compressor: 0.5 peak (-6 dB) at -20 threshold, 4:1,

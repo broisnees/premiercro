@@ -1611,7 +1611,58 @@ static QVector<EffectDef> builtinCatalog()
                   {{"width", tr("Stereo Width"), 100, 0, 300, 1, 0, " %"},
                    {"center", tr("Center Channel Pan"), 0, -100, 100, 0.5, 0, ""}}, {}});
         d.append({"distortion", tr("Distortion"), "Audio Effects/Special", false, false,
-                  {{"drive", tr("Drive"), 30, 0, 100, 0.5, 0, " %"},
+                  {{"type", tr("Distortion Type"), 2, 0, 10, 1, 0, "",
+                    {tr("Hard Clipping"), tr("Soft Clipping"), tr("Soft Overdrive"), tr("Medium Overdrive"), tr("Hard Overdrive"),
+                     tr("Cubic Curve (odd harmonics)"), tr("Even Harmonics"), tr("Expand and Compress"), tr("Leveller"),
+                     tr("Rectifier Distortion"), tr("Hard Limiter 1413")}, false},
+                   {"drive", tr("Drive / Parameter 1"), 30, 0, 100, 0.5, 0, " %"},
+                   {"param2", tr("Parameter 2"), 50, 0, 100, 0.5, 0, " %"},
+                   {"threshold", tr("Threshold"), -6, -100, 0, 0.5, 1, " dB"},
+                   {"noiseFloor", tr("Noise Floor"), -70, -80, -20, 0.5, 1, " dB", {}, false},
+                   {"repeats", tr("Repeat Processing"), 1, 1, 5, 1, 0, "", {}, false},
+                   {"dcBlock", tr("DC Blocking Filter"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"oversample", tr("Oversampling"), 2, 0, 2, 1, 0, "", {tr("Off"), tr("2x"), tr("4x")}, false},
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"},
+                   {"output", tr("Output Gain"), 0, -24, 24, 0.1, 1, " dB"}}, {}});
+        d.append({"bitCrusher", tr("Bit Crusher"), "Audio Effects/Special", false, false,
+                  {{"bits", tr("Bit Depth"), 8, 1, 24, 0.1, 1, " bits"},
+                   {"rate", tr("Sample Rate"), 11025, 100, 48000, 1, 0, " Hz"},
+                   {"dither", tr("Dither"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
+        d.append({"tremolo", tr("Tremolo"), "Audio Effects/Modulation", false, false,
+                  {{"wave", tr("Waveform"), 0, 0, 4, 1, 0, "", {tr("Sine"), tr("Triangle"), tr("Sawtooth"), tr("Inverse Sawtooth"), tr("Square")}, false},
+                   {"phase", tr("Starting Phase"), 0, 0, 360, 1, 0, " °"},
+                   {"stereoPhase", tr("Stereo Phase"), 0, 0, 180, 1, 0, " °"},
+                   {"wet", tr("Wet Level"), 40, 0, 100, 0.5, 0, " %"},
+                   {"frequency", tr("Frequency"), 4, 0.1, 30, 0.05, 2, " Hz"}}, {}});
+        d.append({"wahwah", tr("Wahwah"), "Audio Effects/Modulation", false, false,
+                  {{"frequency", tr("LFO Frequency"), 1.5, 0.1, 4, 0.05, 2, " Hz"},
+                   {"phase", tr("LFO Start Phase"), 0, 0, 360, 1, 0, " °"},
+                   {"depth", tr("Depth"), 70, 0, 100, 0.5, 0, " %"},
+                   {"resonance", tr("Resonance"), 2.5, 0.1, 10, 0.05, 2, ""},
+                   {"offset", tr("Wah Frequency Offset"), 30, 0, 100, 0.5, 0, " %"},
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"},
+                   {"output", tr("Output Gain"), -6, -30, 30, 0.1, 1, " dB"}}, {}});
+        d.append({"autoWah", tr("Auto-Wah"), "Audio Effects/Modulation", false, false,
+                  {{"sensitivity", tr("Sensitivity"), 12, -12, 36, 0.5, 1, " dB"},
+                   {"depth", tr("Depth"), 80, 0, 100, 0.5, 0, " %"},
+                   {"resonance", tr("Resonance"), 3, 0.1, 10, 0.05, 2, ""},
+                   {"offset", tr("Base Frequency"), 10, 0, 100, 0.5, 0, " %"},
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"},
+                   {"output", tr("Output Gain"), 0, -30, 30, 0.1, 1, " dB"}}, {}});
+        d.append({"vibrato", tr("Vibrato"), "Audio Effects/Modulation", false, false,
+                  {{"frequency", tr("Rate"), 5, 0.1, 20, 0.05, 2, " Hz"},
+                   {"depth", tr("Depth"), 30, 0, 200, 0.5, 0, " cents"},
+                   {"phase", tr("Stereo Phase"), 0, 0, 180, 1, 0, " °"}}, {}});
+        d.append({"autoPan", tr("Auto-Pan"), "Audio Effects/Stereo Imagery", false, false,
+                  {{"wave", tr("Waveform"), 0, 0, 4, 1, 0, "", {tr("Sine"), tr("Triangle"), tr("Sawtooth"), tr("Inverse Sawtooth"), tr("Square")}, false},
+                   {"frequency", tr("Rate"), 0.5, 0.01, 20, 0.01, 2, " Hz"},
+                   {"depth", tr("Depth"), 80, 0, 100, 0.5, 0, " %"}}, {}});
+        d.append({"ringModulator", tr("Ring Modulator"), "Audio Effects/Modulation", false, false,
+                  {{"frequency", tr("Frequency"), 440, 1, 5000, 1, 0, " Hz"},
+                   {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
+        d.append({"frequencyShifter", tr("Frequency Shifter"), "Audio Effects/Modulation", false, false,
+                  {{"shift", tr("Shift"), 100, -5000, 5000, 0.5, 1, " Hz"},
                    {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
         // Premiere's Obsolete Audio Effects, for projects that still use
         // them: each plays through its replacement (modernize()).

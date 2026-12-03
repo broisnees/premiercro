@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **69 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **86 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -35,7 +35,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **69 / 500 done**.
 24. [ ] Band-limited oscillators (PolyBLEP saw/square, sine table)
 25. [ ] Envelope generators (ADSR) for generators and gates
 26. [ ] DC blocker as a shared piece
-27. [ ] Hilbert transformer (allpass pair) for frequency shifter and envelope
+27. [x] Hilbert transformer (allpass pair) for frequency shifter and envelope
 28. [ ] Phase vocoder core with phase locking (identity/scaled)
 29. [ ] WSOLA core for time stretching speech
 30. [ ] Resampler (windowed sinc, quality levels) for speed change and sample rate conversion
@@ -245,8 +245,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **69 / 500 done**.
 219. [ ] Auto-Tune style pitch correction (scale, speed)
 220. [ ] Harmonizer (pitch + dry)
 221. [ ] Octaver (sub octave)
-222. [ ] Frequency shifter (Hilbert)
-223. [ ] Ring modulator
+222. [x] Frequency shifter (Hilbert)
+223. [x] Ring modulator
 224. [ ] Doppler effect
 225. [ ] Tape stop / start effect
 226. [ ] Pitch detection readout (Audacity's Plot Spectrum peak)
@@ -272,15 +272,15 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **69 / 500 done**.
 243. [ ] Flanger: through-zero option
 244. [ ] Phaser rebuilt on SVF/allpass with smooth sweep, stereo phase, feedback
 245. [ ] Phaser (Audacity): stages, dry/wet, LFO frequency, start phase, depth, feedback, output gain
-246. [ ] Wahwah (Audacity): LFO frequency, phase, depth, resonance, frequency offset
-247. [ ] Auto-wah (envelope-driven)
-248. [ ] Tremolo (Audacity): waveform (sine, triangle, sawtooth, inverse saw, square), start phase, wet level, frequency
-249. [ ] Vibrato
-250. [ ] Auto-pan
+246. [x] Wahwah (Audacity): LFO frequency, phase, depth, resonance, frequency offset
+247. [x] Auto-wah (envelope-driven)
+248. [x] Tremolo (Audacity): waveform (sine, triangle, sawtooth, inverse saw, square), start phase, wet level, frequency
+249. [x] Vibrato
+250. [x] Auto-pan
 251. [ ] Rotary speaker (Leslie)
 252. [ ] Ensemble / string chorus
 253. [ ] LFO sync to sequence tempo (BPM)
-254. [ ] Unit test: tremolo depth and rate measured
+254. [x] Unit test: tremolo depth and rate measured
 255. [ ] Unit test: phaser notches move between min and max
 256. [ ] Unit test: chorus with mix 0 is transparent
 257. [ ] Presets: Chorus (Subtle, Wide, 80s), Flanger (Jet, Metallic), Phaser (Slow, Fast, Deep)
@@ -290,12 +290,12 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **69 / 500 done**.
 261. [ ] Flanger (Premiere): special effects and inverted modes verified
 262. [ ] Phaser editor: animated notch display
 263. [ ] Modulation effects: smoothed rate changes
-264. [ ] Bit crusher / sample-rate reducer
+264. [x] Bit crusher / sample-rate reducer
 265. [ ] Tremolo with tempo sync
 266. [ ] Stereo chorus with mono compatibility check
 267. [ ] Vintage tape chorus (wow/flutter)
 268. [ ] Pitch-modulated vibrato with depth in cents
-269. [ ] Unit test: modulation effects finite under extreme params
+269. [x] Unit test: modulation effects finite under extreme params
 270. [ ] Perf: chorus/phaser < 1 % of one core
 
 ## H. Delay and reverb (35)
@@ -338,18 +338,18 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **69 / 500 done**.
 
 ## I. Distortion and saturation (20)
 
-306. [ ] Distortion rebuilt: oversampled waveshaping
-307. [ ] Distortion (Audacity): types Hard Clipping, Soft Clipping, Soft Overdrive, Medium Overdrive, Hard Overdrive, Cubic Curve, Even Harmonics, Expand and Compress, Leveller, Rectifier, Hard Limiter 1413
-308. [ ] Distortion: DC block, threshold, noise floor, parameter 1/2, repeats
+306. [x] Distortion rebuilt: oversampled waveshaping
+307. [x] Distortion (Audacity): types Hard Clipping, Soft Clipping, Soft Overdrive, Medium Overdrive, Hard Overdrive, Cubic Curve, Even Harmonics, Expand and Compress, Leveller, Rectifier, Hard Limiter 1413
+308. [x] Distortion: DC block, threshold, noise floor, parameter 1/2, repeats
 309. [ ] Distortion (Premiere): positive/negative curves
 310. [ ] Tape saturation
 311. [ ] Tube saturation (asymmetric, even harmonics)
 312. [ ] Exciter / harmonic enhancer (Mastering's exciter rebuilt)
-313. [ ] Bit crusher
+313. [x] Bit crusher
 314. [ ] Guitar Suite: amps as proper cabinet IR + tone stack
 315. [ ] Guitar Suite: distortion oversampled
 316. [ ] Unit test: aliasing below -60 dB for a 5 kHz sine at drive 100 % (oversampled)
-317. [ ] Unit test: distortion with drive 0 is transparent
+317. [x] Unit test: distortion with drive 0 is transparent
 318. [ ] Presets: Distortion (Warm Overdrive, Fuzz Box, Radio Crunch, Megaphone)
 319. [ ] Megaphone / bullhorn effect
 320. [ ] Walkie-talkie effect
@@ -357,7 +357,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **69 / 500 done**.
 322. [ ] Saturation drive auto-gain (louder ≠ better)
 323. [ ] Waveshaper curve editor
 324. [ ] Perf: oversampled distortion < 2 % of one core
-325. [ ] Distortion mix and output gain smoothed
+325. [x] Distortion mix and output gain smoothed
 
 ## J. Restoration and repair (35)
 

@@ -309,11 +309,6 @@ void AudioFx::process(const QVector<Effect> &effects, double time, float *sample
                 samples[i * 2] = mid * (center > 0 ? 1 - center : 1) + side;
                 samples[i * 2 + 1] = mid * (center < 0 ? 1 + center : 1) - side;
             }
-        } else if (e.type == "distortion") {
-            const float drive = float(1 + e.param("drive", time) / 100 * 20), mix = float(e.param("mix", time) / 100);
-            const float norm = std::tanh(drive);
-            for (int i = 0; i < frames * 2; ++i)
-                samples[i] = samples[i] * (1 - mix) + std::tanh(samples[i] * drive) / norm * mix;
         } else if (e.type == "delay") {
             const size_t length = size_t(std::clamp(e.param("time", time), 1.0, 2000.0) * 0.001 * rate) * 2;
             if (m_delay.size() != length) {

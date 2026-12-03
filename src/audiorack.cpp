@@ -71,6 +71,8 @@ std::unique_ptr<AudioNode> make(const QString &type)
         return node;
     if (auto node = makeSpaceNode(type))
         return node;
+    if (auto node = makeToneNode(type))
+        return node;
     return makeSpecialNode(type);
 }
 
@@ -86,6 +88,10 @@ int latency(const Effect &e, double time, int rate)
     if (e.type == QLatin1String("limiter")) {
         const int look = ms("lookahead", 20);
         return look > 0 ? look + 1 : 0;
+    }
+    if (e.type == QLatin1String("distortion")) {
+        const int f = std::clamp(int(e.param(QStringLiteral("oversample"), time)), 0, 2);
+        return f == 0 ? 0 : (16 * (f == 1 ? 2 : 4) - 1) / (f == 1 ? 2 : 4);
     }
     if (e.type == QLatin1String("clipper")) {
         const int f = std::clamp(int(e.param(QStringLiteral("oversample"), time)), 0, 2);
