@@ -1830,6 +1830,14 @@ static QVector<EffectDef> builtinCatalog()
                   {{"delay", tr("Delay"), 15, 0, 40, 0.1, 1, " ms"},
                    {"side", tr("Delayed Side"), 0, 0, 1, 1, 0, "", {tr("Right"), tr("Left")}, false},
                    {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
+        d.append({"monoSum", tr("Stereo to Mono"), "Audio Effects/Stereo Imagery", false, false,
+                  {{"mode", tr("Mode"), 0, 0, 3, 1, 0, "", {tr("Sum"), tr("Left Only"), tr("Right Only"), tr("Phase-Aligned Sum")}, false}}, {}});
+        d.append({"polarity", tr("Polarity (Phase Invert)"), "Audio Effects/Stereo Imagery", false, false,
+                  {{"invertLeft", tr("Invert Left"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"invertRight", tr("Invert Right"), 1, 0, 1, 1, 0, "", {}, false}}, {}});
+        d.append({"phaseAlign", tr("Automatic Phase Correction"), "Audio Effects/Stereo Imagery", false, false,
+                  {{"range", tr("Max Time Offset"), 2, 0.1, 5, 0.1, 1, " ms"},
+                   {"polarity", tr("Auto Polarity"), 1, 0, 1, 1, 0, "", {}, false}}, {}});
         d.append({"midSide", tr("Mid/Side"), "Audio Effects/Stereo Imagery", false, false,
                   {{"mode", tr("Mode"), 2, 0, 2, 1, 0, "", {tr("Encode (L/R to M/S)"), tr("Decode (M/S to L/R)"), tr("Adjust Mid and Side")}, false},
                    {"midGain", tr("Mid Level"), 0, -60, 12, 0.1, 1, " dB"},
@@ -1952,6 +1960,17 @@ static QVector<EffectDef> builtinCatalog()
                    {"formant", tr("Preserve Formants"), 0, 0, 1, 1, 0, "", {}, false},
                    {"precision", tr("Precision"), 1, 0, 2, 1, 0, "", {tr("Low Latency"), tr("Normal"), tr("High Quality")}, false},
                    {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
+        d.append({"stereoDelay", tr("Stereo Delay"), "Audio Effects/Delay and Echo", false, false,
+                  {{"leftTime", tr("Left Delay"), 250, 1, 2000, 1, 0, " ms"},
+                   {"rightTime", tr("Right Delay"), 375, 1, 2000, 1, 0, " ms"},
+                   {"leftSync", tr("Left Sync"), 0, 0, 12, 1, 0, "", noteChoices(), false},
+                   {"rightSync", tr("Right Sync"), 0, 0, 12, 1, 0, "", noteChoices(), false},
+                   {"bpm", tr("Tempo"), 120, 20, 300, 0.1, 1, " BPM"},
+                   {"feedback", tr("Feedback"), 30, 0, 95, 0.5, 1, " %"},
+                   {"crossFeedback", tr("Cross Feedback"), 0, 0, 95, 0.5, 1, " %"},
+                   {"lowCut", tr("Low Cut"), 20, 10, 2000, 1, 0, " Hz"},
+                   {"highCut", tr("High Cut"), 20000, 500, 20000, 10, 0, " Hz"},
+                   {"mix", tr("Mix"), 30, 0, 100, 0.5, 1, " %"}}, {}});
         d.append({"delay", tr("Delay"), "Audio Effects/Delay and Echo", false, false,
                   {{"time", tr("Delay"), 250, 1, 2000, 1, 0, " ms"},
                    {"sync", tr("Sync to Tempo"), 0, 0, 12, 1, 0, "", noteChoices(), false},

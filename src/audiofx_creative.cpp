@@ -4,6 +4,8 @@
 // Widener, Mid/Side, Stereo Rotation and Vocal Reduction and Isolation.
 #include "audiorack.h"
 
+#include <array>
+
 using namespace Qt::StringLiterals;
 using namespace dsp;
 
@@ -837,6 +839,164 @@ private:
     Smoothed m_mix;
 };
 
+// ---- Mono Sum -----------------------------------------------------------------------------
+// Stereo to mono: the plain sum, one side, or a phase-aligned sum. A plain
+// sum cancels whatever the two sides carry out of phase (a spaced pair's
+// lows, a wide synth); the aligned one turns each frequency of the right
+// side into line with the left before adding, so nothing cancels: each
+// bin keeps the average of the two magnitudes, at the phase of their sum.
+
+class MonoSumNode : public AudioNode {
+public:
+    static int sizeFor(int rate) { return rate > 50000 ? 4096 : 2048; }
+
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        const int mode = std::clamp(int(e.param(u"mode"_s, time)), 0, 3);
+        m_mode = mode;
+        if (mode == 3) {
+            const int size = sizeFor(rate);
+            if (size != m_stft.size()) {
+                m_stft.setup(size);
+                m_bins = size / 2 + 1;
+            }
+            m_stft.processStereo(samples, frames, [&](std::complex<float> *l, std::complex<float> *r) {
+                for (int k = 0; k < m_bins; ++k) {
+                    const std::complex<float> sum = l[k] + r[k];
+                    const float a = std::abs(l[k]), b = std::abs(r[k]), s = std::abs(sum);
+                    const float magnitude = 0.5f * (a + b);
+                    std::complex<float> m = 0;
+                    if (s > 1e-4f * (a + b) && s > 0)
+                        m = sum * (magnitude / s);
+                    else if (a > 0)
+                        m = l[k] * (magnitude / a);
+                    l[k] = r[k] = m;
+                }
+            });
+            return;
+        }
+        for (int i = 0; i < frames; ++i) {
+            const float l = samples[i * 2], r = samples[i * 2 + 1];
+            const float m = mode == 0 ? 0.5f * (l + r) : mode == 1 ? l : r;
+            samples[i * 2] = samples[i * 2 + 1] = m;
+        }
+    }
+    void reset() override { m_stft.clear(); }
+    int latency() const override { return m_mode == 3 ? m_stft.latency() : 0; }
+
+private:
+    Stft m_stft;
+    int m_bins = 0, m_mode = 0;
+};
+
+// ---- Polarity -------------------------------------------------------------------------------
+// Flips the left, the right, or both (a mic wired backwards, a snare's
+// bottom against its top).
+
+class PolarityNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int) override
+    {
+        const float l = e.param(u"invertLeft"_s, time) >= 0.5 ? -1.0f : 1.0f, r = e.param(u"invertRight"_s, time) >= 0.5 ? -1.0f : 1.0f;
+        for (int i = 0; i < frames; ++i) {
+            samples[i * 2] *= l;
+            samples[i * 2 + 1] *= r;
+        }
+    }
+    void reset() override {}
+};
+
+// ---- Automatic Phase Correction --------------------------------------------------------------
+// Two mics a little apart hear the same source a few samples apart, and
+// the sum comes out hollow. Every 4096 samples the last 2048 of the two
+// sides are cross-correlated over lags up to Range; the lag that matches
+// best (and, with Auto Polarity, a flipped side) is where the sides line
+// up. The sides are then read that far apart (gliding there over a few
+// hundred milliseconds), each around a fixed 5 ms delay, so the latency
+// stays put. Only a confident match moves it.
+
+class PhaseAlignNode : public AudioNode {
+public:
+    static int latencyFor(int rate) { return int(0.005 * rate); }
+
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        if (rate != m_rate) {
+            m_rate = rate;
+            m_centre = latencyFor(rate);
+            m_delay.resize(size_t(m_centre) * 2 + 8);
+            reset();
+        }
+        const int range = std::clamp(int(e.param(u"range"_s, time) * 0.001 * rate), 1, m_centre);
+        const bool polarity = e.param(u"polarity"_s, time) >= 0.5;
+        const double glide = coefficient(300, rate), flip = coefficient(20, rate);
+        for (int i = 0; i < frames; ++i) {
+            const float l = samples[i * 2], r = samples[i * 2 + 1];
+            m_history[0][size_t(m_at & kMask)] = l;
+            m_history[1][size_t(m_at & kMask)] = r;
+            ++m_at;
+            if (m_at % kHop == 0 && m_at >= kWindow + range)
+                analyse(range, polarity);
+            m_lag = m_target + (m_lag - m_target) * glide;
+            m_sign = m_signTarget + (m_sign - m_signTarget) * flip;
+            m_delay.write(l, r);
+            // R lags L by `lag`: delay L that much more than R.
+            samples[i * 2] = m_delay.read(0, m_centre + 0.5 * m_lag);
+            samples[i * 2 + 1] = float(m_delay.read(1, m_centre - 0.5 * m_lag) * m_sign);
+            m_delay.advance();
+        }
+    }
+    void reset() override
+    {
+        m_delay.clear();
+        for (auto &h : m_history)
+            h.fill(0);
+        m_at = 0;
+        m_lag = m_target = 0;
+        m_sign = m_signTarget = 1;
+    }
+    int latency() const override { return m_centre; }
+
+private:
+    static constexpr int kWindow = 2048, kHop = 4096, kMask = 8191;
+
+    void analyse(int range, bool polarity)
+    {
+        // corr(lag) = Σ L[n] R[n + lag] over the window (R `lag` later).
+        const int64_t end = m_at - range; // so n + lag stays in what has arrived
+        double ll = 0, rr = 0;
+        for (int64_t n = end - kWindow; n < end; ++n) {
+            const double a = m_history[0][size_t(n & kMask)], b = m_history[1][size_t(n & kMask)];
+            ll += a * a;
+            rr += b * b;
+        }
+        if (ll < 1e-9 || rr < 1e-9)
+            return;
+        double best = 0;
+        int bestLag = 0;
+        for (int lag = -range; lag <= range; ++lag) {
+            double c = 0;
+            for (int64_t n = end - kWindow; n < end; ++n)
+                c += double(m_history[0][size_t(n & kMask)]) * m_history[1][size_t((n + lag) & kMask)];
+            if ((polarity ? std::abs(c) : c) > (polarity ? std::abs(best) : best)) {
+                best = c;
+                bestLag = lag;
+            }
+        }
+        const double confidence = std::abs(best) / std::sqrt(ll * rr);
+        if (confidence < 0.3)
+            return;
+        m_target = bestLag;
+        m_signTarget = polarity && best < 0 ? -1 : 1;
+    }
+
+    int m_rate = 0, m_centre = 0;
+    int64_t m_at = 0;
+    std::array<std::array<float, kMask + 1>, 2> m_history{};
+    DelayLine m_delay;
+    double m_lag = 0, m_target = 0, m_sign = 1, m_signTarget = 1;
+};
+
 }
 
 std::unique_ptr<AudioNode> makeCreativeNode(const QString &type)
@@ -856,12 +1016,18 @@ std::unique_ptr<AudioNode> makeCreativeNode(const QString &type)
     if (type == "stereoRotation") return std::make_unique<StereoRotationNode>();
     if (type == "vocalReduction") return std::make_unique<VocalReductionNode>();
     if (type == "rotary") return std::make_unique<RotaryNode>();
+    if (type == "monoSum") return std::make_unique<MonoSumNode>();
+    if (type == "polarity") return std::make_unique<PolarityNode>();
+    if (type == "phaseAlign") return std::make_unique<PhaseAlignNode>();
     if (type == "ensemble") return std::make_unique<EnsembleNode>();
     return nullptr;
 }
 
-int creativeLatency(const QString &type, int rate)
+int creativeLatency(const Effect &e, double time, int rate)
 {
+    const QString &type = e.type;
+    if (type == "monoSum") return int(e.param(u"mode"_s, time)) == 3 ? MonoSumNode::sizeFor(rate) : 0;
+    if (type == "phaseAlign") return PhaseAlignNode::latencyFor(rate);
     if (type == "tapeSaturation") return SaturationNode::latencyFor(true, rate);
     if (type == "tubeSaturation") return SaturationNode::latencyFor(false, rate);
     if (type == "vocalReduction") return VocalReductionNode::sizeFor(rate);

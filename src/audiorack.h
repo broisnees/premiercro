@@ -62,6 +62,8 @@ int sidechainOf(const Effect &e);
 // For an effect synced to tempo, the length in seconds of its Sync note
 // value (a bar, a dotted eighth...) at its Tempo; 0 when Sync is Off.
 double syncedSeconds(const Effect &e, double time);
+// The same for a Sync menu choice (0 = Off) at `bpm`.
+double noteSeconds(int choice, double bpm);
 // nullptr when the type isn't a rack effect.
 std::unique_ptr<AudioNode> make(const QString &type);
 // Samples an effect delays the sound by (STFT, lookahead), as its node
@@ -103,7 +105,7 @@ std::unique_ptr<AudioNode> makeReverbNode(const QString &type);
 std::unique_ptr<AudioNode> makePitchNode(const QString &type);
 std::unique_ptr<AudioNode> makeRestoreNode(const QString &type);
 std::unique_ptr<AudioNode> makeCreativeNode(const QString &type);
-int creativeLatency(const QString &type, int rate);
+int creativeLatency(const Effect &e, double time, int rate);
 // Latency of the restoration nodes (Click Remover, DeReverb, Noise Reduction).
 int restoreLatency(const Effect &e, double time, int rate);
 

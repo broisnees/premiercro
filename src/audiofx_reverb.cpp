@@ -600,6 +600,60 @@ private:
     Line m_line[2];
 };
 
+// ---- Stereo Delay -------------------------------------------------------------------------
+// Left and right repeat on their own times (or note values), each feeding
+// back into itself and, by Cross Feedback, into the other side; the
+// repeats pass a low and high cut each time round.
+
+class StereoDelayNode : public AudioNode {
+public:
+    void process(const Effect &e, double time, float *samples, int frames, int rate) override
+    {
+        for (auto &l : m_line)
+            l.resize(size_t(rate * 2.1));
+        const double bpm = e.param(u"bpm"_s, time);
+        static const QString timeKeys[2] = {u"leftTime"_s, u"rightTime"_s}, syncKeys[2] = {u"leftSync"_s, u"rightSync"_s};
+        for (int c = 0; c < 2; ++c) {
+            const double synced = audiorack::noteSeconds(int(e.param(syncKeys[c], time)), bpm);
+            m_time[c].set(std::clamp(synced > 0 ? synced * 1000 : e.param(timeKeys[c], time), 1.0, 2000.0) * 0.001 * rate);
+        }
+        float feedback = float(std::clamp(e.param(u"feedback"_s, time) / 100, 0.0, 0.98));
+        float cross = float(std::clamp(e.param(u"crossFeedback"_s, time) / 100, 0.0, 0.98));
+        if (feedback + cross > 0.98f) { // the loop must lose something each time round
+            const float scale = 0.98f / (feedback + cross);
+            feedback *= scale;
+            cross *= scale;
+        }
+        m_mix.set(std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0));
+        m_filter.set(e.param(u"lowCut"_s, time), e.param(u"highCut"_s, time), rate);
+        const double glide = coefficient(50, rate), mixGlide = coefficient(10, rate);
+        for (int i = 0; i < frames; ++i) {
+            const double mix = m_mix.next(mixGlide);
+            const float tl = m_filter.run(m_line[0].read(m_time[0].next(glide)), 0);
+            const float tr = m_filter.run(m_line[1].read(m_time[1].next(glide)), 1);
+            const float l = samples[i * 2], r = samples[i * 2 + 1];
+            m_line[0].write(l + tl * feedback + tr * cross);
+            m_line[1].write(r + tr * feedback + tl * cross);
+            samples[i * 2] = float(l * (1 - mix) + tl * mix);
+            samples[i * 2 + 1] = float(r * (1 - mix) + tr * mix);
+        }
+    }
+    void reset() override
+    {
+        for (auto &l : m_line)
+            l.clear();
+        m_filter.clear();
+        for (auto &t : m_time)
+            t.reset();
+        m_mix.reset();
+    }
+
+private:
+    Line m_line[2];
+    WetFilter m_filter;
+    Smoothed m_time[2], m_mix;
+};
+
 // ---- Delay ----------------------------------------------------------------------------------
 // A stereo delay whose time glides like tape when moved, with low and high
 // cut in the feedback path, ping-pong, and dry/wet mix.
@@ -675,6 +729,8 @@ std::unique_ptr<AudioNode> makeReverbNode(const QString &type)
         return std::make_unique<GatedReverbNode>();
     if (type == "shimmerReverb")
         return std::make_unique<ShimmerReverbNode>();
+    if (type == "stereoDelay")
+        return std::make_unique<StereoDelayNode>();
     if (type == "delay")
         return std::make_unique<DelayNode>();
     return nullptr;

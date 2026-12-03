@@ -4456,6 +4456,67 @@ private slots:
                 QVERIFY(std::isfinite(x) && std::abs(x) < 10);
         }
     }
+    void stereoExtrasMeasureRight()
+    {
+        const int rate = 48000;
+        // Stereo to Mono: sides out of phase vanish in a plain sum and keep
+        // their level in the phase-aligned one; in phase, both agree.
+        for (int sign : {-1, 1}) {
+            std::vector<float> in = sine(500, 0.5, rate * 2);
+            for (size_t i = 1; i < in.size(); i += 2) in[i] *= float(sign);
+            const Effect aligned = rackEffect("monoSum", {{"mode", 3}});
+            const int delay = audiorack::latency(aligned, 0, rate);
+            const std::vector<float> plain = runThrough(QVector<Effect>{rackEffect("monoSum", {{"mode", 0}})}, in);
+            const std::vector<float> kept = runThrough(QVector<Effect>{aligned}, in);
+            const double a = amplitudeAt(plain, rate / 2, rate, 500), b = amplitudeAt(kept, rate / 2 + delay, rate + delay, 500);
+            QVERIFY2(sign < 0 ? a < 1e-4 : std::abs(a - 0.5) < 0.01, qPrintable(QString::number(a)));
+            QVERIFY2(std::abs(20 * std::log10(b / 0.5)) < 0.5, qPrintable(QString::number(b)));
+            for (int i = rate / 2; i < rate; ++i) // (the two ride one FFT: rounding apart)
+                QVERIFY(std::abs(kept[size_t(i) * 2] - kept[size_t(i) * 2 + 1]) < 1e-5f);
+        }
+        // Polarity: by default the right side is flipped and the left kept.
+        {
+            const std::vector<float> in = sine(300, 0.4, 1000);
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("polarity")}, in);
+            for (size_t i = 0; i < in.size(); i += 2) {
+                QCOMPARE(out[i], in[i]);
+                QCOMPARE(out[i + 1], -in[i + 1]);
+            }
+        }
+        // Automatic Phase Correction: the right side 20 samples late (and,
+        // the second time, flipped) comes out lined up with the left.
+        for (int flipped = 0; flipped < 2; ++flipped) {
+            std::vector<float> in(size_t(rate) * 2 * 2);
+            uint32_t seed = 4;
+            std::vector<float> mono(size_t(rate) * 2);
+            for (float &x : mono) { seed = seed * 1664525u + 1013904223u; x = 0.3f * float(int32_t(seed)) / 2147483648.0f; }
+            for (int i = 0; i < rate * 2; ++i) {
+                in[size_t(i) * 2] = mono[size_t(i)];
+                in[size_t(i) * 2 + 1] = (flipped ? -1.0f : 1.0f) * (i >= 20 ? mono[size_t(i - 20)] : 0.0f);
+            }
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("phaseAlign", {{"range", 2}})}, in);
+            double lr = 0, ll = 0, rr = 0;
+            for (int i = rate * 3 / 2; i < rate * 2; ++i) {
+                const double l = out[size_t(i) * 2], r = out[size_t(i) * 2 + 1];
+                lr += l * r;
+                ll += l * l;
+                rr += r * r;
+            }
+            QVERIFY2(lr / std::sqrt(ll * rr) > 0.95, qPrintable(QString("flipped %1: %2").arg(flipped).arg(lr / std::sqrt(ll * rr))));
+        }
+        // Stereo Delay: left repeats at 250 ms, right at 375 ms.
+        {
+            std::vector<float> in(size_t(rate) * 2, 0.0f);
+            in[0] = in[1] = 1;
+            const std::vector<float> out = runThrough(QVector<Effect>{rackEffect("stereoDelay", {{"feedback", 0}, {"mix", 100}})}, in);
+            int loudest[2] = {1, 1};
+            for (int i = 1; i < rate; ++i)
+                for (int c = 0; c < 2; ++c)
+                    if (std::abs(out[size_t(i) * 2 + c]) > std::abs(out[size_t(loudest[c]) * 2 + c]))
+                        loudest[c] = i;
+            QVERIFY2(std::abs(loudest[0] - rate / 4) <= 1 && std::abs(loudest[1] - rate * 3 / 8) <= 1, qPrintable(QString("%1 %2").arg(loudest[0]).arg(loudest[1])));
+        }
+    }
     void imageAndModulationMeasureRight()
     {
         // Stereo Expander: width 0 is mono; Bass Mono keeps lows centred
@@ -4466,6 +4527,10 @@ private slots:
                 in[size_t(i) * 2] += hi[size_t(i) * 2];
                 in[size_t(i) * 2 + 1] = -in[size_t(i) * 2 + 1] + hi[size_t(i) * 2]; // the 100 Hz all side
             }
+            // Width 100 (and no Bass Mono) is transparent.
+            const std::vector<float> same = runThrough(QVector<Effect>{rackEffect("stereo", {{"width", 100}})}, in);
+            for (size_t i = 0; i < in.size(); ++i)
+                QVERIFY(std::abs(same[i] - in[i]) < 1e-6f);
             const std::vector<float> mono = runThrough(QVector<Effect>{rackEffect("stereo", {{"width", 0}})}, in);
             for (int i = 24000; i < 48000; ++i)
                 QVERIFY(std::abs(mono[size_t(i) * 2] - mono[size_t(i) * 2 + 1]) < 1e-4f);

@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **270 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **279 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -362,10 +362,10 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **270 / 500 done**.
 ## J. Restoration and repair (35)
 
 326. [ ] Automatic Click Remover: Premiere params (threshold, complexity) + detection overlay
-327. [ ] Automatic Phase Correction (Premiere): time alignment between L/R
-328. [ ] Phase invert per channel
+327. [x] Automatic Phase Correction (Premiere): time alignment between L/R
+328. [x] Phase invert per channel
 329. [x] DC offset removal (Audacity Normalize option)
-330. [ ] Mono-maker below a frequency
+330. [x] Mono-maker below a frequency
 331. [x] Hum removal: auto-detect 50/60 Hz
 332. [ ] Spectral repair: paint a time-frequency area and fill from neighbours
 333. [ ] Spectral delete (Audacity spectral editing): remove a frequency band over a time range
@@ -403,7 +403,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **270 / 500 done**.
 362. [ ] Stereo Expander: correlation meter in the editor
 363. [x] Mid/Side encoder/decoder effect
 364. [x] Haas widener
-365. [ ] Stereo to mono (sum) with phase-safe options
+365. [x] Stereo to mono (sum) with phase-safe options
 366. [ ] Channel balance / pan law choice (0, -3, -4.5, -6 dB)
 367. [x] Stereo rotation
 368. [ ] Binaural panner for stereo (HRTF-lite)
@@ -411,11 +411,11 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **270 / 500 done**.
 370. [ ] Phase correlation meter on the Audio Track Mixer master
 371. [ ] Upmix stereo → 5.1
 372. [ ] Downmix 5.1 → stereo with ITU coefficients
-373. [ ] Unit test: width 0 gives L == R
-374. [ ] Unit test: width 100 is transparent
-375. [ ] Unit test: bass mono below crossover
-376. [ ] Auto-pan with tempo sync
-377. [ ] Stereo delay (independent L/R times)
+373. [x] Unit test: width 0 gives L == R
+374. [x] Unit test: width 100 is transparent
+375. [x] Unit test: bass mono below crossover
+376. [x] Auto-pan with tempo sync
+377. [x] Stereo delay (independent L/R times)
 378. [x] Center channel extractor
 379. [ ] Panner - Ambisonics verified
 380. [ ] Binauralizer verified
