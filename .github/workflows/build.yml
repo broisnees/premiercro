@@ -111,14 +111,29 @@ jobs:
       - name: Unit tests
         env:
           QT_QPA_PLATFORM: offscreen
+          # GitHub's Intel Macs are virtual machines whose GPU driver crashes
+          # creating a Metal queue; real Macs render on the GPU.
+          A1EDIT_GPU: ${{ matrix.os == 'macos-15-intel' && 'off' || '' }}
         run: ctest --test-dir build-cmake --output-on-failure
+
+      - name: Unit test diagnostics (Windows)
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          dumpbin /dependents build-cmake\a1edit_tests.exe
+          & build-cmake\a1edit_tests.exe -o "-,txt" 2>&1 | Select-Object -First 80
+          "exit code: 0x{0:X8}" -f $LASTEXITCODE
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: |
           # A1Edit plays media through FFmpeg; Qt's GStreamer backend would
           # only drag GStreamer's libraries into the bundle.
-          rm -f "$QT_ROOT_DIR/plugins/multimedia/libgstreamermediaplugin.so"
+          # Its CMake files go too, or configuring finds the plugin missing.
+          rm -f "$QT_ROOT_DIR/plugins/multimedia/libgstreamermediaplugin.so" \
+            "$QT_ROOT_DIR"/lib/cmake/Qt6Multimedia/Qt6QGstreamerMediaPlugin*.cmake
           bin/package-linux.sh
 
       - name: Package (Windows)

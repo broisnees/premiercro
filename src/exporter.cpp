@@ -941,6 +941,12 @@ class OffscreenGpu {
 public:
     bool init(QString *error)
     {
+        // A1EDIT_GPU=off renders on the CPU: for machines whose GPU driver
+        // misbehaves, such as virtual Macs.
+        if (qEnvironmentVariable("A1EDIT_GPU") == QLatin1String("off")) {
+            *error = QStringLiteral("GPU rendering is turned off (A1EDIT_GPU=off)");
+            return false;
+        }
 #if defined(Q_OS_MACOS)
         QRhiMetalInitParams params;
         m_rhi.reset(QRhi::create(QRhi::Metal, &params));
