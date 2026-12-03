@@ -394,7 +394,8 @@ private:
 };
 
 // Overlap-add STFT on a stereo stream: windowed frames of `size` with a
-// quarter-frame hop go to `spectral` (bins 0..size/2 per channel), come back
+// quarter-frame hop go to `spectral` (bins 0..size/2 per channel, the only
+// ones it may touch), come back
 // and are summed out. The output runs `size` samples behind the input.
 class Stft {
 public:
@@ -415,16 +416,37 @@ public:
                 m_fill = 0;
             if (++m_sinceHop == m_hop) {
                 m_sinceHop = 0;
-                for (int c = 0; c < 2; ++c) {
-                    for (int k = 0; k < m_size; ++k)
-                        m_frame[k] = {m_in[c][(m_fill + k) % m_size] * m_window[k], 0.0f};
-                    m_fft.forward(m_frame.data());
-                    spectral(c, m_frame.data());
-                    for (int k = 1; k < m_size / 2; ++k)
-                        m_frame[m_size - k] = std::conj(m_frame[k]);
-                    m_fft.inverse(m_frame.data());
-                    for (int k = 0; k < m_size; ++k)
-                        m_out[c][(m_fill + k) % m_size] += m_frame[k].real() * m_window[k] * m_scale;
+                // Both channels ride one complex FFT each way (left real,
+                // right imaginary), split apart for `spectral` and joined
+                // again: half the transforms of one per channel.
+                const int n = m_size, half = n / 2;
+                for (int k = 0; k < n; ++k) {
+                    const int at = (m_fill + k) % n;
+                    m_frame[k] = {m_in[0][at] * m_window[k], m_in[1][at] * m_window[k]};
+                }
+                m_fft.forward(m_frame.data());
+                for (int k = 0; k <= half; ++k) {
+                    const std::complex<float> z = m_frame[k], zc = std::conj(m_frame[(n - k) % n]);
+                    m_left[k] = (z + zc) * 0.5f;
+                    m_right[k] = (z - zc) * std::complex<float>(0, -0.5f);
+                }
+                spectral(0, m_left.data());
+                spectral(1, m_right.data());
+                // DC and Nyquist of a real signal are real.
+                m_left[0] = m_left[0].real();
+                m_right[0] = m_right[0].real();
+                m_left[half] = m_left[half].real();
+                m_right[half] = m_right[half].real();
+                const std::complex<float> i1(0, 1);
+                for (int k = 0; k <= half; ++k)
+                    m_frame[k] = m_left[k] + i1 * m_right[k];
+                for (int k = 1; k < half; ++k)
+                    m_frame[n - k] = std::conj(m_left[k]) + i1 * std::conj(m_right[k]);
+                m_fft.inverse(m_frame.data());
+                for (int k = 0; k < n; ++k) {
+                    const int at = (m_fill + k) % n;
+                    m_out[0][at] += m_frame[k].real() * m_window[k] * m_scale;
+                    m_out[1][at] += m_frame[k].imag() * m_window[k] * m_scale;
                 }
             }
         }

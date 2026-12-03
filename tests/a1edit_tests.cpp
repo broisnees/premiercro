@@ -4968,6 +4968,42 @@ private slots:
         }
         QCOMPARE(item.clippedColumns(), 0);
     }
+    void stftKeepsChannelsApart()
+    {
+        // Different sounds left and right through a flat FFT Filter come out
+        // the same, a latency later, each on its own side.
+        constexpr int n = 48000;
+        std::vector<float> in(size_t(n) * 2);
+        uint32_t seed = 9;
+        for (int i = 0; i < n; ++i) {
+            seed = seed * 1664525u + 1013904223u;
+            in[size_t(i) * 2] = float(0.3 * std::sin(2 * M_PI * 440 * i / 48000.0));
+            in[size_t(i) * 2 + 1] = float(int32_t(seed)) / 2147483648.0f * 0.2f;
+        }
+        Effect flat = rackEffect("fftFilter");
+        const auto out = runThrough(QVector<Effect>{flat}, in, 333);
+        const int delay = audiorack::latency(flat, 0, 48000);
+        double worst = 0;
+        for (int i = delay + 4096; i < n; ++i)
+            for (int c = 0; c < 2; ++c)
+                worst = std::max(worst, double(std::abs(out[size_t(i) * 2 + c] - in[size_t(i - delay) * 2 + c])));
+        QVERIFY2(worst < 1e-4, qPrintable(QString::number(worst)));
+        // A cut on one band acts on both sides alike.
+        Effect cut = rackEffect("fftFilter", {{"point1", -60}, {"point2", -60}, {"point3", -60}, {"point4", -60}});
+        std::vector<float> lows = sine(100, 0.3, n);
+        for (int i = 0; i < n; ++i)
+            lows[size_t(i) * 2 + 1] *= -1;
+        const auto quiet = runThrough(QVector<Effect>{cut}, lows, 333);
+        QVERIFY(amplitudeAt(quiet, n / 2, n, 100) < 0.3 * 0.01);
+        std::vector<float> right(quiet.size() / 2);
+        for (size_t i = 0; i < right.size(); ++i)
+            right[i] = quiet[i * 2 + 1];
+        double rightPeak = 0;
+        for (int i = n / 2; i < n; ++i)
+            rightPeak = std::max(rightPeak, double(std::abs(right[size_t(i)])));
+        QVERIFY(rightPeak < 0.3 * 0.02);
+    }
+
     void filterCurveFollowsItsPoints()
     {
         auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };
