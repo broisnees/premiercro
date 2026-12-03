@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **413 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **414 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -23,7 +23,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **413 / 500 done**.
 12. [x] Denormal protection (flush-to-zero / tiny DC offset) in all recursive filters
 13. [x] 2x and 4x polyphase oversampler for nonlinear effects
 14. [x] Real-input FFT (half-size complex trick) to halve spectral effect cost
-15. [ ] STFT with selectable window (Hann, Blackman, sqrt-Hann) and overlap (50/75/87.5 %)
+15. [x] STFT with selectable window (Hann, Blackman, sqrt-Hann) and overlap (50/75/87.5 %)
 16. [x] STFT latency reported, so the chain can compensate
 17. [x] Plugin delay compensation: clip and track chains shift their output by the chain latency
 18. [x] Stereo-aware STFT that shares one gain mask between channels (no image wander)

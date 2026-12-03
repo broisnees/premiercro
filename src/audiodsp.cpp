@@ -109,19 +109,28 @@ void Fft::run(std::complex<float> *data, bool inverse) const
     }
 }
 
-void Stft::setup(int size, int overlap)
+void Stft::setup(int size, int overlap, Window window)
 {
-    overlap = overlap >= 8 ? 8 : 4;
-    if (size == m_size && m_hop == size / overlap)
+    overlap = overlap >= 8 ? 8 : overlap <= 2 ? 2 : 4;
+    if (size == m_size && m_hop == size / overlap && window == m_windowType)
         return;
     m_size = size;
     m_hop = size / overlap;
+    m_windowType = window;
     m_fft.setup(size);
     m_window.resize(size);
-    for (int k = 0; k < size; ++k)
-        m_window[k] = float(0.5 - 0.5 * std::cos(2 * M_PI * k / size));
-    // Hann in and out sums to 3/8 of the overlap (1.5 at a quarter hop).
-    m_scale = 1.0f / (float(size) * 0.375f * float(overlap));
+    double squares = 0;
+    for (int k = 0; k < size; ++k) {
+        const double x = 2 * M_PI * k / size;
+        const double hann = 0.5 - 0.5 * std::cos(x);
+        const double w = window == Blackman ? 0.42 - 0.5 * std::cos(x) + 0.08 * std::cos(2 * x)
+                       : window == SqrtHann ? std::sqrt(hann) : hann;
+        m_window[k] = float(w);
+        squares += w * w;
+    }
+    // In and out, the frames overlap-add to Σw² / hop (3/8 of the overlap
+    // for Hann: 1.5 at a quarter hop); the inverse FFT adds a factor n.
+    m_scale = float(m_hop / (double(size) * squares));
     m_frame.assign(size, {});
     m_left.assign(size / 2 + 1, {});
     m_right.assign(size / 2 + 1, {});

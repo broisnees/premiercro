@@ -399,8 +399,13 @@ private:
 // and are summed out. The output runs `size` samples behind the input.
 class Stft {
 public:
-    // `overlap` frames per frame length: 4 (a quarter hop) or 8.
-    void setup(int size, int overlap = 4);
+    // The window, applied going in and coming out. Hann suits a quarter
+    // hop or less; Blackman leaks least (an eighth hop for flat overlap);
+    // the square root of Hann sums flat in and out at half a hop.
+    enum Window { Hann, Blackman, SqrtHann };
+    // `overlap` frames per frame length: 2 (half hop), 4 or 8.
+    void setup(int size, int overlap = 4, Window window = Hann);
+    Window window() const { return m_windowType; }
     int size() const { return m_size; }
     void clear();
     template <typename F>
@@ -500,6 +505,7 @@ public:
 
 private:
     int m_size = 0, m_hop = 0, m_fill = 0, m_sinceHop = 0;
+    Window m_windowType = Hann;
     float m_scale = 1;
     std::vector<std::complex<float>> m_left, m_right;
     Fft m_fft;

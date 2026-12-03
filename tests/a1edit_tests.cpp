@@ -5113,6 +5113,38 @@ private slots:
         }
         QCOMPARE(item.clippedColumns(), 0);
     }
+    void stftWindowsReconstruct()
+    {
+        // Every window at the overlaps it suits passes sound through
+        // untouched (one frame late), in both process paths.
+        std::vector<float> in(size_t(48000) * 2);
+        quint32 seed = 11;
+        for (float &v : in) {
+            seed = seed * 1664525u + 1013904223u;
+            v = float(int(seed >> 9) - (1 << 22)) / float(1 << 22) * 0.5f;
+        }
+        const struct { dsp::Stft::Window window; int overlap; double most; } cases[] = {
+            {dsp::Stft::Hann, 4, 1e-4}, {dsp::Stft::Hann, 8, 1e-4}, {dsp::Stft::Blackman, 8, 2e-3},
+            {dsp::Stft::Blackman, 4, 0.05}, {dsp::Stft::SqrtHann, 2, 1e-4}, {dsp::Stft::SqrtHann, 4, 1e-4}};
+        for (const auto &c : cases) {
+            for (bool stereo : {false, true}) {
+                dsp::Stft stft;
+                stft.setup(1024, c.overlap, c.window);
+                QCOMPARE(stft.window(), c.window);
+                std::vector<float> out = in;
+                if (stereo)
+                    stft.processStereo(out.data(), 48000, [](std::complex<float> *, std::complex<float> *) {});
+                else
+                    stft.process(out.data(), 48000, [](int, std::complex<float> *) {});
+                double worst = 0;
+                for (int i = 2048; i < 48000; ++i)
+                    for (int ch = 0; ch < 2; ++ch)
+                        worst = std::max(worst, double(std::abs(out[size_t(i) * 2 + ch] - in[size_t(i - 1024) * 2 + ch])));
+                QVERIFY2(worst < c.most, qPrintable(QString("window %1 overlap %2: %3").arg(int(c.window)).arg(c.overlap).arg(worst)));
+            }
+        }
+    }
+
     void stftKeepsChannelsApart()
     {
         // Different sounds left and right through a flat FFT Filter come out
