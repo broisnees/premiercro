@@ -11,7 +11,7 @@ PDialog {
     readonly property var presets: { try { return JSON.parse(prefs.timelineDisplayPresets) } catch (e) { return [] } }
     // Every setting a display preset carries.
     readonly property var keys: ["timelineThumbnails", "timelineWaveforms", "timelineShowNames", "timelineBands", "timelineAudioBands",
-        "timelineDuplicateFrames", "timelineThroughEdits", "timelineClipMarkers", "timelineSourceNames", "timelineRectified", "timelineShowClipping", "timelineAudioView", "spectrogramScale", "spectrogramScheme", "spectrogramRange",
+        "timelineDuplicateFrames", "timelineThroughEdits", "timelineClipMarkers", "timelineSourceNames", "timelineRectified", "timelineShowClipping", "timelineAudioView", "spectrogramScale", "spectrogramScheme", "spectrogramRange", "spectrogramSize",
         "timelineVideoFades", "timelineAudioFades", "timelineAudioClipHeader", "timelineAudioNames", "timelineSoundBadges",
         "timelineChannelLabels", "timelineFxBadges", "timelineProxyBadges", "timelineSequenceLabel",
         "timelineLogWaveforms", "timelineDynamicWaveforms", "timelineTrimComposite", "timelineAnimateHeights",

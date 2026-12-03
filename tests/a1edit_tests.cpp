@@ -4897,6 +4897,23 @@ private slots:
         QVERIFY(SpectrogramItem::position("mel", 1000, 50, 16000) > SpectrogramItem::position("linear", 1000, 50, 16000));
         QCOMPARE(SpectrogramItem::colorFor("gray", 0), qRgb(0, 0, 0));
         QCOMPARE(SpectrogramItem::colorFor("inverse", 0), qRgb(255, 255, 255));
+        // Window size: 200 and 240 Hz together blur into one hump at 1024
+        // points (31 Hz bins), and stand apart at 4096 (8 Hz bins).
+        {
+            std::vector<float> pair(size_t(rate) * 2);
+            for (int i = 0; i < rate; ++i)
+                pair[size_t(i) * 2] = pair[size_t(i) * 2 + 1] = float(0.3 * std::sin(2 * M_PI * 200 * i / rate) + 0.3 * std::sin(2 * M_PI * 240 * i / rate));
+            auto dip = [&](int size) {
+                const SpectrogramStore::Data d = SpectrogramStore::computeFrom(pair, size);
+                const double a = d.at(25, int(std::round(SpectrogramStore::rowOf(200)))), b = d.at(25, int(std::round(SpectrogramStore::rowOf(240))));
+                double between = 0;
+                for (int r = int(std::round(SpectrogramStore::rowOf(200))) + 1; r < int(std::round(SpectrogramStore::rowOf(240))); ++r)
+                    between = std::min(between, d.at(25, r));
+                return std::min(a, b) - between; // how far the gap between them falls
+            };
+            QVERIFY2(dip(4096) > 6, qPrintable(QString::number(dip(4096))));
+            QVERIFY2(dip(1024) < dip(4096) - 3, qPrintable(QString("%1 %2").arg(dip(1024)).arg(dip(4096))));
+        }
         // Through a file: the 1 kHz second lights up the 1 kHz height.
         QTemporaryDir dir;
         const QString path = dir.filePath("tones.wav");

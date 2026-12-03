@@ -11,7 +11,6 @@
 #include <complex>
 
 namespace {
-constexpr int kFftSize = 2048;
 constexpr int kHop = SpectrogramStore::kRate / SpectrogramStore::kFramesPerSecond;
 
 struct Stop {
@@ -77,8 +76,9 @@ double SpectrogramStore::rowOf(double hz)
     return std::log(std::max(hz, 1.0) / kLowHz) / std::log(kHighHz / kLowHz) * (kRows - 1);
 }
 
-SpectrogramStore::Data SpectrogramStore::computeFrom(const std::vector<float> &stereo)
+SpectrogramStore::Data SpectrogramStore::computeFrom(const std::vector<float> &stereo, int fftSize)
 {
+    const int kFftSize = fftSize == 1024 || fftSize == 4096 ? fftSize : 2048;
     Data data;
     const qint64 samples = qint64(stereo.size() / 2);
     if (samples == 0)
@@ -133,7 +133,7 @@ SpectrogramStore::Data SpectrogramStore::computeFrom(const std::vector<float> &s
     return data;
 }
 
-SpectrogramStore::Data SpectrogramStore::compute(const QString &path)
+SpectrogramStore::Data SpectrogramStore::compute(const QString &path, int fftSize)
 {
     AudioDecoder decoder(path, kRate);
     if (!decoder.isOpen())
@@ -152,28 +152,29 @@ SpectrogramStore::Data SpectrogramStore::compute(const QString &path)
     }
     while (stereo.size() >= 2 && stereo[stereo.size() - 1] == 0 && stereo[stereo.size() - 2] == 0)
         stereo.resize(stereo.size() - 2);
-    return computeFrom(stereo);
+    return computeFrom(stereo, fftSize);
 }
 
-SpectrogramStore::Data SpectrogramStore::spectrogram(const QString &path)
+SpectrogramStore::Data SpectrogramStore::spectrogram(const QString &path, int fftSize)
 {
+    const QString key = path + QLatin1Char('#') + QString::number(fftSize);
     QMutexLocker lock(&m_mutex);
-    if (m_data.contains(path))
-        return m_data.value(path);
-    if (!m_running.contains(path)) {
-        m_running.insert(path);
+    if (m_data.contains(key))
+        return m_data.value(key);
+    if (!m_running.contains(key)) {
+        m_running.insert(key);
         if (!m_pool) {
             m_pool = new QThreadPool(this);
             m_pool->setMaxThreadCount(1);
             m_pool->setThreadPriority(QThread::LowPriority);
         }
-        m_pool->start([this, path] {
+        m_pool->start([this, path, key, fftSize] {
             becomeBackgroundThread();
-            Data data = compute(path);
+            Data data = compute(path, fftSize);
             {
                 QMutexLocker lock(&m_mutex);
-                m_data.insert(path, data);
-                m_running.remove(path);
+                m_data.insert(key, data);
+                m_running.remove(key);
             }
             QMetaObject::invokeMethod(this, [this, path] { emit ready(path); }, Qt::QueuedConnection);
         });
@@ -184,7 +185,8 @@ SpectrogramStore::Data SpectrogramStore::spectrogram(const QString &path)
 void SpectrogramStore::forget(const QString &path)
 {
     QMutexLocker lock(&m_mutex);
-    m_data.remove(path);
+    for (auto it = m_data.begin(); it != m_data.end();)
+        it = it.key().section(QLatin1Char('#'), 0, -2) == path ? m_data.erase(it) : std::next(it);
 }
 
 SpectrogramItem::SpectrogramItem(QQuickItem *parent)
@@ -198,7 +200,7 @@ SpectrogramItem::SpectrogramItem(QQuickItem *parent)
 
 void SpectrogramItem::refresh()
 {
-    m_data = m_path.isEmpty() ? SpectrogramStore::Data() : SpectrogramStore::instance()->spectrogram(m_path);
+    m_data = m_path.isEmpty() ? SpectrogramStore::Data() : SpectrogramStore::instance()->spectrogram(m_path, m_fftSize);
     emit changed();
     update();
 }
@@ -228,6 +230,14 @@ SPECTRO_SETTER(setMinHz, m_minHz, double)
 SPECTRO_SETTER(setMaxHz, m_maxHz, double)
 SPECTRO_SETTER(setGainDb, m_gainDb, double)
 SPECTRO_SETTER(setRangeDb, m_rangeDb, double)
+
+void SpectrogramItem::setFftSize(int size)
+{
+    if (size == m_fftSize)
+        return;
+    m_fftSize = size;
+    refresh();
+}
 #undef SPECTRO_SETTER
 
 double SpectrogramItem::position(const QString &scale, double hz, double minHz, double maxHz)

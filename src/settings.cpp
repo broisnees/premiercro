@@ -173,6 +173,7 @@ QVariantMap Settings::defaults()
         {"spectrogramRange", 80},
         {"spectrogramMinHz", 50},
         {"spectrogramMaxHz", 16000},
+        {"spectrogramSize", 2048},
         {"timelineLogWaveforms", true},
         {"timelineDynamicWaveforms", true},
         {"timelineTrimComposite", true},

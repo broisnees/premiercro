@@ -219,6 +219,7 @@ Item {
             rangeDb: typeof prefs === "undefined" ? 80 : prefs.spectrogramRange
             minHz: typeof prefs === "undefined" ? 50 : prefs.spectrogramMinHz
             maxHz: typeof prefs === "undefined" ? 16000 : prefs.spectrogramMaxHz
+            fftSize: typeof prefs === "undefined" ? 2048 : prefs.spectrogramSize
         }
         Repeater {
             // One lane for the whole clip, or left and right.

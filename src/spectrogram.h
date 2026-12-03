@@ -11,7 +11,7 @@
 
 // Spectrograms of audio files, as Audacity's spectrogram track view shows
 // them: computed once per file in the background (the mid of both channels
-// at 32 kHz, 2048-point Hann frames every 20 ms), kept as dB levels on a
+// at 32 kHz, 1024- to 4096-point Hann frames every 20 ms), kept as dB levels on a
 // fine log-frequency grid (kRows rows from 20 Hz to 16 kHz), so any
 // display scale can be drawn from it.
 class SpectrogramStore : public QObject {
@@ -33,11 +33,12 @@ public:
         bool isEmpty() const { return frames == 0; }
         double at(int frame, int row) const { return -double(levels[qsizetype(frame) * kRows + row]); }
     };
-    // The spectrogram if ready, otherwise starts making it.
-    Data spectrogram(const QString &path);
-    static Data compute(const QString &path);
+    // The spectrogram if ready, otherwise starts making it. `fftSize`
+    // (1024, 2048 or 4096) trades time detail for frequency detail.
+    Data spectrogram(const QString &path, int fftSize = 2048);
+    static Data compute(const QString &path, int fftSize = 2048);
     // From samples already in memory (stereo interleaved at kRate).
-    static Data computeFrom(const std::vector<float> &stereo);
+    static Data computeFrom(const std::vector<float> &stereo, int fftSize = 2048);
     Q_INVOKABLE void forget(const QString &path);
 
 signals:
@@ -45,7 +46,7 @@ signals:
 
 private:
     QMutex m_mutex;
-    QHash<QString, Data> m_data;
+    QHash<QString, Data> m_data; // by path and size
     QSet<QString> m_running;
     QThreadPool *m_pool = nullptr;
 };
@@ -65,6 +66,7 @@ class SpectrogramItem : public QQuickPaintedItem {
     Q_PROPERTY(double maxHz MEMBER m_maxHz WRITE setMaxHz NOTIFY changed)
     Q_PROPERTY(double gainDb MEMBER m_gainDb WRITE setGainDb NOTIFY changed)
     Q_PROPERTY(double rangeDb MEMBER m_rangeDb WRITE setRangeDb NOTIFY changed)
+    Q_PROPERTY(int fftSize MEMBER m_fftSize WRITE setFftSize NOTIFY changed)
     Q_PROPERTY(bool ready READ ready NOTIFY changed)
 
 public:
@@ -83,6 +85,7 @@ public:
     void setMaxHz(double hz);
     void setGainDb(double db);
     void setRangeDb(double db);
+    void setFftSize(int size);
     bool ready() const { return !m_data.isEmpty(); }
     // Height fraction (0 bottom, 1 top) for `hz` on a scale, and back.
     static double position(const QString &scale, double hz, double minHz, double maxHz);
@@ -98,5 +101,6 @@ private:
     double m_startUs = 0, m_endUs = 0;
     QString m_scale = "log", m_scheme = "color";
     double m_minHz = 50, m_maxHz = 16000, m_gainDb = 20, m_rangeDb = 80;
+    int m_fftSize = 2048;
     SpectrogramStore::Data m_data;
 };

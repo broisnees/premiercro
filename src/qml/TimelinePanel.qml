@@ -1702,6 +1702,13 @@ Item {
                 }
             }
             PMenu {
+                title: qsTr("Spectrogram Window Size")
+                Repeater {
+                    model: [[1024, qsTr("1024 (sharper in time)")], [2048, qsTr("2048")], [4096, qsTr("4096 (sharper in frequency)")]]
+                    PMenuItem { required property var modelData; text: modelData[1]; checkable: true; checked: prefs.spectrogramSize === modelData[0]; onTriggered: prefs.set("spectrogramSize", modelData[0]) }
+                }
+            }
+            PMenu {
                 title: qsTr("Spectrogram Range")
                 Repeater {
                     model: [60, 80, 100, 120]
