@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **416 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **420 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -235,11 +235,11 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **416 / 500 done**.
 209. [x] Change Pitch (Audacity): from/to note, semitones, frequency, percent
 210. [x] Change Tempo (Audacity): percent, BPM, length; high quality stretching
 211. [x] Change Speed (Audacity): RPM presets (33⅓, 45, 78), percent
-212. [ ] Change Speed and Pitch together (vari-speed) as a clip operation
+212. [x] Change Speed and Pitch together (vari-speed) as a clip operation
 213. [x] Paulstretch (Audacity): stretch factor, time resolution
 214. [x] Sliding Stretch (Audacity): tempo and pitch that change over the clip
 215. [ ] Time stretch with transient preservation
-216. [ ] Maintain Audio Pitch for speed changes upgraded to WSOLA/phase vocoder
+216. [x] Maintain Audio Pitch for speed changes upgraded to WSOLA/phase vocoder
 217. [x] Reverse clip audio (Audacity Reverse)
 218. [x] Vocoder (Audacity): carrier track/tone, bands, output
 219. [x] Auto-Tune style pitch correction (scale, speed)
@@ -256,12 +256,12 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **416 / 500 done**.
 230. [x] Unit test: Reverse is exact
 231. [x] Pitch Shifter latency compensated
 232. [ ] Pitch Shifter: crossfade window adapts to the pitch period (less warble on voice)
-233. [ ] Speed/Duration dialog: audio quality choice (Fast/High)
+233. [x] Speed/Duration dialog: audio quality choice (Fast/High)
 234. [ ] Time Remapping keeps pitch when asked
 235. [x] Pitch Shifter presets (Chipmunk, Deep Voice, Octave Up/Down, Robot)
 236. [x] Formant shift effect (voice gender)
 237. [x] Varispeed/tape effect with wow/flutter
-238. [ ] Time-stretch clip offline into a new file (render)
+238. [x] Time-stretch clip offline into a new file (render)
 239. [x] Pitch Shifter: stereo phase coherent (left/right share phases)
 240. [x] Perf: pitch shifter under 3 % of one core
 
