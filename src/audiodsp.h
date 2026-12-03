@@ -150,6 +150,131 @@ struct Follower {
     }
 };
 
+// DC blocker: subtracts a one-pole low-passed copy (corner `hz`), so a
+// steady offset falls away and anything above a few times the corner passes.
+struct DcBlocker {
+    double dc = 0;
+    double k = 0;
+    void setup(double hz, double rate) { k = std::exp(-2 * M_PI * hz / rate); }
+    inline double run(double x)
+    {
+        dc = x + (dc - x) * k;
+        return x - dc;
+    }
+    void clear() { dc = 0; }
+};
+
+// PolyBLEP: the two-sample polynomial step residual for a discontinuity at
+// phase 0 (phase `t` in [0, 1), increment `dt` per sample). Subtracting it
+// from a naive sawtooth (adding it at a square's edges) cuts the aliasing of
+// the jump by about 40 dB at a fraction of an additive oscillator's cost.
+inline double polyBlep(double t, double dt)
+{
+    if (dt <= 0)
+        return 0;
+    if (t < dt) {
+        t /= dt;
+        return t + t - t * t - 1;
+    }
+    if (t > 1 - dt) {
+        t = (t - 1) / dt;
+        return t * t + t + t + 1;
+    }
+    return 0;
+}
+
+// Band-limited oscillator: sine, sawtooth, square (PolyBLEP) and triangle
+// (the square leaky-integrated, so its corners are band-limited too).
+struct BlepOscillator {
+    enum Shape { Sine, Saw, Square, Triangle };
+    double phase = 0;
+    double tri = -1;
+    inline double run(Shape shape, double hz, double rate)
+    {
+        const double dt = std::clamp(hz / rate, 0.0, 0.5);
+        const double t = phase;
+        double v;
+        switch (shape) {
+        case Sine: v = std::sin(2 * M_PI * t); break;
+        case Saw: v = 2 * t - 1 - polyBlep(t, dt); break;
+        case Square:
+        case Triangle: {
+            const double t2 = t + 0.5 - std::floor(t + 0.5);
+            v = (t < 0.5 ? 1.0 : -1.0) + polyBlep(t, dt) - polyBlep(t2, dt);
+            if (shape == Triangle) {
+                // A square integrated is a triangle; 4 dt scales it to +-1,
+                // and a leak of 1 % a period keeps any offset from drifting.
+                tri = dt * 4 * v + (1 - 0.01 * dt) * tri;
+                v = tri;
+            }
+            break;
+        }
+        }
+        phase += dt;
+        if (phase >= 1)
+            phase -= 1;
+        return v;
+    }
+    void reset(double start = 0)
+    {
+        phase = start - std::floor(start);
+        tri = phase < 0.5 ? 4 * phase - 1 : 3 - 4 * phase;
+    }
+};
+
+// ADSR envelope: linear attack to 1, exponential decay to the sustain level
+// and release to 0 (time constants of a third of each time, so they arrive
+// within 5 %), retriggerable from wherever it is.
+struct Adsr {
+    enum Stage { Idle, Attack, Decay, Sustain, Release };
+    Stage stage = Idle;
+    double level = 0;
+    double attackStep = 1, decayK = 0, releaseK = 0, sustain = 1;
+    void setup(double attackMs, double decayMs, double sustainLevel, double releaseMs, double rate)
+    {
+        attackStep = attackMs <= 0 ? 1.0 : 1.0 / (attackMs * 0.001 * rate);
+        decayK = decayMs <= 0 ? 0.0 : std::exp(-3.0 / (decayMs * 0.001 * rate));
+        releaseK = releaseMs <= 0 ? 0.0 : std::exp(-3.0 / (releaseMs * 0.001 * rate));
+        sustain = std::clamp(sustainLevel, 0.0, 1.0);
+    }
+    void gateOn() { stage = Attack; }
+    void gateOff()
+    {
+        if (stage != Idle)
+            stage = Release;
+    }
+    inline double run()
+    {
+        switch (stage) {
+        case Idle: level = 0; break;
+        case Attack:
+            level += attackStep;
+            if (level >= 1) {
+                level = 1;
+                stage = Decay;
+            }
+            break;
+        case Decay:
+            level = sustain + (level - sustain) * decayK;
+            if (std::abs(level - sustain) < 1e-4) {
+                level = sustain;
+                stage = Sustain;
+            }
+            break;
+        case Sustain: level = sustain; break;
+        case Release:
+            level *= releaseK;
+            if (level < 1e-5) {
+                level = 0;
+                stage = Idle;
+            }
+            break;
+        }
+        return level;
+    }
+    void reset() { stage = Idle; level = 0; }
+};
+
 // In-place complex FFT of a fixed power-of-two size.
 class Fft {
 public:

@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **296 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **308 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -31,13 +31,13 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **296 / 500 done**.
 20. [ ] Biquad topology switch to TPT/SVF for filters that are modulated fast (no zipper, stable at high Q)
 21. [x] Fractional delay with cubic (Hermite) interpolation
 22. [ ] Allpass interpolated delay for modulation effects
-23. [ ] White, pink (Voss-McCartney / Paul Kellet) and brown noise sources
-24. [ ] Band-limited oscillators (PolyBLEP saw/square, sine table)
-25. [ ] Envelope generators (ADSR) for generators and gates
-26. [ ] DC blocker as a shared piece
+23. [x] White, pink (Voss-McCartney / Paul Kellet) and brown noise sources
+24. [x] Band-limited oscillators (PolyBLEP saw/square, sine table)
+25. [x] Envelope generators (ADSR) for generators and gates
+26. [x] DC blocker as a shared piece
 27. [x] Hilbert transformer (allpass pair) for frequency shifter and envelope
 28. [x] Phase vocoder core with phase locking (identity/scaled)
-29. [ ] WSOLA core for time stretching speech
+29. [x] WSOLA core for time stretching speech
 30. [x] Resampler (windowed sinc, quality levels) for speed change and sample rate conversion
 
 ## B. Multiband Compressor rewrite (40)
@@ -61,14 +61,14 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **296 / 500 done**.
 47. [x] Margin applied to the ceiling as Premiere does
 48. [x] Link Band Controls: moving one band's threshold moves all by the same amount
 49. [x] Gain reduction meters per band published for the editor
-50. [ ] Input and output level meters per band
-51. [ ] Spectrum (input or output, per Spectrum on Input) published for the editor
+50. [x] Input and output level meters per band
+51. [x] Spectrum (input or output, per Spectrum on Input) published for the editor
 52. [x] Presets: Broadcast, Classical Master, Enhance Highs, Enhance Lows, Pop Master, Rap Master, Rock Master, Hip Hop Master, Voice/Dialogue, Podcast Voice, De-mud, Tame Sibilance
-53. [ ] Editor: draggable crossover lines over the spectrum
-54. [ ] Editor: per-band threshold handles drawn on the spectrum
-55. [ ] Editor: band selector, per-band knobs (Threshold, Gain, Ratio, Attack, Release), Solo/Bypass
-56. [ ] Editor: limiter section and output section
-57. [ ] Editor: live gain reduction bars
+53. [x] Editor: draggable crossover lines over the spectrum
+54. [x] Editor: per-band threshold handles drawn on the spectrum
+55. [x] Editor: band selector, per-band knobs (Threshold, Gain, Ratio, Attack, Release), Solo/Bypass
+56. [x] Editor: limiter section and output section
+57. [x] Editor: live gain reduction bars
 58. [x] Defaults that do something audible but safe (gentle 2:1 voice-friendly bands)
 59. [x] Remove the old in-`AudioFx` multiband path; old projects load into the node unchanged
 60. [x] Unit test: band sum flat at unity

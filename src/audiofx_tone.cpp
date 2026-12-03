@@ -96,7 +96,9 @@ public:
         const bool dcBlock = e.param(u"dcBlock"_s, time) >= 0.5 || type == 6 || type == 9;
         m_mix.set(std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0));
         m_output.set(dbToGain(e.param(u"output"_s, time)));
-        const double glide = std::exp(-1.0 / (0.01 * rate)), dcK = std::exp(-2 * M_PI * 10.0 / rate);
+        const double glide = std::exp(-1.0 / (0.01 * rate));
+        for (auto &dc : m_dc)
+            dc.setup(10, rate);
         float up[4];
         for (int i = 0; i < frames; ++i) {
             const double mix = m_mix.next(glide), out = m_output.next(glide);
@@ -112,10 +114,8 @@ public:
                     up[k] = float(x);
                 }
                 double y = m_os.down(c, up);
-                if (dcBlock) {
-                    m_dc[c] = y + (m_dc[c] - y) * dcK;
-                    y -= m_dc[c];
-                }
+                if (dcBlock)
+                    y = m_dc[c].run(y);
                 // The dry path waits for the oversampler, so the mix doesn't comb.
                 const float delayedDry = m_dryDelay.read(c, m_os.latency());
                 samples[i * 2 + c] = float((delayedDry * (1 - mix) + y * mix) * out);
@@ -128,7 +128,8 @@ public:
     void reset() override
     {
         m_os.clear();
-        m_dc = {};
+        for (auto &dc : m_dc)
+            dc.clear();
         m_dryDelay.resize(64);
         m_dryDelay.clear();
         m_mix.reset();
@@ -139,7 +140,7 @@ public:
 
 private:
     Oversampler m_os;
-    std::array<double, 2> m_dc{};
+    std::array<DcBlocker, 2> m_dc{};
     std::array<float, 2> m_dryIn{};
     DelayLine m_dryDelay;
     Smoothed m_mix, m_output;

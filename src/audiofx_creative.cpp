@@ -160,10 +160,9 @@ public:
                 m_seed = m_seed * 1664525u + 1013904223u;
                 c = float(int32_t(m_seed)) / 2147483648.0f * 0.5f;
             } else {
-                c = float(2 * m_phase - 1) * 0.5f;
-                m_phase += pitch / rate;
-                if (m_phase >= 1)
-                    m_phase -= 1;
+                // Band-limited, so high carrier pitches don't fold back
+                // into the bands as inharmonic hash.
+                c = float(m_osc.run(BlepOscillator::Saw, pitch, rate)) * 0.5f;
             }
             float wet = 0;
             for (int b = 0; b < m_bands; ++b) {
@@ -186,7 +185,7 @@ public:
         for (auto &band : m_car) for (auto &f : band) f.clear();
         m_modEnv = {};
         m_carEnv = {};
-        m_phase = 0;
+        m_osc.reset();
         m_mix.reset();
         m_out.reset();
     }
@@ -196,7 +195,7 @@ private:
     int m_bands = 0, m_rate = 0;
     Biquad m_mod[kMax][2], m_car[kMax][2];
     std::array<double, kMax> m_modEnv{}, m_carEnv{};
-    double m_phase = 0;
+    BlepOscillator m_osc;
     uint32_t m_seed = 1;
     Smoothed m_mix, m_out;
 };

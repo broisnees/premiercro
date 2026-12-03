@@ -13,7 +13,7 @@ PDialog {
     property string op: ""
     property var values: ({})
     readonly property var curves: [qsTr("Linear"), qsTr("Logarithmic"), qsTr("Exponential"), qsTr("S-Curve"), qsTr("Equal Power")]
-    readonly property var waves: [qsTr("Sine"), qsTr("Square"), qsTr("Sawtooth"), qsTr("Square, No Alias"), qsTr("Triangle")]
+    readonly property var waves: [qsTr("Sine"), qsTr("Square"), qsTr("Sawtooth"), qsTr("Square, No Alias"), qsTr("Triangle"), qsTr("Sawtooth, No Alias"), qsTr("Triangle, No Alias")]
     // Each operation's values: {key, label, value, from, to, step, decimals, suffix} or {key, label, value, choices} or {key, label, check}.
     readonly property var catalog: ({
         process: [
@@ -93,7 +93,11 @@ PDialog {
                 { key: "wave", label: qsTr("Waveform"), value: 0, choices: dialog.waves },
                 { key: "hz", label: qsTr("Frequency"), value: 440, from: 1, to: 24000, step: 1, decimals: 1, suffix: " Hz" },
                 { key: "amplitude", label: qsTr("Amplitude"), value: 0.8, from: 0, to: 1, step: 0.01, decimals: 2, suffix: "" },
-                { key: "seconds", label: qsTr("Duration"), value: 30, from: 0.01, to: 3600, step: 1, decimals: 2, suffix: " s" } ] },
+                { key: "seconds", label: qsTr("Duration"), value: 30, from: 0.01, to: 3600, step: 1, decimals: 2, suffix: " s" },
+                { key: "attack", label: qsTr("Attack"), value: 0, from: 0, to: 10000, step: 1, decimals: 0, suffix: " ms" },
+                { key: "decay", label: qsTr("Decay"), value: 0, from: 0, to: 10000, step: 1, decimals: 0, suffix: " ms" },
+                { key: "sustain", label: qsTr("Sustain"), value: 1, from: 0, to: 1, step: 0.01, decimals: 2, suffix: "" },
+                { key: "release", label: qsTr("Release"), value: 0, from: 0, to: 10000, step: 1, decimals: 0, suffix: " ms" } ] },
             { op: "chirp", name: qsTr("Chirp"), fields: [
                 { key: "wave", label: qsTr("Waveform"), value: 0, choices: dialog.waves },
                 { key: "fromHz", label: qsTr("Frequency Start"), value: 440, from: 1, to: 24000, step: 1, decimals: 1, suffix: " Hz" },

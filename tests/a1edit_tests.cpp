@@ -4517,6 +4517,84 @@ private slots:
             QVERIFY2(std::abs(loudest[0] - rate / 4) <= 1 && std::abs(loudest[1] - rate * 3 / 8) <= 1, qPrintable(QString("%1 %2").arg(loudest[0]).arg(loudest[1])));
         }
     }
+    void dspPiecesMeasureRight()
+    {
+        constexpr int rate = 48000, n = 4800; // 10 Hz bins; 3100 Hz makes 310 whole periods
+        // Share of power off the harmonics of 3100 Hz: the aliases.
+        auto aliasShare = [&](const std::vector<double> &x) {
+            double total = 0, harmonic = 0;
+            for (int k = 1; k < n / 2; ++k) {
+                std::complex<double> acc;
+                for (int i = 0; i < n; ++i)
+                    acc += x[size_t(i)] * std::polar(1.0, -2 * M_PI * k * i / n);
+                const double p = std::norm(acc);
+                total += p;
+                if (k % 310 == 0)
+                    harmonic += p;
+            }
+            return (total - harmonic) / total;
+        };
+        std::vector<double> naive(n), blep(n), tri(n);
+        dsp::BlepOscillator saw, triangle;
+        for (int i = 0; i < n; ++i) {
+            const double ph = std::fmod(3100.0 * i / rate, 1.0);
+            naive[size_t(i)] = 2 * ph - 1;
+            blep[size_t(i)] = saw.run(dsp::BlepOscillator::Saw, 3100, rate);
+        }
+        const double naiveDb = 10 * std::log10(aliasShare(naive)), blepDb = 10 * std::log10(aliasShare(blep));
+        QVERIFY2(blepDb < naiveDb - 10, qPrintable(QStringLiteral("aliases naive %1 dB, PolyBLEP %2 dB").arg(naiveDb).arg(blepDb)));
+        // The triangle settles at +-1 around zero.
+        for (int i = 0; i < rate; ++i)
+            triangle.run(dsp::BlepOscillator::Triangle, 440, rate);
+        double lo = 1e9, hi = -1e9, mean = 0;
+        for (int i = 0; i < rate / 10; ++i) {
+            const double v = triangle.run(dsp::BlepOscillator::Triangle, 440, rate);
+            lo = std::min(lo, v); hi = std::max(hi, v); mean += v / (rate / 10);
+        }
+        QVERIFY2(hi > 0.9 && hi < 1.1 && lo < -0.9 && lo > -1.1 && std::abs(mean) < 0.05,
+                 qPrintable(QStringLiteral("triangle %1..%2, mean %3").arg(lo).arg(hi).arg(mean)));
+        // ADSR: halfway up halfway through the attack, sustain after the decay, silent after the release.
+        dsp::Adsr env;
+        env.setup(10, 50, 0.5, 100, rate);
+        env.gateOn();
+        double v = 0;
+        for (int i = 0; i < 240; ++i) v = env.run();
+        QVERIFY(std::abs(v - 0.5) < 0.02);
+        for (int i = 0; i < rate / 2; ++i) v = env.run();
+        QVERIFY(std::abs(v - 0.5) < 1e-3 && env.stage == dsp::Adsr::Sustain);
+        env.gateOff();
+        for (int i = 0; i < rate; ++i) v = env.run();
+        QVERIFY(v == 0 && env.stage == dsp::Adsr::Idle);
+        // The DC blocker takes out an offset and passes 1 kHz.
+        dsp::DcBlocker dc;
+        dc.setup(10, rate);
+        for (int i = 0; i < rate; ++i) v = dc.run(1.0);
+        QVERIFY(std::abs(v) < 1e-3);
+        dc.clear();
+        double peak = 0;
+        for (int i = 0; i < rate; ++i) {
+            const double y = dc.run(std::sin(2 * M_PI * 1000 * i / rate));
+            if (i > rate / 2) peak = std::max(peak, std::abs(y));
+        }
+        QVERIFY(peak > 0.99 && peak < 1.01);
+        // Generated tones: the envelope shapes them, and the no-alias waves are there.
+        QVariantMap o{{"seconds", 1.0}, {"hz", 1000.0}, {"amplitude", 1.0}, {"attack", 100.0}, {"decay", 0.0}, {"sustain", 1.0}, {"release", 200.0}};
+        const auto shaped = ClipOps::generate(QStringLiteral("tone"), o, rate);
+        auto windowPeak = [&](const std::vector<float> &b, int from, int len) {
+            float m = 0;
+            for (int i = from; i < from + len; ++i) m = std::max(m, std::abs(b[size_t(i) * 2]));
+            return m;
+        };
+        QVERIFY(windowPeak(shaped, 0, 480) < 0.15);
+        QVERIFY(windowPeak(shaped, rate / 2, 480) > 0.98);
+        QVERIFY(windowPeak(shaped, rate - 48, 48) < 0.01);
+        o = {{"seconds", 0.5}, {"hz", 3100.0}, {"amplitude", 1.0}, {"wave", 5}};
+        const auto bsaw = ClipOps::generate(QStringLiteral("tone"), o, rate);
+        QVERIFY(bsaw.size() == size_t(rate));
+        std::vector<double> gen(n);
+        for (int i = 0; i < n; ++i) gen[size_t(i)] = bsaw[size_t(i) * 2];
+        QVERIFY(10 * std::log10(aliasShare(gen)) < naiveDb - 10);
+    }
     void generatorsAndClipOpsMeasureRight()
     {
         namespace ap = audioprocess;

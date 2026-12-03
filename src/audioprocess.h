@@ -109,12 +109,15 @@ Buffer changePitch(const Buffer &b, int rate, double semitones, bool keepFormant
 Buffer paulstretch(const Buffer &b, int rate, double factor, double resolution);
 
 // ---- Generators ----
-enum Wave { Sine, Square, Sawtooth, SquareNoAlias, Triangle };
+enum Wave { Sine, Square, Sawtooth, SquareNoAlias, Triangle, SawtoothNoAlias, TriangleNoAlias };
 Buffer tone(int rate, int64_t frames, Wave wave, double hz, double amplitude);
 Buffer chirp(int rate, int64_t frames, Wave wave, double fromHz, double toHz, double fromAmp, double toAmp, bool logarithmic);
 enum Noise { White, Pink, Brown };
 Buffer noise(int rate, int64_t frames, Noise kind, double amplitude, uint32_t seed = 1);
 // DTMF: `digits` (0-9, A-D, *, #) spread over `seconds`, `duty` percent tone.
+// Shapes a generated sound with an ADSR envelope: the attack rises from
+// silence, decays to `sustain` (0-1) and the release ends at the last frame.
+void applyAdsr(Buffer &b, int rate, double attackMs, double decayMs, double sustain, double releaseMs);
 Buffer dtmf(int rate, const QString &digits, double seconds, double duty, double amplitude);
 // Rhythm Track: `bars` of `beats` at `bpm`, first beat accented;
 // sound 0 metronome tick, 1 click, 2 ping, 3 cowbell-ish.

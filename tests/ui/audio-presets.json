@@ -10,5 +10,17 @@
  { "check": "trackFxEditor.value('ratio') === 4", "note": "and one Undo takes it back" },
  { "eval": "trackFxEditor.close(); const id = timeline.clipAt(timeline.audioTarget, 30); timeline.selectIds([id]); timeline.addEffect([id], 'multiband'); Ui.transitionClipboard.clip = id" },
  { "wait": 400 },
- { "check": "audioTap.presets('multiband').length === 12 && audioTap.presets('multiband')[0].name === 'Broadcast'", "note": "Multiband has Premiere's twelve presets" }
+ { "check": "audioTap.presets('multiband').length === 12 && audioTap.presets('multiband')[0].name === 'Broadcast'", "note": "Multiband has Premiere's twelve presets" },
+ { "eval": "const t = timeline.tracks.find(t => !t.video); timeline.setTrackEffect(t.index, 0, 'multiband'); trackFxEditor.show(t.index, 0)" },
+ { "wait": 400 },
+ { "eval": "trackFxEditor.set('link', 0); trackFxEditor.set('thresh1', -20); trackFxEditor.set('thresh2', -30); trackFxEditor.set('thresh3', -10); trackFxEditor.set('thresh4', -58); trackFxEditor.set('link', 1); trackFxEditor.setBand('thresh', 2, -25)" },
+ { "wait": 200 },
+ { "check": "trackFxEditor.value('thresh1') === -15 && trackFxEditor.value('thresh2') === -25 && trackFxEditor.value('thresh3') === -5 && trackFxEditor.value('thresh4') === -53", "note": "Link Band Controls moves every band's threshold by the same amount" },
+ { "eval": "trackFxEditor.setBand('thresh', 3, 0)" },
+ { "wait": 200 },
+ { "check": "trackFxEditor.value('thresh3') === 0 && trackFxEditor.value('thresh2') === -20", "note": "and clamps at the range" },
+ { "eval": "trackFxEditor.set('link', 0); trackFxEditor.setBand('thresh', 1, -40)" },
+ { "wait": 200 },
+ { "check": "trackFxEditor.value('thresh1') === -40 && trackFxEditor.value('thresh2') === -20", "note": "Unlinked, a band moves alone" },
+ { "eval": "trackFxEditor.close()" }
 ]

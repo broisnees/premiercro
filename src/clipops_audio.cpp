@@ -369,12 +369,20 @@ std::vector<float> ClipOps::generate(const QString &kind, const QVariantMap &o, 
     const double seconds = std::clamp(o.value("seconds", 30.0).toDouble(), 0.01, 3600.0);
     const int64_t n = int64_t(seconds * rate);
     const double amplitude = std::clamp(o.value("amplitude", 0.8).toDouble(), 0.0, 1.0);
-    const ap::Wave wave = ap::Wave(std::clamp(o.value("wave", 0).toInt(), 0, 4));
+    const ap::Wave wave = ap::Wave(std::clamp(o.value("wave", 0).toInt(), 0, 6));
+    // An envelope when any of its times is given (attack/decay/release in ms).
+    auto shaped = [&](ap::Buffer b) {
+        if (o.contains("attack") || o.contains("decay") || o.contains("release"))
+            ap::applyAdsr(b, rate, o.value("attack", 0.0).toDouble(), o.value("decay", 0.0).toDouble(), o.value("sustain", 1.0).toDouble(),
+                          o.value("release", 0.0).toDouble());
+        return b;
+    };
     if (kind == "tone")
-        return ap::tone(rate, n, wave, o.value("hz", 440.0).toDouble(), amplitude);
+        return shaped(ap::tone(rate, n, wave, o.value("hz", 440.0).toDouble(), amplitude));
     if (kind == "chirp")
-        return ap::chirp(rate, n, wave, o.value("fromHz", 440.0).toDouble(), o.value("toHz", 1320.0).toDouble(), o.value("fromAmplitude", amplitude).toDouble(),
-                         o.value("toAmplitude", amplitude).toDouble(), o.value("logarithmic", false).toBool());
+        return shaped(ap::chirp(rate, n, wave, o.value("fromHz", 440.0).toDouble(), o.value("toHz", 1320.0).toDouble(),
+                                o.value("fromAmplitude", amplitude).toDouble(), o.value("toAmplitude", amplitude).toDouble(),
+                                o.value("logarithmic", false).toBool()));
     if (kind == "noise")
         return ap::noise(rate, n, ap::Noise(std::clamp(o.value("type", 0).toInt(), 0, 2)), amplitude, uint32_t(o.value("seed", 1).toUInt()));
     if (kind == "dtmf")

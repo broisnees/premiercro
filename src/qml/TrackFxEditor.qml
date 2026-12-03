@@ -81,6 +81,17 @@ Window {
         return p ? p.value : 0
     }
     function param(key) { return fx ? fx.params.find(p => p.key === key) : null }
+    // Sets a multiband band's value (key without the band number, band 1-4);
+    // with Link Band Controls on, every band moves by the same amount.
+    function setBand(key, band, v) {
+        const bands = value("link") >= 0.5 ? [1, 2, 3, 4] : [band]
+        const delta = v - value(key + band)
+        for (const b of bands) {
+            const def = param(key + b)
+            const moved = value(key + b) + delta
+            set(key + b, def ? Math.max(def.min, Math.min(def.max, moved)) : moved)
+        }
+    }
     // The track (or submix) the slot is on, for its automation mode and
     // Safe During Write.
     readonly property var busInfo: track >= 1000 ? (timeline.submixes.find(s => s.index === track) || {})
@@ -331,7 +342,9 @@ Window {
         property var crossovers: []   // Hz
         property var colors: []       // one per band (crossovers.length + 1)
         property color fill: "#3d8a5b"
+        property var thresholds: []   // dB per band, drawn as draggable lines when given
         signal crossoverMoved(int index, real hz)
+        signal thresholdMoved(int index, real db)
         function xOf(hz) { return width * Math.log(hz / 20) / Math.log(1000) }
         function hzAt(x) { return 20 * Math.pow(1000, Math.max(0, Math.min(1, x / width))) }
         function yOf(dbValue) { return height * Math.max(0, Math.min(1, -dbValue / 80)) }
@@ -395,6 +408,42 @@ Window {
                     preventStealing: true
                     cursorShape: Qt.SizeHorCursor
                     onPositionChanged: (e) => { if (pressed) graph.crossoverMoved(index, Math.round(graph.hzAt(mapToItem(graph, e.x, 0).x))) }
+                }
+            }
+        }
+        // A band's threshold: a line across the band, dragged up and down.
+        Repeater {
+            model: graph.thresholds.length
+            Rectangle {
+                required property int index
+                readonly property real lo: index === 0 ? 20 : graph.crossovers[index - 1]
+                readonly property real hi: index === graph.thresholds.length - 1 ? 20000 : graph.crossovers[index]
+                x: graph.xOf(lo) + 2
+                width: Math.max(4, graph.xOf(hi) - graph.xOf(lo) - 4)
+                y: graph.yOf(graph.thresholds[index]) - 1
+                height: 2
+                color: threshMouse.containsMouse || threshMouse.pressed ? "white" : (graph.colors[index] || "#d0d0d0")
+                MouseArea {
+                    id: threshMouse
+                    y: -4
+                    width: parent.width
+                    height: 10
+                    hoverEnabled: true
+                    preventStealing: true
+                    cursorShape: Qt.SizeVerCursor
+                    onPositionChanged: (e) => {
+                        if (!pressed)
+                            return
+                        const y = mapToItem(graph, 0, e.y).y
+                        graph.thresholdMoved(index, Math.round(-80 * Math.max(0, Math.min(1, y / graph.height)) * 10) / 10)
+                    }
+                }
+                Text {
+                    anchors { left: parent.left; bottom: parent.top; leftMargin: 2 }
+                    visible: threshMouse.containsMouse || threshMouse.pressed
+                    text: graph.thresholds[parent.index].toFixed(1) + " dB"
+                    color: "white"
+                    font.pixelSize: 9
                 }
             }
         }
@@ -611,6 +660,8 @@ Window {
                     Layout.bottomMargin: 14
                     crossovers: [editor.value("low"), editor.value("mid"), editor.value("high")]
                     colors: mb.bandColors
+                    thresholds: [editor.value("thresh1"), editor.value("thresh2"), editor.value("thresh3"), editor.value("thresh4")]
+                    onThresholdMoved: (index, db) => editor.setBand("thresh", index + 1, db)
                     onCrossoverMoved: (index, hz) => {
                         const keys = ["low", "mid", "high"]
                         const limits = [[20, editor.value("mid") - 10], [editor.value("low") + 10, editor.value("high") - 10], [editor.value("mid") + 10, 18000]]
@@ -653,24 +704,11 @@ Window {
                         id: band
                         required property int index
                         readonly property string n: String(index + 1)
-                        readonly property bool linked: editor.value("link") >= 0.5
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         color: Style.panelAlt
                         border.color: Style.line
-                        // Sets this band's value; when linked, moves every band by
-                        // the same amount, so their offsets from each other stay.
-                        function setBand(key, v) {
-                            if (linked) {
-                                const delta = v - editor.value(key + n)
-                                for (let b = 1; b <= 4; ++b) {
-                                    const def = editor.param(key + b)
-                                    const moved = editor.value(key + b) + delta
-                                    editor.set(key + b, def ? Math.max(def.min, Math.min(def.max, moved)) : moved)
-                                }
-                            } else
-                                editor.set(key + n, v)
-                        }
+                        function setBand(key, v) { editor.setBand(key, index + 1, v) }
                         ColumnLayout {
                             anchors.fill: parent
                             anchors.margins: 4

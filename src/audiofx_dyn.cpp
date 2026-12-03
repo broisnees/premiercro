@@ -177,7 +177,8 @@ public:
         // The tube model listens to a short RMS and bends over a 6 dB knee;
         // the single band reacts to peaks with a hard knee.
         const double rms = coefficient(5, rate), knee = m_tube ? 6 : 0;
-        const double dcCut = std::exp(-2 * M_PI * 10.0 / rate);
+        for (auto &dc : m_dc)
+            dc.setup(10, rate);
         for (int i = 0; i < frames; ++i) {
             const double in = m_input.next(k);
             double l = samples[i * 2] * in, r = samples[i * 2 + 1] * in;
@@ -197,9 +198,7 @@ public:
                 double out[2] = {l, r};
                 for (int c = 0; c < 2; ++c) {
                     const double x = out[c];
-                    const double y = std::tanh(x + 0.12 * x * x);
-                    m_dc[c] = y + (m_dc[c] - y) * dcCut;
-                    out[c] = y - m_dc[c];
+                    out[c] = m_dc[c].run(std::tanh(x + 0.12 * x * x));
                 }
                 l = out[0];
                 r = out[1];
@@ -213,7 +212,8 @@ public:
     {
         m_ballistics = {};
         m_power = 0;
-        m_dc = {};
+        for (auto &dc : m_dc)
+            dc.clear();
         m_input.reset();
         m_output.reset();
     }
@@ -222,7 +222,7 @@ private:
     bool m_tube;
     Ballistics m_ballistics;
     double m_power = 0;
-    std::array<double, 2> m_dc{};
+    std::array<DcBlocker, 2> m_dc{};
     Smoothed m_input, m_output;
 };
 

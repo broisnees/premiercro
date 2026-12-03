@@ -864,6 +864,8 @@ double waveAt(Wave wave, double phase, double hz, int rate)
     case Square: return phase < 0.5 ? 1.0 : -1.0;
     case Sawtooth: return 2 * phase - 1;
     case Triangle: return phase < 0.5 ? 4 * phase - 1 : 3 - 4 * phase;
+    case SawtoothNoAlias:
+    case TriangleNoAlias: return 0; // made by the PolyBLEP oscillator
     case SquareNoAlias: {
         // The odd harmonics up to Nyquist (Audacity's "Square, no alias").
         double v = 0;
@@ -894,11 +896,16 @@ Buffer chirp(int rate, int64_t count, Wave wave, double fromHz, double toHz, dou
 {
     std::vector<float> mono(static_cast<size_t>(std::max<int64_t>(0, count)));
     double phase = 0;
+    // The no-alias sawtooth and triangle are PolyBLEP oscillators.
+    dsp::BlepOscillator blep;
+    const bool band = wave == SawtoothNoAlias || wave == TriangleNoAlias;
     for (int64_t i = 0; i < count; ++i) {
         const double x = count > 1 ? double(i) / double(count - 1) : 0;
         const double hz = logarithmic && fromHz > 0 && toHz > 0 ? fromHz * std::pow(toHz / fromHz, x) : fromHz + (toHz - fromHz) * x;
         const double amp = logarithmic && fromAmp > 0 && toAmp > 0 ? fromAmp * std::pow(toAmp / fromAmp, x) : fromAmp + (toAmp - fromAmp) * x;
-        mono[size_t(i)] = float(amp * waveAt(wave, phase, hz, rate));
+        const double v = band ? blep.run(wave == SawtoothNoAlias ? dsp::BlepOscillator::Saw : dsp::BlepOscillator::Triangle, hz, rate)
+                              : waveAt(wave, phase, hz, rate);
+        mono[size_t(i)] = float(amp * v);
         phase += hz / rate;
         if (phase >= 1)
             phase -= std::floor(phase);
@@ -943,6 +950,29 @@ Buffer noise(int rate, int64_t count, Noise kind, double amplitude, uint32_t see
     for (size_t i = 0; i < mono.size(); ++i)
         mono[i] = float(raw[i] / peak * amplitude);
     return stereo(mono);
+}
+
+void applyAdsr(Buffer &b, int rate, double attackMs, double decayMs, double sustain, double releaseMs)
+{
+    const int64_t n = frames(b);
+    if (n <= 0)
+        return;
+    dsp::Adsr env;
+    env.setup(std::max(0.0, attackMs), std::max(0.0, decayMs), sustain, std::max(0.0, releaseMs), rate);
+    // The release starts early enough to land at the end; a linear tail
+    // over its last 5 % takes it the rest of the way to silence.
+    const int64_t releaseFrames = std::min<int64_t>(n, int64_t(std::max(0.0, releaseMs) * 0.001 * rate));
+    const int64_t off = n - releaseFrames;
+    env.gateOn();
+    for (int64_t i = 0; i < n; ++i) {
+        if (i == off)
+            env.gateOff();
+        double g = env.run();
+        if (releaseFrames > 0 && i >= off)
+            g *= std::min(1.0, double(n - 1 - i) / std::max<double>(1, releaseFrames * 0.05));
+        b[size_t(i) * 2] = float(b[size_t(i) * 2] * g);
+        b[size_t(i) * 2 + 1] = float(b[size_t(i) * 2 + 1] * g);
+    }
 }
 
 Buffer dtmf(int rate, const QString &digits, double seconds, double duty, double amplitude)
