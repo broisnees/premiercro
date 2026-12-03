@@ -1708,6 +1708,9 @@ static QVector<EffectDef> builtinCatalog()
                    {"harmonics", tr("Harmonics"), 4, 1, 8, 1, 0, ""},
                    {"reduction", tr("Reduction"), 30, 0, 60, 0.5, 1, " dB"},
                    {"width", tr("Notch Width"), 2, 0.2, 20, 0.1, 1, " Hz"},
+                   {"widthMode", tr("Harmonic Width"), 0, 0, 1, 1, 0, "", {tr("Constant (Hz)"), tr("Proportional (Q)")}, false},
+                   {"filter", tr("Filter"), 0, 0, 1, 1, 0, "", {tr("Notch"), tr("Comb")}, false},
+                   {"track", tr("Track Drift"), 0, 0, 1, 1, 0, "", {}, false},
                    {"humOnly", tr("Output Hum Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
         d.append({"declick", tr("Automatic Click Remover"), "Audio Effects/Noise Reduction/Restoration", false, false,
                   {{"sensitivity", tr("Sensitivity"), 50, 0, 100, 0.5, 0, ""},

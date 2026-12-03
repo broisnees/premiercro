@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **310 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **312 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -108,8 +108,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **310 / 500 done**.
 91. [x] Learn profile automatically from the quietest second when none is captured
 92. [ ] Adaptive Noise Reduction: switch to the same shared spectral core
 93. [x] DeReverb rewritten spectrally (late-reverb power estimate per bin, subtract)
-94. [ ] DeHummer: tracking notches that follow drift of mains frequency (±1 Hz)
-95. [ ] DeHummer: Q per harmonic, and a "Filter" choice (Notch/Comb)
+94. [x] DeHummer: tracking notches that follow drift of mains frequency (±1 Hz)
+95. [x] DeHummer: Q per harmonic, and a "Filter" choice (Notch/Comb)
 96. [x] DeHummer: Output Hum Only
 97. [~] Hiss reduction (high-band spectral gate) as part of DeNoise focus "Higher" (standalone DeHiss done)
 98. [x] Wind noise reduction (low-band adaptive high-pass)

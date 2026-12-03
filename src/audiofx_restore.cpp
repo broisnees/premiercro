@@ -16,6 +16,14 @@ namespace {
 // hertz (so the high harmonics stay as narrow as the fundamental). Auto
 // listens to how much energy sits on the 50 Hz and the 60 Hz series and
 // follows whichever is stronger. Output Hum Only plays what is taken away.
+// Track Drift follows the real mains frequency within +-1 Hz of the
+// nominal one (a bank of Goertzel detectors on the first three harmonics of
+// candidates 0.05 Hz apart, on a 2 s window of the input decimated to about
+// 6 kHz), so narrow notches still land on a generator's wandering hum.
+// Harmonic Width: Constant keeps every notch the same width in hertz,
+// Proportional widens them with the harmonic (the same Q). Filter: Comb
+// notches every harmonic up to Nyquist (and DC) with one feedback comb
+// tuned to the fundamental's period, normalised to unity between notches.
 
 class DeHummerNode : public AudioNode {
 public:
@@ -24,21 +32,32 @@ public:
         const int choice = std::clamp(int(e.param(u"frequency"_s, time)), 0, 2);
         if (choice == 2)
             detect(samples, frames, rate);
-        const double base = choice == 0 ? 50 : choice == 1 ? 60 : m_auto;
+        const double nominal = choice == 0 ? 50 : choice == 1 ? 60 : m_auto;
+        if (e.param(u"track"_s, time) >= 0.5)
+            track(samples, frames, rate, nominal);
+        else
+            m_offset = 0;
+        const double base = nominal + m_offset;
         const int harmonics = std::clamp(int(e.param(u"harmonics"_s, time)), 1, kMax);
         const double depth = -std::abs(e.param(u"reduction"_s, time));
         const double width = std::clamp(e.param(u"width"_s, time), 0.2, 20.0);
         const bool humOnly = e.param(u"humOnly"_s, time) >= 0.5;
+        const bool proportional = e.param(u"widthMode"_s, time) >= 0.5;
+        if (e.param(u"filter"_s, time) >= 0.5) {
+            comb(samples, frames, rate, base, width, depth, humOnly);
+            return;
+        }
         m_count = 0;
         for (int h = 1; h <= harmonics; ++h) {
             const double hz = base * h;
             if (hz >= rate * 0.45)
                 break;
-            const double design[4] = {hz, depth, hz / width, double(rate)};
+            const double q = proportional ? base / width : hz / width;
+            const double design[4] = {hz, depth, q, double(rate)};
             Biquad &f = m_notch[size_t(m_count)];
             double *was = m_designed[size_t(m_count)];
             if (!std::equal(design, design + 4, was)) {
-                f.design(Peak, hz, depth, hz / width, rate);
+                f.design(Peak, hz, depth, q, rate);
                 std::copy(design, design + 4, was);
             }
             ++m_count;
@@ -60,6 +79,14 @@ public:
         m_seen = 0;
         for (auto &r : m_probe)
             r.clear();
+        m_offset = 0;
+        m_trackFound = false;
+        m_trackSeen = 0;
+        m_decimated = 0;
+        m_decimateSum = 0;
+        m_goertzel = {};
+        m_combX.clear();
+        m_combY.clear();
     }
 
 private:
@@ -92,6 +119,102 @@ private:
             m_seen = 0;
         }
     }
+    // Finds the drift of the hum's fundamental from `nominal` (see above).
+    void track(const float *samples, int frames, int rate, double nominal)
+    {
+        const int factor = std::max(1, int(std::lround(rate / 6000.0)));
+        const double fs = double(rate) / factor;
+        if (rate != m_trackRate || nominal != m_trackNominal) {
+            m_trackRate = rate;
+            m_trackNominal = nominal;
+            for (int k = 0; k < kCandidates; ++k)
+                for (int h = 0; h < 3; ++h)
+                    m_coef[size_t(k * 3 + h)] = 2 * std::cos(2 * M_PI * (nominal + (k - kCandidates / 2) * kStep) * (h + 1) / fs);
+            m_goertzel = {};
+            m_trackSeen = 0;
+            m_decimated = 0;
+            m_decimateSum = 0;
+        }
+        const int window = int(2 * fs);
+        for (int i = 0; i < frames; ++i) {
+            m_decimateSum += 0.5 * (samples[i * 2] + samples[i * 2 + 1]);
+            if (++m_decimated < factor)
+                continue;
+            const double x = m_decimateSum / factor;
+            m_decimated = 0;
+            m_decimateSum = 0;
+            for (int j = 0; j < kCandidates * 3; ++j) {
+                auto &g = m_goertzel[size_t(j)];
+                const double s = x + m_coef[size_t(j)] * g[0] - g[1];
+                g[1] = g[0];
+                g[0] = s;
+            }
+            if (++m_trackSeen < window)
+                continue;
+            // Power per candidate over its three harmonics; the strongest,
+            // refined between its neighbours, if it stands out of the rest.
+            std::array<double, kCandidates> power{};
+            for (int k = 0; k < kCandidates; ++k)
+                for (int h = 0; h < 3; ++h) {
+                    const auto &g = m_goertzel[size_t(k * 3 + h)];
+                    const double c = m_coef[size_t(k * 3 + h)];
+                    power[size_t(k)] += g[0] * g[0] + g[1] * g[1] - c * g[0] * g[1];
+                }
+            const int best = int(std::max_element(power.begin(), power.end()) - power.begin());
+            std::array<double, kCandidates> sorted = power;
+            std::nth_element(sorted.begin(), sorted.begin() + kCandidates / 2, sorted.end());
+            if (power[size_t(best)] > 4 * sorted[kCandidates / 2]) {
+                double at = best;
+                if (best > 0 && best < kCandidates - 1) {
+                    const double a = power[size_t(best - 1)], b = power[size_t(best)], c = power[size_t(best + 1)];
+                    const double d = a - 2 * b + c;
+                    if (d < 0)
+                        at += std::clamp(0.5 * (a - c) / d, -0.5, 0.5);
+                }
+                const double found = (at - kCandidates / 2) * kStep;
+                m_offset = m_trackFound ? 0.5 * m_offset + 0.5 * found : found;
+                m_trackFound = true;
+            }
+            m_goertzel = {};
+            m_trackSeen = 0;
+        }
+    }
+    // The notch comb: H = (1 + g) / 2 (1 - z^-D) / (1 - g z^-D), D the
+    // fundamental's period, g from the notch width; Reduction mixes back
+    // part of what it takes away.
+    void comb(float *samples, int frames, int rate, double base, double width, double depth, bool humOnly)
+    {
+        const size_t longest = size_t(rate / 40.0) + 8;
+        if (m_combX.length != longest + 4) {
+            m_combX.resize(longest);
+            m_combY.resize(longest);
+        }
+        const double period = rate / std::max(10.0, base);
+        const double g = std::clamp(1 - M_PI * width / base, 0.0, 0.9995);
+        const double norm = (1 + g) / 2;
+        const double take = 1 - dbToGain(depth);
+        for (int i = 0; i < frames; ++i) {
+            m_combX.write(samples[i * 2], samples[i * 2 + 1]);
+            float y[2];
+            for (int c = 0; c < 2; ++c) {
+                const double x = samples[i * 2 + c];
+                y[c] = float(x - m_combX.readCubic(c, period) + g * m_combY.readCubic(c, period - 1));
+                const double hum = x - norm * y[c];
+                samples[i * 2 + c] = float(humOnly ? take * hum : x - take * hum);
+            }
+            m_combY.write(y[0], y[1]);
+            m_combX.advance();
+            m_combY.advance();
+        }
+    }
+    static constexpr int kCandidates = 41;
+    static constexpr double kStep = 0.05;
+    std::array<double, kCandidates * 3> m_coef{};
+    std::array<std::array<double, 2>, kCandidates * 3> m_goertzel{};
+    int m_trackRate = 0, m_trackSeen = 0, m_decimated = 0;
+    double m_trackNominal = 0, m_decimateSum = 0, m_offset = 0;
+    bool m_trackFound = false;
+    DelayLine m_combX, m_combY;
     std::array<Biquad, kMax> m_notch;
     double m_designed[kMax][4] = {};
     int m_count = 0;

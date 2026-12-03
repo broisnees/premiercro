@@ -3931,6 +3931,57 @@ private slots:
         QVERIFY(timeline.state().find(clip)->effects[index].strings.value("profile").toString().isEmpty());
         QCOMPARE(timeline.captureNoiseProfile(clip, 0), 0.0); // not a Noise Reduction
     }
+    void dehummerExtrasMeasureRight()
+    {
+        auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };
+        // Track Drift: hum at 60.7 Hz gets past a 0.5 Hz notch on 60 Hz, and
+        // is caught once tracked.
+        {
+            constexpr int n = 48000 * 8;
+            std::vector<float> in = sine(60.7, 0.2, n), h2 = sine(121.4, 0.1, n), h3 = sine(182.1, 0.05, n);
+            for (size_t i = 0; i < in.size(); ++i)
+                in[i] += h2[i] + h3[i];
+            double level[2];
+            for (int track : {0, 1}) {
+                const auto out = runThrough(QVector<Effect>{rackEffect("dehummer", {{"frequency", 1}, {"width", 0.5}, {"reduction", 40}, {"track", track}})}, in);
+                level[track] = db(amplitudeAt(out, n - 96000, n, 60.7), 0.2);
+            }
+            QVERIFY2(level[1] < -20 && level[1] < level[0] - 10, qPrintable(QStringLiteral("off %1 dB, tracked %2 dB").arg(level[0]).arg(level[1])));
+        }
+        // Comb: every harmonic of 50 Hz, past the Harmonics count, while a
+        // tone between two of them passes.
+        {
+            constexpr int n = 96000;
+            std::vector<float> in = sine(1025, 0.2, n);
+            for (int h = 1; h <= 12; ++h) {
+                const auto part = sine(50.0 * h, 0.05, n);
+                for (size_t i = 0; i < in.size(); ++i)
+                    in[i] += part[i];
+            }
+            const auto out = runThrough(QVector<Effect>{rackEffect("dehummer", {{"frequency", 0}, {"filter", 1}, {"reduction", 60}, {"harmonics", 2}})}, in);
+            for (double hz : {50.0, 150.0, 550.0}) {
+                const double d = db(amplitudeAt(out, 48000, n, hz), 0.05);
+                QVERIFY2(d < -25, qPrintable(QStringLiteral("%1 Hz: %2 dB").arg(hz).arg(d)));
+            }
+            QVERIFY(std::abs(db(amplitudeAt(out, 48000, n, 1025), 0.2)) < 1);
+            // Output Hum Only gives back what it took.
+            const auto hum = runThrough(QVector<Effect>{rackEffect("dehummer", {{"frequency", 0}, {"filter", 1}, {"reduction", 60}, {"humOnly", 1}})}, in);
+            QVERIFY(std::abs(db(amplitudeAt(hum, 48000, n, 550), 0.05)) < 1);
+            QVERIFY(db(amplitudeAt(hum, 48000, n, 1025), 0.2) < -20);
+        }
+        // Proportional width: 3 Hz off the 5th harmonic is caught by the
+        // wider notch, missed by the constant one.
+        {
+            constexpr int n = 96000;
+            const std::vector<float> in = sine(303, 0.2, n);
+            double level[2];
+            for (int mode : {0, 1}) {
+                const auto out = runThrough(QVector<Effect>{rackEffect("dehummer", {{"frequency", 1}, {"harmonics", 5}, {"width", 2}, {"reduction", 40}, {"widthMode", mode}})}, in);
+                level[mode] = db(amplitudeAt(out, 48000, n, 303), 0.2);
+            }
+            QVERIFY2(level[1] < level[0] - 6, qPrintable(QStringLiteral("constant %1 dB, proportional %2 dB").arg(level[0]).arg(level[1])));
+        }
+    }
     void restorationMeasuresRight()
     {
         auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };
