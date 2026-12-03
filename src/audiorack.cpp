@@ -29,7 +29,8 @@ bool AudioRack::process(int slot, const Effect &e, double time, float *samples, 
 
 bool AudioRack::isWide(const QString &type)
 {
-    return type == QLatin1String("surroundReverb") || type == QLatin1String("binauralizer") || type == QLatin1String("pannerAmbisonics");
+    return type == QLatin1String("surroundReverb") || type == QLatin1String("binauralizer") || type == QLatin1String("pannerAmbisonics")
+        || type == QLatin1String("upmix51");
 }
 
 bool AudioRack::processWide(int slot, const Effect &e, double time, float *samples, int frames, int channels, int rate)

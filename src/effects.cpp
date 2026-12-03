@@ -1458,6 +1458,11 @@ static QVector<EffectDef> builtinCatalog()
                    {"width", tr("Width"), 100, 0, 300, 1, 0, " %"},
                    {"gain", tr("Gain"), 0, -30, 30, 0.1, 1, " dB"}},
                   {{"impulseFile", tr("Impulse File"), "", "file"}}});
+        d.append({"upmix51", tr("Upmix to 5.1"), "Audio Effects/Stereo Imagery", false, false,
+                  {{"center", tr("Center"), 50, 0, 100, 0.5, 0, " %"},
+                   {"front", tr("Front Extraction"), 100, 0, 100, 0.5, 0, " %"},
+                   {"surround", tr("Surround Level"), -3, -30, 6, 0.1, 1, " dB"},
+                   {"lfe", tr("LFE Level"), -6, -60, 6, 0.1, 1, " dB"}}, {}});
         d.append({"surroundReverb", tr("Surround Reverb"), "Audio Effects/Reverb", false, false,
                   {{"decay", tr("Decay Time"), 1500, 100, 10000, 10, 0, " ms"},
                    {"preDelay", tr("Pre-Delay"), 20, 0, 200, 1, 0, " ms"},

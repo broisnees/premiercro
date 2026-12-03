@@ -4768,6 +4768,41 @@ private slots:
             QVERIFY2(std::abs(loudest[0] - rate / 4) <= 1 && std::abs(loudest[1] - rate * 3 / 8) <= 1, qPrintable(QString("%1 %2").arg(loudest[0]).arg(loudest[1])));
         }
     }
+    void upmixMeasuresRight()
+    {
+        // Stereo on a 5.1 bus: a centred voice goes to C, an out-of-phase
+        // part to the surrounds (late), the lows to the LFE.
+        constexpr int n = 48000, ch = 6;
+        const auto voice = sine(1000, 0.4, n), low = sine(60, 0.4, n), wide = sine(3000, 0.2, n);
+        std::vector<float> bus(size_t(n) * ch, 0.0f);
+        for (int i = 0; i < n; ++i) {
+            bus[size_t(i) * ch] = voice[size_t(i) * 2] + low[size_t(i) * 2] + wide[size_t(i) * 2];
+            bus[size_t(i) * ch + 1] = voice[size_t(i) * 2] + low[size_t(i) * 2] - wide[size_t(i) * 2];
+        }
+        auto node = audiorack::make(QStringLiteral("upmix51"));
+        QVERIFY(node && node->wide() && AudioRack::isWide(QStringLiteral("upmix51")));
+        const Effect fx = rackEffect("upmix51", {{"center", 100}, {"lfe", 0}, {"surround", 0}});
+        for (int at = 0; at < n; at += 512)
+            node->processWide(fx, 0, bus.data() + size_t(at) * ch, std::min(512, n - at), ch, 48000);
+        auto channel = [&](int c) {
+            std::vector<float> st(size_t(n) * 2);
+            for (int i = 0; i < n; ++i)
+                st[size_t(i) * 2] = st[size_t(i) * 2 + 1] = bus[size_t(i) * ch + c];
+            return st;
+        };
+        auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };
+        const auto l = channel(0), c = channel(2), lfe = channel(3), ls = channel(4);
+        QVERIFY(amplitudeAt(c, 24000, n, 1000) > 0.5);              // the voice, centred
+        QVERIFY(db(amplitudeAt(l, 24000, n, 1000), 0.4) < -30);      // and out of the fronts
+        QVERIFY(std::abs(db(amplitudeAt(l, 24000, n, 3000), 0.2)) < 0.5); // the wide part stays in front
+        QVERIFY(amplitudeAt(ls, 24000, n, 3000) > 0.15);            // and goes round
+        QVERIFY(amplitudeAt(ls, 24000, n, 1000) < 1e-3);
+        QVERIFY(amplitudeAt(lfe, 24000, n, 60) > 0.3 && amplitudeAt(lfe, 24000, n, 1000) < 0.01);
+        // On a stereo bus it leaves the sound alone.
+        std::vector<float> stereo = voice;
+        node->processWide(fx, 0, stereo.data(), n, 2, 48000);
+        QVERIFY(stereo == voice);
+    }
     void panLawsMeasureRight()
     {
         double l, r;

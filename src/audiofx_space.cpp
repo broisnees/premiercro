@@ -763,10 +763,72 @@ private:
     SmoothFilter m_pinna[2][2];
 };
 
+// ---- Upmix to 5.1 -------------------------------------------------------------------------
+// A passive matrix, as the old surround decoders did: the center hears
+// what the two sides share (taking that much out of them, so it isn't
+// doubled), the surrounds what differs (delayed 12 and 15 ms, low-passed
+// at 7 kHz and opposite in sign, so they open the room without pulling
+// the front image back), the LFE the lows under 120 Hz. On a bus of fewer
+// than six channels it does nothing.
+class UpmixNode : public AudioNode {
+public:
+    void process(const Effect &, double, float *, int, int) override {}
+    bool wide() const override { return true; }
+    void processWide(const Effect &e, double time, float *samples, int frames, int channels, int rate) override
+    {
+        if (channels < 6)
+            return;
+        if (rate != m_rate) {
+            m_rate = rate;
+            m_delay.resize(size_t(rate * 0.02) + 4);
+            m_delay.clear();
+            for (auto &f : m_surroundLp)
+                f.design(LowPass, 7000, 0, M_SQRT1_2, rate);
+            m_lfe.design(120, rate);
+        }
+        const double center = std::clamp(e.param(u"center"_s, time) / 100, 0.0, 1.0);
+        const double surround = dbToGain(e.param(u"surround"_s, time));
+        const double lfe = e.param(u"lfe"_s, time) <= -60 ? 0.0 : dbToGain(e.param(u"lfe"_s, time));
+        const double front = std::clamp(e.param(u"front"_s, time) / 100, 0.0, 1.0);
+        const int left = int(0.012 * rate), right = int(0.015 * rate);
+        for (int i = 0; i < frames; ++i) {
+            float *s = samples + size_t(i) * channels;
+            const double l = s[0], r = s[1], mid = 0.5 * (l + r), side = 0.5 * (l - r);
+            m_delay.write(float(side), float(side));
+            const double ls = m_surroundLp[0].run(m_delay.read(0, left), 0);
+            const double rs = m_surroundLp[1].run(m_delay.read(1, right), 0);
+            m_delay.advance();
+            float low, high;
+            m_lfe.run(float(mid), 0, low, high);
+            s[0] = float(s[0] * (1 - front) + (l - center * mid) * front);
+            s[1] = float(s[1] * (1 - front) + (r - center * mid) * front);
+            s[2] += float(center * mid * M_SQRT2);
+            s[3] += float(low * lfe);
+            s[4] += float(ls * surround);
+            s[5] -= float(rs * surround);
+        }
+    }
+    void reset() override
+    {
+        m_delay.clear();
+        for (auto &f : m_surroundLp)
+            f.clear();
+        m_lfe.clear();
+    }
+
+private:
+    int m_rate = 0;
+    DelayLine m_delay;
+    Biquad m_surroundLp[2];
+    Lr4Split m_lfe;
+};
+
 }
 
 std::unique_ptr<AudioNode> makeSpaceNode(const QString &type)
 {
+    if (type == "upmix51")
+        return std::make_unique<UpmixNode>();
     if (type == "surroundReverb")
         return std::make_unique<SurroundReverbNode>();
     if (type == "convolutionReverb")
