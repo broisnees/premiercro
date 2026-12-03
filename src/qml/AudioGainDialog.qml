@@ -13,8 +13,11 @@ PDialog {
     property var paths: []
     property real peak: -96
     property int mode: 2
+    property alias lufsTarget: lufsField.text
     function openForMedia(list) {
         paths = list.filter(p => mediaPool.get(p).hasAudio !== false)
+        if (mode === 3)
+            mode = 2 // loudness goes through the clips' Volume
         ids = []
         if (paths.length === 0) {
             Ui.toast(qsTr("Pick master clips with sound to change their gain."))
@@ -63,6 +66,10 @@ PDialog {
         RowLayout { PTextField { id: adjustField; Layout.preferredWidth: 70; text: "0"; enabled: dialog.mode === 1 } Text { text: "dB"; color: Style.textDim } }
         Choice { value: 2; text: qsTr("Normalize Max Peak to:") }
         RowLayout { PTextField { id: peakField; Layout.preferredWidth: 70; text: "-1"; enabled: dialog.mode === 2 } Text { text: "dB"; color: Style.textDim } }
+        // Each clip to the same integrated loudness (BS.1770), through its
+        // Volume, as Essential Sound's Auto-Match.
+        Choice { value: 3; text: qsTr("Normalize Loudness to:"); enabled: dialog.paths.length === 0 }
+        RowLayout { PTextField { id: lufsField; objectName: "gainLufsField"; Layout.preferredWidth: 70; text: "-23"; enabled: dialog.mode === 3 } Text { text: "LUFS"; color: Style.textDim } }
         Text { Layout.columnSpan: 2; Layout.topMargin: 6; text: qsTr("Peak Amplitude: %1 dB").arg(dialog.peak.toFixed(1)); color: Style.textDim; font.pixelSize: Style.small }
     }
     buttons: [
@@ -75,6 +82,8 @@ PDialog {
                     dialog.apply(Number(setField.text), false)
                 else if (dialog.mode === 1)
                     dialog.apply(Number(adjustField.text), true)
+                else if (dialog.mode === 3)
+                    timeline.matchLoudness(dialog.ids, Number(lufsField.text))
                 else
                     dialog.apply(Number(peakField.text) - dialog.peak, true)
                 dialog.close()

@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **382 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **385 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -384,7 +384,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **382 / 500 done**.
 346. [x] Restoration presets (Podcast Cleanup, Interview Rescue, Vinyl Restore, Phone Call)
 347. [x] Speech enhancement chain one-click (HPF + DeNoise + DeEss + Compressor + Limiter)
 348. [x] Room tone generator from a noise print (fill gaps)
-349. [ ] Loudness equalization across clips (Match Loudness)
+349. [x] Loudness equalization across clips (Match Loudness)
 350. [x] Repair: interpolate a dropout (zeros) automatically
 351. [x] Unit test: Clip Fix restores a clipped sine within 2 dB of the original peak
 352. [x] Unit test: Truncate Silence shortens a clip with gaps by the expected amount
@@ -425,8 +425,8 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **382 / 500 done**.
 381. [x] Loudness Normalization (Audacity): normalize a clip to LUFS or RMS target (offline)
 382. [x] Normalize (Audacity): peak, remove DC, independent channels
 383. [x] Amplify (Audacity): new peak amplitude, allow clipping
-384. [ ] Audio Gain dialog: Normalize to LUFS option
-385. [ ] Match Loudness across selected clips (Essential Sound Auto-Match)
+384. [x] Audio Gain dialog: Normalize to LUFS option
+385. [x] Match Loudness across selected clips (Essential Sound Auto-Match)
 386. [ ] Loudness Meter: short-term/momentary history graph
 387. [ ] Loudness Radar: drawn radar
 388. [ ] Export: loudness normalization option (target, true peak) for the whole mix

@@ -113,5 +113,10 @@
  },
  { "eval": "const t = Ui.transitionClipboard; t.pa = timeline.clip(t.a).path; audioProcessDialog.openFor('process', 'spectralEdit'); audioProcessDialog.ids = [t.a]; audioProcessDialog.apply()" },
  { "wait": 800 },
- { "check": "timeline.clip(Ui.transitionClipboard.a).path !== Ui.transitionClipboard.pa", "note": "Spectral Edit renders the clip with the band taken out" }
+ { "check": "timeline.clip(Ui.transitionClipboard.a).path !== Ui.transitionClipboard.pa", "note": "Spectral Edit renders the clip with the band taken out" },
+ { "eval": "audioGainDialog.openFor([Ui.transitionClipboard.b]); audioGainDialog.mode = 3; audioGainDialog.lufsTarget = '-20'" },
+ { "wait": 200 },
+ { "eval": "Array.from(audioGainDialog.buttons).find(b => b.primary).clicked()" },
+ { "wait": 1500 },
+ { "check": "(t => { const v = timeline.clip(t.b).effects.find(e => e.type === 'volume').params.find(p => p.key === 'level').value; return Math.abs(timeline.measureLoudness(t.b) + v + 20) < 0.5 && v !== 0 })(Ui.transitionClipboard)", "note": "Audio Gain: Normalize Loudness brings the clip to -20 LUFS" }
 ]
