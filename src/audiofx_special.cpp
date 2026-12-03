@@ -517,7 +517,7 @@ std::unique_ptr<AudioNode> makeSpecialNode(const QString &type)
         return std::make_unique<ChannelNode>(ChannelNode::FillLeft);
     if (type == "fillRight")
         return std::make_unique<ChannelNode>(ChannelNode::FillRight);
-    if (type == "invert")
+    if (type == "audioInvert")
         return std::make_unique<ChannelNode>(ChannelNode::Invert);
     if (type == "swapChannels")
         return std::make_unique<ChannelNode>(ChannelNode::Swap);

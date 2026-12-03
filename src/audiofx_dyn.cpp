@@ -1095,7 +1095,7 @@ private:
 
 std::unique_ptr<AudioNode> makeDynamicsNode(const QString &type)
 {
-    if (type == "channelMixer")
+    if (type == "audioChannelMixer")
         return std::make_unique<ChannelMixerNode>();
     if (type == "channelVolume")
         return std::make_unique<ChannelVolumeNode>();

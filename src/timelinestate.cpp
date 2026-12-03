@@ -2572,6 +2572,29 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         }
         state.clips.append(clip);
     }
+    // Audio Invert and Channel Mixer were saved for a day under the video
+    // effects' type names; on audio they're the audio ones. (Master clip
+    // effects have no side, so they go by their parameters.)
+    auto audioType = [](Effect &e, bool known) {
+        if (e.type == QLatin1String("invert") && (known || e.params.isEmpty()))
+            e.type = QStringLiteral("audioInvert");
+        else if (e.type == QLatin1String("channelMixer") && (known || e.params.contains(QStringLiteral("ll"))))
+            e.type = QStringLiteral("audioChannelMixer");
+    };
+    for (Clip &clip : state.clips)
+        if (!clip.video)
+            for (Effect &e : clip.effects)
+                audioType(e, true);
+    for (Track &track : state.tracks)
+        if (!track.video)
+            for (Effect &e : track.effects)
+                audioType(e, true);
+    for (Track &track : state.submixes)
+        for (Effect &e : track.effects)
+            audioType(e, true);
+    for (QVector<Effect> &list : state.masterEffects)
+        for (Effect &e : list)
+            audioType(e, false);
     state.sanitize();
     return state;
 }

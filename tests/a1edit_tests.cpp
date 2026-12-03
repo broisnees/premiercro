@@ -5970,8 +5970,8 @@ private slots:
         }
         QCOMPARE(run("fillRight", {}), (std::pair<float, float>(0.5f, 0.5f)));
         QCOMPARE(run("fillLeft", {}), (std::pair<float, float>(0.0f, 0.0f)));
-        QCOMPARE(run("invert", {}), (std::pair<float, float>(-0.5f, -0.0f)));
-        const auto swapped = run("channelMixer", {{"ll", 0}, {"lr", 100}, {"rl", 100}, {"rr", 0}});
+        QCOMPARE(run("audioInvert", {}), (std::pair<float, float>(-0.5f, -0.0f)));
+        const auto swapped = run("audioChannelMixer", {{"ll", 0}, {"lr", 100}, {"rl", 100}, {"rr", 0}});
         QVERIFY(std::abs(swapped.first) < 1e-4 && std::abs(swapped.second - 0.5f) < 1e-4);
         const auto quieter = run("channelVolume", {{"left", -6.0206}});
         QVERIFY(std::abs(quieter.first - 0.25f) < 1e-3);
@@ -6590,6 +6590,53 @@ private slots:
             // The editor's curve agrees with what's heard.
             QVERIFY(std::abs(audiorack::response(type, flat, {1000})[0].toDouble() - 6) < 0.3);
         }
+    }
+
+    void audioInvertAndChannelMixerKeepTheirOwnTypes()
+    {
+        // The audio Invert and Channel Mixer have types of their own, so
+        // they never take the video effects' definitions.
+        QVERIFY(effects::find("audioInvert") && !effects::find("audioInvert")->video);
+        QVERIFY(effects::find("audioChannelMixer") && !effects::find("audioChannelMixer")->video);
+        QVERIFY(effects::make("audioChannelMixer").params.contains("ll"));
+        QVERIFY(effects::find("invert") && effects::find("invert")->video);
+        QVERIFY(effects::find("channelMixer") && effects::find("channelMixer")->video);
+        // Saved under the old names on audio, they load as the audio ones;
+        // video keeps its own.
+        MediaPool pool;
+        Timeline timeline(&pool);
+        TimelineState state = timeline.state();
+        int audio = -1, video = -1;
+        for (int i = 0; i < state.tracks.size(); ++i)
+            (state.tracks[i].video ? video : audio) = (state.tracks[i].video ? video : audio) < 0 ? i : (state.tracks[i].video ? video : audio);
+        QVERIFY(audio >= 0 && video >= 0);
+        Effect oldInvert;
+        oldInvert.type = "invert";
+        Effect oldMixer;
+        oldMixer.type = "channelMixer";
+        oldMixer.params["ll"] = Param{50, {}};
+        state.tracks[audio].effects = {oldInvert, oldMixer};
+        Clip a;
+        a.id = 1; a.track = audio; a.duration = 10; a.kind = "media"; a.path = "/x.wav"; a.video = false;
+        a.effects = {oldInvert};
+        Clip v;
+        v.id = 2; v.track = video; v.video = true; v.duration = 10; v.kind = "matte";
+        Effect videoInvert = effects::make("invert");
+        v.effects = {videoInvert};
+        state.clips = {a, v};
+        state.masterEffects["/x.wav"] = {oldMixer};
+        const TimelineState loaded = TimelineState::fromJson(state.toJson());
+        QCOMPARE(loaded.tracks[audio].effects[0].type, QString("audioInvert"));
+        QCOMPARE(loaded.tracks[audio].effects[1].type, QString("audioChannelMixer"));
+        QCOMPARE(loaded.tracks[audio].effects[1].params.value("ll").value, 50.0);
+        QVERIFY(loaded.find(1) && loaded.find(2));
+        auto has = [](const Clip *c, const char *type) {
+            return std::any_of(c->effects.begin(), c->effects.end(), [&](const Effect &e) { return e.type == QLatin1String(type); });
+        };
+        QVERIFY(has(loaded.find(1), "audioInvert") && !has(loaded.find(1), "invert"));
+        QVERIFY(has(loaded.find(2), "invert") && !has(loaded.find(2), "audioInvert"));
+        QVERIFY(!loaded.masterEffects.value("/x.wav").isEmpty());
+        QCOMPARE(loaded.masterEffects.value("/x.wav").first().type, QString("audioChannelMixer"));
     }
 
     void formantShifterMovesTheEnvelope()

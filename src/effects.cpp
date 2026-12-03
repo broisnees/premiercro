@@ -1157,7 +1157,7 @@ static QVector<EffectDef> builtinCatalog()
         d.append({"panner", tr("Panner"), "", false, true,
                   {{"pan", tr("Balance"), 0, -100, 100, 0.5, 1, ""}}, {}});
         // Rack effects (audiorack.h): each runs as its own node with its own state.
-        d.append({"channelMixer", tr("Channel Mixer"), "Audio Effects/Amplitude and Compression", false, false,
+        d.append({"audioChannelMixer", tr("Channel Mixer"), "Audio Effects/Amplitude and Compression", false, false,
                   {{"ll", tr("Left-Left"), 100, -100, 100, 1, 0, " %"},
                    {"lr", tr("Left-Right"), 0, -100, 100, 1, 0, " %"},
                    {"rl", tr("Right-Left"), 0, -100, 100, 1, 0, " %"},
@@ -1524,7 +1524,7 @@ static QVector<EffectDef> builtinCatalog()
                    {"width", tr("Width"), 100, 0, 200, 1, 0, " %"}}, {}});
         d.append({"fillLeft", tr("Fill Left with Right"), "Audio Effects/Special", false, false, {}, {}});
         d.append({"fillRight", tr("Fill Right with Left"), "Audio Effects/Special", false, false, {}, {}});
-        d.append({"invert", tr("Invert"), "Audio Effects/Special", false, false, {}, {}});
+        d.append({"audioInvert", tr("Invert"), "Audio Effects/Special", false, false, {}, {}});
         d.append({"swapChannels", tr("Swap Channels"), "Audio Effects/Special", false, false, {}, {}});
         d.append({"guitarSuite", tr("Guitar Suite"), "Audio Effects/Special", false, false,
                   {{"compressor", tr("Compressor"), 30, 0, 100, 0.5, 0, " %"},
