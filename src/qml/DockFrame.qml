@@ -6,7 +6,7 @@ import QtQuick.Layouts
 // frames, so a monitor keeps its state wherever it docks. Drag a tab onto
 // another frame to move it there, right-click a tab or use the panel menu
 // to close, move or maximize it.
-Rectangle {
+Item {
     id: frame
     property string slot
     // The maximized view shows another frame's panels without being in the
@@ -18,16 +18,69 @@ Rectangle {
     // A floating window's frame: its tabs don't drag (the drag proxy lives
     // in the main window), the menu docks them back instead.
     readonly property bool floating: Ui.isFloating(showSlot)
+    // Docking zones: a frame split by dropping a tab on its edge shows the
+    // new frame beside it ({slot, edge, size}); that one can split again.
+    readonly property var split: slot === "max" || floating ? null : ((Ui.layout.splits || {})[showSlot] || null)
+    // Panel Group Settings > Stacked Panel Group: headers stacked one above
+    // another, the current panel open under its header.
+    readonly property bool stacked: ((Ui.layout.stacked || {})[showSlot]) === true
     // Where a panel undocked from here opens: over the frame, in screen terms.
     function undockGeometry(offsetX, offsetY) {
-        const p = frame.mapToGlobal(offsetX || 0, offsetY || 0)
-        return { x: Math.round(p.x), y: Math.round(p.y), width: Math.max(320, Math.round(frame.width)), height: Math.max(240, Math.round(frame.height)) }
+        const p = own.mapToGlobal(offsetX || 0, offsetY || 0)
+        return { x: Math.round(p.x), y: Math.round(p.y), width: Math.max(320, Math.round(own.width)), height: Math.max(240, Math.round(own.height)) }
+    }
+    // The share of the frame the new frame takes, live while its divider drags.
+    property real splitSize: split ? split.size : 0.5
+    onSplitChanged: splitSize = split ? split.size : 0.5
+    readonly property bool splitAcross: split !== null && (split.edge === "left" || split.edge === "right")
+    readonly property real splitExtent: split === null ? 0 : Math.round((splitAcross ? width : height) * Math.max(0.15, Math.min(0.85, splitSize)))
+    readonly property int gap: 4
+
+    Loader {
+        id: splitLoader
+        active: frame.split !== null
+        source: "DockFrame.qml"
+        x: !frame.split ? 0 : frame.split.edge === "right" ? frame.width - frame.splitExtent : 0
+        y: !frame.split ? 0 : frame.split.edge === "bottom" ? frame.height - frame.splitExtent : 0
+        width: !frame.split ? 0 : frame.splitAcross ? frame.splitExtent - frame.gap : frame.width
+        height: !frame.split ? 0 : frame.splitAcross ? frame.height : frame.splitExtent - frame.gap
+        onLoaded: item.slot = Qt.binding(() => frame.split ? frame.split.slot : "")
+    }
+    // The divider between this frame and the one split off it.
+    Rectangle {
+        visible: frame.split !== null
+        objectName: "splitHandle"
+        color: splitDrag.pressed ? Style.accent : splitDrag.containsMouse ? "#3a3a3a" : "transparent"
+        x: !frame.split ? 0 : frame.splitAcross ? (frame.split.edge === "left" ? frame.splitExtent - frame.gap : frame.width - frame.splitExtent) : 0
+        y: !frame.split ? 0 : frame.splitAcross ? 0 : (frame.split.edge === "top" ? frame.splitExtent - frame.gap : frame.height - frame.splitExtent)
+        width: frame.splitAcross ? frame.gap : frame.width
+        height: frame.splitAcross ? frame.height : frame.gap
+        MouseArea {
+            id: splitDrag
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: frame.splitAcross ? Qt.SplitHCursor : Qt.SplitVCursor
+            onPositionChanged: (event) => {
+                if (!pressed)
+                    return
+                const p = mapToItem(frame, event.x, event.y)
+                const along = frame.splitAcross ? p.x / frame.width : p.y / frame.height
+                frame.splitSize = Math.max(0.15, Math.min(0.85, frame.split.edge === "left" || frame.split.edge === "top" ? along : 1 - along))
+            }
+            onReleased: Ui.setSplitSize(frame.showSlot, frame.splitSize)
+        }
     }
 
+    Rectangle {
+    id: own
+    x: frame.split && frame.split.edge === "left" ? frame.splitExtent : 0
+    y: frame.split && frame.split.edge === "top" ? frame.splitExtent : 0
+    width: frame.splitAcross ? frame.width - frame.splitExtent : frame.width
+    height: frame.split && !frame.splitAcross ? frame.height - frame.splitExtent : frame.height
     color: Style.panel
     radius: Style.radius
     border.width: 1
-    border.color: Ui.activePanel === currentId && currentId !== "" ? Style.accent : Style.border
+    border.color: Ui.activePanel === frame.currentId && frame.currentId !== "" ? Style.accent : Style.border
     clip: true
 
     HoverHandler {
@@ -64,7 +117,8 @@ Rectangle {
     Rectangle {
         id: header
         anchors { left: parent.left; right: parent.right; top: parent.top; margins: 1 }
-        height: 28
+        height: frame.stacked ? 0 : 28
+        visible: !frame.stacked
         color: headerDrop.containsDrag ? Qt.alpha(Style.accent, 0.25) : Style.header
 
         // The tabs scroll sideways when they don't fit: the wheel or a
@@ -257,18 +311,45 @@ Rectangle {
 
     Item {
         id: holder
-        anchors { left: parent.left; right: parent.right; top: header.bottom; bottom: parent.bottom; margins: 1 }
+        readonly property int stackAt: Math.max(0, frame.panels.indexOf(frame.currentId))
+        x: 1
+        width: parent.width - 2
+        y: frame.stacked ? 1 + (stackAt + 1) * frame.stackRow : header.y + header.height
+        height: frame.stacked ? parent.height - 2 - frame.panels.length * frame.stackRow : parent.height - y - 1
     }
-    // Dropping a tab over the content moves it here too, highlighted.
+    // Dropping a tab over the content groups it here; near an edge (the
+    // docking zones) it splits the frame and docks in the new half.
     DropArea {
         id: bodyDrop
         anchors.fill: holder
         keys: ["premiercro/panel"]
-        onDropped: Ui.movePanel(Ui.dragPanel, frame.showSlot, -1)
+        property string zone: ""
+        function zoneAt(x, y) {
+            if (frame.floating || frame.slot === "max" || width < 120 || height < 120)
+                return ""
+            const fx = x / width, fy = y / height
+            const near = Math.min(fx, 1 - fx, fy, 1 - fy)
+            if (near > 0.22)
+                return ""
+            return near === fx ? "left" : near === 1 - fx ? "right" : near === fy ? "top" : "bottom"
+        }
+        onPositionChanged: (drag) => zone = zoneAt(drag.x, drag.y)
+        onExited: zone = ""
+        onDropped: (drop) => {
+            const edge = zoneAt(drop.x, drop.y)
+            zone = ""
+            if (edge !== "")
+                Ui.splitFrame(frame.showSlot, edge, Ui.dragPanel)
+            else
+                Ui.movePanel(Ui.dragPanel, frame.showSlot, -1)
+        }
         Rectangle {
-            anchors.fill: parent
             visible: bodyDrop.containsDrag
-            color: Qt.alpha(Style.accent, 0.18)
+            x: bodyDrop.zone === "right" ? parent.width / 2 : 0
+            y: bodyDrop.zone === "bottom" ? parent.height / 2 : 0
+            width: bodyDrop.zone === "left" || bodyDrop.zone === "right" ? parent.width / 2 : parent.width
+            height: bodyDrop.zone === "top" || bodyDrop.zone === "bottom" ? parent.height / 2 : parent.height
+            color: Qt.alpha(Style.accent, bodyDrop.zone === "" ? 0.18 : 0.3)
             border.color: Style.accent
             border.width: 2
         }
@@ -283,6 +364,50 @@ Rectangle {
         wrapMode: Text.WordWrap
         horizontalAlignment: Text.AlignHCenter
     }
+
+    // Stacked: one header per panel, the current one's content under it.
+    Repeater {
+        model: frame.stacked ? frame.panels : []
+        Rectangle {
+            id: stackRow
+            required property string modelData
+            required property int index
+            readonly property int at: frame.panels.indexOf(frame.currentId)
+            readonly property bool current: modelData === frame.currentId
+            objectName: "stackHeader"
+            x: 1
+            width: own.width - 2
+            height: frame.stackRow
+            y: 1 + (index <= at ? index * frame.stackRow : own.height - 2 - (frame.panels.length - index) * frame.stackRow)
+            color: current ? Style.header : stackMouse.containsMouse ? Style.gray(0.2) : Style.gray(0.16)
+            Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Style.border }
+            Text {
+                anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                text: (stackRow.current ? "\u25BE  " : "\u25B8  ") + Ui.panelTitle(stackRow.modelData)
+                color: stackRow.current ? Style.strong : Style.textDim
+                font.family: Style.font
+                font.pixelSize: Style.body
+                font.weight: stackRow.current ? Font.DemiBold : Font.Normal
+                renderType: Text.NativeRendering
+            }
+            MouseArea {
+                id: stackMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onPressed: (event) => {
+                    Ui.setCurrent(frame.showSlot, stackRow.modelData)
+                    Ui.activePanel = stackRow.modelData
+                    if (event.button === Qt.RightButton) {
+                        frame.menuPanel = stackRow.modelData
+                        panelMenu.popup()
+                    }
+                }
+            }
+        }
+    }
+    }
+    readonly property int stackRow: 24
 
     property string menuPanel: ""
     PMenu {
@@ -300,6 +425,22 @@ Rectangle {
             text: Ui.maximizedPanel !== "" ? qsTr("Restore Frame Size") : qsTr("Maximize Frame")
             enabled: !frame.floating
             onTriggered: Ui.maximizedPanel = Ui.maximizedPanel !== "" ? "" : frame.menuPanel
+        }
+        PMenu {
+            title: qsTr("Panel Group Settings")
+            PMenuItem {
+                objectName: "stackedPanelGroup"
+                text: qsTr("Stacked Panel Group")
+                checkable: true
+                checked: frame.stacked
+                enabled: !frame.floating && frame.slot !== "max" || frame.stacked
+                onTriggered: Ui.setStacked(frame.showSlot, !frame.stacked)
+            }
+            PMenuItem {
+                text: qsTr("Close Other Panels in Group")
+                enabled: frame.panels.length > 1
+                onTriggered: for (const id of frame.panels.slice()) if (id !== frame.menuPanel) Ui.closePanel(id)
+            }
         }
         PMenu {
             title: qsTr("Move Panel To")

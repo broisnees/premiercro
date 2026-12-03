@@ -1,0 +1,6 @@
+[
+ { "run": "sequence.renderInOut" },
+ { "wait": 1500 },
+ { "check": "previews.busy", "note": "a preview render is running" },
+ { "quit": 0 }
+]

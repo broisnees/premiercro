@@ -148,6 +148,24 @@ QtObject {
           frames: { A: ["source"], B: ["program"], C: ["markers"],
                     D: ["project", "metadata", "history"] },
           sizes: { a: 0.3, c: 0.24, d: 0.26, top: 0.6 } },
+        // Starter (24.x): the first-run layout, a big Program Monitor with
+        // the Project panel and Properties beside it.
+        { id: "starter", name: qsTr("Starter"),
+          frames: { A: ["project", "browser"], B: ["program"], C: ["properties", "effectControls"],
+                    D: ["effects", "markers", "history"] },
+          sizes: { a: 0.26, c: 0.24, d: 0.22, top: 0.58 } },
+        // Production: several projects open side by side (Window > Projects),
+        // their bins and the media browser to hand.
+        { id: "production", name: qsTr("Production"),
+          frames: { A: ["project", "source", "effectControls"], B: ["program"], C: [],
+                    D: ["browser", "markers", "history", "progress"] },
+          sizes: { a: 0.38, c: 0, d: 0.3, top: 0.52 } },
+        // Libraries: what Premiere shows next to its Creative Cloud Libraries
+        // panel; the template and look collections stand in for it here.
+        { id: "libraries", name: qsTr("Libraries"),
+          frames: { A: ["source", "effectControls"], B: ["program"], C: ["templates", "graphics", "lumetri"],
+                    D: ["project", "browser", "effects", "history"] },
+          sizes: { a: 0.32, c: 0.26, d: 0.24, top: 0.55 } },
         { id: "metalogging", name: qsTr("Metalogging"),
           frames: { A: ["project"], B: ["source"], C: ["metadata"],
                     D: ["browser", "info", "markers"] },
@@ -377,9 +395,112 @@ QtObject {
         delete next.frames[slot]
         commit(next)
     }
+    // ---- Docking zones and stacked groups ------------------------------------------
+    // Dropping a tab on a frame's edge splits it: the panel docks in a new
+    // frame on that side ("S…" slots, layout.splits[slot] = {slot, edge,
+    // size}). A frame already split hands its old neighbour to the new one.
+    function splitFrame(slot, edge, id) {
+        if (!id || !["left", "right", "top", "bottom"].includes(edge) || !(layout.frames || {})[slot])
+            return ""
+        // A frame's only panel dropped on its own edge has nowhere to split from.
+        if (frameOf(id) === slot && layout.frames[slot].length === 1 && !(layout.splits || {})[slot])
+            return ""
+        const from = frameOf(id)
+        const next = copyLayout()
+        if (from !== "")
+            next.frames[from] = next.frames[from].filter(p => p !== id)
+        const fresh = "S" + Date.now() + Math.floor(Math.random() * 1000)
+        next.frames[fresh] = [id]
+        next.current = next.current || {}
+        next.current[fresh] = id
+        next.splits = next.splits || {}
+        const old = next.splits[slot]
+        next.splits[slot] = { slot: fresh, edge: edge, size: 0.5 }
+        if (old)
+            next.splits[fresh] = old
+        if (maximizedPanel === id)
+            maximizedPanel = ""
+        commit(next)
+        activePanel = id
+        layoutApplied()
+        return fresh
+    }
+    function setSplitSize(slot, size) {
+        const split = (layout.splits || {})[slot]
+        if (!split || Math.abs(split.size - size) < 1e-4)
+            return
+        const next = copyLayout()
+        next.splits[slot].size = Math.max(0.15, Math.min(0.85, size))
+        commit(next)
+    }
+    function setStacked(slot, on) {
+        const next = copyLayout()
+        next.stacked = next.stacked || {}
+        if (on)
+            next.stacked[slot] = true
+        else
+            delete next.stacked[slot]
+        commit(next)
+        layoutApplied()
+    }
+    // An emptied split frame closes: its own split, if any, takes its place.
+    // An emptied main frame (A to D) takes the panels of the one split off it.
+    function collapseSplits(next) {
+        const splits = next.splits || {}
+        let changed = true
+        while (changed) {
+            changed = false
+            for (const key of Object.keys(splits)) {
+                const child = splits[key].slot
+                if (!next.frames[key]) {
+                    delete splits[key]
+                    changed = true
+                } else if (!next.frames[child]) {
+                    delete splits[key]
+                    changed = true
+                } else if (next.frames[child].length === 0) {
+                    if (splits[child])
+                        splits[key] = splits[child]
+                    else
+                        delete splits[key]
+                    delete splits[child]
+                    delete next.frames[child]
+                    changed = true
+                } else if (next.frames[key].length === 0) {
+                    next.frames[key] = next.frames[child]
+                    next.current = next.current || {}
+                    next.current[key] = (next.current || {})[child]
+                    if (next.stacked && next.stacked[child])
+                        next.stacked[key] = true
+                    if (splits[child])
+                        splits[key] = splits[child]
+                    else
+                        delete splits[key]
+                    delete splits[child]
+                    delete next.frames[child]
+                    changed = true
+                }
+            }
+        }
+        // Split frames nothing points to any more go.
+        const reachable = new Set(Object.values(splits).map(s => s.slot))
+        for (const key of Object.keys(next.frames))
+            if (String(key).startsWith("S") && !reachable.has(key)) {
+                const orphan = next.frames[key]
+                delete next.frames[key]
+                if (orphan.length > 0)
+                    next.frames.D = (next.frames.D || []).concat(orphan)
+            }
+        if (next.stacked)
+            for (const key of Object.keys(next.stacked))
+                if (!next.frames[key])
+                    delete next.stacked[key]
+    }
     // Each change makes a new object so bindings see it, then saves. Empty
     // floating windows go away.
     function commit(next) {
+        if (next.splits || Object.keys(next.frames || {}).some(k => String(k).startsWith("S")))
+            collapseSplits(next)
         for (const key of Object.keys(next.frames || {}))
             if (isFloating(key) && next.frames[key].length === 0)
                 delete next.frames[key]
@@ -425,7 +546,8 @@ QtObject {
     // Ctrl+Shift+. and Ctrl+Shift+,: the panels in front of each frame, in
     // reading order with the timeline after the top row.
     function cyclePanel(step) {
-        const order = [currentOf("A"), currentOf("B"), currentOf("C"), "timeline", currentOf("D")].filter(p => p !== "")
+        const extra = Object.keys(layout.frames || {}).filter(k => String(k).startsWith("S")).map(currentOf)
+        const order = [currentOf("A"), currentOf("B"), currentOf("C")].concat(extra, ["timeline", currentOf("D")]).filter(p => p !== "")
         const at = order.indexOf(activePanel)
         const next = order[((at < 0 ? 0 : at + step) % order.length + order.length) % order.length]
         activePanel = next
