@@ -1,4 +1,5 @@
 #include "gpuguard.h"
+#include "apppaths.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -146,7 +147,7 @@ QString stateFile()
     QString name = QCoreApplication::applicationName();
     if (name.isEmpty())
         name = QStringLiteral("a1edit");
-    return QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/a1edit/gpu-" + name + ".json";
+    return apppaths::writable(QStandardPaths::GenericStateLocation) + "/a1edit/gpu-" + name + ".json";
 }
 
 void setStateFile(const QString &path)

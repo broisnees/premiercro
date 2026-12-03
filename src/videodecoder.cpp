@@ -304,7 +304,12 @@ bool VideoDecoder::position(qint64 us)
     // camera files. The last stretch decodes everything, with room for the
     // frames still inside a threaded decoder and B-frame reordering, so
     // the target itself is never one skipped.
-    const qint64 margin = m_framePeriodUs * (2 * qMax(1, m_codec->thread_count) + 16);
+    qint64 margin = m_framePeriodUs * (2 * qMax(1, m_codec->thread_count) + 16);
+    // Stepping back fills the scrub cache on the way: decode everything
+    // that may be kept there (about what fits in its budget), so a cached
+    // frame never stands in for one that was skipped.
+    if (m_refill && m_codec->width > 0 && m_codec->height > 0)
+        margin = qMax(margin, m_framePeriodUs * qMin<qint64>(240, (384ll << 20) / (qint64(m_codec->width) * m_codec->height * 3 / 2)));
     const bool skipAhead = m_skippable && !m_hardware && m_framePeriodUs > 0;
     for (int i = 0; i < kMaxFramesPerRequest && m_open; ++i) {
         if (!m_hasNext) {
@@ -324,7 +329,7 @@ bool VideoDecoder::position(qint64 us)
             m_nextUs = at;
         }
         if (m_nextUs <= us) {
-            if (m_refill && m_hasCur)
+            if (m_refill && m_hasCur && m_codec->skip_frame == AVDISCARD_DEFAULT)
                 keepBehind(m_curUs, m_nextUs);
             av_frame_unref(m_cur);
             av_frame_move_ref(m_cur, m_next);
