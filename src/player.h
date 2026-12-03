@@ -265,6 +265,8 @@ private:
     qint64 m_playFrom = 0;
     qint64 m_stopAt = -1;
     bool m_loop = false;
+    bool looping() const;
+    void armLoop();
     int m_auditionClip = 0;
     bool m_auditionLoop = false;
     SequenceSet audioScene() const;

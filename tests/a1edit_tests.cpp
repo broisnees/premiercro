@@ -4034,6 +4034,24 @@ private slots:
         QCOMPARE(int(timeline.state().tracks.size()), tracksBefore);
     }
 
+    void loopSeamFadesWithoutAGap()
+    {
+        // A chunk from 800 crossing the loop's end at 1000 (loop 200..1000): ones
+        // fade down into the seam and back up after it, never a step.
+        std::vector<float> chunk(1024 * 2, 1.0f);
+        AudioFeed::loopFades(chunk.data(), 1024, 800, 200, 1000);
+        QCOMPARE(chunk[0], 1.0f);            // 200 before the end: untouched
+        QVERIFY(chunk[199 * 2] < 0.02f);     // the last sample before the seam
+        QVERIFY(chunk[200 * 2] < 0.02f);     // the loop's first sample
+        QCOMPARE(chunk[(200 + 200) * 2], 1.0f);
+        for (int i = 1; i < 1024; ++i)
+            QVERIFY2(std::abs(chunk[i * 2] - chunk[(i - 1) * 2]) <= 1.0f / 128 + 1e-6f, qPrintable(QString::number(i)));
+        // Before the loop starts (the first pass from earlier) nothing fades.
+        std::vector<float> early(64 * 2, 1.0f);
+        AudioFeed::loopFades(early.data(), 64, 100, 200, 1000);
+        QCOMPARE(early[63 * 2], 1.0f);
+    }
+
     void removeSilencesCutsTheGaps()
     {
         // 6 s: tone, 2 s of silence, tone, a 0.3 s pause, tone.

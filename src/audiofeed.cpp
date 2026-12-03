@@ -89,6 +89,33 @@ void AudioFeed::start(const SequenceSet &scene, qint64 sample, double speed)
     m_ready.wait_for(lock, std::chrono::milliseconds(250), [this] { return available() >= 4096 || m_quit; });
 }
 
+void AudioFeed::setLoop(qint64 from, qint64 to)
+{
+    std::lock_guard lock(m_mutex);
+    m_loopFrom = from;
+    m_loopTo = to > from ? to : -1;
+}
+
+// 128 samples (under 3 ms) down into the seam and back up out of it.
+void AudioFeed::loopFades(float *stereo, int count, qint64 at, qint64 from, qint64 to)
+{
+    constexpr qint64 kFade = 128;
+    for (int i = 0; i < count; ++i) {
+        // Where this sample comes from in the sequence, wrapped.
+        qint64 pos = at + i;
+        if (pos >= to)
+            pos = from + (pos - to) % (to - from);
+        if (pos < from)
+            continue;
+        const qint64 toEnd = to - pos, fromStart = pos - from;
+        const float g = float(std::min<qint64>({kFade, toEnd, fromStart + 1})) / float(kFade);
+        if (g < 1.0f) {
+            stereo[i * 2] *= g;
+            stereo[i * 2 + 1] *= g;
+        }
+    }
+}
+
 void AudioFeed::burst(const SequenceSet &scene, qint64 sample, qint64 count)
 {
     std::lock_guard lock(m_mutex);
@@ -282,13 +309,23 @@ void AudioFeed::produce()
         const int mixRate = root ? root->sampleRate() : TimelineState::defaultSampleRate;
         const qint64 at = m_next;
         const double speed = m_speed;
+        const qint64 loopFrom = m_loopFrom, loopTo = m_loopTo;
         lock.unlock();
         if (m_swr && resampleGeneration != generation)
             swr_init(m_swr); // a jump starts the resampler afresh
         resampleGeneration = generation;
         try {
-            if (speed == 1) {
+            if (speed == 1 && loopTo > loopFrom && at + kChunk > loopTo && at < loopTo) {
+                // The seam: the loop's last samples, then its first ones.
+                const int head = int(loopTo - at);
+                std::fill(chunk.begin(), chunk.end(), 0.0f);
+                compositor.mixAudio(scene, at, head, chunk.data(), &peaks);
+                compositor.mixAudio(scene, loopFrom, kChunk - head, chunk.data() + size_t(head) * 2, &peaks);
+                AudioFeed::loopFades(chunk.data(), kChunk, at, loopFrom, loopTo);
+            } else if (speed == 1) {
                 compositor.mixAudio(scene, at, kChunk, chunk.data(), &peaks);
+                if (loopTo > loopFrom && at < loopTo && (at < loopFrom + 128 || at + kChunk > loopTo - 128))
+                    AudioFeed::loopFades(chunk.data(), kChunk, at, loopFrom, loopTo);
             } else {
                 if (shuttleGeneration != generation) {
                     shuttle.reset(double(at));
@@ -340,6 +377,8 @@ void AudioFeed::produce()
         resample(out, mixRate);
         m_buffer.insert(m_buffer.end(), out.begin(), out.end());
         m_next += speed == 1 ? kChunk : qint64(std::llround(speed * kChunk));
+        if (speed == 1 && loopTo > loopFrom && at < loopTo && m_next >= loopTo)
+            m_next = loopFrom + (m_next - loopTo);
         m_ready.notify_all();
     }
 }

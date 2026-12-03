@@ -64,6 +64,13 @@ public:
     void start(const SequenceSet &scene, qint64 sample, double speed = 1);
     // Plays `count` samples from `sample`, then silence: audio scrubbing.
     void burst(const SequenceSet &scene, qint64 sample, qint64 count);
+    // Loop playback without a gap: at `to` (sequence samples) the feed goes
+    // on from `from`, with a short fade either side of the seam so it can't
+    // click. to <= from turns it off. Set before start().
+    void setLoop(qint64 from, qint64 to);
+    // One chunk's worth of the seam: the mix from `at` for `count` samples,
+    // wrapping at the loop. Public for tests.
+    static void loopFades(float *stereo, int count, qint64 at, qint64 from, qint64 to);
     void stop();
     float takePeak(int channel);
     // Mean square of each channel since the last call (0 when nothing played).
@@ -110,6 +117,7 @@ private:
     SequenceSet m_scene;
     QVector<float> m_trackPeaks;
     qint64 m_next = 0;
+    qint64 m_loopFrom = 0, m_loopTo = -1;
     double m_speed = 1;
     std::vector<float> m_buffer; // stereo at the device's rate
     qint64 m_read = 0;

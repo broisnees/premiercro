@@ -141,8 +141,10 @@ void Player::setScene(const SequenceSet &scene)
         emit durationChanged();
     if (m_position > m_state.duration())
         seek(m_state.duration());
-    if (m_playing && m_feed && m_audioLive)
+    if (m_playing && m_feed && m_audioLive) {
+        armLoop();
         m_feed->start(audioScene(), m_state.framesToSamples(m_position), m_rate);
+    }
     requestRender();
 }
 
@@ -289,6 +291,11 @@ void Player::setLoop(bool loop)
     if (loop == m_loop)
         return;
     m_loop = loop;
+    if (m_playing && m_feed && m_audioLive) {
+        // Turned on or off mid-play: the sound picks the change up afresh.
+        armLoop();
+        m_feed->start(audioScene(), m_state.framesToSamples(m_position), m_rate);
+    }
     emit loopChanged();
 }
 
@@ -630,9 +637,14 @@ void Player::tick()
 
     const qint64 end = m_stopAt >= 0 ? m_stopAt : m_state.duration();
     bool finished = false;
-    if (frame >= end) {
-        if ((m_loop || (m_auditionClip && m_auditionLoop)) && m_rate > 0 && end > 0) {
-            m_position = m_stopAt >= 0 ? m_playFrom : 0;
+    const qint64 loopFrom = m_stopAt >= 0 ? m_playFrom : 0;
+    if (frame >= end && looping() && m_audioLive && m_rate == 1 && end > loopFrom) {
+        // The sound wraps by itself (AudioFeed::setLoop); the picture
+        // follows it round instead of restarting, so there's no gap.
+        frame = loopFrom + (frame - end) % (end - loopFrom);
+    } else if (frame >= end) {
+        if (looping() && m_rate > 0 && end > 0) {
+            m_position = loopFrom;
             startPlayback();
             emit positionChanged();
             return;
@@ -853,11 +865,30 @@ bool Player::ensureAudio()
     return m_sink != nullptr;
 }
 
+bool Player::looping() const
+{
+    return m_loop || (m_auditionClip && m_auditionLoop);
+}
+
+// The feed's loop seam, for plain-speed loops (shuttling restarts instead).
+void Player::armLoop()
+{
+    if (!m_feed)
+        return;
+    const qint64 end = m_stopAt >= 0 ? m_stopAt : m_state.duration();
+    const qint64 from = m_stopAt >= 0 ? m_playFrom : 0;
+    if (looping() && m_rate == 1 && end > from)
+        m_feed->setLoop(m_state.framesToSamples(from), m_state.framesToSamples(end));
+    else
+        m_feed->setLoop(0, -1);
+}
+
 void Player::startAudio()
 {
     if (!ensureAudio())
         return;
     m_scrubIdle.stop();
+    armLoop();
     m_feed->start(audioScene(), m_state.framesToSamples(m_position), m_rate);
     if (m_native) {
         if (!m_native->start(m_feed)) {
