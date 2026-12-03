@@ -427,3 +427,18 @@ QVariantList AudioTap::decayCurve(const QString &type, const QVariantMap &values
 {
     return audiorack::decayCurve(type, values, seconds, points);
 }
+QVariantList AudioTap::noiseProfileCurve(const QString &profile, int points) const
+{
+    constexpr int rate = 48000;
+    const int size = noiseprofile::sizeFor(rate);
+    const std::vector<float> bins = noiseprofile::decode(profile, size, rate);
+    if (bins.empty() || points < 2)
+        return {};
+    QVariantList out;
+    for (int p = 0; p < points; ++p) {
+        const double hz = 20.0 * std::pow(1000.0, double(p) / (points - 1));
+        const size_t bin = std::min(bins.size() - 1, size_t(std::lround(hz * size / rate)));
+        out.append(std::max(-120.0, 10 * std::log10(std::max(1e-14, double(bins[bin])))));
+    }
+    return out;
+}

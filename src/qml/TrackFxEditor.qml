@@ -1223,6 +1223,49 @@ Window {
                 id: rows
                 width: parent.width
                 spacing: 4
+                // Noise Reduction: the captured noise print over frequency.
+                Canvas {
+                    id: printCanvas
+                    objectName: "noisePrint"
+                    readonly property string profile: {
+                        if (editor.type !== "noiseReduction" || !editor.fx || !editor.fx.strings)
+                            return ""
+                        const s = editor.fx.strings.find(s => s.key === "profile")
+                        return s && s.value ? String(s.value) : ""
+                    }
+                    readonly property var curve: profile !== "" ? audioTap.noiseProfileCurve(profile, 160) : []
+                    visible: curve.length > 0
+                    width: rows.width
+                    height: visible ? 100 : 0
+                    onCurveChanged: requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        ctx.fillStyle = "#0b0b0b"
+                        ctx.fillRect(0, 0, width, height)
+                        const c = curve
+                        if (c.length < 2)
+                            return
+                        const top = Math.max(...c), bottom = top - 60
+                        const yOf = (db) => height * (1 - Math.max(0, Math.min(1, (db - bottom) / 60)))
+                        ctx.fillStyle = Style.textFaint
+                        ctx.font = "9px sans-serif"
+                        for (const [hz, label] of [[100, "100"], [1000, "1k"], [10000, "10k"]]) {
+                            const x = Math.log(hz / 20) / Math.log(1000) * width
+                            ctx.fillRect(x, 0, 1, height)
+                            ctx.fillText(label, x + 2, height - 3)
+                        }
+                        ctx.fillText(qsTr("Noise print"), 3, 11)
+                        ctx.beginPath()
+                        ctx.moveTo(0, height)
+                        for (let i = 0; i < c.length; ++i)
+                            ctx.lineTo(i / (c.length - 1) * width, yOf(c[i]))
+                        ctx.lineTo(width, height)
+                        ctx.closePath()
+                        ctx.fillStyle = Qt.rgba(0.35, 0.55, 0.95, 0.45)
+                        ctx.fill()
+                    }
+                }
                 // Reverbs: the measured energy decay (the effect run on an
                 // impulse), with the -60 dB line where RT60 is read.
                 Canvas {

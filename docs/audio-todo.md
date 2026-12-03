@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **460 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **461 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -380,7 +380,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **460 / 500 done**.
 342. [x] Remove silences in the timeline (ripple delete detected gaps)
 343. [x] Sound Finder (marks regions of sound)
 344. [x] Beat Finder (marks beats)
-345. [ ] Noise print shown as a curve in the editor
+345. [x] Noise print shown as a curve in the editor
 346. [x] Restoration presets (Podcast Cleanup, Interview Rescue, Vinyl Restore, Phone Call)
 347. [x] Speech enhancement chain one-click (HPF + DeNoise + DeEss + Compressor + Limiter)
 348. [x] Room tone generator from a noise print (fill gaps)

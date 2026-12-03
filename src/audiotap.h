@@ -41,6 +41,9 @@ public:
     Q_INVOKABLE QVariantList waveshape(const QString &type, const QVariantMap &values, const QVariantList &x) const;
     // A reverb's measured energy decay in dB at `points` steps over `seconds`.
     Q_INVOKABLE QVariantList decayCurve(const QString &type, const QVariantMap &values, double seconds, int points) const;
+    // A captured noise profile (Noise Reduction's "profile" string) as dB at
+    // `points` log-spaced frequencies from 20 Hz to 20 kHz; {} if none.
+    Q_INVOKABLE QVariantList noiseProfileCurve(const QString &profile, int points) const;
     // The effect's built-in presets: [{name, values}] (audiopresets.h).
     Q_INVOKABLE QVariantList presets(const QString &type) const;
 

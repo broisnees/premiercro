@@ -4160,6 +4160,29 @@ private slots:
         tap->setTrack(-1);
     }
 
+    void noisePrintDrawsAsACurve()
+    {
+        // A hiss rising toward the top: its captured print reads louder at
+        // 10 kHz than at 100 Hz, and an empty profile draws nothing.
+        constexpr int rate = 48000, n = rate * 2;
+        std::vector<float> hiss(size_t(n) * 2);
+        uint32_t seed = 5;
+        float last = 0;
+        for (int i = 0; i < n; ++i) {
+            seed = seed * 1664525u + 1013904223u;
+            const float white = float(seed >> 8) / float(1 << 24) - 0.5f;
+            const float bright = white - last; // first difference: rises 6 dB per octave
+            last = white;
+            hiss[size_t(i) * 2] = hiss[size_t(i) * 2 + 1] = bright * 0.1f;
+        }
+        const QString text = noiseprofile::encode(noiseprofile::measure(hiss.data(), n, rate), rate);
+        const QVariantList curve = AudioTap::instance()->noiseProfileCurve(text, 31);
+        QCOMPARE(curve.size(), 31);
+        // Points are log-spaced over 20 Hz..20 kHz: 100 Hz near index 7, 10 kHz near 27.
+        QVERIFY2(curve[27].toDouble() > curve[7].toDouble() + 20, qPrintable(QString("%1 %2").arg(curve[7].toDouble()).arg(curve[27].toDouble())));
+        QVERIFY(AudioTap::instance()->noiseProfileCurve("", 31).isEmpty());
+    }
+
     void reverbDecayCurveFollowsTheDecayTime()
     {
         // Studio Reverb's measured decay: about 60 dB down at its decay

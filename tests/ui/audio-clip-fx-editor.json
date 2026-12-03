@@ -61,5 +61,9 @@
  { "eval": "const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'reverb'); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
  { "wait": 600 },
  { "check": "(function () { const c = (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(trackFxEditor.contentItem, 'reverbDecay'); return c && c.visible && c.curve.length === 120 && c.curve[0] === 0 && c.curve[119] < -20 })()", "note": "the reverb's editor draws its measured decay" },
+ { "eval": "trackFxEditor.close()" },
+ { "eval": "timeline.addEffect([Ui.transitionClipboard.id], 'noiseReduction'); const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'noiseReduction'); Ui.transitionClipboard.heard = timeline.captureNoiseProfile(Ui.transitionClipboard.id, fx.index); trackFxEditor.showClip(Ui.transitionClipboard.id, fx.index)" },
+ { "wait": 400 },
+ { "check": "Ui.transitionClipboard.heard > 0 && (function () { const c = (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null })(trackFxEditor.contentItem, 'noisePrint'); return c && c.visible && c.curve.length === 160 })()", "note": "Noise Reduction's editor draws the captured noise print" },
  { "eval": "trackFxEditor.close()" }
 ]
