@@ -680,7 +680,7 @@ namespace {
 struct ColorOp {
     enum Kind { Lumetri, Levels, Balance, ChangeColor, Posterize, ProcAmp, Extract, AscCdl, VideoLimiter, BroadcastColors,
                 ColorPass, ColorReplace, SdrConform, Cineon, ChangeColorHls, ChannelMixer, FastColor, LeaveColor,
-                LumaCorrector, LumaCurve, RgbCurves, RgbCorrector, ThreeWay, Threshold, Solarize } kind = Lumetri;
+                LumaCorrector, LumaCurve, RgbCurves, RgbCorrector, ThreeWay, Threshold, Solarize, ColorMode } kind = Lumetri;
     Look look;
     float v[24] = {};
     ToneCurve curves[4];
@@ -1111,6 +1111,34 @@ void ColorOp::apply(float &r, float &g, float &b) const
         if (g > v[0]) g = 1 - g;
         if (b > v[0]) b = 1 - b;
         break;
+    case ColorMode: {
+        // Premiere 26's Color Mode: v[0..3] contrast, pivot, exposure,
+        // black (Luminance); v[4..6] temperature, tint, saturation
+        // (Chroma). Off sections come in as their identity values.
+        // Values here are display-encoded: exposure works in linear
+        // light (stops), contrast on the encoded values about the pivot.
+        if (v[2] != 0) {
+            const float gain = std::exp2(v[2]);
+            const auto expose = [&](float &c) { c = std::pow(std::pow(std::max(c, 0.0f), 2.2f) * gain, 1 / 2.2f); };
+            expose(r); expose(g); expose(b);
+        }
+        const float pivot = 0.5f + 0.4f * v[1];
+        const auto con = [&](float &c) { c = pivot + (c - pivot) * v[0]; };
+        con(r); con(g); con(b);
+        // Black lifts (positive) or crushes (negative) the floor.
+        const float k = 0.2f * v[3];
+        const auto black = [&](float &c) { c = k >= 0 ? c * (1 - k) + k : (c + k) / (1 + k); };
+        black(r); black(g); black(b);
+        // Temperature warms (positive) or cools; tint goes magenta (positive) or green.
+        r *= 1 + 0.25f * v[4] + 0.1f * v[5];
+        b *= 1 - 0.25f * v[4] + 0.1f * v[5];
+        g *= 1 - 0.2f * v[5];
+        const float y = luma(r, g, b);
+        r = y + (r - y) * v[6];
+        g = y + (g - y) * v[6];
+        b = y + (b - y) * v[6];
+        break;
+    }
     }
 }
 
@@ -1144,7 +1172,7 @@ bool lumetri::isColorEffect(const QString &type)
     static const QSet<QString> types{"lumetri", "levels", "colorBalance", "changeColor", "posterize", "procAmp", "extract",
                                      "ascCdl", "videoLimiter", "broadcastColors", "colorPass", "colorReplace", "sdrConform",
                                      "cineon", "changeColorHls", "channelMixer", "fastColor", "leaveColor", "lumaCorrector",
-                                     "lumaCurve", "rgbCurves", "rgbCorrector", "threeWay", "threshold", "solarize"};
+                                     "lumaCurve", "rgbCurves", "rgbCorrector", "threeWay", "threshold", "solarize", "colorMode"};
     return types.contains(type);
 }
 
@@ -1342,6 +1370,22 @@ static bool otherOp(const Effect &e, double time, ColorOp &op)
         op.kind = ColorOp::Solarize;
         op.v[0] = p("threshold") / 100;
         return true;
+    }
+    if (t == "colorMode") {
+        op.kind = ColorOp::ColorMode;
+        const bool lum = p("lumOn") >= 0.5f, chroma = p("chromaOn") >= 0.5f;
+        op.v[0] = lum ? p("contrast") : 1;
+        op.v[1] = lum ? p("pivot") : 0;
+        op.v[2] = lum ? p("exposure") : 0;
+        op.v[3] = lum ? p("black") : 0;
+        op.v[4] = chroma ? p("temperature") : 0;
+        op.v[5] = chroma ? p("tint") : 0;
+        op.v[6] = chroma ? p("saturation") : 1;
+        const float identity[] = {1, 0, 0, 0, 0, 0, 1};
+        for (int i = 0; i < 7; ++i)
+            if (std::abs(op.v[i] - identity[i]) > 1e-6f)
+                return true;
+        return false;
     }
     return false;
 }

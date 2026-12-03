@@ -24,6 +24,12 @@ struct ToneMap {
     float gain = 1;       // SDR Conform brightness, on linear light
     float contrast = 0;   // SDR Conform contrast, -1..1 around mid grey
     float knee = 0.8f;    // SDR Conform soft knee: where Neutral starts rolling off
+    // Color Management > Sequence Clip (Premiere 26): how much color the
+    // rolled-off highlights keep (1 all, 0 none), and Input Gamut
+    // Compression, which pulls Rec. 2020 colors past Rec. 709 back inside
+    // toward their own brightness instead of cutting channels at zero.
+    float highlightSat = 1;
+    bool gamutCompress = false;
     bool operator==(const ToneMap &) const = default;
 };
 void toSdr(float rgb[3], int transfer, const ToneMap &map = {});

@@ -853,6 +853,22 @@ static QVector<EffectDef> builtinCatalog()
                        {"specular", tr("Specular Highlight"), 0, 0, 1, 1, 0, "", {}, false},
                        {"wireframe", tr("Draw Preview Wireframe"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
         }
+        // Premiere 26's Color Mode: quick Luminance, Chroma and Detail
+        // controls, each section with its own switch.
+        d.append({"colorMode", tr("Color Mode"), "Video Effects/Color Correction", true, false,
+                  {{"lumOn", tr("Luminance"), 1, 0, 1, 1, 0, ""},
+                   {"contrast", tr("Contrast"), 1, 0, 2, 0.01, 2, ""},
+                   {"pivot", tr("Pivot"), 0, -1, 1, 0.01, 2, ""},
+                   {"exposure", tr("Exposure"), 0, -4, 4, 0.01, 2, ""},
+                   {"black", tr("Black"), 0, -1, 1, 0.01, 2, ""},
+                   {"chromaOn", tr("Chroma"), 1, 0, 1, 1, 0, ""},
+                   {"temperature", tr("Temperature"), 0, -1, 1, 0.01, 2, ""},
+                   {"tint", tr("Tint"), 0, -1, 1, 0.01, 2, ""},
+                   {"saturation", tr("Saturation"), 1, 0, 2, 0.01, 2, ""},
+                   {"detailOn", tr("Detail"), 1, 0, 1, 1, 0, ""},
+                   {"texture", tr("Texture"), 0, -1, 1, 0.01, 2, ""},
+                   {"sharpness", tr("Sharpness"), 0, -1, 1, 0.01, 2, ""}},
+                  {}});
         d.append({"crop", tr("Crop"), "Video Effects/Transform", true, false,
                   {{"left", tr("Left"), 0, 0, 100, 0.2, 1, " %"},
                    {"top", tr("Top"), 0, 0, 100, 0.2, 1, " %"},

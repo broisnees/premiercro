@@ -13,5 +13,12 @@
  { "check": "timeline.sequenceSettings.workingColorSpace === 'rec2100hlg' && colorManagementPanel.workingName === 'Rec. 2100 HLG'", "note": "Color Setup sets the sequence's working color space" },
  { "eval": "timeline.undo(); mediaPool.setInputLut([Ui.transitionClipboard.path], '')" },
  { "check": "timeline.sequenceSettings.workingColorSpace === 'rec709' && mediaPool.inputLut(Ui.transitionClipboard.path) === ''", "note": "and back" },
+ { "eval": "colorManagementPanel.allInstances = false; colorManagementPanel.setClipColor('exposure', 0.5)" },
+ { "check": "timeline.clip(Ui.transitionClipboard.id).colorClip.exposure === 0.5 && colorManagementPanel.clipColor.exposure === 0.5", "note": "Sequence Clip exposure is the clip's own" },
+ { "eval": "colorManagementPanel.allInstances = true; colorManagementPanel.setClipColor('gamutCompress', true); Ui.transitionClipboard.others = timeline.tracks.filter(t => t.video).map(t => t.index).reduce((all, i) => all.concat([0, 100, 200, 300, 400].map(f => timeline.clipAt(i, f))), []).filter((id, k, a) => id > 0 && a.indexOf(id) === k && id !== Ui.transitionClipboard.id && timeline.clip(id).path === Ui.transitionClipboard.path)" },
+ { "check": "Ui.transitionClipboard.others.every(id => timeline.clip(id).colorClip.gamutCompress === true) && timeline.clip(Ui.transitionClipboard.id).colorClip.gamutCompress === true", "note": "Apply to all clip instances sets every use of the media" },
+ { "check": "Ui.transitionClipboard.others.length > 0", "note": "(the project uses that media twice)" },
+ { "eval": "timeline.undo(); timeline.undo()" },
+ { "check": "Object.keys(timeline.clip(Ui.transitionClipboard.id).colorClip).length === 0", "note": "undo takes them off" },
  { "quit": 0 }
 ]

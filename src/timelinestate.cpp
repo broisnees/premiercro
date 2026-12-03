@@ -2075,6 +2075,19 @@ bool TimelineState::setClipValue(int id, const QString &key, const QVariant &val
         clip->holdFilters = value.toBool();
     else if (key == "fit")
         clip->fit = std::clamp(value.toInt(), -1, 1);
+    else if (key == "colorClip") {
+        QVariantMap out;
+        const QVariantMap in = value.toMap();
+        if (in.contains("gamutCompress"))
+            out["gamutCompress"] = in.value("gamutCompress").toBool();
+        if (in.contains("exposure"))
+            out["exposure"] = std::clamp(in.value("exposure").toDouble(), -4.0, 4.0);
+        if (in.contains("highlightSat"))
+            out["highlightSat"] = std::clamp(in.value("highlightSat").toDouble(), 0.0, 1.0);
+        if (in.contains("knee"))
+            out["knee"] = std::clamp(in.value("knee").toDouble(), 0.3, 0.98);
+        clip->colorClip = clip->video ? out : QVariantMap();
+    }
     else
         return false;
     return true;
@@ -2269,6 +2282,7 @@ QJsonObject TimelineState::toJson() const
             {"duration", double(clip.duration)}, {"in", double(clip.in)}, {"sourceUs", double(clip.sourceUs)},
             {"speed", clip.speed}, {"reverse", clip.reverse}, {"maintainPitch", clip.maintainPitch}, {"stretchQuality", clip.stretchQuality}, {"stretchMode", clip.stretchMode}, {"soundType", clip.soundType}, {"channels", clip.channels}, {"sourceChannels", clip.sourceChannels}, {"interpolation", clip.interpolation}, {"fieldMode", clip.fieldMode}, {"reverseFields", clip.reverseFields}, {"angle", clip.angle}, {"video", clip.video},
             {"holdAt", clip.holdAt}, {"holdFilters", clip.holdFilters}, {"fit", clip.fit}, {"link", clip.link}, {"group", clip.group},
+            {"colorClip", QJsonObject::fromVariantMap(clip.colorClip)},
             {"label", clip.label}, {"enabled", clip.enabled}, {"effects", effectArray},
             {"transIn", double(clip.transIn)}, {"transOut", double(clip.transOut)},
             {"transInType", clip.transInType}, {"transOutType", clip.transOutType},
@@ -2469,6 +2483,7 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         clip.holdAt = object.value("holdAt").toDouble(-1);
         clip.holdFilters = object.value("holdFilters").toBool();
         clip.fit = std::clamp(object.value("fit").toInt(-1), -1, 1);
+        clip.colorClip = object.value("colorClip").toObject().toVariantMap();
         clip.video = object.value("video").toBool(true);
         clip.link = object.value("link").toInt();
         clip.group = qMax(0, object.value("group").toInt());

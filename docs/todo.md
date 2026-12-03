@@ -163,7 +163,7 @@ Every feature in docs/premiere-features.md, item by item, in the same section or
 
 **Legend.** `[x]` works, `[~]` partly works, `[ ]` not built yet, `[-]` not planned: Adobe accounts and cloud services, Team Projects, Frame.io, tape capture and device control, macOS or Windows only hardware settings.
 
-**Count.** 1320 working, 21 partial, 2 not built, 90 not planned, out of 1433.
+**Count.** 1322 working, 21 partial, 0 not built, 90 not planned, out of 1433.
 
 ### 1. Menus
 
@@ -2187,6 +2187,6 @@ From screenshots of Premiere 25.x/26.
 - [x] Properties panel: Clip / Source toggle and the ⋯ menu; Video, Audio, Effects, Captions, Templates and Info tabs (Source: the master clip's Input LUT, speed, gain, interpretation, master clip effects)
 - [x] Properties > Transform: Fill and Fit buttons; Crop section (always shown, adds Crop on first change), a reset per section
 - [x] Properties: Adjust speed… button
-- [ ] Color Mode effect: Luminance (Contrast, Pivot, Exposure, Black), Chroma (Temperature, Tint, Saturation), Detail (Texture, Sharpness), each group with reset and on/off; Color Controls button
-- [ ] Color Management > Sequence Clip: Input Gamut Compression, Input Tone Mapping with Exposure, Highlight Saturation and Knee; Apply to all clip instances
+- [x] Color Mode effect: Luminance (Contrast, Pivot, Exposure, Black), Chroma (Temperature, Tint, Saturation), Detail (Texture, Sharpness), each group with reset and on/off; Color Controls button
+- [x] Color Management > Sequence Clip: Input Gamut Compression, Input Tone Mapping with Exposure, Highlight Saturation and Knee; Apply to all clip instances
 

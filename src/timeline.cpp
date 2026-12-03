@@ -1063,6 +1063,38 @@ bool Timeline::setToFrameSize(const QVariantList &ids)
     });
 }
 
+bool Timeline::setClipColor(const QVariantList &ids, const QVariantMap &values, bool allInstances)
+{
+    // Color Management > Sequence Clip: `values` merge into each clip's
+    // settings (a null value removes that key). With allInstances, every
+    // clip of the same media in the sequence gets them too.
+    QList<int> list = idList(ids);
+    if (allInstances) {
+        QSet<QString> paths;
+        for (const int id : list)
+            if (const Clip *clip = m_state.find(id); clip && clip->kind == "media")
+                paths.insert(clip->path);
+        for (const Clip &clip : m_state.clips)
+            if (clip.video && paths.contains(clip.path) && !list.contains(clip.id))
+                list.append(clip.id);
+    }
+    return edit(allInstances ? tr("Apply Color Settings to All Instances") : tr("Clip Color Settings"), [&](TimelineState &state) {
+        for (const int id : list) {
+            const Clip *clip = state.find(id);
+            if (!clip || !clip->video)
+                continue;
+            QVariantMap next = clip->colorClip;
+            for (auto it = values.begin(); it != values.end(); ++it) {
+                if (it.value().isNull())
+                    next.remove(it.key());
+                else
+                    next[it.key()] = it.value();
+            }
+            state.setClipValue(id, "colorClip", next);
+        }
+    });
+}
+
 bool Timeline::fitToFrame(const QVariantList &ids, bool fill)
 {
     // Fit to Frame and Fill Frame (25.x): Motion's Scale so the whole
@@ -3927,7 +3959,8 @@ QVariantList Timeline::sharedProperties(const QVariantList &ids, qint64 frame) c
     for (const Clip *clip : clips)
         for (const Effect &effect : clip->effects) {
             const EffectDef *def = effects::find(effect.type);
-            if (def && !types.contains(effect.type) && (def->intrinsic || def->layer))
+            // Color Mode shows in Properties too (Premiere 26).
+            if (def && !types.contains(effect.type) && (def->intrinsic || def->layer || effect.type == "colorMode"))
                 types.append(effect.type);
         }
     // Crop always shows for video (Premiere 25's Properties): the first
@@ -3964,10 +3997,14 @@ QVariantList Timeline::sharedProperties(const QVariantList &ids, qint64 frame) c
             }
             params.append(QVariantMap{{"key", p.key}, {"label", p.label}, {"value", first}, {"mixed", mixed}, {"animated", animated},
                                       {"min", p.min}, {"max", p.max}, {"step", p.step}, {"decimals", p.decimals}, {"suffix", p.suffix},
-                                      {"choices", p.choices}});
+                                      {"choices", p.choices}, {"defaultValue", p.defaultValue}});
         }
         if (!params.isEmpty())
-            out.append(QVariantMap{{"type", type}, {"name", def->name}, {"video", def->video}, {"clips", int(having.size())}, {"params", params}});
+            out.append(QVariantMap{{"type", type}, {"name", def->name}, {"video", def->video}, {"clips", int(having.size())}, {"params", params},
+                                   {"enabled", std::any_of(having.begin(), having.end(), [&](const Clip *c) {
+                                        const int i = firstEffect(*c, type);
+                                        return i < 0 || c->effects[i].enabled;
+                                    })}});
     }
     return out;
 }
@@ -3997,6 +4034,20 @@ bool Timeline::setSharedProperty(const QVariantList &ids, const QString &type, c
                             state.setParam(id, index, key, value, keyTime(*clip, qBound(clip->start, frame, clip->end() - 1)));
                     }
                 });
+}
+
+bool Timeline::setSharedEffectEnabled(const QVariantList &ids, const QString &type, bool enabled)
+{
+    const QList<int> list = idList(ids);
+    const EffectDef *def = effects::find(type);
+    if (!def)
+        return false;
+    return edit(enabled ? tr("Turn On %1").arg(def->name) : tr("Turn Off %1").arg(def->name), [&](TimelineState &state) {
+        for (const int id : list)
+            if (Clip *clip = state.find(id); clip && state.editable(clip->track))
+                if (const int i = firstEffect(*clip, type); i >= 0)
+                    clip->effects[i].enabled = enabled;
+    });
 }
 
 bool Timeline::resetSharedProperties(const QVariantList &ids, const QString &type)
@@ -5252,7 +5303,7 @@ QVariantMap Timeline::clip(int id, qint64 frame) const
             {"reverse", clip->reverse},    {"label", clip->label}, {"maintainPitch", clip->maintainPitch},
             {"stretchQuality", clip->stretchQuality}, {"stretchMode", clip->stretchMode},
             {"soundType", clip->soundType}, {"channels", clip->channels}, {"sourceChannels", clip->sourceChannels}, {"layout", clip->layout()}, {"interpolation", clip->interpolation}, {"fieldMode", clip->fieldMode}, {"reverseFields", clip->reverseFields}, {"angle", clip->angle},
-            {"holdAt", clip->holdAt}, {"holdFilters", clip->holdFilters}, {"fit", clip->fit},
+            {"holdAt", clip->holdAt}, {"holdFilters", clip->holdFilters}, {"fit", clip->fit}, {"colorClip", clip->colorClip},
             {"markers", [clip] {
                  QVariantList list;
                  for (const Marker &marker : clip->markers)

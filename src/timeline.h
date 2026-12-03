@@ -218,6 +218,7 @@ public:
     Q_INVOKABLE bool insertFrameHold(qint64 frame, qint64 frames = -1);
     Q_INVOKABLE bool setToFrameSize(const QVariantList &ids);
     Q_INVOKABLE bool fitToFrame(const QVariantList &ids, bool fill);
+    Q_INVOKABLE bool setClipColor(const QVariantList &ids, const QVariantMap &values, bool allInstances);
     // Frame Hold Options: per clip the held source frame (-1 for none).
     Q_INVOKABLE bool setFrameHold(const QVariantList &ids, const QVariantList &holds, bool holdFilters);
     // Reverse Match Frame (Shift+R): the sequence frame where a source
@@ -501,6 +502,7 @@ public:
     // Sets one of them on every clip in `ids`, as one undo step.
     Q_INVOKABLE bool setSharedProperty(const QVariantList &ids, const QString &type, const QString &key, double value, qint64 frame);
     Q_INVOKABLE bool resetSharedProperties(const QVariantList &ids, const QString &type);
+    Q_INVOKABLE bool setSharedEffectEnabled(const QVariantList &ids, const QString &type, bool enabled);
     // Lumetri's Apply Match: the color wheels that bring clip `id` at
     // `frame` to the look of the reference frame saved at `referencePath`
     // (colormatch.h); with `faces`, skin tones lead.

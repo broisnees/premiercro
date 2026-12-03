@@ -3442,6 +3442,51 @@ private slots:
         QVERIFY(QColor(frame.pixel(32, 24)).red() < 30);
     }
 
+    void colorModeEffect()
+    {
+        const auto run = [](const QMap<QString, double> &params, float r, float g, float b) {
+            Effect e = effects::make("colorMode");
+            for (auto it = params.begin(); it != params.end(); ++it)
+                e.params[it.key()] = Param{it.value(), {}};
+            const auto lut = lumetri::bakeStack({&e}, 0);
+            if (lut)
+                lut->apply(r, g, b);
+            return QVector<float>{r, g, b, lut ? 1.0f : 0.0f};
+        };
+        QVERIFY(lumetri::isColorEffect("colorMode"));
+        QCOMPARE(run({}, 0.5f, 0.5f, 0.5f)[3], 0.0f); // defaults change nothing
+        QVERIFY(std::abs(run({{"exposure", 1}}, 0.25f, 0.25f, 0.25f)[0] - 0.342f) < 0.02f); // a stop brighter: 2x the light
+        QVector<float> c = run({{"contrast", 1.6}}, 0.2f, 0.2f, 0.2f);
+        QVERIFY2(c[0] < 0.17f, qPrintable(QString::number(c[0]))); // darks darker
+        QVERIFY(run({{"contrast", 1.6}}, 0.8f, 0.8f, 0.8f)[0] > 0.83f); // brights brighter
+        QVERIFY(run({{"black", 1}}, 0, 0, 0)[0] > 0.15f); // the floor lifts
+        c = run({{"temperature", 1}}, 0.5f, 0.5f, 0.5f);
+        QVERIFY(c[0] > c[2] + 0.1f); // warmer
+        c = run({{"tint", 1}}, 0.5f, 0.5f, 0.5f);
+        QVERIFY(c[1] < c[0] && c[1] < c[2]); // magenta
+        c = run({{"saturation", 0}}, 1, 0, 0);
+        QVERIFY(std::abs(c[0] - c[1]) < 0.02f && std::abs(c[1] - c[2]) < 0.02f); // gray
+        // A section switched off leaves its values out.
+        QCOMPARE(run({{"exposure", 2}, {"lumOn", 0}}, 0.5f, 0.5f, 0.5f)[3], 0.0f);
+        QCOMPARE(run({{"saturation", 0}, {"chromaOn", 0}}, 1, 0, 0)[3], 0.0f);
+
+        // Detail: Sharpness and Texture go through the renderer's sharpening.
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(info, -1, -1, 0, 0, 3, false).first();
+        QVERIFY(state.addEffect(id, "colorMode"));
+        Compositor compositor(RenderOptions{false});
+        const QImage plain = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        state.find(id)->effect("colorMode")->params["sharpness"] = Param{1, {}};
+        state.find(id)->effect("colorMode")->params["texture"] = Param{1, {}};
+        const QImage sharp = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48));
+        QVERIFY(sharp != plain);
+        state.find(id)->effect("colorMode")->params["detailOn"] = Param{0, {}};
+        QCOMPARE(Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(64, 48)), plain);
+    }
+
     void pointwiseColorEffects()
     {
         // Each one baked alone and read back on a few colors.
@@ -5042,6 +5087,45 @@ private slots:
         float peak[3] = {0.7518f, 0.7518f, 0.7518f};
         hdr::toSdr(peak, VideoFrame::Pq);
         QVERIFY(peak[0] > 0.99f);
+    }
+
+    void sequenceClipColorSettings()
+    {
+        // Input Gamut Compression: a Rec. 2020 green past Rec. 709 keeps
+        // some red and blue instead of cutting them at zero.
+        float cut[3] = {0.3f, 0.58f, 0.3f}, kept[3] = {0.3f, 0.58f, 0.3f};
+        hdr::toSdr(cut, VideoFrame::Pq);
+        hdr::ToneMap compress;
+        compress.gamutCompress = true;
+        hdr::toSdr(kept, VideoFrame::Pq, compress);
+        QVERIFY2(cut[0] < 0.01f && kept[0] > 0.05f, qPrintable(QString("%1 %2").arg(cut[0]).arg(kept[0])));
+        // Highlight Saturation 0: a bright color rolls off toward white.
+        float bright[3] = {0.75f, 0.6f, 0.6f}, pale[3] = {0.75f, 0.6f, 0.6f};
+        hdr::toSdr(bright, VideoFrame::Pq);
+        hdr::ToneMap desat;
+        desat.highlightSat = 0;
+        hdr::toSdr(pale, VideoFrame::Pq, desat);
+        QVERIFY2(pale[0] - pale[1] < (bright[0] - bright[1]) * 0.6f, qPrintable(QString("%1 %2").arg(pale[0] - pale[1]).arg(bright[0] - bright[1])));
+
+        // Per clip, and on every instance of the media at once; saved.
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        const int a = timeline.placeMedia(m_colors, 0).first().toInt();
+        const int b = timeline.placeMedia(m_colors, 200).first().toInt();
+        QVERIFY(timeline.setClipColor({a}, {{"exposure", 1.0}, {"gamutCompress", true}}, false));
+        QCOMPARE(timeline.clip(a).value("colorClip").toMap().value("exposure").toDouble(), 1.0);
+        QVERIFY(timeline.clip(b).value("colorClip").toMap().isEmpty());
+        QVERIFY(timeline.setClipColor({a}, {{"knee", 0.6}}, true));
+        QCOMPARE(timeline.clip(b).value("colorClip").toMap().value("knee").toDouble(), 0.6);
+        QVERIFY(!timeline.clip(b).value("colorClip").toMap().contains("exposure"));
+        QVERIFY(timeline.clip(a).value("colorClip").toMap().value("gamutCompress").toBool());
+        const TimelineState loaded = TimelineState::fromJson(QJsonDocument::fromJson(QJsonDocument(timeline.state().toJson()).toJson()).object());
+        QCOMPARE(loaded.find(a)->colorClip.value("exposure").toDouble(), 1.0);
+        timeline.undo();
+        QVERIFY(timeline.clip(b).value("colorClip").toMap().isEmpty());
     }
 
     // A drawn face: a skin-toned head with eyes and a mouth on a backdrop.

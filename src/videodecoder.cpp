@@ -554,6 +554,18 @@ void toSdr(float rgb[3], int transfer, const ToneMap &map)
     float c[3] = {1.6605f * l[0] - 0.5876f * l[1] - 0.0728f * l[2],
                   -0.1246f * l[0] + 1.1329f * l[1] - 0.0083f * l[2],
                   -0.0182f * l[0] - 0.1006f * l[1] + 1.1187f * l[2]};
+    if (map.gamutCompress) {
+        // Out of gamut (a channel below zero): toward the color's own
+        // luma, landing a little inside the Rec. 709 edge so the
+        // weakest channel keeps a trace of itself.
+        const float y = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
+        const float mn = std::min({c[0], c[1], c[2]});
+        if (mn < 0 && y > 0) {
+            const float t = 0.92f * y / (y - mn);
+            for (float &v : c)
+                v = y + (v - y) * t;
+        }
+    }
     // SDR Conform: brightness as a gain, contrast as a power around mid grey.
     for (float &v : c) {
         v = std::max(v, 0.0f) * map.gain;
@@ -581,6 +593,16 @@ void toSdr(float rgb[3], int transfer, const ToneMap &map)
                 v *= mapped / m;
         }
     } // Clip: whatever passes white is cut there.
+    if (map.highlightSat < 1 && map.method != ToneMap::Clip) {
+        // Highlight Saturation: the rolled-off top end toward white.
+        const float knee = std::clamp(map.knee, 0.3f, 0.98f);
+        const float m = std::max({c[0], c[1], c[2]});
+        const float w = std::clamp((m - knee) / (1.0f - knee), 0.0f, 1.0f);
+        const float keep = 1 - (1 - std::max(map.highlightSat, 0.0f)) * w * w * (3 - 2 * w);
+        const float y = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
+        for (float &v : c)
+            v = y + (v - y) * keep;
+    }
     // Display-referred Rec. 709 (BT.1886, gamma 2.4).
     for (int i = 0; i < 3; ++i)
         rgb[i] = std::pow(std::clamp(c[i], 0.0f, 1.0f), 1.0f / 2.4f);

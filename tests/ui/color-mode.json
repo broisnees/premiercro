@@ -1,0 +1,67 @@
+[
+ {
+  "eval": "Ui.showPanel('properties'); const v = timeline.tracks.filter(t => t.video).map(t => timeline.clipAt(t.index, 10)).find(id => id > 0); timeline.selectIds([v]); program.seek(10); Ui.transitionClipboard = { id: v, find: function f(o, n) { if (!o) return null; if (o.objectName === n && o.visible !== false) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null }, at: function (o) { for (let a = o.parent; a; a = a.parent) if (a.contentY !== undefined && a.contentHeight !== undefined && a.height > 0) { const y = o.mapToItem(a.contentItem, 0, 0).y; if (y < a.contentY || y + o.height > a.contentY + a.height) a.contentY = Math.max(0, Math.min(y - 20, a.contentHeight - a.height)) } const p = o.mapToItem(null, o.width / 2, o.height / 2); return [p.x, p.y] } }"
+ },
+ {
+  "wait": 500
+ },
+ {
+  "eval": "timeline.addEffect([Ui.transitionClipboard.id], 'colorMode')"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "(() => { const g = propertiesPanel.groups.find(g => g.type === 'colorMode'); return g && g.video && g.params.some(p => p.key === 'chromaOn') && Ui.transitionClipboard.find(propertiesPanel, 'propertiesSectionReset_lumOn') !== null })()",
+  "note": "Color Mode shows on Video with its Luminance, Chroma and Detail sections"
+ },
+ {
+  "eval": "propertiesPanel.set('colorMode', 'contrast', 1.5); propertiesPanel.set('colorMode', 'exposure', 0.5)"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "click": "Ui.transitionClipboard.at(Ui.transitionClipboard.find(propertiesPanel, 'propertiesSectionReset_lumOn'))"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "(() => { const p = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'colorMode').params; return p.find(x => x.key === 'contrast').value === 1 && p.find(x => x.key === 'exposure').value === 0 })()",
+  "note": "a section's reset puts its values back"
+ },
+ {
+  "eval": "const n = timeline.undoStack ? 0 : 0; timeline.undo()"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'colorMode').params.find(x => x.key === 'contrast').value === 1.5",
+  "note": "the section reset is one undo step"
+ },
+ {
+  "click": "Ui.transitionClipboard.at(Ui.transitionClipboard.find(propertiesPanel, 'property_colorMode_chromaOn'))"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'colorMode').params.find(x => x.key === 'chromaOn').value === 0",
+  "note": "a section switches off"
+ },
+ {
+  "click": "Ui.transitionClipboard.at(Ui.transitionClipboard.find(propertiesPanel, 'propertiesOn_colorMode'))"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'colorMode').enabled === false",
+  "note": "and the whole effect"
+ },
+ {
+  "quit": 0
+ }
+]

@@ -39,6 +39,7 @@ layout(std140, binding = 0) uniform Fx {
     vec4 fx10;      // padding around the layer as a fraction of the texture (x, y), silhouette on, exposure in linear light
     vec4 fx11;      // silhouette color rgb, Field Options (1 keep upper field, 2 keep lower, 3 flicker removal)
     vec4 fx12;      // HDR tone mapping: method (0 clip, 1 neutral, 2 filmic), SDR Conform gain, contrast, knee
+    vec4 fx13;      // HDR tone mapping: highlight saturation (1 keeps all), gamut compression on
 };
 
 layout(binding = 1) uniform sampler2D t0;
@@ -196,6 +197,11 @@ vec3 toSdr(vec3 e, int transfer)
     vec3 c = vec3(dot(l, vec3(1.6605, -0.5876, -0.0728)),
                   dot(l, vec3(-0.1246, 1.1329, -0.0083)),
                   dot(l, vec3(-0.0182, -0.1006, 1.1187)));
+    if (fx13.y > 0.5) {
+        float y = luma(c), mn = min(c.r, min(c.g, c.b));
+        if (mn < 0.0 && y > 0.0)
+            c = y + (c - y) * (0.92 * y / (y - mn));
+    }
     c = max(c, vec3(0.0)) * fx12.y;
     if (fx12.z != 0.0)
         c = 0.18 * pow(c / 0.18, vec3(1.0 + fx12.z));
@@ -212,6 +218,12 @@ vec3 toSdr(vec3 e, int transfer)
             float mapped = knee + (1.0 - knee) * u * (1.0 + u / (white * white)) / (1.0 + u);
             c *= mapped / m;
         }
+    }
+    if (fx13.x < 1.0 && method != 0) {
+        float knee = clamp(fx12.w, 0.3, 0.98);
+        float w = smoothstep(knee, 1.0, max(c.r, max(c.g, c.b)));
+        float y = luma(c);
+        c = y + (c - y) * (1.0 - (1.0 - max(fx13.x, 0.0)) * w);
     }
     return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.4));
 }
@@ -412,13 +424,13 @@ void main()
     if (fx1.x > 0.5 && fx1.y > 0.5)
         suv = (floor(suv * fx1.xy) + 0.5) / fx1.xy;
     vec4 color = sampleSource(mode, suv);
-    if (fx1.w > 0.0) {
+    if (fx1.w != 0.0) {
         vec2 texel = fx4.yz;
         vec4 around = sampleSource(mode, suv + vec2(texel.x, 0.0)) + sampleSource(mode, suv - vec2(texel.x, 0.0))
                     + sampleSource(mode, suv + vec2(0.0, texel.y)) + sampleSource(mode, suv - vec2(0.0, texel.y));
         color.rgb = color.rgb * (1.0 + 4.0 * fx1.w) - around.rgb * fx1.w;
     }
-    if (fx7.x > 0.0) {
+    if (fx7.x != 0.0) {
         // Unsharp Mask: push each pixel away from a Gaussian blur of its
         // neighborhood, where the difference clears the threshold. A 7 x 7
         // grid of taps 0.75 sigma apart; the software path takes the same taps.

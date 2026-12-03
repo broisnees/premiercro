@@ -1600,6 +1600,14 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     layer.kind = Layer::Frame;
                     layer.frame = picture;
                     layer.toneMap = toneMapFor(*state);
+                    if (!clip.colorClip.isEmpty()) {
+                        // Color Management > Sequence Clip overrides.
+                        const QVariantMap &cc = clip.colorClip;
+                        layer.toneMap.gamutCompress = cc.value("gamutCompress", layer.toneMap.gamutCompress).toBool();
+                        layer.toneMap.gain *= float(std::exp2(cc.value("exposure", 0.0).toDouble()));
+                        layer.toneMap.highlightSat = float(cc.value("highlightSat", layer.toneMap.highlightSat).toDouble());
+                        layer.toneMap.knee = float(cc.value("knee", layer.toneMap.knee).toDouble());
+                    }
                     const QSizeF size = native.isValid() ? QSizeF(native) : QSizeF(picture->display);
                     const bool fitClip = clip.fit < 0 ? m_options.fitToFrame : clip.fit == 1;
                     const double fit = fitClip ? qMin(W / size.width(), H / size.height()) : 1.0;
@@ -1698,6 +1706,17 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     c.tintWhite = QColor(effect.strings.value("white").toString());
                 } else if (effect.type == "sharpen") {
                     src.sharpen += effect.param("amount", time) / 100;
+                } else if (effect.type == "colorMode" && effect.param("detailOn", time) >= 0.5) {
+                    // Color Mode's Detail: Sharpness is the fine edges (a
+                    // negative value softens them), Texture the mid-size
+                    // detail through a wide unsharp mask.
+                    const double sharpness = effect.param("sharpness", time);
+                    src.sharpen += float(sharpness > 0 ? sharpness * 0.6 : sharpness * 0.2);
+                    if (const double texture = effect.param("texture", time); texture != 0 && src.unsharpAmount == 0) {
+                        src.unsharpAmount = float(texture > 0 ? texture * 1.2 : texture * 0.8);
+                        src.unsharpRadius = 4;
+                        src.unsharpThreshold = 0;
+                    }
                 } else if (effect.type == "mosaic") {
                     src.mosaicX = effect.param("horizontal", time);
                     src.mosaicY = effect.param("vertical", time);
@@ -2549,7 +2568,7 @@ static void processSource(QImage &image, const SourceParams &p, double pixelScal
         const QSize small(qMax(1, int(p.mosaicX)), qMax(1, int(p.mosaicY)));
         image = image.scaled(small, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).scaled(image.size());
     }
-    if (p.sharpen > 0) {
+    if (p.sharpen != 0) {
         const QImage source = image;
         uchar *bits = image.bits();
         const qsizetype stride = image.bytesPerLine();
@@ -2567,7 +2586,7 @@ static void processSource(QImage &image, const SourceParams &p, double pixelScal
         }
         });
     }
-    if (p.unsharpAmount > 0) {
+    if (p.unsharpAmount != 0) {
         // The shader's 7 x 7 taps, 0.75 sigma apart, read bilinearly. The
         // weights and the bilinear reads both separate by axis, so this is
         // a row pass then a column pass of 7 taps, with the same sums.

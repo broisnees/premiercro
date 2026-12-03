@@ -179,6 +179,10 @@ struct Clip {
     // Scale to Frame Size for this clip: -1 follows Preferences > Media,
     // 0 shows the media at its own size, 1 fits it to the frame.
     int fit = -1;
+    // Color Management > Sequence Clip: gamutCompress, exposure (stops),
+    // highlightSat (0..1) and knee (0.3..0.98) for an HDR clip's conversion
+    // to the sequence; keys left out follow the sequence.
+    QVariantMap colorClip;
     bool video = true;
     int link = 0;
     int group = 0;        // Premiere's Group: grouped clips select and move together

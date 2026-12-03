@@ -251,7 +251,17 @@ Item {
                                 font.weight: Font.DemiBold
                             }
                             MouseArea { anchors.fill: parent; onClicked: panel.toggle(group.modelData.type) }
+                            // An effect shown here (Color Mode) turns on and off as a whole.
+                            PCheckBox {
+                                objectName: "propertiesOn_" + group.modelData.type
+                                visible: group.modelData.type === "colorMode"
+                                anchors.right: groupReset.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                checked: group.modelData.enabled !== false
+                                onToggled: timeline.setSharedEffectEnabled(panel.ids, group.modelData.type, checked)
+                            }
                             IconButton {
+                                id: groupReset
                                 objectName: "propertiesReset_" + group.modelData.type
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
@@ -288,12 +298,32 @@ Item {
                                 spacing: 8
                                 readonly property bool isChoice: (modelData.choices || []).length > 0
                                 readonly property bool isSwitch: !isChoice && modelData.min === 0 && modelData.max === 1 && modelData.step === 1
+                                // Color Mode's Luminance, Chroma and Detail: a sub-heading
+                                // with its own switch and reset.
+                                readonly property bool isSection: group.modelData.type === "colorMode" && /On$/.test(modelData.key)
+                                function resetSection() {
+                                    // Copied first: each change rebuilds the groups, and this row with them.
+                                    const owner = panel, type = group.modelData.type, params = group.modelData.params, todo = []
+                                    for (let i = params.findIndex(p => p.key === prop.modelData.key) + 1; i < params.length && !/On$/.test(params[i].key); ++i)
+                                        todo.push([params[i].key, params[i].defaultValue])
+                                    for (const [key, value] of todo)
+                                        owner.set(type, key, value)
+                                }
                                 Text {
                                     Layout.preferredWidth: Math.min(130, group.width * 0.45)
+                                    Layout.fillWidth: prop.isSection
                                     text: prop.modelData.label + (prop.modelData.animated ? " ◆" : "")
-                                    color: Style.textDim
+                                    color: prop.isSection ? Style.text : Style.textDim
                                     font.pixelSize: Style.small
+                                    font.weight: prop.isSection ? Font.DemiBold : Font.Normal
                                     elide: Text.ElideRight
+                                }
+                                IconButton {
+                                    objectName: "propertiesSectionReset_" + prop.modelData.key
+                                    visible: prop.isSection
+                                    icon: "resetArrow"; iconSize: 13
+                                    tip: qsTr("Reset %1").arg(prop.modelData.label)
+                                    onClicked: prop.resetSection()
                                 }
                                 HotNumber {
                                     objectName: "property_" + group.modelData.type + "_" + prop.modelData.key
@@ -320,13 +350,20 @@ Item {
                                     }
                                 }
                                 PCheckBox {
+                                    objectName: "property_" + group.modelData.type + "_" + prop.modelData.key
                                     visible: prop.isSwitch
-                                    Layout.fillWidth: true
+                                    Layout.fillWidth: !prop.isSection
                                     text: prop.modelData.mixed ? "—" : ""
                                     checked: !prop.modelData.mixed && prop.modelData.value >= 0.5
                                     onToggled: panel.set(group.modelData.type, prop.modelData.key, checked ? 1 : 0)
                                 }
                             }
+                        }
+                        PButton {
+                            visible: group.open && group.modelData.type === "colorMode"
+                            text: qsTr("Color Controls")
+                            iconName: "colorControls"
+                            onClicked: Ui.showPanel("lumetri")
                         }
                     }
                 }

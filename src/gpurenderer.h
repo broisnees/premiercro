@@ -93,6 +93,7 @@ private:
         float fx10[4];
         float fx11[4];
         float fx12[4];
+        float fx13[4];
     };
 
     bool ensureBase(QRhiResourceUpdateBatch *updates);

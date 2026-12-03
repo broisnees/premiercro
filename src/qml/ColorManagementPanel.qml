@@ -44,6 +44,15 @@ Item {
         next[key] = value
         timeline.applySequenceSettings(info.width, info.height, info.fpsNum, info.fpsDen, next, false)
     }
+    // Sequence Clip settings: this clip's, and with Apply to all clip
+    // instances every use of its media in the sequence.
+    readonly property var clipColor: clipData.colorClip || ({})
+    property bool allInstances: false
+    function setClipColor(key, value) {
+        const v = {}
+        v[key] = value
+        timeline.setClipColor([clipId], v, allInstances)
+    }
     function setProject(key, value) { const v = {}; v[key] = value; project.setSettings(v) }
     readonly property bool sourceIsHdr: hdr !== "" && override !== 99
     readonly property string workingName: working === "rec2100pq" ? "Rec. 2100 PQ" : working === "rec2100hlg" ? "Rec. 2100 HLG" : "Rec. 709"
@@ -295,6 +304,66 @@ Item {
                         model: panel.sourceIsHdr ? [qsTr("Clip"), qsTr("Neutral"), qsTr("Filmic")] : [qsTr("Input and Working Color Spaces Match")]
                         currentIndex: panel.sourceIsHdr ? Math.max(0, values.indexOf(panel.seq.toneMapMethod || "neutral")) : 0
                         onActivated: (i) => { if (panel.sourceIsHdr) panel.setSeq("toneMapMethod", values[i]) }
+                    }
+                }
+                // This clip's own conversion (Premiere 26): gamut compression
+                // and the tone mapping's exposure, highlight color and knee.
+                Row2 {
+                    label: qsTr("Input Gamut Compression:")
+                    enabled: panel.sourceIsHdr
+                    PCheckBox {
+                        objectName: "cmGamutCompress"
+                        text: qsTr("Compress out-of-gamut colors")
+                        checked: panel.clipColor.gamutCompress === true
+                        onToggled: panel.setClipColor("gamutCompress", checked)
+                    }
+                }
+                Row2 {
+                    label: qsTr("Exposure:")
+                    enabled: panel.sourceIsHdr
+                    HotNumber {
+                        objectName: "cmToneExposure"
+                        width: parent.width
+                        value: panel.clipColor.exposure !== undefined ? panel.clipColor.exposure : 0
+                        from: -4; to: 4; step: 0.05; decimals: 2; suffix: qsTr(" stops")
+                        onEdited: (v) => panel.setClipColor("exposure", v)
+                    }
+                }
+                Row2 {
+                    label: qsTr("Highlight Saturation:")
+                    enabled: panel.sourceIsHdr
+                    HotNumber {
+                        objectName: "cmHighlightSat"
+                        width: parent.width
+                        value: (panel.clipColor.highlightSat !== undefined ? panel.clipColor.highlightSat : 1) * 100
+                        from: 0; to: 100; step: 1; decimals: 0; suffix: " %"
+                        onEdited: (v) => panel.setClipColor("highlightSat", v / 100)
+                    }
+                }
+                Row2 {
+                    label: qsTr("Knee:")
+                    enabled: panel.sourceIsHdr
+                    HotNumber {
+                        objectName: "cmKnee"
+                        width: parent.width
+                        value: (panel.clipColor.knee !== undefined ? panel.clipColor.knee : 0.8) * 100
+                        from: 30; to: 98; step: 1; decimals: 0; suffix: " %"
+                        onEdited: (v) => panel.setClipColor("knee", v / 100)
+                    }
+                }
+                RowLayout {
+                    Layout.leftMargin: 14
+                    PCheckBox {
+                        objectName: "cmAllInstances"
+                        text: qsTr("Apply to all clip instances")
+                        checked: panel.allInstances
+                        onToggled: panel.allInstances = checked
+                    }
+                    Item { Layout.fillWidth: true }
+                    PButton {
+                        text: qsTr("Reset")
+                        enabled: Object.keys(panel.clipColor).length > 0
+                        onClicked: timeline.setClipColor([panel.clipId], { gamutCompress: null, exposure: null, highlightSat: null, knee: null }, panel.allInstances)
                     }
                 }
             }

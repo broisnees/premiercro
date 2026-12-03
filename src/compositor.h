@@ -66,7 +66,7 @@ struct SourceParams {
     int fields = 0;
     bool active() const
     {
-        return sharpen > 0 || mosaicX > 0 || flipH || flipV || key || mirror || noise > 0 || lens != 0 || unsharpAmount > 0 || fields > 0;
+        return sharpen != 0 || mosaicX > 0 || flipH || flipV || key || mirror || noise > 0 || lens != 0 || unsharpAmount != 0 || fields > 0;
     }
 };
 
