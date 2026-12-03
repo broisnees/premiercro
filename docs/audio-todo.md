@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **420 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **422 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -287,7 +287,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **420 / 500 done**.
 258. [x] Modulation effects keep phase across chunk boundaries (no clicks)
 259. [x] LFO shape choice on Chorus/Flanger/Phaser
 260. [x] Stereo phase offset on all LFOs
-261. [ ] Flanger (Premiere): special effects and inverted modes verified
+261. [x] Flanger (Premiere): special effects and inverted modes verified
 262. [ ] Phaser editor: animated notch display
 263. [x] Modulation effects: smoothed rate changes
 264. [x] Bit crusher / sample-rate reducer
@@ -303,7 +303,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **420 / 500 done**.
 271. [x] Delay rebuilt: smoothed time (tape-like glide), filtered feedback, ping-pong, stereo
 272. [x] Delay: tempo sync (note values)
 273. [x] Echo (Audacity): delay time, decay factor
-274. [ ] Analog Delay: saturation in loop, Trash and Spread verified
+274. [x] Analog Delay: saturation in loop, Trash and Spread verified
 275. [x] Multitap Delay: per-tap pan and filters
 276. [x] Studio Reverb rebuilt (Premiere): room size, decay, early reflections, diffusion, high/low damping, pre-delay, width, dry/wet levels
 277. [x] Studio Reverb: FDN (8-line feedback delay network) with modulation (no metallic ring)

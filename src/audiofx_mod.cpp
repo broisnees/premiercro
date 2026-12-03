@@ -191,7 +191,9 @@ public:
                 m_low[c] = m_tone[c] + (m_low[c] - m_tone[c]) * lowK;
                 const double shaped = std::tanh((m_tone[c] - m_low[c]) * drive) / drive * (mode == 1 ? 1.1 : 1.0);
                 in[c] = samples[i * 2 + c] + shaped * feedback;
-                samples[i * 2 + c] = float(samples[i * 2 + c] * dry + repeat * wetGain);
+                // Every repeat, the first too, comes out through the tone
+                // and saturation, as off a tape head or a bucket brigade.
+                samples[i * 2 + c] = float(samples[i * 2 + c] * dry + shaped * wetGain);
             }
             m_line.write(float(in[0]), float(in[1]));
             m_line.advance();

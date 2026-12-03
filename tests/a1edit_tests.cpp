@@ -6771,6 +6771,54 @@ private slots:
         QVERIFY(timeline.state().find(clip)->effects.last().type != "parametricEq");
     }
 
+    void flangerModesAndAnalogDelayBehave()
+    {
+        constexpr int rate = 48000;
+        std::vector<float> click(size_t(rate) * 2, 0.0f);
+        click[size_t(1000) * 2] = click[size_t(1000) * 2 + 1] = 1.0f;
+        // Flanger held at 1 ms (48 samples): half dry, half the delayed copy.
+        auto flange = [&](double inverted, double special, double feedback) {
+            return runThrough(QVector<Effect>{rackEffect("flanger", {{"initial", 1}, {"final", 1}, {"feedback", feedback}, {"mix", 100},
+                                                                     {"inverted", inverted}, {"special", special}})}, click);
+        };
+        auto at = [&](const std::vector<float> &b, int i) { return b[size_t(1000 + i) * 2]; };
+        const auto plain = flange(0, 0, 0), inverted = flange(1, 0, 0);
+        QVERIFY(std::abs(at(plain, 0) - 0.5f) < 0.01f && std::abs(at(plain, 48) - 0.5f) < 0.02f);
+        QVERIFY2(std::abs(at(inverted, 48) + 0.5f) < 0.02f, qPrintable(QString::number(at(inverted, 48))));
+        // Feedback repeats every 48 samples; Special Effects flips them.
+        const auto fed = flange(0, 0, 50), special = flange(0, 1, 50);
+        QVERIFY2(std::abs(at(fed, 96) - 0.25f) < 0.02f, qPrintable(QString::number(at(fed, 96))));
+        QVERIFY2(std::abs(at(special, 96) + 0.25f) < 0.02f, qPrintable(QString::number(at(special, 96))));
+        // Analog Delay: past 100 % feedback the loop saturates instead of running away.
+        std::vector<float> burst = sine(440, 0.5, rate * 4);
+        for (size_t i = size_t(rate / 10) * 2; i < burst.size(); ++i)
+            burst[i] = 0;
+        for (int mode : {0, 1, 2}) {
+            const auto out = runThrough(QVector<Effect>{rackEffect("analogDelay", {{"mode", mode}, {"delay", 100}, {"feedback", 180}})}, burst);
+            float most = 0;
+            for (float v : out)
+                most = std::max(most, std::abs(v));
+            QVERIFY2(std::isfinite(most) && most < 2.5f, qPrintable(QString("mode %1: %2").arg(mode).arg(most)));
+            double late = 0;
+            for (int i = rate * 3; i < rate * 4; ++i)
+                late += out[size_t(i) * 2] * out[size_t(i) * 2];
+            QVERIFY2(late > 1, qPrintable(QString("mode %1 sustains: %2").arg(mode).arg(late)));
+        }
+        // Trash darkens the repeats; Spread delays the right side more.
+        auto repeatAt = [&](double trash, double hz) {
+            const auto out = runThrough(QVector<Effect>{rackEffect("analogDelay", {{"dry", 0}, {"wet", 100}, {"delay", 200}, {"feedback", 0}, {"trash", trash}, {"mode", 2}})}, sine(hz, 0.05, rate));
+            return amplitudeAt(out, rate / 2, rate, hz);
+        };
+        QVERIFY2(repeatAt(200, 6000) < 0.5 * repeatAt(0, 6000), qPrintable(QString("%1 vs %2").arg(repeatAt(200, 6000)).arg(repeatAt(0, 6000))));
+        const auto spread = runThrough(QVector<Effect>{rackEffect("analogDelay", {{"dry", 0}, {"wet", 100}, {"delay", 100}, {"feedback", 0}, {"spread", 100}, {"mode", 2}})}, click);
+        int left = 0, right = 0;
+        for (int i = 0; i < rate; ++i) {
+            if (std::abs(spread[size_t(i) * 2]) > std::abs(spread[size_t(left) * 2])) left = i;
+            if (std::abs(spread[size_t(i) * 2 + 1]) > std::abs(spread[size_t(right) * 2 + 1])) right = i;
+        }
+        QVERIFY2(std::abs(left - 1000 - 4800) < 30 && std::abs(right - 1000 - 6000) < 30, qPrintable(QString("%1 %2").arg(left).arg(right)));
+    }
+
     void formantShifterMovesTheEnvelope()
     {
         constexpr int n = 48000 * 2;
