@@ -118,6 +118,19 @@ jobs:
           A1EDIT_GPU: ${{ (matrix.os == 'macos-15-intel' || runner.os == 'Windows') && 'off' || '' }}
         run: ctest --test-dir build-cmake --output-on-failure
 
+      # ctest shows nothing of the Windows test binary's output; run it
+      # straight into a file and print what failed.
+      - name: Failed tests (Windows)
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+          A1EDIT_GPU: "off"
+        run: |
+          & build-cmake\a1edit_tests.exe -o "results.txt,txt" | Out-Null
+          "exit code: $LASTEXITCODE"
+          Select-String -Path results.txt -Pattern "FAIL!|QWARN|Totals|Loc:|Actual|Expected" -Context 0,2 | Select-Object -First 120
+
       # Is the GPU path (Direct3D 11 on Microsoft's software adapter) what
       # stalls exports on these machines? One export test, with the GPU on.
       - name: GPU export check (Windows)
