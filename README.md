@@ -2,12 +2,38 @@
 
 # A1Edit
 
+[![build](https://github.com/panelab/a1edit/actions/workflows/build.yml/badge.svg)](https://github.com/panelab/a1edit/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/panelab/a1edit?include_prereleases)](https://github.com/panelab/a1edit/releases/latest)
+[![license](https://img.shields.io/github/license/panelab/a1edit)](LICENSE)
+
 A non-linear video editor I'm building from scratch in C++ and Qt Quick,
 laid out like Premiere Pro's Editing workspace: Source and Program monitors,
 Effect Controls, the Project bin, a tools strip, a multitrack timeline and
 audio meters.
 
 ![A1Edit editing a sequence with a cross dissolve](docs/screenshot.png)
+
+## Install
+
+Download the latest build from the
+[Releases page](https://github.com/panelab/a1edit/releases/latest).
+
+| Platform | Download | |
+|---|---|---|
+| Windows 10/11 (x64) | `A1Edit-…-windows-x64-setup.exe` | Installer. `A1Edit-windows-x64.zip` is the portable version. |
+| macOS, Apple Silicon | `A1Edit-arm64.dmg` | M1 and newer. |
+| macOS, Intel | `A1Edit-x86_64.dmg` | |
+| Linux x86_64 | `A1Edit-x86_64.AppImage` or `a1edit_…_amd64.deb` | |
+| Linux ARM64 | `A1Edit-aarch64.AppImage` or `a1edit_…_arm64.deb` | |
+
+- **Windows:** the installer isn't code-signed yet, so SmartScreen may warn
+  you. Choose *More info > Run anyway*.
+- **macOS:** drag A1Edit to Applications. The app isn't notarized yet, so
+  the first time, right-click it and choose *Open*, or run
+  `xattr -dr com.apple.quarantine /Applications/A1Edit.app`.
+- **Linux AppImage:** `chmod +x A1Edit-*.AppImage`, then run it. Nothing to install.
+- **Debian and Ubuntu:** `sudo apt install ./a1edit_*.deb`.
+- **Arch Linux:** `bin/install` builds and installs it from `pkgbuild/PKGBUILD`.
 
 ## What works
 
@@ -115,7 +141,8 @@ a1edit skill install                        # agent skill for the above
 
 ## Build
 
-Needs `qt6-base`, `qt6-declarative`, `qt6-multimedia`, `qt6-svg`,
+See [CONTRIBUTING.md](CONTRIBUTING.md) for building on every platform. On
+Linux, A1Edit needs `qt6-base`, `qt6-declarative`, `qt6-multimedia`, `qt6-svg`,
 `qt6-wayland` and `ffmpeg`.
 
 ```sh
@@ -128,7 +155,16 @@ bin/install      # makepkg -fsi, adds it to the app launcher
 ## Not built yet
 
 What's left is mostly what needs other hardware, platforms or services:
-5.1 and multichannel mixing (the mixer is stereo), Windows and macOS builds
-that haven't run in CI yet, free-floating panels, and Adobe-only formats and
+5.1 and multichannel mixing (the mixer is stereo), free-floating panels, and Adobe-only formats and
 cloud features (Team Projects, Frame.io, .mogrt). `docs/todo.md` has the full
 list, with notes on the partly working items.
+
+## Contributing
+
+Bug reports, fixes and translations are welcome: see
+[CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+Report security problems privately, as [SECURITY.md](SECURITY.md) describes.
+
+## License
+
+[MIT](LICENSE)

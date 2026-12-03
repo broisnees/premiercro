@@ -1,6 +1,8 @@
 # Builds A1Edit with CMake and MSVC and gathers everything it needs to
 # run on another Windows machine: Qt (windeployqt), the QML it imports and
-# FFmpeg's DLLs, in dist\A1Edit, zipped as A1Edit-windows-x64.zip.
+# FFmpeg's DLLs, in dist\A1Edit, zipped as A1Edit-windows-x64.zip, and an
+# installer, A1Edit-<version>-windows-x64-setup.exe, when Inno Setup's iscc
+# is on PATH.
 #
 #   bin\package-windows.ps1 -FfmpegRoot C:\ffmpeg [-BuildDir build-windows]
 #
@@ -46,3 +48,10 @@ $Zip = Join-Path $Root "dist\A1Edit-windows-x64.zip"
 if (Test-Path $Zip) { Remove-Item $Zip }
 Compress-Archive -Path $Dist -DestinationPath $Zip
 Write-Host "Packaged $Dist and $Zip"
+
+if (Get-Command iscc -ErrorAction SilentlyContinue) {
+    $Version = (Select-String -Path "$Root\CMakeLists.txt" -Pattern 'project\(a1edit VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+    iscc /Q "/DAppVersion=$Version" "/DSourceDir=$Dist" "/DOutputDir=$Root\dist" "$Root\bin\a1edit.iss"
+    if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+    Write-Host "Packaged dist\A1Edit-$Version-windows-x64-setup.exe"
+}

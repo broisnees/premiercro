@@ -1,0 +1,56 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Import a clip…
+        2. Drag it to V1…
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: A1Edit version
+      description: Help > About A1Edit, or the release you downloaded.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux (AppImage)
+        - Linux (.deb)
+        - Linux (built from source)
+        - Windows
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver
+      placeholder: e.g. NVIDIA RTX 3060, driver 560; Apple M2; Intel Iris Xe
+  - type: textarea
+    id: media
+    attributes:
+      label: Media involved
+      description: Codec, resolution and frame rate of the clips, if it matters. `a1edit probe clip.mp4` prints these.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Terminal output, crash messages or screenshots.

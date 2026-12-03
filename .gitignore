@@ -10,3 +10,4 @@
 /src/.claude/
 /tests/fakesdk/braw/Libraries/
 /*.png
+/dist/

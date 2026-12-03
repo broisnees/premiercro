@@ -158,6 +158,10 @@ endif()
 install(TARGETS a1edit BUNDLE DESTINATION . RUNTIME DESTINATION bin)
 if(UNIX AND NOT APPLE)
     install(FILES "${SRC}/icon.svg" DESTINATION share/icons/hicolor/scalable/apps RENAME a1edit.svg)
+    install(FILES pkgbuild/a1edit.desktop DESTINATION share/applications)
+    install(FILES pkgbuild/a1edit-mime.xml DESTINATION share/mime/packages RENAME a1edit.xml)
+    install(FILES pkgbuild/a1edit-project.svg DESTINATION share/icons/hicolor/scalable/mimetypes
+            RENAME application-x-a1edit-project.svg)
 endif()
 
 # ---- Tests ----------------------------------------------------------------------

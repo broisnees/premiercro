@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/panelab/a1edit/discussions
+    about: Ask how to do something, or talk through an idea before filing it.
+  - name: Security problem
+    url: https://github.com/panelab/a1edit/security/advisories/new
+    about: Report vulnerabilities privately, not as an issue.
