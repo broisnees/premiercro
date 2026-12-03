@@ -99,6 +99,10 @@
   "note": "Statistics include brightness and tempo"
  },
  {
+  "check": "audioProcessDialog.csv().split('\\n')[0].split(',').includes('lufs') && audioProcessDialog.csv().split('\\n')[1].split(',').length === audioProcessDialog.csv().split('\\n')[0].split(',').length && clipOps.writeText(prefs.cacheDirectory + '/stats-test.csv', audioProcessDialog.csv())",
+  "note": "and export as CSV (a header row and a value row)"
+ },
+ {
   "eval": "audioProcessDialog.close()"
  },
  {

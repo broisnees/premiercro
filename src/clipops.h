@@ -139,6 +139,8 @@ public:
     Q_INVOKABLE QVariantMap audioSpectrum(int id, int size, int window);
     // The same written as text: "Frequency (Hz)<tab>Level (dB)" per bin.
     Q_INVOKABLE bool exportSpectrum(const QString &path, int id, int size, int window);
+    // Writes `text` to `path` (UTF-8): analysis reports saved as CSV.
+    Q_INVOKABLE static bool writeText(const QString &path, const QString &text);
     // Generate: `kind` tone, chirp, noise, dtmf, rhythm, pluck, risset,
     // silence, as a WAV in `folder` imported into `bin`. Returns its path.
     Q_INVOKABLE QString generateAudio(const QString &kind, const QVariantMap &options, const QString &folder, int bin);

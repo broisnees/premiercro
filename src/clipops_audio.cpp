@@ -405,6 +405,15 @@ bool ClipOps::exportSpectrum(const QString &path, int id, int size, int window)
     return file.commit();
 }
 
+bool ClipOps::writeText(const QString &path, const QString &text)
+{
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+        return false;
+    file.write(text.toUtf8());
+    return file.commit();
+}
+
 QVariantMap ClipOps::audioContrast(int id)
 {
     // Audacity's Contrast: the foreground (In/Out over the clip, or all of

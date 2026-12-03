@@ -167,6 +167,15 @@ PDialog {
     property string report: ""
     // Plot Spectrum's result (clipOps.audioSpectrum), drawn under the fields.
     property var spectrum: null
+    // The last Statistics or Contrast reading, for Export CSV.
+    property var measured: null
+    function csv() {
+        if (!measured)
+            return ""
+        const keys = Object.keys(measured).filter(k => typeof measured[k] !== "object")
+        const quote = (v) => { const t = String(v); return /[",\n]/.test(t) ? "\"" + t.replace(/"/g, "\"\"") + "\"" : t }
+        return keys.map(quote).join(",") + "\n" + keys.map(k => quote(measured[k])).join(",") + "\n"
+    }
     function spectrumSize() { return 512 << Number(values.size || 0) }
 
     function audioClips() { return timeline.selection.filter(id => !timeline.clipIsVideo(id) && timeline.clip(id).kind === "media") }
@@ -218,6 +227,7 @@ PDialog {
             }
             if (entry.op === "stats") {
                 const s = clipOps.audioStats(ids[0])
+                measured = s.seconds === undefined ? null : s
                 report = s.seconds === undefined ? qsTr("No sound to measure.")
                     : qsTr("Peak %1 dBFS · True peak %2 dBTP · RMS %3 dB\nIntegrated %4 LUFS · Loudness range %5 LU\nDC offset %6 / %7 · Clipped samples %8 · %9 s")
                         .arg(s.peakDb.toFixed(2)).arg(s.truePeakDb.toFixed(2)).arg(s.rmsDb.toFixed(2)).arg(s.lufs.toFixed(1)).arg(s.lra.toFixed(1))
@@ -228,6 +238,7 @@ PDialog {
             }
             if (entry.op === "contrast") {
                 const c = clipOps.audioContrast(ids[0])
+                measured = c.differenceDb === undefined ? null : c
                 report = c.differenceDb === undefined ? qsTr("No sound to measure.")
                     : qsTr("Foreground %1 dB RMS · Background %2 dB RMS (quietest second, at %3 s)\nDifference %4 dB: %5")
                         .arg(c.foregroundDb.toFixed(1)).arg(c.backgroundDb.toFixed(1)).arg(c.backgroundStart.toFixed(1)).arg(c.differenceDb.toFixed(1))
@@ -249,7 +260,7 @@ PDialog {
             close()
         }
     }
-    onOpChanged: { resetValues(); spectrum = null }
+    onOpChanged: { resetValues(); spectrum = null; measured = null; report = "" }
 
     ColumnLayout {
         width: parent.width
@@ -380,6 +391,14 @@ PDialog {
             text: qsTr("Export…")
             onClicked: win.chooseFile(true, qsTr("Export Spectrum"), "spectrum.txt", qsTr("Text"), ["*.txt"], (path) => {
                 if (!clipOps.exportSpectrum(path, dialog.ids[0], dialog.spectrumSize(), Number(dialog.values.window || 0)))
+                    Ui.toast(qsTr("Couldn't write %1").arg(path))
+            })
+        }
+        PButton {
+            visible: !!dialog.measured && (dialog.entry.op === "stats" || dialog.entry.op === "contrast")
+            text: qsTr("Export CSV…")
+            onClicked: win.chooseFile(true, qsTr("Export CSV"), dialog.entry.op + ".csv", qsTr("CSV"), ["*.csv"], (path) => {
+                if (!clipOps.writeText(path, dialog.csv()))
                     Ui.toast(qsTr("Couldn't write %1").arg(path))
             })
         }
