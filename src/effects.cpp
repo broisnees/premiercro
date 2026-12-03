@@ -2,6 +2,7 @@
 
 #include "fx_stylize.h"
 #include "layerfx.h"
+#include "colorlut.h"
 #include "transitions.h"
 
 #include <QCoreApplication>
@@ -1528,10 +1529,12 @@ const QVector<EffectDef> &catalog()
                    {"feedback", tr("Feedback"), 30, 0, 95, 0.5, 1, " %"},
                    {"mix", tr("Mix"), 30, 0, 100, 0.5, 1, " %"}}, {}});
         // Masks on the effects that run as passes of their own (and the
-        // blurs, which run as one when masked): the effect changes the
-        // picture only inside the mask, as in Premiere.
+        // blurs, which run as one when masked) and on the color effects:
+        // the effect changes the picture only inside the mask, as in
+        // Premiere. The color effects grade as one, so the first masked
+        // one's mask holds the whole grade.
         for (EffectDef &def : d) {
-            if (!layerfx::handles(def.type) && def.type != "blur" && def.type != "fastBlur")
+            if (!layerfx::handles(def.type) && def.type != "blur" && def.type != "fastBlur" && !gradesColor(def.type))
                 continue;
             if (std::any_of(def.params.begin(), def.params.end(), [](const ParamDef &p) { return p.key == "maskShape"; }))
                 continue;
@@ -1618,6 +1621,12 @@ bool isLayer(const QString &type)
 {
     const EffectDef *def = find(type);
     return def && def->layer;
+}
+
+bool gradesColor(const QString &type)
+{
+    static const QStringList simple{"brightness", "bw", "gamma", "invert", "tint"};
+    return lumetri::isColorEffect(type) || simple.contains(type);
 }
 
 const EffectDef *find(const QString &type)

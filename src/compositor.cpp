@@ -1799,10 +1799,10 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             }
             if (auto lut = lumetri::bakeStack(colorStack, time))
                 layer.color.lut = lut;
-            // A masked Lumetri keeps the grade to its mask (the first one
-            // masked: the stack is graded as one).
+            // A masked Lumetri or color effect keeps the grade to its mask
+            // (the first one masked: the stack is graded as one).
             for (const Effect &effect : clip.effects)
-                if (effect.type == "lumetri" && effect.enabled && effect.param("maskShape", time) >= 1) {
+                if (effects::gradesColor(effect.type) && effect.enabled && effect.param("maskShape", time) >= 1) {
                     Layer::ColorMask &m = layer.colorMask;
                     m.shape = int(effect.param("maskShape", time));
                     const double w = effect.param("maskWidth", time) / 100, h = effect.param("maskHeight", time) / 100;

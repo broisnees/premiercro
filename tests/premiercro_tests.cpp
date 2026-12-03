@@ -3560,6 +3560,21 @@ private slots:
                 (x < 44 ? inside : x > 52 ? outside : inside) += x >= 44 && x <= 52 ? 0 : d;
             }
         QVERIFY2(inside > 2000 && outside < 200, qPrintable(QString("%1 %2").arg(inside).arg(outside)));
+        // A masked color effect grades inside its mask only: the card's red
+        // corner turns gray above the mask's lower edge, stays red below.
+        const QImage tinted = layerFxCpu("tint", {{"amount", 100}, {"maskShape", 2}, {"maskX", 75}, {"maskY", 37.5}, {"maskWidth", 50}, {"maskHeight", 75}, {"maskFeather", 0}});
+        const auto chroma = [](const QImage &image, int y0, int y1) {
+            double sum = 0;
+            for (int y = y0; y < y1; ++y)
+                for (int x = 52; x < 94; ++x) {
+                    const QColor c(image.pixel(x, y));
+                    sum += std::max({c.red(), c.green(), c.blue()}) - std::min({c.red(), c.green(), c.blue()});
+                }
+            return sum;
+        };
+        QVERIFY2(chroma(tinted, 29, 38) < chroma(sharp, 29, 38) * 0.2, qPrintable(QString("%1 %2").arg(chroma(tinted, 29, 38)).arg(chroma(sharp, 29, 38))));
+        QVERIFY2(std::abs(chroma(tinted, 44, 53) - chroma(sharp, 44, 53)) < chroma(sharp, 44, 53) * 0.05, qPrintable(QString("%1 %2").arg(chroma(tinted, 44, 53)).arg(chroma(sharp, 44, 53))));
+        QVERIFY(effects::gradesColor("brightness") && !effects::gradesColor("twirl"));
         QVERIFY(std::any_of(effects::find("alphaAdjust")->params.begin(), effects::find("alphaAdjust")->params.end(),
                             [](const ParamDef &p) { return p.key == "maskOnly"; }));
     }

@@ -112,6 +112,9 @@ enum Blend { Normal = 0, Dissolve, Darken, Multiply, ColorBurn, LinearBurn, Dark
              LinearDodge, LighterColor, Overlay, SoftLight, HardLight, VividLight, LinearLight, PinLight, HardMix,
              Difference, Exclusion, Subtract, Divide, Hue, Saturation, Color, Luminosity };
 const QVector<EffectDef> &catalog();
+// The effects that go into the clip's one color grade (Lumetri, the color
+// correctors, Tint, Brightness...).
+bool gradesColor(const QString &type);
 const EffectDef *find(const QString &type);
 Effect make(const QString &type);
 // Obsolete Audio Effects (Premiere's legacy DeNoiser, Reverb, Pitch Shifter
