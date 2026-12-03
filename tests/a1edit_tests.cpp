@@ -4605,6 +4605,79 @@ private slots:
             QVERIFY(std::abs(every[size_t(rate * 5 + 12) * 2]) > 0);
         }
     }
+    void multibandExtrasMeasureRight()
+    {
+        const int rate = 48000;
+        auto db = [](double a, double b) { return 20 * std::log10(std::max(a, 1e-12) / std::max(b, 1e-12)); };
+        auto band2 = [&](const QVariantMap &more) {
+            // (RMS detection: it reads a steady sine at its peak, without
+            // the ripple a peak detector has between waveform peaks.)
+            QVariantMap v{{"thresh2", -20}, {"knee", 0}, {"attack2", 1}, {"release2", 50}, {"limitBypass", 1}, {"detect", 0}};
+            for (auto it = more.begin(); it != more.end(); ++it) v[it.key()] = it.value();
+            return rackEffect("multiband", v);
+        };
+        auto gainAt = [&](const Effect &e, const std::vector<float> &in, double hz, int c = 0) {
+            const int delay = audiorack::latency(e, 0, rate);
+            const std::vector<float> out = runThrough(QVector<Effect>{e}, in);
+            std::vector<float> a(in.size() / 2 * 2), b(in.size() / 2 * 2);
+            for (size_t i = 0; i + 1 < in.size(); i += 2) { a[i] = in[i + size_t(c)]; }
+            for (size_t i = 0; i + 1 < out.size(); i += 2) { b[i] = out[i + size_t(c)]; }
+            return db(amplitudeAt(b, rate / 2 + delay, rate + delay, hz), amplitudeAt(a, rate / 2, rate, hz));
+        };
+        // (350 Hz: the middle of band 2, 120 Hz..1 kHz, where the crossovers
+        // leave it whole; nearer an edge part of it is the next band's.)
+        const std::vector<float> loud = sine(350, std::pow(10.0, -10.0 / 20), rate);
+        // Ratio 100:1 holds a -10 dBFS tone at the -20 dB threshold; 0.5:1
+        // lifts it 10 dB (upward expansion).
+        QVERIFY2(std::abs(gainAt(band2({{"ratio2", 100}}), loud, 350) + 10) < 0.7, qPrintable(QString::number(gainAt(band2({{"ratio2", 100}}), loud, 350))));
+        QVERIFY2(std::abs(gainAt(band2({{"ratio2", 0.5}}), loud, 350) - 10) < 0.7, qPrintable(QString::number(gainAt(band2({{"ratio2", 0.5}}), loud, 350))));
+        // Auto makeup: 4:1 under -20 dB gives back half the 15 dB a full-scale
+        // band would lose, so a quiet tone comes out 7.5 dB up.
+        {
+            const std::vector<float> quiet = sine(350, 0.01, rate);
+            const double g = gainAt(band2({{"ratio2", 4}, {"autoMakeup", 1}}), quiet, 350);
+            QVERIFY2(std::abs(g - 7.5) < 0.3, qPrintable(QString::number(g)));
+        }
+        // Stereo link: a loud left and a quiet right in the band. Unlinked,
+        // the right is left alone; linked, it goes down with the left.
+        {
+            std::vector<float> in = loud;
+            for (size_t i = 1; i < in.size(); i += 2) in[i] *= 0.01f;
+            const double free = gainAt(band2({{"ratio2", 4}, {"link2", 0}}), in, 350, 1);
+            const double linked = gainAt(band2({{"ratio2", 4}, {"link2", 100}}), in, 350, 1);
+            QVERIFY2(std::abs(free) < 0.3 && linked < -6, qPrintable(QString("%1 / %2").arg(free).arg(linked)));
+        }
+        // True peak: a quarter-rate sine peaks between its samples; with
+        // True Peak on, the limiter at -1 dB holds the true peak under it,
+        // where sample-peak limiting lets some past.
+        double tps[2] = {};
+        for (int on = 0; on < 2; ++on) {
+            std::vector<float> in(size_t(rate) * 2);
+            for (int i = 0; i < rate; ++i)
+                in[size_t(i) * 2] = in[size_t(i) * 2 + 1] = float(1.2 * std::sin(M_PI / 2 * i + M_PI / 4));
+            const Effect e = rackEffect("multiband", {{"limitThresh", -1}, {"margin", 0}, {"limitAttack", 5}, {"truePeak", on}, {"bypass1", 1}, {"bypass2", 1}, {"bypass3", 1}, {"bypass4", 1}});
+            const std::vector<float> out = runThrough(QVector<Effect>{e}, in);
+            const std::vector<float> tail(out.begin() + rate, out.end());
+            tps[on] = audioprocess::stats(tail, rate).truePeakDb;
+        }
+        QVERIFY2(tps[1] < -0.8 && tps[0] > tps[1] + 0.2, qPrintable(QString("true peak off %1, on %2 dBTP").arg(tps[0]).arg(tps[1])));
+        // Sidechain: a loud key in band 2 turns the band down; band 3 is untouched.
+        {
+            std::vector<float> in = sine(350, 0.05, rate), hi = sine(3000, 0.05, rate);
+            for (size_t i = 0; i < in.size(); ++i) in[i] += hi[i];
+            const std::vector<float> key = sine(350, 0.8, rate);
+            const Effect e = rackEffect("multiband", {{"sidechain", 1}, {"thresh2", -20}, {"ratio2", 8}, {"thresh3", -20}, {"ratio3", 8}, {"limitBypass", 1}});
+            AudioFx fx;
+            std::vector<float> out = in;
+            for (int at = 0; at < rate; at += 1024) {
+                const int n = std::min(1024, rate - at);
+                fx.setSidechains({key.data() + size_t(at) * 2});
+                fx.process(QVector<Effect>{e}, 0, out.data() + size_t(at) * 2, n, rate);
+            }
+            const double low = db(amplitudeAt(out, rate / 2, rate, 350), 0.05), high = db(amplitudeAt(out, rate / 2, rate, 3000), 0.05);
+            QVERIFY2(low < -6 && std::abs(high) < 0.5, qPrintable(QString("%1 / %2").arg(low).arg(high)));
+        }
+    }
     void imageAndModulationMeasureRight()
     {
         // Stereo Expander: width 0 is mono; Bass Mono keeps lows centred

@@ -432,7 +432,12 @@ public:
     // that far under the ceiling, soft, still never past it.
     inline void run(float &l, float &r, double ceiling, double release, double knee = 0)
     {
-        const double peak = std::max(std::abs(l), std::abs(r));
+        runPeak(l, r, std::max(std::abs(l), std::abs(r)), ceiling, release, knee);
+    }
+    // The same with the peak given (a true-peak estimate from oversampling,
+    // say), for a sample whose own values may be under it.
+    inline void runPeak(float &l, float &r, double peak, double ceiling, double release, double knee = 0)
+    {
         double need = peak > ceiling ? ceiling / peak : 1.0;
         if (knee > 0 && peak > 1e-9) {
             const double reduce = compressionDb(gainToDb(peak), gainToDb(ceiling), 1000, 2 * knee);

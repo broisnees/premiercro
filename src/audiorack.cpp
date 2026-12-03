@@ -146,7 +146,8 @@ int latency(const Effect &e, double time, int rate)
         const int look = int(std::clamp(e.param(QStringLiteral("lookahead"), time), 0.0, 20.0) * 0.001 * rate);
         const int limit = int(std::clamp(e.param(QStringLiteral("limitAttack"), time), 0.0, 20.0) * 0.001 * rate);
         const bool limiting = e.param(QStringLiteral("limitBypass"), time) < 0.5;
-        return look + (limiting && limit > 0 ? limit + 1 : 0);
+        const bool truePeak = e.param(QStringLiteral("truePeak"), time) >= 0.5;
+        return look + (limiting ? (limit > 0 ? limit + 1 : 0) + (truePeak ? 8 : 0) : 0);
     }
     return 0;
 }

@@ -658,12 +658,17 @@ Window {
                         Layout.fillHeight: true
                         color: Style.panelAlt
                         border.color: Style.line
-                        // Sets this band's value, or every band's when linked.
+                        // Sets this band's value; when linked, moves every band by
+                        // the same amount, so their offsets from each other stay.
                         function setBand(key, v) {
-                            if (linked)
-                                for (let b = 1; b <= 4; ++b)
-                                    editor.set(key + b, v)
-                            else
+                            if (linked) {
+                                const delta = v - editor.value(key + n)
+                                for (let b = 1; b <= 4; ++b) {
+                                    const def = editor.param(key + b)
+                                    const moved = editor.value(key + b) + delta
+                                    editor.set(key + b, def ? Math.max(def.min, Math.min(def.max, moved)) : moved)
+                                }
+                            } else
                                 editor.set(key + n, v)
                         }
                         ColumnLayout {

@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **290 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **296 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -51,15 +51,15 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **290 / 500 done**.
 37. [x] Per-band detector: RMS (default) or peak
 38. [x] Per-band gain reduction in the dB domain with attack/release ballistics
 39. [x] Per-band makeup gain smoothed
-40. [ ] Per-band ratio up to ∞:1 (limit) and below 1:1 (upward expansion)
+40. [x] Per-band ratio up to ∞:1 (limit) and below 1:1 (upward expansion)
 41. [x] Per-band lookahead (shared)
-42. [ ] Stereo link per band
+42. [x] Stereo link per band
 43. [x] Band solo / bypass that click-free crossfades
 44. [x] Output gain smoothed
 45. [x] Output limiter with lookahead so it truly catches peaks (no overs with Brickwall on)
-46. [ ] Brickwall limiter: true-peak safe ceiling
+46. [x] Brickwall limiter: true-peak safe ceiling
 47. [x] Margin applied to the ceiling as Premiere does
-48. [ ] Link Band Controls: moving one band's threshold moves all by the same amount
+48. [x] Link Band Controls: moving one band's threshold moves all by the same amount
 49. [x] Gain reduction meters per band published for the editor
 50. [ ] Input and output level meters per band
 51. [ ] Spectrum (input or output, per Spectrum on Input) published for the editor
@@ -77,11 +77,11 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **290 / 500 done**.
 63. [x] Unit test: no NaN/denormals with silence, DC, full-scale noise
 64. [x] Perf: under 1 % of one core at 48 kHz stereo on this machine
 65. [x] Mid/Side mode (compress Mid and Side separately)
-66. [ ] Sidechain input from another track for ducking per band
+66. [x] Sidechain input from another track for ducking per band
 67. [x] Knee width parameter exposed
 68. [x] Detection mode exposed (Peak/RMS)
 69. [x] Lookahead parameter exposed
-70. [ ] Auto makeup per band option
+70. [x] Auto makeup per band option
 
 ## C. Noise reduction (DeNoise, Audacity-style Noise Reduction) (40)
 
