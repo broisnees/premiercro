@@ -64,6 +64,45 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
+#include <QDateTime>
+#include <QSysInfo>
+#include <QScreen>
+#include <QSGRendererInterface>
+#include <QMutex>
+#include <QStandardPaths>
+
+// Every message Qt and A1Edit log also goes to a file, a1edit.log in the
+// app's data folder (%LOCALAPPDATA%\a1edit on Windows), so a window that
+// never shows up on someone's machine still leaves a trail to look at.
+static QtMessageHandler g_previousHandler = nullptr;
+static QFile *g_logFile = nullptr;
+static void logToFile(QtMsgType type, const QMessageLogContext &context, const QString &message)
+{
+    if (g_logFile) {
+        static QMutex mutex;
+        QMutexLocker lock(&mutex);
+        static const char *kinds[] = {"debug", "warning", "critical", "fatal", "info"};
+        const QByteArray line = QDateTime::currentDateTime().toString("hh:mm:ss.zzz ").toUtf8() + kinds[qBound(0, int(type), 4)]
+                                + (context.category && qstrcmp(context.category, "default") ? QByteArray(" ") + context.category : QByteArray())
+                                + ": " + message.toUtf8() + "\n";
+        g_logFile->write(line);
+        g_logFile->flush();
+    }
+    if (g_previousHandler)
+        g_previousHandler(type, context, message);
+}
+static void startLog()
+{
+    const QString folder = apppaths::writable(QStandardPaths::GenericDataLocation) + "/a1edit";
+    QDir().mkpath(folder);
+    auto *file = new QFile(folder + "/a1edit.log");
+    if (!file->open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        delete file;
+        return;
+    }
+    g_logFile = file;
+    g_previousHandler = qInstallMessageHandler(logToFile);
+}
 
 int main(int argc, char *argv[])
 {
@@ -90,9 +129,24 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     app.setApplicationName("a1edit");
     app.setApplicationVersion("0.1.1");
+    // The Windows package carries ffmpeg.exe and ffprobe.exe next to
+    // a1edit.exe; put that folder first on PATH so every lookup and every
+    // QProcess finds them, not only Windows' own search of the app folder.
+    {
+        const QString here = QCoreApplication::applicationDirPath();
+#ifdef Q_OS_WIN
+        const bool bundled = QFileInfo::exists(here + "/ffmpeg.exe");
+#else
+        const bool bundled = QFileInfo::exists(here + "/ffmpeg");
+#endif
+        if (bundled)
+            qputenv("PATH", QDir::toNativeSeparators(here).toLocal8Bit() + QDir::listSeparator().toLatin1() + qgetenv("PATH"));
+    }
     ff::quietLogs();
     if (command)
         return cli::run(argc, argv);
+    startLog();
+    qInfo().noquote() << "A1Edit" << app.applicationVersion() << "on" << QSysInfo::prettyProductName() << QSysInfo::currentCpuArchitecture();
 
     // The interface draws through the GPU unless A1EDIT_GPU=off, or the GPU
     // took A1Edit down (or hung it until it was closed) twice in a row while
@@ -139,6 +193,8 @@ int main(int argc, char *argv[])
     // guard above already ruled the GPU out; probing that GPU again could
     // take A1Edit down with it.
     interfacebackend::choose(softwareUi ? QStringLiteral("software") : prefs.get("graphicsInterfaceRenderer").toString());
+    qInfo().noquote() << "Interface renderer:" << (interfacebackend::software() ? "software" : "GPU")
+                      << "(crash guard:" << (softwareUi ? "GPU ruled out)" : "GPU allowed)");
     // Preferences > General > Language picks the catalog over Omarchy's.
     translator.setLanguageOverride(prefs.get("generalLanguage").toString());
     QObject::connect(&prefs, &Settings::changed, &translator, [&](const QString &key) {
@@ -607,8 +663,27 @@ int main(int argc, char *argv[])
     context->setContextProperty("startupCommands", qEnvironmentVariable("A1EDIT_RUN").split(',', Qt::SkipEmptyParts));
     engine.load(QUrl("qrc:/qml/Main.qml"));
     if (engine.rootObjects().isEmpty()) {
+        qCritical("The main window's QML didn't load; see the errors above.");
         gpuguard::end("ui");
         return 1;
+    }
+    if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first())) {
+        // What the log needs to tell a window that never appears from one
+        // that appears somewhere out of sight.
+        auto shown = std::make_shared<QMetaObject::Connection>();
+        *shown = QObject::connect(window, &QQuickWindow::frameSwapped, &app, [shown, window] {
+            QObject::disconnect(*shown);
+            qInfo().noquote() << "First frame on screen" << (window->screen() ? window->screen()->name() : QString())
+                              << window->geometry() << "graphics API" << int(window->rendererInterface()->graphicsApi());
+        }, Qt::QueuedConnection);
+        QObject::connect(window, &QQuickWindow::sceneGraphError, &app, [](QQuickWindow::SceneGraphError, const QString &message) {
+            qCritical().noquote() << "Scene graph error:" << message;
+        });
+        QTimer::singleShot(15000, window, [window, shown] {
+            if (*shown)
+                qWarning().noquote() << "No frame on screen 15 s after start; window visible" << window->isVisible()
+                                     << "geometry" << window->geometry();
+        });
     }
     if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); window && !softwareUi) {
         // The first frame on screen clears the crash guard's mark.

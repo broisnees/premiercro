@@ -39,9 +39,12 @@ Copy-Item "$BuildDir\a1edit.exe" $Dist
 windeployqt --release --qmldir "$Root\src\qml" --no-translations --compiler-runtime "$Dist\a1edit.exe"
 if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
 
-# FFmpeg: the libraries the app links, plus ffmpeg.exe for the command line.
+# FFmpeg: the libraries the app links, plus ffmpeg.exe and ffprobe.exe,
+# which exports, previews, proxies and media scans run.
 Copy-Item "$FfmpegRoot\bin\*.dll" $Dist
-if (Test-Path "$FfmpegRoot\bin\ffmpeg.exe") { Copy-Item "$FfmpegRoot\bin\ffmpeg.exe" $Dist }
+foreach ($tool in "ffmpeg.exe", "ffprobe.exe") {
+    if (Test-Path "$FfmpegRoot\bin\$tool") { Copy-Item "$FfmpegRoot\bin\$tool" $Dist }
+}
 Copy-Item "$Root\LICENSE" $Dist -ErrorAction SilentlyContinue
 # FFmpeg's own license travels with its DLLs.
 if (Test-Path "$FfmpegRoot\LICENSE.txt") { Copy-Item "$FfmpegRoot\LICENSE.txt" "$Dist\FFMPEG-LICENSE.txt" }
