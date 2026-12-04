@@ -118,6 +118,9 @@ int addPlugins(const QVector<EffectDef> &defs);
 // The effects that go into the clip's one color grade (Lumetri, the color
 // correctors, Tint, Brightness...).
 bool gradesColor(const QString &type);
+// The colorMask effects that belong to the Color Mode Adjustment (colorMode)
+// at `index`: those after it, up to the next colorMode.
+QVector<int> adjustmentMasks(const QVector<Effect> &list, int index);
 const EffectDef *find(const QString &type);
 Effect make(const QString &type);
 // Obsolete Audio Effects (Premiere's legacy DeNoiser, Reverb, Pitch Shifter
