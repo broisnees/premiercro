@@ -197,8 +197,8 @@ Item {
     readonly property var playbackResolutions: [0].concat(resolutions)
     function resolutionName(divisor) { return divisor === 0 ? qsTr("Auto") : divisor === 1 ? qsTr("Full") : "1/" + divisor }
     readonly property var displayModes: monitor.isSource
-        ? [["composite", qsTr("Composite Video")], ["alpha", qsTr("Alpha")]]
-        : [["composite", qsTr("Composite Video")], ["alpha", qsTr("Alpha")], ["allScopes", qsTr("All Scopes")],
+        ? [["composite", qsTr("Composite Video")], ["alpha", qsTr("Alpha")], ["red", qsTr("Red")], ["green", qsTr("Green")], ["blue", qsTr("Blue")]]
+        : [["composite", qsTr("Composite Video")], ["alpha", qsTr("Alpha")], ["red", qsTr("Red")], ["green", qsTr("Green")], ["blue", qsTr("Blue")], ["allScopes", qsTr("All Scopes")],
            ["vectorscope", qsTr("Vectorscope")], ["ycWaveform", qsTr("YC Waveform")], ["ycbcrParade", qsTr("YCbCr Parade")],
            ["rgbParade", qsTr("RGB Parade")], ["vectWaveYcbcr", qsTr("Vect/YC Wave/YCbCr Parade")],
            ["vectWaveRgb", qsTr("Vect/YC Wave/RGB Parade")]]
@@ -232,7 +232,7 @@ Item {
                 vrTilt: monitor.vrTilt
                 vrFov: monitor.vrFov
                 vrLayout: monitor.isSource ? "mono" : (timeline.sequenceSettings.vrLayout || "mono")
-                displayMode: monitor.displayMode === "alpha" ? "alpha" : "composite"
+                displayMode: ["alpha", "red", "green", "blue"].includes(monitor.displayMode) ? monitor.displayMode : "composite"
                 // Project Settings > General safe areas, and > Color Viewer
                 // Gamma while Display Color Management is on: a picture
                 // graded for a 2.4 display looks here as it will there.

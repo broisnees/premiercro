@@ -162,10 +162,49 @@ void ProgramView::feedScopes(QImage image, float gamma, const QRectF &covered)
 // this (about 2.2) display as it will on a broadcast monitor. The alpha view
 // is a mask, not a picture, and stays as it is. `field` shows one field of
 // an interlaced frame: 1 the upper, 2 the lower, 0 both.
+// RGBA Channels: one channel shown as grey. The map is linear, so a 2-point
+// table is exact; the GPU applies it as it does Lumetri's.
+static std::shared_ptr<const ColorLut> channelLut(int channel)
+{
+    static std::shared_ptr<const ColorLut> luts[3];
+    if (!luts[channel]) {
+        auto lut = std::make_shared<ColorLut>();
+        lut->size = 2;
+        lut->image = QImage(4, 2, QImage::Format_RGBA8888);
+        for (int g = 0; g < 2; ++g)
+            for (int b = 0; b < 2; ++b)
+                for (int r = 0; r < 2; ++r) {
+                    const int v = (channel == 0 ? r : channel == 1 ? g : b) * 255;
+                    uchar *px = lut->image.scanLine(g) + (b * 2 + r) * 4;
+                    px[0] = px[1] = px[2] = uchar(v);
+                    px[3] = 255;
+                }
+        luts[channel] = lut;
+    }
+    return luts[channel];
+}
+
 FrameLayers ProgramView::forDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize, float gamma,
                                     int field)
 {
     FrameLayers out = layersForDisplay(frame, mode, grid, gridSize);
+    if ((mode == "red" || mode == "green" || mode == "blue") && !out.layers.isEmpty()) {
+        Layer whole;
+        whole.kind = Layer::Nested;
+        whole.nested = std::make_shared<FrameLayers>(out);
+        whole.size = QSizeF(out.width, out.height);
+        whole.center = QPointF(out.width / 2.0, out.height / 2.0);
+        whole.color.active = true;
+        whole.color.lut = channelLut(mode == "red" ? 0 : mode == "green" ? 1 : 2);
+        FrameLayers channel;
+        channel.layers = {whole};
+        channel.frame = out.frame;
+        channel.width = out.width;
+        channel.height = out.height;
+        channel.generation = out.generation;
+        out = channel;
+        gamma = 1.0f;
+    }
     if (mode == "alpha")
         gamma = 1.0f;
     const bool graded = std::abs(gamma - 1.0f) >= 0.001f;
