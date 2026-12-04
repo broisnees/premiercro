@@ -1477,6 +1477,7 @@ ApplicationWindow {
               run: () => win.saveFile("markers", qsTr("Export Markers"), timeline.activeName + " markers.csv", qsTr("Markers (CSV or HTML)"), ["*.csv", "*.html"]) },
             { id: "captions.toggle", label: qsTr("Show Captions"), category: qsTr("Captions"), keys: [], run: () => timeline.showCaptions = !timeline.showCaptions },
             { id: "window.markers", label: qsTr("Markers"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("markers") },
+            { id: "window.search", label: qsTr("Search"), category: qsTr("Window"), keys: [], run: () => { Ui.showPanel("search"); searchPanel.focusField() } },
             { id: "lumetri.browseLook", label: qsTr("Browse for a Look…"), category: qsTr("Color"), keys: [],
               run: () => win.openFiles("look", qsTr("Choose a Look (.cube LUT or .look)"), false, qsTr("Looks"), ["*.cube", "*.CUBE", "*.look", "*.LOOK"]) },
             { id: "window.scopes", label: qsTr("Lumetri Scopes"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("scopes") },
@@ -2443,6 +2444,7 @@ ApplicationWindow {
             Cmd { command: "window.history" }
             Cmd { command: "window.libraries" }
             Cmd { command: "window.markers" }
+            Cmd { command: "window.search" }
             Cmd { command: "window.production" }
             Cmd { command: "window.review" }
             Cmd { command: "window.teamProject" }
@@ -2534,6 +2536,7 @@ ApplicationWindow {
             visible: !win.showHome
             IconButton { icon: "undo"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Undo"); enabled: timeline.canUndo; onClicked: timeline.undo() }
             IconButton { icon: "redo"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Redo"); enabled: timeline.canRedo; onClicked: timeline.redo() }
+            IconButton { objectName: "searchButton"; icon: "search"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Search the open project"); onClicked: commands.run("window.search") }
             // Playback volume: what I hear, not the mix or the export.
             IconButton {
                 id: volumeButton
@@ -2620,6 +2623,7 @@ ApplicationWindow {
         TextPanel { id: textPanel }
         EssentialSound { id: soundPanel }
         InfoPanel { id: infoPanel }
+        SearchPanel { id: searchPanel }
         MetadataPanel { id: metadataPanel }
         EventsPanel { id: eventsPanel }
         ProgressPanel { id: progressPanel }
@@ -2650,7 +2654,7 @@ ApplicationWindow {
                               info: infoPanel, metadata: metadataPanel, events: eventsPanel, progress: progressPanel, browser: browserPanel, reference: referencePanel,
                               timecode: timecodePanel, properties: propertiesPanel, templates: templatesPanel, colorManagement: colorManagementPanel, motion: motionPanel,
                               imageEditor: imageEditorPanel, production: productionPanel, teamProject: teamPanel, review: reviewPanel,
-                              libraries: librariesPanel, audioAnalysis: audioAnalysisPanel }
+                              libraries: librariesPanel, audioAnalysis: audioAnalysisPanel, search: searchPanel }
             // Bin tabs and windows saved in the layout come back with it.
             win.restoreBinPanels()
             // Out of the window while waiting (still hidden, so the panels'

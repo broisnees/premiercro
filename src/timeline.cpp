@@ -1684,6 +1684,22 @@ bool Timeline::exportInterchange(const QString &kind, const QString &path) const
     return file.commit();
 }
 
+QVariantList Timeline::clipSummaries() const
+{
+    QVariantList out;
+    out.reserve(m_state.clips.size());
+    for (const Clip &clip : m_state.clips) {
+        QStringList names;
+        for (const Effect &effect : clip.effects)
+            if (const EffectDef *def = effects::find(effect.type); def && !def->name.isEmpty())
+                names.append(def->name);
+        out.append(QVariantMap{{"id", clip.id}, {"name", clip.name.isEmpty() ? QFileInfo(clip.path).fileName() : clip.name},
+                               {"start", clip.start}, {"track", clip.track}, {"video", clip.video}, {"kind", clip.kind},
+                               {"effects", names}});
+    }
+    return out;
+}
+
 QVariantList Timeline::markers() const
 {
     QVariantList list;

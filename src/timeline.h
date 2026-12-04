@@ -137,6 +137,9 @@ public:
     qint64 duration() const { return m_state.duration(); }
     QVariantList tracks() const;
     QVariantList markers() const;
+    // Every clip of the open sequence in brief, for the Search panel:
+    // [{id, name, start, track, video, kind, effects: [names]}].
+    Q_INVOKABLE QVariantList clipSummaries() const;
     QVariantList captions() const; // [{id, start, duration, text, timecode, endTimecode}]
     bool showCaptions() const { return m_state.showCaptions; }
     void setShowCaptions(bool on);
