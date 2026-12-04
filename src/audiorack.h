@@ -57,6 +57,33 @@ private:
 };
 
 namespace audiorack {
+// An effect's Channel Map ("inL,inR;outL,outR", 0 left, 1 right, -1 none):
+// which input channel feeds each of the effect's two channels, and which
+// output channel each of them goes to. On a 5.1 bus the numbers run to 5
+// (L, R, C, LFE, Ls, Rs); on a stereo bus anything past 1 is silent in and
+// goes nowhere out.
+struct ChannelMap {
+    int in[2] = {0, 1};
+    int out[2] = {0, 1};
+    bool identity = true;
+};
+ChannelMap channelMap(const Effect &e);
+ChannelMap parseChannelMap(const QString &text);
+// The channels an effect takes in and gives out, for the editors' footer
+// ("In: 2 | Out: 2"), on a clip or track of `channels` (1 mono, 2 stereo,
+// 6 for 5.1): a mono or stereo one's Channel Map can leave an input or an
+// output out; wider ones count every channel.
+struct ChannelCounts {
+    int in = 2;
+    int out = 2;
+};
+ChannelCounts channelCounts(const Effect &e, int channels);
+// Bypass on at `time` (keyframable, held between keys).
+bool bypassed(const Effect &e, double time);
+// Dynamics Processing's drawn curve, "in,out;in,out;..." in dB, into
+// `curve` (sorted by input, prepared); false (and an empty curve) if the
+// text has fewer than two points.
+bool parseCurve(const QString &text, bool spline, dsp::TransferCurve &curve);
 // The audio track (1 = A1) an effect's Sidechain choice names, 0 for none.
 int sidechainOf(const Effect &e);
 // For an effect synced to tempo, the length in seconds of its Sync note
