@@ -65,7 +65,9 @@ PDialog {
             Layout.columnSpan: 3
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: exporter.summary(dialog.preset.presetId, dialog.settingsFor(dialog.preset), timeline.duration / Math.max(1, timeline.fps))
+            // Summarized while open: each edit that moved the sequence's
+            // length asked the exporter again for a closed dialog.
+            text: !dialog.visible ? "" : exporter.summary(dialog.preset.presetId, dialog.settingsFor(dialog.preset), timeline.duration / Math.max(1, timeline.fps))
             color: Style.textDim
             font.pixelSize: Style.small
             renderType: Text.NativeRendering
