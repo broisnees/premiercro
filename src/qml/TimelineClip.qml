@@ -119,316 +119,328 @@ Item {
         border.color: clipItem.selected ? "white" : Qt.darker(color, 1.5)
         clip: true
 
-        // Locked tracks show their clips hatched, as in Premiere. Made only
-        // for locked tracks.
+        // The body's content is made only for clips near the view: a long
+        // sequence built every clip's thumbnails, waveform, header and
+        // badges at load (about 0.9 ms a clip, most of opening a 500-clip
+        // project) though only a screenful shows.
         Loader {
             anchors.fill: parent
-            active: clipItem.trackInfo.locked === true
+            active: clipItem.visible
             sourceComponent: Component {
-        Canvas {
-            Component.onCompleted: requestPaint()
-            onWidthChanged: requestPaint()
-            onPaint: {
-                const ctx = getContext("2d")
-                ctx.reset()
-                ctx.strokeStyle = "rgba(0,0,0,0.35)"
-                ctx.lineWidth = 1.5
-                for (let x = -height; x < width; x += 7) {
-                    ctx.beginPath()
-                    ctx.moveTo(x, height)
-                    ctx.lineTo(x + height, 0)
-                    ctx.stroke()
-                }
-            }
-        }
-            }
-        }
-        // Video thumbnails: the head frame, head and tail, or one per
-        // thumbnail width across the clip (Continuous), as the wrench says.
-        Item {
-            id: thumbs
-            readonly property string mode: typeof prefs === "undefined" ? "head" : prefs.timelineThumbnails
-            // Only while the clip is near the view: Images load even when
-            // hidden, so every clip of a long sequence asked for its head
-            // frame at once (500 exact-frame 4K decodes keeping three cores
-            // busy for minutes). A clip scrolled away cancels its request.
-            readonly property bool shown: clipItem.visible && clipItem.isVideo && clipItem.kind === "media" && clipItem.width > 30 && clipItem.height > 34 && mode !== "none"
-            readonly property real thumbHeight: parent.height - 18
-            readonly property real thumbWidth: Math.max(8, thumbHeight * 16 / 9)
-            readonly property int first: Math.floor(clipItem.visLeft / thumbWidth)
-            readonly property int last: Math.ceil(clipItem.visRight / thumbWidth)
-            function usAt(x) { return Math.round(clipItem.inUs + x / panel.ppf * clipItem.usPerFrame * clipItem.speed) }
-            function url(us) { return "image://thumb/" + us + "/" + encodeURIComponent(clipItem.path) }
-            visible: shown
-            anchors.fill: parent
-            Image {
-                visible: thumbs.mode !== "continuous"
-                x: clipItem.visLeft + 2
-                y: 16
-                height: thumbs.thumbHeight
-                width: Math.min(thumbs.thumbWidth, clipItem.visRight - clipItem.visLeft - 4)
-                fillMode: Image.PreserveAspectCrop
-                horizontalAlignment: Image.AlignLeft
-                asynchronous: true
-                sourceSize.height: 72
-                source: thumbs.shown && thumbs.mode !== "continuous" ? thumbs.url(Math.round(clipItem.inUs)) : ""
-            }
-            Image {
-                visible: thumbs.mode === "headTail" && clipItem.width > thumbs.thumbWidth * 2 + 8
-                x: clipItem.width - width - 2
-                y: 16
-                height: thumbs.thumbHeight
-                width: thumbs.thumbWidth
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                sourceSize.height: 72
-                source: visible ? "image://thumb/k" + thumbs.usAt(clipItem.width - 1) + "/" + encodeURIComponent(clipItem.path) : ""
-            }
-            Repeater {
-                model: thumbs.shown && thumbs.mode === "continuous" ? Math.max(0, Math.min(200, thumbs.last - thumbs.first)) : 0
-                Image {
-                    required property int index
-                    readonly property real leftX: (thumbs.first + index) * thumbs.thumbWidth
-                    x: leftX
-                    y: 16
-                    height: thumbs.thumbHeight
-                    width: Math.min(thumbs.thumbWidth, clipItem.width - leftX)
-                    fillMode: Image.PreserveAspectCrop
-                    horizontalAlignment: Image.AlignLeft
-                    asynchronous: true
-                    sourceSize.height: 72
-                    // The frame at each thumbnail's left edge, on a coarse
-                    // grid so zooming reuses cached frames.
-                    // A keyframe ("k") is enough for a tile: one decode, shared
-                    // by every tile and zoom level between two keyframes.
-                    source: "image://thumb/k" + Math.round(thumbs.usAt(leftX) / 1e5) * 1e5 + "/" + encodeURIComponent(clipItem.path)
-                }
-            }
-        }
-        Rectangle {
-            visible: !clipItem.isVideo && clipItem.kind === "media" && clipItem.shownLabel < 0 && (typeof prefs === "undefined" || prefs.timelineWaveforms)
-            x: 1
-            y: clipItem.headerHeight
-            width: parent.width - 2
-            height: parent.height - clipItem.headerHeight - 1
-            color: clipItem.selected ? Style.audioLaneSelected : Style.audioLane
-        }
-        // Audacity's Spectrogram view in place of the waveform, or above it
-        // in Multi-view.
-        Spectrogram {
-            id: spectro
-            readonly property string view: typeof prefs === "undefined" ? "waveform" : prefs.timelineAudioView
-            visible: view !== "waveform" && !clipItem.isVideo && clipItem.kind === "media" && (typeof prefs === "undefined" || prefs.timelineWaveforms)
-            x: clipItem.visLeft
-            y: clipItem.headerHeight
-            width: clipItem.visRight - clipItem.visLeft
-            height: (clipItem.height - clipItem.headerHeight - 2) / (view === "multi" ? 2 : 1)
-            path: visible ? clipItem.path : ""
-            startUs: clipItem.inUs + clipItem.visLeft / panel.ppf * clipItem.usPerFrame * clipItem.speed
-            endUs: clipItem.inUs + clipItem.visRight / panel.ppf * clipItem.usPerFrame * clipItem.speed
-            scale: typeof prefs === "undefined" ? "log" : prefs.spectrogramScale
-            scheme: typeof prefs === "undefined" ? "color" : prefs.spectrogramScheme
-            gainDb: typeof prefs === "undefined" ? 20 : prefs.spectrogramGain
-            rangeDb: typeof prefs === "undefined" ? 80 : prefs.spectrogramRange
-            minHz: typeof prefs === "undefined" ? 50 : prefs.spectrogramMinHz
-            maxHz: typeof prefs === "undefined" ? 16000 : prefs.spectrogramMaxHz
-            fftSize: typeof prefs === "undefined" ? 2048 : prefs.spectrogramSize
-        }
-        Repeater {
-            // One lane for the whole clip, or left and right.
-            model: clipItem.splitChannels ? 2 : 1
-            Waveform {
-                id: wave
-                required property int index
-                readonly property bool multiView: spectro.view === "multi"
-                readonly property real laneTop: multiView ? spectro.height : 0
-                readonly property real laneHeight: (clipItem.height - clipItem.headerHeight - 2 - laneTop) / (clipItem.splitChannels ? 2 : 1)
-                visible: spectro.view !== "spectrogram" && !clipItem.isVideo && clipItem.kind === "media" && (typeof prefs === "undefined" || prefs.timelineWaveforms)
-                x: clipItem.visLeft
-                y: clipItem.headerHeight + laneTop + index * laneHeight
-                width: clipItem.visRight - clipItem.visLeft
-                height: laneHeight - (clipItem.splitChannels && index === 0 ? 1 : 0)
-                // Swapped channels show the source's right on the left lane.
-                channel: !clipItem.splitChannels ? -1 : clipItem.channelMode === 4 ? 1 - index : index
-                path: clipItem.isVideo || clipItem.kind !== "media" ? "" : clipItem.path
-                startUs: clipItem.inUs + clipItem.visLeft / panel.ppf * clipItem.usPerFrame * clipItem.speed
-                endUs: clipItem.inUs + clipItem.visRight / panel.ppf * clipItem.usPerFrame * clipItem.speed
-                // Dynamic Waveforms follow the clip's volume.
-                gain: typeof prefs === "undefined" || prefs.timelineDynamicWaveforms ? Math.pow(10, clipItem.volume / 20) : 1
-                rectified: typeof prefs === "undefined" || prefs.timelineRectified
-                logarithmic: typeof prefs === "undefined" || prefs.timelineLogWaveforms
-                showClipping: typeof prefs === "undefined" || prefs.timelineShowClipping
-                // On a labeled clip the waveform is a light tint of the label.
-                color: clipItem.shownLabel >= 0 ? Qt.lighter(clipItem.baseColor, clipItem.selected ? 2.6 : 2.2)
-                     : clipItem.selected ? Style.waveformSelected : Style.waveform
-            // The lane's channel, in the corner, with a line between the two.
-            Rectangle {
-                visible: clipItem.splitChannels && wave.index === 0
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: -1
-                x: -wave.x
-                width: clipItem.width
-                height: 1
-                color: Qt.rgba(1, 1, 1, 0.28)
-            }
-            Rectangle {
-                visible: clipItem.splitChannels && (!clipItem.hasPrefs || prefs.timelineChannelLabels)
-                x: 2 // the lane starts at the clip's visible left edge
-                y: wave.height - height - 2
-                width: 12
-                height: 12
-                radius: 2
-                color: Qt.rgba(0, 0, 0, 0.45)
-                Text {
-                    anchors.centerIn: parent
-                    text: wave.index === 0 ? "L" : "R"
-                    color: "white"
-                    font.family: Style.font
-                    font.pixelSize: Style.small - 1
-                    font.weight: Font.DemiBold
-                }
-            }
-        }
-        }
-        Row {
-            x: clipItem.visLeft + 5
-            y: 1
-            spacing: 4
-            visible: clipItem.showHeader
-            Item { width: 1; height: 1 }
-            // Out of sync: frames this side has slipped from its linked partner.
-            Rectangle {
-                visible: clipItem.syncOffset !== 0 && (typeof prefs === "undefined" || prefs.timelineOutOfSync)
-                anchors.verticalCenter: parent.verticalCenter
-                width: syncText.implicitWidth + 6
-                height: 12
-                radius: 2
-                color: "#c8322a"
-                Text {
-                    id: syncText
-                    anchors.centerIn: parent
-                    text: (clipItem.syncOffset > 0 ? "+" : "") + clipItem.syncOffset
-                    color: "white"
-                    font.pixelSize: 9
-                    font.bold: true
-                    font.features: { "tnum": 1 }
-                }
-            }
-            Text {
-                text: (typeof prefs !== "undefined" && prefs.timelineSourceNames ? clipItem.sourceName : clipItem.name)
-                      + (clipItem.kind === "media" && clipItem.link !== 0 ? (clipItem.isVideo ? " [V]" : " [A]") : "")
-                      + (Math.abs(clipItem.speed - 1) > 1e-6 || clipItem.reverse
-                         ? " [" + (clipItem.reverse ? "-" : "") + Math.round(clipItem.speed * 100) + "%]" : "")
-                      + (clipItem.ixmlName !== "" ? " · " + clipItem.ixmlName : "")
-                color: "#f2f4f7"
-                font.pixelSize: Style.body
-                font.weight: Font.Medium
-                width: Math.max(0, clipItem.visRight - clipItem.visLeft - 30 - (clipItem.syncOffset !== 0 ? 40 : 0))
-                visible: !clipItem.hasPrefs || (clipItem.isVideo || clipItem.kind !== "media" ? prefs.timelineShowNames : prefs.timelineAudioNames)
-                elide: Text.ElideRight
-            }
-        }
-
-        // The badges at the clip's top right, each behind its Timeline
-        // Display Settings toggle: proxy, Essential Sound type, fx.
-        Row {
-            id: badges
-            visible: clipItem.showHeader && clipItem.visRight - clipItem.visLeft > 34
-            x: clipItem.visRight - width - 5
-            y: 2
-            height: 11
-            spacing: 4
-            // A proxy is attached: Premiere's small "P" tag.
-            Rectangle {
-                objectName: "proxyBadge"
-                visible: clipItem.hasPrefs && prefs.timelineProxyBadges && clipItem.kind === "media"
-                         && clipItem.visRight - clipItem.visLeft > 74
-                         && (proxies.revision, proxies.proxyFile(clipItem.path) !== "")
-                width: 11
-                height: 11
-                radius: 2
-                color: Qt.rgba(1, 1, 1, 0.85)
-                Text {
-                    anchors.centerIn: parent
-                    text: "P"
-                    font.family: Style.font
-                    font.pixelSize: 9
-                    font.bold: true
-                    color: "#1c1c1c"
-                }
-            }
-            // Essential Sound type (Dialogue, Music, SFX, Ambience), just left
-            // of the fx badge, as Premiere marks tagged clips.
-            Icon {
-                objectName: "soundBadge"
-                visible: clipItem.soundType !== "" && clipItem.visRight - clipItem.visLeft > 56
-                         && (!clipItem.hasPrefs || prefs.timelineSoundBadges)
-                anchors.verticalCenter: parent.verticalCenter
-                size: 13
-                name: ({ dialogue: "soundDialogue", music: "soundMusic", sfx: "soundSfx", ambience: "soundAmbience" })[clipItem.soundType] || ""
-                color: Qt.rgba(1, 1, 1, 0.85)
-            }
-            // The fx badge, as Premiere 25 draws it: a dim "fx" until an
-            // effect is applied, then lit (yellow on video, purple on audio),
-            // outlined while something is keyframed.
-            Rectangle {
-                id: fxBadge
-                objectName: "fxBadge"
-                visible: !clipItem.hasPrefs || prefs.timelineFxBadges
-                width: 15
-                height: 11
-                radius: 2
-                color: clipItem.modified ? (clipItem.isVideo ? "#e3c249" : "#a687d8") : "transparent"
-                border.color: clipItem.keyframed ? "white" : "transparent"
-                Text {
-                    anchors.centerIn: parent
-                    text: "fx"
-                    font.pixelSize: 10
-                    font.italic: true
-                    font.bold: true
-                    color: clipItem.modified ? "#1c1c1c" : Qt.rgba(1, 1, 1, 0.55)
-                }
-            }
-        }
-
-        // Duplicate frame markers: a colored stripe along the bottom where
-        // another clip shows the same source frames.
-        Repeater {
-            model: typeof prefs !== "undefined" && prefs.timelineDuplicateFrames ? clipItem.duplicates : []
-            Rectangle {
-                required property var modelData
-                x: modelData.from * clipItem.width
-                width: Math.max(2, (modelData.to - modelData.from) * clipItem.width)
-                y: parent.height - 5
-                height: 4
-                color: ["#e04f4f", "#4fb0e0", "#e0c34f", "#7ed05a", "#c45ae0", "#e08a4f", "#4fe0c0", "#e04fa6", "#8f8fe0", "#c0e04f"][modelData.color % 10]
-            }
-        }
-        // Clip markers, on the media: a small flag at the top.
-        Repeater {
-            model: typeof prefs === "undefined" || prefs.timelineClipMarkers ? clipItem.clipMarkers : []
-            Item {
-                id: clipMarker
-                required property var modelData
-                x: modelData.x * clipItem.width - 4
-                y: 1
-                width: 8
-                height: 10
-                Rectangle { width: 8; height: 6; color: Style.markerColor(clipMarker.modelData.color) }
-                Rectangle { x: 3.5; y: 6; width: 1; height: 4; color: Style.markerColor(clipMarker.modelData.color) }
-                MouseArea {
-                    id: clipMarkerMouse
+                Item {
+                // Locked tracks show their clips hatched, as in Premiere. Made only
+                // for locked tracks.
+                Loader {
                     anchors.fill: parent
-                    hoverEnabled: true
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onClicked: (event) => {
-                        if (event.button === Qt.RightButton)
-                            timeline.removeClipMarker(clipItem.clipId, clipMarker.modelData.frame)
-                        else
-                            program.seek(Math.round(clipItem.start + clipMarker.modelData.x * clipItem.length))
+                    active: clipItem.trackInfo.locked === true
+                    sourceComponent: Component {
+                Canvas {
+                    Component.onCompleted: requestPaint()
+                    onWidthChanged: requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        ctx.strokeStyle = "rgba(0,0,0,0.35)"
+                        ctx.lineWidth = 1.5
+                        for (let x = -height; x < width; x += 7) {
+                            ctx.beginPath()
+                            ctx.moveTo(x, height)
+                            ctx.lineTo(x + height, 0)
+                            ctx.stroke()
+                        }
                     }
                 }
-                PTip { visible: clipMarkerMouse.containsMouse; text: (clipMarker.modelData.name || qsTr("Clip marker")) + qsTr(" (right-click to clear)") }
+                    }
+                }
+                // Video thumbnails: the head frame, head and tail, or one per
+                // thumbnail width across the clip (Continuous), as the wrench says.
+                Item {
+                    id: thumbs
+                    readonly property string mode: typeof prefs === "undefined" ? "head" : prefs.timelineThumbnails
+                    // Only while the clip is near the view: Images load even when
+                    // hidden, so every clip of a long sequence asked for its head
+                    // frame at once (500 exact-frame 4K decodes keeping three cores
+                    // busy for minutes). A clip scrolled away cancels its request.
+                    readonly property bool shown: clipItem.visible && clipItem.isVideo && clipItem.kind === "media" && clipItem.width > 30 && clipItem.height > 34 && mode !== "none"
+                    readonly property real thumbHeight: parent.height - 18
+                    readonly property real thumbWidth: Math.max(8, thumbHeight * 16 / 9)
+                    readonly property int first: Math.floor(clipItem.visLeft / thumbWidth)
+                    readonly property int last: Math.ceil(clipItem.visRight / thumbWidth)
+                    function usAt(x) { return Math.round(clipItem.inUs + x / panel.ppf * clipItem.usPerFrame * clipItem.speed) }
+                    function url(us) { return "image://thumb/" + us + "/" + encodeURIComponent(clipItem.path) }
+                    visible: shown
+                    anchors.fill: parent
+                    Image {
+                        visible: thumbs.mode !== "continuous"
+                        x: clipItem.visLeft + 2
+                        y: 16
+                        height: thumbs.thumbHeight
+                        width: Math.min(thumbs.thumbWidth, clipItem.visRight - clipItem.visLeft - 4)
+                        fillMode: Image.PreserveAspectCrop
+                        horizontalAlignment: Image.AlignLeft
+                        asynchronous: true
+                        sourceSize.height: 72
+                        source: thumbs.shown && thumbs.mode !== "continuous" ? thumbs.url(Math.round(clipItem.inUs)) : ""
+                    }
+                    Image {
+                        visible: thumbs.mode === "headTail" && clipItem.width > thumbs.thumbWidth * 2 + 8
+                        x: clipItem.width - width - 2
+                        y: 16
+                        height: thumbs.thumbHeight
+                        width: thumbs.thumbWidth
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        sourceSize.height: 72
+                        source: visible ? "image://thumb/k" + thumbs.usAt(clipItem.width - 1) + "/" + encodeURIComponent(clipItem.path) : ""
+                    }
+                    Repeater {
+                        model: thumbs.shown && thumbs.mode === "continuous" ? Math.max(0, Math.min(200, thumbs.last - thumbs.first)) : 0
+                        Image {
+                            required property int index
+                            readonly property real leftX: (thumbs.first + index) * thumbs.thumbWidth
+                            x: leftX
+                            y: 16
+                            height: thumbs.thumbHeight
+                            width: Math.min(thumbs.thumbWidth, clipItem.width - leftX)
+                            fillMode: Image.PreserveAspectCrop
+                            horizontalAlignment: Image.AlignLeft
+                            asynchronous: true
+                            sourceSize.height: 72
+                            // The frame at each thumbnail's left edge, on a coarse
+                            // grid so zooming reuses cached frames.
+                            // A keyframe ("k") is enough for a tile: one decode, shared
+                            // by every tile and zoom level between two keyframes.
+                            source: "image://thumb/k" + Math.round(thumbs.usAt(leftX) / 1e5) * 1e5 + "/" + encodeURIComponent(clipItem.path)
+                        }
+                    }
+                }
+                Rectangle {
+                    visible: !clipItem.isVideo && clipItem.kind === "media" && clipItem.shownLabel < 0 && (typeof prefs === "undefined" || prefs.timelineWaveforms)
+                    x: 1
+                    y: clipItem.headerHeight
+                    width: parent.width - 2
+                    height: parent.height - clipItem.headerHeight - 1
+                    color: clipItem.selected ? Style.audioLaneSelected : Style.audioLane
+                }
+                // Audacity's Spectrogram view in place of the waveform, or above it
+                // in Multi-view.
+                Spectrogram {
+                    id: spectro
+                    readonly property string view: typeof prefs === "undefined" ? "waveform" : prefs.timelineAudioView
+                    visible: view !== "waveform" && !clipItem.isVideo && clipItem.kind === "media" && (typeof prefs === "undefined" || prefs.timelineWaveforms)
+                    x: clipItem.visLeft
+                    y: clipItem.headerHeight
+                    width: clipItem.visRight - clipItem.visLeft
+                    height: (clipItem.height - clipItem.headerHeight - 2) / (view === "multi" ? 2 : 1)
+                    path: visible ? clipItem.path : ""
+                    startUs: clipItem.inUs + clipItem.visLeft / panel.ppf * clipItem.usPerFrame * clipItem.speed
+                    endUs: clipItem.inUs + clipItem.visRight / panel.ppf * clipItem.usPerFrame * clipItem.speed
+                    scale: typeof prefs === "undefined" ? "log" : prefs.spectrogramScale
+                    scheme: typeof prefs === "undefined" ? "color" : prefs.spectrogramScheme
+                    gainDb: typeof prefs === "undefined" ? 20 : prefs.spectrogramGain
+                    rangeDb: typeof prefs === "undefined" ? 80 : prefs.spectrogramRange
+                    minHz: typeof prefs === "undefined" ? 50 : prefs.spectrogramMinHz
+                    maxHz: typeof prefs === "undefined" ? 16000 : prefs.spectrogramMaxHz
+                    fftSize: typeof prefs === "undefined" ? 2048 : prefs.spectrogramSize
+                }
+                Repeater {
+                    // One lane for the whole clip, or left and right.
+                    model: clipItem.splitChannels ? 2 : 1
+                    Waveform {
+                        id: wave
+                        required property int index
+                        readonly property bool multiView: spectro.view === "multi"
+                        readonly property real laneTop: multiView ? spectro.height : 0
+                        readonly property real laneHeight: (clipItem.height - clipItem.headerHeight - 2 - laneTop) / (clipItem.splitChannels ? 2 : 1)
+                        visible: spectro.view !== "spectrogram" && !clipItem.isVideo && clipItem.kind === "media" && (typeof prefs === "undefined" || prefs.timelineWaveforms)
+                        x: clipItem.visLeft
+                        y: clipItem.headerHeight + laneTop + index * laneHeight
+                        width: clipItem.visRight - clipItem.visLeft
+                        height: laneHeight - (clipItem.splitChannels && index === 0 ? 1 : 0)
+                        // Swapped channels show the source's right on the left lane.
+                        channel: !clipItem.splitChannels ? -1 : clipItem.channelMode === 4 ? 1 - index : index
+                        path: clipItem.isVideo || clipItem.kind !== "media" ? "" : clipItem.path
+                        startUs: clipItem.inUs + clipItem.visLeft / panel.ppf * clipItem.usPerFrame * clipItem.speed
+                        endUs: clipItem.inUs + clipItem.visRight / panel.ppf * clipItem.usPerFrame * clipItem.speed
+                        // Dynamic Waveforms follow the clip's volume.
+                        gain: typeof prefs === "undefined" || prefs.timelineDynamicWaveforms ? Math.pow(10, clipItem.volume / 20) : 1
+                        rectified: typeof prefs === "undefined" || prefs.timelineRectified
+                        logarithmic: typeof prefs === "undefined" || prefs.timelineLogWaveforms
+                        showClipping: typeof prefs === "undefined" || prefs.timelineShowClipping
+                        // On a labeled clip the waveform is a light tint of the label.
+                        color: clipItem.shownLabel >= 0 ? Qt.lighter(clipItem.baseColor, clipItem.selected ? 2.6 : 2.2)
+                             : clipItem.selected ? Style.waveformSelected : Style.waveform
+                    // The lane's channel, in the corner, with a line between the two.
+                    Rectangle {
+                        visible: clipItem.splitChannels && wave.index === 0
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: -1
+                        x: -wave.x
+                        width: clipItem.width
+                        height: 1
+                        color: Qt.rgba(1, 1, 1, 0.28)
+                    }
+                    Rectangle {
+                        visible: clipItem.splitChannels && (!clipItem.hasPrefs || prefs.timelineChannelLabels)
+                        x: 2 // the lane starts at the clip's visible left edge
+                        y: wave.height - height - 2
+                        width: 12
+                        height: 12
+                        radius: 2
+                        color: Qt.rgba(0, 0, 0, 0.45)
+                        Text {
+                            anchors.centerIn: parent
+                            text: wave.index === 0 ? "L" : "R"
+                            color: "white"
+                            font.family: Style.font
+                            font.pixelSize: Style.small - 1
+                            font.weight: Font.DemiBold
+                        }
+                    }
+                }
+                }
+                Row {
+                    x: clipItem.visLeft + 5
+                    y: 1
+                    spacing: 4
+                    visible: clipItem.showHeader
+                    Item { width: 1; height: 1 }
+                    // Out of sync: frames this side has slipped from its linked partner.
+                    Rectangle {
+                        visible: clipItem.syncOffset !== 0 && (typeof prefs === "undefined" || prefs.timelineOutOfSync)
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: syncText.implicitWidth + 6
+                        height: 12
+                        radius: 2
+                        color: "#c8322a"
+                        Text {
+                            id: syncText
+                            anchors.centerIn: parent
+                            text: (clipItem.syncOffset > 0 ? "+" : "") + clipItem.syncOffset
+                            color: "white"
+                            font.pixelSize: 9
+                            font.bold: true
+                            font.features: { "tnum": 1 }
+                        }
+                    }
+                    Text {
+                        text: (typeof prefs !== "undefined" && prefs.timelineSourceNames ? clipItem.sourceName : clipItem.name)
+                              + (clipItem.kind === "media" && clipItem.link !== 0 ? (clipItem.isVideo ? " [V]" : " [A]") : "")
+                              + (Math.abs(clipItem.speed - 1) > 1e-6 || clipItem.reverse
+                                 ? " [" + (clipItem.reverse ? "-" : "") + Math.round(clipItem.speed * 100) + "%]" : "")
+                              + (clipItem.ixmlName !== "" ? " · " + clipItem.ixmlName : "")
+                        color: "#f2f4f7"
+                        font.pixelSize: Style.body
+                        font.weight: Font.Medium
+                        width: Math.max(0, clipItem.visRight - clipItem.visLeft - 30 - (clipItem.syncOffset !== 0 ? 40 : 0))
+                        visible: !clipItem.hasPrefs || (clipItem.isVideo || clipItem.kind !== "media" ? prefs.timelineShowNames : prefs.timelineAudioNames)
+                        elide: Text.ElideRight
+                    }
+                }
+
+                // The badges at the clip's top right, each behind its Timeline
+                // Display Settings toggle: proxy, Essential Sound type, fx.
+                Row {
+                    id: badges
+                    visible: clipItem.showHeader && clipItem.visRight - clipItem.visLeft > 34
+                    x: clipItem.visRight - width - 5
+                    y: 2
+                    height: 11
+                    spacing: 4
+                    // A proxy is attached: Premiere's small "P" tag.
+                    Rectangle {
+                        objectName: "proxyBadge"
+                        visible: clipItem.hasPrefs && prefs.timelineProxyBadges && clipItem.kind === "media"
+                                 && clipItem.visRight - clipItem.visLeft > 74
+                                 && (proxies.revision, proxies.proxyFile(clipItem.path) !== "")
+                        width: 11
+                        height: 11
+                        radius: 2
+                        color: Qt.rgba(1, 1, 1, 0.85)
+                        Text {
+                            anchors.centerIn: parent
+                            text: "P"
+                            font.family: Style.font
+                            font.pixelSize: 9
+                            font.bold: true
+                            color: "#1c1c1c"
+                        }
+                    }
+                    // Essential Sound type (Dialogue, Music, SFX, Ambience), just left
+                    // of the fx badge, as Premiere marks tagged clips.
+                    Icon {
+                        objectName: "soundBadge"
+                        visible: clipItem.soundType !== "" && clipItem.visRight - clipItem.visLeft > 56
+                                 && (!clipItem.hasPrefs || prefs.timelineSoundBadges)
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: 13
+                        name: ({ dialogue: "soundDialogue", music: "soundMusic", sfx: "soundSfx", ambience: "soundAmbience" })[clipItem.soundType] || ""
+                        color: Qt.rgba(1, 1, 1, 0.85)
+                    }
+                    // The fx badge, as Premiere 25 draws it: a dim "fx" until an
+                    // effect is applied, then lit (yellow on video, purple on audio),
+                    // outlined while something is keyframed.
+                    Rectangle {
+                        id: fxBadge
+                        objectName: "fxBadge"
+                        visible: !clipItem.hasPrefs || prefs.timelineFxBadges
+                        width: 15
+                        height: 11
+                        radius: 2
+                        color: clipItem.modified ? (clipItem.isVideo ? "#e3c249" : "#a687d8") : "transparent"
+                        border.color: clipItem.keyframed ? "white" : "transparent"
+                        Text {
+                            anchors.centerIn: parent
+                            text: "fx"
+                            font.pixelSize: 10
+                            font.italic: true
+                            font.bold: true
+                            color: clipItem.modified ? "#1c1c1c" : Qt.rgba(1, 1, 1, 0.55)
+                        }
+                    }
+                }
+
+                // Duplicate frame markers: a colored stripe along the bottom where
+                // another clip shows the same source frames.
+                Repeater {
+                    model: typeof prefs !== "undefined" && prefs.timelineDuplicateFrames ? clipItem.duplicates : []
+                    Rectangle {
+                        required property var modelData
+                        x: modelData.from * clipItem.width
+                        width: Math.max(2, (modelData.to - modelData.from) * clipItem.width)
+                        y: parent.height - 5
+                        height: 4
+                        color: ["#e04f4f", "#4fb0e0", "#e0c34f", "#7ed05a", "#c45ae0", "#e08a4f", "#4fe0c0", "#e04fa6", "#8f8fe0", "#c0e04f"][modelData.color % 10]
+                    }
+                }
+                // Clip markers, on the media: a small flag at the top.
+                Repeater {
+                    model: typeof prefs === "undefined" || prefs.timelineClipMarkers ? clipItem.clipMarkers : []
+                    Item {
+                        id: clipMarker
+                        required property var modelData
+                        x: modelData.x * clipItem.width - 4
+                        y: 1
+                        width: 8
+                        height: 10
+                        Rectangle { width: 8; height: 6; color: Style.markerColor(clipMarker.modelData.color) }
+                        Rectangle { x: 3.5; y: 6; width: 1; height: 4; color: Style.markerColor(clipMarker.modelData.color) }
+                        MouseArea {
+                            id: clipMarkerMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onClicked: (event) => {
+                                if (event.button === Qt.RightButton)
+                                    timeline.removeClipMarker(clipItem.clipId, clipMarker.modelData.frame)
+                                else
+                                    program.seek(Math.round(clipItem.start + clipMarker.modelData.x * clipItem.length))
+                            }
+                        }
+                        PTip { visible: clipMarkerMouse.containsMouse; text: (clipMarker.modelData.name || qsTr("Clip marker")) + qsTr(" (right-click to clear)") }
+                    }
+                }
+                }
             }
         }
     }
@@ -1097,8 +1109,18 @@ Item {
             radius: 1
         }
     }
-    Edge { head: true; anchors.left: parent.left }
-    Edge { head: false; anchors.right: parent.right }
+    // The trim edges, brackets and fade handles are made only for clips
+    // near the view, like the body's content: six mouse areas a clip.
+    Loader {
+        anchors.fill: parent
+        active: clipItem.visible
+        sourceComponent: Component {
+            Item {
+                Edge { head: true; anchors.left: parent.left }
+                Edge { head: false; anchors.right: parent.right }
+            }
+        }
+    }
 
     // A picked edit point: Premiere's bracket on the clip's edge, red to
     // trim or roll, yellow to ripple.
@@ -1116,8 +1138,6 @@ Item {
         Rectangle { width: parent.width; height: 3; color: parent.tint }
         Rectangle { y: parent.height - 3; width: parent.width; height: 3; color: parent.tint }
     }
-    Bracket { head: true }
-    Bracket { head: false }
 
     // Fade handles, as Premiere 24.5 added them: a small square at the
     // clip's top corners while the pointer is over it. Dragging one inward
@@ -1185,8 +1205,21 @@ Item {
         }
         PTip { visible: area.containsMouse && !area.pressed; text: fade.head ? qsTr("Drag to fade in") : qsTr("Drag to fade out") }
     }
-    FadeHandle { head: true }
-    FadeHandle { head: false }
+    // Above the transition boxes (30), as the brackets (32) and fade
+    // handles (31) were on their own.
+    Loader {
+        anchors.fill: parent
+        z: 31
+        active: clipItem.visible
+        sourceComponent: Component {
+            Item {
+                Bracket { head: true }
+                Bracket { head: false }
+                FadeHandle { head: true }
+                FadeHandle { head: false }
+            }
+        }
+    }
 
     // Transitions as Premiere draws them: a labeled box on the cut, each
     // clipItem drawing its half. Click to select, drag the outer edge to change
