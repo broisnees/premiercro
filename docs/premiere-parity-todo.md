@@ -88,7 +88,7 @@ Masks
 - [ ] A47 Inverted toggle on the mask header
 - [-] A48 (our three methods differ from Premiere's: renaming would misname them) Track Method names as Premiere (Position, Position & Rotation, ...)
 - [ ] A49 Track Method per mask
-- [ ] A50 Rotate a mask in the monitor
+- [x] A50 Rotate a mask in the monitor
 - [ ] A51 Mask vertex corner / smooth (Alt-click), tangents
 - [ ] A52 Select several vertices
 Effect Controls

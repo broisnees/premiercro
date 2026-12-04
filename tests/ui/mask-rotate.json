@@ -1,0 +1,14 @@
+[
+ {"wait": 800},
+ {"eval": "const id = timeline.topVideoClipAt(30); program.seek(30); timeline.selectIds([id]); timeline.setMaskShape(id, 30, 2); Ui.transitionClipboard = { id: id, find: function f(o, n) { if (!o) return null; if (o.objectName === n) return o; for (const c of Array.from(o.children || [])) { const r = f(c, n); if (r) return r } return null } }; true"},
+ {"wait": 500},
+ {"eval": "const C = Ui.transitionClipboard; const o = C.find(programPanel, 'maskOverlay'); C.o = o; const pts = o.viewOutline; let right = pts[0]; for (const p of pts) if (p.x > right.x) right = p; const c = o.viewCenter; const g = o.mapToItem(null, right.x + 9, (right.y + c.y) / 2); const g2 = o.mapToItem(null, c.x, c.y + (right.x + 9 - c.x)); C.from = [g.x, g.y]; C.to = [g2.x, g2.y]; C.mid = [ (g.x + g2.x) / 2 + 20, (g.y + g2.y) / 2 + 10 ]; true"},
+ {"press": "Ui.transitionClipboard.from"},
+ {"move": "Ui.transitionClipboard.mid"},
+ {"move": "Ui.transitionClipboard.to"},
+ {"wait": 40},
+ {"release": "Ui.transitionClipboard.to"},
+ {"wait": 300},
+ {"check": "Math.abs(timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'opacity').params.find(p => p.key === 'maskRotation').value) > 30", "note": "dragging just outside a mask's edge turns it"},
+ {"quit": 0}
+]

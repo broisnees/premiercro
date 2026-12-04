@@ -1714,6 +1714,7 @@ Item {
                 property int fxIndex: -1
                 property real feather: 0
                 property real expansion: 0
+                property real maskRotation: 0
                 function readValues() {
                     const c = clipId > 0 ? timeline.clip(clipId) : null
                     const all = c ? c.effects : []
@@ -1722,6 +1723,7 @@ Item {
                     const val = (k) => { const q = fx ? fx.params.find(q => q.key === k) : null; return q ? q.value : 0 }
                     feather = val("maskFeather")
                     expansion = val("maskExpansion")
+                    maskRotation = val("maskRotation")
                 }
                 // The outline in this item's pixels, its centre and its top.
                 readonly property var viewOutline: (info.outline || []).map(p => toView(p.x, p.y))
@@ -1963,6 +1965,15 @@ Item {
                             timeline.insertMaskPoint(o.clipId, program.position, p.x, p.y, o.geo.w, o.geo.h, o.effect)
                             return
                         }
+                        // Just outside the edge: turn the mask about its center,
+                        // as Premiere does past a mask's vertices.
+                        if (!o.inside(event.x, event.y) && o.nearPath(event.x, event.y, 16) && !o.nearPath(event.x, event.y, 4) && o.fxIndex >= 0) {
+                            what = "rotate"
+                            start = Qt.point(event.x, event.y)
+                            startCenter = Qt.point(o.maskRotation, 0)
+                            o.beginDrag()
+                            return
+                        }
                         const onCenter = Math.hypot(event.x - o.viewCenter.x, event.y - o.viewCenter.y) <= 9
                         if ((onCenter || o.inside(event.x, event.y)) && o.fxIndex >= 0 && o.info.center) {
                             what = "move"
@@ -1986,6 +1997,16 @@ Item {
                             const c = o.toView(startCenter.x, startCenter.y)
                             const to = o.toLayer(c.x + event.x - start.x, c.y + event.y - start.y)
                             o.queue(() => timeline.setParams(clip, index, { maskX: to.x * 100, maskY: to.y * 100 }, program.position, qsTr("Move Mask")))
+                        } else if (what === "rotate") {
+                            const c = o.viewCenter
+                            const a0 = Math.atan2(start.y - c.y, start.x - c.x), a1 = Math.atan2(event.y - c.y, event.x - c.x)
+                            let d = (a1 - a0) * 180 / Math.PI
+                            d = d > 180 ? d - 360 : d < -180 ? d + 360 : d
+                            let r = startCenter.x + d
+                            if (event.modifiers & Qt.ShiftModifier)
+                                r = Math.round(r / 15) * 15
+                            const value = Math.round(r * 10) / 10
+                            o.queue(() => timeline.setParams(clip, index, { maskRotation: value }, program.position, qsTr("Mask Rotation")))
                         } else if (what === "expansion") {
                             const value = Math.round((o.viewTop.y - event.y) / Math.max(0.001, o.s) * 10) / 10
                             o.expansion = value
