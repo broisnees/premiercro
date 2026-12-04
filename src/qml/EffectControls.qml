@@ -1395,6 +1395,9 @@ Item {
             id: headerMouse
             objectName: "ecEffectDrag"
             anchors.fill: parent
+            // The panel scrolls (it's a Flickable): an up or down drag on a
+            // heading is the effect's, to reorder it, not a scroll.
+            preventStealing: true
             drag.target: blockHeader.effectData && blockHeader.effectData.type !== "text" ? Ui.dragProxy : null
             drag.threshold: 6
             acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -1422,6 +1425,28 @@ Item {
             }
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
+        // Another of this clip's effects dropped on the heading moves there,
+        // as dragging effects up and down does in Premiere.
+        DropArea {
+            id: reorderDrop
+            objectName: "ecReorderDrop"
+            anchors.fill: parent
+            keys: ["a1edit/effect"]
+            readonly property var dragged: Ui.dragMedia
+            enabled: !!blockHeader.effectData && blockHeader.removable && !!dragged && dragged.fromClip === blockHeader.clipId
+                     && dragged.fromIndex !== blockHeader.effectData.index
+            onDropped: (drop) => {
+                timeline.moveEffect(blockHeader.clipId, dragged.fromIndex, blockHeader.effectData.index)
+                drop.accept()
+            }
+        }
+        Rectangle {
+            visible: reorderDrop.containsDrag
+            width: parent.width
+            height: 2
+            y: reorderDrop.dragged && reorderDrop.dragged.fromIndex < (blockHeader.effectData ? blockHeader.effectData.index : 0) ? parent.height - 2 : 0
+            color: Style.accent
+        }
         Row {
             anchors.verticalCenter: parent.verticalCenter
             x: 2 + blockHeader.indent

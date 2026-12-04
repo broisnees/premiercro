@@ -1,0 +1,15 @@
+[
+ {"wait": 800},
+ {"eval": "win.switchWorkspace('editing'); const id = timeline.topVideoClipAt(30); program.seek(30); timeline.selectIds([id]); timeline.addEffect([id], 'bw'); timeline.addEffect([id], 'invert'); Ui.showPanel('effectControls'); frameA.SplitView.preferredWidth = 640; const shut = {}; for (const e of timeline.clip(id).effects) shut[id + ':' + e.index] = true; effectControlsPanel.collapsed = shut; Ui.transitionClipboard = { id: id, all: function f(o, n, out) { if (!o) return out; if (o.objectName === n) out.push(o); for (const c of Array.from(o.children || [])) f(c, n, out); return out } }; true"},
+ {"wait": 700},
+ {"eval": "const C = Ui.transitionClipboard; const hs = C.all(effectControlsPanel, 'ecEffectDrag', []).filter(h => h.visible && h.parent.effectData); const bw = hs.find(h => h.parent.effectData.type === 'bw'); const inv = hs.find(h => h.parent.effectData.type === 'invert'); const a = inv.mapToItem(null, 140, inv.height / 2); const b = bw.mapToItem(null, 140, bw.height / 2); C.from = [a.x, a.y]; C.to = [b.x, b.y]; C.order = () => timeline.clip(C.id).effects.map(e => e.type); C.before = C.order().join(','); true"},
+ {"press": "Ui.transitionClipboard.from"},
+ {"move": "[Ui.transitionClipboard.from[0], Ui.transitionClipboard.from[1] - 10]"},
+ {"move": "[Ui.transitionClipboard.to[0], Ui.transitionClipboard.to[1] + 4]"},
+ {"move": "Ui.transitionClipboard.to"},
+ {"wait": 60},
+ {"release": "Ui.transitionClipboard.to"},
+ {"wait": 300},
+ {"check": "Ui.transitionClipboard.order().indexOf('invert') < Ui.transitionClipboard.order().indexOf('bw')", "note": "dragging an effect onto another's heading moves it there"},
+ {"quit": 0}
+]

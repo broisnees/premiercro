@@ -145,7 +145,7 @@ Follow-ups
 - [x] A97 Cmd+L Link
 - [ ] A98 Shift-drag scales the whole mask
 - [ ] A99 Mask tracking wrench (Track Method)
-- [ ] A100 Reorder effects by dragging in Effect Controls
+- [x] A100 Reorder effects by dragging in Effect Controls
 - [ ] A101 Source Monitor guides, rulers, grid
 - [ ] A102 Wrench: Snap Graphics
 - [x] A103 Clip marker hover tooltip
