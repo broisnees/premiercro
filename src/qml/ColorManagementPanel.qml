@@ -16,8 +16,12 @@ Item {
 
     // The source clip: the one picked in the Project panel when it has the
     // keyboard, else the selected timeline clip's media, else the Source Monitor's.
-    readonly property int clipId: timeline.selection.length > 0 ? timeline.selection[0] : 0
-    readonly property var clipData: { timeline.historyIndex; return clipId > 0 ? timeline.clip(clipId) : ({}) }
+    // Followed only while shown: a timeline click shouldn't re-probe the file
+    // behind a hidden panel, and reading the whole clip on every slider tick
+    // in the Color workspace cost each drag a frame.
+    readonly property int clipId: visible && timeline.selection.length > 0 ? timeline.selection[0] : 0
+    readonly property var clipData: { timeline.historyIndex; return clipId > 0 ? timeline.clip(clipId) : noClip }
+    readonly property var noClip: ({})
     readonly property string sourcePath: {
         const picked = (Ui.projectSelection || []).filter(p => p && !p.startsWith("bin:") && !p.startsWith("sequence://") && !p.startsWith("search:"))
         if (Ui.activePanel === "project" && picked.length > 0)
