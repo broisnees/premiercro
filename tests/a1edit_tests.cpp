@@ -14060,6 +14060,92 @@ private slots:
                      qPrintable(QString("(%1, %2) gpu %3 cpu %4").arg(p.x()).arg(p.y()).arg(QColor(gpu.pixel(p)).red()).arg(QColor(cpu.pixel(p)).red())));
     }
 
+    void smartRenderCopiesUntouchedProRes()
+    {
+        // A ProRes HQ clip, then the same clip in black and white: exported
+        // as ProRes HQ, the first stretch's frames are the source's packets
+        // byte for byte, the second is encoded, and the file plays through.
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString source = m_media.filePath("smart.mov");
+        if (!ffmpeg({"-f", "lavfi", "-i", "testsrc2=s=320x240:r=10:d=3", "-f", "lavfi", "-i", "sine=d=3:sample_rate=48000",
+                     "-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", "-c:a", "pcm_s16le", source}))
+            QSKIP("this ffmpeg can't write ProRes");
+        const MediaInfo info = MediaInfo::probe(source);
+        TimelineState state = TimelineState::makeDefault();
+        state.width = 320;
+        state.height = 240;
+        state.fpsNum = 10;
+        state.fpsDen = 1;
+        state.place(info, -1, -1, 0, 0, 3, false);
+        const QList<int> second = state.place(info, -1, -1, 30, 0, 3, false);
+        for (int id : second)
+            if (state.find(id)->video)
+                state.find(id)->effects.append(effects::make("bw"));
+        const QString out = m_media.filePath("smart-out.mov");
+        QString renderer, error;
+        QElapsedTimer timer;
+        timer.start();
+        QVERIFY2(Exporter::run(single(state), 0, 60, out, "prores", [](double) { return true; }, &error, false, {}, &renderer,
+                               Exporter::Settings()), qPrintable(error));
+        const qint64 smartMs = timer.elapsed();
+        QVERIFY2(renderer.startsWith("smart render: 1 of 2"), qPrintable(renderer));
+        auto packets = [&](const QString &file) {
+            QProcess p;
+            p.start("ffmpeg", {"-v", "error", "-i", file, "-map", "0:v:0", "-c", "copy", "-f", "framemd5", "-"});
+            p.waitForFinished(60000);
+            QStringList hashes;
+            for (const QString &line : QString::fromUtf8(p.readAllStandardOutput()).split('\n'))
+                if (!line.startsWith('#') && line.count(',') >= 5)
+                    hashes << line.section(',', 5).trimmed();
+            return hashes;
+        };
+        const QStringList made = packets(out), original = packets(source);
+        QCOMPARE(made.size(), 60);
+        QCOMPARE(made.mid(0, 30), original.mid(0, 30));
+        QVERIFY(made.mid(30) != original.mid(0, 30)); // black and white, encoded
+        const MediaInfo result = MediaInfo::probe(out);
+        QVERIFY(result.hasAudio);
+        QVERIFY2(std::abs(result.durationUs - 6'000'000) < 150'000, qPrintable(QString::number(result.durationUs)));
+        // The same export encoding every frame, for the time it saves.
+        Exporter::Settings full;
+        full.smartRender = false;
+        timer.restart();
+        QVERIFY2(Exporter::run(single(state), 0, 60, out, "prores", [](double) { return true; }, &error, false, {}, &renderer, full),
+                 qPrintable(error));
+        qInfo() << "smart render 60 frames:" << smartMs << "ms; encoding all:" << timer.elapsed() << "ms";
+        QVERIFY(!renderer.startsWith("smart"));
+        // A1EDIT_BENCH: 1080p, 20 s, the last 5 s graded.
+        if (qEnvironmentVariableIsSet("A1EDIT_BENCH")) {
+            const QString big = m_media.filePath("smart1080.mov");
+            QVERIFY(ffmpeg({"-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=25:d=20", "-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt",
+                            "yuv422p10le", big}));
+            TimelineState hd = TimelineState::makeDefault();
+            hd.width = 1920;
+            hd.height = 1080;
+            hd.fpsNum = 25;
+            hd.fpsDen = 1;
+            const MediaInfo bigInfo = MediaInfo::probe(big);
+            hd.place(bigInfo, -1, -1, 0, 0, 3, false);
+            for (Clip &c : hd.clips)
+                if (c.video) {
+                    c.duration = 375;
+                }
+            for (int id : hd.place(bigInfo, 15'000'000, 20'000'000, 375, 0, 3, false))
+                if (hd.find(id)->video)
+                    hd.find(id)->effects.append(effects::make("bw"));
+            for (const bool smart : {true, false}) {
+                Exporter::Settings settings;
+                settings.smartRender = smart;
+                QElapsedTimer t;
+                t.start();
+                QVERIFY2(Exporter::run(single(hd), 0, 500, m_media.filePath("smart1080-out.mov"), "prores", [](double) { return true; }, &error,
+                                       false, {}, &renderer, settings), qPrintable(error));
+                qInfo() << "1080p 20 s ProRes HQ export, smart" << smart << ":" << t.elapsed() << "ms" << renderer;
+            }
+        }
+    }
+
     void mxfMatchSourceRewrap()
     {
         if (m_colors.isEmpty())

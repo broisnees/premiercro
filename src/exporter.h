@@ -122,6 +122,10 @@ public:
         QString startTimecode;    // HH:MM:SS:FF, empty for none
         // General
         bool usePreviews = false;
+        // Smart rendering: in ProRes and DNxHR exports, stretches that are
+        // one untouched clip of the same codec, profile, size and rate have
+        // their frames copied instead of encoded again.
+        bool smartRender = true;
         bool useProxies = false;
         bool importIntoProject = false;
         // Destinations > FTP: the finished export sent to a server as well
@@ -258,6 +262,10 @@ private:
     static bool encode(const SequenceSet &scene, qint64 from, qint64 to, const QString &path, const QString &presetId,
                        const std::function<bool(double)> &progress, QString *error, bool preferGpu,
                        const RenderOptions &options, QString *renderer, const Settings &settings);
+    // 1 done, 0 failed, -1 nothing to pass through (encode as usual).
+    static int smartEncode(const SequenceSet &scene, qint64 from, qint64 to, const QString &path, const Preset &preset,
+                           const std::function<bool(double)> &progress, QString *error, bool preferGpu,
+                           const RenderOptions &options, QString *renderer, const Settings &settings);
     void runJob(int index);
 
     SequenceSet m_scene;

@@ -1661,6 +1661,229 @@ bool Exporter::ftpUpload(const QString &path, const Settings &s, const std::func
     return true;
 }
 
+namespace {
+
+// What ffprobe says of a file's first video stream: codec, profile, pixel format.
+QStringList videoStreamOf(const QString &path)
+{
+    QProcess probe;
+    probe.start("ffprobe", {"-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,profile,pix_fmt", "-of",
+                            "default=noprint_wrappers=1", path});
+    if (!probe.waitForFinished(15000))
+        return {};
+    QString codec, profile, format;
+    for (const QString &line : QString::fromUtf8(probe.readAllStandardOutput()).split('\n')) {
+        if (line.startsWith("codec_name="))
+            codec = line.mid(11).trimmed();
+        else if (line.startsWith("profile="))
+            profile = line.mid(8).trimmed();
+        else if (line.startsWith("pix_fmt="))
+            format = line.mid(8).trimmed();
+    }
+    return {codec, profile, format};
+}
+
+// ffprobe's name for what the preset writes.
+QString probedProfile(const Exporter::Preset &preset, const Exporter::Settings &s)
+{
+    const QString profile = profileOf(preset, s).toLower();
+    if (isProres(preset.id)) {
+        static const QHash<QString, QString> names{{"proxy", "Proxy"}, {"lt", "LT"}, {"standard", "Standard"}, {"hq", "HQ"},
+                                                   {"4444", "4444"}, {"4444xq", "XQ"}, {"xq", "XQ"}};
+        return names.value(profile);
+    }
+    if (isDnx(preset.id)) {
+        static const QHash<QString, QString> names{{"lb", "DNXHR LB"}, {"lq", "DNXHR LB"}, {"sq", "DNXHR SQ"}, {"hq", "DNXHR HQ"},
+                                                   {"hqx", "DNXHR HQX"}, {"444", "DNXHR 444"}};
+        return names.value(profile);
+    }
+    return {};
+}
+
+bool runFfmpeg(const QStringList &arguments, const std::function<bool()> &keepGoing, QString *log = nullptr)
+{
+    QProcess ffmpeg;
+    ffmpeg.start("ffmpeg", arguments);
+    while (!ffmpeg.waitForFinished(200)) {
+        if (ffmpeg.state() == QProcess::NotRunning)
+            break;
+        if (keepGoing && !keepGoing()) {
+            ffmpeg.kill();
+            ffmpeg.waitForFinished();
+            return false;
+        }
+    }
+    if (log)
+        *log = QString::fromUtf8(ffmpeg.readAllStandardError());
+    return ffmpeg.exitStatus() == QProcess::NormalExit && ffmpeg.exitCode() == 0;
+}
+
+}
+
+int Exporter::smartEncode(const SequenceSet &scene, qint64 from, qint64 to, const QString &path, const Preset &preset,
+                          const std::function<bool(double)> &progress, QString *error, bool preferGpu,
+                          const RenderOptions &options, QString *renderer, const Settings &settings)
+{
+    const TimelineState *state = scene.find(scene.root);
+    if (!state || to <= from)
+        return -1;
+    const Settings &s = settings;
+    // Only a plain export: nothing done to the whole picture or sound that
+    // a copied frame would miss.
+    const bool plain = (s.width <= 0 || s.width == state->width) && (s.height <= 0 || s.height == state->height)
+                       && (s.fpsNum <= 0 || qint64(s.fpsNum) * state->fpsDen == qint64(state->fpsNum) * s.fpsDen) && s.pixelAspect <= 0
+                       && s.colorSpace == "rec709" && !s.alpha && !s.alphaOnly && !s.vr && s.fieldOrder == "progressive"
+                       && s.cropLeft == 0 && s.cropTop == 0 && s.cropRight == 0 && s.cropBottom == 0 && s.tuneSeconds <= 0
+                       && s.channels <= 2 && (s.muxer.isEmpty() || s.muxer == preset.extension) && s.startTimecode.isEmpty()
+                       && s.captions != "burn" && !(s.captions == "keep" && state->showCaptions && !state->captions.isEmpty())
+                       && (!s.markers || state->markers.isEmpty())
+                       && (!s.effects || (s.lut.isEmpty() && s.imageOverlay.isEmpty() && s.nameOverlay.isEmpty() && !s.timecodeOverlay
+                                          && !s.videoLimiter && s.toneMapping.isEmpty() && !s.sdrConform && !s.loudness));
+    if (!plain)
+        return -1;
+    const QString wantProfile = probedProfile(preset, s), wantFormat = pixelFormat(preset, s);
+    const QString wantCodec = isProres(preset.id) ? "prores" : "dnxhd";
+    if (wantProfile.isEmpty())
+        return -1;
+    // Every place the picture can change: clip edges and transition ends.
+    QVector<qint64> cuts{from, to};
+    for (const Clip &clip : state->clips) {
+        if (clip.track < 0 || clip.track >= state->tracks.size() || !state->tracks[clip.track].video)
+            continue;
+        for (const qint64 f : {clip.start, clip.end(), clip.start + clip.transIn, clip.end() - clip.transOut})
+            if (f > from && f < to)
+                cuts.append(f);
+    }
+    std::sort(cuts.begin(), cuts.end());
+    cuts.erase(std::unique(cuts.begin(), cuts.end()), cuts.end());
+    struct Run {
+        qint64 from, to;
+        QString source; // empty: encoded
+        double start = 0;
+    };
+    QVector<Run> runs;
+    QHash<QString, bool> matches;
+    const double fps = double(state->fpsNum) / state->fpsDen;
+    for (int i = 0; i + 1 < cuts.size(); ++i) {
+        const qint64 a = cuts[i], b = cuts[i + 1];
+        double start = 0;
+        QString source = rewrapSource(scene, a, b, &start);
+        if (!source.isEmpty()) {
+            if (!matches.contains(source)) {
+                const QStringList stream = videoStreamOf(source);
+                matches.insert(source, stream.size() == 3 && stream[0] == wantCodec && stream[1] == wantProfile && stream[2] == wantFormat);
+            }
+            if (!matches.value(source))
+                source.clear();
+        }
+        // Joined to the run before when it carries straight on.
+        if (!runs.isEmpty() && runs.last().source == source
+            && (source.isEmpty() || std::abs(runs.last().start + double(runs.last().to - runs.last().from) / fps - start) < 0.5 / fps)) {
+            runs.last().to = b;
+            continue;
+        }
+        runs.append({a, b, source, start});
+    }
+    if (std::none_of(runs.begin(), runs.end(), [](const Run &r) { return !r.source.isEmpty(); }))
+        return -1;
+    auto fail = [error](const QString &message) {
+        if (error)
+            *error = message;
+        return 0;
+    };
+    QTemporaryDir work(QFileInfo(path).absolutePath() + "/.a1edit-smart-XXXXXX");
+    if (!work.isValid())
+        return -1;
+    const qint64 total = to - from;
+    qint64 done = 0;
+    QStringList list;
+    Settings segmentSettings = s;
+    segmentSettings.smartRender = false;
+    segmentSettings.markers = false;
+    segmentSettings.metadata = "none";
+    segmentSettings.importIntoProject = false;
+    segmentSettings.ftp = false;
+    int copied = 0;
+    for (int i = 0; i < runs.size(); ++i) {
+        const Run &run = runs[i];
+        const QString segment = work.filePath(QStringLiteral("%1.%2").arg(i, 4, 10, QChar('0')).arg(preset.extension));
+        const qint64 frames = run.to - run.from;
+        auto partProgress = [&](double f) { return !progress || progress(0.9 * (double(done) + f * double(frames)) / double(total)); };
+        if (!run.source.isEmpty()) {
+            // The source's frames as they are (every frame of these codecs
+            // is a key frame, so the cut is exact).
+            // A coarse seek to a second before, then packets dropped up to
+            // the exact frame (a copy seeked straight to it keeps the frame
+            // before under an edit list, which joining then loses).
+            const double coarse = std::max(0.0, run.start - 1.0);
+            if (!runFfmpeg({"-hide_banner", "-loglevel", "error", "-y", "-ss", QString::number(coarse, 'f', 6), "-i", run.source,
+                            "-ss", QString::number(std::max(0.0, run.start - coarse - 0.25 / fps), 'f', 6), "-map", "0:v:0",
+                            "-frames:v", QString::number(frames), "-c:v", "copy", "-an", "-avoid_negative_ts", "make_zero", segment},
+                           [&] { return partProgress(0.5); }))
+                return progress && !progress(0) ? fail(tr("Export canceled.")) : -1;
+            ++copied;
+        } else {
+            QString segmentError;
+            if (!encode(scene, run.from, run.to, segment, preset.id, partProgress, &segmentError, preferGpu, options, nullptr, segmentSettings))
+                return fail(segmentError);
+        }
+        list << QStringLiteral("file '%1'").arg(QString(segment).replace('\'', "'\\''"));
+        done += frames;
+    }
+    // The sound for the whole range, then everything into the file.
+    QTemporaryFile audio(work.filePath("audio-XXXXXX.raw"));
+    if (!audio.open())
+        return fail(tr("Can't write the temporary audio file: %1").arg(audio.errorString()));
+    {
+        RenderOptions mixOptions = options;
+        mixOptions.useProxies = s.useProxies;
+        Compositor compositor(mixOptions);
+        const qint64 first = state->framesToSamples(from), last = state->framesToSamples(to);
+        constexpr int kChunk = 8192;
+        std::vector<float> mix(size_t(kChunk) * 2);
+        std::vector<qint16> pcm(size_t(kChunk) * 2);
+        for (qint64 at = first; at < last; at += kChunk) {
+            const int count = int(qMin<qint64>(kChunk, last - at));
+            compositor.mixAudio(scene, at, count, mix.data(), nullptr, 2);
+            for (int i = 0; i < count * 2; ++i)
+                pcm[size_t(i)] = qint16(std::lround(std::clamp(mix[size_t(i)], -1.0f, 1.0f) * 32767));
+            audio.write(reinterpret_cast<const char *>(pcm.data()), qint64(count) * 4);
+        }
+        audio.flush();
+    }
+    const QString listPath = work.filePath("list.txt");
+    {
+        QFile file(listPath);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+            return fail(tr("Can't write the segment list."));
+        file.write((list.join('\n') + '\n').toUtf8());
+    }
+    const QString audioCodec = audioCodecOf(preset, s);
+    QStringList mux{"-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", listPath,
+                    "-f", "s16le", "-ar", QString::number(state->sampleRate()), "-ac", "2", "-i", audio.fileName(),
+                    "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", audioCodec.isEmpty() ? QStringLiteral("pcm_s16le") : audioCodec};
+    if (s.channels == 1)
+        mux += {"-ac", "1"};
+    if (preset.extension == "mov")
+        mux += {"-movflags", "+faststart"};
+    if (!s.title.isEmpty() && s.metadata != "none")
+        mux += {"-metadata", "title=" + s.title};
+    const QString partial = QFileInfo(path).dir().filePath("." + QFileInfo(path).fileName() + ".partial." + preset.extension);
+    QString log;
+    if (!runFfmpeg(mux + QStringList{partial}, [&] { return !progress || progress(0.95); }, &log)) {
+        QFile::remove(partial);
+        return fail(tr("Couldn't join the smart-rendered parts: %1").arg(log.trimmed()));
+    }
+    QFile::remove(path);
+    if (!QFile::rename(partial, path))
+        return fail(tr("Couldn't write %1.").arg(path));
+    if (progress)
+        progress(1);
+    if (renderer)
+        *renderer = tr("smart render: %1 of %2 stretches copied").arg(copied).arg(runs.size());
+    return 1;
+}
+
 bool Exporter::encode(const SequenceSet &inputScene, qint64 from, qint64 to, const QString &path, const QString &presetId,
                       const std::function<bool(double)> &progress, QString *error, bool preferGpu,
                       const RenderOptions &options, QString *rendererName, const Settings &input)
@@ -1734,6 +1957,12 @@ bool Exporter::encode(const SequenceSet &inputScene, qint64 from, qint64 to, con
     if (!target.dir().exists())
         return fail(tr("The folder %1 doesn't exist.").arg(target.absolutePath()));
     const QString partial = target.dir().filePath("." + target.fileName() + ".partial");
+
+    if (settings.smartRender && (isProres(presetId) || isDnx(presetId))) {
+        const int smart = smartEncode(scene, from, to, path, *preset, progress, error, preferGpu, options, rendererName, settings);
+        if (smart >= 0)
+            return smart == 1;
+    }
 
     // Warp Stabilizer and Optical Flow renders the range needs are made
     // first, so the export never carries a half-done clip. A second round

@@ -48,7 +48,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 33. **One-click proxy toggle** in the monitor.
 - [x] 34. **Proxy watermark** so nobody exports proxies by mistake. *Preferences > Media burns a PROXY plate into new proxies.*
 - [x] 35. **Render previews** for In to Out, with the red/yellow/green render bar.
-- [~] 36. **Smart rendering**: pass untouched ProRes/DNx frames straight through on export. *Left: pass-through for untouched ProRes/DNx outside the MXF rewrap preset.*
+- [x] 36. **Smart rendering**: pass untouched ProRes/DNx frames straight through on export. *ProRes and DNxHR exports (MOV and MXF) copy every stretch that is one untouched clip of the same codec, profile, pixel format, size and rate, encode the rest, and join them; plain exports only (no output scaling, LUT, overlays, burn-in or loudness pass). The MXF Match Source preset still rewraps a single clip.*
 - [x] 37. **Media cache** folder setting with auto-delete after N days.
 - [x] 38. **Memory reserve** setting for other apps.
 - [x] 39. **Dropped-frame indicator** in the monitor.
