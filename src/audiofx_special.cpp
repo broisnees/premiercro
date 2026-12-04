@@ -239,7 +239,141 @@ private:
 };
 
 // ---- Guitar Suite ----------------------------------------------------------------------
-// Compressor, distortion, amp cabinet and filter, in that order.
+// Compressor, distortion, amp and filter, in that order. An amp is its
+// passive bass-middle-treble tone stack (Yeh and Smith's analytic model of
+// the Fender/Marshall network, "Discretization of the '59 Fender Bassman
+// Tone Stack", DAFx 2006, with each amp's parts and knob settings) and a
+// speaker cabinet: the low resonance as a filter, the rest (presence,
+// cone break-up, the steep top roll-off) a short minimum-phase impulse.
+
+struct ToneStack {
+    // Parts: C1, C2, C3 (F), R1..R4 (ohms); knobs 0..1.
+    void design(const double part[7], double low, double mid, double top, int rate)
+    {
+        const double C1 = part[0], C2 = part[1], C3 = part[2], R1 = part[3], R2 = part[4], R3 = part[5], R4 = part[6];
+        const double l = low, m = mid, t = top;
+        const double b1 = t * C1 * R1 + m * C3 * R3 + l * (C1 * R2 + C2 * R2) + (C1 * R3 + C2 * R3);
+        const double b2 = t * (C1 * C2 * R1 * R4 + C1 * C3 * R1 * R4) - m * m * (C1 * C3 * R3 * R3 + C2 * C3 * R3 * R3)
+                          + m * (C1 * C3 * R1 * R3 + C1 * C3 * R3 * R3 + C2 * C3 * R3 * R3)
+                          + l * (C1 * C2 * R1 * R2 + C1 * C2 * R2 * R4 + C1 * C3 * R2 * R4) + l * m * (C1 * C3 * R2 * R3 + C2 * C3 * R2 * R3)
+                          + (C1 * C2 * R1 * R3 + C1 * C2 * R3 * R4 + C1 * C3 * R3 * R4);
+        const double b3 = l * m * (C1 * C2 * C3 * R1 * R2 * R3 + C1 * C2 * C3 * R2 * R3 * R4)
+                          - m * m * (C1 * C2 * C3 * R1 * R3 * R3 + C1 * C2 * C3 * R3 * R3 * R4)
+                          + m * (C1 * C2 * C3 * R1 * R3 * R3 + C1 * C2 * C3 * R3 * R3 * R4) + t * C1 * C2 * C3 * R1 * R3 * R4
+                          - t * m * C1 * C2 * C3 * R1 * R3 * R4 + t * l * C1 * C2 * C3 * R1 * R2 * R4;
+        const double a0 = 1;
+        const double a1 = (C1 * R1 + C1 * R3 + C2 * R3 + C2 * R4 + C3 * R4) + m * C3 * R3 + l * (C1 * R2 + C2 * R2);
+        const double a2 = m * (C1 * C3 * R1 * R3 - C2 * C3 * R3 * R4 + C1 * C3 * R3 * R3 + C2 * C3 * R3 * R3)
+                          + l * m * (C1 * C3 * R2 * R3 + C2 * C3 * R2 * R3) - m * m * (C1 * C3 * R3 * R3 + C2 * C3 * R3 * R3)
+                          + l * (C1 * C2 * R2 * R4 + C1 * C2 * R1 * R2 + C1 * C3 * R2 * R4 + C2 * C3 * R2 * R4)
+                          + (C1 * C2 * R1 * R4 + C1 * C3 * R1 * R4 + C1 * C2 * R3 * R4 + C1 * C2 * R1 * R3 + C1 * C3 * R3 * R4 + C2 * C3 * R3 * R4);
+        const double a3 = l * m * (C1 * C2 * C3 * R1 * R2 * R3 + C1 * C2 * C3 * R2 * R3 * R4)
+                          - m * m * (C1 * C2 * C3 * R1 * R3 * R3 + C1 * C2 * C3 * R3 * R3 * R4)
+                          + m * (C1 * C2 * C3 * R3 * R3 * R4 + C1 * C2 * C3 * R1 * R3 * R3 - C1 * C2 * C3 * R1 * R3 * R4)
+                          + l * C1 * C2 * C3 * R1 * R2 * R4 + C1 * C2 * C3 * R1 * R3 * R4;
+        // Bilinear transform.
+        const double c = 2.0 * rate, c2 = c * c, c3 = c2 * c;
+        double B[4] = {-b1 * c - b2 * c2 - b3 * c3, -b1 * c + b2 * c2 + 3 * b3 * c3, b1 * c + b2 * c2 - 3 * b3 * c3, b1 * c - b2 * c2 + b3 * c3};
+        double A[4] = {-a0 - a1 * c - a2 * c2 - a3 * c3, -3 * a0 - a1 * c + a2 * c2 + 3 * a3 * c3, -3 * a0 + a1 * c + a2 * c2 - 3 * a3 * c3,
+                       -a0 + a1 * c - a2 * c2 + a3 * c3};
+        for (int i = 0; i < 4; ++i) {
+            b[i] = B[i] / A[0];
+            a[i] = A[i] / A[0];
+        }
+        // The network loses 10 to 20 dB: made up so its loudest point
+        // between 80 Hz and 5 kHz sits at 0 dB.
+        double loudest = 1e-9;
+        for (int k = 0; k <= 24; ++k) {
+            const double hz = 80 * std::pow(5000.0 / 80, k / 24.0), w = 2 * M_PI * hz / rate;
+            std::complex<double> num = 0, den = 0;
+            for (int i = 0; i < 4; ++i) {
+                num += b[i] * std::polar(1.0, -w * i);
+                den += a[i] * std::polar(1.0, -w * i);
+            }
+            loudest = std::max(loudest, std::abs(num / den));
+        }
+        for (double &v : b)
+            v /= loudest;
+    }
+    float run(float x, int ch)
+    {
+        double *s = state[ch];
+        const double y = b[0] * x + b[1] * s[0] + b[2] * s[1] + b[3] * s[2] - a[1] * s[3] - a[2] * s[4] - a[3] * s[5];
+        s[2] = s[1]; s[1] = s[0]; s[0] = x;
+        s[5] = s[4]; s[4] = s[3]; s[3] = y;
+        return float(y);
+    }
+    void clear() { std::fill(&state[0][0], &state[0][0] + 12, 0.0); }
+    double b[4] = {1, 0, 0, 0}, a[4] = {1, 0, 0, 0};
+    double state[2][6] = {};
+};
+
+// A speaker cabinet above its low resonance: a 128-tap minimum-phase
+// impulse from a magnitude curve (presence peak, a cone break-up notch,
+// a 36 dB/octave roll-off), made through the real cepstrum.
+struct Cabinet {
+    static constexpr int kTaps = 128;
+    void design(double presenceHz, double presenceDb, double notchHz, double topHz, int rate)
+    {
+        constexpr int n = 1024;
+        Fft fft;
+        fft.setup(n);
+        std::vector<std::complex<float>> x(n);
+        for (int k = 0; k <= n / 2; ++k) {
+            const double hz = std::max(1.0, double(k) * rate / n);
+            auto bell = [&](double centre, double db, double octaves) {
+                const double d = std::log2(hz / centre) / octaves;
+                return db * std::exp(-d * d);
+            };
+            double db = bell(presenceHz, presenceDb, 0.6) + bell(notchHz, -9, 0.15) + bell(notchHz * 1.45, 3, 0.2)
+                        - 10 * std::log10(1 + std::pow(hz / topHz, 12)); // 36 dB/octave past the top
+            db = std::max(db, -90.0);
+            x[size_t(k)] = float(db / 20 * std::log(10.0)); // ln |H|
+            if (k > 0 && k < n / 2)
+                x[size_t(n - k)] = x[size_t(k)];
+        }
+        // Real cepstrum, folded to make it causal: the minimum phase.
+        fft.inverse(x.data());
+        for (auto &v : x)
+            v /= float(n);
+        for (int i = 1; i < n / 2; ++i) {
+            x[size_t(i)] *= 2.0f;
+            x[size_t(n - i)] = 0;
+        }
+        fft.forward(x.data());
+        for (auto &v : x)
+            v = std::exp(v);
+        fft.inverse(x.data());
+        taps.assign(kTaps, 0.0f);
+        for (int i = 0; i < kTaps; ++i) {
+            // The last quarter tapers off.
+            const double fade = i < kTaps * 3 / 4 ? 1.0 : 0.5 + 0.5 * std::cos(M_PI * (i - kTaps * 3 / 4) / (kTaps / 4.0));
+            taps[size_t(i)] = float(x[size_t(i)].real() / n * fade);
+        }
+        std::reverse(taps.begin(), taps.end()); // against the history, oldest first
+        for (auto &h : history)
+            h.assign(kTaps * 2, 0.0f);
+        at = {0, 0};
+    }
+    float run(float in, int c)
+    {
+        // The history twice over, so the newest kTaps are always contiguous.
+        std::vector<float> &h = history[size_t(c)];
+        int &i = at[size_t(c)];
+        h[size_t(i)] = in;
+        h[size_t(i + kTaps)] = in;
+        i = (i + 1) % kTaps;
+        return Oversampler::dot(taps.data(), h.data() + i, kTaps);
+    }
+    void clear()
+    {
+        for (auto &h : history)
+            std::fill(h.begin(), h.end(), 0.0f);
+    }
+    std::vector<float> taps;
+    std::array<std::vector<float>, 2> history;
+    std::array<int, 2> at{0, 0};
+};
 
 class GuitarSuiteNode : public AudioNode {
 public:
@@ -252,18 +386,29 @@ public:
         const int filter = std::clamp(int(e.param(u"filter"_s, time)), 0, 4);
         const double hz = e.param(u"frequency"_s, time), resonance = e.param(u"resonance"_s, time) / 100;
         if (amp != m_amp || rate != m_rate) {
-            // Cabinets as EQ: speaker low end, the box's mid hump, the cone's roll-off.
-            static const double cabinets[5][5] = {
-                {20, 1000, 0, 0.7, 20000},  // None
-                {120, 1200, 4, 1.0, 3500},  // Small Combo
-                {90, 700, 5, 0.8, 5000},    // British Stack
-                {80, 2000, 3, 0.9, 6500},   // American Combo
-                {50, 400, 4, 0.7, 2500},    // Bass Cabinet
+            // Tone stacks: Fender ('59 Bassman) and Marshall (JCM800) parts.
+            static const double fender[7] = {250e-12, 20e-9, 20e-9, 250e3, 1e6, 25e3, 56e3};
+            static const double marshall[7] = {470e-12, 22e-9, 22e-9, 220e3, 1e6, 22e3, 33e3};
+            // Per amp: stack, bass, middle, treble; the cabinet's low
+            // resonance (Hz), presence (Hz, dB), break-up notch, top.
+            struct Amp { const double *stack; double low, mid, top, resonance, presence, presenceDb, notch, topHz; };
+            static const Amp amps[5] = {
+                {nullptr, 0, 0, 0, 0, 0, 0, 0, 0},                         // None
+                {fender, 0.4, 0.5, 0.7, 110, 2200, 4, 4300, 4500},       // Small Combo: open-back 1x12
+                {marshall, 0.5, 0.5, 0.6, 85, 1800, 5, 3600, 5000},      // British Stack: closed 4x12
+                {fender, 0.6, 0.3, 0.6, 75, 2600, 3, 4800, 5500},        // American Combo: 2x12, scooped
+                {fender, 0.8, 0.6, 0.3, 45, 900, 3, 2400, 3500},         // Bass Cabinet: 8x10
             };
-            const double *c = cabinets[amp];
-            m_cab[0].design(HighPass, c[0], 0, 0.707, rate);
-            m_cab[1].design(Peak, c[1], c[2], c[3], rate);
-            m_cab[2].design(LowPass, c[4], 0, 0.9, rate);
+            const Amp &a = amps[amp];
+            m_hasAmp = a.stack != nullptr;
+            if (m_hasAmp) {
+                m_stack.design(a.stack, a.low, a.mid, a.top, rate);
+                m_cabinet.design(a.presence, a.presenceDb, a.notch, a.topHz, rate);
+                // The speaker's own low resonance, a small bump over its high pass.
+                m_cab[0].design(HighPass, a.resonance, 0, 1.2, rate);
+            }
+            m_stack.clear();
+            m_cab[0].clear();
             m_amp = amp;
             m_rate = rate;
         }
@@ -312,8 +457,8 @@ public:
                 if (kind == 2 && drive > 0)
                     s = float(m_dc[c].run(s));
                 const float late = m_dryLine.read(c, m_os.latency());
-                for (Biquad &b : m_cab)
-                    s = b.run(s, c);
+                if (m_hasAmp)
+                    s = m_cabinet.run(m_cab[0].run(m_stack.run(s, c), c), c);
                 if (filter == 4)
                     s = m_filter[0].filter.run(s, c) + m_filter[1].filter.run(s, c) * 0.7f;
                 else if (filter > 0)
@@ -331,8 +476,9 @@ public:
     }
     void reset() override
     {
-        for (Biquad &b : m_cab)
-            b.clear();
+        m_cab[0].clear();
+        m_stack.clear();
+        m_cabinet.clear();
         for (SmoothFilter &f : m_filter)
             f.reset();
         m_detector = {};
@@ -349,7 +495,10 @@ private:
     DelayLine m_dryLine;
     std::array<DcBlocker, 2> m_dc;
     int m_amp = -1, m_rate = 0;
-    Biquad m_cab[3];
+    bool m_hasAmp = false;
+    Biquad m_cab[1];
+    ToneStack m_stack;
+    Cabinet m_cabinet;
     SmoothFilter m_filter[2];
     Follower m_detector;
     Smoothed m_mix, m_output;

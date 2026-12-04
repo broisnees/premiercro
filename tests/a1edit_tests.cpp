@@ -8608,6 +8608,25 @@ private slots:
         }
     }
 
+    // Guitar Suite's amps, clean (no drive, no squeeze): the American
+    // Combo's Fender tone stack scoops the mids, every cabinet rolls the
+    // top off steeply, and None is flat.
+    void guitarAmpsShapeLikeAmps()
+    {
+        auto through = [](int amp, double hz) {
+            return toneThrough({rackEffect("guitarSuite", {{"amp", amp}, {"distortion", 0}, {"compressor", 0}, {"filter", 0}})}, hz, 0.1);
+        };
+        const double low = through(3, 150), mid = through(3, 500), presence = through(3, 2500);
+        QVERIFY2(mid < low - 3 && mid < presence - 3, qPrintable(QString("150 Hz %1, 500 Hz %2, 2.5 kHz %3").arg(low).arg(mid).arg(presence)));
+        for (int amp = 1; amp <= 4; ++amp) {
+            const double body = through(amp, amp == 4 ? 700 : 1500), top = through(amp, 10000);
+            QVERIFY2(top < body - 20, qPrintable(QString("amp %1: body %2, 10 kHz %3").arg(amp).arg(body).arg(top)));
+            QVERIFY2(body > -15 && body < 6, qPrintable(QString("amp %1: body %2").arg(amp).arg(body)));
+        }
+        for (double hz : {100.0, 1000.0, 10000.0})
+            QVERIFY(std::abs(through(0, hz)) < 0.5);
+    }
+
     void binauralPlacesSources()
     {
         // Panned hard left, the left ear hears a high tone louder and sooner.
