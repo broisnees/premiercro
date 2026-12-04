@@ -1,0 +1,14 @@
+[
+ {"wait": 800},
+ {"eval": "const id = timeline.topVideoClipAt(30); program.seek(30); timeline.selectIds([id]); timeline.setParams(id, 0, { scale: 50 }, 30); Ui.transitionClipboard = { id: id, find: function f(o, n) { if (!o) return null; if (o.objectName === n) return o; for (const c of Array.from(o.children || [])) { const r = f(c, n); if (r) return r } return null } }; true"},
+ {"wait": 400},
+ {"eval": "const C = Ui.transitionClipboard; const z = C.find(programPanel, 'rotateZone'); const t = C.find(programPanel, 'anchorTarget'); const a = t.mapToItem(null, t.width / 2, t.height / 2); const g = z.mapToItem(null, z.width / 2, z.height / 2); C.c = [a.x, a.y]; C.from = [g.x, g.y]; const dx = g.x - a.x, dy = g.y - a.y; C.to = [a.x - dy, a.y + dx]; C.mid = [a.x + (dx - dy) * 0.7, a.y + (dy + dx) * 0.7]; true"},
+ {"press": "Ui.transitionClipboard.from"},
+ {"move": "Ui.transitionClipboard.mid"},
+ {"move": "Ui.transitionClipboard.to"},
+ {"wait": 40},
+ {"release": "Ui.transitionClipboard.to"},
+ {"wait": 300},
+ {"check": "Math.abs(timeline.clip(Ui.transitionClipboard.id).effects[0].params.find(q => q.key === 'rotation').value - 90) < 2", "note": "dragging just outside a corner rotates the layer about its anchor"},
+ {"quit": 0}
+]

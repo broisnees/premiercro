@@ -2325,8 +2325,9 @@ Item {
                         cursorShape: Qt.CrossCursor
                         property real startAngle
                         property real startRotation
+                        // About the anchor point, the pivot the layer turns on.
                         function angle(p) {
-                            const c = overlay.mapToItem(monitor, overlay.width / 2, overlay.height / 2)
+                            const c = anchorTarget.mapToItem(monitor, anchorTarget.width / 2, anchorTarget.height / 2)
                             return Math.atan2(p.y - c.y, p.x - c.x) * 180 / Math.PI
                         }
                         onPressed: (event) => {
@@ -2341,6 +2342,48 @@ Item {
                             if (event.modifiers & Qt.ShiftModifier)
                                 r = Math.round(r / 15) * 15
                             overlay.set("rotation", r)
+                        }
+                        onReleased: overlay.finish()
+                        onCanceled: overlay.finish()
+                    }
+                }
+                // Just outside each corner, as in Premiere: drag to turn the
+                // layer about its anchor (Shift: 15 degree steps).
+                Repeater {
+                    model: [[0, 0], [1, 0], [0, 1], [1, 1]]
+                    MouseArea {
+                        required property var modelData
+                        objectName: "rotateZone"
+                        x: modelData[0] * overlay.width + (modelData[0] ? 2 : -18)
+                        y: modelData[1] * overlay.height + (modelData[1] ? 2 : -18)
+                        width: 16
+                        height: 16
+                        hoverEnabled: true
+                        preventStealing: true
+                        cursorShape: Qt.CrossCursor
+                        property real startAngle
+                        property real startRotation
+                        function angle(p) {
+                            const c = anchorTarget.mapToItem(monitor, anchorTarget.width / 2, anchorTarget.height / 2)
+                            return Math.atan2(p.y - c.y, p.x - c.x) * 180 / Math.PI
+                        }
+                        ToolTip.visible: containsMouse && !pressed
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Drag to rotate")
+                        onPressed: (event) => {
+                            monitor.activate()
+                            startAngle = angle(mapToItem(monitor, event.x, event.y))
+                            startRotation = overlay.bounds.rotation
+                        }
+                        onPositionChanged: (event) => {
+                            if (!pressed)
+                                return
+                            let d = angle(mapToItem(monitor, event.x, event.y)) - startAngle
+                            d = d > 180 ? d - 360 : d < -180 ? d + 360 : d
+                            let r = startRotation + d
+                            if (event.modifiers & Qt.ShiftModifier)
+                                r = Math.round(r / 15) * 15
+                            overlay.set("rotation", Math.round(r * 10) / 10)
                         }
                         onReleased: overlay.finish()
                         onCanceled: overlay.finish()
