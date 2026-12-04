@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import A1Edit
 
 // The Project panel: bins, sequences and imported media as a sortable list,
 // thumbnails in a grid, or a freeform canvas where I place tiles anywhere.
@@ -982,6 +983,11 @@ Item {
         walk(currentBin, 0)
         return out
     }
+    // The tiles and rows keyed by item: an import, an edit that changes a
+    // sequence's length or a relabel updates the rows that changed instead
+    // of destroying and rebuilding every tile (and its thumbnail).
+    KeyedListModel { id: rowModel; keyProperty: "item.path"; values: bin.freeformMode ? [] : bin.rows }
+    KeyedListModel { id: freeformModel; keyProperty: "item.path"; values: bin.freeformMode ? bin.rows : [] }
     onCurrentBinChanged: {
         if (currentBin !== 0 && mediaPool.binName(currentBin) === "")
             currentBin = 0
@@ -1146,7 +1152,7 @@ Item {
                     width: bin.listMode ? list.contentWidth : list.width
                     spacing: bin.listMode ? 0 : 10
                     Repeater {
-                        model: bin.freeformMode ? [] : bin.rows
+                        model: rowModel
                         delegate: bin.listMode ? rowDelegate : tileDelegate
                     }
                 }
@@ -1984,7 +1990,7 @@ Item {
             onDoubleClicked: Ui.run("file.import")
         }
         Repeater {
-            model: bin.freeformMode ? bin.rows : []
+            model: freeformModel
             delegate: freeformDelegate
         }
         Rectangle {
