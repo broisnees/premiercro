@@ -62,6 +62,63 @@ Item {
     property bool audioUnits: false      // Show Audio Time Units
     property var expanded: ({})          // properties twirled open to their graphs
     property var selectedEffect: null    // {clipId, index}: Remove Selected Effect, Effect Enabled
+    // The effect heading's right-click menu: one for every heading.
+    property Item menuHeader: null
+    function openEffectMenu(header) {
+        menuHeader = header
+        effectMenu.popup()
+    }
+    PMenu {
+        id: effectMenu
+        readonly property var fx: controls.menuHeader ? controls.menuHeader.effectData : null
+        readonly property int targetClip: controls.menuHeader ? controls.menuHeader.clipId : 0
+        PMenuItem {
+            text: qsTr("Cut")
+            enabled: !!effectMenu.fx && controls.menuHeader.removable
+            onTriggered: { timeline.copyEffects(effectMenu.targetClip, [effectMenu.fx.index]); controls.menuHeader.removed() }
+        }
+        PMenuItem { text: qsTr("Copy"); enabled: !!effectMenu.fx; onTriggered: timeline.copyEffects(effectMenu.targetClip, [effectMenu.fx.index]) }
+        PMenuItem { text: qsTr("Paste"); enabled: timeline.hasEffectClipboard() && effectMenu.targetClip > 0; onTriggered: timeline.pasteEffects([effectMenu.targetClip]) }
+        PMenuItem {
+            text: qsTr("Clear")
+            enabled: !!effectMenu.fx && controls.menuHeader.removable
+            onTriggered: controls.menuHeader.removed()
+        }
+        PMenuSeparator {}
+        PMenuItem {
+            text: qsTr("Effect Enabled")
+            checkable: true
+            enabled: !!effectMenu.fx && controls.menuHeader.canToggle
+            checked: !!effectMenu.fx && effectMenu.fx.enabled !== false
+            onTriggered: timeline.setEffectEnabled(effectMenu.targetClip, effectMenu.fx.index, checked)
+        }
+        PMenuItem {
+            text: qsTr("Save Preset…")
+            enabled: !!effectMenu.fx && controls.menuHeader.canToggle
+            onTriggered: Ui.run("internal.savePreset:" + effectMenu.targetClip + ":" + controls.menuHeader.blockKey)
+        }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Reset Effect"); enabled: !!effectMenu.fx; onTriggered: controls.menuHeader.reset() }
+    }
+    // Add or Remove Keyframe (the command): on the picked effect's keyframed
+    // properties, else on every keyframed property of the clip, as one step.
+    function toggleKeyAtPlayhead() {
+        const id = selectedEffect ? selectedEffect.clipId : (videoId || timeline.selection[0] || 0)
+        const clip = id ? timeline.clip(id) : null
+        if (!clip)
+            return false
+        const effects = selectedEffect ? clip.effects.filter(e => e.index === selectedEffect.index) : clip.effects
+        let any = false
+        timeline.beginGesture()
+        for (const fx of effects)
+            for (const p of fx.params)
+                if (p.animated) {
+                    timeline.toggleKey(id, fx.index, p.key, program.position)
+                    any = true
+                }
+        timeline.endGesture()
+        return any
+    }
     readonly property real clipStart: pinned ? (anyClip.start || 0) : 0
     readonly property real clipLength: pinned ? Math.max(1, anyClip.length || 1) : Math.max(1, timeline.duration, (anyClip.start || 0) + (anyClip.length || 1))
     readonly property var selectedFx: {
@@ -1331,10 +1388,16 @@ Item {
             anchors.fill: parent
             drag.target: blockHeader.effectData && blockHeader.effectData.type !== "text" ? Ui.dragProxy : null
             drag.threshold: 6
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
             onPressed: (event) => {
                 Ui.activePanel = "effectControls"
                 Ui.selectedKeys = []
                 blockHeader.pickedRequested()
+                // Right-click: Premiere's effect menu (one, shared).
+                if (event.button === Qt.RightButton) {
+                    controls.openEffectMenu(blockHeader)
+                    return
+                }
                 Ui.placeDragProxy(this, event.x, event.y)
             }
             onPositionChanged: (event) => { if (pressed) Ui.followPointer(this, event.x, event.y) }
@@ -1913,7 +1976,16 @@ Item {
             checked: propertyRow.animated
             tint: Style.text
             tip: qsTr("Toggle animation")
-            onClicked: propertyRow.setAll(!propertyRow.animated)
+            // Turning it off deletes the keyframes: Premiere asks first.
+            onClicked: {
+                if (!propertyRow.animated || propertyRow.keyFrames.length === 0) {
+                    propertyRow.setAll(!propertyRow.animated)
+                    return
+                }
+                const row = propertyRow
+                confirm.ask(qsTr("Delete keyframes?"), qsTr("This action will delete existing keyframes. Do you want to continue?"),
+                            qsTr("OK"), () => row.setAll(false))
+            }
         }
         // Expression, loop or wiggle on the property: "=" before the label
         // as in After Effects, red with the error in place of the values

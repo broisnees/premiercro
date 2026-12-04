@@ -1251,6 +1251,15 @@ ApplicationWindow {
             { id: "play.stepBackMany", label: qsTr("Step Back Many Frames"), category: qsTr("Playback"), keys: ["Shift+Left"], run: () => Ui.player().step(-prefs.playbackStepLarge) },
             { id: "play.stepForwardMany", label: qsTr("Step Forward Many Frames"), category: qsTr("Playback"), keys: ["Shift+Right"], run: () => Ui.player().step(prefs.playbackStepLarge) },
             { id: "play.previousEdit", label: qsTr("Go to Previous Edit Point"), category: qsTr("Playback"), keys: ["Up"], run: () => { program.pause(); program.seek(timeline.nextTargetedEdit(program.position, false)) } },
+            // Effect Controls' keyframe navigator as commands (Premiere has
+            // them in Keyboard Shortcuts): the clip shown there, or the
+            // first selected clip.
+            { id: "keyframe.next", label: qsTr("Go to Next Keyframe"), category: qsTr("Effect Controls"), keys: [],
+              run: () => { const id = effectControlsPanel.videoId || timeline.selection[0] || 0; if (id) { program.pause(); program.seek(timeline.nextKey(id, program.position, true)) } } },
+            { id: "keyframe.previous", label: qsTr("Go to Previous Keyframe"), category: qsTr("Effect Controls"), keys: [],
+              run: () => { const id = effectControlsPanel.videoId || timeline.selection[0] || 0; if (id) { program.pause(); program.seek(timeline.nextKey(id, program.position, false)) } } },
+            { id: "keyframe.toggle", label: qsTr("Add or Remove Keyframe"), category: qsTr("Effect Controls"), keys: [],
+              run: () => effectControlsPanel.toggleKeyAtPlayhead() },
             { id: "play.nextEdit", label: qsTr("Go to Next Edit Point"), category: qsTr("Playback"), keys: ["Down"], run: () => { program.pause(); program.seek(timeline.nextTargetedEdit(program.position, true)) } },
             { id: "play.start", label: qsTr("Go to Sequence-Clip Start"), category: qsTr("Playback"), keys: ["Home"], run: () => Ui.player().seek(0) },
             { id: "play.end", label: qsTr("Go to Sequence-Clip End"), category: qsTr("Playback"), keys: ["End"], run: () => Ui.player().seek(Ui.player().duration) },

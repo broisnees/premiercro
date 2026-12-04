@@ -92,15 +92,15 @@ Masks
 - [ ] A51 Mask vertex corner / smooth (Alt-click), tangents
 - [ ] A52 Select several vertices
 Effect Controls
-- [ ] A53 Effect header right-click menu
+- [x] A53 Effect header right-click menu
 - [ ] A54 Cmd / Shift-click selects several effects
-- [ ] A55 Stopwatch off asks before deleting keyframes
+- [x] A55 Stopwatch off asks before deleting keyframes
 - [ ] A56 Spatial Interpolation: Bezier
 - [ ] A57 Rove Across Time
 - [ ] A58 Motion: Anti-flicker Filter
-- [ ] A59 Commands: Next / Previous Keyframe, Add / Remove Keyframe
+- [x] A59 Commands: Next / Previous Keyframe, Add / Remove Keyframe
 - [ ] A60 Keyframe drag snaps to keys, In / Out, clip edges
-- [ ] A61 Up / Down arrows step a focused value (Shift x10)
+- [x] A61 Up / Down arrows step a focused value (Shift x10)
 Effects panel
 - [ ] A62 Accelerated / 32-bit / YUV badges and filters
 - [ ] A63 Set Selected as Default Transition

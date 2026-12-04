@@ -1,0 +1,13 @@
+[
+ {"wait": 800},
+ {"eval": "win.switchWorkspace('editing'); const id = timeline.topVideoClipAt(30); program.seek(30); timeline.selectIds([id]); Ui.showPanel('effectControls'); frameA.SplitView.preferredWidth = 640; Ui.transitionClipboard = { id: id, all: function f(o, n, out) { if (!o) return out; if (o.objectName === n) out.push(o); for (const c of Array.from(o.children || [])) f(c, n, out); return out } }; true"},
+ {"wait": 600},
+ {"eval": "const C = Ui.transitionClipboard; const hs = C.all(effectControlsPanel, 'ecEffectDrag', []).filter(h => h.visible && h.parent.effectData && h.parent.effectData.type === 'opacity'); const h = hs[0]; const g = h.mapToItem(null, h.width * 0.6, h.height / 2); C.at = g; true"},
+ {"click": "[Ui.transitionClipboard.at.x, Ui.transitionClipboard.at.y, 'right']"},
+ {"wait": 300},
+ {"check": "effectControlsPanel.menuHeader !== null && effectControlsPanel.menuHeader.effectData.type === 'opacity'", "note": "right-clicking an effect heading opens its menu"},
+ {"eval": "const m = Array.from(effectControlsPanel.data).find(o => o.itemAt !== undefined && o.count > 6 && o.itemAt(0).text === qsTr('Cut')); Ui.transitionClipboard.m = m; let en = null; for (let i = 0; i < m.count; ++i) if (m.itemAt(i).text === qsTr('Effect Enabled')) en = m.itemAt(i); en.toggle(); en.triggered(); m.dismiss(); true"},
+ {"wait": 200},
+ {"check": "timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'opacity').enabled === false", "note": "Effect Enabled turns the effect off"},
+ {"quit": 0}
+]

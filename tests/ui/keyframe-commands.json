@@ -1,0 +1,18 @@
+[
+ {"wait": 800},
+ {"eval": "const id = timeline.topVideoClipAt(30); timeline.selectIds([id]); program.seek(10); timeline.setAnimated(id, 0, 'scale', true, 10); program.seek(40); timeline.setParam(id, 0, 'scale', 80, 40); program.seek(25); Ui.transitionClipboard = { id: id }; true"},
+ {"wait": 200},
+ {"eval": "Ui.run('keyframe.next'); true"},
+ {"wait": 100},
+ {"check": "program.position === 40", "note": "Go to Next Keyframe"},
+ {"eval": "Ui.run('keyframe.previous'); true"},
+ {"wait": 100},
+ {"check": "program.position === 10", "note": "Go to Previous Keyframe"},
+ {"eval": "program.seek(20); Ui.run('keyframe.toggle'); true"},
+ {"wait": 100},
+ {"check": "timeline.clip(Ui.transitionClipboard.id).effects[0].params.find(p => p.key === 'scale').keys.length === 3", "note": "Add or Remove Keyframe adds one at the playhead"},
+ {"eval": "Ui.run('keyframe.toggle'); true"},
+ {"wait": 100},
+ {"check": "timeline.clip(Ui.transitionClipboard.id).effects[0].params.find(p => p.key === 'scale').keys.length === 2", "note": "and removes it again"},
+ {"quit": 0}
+]
