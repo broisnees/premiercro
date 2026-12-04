@@ -1,0 +1,20 @@
+[
+ { "eval": "prefs.set('mediaImportImageSequence', true)" },
+ { "check": "mediaPool.importImageSequence === true", "note": "the Image Sequence option reaches the pool" },
+ { "eval": "mediaPool.importFiles(['tests/data/imageseq/frame_0002.png'], Ui.projectBin)" },
+ { "wait": 1500 },
+ { "eval": "Ui.transitionClipboard = mediaPool.paths().find(p => p.endsWith('/frame_%04d.png')) || ''" },
+ { "check": "Ui.transitionClipboard !== '' && mediaPool.paths().filter(p => p.indexOf('imageseq') >= 0).length === 1", "note": "a numbered still brings its run in as one item" },
+ { "check": "mediaPool.get(Ui.transitionClipboard).name === 'frame_0001.png' && !mediaPool.get(Ui.transitionClipboard).isStill && mediaPool.get(Ui.transitionClipboard).mediaWidth === 32", "note": "named after its first still, a video of the stills' size" },
+ { "check": "Math.abs(mediaPool.get(Ui.transitionClipboard).durationUs - 4e6 * 1001 / 30000) < 2", "note": "four frames (one missing) at the indeterminate 29.97" },
+ { "check": "mediaPool.imageSequenceOf('tests/data/imageseq/frame_0004.png') === Ui.transitionClipboard && mediaPool.imageSequenceOf('tests/data/layered.psd') === ''", "note": "Import mode finds the run a still belongs to" },
+ { "eval": "mediaPool.interpret([Ui.transitionClipboard], 2, 1)" },
+ { "check": "Math.abs(mediaPool.get(Ui.transitionClipboard).durationUs - 2000000) < 1000", "note": "Interpret Footage sets its rate" },
+ { "eval": "timeline.placeMedia(Ui.transitionClipboard, timeline.duration)" },
+ { "wait": 600 },
+ { "shot": "/tmp/claude-1000/-home-nees-a1edit/563016ce-7f95-4f26-a4fb-c507ebd37b0f/scratchpad/import-image-sequence.png" },
+ { "eval": "prefs.set('mediaImportImageSequence', false)" },
+ { "eval": "mediaPool.importFiles(['tests/data/imageseq/frame_0004.png'], Ui.projectBin)" },
+ { "wait": 1000 },
+ { "check": "mediaPool.paths().some(p => p.endsWith('/frame_0004.png')) && mediaPool.importImageSequence === false", "note": "with the option off a numbered still comes in alone" }
+]
