@@ -10018,6 +10018,8 @@ private slots:
         state.setClipValue(audio, "maintainPitch", true);
         const int kept = frequency(state);
         QVERIFY2(std::abs(kept - 440) < 30, qPrintable(QString::number(kept))); // at 0.7 s of the source, at pitch
+    }
+
     // Icons are drawn from Style.icons' SVG path data: arcs, lines, curves
     // and closes land where the Shapes drew them, centered in the box.
     void iconPathsParse()
