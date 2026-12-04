@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import A1Edit
 
 // The Audio Track Mixer, laid out as Premiere's: per track, five effect
 // insert slots, the output, a pan knob, the automation mode, Mute, Solo and
@@ -29,7 +30,27 @@ Item {
     readonly property string mixType: (timeline.sequenceSettings || {}).audioMix || "stereo"
     readonly property int mixChannels: mixType === "5.1" ? 6 : mixType === "multichannel" ? Math.max(2, (timeline.sequenceSettings || {}).audioChannels || 2) : 2
     property var clipsHere: ({})  // track index -> clip map (clip mixer)
+    // Hidden, the mixer only notes it's behind and catches up when shown.
+    property bool stale: false
+    onVisibleChanged: {
+        if (visible)
+            everShown = true
+        if (visible && stale)
+            refresh()
+    }
+    // The strips are made the first time the mixer shows: hidden, it would
+    // build a strip (with its menus) per track at startup for nothing.
+    property bool everShown: visible
+    // Keyed by track, so a mute, a fader move or a new track updates the
+    // strips in place instead of rebuilding every one.
+    KeyedListModel { id: trackStripModel; keyProperty: "index"; values: mixer.everShown ? mixer.audioTracks : [] }
+    KeyedListModel { id: submixStripModel; keyProperty: "index"; values: mixer.everShown ? mixer.submixStrips : [] }
     function refresh() {
+        if (!visible) {
+            stale = true
+            return
+        }
+        stale = false
         const next = {}
         for (const v of timeline.trackValues(program.position))
             next[v.index] = v
@@ -307,6 +328,8 @@ Item {
         property real rmsLeft: -1
         property real rmsRight: -1
         property bool safe: false      // Safe During Write: an amber cap
+        // The Mix strip in a 5.1 sequence: six thin meters (L R C LFE Ls Rs).
+        property var channelLevels: []
         signal moved(real db)
         signal held(bool down)
         signal contextMenu()
@@ -368,9 +391,14 @@ Item {
             x: 44
             y: faderTrack.y
             height: faderTrack.height
-            spacing: 2
-            Meter { height: parent.height; level: faderItem.levelLeft; rms: faderItem.rmsLeft }
-            Meter { height: parent.height; level: faderItem.levelRight; rms: faderItem.rmsRight }
+            spacing: faderItem.channelLevels.length ? 1 : 2
+            Meter { visible: faderItem.channelLevels.length === 0; height: parent.height; level: faderItem.levelLeft; rms: faderItem.rmsLeft }
+            Meter { visible: faderItem.channelLevels.length === 0; height: parent.height; level: faderItem.levelRight; rms: faderItem.rmsRight }
+            Repeater {
+                objectName: "mixChannelMeters"
+                model: faderItem.channelLevels.length
+                Meter { required property int index; width: 2; height: parent.height; level: faderItem.channelLevels[index] || 0 }
+            }
         }
         Repeater {
             model: faderItem.height > 260 ? [0, -6, -12, -18, -24, -30, -36, -42, -48, -54] : [0, -12, -24, -36, -48]
@@ -479,13 +507,15 @@ Item {
         readonly property bool safePan: safeIds.includes("pan")
         readonly property bool writing: program.playing && ["write", "latch", "touch"].includes(mode)
         readonly property bool submix: trackIndex >= 1000
-        readonly property real level: mixer.meterInputs && !submix && !master ? voiceOver.level
+        // Hidden, the meter stops following the levels.
+        readonly property real level: !mixer.visible ? 0 : mixer.meterInputs && !submix && !master ? voiceOver.level
                                     : program.trackLevels[submix ? timeline.tracks.length + trackIndex - 1000 : trackIndex] || 0
         property var sends: []
         function refreshSends() { if (!master && !submix && trackIndex >= 0) sends = timeline.trackSends(trackIndex) }
         Component.onCompleted: refreshSends()
         onTrackIndexChanged: refreshSends()
-        Connections { target: timeline; function onChanged() { strip.refreshSends() } }
+        Connections { target: timeline; function onChanged() { if (strip.visible) strip.refreshSends() } }
+        onVisibleChanged: if (visible) refreshSends()
         property bool touching: false
         property bool latched: false
         property real heldValue: 0
@@ -774,6 +804,10 @@ Item {
                     property int slot: 0
                     property bool filled: false
                     property var presets: []
+                    // The effect submenus (the whole audio catalog) are
+                    // made the first time this menu opens.
+                    property bool armed: false
+                    onAboutToShow: armed = true
                     PMenuItem { enabled: slotMenu.filled; text: qsTr("Edit…"); onTriggered: Ui.openTrackFx(strip.trackIndex, slotMenu.slot) }
                     PMenu {
                         title: qsTr("Presets")
@@ -823,7 +857,7 @@ Item {
                     PMenuSeparator {}
                     // Submenus come in through insertMenu; a Repeater can't make menus.
                     Instantiator {
-                        model: mixer.categories
+                        model: slotMenu.armed ? mixer.categories : []
                         onObjectAdded: (index, object) => slotMenu.insertMenu(slotMenu.count, object)
                         onObjectRemoved: (index, object) => slotMenu.removeMenu(object)
                         delegate: PMenu {
@@ -989,6 +1023,7 @@ Item {
                 levelRight: strip.master ? program.levelRight : strip.level
                 rmsLeft: strip.master ? program.rmsLeft : -1
                 rmsRight: strip.master ? program.rmsRight : -1
+                channelLevels: strip.master && program.meterChannels === 6 ? program.channelLevels : []
                 safe: strip.safeVolume
                 onMoved: (dbValue) => strip.writeVolume(dbValue)
                 onHeld: (down) => strip.touching = down
@@ -1099,7 +1134,7 @@ Item {
                     height: stripView.height - 12
                     spacing: 3
                     Repeater {
-                        model: mixer.audioTracks
+                        model: trackStripModel
                         Strip {
                             required property var modelData
                             height: strips.height
@@ -1111,7 +1146,7 @@ Item {
                         }
                     }
                     Repeater {
-                        model: mixer.submixStrips
+                        model: submixStripModel
                         Strip {
                             required property var modelData
                             height: strips.height
