@@ -1,6 +1,7 @@
 #include "videodecoder.h"
 
 #include "colorlut.h"
+#include "imageseq.h"
 #include "parallel.h"
 #include "rawsdk.h"
 
@@ -19,6 +20,20 @@ constexpr int kMaxFramesPerRequest = 20'000;
 VideoDecoder::VideoDecoder(const QString &path, bool hardware)
     : m_path(path)
 {
+    if (imageseq::isPattern(path)) {
+        m_sequence = imageseq::scan(path);
+        // The rate the pool probed it at; a decoder opened before any probe
+        // counts at 30.
+        m_sequenceFps = imageseq::rate(path, 30);
+        VideoDecoder *first = sequenceStill(0);
+        if (!first || !first->isOpen()) {
+            m_error = first ? first->error() : QStringLiteral("no files");
+            return;
+        }
+        m_display = first->displaySize();
+        m_open = true;
+        return;
+    }
     if (rawsdk::vendorFor(path) != rawsdk::None) {
         m_raw = rawsdk::open(path, &m_error);
         if (!m_raw)
@@ -356,6 +371,22 @@ bool VideoDecoder::position(qint64 us)
     return m_hasCur;
 }
 
+VideoDecoder *VideoDecoder::sequenceStill(qint64 us)
+{
+    const QString file = m_sequence->fileFor(qint64(std::floor(qMax<qint64>(0, us) * m_sequenceFps / 1e6 + 1e-3)));
+    if (file.isEmpty())
+        return nullptr;
+    if (file != m_sequenceFile || !m_sequenceStill) {
+        auto still = std::make_unique<VideoDecoder>(file, false);
+        // A still that won't decode keeps the frame before it on screen.
+        if (!still->isOpen() && m_sequenceStill)
+            return m_sequenceStill.get();
+        m_sequenceStill = std::move(still);
+        m_sequenceFile = file;
+    }
+    return m_sequenceStill.get();
+}
+
 qint64 VideoDecoder::rawIndex(qint64 us) const
 {
     return qBound<qint64>(0, qint64(std::floor(us * m_rawFps / 1e6 + 1e-3)), std::max<qint64>(0, m_rawFrames - 1));
@@ -363,6 +394,15 @@ qint64 VideoDecoder::rawIndex(qint64 us) const
 
 QImage VideoDecoder::frameAt(qint64 us, QSize maxSize)
 {
+    if (m_sequence) {
+        VideoDecoder *still = m_open ? sequenceStill(us) : nullptr;
+        if (still) {
+            const QImage image = still->frameAt(0, maxSize);
+            if (!image.isNull())
+                m_image = image;
+        }
+        return m_image;
+    }
     if (m_raw) {
         const qint64 index = rawIndex(us);
         if (m_imageUs == index && m_imageSize == maxSize && !m_image.isNull())
@@ -382,8 +422,52 @@ QImage VideoDecoder::frameAt(qint64 us, QSize maxSize)
     return convert(m_cur, m_still ? 0 : m_curUs, maxSize);
 }
 
+qint64 VideoDecoder::keyframeBefore(qint64 us) const
+{
+    if (!m_open || m_still || m_raw || !m_format || m_stream < 0)
+        return -1;
+    AVStream *stream = m_format->streams[m_stream];
+    const int64_t ts = av_rescale_q(qMax<qint64>(0, us), AV_TIME_BASE_Q, m_timeBase) + m_startPts;
+    const int index = av_index_search_timestamp(stream, ts, AVSEEK_FLAG_BACKWARD);
+    const AVIndexEntry *entry = index >= 0 ? avformat_index_get_entry(stream, index) : nullptr;
+    if (!entry)
+        return -1;
+    return qMax<qint64>(0, av_rescale_q(entry->timestamp - m_startPts, m_timeBase, AV_TIME_BASE_Q));
+}
+
+QImage VideoDecoder::keyframeAt(qint64 us, QSize maxSize)
+{
+    if (m_raw || m_still || !m_open || !m_codec)
+        return frameAt(us, maxSize);
+    seek(us);
+    // Only keyframes reach the decoder's output: the first one out is the
+    // keyframe the seek landed on.
+    m_codec->skip_frame = AVDISCARD_NONKEY;
+    qint64 at = 0;
+    const bool decoded = decodeInto(m_cur, &at);
+    if (m_codec)
+        m_codec->skip_frame = AVDISCARD_DEFAULT;
+    if (!decoded) {
+        m_hasCur = m_hasNext = false;
+        return m_open ? frameAt(us, maxSize) : QImage();
+    }
+    m_curUs = at; // normalize() (HDR) reads the current frame
+    const QImage image = convert(m_cur, at, maxSize);
+    // The next request (keyframe or exact) starts from a fresh seek.
+    av_frame_unref(m_cur);
+    m_hasCur = m_hasNext = false;
+    return image;
+}
+
 VideoFramePtr VideoDecoder::frame(qint64 us)
 {
+    if (m_sequence) {
+        VideoDecoder *still = m_open ? sequenceStill(us) : nullptr;
+        if (still)
+            if (VideoFramePtr picture = still->frame(0))
+                m_frame = picture;
+        return m_frame;
+    }
     if (m_raw) {
         // The SDK's RGBA picture as a frame the renderers take as it is.
         const qint64 index = rawIndex(us);
@@ -420,6 +504,14 @@ VideoFramePtr VideoDecoder::frame(qint64 us)
             m_frameUs = start;
             return m_frame;
         }
+    }
+    if (m_draft && !m_still && m_codec && m_framePeriodUs > 0) {
+        const qint64 key = keyframeBefore(us);
+        const bool seeking = !m_hasCur || us < m_curUs || key > m_curUs;
+        if (key >= 0 && seeking && us - key > m_framePeriodUs * 8)
+            us = key;
+        else if (!seeking && us - m_curUs > m_framePeriodUs * 24 && m_frame)
+            return m_frame; // the drag outruns the decoder: hold the frame
     }
     const bool ok = position(us);
     m_refill = false;
