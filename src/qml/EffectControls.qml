@@ -819,27 +819,36 @@ Item {
                 readonly property real minor: major / parts
                 readonly property real firstTick: Math.floor(controls.viewFirst / major) * major
                 readonly property int tickCount: Math.min(400, Math.ceil(width / Math.max(1, minor * ppf)) + parts + 1)
+                // Ticks and labels in counts rounded up to 16, the spares
+                // hidden: resizing the panel or zooming no longer builds and
+                // drops ticks (and a label for every minor tick) each step.
                 Repeater {
-                    model: laneHeader.tickCount
+                    model: Math.ceil(laneHeader.tickCount / 16) * 16
                     Rectangle {
                         required property int index
                         readonly property real frame: laneHeader.firstTick + index * laneHeader.minor
                         readonly property bool isMajor: index % laneHeader.parts === 0
+                        visible: index < laneHeader.tickCount
                         x: Math.round(controls.laneX(frame))
                         anchors.bottom: parent.bottom
                         width: 1
                         height: isMajor ? 9 : 4
                         color: Style.gray(0.42)
-                        Text {
-                            visible: parent.isMajor
-                            x: 3
-                            y: -13
-                            text: controls.audioUnits ? controls.timeText(parent.frame) : timeline.timecode(Math.round(parent.frame))
-                            color: Style.textDim
-                            font.family: Style.font
-                            font.pixelSize: 10
-                            font.features: { "tnum": 1 }
-                        }
+                    }
+                }
+                Repeater {
+                    model: Math.ceil(laneHeader.tickCount / laneHeader.parts / 8) * 8
+                    Text {
+                        required property int index
+                        readonly property real frame: laneHeader.firstTick + index * laneHeader.major
+                        visible: index * laneHeader.parts < laneHeader.tickCount
+                        x: Math.round(controls.laneX(frame)) + 3
+                        y: laneHeader.height - 13 - 9
+                        text: visible ? (controls.audioUnits ? controls.timeText(frame) : timeline.timecode(Math.round(frame))) : ""
+                        color: Style.textDim
+                        font.family: Style.font
+                        font.pixelSize: 10
+                        font.features: { "tnum": 1 }
                     }
                 }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
