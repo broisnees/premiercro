@@ -1,0 +1,93 @@
+[
+ {
+  "eval": "const id = timeline.clipAt(timeline.videoTarget, 30); timeline.selectIds([id]); Ui.transitionClipboard = { id: id }; motionTools.setMotionBlur([id], true)"
+ },
+ {
+  "check": "motionTools.motionBlur(Ui.transitionClipboard.id)",
+  "note": "the Motion Blur switch turns on for the clip"
+ },
+ {
+  "eval": "timeline.undo()"
+ },
+ {
+  "check": "!motionTools.motionBlur(Ui.transitionClipboard.id)",
+  "note": "and undoes in one step"
+ },
+ {
+  "eval": "timeline.redo()"
+ },
+ {
+  "run": "sequence.settings"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "(() => { const F = (function f(o, n) { if (!o) return null; if (o.objectName === n) return o; for (const c of Array.from(o.children || [])) { const r = f(c, n); if (r) return r } if (o.contentItem) return f(o.contentItem, n); return null }); const a = F(sequenceDialog.contentItem, 'shutterAngle'); return !!a && a.text === '180' && !!F(sequenceDialog.contentItem, 'blurSampleLimit') })()",
+  "note": "Sequence Settings shows the shutter angle and sample limits"
+ },
+ {
+  "eval": "sequenceDialog.close(); timeline.applySequenceSettings(timeline.sequenceInfo(timeline.activeSequence).width, timeline.sequenceInfo(timeline.activeSequence).height, timeline.sequenceInfo(timeline.activeSequence).fpsNum, timeline.sequenceInfo(timeline.activeSequence).fpsDen, Object.assign({}, timeline.sequenceSettings, { shutterAngle: 270 }), false)"
+ },
+ {
+  "check": "timeline.sequenceSettings.shutterAngle === 270 && timeline.sequenceSettings.shutterPhase === -90",
+  "note": "the shutter angle is kept with the sequence"
+ },
+ {
+  "eval": "timeline.addEffect([Ui.transitionClipboard.id], 'behaviorPop'); program.seek(30); Ui.showPanel('effectControls')"
+ },
+ {
+  "wait": 600
+ },
+ {
+  "eval": "let bar = null; (function f(o) { if (!o || bar) return; if (o.objectName === 'behaviorBlock' && o.visible) bar = o; for (const c of Array.from(o.children || [])) f(c) })(effectControlsPanel); Ui.transitionClipboard.block = bar ? bar.parent : null; true"
+ },
+ {
+  "check": "!!Ui.transitionClipboard.block && Ui.transitionClipboard.block.lengthFrames === 15",
+  "note": "Pop shows as a half-second block on its heading's lane"
+ },
+ {
+  "eval": "const b = Ui.transitionClipboard.block; b.begin(); b.preview(10, 40); b.finish(); true"
+ },
+ {
+  "check": "(() => { const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'behaviorPop'); const p = k => fx.params.find(q => q.key === k).value; return Math.abs(p('start') - 10 / timeline.fps) < 1e-6 && Math.abs(p('length') - 30 / timeline.fps) < 1e-6 })()",
+  "note": "dragging the block moves and trims it"
+ },
+ {
+  "eval": "timeline.undo()"
+ },
+ {
+  "check": "Ui.transitionClipboard.block.lengthFrames === 15",
+  "note": "the trim undoes"
+ },
+ {
+  "eval": "const c = timeline.clip(Ui.transitionClipboard.id); Ui.transitionClipboard.motion = c.effects.findIndex(e => e.type === 'motion'); motionTools.setExpression(Ui.transitionClipboard.id, Ui.transitionClipboard.motion, 'rotation', 'var a = 1;\\nnope(')"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "(function f(o, n, all) { if (!o) return all; if (o.objectName === n && o.visible) all.push(o); for (const c of Array.from(o.children || [])) f(c, n, all); return all })(effectControlsPanel, 'expressionError', []).some(t => t.text.startsWith('Line 2'))",
+  "note": "a broken expression shows its error with the line number on the property"
+ },
+ {
+  "eval": "motionTools.setExpression(Ui.transitionClipboard.id, Ui.transitionClipboard.motion, 'rotation', 'value + 45')"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "(function f(o, n, all) { if (!o) return all; if (o.objectName === n && o.visible) all.push(o); for (const c of Array.from(o.children || [])) f(c, n, all); return all })(effectControlsPanel, 'expressionError', []).length === 0 && (function f(o, n, all) { if (!o) return all; if (o.objectName === n && o.visible) all.push(o); for (const c of Array.from(o.children || [])) f(c, n, all); return all })(effectControlsPanel, 'expressionMark', []).length === 1",
+  "note": "a working one marks the property with ="
+ },
+ {
+  "check": "motionTools.curvePresets().length >= 14 && motionTools.curvePresets()[0].id === 'easeInSine'",
+  "note": "the curve library lists its presets"
+ },
+ {
+  "shot": "/tmp/claude-1000/uitest-motion/motion-behaviors.png"
+ },
+ {
+  "quit": 0
+ }
+]
