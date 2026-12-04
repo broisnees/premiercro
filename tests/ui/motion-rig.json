@@ -1,0 +1,118 @@
+[
+ {
+  "eval": "const id = timeline.clipAt(timeline.videoTarget, 30); timeline.selectIds([id]); program.seek(30); Ui.transitionClipboard = { id: id, F: function f(o, n) { if (!o) return null; if (o.objectName === n && o.visible) return o; for (const c of Array.from(o.children || [])) { const r = f(c, n); if (r) return r } return null } }; Ui.showPanel('motion')"
+ },
+ {
+  "wait": 500
+ },
+ {
+  "check": "Ui.panelItems.motion.visible && Ui.transitionClipboard.F(Ui.panelItems.motion, 'motionClipName').text === timeline.clip(Ui.transitionClipboard.id).name",
+  "note": "Window > Motion opens a docked panel for the selected clip"
+ },
+ {
+  "click": "(() => { const b = Ui.transitionClipboard.F(Ui.panelItems.motion, 'motionPanelNull'); const p = b.mapToItem(null, b.width / 2, b.height / 2); return [p.x, p.y] })()"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "(() => { const c = timeline.clip(timeline.selection[0]); Ui.transitionClipboard.nullId = timeline.selection[0]; return c.name === 'Null 1' && c.kind === 'transparent' && c.track !== timeline.clip(Ui.transitionClipboard.id).track && !!timeline.clip(Ui.transitionClipboard.id).name })()",
+  "note": "New Null Object adds a selected Null 1 clip on a free track, leaving the footage alone"
+ },
+ {
+  "eval": "timeline.selectIds([Ui.transitionClipboard.id])"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "eval": "const box = Ui.transitionClipboard.F(Ui.panelItems.motion, 'motionPanelParent'); const i = box.model.findIndex(n => n.startsWith('Null 1')); box.activated(i); true"
+ },
+ {
+  "check": "motionTools.parentOf(Ui.transitionClipboard.id) === Ui.transitionClipboard.nullId && Ui.transitionClipboard.F(Ui.panelItems.motion, 'motionPanelParent').currentText.startsWith('Null 1')",
+  "note": "the Parent menu links the clip to the null"
+ },
+ {
+  "eval": "timeline.undo()"
+ },
+ {
+  "check": "motionTools.parentOf(Ui.transitionClipboard.id) === 0",
+  "note": "and the link undoes"
+ },
+ {
+  "eval": "timeline.redo(); Ui.transitionClipboard.pivot = motionTools.pivot(Ui.transitionClipboard.id, program.position)"
+ },
+ {
+  "click": "(() => { const b = Ui.transitionClipboard.F(Ui.panelItems.motion, 'motionPanelAnchor'); const p = b.mapToItem(null, b.width / 2, b.height / 2); return [p.x, p.y] })()"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "motionTools.monitorMode === 'anchor' && !!Ui.transitionClipboard.F(programPanel, 'motionMonitorArea')",
+  "note": "the Anchor Point tool lays its drag area over the Program Monitor"
+ },
+ {
+  "drag": "(() => { const a = Ui.transitionClipboard.F(programPanel, 'motionMonitorArea'); const s = a.width / timeline.frameWidth; const p = Ui.transitionClipboard.pivot; const from = a.mapToItem(null, p.x * s, p.y * s); Ui.transitionClipboard.scale = s; return [from.x, from.y, from.x + 40, from.y + 20] })()"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "(() => { const p = motionTools.pivot(Ui.transitionClipboard.id, program.position); const s = Ui.transitionClipboard.scale; return Math.abs(p.x - Ui.transitionClipboard.pivot.x - 40 / s) < 2 / s && Math.abs(p.y - Ui.transitionClipboard.pivot.y - 20 / s) < 2 / s })()",
+  "note": "dragging in the monitor moves the anchor point"
+ },
+ {
+  "shot": "/tmp/claude-1000/uitest-motion/motion-rig.png"
+ },
+ {
+  "eval": "timeline.undo()"
+ },
+ {
+  "check": "Math.abs(motionTools.pivot(Ui.transitionClipboard.id, program.position).x - Ui.transitionClipboard.pivot.x) < 1e-6",
+  "note": "the anchor move undoes"
+ },
+ {
+  "eval": "timeline.selectIds([Ui.transitionClipboard.id, Ui.transitionClipboard.nullId])"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "Ui.transitionClipboard.F(Ui.panelItems.motion, 'motionPanelTrackPoint').enabled",
+  "note": "with footage and a clip to attach selected, Track Point is available"
+ },
+ {
+  "eval": "Ui.transitionClipboard.F(Ui.panelItems.motion, 'motionPanelTrackPoint').clicked(); true"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "motionTools.monitorMode === 'track'",
+  "note": "Track Point waits for a click in the Program Monitor"
+ },
+ {
+  "click": "(() => { const a = Ui.transitionClipboard.F(programPanel, 'motionMonitorArea'); const p = a.mapToItem(null, a.width * 0.4, a.height * 0.4); return [p.x, p.y] })()"
+ },
+ {
+  "wait": 6000
+ },
+ {
+  "check": "!motionTools.tracking && motionTools.monitorMode === '' && timeline.clip(Ui.transitionClipboard.nullId).effects.find(e => e.type === 'motion').params.find(p => p.key === 'x').keys.length > 10",
+  "note": "the tracked point becomes Position keys on the attached null"
+ },
+ {
+  "eval": "Ui.showPanel('history')"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "motionTools.monitorMode === ''",
+  "note": "hiding the panel puts the monitor back to normal"
+ },
+ {
+  "quit": 0
+ }
+]
