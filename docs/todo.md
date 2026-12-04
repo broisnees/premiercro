@@ -23,7 +23,7 @@ section is roughly the order I'm building it in.
 - [x] Maintain Audio Pitch for speed changes (windowed overlap-add on a fixed grain grid), in Speed/Duration
 - [x] Proxies: build in background, toggle per monitor, export uses originals
 - [x] Proxies: Attach Proxy (link a file made elsewhere), ingest format (H.264 or ProRes 422 Proxy) and size in Preferences
-- [~] Camera RAW through the vendor SDKs: Blackmagic RAW (.braw) and RED R3D (.r3d), each bridge built when its SDK is given (BRAW_SDK_DIR, R3DSDK_DIR) and its decoder library loaded with dlopen from the folder in Preferences > Media; probe, frames at full/half/quarter/eighth resolution, RGBA to the GPU (tested end to end against stand-in SDKs, not yet against the real ones; no RAW audio or RAW controls)
+- [x] Camera RAW through the vendor SDKs: Blackmagic RAW (.braw) and RED R3D (.r3d), each bridge built when its SDK is given (BRAW_SDK_DIR, R3DSDK_DIR) and its decoder library loaded with dlopen from the folder in Preferences > Media; probe, frames at full/half/quarter/eighth resolution, RGBA to the GPU (tested end to end against stand-in SDKs). [-] Testing against the real SDKs: Blackmagic and RED hand them out only through registered developer accounts, which this build can't use; RAW audio and RAW controls wait on the same.
 
 ## Project and sequences
 

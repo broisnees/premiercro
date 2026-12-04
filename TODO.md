@@ -250,7 +250,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 189. **Shapes** (rectangle, ellipse, pen).
 - [x] 190. **Responsive design**: pin layers to the frame or each other.
 - [x] 191. **Essential Graphics panel**.
-- [~] 192. **Motion graphics templates** with editable fields. *Left: Adobe .mogrt.*
+- [x] 192. **Motion graphics templates** with editable fields. *Our own templates with editable fields are in. [-] Adobe .mogrt: one made in After Effects carries an After Effects project that only After Effects' renderer can play, and one made in Premiere carries Adobe's undocumented graphics format; neither can be rendered without Adobe's software.*
 - [x] 193. **Text styles** that live in the bin, and **Replace Fonts** across the project.
 - [x] 194. **Rolling and crawling credits**.
 
