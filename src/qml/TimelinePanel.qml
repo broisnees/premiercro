@@ -1371,7 +1371,8 @@ Item {
                             required property int index
                             required property var modelData
                             parent: modelData.video ? videoFront.inner : audioFront.inner
-                            visible: modelData.video === false && modelData.keyframes === "track"
+                            visible: modelData.video === false && (modelData.keyframes === "track" || modelData.keyframes === "trackPan")
+                            key: modelData.keyframes === "trackPan" ? "pan" : "volume"
                             y: tl.rowY(index)
                             width: lanes.contentWidth
                             height: tl.heightOf(index)

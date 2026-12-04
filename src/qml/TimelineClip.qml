@@ -932,7 +932,7 @@ Item {
         visible: ((typeof prefs !== "undefined" && (clipItem.isVideo ? prefs.timelineBands : prefs.timelineAudioBands)) || clipItem.height >= 60
                   || clipItem.trackInfo.keyframes === "timeRemap")
                  && clipItem.height >= 26 && clipItem.kind !== "adjustment"
-                 && clipItem.trackInfo.keyframes !== "none" && clipItem.trackInfo.keyframes !== "track"
+                 && clipItem.trackInfo.keyframes !== "none" && clipItem.trackInfo.keyframes !== "track" && clipItem.trackInfo.keyframes !== "trackPan"
         z: 5
         readonly property var keys: clipItem.band && clipItem.band.keys ? clipItem.band.keys : []
         // The key right-clicked, and its menu (one per clip, on first use).

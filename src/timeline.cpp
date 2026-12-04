@@ -4649,7 +4649,7 @@ void Timeline::setTrackKeyframes(int track, const QString &mode)
 {
     if (!m_state.validTrack(track))
         return;
-    const QString value = mode == "track" || mode == "none" || mode == "timeRemap" ? mode : QString();
+    const QString value = mode == "track" || mode == "trackPan" || mode == "none" || mode == "timeRemap" ? mode : QString();
     if (m_state.tracks[track].keyframes == value)
         return;
     m_state.tracks[track].keyframes = value;

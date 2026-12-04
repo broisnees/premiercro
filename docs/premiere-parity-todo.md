@@ -68,7 +68,7 @@ Ruler and markers
 - [ ] A30 Marker color submenu
 - [x] A31 Cmd-click a timecode to switch to frames
 Track headers
-- [ ] A32 Audio track keyframes: Panner Balance, Mute
+- [x] A32 (Panner Balance; Mute is not automated here yet) Audio track keyframes: Panner Balance, Mute
 - [ ] A33 Video track keyframes: Motion, effect parameters
 Program Monitor
 - [x] A34 Click the picture selects the topmost clip under the pointer

@@ -1,0 +1,8 @@
+[
+ {"wait": 800},
+ {"eval": "const a = timeline.tracks.filter(t => !t.video)[0]; timeline.setTrackKeyframes(a.index, 'trackPan'); timeline.setTrackHeight(a.index, 80); program.seek(30); timeline.writeTrackAutomation(a.index, 'pan', -50, 30); timeline.writeTrackAutomation(a.index, 'pan', 50, 90); Ui.transitionClipboard = { a: a.index }; true"},
+ {"wait": 400},
+ {"check": "timeline.trackAutomationKeys(Ui.transitionClipboard.a, 'pan').length === 2", "note": "Panner Balance takes track keyframes"},
+ {"check": "(() => { const out = []; (function w(o) { if (!o) return; if (o.objectName === 'trackKey' && o.visible) out.push(o); for (const c of Array.from(o.children || [])) w(c) })(win.contentItem); return out.length === 2 })()", "note": "and Track Keyframes (Panner: Balance) shows them on the track"},
+ {"quit": 0}
+]
