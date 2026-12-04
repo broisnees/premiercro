@@ -37,7 +37,9 @@ QVariantMap SequenceSettings::toMap() const
             {"maxBitDepth", maxBitDepth},       {"maxRenderQuality", maxRenderQuality},
             {"compositeLinear", compositeLinear}, {"audioMix", audioMix}, {"panLaw", panLaw},
             {"audioChannels", audioChannels},   {"vrProjection", vrProjection}, {"vrLayout", vrLayout},
-            {"vrHorizontal", vrHorizontal},     {"vrVertical", vrVertical}};
+            {"vrHorizontal", vrHorizontal},     {"vrVertical", vrVertical},
+            {"shutterAngle", shutterAngle},     {"shutterPhase", shutterPhase},
+            {"blurSamples", blurSamples},       {"blurSampleLimit", blurSampleLimit}};
 }
 
 SequenceSettings SequenceSettings::fromMap(const QVariantMap &map, const SequenceSettings &base)
@@ -87,6 +89,14 @@ SequenceSettings SequenceSettings::fromMap(const QVariantMap &map, const Sequenc
         s.vrHorizontal = std::clamp(map.value("vrHorizontal").toDouble(), 1.0, 360.0);
     if (map.contains("vrVertical"))
         s.vrVertical = std::clamp(map.value("vrVertical").toDouble(), 1.0, 180.0);
+    if (map.contains("shutterAngle"))
+        s.shutterAngle = std::clamp(map.value("shutterAngle").toDouble(), 0.0, 720.0);
+    if (map.contains("shutterPhase"))
+        s.shutterPhase = std::clamp(map.value("shutterPhase").toDouble(), -360.0, 360.0);
+    if (map.contains("blurSamples"))
+        s.blurSamples = qBound(2, map.value("blurSamples").toInt(), 64);
+    if (map.contains("blurSampleLimit"))
+        s.blurSampleLimit = qBound(2, map.value("blurSampleLimit").toInt(), 256);
     return s;
 }
 
