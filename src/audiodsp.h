@@ -636,19 +636,21 @@ struct Ballistics {
 
 // Level detector: peak (instant attack, windowed release) or RMS over a window, stereo-linked as the
 // louder channel. Returns dB, where a sine reads its peak either way.
+// `attackCoef` (a coefficient(), or negative for the default) slows the
+// rise: peaks then no longer jump straight up, RMS rises over its own time.
 struct Detector {
     double power = 0;
-    inline double runDb(double l, double r, bool rms, double rmsCoef)
+    inline double runDb(double l, double r, bool rms, double rmsCoef, double attackCoef = -1)
     {
         if (!rms) {
             // Peaks: instant attack, the same window's release, so the
             // level doesn't fall between waveform peaks.
             const double a = std::max(std::abs(l), std::abs(r));
-            power = a > power ? a : a + (power - a) * rmsCoef;
+            power = a > power ? (attackCoef < 0 ? a : a + (power - a) * attackCoef) : a + (power - a) * rmsCoef;
             return gainToDb(power);
         }
         const double p = std::max(l * l, r * r);
-        power = p + (power - p) * rmsCoef;
+        power = p + (power - p) * (p > power && attackCoef >= 0 ? attackCoef : rmsCoef);
         return 10 * std::log10(std::max(power * 2, 1e-24));
     }
 };
@@ -862,6 +864,64 @@ private:
 // level detector per channel (linked by `link`), a soft-knee gain computer
 // and dB ballistics. It gives each channel's gain; the caller delays the
 // audio for lookahead and applies them.
+// Dynamics Processing's drawn transfer curve: points (input dB, output dB)
+// in input order, joined by straight segments or, with `spline`, by a
+// monotone cubic (Fritsch-Carlson) through them. Past the first and last
+// points the end segments carry on at their own slope. Call prepare()
+// after changing the points.
+struct TransferCurve {
+    std::vector<double> in, out, tangent;
+    bool spline = false;
+    bool empty() const { return in.size() < 2; }
+    double slope(size_t i) const { return (out[i + 1] - out[i]) / std::max(1e-9, in[i + 1] - in[i]); }
+    void prepare()
+    {
+        const size_t n = in.size();
+        tangent.assign(n, 0.0);
+        if (n < 2)
+            return;
+        tangent[0] = slope(0);
+        tangent[n - 1] = slope(n - 2);
+        for (size_t i = 1; i + 1 < n; ++i) {
+            const double a = slope(i - 1), b = slope(i);
+            tangent[i] = a * b <= 0 ? 0.0 : (a + b) / 2;
+        }
+        // Keep each piece from overshooting its two points.
+        for (size_t i = 0; i + 1 < n; ++i) {
+            const double d = slope(i);
+            if (std::abs(d) < 1e-12) {
+                tangent[i] = tangent[i + 1] = 0;
+                continue;
+            }
+            const double a = tangent[i] / d, b = tangent[i + 1] / d, s = a * a + b * b;
+            if (s > 9) {
+                const double t = 3 / std::sqrt(s);
+                tangent[i] = t * a * d;
+                tangent[i + 1] = t * b * d;
+            }
+        }
+    }
+    double outDb(double x) const
+    {
+        const size_t n = in.size();
+        if (n < 2)
+            return x;
+        if (x <= in[0])
+            return out[0] + (x - in[0]) * slope(0);
+        if (x >= in[n - 1])
+            return out[n - 1] + (x - in[n - 1]) * slope(n - 2);
+        size_t i = 0;
+        while (i + 2 < n && x > in[i + 1])
+            ++i;
+        const double h = std::max(1e-9, in[i + 1] - in[i]), t = (x - in[i]) / h;
+        if (!spline)
+            return out[i] + t * (out[i + 1] - out[i]);
+        const double t2 = t * t, t3 = t2 * t;
+        return (2 * t3 - 3 * t2 + 1) * out[i] + (t3 - 2 * t2 + t) * h * tangent[i]
+             + (-2 * t3 + 3 * t2) * out[i + 1] + (t3 - t2) * h * tangent[i + 1];
+    }
+};
+
 class GainControl {
 public:
     struct Settings {
@@ -880,6 +940,13 @@ public:
         // milliseconds and a long loud stretch over a second or more.
         bool autoRelease = false;
         double slowAttack = 0, slowRelease = 0; // coefficient()s
+        // A drawn curve replaces threshold, ratio and knee (compress mode):
+        // the reduction is the input level less the curve's output there,
+        // negative where the curve lifts.
+        const TransferCurve *curve = nullptr;
+        double detAttack = -1;     // the detector's rise, see Detector
+        double sidechainLpHz = 0;  // low-pass the detector, 0 = off
+        double inputGain = 1;      // the detector's input level
     };
     void setSidechain(double hz, double rate)
     {
@@ -891,9 +958,20 @@ public:
             for (auto &f : m_hp)
                 f.design(HighPass, hz, 0, M_SQRT1_2, rate);
     }
+    void setSidechainLowPass(double hz, double rate)
+    {
+        if (hz == m_lpHz && rate == m_lpRate)
+            return;
+        m_lpHz = hz;
+        m_lpRate = rate;
+        if (hz > 0)
+            for (auto &f : m_lp)
+                f.design(LowPass, std::min(hz, rate * 0.45), 0, M_SQRT1_2, rate);
+    }
     void clear()
     {
         for (auto &f : m_hp) f.clear();
+        for (auto &f : m_lp) f.clear();
         m_det[0] = m_det[1] = {};
         m_ball[0] = m_ball[1] = {};
         m_slow[0] = m_slow[1] = {};
@@ -901,17 +979,27 @@ public:
     // Reduction in dB per channel (negative = boost, for upward).
     inline void run(float l, float r, const Settings &s, double &reduceL, double &reduceR)
     {
+        if (s.inputGain != 1) {
+            l = float(l * s.inputGain);
+            r = float(r * s.inputGain);
+        }
         if (s.sidechainHz > 0) {
             l = m_hp[1].run(m_hp[0].run(l, 0), 0);
             r = m_hp[1].run(m_hp[0].run(r, 1), 1);
         }
-        const double dl = m_det[0].runDb(l, l, s.rms, s.rmsCoef), dr = m_det[1].runDb(r, r, s.rms, s.rmsCoef);
+        if (s.sidechainLpHz > 0) {
+            l = m_lp[1].run(m_lp[0].run(l, 0), 0);
+            r = m_lp[1].run(m_lp[0].run(r, 1), 1);
+        }
+        const double dl = m_det[0].runDb(l, l, s.rms, s.rmsCoef, s.detAttack), dr = m_det[1].runDb(r, r, s.rms, s.rmsCoef, s.detAttack);
         const double loud = std::max(dl, dr);
         const double levels[2] = {dl + (loud - dl) * s.link, dr + (loud - dr) * s.link};
         double out[2];
         for (int c = 0; c < 2; ++c) {
             double target;
-            if (s.mode == 1)
+            if (s.curve && s.mode == 0)
+                target = levels[c] - s.curve->outDb(levels[c]);
+            else if (s.mode == 1)
                 target = expansionDb(levels[c], s.threshold, s.ratio, s.knee, s.range);
             else if (s.mode == 2) // upward: lift what is under the threshold toward it
                 target = levels[c] < s.floor ? 0.0 : -std::min(s.range, compressionDb(-levels[c], -s.threshold, s.ratio, s.knee));
@@ -927,8 +1015,8 @@ public:
     }
 
 private:
-    Biquad m_hp[2];
-    double m_hpHz = -1, m_hpRate = 0;
+    Biquad m_hp[2], m_lp[2];
+    double m_hpHz = -1, m_hpRate = 0, m_lpHz = -1, m_lpRate = 0;
     Detector m_det[2];
     Ballistics m_ball[2], m_slow[2];
 };
