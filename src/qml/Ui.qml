@@ -19,6 +19,90 @@ QtObject {
     // Lumetri heads-up display: the last color change and when it happened.
     property string colorHud: ""
     property real colorHudStamp: 0
+    // Clip `id` at `frame` as the object panels bind to (timeline.clip()'s
+    // shape), with each effect, param and string that didn't change since
+    // `previous` kept as the object it was, and `previous` itself when
+    // nothing changed. A binding handed the same object again doesn't fire,
+    // so a drag on one value updates the controls of that value, not every
+    // control of the clip. timeline.clipParts() sends only the texts that
+    // changed: a drag step parses one param, not the clip.
+    function shareClip(id, frame, previous) {
+        const was = previous && previous.__parts
+        const got = timeline.clipParts(id || 0, frame, was || [])
+        const count = got.count
+        let changed = !was || was.length !== count
+        let texts = was
+        if (changed || got.at.length) {
+            // Unsent parts are the texts held.
+            texts = was ? was.slice(0, count) : []
+            texts.length = count
+            const at = got.at, sent = got.texts
+            for (let i = 0; i < at.length; ++i)
+                texts[at[i]] = sent[i]
+            changed = true
+        }
+        if (!changed)
+            return previous
+        const kept = (i) => was && was[i] === texts[i]
+        let next = {}
+        if (texts.length) {
+            // The clip's own values: the same subobjects (markers) when unchanged.
+            next = kept(0) ? Object.assign({}, previous) : JSON.parse(texts[0])
+            const old = previous && previous.effects || []
+            const oldAt = previous && previous.__at || []
+            const at = []
+            next.effects = []
+            for (let k = 1; k < texts.length;) {
+                const i = next.effects.length, o = old[i], r = oldAt[i]
+                const place = o && r && r[0] === k
+                let e = null, params, strings
+                if (place && kept(k)) {
+                    params = r[1]
+                    strings = r[2]
+                } else {
+                    e = JSON.parse(texts[k])
+                    params = e.paramCount
+                    strings = e.stringCount
+                    delete e.paramCount
+                    delete e.stringCount
+                }
+                const end = k + 1 + params + strings
+                const layout = place && r[1] === params && r[2] === strings
+                let same = layout && e === null
+                for (let j = k + 1; same && j < end; ++j)
+                    same = kept(j)
+                if (same) {
+                    next.effects.push(o)
+                } else {
+                    if (e === null)
+                        e = Object.assign({}, o)
+                    e.params = new Array(params)
+                    for (let j = 0; j < params; ++j)
+                        e.params[j] = layout && kept(k + 1 + j) ? o.params[j] : JSON.parse(texts[k + 1 + j])
+                    e.strings = new Array(strings)
+                    for (let j = 0; j < strings; ++j)
+                        e.strings[j] = layout && kept(k + 1 + params + j) ? o.strings[j] : JSON.parse(texts[k + 1 + params + j])
+                    next.effects.push(e)
+                }
+                at.push([k, params, strings])
+                k = end
+            }
+            Object.defineProperty(next, "__at", { value: at, enumerable: false })
+        }
+        Object.defineProperty(next, "__parts", { value: texts, enumerable: false })
+        return next
+    }
+    // `list`, or the array handed out under `key` last time when it holds
+    // the same objects: a Repeater given a new array rebuilds every
+    // delegate even when nothing in it changed.
+    property var stableLists: ({})
+    function stable(key, list) {
+        const was = stableLists[key]
+        if (was && was.length === list.length && was.every((x, i) => x === list[i]))
+            return was
+        stableLists[key] = list
+        return list
+    }
     // Default transition length in frames (Preferences > Audio/Timeline),
     // whose unit may be seconds.
     function transitionFrames(video) {
@@ -46,6 +130,8 @@ QtObject {
     // in Effect Controls on that clip; otherwise the clip's Opacity.
     property int maskClip: 0
     property int maskEffect: -1
+    // The Color panel (Main makes it), for the Program Monitor's mask tools.
+    property var colorPanel: null
     // The templates a Browse list shows: by source (0 all, 1 built in, 2 my
     // templates, 3 local folders) and a search of names and descriptions.
     function filterTemplates(all, query, source) {
@@ -121,10 +207,13 @@ QtObject {
           frames: { A: ["project", "markers"], B: ["source", "effectControls", "mixer"], C: ["program"],
                     D: ["effects", "graphics", "history", "lumetri", "scopes"] },
           sizes: { a: 0.36, c: 0.34, d: 0.22, top: 0.55 } },
+        // Premiere 26's Color mode: the Program Monitor over the Color
+        // panel (Main puts it where the timeline goes), the clip's panels
+        // on the right.
         { id: "color", name: qsTr("Color"),
-          frames: { A: ["scopes", "source", "effectControls", "colorManagement"], B: ["program"], C: ["lumetri"],
-                    D: ["project", "effects", "markers", "history", "mixer", "graphics"] },
-          sizes: { a: 0.3, c: 0.24, d: 0.24, top: 0.58 } },
+          frames: { A: [], B: ["program"], C: ["properties", "effectControls", "lumetri", "scopes", "project", "colorManagement"],
+                    D: ["source", "effects", "markers", "history", "mixer", "graphics"] },
+          sizes: { a: 0, c: 0.25, d: 0.24, top: 0.68 } },
         { id: "effects", name: qsTr("Effects"),
           frames: { A: ["effectControls", "source", "mixer", "lumetri", "scopes"], B: ["program"], C: ["effects", "graphics"],
                     D: ["project", "markers", "history"] },
@@ -247,6 +336,7 @@ QtObject {
     // Gang Source and Program (monitor menu).
     property bool gangMonitors: false
     property Item panelPool: null   // where panels wait while no frame shows them
+    property var mainWindow: null  // the app's window, for dialogs whose panel waits in the pool
     property string dragPanel: ""   // the tab being dragged to another frame
     // Keyframes picked in Effect Controls: [{clipId, index, type, key, frame, value, interpolation}],
     // and the last ones copied: [{type, index, key, offset, value, interpolation}].
@@ -266,6 +356,9 @@ QtObject {
     property string trimFrame: ""
     // A cut or copied transition: { video, type, frames }.
     property var transitionClipboard: null
+    // Productions, Team Projects, review notes and libraries (CollabCommands):
+    // its file choosers and prompts, for their panels.
+    property var collab: null
     // A copied audio effect chain (Timeline effect JSON), for mixer inserts and clips.
     property var effectChainClipboard: null
     // Trim Forward/Backward Many: Preferences > Trim > Large Trim Offset,
@@ -281,7 +374,43 @@ QtObject {
         const seconds = timeline.audioDisplayFormat === "ms" ? prefs.trimAudioLargeOffset / 1000 : prefs.trimAudioLargeOffset / (timeline.sequenceSettings.audioRate || 48000)
         return Math.max(1, Math.ceil(seconds * timeline.fps - 1e-6))
     }
+    // Edit points picked in the timeline with the Selection tool:
+    // [{clipId, head, mode}], mode "trim" (red bracket), "ripple" (yellow)
+    // or "roll". Trim nudges and edge drags trim all of them.
+    property var selectedEdits: []
+    function editMode(clipId, head) {
+        const e = selectedEdits.find(e => e.clipId === clipId && e.head === head)
+        return e ? e.mode : ""
+    }
+    // Trims every picked edit point by `delta` frames, as one undo step.
+    function trimSelectedEdits(delta) {
+        let done = false
+        // With linked selection a trim carries the linked clip along, so
+        // a picked pair trims once.
+        const seen = {}
+        timeline.beginGesture()
+        for (const e of selectedEdits) {
+            const c = timeline.clip(e.clipId)
+            if (c.start === undefined)
+                continue
+            const key = c.link + (e.head ? ":in" : ":out")
+            if (timeline.linkedSelection && c.link !== 0 && seen[key])
+                continue
+            seen[key] = true
+            done = (e.mode === "roll" ? timeline.rollEdit(e.clipId, e.head, delta)
+                                      : timeline.trimClip(e.clipId, e.head, delta, e.mode === "ripple")) || done
+        }
+        timeline.endGesture()
+        return done
+    }
+    // While the Slip or Slide tool drags a clip, the Program Monitor's
+    // four-up: { clipId, frames, slide }.
+    property var slipPreview: null
     function trimNudge(delta) {
+        if (selectedEdits.length > 0) {
+            trimSelectedEdits(delta)
+            return
+        }
         const point = timeline.editPointAt(program.position)
         if (!point.frame && point.frame !== 0)
             return
@@ -335,6 +464,12 @@ QtObject {
         case "properties": return qsTr("Properties")
         case "templates": return qsTr("Graphics Templates")
         case "colorManagement": return qsTr("Color Management")
+        case "motion": return qsTr("Motion")
+        case "imageEditor": return qsTr("Image Editor")
+        case "production": return production.active ? qsTr("Production: %1").arg(production.name) : qsTr("Production")
+        case "teamProject": return qsTr("Team Project")
+        case "review": return qsTr("Review Notes")
+        case "libraries": return qsTr("Libraries")
         }
         return id
     }
@@ -360,7 +495,7 @@ QtObject {
             movePanel(id, frameOf("project") || "D", -1)
     }
     function defaultSlot(id) {
-        return ["program", "reference"].includes(id) ? "B" : ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "timecode", "colorManagement"].includes(id) ? "A" : "D"
+        return ["program", "reference", "imageEditor"].includes(id) ? "B" : ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "timecode", "colorManagement"].includes(id) ? "A" : "D"
     }
     function frameOf(id) {
         for (const slot of Object.keys(layout.frames || {}))
@@ -548,6 +683,14 @@ QtObject {
         commit(next)
     }
     function showPanel(id) {
+        // The timeline has its own place below the frames, never a tab:
+        // adding it to a frame made an empty "timeline" tab.
+        if (id === "timeline") {
+            activePanel = id
+            if (maximizedPanel !== "" && maximizedPanel !== id)
+                maximizedPanel = ""
+            return
+        }
         let slot = frameOf(id)
         if (slot === "") {
             slot = defaultSlot(id)
@@ -594,11 +737,21 @@ QtObject {
         if (maximizedPanel === id)
             maximizedPanel = ""
     }
+    // Layouts saved while showPanel("timeline") could add a timeline tab
+    // to a frame lose it: that tab never had anything to show.
+    function withoutTimelineTab(saved) {
+        if (!Object.keys(saved.frames).some(k => (saved.frames[k] || []).includes("timeline")))
+            return saved
+        const next = JSON.parse(JSON.stringify(saved))
+        for (const k of Object.keys(next.frames))
+            next.frames[k] = (next.frames[k] || []).filter(p => p !== "timeline")
+        return next
+    }
     function applyWorkspace(id) {
         workspace = id
         let saved = {}
         try { saved = JSON.parse(typeof prefs !== "undefined" ? prefs.workspaceLayouts : "{}") } catch (e) {}
-        layout = saved[id] && saved[id].frames ? saved[id] : workspaceById(id)
+        layout = saved[id] && saved[id].frames ? withoutTimelineTab(saved[id]) : workspaceById(id)
         maximizedPanel = ""
         if (typeof prefs !== "undefined")
             prefs.set("workspaceName", id)
