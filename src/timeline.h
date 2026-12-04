@@ -357,6 +357,10 @@ public:
     Q_INVOKABLE bool setClipValue(const QVariantList &ids, const QString &key, const QVariant &value);
     Q_INVOKABLE bool setLinked(bool linked);
     Q_INVOKABLE bool setTrackFlag(int track, const QString &flag, const QVariant &value);
+    // Toggle Mute / Solo / Track Output for All Targeted Tracks: `flag` on
+    // the targeted tracks of a kind, turned on unless all of them have it
+    // already. One undo step.
+    Q_INVOKABLE bool toggleTargetedFlag(bool video, const QString &flag);
     // Track heights are how I look at the sequence, not edits: they save
     // with the project but stay out of undo.
     Q_INVOKABLE void setTrackHeight(int track, int height);

@@ -4665,6 +4665,25 @@ bool Timeline::setSyncLockAll(bool video, bool on)
     });
 }
 
+bool Timeline::toggleTargetedFlag(bool video, const QString &flag)
+{
+    QList<int> tracks;
+    for (const QVariant &v : targetedTracksVariant())
+        if (const int t = v.toInt(); t >= 0 && t < m_state.tracks.size() && m_state.tracks[t].video == video)
+            tracks.append(t);
+    if (tracks.isEmpty())
+        return false;
+    auto has = [&](int t) {
+        const Track &track = m_state.tracks[t];
+        return flag == "hidden" ? track.hidden : flag == "muted" ? track.muted : flag == "solo" ? track.solo : false;
+    };
+    const bool on = !std::all_of(tracks.begin(), tracks.end(), has);
+    return edit(tr("Track Setting"), [&](TimelineState &state) {
+        for (int t : tracks)
+            state.setTrackFlag(t, flag, on);
+    });
+}
+
 bool Timeline::setFlagAll(bool video, const QString &flag, bool on)
 {
     return edit(tr("Track Setting"), [&](TimelineState &state) {

@@ -212,6 +212,12 @@ Rectangle {
         PMenuItem { command: "sequence.deleteEmptyTracks" }
         PMenuItem { command: "sequence.addSubmix"; visible: header.track.video === false }
         PMenuSeparator {}
+        // As Premiere's track menu: on every targeted track of this kind,
+        // in one undo step.
+        PMenuItem { objectName: "toggleTargetedOutput"; visible: header.track.video === true; height: visible ? implicitHeight : 0; text: qsTr("Toggle Track Output for All Targeted Video Tracks"); onTriggered: timeline.toggleTargetedFlag(true, "hidden") }
+        PMenuItem { objectName: "toggleTargetedMute"; visible: header.track.video === false; height: visible ? implicitHeight : 0; text: qsTr("Toggle Mute for All Targeted Audio Tracks"); onTriggered: timeline.toggleTargetedFlag(false, "muted") }
+        PMenuItem { objectName: "toggleTargetedSolo"; visible: header.track.video === false; height: visible ? implicitHeight : 0; text: qsTr("Toggle Solo for All Targeted Audio Tracks"); onTriggered: timeline.toggleTargetedFlag(false, "solo") }
+        PMenuSeparator {}
         PMenuItem { text: header.track.locked ? qsTr("Unlock Track") : qsTr("Lock Track"); onTriggered: timeline.setTrackFlag(header.track.index, "locked", !header.track.locked) }
         PMenuItem {
             objectName: "freezeTrackItem"
