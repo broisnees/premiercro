@@ -54,6 +54,31 @@ QHash<QString, QVector<Preset>> build()
         {QT_TRANSLATE_NOOP("AudioPresets", "Heavy Squash"), {{"threshold", -36}, {"ratio", 10}, {"knee", 3}, {"attack", 1}, {"release", 80}, {"autoMakeup", 1}, {"mix", 100}}},
         {QT_TRANSLATE_NOOP("AudioPresets", "Parallel Punch"), {{"threshold", -40}, {"ratio", 8}, {"knee", 6}, {"attack", 5}, {"release", 120}, {"autoMakeup", 1}, {"mix", 40}}},
     };
+    // Premiere's Single-band Compressor presets. Voice Thickener carries
+    // Premiere's values (read off its Clip Fx Editor); Adobe doesn't publish
+    // the rest, so those are tuned to what their names say until I read them too.
+    auto sb = [](double threshold, double ratio, double attack, double release, double output, double knee = 0, double rms = 0) {
+        return Values{{"threshold", threshold}, {"ratio", ratio}, {"attack", attack}, {"release", release},
+                      {"output", output}, {"knee", knee}, {"detector", rms}};
+    };
+    p["singleBand"] = {
+        {QT_TRANSLATE_NOOP("AudioPresets", "Blissful Bass"), sb(-22, 3, 30, 250, 4, 6, 1)},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Brickwall Limiter"), sb(-6, 30, 0, 50, 5)},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Generous Allowance"), sb(-12, 1.5, 20, 300, 1, 12, 1)},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Guitar Charmer"), sb(-20, 3, 15, 150, 3, 6)},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Light Mastering"), sb(-14, 1.8, 25, 200, 2, 10, 1)},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Low-Mid Enhancer"), sb(-24, 2.5, 20, 200, 4, 8, 1)},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Metal Face"), sb(-30, 8, 2, 80, 8, 2)},
+        {QT_TRANSLATE_NOOP("AudioPresets", "More Punch"), sb(-18, 4, 30, 100, 4, 3)},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Pad Treatment"), sb(-26, 2, 80, 800, 4, 12, 1)},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Pancake Batter"), sb(-36, 10, 1, 150, 10, 4)},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Radio Leveler"), sb(-28, 6, 5, 400, 8, 6, 1)},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Vocal Attacker"), sb(-20, 4, 25, 120, 4, 4)},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Vocal Booster"), sb(-22, 3, 8, 150, 6, 6)},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Voice Leveler"), sb(-26, 3, 5, 250, 6, 10, 1)},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Voice Over"), sb(-24, 4, 3, 180, 6, 8)},
+        {QT_TRANSLATE_NOOP("AudioPresets", "Voice Thickener"), sb(-29.4, 4, 0, 200, 12)}, // Premiere's own values
+    };
     p["limiter"] = {
         {QT_TRANSLATE_NOOP("AudioPresets", "Limit to -0.1 dB"), {{"ceiling", -0.1}, {"inputBoost", 0}, {"lookahead", 7}, {"release", 80}}},
         {QT_TRANSLATE_NOOP("AudioPresets", "Limit to -1 dB (streaming)"), {{"ceiling", -1}, {"inputBoost", 0}, {"lookahead", 7}, {"release", 80}}},
