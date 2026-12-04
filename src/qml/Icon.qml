@@ -33,7 +33,10 @@ Item {
         anchors.fill: parent
         visible: root.made && (root.glyph.f !== undefined || root.glyph.s !== undefined)
         asynchronous: false
-        smooth: true
+        // Drawn at the exact device size: shown 1:1, never resampled (a
+        // fractional position blurred every icon with smoothing on).
+        smooth: false
+        mipmap: false
         sourceSize: Qt.size(root.pixels, root.pixels)
         source: visible ? "image://icon/" + root.pixels + "/" + root.color.toString().substring(1) + "/"
                           + (root.glyph.w || 2) + "/" + (root.glyph.c ? root.glyph.c[0] : 0) + "/"
