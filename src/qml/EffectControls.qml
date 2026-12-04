@@ -13,6 +13,9 @@ Item {
     readonly property int videoId: { const s = timeline.selection; for (const id of s) if (timeline.clipIsVideo(id)) return id; return 0 }
     readonly property int audioId: { const s = timeline.selection; for (const id of s) if (!timeline.clipIsVideo(id)) return id; return 0 }
     property var videoClip: ({})
+    // Channel Map: Re-map… on an audio effect.
+    ChannelMapDialog { id: channelMapDialog; objectName: "channelMapDialog" }
+    readonly property var channelMap: channelMapDialog
     // Play Audio: the selected clip's audio alone, from the playhead when
     // it's over the clip, else from its start; again stops it.
     function playAudio() {
@@ -95,16 +98,37 @@ Item {
             return
         }
         stale = false
-        const v = videoId ? timeline.clip(videoId, program.position) : ({})
-        const a = audioId ? timeline.clip(audioId, program.position) : ({})
-        const vk = JSON.stringify(v), ak = JSON.stringify(a)
-        if (vk !== videoKey) { videoKey = vk; videoClip = v }
-        if (ak !== audioKey) { audioKey = ak; audioClip = a }
+        // Each assignment is skipped when nothing changed (Ui.shareClip
+        // hands back the same object).
+        videoClip = Ui.shareClip(videoId, program.position, videoClip)
+        audioClip = Ui.shareClip(audioId, program.position, audioClip)
+        videoKey = "loaded"
+        audioKey = "loaded"
+    }
+    // The rows each block showed last, by clip and effect: a row equal to
+    // last time's (same kind and label, the same value objects) is reused.
+    property var rowMemo: ({})
+    function reuseRows(key, rows) {
+        const was = rowMemo[key] || []
+        const sameRow = (a, b) => {
+            if (!a || !b)
+                return false
+            const keys = Object.keys(b)
+            if (Object.keys(a).length !== keys.length)
+                return false
+            return keys.every(k => a[k] === b[k] || (Array.isArray(a[k]) && Array.isArray(b[k]) && a[k].length === b[k].length
+                                                      && a[k].every((x, i) => x === b[k][i])))
+        }
+        const out = rows.map((r, i) => sameRow(was[i], r) ? was[i] : r)
+        rowMemo[key] = out
+        return out
     }
     onVisibleChanged: if (visible && stale) refresh()
     onVideoIdChanged: { resetView(); refresh() }
     onAudioIdChanged: { resetView(); refresh() }
     Connections { target: timeline; function onChanged() { controls.refresh() } }
+    // A property's expression, loop and wiggle (ExpressionDialog.qml).
+    ExpressionDialog { id: expressionDialog }
     // Values follow the playhead (for keyframes), no faster than needed.
     Connections { target: program; function onPositionChanged() { if ((controls.videoId || controls.audioId) && !refreshTimer.running) refreshTimer.start() } }
     Timer { id: refreshTimer; interval: program.playing ? 100 : 33; onTriggered: controls.refresh() }
@@ -181,13 +205,91 @@ Item {
         return head + ":" + String(Math.round(seconds * rate) % rate).padStart(5, "0")
     }
 
-    // The rows an effect shows. Motion groups Position and Anchor Point
-    // into pairs and Uniform Scale into a checkbox, as Premiere does.
-    function rowsFor(fx) {
+    // Color Mode's rows in Premiere's groups. `fx` may be another block's
+    // (an Adjustment shown under its last mask), so each row names its effect.
+    function colorModeRows(fx) {
         const rows = []
         const byKey = {}
         for (const p of fx.params)
             byKey[p.key] = p
+        const add = (key) => {
+            const p = byKey[key]
+            if (p)
+                rows.push({ kind: key.endsWith("On") ? "check" : "param", param: p, label: p.label, fxIndex: fx.index, fxType: fx.type })
+        }
+        const balance = (suffix, label) => rows.push({ kind: "pair", label: label, params: [byKey["balanceX" + suffix], byKey["balanceY" + suffix]],
+                                                       offset: [0, 0], fxIndex: fx.index, fxType: fx.type })
+        rows.push({ kind: "heading", label: qsTr("Color And Contrast") })
+        for (const k of ["lumOn", "contrast", "pivot", "exposure", "black", "chromaOn", "temperature", "tint", "saturation"])
+            add(k)
+        balance("", qsTr("Balance"))
+        const ranges = [["S", qsTr("Shadows")], ["M", qsTr("Midtones")], ["H", qsTr("Highlights")]]
+        for (const [suffix, name] of ranges) {
+            rows.push({ kind: "heading", label: name })
+            for (const k of ["contrast", "exposure", "temperature", "saturation"])
+                add(k + suffix)
+            balance(suffix, qsTr("%1 Balance").arg(name))
+        }
+        rows.push({ kind: "heading", label: qsTr("Color Shift") })
+        add("shiftOn")
+        add("shiftCount")
+        const count = byKey.shiftCount ? Math.round(byKey.shiftCount.value) : 5
+        for (let i = 1; i <= count; ++i)
+            for (const k of ["shiftHue", "hueShift", "satShift", "lumShift"])
+                add(k + i)
+        rows.push({ kind: "heading", label: qsTr("Detail") })
+        for (const k of ["detailOn", "texture", "sharpness"])
+            add(k)
+        return rows.filter(r => r.kind === "heading" || (r.param !== undefined ? !!r.param : r.params.every(x => !!x)))
+    }
+    // A Color panel mask: Path (with the tracker) and Transform for a shape,
+    // the key's ranges for HSL and Luminance, then how it combines. The
+    // last mask of an Adjustment carries the Adjustment's own rows.
+    function colorMaskRows(fx, all) {
+        const rows = []
+        const byKey = {}
+        for (const p of fx.params)
+            byKey[p.key] = p
+        const add = (key, kind) => { if (byKey[key]) rows.push({ kind: kind || "param", param: byKey[key], label: byKey[key].label }) }
+        const kind = byKey.maskKind ? Math.round(byKey.maskKind.value) : 0
+        if (kind === 0) {
+            if (byKey.maskShape.value >= 1) {
+                rows.push({ kind: "maskPath", param: byKey.maskShape, label: qsTr("Path") })
+                rows.push({ kind: "heading", label: qsTr("Transform") })
+                rows.push({ kind: "pair", label: qsTr("Center"), params: [byKey.maskX, byKey.maskY], offset: [0, 0] })
+                rows.push({ kind: "pair", label: qsTr("Size"), params: [byKey.maskWidth, byKey.maskHeight], offset: [0, 0] })
+                add("maskRotation")
+            }
+            add("maskFeather")
+            add("maskOpacity")
+            add("maskExpansion")
+        } else {
+            for (const k of kind === 1 ? ["hueCenter", "hueRange", "satMin", "satMax", "lumMin", "lumMax", "softness"] : ["lumMin", "lumMax", "softness"])
+                add(k)
+            add("maskOpacity")
+        }
+        add("maskInvert", "check")
+        add("blend", "choice")
+        const siblings = all.filter(e => e.type === "colorMask" && e.adjustment === fx.adjustment)
+        const owner = all.find(e => e.index === fx.adjustment)
+        if (owner && siblings.length > 0 && siblings[siblings.length - 1].index === fx.index)
+            return rows.concat(colorModeRows(owner))
+        return rows
+    }
+
+    // The rows an effect shows. Motion groups Position and Anchor Point
+    // into pairs and Uniform Scale into a checkbox, as Premiere does.
+    function rowsFor(fx, all) {
+        const rows = []
+        const byKey = {}
+        for (const p of fx.params)
+            byKey[p.key] = p
+        // A Color panel Adjustment with masks shows its values after its
+        // masks, under the last one (colorMaskRows).
+        if (fx.type === "colorMode")
+            return (all || []).some(e => e.type === "colorMask" && e.adjustment === fx.index) ? [] : colorModeRows(fx)
+        if (fx.type === "colorMask")
+            return colorMaskRows(fx, all || [])
         if (fx.type === "motion") {
             rows.push({ kind: "pair", label: qsTr("Position"), params: [byKey.x, byKey.y], offset: [timeline.frameWidth / 2, timeline.frameHeight / 2] })
             rows.push({ kind: "param", param: byKey.scale, label: byKey.scale.label })
@@ -261,9 +363,14 @@ Item {
             rows.push({ kind: "maskTools", param: byKey.maskShape, label: "" })
         const maskKeys = ["maskShape", "maskX", "maskY", "maskWidth", "maskHeight", "maskRotation", "maskFeather", "maskOpacity", "maskExpansion", "maskInvert"]
         const list = fx.params.filter(p => !byKey.maskShape || !maskKeys.includes(p.key))
+        // Dynamics Processing with a drawn curve: Threshold, Ratio and Knee
+        // no longer shape it, so they show dimmed.
+        const curveDrawn = fx.type === "compressor" && ((fx.strings || []).find(s => s.key === "curve") || {}).value > ""
         for (let i = 0; i < list.length; ++i) {
             const p = list[i]
-            if ((p.key === "corner" && shapeKind !== "" && shapeKind !== "Rectangle") || (p.key === "sides" && shapeKind !== "" && shapeKind !== "Polygon"))
+            if ((p.key === "corner" && shapeKind !== "" && shapeKind !== "Rectangle")
+                || (p.key === "sides" && shapeKind !== "" && shapeKind !== "Polygon" && shapeKind !== "Star")
+                || (p.key === "starInner" && shapeKind !== "" && shapeKind !== "Star"))
                 continue
             // A point on the picture ("Center X", "Center Y") shows as one
             // row with two numbers, as Premiere does.
@@ -276,10 +383,11 @@ Item {
             }
             if (p.choices.length > 0)
                 rows.push({ kind: "choice", param: p, label: p.label })
-            else if (!p.animatable && p.min === 0 && p.max === 1)
+            // Bypass is a switch even where I can keyframe it (Volume).
+            else if ((!p.animatable || p.key === "bypass") && p.min === 0 && p.max === 1)
                 rows.push({ kind: "check", param: p, label: p.label })
             else
-                rows.push({ kind: "param", param: p, label: p.label })
+                rows.push({ kind: "param", param: p, label: p.label, disabled: curveDrawn && ["threshold", "ratio", "knee"].includes(p.key) })
         }
         if (byKey.maskShape)
             maskRows()
@@ -480,6 +588,7 @@ Item {
                             visible: settingRow.modelData.kind === "color"
                             anchors.verticalCenter: parent.verticalCenter
                             value: visible ? String(settingRow.current) : "#000000"
+                            dropperPurpose: visible ? "swatch:transition:" + settingRow.modelData.key : ""
                             onEdited: (v) => transitionPanel.set(settingRow.modelData.key, v)
                         }
                         Row {
@@ -1149,6 +1258,7 @@ Item {
     component BlockHeader: Rectangle {
         id: blockHeader
         property string title
+        property int indent: 0
         property bool fxEnabled: true
         property bool canToggle: true
         property bool removable: false
@@ -1189,7 +1299,7 @@ Item {
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
         Row {
             anchors.verticalCenter: parent.verticalCenter
-            x: 2
+            x: 2 + blockHeader.indent
             spacing: 0
             IconButton {
                 width: 24
@@ -1230,6 +1340,20 @@ Item {
             width: 1
             height: parent.height
             color: Style.accent
+        }
+        // A Behavior's block (BehaviorBlock.qml): drag to move or trim it.
+        Loader {
+            x: controls.leftWidth
+            z: 2
+            width: controls.laneWidth
+            height: parent.height
+            clip: true
+            active: controls.timelineView && !!blockHeader.effectData && String(blockHeader.effectData.type).startsWith("behavior")
+            sourceComponent: BehaviorBlock {
+                view: controls
+                clipId: blockHeader.clipId
+                effectIndex: blockHeader.effectData ? blockHeader.effectData.index : -1
+            }
         }
         Item {
             id: summaryLane
@@ -1302,22 +1426,59 @@ Item {
         id: block
         property int clipId
         property var fx: ({ params: [], strings: [], index: 0, type: "" })
+        // An audio effect lists Bypass, Custom Setup and Channel Map, then
+        // its own parameters under Individual Parameters, as Premiere does.
+        readonly property bool audioFx: clipId === controls.audioId && fx.intrinsic === false && fx.video !== true
+        readonly property var bypassParam: audioFx && fx.params ? (fx.params.find(p => p.key === "bypass") || null) : null
         readonly property var rows: {
-            const all = fx && fx.params ? controls.rowsFor(fx) : []
+            const all = fx && fx.params ? controls.rowsFor(fx, clipData.effects).filter(r => !bypassParam || r.param !== bypassParam) : []
             if (!controls.onlyKeyframed)
-                return all
-            return all.filter(r => (r.kind === "param" || r.kind === "pair")
-                                   && (r.kind === "pair" ? r.params : [r.param]).some(p => p && p.animated))
+                return controls.reuseRows(clipId + ":" + fx.index, all)
+            return controls.reuseRows(clipId + ":" + fx.index + ":keyed", all.filter(r => (r.kind === "param" || r.kind === "pair" || r.kind === "check")
+                                   && (r.kind === "pair" ? r.params : [r.param]).some(p => p && p.animated)))
         }
+        readonly property string individualKey: clipId + ":" + fx.index + ":individual"
+        // Filter Properties (keyframed only) opens the group, so its keys show.
+        readonly property bool individualOpen: !audioFx || controls.onlyKeyframed || controls.expanded[individualKey] === true
         readonly property bool open: !controls.collapsed[clipId + ":" + fx.index]
         readonly property var clipData: clipId === controls.videoId ? controls.videoClip : controls.audioClip
+        // The Color panel's Adjustments sit under a Color Mode Effect >
+        // Clip heading, each mask under its Adjustment.
+        readonly property bool adjustment: fx.type === "colorMode" && !!fx.instance
+        readonly property bool firstAdjustment: adjustment && (clipData.effects || []).findIndex(e => e.type === "colorMode" && !!e.instance) === fx.index
         width: parent ? parent.width : 0
-        visible: !controls.onlyKeyframed || rows.length > 0
+        visible: (!controls.onlyKeyframed || rows.length > 0 || (bypassParam !== null && bypassParam.animated)) && !(fx.type === "colorMask" && controls.collapsed[clipId + ":" + fx.adjustment])
+
+        Repeater {
+            model: block.firstAdjustment ? [qsTr("Color Mode Effect"), qsTr("Clip")] : []
+            Rectangle {
+                id: groupHeading
+                required property string modelData
+                required property int index
+                width: block.width
+                height: 24
+                color: Style.panel
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
+                Row {
+                    x: 8 + groupHeading.index * 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 6
+                    Icon { anchors.verticalCenter: parent.verticalCenter; name: groupHeading.index === 0 ? "fx" : "chevronDown"; size: 13; color: Style.textDim }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: groupHeading.modelData; color: Style.strong; font.pixelSize: Style.body + 1 }
+                }
+            }
+        }
 
         BlockHeader {
             title: block.fx.name || ""
+            indent: block.fx.type === "colorMask" ? 40 : block.adjustment ? 26 : 0
             picked: controls.selectedEffect !== null && controls.selectedEffect.clipId === block.clipId && controls.selectedEffect.index === block.fx.index
-            onPickedRequested: controls.selectedEffect = { clipId: block.clipId, index: block.fx.index }
+            onPickedRequested: {
+                controls.selectedEffect = { clipId: block.clipId, index: block.fx.index }
+                // A Color panel mask shows in the Program Monitor.
+                if (block.fx.type === "colorMask")
+                    Ui.pickMask(block.clipId, block.fx.index)
+            }
             fxEnabled: block.fx.enabled === true
             removable: !block.fx.intrinsic
             blockKey: String(block.fx.index)
@@ -1325,7 +1486,8 @@ Item {
             effectData: block.fx
             onToggled: timeline.setEffectEnabled(block.clipId, block.fx.index, !block.fx.enabled)
             onReset: timeline.resetEffect(block.clipId, block.fx.index)
-            onRemoved: timeline.removeEffect(block.clipId, block.fx.index)
+            // An Adjustment's masks go with it.
+            onRemoved: block.fx.type === "colorMode" ? timeline.removeColorAdjustment(block.clipId, block.fx.index) : timeline.removeEffect(block.clipId, block.fx.index)
         }
         Column {
             visible: block.open
@@ -1333,179 +1495,269 @@ Item {
             topPadding: 2
             bottomPadding: 4
 
-            // Audio effects open their editor from Custom Setup, as in Premiere.
-            RowLayout {
-                visible: block.clipId === controls.audioId && block.fx.intrinsic === false
+            // Audio effects as Premiere lists them: Bypass (a switch I can
+            // keyframe), Custom Setup (the Clip Fx Editor), Channel Map, and
+            // the effect's own controls folded under Individual Parameters.
+            PropertyRow {
+                objectName: "ecBypass"
+                visible: block.bypassParam !== null && (!controls.onlyKeyframed || block.bypassParam.animated)
+                height: visible ? 26 : 0
+                row: block.bypassParam ? { kind: "check", param: block.bypassParam, label: qsTr("Bypass") } : ({})
+                clipId: block.clipId
+                effectIndex: block.fx.index
+                effectType: block.fx.type
+                locked: block.clipData.locked === true
+            }
+            Item {
+                visible: block.audioFx && !controls.onlyKeyframed
                 width: controls.leftWidth
-                height: 26
-                spacing: 6
-                Item { Layout.preferredWidth: 40 }
-                Text { Layout.preferredWidth: 108; text: qsTr("Custom Setup"); color: Style.text; font.pixelSize: Style.body }
+                height: visible ? 26 : 0
+                Text { x: 52; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Custom Setup"); color: Style.text; font.family: Style.font; font.pixelSize: Style.body + 1 }
                 PButton {
                     objectName: "customSetup"
+                    x: 164
+                    anchors.verticalCenter: parent.verticalCenter
                     implicitHeight: 20
+                    compact: true
                     text: qsTr("Edit…")
                     onClicked: Ui.openClipFx(block.clipId, block.fx.index)
                 }
-                Item { Layout.fillWidth: true }
+            }
+            Item {
+                visible: block.audioFx && !controls.onlyKeyframed
+                width: controls.leftWidth
+                height: visible ? 26 : 0
+                Text { x: 52; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Channel Map"); color: Style.text; font.family: Style.font; font.pixelSize: Style.body + 1 }
+                PButton {
+                    objectName: "channelMapButton"
+                    x: 164
+                    anchors.verticalCenter: parent.verticalCenter
+                    implicitHeight: 20
+                    compact: true
+                    text: qsTr("Re-map…")
+                    enabled: block.clipData.locked !== true
+                    onClicked: channelMapDialog.openFor(block.clipId, block.fx)
+                }
+            }
+            Item {
+                objectName: "individualParams"
+                visible: block.audioFx && !controls.onlyKeyframed
+                width: controls.leftWidth
+                height: visible ? 26 : 0
+                readonly property bool open: block.individualOpen
+                function toggle() { controls.toggleExpanded(block.individualKey) }
+                IconButton {
+                    x: 26
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 20
+                    icon: block.individualOpen ? "chevronDown" : "chevronRight"
+                    iconSize: 13
+                    tint: Style.text
+                    tip: block.individualOpen ? qsTr("Hide the parameters") : qsTr("Show the parameters")
+                    onClicked: parent.toggle()
+                }
+                Text {
+                    x: 52
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Individual Parameters")
+                    color: Style.text
+                    font.family: Style.font
+                    font.pixelSize: Style.body + 1
+                }
+                MouseArea { x: 52; width: 160; height: parent.height; onClicked: parent.toggle() }
             }
 
-            // EQs and filters draw their response under Custom Setup, live
-            // as their values change (audiorack::response, as the editor uses).
-            Item {
-                id: curveBox
-                readonly property bool audioFx: block.clipId === controls.audioId && block.fx.intrinsic === false
-                readonly property var hz: { const out = []; for (let i = 0; i < 96; ++i) out.push(20 * Math.pow(1000, i / 95)); return out }
-                readonly property var values: { const v = {}; for (const p of block.fx.params || []) v[p.key] = p.value; return v }
-                readonly property var db: audioFx ? audioTap.response(block.fx.type, values, hz) : []
-                objectName: "fxResponse"
-                visible: db.length > 0
-                width: controls.leftWidth
-                height: visible ? 78 : 0
-                onDbChanged: curve.requestPaint()
-                Rectangle {
-                    x: 48; y: 4
-                    width: parent.width - 56; height: 68
-                    color: Style.panelAlt
-                    border.color: Style.border
-                    radius: 2
-                    Canvas {
-                        id: curve
-                        anchors.fill: parent
-                        anchors.margins: 1
-                        onPaint: {
-                            const ctx = getContext("2d")
-                            ctx.reset()
-                            const d = curveBox.db
-                            if (!d.length)
-                                return
-                            // ±12 dB unless the curve needs more (to ±48).
-                            let most = 12
-                            for (const v of d) most = Math.max(most, Math.min(48, Math.ceil(Math.abs(v) / 6) * 6))
-                            const y = (v) => height / 2 - Math.max(-most, Math.min(most, v)) / most * (height / 2 - 2)
-                            ctx.strokeStyle = Style.border
-                            ctx.lineWidth = 1
-                            for (const f of [100, 1000, 10000]) {
-                                const x = Math.log(f / 20) / Math.log(1000) * width
-                                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke()
+            Column {
+                visible: block.individualOpen
+                width: parent.width
+
+                // EQs and filters draw their response under Custom Setup, live
+                // as their values change (audiorack::response, as the editor uses).
+                Item {
+                    id: curveBox
+                    readonly property bool audioFx: block.clipId === controls.audioId && block.fx.intrinsic === false
+                    readonly property var hz: { const out = []; for (let i = 0; i < 96; ++i) out.push(20 * Math.pow(1000, i / 95)); return out }
+                    readonly property var values: { const v = {}; for (const p of block.fx.params || []) v[p.key] = p.value; return v }
+                    readonly property var db: audioFx ? audioTap.response(block.fx.type, values, hz) : []
+                    objectName: "fxResponse"
+                    visible: db.length > 0
+                    width: controls.leftWidth
+                    height: visible ? 78 : 0
+                    onDbChanged: curve.requestPaint()
+                    Rectangle {
+                        x: 48; y: 4
+                        width: parent.width - 56; height: 68
+                        color: Style.panelAlt
+                        border.color: Style.border
+                        radius: 2
+                        Canvas {
+                            id: curve
+                            anchors.fill: parent
+                            anchors.margins: 1
+                            onPaint: {
+                                const ctx = getContext("2d")
+                                ctx.reset()
+                                const d = curveBox.db
+                                if (!d.length)
+                                    return
+                                // ±12 dB unless the curve needs more (to ±48).
+                                let most = 12
+                                for (const v of d) most = Math.max(most, Math.min(48, Math.ceil(Math.abs(v) / 6) * 6))
+                                const y = (v) => height / 2 - Math.max(-most, Math.min(most, v)) / most * (height / 2 - 2)
+                                ctx.strokeStyle = Style.border
+                                ctx.lineWidth = 1
+                                for (const f of [100, 1000, 10000]) {
+                                    const x = Math.log(f / 20) / Math.log(1000) * width
+                                    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke()
+                                }
+                                ctx.beginPath(); ctx.moveTo(0, height / 2); ctx.lineTo(width, height / 2); ctx.stroke()
+                                ctx.strokeStyle = Style.accent
+                                ctx.lineWidth = 1.5
+                                ctx.beginPath()
+                                for (let i = 0; i < d.length; ++i) {
+                                    const x = i / (d.length - 1) * width
+                                    if (i === 0) ctx.moveTo(x, y(d[i])); else ctx.lineTo(x, y(d[i]))
+                                }
+                                ctx.stroke()
+                                ctx.fillStyle = Style.textFaint
+                                ctx.font = "9px '" + Style.font + "'"
+                                ctx.fillText("+" + most, 2, 9)
+                                ctx.fillText("-" + most, 2, height - 2)
                             }
-                            ctx.beginPath(); ctx.moveTo(0, height / 2); ctx.lineTo(width, height / 2); ctx.stroke()
-                            ctx.strokeStyle = Style.accent
-                            ctx.lineWidth = 1.5
-                            ctx.beginPath()
-                            for (let i = 0; i < d.length; ++i) {
-                                const x = i / (d.length - 1) * width
-                                if (i === 0) ctx.moveTo(x, y(d[i])); else ctx.lineTo(x, y(d[i]))
-                            }
-                            ctx.stroke()
-                            ctx.fillStyle = Style.textFaint
-                            ctx.font = "9px sans-serif"
-                            ctx.fillText("+" + most, 2, 9)
-                            ctx.fillText("-" + most, 2, height - 2)
                         }
                     }
                 }
-            }
 
-            // Built-in presets of an audio effect (Premiere's Presets menu in the header).
-            RowLayout {
-                id: presetRow
-                readonly property var list: block.clipId === controls.audioId && block.fx.intrinsic === false ? audioTap.presets(block.fx.type) : []
-                visible: list.length > 0
-                width: controls.leftWidth
-                height: 26
-                spacing: 6
-                Item { Layout.preferredWidth: 40 }
-                Text { Layout.preferredWidth: 108; text: qsTr("Presets"); color: Style.text; font.pixelSize: Style.body }
-                PComboBox {
-                    objectName: "effectPresetBox"
-                    Layout.preferredWidth: 180
-                    displayText: qsTr("Choose…")
-                    model: presetRow.list.map(p => p.name)
-                    onActivated: (index) => timeline.setParams(block.clipId, block.fx.index, presetRow.list[index].values, program.position, qsTr("Apply Preset"))
-                }
-                Item { Layout.fillWidth: true }
-            }
-
-            // Text, colors and choices (titles, tints, keys).
-            Repeater {
-                id: stringRows
-                // Lumetri's curves and looks have their own editors in Lumetri
-                // Color; other effects' curves (Luma Curve, RGB Curves) show here.
-                readonly property var shown: block.fx.strings ? block.fx.strings.filter(s => s.kind !== "look" && s.kind !== "hidden" && (s.kind !== "curve" || block.fx.type !== "lumetri")) : []
-                model: shown.length
+                // Built-in presets of an audio effect (Premiere's Presets menu in the header).
                 RowLayout {
-                    required property int index
-                    readonly property var entry: stringRows.shown[index] || ({})
+                    id: presetRow
+                    readonly property var list: block.clipId === controls.audioId && block.fx.intrinsic === false ? audioTap.presets(block.fx.type) : []
+                    visible: list.length > 0
                     width: controls.leftWidth
-                    height: entry.kind === "text" ? 66 : entry.kind === "curve" ? 150 : 28
+                    height: 26
                     spacing: 6
-                    Item { Layout.preferredWidth: 44 }
-                    Text { Layout.preferredWidth: 110; Layout.alignment: Qt.AlignTop; Layout.topMargin: 6; text: entry.label || ""; color: Style.text; font.pixelSize: Style.body }
-                    Loader {
-                        Layout.fillWidth: true
-                        Layout.rightMargin: 10
-                        sourceComponent: entry.kind === "text" ? textEditor : entry.kind === "color" ? colorEditor : entry.kind === "font" ? fontEditor
-                                       : entry.kind === "file" ? fileEditor
-                                       : entry.kind === "noiseProfile" ? noiseProfileEditor
-                                       : entry.kind === "curve" ? curveEditor : choiceEditor
-                        onLoaded: { item.entry = Qt.binding(() => parent.entry); item.clipId = block.clipId; item.effectIndex = Qt.binding(() => block.fx.index) }
+                    Item { Layout.preferredWidth: 40 }
+                    Text { Layout.preferredWidth: 108; text: qsTr("Presets"); color: Style.text; font.pixelSize: Style.body }
+                    PComboBox {
+                        objectName: "effectPresetBox"
+                        Layout.preferredWidth: 180
+                        displayText: qsTr("Choose…")
+                        model: presetRow.list.map(p => p.name)
+                        onActivated: (index) => timeline.setParams(block.clipId, block.fx.index, presetRow.list[index].values, program.position, qsTr("Apply Preset"))
                     }
+                    Item { Layout.fillWidth: true }
                 }
-            }
 
-            Repeater {
-                model: block.rows.length
-                Column {
-                    id: rowColumn
-                    required property int index
-                    width: parent ? parent.width : 0
-                    PropertyRow {
-                        id: propertyRow
-                        row: block.rows[rowColumn.index] || ({})
+                // Remove Background: the subject brushes, clean plate and analysis.
+                Loader {
+                    active: block.fx.type === "bgRemove"
+                    visible: active
+                    width: controls.leftWidth
+                    sourceComponent: MatteSetup {
                         clipId: block.clipId
                         effectIndex: block.fx.index
-                        effectType: block.fx.type
-                        locked: block.clipData.locked === true
+                        fx: block.fx
+                        leftWidth: controls.leftWidth
                     }
-                    // Twirled open: the Value and Velocity graphs.
-                    Loader {
-                        active: propertyRow.open && !propertyRow.animated
-                        visible: active
+                }
+
+                // Text, colors and choices (titles, tints, keys).
+                Repeater {
+                    id: stringRows
+                    // Lumetri's curves and looks have their own editors in Lumetri
+                    // Color; other effects' curves (Luma Curve, RGB Curves) show here.
+                    readonly property var shown: block.fx.strings ? block.fx.strings.filter(s => s.kind !== "look" && s.kind !== "hidden" && (s.kind !== "curve" || block.fx.type !== "lumetri")) : []
+                    model: shown.length
+                    RowLayout {
+                        required property int index
+                        readonly property var entry: stringRows.shown[index] || ({})
                         width: controls.leftWidth
-                        height: active ? 28 : 0
-                        sourceComponent: Item {
-                            readonly property var p: propertyRow.params[0]
-                            PSlider {
-                                objectName: "ecSlider"
-                                x: 164
-                                width: Math.max(60, controls.leftWidth - 164 - 40)
-                                anchors.verticalCenter: parent.verticalCenter
-                                from: parent.p ? parent.p.min : 0
-                                to: parent.p ? parent.p.max : 1
-                                value: parent.p ? parent.p.value : 0
-                                centered: from < 0 && to > 0
-                                enabled: !propertyRow.locked
-                                onMoved: timeline.setParam(propertyRow.clipId, propertyRow.effectIndex, parent.p.key, value, program.position)
-                            }
-                        }
-                    }
-                    Loader {
-                        active: propertyRow.open && propertyRow.animated
-                        visible: active
-                        width: parent.width
-                        sourceComponent: KeyframeGraph {
-                            clipId: block.clipId
-                            effectIndex: block.fx.index
-                            paramKeys: propertyRow.params.filter(p => p && p.animated).map(p => p.key)
-                            laneLeft: controls.leftWidth
-                            laneWidth: controls.laneWidth
-                            clipStart: controls.viewFirst
-                            clipLength: controls.viewFrames
-                            locked: propertyRow.locked
+                        height: entry.kind === "text" ? 66 : entry.kind === "curve" ? 150 : 28
+                        spacing: 6
+                        Item { Layout.preferredWidth: 44 }
+                        Text { Layout.preferredWidth: 110; Layout.alignment: Qt.AlignTop; Layout.topMargin: 6; text: entry.label || ""; color: Style.text; font.pixelSize: Style.body }
+                        Loader {
+                            Layout.fillWidth: true
+                            Layout.rightMargin: 10
+                            sourceComponent: entry.kind === "text" ? textEditor : entry.kind === "color" ? colorEditor : entry.kind === "font" ? fontEditor
+                                           : entry.kind === "file" ? fileEditor
+                                           : entry.kind === "noiseProfile" ? noiseProfileEditor
+                                           : entry.kind === "curve" ? curveEditor : choiceEditor
+                            onLoaded: { item.entry = Qt.binding(() => parent.entry); item.clipId = block.clipId; item.effectIndex = Qt.binding(() => block.fx.index) }
                         }
                     }
                 }
+
+                Repeater {
+                    model: block.rows.length
+                    Column {
+                        id: rowColumn
+                        required property int index
+                        // A row may belong to another effect (colorModeRows).
+                        readonly property var rowData: block.rows[index] || ({})
+                        readonly property int fxIndex: rowData.fxIndex !== undefined ? rowData.fxIndex : block.fx.index
+                        width: parent ? parent.width : 0
+                        PropertyRow {
+                            id: propertyRow
+                            row: rowColumn.rowData
+                            clipId: block.clipId
+                            effectIndex: rowColumn.fxIndex
+                            effectType: rowColumn.rowData.fxType || block.fx.type
+                            locked: block.clipData.locked === true
+                        }
+                        // Twirled open: the Value and Velocity graphs.
+                        Loader {
+                            active: propertyRow.open && !propertyRow.animated
+                            visible: active
+                            width: controls.leftWidth
+                            height: active ? 28 : 0
+                            sourceComponent: Item {
+                                readonly property var p: propertyRow.params[0]
+                                PSlider {
+                                    objectName: "ecSlider"
+                                    x: 164
+                                    width: Math.max(60, controls.leftWidth - 164 - 40)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    from: parent.p ? parent.p.min : 0
+                                    to: parent.p ? parent.p.max : 1
+                                    value: parent.p ? parent.p.value : 0
+                                    centered: from < 0 && to > 0
+                                    enabled: !propertyRow.locked
+                                    onMoved: timeline.setParam(propertyRow.clipId, propertyRow.effectIndex, parent.p.key, value, program.position)
+                                }
+                            }
+                        }
+                        Loader {
+                            active: propertyRow.open && propertyRow.animated
+                            visible: active
+                            width: parent.width
+                            sourceComponent: KeyframeGraph {
+                                clipId: block.clipId
+                                effectIndex: rowColumn.fxIndex
+                                paramKeys: propertyRow.params.filter(p => p && p.animated).map(p => p.key)
+                                laneLeft: controls.leftWidth
+                                laneWidth: controls.laneWidth
+                                clipStart: controls.viewFirst
+                                clipLength: controls.viewFrames
+                                locked: propertyRow.locked
+                            }
+                        }
+                    }
+            }
+            }
+            // Premiere's footer: how many channels the effect takes in and
+            // gives out on this clip (its layout and Channel Map).
+            Text {
+                objectName: "ecInOut"
+                visible: block.audioFx && !controls.onlyKeyframed
+                x: 52
+                height: visible ? 22 : 0
+                verticalAlignment: Text.AlignVCenter
+                readonly property var io: visible ? (timeline.historyIndex, block.fx, timeline.effectChannels(block.clipId, -1, block.fx.index)) : ({})
+                text: io.in !== undefined ? qsTr("In: %1 | Out: %2").arg(io.in).arg(io.out) : ""
+                color: Style.textDim
+                font.family: Style.font
+                font.pixelSize: Style.small
             }
         }
     }
@@ -1581,10 +1833,109 @@ Item {
             tip: qsTr("Toggle animation")
             onClicked: propertyRow.setAll(!propertyRow.animated)
         }
+        // Expression, loop or wiggle on the property: "=" before the label
+        // as in After Effects, red with the error in place of the values
+        // when the expression fails.
+        readonly property bool modded: (timeline.historyIndex, (row.kind === "param" || row.kind === "pair")
+                                        && params.some(p => p && motionTools.modified(clipId, effectIndex, p.key)))
+        readonly property string modError: {
+            if (!modded)
+                return ""
+            const at = program.position + timeline.historyIndex * 0
+            for (const p of params) {
+                const e = p ? motionTools.modifiers(clipId, effectIndex, p.key, at).error : ""
+                if (e)
+                    return e
+            }
+            return ""
+        }
         Text {
-            x: propertyRow.row.kind === "heading" ? 26 : 52
+            objectName: "expressionMark"
+            x: 52
             anchors.verticalCenter: parent.verticalCenter
-            width: propertyRow.row.kind === "heading" ? 240 : 108
+            visible: propertyRow.modded
+            text: "="
+            color: propertyRow.modError ? Style.danger : Style.accent
+            font.family: Style.font
+            font.pixelSize: Style.body + 1
+            font.weight: Font.DemiBold
+        }
+        MouseArea {
+            x: 52
+            width: 110
+            height: parent.height
+            visible: propertyRow.row.kind === "param" || propertyRow.row.kind === "pair"
+            acceptedButtons: Qt.RightButton
+            onClicked: modMenu.createObject(propertyRow).popup()
+        }
+        // Made when asked for: a menu in every row, built up front and kept
+        // bound to the history, cost more than the rest of the row.
+        Component {
+            id: modMenu
+            PMenu {
+                onClosed: destroy()
+                Repeater {
+                    model: propertyRow.params
+                    PMenuItem {
+                        required property var modelData
+                        objectName: "editExpression"
+                        text: propertyRow.params.length > 1 ? qsTr("Edit Expression: %1").arg(modelData.label) : qsTr("Edit Expression...")
+                        onTriggered: expressionDialog.edit(propertyRow.clipId, propertyRow.effectIndex, modelData.key, modelData.label)
+                    }
+                }
+                PMenu {
+                    title: qsTr("Loop Keyframes")
+                    enabled: propertyRow.animated
+                    Repeater {
+                        model: [["", qsTr("Off")], ["cycle", qsTr("Cycle")], ["pingpong", qsTr("Ping-Pong")], ["continue", qsTr("Continue")]]
+                        PMenuItem {
+                            required property var modelData
+                            text: modelData[1]
+                            checkable: true
+                            checked: (timeline.historyIndex, propertyRow.params.length > 0 && !!propertyRow.params[0]
+                                      && (motionTools.modifiers(propertyRow.clipId, propertyRow.effectIndex, propertyRow.params[0].key, 0).loop || "") === modelData[0])
+                            onTriggered: {
+                                timeline.beginGesture()
+                                for (const p of propertyRow.params)
+                                    motionTools.setLoop(propertyRow.clipId, propertyRow.effectIndex, p.key, modelData[0])
+                                timeline.endGesture()
+                            }
+                        }
+                    }
+                }
+                PMenuItem {
+                    text: qsTr("Remove Expression, Loop and Wiggle")
+                    enabled: propertyRow.modded
+                    onTriggered: {
+                        timeline.beginGesture()
+                        for (const p of propertyRow.params) {
+                            motionTools.setExpression(propertyRow.clipId, propertyRow.effectIndex, p.key, "")
+                            motionTools.setLoop(propertyRow.clipId, propertyRow.effectIndex, p.key, "")
+                            motionTools.setWiggle(propertyRow.clipId, propertyRow.effectIndex, p.key, 0, 0)
+                        }
+                        timeline.endGesture()
+                    }
+                }
+            }
+        }
+        Text {
+            objectName: "expressionError"
+            x: 164
+            width: Math.max(40, controls.leftWidth - 92 - 164 - 4)
+            anchors.verticalCenter: parent.verticalCenter
+            visible: propertyRow.modError !== ""
+            text: propertyRow.modError
+            color: Style.danger
+            font.family: Style.font
+            font.pixelSize: Style.small
+            elide: Text.ElideRight
+            MouseArea { id: errorHover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
+            PTip { visible: errorHover.containsMouse; text: propertyRow.modError }
+        }
+        Text {
+            x: propertyRow.row.kind === "heading" ? 26 : propertyRow.modded ? 62 : 52
+            anchors.verticalCenter: parent.verticalCenter
+            width: propertyRow.row.kind === "heading" ? 240 : propertyRow.modded ? 98 : 108
             text: propertyRow.row.label || ""
             color: propertyRow.row.kind === "heading" ? Style.textDim : propertyRow.row.disabled ? Style.textFaint : Style.text
             font.family: Style.font
@@ -1595,6 +1946,7 @@ Item {
         }
         Row {
             x: 164
+            visible: propertyRow.modError === ""
             anchors.verticalCenter: parent.verticalCenter
             spacing: 14
             Repeater {
@@ -1874,8 +2226,7 @@ Item {
                                 Ui.selectedKeys = keyItem.entries()
                             }
                             if (event.button === Qt.RightButton) {
-                                keyMenu.frame = keyItem.modelData.frame
-                                keyMenu.popup()
+                                keyMenu.createObject(lane, { frame: keyItem.modelData.frame }).popup()
                             }
                         }
                         onPositionChanged: (event) => {
@@ -1897,55 +2248,103 @@ Item {
                     }
                 }
             }
-            PMenu {
+            // Made on right-click, as the expression menu above.
+            Component {
                 id: keyMenu
-                property real frame
-                // Premiere's keyframe menu acts on every selected keyframe
-                // (the clicked one is always among them).
-                readonly property var targets: Ui.selectedKeys.length > 0 ? Ui.selectedKeys
-                    : propertyRow.params.map(p => ({ clipId: propertyRow.clipId, index: propertyRow.effectIndex, key: p.key, frame: keyMenu.frame }))
-                function set(kind) {
-                    for (const k of targets)
-                        timeline.setKeyInterpolation(k.clipId, k.index, k.key, k.frame, kind)
-                }
-                readonly property var current: {
-                    const p = propertyRow.params[0]
-                    const k = p ? p.keys.find(k => Math.abs(k.frame - keyMenu.frame) < 0.5) : null
-                    return k || ({ interpolation: -1, spatial: -1 })
-                }
-                function setSpatial(kind) {
-                    for (const k of targets)
-                        timeline.setKeySpatial(k.clipId, k.index, k.key, k.frame, kind)
-                }
-                PMenuItem { command: "edit.undo" }
-                PMenuSeparator {}
-                PMenuItem { text: qsTr("Cut"); shortcut: keymap.shortcutText("edit.cut"); onTriggered: { Ui.activePanel = "effectControls"; Ui.run("edit.copy"); Ui.run("edit.clear") } }
-                PMenuItem { text: qsTr("Copy"); shortcut: keymap.shortcutText("edit.copy"); onTriggered: { Ui.activePanel = "effectControls"; Ui.run("edit.copy") } }
-                PMenuItem { text: qsTr("Paste"); shortcut: keymap.shortcutText("edit.paste"); enabled: Ui.keyClipboard.length > 0; onTriggered: { Ui.activePanel = "effectControls"; Ui.run("edit.paste") } }
-                PMenuItem { text: qsTr("Clear"); shortcut: keymap.shortcutText("edit.clear"); onTriggered: { Ui.activePanel = "effectControls"; Ui.run("edit.clear") } }
-                PMenuSeparator {}
-                PMenuItem { text: qsTr("Select All"); shortcut: keymap.shortcutText("edit.selectAll"); onTriggered: Ui.selectedKeys = controls.allKeyEntries(propertyRow.clipId) }
-                PMenuSeparator {}
-                // Temporal interpolation: how the value changes in time.
                 PMenu {
-                    title: qsTr("Temporal Interpolation")
-                    PMenuItem { text: qsTr("Linear"); checkable: true; checked: keyMenu.current.interpolation === 0; onTriggered: keyMenu.set(0) }
-                    PMenuItem { text: qsTr("Bezier"); checkable: true; checked: keyMenu.current.interpolation === 2; onTriggered: keyMenu.set(2) }
-                    PMenuItem { text: qsTr("Auto Bezier"); checkable: true; checked: keyMenu.current.interpolation === 5; onTriggered: keyMenu.set(5) }
-                    PMenuItem { text: qsTr("Continuous Bezier"); checkable: true; checked: keyMenu.current.interpolation === 6; onTriggered: keyMenu.set(6) }
-                    PMenuItem { text: qsTr("Hold"); checkable: true; checked: keyMenu.current.interpolation === 1; onTriggered: keyMenu.set(1) }
+                id: menu
+                onClosed: destroy()
+                    property real frame
+                    // Premiere's keyframe menu acts on every selected keyframe
+                    // (the clicked one is always among them).
+                    readonly property var targets: Ui.selectedKeys.length > 0 ? Ui.selectedKeys
+                        : propertyRow.params.map(p => ({ clipId: propertyRow.clipId, index: propertyRow.effectIndex, key: p.key, frame: menu.frame }))
+                    function set(kind) {
+                        for (const k of targets)
+                            timeline.setKeyInterpolation(k.clipId, k.index, k.key, k.frame, kind)
+                    }
+                    readonly property var current: {
+                        const p = propertyRow.params[0]
+                        const k = p ? p.keys.find(k => Math.abs(k.frame - menu.frame) < 0.5) : null
+                        return k || ({ interpolation: -1, spatial: -1 })
+                    }
+                    function setSpatial(kind) {
+                        for (const k of targets)
+                            timeline.setKeySpatial(k.clipId, k.index, k.key, k.frame, kind)
+                    }
+                    PMenuItem { command: "edit.undo" }
                     PMenuSeparator {}
-                    PMenuItem { text: qsTr("Ease In"); checkable: true; checked: keyMenu.current.interpolation === 3; onTriggered: keyMenu.set(3) }
-                    PMenuItem { text: qsTr("Ease Out"); checkable: true; checked: keyMenu.current.interpolation === 4; onTriggered: keyMenu.set(4) }
-                }
-                // Spatial interpolation: the shape of the motion path, for
-                // Position-like pairs.
-                PMenu {
-                    title: qsTr("Spatial Interpolation")
-                    enabled: propertyRow.row.kind === "pair"
-                    PMenuItem { text: qsTr("Linear"); checkable: true; checked: keyMenu.current.spatial === 0; onTriggered: keyMenu.setSpatial(0) }
-                    PMenuItem { text: qsTr("Auto Bezier"); checkable: true; checked: keyMenu.current.spatial === 1; onTriggered: keyMenu.setSpatial(1) }
-                    PMenuItem { text: qsTr("Continuous Bezier"); checkable: true; checked: keyMenu.current.spatial === 2; onTriggered: keyMenu.setSpatial(2) }
+                    PMenuItem { text: qsTr("Cut"); shortcut: keymap.shortcutText("edit.cut"); onTriggered: { Ui.activePanel = "effectControls"; Ui.run("edit.copy"); Ui.run("edit.clear") } }
+                    PMenuItem { text: qsTr("Copy"); shortcut: keymap.shortcutText("edit.copy"); onTriggered: { Ui.activePanel = "effectControls"; Ui.run("edit.copy") } }
+                    PMenuItem { text: qsTr("Paste"); shortcut: keymap.shortcutText("edit.paste"); enabled: Ui.keyClipboard.length > 0; onTriggered: { Ui.activePanel = "effectControls"; Ui.run("edit.paste") } }
+                    // Copy keyframes relative: the move starts from where this
+                    // clip's properties stand now.
+                    PMenuItem {
+                        objectName: "pasteKeysRelative"
+                        text: qsTr("Paste Relative")
+                        enabled: Ui.keyClipboard.length > 0
+                        onTriggered: timeline.pasteKeys(propertyRow.clipId, motionTools.relativeKeys(propertyRow.clipId, Ui.keyClipboard, program.position), program.position)
+                    }
+                    PMenuItem { text: qsTr("Clear"); shortcut: keymap.shortcutText("edit.clear"); onTriggered: { Ui.activePanel = "effectControls"; Ui.run("edit.clear") } }
+                    PMenuSeparator {}
+                    PMenuItem { text: qsTr("Select All"); shortcut: keymap.shortcutText("edit.selectAll"); onTriggered: Ui.selectedKeys = controls.allKeyEntries(propertyRow.clipId) }
+                    PMenuSeparator {}
+                    // Temporal interpolation: how the value changes in time.
+                    PMenu {
+                        title: qsTr("Temporal Interpolation")
+                        PMenuItem { text: qsTr("Linear"); checkable: true; checked: menu.current.interpolation === 0; onTriggered: menu.set(0) }
+                        PMenuItem { text: qsTr("Bezier"); checkable: true; checked: menu.current.interpolation === 2; onTriggered: menu.set(2) }
+                        PMenuItem { text: qsTr("Auto Bezier"); checkable: true; checked: menu.current.interpolation === 5; onTriggered: menu.set(5) }
+                        PMenuItem { text: qsTr("Continuous Bezier"); checkable: true; checked: menu.current.interpolation === 6; onTriggered: menu.set(6) }
+                        PMenuItem { text: qsTr("Hold"); checkable: true; checked: menu.current.interpolation === 1; onTriggered: menu.set(1) }
+                        PMenuSeparator {}
+                        PMenuItem { text: qsTr("Ease In"); checkable: true; checked: menu.current.interpolation === 3; onTriggered: menu.set(3) }
+                        PMenuItem { text: qsTr("Ease Out"); checkable: true; checked: menu.current.interpolation === 4; onTriggered: menu.set(4) }
+                    }
+                    // Spatial interpolation: the shape of the motion path, for
+                    // Position-like pairs.
+                    PMenu {
+                        title: qsTr("Spatial Interpolation")
+                        enabled: propertyRow.row.kind === "pair"
+                        PMenuItem { text: qsTr("Linear"); checkable: true; checked: menu.current.spatial === 0; onTriggered: menu.setSpatial(0) }
+                        PMenuItem { text: qsTr("Auto Bezier"); checkable: true; checked: menu.current.spatial === 1; onTriggered: menu.setSpatial(1) }
+                        PMenuItem { text: qsTr("Continuous Bezier"); checkable: true; checked: menu.current.spatial === 2; onTriggered: menu.setSpatial(2) }
+                    }
+                    // Curve library: an ease on the stretch to the next key,
+                    // in one click (motiontools.cpp, curves.cpp).
+                    PMenu {
+                        title: qsTr("Curve Library")
+                        Repeater {
+                            model: (motionTools.curvesRevision, motionTools.curvePresets())
+                            PMenuItem {
+                                required property var modelData
+                                objectName: "curve_" + modelData.id
+                                text: modelData.name
+                                onTriggered: motionTools.applyCurve(menu.targets, modelData.id)
+                            }
+                        }
+                        PMenuSeparator {}
+                        PMenuItem {
+                            text: qsTr("Save Curve as Preset...")
+                            onTriggered: {
+                                const t = menu.targets[0]
+                                prompt.ask(qsTr("Curve Preset Name"), qsTr("My Curve"), (name) => {
+                                    if (!motionTools.saveCurve(t.clipId, t.index, t.key, t.frame, name))
+                                        Ui.toast(qsTr("Pick a keyframe with a change to the next one to save its curve."))
+                                })
+                            }
+                        }
+                    }
+                    PMenu {
+                        title: qsTr("Keyframe Assistant")
+                        PMenuItem { text: qsTr("Time-Reverse Keyframes"); onTriggered: motionTools.reverseKeys(menu.targets) }
+                        PMenuItem { text: qsTr("Convert to Hold"); onTriggered: motionTools.holdKeys(menu.targets) }
+                        PMenuItem {
+                            text: qsTr("Stagger Selected Clips...")
+                            enabled: timeline.selection.length > 1
+                            onTriggered: prompt.ask(qsTr("Stagger Keyframes (frames between clips)"), "5", (text) => motionTools.staggerKeys(timeline.selection, parseFloat(text) || 0))
+                        }
+                    }
                 }
             }
         }
@@ -1981,6 +2380,7 @@ Item {
             height: 20
             ColorSwatch {
                 value: colorRoot.entry ? colorRoot.entry.value : "#ffffff"
+                dropperPurpose: colorRoot.entry ? "swatch:ec:" + colorRoot.clipId + ":" + colorRoot.effectIndex + ":" + colorRoot.entry.key : ""
                 onEdited: (v) => timeline.setString(colorRoot.clipId, colorRoot.effectIndex, colorRoot.entry.key, v)
             }
         }
