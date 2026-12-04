@@ -30,12 +30,20 @@ Rectangle {
         rectangle: { icon: "rectangle", tip: qsTr("Rectangle Tool: drag in the Program Monitor"), key: "" },
         ellipse: { icon: "ellipse", tip: qsTr("Ellipse Tool: drag in the Program Monitor"), key: "" },
         polygon: { icon: "polygon", tip: qsTr("Polygon Tool: drag in the Program Monitor"), key: "" },
-        objectMask: { icon: "objectMask", tip: qsTr("Object Mask Tool: click an object in the Program Monitor to mask it"), key: "" }
+        objectMask: { icon: "objectMask", tip: qsTr("Object Mask Tool: click an object in the Program Monitor to mask it"), key: "" },
+        // The Color workspace's mask tools: each adds a mask to the Color
+        // panel's current Adjustment.
+        maskObject: { icon: "objectMask", tip: qsTr("Object Mask Tool: click an object in the Program Monitor"), key: "" },
+        maskEllipse: { icon: "maskEllipse", tip: qsTr("Ellipse Mask Tool: drag in the Program Monitor"), key: "" },
+        maskRect: { icon: "maskRect", tip: qsTr("Rectangle Mask Tool: drag in the Program Monitor"), key: "" },
+        maskPen: { icon: "maskPen", tip: qsTr("Pen Mask Tool: click points in the Program Monitor"), key: "" },
+        maskHsl: { icon: "maskHsl", tip: qsTr("HSL Mask Tool: click a color in the Program Monitor"), key: "" },
+        maskLuma: { icon: "maskLuma", tip: qsTr("Luminance Mask Tool: click a brightness in the Program Monitor"), key: "" }
     })
-    readonly property var groups: [
-        ["select"], ["trackForward", "trackBackward"], ["ripple", "roll", "rateStretch"],
-        ["razor"], ["slip", "slide"], ["pen", "rectangle", "ellipse", "polygon"], ["objectMask"], ["hand", "zoom"], ["type", "verticalType"]
-    ]
+    readonly property var groups: Ui.workspace === "color"
+        ? [["select"], ["maskObject", "maskEllipse", "maskRect", "maskPen", "maskHsl", "maskLuma"], ["hand", "zoom"]]
+        : [["select"], ["trackForward", "trackBackward"], ["ripple", "roll", "rateStretch"],
+           ["razor"], ["slip", "slide"], ["pen", "rectangle", "ellipse", "polygon"], ["objectMask"], ["hand", "zoom"], ["type", "verticalType"]]
     // The tool each grouped slot shows: the last one picked from it.
     property var shown: ({})
     function front(group) {
