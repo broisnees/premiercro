@@ -145,8 +145,8 @@ ApplicationWindow {
             const projects = paths.filter(p => project.isProjectFile(p))
             for (const p of projects)
                 project.importProject(p, Ui.projectBin, prefs.mediaProjectFolder === true, prefs.mediaAllowDuplicates === true, prefs.mediaHideDependent === true)
-            // EDLs and Final Cut Pro XML become sequences of the project's media.
-            const lists = paths.filter(p => !project.isProjectFile(p) && /\.(edl|xml)$/i.test(p))
+            // EDLs, Final Cut Pro XML and AAF become sequences of the project's media.
+            const lists = paths.filter(p => !project.isProjectFile(p) && /\.(edl|xml|aaf)$/i.test(p))
             for (const p of lists)
                 win.importSequenceList(p)
             const media = paths.filter(p => !project.isProjectFile(p) && !lists.includes(p))
@@ -1477,8 +1477,8 @@ ApplicationWindow {
               run: () => win.saveFile("aaf", qsTr("Export AAF"), timeline.activeName + ".aaf", qsTr("Advanced Authoring Format"), ["*.aaf"]) },
             { id: "file.quickExport", label: qsTr("Quick Export…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
               run: () => quickExportDialog.openNow() },
-            { id: "file.importEdlXml", label: qsTr("Import EDL or XML…"), category: qsTr("File"), keys: [],
-              run: () => win.chooseFile(false, qsTr("Import EDL or Final Cut Pro XML"), "", qsTr("EDL and XML"), ["*.edl", "*.EDL", "*.xml", "*.XML"],
+            { id: "file.importEdlXml", label: qsTr("Import EDL, XML or AAF…"), category: qsTr("File"), keys: [],
+              run: () => win.chooseFile(false, qsTr("Import EDL, Final Cut Pro XML or AAF"), "", qsTr("EDL, XML and AAF"), ["*.edl", "*.EDL", "*.xml", "*.XML", "*.aaf", "*.AAF"],
                                         (path) => win.importSequenceList(path)) },
             { id: "file.exportEdl", label: qsTr("EDL…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
               run: () => win.saveFile("edl", qsTr("Export EDL"), timeline.activeName + ".edl", qsTr("CMX 3600 EDL"), ["*.edl"]) },

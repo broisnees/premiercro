@@ -229,3 +229,126 @@ QByteArray CompoundFile::save(const QByteArray &headerClsid) const
     }
     return out;
 }
+
+// ---- Reading ----------------------------------------------------------------------
+
+QByteArray CompoundReader::chain(quint32 start, quint64 size, bool mini) const
+{
+    const QVector<quint32> &table = mini ? m_miniFat : m_fat;
+    const int unit = mini ? kMiniSector : m_sector;
+    const qint64 limit = mini ? m_mini.size() : m_bytes.size();
+    QByteArray out;
+    out.reserve(int(std::min<quint64>(size, quint64(limit))));
+    // A chain can't be longer than the table: anything more is a loop.
+    for (qsizetype steps = 0; start < 0xFFFFFFF0 && quint64(out.size()) < size && steps <= table.size(); ++steps) {
+        const qint64 at = mini ? qint64(start) * unit : (qint64(start) + 1) * unit;
+        if (at < 0 || at + unit > limit)
+            break;
+        out.append((mini ? m_mini : m_bytes).constData() + at, unit);
+        start = start < quint32(table.size()) ? table[start] : kEnd;
+    }
+    if (quint64(out.size()) > size)
+        out.truncate(int(size));
+    return out;
+}
+
+bool CompoundReader::open(const QByteArray &bytes)
+{
+    m_bytes = bytes;
+    m_entries.clear();
+    m_fat.clear();
+    m_miniFat.clear();
+    m_mini.clear();
+    if (bytes.size() < 512 || !bytes.startsWith(QByteArray::fromHex("d0cf11e0a1b11ae1")))
+        return false;
+    auto get16 = [&](qint64 at) { return qFromLittleEndian<quint16>(m_bytes.constData() + at); };
+    auto get32 = [&](qint64 at) { return at + 4 <= m_bytes.size() ? qFromLittleEndian<quint32>(m_bytes.constData() + at) : kEnd; };
+    const int shift = get16(30);
+    if (shift != 9 && shift != 12)
+        return false;
+    m_sector = 1 << shift;
+    m_miniCutoff = get32(56);
+    const quint32 fatSectors = get32(44);
+    // The FAT's sectors: 109 in the header, then DIFAT sectors.
+    QVector<quint32> fatIds;
+    for (int i = 0; i < 109 && quint32(fatIds.size()) < fatSectors; ++i)
+        fatIds.append(get32(76 + i * 4));
+    const int perSector = m_sector / 4;
+    quint32 difat = get32(68);
+    for (int guard = 0; difat < 0xFFFFFFF0 && quint32(fatIds.size()) < fatSectors && guard < 1 << 20; ++guard) {
+        const qint64 base = (qint64(difat) + 1) * m_sector;
+        if (base + m_sector > m_bytes.size())
+            break;
+        for (int i = 0; i < perSector - 1 && quint32(fatIds.size()) < fatSectors; ++i)
+            fatIds.append(get32(base + i * 4));
+        difat = get32(base + (perSector - 1) * 4);
+    }
+    for (const quint32 id : fatIds) {
+        const qint64 base = (qint64(id) + 1) * m_sector;
+        if (id >= 0xFFFFFFF0 || base + m_sector > m_bytes.size())
+            return false;
+        for (int i = 0; i < perSector; ++i)
+            m_fat.append(get32(base + i * 4));
+    }
+    const QByteArray directory = chain(get32(48), quint64(m_bytes.size()), false);
+    for (int i = 0; i + 128 <= directory.size(); i += 128) {
+        const char *d = directory.constData() + i;
+        Entry entry;
+        const int length = std::clamp(int(qFromLittleEndian<quint16>(d + 64)) / 2 - 1, 0, 31);
+        entry.name = QString::fromUtf16(reinterpret_cast<const char16_t *>(d), length);
+        entry.type = quint8(d[66]);
+        entry.left = qFromLittleEndian<quint32>(d + 68);
+        entry.right = qFromLittleEndian<quint32>(d + 72);
+        entry.child = qFromLittleEndian<quint32>(d + 76);
+        entry.clsid = QByteArray(d + 80, 16);
+        entry.start = qFromLittleEndian<quint32>(d + 116);
+        entry.size = qFromLittleEndian<quint64>(d + 120);
+        if (shift == 9)
+            entry.size &= 0xFFFFFFFF; // version 3 keeps only the low half
+        m_entries.append(entry);
+    }
+    if (m_entries.isEmpty() || m_entries[0].type != 5)
+        return false;
+    // Each storage's children, from its red-black tree, walked without
+    // recursion and each node once (a damaged tree can't loop).
+    QVector<bool> seen(m_entries.size(), false);
+    for (int i = 0; i < m_entries.size(); ++i) {
+        if (m_entries[i].type != 1 && m_entries[i].type != 5)
+            continue;
+        QVector<quint32> stack{m_entries[i].child};
+        while (!stack.isEmpty()) {
+            const quint32 node = stack.takeLast();
+            if (node >= quint32(m_entries.size()) || seen[int(node)])
+                continue;
+            seen[int(node)] = true;
+            m_entries[i].children.insert(m_entries[int(node)].name.toUpper(), int(node));
+            stack.append(m_entries[int(node)].left);
+            stack.append(m_entries[int(node)].right);
+        }
+    }
+    const QByteArray miniFat = chain(get32(60), quint64(get32(64)) * m_sector, false);
+    for (int i = 0; i + 4 <= miniFat.size(); i += 4)
+        m_miniFat.append(qFromLittleEndian<quint32>(miniFat.constData() + i));
+    m_mini = chain(m_entries[0].start, m_entries[0].size, false);
+    return true;
+}
+
+int CompoundReader::child(int storage, const QString &name) const
+{
+    if (storage < 0 || storage >= m_entries.size())
+        return -1;
+    return m_entries[storage].children.value(name.toUpper(), -1);
+}
+
+QByteArray CompoundReader::classId(int entry) const
+{
+    return entry >= 0 && entry < m_entries.size() ? m_entries[entry].clsid : QByteArray();
+}
+
+QByteArray CompoundReader::stream(int entry) const
+{
+    if (entry < 0 || entry >= m_entries.size() || m_entries[entry].type != 2)
+        return {};
+    const Entry &e = m_entries[entry];
+    return chain(e.start, e.size, e.size < m_miniCutoff);
+}

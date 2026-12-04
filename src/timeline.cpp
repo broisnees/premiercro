@@ -1527,8 +1527,10 @@ int Timeline::importInterchange(const QString &path)
         return 0;
     }
     const QByteArray bytes = file.readAll();
-    const bool xml = bytes.trimmed().startsWith('<');
-    interchange::Imported imported = xml ? interchange::parseFcpXml(bytes)
+    const bool aaf = bytes.startsWith(QByteArray::fromHex("d0cf11e0a1b11ae1"));
+    const bool xml = !aaf && bytes.trimmed().startsWith('<');
+    interchange::Imported imported = aaf ? avidexport::parseAaf(bytes)
+                                   : xml ? interchange::parseFcpXml(bytes)
                                          : interchange::parseEdl(QString::fromUtf8(bytes), m_state.fps());
     if (!imported.error.isEmpty()) {
         emit message(imported.error);
@@ -1608,8 +1610,9 @@ int Timeline::importInterchange(const QString &path)
             continue;
         }
         qint64 sourceIn = p.sourceIn;
-        // EDL source times count from the file's own start timecode.
-        if (!info.startTimecode.isEmpty()) {
+        // EDL source times count from the file's own start timecode (an
+        // AAF's from the file's start).
+        if (!aaf && !info.startTimecode.isEmpty()) {
             const qint64 origin = interchange::timecodeFrames(info.startTimecode, state.fps());
             if (origin > 0 && sourceIn >= origin)
                 sourceIn -= origin;
@@ -1641,6 +1644,15 @@ int Timeline::importInterchange(const QString &path)
             }
         ++placed;
     }
+    for (const Marker &marker : imported.markers) {
+        if (state.markerAt(marker.frame) >= 0)
+            continue;
+        state.markers.append(marker);
+    }
+    if (!imported.markers.isEmpty()) {
+        std::sort(state.markers.begin(), state.markers.end(), [](const Marker &a, const Marker &b) { return a.frame < b.frame; });
+        state.assignMarkerIds();
+    }
     if (placed == 0) {
         emit message(tr("None of the clips in %1 were found among the project's media.").arg(QFileInfo(path).fileName()));
         return 0;
@@ -1648,7 +1660,7 @@ int Timeline::importInterchange(const QString &path)
     QVector<SequenceEntry> next = library();
     next.append(entry);
     m_open.append(entry.id);
-    editLibrary(tr("Import %1").arg(xml ? "XML" : "EDL"), next, entry.id);
+    editLibrary(tr("Import %1").arg(aaf ? "AAF" : xml ? "XML" : "EDL"), next, entry.id);
     missing.removeDuplicates();
     emit message(missing.isEmpty() ? tr("Imported %n clip(s) into “%1”.", "", placed).arg(entry.name)
                                    : tr("Imported %n clip(s) into “%1”; not found: %2.", "", placed).arg(entry.name, missing.mid(0, 8).join(", ")));

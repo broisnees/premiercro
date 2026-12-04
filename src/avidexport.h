@@ -1,5 +1,6 @@
 #pragma once
 
+#include "interchange.h"
 #include "timelinestate.h"
 
 #include <QByteArray>
@@ -21,5 +22,14 @@ QString ale(const TimelineState &state);
 // the markers as comment markers. Dissolves become transitions when the
 // media has handles; speed changes come out at normal speed.
 QByteArray aaf(const QString &title, const TimelineState &state);
+
+// File > Import of an AAF (Avid, Premiere, Resolve, Pro Tools, or ours):
+// the top-level composition's picture and sound tracks, cut by cut, at
+// its picture rate. Each clip follows its master clip to the source
+// file's locator (else its name finds the project's media); dissolves
+// come back centered on their cuts, nested compositions flattened, an
+// effect's first input kept, the two sides of a stereo pair as one
+// track, and comment markers as markers.
+interchange::Imported parseAaf(const QByteArray &bytes);
 
 }

@@ -12408,6 +12408,93 @@ private slots:
         }
     }
 
+    // AAF import: our own AAF read back into the same cut, its dissolve
+    // centered on the cut, the stereo pair as one track, and its markers;
+    // a damaged file is refused, never read past its end.
+    void aafImport()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        state.place(info, 0, 1'000'000, 0, 0, 3, false, true, true);
+        const QList<int> second = state.place(info, 1'000'000, 3'000'000, 10, 0, 3, false, true, true);
+        QVERIFY(state.setTransition(second.first(), true, 4, "dissolve"));
+        state.toggleMarker(7);
+        state.setMarker(7, Marker{7, 0, "Intro", "check the mix", 0});
+        const QByteArray bytes = avidexport::aaf("Cut", state);
+
+        const interchange::Imported parsed = avidexport::parseAaf(bytes);
+        QVERIFY2(parsed.error.isEmpty(), qPrintable(parsed.error));
+        QCOMPARE(parsed.title, QString("Cut"));
+        QCOMPARE(parsed.fps, state.fps());
+        QCOMPARE(parsed.markers.size(), 1);
+        QCOMPARE(parsed.markers.first().frame, 7LL);
+        QCOMPARE(parsed.markers.first().name, QString("Intro"));
+        QCOMPARE(parsed.markers.first().comment, QString("check the mix"));
+        int sound = 0;
+        for (const interchange::Placement &p : parsed.clips) {
+            QCOMPARE(p.path, m_colors);
+            sound += !p.video;
+            if (!p.video)
+                QCOMPARE(p.track, 1); // L and R as one stereo track
+        }
+        QCOMPARE(sound, 2);
+
+        QTemporaryDir dir;
+        QFile out(dir.filePath("cut.aaf"));
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(bytes);
+        out.close();
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        const int id = timeline.importInterchange(out.fileName());
+        QVERIFY(id > 0);
+        timeline.openSequence(id);
+        QVector<const Clip *> video, audio;
+        for (const Clip &c : timeline.state().clips)
+            (c.video ? video : audio).append(&c);
+        auto byStart = [](const Clip *a, const Clip *b) { return a->start < b->start; };
+        std::sort(video.begin(), video.end(), byStart);
+        std::sort(audio.begin(), audio.end(), byStart);
+        QCOMPARE(video.size(), 2);
+        QCOMPARE(video[0]->start, 0LL);
+        QCOMPARE(video[0]->duration, 10LL);
+        QCOMPARE(video[0]->in, 0LL);
+        QCOMPARE(video[1]->start, 10LL);
+        QCOMPARE(video[1]->duration, 20LL);
+        QCOMPARE(video[1]->in, 10LL);
+        QCOMPARE(video[1]->transIn, 4LL);
+        QCOMPARE(audio.size(), 2);
+        QCOMPARE(audio[0]->track, audio[1]->track);
+        QCOMPARE(audio[1]->start, 10LL);
+        QCOMPARE(audio[1]->in, 10LL);
+        QCOMPARE(timeline.state().markers.size(), 1);
+        QCOMPARE(timeline.state().markers.first().name, QString("Intro"));
+
+        // Damaged: cut short, or its sectors scribbled on.
+        QVERIFY(!avidexport::parseAaf(bytes.left(600)).error.isEmpty());
+        QVERIFY(!avidexport::parseAaf(QByteArray("not an aaf")).error.isEmpty());
+        QByteArray scribbled = bytes;
+        for (qsizetype i = 512; i < scribbled.size(); i += 97)
+            scribbled[i] = char(0xFF);
+        avidexport::parseAaf(scribbled); // anything but a crash
+
+        // Speed: a 500-clip sequence.
+        if (qEnvironmentVariableIsSet("A1EDIT_BENCH")) {
+            TimelineState big = TimelineState::makeDefault();
+            for (int i = 0; i < 500; ++i)
+                big.place(info, 0, 1'000'000, i * 25, 0, 3, false, true, true);
+            QElapsedTimer t;
+            t.start();
+            const QByteArray file = avidexport::aaf("Big", big);
+            const qint64 write = t.restart();
+            const interchange::Imported read = avidexport::parseAaf(file);
+            qInfo() << "AAF 500 clips:" << file.size() << "bytes, write" << write << "ms, read" << t.elapsed() << "ms," << read.clips.size() << "placements";
+        }
+    }
+
     void frameHoldOnBothRenderers()
     {
         if (m_colors.isEmpty())

@@ -37,6 +37,7 @@ struct Imported {
     QString title;
     double fps = 0;        // the file's rate when it gives one (XML), else 0
     QVector<Placement> clips;
+    QVector<Marker> markers; // at the file's rate (AAF comment markers)
     QString error;
 };
 // A CMX 3600 EDL: cuts and dissolves on V, A, A2... (B and AA/V both),
