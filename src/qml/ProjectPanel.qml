@@ -747,7 +747,9 @@ Item {
         menuItem = item
         if (item && !selected.includes(item.path))
             select(item, 0)
-        (item ? (item.isBin ? binMenu : item.isSearchBin ? searchMenu : item.isSequence ? sequenceMenu : mediaMenu) : emptyMenu).popup()
+        // Its own statement: a line opening with "(" would call select()'s result.
+        const menu = item ? (item.isBin ? binMenu : item.isSearchBin ? searchMenu : item.isSequence ? sequenceMenu : mediaMenu) : emptyMenu
+        menu.popup()
     }
     function setSelection(keys) {
         selected = keys
@@ -1137,9 +1139,9 @@ Item {
             Flickable {
                 WheelScroller {}
                 id: list
+                objectName: "projectList"
                 visible: !bin.freeformMode
                 anchors.fill: parent
-                anchors.margins: bin.listMode ? 0 : 6
                 clip: true
                 contentHeight: content.implicitHeight
                 contentWidth: bin.listMode ? Math.max(width, nameWidth + bin.columnsWidth + 6) : width
@@ -1147,8 +1149,67 @@ Item {
                 ScrollBar.vertical: PScrollBar {}
                 ScrollBar.horizontal: PScrollBar { visible: bin.listMode && list.contentWidth > list.width }
                 readonly property real nameWidth: Math.max(160 * bin.fontScale, width - bin.columnsWidth - 6)
+                // Empty space between tiles and below the rows: a click
+                // clears the selection, a drag draws a marquee over the
+                // items it should pick (Shift or Cmd adds to what's picked).
+                // Behind the Flow, so the tiles still take their own presses.
+                MouseArea {
+                    id: listMarquee
+                    width: list.contentWidth
+                    height: Math.max(list.height, list.contentHeight)
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    preventStealing: true
+                    property point from
+                    property var base: []
+                    onPressed: (event) => {
+                        bin.activate()
+                        bin.renamingKey = ""
+                        from = Qt.point(event.x, event.y)
+                        base = (event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.MetaModifier)) ? bin.selected : []
+                        bin.setSelection(base)
+                        if (event.button === Qt.RightButton)
+                            bin.showMenu(null)
+                    }
+                    onPositionChanged: (event) => {
+                        if (!(pressedButtons & Qt.LeftButton))
+                            return
+                        // Past the edge, the list scrolls to follow.
+                        if (event.y - list.contentY > list.height - 8)
+                            list.contentY = Math.min(list.contentHeight - list.height, list.contentY + 12)
+                        else if (event.y - list.contentY < 8)
+                            list.contentY = Math.max(0, list.contentY - 12)
+                        const x0 = Math.max(0, Math.min(from.x, event.x)), x1 = Math.max(from.x, event.x)
+                        const y0 = Math.max(0, Math.min(from.y, event.y)), y1 = Math.max(from.y, event.y)
+                        listMarqueeBox.x = x0; listMarqueeBox.y = y0
+                        listMarqueeBox.width = x1 - x0; listMarqueeBox.height = y1 - y0
+                        listMarqueeBox.visible = true
+                        const hits = []
+                        for (let i = 0; i < content.children.length; ++i) {
+                            const cell = content.children[i]
+                            if (!cell.item || !cell.visible)
+                                continue
+                            // A List view row counts by its name column, as Finder does.
+                            const right = bin.listMode ? cell.x + list.nameWidth : cell.x + cell.width
+                            if (cell.x < x1 && right > x0 && cell.y < y1 && cell.y + cell.height > y0 && !base.includes(cell.item.path))
+                                hits.push(cell.item.path)
+                        }
+                        bin.setSelection(base.concat(hits))
+                    }
+                    onReleased: listMarqueeBox.visible = false
+                    onCanceled: listMarqueeBox.visible = false
+                    onDoubleClicked: Ui.run("file.import")
+                }
+                Rectangle {
+                    id: listMarqueeBox
+                    visible: false
+                    z: 10
+                    color: Qt.alpha(Style.accent, 0.15)
+                    border.color: Style.accent
+                }
                 Flow {
                     id: content
+                    // The gutter is padding, not a margin, so a marquee can start in it.
+                    padding: bin.listMode ? 0 : 6
                     width: bin.listMode ? list.contentWidth : list.width
                     spacing: bin.listMode ? 0 : 10
                     Repeater {
@@ -2050,10 +2111,14 @@ Item {
     }
     PMenu {
         id: mediaMenu
+        // Grouped as Premiere's: open and place, make new items from it,
+        // timing and settings, the file behind it, organising, then removal.
         PMenuItem { text: qsTr("Open in Source Monitor"); onTriggered: bin.openItem(Object.assign({}, bin.menuItem, { isSequence: false })) }
         PMenuItem { text: qsTr("Insert at Playhead"); onTriggered: timeline.placeMedia(bin.menuItem.path, program.position, -1, true, bin.menuItem.inUs, bin.menuItem.outUs) }
         PMenuItem { text: qsTr("Overwrite at Playhead"); onTriggered: timeline.placeMedia(bin.menuItem.path, program.position, -1, false, bin.menuItem.inUs, bin.menuItem.outUs) }
+        PMenuSeparator {}
         PMenuItem { enabled: bin.menuItem && !bin.menuItem.isSubclip; text: qsTr("New Sequence From Clip"); onTriggered: Ui.run("internal.sequenceFromClip") }
+        PMenuItem { text: qsTr("New Bin from Selection"); onTriggered: { const keys = bin.selected; const id = mediaPool.newBin("", bin.currentBin); mediaPool.moveToBin(keys, id); bin.setSelection(["bin:" + id]); bin.renamingKey = "bin:" + id } }
         PMenuItem {
             enabled: bin.menuItem && !bin.menuItem.isSubclip
             text: qsTr("Make Subclip…")
@@ -2062,14 +2127,10 @@ Item {
                 Ui.run("internal.makeSubclip:" + item.path)
             }
         }
+        PMenuItem { visible: bin.menuItem && bin.menuItem.isSubclip === true; height: visible ? implicitHeight : 0; command: "clip.editSubclip" }
         PMenuItem { visible: bin.menuItem && bin.menuItem.isSubclip === true; height: visible ? implicitHeight : 0; text: qsTr("Rename"); onTriggered: bin.renamingKey = bin.menuItem.path }
         PMenuItem { command: "clip.createMulticam" }
-        PMenu {
-            title: qsTr("Modify")
-            PMenuItem { enabled: bin.menuItem && !bin.menuItem.isSubclip; text: qsTr("Interpret Footage…"); onTriggered: Ui.run("clip.interpret") }
-            PMenuItem { command: "clip.audioChannels" }
-            PMenuItem { command: "clip.modifyTimecode" }
-        }
+        PMenuSeparator {}
         // On master clips: the speed new instances get, and a gain every
         // instance plays at.
         PMenuItem {
@@ -2084,18 +2145,6 @@ Item {
             text: qsTr("Audio Gain…")
             onTriggered: audioGainDialog.openForMedia(bin.selected.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://")))
         }
-        PMenuItem { visible: bin.menuItem && bin.menuItem.isSubclip === true; height: visible ? implicitHeight : 0; command: "clip.editSubclip" }
-        PMenuItem { visible: bin.menuItem && bin.menuItem.offline === true; height: visible ? implicitHeight : 0; command: "file.editOffline" }
-        PMenuItem { command: "file.linkMedia" }
-        PMenuItem { command: "clip.replaceFootage" }
-        PMenuItem { command: "clip.mergeClips" }
-        PMenuItem { command: "file.propertiesSelection" }
-        PMenuItem { enabled: bin.menuItem && !bin.menuItem.isSubclip && bin.menuItem.hasVideo; text: qsTr("Source Settings…"); onTriggered: sourceSettingsDialog.openFor(bin.selected) }
-        PMenuItem {
-            enabled: bin.menuItem && !bin.menuItem.isSubclip && !bin.menuItem.offline
-            text: qsTr("Make Offline")
-            onTriggered: mediaPool.makeOffline(bin.selected.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://")))
-        }
         // Master clip effects off for these media, or on again.
         PMenuItem {
             objectName: "toggleMasterEffects"
@@ -2105,22 +2154,50 @@ Item {
             text: anyOn || !enabled ? qsTr("Disable Masterclip Effects") : qsTr("Enable Masterclip Effects")
             onTriggered: timeline.setMasterEffectsEnabled(paths, !anyOn)
         }
+        PMenu {
+            title: qsTr("Modify")
+            PMenuItem { enabled: bin.menuItem && !bin.menuItem.isSubclip; text: qsTr("Interpret Footage…"); onTriggered: Ui.run("clip.interpret") }
+            PMenuItem { command: "clip.audioChannels" }
+            PMenuItem { command: "clip.modifyTimecode" }
+        }
+        PMenuItem { enabled: bin.menuItem && !bin.menuItem.isSubclip && bin.menuItem.hasVideo; text: qsTr("Source Settings…"); onTriggered: sourceSettingsDialog.openFor(bin.selected) }
+        PMenuItem { command: "file.propertiesSelection" }
         PMenuSeparator {}
+        PMenuItem { command: "file.linkMedia" }
+        PMenuItem { command: "clip.replaceFootage" }
+        PMenuItem {
+            enabled: bin.menuItem && !bin.menuItem.isSubclip && !bin.menuItem.offline
+            text: qsTr("Make Offline")
+            onTriggered: mediaPool.makeOffline(bin.selected.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://")))
+        }
+        PMenuItem { visible: bin.menuItem && bin.menuItem.offline === true; height: visible ? implicitHeight : 0; command: "file.editOffline" }
+        PMenuItem { command: "clip.mergeClips" }
         PMenu {
             title: qsTr("Proxy")
             PMenuItem { text: qsTr("Create Proxies"); onTriggered: proxies.create([bin.menuItem.path]) }
             PMenuItem { text: qsTr("Attach Proxy…"); onTriggered: Ui.run("internal.attachProxy:" + bin.menuItem.path) }
             PMenuItem { text: qsTr("Delete Proxy"); onTriggered: proxies.remove(bin.menuItem.path) }
         }
-        PMenuItem { text: qsTr("Reveal in File Manager"); onTriggered: Qt.openUrlExternally("file://" + bin.menuItem.path.substring(0, bin.menuItem.path.lastIndexOf("/"))) }
+        PMenuSeparator {}
         LabelMenu {}
-        PMenuItem { text: qsTr("New Bin from Selection"); onTriggered: { const keys = bin.selected; const id = mediaPool.newBin("", bin.currentBin); mediaPool.moveToBin(keys, id); bin.setSelection(["bin:" + id]); bin.renamingKey = "bin:" + id } }
+        PMenuItem { text: bin.menuItem && bin.menuItem.hidden ? qsTr("Unhide") : qsTr("Hide"); onTriggered: bin.hideSelected(!(bin.menuItem && bin.menuItem.hidden)) }
+        PMenuItem { text: qsTr("View Hidden"); checkable: true; checked: bin.viewHidden; onTriggered: bin.viewHidden = !bin.viewHidden }
         PMenuItem { visible: bin.freeformMode; height: visible ? implicitHeight : 0; enabled: bin.selected.length > 1; text: qsTr("Stack"); onTriggered: bin.stackSelected() }
         PMenuItem { visible: bin.freeformMode; height: visible ? implicitHeight : 0; text: qsTr("Unstack"); onTriggered: bin.unstackSelected() }
         PMenuItem { command: "project.automate" }
         PMenuSeparator {}
         PMenuItem { command: "project.setPosterFrame" }
         PMenuItem { command: "project.clearPosterFrame" }
+        PMenuSeparator {}
+        PMenuItem { command: "edit.editOriginal" }
+        PMenuItem {
+            enabled: bin.menuItem && !bin.menuItem.offline
+            text: Qt.platform.os === "osx" ? qsTr("Reveal in Finder") : Qt.platform.os === "windows" ? qsTr("Reveal in Explorer") : qsTr("Reveal in File Manager")
+            onTriggered: {
+                const path = bin.menuItem.mediaPath || bin.menuItem.path
+                Qt.openUrlExternally(Qt.url("file://" + encodeURI(path.substring(0, path.lastIndexOf("/")))))
+            }
+        }
         PMenuSeparator {}
         PMenuItem { text: qsTr("Clear"); onTriggered: Ui.run("project.removeItem") }
         PMenuItem { command: "panel.project.deleteOptions" }
@@ -2207,7 +2284,6 @@ Item {
             title: qsTr("New Item")
             PMenuItem { command: "new.adjustment" }
             PMenuItem { command: "new.bars" }
-        PMenuItem { command: "new.generateAudio" }
             PMenuItem { command: "new.generateAudio" }
             PMenuItem { command: "new.hdBars" }
             PMenuItem { command: "new.offlineFile" }
