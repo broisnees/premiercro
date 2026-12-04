@@ -37,6 +37,14 @@ struct SequenceSettings {
     QString vrLayout = "mono";          // mono, overUnder, sideBySide
     double vrHorizontal = 360;          // captured view, degrees
     double vrVertical = 180;
+    // Motion blur, as an After Effects comp sets it: how long the shutter
+    // stays open (degrees of a frame), where it opens relative to the frame
+    // (degrees, -90 centers a 180 degree shutter on it), the fewest
+    // samples a moving layer gets and the most adaptive sampling may use.
+    double shutterAngle = 180;
+    double shutterPhase = -90;
+    int blurSamples = 16;
+    int blurSampleLimit = 128;
 
     QJsonObject toJson() const;
     static SequenceSettings fromJson(const QJsonObject &json);
