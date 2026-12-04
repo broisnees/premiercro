@@ -16831,6 +16831,13 @@ private slots:
             for (int x = 0; x < 200; ++x)
                 source.setPixel(x, y, x < 100 ? qRgb(220, 30, 30) : qRgb(30, 30, 220));
         auto at = [](const QImage &image, int x, int y) { return QColor::fromRgba(image.pixel(x, y)); };
+        // A list of one point. Not QJsonArray{QJsonArray{x, y}}: clang and
+        // MSVC read a lone braced QJsonArray as a copy, not a nested list.
+        auto onePoint = [](double x, double y) {
+            QJsonArray list;
+            list.append(QJsonArray{x, y});
+            return list;
+        };
         // Untouched without a recipe.
         QCOMPARE(imageedit::render(source, {}).size(), source.size());
         // A quarter turn swaps the sides and puts the left half on top.
@@ -16867,12 +16874,12 @@ private slots:
         QVERIFY(at(out, 98, 50).red() >= 220 && at(out, 101, 50).blue() >= 220);
         // Redact: the boundary under a pixelate stroke turns into blocks of one color.
         out = imageedit::render(source, QJsonObject{{"retouch", QJsonArray{QJsonObject{
-                                            {"kind", "redact"}, {"mode", "pixelate"}, {"radius", 0.3}, {"points", QJsonArray{QJsonArray{0.5, 0.5}}}}}}});
+                                            {"kind", "redact"}, {"mode", "pixelate"}, {"radius", 0.3}, {"points", onePoint(0.5, 0.5)}}}}});
         QVERIFY(at(out, 99, 50) == at(out, 96, 50) || at(out, 100, 50) == at(out, 103, 50));
         QCOMPARE(at(out, 5, 5), at(source, 5, 5));
         // Clone stamp: the left half's red copied onto the right.
         out = imageedit::render(source, QJsonObject{{"retouch", QJsonArray{QJsonObject{
-                                            {"kind", "clone"}, {"radius", 0.1}, {"from", QJsonArray{-0.5, 0}}, {"points", QJsonArray{QJsonArray{0.75, 0.5}}}}}}});
+                                            {"kind", "clone"}, {"radius", 0.1}, {"from", QJsonArray{-0.5, 0}}, {"points", onePoint(0.75, 0.5)}}}}});
         QVERIFY(at(out, 150, 50).red() > 200 && at(out, 150, 50).blue() < 60);
         QVERIFY(at(out, 190, 10).blue() > 200);
         // Annotations draw over the result.
@@ -18885,6 +18892,9 @@ private slots:
     // with the fixture, so no model runs.
     void whisperCommandLine()
     {
+#ifdef Q_OS_WIN
+        QSKIP("the stand-in whisper-cli is a shell script");
+#endif
         QTemporaryDir dir;
         const QString argsFile = dir.filePath("args.txt");
         const QString engine = dir.filePath("whisper-cli");

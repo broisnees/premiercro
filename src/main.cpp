@@ -99,6 +99,33 @@
 #include <QMutex>
 #include <QStandardPaths>
 #include <ctime>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
+namespace {
+// The calling thread's own CPU time, in ms.
+qint64 threadCpuMs()
+{
+#ifdef Q_OS_WIN
+    FILETIME created, exited, kernel, user;
+    if (!GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user))
+        return 0;
+    auto ticks = [](const FILETIME &t) { return (qint64(t.dwHighDateTime) << 32) | t.dwLowDateTime; }; // 100 ns
+    return (ticks(kernel) + ticks(user)) / 10000;
+#else
+    timespec cpu{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu);
+    return qint64(cpu.tv_sec) * 1000 + cpu.tv_nsec / 1000000;
+#endif
+}
+}
 #include <QElapsedTimer>
 #include <QFuture>
 #include <QtConcurrent/QtConcurrentRun>
@@ -855,12 +882,11 @@ int main(int argc, char *argv[])
             QObject::disconnect(*shown);
             // The GUI thread's own CPU time tells startup work apart from a
             // busy machine's waiting.
-            timespec cpu{};
-            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu);
+            const qint64 cpuMs = threadCpuMs();
             qInfo().noquote() << "First frame on screen" << (window->screen() ? window->screen()->name() : QString())
                               << window->geometry() << "graphics API" << int(window->rendererInterface()->graphicsApi())
                               << QString("after %1 ms (GUI thread CPU %2 ms)").arg(sinceStart.elapsed())
-                                     .arg(cpu.tv_sec * 1000 + cpu.tv_nsec / 1000000);
+                                     .arg(cpuMs);
         }, Qt::QueuedConnection);
         QObject::connect(window, &QQuickWindow::sceneGraphError, &app, [](QQuickWindow::SceneGraphError, const QString &message) {
             qCritical().noquote() << "Scene graph error:" << message;
