@@ -872,7 +872,12 @@ int main(int argc, char *argv[])
                          [&app, uiStep](QQuickWindow::SceneGraphError, const QString &message) {
             gpuguard::block(uiStep, message);
             gpuguard::end(uiStep);
-            QProcess::startDetached(QCoreApplication::applicationFilePath(), app.arguments().mid(1));
+            // From an AppImage, start the AppImage again: the binary sits
+            // in a mount that goes away when this process exits.
+            const QString appImage = qEnvironmentVariable("APPIMAGE");
+            QProcess::startDetached(!appImage.isEmpty() && QFileInfo::exists(appImage) ? appImage
+                                                                                      : QCoreApplication::applicationFilePath(),
+                                    app.arguments().mid(1));
             QCoreApplication::exit(3);
         }, Qt::QueuedConnection);
     }

@@ -46,8 +46,17 @@ export QMAKE="${QMAKE:-$(command -v qmake6 || command -v qmake)}"
 QT_PLUGINS="$("$QMAKE" -query QT_INSTALL_PLUGINS)"
 # The installed binary has no rpath: find this Qt's libraries, not the system's.
 export LD_LIBRARY_PATH="$("$QMAKE" -query QT_INSTALL_LIBS)${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+WAYLAND_GL=""
 if [ -e "$QT_PLUGINS/platforms/libqwayland-generic.so" ]; then
     export EXTRA_PLATFORM_PLUGINS="libqwayland-generic.so;libqwayland-egl.so"
+    # OpenGL on Wayland goes through this client integration; linuxdeploy's
+    # Qt plugin doesn't bundle it, and without it every OpenGL context fails
+    # there, so the first start fell over and restarted itself on Vulkan.
+    if [ -e "$QT_PLUGINS/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so" ]; then
+        WAYLAND_GL="$APPDIR/usr/plugins/wayland-graphics-integration-client"
+        mkdir -p "$WAYLAND_GL"
+        cp "$QT_PLUGINS/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so" "$WAYLAND_GL/"
+    fi
 fi
 export EXTRA_QT_MODULES="svg"
 export APPIMAGE_EXTRACT_AND_RUN=1
@@ -57,7 +66,13 @@ rm -f "$LDAI_OUTPUT"
     --executable "$APPDIR/usr/bin/a1edit" --executable "$APPDIR/usr/bin/ffmpeg" --executable "$APPDIR/usr/bin/ffprobe" \
     --desktop-file "$APPDIR/usr/share/applications/a1edit.desktop" \
     --icon-file "$APPDIR/usr/share/icons/hicolor/scalable/apps/a1edit.svg" \
+    ${WAYLAND_GL:+--deploy-deps-only "$WAYLAND_GL"} \
     --plugin qt --output appimage)
+# The AppImage must carry it, or OpenGL on Wayland is back to failing.
+if [ -n "$WAYLAND_GL" ] && [ ! -e "$APPDIR/usr/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so" ]; then
+    echo "The Wayland OpenGL plugin didn't make it into the AppImage" >&2
+    exit 1
+fi
 
 # ---- .deb: the bundle above in /opt/a1edit, so it doesn't need a Qt as new
 # as A1Edit's from the distribution (Ubuntu 24.04 ships Qt 6.4) ----
