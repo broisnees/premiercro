@@ -25,24 +25,49 @@ Rectangle {
     readonly property int kOffset: ballistics === "k14" ? 14 : ballistics === "k20" ? 20 : 0
     Binding { target: program; property: "meterBallistics"; value: meters.ballistics }
     Binding { target: program; property: "meterDecay"; value: prefs.meterDecay > 0 ? prefs.meterDecay : 45 }
+    // What the bars show: the stereo pair, or with a 5.1 Mix the six
+    // channels before the monitor's fold to stereo (L R C LFE Ls Rs).
+    readonly property bool surround: program.meterChannels === 6 && program.channelLevels.length === 6
+    readonly property var levels: surround ? program.channelLevels : [program.levelLeft, program.levelRight]
+    readonly property int count: surround ? 6 : 2
+    readonly property var channelNames: ["L", "R", "C", "LFE", "Ls", "Rs"]
+    Component.onCompleted: countChanged()
+    onCountChanged: {
+        peaks = new Array(count).fill(0)
+        valleys = new Array(count).fill(1)
+        clipped = new Array(count).fill(false)
+        peakTimes = new Array(count).fill(0)
+    }
     // Held peaks and valleys (linear), and whether each channel clipped.
     property var peaks: [0, 0]
     property var valleys: [1, 1]
     property var clipped: [false, false]
     property var peakTimes: [0, 0]
 
+    // The bars grow with the panel; the scale keeps its column on the right.
+    readonly property real barWidth: Math.max(surround ? 4 : 8, Math.min(28, (area.width - 22) / count - 3))
+    // Master volume fader, left of the bars: +12 dB at the top down to
+    // -range at the bottom (silence below that).
+    readonly property int faderWidth: 12
+    readonly property real masterDb: timeline.masterVolume
+    function faderY(dbValue, h) { return h * (12 - Math.max(-range, Math.min(12, dbValue))) / (12 + range) }
+    function faderDb(y, h) {
+        const v = 12 - Math.max(0, Math.min(1, y / h)) * (12 + range)
+        return v <= -range + 0.01 ? -96 : Math.round(v * 10) / 10
+    }
+
     function db(level) { return level <= 0.000001 ? -999 : 20 * Math.log10(level) }
     function fraction(level) { return Math.max(0, Math.min(1, (db(level) + range) / range)) }
     function resetIndicators() {
-        peaks = [0, 0]
-        valleys = [1, 1]
-        clipped = [false, false]
+        peaks = new Array(count).fill(0)
+        valleys = new Array(count).fill(1)
+        clipped = new Array(count).fill(false)
         program.resetLoudness()
     }
     function track(levels) {
         const now = Date.now()
         const p = peaks.slice(), v = valleys.slice(), c = clipped.slice(), t = peakTimes.slice()
-        for (let i = 0; i < 2; ++i) {
+        for (let i = 0; i < Math.min(levels.length, p.length); ++i) {
             const l = levels[i]
             // Dynamic peaks hold for two seconds, then follow the level.
             if (l >= p[i] || (!staticPeaks && now - t[i] > 2000)) {
@@ -61,12 +86,22 @@ Rectangle {
     }
     Connections {
         target: program
-        function onLevelsChanged() { meters.track([program.levelLeft, program.levelRight]) }
+        // Hidden, only a clip is noted (it holds until clicked).
+        function onLevelsChanged() {
+            const levels = meters.levels
+            if (meters.visible) {
+                meters.track(levels)
+                return
+            }
+            if (!levels.some((l, i) => l >= 0.999 && !meters.clipped[i]))
+                return
+            meters.clipped = meters.clipped.map((c, i) => c || levels[i] >= 0.999)
+        }
     }
 
     Item {
         id: area
-        anchors { fill: parent; topMargin: 12; bottomMargin: (meters.soloButtons ? 38 : 22) + (meters.showLoudness ? 26 : 0); leftMargin: 6; rightMargin: 6 }
+        anchors { fill: parent; topMargin: 12; bottomMargin: (meters.soloButtons ? 38 : 22) + (meters.showLoudness ? (meters.width >= 90 ? 48 : 26) : 0); leftMargin: 6 + meters.faderWidth + 3; rightMargin: 6 }
 
         Repeater {
             model: {
@@ -90,13 +125,16 @@ Rectangle {
         Row {
             anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
             spacing: 3
+            // Keyed on the channel count (2, or 6 for a 5.1 mix): an array of
+            // the levels here would rebuild every bar on each level update.
             Repeater {
-                model: [program.levelLeft, program.levelRight]
+                model: meters.levels.length
                 Rectangle {
                     id: bar
-                    required property real modelData
                     required property int index
-                    width: 8
+                    // Its own channel: L and R, or all six of a 5.1 mix.
+                    readonly property real level: meters.levels[index] || 0
+                    width: meters.barWidth
                     height: area.height
                     color: "#121212"
                     // Clip indicator: lit once the channel reaches 0 dBFS.
@@ -112,7 +150,7 @@ Rectangle {
                     Item {
                         anchors.bottom: parent.bottom
                         width: parent.width
-                        height: parent.height * meters.fraction(bar.modelData)
+                        height: parent.height * meters.fraction(bar.level)
                         clip: true
                         Rectangle {
                             anchors.bottom: parent.bottom
@@ -130,13 +168,13 @@ Rectangle {
                         Rectangle {
                             anchors.fill: parent
                             visible: !meters.gradientOn
-                            color: meters.db(bar.modelData) > -6 ? "#e0c341" : "#58c26b"
+                            color: meters.db(bar.level) > -6 ? "#e0c341" : "#58c26b"
                         }
                     }
                     // RMS (300 ms) as a brighter core inside the peak bar.
                     Rectangle {
                         objectName: "meterRms" + bar.index
-                        visible: meters.showRms
+                        visible: meters.showRms && !meters.surround
                         anchors.bottom: parent.bottom
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: parent.width - 4
@@ -163,38 +201,128 @@ Rectangle {
             }
         }
     }
-    // Short-term loudness (LUFS) and the highest true peak; a click resets.
+    Item {
+        id: fader
+        objectName: "masterFader"
+        x: 5
+        y: area.y
+        width: meters.faderWidth
+        height: area.height
+        // The track, and 0 dB marked across it.
+        Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 2; height: parent.height; radius: 1; color: Style.edge(0.2) }
+        Rectangle { y: meters.faderY(0, fader.height); anchors.horizontalCenter: parent.horizontalCenter; width: parent.width; height: 1; color: Style.textFaint }
+        Rectangle {
+            id: thumb
+            objectName: "masterFaderThumb"
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: meters.faderY(faderMouse.pressed ? faderMouse.dragDb : meters.masterDb, fader.height) - height / 2
+            width: parent.width
+            height: 7
+            radius: 2
+            color: faderMouse.pressed || faderMouse.containsMouse ? Style.accent : Style.text
+            border.color: Style.panel
+        }
+        MouseArea {
+            id: faderMouse
+            anchors.fill: parent
+            anchors.margins: -3
+            hoverEnabled: true
+            cursorShape: Qt.SizeVerCursor
+            property real dragDb: 0
+            property real grab: 0
+            function apply(dbValue) {
+                dragDb = dbValue
+                if (Math.abs(dbValue - meters.masterDb) > 0.05)
+                    timeline.setMasterVolume(dbValue)
+            }
+            onPressed: (event) => {
+                // On the thumb it moves from where it was grabbed; elsewhere it jumps there.
+                const thumbY = meters.faderY(meters.masterDb, fader.height)
+                grab = Math.abs(event.y - 3 - thumbY) <= 6 ? event.y - 3 - thumbY : 0
+                dragDb = meters.masterDb
+                timeline.beginGesture()
+                apply(meters.faderDb(event.y - 3 - grab, fader.height))
+            }
+            onPositionChanged: (event) => { if (pressed) apply(meters.faderDb(event.y - 3 - grab, fader.height)) }
+            onReleased: timeline.endGesture()
+            onCanceled: timeline.endGesture()
+            onDoubleClicked: timeline.setMasterVolume(0)
+            onWheel: (wheel) => timeline.setMasterVolume(Math.max(-96, Math.min(12, (meters.masterDb <= -meters.range ? -meters.range : meters.masterDb) + (wheel.angleDelta.y > 0 ? 0.5 : -0.5))))
+        }
+        PTip {
+            visible: faderMouse.containsMouse || faderMouse.pressed
+            text: qsTr("Master volume %1 dB. Drag or scroll; double-click for 0 dB")
+                  .arg((faderMouse.pressed ? faderMouse.dragDb : meters.masterDb) <= -96 ? "-∞" : (faderMouse.pressed ? faderMouse.dragDb : meters.masterDb).toFixed(1))
+        }
+    }
+    // Loudness as Premiere lists it: momentary, short-term and integrated
+    // LUFS and the highest true peak; a click resets them.
     Column {
         objectName: "meterLoudness"
         visible: meters.showLoudness
-        anchors { bottom: parent.bottom; bottomMargin: meters.soloButtons ? 36 : 18; left: parent.left; leftMargin: 4; right: parent.right; rightMargin: 2 }
+        anchors { bottom: parent.bottom; bottomMargin: meters.soloButtons ? 36 : 18; left: parent.left; leftMargin: 4; right: parent.right; rightMargin: 4 }
         spacing: 0
-        Text {
-            objectName: "meterShortTerm"
-            width: parent.width
-            text: "S " + meters.lufsText(program.shortTermLufs)
-            color: Style.textDim
-            font.pixelSize: 9
-            elide: Text.ElideRight
-        }
-        Text {
-            objectName: "meterTruePeak"
-            width: parent.width
-            text: "TP " + meters.lufsText(program.truePeakDb)
-            color: program.truePeakDb > -1 ? "#e5534b" : Style.textDim
-            font.pixelSize: 9
-            elide: Text.ElideRight
+        readonly property bool wide: width >= 90
+        // The rows are fixed and read their values themselves, so a new
+        // reading updates two texts instead of rebuilding the rows.
+        Repeater {
+            // A count, as the bars above: the rows stay and their values move.
+            model: 4
+            Item {
+                required property int index
+                readonly property var modelData: [
+                    { key: "M", name: "meterMomentary", value: program.momentaryLufs, unit: "LUFS", color: Style.textDim },
+                    { key: "S", name: "meterShortTerm", value: program.shortTermLufs, unit: "LUFS", color: Style.textDim },
+                    { key: "I", name: "meterIntegrated", value: program.integratedLufs, unit: "LUFS", color: Style.accent },
+                    { key: "TP", name: "meterTruePeak", value: program.truePeakDb, unit: "dBTP", color: program.truePeakDb > -1 ? "#e5534b" : Style.textDim }
+                ][index]
+                objectName: modelData.name
+                readonly property real value: modelData.key === "M" ? program.momentaryLufs : modelData.key === "S" ? program.shortTermLufs
+                                            : modelData.key === "I" ? program.integratedLufs : program.truePeakDb
+                readonly property color valueColor: modelData.key === "I" ? Style.accent : modelData.key === "TP" && value > -1 ? "#e5534b" : Style.textDim
+                readonly property string text: modelData.key + " " + meters.lufsText(value)
+                width: parent.width
+                height: 11
+                visible: parent.wide || modelData.key === "S" || modelData.key === "TP"
+                Text { text: modelData.key; color: Style.textDim; font.pixelSize: 9 }
+                Text {
+                    anchors.right: parent.right
+                    text: meters.lufsText(parent.value) + (parent.parent.wide ? " " + modelData.unit : "")
+                    color: parent.valueColor
+                    font.pixelSize: 9
+                    font.features: { "tnum": 1 }
+                }
+            }
         }
     }
     MouseArea {
         visible: meters.showLoudness
         anchors { bottom: parent.bottom; bottomMargin: meters.soloButtons ? 36 : 18; left: parent.left; right: parent.right }
-        height: 24
+        height: meters.width >= 90 ? 46 : 24
         onClicked: program.resetLoudness()
     }
+    // A 5.1 Mix names its six bars where the solo buttons go (those solo
+    // the stereo monitor feed, so they stand down).
     Row {
-        visible: meters.soloButtons
-        anchors { bottom: parent.bottom; bottomMargin: 20; left: parent.left; leftMargin: 6 }
+        objectName: "meterChannelNames"
+        visible: meters.surround
+        anchors { bottom: parent.bottom; bottomMargin: 20; left: parent.left; leftMargin: area.x }
+        spacing: 3
+        Repeater {
+            model: meters.channelNames
+            Text {
+                required property string modelData
+                width: meters.barWidth
+                horizontalAlignment: Text.AlignHCenter
+                text: modelData
+                color: Style.textDim
+                font.pixelSize: 8
+            }
+        }
+    }
+    Row {
+        visible: meters.soloButtons && !meters.surround
+        anchors { bottom: parent.bottom; bottomMargin: 20; left: parent.left; leftMargin: area.x }
         spacing: 3
         Repeater {
             model: 2
@@ -202,7 +330,7 @@ Rectangle {
                 required property int index
                 objectName: "meterSolo" + index
                 readonly property bool on: program.soloChannel === index + 1
-                width: 8
+                width: meters.barWidth
                 height: 12
                 radius: 2
                 color: on ? Style.accent : Style.panelAlt
