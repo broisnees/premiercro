@@ -1638,6 +1638,7 @@ ApplicationWindow {
         Ui.dragProxy = dragProxy
         Ui.voiceOverRecorder = voiceOverRecorder
         Ui.voiceOverSettings = voiceOverSettings
+        Ui.transitionDialog = transitionDialog
         Ui.restoreWorkspaces()
         Qt.callLater(applySizes)
         program.resolution = prefs.playbackResolution
@@ -2833,6 +2834,7 @@ ApplicationWindow {
     AudioGainDialog { id: audioGainDialog }
     VoiceOverRecorder { id: voiceOverRecorder }
     VoiceOverSettingsDialog { id: voiceOverSettings; transientParent: win }
+    TransitionDialog { id: transitionDialog; transientParent: win }
     NewItemDialog { id: newItemDialog }
     LinkMediaDialog { id: linkDialog }
     Connections {

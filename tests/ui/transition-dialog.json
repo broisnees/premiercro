@@ -1,0 +1,16 @@
+[
+ {"wait": 800},
+ {"eval": "let id = 0; for (let f = 0; f < program.duration && !id; ++f) { const k = timeline.topVideoClipAt(f); const c = timeline.clip(k); if (c && c.transIn > 0 && c.hasPrev) id = k } Ui.transitionClipboard = { id: id, find: function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null } }; Ui.transitionDialog.openFor(id, true); id > 0"},
+ {"wait": 300},
+ {"check": "Ui.transitionDialog.visible && Ui.transitionDialog.paired && Ui.transitionDialog.type === 'dissolve'", "note": "double-click's dialog opens on the cut's Cross Dissolve"},
+ {"check": "Ui.transitionClipboard.find(Ui.transitionDialog.contentItem, 'transitionDuration').text === timeline.timecode(30)", "note": "showing its duration"},
+ {"check": "Ui.transitionClipboard.find(Ui.transitionDialog.contentItem, 'transitionAlignment').visible", "note": "and, between two clips, its alignment"},
+ {"eval": "const T = Ui.transitionClipboard, d = Ui.transitionDialog; T.find(d.contentItem, 'transitionDuration').text = timeline.timecode(45); T.find(d.contentItem, 'transitionType').currentIndex = Ui.videoTransitions.indexOf('dipBlack'); T.find(d.contentItem, 'transitionAlignment').currentIndex = 1; d.apply(); true"},
+ {"wait": 300},
+ {"check": "(c => c.transIn === 45 && c.transInType === 'dipBlack')(timeline.clip(Ui.transitionClipboard.id))", "note": "OK applies the new type and duration"},
+ {"check": "Number((timeline.clip(Ui.transitionClipboard.id).transInSettings || {}).alignment) === 1 && timeline.transitionLead(Ui.transitionClipboard.id, true) === 0", "note": "and Start at Cut puts it after the cut"},
+ {"check": "!Ui.transitionDialog.visible", "note": "and closes the dialog"},
+ {"eval": "timeline.undo(); timeline.undo(); true"},
+ {"check": "(c => c.transIn === 30 && c.transInType === 'dissolve')(timeline.clip(Ui.transitionClipboard.id))", "note": "undo takes it back"},
+ {"quit": 0}
+]

@@ -1198,40 +1198,91 @@ Item {
         onPairedChanged: updateLead()
         Component.onCompleted: updateLead()
         Connections { target: timeline; function onChanged() { box.updateLead() } }
+        // The cut it sits on, so either half picked lights the whole box.
+        readonly property real cut: head ? clipItem.start : clipItem.start + clipItem.length
+        readonly property bool lit: picked || (paired && Ui.selectedTransition !== null && Ui.selectedTransition.track === clipItem.track
+                                              && Ui.selectedTransition.cut === cut && Ui.selectedTransition.head !== head)
+        function pick() { Ui.selectedTransition = { clipId: clipItem.clipId, head: box.head, track: clipItem.track, cut: box.cut } }
         visible: frames > 0
         z: 30
         y: 1
-        height: Math.min(18, clipItem.height - 2)
-        width: Math.max(4, Math.min(clipItem.width, (paired ? (head ? frames - lead : lead) : frames) * panel.ppf))
+        // The clip's full height, as Premiere draws it.
+        height: Math.max(8, clipItem.height - 2)
+        // This clip's side of the cut; the other clip draws the rest.
+        width: Math.max(2, Math.min(clipItem.width, (paired ? (head ? frames - lead : lead) : frames) * panel.ppf))
         x: 0 // the Loader places it
-        radius: 2
-        color: Style.transition
-        border.color: picked ? "white" : "#7a5a85"
-        border.width: picked ? 2 : 1
-        Text {
-            anchors.fill: parent
-            anchors.leftMargin: 4
-            anchors.rightMargin: 4
-            verticalAlignment: Text.AlignVCenter
-            // One label across the cut: the incoming half carries it.
-            visible: box.head || !box.paired
-            text: Ui.transitionName(box.type)
-            color: "#2a1a30"
-            font.pixelSize: 10
-            elide: Text.ElideRight
+        color: "transparent"
+        clip: true
+        // Both halves draw the whole box (fill, outline, the corner-to-corner
+        // line and one centred name), each clipped to its side of the cut,
+        // so the two read as a single block across the cut, as in Premiere.
+        Item {
+            id: whole
+            x: box.head && box.paired ? -box.lead * panel.ppf : 0
+            width: Math.max(4, box.frames * panel.ppf)
+            height: box.height
+            Rectangle {
+                anchors.fill: parent
+                radius: 3
+                color: box.lit ? Qt.lighter(Style.transition, 1.08) : Style.transition
+                border.color: box.lit ? "white" : "#7a5a85"
+                border.width: box.lit ? 2 : 1
+            }
+            // From the bottom-left corner to the top-right one.
+            Rectangle {
+                readonly property real run: Math.hypot(whole.width - 4, whole.height - 4)
+                x: whole.width / 2 - width / 2
+                y: whole.height / 2 - height / 2
+                width: run
+                height: 1.5
+                antialiasing: true
+                rotation: -Math.atan2(whole.height - 4, whole.width - 4) * 180 / Math.PI
+                color: "#6f4c7c"
+            }
+            Row {
+                anchors.centerIn: parent
+                spacing: 3
+                visible: whole.width > 30
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: label.implicitWidth + iconMark.width + 9
+                    height: 13
+                    radius: 3
+                    color: Qt.alpha(Style.transition, 0.92)
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 3
+                        Icon { id: iconMark; anchors.verticalCenter: parent.verticalCenter; name: "transition"; size: 10; color: "#4a2f55" }
+                        Text {
+                            id: label
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Ui.transitionName(box.type)
+                            color: "#2a1a30"
+                            font.pixelSize: 10
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                            width: Math.min(implicitWidth, whole.width - iconMark.width - 18)
+                        }
+                    }
+                }
+            }
         }
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             onPressed: (event) => {
                 Ui.activePanel = "timeline"
-                Ui.selectedTransition = { clipId: clipItem.clipId, head: box.head }
+                box.pick()
                 if (event.button === Qt.RightButton) {
                     transitionMenuLoader.active = true
                     transitionMenuLoader.item.popup()
                 }
             }
-            onDoubleClicked: { Ui.selectedTransition = { clipId: clipItem.clipId, head: box.head }; Ui.effectControlsRequested() }
+            onDoubleClicked: {
+                box.pick()
+                if (Ui.transitionDialog)
+                    Ui.transitionDialog.openFor(clipItem.clipId, box.head)
+            }
         }
         // The far edge changes the duration.
         MouseArea {
@@ -1245,7 +1296,7 @@ Item {
             onPressed: (event) => {
                 pressX = mapToItem(clipItem, event.x, 0).x
                 startFrames = box.frames
-                Ui.selectedTransition = { clipId: clipItem.clipId, head: box.head }
+                box.pick()
             }
             onPositionChanged: (event) => {
                 const dx = mapToItem(clipItem, event.x, 0).x - pressX
@@ -1269,6 +1320,7 @@ Item {
                 enabled: !transitionMenu.isDefault
                 onTriggered: prefs.set(clipItem.isVideo ? "transitionVideoDefault" : "transitionAudioDefault", box.type)
             }
+            PMenuItem { text: qsTr("Transition Settings…"); onTriggered: if (Ui.transitionDialog) Ui.transitionDialog.openFor(clipItem.clipId, box.head) }
             PMenuItem { text: qsTr("Set Duration…"); onTriggered: Ui.run("internal.transitionDuration") }
             PMenuSeparator {}
             PMenuItem {

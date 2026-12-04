@@ -156,6 +156,7 @@ QtObject {
     // dialog, set by Main.
     property Item voiceOverRecorder: null
     property var voiceOverSettings: null
+    property var transitionDialog: null
     // Looked up for every transition box; built once (and again when the
     // language changes), not on each call.
     function transitionName(type) { return transitionNames[type] || type }
