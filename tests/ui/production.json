@@ -1,0 +1,90 @@
+[
+ {
+  "eval": "project.save(); Ui.transitionClipboard = { folder: project.path.replace(/[^/]*$/, '') + 'prod', answer: 'Show', media: mediaPool.paths(), cache: prefs.mediaCacheLocation }; prefs.set('collabAuthor', 'Ana')"
+ },
+ {
+  "run": "file.newProduction"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "production.active && production.name === 'Show' && production.projects.length === 1 && production.projects[0].current && project.title === 'Project 01'",
+  "note": "New Production makes the folder and its first project, and opens it"
+ },
+ {
+  "check": "prefs.mediaCacheLocation === production.cacheFolder && production.cacheFolder.endsWith('Media Cache')",
+  "note": "the production's projects share its media cache"
+ },
+ {
+  "eval": "Ui.transitionClipboard.ep2 = production.newProject('Episode 2'); const bin = mediaPool.newBin('Pulls'); mediaPool.addNow(Ui.transitionClipboard.media[0], bin); Ui.transitionClipboard.bin = bin; project.save()"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "production.projects.length === 2 && mediaPool.paths().length === 1",
+  "note": "a second project, and a bin with media in this one"
+ },
+ {
+  "eval": "Ui.transitionClipboard.moved = production.moveBin(Ui.transitionClipboard.bin, Ui.transitionClipboard.ep2)"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "Ui.transitionClipboard.moved && mediaPool.bins.length === 0 && mediaPool.paths().length === 0 && production.projects.find(p => p.name === 'Episode 2').media === 1 && production.projects.find(p => p.name === 'Episode 2').bins[0].name === 'Pulls'",
+  "note": "Move Bin takes the bin and its media into the other project"
+ },
+ {
+  "eval": "Ui.transitionClipboard.ref = production.referenceSequence(Ui.transitionClipboard.ep2, 1)"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "Ui.transitionClipboard.ref > 1 && timeline.sequences.length === 2 && Object.keys(production.references).length === 1 && production.projects.find(p => p.current).sequences.some(s => s.referenced)",
+  "note": "a sequence from another project is referenced here"
+ },
+ {
+  "run": "window.production"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "eval": "productionPanel.toggle(Ui.transitionClipboard.ep2)"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "shot": "/tmp/claude-1000/-home-nees-a1edit/8a8331c5-c35d-4fa1-82cf-a61afd3d3504/scratchpad/shots/production.png"
+ },
+ {
+  "eval": "project.save(); production.openProject(Ui.transitionClipboard.ep2)"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "project.title === 'Episode 2' && production.active && mediaPool.bins.length === 1",
+  "note": "opening another project of the production"
+ },
+ {
+  "eval": "project.save()"
+ },
+ {
+  "run": "file.closeProduction"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "!production.active && prefs.mediaCacheLocation === Ui.transitionClipboard.cache",
+  "note": "closing the production gives my own media cache back"
+ },
+ {
+  "quit": 0
+ }
+]
