@@ -10,6 +10,8 @@ MenuItem {
     // A dot instead of a check, for the one-of-many rows (the open sequence
     // in a mixer's menu, a radio group).
     property bool bullet: false
+    // An icon before the label (tool menus, as Premiere's flyouts show).
+    property string iconName
     // Looked up once the menu first opens, not for every row of every
     // menu while the window is built.
     property string shortcut: command && (!menu || menu.measured !== false) ? keymapText : ""
@@ -53,11 +55,19 @@ MenuItem {
         size: item.bullet ? 16 : 13
         color: item.highlighted ? "white" : Style.text
     }
+    Icon {
+        visible: item.iconName !== ""
+        x: 24
+        anchors.verticalCenter: parent.verticalCenter
+        name: item.iconName
+        size: 15
+        color: !item.enabled ? Style.textFaint : item.highlighted ? "white" : Style.text
+    }
     contentItem: RowLayout {
         spacing: 24
         Text {
             Layout.fillWidth: true
-            leftPadding: 22
+            leftPadding: item.iconName !== "" ? 46 : 22
             text: item.text
             font: item.font
             color: !item.enabled ? Style.textFaint : item.highlighted ? "white" : Style.strong
