@@ -6,6 +6,18 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0]
+
+### Fixes
+
+- Windows and macOS: the ffmpeg and ffprobe shipped with A1Edit are
+  found beside the app, so the start-up check no longer asks you to
+  install them; the Windows installer adds the Visual C++ runtime the
+  app needs.
+- The interface tries Vulkan before falling back to drawing on the CPU.
+- macOS: Quit works after a dialog has been open; packages carry their
+  own ffmpeg and ffprobe.
+
 ### Audio overhaul
 
 - Rebuilt so they sound right: Multiband Compressor, DeNoise,
@@ -92,6 +104,7 @@ The first public release.
 - Installers for Linux (AppImage, .deb), Windows and macOS (Apple Silicon
   and Intel).
 
-[Unreleased]: https://github.com/panelab/a1edit/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/panelab/a1edit/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/panelab/a1edit/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/panelab/a1edit/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/panelab/a1edit/releases/tag/v0.1.0

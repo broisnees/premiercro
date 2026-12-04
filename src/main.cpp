@@ -130,7 +130,7 @@ int main(int argc, char *argv[])
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("a1edit");
-    app.setApplicationVersion("0.1.1");
+    app.setApplicationVersion("0.2.0");
     // The Windows package carries ffmpeg.exe and ffprobe.exe next to
     // a1edit.exe; put that folder first on PATH so every lookup and every
     // QProcess finds them, not only Windows' own search of the app folder.
