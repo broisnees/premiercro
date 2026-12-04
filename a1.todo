@@ -1,0 +1,195 @@
+# A1 TODO
+
+My own features for A1Edit, past the Premiere parity list in `TODO.md`:
+background removal, deeper whisper.cpp, Screen Studio style zooms, motion
+blur, the After Effects core done in a simpler way, an image editor, and
+full agent control over CLI and MCP. Same format: **macro** features (A1,
+A2, ...) broken into numbered **minor** features. No machine learning
+models are bundled: matting, zoom and tracking use classic computer vision,
+and transcription keeps calling the whisper.cpp binary.
+
+## A1. Background removal and matting (classic vision, no models)
+
+- [x] 1. **Remove Background effect**: click the subject once; the existing GrabCut object mask cuts it out and the mask tracker carries it through the clip.
+- [x] 2. **Clean plate difference matte**: pick a frame without the subject and everything that differs from it is kept.
+- [x] 3. **One-click smart key**: samples the backdrop and sets up Ultra Key with spill and choke already tuned.
+- [x] 4. **Fix a frame**: paint include and exclude strokes on one frame and re-propagate from there.
+- [x] 5. **Edge refine** with a guided filter so hair and soft edges keep detail.
+- [x] 6. **Temporal smoothing** so the matte edge does not flicker frame to frame.
+- [x] 7. **Matte controls**: choke, feather, shift edge, spill suppression.
+- [x] 8. **Replace background** in one dropdown: transparent, color, gradient, image, video, or the original blurred (portrait mode).
+- [x] 9. **Matte views** in the Program monitor: composite, alpha, red overlay.
+- [~] 10. **Bake the matte** to a cached alpha proxy (ProRes 4444) so the cut-out plays back in real time. *Left: the cut is baked to a disk cache of mattes per clip and composited on the GPU, so playback does not recompute it; there is no ProRes 4444 proxy file yet.*
+- [x] 11. **Export with alpha** straight from a removed background: ProRes 4444, WebM VP9 alpha, PNG sequence.
+
+## A2. Transcription with whisper.cpp, in depth
+
+Keeps calling the `whisper-cli` binary the Transcriber already supports; nothing new is bundled.
+
+- [x] 12. **Word-level timestamps** from whisper-cli's token output, accurate enough to cut on a single word.
+- [~] 13. **Skip silence before decoding**: whisper-cli's `--vad` when the build has it, an audio energy gate otherwise. *Left: the `--vad` path is checked with a stand-in whisper-cli only; no real whisper.cpp build with VAD was run here.*
+- [x] 14. **Custom vocabulary** per project (names, product terms) passed as the initial prompt.
+- [x] 15. **Speaker renaming**: renaming "Speaker 1" once renames it everywhere.
+- [x] 16. **Low-confidence words underlined** in the transcript from token probabilities, so I fix only what needs fixing.
+- [x] 17. **Fix a word in place**: editing the text updates transcript and captions and keeps the timing.
+- [~] 18. **Transcribe only what I pick**: In to Out, selected clips, or a whole bin. *Left: a whole bin is reachable from MCP (`job_start` transcribe with `scope: bin`) but the Text panel offers only Sequence, In to Out and Selected Clips.*
+- [ ] 19. **Live transcription** while recording a voiceover, in short chunks.
+- [x] 20. **Filler word finder** (um, uh, like, you know): preview every hit, then remove all with a ripple delete.
+- [x] 21. **Silence remover** from audio levels: threshold, minimum gap and padding to keep, previewed as red ranges before cutting.
+- [x] 22. **Repeated take detection**: when I say the same sentence twice, keep the last take and drop the rest.
+
+## A3. Animated captions
+
+- [x] 23. **Word-by-word captions** that highlight the current word, driven by the word timestamps.
+- [x] 24. **Caption style presets**: pop, bounce, typewriter, highlight box, karaoke fill.
+- [x] 25. **Line rules**: max words per line, lines per caption, break at punctuation and pauses.
+- [x] 26. **Keyword emphasis**: color or enlarge chosen words automatically, plus optional emoji.
+- [~] 27. **Placement that dodges faces** and stays inside the 9x16 platform safe zones. *Left: faces come from the existing classic face finder at each caption's middle frame, so a face that moves during a long caption can still be covered.*
+
+## A4. Smart zoom (Screen Studio style)
+
+- [x] 28. **Zoom effect**: drag a rectangle on the Program monitor to set where and how far to zoom, with ease in and out.
+- [x] 29. **Zoom lane** under the clip: zoom blocks I move, trim and split like clips.
+- [x] 30. **Auto zoom from recorded clicks**: zoom in where I click and type, zoom out when I idle.
+- [x] 31. **Auto zoom on any screen recording** without metadata, from frame differences and cursor detection.
+- [x] 32. **Follow cursor** while zoomed in, with a dead zone so the camera does not jitter.
+- [x] 33. **Spring easing** presets (smooth, snappy, slow) with tension and damping.
+- [x] 34. **Spotlight zoom**: zoom into a region and dim or blur the rest of the frame.
+- [x] 35. **Zoom amount by intent**: double-click a zoom block to cycle 1.5x, 2x, 3x.
+
+## A5. Cursor and screen recording polish
+
+- [x] 36. **Cursor smoothing**: replace the shaky recorded cursor with a smoothed path.
+- [x] 37. **Cursor size, style and auto-hide** when it sits still.
+- [~] 38. **Click highlight**: a ring or ripple on each click, with an optional click sound. *Left: the ring and ripple are drawn on every click; there is no click sound yet.*
+- [x] 39. **Keystroke overlay** showing the shortcuts I press.
+- [x] 40. **Background canvas**: padding, rounded corners, shadow, and a wallpaper, gradient or blur behind the recording.
+- [x] 41. **Device frames**: laptop, browser window and phone mockups around the recording.
+- [x] 42. **Webcam bubble**: circle or rounded webcam overlay that shrinks during zooms and moves out of the cursor's way.
+
+## A6. Built-in recorder
+
+- [~] 43. **Record the screen** on Wayland through the xdg-desktop-portal ScreenCast and PipeWire, with native capture on Windows and macOS. *Left: the portal and PipeWire path is built but was only run here with GStreamer's test sources, not through a live portal picker; there is no native capture on Windows or macOS.*
+- [~] 44. **Pick a monitor, window or area** to record. *Left: the portal's own picker offers monitors and windows; an area is only offered where the desktop's portal has one, A1Edit has no crop of its own.*
+- [x] 45. **Webcam, mic and system audio** on separate synced tracks.
+- [~] 46. **Cursor, clicks and keys saved as a sidecar**, with the real cursor hidden, so A5 can redraw it and A4 can zoom on it. *Left: clicks and keys need read access to /dev/input (the input group), and the cursor's path is read from Hyprland's socket only, so other desktops get no path yet; the real cursor is hidden through the portal.*
+- [~] 47. **Countdown, pause and resume**, plus a global hotkey to stop. *Left: countdown, pause and resume work; there is no global hotkey to stop, only the dialog's Stop button.*
+- [x] 48. **Straight into a sequence**: stopping drops the recording on a new timeline with auto zoom already applied.
+
+## A7. Motion blur
+
+- [x] 49. **Motion blur switch on every layer**, sampling every animated property between frames (position, scale, rotation, zoom).
+- [x] 50. **Sequence motion blur settings**: shutter angle, shutter phase, samples, like an After Effects comp.
+- [x] 51. **Adaptive sampling**: more samples on fast moves, none on still frames.
+- [ ] 52. **Pixel motion blur** for footage from optical flow, to make 60 fps game or screen captures feel cinematic.
+- [ ] 53. **Shutter emulation** when conforming high frame rates to 24: blend frames to a chosen shutter angle.
+- [~] 54. **Blur on zooms, text animators and transitions** from the same engine. *Left: zooms, text animators and transitions don't use it yet; the Transform effect's shutter angle does.*
+- [x] 55. **Draft samples while scrubbing**, full quality on playback render and export.
+
+## A8. Compositions and layers (After Effects core)
+
+- [ ] 56. **Comp view**: open any nested sequence as a layer stack with per-layer switches, next to the normal timeline view.
+- [~] 57. **Parenting** with a pick whip: a child layer follows its parent's transform. *Left: a drag-style pick whip; the Motion panel's Parent menu links them. The monitor's transform handles don't follow a parent.*
+- [x] 58. **Null objects** to drive groups of layers.
+- [x] 59. **Anchor point tool**: move the anchor without the layer jumping.
+- [ ] 60. **Precompose** selected layers, keeping or moving their attributes.
+- [ ] 61. **Layer switches**: solo, shy, lock, collapse transformations.
+- [ ] 62. **Layer styles**: stroke, inner and outer glow, bevel, gradient overlay.
+- [ ] 63. **Light effects**: light rays, lens flare.
+- [ ] 64. **Distortion effects**: displacement map, turbulent displace, liquify, mesh warp.
+- [ ] 65. **Time effects**: echo, posterize time, time displacement.
+
+## A9. Animation made easy
+
+- [x] 66. **Behaviors**: drag a fade in, pop in, slide, bounce, spin, oscillate or throw onto a layer and it animates with no keyframes; its length is a block I trim.
+- [~] 67. **Motion sketch**: press record and drag the layer on the monitor; position keyframes are written as I move. *Left: the live capture in the monitor has no automated UI test; writing the keys from a path is tested.*
+- [x] 68. **Curve library**: expo, back, elastic, bounce and custom curves, one click to apply, savable as presets.
+- [ ] 69. **Value graph** with bezier handles next to the existing speed graph.
+- [ ] 70. **Motion paths on the monitor** with bezier handles, and auto-orient along the path.
+- [x] 71. **Loop keyframes** (cycle, ping-pong, continue) without writing an expression.
+- [x] 72. **Wiggle without code**: frequency and amount sliders on any property.
+- [x] 73. **Keyframe assistants**: stagger layers in sequence, time-reverse keyframes, convert to hold.
+- [x] 74. **Copy keyframes relative** so a move pasted onto another layer starts from where that layer is.
+- [ ] 75. **Animation preset browser** with live animated thumbnails.
+
+## A10. Shapes, text animators and generators
+
+- [x] 76. **Shape layers**: rectangle, ellipse, star, polygon and pen paths, with fill and stroke.
+- [x] 77. **Trim Paths** to draw lines and outlines on over time.
+- [~] 78. **Shape operators**: repeater, offset paths, round corners, wiggle paths, merge paths. *Left: merge paths. Repeater, offset paths, round corners (polygons and stars) and wiggle paths work on the Shape layer.*
+- [ ] 79. **Text animators**: per-character range selectors for position, scale, rotation, opacity, blur and tracking.
+- [ ] 80. **Text animation presets**: typewriter, cascade, scramble, fade by word.
+- [ ] 81. **Text on a path**.
+- [ ] 82. **Particle generator**: emitter, birth rate, gravity, lifetime, sprite or shape particles.
+- [x] 83. **Fractal noise** generator for backgrounds and textures.
+- [~] 84. **Audiogram**: waveform or spectrum bars that move with a chosen audio track. *Left: it follows the clip's own audio or a chosen audio file, not another audio track of the sequence.*
+- [x] 85. **Progress bar overlay** that fills over the length of the sequence.
+
+## A11. 3D, camera and tracking
+
+- [ ] 86. **3D layers**: Z position, X/Y/Z rotation and orientation on any layer.
+- [ ] 87. **Camera layer** with point of interest, zoom and depth of field.
+- [ ] 88. **Lights**: point, spot and ambient, with shadows between 3D layers.
+- [x] 89. **Point tracker**: track a point and attach a title or effect to it.
+- [~] 90. **Auto face blur** from the existing face finder, tracked through the clip. *Left: only tested with a stand-in face finder and footage with no face, not on real faces.*
+- [ ] 91. **Planar tracker**: track a flat surface and corner-pin a screen replacement onto it.
+- [ ] 92. **3D camera tracker**: solve the camera from footage and place text on the ground plane.
+
+## A12. Expressions and rigging
+
+- [x] 93. **Expressions in JavaScript** on any property (QJSEngine): `time`, `wiggle`, `loopOut`, math.
+- [~] 94. **Pick whip in expressions** to link one property to another, across layers. *Left: the whip is a menu of properties across layers in the expression dialog, not a drag.*
+- [~] 95. **Expression controls**: slider, angle, checkbox, color, point and layer controls as effects. *Left: color and layer controls; slider, angle, checkbox and point are done.*
+- [x] 96. **Expression errors shown on the property** with the line number, never a silent failure.
+- [ ] 97. **Puppet pins**: pin a still or video and animate the pins to bend it.
+
+## A13. Image editor panel
+
+- [x] 98. **Image panel** docked by the monitors: opens any still from the bin or a frame grabbed from the Program monitor.
+- [x] 99. **Crop, rotate, straighten and flip** with aspect presets.
+- [x] 100. **Adjustments**: exposure, contrast, highlights, shadows, temperature, tint, vibrance, sharpness, reusing the Lumetri shaders.
+- [x] 101. **Remove background** on a still with the A1 tools, one click.
+- [x] 102. **Object eraser**: brush over something and it is filled in (PatchMatch inpainting).
+- [x] 103. **Spot heal and clone stamp** for small fixes.
+- [x] 104. **Annotate**: arrows, boxes, text and a highlighter for tutorial screenshots.
+- [x] 105. **Redact brush**: blur or pixelate a region.
+- [x] 106. **Resize and canvas size**, export to PNG, JPEG or WebP with a quality slider.
+- [x] 107. **Non-destructive**: edits are a recipe stored on the bin item; the timeline uses the edited version and I can revert any time.
+- [x] 108. **Thumbnail maker**: 1280x720 template with a cut-out face, big outlined text and a background.
+- [x] 109. **Batch apply** one recipe to many stills.
+
+## A14. Workflow
+
+- [x] 110. **Command palette** (`Ctrl+P`) for every command, effect, preset and panel.
+- [ ] 111. **Recipes**: record a chain of steps (remove silences, add captions, auto zoom, export 9x16) and replay it on new footage.
+- [ ] 112. **Beat detection**: markers on the music's beats, cuts that snap to them, and auto-cut B-roll to the beat.
+- [ ] 113. **Format templates**: YouTube tutorial, short, podcast clip, each with layout, captions and export preset ready.
+- [x] 114. **Platform safe-zone overlays** for Shorts, Reels and TikTok in the Program monitor.
+- [ ] 115. **Before and after split** in the monitor for any effect or the whole stack.
+- [x] 116. **Bypass the whole effect stack** on a clip with one toggle for quick A/B.
+
+## A15. Agent control: CLI and MCP for every feature
+
+The CLI already covers probe, new, info, frame, presets, export and skill
+install, and the script driver replays input. This makes every feature
+drivable by any AI agent, not just export.
+
+- [~] 117. **One command registry**: every menu item, tool and effect registers a named command with typed arguments, and the UI, shortcuts, CLI and MCP all call that same registry. *Left: menus and shortcuts still run Main.qml's own command list; the agent registry reaches every one of them (ui_run, commands_list) and panels call registry commands through agentBridge.run, but the two lists are not merged into one.*
+- [x] 118. **`a1edit mcp`**: an MCP server over stdio, so Claude Code, Codex or any MCP client can edit a project.
+- [x] 119. **MCP over HTTP** (streamable HTTP on localhost, token required) for agents running outside this machine's shell.
+- [x] 120. **Attach to the running app**: the MCP server can drive the open window live over a local socket, so I watch the agent edit and can undo its steps.
+- [x] 121. **Headless mode**: the same tools work on a `.a1edit` file with no window, for batch jobs and CI.
+- [x] 122. **Read tools**: project tree, bins, sequences, tracks, clips, effects with every parameter, markers, transcript, all as JSON.
+- [x] 123. **Edit tools**: import, place, trim, split, ripple delete, move, add effect, set parameter, add keyframe, add caption, apply preset, each one undoable.
+- [x] 124. **Frame tool**: render any frame or a contact sheet of the sequence to PNG so the agent can look at what it made.
+- [x] 125. **Audio tool**: loudness, peaks, silence ranges and waveform summary so the agent can reason about sound without listening.
+- [x] 126. **Transcript-addressed edits**: "cut from word 120 to word 145" instead of timecodes.
+- [~] 127. **Analysis job tools**: start background matte, transcription, auto zoom, tracking; poll progress; read results. *Left: jobs cover transcription, silence analysis and export; background matte, auto zoom and tracking jobs are not wired in yet (jobs::addKind takes them).*
+- [x] 128. **Export tool** with presets, In/Out and progress notifications.
+- [x] 129. **Dry run**: any edit tool can return the diff it would make without applying it.
+- [x] 130. **Agent edits grouped** as one named undo step per request ("Agent: remove silences").
+- [x] 131. **Schema generated from the registry**, so new features show up as MCP tools and CLI subcommands without extra code.
+- [x] 132. **Permissions**: read-only mode, and a confirm prompt in the app for destructive tools (delete media, overwrite export).
+- [x] 133. **`a1edit run <command> --json`** on the CLI for every registry command, same names as the MCP tools.
+- [x] 134. **Update the bundled skill** (`src/skill/SKILL.md`) to teach agents the MCP tools and common recipes.
+- [x] 135. **MCP tests**: a test suite that drives the server end to end and checks the resulting project JSON.
