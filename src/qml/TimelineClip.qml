@@ -1413,9 +1413,12 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 radius: 3
-                color: box.lit ? Qt.lighter(Style.transition, 1.08) : Style.transition
-                border.color: box.lit ? "white" : "#7a5a85"
-                border.width: box.lit ? 2 : 1
+                // An audio crossfade is Premiere's see-through box over the
+                // waveforms; a video transition its lilac block.
+                color: !clipItem.isVideo ? (box.lit ? Qt.rgba(0, 0, 0, 0.42) : Qt.rgba(0, 0, 0, 0.3))
+                       : box.lit ? Qt.lighter(Style.transition, 1.08) : Style.transition
+                border.color: !clipItem.isVideo ? (box.lit ? "white" : "#c4c4c4") : box.lit ? "white" : "#7a5a85"
+                border.width: !clipItem.isVideo ? 2 : box.lit ? 2 : 1
             }
             // An audio crossfade draws its two fades, out and in, crossing
             // as its type shapes them (constant power bows out, constant gain
@@ -1441,7 +1444,7 @@ Item {
                                       : kind === "powerSCurve" ? Math.sin(Math.PI / 2 * t * t * (3 - 2 * t))
                                       : Math.sin(Math.PI / 2 * t) // constant power
                     ctx.lineWidth = 1.4
-                    ctx.strokeStyle = "#6f4c7c"
+                    ctx.strokeStyle = "#d8d8d8"
                     for (const incoming of [true, false]) {
                         ctx.beginPath()
                         for (let i = 0; i <= 24; ++i) {
@@ -1470,7 +1473,9 @@ Item {
             Row {
                 anchors.centerIn: parent
                 spacing: 3
-                visible: whole.width > 30
+                // Premiere names video transitions on the box; an audio
+                // crossfade shows only its curves.
+                visible: whole.width > 30 && clipItem.isVideo
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: label.implicitWidth + iconMark.width + 9

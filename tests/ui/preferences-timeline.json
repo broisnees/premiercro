@@ -9,7 +9,7 @@
  { "check": "Style.defaultLabel('video') === 0 && Style.itemColor(-1, 'video', 'x') === '#123456' && Style.itemColor(-1, 'still', 'x') === Style.labels[3].color", "note": "a label default colors items of its kind" },
  { "check": "prefs.saveLabelPreset('Mine') && prefs.labelPresets().indexOf('Mine') >= 0", "note": "label presets save to the folder" },
  { "eval": "prefs.resetKeys(['labelNames', 'labelColors', 'labelVideo'])" },
- { "check": "Style.labels[0].color === Style.builtInLabels[0].color && Style.defaultLabel('video') === 0 && prefs.labelAudio === 2 && prefs.labelCaptions === 7", "note": "reset brings the built-in labels and Premiere's defaults back" },
+ { "check": "Style.labels[0].color === Style.builtInLabels[0].color && Style.defaultLabel('video') === 1 && Style.defaultLabel('movie') === 0 && prefs.labelAudio === 2 && prefs.labelCaptions === 7", "note": "reset brings the built-in labels and Premiere's defaults back" },
  { "check": "prefs.loadLabelPreset('Mine') && Style.labels[1].name === 'Plum' && prefs.labelVideo === 0", "note": "a preset applies by name" },
  { "check": "prefs.loadLabelPreset(prefs.labelPresetFolder() + '/Mine.json')", "note": "or imports from a path" },
  { "eval": "prefs.resetKeys(['labelNames', 'labelColors', 'labelVideo'])" },

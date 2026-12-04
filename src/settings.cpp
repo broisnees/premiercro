@@ -108,7 +108,7 @@ QVariantMap Settings::defaults()
         // Labels
         // Label defaults per kind of item: a label index, or -1 for the
         // kind's own color.
-        {"labelVideo", 0},
+        {"labelVideo", 1}, // Iris, as Premiere
         {"labelAudio", 2},
         {"labelTitle", 7}, // Mango, as Premiere labels graphics
         {"labelSequence", 5},
@@ -257,7 +257,7 @@ QVariantMap Settings::defaults()
         {"graphicsMissingFont", "Noto Sans"},
         {"graphicsEmojiFont", "Noto Color Emoji"},
         {"graphicsCaptionFont", "Noto Sans"}, // "source" uses the file's start timecode, "generate" counts from zero
-        {"transitionAudioDefault", "crossfade"}, // the Fit Clip answer to always use, "" asks
+        {"transitionAudioDefault", "constantPower"}, // Premiere's default crossfade
         {"generalLoadErrors", true},
         {"appearanceContrast", "normal"},
         {"autosaveSaveProject", false},
@@ -275,7 +275,7 @@ QVariantMap Settings::defaults()
         {"monitorTransport_program", true},
         {"labelColors", QStringList()},
         {"labelBin", 7},
-        {"labelMovie", 1},
+        {"labelMovie", 0}, // Violet: clips with picture and sound
         {"labelStill", 3},
         {"labelAdjustment", 3}, // Lavender
         // Workspaces: the one in use, each one's rearranged panels and frame
