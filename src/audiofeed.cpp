@@ -174,6 +174,16 @@ void AudioFeed::takeMeanSquares(double out[2])
     m_squaredFrames = 0;
 }
 
+int AudioFeed::takeMixPeaks(float out[8])
+{
+    std::lock_guard lock(m_mutex);
+    for (int c = 0; c < 8; ++c) {
+        out[c] = m_mixPeaks[c];
+        m_mixPeaks[c] = 0;
+    }
+    return m_mixChannels;
+}
+
 QVector<float> AudioFeed::takeTrackPeaks()
 {
     std::lock_guard lock(m_mutex);
@@ -334,16 +344,24 @@ void AudioFeed::produce()
         if (m_swr && resampleGeneration != generation)
             swr_init(m_swr); // a jump starts the resampler afresh
         resampleGeneration = generation;
+        float mixPeaks[8] = {};
+        const auto noteMix = [&] {
+            for (int c = 0; c < 8; ++c)
+                mixPeaks[c] = std::max(mixPeaks[c], compositor.masterPeak(c));
+        };
         try {
             if (speed == 1 && loopTo > loopFrom && at + kChunk > loopTo && at < loopTo) {
                 // The seam: the loop's last samples, then its first ones.
                 const int head = int(loopTo - at);
                 std::fill(chunk.begin(), chunk.end(), 0.0f);
                 compositor.mixAudio(scene, at, head, chunk.data(), &peaks);
+                noteMix();
                 compositor.mixAudio(scene, loopFrom, kChunk - head, chunk.data() + size_t(head) * 2, &peaks);
+                noteMix();
                 AudioFeed::loopFades(chunk.data(), kChunk, at, loopFrom, loopTo);
             } else if (speed == 1) {
                 compositor.mixAudio(scene, at, kChunk, chunk.data(), &peaks);
+                noteMix();
                 if (loopTo > loopFrom && at < loopTo && (at < loopFrom + 128 || at + kChunk > loopTo - 128))
                     AudioFeed::loopFades(chunk.data(), kChunk, at, loopFrom, loopTo);
             } else {
@@ -383,6 +401,9 @@ void AudioFeed::produce()
             m_trackPeaks = QVector<float>(peaks.size(), 0.0f);
         for (int i = 0; i < peaks.size(); ++i)
             m_trackPeaks[i] = qMax(m_trackPeaks[i], peaks[i]);
+        m_mixChannels = compositor.masterChannels();
+        for (int c = 0; c < 8; ++c)
+            m_mixPeaks[c] = std::max(m_mixPeaks[c], mixPeaks[c]);
         if (m_limit > 0) {
             // A scrub burst fades out so it ends without a click.
             const qint64 keep = qMin<qint64>(kChunk, m_limit);
