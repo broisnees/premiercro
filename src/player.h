@@ -1,5 +1,8 @@
 #pragma once
 
+#include <array>
+#include <cmath>
+
 #include "audiodsp.h"
 #include "audiofeed.h"
 #include "audioout.h"
@@ -59,11 +62,18 @@ class Player : public QObject {
     Q_PROPERTY(double momentaryLufs READ momentaryLufs NOTIFY levelsChanged)
     Q_PROPERTY(double shortTermLufs READ shortTermLufs NOTIFY levelsChanged)
     Q_PROPERTY(double truePeakDb READ truePeakDb NOTIFY levelsChanged)
+    // Integrated (gated, BS.1770) loudness of what played since resetLoudness().
+    Q_PROPERTY(double integratedLufs READ integratedLufs NOTIFY levelsChanged)
     // The mix's phase correlation, -1 to +1, smoothed over about 300 ms.
     Q_PROPERTY(double correlation READ correlation NOTIFY levelsChanged)
     // RMS of each channel over about 300 ms, as linear amplitude like levelLeft.
     Q_PROPERTY(double rmsLeft READ rmsLeft NOTIFY levelsChanged)
     Q_PROPERTY(double rmsRight READ rmsRight NOTIFY levelsChanged)
+    // The Mix's channels (6 for a 5.1 sequence, else 2) and, when wider
+    // than stereo, each one's level before the fold to the speakers, for
+    // the Audio Meters' L R C LFE Ls Rs bars.
+    Q_PROPERTY(int meterChannels READ meterChannels NOTIFY levelsChanged)
+    Q_PROPERTY(QVariantList channelLevels READ channelLevels NOTIFY levelsChanged)
     Q_PROPERTY(double meterDecay READ meterDecay WRITE setMeterDecay NOTIFY optionsChanged)
     Q_PROPERTY(bool useProxies READ useProxies WRITE setUseProxies NOTIFY optionsChanged)
     // Playback statistics (Show Dropped Frame Indicator): frames shown per
@@ -122,6 +132,23 @@ public:
     double momentaryLufs() const { return m_loudnessReadings[0]; }
     double shortTermLufs() const { return m_loudnessReadings[1]; }
     double truePeakDb() const { return m_loudnessReadings[2]; }
+    double integratedLufs() const
+    {
+        auto mean = [this](int from) {
+            double power = 0;
+            int blocks = 0;
+            for (int i = std::max(0, from); i < int(m_gatedBlocks.size()); ++i) {
+                power += m_gatedPower[i];
+                blocks += m_gatedBlocks[i];
+            }
+            return blocks ? -0.691 + 10 * std::log10(power / blocks) : -120.0;
+        };
+        const double ungated = mean(0);
+        if (ungated <= -70)
+            return -120;
+        // The relative gate: blocks within 10 LU of the absolutely gated mean.
+        return mean(int(std::floor((ungated - 10 + 70) * 10)));
+    }
     double correlation() const { return m_correlation; }
     double rmsLeft() const { return std::sqrt(m_rmsPower[0]); }
     double rmsRight() const { return std::sqrt(m_rmsPower[1]); }
@@ -130,6 +157,8 @@ public:
         if (m_feed)
             m_feed->resetLoudness();
         m_loudnessReadings[0] = m_loudnessReadings[1] = m_loudnessReadings[2] = -120;
+        m_gatedBlocks.fill(0);
+        m_gatedPower.fill(0);
         emit levelsChanged();
     }
     QString meterBallistics() const { return m_meterBallistics; }
@@ -158,6 +187,15 @@ public:
                                                                                                  : dsp::MeterBallistics::Digital;
         for (auto &meter : m_ballistics)
             meter.setMode(mode, m_meterDecay);
+    }
+    int meterChannels() const { return Compositor::mixChannels(m_state.settings); }
+    QVariantList channelLevels() const
+    {
+        QVariantList list;
+        if (const int n = meterChannels(); n > 2)
+            for (int c = 0; c < std::min(n, 8); ++c)
+                list.append(double(m_channelLevels[c]));
+        return list;
     }
     double levelLeft() const { return m_levels[0]; }
     double levelRight() const { return m_levels[1]; }
@@ -301,6 +339,12 @@ private:
     QTimer m_timer;
     QTimer m_scrubIdle;
     bool m_scrubAudio = true;
+    // Motion blur draws with a few samples while the playhead is dragged
+    // (guarded by m_mutex); this timer brings full quality back once the
+    // drag rests.
+    QTimer m_draftIdle;
+    bool m_draft = false;
+    bool m_drawnDraft = false; // what the render thread's compositor is set to
     bool ensureAudio();
     bool ensureNativeAudio();
     QElapsedTimer m_clock;
@@ -308,8 +352,14 @@ private:
     QElapsedTimer m_prerollClock;
     double m_latency = 0;
     double m_levels[2] = {0, 0};
+    float m_channelLevels[8] = {};
     dsp::MeterBallistics m_ballistics[2];
     double m_loudnessReadings[3] = {-120, -120, -120};
+    // Momentary loudness every 100 ms while playing, binned by 0.1 LU from
+    // -70 LUFS, for the integrated reading's two gates.
+    std::array<int, 800> m_gatedBlocks{};
+    std::array<double, 800> m_gatedPower{};
+    double m_blockClock = 0;
     double m_correlation = 0;
     double m_rmsPower[2] = {0, 0};
     QString m_meterBallistics = QStringLiteral("digital");
