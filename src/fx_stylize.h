@@ -6,6 +6,7 @@
 #include <QString>
 #include <QVector>
 #include <memory>
+#include "layerfx.h"
 
 struct Effect;
 struct EffectDef;
@@ -23,7 +24,10 @@ struct StyleOp {
         Texturize, BlockDissolve, GradientWipe, LinearWipe, RadialWipe, VenetianBlinds, EdgeFeather, ChannelBlur,
         Convolution, Median, NoiseHls, Hold, BevelEdges, BevelAlpha, Checkerboard, Circle, Ellipse, Grid,
         CellPattern, DifferenceMatte, NonRedKey, RemoveMatte, CompoundBlur, CameraView, NoiseAlpha, WriteOn,
-        Arithmetic, Blend, Calculations, CompoundArithmetic, SetMatte, SolidComposite, EyedropperFill, ImageMatte, Grain
+        Arithmetic, Blend, Calculations, CompoundArithmetic, SetMatte, SolidComposite, EyedropperFill, ImageMatte, Grain,
+        // The source-space effects as passes, when masked (unmasked they
+        // stay in the layer's own draw).
+        Sharpen, Unsharp, Mosaic, Noise, Vignette, DirectionalBlur, Mirror
     };
     int kind = None;
     float p[12] = {};
@@ -31,6 +35,9 @@ struct StyleOp {
     // Another track's picture in sequence space, stretched over the layer
     // (Texturize, Gradient Wipe, Difference Matte, Compound Blur).
     std::shared_ptr<FrameLayers> map;
+    // The effect's mask, as on a layer pass: the op changes the picture
+    // only where it covers, the rest stays as it came in.
+    layerfx::Pass::Mask mask;
 };
 
 namespace stylize {

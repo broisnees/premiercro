@@ -1800,6 +1800,48 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 } else if (effect.type == "gamma") {
                     c.active = true;
                     c.gamma *= effect.param("gamma", time) / 10;
+                } else if (effects::masksAsStyle(effect.type) && effect.param("maskShape", time) >= 1) {
+                    // A masked Sharpen, Unsharp Mask, Mosaic, Noise, Vignette,
+                    // Directional Blur or Mirror runs as a pass of its own,
+                    // so it changes the picture only inside its mask.
+                    StyleOp op;
+                    const QString &t = effect.type;
+                    if (t == "sharpen") {
+                        op.kind = StyleOp::Sharpen;
+                        op.p[0] = float(effect.param("amount", time) / 100);
+                    } else if (t == "unsharpMask") {
+                        op.kind = StyleOp::Unsharp;
+                        op.p[0] = float(effect.param("amount", time) / 100);
+                        op.p[1] = float(effect.param("radius", time));
+                        op.p[2] = float(effect.param("threshold", time) / 255);
+                    } else if (t == "mosaic") {
+                        op.kind = StyleOp::Mosaic;
+                        op.p[0] = float(effect.param("horizontal", time));
+                        op.p[1] = float(effect.param("vertical", time));
+                    } else if (t == "noise") {
+                        op.kind = StyleOp::Noise;
+                        op.p[0] = float(effect.param("amount", time) / 100);
+                        op.p[1] = effect.param("color", time) >= 0.5 ? 1 : 0;
+                        op.p[2] = float(frame % 997);
+                    } else if (t == "vignette") {
+                        op.kind = StyleOp::Vignette;
+                        op.p[0] = float(effect.param("amount", time) / 100);
+                        op.p[1] = float(effect.param("midpoint", time) / 100);
+                        op.p[2] = float(effect.param("feather", time) / 100);
+                    } else if (t == "directionalBlur") {
+                        op.kind = StyleOp::DirectionalBlur;
+                        const double length = effect.param("length", time);
+                        op.p[0] = float(length / qMax(1.0, layer.size.width()));
+                        op.p[1] = float(length / qMax(1.0, layer.size.height()));
+                        op.p[2] = float(qDegreesToRadians(effect.param("direction", time)));
+                    } else {
+                        op.kind = StyleOp::Mirror;
+                        op.p[0] = float(0.5 + effect.param("x", time) / W);
+                        op.p[1] = float(0.5 + effect.param("y", time) / H);
+                        op.p[2] = float(qDegreesToRadians(effect.param("angle", time)));
+                    }
+                    layerfx::readMask(effect, time, layer.size, &op.mask);
+                    layer.styles += op;
                 } else if (effect.type == "vignette") {
                     c.active = true;
                     c.vignette = effect.param("amount", time) / 100;
@@ -1901,6 +1943,12 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                             else
                                 ops.clear();
                         }
+                    }
+                    if (effect.param("maskShape", time) >= 1) {
+                        layerfx::Pass::Mask mask;
+                        layerfx::readMask(effect, time, layer.size, &mask);
+                        for (StyleOp &op : ops)
+                            op.mask = mask;
                     }
                     layer.styles += ops;
                 } else if (autofx::handles(effect.type)) {

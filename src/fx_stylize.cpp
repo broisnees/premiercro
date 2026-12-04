@@ -701,6 +701,65 @@ V4 runPixel(const StyleOp &op, const Sampler &S, const Sampler *M, float u, floa
             k = 1 - k;
         return orig * k;
     }
+    case StyleOp::Sharpen: {
+        const V4 around = S(u + tu, v) + S(u - tu, v) + S(u, v + tv) + S(u, v - tv);
+        const V4 r = orig * (1 + 4 * p[0]) - around * p[0];
+        return {std::clamp(r.r, 0.f, orig.a), std::clamp(r.g, 0.f, orig.a), std::clamp(r.b, 0.f, orig.a), orig.a};
+    }
+    case StyleOp::Unsharp: {
+        const float sigma = std::max(p[1], 0.1f);
+        V4 sum{0, 0, 0, 0};
+        float total = 0;
+        for (int j = -3; j <= 3; ++j)
+            for (int i = -3; i <= 3; ++i) {
+                const float ox = i * 0.75f, oy = j * 0.75f, w = std::exp(-0.5f * (ox * ox + oy * oy));
+                sum = sum + S(u + ox * sigma * tu, v + oy * sigma * tv) * w;
+                total += w;
+            }
+        const V4 diff = orig - sum * (1 / total);
+        if (std::abs(0.2126f * diff.r + 0.7152f * diff.g + 0.0722f * diff.b) <= p[2])
+            return orig;
+        const V4 r = orig + diff * p[0];
+        return {std::clamp(r.r, 0.f, orig.a), std::clamp(r.g, 0.f, orig.a), std::clamp(r.b, 0.f, orig.a), orig.a};
+    }
+    case StyleOp::Mosaic: {
+        const float nx = std::max(p[0], 1.f), ny = std::max(p[1], 1.f);
+        return S((std::floor(u * nx) + 0.5f) / nx, (std::floor(v * ny) + 0.5f) / ny);
+    }
+    case StyleOp::Noise: {
+        const float qx = std::floor(u / tu) + p[2] * 17, qy = std::floor(v / tv) + p[2] * 31;
+        const auto h = [&](float a, float b, float k) { const float x = std::sin(qx * a + qy * b) * k; return x - std::floor(x) - 0.5f; };
+        const float n1 = h(12.9898f, 78.233f, 43758.5453f);
+        const float ng = p[1] > 0.5f ? h(39.3468f, 11.1353f, 24634.6345f) : n1;
+        const float nb = p[1] > 0.5f ? h(73.156f, 52.235f, 31415.9265f) : n1;
+        return premultiplied(clamp01(c.r + n1 * p[0]), clamp01(c.g + ng * p[0]), clamp01(c.b + nb * p[0]), orig.a);
+    }
+    case StyleOp::Vignette: {
+        const float d = std::hypot(u - 0.5f, v - 0.5f) * 1.4142f;
+        const float e0 = p[1], e1 = p[1] + std::max(p[2], 0.02f);
+        const float t = clamp01((d - e0) / (e1 - e0)), edge = t * t * (3 - 2 * t);
+        const float k = 1 + p[0] * edge;
+        return premultiplied(clamp01(c.r * k), clamp01(c.g * k), clamp01(c.b * k), orig.a);
+    }
+    case StyleOp::DirectionalBlur: {
+        const float dx = std::cos(p[2]) * p[0], dy = std::sin(p[2]) * p[1];
+        V4 sum{0, 0, 0, 0};
+        for (int i = 0; i < 17; ++i) {
+            const float t = i / 16.0f - 0.5f;
+            sum = sum + S(u + dx * t, v + dy * t);
+        }
+        return sum * (1 / 17.0f);
+    }
+    case StyleOp::Mirror: {
+        const float nx = std::cos(p[2]), ny = std::sin(p[2]);
+        float qu = u, qv = v;
+        const float side = (qu - p[0]) * nx + (qv - p[1]) * ny;
+        if (side > 0) {
+            qu -= 2 * side * nx;
+            qv -= 2 * side * ny;
+        }
+        return S(qu, qv);
+    }
     default:
         return orig;
     }
@@ -1564,6 +1623,19 @@ void apply(QImage &image, const QVector<StyleOp> &ops)
         rows(0, h / bands);
         for (std::thread &thread : threads)
             thread.join();
+        if (op.mask.shape > 0) {
+            // Back to the picture as it came in, outside the mask.
+            const QImage cover = layerfx::maskCoverage(op.mask, image.size());
+            for (int y = 0; y < h; ++y) {
+                const uchar *c = cover.constScanLine(y);
+                const uchar *in = source.constScanLine(y);
+                uchar *out = image.scanLine(y);
+                for (int x = 0; x < w * 4; ++x) {
+                    const int k = c[x / 4];
+                    out[x] = uchar((out[x] * k + in[x] * (255 - k) + 127) / 255);
+                }
+            }
+        }
     }
 }
 

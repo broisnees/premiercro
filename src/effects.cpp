@@ -2312,7 +2312,8 @@ static QVector<EffectDef> builtinCatalog()
         // Premiere. The color effects grade as one, so the first masked
         // one's mask holds the whole grade.
         for (EffectDef &def : d) {
-            if (!layerfx::handles(def.type) && def.type != "blur" && def.type != "fastBlur" && !gradesColor(def.type))
+            if (!layerfx::handles(def.type) && !stylize::handles(def.type) && !masksAsStyle(def.type) && def.type != "blur"
+                && def.type != "fastBlur" && !gradesColor(def.type))
                 continue;
             if (std::any_of(def.params.begin(), def.params.end(), [](const ParamDef &p) { return p.key == "maskShape"; }))
                 continue;
@@ -2401,6 +2402,12 @@ bool isLayer(const QString &type)
 {
     const EffectDef *def = find(type);
     return def && def->layer;
+}
+
+bool masksAsStyle(const QString &type)
+{
+    static const QSet<QString> types{"sharpen", "unsharpMask", "mosaic", "noise", "vignette", "directionalBlur", "mirror"};
+    return types.contains(type);
 }
 
 bool gradesColor(const QString &type)

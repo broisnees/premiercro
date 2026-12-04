@@ -11805,6 +11805,34 @@ private slots:
         QVERIFY2(difference < 10, qPrintable(QString("padded differs by %1 on %2").arg(difference).arg(renderer)));
     }
 
+    void stylizeMaskKeepsOutside()
+    {
+        // A masked pass (here Mosaic, which runs as one only when masked)
+        // changes the picture inside its mask and leaves the rest as it came.
+        QImage in(200, 100, QImage::Format_RGBA8888_Premultiplied);
+        for (int y = 0; y < in.height(); ++y)
+            for (int x = 0; x < in.width(); ++x)
+                in.setPixel(x, y, qRgba((x * 7) % 256, (y * 11) % 256, (x * y) % 256, 255));
+        QImage out = in;
+        StyleOp op;
+        op.kind = StyleOp::Mosaic;
+        op.p[0] = 4;
+        op.p[1] = 4;
+        op.mask.shape = 2; // rectangle
+        op.mask.rect = QRectF(0.5, 0, 0.5, 1); // the right half
+        op.mask.feather = 0;
+        op.mask.layerSize = QSizeF(200, 100);
+        stylize::apply(out, {op});
+        for (const int y : {5, 50, 95})
+            for (const int x : {3, 40, 90})
+                QCOMPARE(out.pixel(x, y), in.pixel(x, y));
+        int changed = 0;
+        for (const int y : {5, 50, 95})
+            for (const int x : {110, 160, 197})
+                changed += out.pixel(x, y) != in.pixel(x, y);
+        QVERIFY(changed >= 6);
+    }
+
     void stylizeEffectsLook()
     {
         // A big picture goes through in bands, every row of it: Replicate
