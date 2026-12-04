@@ -126,6 +126,11 @@ private:
     QPointF m_pan;
 public:
     bool m_feedsScopes = false;
+    // Bumped by every refresh; the scopes were last fed at m_scopeStamp. The
+    // scope tick renders only when they differ, not every 110 ms while open.
+    quint64 m_frameStamp = 1;
+    quint64 m_scopeStamp = 0;
+    bool m_scopesWanted = false; // at the last tick: opening them asks for a frame
     bool m_transparencyGrid = false;
     QString m_displayMode = "composite";
     QSizeF m_titleSafe{20, 20};

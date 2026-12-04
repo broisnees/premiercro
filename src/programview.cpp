@@ -33,6 +33,8 @@ public:
         auto *view = static_cast<ProgramView *>(item);
         m_view = view;
         m_feedScopes = view->m_feedsScopes && ScopeSource::instance()->wanted();
+        if (m_feedScopes)
+            view->m_scopeStamp = view->m_frameStamp;
         const qreal dpr = view->window() ? view->window()->effectiveDevicePixelRatio() : 1.0;
         const QRectF rect = view->frameRect();
         m_viewport = QRectF(rect.x() * dpr, rect.y() * dpr, rect.width() * dpr, rect.height() * dpr);
@@ -337,12 +339,25 @@ ProgramView::ProgramView(QQuickItem *parent)
     // even when nothing else asks for a new frame.
     m_scopeTick.setInterval(110);
     connect(&m_scopeTick, &QTimer::timeout, this, [this] {
-        if (m_feedsScopes && ScopeSource::instance()->wanted() && isVisible()) {
-            refresh();
+        const bool wanted = ScopeSource::instance()->wanted();
+        if (wanted && !m_scopesWanted)
+            m_scopeStamp = 0; // just opened: they need this frame too
+        m_scopesWanted = wanted;
+        if (m_feedsScopes && wanted && isVisible()) {
             // Drawn in software, the scopes are fed when a frame is
             // flattened; a still frame needs one more for scopes just opened.
-            if (software() && !m_flatFedScopes)
-                flattenLater();
+            if (software()) {
+                if (!m_flatFedScopes) {
+                    flattenLater();
+                    update();
+                }
+            } else if (m_scopeStamp != m_frameStamp) {
+                // A frame the scopes haven't seen (they opened on a still
+                // frame): one render feeds them; a still picture costs nothing.
+                update();
+                if (m_picture)
+                    m_picture->update();
+            }
         }
     });
     m_scopeTick.start();
@@ -445,6 +460,7 @@ QSGNode *ProgramView::updatePaintNode(QSGNode *old, UpdatePaintNodeData *data)
 
 void ProgramView::refresh()
 {
+    ++m_frameStamp;
     update();
     if (m_picture)
         m_picture->update();
