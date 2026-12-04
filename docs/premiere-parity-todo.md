@@ -40,7 +40,7 @@ Timeline clips and bands
 - [ ] A4 Right-click menu on band keyframes (interpolation, delete)
 - [ ] A5 Band draws Bezier / ease curves and Hold steps
 - [ ] A6 Bezier handles on band keyframes
-- [ ] A7 Band hover tooltip with the value
+- [x] A7 Band hover tooltip with the value
 - [ ] A8 Copy / paste band keyframes in the Timeline
 - [ ] A9 Clip marker context menu
 - [ ] A10 Clip markers: double-click to edit, drag to move

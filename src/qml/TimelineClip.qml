@@ -966,6 +966,19 @@ Item {
                                                && Math.abs(point.position.y - (1 - rubber.lineAt(point.position.x / rubber.width)) * rubber.height) < 4
             onHoveredChanged: if (!hovered) bandMouse.onLine = false
         }
+        // On the line, its value under the pointer ("Volume: -3.0 dB"), as
+        // Premiere's tooltip; made only while there.
+        Loader {
+            active: bandMouse.onLine && !bandMouse.pressed
+            sourceComponent: PTip {
+                objectName: "bandTip"
+                visible: true
+                delay: 300
+                readonly property string what: clipItem.band && clipItem.band.kind === "speed" ? qsTr("Speed")
+                                               : clipItem.isVideo ? qsTr("Opacity") : qsTr("Volume")
+                text: what + ": " + rubber.label(rubber.lineAt(bandHover.point.position.x / Math.max(1, rubber.width)))
+            }
+        }
         MouseArea {
             id: bandMouse
             anchors.fill: parent
