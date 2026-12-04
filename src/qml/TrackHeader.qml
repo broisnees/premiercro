@@ -18,6 +18,9 @@ Rectangle {
     readonly property bool patched: track.video ? timeline.videoPatched : timeline.audioPatched
     readonly property var buttons: (track.video ? prefs.timelineVideoHeader : prefs.timelineAudioHeader) || []
     readonly property bool expanded: height >= baseHeight * 1.6
+    // Volume, pan and meter fit beside the buttons only in a wide header;
+    // a narrow one cut them off, so they wait for the expanded track.
+    readonly property bool inline: !expanded && width >= 280
     readonly property string keyframeMode: track.keyframes || ""
     readonly property string bandKey: track.video ? "opacity" : "level"
     readonly property string bandEffect: track.video ? "opacity" : "volume"
@@ -140,7 +143,9 @@ Rectangle {
                 wheel.accepted = false
                 return
             }
-            const step = (wheel.angleDelta.y || wheel.angleDelta.x) > 0 ? 1.15 : 1 / 1.15
+            // In proportion to the turn, so a high-resolution wheel isn't six times as fast.
+            const turn = wheel.angleDelta.y || wheel.angleDelta.x || wheel.pixelDelta.y || wheel.pixelDelta.x
+            const step = Math.pow(1.15, Math.max(-2, Math.min(2, turn / 120)))
             const h = Math.round(Math.max(22, Math.min(400, header.height * step)))
             if (shift && !alt)
                 timeline.setTrackHeights(header.track.video ? 0 : 1, h)
@@ -394,10 +399,41 @@ Rectangle {
                 visible: item !== null
                 sourceComponent: ({
                     syncLock: syncLockButton, lock: null, output: outputButton, mute: muteButton, solo: soloButton,
-                    voiceOver: voiceOverButton, keyframes: keyframesButton, prevKey: prevKeyButton, addKey: addKeyButton,
-                    nextKey: nextKeyButton, name: nameLabel, volume: header.expanded ? null : volumeKnob,
-                    pan: header.expanded ? null : panKnob, meter: header.expanded ? null : meterBar
+                    // The keyframe controls show on an expanded track, as in Premiere.
+                    voiceOver: voiceOverButton, keyframes: header.expanded ? keyframesButton : null,
+                    prevKey: header.expanded ? prevKeyButton : null, addKey: header.expanded ? addKeyButton : null,
+                    nextKey: header.expanded ? nextKeyButton : null, name: nameLabel, volume: header.inline ? volumeKnob : null,
+                    pan: header.inline ? panKnob : null, meter: header.inline ? meterBar : null
                 })[modelData] || null
+            }
+        }
+        // Track type badge, as Premiere's: Standard (stereo), Mono, 5.1 or
+        // Adaptive, the clips the track takes.
+        Rectangle {
+            objectName: "trackTypeBadge"
+            readonly property string kind: header.track.kind || ""
+            readonly property string tag: kind === "mono" ? "M" : kind === "5.1" ? "5.1" : kind === "adaptive" ? "AD" : "ST"
+            visible: header.track.video === false
+            Layout.preferredWidth: badgeText.implicitWidth + 8
+            Layout.preferredHeight: 14
+            Layout.alignment: Qt.AlignVCenter
+            radius: 3
+            color: "transparent"
+            border.color: kind === "5.1" ? Style.accent : Style.edge(0.3)
+            Text {
+                id: badgeText
+                anchors.centerIn: parent
+                text: parent.tag
+                color: parent.kind === "5.1" ? Style.accent : Style.textDim
+                font.family: Style.font
+                font.pixelSize: Style.small - 1
+                font.weight: Font.DemiBold
+            }
+            MouseArea { id: badgeMouse; anchors.fill: parent; hoverEnabled: true }
+            PTip {
+                visible: badgeMouse.containsMouse
+                text: parent.kind === "mono" ? qsTr("Mono track") : parent.kind === "5.1" ? qsTr("5.1 track")
+                      : parent.kind === "adaptive" ? qsTr("Adaptive track") : qsTr("Standard track (stereo and mono clips)")
             }
         }
         Item { Layout.fillWidth: header.buttons.indexOf("name") < 0; Layout.preferredHeight: 1 }
@@ -470,13 +506,49 @@ Rectangle {
         }
     }
 
+    // Mute and Solo as Premiere draws them: a small letter that fills with
+    // its color when on (green Mute, yellow Solo).
+    component TrackToggle: Item {
+        id: chip
+        property string letter
+        property bool on: false
+        property color onColor: Style.accent
+        property string tip
+        property int clickModifiers: 0
+        signal clicked()
+        implicitWidth: 22
+        implicitHeight: 24
+        Rectangle {
+            anchors.centerIn: parent
+            width: 18
+            height: 17
+            radius: 3
+            // Off, just the letter; on, filled with its color.
+            color: chip.on ? chip.onColor : chipMouse.containsMouse ? Style.hover : "transparent"
+            border.width: 0
+            Text {
+                anchors.centerIn: parent
+                text: chip.letter
+                color: chip.on ? "#151515" : chipMouse.containsMouse ? Style.strong : Style.textDim
+                font.pixelSize: 11
+                font.bold: true
+            }
+        }
+        MouseArea {
+            id: chipMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: (event) => { chip.clickModifiers = event.modifiers; chip.clicked() }
+        }
+        PTip { visible: chipMouse.containsMouse && chip.tip !== ""; text: chip.tip }
+    }
     Component {
         id: syncLockButton
         IconButton {
             objectName: "syncLock"
             icon: "syncLock"
             iconSize: 15
-            width: 24
+            implicitWidth: 24
             tint: header.track.syncLock !== false ? Style.text : Style.textFaint
             opacity: header.track.syncLock !== false ? 1 : 0.6
             tip: qsTr("Toggle Sync Lock (Shift-click: every %1 track)").arg(header.track.video ? qsTr("video") : qsTr("audio"))
@@ -493,7 +565,7 @@ Rectangle {
         IconButton {
             icon: header.track.locked ? "lock" : "unlock"
             iconSize: 15
-            width: 24
+            implicitWidth: 24
             tint: header.track.locked ? Style.accent : Style.text
             tip: qsTr("Toggle Track Lock")
             onClicked: {
@@ -509,7 +581,7 @@ Rectangle {
         IconButton {
             icon: header.track.hidden ? "eyeOff" : "eye"
             iconSize: 17
-            width: 24
+            implicitWidth: 24
             tint: header.track.hidden ? Style.danger : Style.text
             tip: qsTr("Toggle Track Output (Shift-click: every video track)")
             onClicked: {
@@ -522,10 +594,11 @@ Rectangle {
     }
     Component {
         id: muteButton
-        IconButton {
-            text: "M"
-            width: 22
-            checked: header.track.muted === true
+        TrackToggle {
+            objectName: "muteButton"
+            letter: "M"
+            on: header.track.muted === true
+            onColor: "#3fbf6f"
             tip: qsTr("Mute Track (Shift-click: every audio track)")
             onClicked: {
                 if (clickModifiers & Qt.ShiftModifier)
@@ -537,10 +610,11 @@ Rectangle {
     }
     Component {
         id: soloButton
-        IconButton {
-            text: "S"
-            width: 22
-            checked: header.track.solo === true
+        TrackToggle {
+            objectName: "soloButton"
+            letter: "S"
+            on: header.track.solo === true
+            onColor: "#e9c63b"
             tip: qsTr("Solo Track (Shift-click: every audio track)")
             onClicked: {
                 if (clickModifiers & Qt.ShiftModifier)
@@ -562,7 +636,7 @@ Rectangle {
             readonly property bool counting: !!recorder && recorder.waiting && recorder.pendingTrack === header.track.index
             icon: "mic"
             iconSize: 15
-            width: 22
+            implicitWidth: 22
             checked: live || counting
             tint: live || counting ? Style.danger : Style.text
             tip: live ? qsTr("Stop Voice-over Recording")
@@ -576,7 +650,7 @@ Rectangle {
         IconButton {
             icon: "keyframe"
             iconSize: 15
-            width: 22
+            implicitWidth: 22
             checked: header.keyframeMode !== "none"
             tip: qsTr("Show Keyframes: clip, track or none")
             onClicked: keyframeMenu.popup()
@@ -584,15 +658,15 @@ Rectangle {
     }
     Component {
         id: prevKeyButton
-        IconButton { icon: "chevronLeft"; iconSize: 13; width: 18; tip: qsTr("Go to Previous Keyframe"); onClicked: header.goToKey(false) }
+        IconButton { icon: "chevronLeft"; iconSize: 13; implicitWidth: 18; tip: qsTr("Go to Previous Keyframe"); onClicked: header.goToKey(false) }
     }
     Component {
         id: addKeyButton
-        IconButton { icon: "keyframeOutline"; iconSize: 12; width: 18; tip: qsTr("Add-Remove Keyframe"); onClicked: header.toggleKey() }
+        IconButton { icon: "keyframeOutline"; iconSize: 12; implicitWidth: 18; tip: qsTr("Add-Remove Keyframe"); onClicked: header.toggleKey() }
     }
     Component {
         id: nextKeyButton
-        IconButton { icon: "chevronRight"; iconSize: 13; width: 18; tip: qsTr("Go to Next Keyframe"); onClicked: header.goToKey(true) }
+        IconButton { icon: "chevronRight"; iconSize: 13; implicitWidth: 18; tip: qsTr("Go to Next Keyframe"); onClicked: header.goToKey(true) }
     }
     Component {
         id: nameLabel
@@ -603,9 +677,11 @@ Rectangle {
                 anchors.fill: parent
                 horizontalAlignment: Text.AlignRight
                 verticalAlignment: Text.AlignVCenter
-                text: header.expanded ? "" : (header.track.label || "")
-                // Only when the whole name fits; a stub like "Vi…" says nothing.
-                visible: implicitWidth <= width
+                // A collapsed track shows no name, as in Premiere: its
+                // target cell already says V1 or A2. Expanded, the editable
+                // name below shows it.
+                text: ""
+                visible: false
                 color: Style.textDim
                 font.pixelSize: Style.small
                 elide: Text.ElideRight
