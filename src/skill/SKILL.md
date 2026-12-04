@@ -1,6 +1,6 @@
 ---
 name: a1edit
-description: Build, inspect and render A1Edit video editing projects (.a1edit) from the command line. Use when asked to assemble clips into a sequence, render a frame, export a video, or check what a media file contains.
+description: Build, inspect, edit and render A1Edit video editing projects (.a1edit) from the command line or over MCP. Use when asked to assemble clips into a sequence, cut a talking-head video by its transcript, remove silences or filler words, add animated captions, render a frame, export a video, or check what a media file contains.
 ---
 
 # A1Edit
@@ -24,3 +24,80 @@ Edit a project by changing its JSON: `sequence.clips[]` holds each clip's
 `track`, `start`, `duration` and `in` in sequence frames, plus `opacity`,
 `scale`, `x`, `y`, `rotation`, `volume`, `transIn` and `transOut`. Run
 `a1edit info` afterwards to check it still loads.
+
+## Every feature by name: `a1edit run` and MCP
+
+The app keeps one command registry. Each command has a typed argument
+schema, and the same names work three ways:
+
+| Way | How |
+| --- | --- |
+| Command line | `a1edit run clip_split PROJECT.a1edit --frame 120 --json` |
+| MCP, on a file (no window) | `a1edit mcp PROJECT.a1edit` (stdio) |
+| MCP, on the open window | `a1edit mcp --attach` (I watch the edits and can undo them) |
+| MCP over HTTP | `a1edit mcp PROJECT.a1edit --http 8765 --token SECRET` (localhost, `Authorization: Bearer SECRET`) |
+
+`a1edit run list` lists the commands, `a1edit run NAME --help` prints one
+command's JSON Schema. Arguments go as `--name value` (JSON values such as
+`[1,2]` or `true` are parsed) or all at once with `--args '{...}'`. Add
+`--dry-run` to see the diff an edit would make without making it, and
+`--read-only` to refuse any edit. A headless run saves the project after
+an edit that changed it.
+
+Add it to Claude Code with:
+
+```sh
+claude mcp add a1edit -- a1edit mcp /path/to/project.a1edit
+claude mcp add a1edit-live -- a1edit mcp --attach
+```
+
+### Tools
+
+All frames are sequence frames; `sequence_get` gives the frame rate.
+
+| Read | |
+| --- | --- |
+| `project_info` | Sequences, active sequence, undo state |
+| `media_list` | Project panel items and bins |
+| `sequence_get` | Tracks, clips (id, track, start, duration, in, path), markers, captions, In/Out; `effects: true` adds every effect parameter and keyframe |
+| `clip_get` | One clip with its effects and parameter values at a frame |
+| `effect_catalog`, `preset_list`, `export_presets` | What `effect_add`, `preset_apply` and `export_run` take |
+| `transcript_get` | Indexed words with frames, speaker and whisper's confidence `p` |
+| `transcript_find`, `transcript_fillers`, `transcript_takes`, `transcript_lowConfidence` | Word ranges to cut or check |
+| `audio_summary`, `audio_silences` | Loudness (LUFS), peaks, silent ranges and a coarse waveform |
+| `frame_render`, `frame_contactSheet` | PNG images of the result |
+| `history_list` | The undo steps |
+
+| Edit (each call is one undo step, "Agent: ...") | |
+| --- | --- |
+| `media_import`, `clip_place` | Bring in media and put it on the timeline (overwrite or insert) |
+| `clip_trim`, `clip_split`, `clip_move`, `clip_delete`, `range_delete`, `clip_set` | Cut and arrange |
+| `effect_add`, `effect_setParam`, `keyframe_add`, `effect_remove`, `preset_apply` | Effects and animation |
+| `caption_add`, `captions_animate`, `captions_dodgeFaces`, `marker_add`, `inout_set` | Captions and markers |
+| `transcript_cut`, `transcript_removeFillers`, `transcript_removeTakes`, `audio_removeSilences` | Text-based editing (ripple deletes) |
+| `transcript_fixWord`, `transcript_renameSpeaker`, `transcript_vocabulary` | Transcript fixes |
+| `edit_undo`, `edit_redo`, `project_save` | History and saving |
+| `export_run` | Render and encode, with progress |
+| `job_start`, `job_status`, `job_wait`, `job_cancel` | Background transcription, silence analysis and exports |
+| `commands_list`, `command_run` | Every other command: the app's own methods (`timeline.splitClip`, `mediaPool.newBin`...) and, attached, its menu commands (`ui_run`) |
+
+Every editing tool takes `"dryRun": true`. Tools that delete media or
+overwrite files need `"confirm": true` headless; attached, the app asks.
+
+### Recipes
+
+Tighten a talking-head video:
+
+1. `job_start {"kind": "transcribe"}`, then `job_wait` (needs whisper.cpp's `whisper-cli` installed).
+2. `transcript_takes` and `transcript_fillers` to see what goes; `transcript_removeTakes`, `transcript_removeFillers`.
+3. `audio_silences {"threshold": -45, "minSeconds": 0.6, "padSeconds": 0.1}`, then `audio_removeSilences` with the same values.
+4. `frame_contactSheet` to look over the result, `audio_summary` to check loudness.
+
+Cut by words: `transcript_find {"text": "as I said before"}` returns word
+indexes; `transcript_cut {"from": 120, "to": 145}` removes them.
+
+Social captions: `captions_animate {"preset": "pop", "maxWordsPerLine": 3,
+"keywords": ["free=🔥"]}` (presets: pop, bounce, typewriter, box, karaoke),
+then `captions_dodgeFaces` on vertical video.
+
+Export: `export_presets`, then `export_run {"output": "/tmp/out.mp4", "preset": "h264"}`.
