@@ -11,6 +11,7 @@
 #include "colorlut.h"
 #include "transitions.h"
 #include "ladspahost.h"
+#include "ofxhost.h"
 
 #include <QCoreApplication>
 #include <algorithm>
@@ -459,6 +460,10 @@ static QVector<EffectDef> &mutableCatalog()
                 all.append(def);
                 addAudioRouting(all.last());
             }
+        // OpenFX video plug-ins (ofxhost.h).
+        for (const EffectDef &def : ofx::scan(ofx::folders()))
+            if (all.size() < all.capacity())
+                all.append(def);
         return all;
     }();
     return list;

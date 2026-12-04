@@ -198,7 +198,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 149. **Lens Distortion, Mirror, Corner Pin**.
 - [x] 150. **Drop Shadow, Glow, Noise and Grain**. Grain (Video Effects > Noise & Grain): soft film grain with Intensity, Size, Color, Midtone Weighting, Animate and Seed, on the CPU and GPU renderers alike; stylize passes now work on color mattes too.
 - [x] 151. **Generators**: color matte, gradient, black video, bars and tone, counting leader.
-- [ ] 152. **OpenFX plugin hosting**.
+- [x] 152. **OpenFX plugin hosting**. *.ofx.bundle plug-ins from OFX_PLUGIN_PATH, the system OFX folder and ~/OFX/Plugins become effects under Video Effects > OpenFX (filter and general contexts, 8-bit or float), their double, int, 2D/3D, boolean, choice and color parameters keyframable in Effect Controls; rendered on the CPU over the clip's picture before the built-in effects. No overlays (on-screen controls), custom or parametric parameters, or GPU render suites.*
 
 ## M14. Transitions
 

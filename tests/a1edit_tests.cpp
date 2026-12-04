@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <new>
 
+#include "ofxhost.h"
 #include "audioautotag.h"
 #include "keyedlistmodel.h"
 #include "audiopreview.h"
@@ -7469,6 +7470,95 @@ private slots:
     // Edit in Compositor: the clip goes out with handles, the "compositor"
     // (ffmpeg here) renders render.mov, and the clip plays it in sync;
     // each later render shows up live; Restore Unrendered unlinks it.
+    // OpenFX hosting: two test plug-ins, built here, found in a bundle,
+    // described into effects with their parameters, and rendered: 8-bit
+    // with a slider and a menu, float with a color, instance data and an
+    // unconnected optional clip.
+    void openFxPlugins()
+    {
+#if defined(Q_OS_LINUX)
+        const QString compiler = QStandardPaths::findExecutable("c++");
+        if (compiler.isEmpty() || m_colors.isEmpty())
+            QSKIP("needs a C++ compiler and ffmpeg");
+        QTemporaryDir dir;
+        const QString root = QFileInfo(QStringLiteral(__FILE__)).absolutePath() + "/..";
+        const QString binary = dir.filePath("Tests.ofx.bundle/Contents/Linux-x86-64/Tests.ofx");
+        QDir().mkpath(QFileInfo(binary).absolutePath());
+        QProcess build;
+        build.start(compiler, {"-shared", "-fPIC", "-O1", "-std=c++17", "-I" + root + "/src/ofx", root + "/tests/ofx/testplugins.cpp", "-o", binary});
+        QVERIFY(build.waitForFinished(120000));
+        QVERIFY2(build.exitCode() == 0, build.readAllStandardError().constData());
+
+        const QVector<EffectDef> defs = ofx::scan({dir.path()});
+        QCOMPARE(defs.size(), 2);
+        effects::addPlugins(defs);
+        const EffectDef *mix = effects::find("ofx:test.a1edit.Mix");
+        QVERIFY(mix);
+        QCOMPARE(mix->name, QString("Test Mix"));
+        QCOMPARE(mix->category, QString("Video Effects/OpenFX/A1Edit Tests"));
+        QCOMPARE(mix->params.size(), 2);
+        QCOMPARE(mix->params[0].key, QString("amount"));
+        QCOMPARE(mix->params[0].defaultValue, 1.0);
+        QCOMPARE(mix->params[1].choices, QStringList({"All", "Red Only"}));
+        const EffectDef *tint = effects::find("ofx:test.a1edit.Tint");
+        QVERIFY(tint);
+        QCOMPARE(tint->strings.size(), 1);
+        QCOMPARE(tint->strings[0].kind, QString("color"));
+        QVERIFY(ofx::scan({dir.path()}).isEmpty()); // each binary once
+
+        TimelineState state = TimelineState::makeDefault();
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        const QList<int> ids = state.place(info, 0, 1'000'000, 0, 0, -1, false, true, false);
+        QVERIFY(!ids.isEmpty());
+        const int id = ids.first();
+        auto pixel = [&](const TimelineState &s) {
+            Compositor compositor;
+            return Compositor::flatten(compositor.layers(s, 2, 0.25), QSize(64, 36)).pixelColor(32, 18);
+        };
+        const QColor plain = pixel(state);
+        QVERIFY(state.addEffect(id, "ofx:test.a1edit.Mix"));
+        const QColor negative = pixel(state);
+        auto near = [](int a, int b) { return std::abs(a - b) <= 6; };
+        QVERIFY2(near(negative.red(), 255 - plain.red()) && near(negative.green(), 255 - plain.green()) && near(negative.blue(), 255 - plain.blue()),
+                 qPrintable(plain.name() + " -> " + negative.name()));
+        // Amount at half: grey; Red Only: green and blue as they were.
+        state.find(id)->effects.last().params["channels"] = Param{1, {}};
+        const QColor redOnly = pixel(state);
+        QVERIFY(near(redOnly.red(), 255 - plain.red()) && near(redOnly.green(), plain.green()) && near(redOnly.blue(), plain.blue()));
+        state.find(id)->effects.last().params["channels"] = Param{0, {}};
+        state.find(id)->effects.last().params["amount"] = Param{0.5, {}};
+        const QColor half = pixel(state);
+        QVERIFY2(near(half.red(), 128) && near(half.green(), 128), qPrintable(half.name()));
+        // Off: as it was.
+        state.find(id)->effects.last().enabled = false;
+        QCOMPARE(pixel(state), plain);
+
+        // Float: the color halves, lift adds to red.
+        QVERIFY(state.addEffect(id, "ofx:test.a1edit.Tint"));
+        state.find(id)->effects.last().strings["color"] = "#808080";
+        state.find(id)->effects.last().params["lift"] = Param{0.2, {}};
+        const QColor tinted = pixel(state);
+        QVERIFY2(near(tinted.green(), plain.green() / 2) && near(tinted.red(), std::min(255, plain.red() / 2 + 51)),
+                 qPrintable(plain.name() + " -> " + tinted.name()));
+
+        // Speed: a 1080p frame through the 8-bit plug-in.
+        if (qEnvironmentVariableIsSet("A1EDIT_BENCH")) {
+            QImage frame(1920, 1080, QImage::Format_RGBA8888_Premultiplied);
+            frame.fill(QColor(40, 90, 200));
+            Effect e = effects::make("ofx:test.a1edit.Mix");
+            QElapsedTimer t;
+            t.start();
+            for (int i = 0; i < 20; ++i) {
+                QImage copy = frame;
+                ofx::render(e, copy, i, 25);
+            }
+            qInfo() << "OpenFX 1080p frame:" << t.elapsed() / 20.0 << "ms";
+        }
+#else
+        QSKIP("the test plug-ins build on Linux");
+#endif
+    }
+
     void compositorLink()
     {
         if (m_colors.isEmpty())
