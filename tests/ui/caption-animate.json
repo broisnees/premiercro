@@ -1,0 +1,18 @@
+[
+ { "eval": "Ui.transitionClipboard = { find: function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || []), Array.from(o.data || [])); for (const c of kids) { const r = f(c, n); if (r && r !== o) return r } return null } }" },
+ { "eval": "Ui.transitionClipboard.added = agentBridge.run('caption.add', { start: 10, duration: 60, text: 'Animated words here' })" },
+ { "check": "Ui.transitionClipboard.added.ok && timeline.captions.length === 1", "note": "a panel runs a registry command through agentBridge.run" },
+ { "check": "timeline.undoText === 'Add a caption'", "note": "the command is one undo step" },
+ { "eval": "program.seek(30); Ui.run('captions.add')" },
+ { "wait": 400 },
+ { "check": "Ui.transitionClipboard.find(textPanel, 'captionAnimationBox') !== null", "note": "the caption style has an Animation choice" },
+ { "eval": "const id = timeline.newCaptionStyle('Anim', { animation: 'karaoke', highlight: '#00ff00', keywords: ['words'] }); timeline.setCaptionTrackStyle(timeline.activeCaptionTrack, id)" },
+ { "check": "timeline.captionStyleOf(0).animation === 'karaoke' && timeline.captionStyleOf(0).keywords[0] === 'words'", "note": "animation, highlight and keywords live on the style" },
+ { "eval": "transcriptTools.setPreview([{ start: 10, end: 20 }, { start: 40, end: 45 }], 'silence')" },
+ { "check": "transcriptTools.previewRanges.length === 2 && transcriptTools.previewKind === 'silence'", "note": "a cut preview holds its ranges" },
+ { "eval": "transcriptTools.clearPreview()" },
+ { "check": "transcriptTools.previewRanges.length === 0", "note": "Clear Preview empties it" },
+ { "check": "transcriptTools.speakerName(1) === 'Speaker 1'", "note": "speakers default to numbered names" },
+ { "eval": "transcriptTools.renameSpeaker(1, 'Ana')" },
+ { "check": "transcriptTools.speakerName(1) === 'Ana' && project.settings.speakerNames['1'] === 'Ana'", "note": "renaming a speaker saves in the project" }
+]
