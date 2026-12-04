@@ -6,6 +6,7 @@
 #include <QLockFile>
 #include <QObject>
 #include <QElapsedTimer>
+#include <QFuture>
 #include <QTimer>
 #include <functional>
 #include <memory>
@@ -92,10 +93,20 @@ public:
         QHash<QString, QString> relocated; // absolute paths found again next to the project
         QJsonObject organization;          // bins, bin placement and labels (MediaPool)
         QJsonObject settings;              // Project Settings
+        // Top-level keys other parts of the app keep in the file (review
+        // notes, team and production links), saved and read back as they are.
+        QJsonObject extra;
         // The active sequence, for callers that only care about one.
         TimelineState state() const;
     };
     static bool writeFile(const QString &path, const Document &document, QString *error);
+    // The file's JSON, with media also stored relative to `path`'s folder.
+    static QJsonObject toJson(const QString &path, const Document &document);
+    // A part of the file another object owns: `save` gives its value for
+    // each save, `load` gets it back on open (undefined for a new project).
+    void addSection(const QString &key, std::function<QJsonValue()> save, std::function<void(const QJsonValue &)> load);
+    // Marks the project changed for edits outside the undo stack.
+    Q_INVOKABLE void markChanged();
     static bool readFile(const QString &path, Document *document, QString *error);
     Document document() const;
     // Whether playback or another long action is running, for auto-save.
@@ -155,8 +166,21 @@ private:
     int m_keepVersions = 20;
     bool m_autosaveProject = false;
     QString m_backupFolder;
+    // Auto-save and versions serialize and write on a pool thread, one at a
+    // time; a save that marks the project clean meanwhile bumps the
+    // generation, and the finished write then removes its auto-save.
+    QFuture<void> m_background;
+    int m_cleanGeneration = 0;
+    void runInBackground(std::function<void()> work);
     void saveVersion();
     bool eventFilter(QObject *watched, QEvent *event) override;
     void applySettings(const QJsonObject &saved);
+    void loadSections(const QJsonObject &extra);
+    struct Section {
+        QString key;
+        std::function<QJsonValue()> save;
+        std::function<void(const QJsonValue &)> load;
+    };
+    QVector<Section> m_sections;
     QVariantMap m_settings = defaultSettings();
 };
