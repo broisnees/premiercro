@@ -65,7 +65,7 @@ void ScriptDriver::next()
     int delay = 60;
     // A click or drag may give its coordinates as an expression that
     // returns the array, to aim at items found at run time.
-    for (const QString &name : {QStringLiteral("click"), QStringLiteral("drag"), QStringLiteral("wheel")})
+    for (const QString &name : {QStringLiteral("click"), QStringLiteral("doubleClick"), QStringLiteral("drag"), QStringLiteral("wheel"), QStringLiteral("press"), QStringLiteral("move"), QStringLiteral("release")})
         if (step.value(name).isString()) {
             QQmlContext *context = m_engine->contextForObject(m_window) ? m_engine->contextForObject(m_window) : m_engine->rootContext();
             QQmlExpression expression(context, m_window, step.value(name).toString());
@@ -83,11 +83,31 @@ void ScriptDriver::next()
         mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton, mods);
         mouse(QEvent::MouseButtonPress, at, button, button, mods);
         mouse(QEvent::MouseButtonRelease, at, button, Qt::NoButton, mods);
+    } else if (step.contains("press") || step.contains("move") || step.contains("release")) {
+        // A drag held across steps, so waits between the moves let frames
+        // draw as they would under a hand: {"press": [x, y]}, any number of
+        // {"move": [x, y]}, then {"release": [x, y]}.
+        const QString kind = step.contains("press") ? "press" : step.contains("move") ? "move" : "release";
+        const QJsonArray a = step.value(kind).toArray();
+        const QPointF at(a.at(0).toDouble(), a.at(1).toDouble());
+        if (kind == "press") {
+            mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton);
+            mouse(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+        } else if (kind == "move") {
+            mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::LeftButton);
+        } else {
+            mouse(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+        }
+        delay = step.value("wait").toInt(16);
     } else if (step.contains("doubleClick")) {
         const QJsonArray a = step.value("doubleClick").toArray();
         const QPointF at(a.at(0).toDouble(), a.at(1).toDouble());
+        // The order a platform sends: the second press comes before the
+        // double-click, which goes to whatever took that press.
+        mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton);
         mouse(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
         mouse(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+        mouse(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
         mouse(QEvent::MouseButtonDblClick, at, Qt::LeftButton, Qt::LeftButton);
         mouse(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
     } else if (step.contains("wheel")) {
@@ -113,7 +133,8 @@ void ScriptDriver::next()
         } else {
             send({}, delta, Qt::NoScrollPhase);
         }
-        delay = 250;
+        // "wait" paces a run of wheel steps as a hand turns the wheel.
+        delay = step.value("wait").toInt(250);
     } else if (step.contains("drag")) {
         // A drag in small steps, as a hand would move, so thresholds and
         // snapping behave as they do for people.
