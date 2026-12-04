@@ -49,7 +49,7 @@ Timeline clips and bands
 - [ ] A13 Speed-ramp keyframe halves
 - [ ] A14 Open in Source loads the timeline instance (In/Out, matching frame)
 - [ ] A15 Typed relative timecode (+15) moves / trims the selection
-- [ ] A16 Nudge Clip Selection Up / Down (Alt+Up / Down)
+- [x] A16 Nudge Clip Selection Up / Down (Alt+Up / Down)
 - [ ] A17 Select Nearest Edit Point as Ripple In / Out, Roll, Trim In / Out
 - [ ] A18 Toggle Trim Type
 - [ ] A19 Momentary tools (hold the key)
@@ -103,8 +103,8 @@ Effect Controls
 - [x] A61 Up / Down arrows step a focused value (Shift x10)
 Effects panel
 - [ ] A62 Accelerated / 32-bit / YUV badges and filters
-- [ ] A63 Set Selected as Default Transition
-- [ ] A64 Default transition marked in the list
+- [x] A63 Set Selected as Default Transition
+- [x] A64 Default transition marked in the list
 - [ ] A65 Preset Properties (scale / anchor to In or Out)
 Monitors
 - [ ] A66 Wrench: Show Markers

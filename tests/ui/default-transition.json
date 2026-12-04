@@ -1,0 +1,9 @@
+[
+ {"wait": 800},
+ {"eval": "Ui.showPanel('effects'); const ep = Ui.panelItems.effects || effectsPanel; const t = ep.catalog.find(c => c.transition && c.video && c.type !== prefs.transitionVideoDefault); ep.picked = { folder: false, transition: true, video: true, type: t.type, name: t.name }; Ui.transitionClipboard = { ep: ep, type: t.type, before: prefs.transitionVideoDefault }; const m = Array.from(ep.data).find(o => o.objectName === 'transitionMenu'); m.itemAt(0).triggered(); true"},
+ {"wait": 200},
+ {"check": "prefs.transitionVideoDefault === Ui.transitionClipboard.type", "note": "Set Selected as Default Transition"},
+ {"check": "Ui.transitionClipboard.ep.isDefault(Ui.transitionClipboard.ep.picked)", "note": "the list marks it as the default"},
+ {"eval": "prefs.set('transitionVideoDefault', Ui.transitionClipboard.before); true"},
+ {"quit": 0}
+]

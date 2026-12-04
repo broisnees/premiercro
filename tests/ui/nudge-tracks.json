@@ -1,0 +1,11 @@
+[
+ {"wait": 800},
+ {"eval": "const id = timeline.topVideoClipAt(30); timeline.selectIds([id]); timeline.unlink ? 0 : 0; Ui.transitionClipboard = { id: id, t0: timeline.clip(id).track }; true"},
+ {"key": "Alt+Up"},
+ {"wait": 200},
+ {"check": "timeline.clip(Ui.transitionClipboard.id).track !== Ui.transitionClipboard.t0", "note": "Alt+Up nudges the selected clip a track up"},
+ {"key": "Alt+Down"},
+ {"wait": 200},
+ {"check": "timeline.clip(Ui.transitionClipboard.id).track === Ui.transitionClipboard.t0", "note": "Alt+Down back down"},
+ {"quit": 0}
+]
