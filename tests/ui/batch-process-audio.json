@@ -1,0 +1,12 @@
+[
+ { "eval": "const paths = mediaPool.paths().filter(p => mediaPool.get(p).hasAudio === true); Ui.transitionClipboard = { src: paths[0], count: mediaPool.paths().length }; audioProcessDialog.openForFiles([paths[0]]); audioProcessDialog.title" },
+ { "wait": 300 },
+ { "check": "audioProcessDialog.visible && audioProcessDialog.files.length === 1 && audioProcessDialog.title.indexOf('Batch') === 0", "note": "Batch Process Audio opens Process Audio on the chosen files" },
+ { "eval": "audioProcessDialog.op = 'amplify'; audioProcessDialog.setValue('gain', -6); audioProcessDialog.apply()" },
+ { "wait": 1500 },
+ { "check": "!audioProcessDialog.visible && mediaPool.paths().length === Ui.transitionClipboard.count + 1 && mediaPool.paths().some(p => /Amplify\\.wav$/.test(p))", "note": "one step on a file writes '<name> Amplify.wav' and adds it to the project" },
+ { "eval": "prefs.set('audioMacros', { 'Zz Batch': [{ op: 'amplify', name: 'Amplify', options: { gain: -3 } }, { op: 'reverse', name: 'Reverse', options: {} }] }); audioProcessDialog.openForFiles([Ui.transitionClipboard.src]); audioProcessDialog.runMacro('Zz Batch')" },
+ { "wait": 2000 },
+ { "check": "mediaPool.paths().length === Ui.transitionClipboard.count + 2 && mediaPool.paths().some(p => /Zz Batch\\.wav$/.test(p)) && !mediaPool.paths().some(p => /Processed( \\d+)?\\.wav$/.test(p)) && !clipOps.busy", "note": "a saved macro runs every step on the file and keeps only the finished one" },
+ { "eval": "prefs.set('audioMacros', {}); 'ok'" }
+]

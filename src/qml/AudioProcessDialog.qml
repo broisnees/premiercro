@@ -6,10 +6,14 @@ import QtQuick.Layouts
 // (Restore Unrendered goes back), adds markers, or adds new media.
 PDialog {
     id: dialog
-    title: mode === "generate" ? qsTr("Generate Audio") : mode === "analyze" ? qsTr("Analyze Audio") : qsTr("Process Audio")
+    title: mode === "generate" ? qsTr("Generate Audio") : mode === "analyze" ? qsTr("Analyze Audio")
+         : files.length > 0 ? qsTr("Batch Process %n File(s)", "", files.length) : qsTr("Process Audio")
     width: 460
     property string mode: "process"
     property var ids: []
+    // Batch Process: media files (from the Project panel) instead of clips;
+    // each becomes a new processed file beside it.
+    property var files: []
     property string op: ""
     property var values: ({})
     readonly property var curves: [qsTr("Linear"), qsTr("Logarithmic"), qsTr("Exponential"), qsTr("S-Curve"), qsTr("Equal Power")]
@@ -222,6 +226,8 @@ PDialog {
     }
     function runMacro(name, clips) {
         const steps = macros[name] || []
+        if (files.length > 0 && steps.length > 0)
+            return runOnFiles(steps, name) ? files.length : 0
         clips = clips || audioClips()
         if (steps.length === 0 || clips.length === 0)
             return 0
@@ -245,6 +251,7 @@ PDialog {
     function audioClips() { return timeline.selection.filter(id => !timeline.clipIsVideo(id) && timeline.clipKind(id) === "media") }
     function openFor(which, preset) {
         mode = which
+        files = []
         if (which !== "generate") {
             ids = audioClips()
             if (ids.length === 0) {
@@ -257,6 +264,29 @@ PDialog {
         report = ""
         levels = op === "clipFix" ? clipOps.levelHistogram(ids) : []
         open()
+    }
+    function openForFiles(paths) {
+        paths = paths.filter(p => mediaPool.get(p).hasAudio === true)
+        if (paths.length === 0) {
+            Ui.toast(qsTr("Select media with sound first."))
+            return
+        }
+        mode = "process"
+        files = paths
+        ids = []
+        op = "normalize"
+        resetValues()
+        report = ""
+        levels = []
+        open()
+    }
+    function runOnFiles(steps, name) {
+        if (!clipOps.processFilesLater(files, steps.map(s => ({ op: s.op, options: s.options })), folder(), name)) {
+            Ui.toast(clipOps.busy ? qsTr("Wait for %1 to finish.").arg(clipOps.task) : qsTr("%1 can't run on files.").arg(name))
+            return false
+        }
+        close()
+        return true
     }
     function resetValues() {
         const next = {}
@@ -271,6 +301,10 @@ PDialog {
     function apply() {
         if (mode === "process") {
             const options = Object.assign({}, values)
+            if (files.length > 0) {
+                runOnFiles([{ op: entry.op, options: options }], entry.name)
+                return
+            }
             if (entry.op === "matchEq") {
                 // The first selected clip is the reference; the rest are matched to it.
                 if (ids.length < 2) {

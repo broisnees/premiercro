@@ -15,6 +15,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QPointer>
 #include <QFutureWatcher>
 #include <QtConcurrent>
@@ -76,6 +77,7 @@ struct ProcessedAudio {
     QString original, made;
     qint64 oldIn, newIn, oldDuration, newDuration;
     QVariantList effects; // baked in
+    qint64 madeUs = 0;    // the new file's length
 };
 struct ProcessedBatch {
     QVector<ProcessedAudio> done;
@@ -265,7 +267,8 @@ ProcessedBatch processClips(const TimelineState &state, const QVariantList &ids,
         }
         const int64_t newBody = int64_t(part.size() / 2);
         const qint64 newDuration = newBody == body ? clip->duration : std::max<qint64>(1, qint64(std::floor(state.samplesToFrames(double(newBody)))));
-        done.append({clip->id, clip->path, path, clip->in, qint64(std::llround(state.samplesToFrames(double(newIn)))), clip->duration, newDuration, baked});
+        done.append({clip->id, clip->path, path, clip->in, qint64(std::llround(state.samplesToFrames(double(newIn)))), clip->duration, newDuration, baked,
+                     qint64(double(out.size() / 2) * 1e6 / rate)});
     }
     return batch;
 }
@@ -321,6 +324,139 @@ bool ClipOps::processAudioLater(const QVariantList &ids, const QString &op, cons
     };
     watcher->setFuture(QtConcurrent::run([state = m_timeline->state(), ids, op, o, folder, progress] {
         return processClips(state, ids, op, o, folder, progress);
+    }));
+    return true;
+}
+
+namespace {
+
+// Batch processing: each file as a one-clip sequence, the steps run in
+// turn, each on the last one's result; the in-between files go. Returns
+// the finished files (empty entries for files that failed or changed
+// nothing), or nothing at all when stopped.
+QStringList processFiles(const TimelineState &current, const QStringList &paths, const QVector<qint64> &durations, const QVariantList &steps,
+                         const QString &folder, const QString &name, const std::function<bool(double)> &progress)
+{
+    TimelineState state = current;
+    state.clips.clear();
+    state.inPoint = state.outPoint = -1;
+    int track = -1;
+    for (int t = 0; t < state.tracks.size() && track < 0; ++t)
+        if (!state.tracks[t].video)
+            track = t;
+    if (track < 0) {
+        state.addTrack(false);
+        track = int(state.tracks.size()) - 1;
+    }
+    state.tracks[track].locked = false;
+    QStringList made;
+    const double total = double(paths.size()) * double(std::max<qsizetype>(1, steps.size()));
+    for (qsizetype i = 0; i < paths.size(); ++i) {
+        Clip clip;
+        clip.id = 1;
+        clip.kind = "media";
+        clip.video = false;
+        clip.track = track;
+        clip.path = paths[i];
+        clip.in = 0;
+        clip.sourceUs = durations[i];
+        clip.duration = std::max<qint64>(1, qint64(std::ceil(double(durations[i]) * state.fps() / 1e6)));
+        QString result;
+        for (qsizetype s = 0; s < steps.size(); ++s) {
+            const QVariantMap step = steps[s].toMap();
+            const double at = double(i) * double(steps.size()) + double(s);
+            state.clips = {clip};
+            const ProcessedBatch batch = processClips(state, {1}, step.value("op").toString(), step.value("options").toMap(), folder,
+                                                      [&](double f) { return !progress || progress((at + f) / total); });
+            if (progress && !progress((at + 1) / total)) {
+                if (!result.isEmpty())
+                    QFile::remove(result);
+                return {};
+            }
+            if (batch.done.isEmpty())
+                continue; // the step changed nothing
+            const ProcessedAudio &d = batch.done.first();
+            if (!result.isEmpty())
+                QFile::remove(result);
+            result = d.made;
+            clip.path = d.made;
+            clip.in = d.newIn;
+            clip.duration = d.newDuration;
+            clip.sourceUs = d.madeUs;
+        }
+        if (!result.isEmpty()) {
+            const QString final = freePath(folder, QFileInfo(paths[i]).completeBaseName() + ' ' + name, "wav");
+            if (!QFile::rename(result, final))
+                result.clear();
+            else
+                result = final;
+        }
+        made << result;
+    }
+    return made;
+}
+
+}
+
+bool ClipOps::processFilesLater(const QStringList &paths, const QVariantList &steps, const QString &folder, const QString &name)
+{
+    if (m_measuring || paths.isEmpty() || steps.isEmpty())
+        return false;
+    for (const QVariant &v : steps)
+        if (!processOps().contains(v.toMap().value("op").toString()) || v.toMap().value("op").toString() == "matchEq")
+            return false;
+    QStringList files;
+    QVector<qint64> durations;
+    for (const QString &path : paths) {
+        const MediaInfo *info = m_pool->info(path);
+        if (info && info->hasAudio && info->durationUs > 0) {
+            files << path;
+            durations << info->durationUs;
+        }
+    }
+    if (files.isEmpty())
+        return false;
+    m_measuring = true;
+    m_task = name;
+    m_progress = 0;
+    m_cancel = std::make_shared<std::atomic_bool>(false);
+    emit busyChanged();
+    emit progressChanged();
+    auto *watcher = new QFutureWatcher<QStringList>(this);
+    connect(watcher, &QFutureWatcher<QStringList>::finished, this, [this, watcher, files, name] {
+        const QStringList made = watcher->result();
+        watcher->deleteLater();
+        const bool cancelled = m_cancel && *m_cancel;
+        m_measuring = false;
+        m_task.clear();
+        m_progress = -1;
+        m_cancel.reset();
+        emit busyChanged();
+        emit progressChanged();
+        int added = 0;
+        for (qsizetype i = 0; i < made.size() && i < files.size(); ++i)
+            if (!made[i].isEmpty() && m_pool->addNow(made[i], m_pool->binOf(files[i])))
+                ++added;
+        emit audioProcessed(name, cancelled ? -1 : added);
+    });
+    QPointer<ClipOps> self(this);
+    auto cancel = m_cancel;
+    auto last = std::make_shared<int>(-1);
+    auto progress = [self, cancel, last](double f) {
+        const int step = int(f * 100);
+        if (step != *last) {
+            *last = step;
+            QMetaObject::invokeMethod(self, [self, f] {
+                if (self && self->m_progress >= 0) {
+                    self->m_progress = f;
+                    emit self->progressChanged();
+                }
+            }, Qt::QueuedConnection);
+        }
+        return !*cancel;
+    };
+    watcher->setFuture(QtConcurrent::run([state = m_timeline->state(), files, durations, steps, folder, name, progress] {
+        return processFiles(state, files, durations, steps, folder, name, progress);
     }));
     return true;
 }

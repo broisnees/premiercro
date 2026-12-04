@@ -153,6 +153,11 @@ public:
     Q_INVOKABLE int processAudio(const QVariantList &ids, const QString &op, const QVariantMap &options, const QString &folder);
     // The same on a worker, with progress and Cancel; audioProcessed(name,
     // clips changed, -1 if cancelled) when done. False while busy.
+    // Batch Process (Audacity's Macros on files): each audio file in
+    // `paths` through `steps` ([{op, options}], Process Audio's ops, whole
+    // file), written as "<name> <macro>.wav" in `folder` and added beside
+    // the original; on a worker, audioProcessed(name, files made) after.
+    Q_INVOKABLE bool processFilesLater(const QStringList &paths, const QVariantList &steps, const QString &folder, const QString &name);
     Q_INVOKABLE bool processAudioLater(const QVariantList &ids, const QString &op, const QVariantMap &options, const QString &folder, const QString &name);
     // Analyze > Find Clipping / Label Sounds / Silence Finder / Beat Finder
     // on clip audio, as sequence markers: `op` clipping {startRun, stopRun},

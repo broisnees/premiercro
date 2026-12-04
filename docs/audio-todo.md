@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **491 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **492 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -518,7 +518,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **491 / 500 done**.
 468. [x] Effect A/B compare and reset per audio effect
 469. [ ] Effect "preview" (play the selection with the effect while the dialog is open)
 470. [x] Macros (Audacity): apply a chain of effects to many clips at once
-471. [ ] Batch process audio files (Macro on files) from the Project panel
+471. [x] Batch process audio files (Macro on files) from the Project panel
 472. [x] Repeat last audio effect (Ctrl+R)
 473. [x] Effect chain copy/paste between clips and tracks
 474. [x] Clip effect bypass all (audio) toggle

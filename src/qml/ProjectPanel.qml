@@ -2171,6 +2171,14 @@ Item {
             text: qsTr("Audio Gain…")
             onTriggered: audioGainDialog.openForMedia(bin.selected.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://")))
         }
+        // Audacity's Macros on files: the chosen media through a Process
+        // Audio step or a saved macro, each written as a new file beside it.
+        PMenuItem {
+            objectName: "batchProcessAudioItem"
+            enabled: bin.menuItem && !bin.menuItem.isSubclip && bin.menuItem.hasAudio === true
+            text: qsTr("Batch Process Audio…")
+            onTriggered: audioProcessDialog.openForFiles(bin.selected.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://")))
+        }
         // Master clip effects off for these media, or on again.
         PMenuItem {
             objectName: "toggleMasterEffects"
