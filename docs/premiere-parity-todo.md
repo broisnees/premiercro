@@ -50,8 +50,8 @@ Timeline clips and bands
 - [ ] A14 Open in Source loads the timeline instance (In/Out, matching frame)
 - [ ] A15 Typed relative timecode (+15) moves / trims the selection
 - [x] A16 Nudge Clip Selection Up / Down (Alt+Up / Down)
-- [ ] A17 Select Nearest Edit Point as Ripple In / Out, Roll, Trim In / Out
-- [ ] A18 Toggle Trim Type
+- [x] A17 Select Nearest Edit Point as Ripple In / Out, Roll, Trim In / Out
+- [x] A18 Toggle Trim Type
 - [ ] A19 Momentary tools (hold the key)
 Cursors
 - [x] A20 Razor blade cursor

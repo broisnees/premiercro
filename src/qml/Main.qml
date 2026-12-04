@@ -1005,6 +1005,15 @@ ApplicationWindow {
             { id: "trim.forward", label: qsTr("Trim Forward"), category: qsTr("Sequence"), keys: ["Ctrl+Right"], run: () => win.nudgeObject(1, 0) || Ui.trimNudge(1) },
             { id: "trim.backwardMany", label: qsTr("Trim Backward Many"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+Left"], run: () => win.nudgeObject(-5, 0) || Ui.trimNudge(-Ui.largeTrimFrames()) },
             { id: "trim.forwardMany", label: qsTr("Trim Forward Many"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+Right"], run: () => win.nudgeObject(5, 0) || Ui.trimNudge(Ui.largeTrimFrames()) },
+            // Premiere's Select Nearest Edit Point as ...: the edit nearest
+            // the playhead on the targeted tracks, picked as that kind of trim.
+            { id: "sequence.selectEditRippleIn", label: qsTr("Select Nearest Edit Point as Ripple In"), category: qsTr("Sequence"), keys: [], run: () => win.pickNearestEdit(true, "ripple") },
+            { id: "sequence.selectEditRippleOut", label: qsTr("Select Nearest Edit Point as Ripple Out"), category: qsTr("Sequence"), keys: [], run: () => win.pickNearestEdit(false, "ripple") },
+            { id: "sequence.selectEditRoll", label: qsTr("Select Nearest Edit Point as Roll"), category: qsTr("Sequence"), keys: [], run: () => win.pickNearestEdit(true, "roll") },
+            { id: "sequence.selectEditTrimIn", label: qsTr("Select Nearest Edit Point as Trim In"), category: qsTr("Sequence"), keys: [], run: () => win.pickNearestEdit(true, "trim") },
+            { id: "sequence.selectEditTrimOut", label: qsTr("Select Nearest Edit Point as Trim Out"), category: qsTr("Sequence"), keys: [], run: () => win.pickNearestEdit(false, "trim") },
+            { id: "sequence.toggleTrimType", label: qsTr("Toggle Trim Type"), category: qsTr("Sequence"), keys: [], enabled: () => Ui.selectedEdits.length > 0,
+              run: () => { const next = { trim: "ripple", ripple: "roll", roll: "trim" }; Ui.selectedEdits = Ui.selectedEdits.map(e => Object.assign({}, e, { mode: next[e.mode] || "trim" })) } },
             { id: "sequence.closeGap", label: qsTr("Close Gap"), category: qsTr("Sequence"), keys: [], run: () => timeline.closeGaps() },
             { id: "sequence.nextGap", label: qsTr("Go to Next Gap"), category: qsTr("Sequence"), keys: ["Shift+;"], run: () => program.seek(timeline.nextGap(program.position)) },
             { id: "sequence.previousGap", label: qsTr("Go to Previous Gap"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+;"], run: () => program.seek(timeline.previousGap(program.position)) },
@@ -1654,6 +1663,21 @@ ApplicationWindow {
             enabled: !win.modalOpen && Ui.openMenus === 0
             onActivated: commands.runKey(modelData.id)
         }
+    }
+
+    // The edit point nearest the playhead, picked as `mode` on its incoming
+    // clip's head (`head`) or outgoing clip's tail; the playhead goes to it.
+    function pickNearestEdit(head, mode) {
+        const p = timeline.editPointAt(program.position)
+        if (p.frame === undefined)
+            return false
+        const clipId = mode === "roll" ? (p.incoming || p.outgoing) : head ? p.incoming : p.outgoing
+        if (!clipId)
+            return false
+        Ui.selectedEdits = [{ clipId: clipId, head: mode === "roll" ? p.incoming !== 0 : head, mode: mode }]
+        program.seek(p.frame)
+        Ui.activePanel = "timeline"
+        return true
     }
 
     // ---- Wiring -----------------------------------------------------------------
