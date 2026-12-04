@@ -34,12 +34,16 @@ Rectangle {
             shown = next
     }
 
+    // Only while something plays: idle, nothing runs or redraws (the last
+    // reading stays up).
+    readonly property bool playing: program.playing || source.playing
     Timer {
         interval: 33
         repeat: true
-        running: panel.active
+        triggeredOnStart: true
+        running: panel.active && panel.playing
         onTriggered: {
-            const s = audioTap.mixSpectrum(panel.bands)
+            const s = panel.shown.includes("spectrogram") ? audioTap.mixSpectrogramStep(panel.bands) : audioTap.mixSpectrum(panel.bands)
             const held = panel.peaks.length === s.length ? panel.peaks : s.map(() => -90)
             // Peaks hold, then fall about 20 dB a second.
             panel.peaks = s.map((v, i) => Math.max(v, held[i] - 0.66))
@@ -50,7 +54,7 @@ Rectangle {
                 panel.monoLoss = audioTap.mixMonoLoss()
             }
             if (panel.shown.includes("spectrogram"))
-                spectrogram.addColumn(s)
+                panel.columns = audioTap.spectrogramColumns()
             if (panel.shown.includes("spectrum"))
                 spectrumCanvas.requestPaint()
             if (panel.shown.includes("phase"))
@@ -101,6 +105,7 @@ Rectangle {
             Canvas {
                 id: spectrumCanvas
                 objectName: "analysisSpectrum"
+                onVisibleChanged: if (visible) requestPaint()
                 visible: panel.shown.includes("spectrum")
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -140,51 +145,18 @@ Rectangle {
 
             // Spectrogram: one column a tick, scrolling left, low notes at
             // the bottom; louder is brighter (black, blue, red, yellow, white).
-            Item {
+            // AudioTap draws the columns into a small image; this shows it.
+            Image {
                 id: spectrogram
                 objectName: "analysisSpectrogram"
                 visible: panel.shown.includes("spectrogram")
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                clip: true
-                property var history: []
-                function heat(v) {
-                    const stops = [[0, 0, 0], [20, 30, 140], [200, 30, 60], [250, 200, 40], [255, 255, 255]]
-                    const x = Math.max(0, Math.min(0.9999, v)) * (stops.length - 1), i = Math.floor(x), f = x - i
-                    const a = stops[i], b = stops[i + 1]
-                    return "rgb(" + Math.round(a[0] + (b[0] - a[0]) * f) + "," + Math.round(a[1] + (b[1] - a[1]) * f) + "," + Math.round(a[2] + (b[2] - a[2]) * f) + ")"
-                }
-                function addColumn(s) {
-                    const keep = Math.max(1, Math.floor(width / 2))
-                    history.push(s)
-                    if (history.length > keep)
-                        history.splice(0, history.length - keep)
-                    panel.columns += 1
-                    gram.requestPaint()
-                }
-                Canvas {
-                    id: gram
-                    anchors.fill: parent
-                    renderStrategy: Canvas.Cooperative
-                    onPaint: {
-                        const ctx = getContext("2d")
-                        ctx.fillStyle = "black"
-                        ctx.fillRect(0, 0, width, height)
-                        const cols = spectrogram.history
-                        if (cols.length === 0)
-                            return
-                        const n = cols[0].length, rowH = height / n
-                        const x0 = width - cols.length * 2
-                        for (let c = 0; c < cols.length; ++c)
-                            for (let i = 0; i < n; ++i) {
-                                const v = panel.level(cols[c][i])
-                                if (v < 0.25)
-                                    continue
-                                ctx.fillStyle = spectrogram.heat((v - 0.25) / 0.75)
-                                ctx.fillRect(x0 + c * 2, height - (i + 1) * rowH, 2, Math.ceil(rowH))
-                            }
-                    }
-                }
+                fillMode: Image.Stretch
+                smooth: true
+                cache: false
+                asynchronous: false
+                source: visible ? "image://audiotap/spectrogram?" + panel.columns : ""
             }
 
             // Phase scope: mid up, side across; a correlation bar under it
@@ -196,6 +168,7 @@ Rectangle {
                 Layout.preferredWidth: Math.min(parent.height, 260)
                 Canvas {
                     id: phaseCanvas
+                    onVisibleChanged: if (visible) requestPaint()
                     anchors { left: parent.left; right: parent.right; top: parent.top; bottom: corr.top; bottomMargin: 4 }
                     renderStrategy: Canvas.Cooperative
                     onPaint: {

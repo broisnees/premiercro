@@ -54,7 +54,8 @@ public:
     // Synchronize > Audio with drift correction: each selected sound clip
     // recorded apart from the reference is sped up or slowed (a few parts
     // in ten thousand, pitch unchanged to the ear) to keep in step with it,
-    // then lined up by sound. Returns how many were corrected.
+    // then lined up by sound. Measuring runs on a worker (busy meanwhile);
+    // returns how many clips are being measured, the edit lands after.
     Q_INVOKABLE int correctDrift(const QVariantList &ids);
 
     // Clip > Merge Clips: a video file and the sound recorded apart from it

@@ -141,7 +141,7 @@ Item {
         }
         // Search scope: this sequence's lines, or every file's transcript.
         property bool searchMedia: false
-        readonly property var mediaHits: { transcriber.revision; mediaPool.revision; return panel.tab === 0 && searchMedia && search.text.trim() !== ""
+        readonly property var mediaHits: { transcriber.revision; mediaPool.revision; return panel.visible && panel.tab === 0 && searchMedia && search.text.trim() !== ""
                                            ? transcriptTools.searchMedia(search.text, mediaPool.paths()) : [] }
         function openHit(hit) {
             session.loadSource(hit.path)

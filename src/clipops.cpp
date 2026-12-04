@@ -241,33 +241,61 @@ int ClipOps::correctDrift(const QVariantList &ids)
         emit message(tr("The reference clip has no sound to sync by."));
         return 0;
     }
-    const MediaInfo refInfo = MediaInfo::probe(refSound->path);
-    const qint64 refStart = clipStartUs(now, *refSound);
-    QHash<int, double> speeds;
+    // Measuring decodes minutes of sound: on a worker, the edit after.
+    if (m_measuring)
+        return 0;
+    struct Job { int id; QString name, path; qint64 start; double speed; };
+    QVector<Job> jobs;
     for (const Clip *clip : clips) {
         if (clip == refSound || clip == reference || clip->video || clip->kind != "media" || clip->path == refSound->path)
             continue;
-        const MediaInfo info = MediaInfo::probe(clip->path);
-        const qint64 start = clipStartUs(now, *clip);
-        const qint64 span = qMin(refInfo.durationUs - refStart, info.durationUs - start);
-        const double rate = audioDrift(refSound->path, refStart, clip->path, start, span);
-        if (rate <= 0) {
-            emit message(tr("%1 is too short to measure drift (it takes over two and a half minutes).").arg(clip->name));
-            continue;
-        }
-        if (std::abs(rate - 1.0) < 2e-5 || std::abs(rate - 1.0) > 0.01) // in step, or not the same sound
-            continue;
-        speeds.insert(clip->id, clip->speed * rate);
+        jobs.append({clip->id, clip->name, clip->path, clipStartUs(now, *clip), clip->speed});
     }
-    if (speeds.isEmpty())
+    if (jobs.isEmpty())
         return 0;
-    m_timeline->editWith(tr("Correct Drift"), [&](TimelineState &state) {
-        for (auto it = speeds.cbegin(); it != speeds.cend(); ++it)
-            state.setSpeed({it.key()}, it.value(), false, false);
+    m_measuring = true;
+    m_task = tr("Correct Drift");
+    emit busyChanged();
+    struct Result { QHash<int, double> speeds; QStringList tooShort; };
+    auto *watcher = new QFutureWatcher<Result>(this);
+    connect(watcher, &QFutureWatcher<Result>::finished, this, [this, watcher, ids] {
+        const Result result = watcher->result();
+        watcher->deleteLater();
+        m_measuring = false;
+        m_task.clear();
+        emit busyChanged();
+        for (const QString &name : result.tooShort)
+            emit message(tr("%1 is too short to measure drift (it takes over two and a half minutes).").arg(name));
+        if (result.speeds.isEmpty())
+            return;
+        // Clips removed while measuring are left out.
+        m_timeline->editWith(tr("Correct Drift"), [&](TimelineState &state) {
+            for (auto it = result.speeds.cbegin(); it != result.speeds.cend(); ++it)
+                if (state.find(it.key()))
+                    state.setSpeed({it.key()}, it.value(), false, false);
+        });
+        synchronize(ids, "audio");
+        emit message(tr("Corrected the drift of %n clip(s).", "", int(result.speeds.size())));
+        emit finished(tr("Correct Drift"));
     });
-    synchronize(ids, "audio");
-    emit message(tr("Corrected the drift of %n clip(s).", "", int(speeds.size())));
-    return int(speeds.size());
+    watcher->setFuture(QtConcurrent::run([jobs, refPath = refSound->path, refStart = clipStartUs(now, *refSound)] {
+        Result result;
+        const MediaInfo refInfo = MediaInfo::probe(refPath);
+        for (const Job &job : jobs) {
+            const MediaInfo info = MediaInfo::probe(job.path);
+            const qint64 span = qMin(refInfo.durationUs - refStart, info.durationUs - job.start);
+            const double rate = audioDrift(refPath, refStart, job.path, job.start, span);
+            if (rate <= 0) {
+                result.tooShort.append(job.name);
+                continue;
+            }
+            if (std::abs(rate - 1.0) < 2e-5 || std::abs(rate - 1.0) > 0.01) // in step, or not the same sound
+                continue;
+            result.speeds.insert(job.id, job.speed * rate);
+        }
+        return result;
+    }));
+    return int(jobs.size());
 }
 
 bool ClipOps::synchronize(const QVariantList &ids, const QString &mode, const QVariantMap &timecodes)

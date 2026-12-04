@@ -14,7 +14,23 @@
   "note": "while it shows, the panel watches the master mix as the device plays it"
  },
  {
-  "eval": "program.pause(); Ui.panelItems.audioAnalysis.toggle('spectrogram')"
+  "eval": "program.pause()"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "eval": "Ui.transitionClipboard = audioTap.spectrogramColumns()"
+ },
+ {
+  "wait": 600
+ },
+ {
+  "check": "audioTap.spectrogramColumns() === Ui.transitionClipboard",
+  "note": "paused, the panel stops measuring and drawing (idle is zero)"
+ },
+ {
+  "eval": "Ui.panelItems.audioAnalysis.toggle('spectrogram')"
  },
  {
   "check": "!Ui.panelItems.audioAnalysis.shown.includes('spectrogram') && Ui.panelItems.audioAnalysis.shown.length === 2",

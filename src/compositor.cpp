@@ -2575,34 +2575,45 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             std::vector<Region> regions;
             if (percussive) {
                 constexpr int kBlock = 128, kBefore = 32, kAfter = 384;
-                std::vector<float> grainAudio(size_t(kGrain) * 2);
+                std::vector<float> grainAudio;
                 std::vector<double> onsets; // source samples
-                // Grains a little past the chunk too, so every call agrees.
+                if (m_stretchOnsets.size() > 20000)
+                    m_stretchOnsets.clear();
+                // Grains a little past the chunk too, so every call agrees;
+                // each grain's onsets are found once and kept.
                 for (qint64 k = firstGrain - 2; k <= lastGrain + 2; ++k) {
-                    const double at = sourceAtGrain(k * kHop) + shiftFor(k);
-                    readClipAudio(set, sequenceId, *state, clip, at, kGrain, grainAudio.data(), depth);
-                    double e1 = 0, e2 = 0;
-                    for (int b = 0; b * kBlock < kGrain; ++b) {
-                        double e = 0;
-                        for (int i = b * kBlock; i < (b + 1) * kBlock; ++i)
-                            e += double(grainAudio[size_t(i) * 2]) * grainAudio[size_t(i) * 2]
-                                 + double(grainAudio[size_t(i) * 2 + 1]) * grainAudio[size_t(i) * 2 + 1];
-                        if (b >= 2 && e > 8 * std::max(e1, e2) && e > 1e-5 * kBlock) {
-                            // Within the block, the first sample over a tenth of its peak.
-                            float peak = 0;
+                    const quint64 key = stretchKey ^ (quint64(k) * 0xC2B2AE3D27D4EB4Full) ^ 0x6f6e736574ull;
+                    auto found = m_stretchOnsets.constFind(key);
+                    if (found == m_stretchOnsets.constEnd()) {
+                        QVector<double> mine;
+                        const double at = sourceAtGrain(k * kHop) + shiftFor(k);
+                        grainAudio.resize(size_t(kGrain) * 2);
+                        readClipAudio(set, sequenceId, *state, clip, at, kGrain, grainAudio.data(), depth);
+                        double e1 = 0, e2 = 0;
+                        for (int b = 0; b * kBlock < kGrain; ++b) {
+                            double e = 0;
                             for (int i = b * kBlock; i < (b + 1) * kBlock; ++i)
-                                peak = std::max(peak, std::abs(grainAudio[size_t(i) * 2]) + std::abs(grainAudio[size_t(i) * 2 + 1]));
-                            int start = b * kBlock;
-                            while (start < (b + 1) * kBlock - 1
-                                   && std::abs(grainAudio[size_t(start) * 2]) + std::abs(grainAudio[size_t(start) * 2 + 1]) < peak * 0.1f)
-                                ++start;
-                            const double p = std::round(at) + start;
-                            if (std::none_of(onsets.begin(), onsets.end(), [&](double o) { return std::abs(o - p) < kBlock * 2; }))
-                                onsets.push_back(p);
+                                e += double(grainAudio[size_t(i) * 2]) * grainAudio[size_t(i) * 2]
+                                     + double(grainAudio[size_t(i) * 2 + 1]) * grainAudio[size_t(i) * 2 + 1];
+                            if (b >= 2 && e > 8 * std::max(e1, e2) && e > 1e-5 * kBlock) {
+                                // Within the block, the first sample over a tenth of its peak.
+                                float peak = 0;
+                                for (int i = b * kBlock; i < (b + 1) * kBlock; ++i)
+                                    peak = std::max(peak, std::abs(grainAudio[size_t(i) * 2]) + std::abs(grainAudio[size_t(i) * 2 + 1]));
+                                int start = b * kBlock;
+                                while (start < (b + 1) * kBlock - 1
+                                       && std::abs(grainAudio[size_t(start) * 2]) + std::abs(grainAudio[size_t(start) * 2 + 1]) < peak * 0.1f)
+                                    ++start;
+                                mine.append(std::round(at) + start);
+                            }
+                            e2 = e1;
+                            e1 = e;
                         }
-                        e2 = e1;
-                        e1 = e;
+                        found = m_stretchOnsets.insert(key, mine);
                     }
+                    for (const double p : found.value())
+                        if (std::none_of(onsets.begin(), onsets.end(), [&](double o) { return std::abs(o - p) < kBlock * 2; }))
+                            onsets.push_back(p);
                 }
                 for (const double p : onsets) {
                     qint64 owner = 0;

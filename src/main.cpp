@@ -782,6 +782,7 @@ int main(int argc, char *argv[])
     engine.addImageProvider("thumb", new ThumbnailProvider);
     engine.addImageProvider("seqthumb", new SequenceThumbProvider);
     engine.addImageProvider("imageedit", new imageedit::PreviewProvider);
+    engine.addImageProvider("audiotap", AudioTap::imageProvider());
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     QQmlContext *context = engine.rootContext();
     context->setContextProperty("translator", &translator);

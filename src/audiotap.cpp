@@ -4,6 +4,8 @@
 #include "timelinestate.h"
 
 #include <QCoreApplication>
+#include <QPainter>
+#include <QQuickImageProvider>
 #include <algorithm>
 #include <cmath>
 
@@ -100,23 +102,48 @@ QVariantList AudioTap::spectrumOf(int which, int bands) const
     return out;
 }
 
+const std::vector<float> &AudioTap::kept(int which) const
+{
+    if (which != 2)
+        return which == 1 ? m_before : m_after;
+    m_mixOrdered.resize(m_mixFill * 2);
+    const size_t ring = m_mix.size() / 2, first = (m_mixPos + ring - m_mixFill) % std::max<size_t>(1, ring);
+    for (size_t i = 0; i < m_mixFill; ++i) {
+        const size_t at = (first + i) % ring;
+        m_mixOrdered[i * 2] = m_mix[at * 2];
+        m_mixOrdered[i * 2 + 1] = m_mix[at * 2 + 1];
+    }
+    return m_mixOrdered;
+}
+
 void AudioTap::setWatchMix(bool on)
 {
-    if (m_watchMix.exchange(on) != on && !on) {
-        QMutexLocker lock(&m_mutex);
-        m_mix.clear();
-    }
+    QMutexLocker lock(&m_mutex);
+    m_mix.assign(on ? kKeep * 2 : 0, 0.0f);
+    m_mixPos = m_mixFill = 0;
+    m_watchMix = on;
 }
 
 void AudioTap::pushMix(const float *stereo, int frames, int rate)
 {
-    if (!m_watchMix.load() || frames <= 0)
+    if (!m_watchMix.load(std::memory_order_relaxed) || frames <= 0)
         return;
     m_mixRate = rate;
-    QMutexLocker lock(&m_mutex);
-    m_mix.insert(m_mix.end(), stereo, stereo + size_t(frames) * 2);
-    if (m_mix.size() > kKeep * 2)
-        m_mix.erase(m_mix.begin(), m_mix.end() - kKeep * 2);
+    // The device's thread: no waiting on a reader, no allocation.
+    if (!m_mutex.tryLock())
+        return;
+    const size_t ring = m_mix.size() / 2;
+    if (ring > 0) {
+        const size_t n = std::min<size_t>(size_t(frames), ring);
+        const float *from = stereo + (size_t(frames) - n) * 2;
+        for (size_t i = 0; i < n; ++i) {
+            m_mix[m_mixPos * 2] = from[i * 2];
+            m_mix[m_mixPos * 2 + 1] = from[i * 2 + 1];
+            m_mixPos = (m_mixPos + 1) % ring;
+        }
+        m_mixFill = std::min(ring, m_mixFill + n);
+    }
+    m_mutex.unlock();
 }
 
 QVariantList AudioTap::reduction() const
@@ -203,4 +230,65 @@ QVariantList AudioTap::goniometerOf(int which, int count) const
 QVariantList AudioTap::presets(const QString &type) const
 {
     return audiopresets::forType(type);
+}
+
+QVariantList AudioTap::mixSpectrogramStep(int bands)
+{
+    const QVariantList levels = mixSpectrum(bands);
+    constexpr int kColumns = 256;
+    if (m_gram.height() != bands) {
+        m_gram = QImage(kColumns, std::max(1, bands), QImage::Format_RGB32);
+        m_gram.fill(Qt::black);
+        m_gramNext = 0;
+    }
+    static const int stops[5][3] = {{0, 0, 0}, {20, 30, 140}, {200, 30, 60}, {250, 200, 40}, {255, 255, 255}};
+    for (int b = 0; b < bands; ++b) {
+        // -90..0 dB, the quietest quarter black.
+        const double v = std::clamp((levels.value(b).toDouble() + 90) / 90, 0.0, 1.0);
+        const double x = std::clamp((v - 0.25) / 0.75, 0.0, 0.9999) * 4;
+        const int i = int(x);
+        const double f = x - i;
+        const QRgb rgb = qRgb(int(stops[i][0] + (stops[i + 1][0] - stops[i][0]) * f), int(stops[i][1] + (stops[i + 1][1] - stops[i][1]) * f),
+                              int(stops[i][2] + (stops[i + 1][2] - stops[i][2]) * f));
+        reinterpret_cast<QRgb *>(m_gram.scanLine(bands - 1 - b))[m_gramNext] = rgb; // low notes at the bottom
+    }
+    m_gramNext = (m_gramNext + 1) % kColumns;
+    ++m_gramColumns;
+    return levels;
+}
+
+QImage AudioTap::spectrogramImage() const
+{
+    if (m_gram.isNull())
+        return {};
+    // Oldest column on the left.
+    QImage out(m_gram.size(), m_gram.format());
+    QPainter painter(&out);
+    const int w = m_gram.width();
+    painter.drawImage(0, 0, m_gram, m_gramNext, 0, w - m_gramNext, m_gram.height());
+    painter.drawImage(w - m_gramNext, 0, m_gram, 0, 0, m_gramNext, m_gram.height());
+    return out;
+}
+
+namespace {
+class TapImages : public QQuickImageProvider {
+public:
+    TapImages() : QQuickImageProvider(QQuickImageProvider::Image) {}
+    QImage requestImage(const QString &, QSize *size, const QSize &) override
+    {
+        // The GUI thread owns the ring; images are asked for from it (Image
+        // with asynchronous off), so this reads it directly.
+        QImage image = AudioTap::instance()->spectrogramImage();
+        if (image.isNull())
+            image = QImage(1, 1, QImage::Format_RGB32), image.fill(Qt::black);
+        if (size)
+            *size = image.size();
+        return image;
+    }
+};
+}
+
+QQuickImageProvider *AudioTap::imageProvider()
+{
+    return new TapImages;
 }

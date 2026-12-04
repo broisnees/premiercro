@@ -343,6 +343,9 @@ private:
     // Maintain Audio Pitch, Rendered qualities: each grain's shift, keyed by
     // the clip's stretch and the grain, so playback works each out once.
     QHash<quint64, int> m_stretchShifts;
+    // Percussive stretching: each grain's onsets (source samples), found
+    // once; cleared past 20,000 grains (about 2 MB).
+    QHash<quint64, QVector<double>> m_stretchOnsets;
     struct TitleCache { QString key; QImage image; QSizeF size; };
     std::unordered_map<qint64, TitleCache> m_titles;
     QString m_captionKey;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QImage>
 #include <QMutex>
 #include <QObject>
 #include <QVariantList>
@@ -11,6 +12,8 @@
 // What the Track Fx Editor shows: the audio on one track's bus before and
 // after its effects, kept from the playing mix, and measured on request
 // (spectrum, levels, multiband gain reduction).
+class QQuickImageProvider;
+
 class AudioTap : public QObject {
     Q_OBJECT
     Q_PROPERTY(int track READ track WRITE setTrack NOTIFY trackChanged)
@@ -63,13 +66,22 @@ public:
     Q_INVOKABLE double mixCorrelation() const { return correlationOf(2); }
     Q_INVOKABLE double mixMonoLoss() const { return monoLossOf(2); }
     Q_INVOKABLE QVariantList mixGoniometer(int count) const { return goniometerOf(2, count); }
+    // The spectrogram: mixSpectrum's bands as one more column of a
+    // 256-column image (quiet black, then blue, red, yellow, white), served
+    // as image://audiotap/spectrogram; returns the bands as mixSpectrum.
+    Q_INVOKABLE QVariantList mixSpectrogramStep(int bands = 96);
+    Q_INVOKABLE int spectrogramColumns() const { return m_gramColumns; }
+    QImage spectrogramImage() const;
+    // For QQmlEngine::addImageProvider("audiotap", ...).
+    static QQuickImageProvider *imageProvider();
 
 signals:
     void trackChanged();
 
 private:
     // 0 the tapped track after its effects, 1 before, 2 the master mix.
-    const std::vector<float> &kept(int which) const { return which == 2 ? m_mix : which == 1 ? m_before : m_after; }
+    // (Call with the mutex held.)
+    const std::vector<float> &kept(int which) const;
     QVariantList spectrumOf(int which, int bands) const;
     QVariantList levelsOf(int which) const;
     double correlationOf(int which) const;
@@ -77,7 +89,14 @@ private:
     QVariantList goniometerOf(int which, int count) const;
     std::atomic<bool> m_watchMix{false};
     std::atomic<int> m_mixRate{48000};
+    // The mix: a ring allocated when watching starts, so the audio thread
+    // only copies into it (and skips a block rather than wait on a reader);
+    // readers get it in order through m_mixOrdered.
     std::vector<float> m_mix;
+    size_t m_mixPos = 0, m_mixFill = 0; // in frames
+    mutable std::vector<float> m_mixOrdered;
+    QImage m_gram; // a ring of columns; m_gramNext is the oldest
+    int m_gramNext = 0, m_gramColumns = 0;
     std::atomic<int> m_rate{48000}; // the mix rate the kept samples run at
     explicit AudioTap(QObject *parent = nullptr) : QObject(parent) {}
     std::atomic<int> m_track{-1};
