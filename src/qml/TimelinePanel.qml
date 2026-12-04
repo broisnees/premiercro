@@ -1656,6 +1656,7 @@ Item {
                 color: thumbMouse.pressed || thumbMouse.containsMouse ? Style.gray(0.50) : Style.gray(0.42)
                 MouseArea {
                     id: thumbMouse
+                    objectName: "zoomBarThumb"
                     hoverEnabled: true
                     preventStealing: true
                     cursorShape: pressed ? Qt.ClosedHandCursor : Qt.ArrowCursor
@@ -1665,7 +1666,12 @@ Item {
                     property real pressX
                     property real startContent
                     onPressed: (event) => { pressX = mapToItem(zoomBar, event.x, 0).x; startContent = lanes.contentX }
+                    // Hover is on (for the highlight), so a move without the
+                    // button must not drag: the bar followed the pointer and
+                    // scrolled the timeline after any click on it.
                     onPositionChanged: (event) => {
+                        if (!pressed)
+                            return
                         const dx = mapToItem(zoomBar, event.x, 0).x - pressX
                         lanes.contentX = Math.max(0, Math.min(lanes.contentWidth - lanes.width, startContent + dx / zoomBar.width * zoomBar.total))
                     }
@@ -1682,6 +1688,7 @@ Item {
                         border.width: 2
                         MouseArea {
                             id: handleMouse
+                            objectName: "zoomBarHandle" + modelData
                             hoverEnabled: true
                             anchors.fill: parent
                             anchors.margins: -3
@@ -1695,7 +1702,10 @@ Item {
                                 startWidth = thumb.width
                                 startPpf = tl.ppf
                             }
+                            // Only while pressed: hovering a handle zoomed the timeline.
                             onPositionChanged: (event) => {
+                                if (!pressed)
+                                    return
                                 const dx = mapToItem(zoomBar, event.x, 0).x - pressX
                                 const width = Math.max(24, startWidth + (modelData === 1 ? dx : -dx))
                                 // A narrower bar shows less of the sequence: zoom in.
