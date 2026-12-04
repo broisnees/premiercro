@@ -1,5 +1,6 @@
 #include "gpurenderer.h"
 
+#include "colorlut.h"
 #include "layerfx.h"
 
 #include <QFile>
@@ -8,7 +9,8 @@
 // The layer effects of layerfx.h on the GPU: each pass reads the layer's
 // texture so far and writes a new one of the same size with layerfx.frag.
 // The draws borrow the main shader's bindings layout (a uniform buffer and
-// four textures), so they share its per-draw buffers too.
+// five textures), so they share its per-draw buffers too. Glow's second
+// pass also reads the texture that came into its first.
 
 namespace {
 
@@ -50,6 +52,7 @@ GpuRenderer::Texture *GpuRenderer::applyFx(QRhiCommandBuffer *cb, Texture *layer
     const bool flip = m_rhi->isYUpInFramebuffer();
 
     Texture *current = layerTexture;
+    Texture *previous = nullptr; // what came into the pass before (Glow's second pass reads it)
     for (int i = 0; i < layer.fx.size(); ++i) {
         const layerfx::Pass &pass = layer.fx[i];
         Texture *target = acquire(size, QRhiTexture::RGBA8, true);
@@ -74,8 +77,21 @@ GpuRenderer::Texture *GpuRenderer::applyFx(QRhiCommandBuffer *cb, Texture *layer
                 picture = uploaded->texture;
             }
         }
-        QRhiTexture *maskTexture = nullptr;
-        if (pass.mask.shape > 0) {
+        QRhiTexture *maskTexture = nullptr, *lutTexture = nullptr;
+        // A Color Mode Adjustment: its table, and its shape masks one to a
+        // channel; the shader mixes them in itself.
+        const bool ownMasks = !pass.channels.isEmpty();
+        if (pass.lut && !pass.lut->isNull())
+            if (Texture *uploaded = acquire(pass.lut->image.size(), QRhiTexture::RGBA8, false)) {
+                updates->uploadTexture(uploaded->texture, pass.lut->image);
+                lutTexture = uploaded->texture;
+            }
+        if (ownMasks) {
+            if (Texture *uploaded = acquire(size, QRhiTexture::RGBA8, false)) {
+                updates->uploadTexture(uploaded->texture, layerfx::channelCoverage(pass, size));
+                maskTexture = uploaded->texture;
+            }
+        } else if (pass.mask.shape > 0 && !pass.intermediate) {
             const QImage cover = layerfx::maskCoverage(pass.mask, size);
             QImage red(size, QImage::Format_RGBA8888);
             for (int y = 0; y < size.height(); ++y) {
@@ -123,9 +139,9 @@ GpuRenderer::Texture *GpuRenderer::applyFx(QRhiCommandBuffer *cb, Texture *layer
                                1.0f / qMax(1, size.height())};
         std::memcpy(u.info, info, sizeof(info));
         u.info2[0] = flip ? 1 : 0;
-        u.info2[1] = layer.silhouette ? 1 : 0;
+        u.info2[1] = layer.silhouette && !pass.intermediate ? 1 : 0;
         u.info2[2] = pictureFlipped ? 1 : 0;
-        u.info2[3] = maskTexture ? 1 : 0;
+        u.info2[3] = maskTexture && !ownMasks ? 1 : 0;
         u.sil[0] = float(layer.silhouetteColor.redF());
         u.sil[1] = float(layer.silhouetteColor.greenF());
         u.sil[2] = float(layer.silhouetteColor.blueF());
@@ -133,7 +149,7 @@ GpuRenderer::Texture *GpuRenderer::applyFx(QRhiCommandBuffer *cb, Texture *layer
         std::memcpy(u.p, pass.p, sizeof(u.p));
         Draw *draw = nextDraw();
         updates->updateDynamicBuffer(draw->uniforms, 0, sizeof(FxUniforms), &u);
-        bind(draw, current->texture, picture, maskTexture);
+        bind(draw, current->texture, picture, maskTexture, lutTexture, pass.original && previous ? previous->texture : nullptr);
 
         cb->beginPass(target->target, Qt::transparent, {1.0f, 0}, updates);
         cb->setGraphicsPipeline(pipeline);
@@ -143,6 +159,7 @@ GpuRenderer::Texture *GpuRenderer::applyFx(QRhiCommandBuffer *cb, Texture *layer
         cb->setVertexInput(0, 1, &vertices);
         cb->draw(4);
         cb->endPass();
+        previous = current;
         current = target;
     }
     return current;
