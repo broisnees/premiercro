@@ -8632,6 +8632,26 @@ private slots:
         QVERIFY(std::abs(ears(rackEffect("pannerAmbisonics", {{"pan", 0}, {"spread", 0}}), 4000)) < 0.5);
         // Binauralizer turned a quarter left puts the field on the left ear.
         QVERIFY(ears(rackEffect("binauralizer", {{"pan", 90}}), 4000) > 4);
+        // And sooner: a click reaches the far ear about 0.66 ms later (a
+        // spherical head's interaural delay, Woodworth: a/c (theta + sin theta)).
+        {
+            AudioFx fx;
+            QVector<Effect> chain{rackEffect("pannerAmbisonics", {{"pan", 90}, {"spread", 0}})};
+            std::vector<float> buffer(4800 * 2, 0.0f);
+            buffer[2000 * 2] = buffer[2000 * 2 + 1] = 1.0f;
+            fx.process(chain, 0, buffer.data(), 4800, 48000);
+            auto onset = [&](int side) {
+                float peak = 0;
+                for (int i = 0; i < 4800; ++i)
+                    peak = std::max(peak, std::abs(buffer[size_t(i) * 2 + side]));
+                for (int i = 0; i < 4800; ++i)
+                    if (std::abs(buffer[size_t(i) * 2 + side]) > peak * 0.3f)
+                        return i;
+                return -1;
+            };
+            const int itd = onset(1) - onset(0);
+            QVERIFY2(itd >= 24 && itd <= 40, qPrintable(QString::number(itd))); // 0.5..0.83 ms at 48 kHz
+        }
     }
 
     void rackEffectsStayFinite()
@@ -8725,6 +8745,111 @@ private slots:
         QCOMPARE(loudest(1000, 10000), 4800);
         QCOMPARE(loudest(10000, 48000), 24000);
         QVERIFY(std::abs(taps[size_t(4800) * 2]) > 2 * std::abs(taps[size_t(24000) * 2]) * 0.9);
+    }
+
+    // The built-in impulses sound like rooms: each decays at about its RT60,
+    // the highs die sooner than the lows, early reflections stand out of
+    // the first 50 ms, and the two ears hear different tails.
+    // The built-in impulses sound like rooms: each decays at about its RT60,
+    // the highs die sooner than the lows, early reflections stand out of
+    // the first 50 ms, and the two ears hear different tails.
+    void zzDesignCost()
+    {
+        for (int kind : {1, 4})
+            for (double size : {100.0, 200.0}) {
+                std::vector<float> buffer(256 * 2, 0.0f);
+                QElapsedTimer t;
+                double total = 0;
+                for (int rep = 0; rep < 5; ++rep) {
+                    AudioFx fx;
+                    QVector<Effect> chain{rackEffect("convolutionReverb", {{"impulse", kind}, {"roomSize", size}})};
+                    t.restart();
+                    fx.process(chain, 0, buffer.data(), 256, 48000);
+                    total += t.nsecsElapsed() / 1e6;
+                }
+                qWarning() << "BENCH design kind" << kind << "size" << size << "ms" << total / 5;
+            }
+        // A keyframed room size: chunks processed with a moving value.
+        AudioFx fx;
+        Effect e = rackEffect("convolutionReverb", {{"impulse", 2}});
+        e.params["roomSize"].setKey(0, 50);
+        e.params["roomSize"].setKey(10, 150);
+        QVector<Effect> chain{e};
+        std::vector<float> buffer(1024 * 2, 0.0f);
+        QElapsedTimer t;
+        t.start();
+        for (int i = 0; i < 470; ++i) // 10 s of audio
+            fx.process(chain, i * 1024 / 48000.0, buffer.data(), 1024, 48000);
+        qWarning() << "BENCH keyframed room size, 10 s of audio, ms" << t.elapsed();
+    }
+
+    void convolutionRoomsSoundLikeRooms()
+    {
+        const int rate = 48000;
+        auto impulse = [&](int kind) {
+            AudioFx fx;
+            QVector<Effect> chain{rackEffect("convolutionReverb", {{"impulse", kind}, {"mix", 100}, {"preDelay", 0}, {"dampHigh", 30}})};
+            std::vector<float> buffer(size_t(rate) * 5 * 2, 0.0f);
+            buffer[0] = buffer[1] = 1.0f;
+            for (int at = 0; at < rate * 5; at += 1024)
+                fx.process(chain, 0, buffer.data() + size_t(at) * 2, std::min(1024, rate * 5 - at), rate);
+            return buffer;
+        };
+        // Schroeder: the backward-integrated energy's -5 to -25 dB slope, times 3.
+        auto rt60 = [&](const std::vector<double> &x) {
+            std::vector<double> energy(x.size());
+            double sum = 0;
+            for (size_t i = x.size(); i-- > 0;)
+                energy[i] = (sum += x[i] * x[i]);
+            auto when = [&](double db) {
+                for (size_t i = 0; i < energy.size(); ++i)
+                    if (10 * std::log10(energy[i] / energy[0]) < db)
+                        return double(i) / rate;
+                return double(energy.size()) / rate;
+            };
+            return (when(-25) - when(-5)) * 3;
+        };
+        auto band = [&](const std::vector<float> &ir, double fc) {
+            const double w0 = 2 * M_PI * fc / rate, alpha = std::sin(w0) / (2 * 1.4);
+            const double a0 = 1 + alpha, b0 = alpha / a0, a1 = -2 * std::cos(w0) / a0, a2 = (1 - alpha) / a0;
+            std::vector<double> out(ir.size() / 2);
+            double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+            for (size_t i = 0; i < out.size(); ++i) {
+                const double x = ir[i * 2];
+                const double y = b0 * x - b0 * x2 - a1 * y1 - a2 * y2;
+                x2 = x1; x1 = x; y2 = y1; y1 = y;
+                out[i] = y;
+            }
+            return out;
+        };
+        const double decays[4] = {0.45, 0.9, 1.6, 2.4};
+        for (int kind = 0; kind < 4; ++kind) {
+            const std::vector<float> ir = impulse(kind);
+            std::vector<double> left(ir.size() / 2);
+            for (size_t i = 0; i < left.size(); ++i)
+                left[i] = ir[i * 2];
+            const double broad = rt60(left);
+            QVERIFY2(std::abs(broad - decays[kind]) < decays[kind] * 0.3, qPrintable(QString("room %1: RT60 %2").arg(kind).arg(broad)));
+            const double low = rt60(band(ir, 500)), high = rt60(band(ir, 8000));
+            QVERIFY2(high < low * 0.8, qPrintable(QString("room %1: 500 Hz %2 s, 8 kHz %3 s").arg(kind).arg(low).arg(high)));
+            // Reflections: in the first 50 ms the loudest tap stands well
+            // above the typical level (a diffuse noise onset wouldn't).
+            std::vector<double> early;
+            for (int i = 1; i < rate / 20; ++i)
+                early.push_back(std::abs(left[size_t(i)]));
+            std::vector<double> sorted = early;
+            std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 2, sorted.end());
+            const double median = sorted[sorted.size() / 2], peak = *std::max_element(early.begin(), early.end());
+            QVERIFY2(peak > median * 8, qPrintable(QString("room %1: early peak %2, median %3").arg(kind).arg(peak).arg(median)));
+            // Two ears, two tails.
+            double lr = 0, ll = 0, rr = 0;
+            for (size_t i = size_t(rate) / 10; i < ir.size() / 2; ++i) {
+                lr += double(ir[i * 2]) * ir[i * 2 + 1];
+                ll += double(ir[i * 2]) * ir[i * 2];
+                rr += double(ir[i * 2 + 1]) * ir[i * 2 + 1];
+            }
+            QVERIFY2(std::abs(lr / std::sqrt(ll * rr)) < 0.3, qPrintable(QString("room %1: correlation %2").arg(kind).arg(lr / std::sqrt(ll * rr))));
+        }
     }
 
     void loudnessMeasuresToTheStandard()

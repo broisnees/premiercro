@@ -358,17 +358,25 @@ public:
         }
         static const QString keys[5] = {u"impulse"_s, u"roomSize"_s, u"dampLow"_s, u"dampHigh"_s, u"preDelay"_s};
         double now[5];
-        bool changed = false;
+        // Designing takes milliseconds: a new impulse at once, but a
+        // keyframed room size or damping only in steps you'd hear (2 %,
+        // 2 points, 1 ms), at most ten times a second.
+        static const double steps[5] = {0.5, 2, 2, 2, 1};
+        bool changed = false, now0Changed = false;
         for (int i = 0; i < 5; ++i) {
             now[i] = e.param(keys[i], time);
-            changed |= now[i] != m_designed[i];
+            if (std::isnan(m_designed[i]) || std::abs(now[i] - m_designed[i]) >= steps[i] || (now[i] != m_designed[i] && m_sinceDesign >= rate / 2))
+                changed = true;
         }
+        now0Changed = std::isnan(m_designed[0]) || now[0] != m_designed[0];
         const QString file = int(now[0]) == kCustomImpulse ? e.strings.value(u"impulseFile"_s).toString() : QString();
-        if (changed || file != m_file) {
+        if (now0Changed || file != m_file || (changed && m_sinceDesign >= rate / 10)) {
             m_file = file;
             makeImpulse(now, rate);
             std::copy(now, now + 5, m_designed);
+            m_sinceDesign = 0;
         }
+        m_sinceDesign += frames;
         m_mix.set(e.param(u"mix"_s, time) / 100);
         m_width.set(e.param(u"width"_s, time) / 100);
         m_gain.set(dbToGain(e.param(u"gain"_s, time)));
@@ -442,31 +450,102 @@ private:
                 continue;
             }
             // A custom impulse with no file to read plays the Medium Room.
-            const Impulse &imp = kImpulses[int(p[0]) == kCustomImpulse ? 1 : std::clamp(int(p[0]), 0, 5)];
+            const int kind = int(p[0]) == kCustomImpulse ? 1 : std::clamp(int(p[0]), 0, 5);
+            const Impulse &imp = kImpulses[kind];
+            const bool plate = kind == 5;
             const double decay = imp.decay * scale;
             length = std::min(room, int(std::min(kMaxImpulseSeconds, decay * 1.1 + 0.05) * rate));
             quint32 seed = 0x9e3779b9u * quint32(c + 1) + quint32(p[0]) * 7919u;
+            auto noise = [&seed] {
+                seed = seed * 1664525u + 1013904223u;
+                return (double(seed >> 8) / double(1u << 24)) * 2 - 1;
+            };
+            // The diffuse tail: octave bands of noise, each dying at its own
+            // rate (air and walls take the highs sooner, more so with HF
+            // damping), summed. Unlike one filter sweeping down over the
+            // tail, the bands keep their colour and the decay stays smooth.
+            static const double centres[9] = {63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
+            std::vector<double> tail(size_t(length), 0.0);
+            for (const double fc : centres) {
+                if (fc > rate * 0.45)
+                    break;
+                const double over = fc / std::max(500.0, imp.bright * (1 - dampHigh * 0.8));
+                const double bandDecay = decay / (1 + over * over * (1 + dampHigh * 3)) * (fc < 200 ? 1.0 + 0.15 * (1 - dampLow) : 1.0);
+                // RBJ band pass, an octave wide, peak gain 1.
+                const double w0 = 2 * M_PI * fc / rate, alpha = std::sin(w0) * std::sinh(std::log(2.0) / 2 * 1.0 * w0 / std::sin(w0));
+                const double a0 = 1 + alpha, b0 = alpha / a0, a1 = -2 * std::cos(w0) / a0, a2 = (1 - alpha) / a0;
+                double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+                const double fall = std::exp(-6.907755 / (bandDecay * rate));
+                double envelope = 1;
+                for (int n = 0; n < length; ++n) {
+                    const double x = noise();
+                    const double y = b0 * x - b0 * x2 - a1 * y1 - a2 * y2;
+                    x2 = x1; x1 = x; y2 = y1; y1 = y;
+                    tail[size_t(n)] += y * envelope;
+                    envelope *= fall;
+                }
+            }
+            // Echo density builds up: sparse at first, diffuse by the mixing
+            // time (a plate is dense almost at once).
+            const double build = plate ? 0.002 : 0.012 * std::sqrt(scale) * (imp.early / 9);
             double lp = 0, hp = 0, energy = 0;
+            const double hk = std::exp(-2 * M_PI * (20 + dampLow * 400) / rate);
             for (int n = 0; n < length; ++n) {
                 const double t = double(n) / rate;
-                seed = seed * 1664525u + 1013904223u;
-                const double noise = (double(seed >> 8) / double(1u << 24)) * 2 - 1;
-                // High frequencies die sooner, faster still with HF damping.
-                const double cutoff = std::max(300.0, imp.bright * (1 - dampHigh * 0.8) * std::exp(-t * (1.5 + dampHigh * 4) / decay));
-                const double lk = std::exp(-2 * M_PI * cutoff / rate);
-                lp = noise + (lp - noise) * lk;
-                const double hk = std::exp(-2 * M_PI * (20 + dampLow * 400) / rate);
+                lp = tail[size_t(n)] * (1 - std::exp(-t / build) * 0.9);
                 hp = lp + (hp - lp) * hk;
-                const double v = (lp - hp) * std::exp(-6.907755 * t / decay);
+                const double v = lp - hp;
                 ir[size_t(offset + n)] = float(v);
                 energy += v * v;
             }
-            // Early reflections: a few clear taps up front.
-            const int reflections = int(imp.density / 2);
-            for (int r = 0; r < reflections; ++r) {
-                const int at = int((imp.early * (r + 1) * (1 + 0.13 * ((r * 7 + c * 3) % 5))) * 0.001 * rate * scale);
-                if (at < length)
-                    ir[size_t(offset + at)] += float((r % 2 ? -0.5 : 0.6) / (1 + r * 0.35));
+            // Early reflections: an image-source shoebox (sides 1 : 1.4 : 1.9,
+            // sized by Sabine from the decay, absorption 0.3), heard by two
+            // ears 17 cm apart from a source off-centre; up to third order,
+            // each tap 1/distance and the wall's reflection per bounce.
+            if (!plate) {
+                const double ra = 1.0, rb = 1.4, rc = 1.9, absorb = 0.3;
+                const double unit = imp.decay * 2 * (ra * rb + rb * rc + rc * ra) * absorb / (0.161 * ra * rb * rc) * scale;
+                const double L[3] = {ra * unit, rb * unit, rc * unit};
+                const double src[3] = {L[0] * 0.3, L[1] * 0.62, L[2] * 0.35};
+                const double ear[3] = {L[0] * 0.55 + (c == 0 ? -0.085 : 0.085), L[1] * 0.4, L[2] * 0.6};
+                const double reflect = std::sqrt(1 - absorb);
+                const double direct = std::hypot(std::hypot(src[0] - ear[0], src[1] - ear[1]), src[2] - ear[2]);
+                double erEnergy = 0;
+                std::vector<std::pair<double, double>> taps; // delay s, amplitude
+                for (int i = -3; i <= 3; ++i)
+                    for (int j = -3; j <= 3; ++j)
+                        for (int k = -3; k <= 3; ++k) {
+                            const int order = std::abs(i) + std::abs(j) + std::abs(k);
+                            if (order == 0 || order > 3)
+                                continue;
+                            double d2 = 0;
+                            const int m[3] = {i, j, k};
+                            for (int axis = 0; axis < 3; ++axis) {
+                                // Mirror images: even m keep the source side, odd m flip it.
+                                const double pos = (m[axis] % 2 == 0) ? m[axis] * L[axis] + src[axis] : (m[axis] + 1) * L[axis] - src[axis];
+                                d2 += (pos - ear[axis]) * (pos - ear[axis]);
+                            }
+                            const double d = std::sqrt(d2);
+                            const double delay = (d - direct) / 343.0; // after the direct sound
+                            if (delay <= 0 || delay > 0.12)
+                                continue;
+                            const double amp = std::pow(reflect, order) * direct / d;
+                            taps.push_back({delay, amp});
+                            erEnergy += amp * amp;
+                        }
+                // The reflections carry about a third of the tail's energy.
+                const double erGain = std::sqrt(energy * 0.35 / std::max(erEnergy, 1e-12));
+                for (const auto &[delay, amp] : taps) {
+                    // Fractional delay: shared between the two nearest samples.
+                    const double at = delay * rate;
+                    const int n = int(at);
+                    const double f = at - n;
+                    if (n + 1 < length) {
+                        ir[size_t(offset + n)] += float(amp * erGain * (1 - f));
+                        ir[size_t(offset + n + 1)] += float(amp * erGain * f);
+                    }
+                }
+                energy *= 1.35;
             }
             norm[c] = float(0.35 / std::sqrt(std::max(energy, 1e-9)) * std::sqrt(decay));
         }
@@ -495,7 +574,8 @@ private:
     std::array<std::array<float, kHead>, 2> m_headTaps{}, m_recent{};
     std::vector<float> m_ir[2];
     QString m_file;
-    double m_designed[5] = {NAN};
+    double m_designed[5] = {NAN, NAN, NAN, NAN, NAN};
+    qint64 m_sinceDesign = 0; // samples since the impulse was last designed
     Smoothed m_mix, m_width, m_gain;
 };
 

@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **485 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **487 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -310,7 +310,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **485 / 500 done**.
 278. [x] Reverb (Audacity): room size, pre-delay, reverberance, damping, tone low/high, wet gain, dry gain, stereo width, wet only
 279. [x] Reverb presets: Vocal I/II, Bathroom, Small Room Bright/Dark, Medium Room, Large Room, Church Hall, Cathedral, Big Cave (Audacity's list)
 280. [x] Convolution Reverb: partitioned FFT convolution (long IRs in real time)
-281. [ ] Convolution Reverb: built-in impulses synthesized at better quality
+281. [x] Convolution Reverb: built-in impulses synthesized at better quality
 282. [x] Convolution Reverb: IR file loader with resampling
 283. [x] Surround Reverb verified at 5.1
 284. [x] Plate reverb algorithm (Dattorro)
@@ -406,7 +406,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **485 / 500 done**.
 365. [x] Stereo to mono (sum) with phase-safe options
 366. [x] Channel balance / pan law choice (0, -3, -4.5, -6 dB)
 367. [x] Stereo rotation
-368. [ ] Binaural panner for stereo (HRTF-lite)
+368. [x] Binaural panner for stereo (HRTF-lite) (Panner - Ambisonics on a stereo track: spherical-head ITD, shadow and pinna, tested)
 369. [x] Vectorscope / goniometer in Lumetri-like audio scopes panel
 370. [x] Phase correlation meter on the Audio Track Mixer master
 371. [x] Upmix stereo → 5.1
