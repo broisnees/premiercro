@@ -21,10 +21,29 @@ Player::Player(QObject *parent)
     m_timer.setTimerType(Qt::PreciseTimer);
     m_timer.setInterval(4);
     connect(&m_timer, &QTimer::timeout, this, &Player::tick);
-    // The device stops a moment after the last scrub, as playback would.
+    // A moment after the last scrub the sound stops. A Qt Multimedia sink is
+    // suspended rather than stopped: opening a stream (a PipeWire context and
+    // stream, on the GUI thread) at every drag start and tearing it down
+    // (malloc_trim, about 19 ms) half a second after each one cost the drags
+    // their first frames. It is let go after half a minute without a scrub.
     m_scrubIdle.setSingleShot(true);
     m_scrubIdle.setInterval(500);
     connect(&m_scrubIdle, &QTimer::timeout, this, [this] {
+        if (m_playing)
+            return;
+        if (m_sink && !m_native && m_sink->state() == QAudio::ActiveState) {
+            if (m_feed)
+                m_feed->stop();
+            m_sink->suspend();
+            m_audioLive = false;
+            m_scrubRelease.start();
+        } else {
+            stopAudio();
+        }
+    });
+    m_scrubRelease.setSingleShot(true);
+    m_scrubRelease.setInterval(30000);
+    connect(&m_scrubRelease, &QTimer::timeout, this, [this] {
         if (!m_playing)
             stopAudio();
     });
@@ -851,6 +870,9 @@ void Player::scrub(qint64 frame)
     if (m_native) {
         if (!m_native->active())
             m_native->start(m_feed);
+    } else if (m_sink->state() == QAudio::SuspendedState) {
+        m_scrubRelease.stop();
+        m_sink->resume(); // the stream kept from the last scrub
     } else if (m_sink->state() != QAudio::ActiveState && m_sink->state() != QAudio::IdleState) {
         m_sink->start(m_feed);
     }
@@ -959,6 +981,7 @@ void Player::startAudio()
     if (!ensureAudio())
         return;
     m_scrubIdle.stop();
+    m_scrubRelease.stop();
     armLoop();
     m_feed->start(audioScene(), m_state.framesToSamples(m_position), m_rate);
     if (m_native) {
@@ -970,7 +993,10 @@ void Player::startAudio()
         m_latency = m_native->latencySeconds();
         return;
     }
-    m_sink->start(m_feed);
+    if (m_sink->state() == QAudio::SuspendedState)
+        m_sink->resume(); // the scrub's stream, already open
+    else
+        m_sink->start(m_feed);
     if (m_sink->error() != QAudio::NoError) {
         setAudioError(tr("The audio device refused to start; playing without sound."));
         m_sink->stop();

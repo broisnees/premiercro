@@ -338,6 +338,7 @@ private:
     QSizeF m_viewSize{960, 540};
     QTimer m_timer;
     QTimer m_scrubIdle;
+    QTimer m_scrubRelease; // lets the suspended scrub stream go
     bool m_scrubAudio = true;
     // Motion blur draws with a few samples while the playhead is dragged
     // (guarded by m_mutex); this timer brings full quality back once the

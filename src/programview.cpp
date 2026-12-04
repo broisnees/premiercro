@@ -8,6 +8,8 @@
 #include <QElapsedTimer>
 #include <QPointer>
 #include <QQuickWindow>
+#include <QTimer>
+#include <atomic>
 #include <QPainter>
 #include <QQuickPaintedItem>
 #include <QSGRendererInterface>
@@ -29,6 +31,7 @@ public:
     void synchronize(QQuickRhiItem *item) override
     {
         auto *view = static_cast<ProgramView *>(item);
+        m_view = view;
         m_feedScopes = view->m_feedsScopes && ScopeSource::instance()->wanted();
         const qreal dpr = view->window() ? view->window()->effectiveDevicePixelRatio() : 1.0;
         const QRectF rect = view->frameRect();
@@ -61,7 +64,22 @@ public:
     {
         if (m_renderer && m_renderer->isValid())
             m_renderer->render(cb, renderTarget(), m_frame, m_viewport, QColor("#0b0b0b"), m_overlays);
+        // A frame drawn inside the 100 ms is not read back. When it is the
+        // last one (the end of a drag), nothing would draw again and the
+        // scopes would keep the picture before it: ask for one more draw
+        // once the 100 ms are up, so they end on what the monitor shows.
+        if (m_feedScopes && m_scopeClock.isValid() && m_scopeClock.elapsed() < 100 && colorTexture()) {
+            if (!m_owed.exchange(true)) {
+                const int wait = int(100 - m_scopeClock.elapsed()) + 1;
+                QPointer<ProgramView> view = m_view;
+                if (view)
+                    QMetaObject::invokeMethod(view, [view, wait] {
+                        QTimer::singleShot(wait, view, [view] { if (view) view->update(); });
+                    }, Qt::QueuedConnection);
+            }
+        }
         if (m_feedScopes && (!m_scopeClock.isValid() || m_scopeClock.elapsed() >= 100) && colorTexture()) {
+            m_owed = false;
             // Read the picture back for the scopes, at most ten times a
             // second; the copy completes when the GPU has finished the frame.
             m_scopeClock.restart();
@@ -112,6 +130,8 @@ private:
     bool m_feedScopes = false;
     float m_displayGamma = 1.0f;
     QElapsedTimer m_scopeClock;
+    QPointer<ProgramView> m_view; // set in synchronize(), used from render() only to post to the GUI thread
+    std::atomic<bool> m_owed{false}; // a draw is asked for, to read back a skipped frame
 };
 
 }
