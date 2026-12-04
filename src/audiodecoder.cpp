@@ -98,7 +98,7 @@ bool AudioDecoder::setUpResampler(const AVFrame *frame)
     const int generation = mixdownGeneration.load();
     const bool same = m_swr && m_swrFormat == frame->format && m_swrRate == frame->sample_rate
                       && av_channel_layout_compare(&layout, &m_swrLayout) == 0 && m_swrMixdown == generation
-                      && m_swrPick == m_pick && m_swrPickRight == m_pickRight;
+                      && m_swrPick == m_pick && m_swrPickRight == m_pickRight && m_swrSurround == m_surround;
     if (same) {
         av_channel_layout_uninit(&layout);
         return true;
@@ -107,7 +107,25 @@ bool AudioDecoder::setUpResampler(const AVFrame *frame)
     swr_free(&m_swr);
     AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
     std::vector<double> matrix;
-    if (m_raw) {
+    const bool surround = m_surround && layout.nb_channels >= 6 && !m_raw && m_pick < 0;
+    if (surround) {
+        // The first six channels read as 5.1, the rest left out: as they
+        // are onto a 5.1 bus, or folded to stereo by the mixdown type.
+        const int n = layout.nb_channels;
+        if (m_out == 6) {
+            stereo = AV_CHANNEL_LAYOUT_5POINT1;
+            matrix.assign(size_t(n) * 6, 0.0);
+            for (int i = 0; i < 6; ++i)
+                matrix[size_t(i) * n + i] = 1.0;
+        } else {
+            const AVChannelLayout six = AV_CHANNEL_LAYOUT_5POINT1;
+            const std::vector<double> fold = mixdownMatrix(six, mixdown());
+            matrix.assign(size_t(n) * 2, 0.0);
+            for (int row = 0; row < 2; ++row)
+                for (int i = 0; i < 6; ++i)
+                    matrix[size_t(row) * n + i] = fold[size_t(row) * 6 + i];
+        }
+    } else if (m_raw) {
         // Source channel i to output i.
         av_channel_layout_default(&stereo, m_out);
         matrix.assign(size_t(layout.nb_channels) * m_out, 0.0);
@@ -141,7 +159,17 @@ bool AudioDecoder::setUpResampler(const AVFrame *frame)
     m_swrMixdown = generation;
     m_swrPick = m_pick;
     m_swrPickRight = m_pickRight;
+    m_swrSurround = m_surround;
     return true;
+}
+
+void AudioDecoder::setSurround(bool on)
+{
+    if (on == m_surround)
+        return;
+    m_surround = on;
+    if (m_open)
+        seek(m_fifoStart);
 }
 
 void AudioDecoder::setPick(int channel, int right)
