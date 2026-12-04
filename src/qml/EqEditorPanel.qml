@@ -55,9 +55,18 @@ ColumnLayout {
         return c[i]
     }
 
+    // The Parametric Equalizer has Premiere's own layout.
+    ParametricEqView {
+        visible: panel.parametric
+        host: panel.host
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+    }
+
     // ---- The graph -------------------------------------------------------------------
     Item {
         id: graph
+        visible: !panel.parametric
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.minimumHeight: 160
@@ -197,7 +206,7 @@ ColumnLayout {
 
     // ---- Parametric bands ----------------------------------------------------------------
     GridLayout {
-        visible: panel.parametric
+        visible: false
         columns: 10
         rowSpacing: 2
         columnSpacing: 8
@@ -269,8 +278,9 @@ ColumnLayout {
     }
 
     // Listen: hear only the region one band works on (click again to stop).
+    // The Parametric editor offers it as a menu in the footer.
     RowLayout {
-        visible: panel.parametric
+        visible: false
         spacing: 8
         Text { text: qsTr("Listen"); color: Style.textDim; font.pixelSize: Style.small; Layout.preferredWidth: 40 }
         Repeater {
@@ -350,9 +360,9 @@ ColumnLayout {
     // ---- Shared footer: master gain, range, FFT size ----------------------------------------
     RowLayout {
         spacing: 8
-        Text { visible: !panel.fft; text: qsTr("Master Gain:"); color: Style.textDim; font.pixelSize: Style.body }
+        Text { visible: !panel.fft && !panel.parametric; text: qsTr("Master Gain:"); color: Style.textDim; font.pixelSize: Style.body }
         HotNumber {
-            visible: !panel.fft
+            visible: !panel.fft && !panel.parametric
             readonly property var def: panel.host.param("master")
             value: panel.host.value("master")
             from: def ? def.min : -30; to: def ? def.max : 30; decimals: 1; step: 0.1; suffix: " dB"
@@ -382,6 +392,23 @@ ColumnLayout {
             model: [qsTr("Minimum Phase"), qsTr("Linear Phase")]
             currentIndex: panel.host.value("phase")
             onActivated: (i) => panel.host.set("phase", i)
+        }
+        Text { visible: panel.parametric; text: qsTr("Listen:"); color: Style.textDim; font.pixelSize: Style.body }
+        PComboBox {
+            objectName: "eqListen"
+            visible: panel.parametric
+            boxed: true
+            readonly property var def: panel.host ? panel.host.param("listen") : null
+            model: def ? def.choices : []
+            currentIndex: panel.host ? panel.host.value("listen") : 0
+            onActivated: (i) => panel.host.set("listen", i)
+        }
+        PCheckBox {
+            objectName: "eqAutoGain"
+            visible: panel.parametric
+            text: qsTr("Auto Gain")
+            checked: panel.host && panel.host.value("autoGain") >= 0.5
+            onToggled: panel.host.set("autoGain", checked ? 1 : 0)
         }
         Text { visible: panel.fft; text: qsTr("FFT Size:"); color: Style.textDim; font.pixelSize: Style.body }
         PComboBox {
