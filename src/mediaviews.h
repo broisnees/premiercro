@@ -16,7 +16,8 @@
 class ThumbnailProvider : public QQuickAsyncImageProvider {
 public:
     QQuickImageResponse *requestImageResponse(const QString &id, const QSize &requestedSize) override;
-    static QImage render(const QString &path, qint64 us, QSize size);
+    // `keyframe`: the keyframe at or before `us` will do (timeline tiles).
+    static QImage render(const QString &path, qint64 us, QSize size, bool keyframe = false);
     // Thumbnails kept in memory (Preferences > Memory).
     static void setCacheLimit(int count);
 };
