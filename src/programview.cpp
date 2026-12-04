@@ -67,16 +67,35 @@ public:
             m_scopeClock.restart();
             auto *result = new QRhiReadbackResult;
             const QRect viewport = m_viewport.toAlignedRect().intersected(QRect(QPoint(), colorTexture()->pixelSize()));
+            // Zoomed in, the frame runs past the view: the copy holds only
+            // the part on screen, and the eyedroppers need to know which.
+            const QRectF covered = m_viewport.width() > 0 && m_viewport.height() > 0
+                ? QRectF((viewport.x() - m_viewport.x()) / m_viewport.width(), (viewport.y() - m_viewport.y()) / m_viewport.height(),
+                         viewport.width() / m_viewport.width(), viewport.height() / m_viewport.height())
+                : QRectF(0, 0, 1, 1);
             const bool flip = rhi()->isYUpInFramebuffer();
             const float gamma = m_displayGamma;
-            result->completed = [result, viewport, flip, gamma] {
-                QImage image(reinterpret_cast<const uchar *>(result->data.constData()), result->pixelSize.width(),
-                             result->pixelSize.height(), QImage::Format_RGBA8888);
-                if (flip)
-                    image = image.flipped(Qt::Vertical);
-                if (!viewport.isEmpty())
-                    ProgramView::feedScopes(image.copy(viewport), gamma);
+            result->completed = [result, viewport, covered, flip, gamma] {
+                // The render thread only hands the bytes on (shared, not
+                // copied): flipping, cropping and shrinking them for the
+                // scopes runs on the scopes' worker. Deleting `result` ends
+                // this lambda too, so what it needs is copied out first.
+                const QByteArray data = result->data;
+                const QSize size = result->pixelSize;
+                const QRect crop = viewport;
+                const QRectF part = covered;
+                const bool upsideDown = flip;
+                const float viewerGamma = gamma;
                 delete result;
+                if (crop.isEmpty())
+                    return;
+                ScopeSource::instance()->deliverLater([data, size, crop, part, upsideDown, viewerGamma] {
+                    QImage image(reinterpret_cast<const uchar *>(data.constData()), size.width(), size.height(),
+                                 QImage::Format_RGBA8888);
+                    if (upsideDown)
+                        image = image.flipped(Qt::Vertical);
+                    ProgramView::feedScopes(image.copy(crop), viewerGamma, part);
+                });
             };
             QRhiResourceUpdateBatch *batch = rhi()->nextResourceUpdateBatch();
             batch->readBackTexture(QRhiReadbackDescription(colorTexture()), result);
@@ -97,7 +116,7 @@ private:
 
 }
 
-void ProgramView::feedScopes(QImage image, float gamma)
+void ProgramView::feedScopes(QImage image, float gamma, const QRectF &covered)
 {
     if (image.isNull())
         return;
@@ -115,7 +134,7 @@ void ProgramView::feedScopes(QImage image, float gamma)
                     line[4 * x + c] = table[line[4 * x + c]];
         }
     }
-    ScopeSource::instance()->deliver(image);
+    ScopeSource::instance()->deliver(image, covered);
 }
 
 // Display Color Management with Viewer Gamma: the finished frame goes
