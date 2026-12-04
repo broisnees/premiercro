@@ -66,7 +66,7 @@ Ruler and markers
 - [ ] A28 Alt-drag a marker to give it a duration
 - [ ] A29 Marker selection on the ruler
 - [ ] A30 Marker color submenu
-- [ ] A31 Cmd-click a timecode to switch to frames
+- [x] A31 Cmd-click a timecode to switch to frames
 Track headers
 - [ ] A32 Audio track keyframes: Panner Balance, Mute
 - [ ] A33 Video track keyframes: Motion, effect parameters

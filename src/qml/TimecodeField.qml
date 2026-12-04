@@ -55,9 +55,16 @@ TextInput {
             const speed = (event.modifiers & Qt.ShiftModifier) ? 10 : (event.modifiers & Qt.ControlModifier) ? 0.1 : 1
             field.player.scrub(Math.max(0, Math.min(field.player.duration, Math.round(startFrame + dx * speed))))
         }
-        onReleased: {
+        onReleased: (event) => {
             if (dragged)
                 return
+            // Cmd-click: timecode and frames swap, as in Premiere (the
+            // project's display format).
+            if (event.modifiers & Qt.ControlModifier) {
+                const now = timeline.displayFormat
+                project.setSettings({ videoDisplayFormat: now === "frames" ? "timecode" : "frames" })
+                return
+            }
             field.forceActiveFocus()
             field.selectAll()
         }
