@@ -1,6 +1,12 @@
 #include "effects.h"
 
+#include "bgremove.h"
+#include "generators.h"
+#include "shapelayer.h"
+#include "behaviors.h"
+#include "expressions.h"
 #include "fx_stylize.h"
+#include "screenfx.h"
 #include "layerfx.h"
 #include "colorlut.h"
 #include "transitions.h"
@@ -292,13 +298,21 @@ bool keyframeFromJson(const QJsonArray &k, Keyframe &key)
 double Effect::param(const QString &key, double time) const
 {
     const auto it = params.find(key);
-    if (it != params.end())
-        return it->at(time);
-    if (const EffectDef *def = effects::find(type))
+    double base = 0;
+    if (it != params.end()) {
+        base = it->at(time);
+    } else if (const EffectDef *def = effects::find(type)) {
         for (const ParamDef &p : def->params)
-            if (p.key == key)
-                return p.defaultValue;
-    return 0;
+            if (p.key == key) {
+                base = p.defaultValue;
+                break;
+            }
+    }
+    // Loop keyframes, wiggle and expressions (expressions.cpp) sit in the
+    // strings; most effects have none, so this costs one look.
+    if (!strings.isEmpty() && expressions::any(strings))
+        return expressions::apply(*this, key, it != params.end() ? &*it : nullptr, base, time);
+    return base;
 }
 
 namespace effects {
@@ -333,6 +347,24 @@ static QStringList noteChoices()
 }
 static QVector<EffectDef> builtinCatalog();
 
+// Every audio effect (not Volume, Channel Volume or Panner) gets Premiere's
+// Bypass, a switch I can keyframe, and a Channel Map: which of the clip's
+// channels feed the effect's two inputs and where its two outputs go, as
+// text "inL,inR;outL,outR" (0 left, 1 right, -1 none). See AudioFx.
+static void addAudioRouting(EffectDef &def)
+{
+    if (def.video || def.intrinsic || def.layer)
+        return;
+    if (!std::any_of(def.params.begin(), def.params.end(), [](const ParamDef &p) { return p.key == "bypass"; }))
+        def.params.append({"bypass", tr("Bypass"), 0, 0, 1, 1, 0, "", {}, true});
+    else
+        for (ParamDef &p : def.params)
+            if (p.key == "bypass")
+                p.animatable = true;
+    if (!std::any_of(def.strings.begin(), def.strings.end(), [](const StringDef &s) { return s.key == "channelMap"; }))
+        def.strings.append({"channelMap", tr("Channel Map"), "0,1;0,1", "hidden"});
+}
+
 const QVector<EffectDef> &catalog()
 {
     return mutableCatalog();
@@ -348,6 +380,7 @@ int addPlugins(const QVector<EffectDef> &defs)
         if (std::any_of(list.cbegin(), list.cend(), [&](const EffectDef &d) { return d.type == def.type; }))
             continue;
         list.append(def);
+        addAudioRouting(list.last());
         ++added;
     }
     return added;
@@ -359,8 +392,10 @@ static QVector<EffectDef> &mutableCatalog()
         QVector<EffectDef> all = builtinCatalog();
         all.reserve(all.size() + 4096);
         for (const EffectDef &def : ladspa::scan(ladspa::folders({})))
-            if (all.size() < all.capacity())
+            if (all.size() < all.capacity()) {
                 all.append(def);
+                addAudioRouting(all.last());
+            }
         return all;
     }();
     return list;
@@ -466,8 +501,10 @@ static QVector<EffectDef> builtinCatalog()
                         transform + QVector<ParamDef>{{"width", tr("Width"), 600, 1, 20000, 1, 0, ""},
                                                       {"height", tr("Height"), 120, 1, 20000, 1, 0, ""},
                                                       {"corner", tr("Roundness"), 0, 0, 100, 0.5, 1, " %"},
-                                                      {"sides", tr("Sides"), 6, 3, 64, 1, 0, ""}} + appearance,
-                        {{"shape", tr("Shape"), "Rectangle", "choice", {"Rectangle", "Ellipse", "Polygon"}},
+                                                      {"sides", tr("Sides"), 6, 3, 64, 1, 0, ""}} + appearance + shapelayer::params(),
+                        {{"shape", tr("Shape"), "Rectangle", "choice", {"Rectangle", "Ellipse", "Polygon", "Star", "Path"}},
+                         // The Pen tool's points: "x,y,hx,hy;..." in the box (-0.5..0.5), hx,hy the out handle.
+                         {"path", tr("Path"), "", "hidden"},
                          {"fillType", tr("Fill Type"), "Solid", "choice", {"Solid", "Linear Gradient", "Radial Gradient"}},
                          {"color", tr("Fill Color"), "#2d8ceb", "color"},
                          {"color2", tr("Gradient End Color"), "#0b2a4a", "color"},
@@ -758,6 +795,41 @@ static QVector<EffectDef> builtinCatalog()
                        {"seed", tr("Random Seed"), 1, 0, 10000, 1, 0, ""},
                        {"blendMode", tr("Blending Mode"), 0, 0, 2, 1, 0, "", {tr("Normal"), tr("Add"), tr("Screen")}, false}},
                       {{"outsideColor", tr("Outside Color"), "#6633ff", "color"}, {"insideColor", tr("Inside Color"), "#ffffff", "color"}}});
+            // Particles: snow, rain, sparks, dust or bokeh. Amounts, sizes,
+            // speeds and lifetimes are percentages of the type's own, so
+            // each type looks right at the defaults; Direction turns it from
+            // its own heading. Drawn on the CPU for both renderers.
+            d.append({"particles", tr("Particles"), "Video Effects/Generate", true, false,
+                      {{"type", tr("Type"), 0, 0, 5, 1, 0, "",
+                        {tr("Snow"), tr("Rain"), tr("Sparks"), tr("Dust"), tr("Bokeh"), tr("Custom")}, false},
+                       {"birthRate", tr("Birth Rate"), 100, 0, 1000, 1, 1, " %"},
+                       {"size", tr("Size"), 100, 0, 1000, 1, 1, " %"},
+                       {"sizeRandom", tr("Size Random"), 50, 0, 100, 0.5, 1, " %"},
+                       {"speed", tr("Speed"), 100, 0, 1000, 1, 1, " %"},
+                       {"direction", tr("Direction"), 0, -36000, 36000, 1, 1, "°"},
+                       {"spread", tr("Spread"), 100, 0, 1000, 1, 1, " %"},
+                       {"gravity", tr("Gravity"), 0, -1000, 1000, 1, 1, ""},
+                       {"wind", tr("Wind"), 0, -1000, 1000, 1, 1, ""},
+                       {"lifetime", tr("Lifetime"), 100, 1, 1000, 1, 1, " %"},
+                       {"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"},
+                       {"fadeIn", tr("Fade In"), 10, 0, 100, 0.5, 1, " %"},
+                       {"fadeOut", tr("Fade Out"), 25, 0, 100, 0.5, 1, " %"},
+                       {"colorRandom", tr("Color Random"), 0, 0, 100, 0.5, 1, " %"},
+                       {"softness", tr("Softness"), 0, 0, 100, 0.5, 1, " %"},
+                       {"seed", tr("Random Seed"), 0, 0, 10000, 1, 0, "", {}, false},
+                       {"composite", tr("Composite"), 0, 0, 2, 1, 0, "",
+                        {tr("On Original"), tr("Over Black"), tr("Particles Only")}, false}},
+                      {{"color", tr("Color"), "#ffffff", "color"}}});
+            // Glow: the bright parts blurred and laid back over the picture.
+            d.append({"glow", tr("Glow"), "Video Effects/Stylize", true, false,
+                      {{"basedOn", tr("Glow Based On"), 0, 0, 1, 1, 0, "", {tr("Color Channels"), tr("Alpha Channel")}, false},
+                       {"threshold", tr("Glow Threshold"), 60, 0, 100, 0.5, 1, " %"},
+                       {"radius", tr("Glow Radius"), 10, 0, 1000, 0.5, 1, ""},
+                       {"intensity", tr("Glow Intensity"), 1, 0, 10, 0.01, 2, ""},
+                       {"colors", tr("Glow Colors"), 0, 0, 1, 1, 0, "", {tr("Original Colors"), tr("A & B Colors")}, false},
+                       {"composite", tr("Composite Original"), 0, 0, 2, 1, 0, "", {tr("On Top"), tr("Behind"), tr("None")}, false},
+                       {"operation", tr("Glow Operation"), 0, 0, 2, 1, 0, "", {tr("Add"), tr("Screen"), tr("Lighten")}, false}},
+                      {{"colorA", tr("Color A"), "#ffffff", "color"}, {"colorB", tr("Color B"), "#ffaa33", "color"}}});
             d.append({"ramp", tr("Ramp"), "Video Effects/Generate", true, false,
                       {{"startX", tr("Start of Ramp X"), 960, -20000, 20000, 1, 1, ""},
                        {"startY", tr("Start of Ramp Y"), 0, -20000, 20000, 1, 1, ""},
@@ -875,21 +947,77 @@ static QVector<EffectDef> builtinCatalog()
                        {"wireframe", tr("Draw Preview Wireframe"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
         }
         // Premiere 26's Color Mode: quick Luminance, Chroma and Detail
-        // controls, each section with its own switch.
-        d.append({"colorMode", tr("Color Mode"), "Video Effects/Color Correction", true, false,
-                  {{"lumOn", tr("Luminance"), 1, 0, 1, 1, 0, ""},
-                   {"contrast", tr("Contrast"), 1, 0, 2, 0.01, 2, ""},
-                   {"pivot", tr("Pivot"), 0, -1, 1, 0.01, 2, ""},
-                   {"exposure", tr("Exposure"), 0, -4, 4, 0.01, 2, ""},
-                   {"black", tr("Black"), 0, -1, 1, 0.01, 2, ""},
-                   {"chromaOn", tr("Chroma"), 1, 0, 1, 1, 0, ""},
-                   {"temperature", tr("Temperature"), 0, -1, 1, 0.01, 2, ""},
-                   {"tint", tr("Tint"), 0, -1, 1, 0.01, 2, ""},
-                   {"saturation", tr("Saturation"), 1, 0, 2, 0.01, 2, ""},
-                   {"detailOn", tr("Detail"), 1, 0, 1, 1, 0, ""},
-                   {"texture", tr("Texture"), 0, -1, 1, 0.01, 2, ""},
-                   {"sharpness", tr("Sharpness"), 0, -1, 1, 0.01, 2, ""}},
-                  {}});
+        // controls, each section with its own switch. The Color panel adds
+        // one per Adjustment (Adjust 1, Adjust 2...) with the Balance
+        // wheel, Shadows, Midtones and Highlights ranges and Color Shift;
+        // its masks are the colorMask effects that follow it.
+        {
+            QVector<ParamDef> params{{"lumOn", tr("Luminance"), 1, 0, 1, 1, 0, ""},
+                                     {"contrast", tr("Contrast"), 1, 0, 2, 0.01, 2, ""},
+                                     {"pivot", tr("Pivot"), 0, -1, 1, 0.01, 2, ""},
+                                     {"exposure", tr("Exposure"), 0, -4, 4, 0.01, 2, ""},
+                                     {"black", tr("Black"), 0, -1, 1, 0.01, 2, ""},
+                                     {"chromaOn", tr("Chroma"), 1, 0, 1, 1, 0, ""},
+                                     {"temperature", tr("Temperature"), 0, -1, 1, 0.01, 2, ""},
+                                     {"tint", tr("Tint"), 0, -1, 1, 0.01, 2, ""},
+                                     {"saturation", tr("Saturation"), 1, 0, 2, 0.01, 2, ""},
+                                     {"balanceX", tr("Balance X"), 0, -1, 1, 0.01, 2, ""},
+                                     {"balanceY", tr("Balance Y"), 0, -1, 1, 0.01, 2, ""}};
+            const QStringList ranges{tr("Shadows"), tr("Midtones"), tr("Highlights")};
+            const char *suffixes[] = {"S", "M", "H"};
+            for (int k = 0; k < 3; ++k) {
+                const QString s = QString::fromLatin1(suffixes[k]), name = ranges[k];
+                params += QVector<ParamDef>{{"contrast" + s, tr("%1 Contrast").arg(name), 1, 0, 2, 0.01, 2, ""},
+                                            {"exposure" + s, tr("%1 Exposure").arg(name), 0, -2, 2, 0.01, 2, ""},
+                                            {"temperature" + s, tr("%1 Temperature").arg(name), 0, -1, 1, 0.01, 2, ""},
+                                            {"balanceX" + s, tr("%1 Balance X").arg(name), 0, -1, 1, 0.01, 2, ""},
+                                            {"balanceY" + s, tr("%1 Balance Y").arg(name), 0, -1, 1, 0.01, 2, ""},
+                                            {"saturation" + s, tr("%1 Saturation").arg(name), 1, 0, 2, 0.01, 2, ""}};
+            }
+            params += QVector<ParamDef>{{"detailOn", tr("Detail"), 1, 0, 1, 1, 0, ""},
+                                        {"texture", tr("Texture"), 0, -1, 1, 0.01, 2, ""},
+                                        {"sharpness", tr("Sharpness"), 0, -1, 1, 0.01, 2, ""},
+                                        {"shiftOn", tr("Color Shift"), 1, 0, 1, 1, 0, "", {}, false},
+                                        {"shiftCount", tr("Shift Colors"), 5, 1, 8, 1, 0, "", {}, false}};
+            // Color Shift's swatches: red, orange, blue, purple and pink,
+            // then three more the + button or the eyedropper adds.
+            const double centers[] = {0, 30, 225, 270, 330, 120, 60, 180};
+            for (int i = 1; i <= 8; ++i) {
+                const QString n = QString::number(i);
+                params += QVector<ParamDef>{{"shiftHue" + n, tr("Color %1 Hue").arg(i), centers[i - 1], 0, 360, 1, 0, "°", {}, false},
+                                            {"hueShift" + n, tr("Color %1 Hue Shift").arg(i), 0, -90, 90, 0.5, 1, "°"},
+                                            {"satShift" + n, tr("Color %1 Sat Shift").arg(i), 0, -1, 1, 0.01, 2, ""},
+                                            {"lumShift" + n, tr("Color %1 Lum Shift").arg(i), 0, -1, 1, 0.01, 2, ""}};
+            }
+            d.append({"colorMode", tr("Color Mode"), "Video Effects/Color Correction", true, false, params, {}});
+        }
+        // A mask of a Color Mode Adjustment (the colorMode before it): a
+        // shape (Ellipse, Rectangle, a polygon from the Object Mask Tool, a
+        // Pen path) or a key on hue and saturation (HSL) or brightness
+        // (Luminance). The Adjustment's masks combine in order by their
+        // Blend Mode. Made by the Color panel's mask tools, so it is not
+        // in the Effects panel.
+        d.append({"colorMask", tr("Mask"), "", true, false,
+                  {{"maskKind", tr("Kind"), 0, 0, 2, 1, 0, "", {tr("Shape"), tr("HSL"), tr("Luminance")}, false},
+                   {"maskShape", tr("Mask"), 1, 0, 4, 1, 0, "", {tr("None"), tr("Ellipse"), tr("Rectangle"), tr("4-Point Polygon"), tr("Free Draw Bezier")}, false},
+                   {"maskX", tr("Center X"), 50, -100, 200, 0.2, 1, " %"},
+                   {"maskY", tr("Center Y"), 50, -100, 200, 0.2, 1, " %"},
+                   {"maskWidth", tr("Width"), 40, 0, 300, 0.2, 1, " %"},
+                   {"maskHeight", tr("Height"), 50, 0, 300, 0.2, 1, " %"},
+                   {"maskRotation", tr("Rotation"), 0, -36000, 36000, 0.5, 1, "°"},
+                   {"hueCenter", tr("Hue"), 0, 0, 360, 1, 0, "°"},
+                   {"hueRange", tr("Hue Range"), 40, 1, 360, 1, 0, "°"},
+                   {"satMin", tr("Saturation Min"), 10, 0, 100, 0.5, 1, " %"},
+                   {"satMax", tr("Saturation Max"), 100, 0, 100, 0.5, 1, " %"},
+                   {"lumMin", tr("Luminance Min"), 0, 0, 100, 0.5, 1, " %"},
+                   {"lumMax", tr("Luminance Max"), 100, 0, 100, 0.5, 1, " %"},
+                   {"softness", tr("Softness"), 10, 0, 100, 0.5, 1, " %"},
+                   {"maskFeather", tr("Feather"), 10, 0, 1000, 0.5, 1, ""},
+                   {"maskOpacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"},
+                   {"maskExpansion", tr("Expansion"), 0, -1000, 1000, 0.5, 1, ""},
+                   {"maskInvert", tr("Inverted"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"blend", tr("Blend Mode"), 0, 0, 3, 1, 0, "", {tr("Add"), tr("Subtract"), tr("Intersect"), tr("Difference")}, false}},
+                  {{"maskPoints", tr("Mask Points"), "", "hidden"}}});
         d.append({"crop", tr("Crop"), "Video Effects/Transform", true, false,
                   {{"left", tr("Left"), 0, 0, 100, 0.2, 1, " %"},
                    {"top", tr("Top"), 0, 0, 100, 0.2, 1, " %"},
@@ -898,6 +1026,7 @@ static QVector<EffectDef> builtinCatalog()
                   {}});
         // Stylize, Time, Transition, Video and the older effects (fx_stylize.cpp).
         stylize::appendCatalog(d);
+        screenfx::appendCatalog(d);
         d.append({"blur", tr("Gaussian Blur"), "Video Effects/Blur & Sharpen", true, false,
                   {{"blurriness", tr("Blurriness"), 20, 0, 500, 0.5, 1, ""}}, {}});
         d.append({"brightness", tr("Brightness & Contrast"), "Video Effects/Color Correction", true, false,
@@ -1115,7 +1244,12 @@ static QVector<EffectDef> builtinCatalog()
                    {"y", tr("Position Y"), 0, -20000, 20000, 1, 1, ""},
                    {"scale", tr("Scale"), 100, 0, 2000, 1, 1, " %"},
                    {"rotation", tr("Rotation"), 0, -36000, 36000, 1, 1, "°"},
-                   {"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"}}, {}});
+                   {"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"},
+                   // Shutter-angle motion blur on the move this effect
+                   // makes (motionblur.cpp); off unless I turn it on, so
+                   // older projects render as they did.
+                   {"compShutter", tr("Use Composition's Shutter Angle"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"shutterAngle", tr("Shutter Angle"), 0, 0, 360, 1, 1, "°"}}, {}});
         d.append({"unsharpMask", tr("Unsharp Mask"), "Video Effects/Blur & Sharpen", true, false,
                   {{"amount", tr("Amount"), 50, 0, 500, 1, 0, " %"},
                    {"radius", tr("Radius"), 1, 0.1, 250, 0.1, 1, ""},
@@ -1146,12 +1280,14 @@ static QVector<EffectDef> builtinCatalog()
                    {"framing", tr("Framing"), 1, 0, 2, 1, 0, "",
                     {tr("Stabilize Only"), tr("Stabilize, Crop, Auto-scale"), tr("Stabilize, Synthesize Edges")}, false},
                    {"scale", tr("Additional Scale"), 100, 50, 200, 1, 0, " %", {}, false}}, {}});
+        // Volume and Channel Volume keep Premiere's Bypass, a switch I can
+        // keyframe like any audio effect's (held between keys).
         d.append({"volume", tr("Volume"), "", false, true,
-                  {{"bypass", tr("Bypass"), 0, 0, 1, 1, 0, "", {}, false},
+                  {{"bypass", tr("Bypass"), 0, 0, 1, 1, 0, "", {}, true},
                    {"level", tr("Level"), 0, -96, 15, 0.1, 1, " dB"}}, {}});
         // The fixed Channel Volume: each side's level, between Volume and Panner.
         d.append({"channelGain", tr("Channel Volume"), "", false, true,
-                  {{"bypass", tr("Bypass"), 0, 0, 1, 1, 0, "", {}, false},
+                  {{"bypass", tr("Bypass"), 0, 0, 1, 1, 0, "", {}, true},
                    {"left", tr("Left"), 0, -96, 15, 0.1, 1, " dB"},
                    {"right", tr("Right"), 0, -96, 15, 0.1, 1, " dB"}}, {}});
         d.append({"panner", tr("Panner"), "", false, true,
@@ -1326,7 +1462,14 @@ static QVector<EffectDef> builtinCatalog()
                    {"lpFrequency", tr("LP Frequency"), 15000, 10, 20000, 1, 0, " Hz"},
                    {"lpSlope", tr("LP Slope"), 1, 0, 5, 1, 0, "", {tr("6 dB/Octave"), tr("12 dB/Octave"), tr("18 dB/Octave"), tr("24 dB/Octave"), tr("36 dB/Octave"), tr("48 dB/Octave")}, false},
                    // Solo a band: hear only the part of the sound it works on.
-                   {"listen", tr("Listen"), 0, 0, 9, 1, 0, "", {tr("Off"), tr("HP"), tr("Low Shelf"), tr("Band 1"), tr("Band 2"), tr("Band 3"), tr("Band 4"), tr("Band 5"), tr("High Shelf"), tr("LP")}, false}}, {}});
+                   {"listen", tr("Listen"), 0, 0, 9, 1, 0, "", {tr("Off"), tr("HP"), tr("Low Shelf"), tr("Band 1"), tr("Band 2"), tr("Band 3"), tr("Band 4"), tr("Band 5"), tr("High Shelf"), tr("LP")}, false},
+                   // Premiere's footer: Constant Q or Width (the editor holds
+                   // a band's width in Hz as its frequency moves), Ultra-Quiet
+                   // (filters glide every sample, no zipper on moves) and the
+                   // graph's Range.
+                   {"constantWidth", tr("Constant"), 0, 0, 1, 1, 0, "", {tr("Q"), tr("Width")}, false},
+                   {"ultraQuiet", tr("Ultra-Quiet"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"range", tr("Range"), 0, 0, 1, 1, 0, "", {tr("30 dB"), tr("96 dB")}, false}}, {}});
         d.append({"loudnessContour", tr("Loudness Contour"), "Audio Effects/Filter and EQ", false, false,
                   {{"level", tr("Listening Level Below Reference"), 20, 0, 40, 0.5, 1, " dB"},
                    {"amount", tr("Amount"), 100, 0, 100, 0.5, 0, " %"},
@@ -1594,7 +1737,16 @@ static QVector<EffectDef> builtinCatalog()
                    {"sidechainHp", tr("Sidechain High Pass"), 0, 0, 500, 1, 0, " Hz"},
                    {"lookahead", tr("Lookahead"), 0, 0, 20, 0.5, 1, " ms", {}, false},
                    {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"},
-                   {"sidechain", tr("Sidechain"), 0, 0, 16, 1, 0, "", sidechainChoices(), false}}, {}});
+                   {"sidechain", tr("Sidechain"), 0, 0, 16, 1, 0, "", sidechainChoices(), false},
+                   // The Clip Fx Editor's Dynamics and Settings tabs: a drawn
+                   // transfer curve (the "curve" text, see audiorack) takes
+                   // over Threshold, Ratio and Knee.
+                   {"spline", tr("Spline Curves"), 0, 0, 1, 1, 0, "", {}, false},
+                   {"inputGain", tr("Input Gain"), 0, -30, 30, 0.1, 1, " dB"},
+                   {"detAttack", tr("Detector Attack"), 0, 0, 500, 0.1, 1, " ms"},
+                   {"detRelease", tr("Detector Release"), 10, 1, 5000, 1, 0, " ms"},
+                   {"sidechainLp", tr("Sidechain Low Pass"), 0, 0, 20000, 10, 0, " Hz"}},
+                  {{"curve", tr("Transfer Curve"), "", "hidden"}}});
         d.append({"autoDuck", tr("Auto Duck"), "Audio Effects/Amplitude and Compression", false, false,
                   {{"sidechain", tr("Duck Under"), 1, 0, 16, 1, 0, "", sidechainChoices(), false},
                    {"amount", tr("Duck Amount"), -12, -60, 0, 0.5, 1, " dB"},
@@ -2078,6 +2230,12 @@ static QVector<EffectDef> builtinCatalog()
                    {"pingPong", tr("Ping-Pong"), 0, 0, 1, 1, 0, "", {}, false},
                    {"lowCut", tr("Feedback Low Cut"), 20, 10, 2000, 1, 0, " Hz"},
                    {"highCut", tr("Feedback High Cut"), 20000, 500, 20000, 10, 0, " Hz"}}, {}});
+        // Behaviors (behaviors.cpp): keyframe-free animation blocks.
+        d += behaviors::definitions();
+        d += expressions::controlDefinitions();
+        // Remove Background and the other matte tools (bgremove.cpp).
+        d += bgremove::effectDefs();
+        d += generators::effectDefs();
         // Masks on the effects that run as passes of their own (and the
         // blurs, which run as one when masked) and on the color effects:
         // the effect changes the picture only inside the mask, as in
@@ -2101,6 +2259,8 @@ static QVector<EffectDef> builtinCatalog()
                 {"maskInvert", tr("Inverted"), 0, 0, 1, 1, 0, "", {}, false}};
             def.strings.append({"maskPoints", tr("Mask Points"), "", "hidden"});
         }
+        for (EffectDef &def : d)
+            addAudioRouting(def);
         return d;
     }();
     return list;
@@ -2177,6 +2337,17 @@ bool gradesColor(const QString &type)
 {
     static const QStringList simple{"brightness", "bw", "gamma", "invert", "tint"};
     return lumetri::isColorEffect(type) || simple.contains(type);
+}
+
+QVector<int> adjustmentMasks(const QVector<Effect> &list, int index)
+{
+    QVector<int> out;
+    if (index < 0 || index >= list.size() || list[index].type != QLatin1String("colorMode"))
+        return out;
+    for (int i = index + 1; i < list.size() && list[i].type != QLatin1String("colorMode"); ++i)
+        if (list[i].type == QLatin1String("colorMask"))
+            out.append(i);
+    return out;
 }
 
 const EffectDef *find(const QString &type)
@@ -2304,7 +2475,7 @@ QVariantList catalogForQml()
 {
     QVariantList list;
     for (const EffectDef &def : catalog())
-        if (!def.intrinsic && !def.layer)
+        if (!def.intrinsic && !def.layer && def.type != QLatin1String("colorMask"))
             list.append(defForQml(def.type));
     for (const transitions::Info &info : transitions::all())
         if (info.listed)
