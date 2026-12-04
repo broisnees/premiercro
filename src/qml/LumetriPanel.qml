@@ -801,9 +801,10 @@ Item {
                 Section {
                     key: "vignette"
                     title: qsTr("Vignette")
-                    resetKeys: ["vignetteAmount", "vignetteMidpoint", "vignetteFeather"]
+                    resetKeys: ["vignetteAmount", "vignetteMidpoint", "vignetteRoundness", "vignetteFeather"]
                     LumSlider { key: "vignetteAmount"; label: qsTr("Amount"); from: -3; to: 3; decimals: 2; colors: ["#101010", "#8a8a8a", "#f0f0f0"] }
                     LumSlider { key: "vignetteMidpoint"; label: qsTr("Midpoint"); from: 0; to: 100; fallback: 50 }
+                    LumSlider { key: "vignetteRoundness"; label: qsTr("Roundness"); from: -100; to: 100; fallback: 0 }
                     LumSlider { key: "vignetteFeather"; label: qsTr("Feather"); from: 0; to: 100; fallback: 50 }
                 }
             }

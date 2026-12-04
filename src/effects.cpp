@@ -669,6 +669,7 @@ static QVector<EffectDef> builtinCatalog()
                    {"vignetteAmount", tr("Vignette Amount"), 0, -3, 3, 0.01, 2, ""},
                    {"vignetteMidpoint", tr("Vignette Midpoint"), 50, 0, 100, 0.5, 1, ""},
                    {"vignetteFeather", tr("Vignette Feather"), 50, 0, 100, 0.5, 1, ""},
+                   {"vignetteRoundness", tr("Vignette Roundness"), 0, -100, 100, 0.5, 1, ""},
                    // A mask keeps the grade to one area (Effect Controls),
                    // with Opacity's shapes and tracking.
                    {"maskShape", tr("Mask"), 0, 0, 4, 1, 0, "", {tr("None"), tr("Ellipse"), tr("Rectangle"), tr("4-Point Polygon"), tr("Free Draw Bezier")}, false},

@@ -39,7 +39,7 @@ layout(std140, binding = 0) uniform Fx {
     vec4 fx10;      // padding around the layer as a fraction of the texture (x, y), silhouette on, exposure in linear light
     vec4 fx11;      // silhouette color rgb, Field Options (1 keep upper field, 2 keep lower, 3 flicker removal)
     vec4 fx12;      // HDR tone mapping: method (0 clip, 1 neutral, 2 filmic), SDR Conform gain, contrast, knee
-    vec4 fx13;      // HDR tone mapping: highlight saturation (1 keeps all), gamut compression on
+    vec4 fx13;      // HDR tone mapping: highlight saturation (1 keeps all), gamut compression on; vignette roundness
 };
 
 layout(binding = 1) uniform sampler2D t0;
@@ -510,7 +510,21 @@ void main()
         if (tintWhite.a > 1.5)
             color.rgb = fx9.z > 0.5 ? applyLutTetra(color.rgb, tintWhite.a) : applyLut(color.rgb, tintWhite.a);
         if (fx3.z != 0.0) {
-            float d = length(lv - 0.5) * 1.4142;
+            // Roundness (fx13.z): the frame's oval at 0, a circle at 1, a
+            // rounded rectangle toward -1 (compositor.cpp's twin).
+            vec2 dv = lv - 0.5;
+            float rnd = fx13.z;
+            float aspect = fx4.z / max(fx4.y, 1e-6);
+            float d;
+            if (rnd > 0.0) {
+                float sx = 1.0 + (aspect - 1.0) * rnd;
+                d = length(vec2(dv.x * sx, dv.y)) / length(vec2(0.5 * sx, 0.5));
+            } else if (rnd < 0.0) {
+                float p = 2.0 - rnd * 10.0;
+                d = pow(pow(abs(2.0 * dv.x), p) + pow(abs(2.0 * dv.y), p), 1.0 / p) / pow(2.0, 1.0 / p);
+            } else {
+                d = length(dv) * 1.4142;
+            }
             float edge = smoothstep(fx3.w, fx3.w + max(fx4.x, 0.02), d);
             color.rgb = clamp(color.rgb * (1.0 + fx3.z * edge), 0.0, 1.0);
         }

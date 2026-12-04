@@ -35,6 +35,7 @@ struct ColorParams {
     float tintAmount = 0;
     QColor tintBlack = Qt::black, tintWhite = Qt::white;
     float brightness = 0, gamma = 1, vignette = 0, vignetteMid = 0.5f, vignetteFeather = 0.5f;
+    float vignetteRound = 0; // Lumetri Roundness: -1 squarer, 0 the frame's oval, 1 a circle
     // Lumetri's Creative, Curves, Wheels and HSL Secondary, applied after
     // the numbers above.
     std::shared_ptr<const ColorLut> lut;

@@ -1792,6 +1792,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                         c.vignette = float(amount / 3);
                         c.vignetteMid = float(effect.param("vignetteMidpoint", time) / 100);
                         c.vignetteFeather = float(effect.param("vignetteFeather", time) / 100);
+                        c.vignetteRound = float(effect.param("vignetteRoundness", time) / 100);
                     }
                 } else if (effect.type == "brightness") {
                     c.active = true;
@@ -2030,6 +2031,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                         neutral.vignette = numbers.vignette;
                         neutral.vignetteMid = numbers.vignetteMid;
                         neutral.vignetteFeather = numbers.vignetteFeather;
+                        neutral.vignetteRound = numbers.vignetteRound;
                         neutral.lut = combined;
                         c = neutral;
                     }
@@ -3170,11 +3172,28 @@ void gradePixel(float &r, float &g, float &b, const ColorParams &c)
     r = std::clamp(r, 0.0f, 1.0f); g = std::clamp(g, 0.0f, 1.0f); b = std::clamp(b, 0.0f, 1.0f);
 }
 
-float vignetteFactor(float u, float v, const ColorParams &c)
+// How far out (0 the centre, 1 a corner) a point is for the vignette, by
+// its Roundness: the frame's oval at 0, a circle at 1, toward a rounded
+// rectangle below 0. The GPU's twin is in fx.frag.
+float vignetteDistance(float u, float v, float roundness, float aspect)
+{
+    float dx = u - 0.5f, dy = v - 0.5f;
+    if (roundness > 0) {
+        const float sx = 1 + (aspect - 1) * roundness;
+        return std::hypot(dx * sx, dy) / std::hypot(0.5f * sx, 0.5f);
+    }
+    if (roundness < 0) {
+        const float p = 2 - roundness * 10;
+        return std::pow(std::pow(std::abs(2 * dx), p) + std::pow(std::abs(2 * dy), p), 1 / p) / std::pow(2.0f, 1 / p);
+    }
+    return std::hypot(dx, dy) * 1.4142f;
+}
+
+float vignetteFactor(float u, float v, const ColorParams &c, float aspect = 16.0f / 9.0f)
 {
     if (c.vignette == 0)
         return 1;
-    const float d = std::hypot(u - 0.5f, v - 0.5f) * 1.4142f;
+    const float d = vignetteDistance(u, v, c.vignetteRound, aspect);
     const float edge = smooth(c.vignetteMid, c.vignetteMid + std::max(0.02f, c.vignetteFeather), d);
     return c.vignette < 0 ? 1 + c.vignette * edge : 1 + c.vignette * edge; // positive brightens the edge
 }
@@ -3546,7 +3565,7 @@ void Compositor::grade(QImage &image, const ColorParams &color)
             gradePixel(r, g, b, color);
             if (color.lut)
                 color.lut->apply(r, g, b);
-            const float v = vignetteFactor((x + 0.5f) / width, (y + 0.5f) / height, color);
+            const float v = vignetteFactor((x + 0.5f) / width, (y + 0.5f) / height, color, float(width) / std::max(1, height));
             r = std::clamp(r * v, 0.0f, 1.0f); g = std::clamp(g * v, 0.0f, 1.0f); b = std::clamp(b * v, 0.0f, 1.0f);
             const float scale = premultiplied ? a : 1.0f;
             p[0] = uchar(std::lround(r * scale * 255));

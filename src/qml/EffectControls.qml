@@ -471,7 +471,7 @@ Item {
                                           [qsTr("Highlights"), "gainX", "gainY", "gainL"]])
             section(qsTr("HSL Secondary"), ["hslOn", "hslHue", "hslRange", "hslSoftness", "hslSatMin", "hslLumMin", "hslLumMax",
                                             "hslHueShift", "hslSaturation", "hslLuminance"])
-            section(qsTr("Vignette"), ["vignetteAmount", "vignetteMidpoint", "vignetteFeather"])
+            section(qsTr("Vignette"), ["vignetteAmount", "vignetteMidpoint", "vignetteRoundness", "vignetteFeather"])
             return rows.filter(r => r.kind === "heading" || (r.param !== undefined ? !!r.param : r.params.every(x => !!x)))
         }
         // A shape shows Roundness only as a rectangle and Sides only as a polygon.

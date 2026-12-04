@@ -133,7 +133,7 @@ Graphics / Lumetri / Project
 - [ ] A86 Shape layer: Mask with Shape
 - [ ] A87 Type tool drag makes a paragraph text box
 - [ ] A88 Properties panel: Text / Align / Appearance for graphics
-- [ ] A89 Lumetri Vignette: Roundness
+- [x] A89 Lumetri Vignette: Roundness
 - [ ] A90 Lumetri Look preview with arrows
 - [ ] A91 I / O while hover-scrubbing a thumbnail
 Follow-ups
