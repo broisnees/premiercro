@@ -4805,6 +4805,72 @@ bool Timeline::clearMarkers()
     return edit(tr("Clear All Markers"), [&](TimelineState &state) { state.markers.clear(); });
 }
 
+int Timeline::importLabels(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return 0;
+    const double fps = m_state.fps();
+    QVector<Marker> labels;
+    while (!file.atEnd()) {
+        const QString line = QString::fromUtf8(file.readLine()).trimmed();
+        // A "\\" line carries a spectral label's frequencies: not kept.
+        if (line.isEmpty() || line.startsWith('\\'))
+            continue;
+        const QStringList parts = line.split('\t');
+        bool okStart = false, okEnd = false;
+        const double start = parts.value(0).toDouble(&okStart), end = parts.value(1).toDouble(&okEnd);
+        if (!okStart || !okEnd || start < 0 || !std::isfinite(start) || !std::isfinite(end))
+            continue;
+        Marker m;
+        m.frame = qint64(std::llround(start * fps));
+        m.duration = std::max<qint64>(0, qint64(std::llround(end * fps)) - m.frame);
+        m.name = parts.mid(2).join('\t');
+        labels.append(m);
+    }
+    if (labels.isEmpty())
+        return 0;
+    const bool done = edit(tr("Import Labels"), [&](TimelineState &state) {
+        for (const Marker &m : std::as_const(labels)) {
+            auto at = std::lower_bound(state.markers.begin(), state.markers.end(), m.frame, [](const Marker &a, qint64 f) { return a.frame < f; });
+            if (at != state.markers.end() && at->frame == m.frame) {
+                at->duration = m.duration;
+                at->name = m.name;
+            } else {
+                state.markers.insert(at, m);
+            }
+        }
+    });
+    return done ? int(labels.size()) : 0;
+}
+
+bool Timeline::addLabel(qint64 frame, qint64 duration, const QString &name)
+{
+    if (frame < 0 || m_state.markerAt(frame) >= 0)
+        return false;
+    return edit(tr("Add Label"), [&](TimelineState &state) {
+        Marker m;
+        m.frame = frame;
+        m.duration = std::max<qint64>(0, duration);
+        m.name = name;
+        auto at = std::lower_bound(state.markers.begin(), state.markers.end(), frame, [](const Marker &a, qint64 f) { return a.frame < f; });
+        state.markers.insert(at, m);
+    });
+}
+
+bool Timeline::exportLabels(const QString &path) const
+{
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+        return false;
+    const double fps = m_state.fps();
+    for (const Marker &m : m_state.markers) {
+        const QString name = QString(m.name).replace('\t', ' ').replace('\n', ' ');
+        file.write(QStringLiteral("%1\t%2\t%3\n").arg(double(m.frame) / fps, 0, 'f', 6).arg(double(m.frame + m.duration) / fps, 0, 'f', 6).arg(name).toUtf8());
+    }
+    return file.commit();
+}
+
 bool Timeline::addMarker(qint64 frame)
 {
     if (m_state.markerAt(frame) >= 0)

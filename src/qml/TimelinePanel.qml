@@ -2267,6 +2267,17 @@ Item {
         PMenuItem { command: "timeline.customizeVideoHeader" }
         PMenuItem { command: "timeline.customizeAudioHeader" }
     }
+    // The Labels track, under the tracks (above the Sample View).
+    LabelsTrack {
+        visible: typeof prefs !== "undefined" && prefs.timelineLabelsTrack === true
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: sampleLens.visible ? sampleLens.top : parent.bottom
+        z: 39
+        ppf: tl.ppf
+        viewLeft: tl.viewLeft
+        headerWidth: tl.headerWidth
+    }
     // The Sample View, over the bottom of the lanes.
     SampleLens {
         id: sampleLens

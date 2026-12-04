@@ -180,6 +180,7 @@ QVariantMap Settings::defaults()
         {"timelineAudioNames", true},
         {"timelineSoundBadges", true},
         {"timelineChannelLabels", true},
+        {"timelineLabelsTrack", false},
         {"timelineFxBadges", true},
         {"timelineProxyBadges", false},
         {"timelineSequenceLabel", false},

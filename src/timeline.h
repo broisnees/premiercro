@@ -527,6 +527,14 @@ public:
     // Add Chapter Marker, Add Flash Cue Marker: a marker of that type at frame.
     Q_INVOKABLE bool addTypedMarker(qint64 frame, const QString &type);
     Q_INVOKABLE bool clearMarkers();
+    // Audacity label files: lines of start, end (seconds from the sequence
+    // start) and text, tab-separated. Import makes a marker per label (a
+    // range marker where end > start), replacing any on the same frame;
+    // one undo step. Returns how many.
+    Q_INVOKABLE int importLabels(const QString &path);
+    // A named marker over `duration` frames (a label), one undo step.
+    Q_INVOKABLE bool addLabel(qint64 frame, qint64 duration, const QString &name);
+    Q_INVOKABLE bool exportLabels(const QString &path) const;
     Q_INVOKABLE int markerIndexAt(qint64 frame) const;
     Q_INVOKABLE bool setInPoint(qint64 frame);
     Q_INVOKABLE bool setOutPoint(qint64 frame);

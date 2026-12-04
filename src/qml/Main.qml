@@ -1055,6 +1055,16 @@ ApplicationWindow {
             { id: "sequence.lift", label: qsTr("Lift"), category: qsTr("Sequence"), keys: [";"], run: () => timeline.liftInOut(false) },
             { id: "sequence.extract", label: qsTr("Extract"), category: qsTr("Sequence"), keys: ["'"], run: () => timeline.liftInOut(true) },
             { id: "sequence.zoomIn", label: qsTr("Zoom In"), category: qsTr("Sequence"), keys: ["=", "+"], run: () => timelinePanel.zoomBy(1.5) },
+            { id: "sequence.labelsTrack", label: qsTr("Show Labels Track"), category: qsTr("Sequence"), keys: [], run: () => prefs.set("timelineLabelsTrack", !prefs.timelineLabelsTrack) },
+            { id: "markers.importLabels", label: qsTr("Import Labels…"), category: qsTr("Markers"), keys: [],
+              run: () => win.chooseFile(false, qsTr("Import Labels"), "", qsTr("Audacity labels"), ["*.txt"], (file) => {
+                  const n = timeline.importLabels(file)
+                  toast.show(n > 0 ? qsTr("%n label(s) imported as markers.", "", n) : qsTr("No labels in %1.").arg(file.split("/").pop()))
+                  if (n > 0) prefs.set("timelineLabelsTrack", true)
+              }) },
+            { id: "markers.exportLabels", label: qsTr("Export Labels…"), category: qsTr("Markers"), keys: [], enabled: () => timeline.markers.length > 0,
+              run: () => win.chooseFile(true, qsTr("Export Labels"), timeline.activeName + " labels.txt", qsTr("Audacity labels"), ["*.txt"],
+                                        (file) => toast.show(timeline.exportLabels(file) ? qsTr("Saved %1").arg(file.split("/").pop()) : qsTr("Couldn't save the labels."))) },
             { id: "sequence.sampleView", label: qsTr("Sample View"), category: qsTr("Sequence"), keys: [], run: () => timelinePanel.sampleView.toggle() },
             { id: "sequence.zoomOut", label: qsTr("Zoom Out"), category: qsTr("Sequence"), keys: ["-"], run: () => timelinePanel.zoomBy(1 / 1.5) },
             { id: "sequence.zoomFit", label: qsTr("Zoom to Sequence"), category: qsTr("Sequence"), keys: ["\\"], run: () => timelinePanel.zoomToFit() },
@@ -2186,6 +2196,8 @@ ApplicationWindow {
             Cmd { command: "sequence.zoomIn" }
             Cmd { command: "sequence.zoomOut" }
             Cmd { command: "sequence.zoomFit" }
+            Cmd { command: "sequence.sampleView" }
+            Cmd { command: "sequence.labelsTrack"; checkable: true; checked: prefs.timelineLabelsTrack === true }
             PMenuSeparator {}
             Cmd { command: "sequence.snap"; checkable: true; checked: Ui.snapping }
             Cmd { command: "sequence.linkedSelection"; checkable: true; checked: timeline.linkedSelection }
@@ -2241,6 +2253,9 @@ ApplicationWindow {
             Cmd { command: "markers.edit" }
             Cmd { command: "markers.clear" }
             Cmd { command: "markers.clearAll" }
+            PMenuSeparator {}
+            Cmd { command: "markers.importLabels" }
+            Cmd { command: "markers.exportLabels" }
             PMenuSeparator {}
             Cmd { command: "markers.ripple"; checkable: true; checked: prefs.markersRipple }
             Cmd { command: "markers.copyPaste"; checkable: true; checked: ops.markerOptions().copyPaste === true }

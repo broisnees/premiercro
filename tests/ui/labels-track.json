@@ -1,0 +1,14 @@
+[
+ { "eval": "timeline.clearMarkers(); const n = timeline.importLabels('/tmp/claude-1001/-home-ubuntu--t3-projects-premiercro/847d1940-9654-4abe-aef1-a53f42aed24e/scratchpad/labels.txt'); prefs.set('timelineLabelsTrack', true); Ui.transitionClipboard = { n: n, find: (name) => { let hit = null; (function f(o) { if (!o || hit) return; if (o.objectName === name && o.visible) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return hit } }; n" },
+ { "wait": 300 },
+ { "check": "Ui.transitionClipboard.n === 2 && timeline.markers.length === 2 && timeline.markers[0].name === 'Intro' && timeline.markers[0].duration === Math.round(2.5 * timeline.fps) - Math.round(timeline.fps) && timeline.markers[1].duration === 0", "note": "Import Labels: a range marker per span label, a point marker per point label, spectral lines skipped" },
+ { "check": "Ui.transitionClipboard.find('labelsTrack') !== null && Ui.transitionClipboard.find('label_Intro') !== null", "note": "the Labels track shows them" },
+ { "eval": "const t = Ui.transitionClipboard; const track = t.find('labelsTrack'); const y = track.mapToItem(null, 0, track.height / 2).y; const x0 = track.mapToItem(null, track.headerWidth + 4 * track.ppf * timeline.fps - track.viewLeft, 0).x; t.drag = [Math.round(x0), Math.round(y), Math.round(x0 + 60), Math.round(y)]; t.before = timeline.markers.length; JSON.stringify(t.drag)" },
+ { "drag": "Ui.transitionClipboard.drag" },
+ { "wait": 300 },
+ { "check": "timeline.markers.length === Ui.transitionClipboard.before + 1 && timeline.markers.some(m => m.duration > 0 && /^Label /.test(m.name)) && timeline.undoText === 'Add Label'", "note": "a drag in an empty part of the Labels track adds a range label, one undo step" },
+ { "eval": "timeline.exportLabels('/tmp/claude-1001/-home-ubuntu--t3-projects-premiercro/847d1940-9654-4abe-aef1-a53f42aed24e/scratchpad/labels-out.txt') ? 'ok' : 'no'" },
+ { "eval": "timeline.clearMarkers(); timeline.importLabels('/tmp/claude-1001/-home-ubuntu--t3-projects-premiercro/847d1940-9654-4abe-aef1-a53f42aed24e/scratchpad/labels-out.txt')" },
+ { "check": "timeline.markers.length === 3 && timeline.markers[0].name === 'Intro'", "note": "Export Labels writes a file Import Labels reads back the same" },
+ { "eval": "prefs.set('timelineLabelsTrack', false); timeline.clearMarkers(); 'ok'" }
+]
