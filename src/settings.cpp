@@ -234,6 +234,7 @@ QVariantMap Settings::defaults()
         // Labels: names and colors over Premiere's sixteen ([] keeps them),
         // and defaults for the kinds the four above don't cover.
         {"labelNames", QStringList()},
+        {"toolsPinned", QVariantList()},
         // General, Appearance, Auto Save, Media Cache, Memory and Playback.
         {"generalOpenProject", "dialog"},
         {"timelineFitClip", ""},
