@@ -66,7 +66,10 @@
 #include <QUrl>
 #include <QVariantList>
 #include <QtGui/qtguiglobal.h>
-#if QT_CONFIG(vulkan)
+// QVulkanInstance is only declared when the Vulkan headers are there at
+// build time (Qt loads the Vulkan library itself when the app runs).
+#if QT_CONFIG(vulkan) && __has_include(<vulkan/vulkan.h>)
+#define A1EDIT_VULKAN_PROBE 1
 #include <QVulkanInstance>
 #endif
 #include <QDateTime>
@@ -173,9 +176,9 @@ int main(int argc, char *argv[])
     // Vulkan hangs the same way twice that step blocks too and the software
     // renderer takes over exactly as before. A backend asked for by hand wins
     // over all of this (interfacebackend.h).
-    // Only where Qt was built with Vulkan (not the macOS or Windows
-    // packages); elsewhere the software renderer takes over as before.
-#if QT_CONFIG(vulkan)
+    // Only where Qt has Vulkan and its headers were found (macOS has
+    // neither); elsewhere the software renderer takes over as before.
+#ifdef A1EDIT_VULKAN_PROBE
     if (softwareUi && !gpuOff && qEnvironmentVariableIsEmpty("QSG_RHI_BACKEND")
         && qEnvironmentVariableIsEmpty("QT_QUICK_BACKEND")) {
         QString vulkanProblem;

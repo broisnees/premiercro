@@ -64,6 +64,12 @@ list(REMOVE_ITEM A1EDIT_SOURCES "${SRC}/main.cpp")
 # Everything but main.cpp, shared by the app and the test binary.
 add_library(a1edit_core STATIC ${A1EDIT_SOURCES})
 target_include_directories(a1edit_core PUBLIC "${SRC}")
+# Vulkan's headers where the system has none (the Windows build): with them
+# the interface can try Vulkan before drawing on the CPU (main.cpp).
+set(VULKAN_HEADERS_DIR "" CACHE PATH "Folder holding vulkan/vulkan.h, if not on the include path")
+if(VULKAN_HEADERS_DIR)
+    target_include_directories(a1edit_core PUBLIC "${VULKAN_HEADERS_DIR}")
+endif()
 target_link_libraries(a1edit_core PUBLIC
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia Qt6::Concurrent a1edit_ffmpeg)
 if(TARGET Qt6::GuiPrivate)
