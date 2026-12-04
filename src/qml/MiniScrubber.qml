@@ -81,9 +81,9 @@ Item {
                 color: major ? Style.textDim : Style.textFaint
             }
         }
-        // Keyed on the marker's frame: adding one marker builds its flag
-        // only, not every flag.
-        KeyedListModel { id: markerModel; keyProperty: "frame"; values: bar.markers }
+        // Keyed on the marker's id: adding or moving one marker builds or
+        // updates its flag only, not every flag.
+        KeyedListModel { id: markerModel; keyProperty: "id"; values: bar.markers }
         Repeater {
             model: markerModel
             Item {

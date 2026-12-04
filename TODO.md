@@ -510,8 +510,8 @@ video, and an r/premiere thread on the features editors can't live without.
 
 ## M32. Performance and polish follow-ups
 
-- [ ] 407. **Stable marker ids**: moving a marker rebuilds its row in the Markers panel and loses its selection, because markers are keyed by frame. Give markers an id in C++ and key the lists on it.
-- [ ] 408. **Review-note flags** (`ReviewNoteMarks.qml`) still use a JS array model; move them to `KeyedListModel` like the marker lists.
+- [x] 407. **Stable marker ids**: moving a marker rebuilds its row in the Markers panel and loses its selection, because markers are keyed by frame. Give markers an id in C++ and key the lists on it.
+- [x] 408. **Review-note flags** (`ReviewNoteMarks.qml`) still use a JS array model; move them to `KeyedListModel` like the marker lists.
 - [ ] 409. **Clip nudge creates 56 objects** somewhere on the timeline. Trace it with qmlprofiler and keep those delegates.
 - [ ] 410. **Selection cost**: one click still costs about 13 ms, half of it in Essential Graphics. Gate it while hidden and narrow what it reads.
 - [ ] 411. **Zoom tree walks**: clips toggling visibility while zooming still make Qt walk the item tree. Keep off-screen clips in the tree without toggling `visible`.

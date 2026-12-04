@@ -13281,6 +13281,34 @@ private slots:
         QCOMPARE(presets[0].skipped, QStringList{"Warp Stabilizer"});
     }
 
+    void markersKeepTheirIdWhenMoved()
+    {
+        // Lists key markers on the id, so a moved or edited marker keeps its
+        // row, tag and selection.
+        TimelineState state = TimelineState::makeDefault();
+        QVERIFY(state.toggleMarker(30));
+        QVERIFY(state.toggleMarker(90));
+        state.assignMarkerIds();
+        const int first = state.markers[0].id, second = state.markers[1].id;
+        QVERIFY(first > 0 && second > 0 && first != second);
+        QVERIFY(state.setMarker(30, Marker{120, 0, "Moved", {}, 2}));
+        state.assignMarkerIds();
+        QCOMPARE(state.markers[1].frame, 120);
+        QCOMPARE(state.markers[1].id, first);
+        QCOMPARE(state.markers[0].id, second);
+        QVERIFY(state.toggleMarker(10));
+        state.assignMarkerIds();
+        QCOMPARE(state.markers[0].frame, 10);
+        QVERIFY(state.markers[0].id != first && state.markers[0].id != second);
+        // Duplicates (a merge, a paste) get fresh ids.
+        state.markers[2].id = state.markers[1].id;
+        state.assignMarkerIds();
+        QVERIFY(state.markers[2].id != state.markers[1].id);
+        // A loaded project numbers its markers.
+        const TimelineState back = TimelineState::fromJson(state.toJson());
+        QVERIFY(back.markers[0].id > 0 && back.markers[0].id != back.markers[1].id);
+    }
+
     void markersCarryNameColorAndMigrate()
     {
         TimelineState state = TimelineState::makeDefault();

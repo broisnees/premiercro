@@ -80,7 +80,16 @@ struct Marker {
     QString type;
     QString url;
     QString target;
-    bool operator==(const Marker &) const = default;
+    // Stable while the marker moves or is edited, so lists can key on it
+    // (the frame changes with a move). Not saved: assignMarkerIds() numbers
+    // markers on load and gives new ones the next free id after each edit.
+    int id = 0;
+    // The same marker by content: the id is a handle for the interface.
+    bool operator==(const Marker &o) const
+    {
+        return frame == o.frame && duration == o.duration && name == o.name && comment == o.comment && color == o.color
+               && type == o.type && url == o.url && target == o.target;
+    }
 };
 
 // A caption on the sequence's caption track: text shown from `start` for
@@ -497,6 +506,8 @@ struct TimelineState {
     bool setMarker(qint64 frame, const Marker &marker); // replaces the marker at `frame`
     bool removeMarker(qint64 frame);
     int markerAt(qint64 frame) const;
+    // Gives every sequence marker without an id (or with a duplicate) a new one.
+    void assignMarkerIds();
     bool setInOut(qint64 in, qint64 out);
     // Clips copied from any sequence, starts relative to the first one.
     QList<int> paste(const QVector<Clip> &clips, qint64 at, bool insert);

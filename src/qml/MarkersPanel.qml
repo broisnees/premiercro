@@ -10,15 +10,17 @@ Item {
     id: panel
     property string query: ""
     property var hiddenColors: []
-    property real selectedFrame: -1
+    // The selected marker's id: it stays selected when it moves.
+    property int selectedId: -1
+    readonly property var selectedMarker: timeline.markers.find(m => m.id === selectedId) || null
     readonly property var rows: timeline.markers.filter(m =>
         !hiddenColors.includes(m.color)
         && (query.length === 0 || (m.name + " " + m.comment).toLowerCase().includes(query.toLowerCase())))
-    // Rows keyed on the marker's frame (one marker per frame): adding or
-    // editing a marker updates its own row and keeps every other row, with
-    // its menu, instead of rebuilding the list.
+    // Rows keyed on the marker's id: adding, moving or editing a marker
+    // updates its own row and keeps every other row, with its menu and the
+    // selection, instead of rebuilding the list.
     // A hidden panel only notes that it's behind and catches up when shown.
-    KeyedListModel { id: rowModel; keyProperty: "frame" }
+    KeyedListModel { id: rowModel; keyProperty: "id" }
     property bool stale: true
     function refresh() {
         if (!visible) {
@@ -90,15 +92,15 @@ Item {
             model: rowModel
             readonly property real nameWidth: Math.max(90, Math.min(220, width * 0.28))
             ScrollBar.vertical: PScrollBar {}
-            Keys.onDeletePressed: if (panel.selectedFrame >= 0) timeline.removeMarker(panel.selectedFrame)
-            Keys.onReturnPressed: if (panel.selectedFrame >= 0) Ui.editMarker(panel.selectedFrame)
+            Keys.onDeletePressed: if (panel.selectedMarker) timeline.removeMarker(panel.selectedMarker.frame)
+            Keys.onReturnPressed: if (panel.selectedMarker) Ui.editMarker(panel.selectedMarker.frame)
 
             delegate: Rectangle {
                 id: row
                 objectName: "markerRow"
                 required property var modelData
                 required property int index
-                readonly property bool selected: modelData.frame === panel.selectedFrame
+                readonly property bool selected: modelData.id === panel.selectedId
                 readonly property bool current: program.position >= modelData.frame
                                                 && program.position < modelData.frame + Math.max(1, modelData.duration)
                 width: ListView.view.width
@@ -121,7 +123,7 @@ Item {
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onPressed: (event) => {
                         list.forceActiveFocus()
-                        panel.selectedFrame = row.modelData.frame
+                        panel.selectedId = row.modelData.id
                         if (event.button === Qt.RightButton)
                             rowMenu.popup()
                         else

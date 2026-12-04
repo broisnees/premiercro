@@ -1,4 +1,5 @@
 import QtQuick
+import A1Edit
 
 // Review notes as small orange flags along a ruler (the timeline's and
 // the Program monitor's), with a band for a note's range. Clicking one
@@ -11,8 +12,11 @@ Item {
     property real flagSize: 8
     z: 3
 
+    // Keyed on the note's id: adding, resolving or moving one note builds or
+    // updates its flag only, not every flag with its tip.
+    KeyedListModel { id: noteModel; keyProperty: "id"; values: marks.notes }
     Repeater {
-        model: marks.notes
+        model: noteModel
         Item {
             id: flag
             required property var modelData

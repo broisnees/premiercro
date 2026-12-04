@@ -71,6 +71,9 @@
   "note": "typing a note adds it at the playhead"
  },
  {
+  "eval": "const c = Ui.transitionClipboard; c.marks = c.all(win.contentItem, 'reviewNoteMark'); c.marks.length"
+ },
+ {
   "eval": "timeline.setInPoint(100); timeline.setOutPoint(140); reviewNotes.add('Trim this', 100, 140); reviewNotes.reply(reviewNotes.current[0].id, 'Fixed in grade'); reviewNotes.setResolved(reviewNotes.current[0].id, true)"
  },
  {
@@ -79,6 +82,10 @@
  {
   "check": "reviewNotes.current.length === 3 && reviewNotes.current[2].end === 140 && reviewNotes.current[0].resolved && reviewNotes.current[0].replies.length === 1",
   "note": "ranges, replies and resolving"
+ },
+ {
+  "check": "(() => { const c = Ui.transitionClipboard; const now = c.all(win.contentItem, 'reviewNoteMark'); return now.length === c.marks.length * 3 / 2 && now.filter(m => c.marks.includes(m)).length === c.marks.length })()",
+  "note": "adding, replying to and resolving notes keeps the other flags (keyed on the note id)"
  },
  {
   "shot": "/tmp/claude-1000/-home-nees-a1edit/8a8331c5-c35d-4fa1-82cf-a61afd3d3504/scratchpad/shots/review.png"

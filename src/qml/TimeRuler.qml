@@ -162,9 +162,10 @@ Item {
     // Markers: a colored tag per marker, a band for its duration and its
     // name beside it when there's room. Click jumps to it, drag moves it,
     // double-click opens the Marker dialog, right-click offers the rest.
-    // Keyed on the marker's frame: adding or moving one marker builds or
-    // updates that tag only, not every tag with its menu.
-    KeyedListModel { id: markerModel; keyProperty: "frame"; values: ruler.markers }
+    // Keyed on the marker's id: adding or moving one marker builds or
+    // updates that tag only, not every tag with its menu, and a moved
+    // marker keeps its tag.
+    KeyedListModel { id: markerModel; keyProperty: "id"; values: ruler.markers }
     Repeater {
         model: markerModel
         Item {

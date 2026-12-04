@@ -508,6 +508,7 @@ void Timeline::loadActive(const TimelineState &state)
 {
     beginResetModel();
     m_state = state;
+    m_state.assignMarkerIds();
     m_derivedValid = false;
     m_selection.clear();
     endResetModel();
@@ -694,6 +695,7 @@ bool Timeline::edit(const QString &label, Edit &&apply, const QString &mergeKey)
     }
     TimelineState next = m_state;
     apply(next);
+    next.assignMarkerIds();
     if (next == m_state)
         return false;
     m_undo.push(new StateCommand(this, m_active, m_state, next, label, mergeKey, m_gesture));
@@ -711,6 +713,8 @@ bool Timeline::editAllWith(const QString &label, const std::function<void(QVecto
     const QVector<SequenceEntry> before = library();
     QVector<SequenceEntry> next = before;
     apply(next);
+    for (SequenceEntry &entry : next)
+        entry.state.assignMarkerIds();
     bool changed = false;
     for (int i = 0; i < next.size() && !changed; ++i)
         changed = !(next[i].state == before[i].state);
@@ -1481,7 +1485,7 @@ QVariantList Timeline::markers() const
 {
     QVariantList list;
     for (const Marker &marker : m_state.markers)
-        list.append(QVariantMap{{"frame", marker.frame}, {"duration", marker.duration}, {"name", marker.name},
+        list.append(QVariantMap{{"id", marker.id}, {"frame", marker.frame}, {"duration", marker.duration}, {"name", marker.name},
                                 {"comment", marker.comment}, {"color", marker.color},
                                 {"type", marker.type.isEmpty() ? QStringLiteral("Comment") : marker.type},
                                 {"url", marker.url}, {"target", marker.target},

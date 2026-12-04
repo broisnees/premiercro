@@ -1881,6 +1881,7 @@ bool TimelineState::setMarker(qint64 frame, const Marker &marker)
     if (index < 0)
         return false;
     Marker next = marker;
+    next.id = markers[index].id; // the same marker, wherever it moves
     next.frame = qMax<qint64>(0, next.frame);
     next.duration = qMax<qint64>(0, next.duration);
     next.color = qBound(0, next.color, 7);
@@ -1891,6 +1892,28 @@ bool TimelineState::setMarker(qint64 frame, const Marker &marker)
     markers.append(next);
     std::sort(markers.begin(), markers.end(), [](const Marker &a, const Marker &b) { return a.frame < b.frame; });
     return true;
+}
+
+void TimelineState::assignMarkerIds()
+{
+    int top = 0;
+    bool needed = false;
+    QSet<int> seen;
+    for (const Marker &m : std::as_const(markers)) {
+        if (m.id <= 0 || seen.contains(m.id))
+            needed = true;
+        else
+            seen.insert(m.id);
+        top = qMax(top, m.id);
+    }
+    if (!needed)
+        return;
+    seen.clear();
+    for (Marker &m : markers) {
+        if (m.id <= 0 || seen.contains(m.id))
+            m.id = ++top;
+        seen.insert(m.id);
+    }
 }
 
 bool TimelineState::removeMarker(qint64 frame)
@@ -2770,6 +2793,7 @@ void TimelineState::sanitize()
         m.duration = qMax<qint64>(0, m.duration);
         m.color = qBound(0, m.color, 7);
     }
+    assignMarkerIds();
     if (inPoint < -1) inPoint = -1;
     if (outPoint < -1 || (inPoint >= 0 && outPoint >= 0 && outPoint <= inPoint)) outPoint = -1;
 }
