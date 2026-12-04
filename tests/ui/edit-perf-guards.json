@@ -1,0 +1,17 @@
+[
+ { "wait": 800 },
+ { "check": "panelPool.parent === null", "note": "the hidden panel pool sits outside the window's item tree, so Qt's per-frame walks skip it" },
+ { "eval": "const find = (it) => { if (it.tickCount !== undefined && it.ppf !== undefined) return it; for (const c of it.children) { const r = find(c); if (r) return r } return null }; Ui.transitionClipboard = { ruler: find(timelinePanel) }; Ui.transitionClipboard.n0 = Ui.transitionClipboard.ruler.tickCount; 'ticks ' + Ui.transitionClipboard.n0" },
+ { "check": "Ui.transitionClipboard.ruler !== null && Ui.transitionClipboard.n0 > 0", "note": "the timeline ruler is found" },
+ { "eval": "for (let i = 0; i < 6; ++i) timelinePanel.zoomBy(1.08); Ui.transitionClipboard.n1 = Ui.transitionClipboard.ruler.tickCount" },
+ { "wait": 200 },
+ { "eval": "for (let i = 0; i < 6; ++i) timelinePanel.zoomBy(1 / 1.08); Ui.transitionClipboard.n2 = Ui.transitionClipboard.ruler.tickCount; [Ui.transitionClipboard.n0, Ui.transitionClipboard.n1, Ui.transitionClipboard.n2].join(' ')" },
+ { "check": "Ui.transitionClipboard.n1 === Ui.transitionClipboard.n0 && Ui.transitionClipboard.n2 === Ui.transitionClipboard.n0", "note": "zooming keeps the ruler's tick count, so its Repeater never rebuilds" },
+ { "check": "!propertiesPanel.visible", "note": "the Properties panel is hidden in the Edit workspace" },
+ { "eval": "timeline.clearSelection(); timeline.selectIds([timeline.clipAt(timeline.videoTarget, 30)])" },
+ { "wait": 300 },
+ { "check": "propertiesPanel.stale && propertiesPanel.groups.length === 0", "note": "a hidden Properties panel marks itself stale on a selection instead of rebuilding" },
+ { "eval": "Ui.showPanel('properties')" },
+ { "wait": 500 },
+ { "check": "propertiesPanel.visible && !propertiesPanel.stale && propertiesPanel.groups.some(g => g.type === 'motion')", "note": "showing the panel catches it up with the selection" }
+]
