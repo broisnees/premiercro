@@ -23,8 +23,8 @@ against the perf-guard budgets. `[x]` done, `[ ]` open, `[-]` dropped (why).
 - [ ] Scale about the anchor point
 
 ## Perf sweep (perf-guard)
-- [ ] Timeline horizontal / vertical scroll at 500 clips: GUI time per step
-- [ ] Timeline zoom at 500 clips
+- [x] Timeline horizontal scroll at 500 clips: 0.81 ms a step
+- [x] Timeline zoom at 500 clips: 8 to 2.3 ms a step
 - [ ] Project panel scroll at 1000 items (list and icon view)
 - [ ] Effect Controls with 20 effects: scroll and slider drag
 - [ ] Panel resize and drag (splitter) frame time
@@ -32,4 +32,121 @@ against the perf-guard budgets. `[x]` done, `[ ]` open, `[-]` dropped (why).
 - [ ] Playback: GUI time per frame with the timeline and Effect Controls open
 - [ ] Memory flat over 60 s idle and over 200 edits
 
-## From the audit (added below as it lands)
+## From the audit
+Timeline clips and bands
+- [ ] A1 Show Clip Keyframes lists every effect parameter
+- [ ] A2 fx badge click opens the property picker
+- [ ] A3 Drag a band segment between two keyframes
+- [ ] A4 Right-click menu on band keyframes (interpolation, delete)
+- [ ] A5 Band draws Bezier / ease curves and Hold steps
+- [ ] A6 Bezier handles on band keyframes
+- [ ] A7 Band hover tooltip with the value
+- [ ] A8 Copy / paste band keyframes in the Timeline
+- [ ] A9 Clip marker context menu
+- [ ] A10 Clip markers: double-click to edit, drag to move
+- [ ] A11 M with a clip selected adds a clip marker
+- [ ] A12 Razor Alt-click cuts one side of a linked pair
+- [ ] A13 Speed-ramp keyframe halves
+- [ ] A14 Open in Source loads the timeline instance (In/Out, matching frame)
+- [ ] A15 Typed relative timecode (+15) moves / trims the selection
+- [ ] A16 Nudge Clip Selection Up / Down (Alt+Up / Down)
+- [ ] A17 Select Nearest Edit Point as Ripple In / Out, Roll, Trim In / Out
+- [ ] A18 Toggle Trim Type
+- [ ] A19 Momentary tools (hold the key)
+Cursors
+- [ ] A20 Razor blade cursor
+- [ ] A21 Zoom magnifier cursor (+ / - with Alt)
+- [ ] A22 Track Select cursors
+- [ ] A23 Pen cursor
+- [ ] A24 Rate Stretch cursor
+Ruler and markers
+- [ ] A25 Ruler right-click menu
+- [ ] A26 Marker menu: Go to Next / Previous Marker
+- [ ] A27 Marker menu: Ripple Sequence Markers, Copy Paste Including Markers
+- [ ] A28 Alt-drag a marker to give it a duration
+- [ ] A29 Marker selection on the ruler
+- [ ] A30 Marker color submenu
+- [ ] A31 Cmd-click a timecode to switch to frames
+Track headers
+- [ ] A32 Audio track keyframes: Panner Balance, Mute
+- [ ] A33 Video track keyframes: Motion, effect parameters
+Program Monitor
+- [ ] A34 Click the picture selects the topmost clip under the pointer
+- [ ] A35 Side handles drive Scale Width / Height when Uniform Scale is off
+- [ ] A36 Handle cursors per corner and edge
+- [ ] A37 Rotate cursor outside the corners
+- [ ] A38 Crop handles
+- [ ] A39 Transform effect box and anchor
+- [ ] A40 Motion path spatial Bezier handles
+Masks
+- [ ] A41 Several masks per effect (Mask (2), (3))
+- [ ] A42 Mask buttons add a mask instead of replacing
+- [ ] A43 Rename a mask
+- [ ] A44 Mask header menu (Rename, Duplicate, Delete, Copy, Paste)
+- [ ] A45 Delete key deletes the picked mask
+- [ ] A46 Copy / paste a mask
+- [ ] A47 Inverted toggle on the mask header
+- [ ] A48 Track Method names as Premiere (Position, Position & Rotation, ...)
+- [ ] A49 Track Method per mask
+- [ ] A50 Rotate a mask in the monitor
+- [ ] A51 Mask vertex corner / smooth (Alt-click), tangents
+- [ ] A52 Select several vertices
+Effect Controls
+- [ ] A53 Effect header right-click menu
+- [ ] A54 Cmd / Shift-click selects several effects
+- [ ] A55 Stopwatch off asks before deleting keyframes
+- [ ] A56 Spatial Interpolation: Bezier
+- [ ] A57 Rove Across Time
+- [ ] A58 Motion: Anti-flicker Filter
+- [ ] A59 Commands: Next / Previous Keyframe, Add / Remove Keyframe
+- [ ] A60 Keyframe drag snaps to keys, In / Out, clip edges
+- [ ] A61 Up / Down arrows step a focused value (Shift x10)
+Effects panel
+- [ ] A62 Accelerated / 32-bit / YUV badges and filters
+- [ ] A63 Set Selected as Default Transition
+- [ ] A64 Default transition marked in the list
+- [ ] A65 Preset Properties (scale / anchor to In or Out)
+Monitors
+- [ ] A66 Wrench: Show Markers
+- [ ] A67 Wrench: Time Ruler Numbers
+- [ ] A68 Wrench: Show Audio Time Units
+- [ ] A69 Wrench: Closed Captions Display
+- [ ] A70 Wrench: Display Color Management
+- [ ] A71 Safe Margins in the Source Monitor
+- [ ] A72 Source: Audio Waveform display mode
+- [ ] A73 Source mini-ruler shows clip markers
+- [ ] A74 M in the Source Monitor adds a clip marker
+- [ ] A75 Drag In / Out marks on the mini-ruler
+- [ ] A76 Mini-ruler markers clickable
+Trim Mode
+- [ ] A77 Drag in the Outgoing / Incoming panes trims
+- [ ] A78 Out Shift / In Shift counters
+- [ ] A79 Apply Default Transitions button
+Audio mixers
+- [ ] A80 Clip Mixer: Write Keyframes
+- [ ] A81 Clip Mixer: Show Channel Volume
+- [ ] A82 Clip Mixer: keyframable mute
+- [ ] A83 Track Mixer: record-enable button
+- [ ] A84 Track Mixer: Show Audio Time Units
+- [ ] A85 Track Mixer: rename a track from the strip
+Graphics / Lumetri / Project
+- [ ] A86 Shape layer: Mask with Shape
+- [ ] A87 Type tool drag makes a paragraph text box
+- [ ] A88 Properties panel: Text / Align / Appearance for graphics
+- [ ] A89 Lumetri Vignette: Roundness
+- [ ] A90 Lumetri Look preview with arrows
+- [ ] A91 I / O while hover-scrubbing a thumbnail
+Follow-ups
+- [ ] A92 Ruler marker menu: Add / Edit for range markers
+- [ ] A93 Gap menu: Paste
+- [ ] A94 Effect Controls keyframe drag constrain
+- [ ] A95 Band keyframe drag Shift constrain
+- [ ] A96 Clip menu: Add Clip Marker / Clear Clip Markers
+- [ ] A97 Cmd+L Link
+- [ ] A98 Shift-drag scales the whole mask
+- [ ] A99 Mask tracking wrench (Track Method)
+- [ ] A100 Reorder effects by dragging in Effect Controls
+- [ ] A101 Source Monitor guides, rulers, grid
+- [ ] A102 Wrench: Snap Graphics
+- [ ] A103 Clip marker hover tooltip
+- [ ] A104 Band keyframe glyphs for ease and hold
