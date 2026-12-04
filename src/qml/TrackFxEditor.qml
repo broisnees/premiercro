@@ -133,13 +133,13 @@ Window {
     property var reduction: [0, 0, 0, 0]
 
     title: !fx ? qsTr("Track Fx Editor")
-             : clipId ? qsTr("Clip Fx Editor - %1: %2").arg(fx.name).arg(clipName)
+             : clipId ? qsTr("Clip Fx Editor - %1: %2, %3, Effect %4").arg(fx.name).arg(trackName).arg(clipName).arg(effectIndex + 1)
              : qsTr("Track Fx Editor - %1: %2, Slot %3").arg(fx.name).arg(trackName).arg(slot + 1)
     flags: Qt.Tool
     color: Style.panel
-    readonly property int defaultWidth: type === "multiband" ? 560 : type === "denoise" ? 640 : type === "parametricEq" ? 780 : type === "graphicEq30" ? 980
+    readonly property int defaultWidth: type === "multiband" ? 560 : type === "denoise" ? 640 : type === "parametricEq" ? 980 : type === "compressor" ? 640 : type === "graphicEq30" ? 980
          : type === "graphicEq20" ? 760 : eqType ? 600 : meterType ? 520 : 460
-    readonly property int defaultHeight: type === "multiband" ? 620 : type === "denoise" ? 400 : type === "parametricEq" ? 540 : eqType ? 480
+    readonly property int defaultHeight: type === "multiband" ? 620 : type === "denoise" ? 400 : type === "parametricEq" ? 640 : type === "compressor" ? 760 : eqType ? 480
           : type === "loudnessRadar" ? 600 : meterType ? 520 : Math.min(560, 120 + (fx ? fx.params.length : 0) * 30)
     width: defaultWidth
     height: defaultHeight
@@ -254,6 +254,30 @@ Window {
         return p ? p.value : 0
     }
     function param(key) { return fx ? fx.params.find(p => p.key === key) : null }
+    // An effect's text (Dynamics Processing's curve, the Channel Map).
+    // With `label` it is an undo step of its own; without, quick edits in
+    // a row (a drag) merge into one.
+    function setText(key, v, label) {
+        if (label) {
+            const values = {}
+            values[key] = v
+            if (clipId)
+                timeline.setParams(clipId, effectIndex, values, program.position, label)
+            else
+                timeline.setTrackEffectParams(track, slot, values, label)
+        } else if (clipId) {
+            timeline.setString(clipId, effectIndex, key, v)
+        } else {
+            timeline.setTrackEffectString(track, slot, key, v)
+        }
+    }
+    // The footer, as Premiere's: how many channels go in and come out, by
+    // the clip's or track's layout and the Channel Map ("In: 1 | Out: 1"
+    // for a mono clip, 6 for 5.1 in a 5.1 mix).
+    readonly property string ioText: {
+        const io = fx ? (timeline.historyIndex, fx, timeline.effectChannels(clipId, track, clipId ? effectIndex : slot)) : ({})
+        return io.in !== undefined ? qsTr("In: %1 | Out: %2").arg(io.in).arg(io.out) : ""
+    }
     // Sets a multiband band's value (key without the band number, band 1-4);
     // with Link Band Controls on, every band moves by the same amount.
     function setBand(key, band, v) {
@@ -572,13 +596,15 @@ Window {
             Layout.leftMargin: 10
             Layout.rightMargin: 10
             sourceComponent: editor.type === "denoise" ? denoisePanel : editor.type === "multiband" ? multibandPanel
+                           : editor.type === "compressor" ? dpPanel
                            : editor.eqType ? eqPanel : editor.meterType ? loudnessPanel
                            : editor.dynamicsType ? dynamicsPanel : genericPanel
         }
         Text {
+            objectName: "fxInOut"
             Layout.margins: 8
-            text: qsTr("In: L, R | Out: L, R")
-            color: Style.textFaint
+            text: editor.ioText
+            color: Style.textDim
             font.pixelSize: Style.small
         }
     }
@@ -1100,6 +1126,7 @@ Window {
     }
 
     Component { id: eqPanel; EqEditorPanel { host: editor } }
+    Component { id: dpPanel; DynamicsProcessingPanel { host: editor } }
     Component { id: loudnessPanel; LoudnessPanel { host: editor } }
 
     // ---- Dynamics: transfer curve with a live dot, gain reduction history, controls ----
@@ -1287,7 +1314,7 @@ Window {
                         ctx.fillRect(0, 0, width, height)
                         const zero = 12, yMask = (db) => zero + (height - zero - 2) * Math.min(1, -Math.min(0, db) / 48)
                         ctx.fillStyle = Style.textFaint
-                        ctx.font = "9px sans-serif"
+                        ctx.font = "9px '" + Style.font + "'"
                         for (const [hz, label] of [[100, "100"], [1000, "1k"], [10000, "10k"]]) {
                             const x = Math.log(hz / 20) / Math.log(1000) * width
                             ctx.fillRect(x, 0, 1, height)
@@ -1344,7 +1371,7 @@ Window {
                         const top = Math.max(...c), bottom = top - 60
                         const yOf = (db) => height * (1 - Math.max(0, Math.min(1, (db - bottom) / 60)))
                         ctx.fillStyle = Style.textFaint
-                        ctx.font = "9px sans-serif"
+                        ctx.font = "9px '" + Style.font + "'"
                         for (const [hz, label] of [[100, "100"], [1000, "1k"], [10000, "10k"]]) {
                             const x = Math.log(hz / 20) / Math.log(1000) * width
                             ctx.fillRect(x, 0, 1, height)
@@ -1387,7 +1414,7 @@ Window {
                         ctx.strokeStyle = Style.line
                         ctx.beginPath(); ctx.moveTo(0, yOf(-60)); ctx.lineTo(width, yOf(-60)); ctx.stroke()
                         ctx.fillStyle = Style.textFaint
-                        ctx.font = "9px sans-serif"
+                        ctx.font = "9px '" + Style.font + "'"
                         ctx.fillText("-60 dB", 3, yOf(-60) - 3)
                         ctx.fillText(span.toFixed(1) + " s", width - 30, height - 3)
                         const c = curve
@@ -1429,7 +1456,7 @@ Window {
                         ctx.strokeStyle = Style.line
                         ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(width, mid); ctx.stroke()
                         ctx.fillStyle = Style.textFaint
-                        ctx.font = "9px sans-serif"
+                        ctx.font = "9px '" + Style.font + "'"
                         for (let s = 0; s <= span; s += span > 4 ? 1 : span > 1.5 ? 0.5 : 0.1) {
                             const x = s / span * width
                             ctx.fillRect(x, mid - 2, 1, 4)
@@ -1574,7 +1601,7 @@ Window {
                         ctx.stroke()
                         notchCount = notches
                         ctx.fillStyle = Style.textFaint
-                        ctx.font = "10px sans-serif"
+                        ctx.font = "10px '" + Style.font + "'"
                         ctx.fillText(Math.round(hz) + " Hz", 4, 12)
                     }
                 }
@@ -1636,7 +1663,7 @@ Window {
                         ctx.moveTo(cx + r * 0.7, cy - r * 0.7); ctx.lineTo(cx - r * 0.7, cy + r * 0.7)
                         ctx.stroke()
                         ctx.fillStyle = Style.textFaint
-                        ctx.font = "9px sans-serif"
+                        ctx.font = "9px '" + Style.font + "'"
                         ctx.fillText("L", 4, 12)
                         ctx.fillText("R", width - 10, 12)
                         ctx.fillText("M", cx + 3, 10)
