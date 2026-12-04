@@ -28,6 +28,17 @@ Player::Player(QObject *parent)
         if (!m_playing)
             stopAudio();
     });
+    m_draftIdle.setSingleShot(true);
+    m_draftIdle.setInterval(250);
+    connect(&m_draftIdle, &QTimer::timeout, this, [this] {
+        {
+            std::lock_guard lock(m_mutex);
+            m_draft = false;
+            ++m_generation;
+            m_ahead.clear();
+        }
+        requestRender();
+    });
     connect(this, &Player::frameReady, this, &Player::countShown);
     m_thread = std::thread([this] { renderLoop(); });
 }
@@ -125,6 +136,7 @@ void Player::setScene(const SequenceSet &scene)
     if (!root)
         return;
     const qint64 oldDuration = m_state.duration();
+    const bool meterWidth = Compositor::mixChannels(root->settings) != Compositor::mixChannels(m_state.settings);
     const bool format = root->fpsNum != m_state.fpsNum || root->fpsDen != m_state.fpsDen
                         || root->width != m_state.width || root->height != m_state.height;
     m_scene = scene;
@@ -139,6 +151,8 @@ void Player::setScene(const SequenceSet &scene)
     }
     if (format || oldDuration != m_state.duration())
         emit durationChanged();
+    if (meterWidth)
+        emit levelsChanged(); // the Audio Meters show six bars or two
     if (m_position > m_state.duration())
         seek(m_state.duration());
     if (m_playing && m_feed && m_audioLive) {
@@ -381,9 +395,15 @@ void Player::renderLoop()
 
         const SequenceSet scene = m_renderScene;
         const double scale = m_wantScale;
-        if (m_optionsDirty) {
-            compositor.setOptions(m_renderOptions);
+        if (m_optionsDirty || m_draft != m_drawnDraft) {
+            RenderOptions options = m_renderOptions;
+            if (m_draft) {
+                options.motionBlurCap = 4;
+                options.draft = true;
+            }
+            compositor.setOptions(options);
             m_optionsDirty = false;
+            m_drawnDraft = m_draft;
         }
         lock.unlock();
         FrameLayers result;
@@ -499,6 +519,7 @@ void Player::pause()
     }
     m_levels[0] = m_levels[1] = 0;
     m_rmsPower[0] = m_rmsPower[1] = 0;
+    std::fill(std::begin(m_channelLevels), std::end(m_channelLevels), 0.0f);
     for (auto &meter : m_ballistics)
         meter.reset();
     m_trackLevels.fill(0.0f);
@@ -579,6 +600,12 @@ void Player::startPlayback()
     const bool was = m_playing;
     m_playing = true;
     m_playFrom = m_position;
+    // A scrub just before Play: the frames played are exact ones.
+    m_draftIdle.stop();
+    {
+        std::lock_guard lock(m_mutex);
+        m_draft = false;
+    }
     if (!was && m_pausedResolution != playingDivisor()) {
         std::lock_guard lock(m_mutex);
         ++m_generation;
@@ -698,6 +725,21 @@ void Player::tick()
         m_loudnessReadings[0] = m_feed->momentaryLufs();
         m_loudnessReadings[1] = m_feed->shortTermLufs();
         m_loudnessReadings[2] = m_feed->truePeakDb();
+        m_blockClock += seconds;
+        if (m_playing && m_blockClock >= 0.1) {
+            m_blockClock = 0;
+            const double m = m_loudnessReadings[0];
+            if (m > -70) {
+                const int bin = std::min<int>(int(m_gatedBlocks.size()) - 1, int((m + 70) * 10));
+                ++m_gatedBlocks[bin];
+                m_gatedPower[bin] += std::pow(10.0, (m + 0.691) / 10);
+            }
+        }
+        // A 5.1 Mix's six channels fall back as the track meters do.
+        float mixPeaks[8];
+        m_feed->takeMixPeaks(mixPeaks);
+        for (int c = 0; c < 8; ++c)
+            m_channelLevels[c] = std::max(mixPeaks[c], m_channelLevels[c] * 0.92f);
         const QVector<float> peaks = m_feed->takeTrackPeaks();
         if (m_trackLevels.size() != peaks.size())
             m_trackLevels = QVector<float>(peaks.size(), 0.0f);
@@ -795,6 +837,11 @@ void Player::setAudioError(const QString &error)
 void Player::scrub(qint64 frame)
 {
     const qint64 before = m_position;
+    if (!m_playing) {
+        std::lock_guard lock(m_mutex);
+        m_draft = true;
+    }
+    m_draftIdle.start();
     seek(frame);
     if (!m_scrubAudio || m_playing || m_position == before || !ensureAudio())
         return;
