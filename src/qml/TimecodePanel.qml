@@ -103,7 +103,9 @@ Item {
     }
     // A tick so the clip and track layers follow edits as well as the playhead.
     property int edits: 0
-    Connections { target: timeline; function onChanged() { panel.edits++ } }
+    // Hidden, it counts nothing: shown again, one tick catches it up.
+    Connections { target: timeline; function onChanged() { if (panel.visible) panel.edits++ } }
+    onVisibleChanged: if (visible) edits++
 
     MouseArea {
         anchors.fill: parent
@@ -135,6 +137,9 @@ Item {
                     objectName: "timecodeLayer" + layerItem.index
                     anchors { left: parent.left; right: parent.right; top: layerLabel.bottom; bottom: parent.bottom }
                     text: {
+                        // A docked tab behind another reads nothing on each frame.
+                        if (!panel.visible)
+                            return ""
                         panel.edits
                         program.position; source.position; program.duration; source.duration
                         session.sourceIn; session.sourceOut; timeline.inPoint; timeline.outPoint; session.sourceName
