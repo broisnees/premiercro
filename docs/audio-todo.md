@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **484 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **485 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -361,7 +361,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **484 / 500 done**.
 
 ## J. Restoration and repair (35)
 
-326. [ ] Automatic Click Remover: Premiere params (threshold, complexity) + detection overlay
+326. [x] Automatic Click Remover: Premiere params (threshold, complexity) + detection overlay (Clip > Find Clicks marks what it would repair)
 327. [x] Automatic Phase Correction (Premiere): time alignment between L/R
 328. [x] Phase invert per channel
 329. [x] DC offset removal (Audacity Normalize option)

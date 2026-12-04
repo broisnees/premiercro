@@ -304,8 +304,8 @@ PDialog {
                 close()
                 return
             }
-            const added = clipOps.markAudio(ids, entry.op, values)
-            Ui.toast(qsTr("%1: %2 marker(s) added.").arg(entry.name).arg(added))
+            // On a worker: the toast comes with clipOps.audioMarked.
+            clipOps.markAudioLater(ids, entry.op, values, entry.name)
             close()
         } else {
             const options = Object.assign({}, values)

@@ -6282,6 +6282,42 @@ private slots:
         QCOMPARE(ops.removeSilences({timeline.state().clips[0].id, timeline.state().clips[1].id}, {{"threshold", -40.0}, {"minDuration", 0.5}}), 0);
     }
 
+    // Find Clicks marks what the Automatic Click Remover would repair:
+    // three short spikes on a tone, and nothing on the clean tone.
+    void findClicksMarksClicks()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString clicky = m_media.filePath("clicky.wav");
+        QVERIFY(ffmpeg({"-y", "-f", "lavfi", "-i",
+                        "aevalsrc=0.3*sin(2*PI*440*t)+0.9*(lt(abs(t-0.5)\\,0.0001)+lt(abs(t-1)\\,0.0001)+lt(abs(t-1.5)\\,0.0001)):d=2:s=48000",
+                        clicky}));
+        MediaPool pool;
+        pool.load({clicky, m_tone}, {});
+        Timeline timeline(&pool);
+        ClipOps ops(&timeline, &pool);
+        auto audioOf = [&](const QString &path, qint64 at) {
+            for (const QVariant &id : timeline.placeMedia(path, at))
+                if (!timeline.state().find(id.toInt())->video)
+                    return id.toInt();
+            return -1;
+        };
+        const int clean = audioOf(m_tone, 0);
+        QVERIFY(clean >= 0);
+        QCOMPARE(ops.markAudio({clean}, "clicks", {}), 0);
+        const qint64 start = timeline.state().find(clean)->end() + 10;
+        const int clip = audioOf(clicky, start);
+        QVERIFY(clip >= 0);
+        QCOMPARE(ops.markAudio({clip}, "clicks", {}), 3);
+        const double fps = timeline.state().fps();
+        for (const double seconds : {0.5, 1.0, 1.5}) {
+            const qint64 frame = start + qint64(std::floor(seconds * fps));
+            QVERIFY2(std::any_of(timeline.state().markers.cbegin(), timeline.state().markers.cend(),
+                                 [&](const Marker &m) { return std::abs(m.frame - frame) <= 1; }),
+                     qPrintable(QString::number(seconds)));
+        }
+    }
+
     void clipAudioProcessingRoundTrips()
     {
         if (m_tone.isEmpty())

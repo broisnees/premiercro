@@ -345,10 +345,9 @@ int ClipOps::removeSilences(const QVariantList &ids, const QVariantMap &o)
     return removed;
 }
 
-int ClipOps::markAudio(const QVariantList &ids, const QString &op, const QVariantMap &o)
+QVector<Marker> ClipOps::findAudioMarkers(const TimelineState &state, const QVariantList &ids, const QString &op, const QVariantMap &o)
 {
     namespace ap = audioprocess;
-    const TimelineState &state = m_timeline->state();
     const int rate = state.sampleRate();
     QVector<Marker> found;
     for (const QVariant &v : ids) {
@@ -380,11 +379,54 @@ int ClipOps::markAudio(const QVariantList &ids, const QString &op, const QVarian
         } else if (op == "silences") {
             for (const ap::Span &s : ap::findSilences(all, rate, o.value("threshold", -40.0).toDouble(), o.value("minDuration", 1.0).toDouble()))
                 add(s, tr("Silence"), 4);
+        } else if (op == "clicks") {
+            // The Automatic Click Remover's own detector (the clip's effect
+            // when it has one, else its defaults), run with Output Clicks
+            // Only: wherever it would repair something is a click.
+            Effect declick = effects::make("declick");
+            for (const Effect &e : clip->effects)
+                if (e.type == "declick" && e.enabled)
+                    declick = e;
+            declick.params["clicksOnly"].value = 1;
+            declick.params["clicksOnly"].keys.clear();
+            const QVector<Effect> chain{declick};
+            const int delay = AudioFx::latency(chain, 0, rate);
+            std::vector<float> clicks = all;
+            clicks.resize(all.size() + size_t(delay) * 2, 0.0f);
+            AudioFx fx;
+            for (size_t at = 0; at < clicks.size() / 2; at += 4096)
+                fx.process(chain, 0, clicks.data() + at * 2, int(std::min<size_t>(4096, clicks.size() / 2 - at)), rate);
+            // Repairs closer than 20 ms are one click.
+            const int64_t join = rate / 50;
+            int64_t from = -1, last = -1;
+            for (int64_t i = delay; i < int64_t(clicks.size() / 2); ++i) {
+                if (std::abs(clicks[size_t(i) * 2]) + std::abs(clicks[size_t(i) * 2 + 1]) < 1e-4f)
+                    continue;
+                const int64_t at = i - delay;
+                // The clip's own ends (the sound cut off, then the padding
+                // that flushes the detector) aren't clicks in the audio.
+                if (at < rate / 100 || at >= int64_t(all.size() / 2) - rate / 100)
+                    continue;
+                if (from >= 0 && at - last > join) {
+                    add({from, last + 1}, tr("Click"), 1);
+                    from = -1;
+                }
+                if (from < 0)
+                    from = at;
+                last = at;
+            }
+            if (from >= 0)
+                add({from, last + 1}, tr("Click"), 1);
         } else if (op == "beats") {
             for (int64_t at : ap::findBeats(all, rate, o.value("threshold", 65.0).toDouble()))
                 add({at, at}, tr("Beat"), 6);
         }
     }
+    return found;
+}
+
+int ClipOps::addAudioMarkers(const QVector<Marker> &found)
+{
     if (found.isEmpty()) {
         emit message(tr("Nothing found."));
         return 0;
@@ -400,6 +442,31 @@ int ClipOps::markAudio(const QVariantList &ids, const QString &op, const QVarian
         }
     });
     return added;
+}
+
+int ClipOps::markAudio(const QVariantList &ids, const QString &op, const QVariantMap &o)
+{
+    return addAudioMarkers(findAudioMarkers(m_timeline->state(), ids, op, o));
+}
+
+bool ClipOps::markAudioLater(const QVariantList &ids, const QString &op, const QVariantMap &o, const QString &name)
+{
+    if (m_measuring)
+        return false;
+    m_measuring = true;
+    m_task = name;
+    emit busyChanged();
+    auto *watcher = new QFutureWatcher<QVector<Marker>>(this);
+    connect(watcher, &QFutureWatcher<QVector<Marker>>::finished, this, [this, watcher, name] {
+        const QVector<Marker> found = watcher->result();
+        watcher->deleteLater();
+        m_measuring = false;
+        m_task.clear();
+        emit busyChanged();
+        emit audioMarked(name, addAudioMarkers(found));
+    });
+    watcher->setFuture(QtConcurrent::run([state = m_timeline->state(), ids, op, o] { return findAudioMarkers(state, ids, op, o); }));
+    return true;
 }
 
 QVariantList ClipOps::levelHistogram(const QVariantList &ids)

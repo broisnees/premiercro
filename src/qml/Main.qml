@@ -715,7 +715,9 @@ ApplicationWindow {
             { id: "clip.analyzeAudio", label: qsTr("Analyze Audio…"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
               run: () => audioProcessDialog.openFor("analyze") },
             { id: "clip.findClipping", label: qsTr("Find Clipping"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
-              run: () => Ui.toast(qsTr("Find Clipping: %1 marker(s) added.").arg(clipOps.markAudio(audioProcessDialog.audioClips(), "clipping", {}))) },
+              run: () => clipOps.markAudioLater(audioProcessDialog.audioClips(), "clipping", {}, qsTr("Find Clipping")) },
+            { id: "clip.findClicks", label: qsTr("Find Clicks"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
+              run: () => clipOps.markAudioLater(audioProcessDialog.audioClips(), "clicks", {}, qsTr("Find Clicks")) },
             { id: "new.generateAudio", label: qsTr("Generate Audio…"), category: qsTr("File"), keys: [], run: () => audioProcessDialog.openFor("generate") },
             { id: "clip.synchronize", label: qsTr("Synchronize…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 1,
               run: () => clipSyncDialog.openSync(timeline.selection) },
@@ -1673,6 +1675,7 @@ ApplicationWindow {
     Connections { target: voiceOver; function onMessage(text) { toast.show(text) } }
     Connections { target: mediaJobs; function onMessage(text) { toast.show(text) } }
     Connections { target: clipOps; function onMessage(text) { toast.show(text) } }
+    Connections { target: clipOps; function onAudioMarked(name, added) { if (added > 0) toast.show(qsTr("%1: %2 marker(s) added.").arg(name).arg(added)) } }
     Connections { target: program; function onPlayingChanged() { if (!program.playing && voiceOver.recording) voiceOver.stop() } }
     Connections {
         target: program
@@ -2011,6 +2014,7 @@ ApplicationWindow {
                 PMenuSeparator {}
                 Cmd { command: "clip.analyzeAudio" }
                 Cmd { command: "clip.findClipping" }
+                Cmd { command: "clip.findClicks" }
             }
             Cmd { command: "clip.restoreUnrendered" }
             Cmd { command: "clip.restoreCaptions" }

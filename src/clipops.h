@@ -147,8 +147,15 @@ public:
     // Analyze > Find Clipping / Label Sounds / Silence Finder / Beat Finder
     // on clip audio, as sequence markers: `op` clipping {startRun, stopRun},
     // sounds {threshold, minSilence, minSound}, silences {threshold,
-    // minDuration}, beats {threshold}. How many markers were added.
+    // minDuration}, beats {threshold}, clicks (the Automatic Click Remover's
+    // detector). How many markers were added.
     Q_INVOKABLE int markAudio(const QVariantList &ids, const QString &op, const QVariantMap &options);
+    // The same on a worker, for long clips: audioMarked(name, added) when
+    // done (busy meanwhile); false when another measurement is running.
+    Q_INVOKABLE bool markAudioLater(const QVariantList &ids, const QString &op, const QVariantMap &options, const QString &name);
+    // markAudio's analysis alone, on a copy of the sequence (any thread).
+    static QVector<struct Marker> findAudioMarkers(const TimelineState &state, const QVariantList &ids, const QString &op,
+                                                   const QVariantMap &options);
     // Removes the silences of the clips' sound from the sequence: spans at
     // least `minDuration` seconds under `threshold` dB in every selected
     // clip that covers them, less `padding` seconds kept at each side,
@@ -249,6 +256,7 @@ signals:
     void finished(const QString &task);
     void loudnessMeasured();
     void sequenceLoudnessReady(const QVariantMap &result);
+    void audioMarked(const QString &name, int added);
 
 private:
     struct Job {
@@ -258,6 +266,7 @@ private:
         std::function<void(bool ok, const QString &output, const QByteArray &log)> done;
     };
     bool bakeEffects(const struct Clip &clip, const QString &folder);
+    int addAudioMarkers(const QVector<struct Marker> &found);
     void enqueue(const QString &task, const Job &job);
     void runNext();
     void finishJob(bool ok);

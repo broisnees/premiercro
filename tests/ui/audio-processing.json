@@ -115,68 +115,239 @@
   "check": "Ui.transitionClipboard.a !== Ui.transitionClipboard.b && timeline.clip(Ui.transitionClipboard.a).path === Ui.transitionClipboard.pa && timeline.clip(Ui.transitionClipboard.b).path !== Ui.transitionClipboard.pb",
   "note": "Match EQ shapes the second clip toward the first (the reference stays as it was)"
  },
- { "eval": "const t = Ui.transitionClipboard; t.pa = timeline.clip(t.a).path; audioProcessDialog.openFor('process', 'spectralEdit'); audioProcessDialog.ids = [t.a]; audioProcessDialog.apply()" },
- { "wait": 800 },
- { "check": "timeline.clip(Ui.transitionClipboard.a).path !== Ui.transitionClipboard.pa", "note": "Spectral Edit renders the clip with the band taken out" },
- { "eval": "audioGainDialog.openFor([Ui.transitionClipboard.b]); audioGainDialog.mode = 3; audioGainDialog.lufsTarget = '-20'" },
- { "wait": 200 },
- { "eval": "Array.from(audioGainDialog.buttons).find(b => b.primary).clicked()" },
- { "wait": 1500 },
- { "check": "(t => { const v = timeline.clip(t.b).effects.find(e => e.type === 'volume').params.find(p => p.key === 'level').value; return Math.abs(timeline.measureLoudness(t.b) + v + 20) < 0.5 && v !== 0 })(Ui.transitionClipboard)", "note": "Audio Gain: Normalize Loudness brings the clip to -20 LUFS" },
- { "eval": "audioProcessDialog.openFor('analyze', 'spectrum'); audioProcessDialog.ids = [Ui.transitionClipboard.b]; audioProcessDialog.apply()" },
- { "wait": 600 },
- { "check": "audioProcessDialog.spectrum && audioProcessDialog.spectrum.db.length === 4097 && audioProcessDialog.spectrum.peakHz > 0 && audioProcessDialog.report.indexOf('Hz') > 0", "note": "Plot Spectrum measures the clip and reads its peak as a note" },
- { "check": "(function f(o) { if (!o) return null; if (o.objectName === 'spectrumPlot') return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(audioProcessDialog.contentItem).visible", "note": "and draws it" },
- { "check": "clipOps.exportSpectrum(prefs.cacheDirectory + '/spectrum-test.txt', Ui.transitionClipboard.b, 1024, 0)", "note": "Export writes it as text" },
- { "eval": "audioProcessDialog.close()" },
- { "eval": "const t = Ui.transitionClipboard; t.pr = timeline.clip(t.b).path; audioProcessDialog.openFor('process', 'amplify'); audioProcessDialog.ids = [t.b]; audioProcessDialog.setValue('gain', -3); audioProcessDialog.apply()" },
- { "wait": 800 },
- { "check": "audioProcessDialog.last && audioProcessDialog.last.op === 'amplify' && audioProcessDialog.last.options.gain === -3", "note": "the last process is remembered with its settings" },
- { "eval": "const t = Ui.transitionClipboard; t.pr2 = timeline.clip(t.b).path; timeline.selectIds([t.b]); Ui.run('clip.repeatAudioProcess')" },
- { "wait": 800 },
- { "check": "timeline.clip(Ui.transitionClipboard.b).path !== Ui.transitionClipboard.pr2", "note": "Repeat Last Audio Process runs it again on the selection" },
- { "eval": "audioProcessDialog.close(); timeline.selectIds([Ui.transitionClipboard.b]); audioProcessDialog.openFor('process', 'clipFix'); audioProcessDialog.ids = [Ui.transitionClipboard.b]; audioProcessDialog.setValue('threshold', 1)" },
- { "wait": 300 },
- { "check": "audioProcessDialog.levels.length === 201 && audioProcessDialog.caught > 1000", "note": "Clip Fix counts the samples a low threshold would catch" },
- { "eval": "audioProcessDialog.setValue('threshold', 100)" },
- { "wait": 100 },
- { "check": "audioProcessDialog.caught === 0", "note": "and none at full scale" },
- { "eval": "audioProcessDialog.close()" },
- { "eval": "Ui.transitionClipboard.at = timeline.clip(Ui.transitionClipboard.b).start; timeline.selectIds([Ui.transitionClipboard.b]); program.seek(Ui.transitionClipboard.at + 40); Ui.run('clip.align.startToCursor')" },
- { "wait": 100 },
- { "check": "timeline.clip(Ui.transitionClipboard.b).start === Ui.transitionClipboard.at + 40", "note": "Align Start to Playhead moves the selected audio to the playhead" },
- { "eval": "timeline.undo()" },
- { "check": "timeline.clip(Ui.transitionClipboard.b).start === Ui.transitionClipboard.at", "note": "and undoes in one step" },
- { "eval": "Ui.transitionClipboard.tracks = timeline.tracks.length; timeline.selectIds([Ui.transitionClipboard.b]); Ui.run('clip.duplicateToNewTrack')" },
- { "wait": 200 },
- { "check": "timeline.tracks.length === Ui.transitionClipboard.tracks + 1 && timeline.clipAt(timeline.tracks.length - 1, timeline.clip(Ui.transitionClipboard.b).start) > 0", "note": "Duplicate to New Track copies the audio onto a new track at the same time" },
- { "eval": "timeline.undo()" },
- { "wait": 100 },
- { "check": "timeline.tracks.length === Ui.transitionClipboard.tracks", "note": "and undoes in one step" },
- { "eval": "Ui.transitionClipboard.tracks = timeline.tracks.length; timeline.selectIds([Ui.transitionClipboard.b]); Ui.run('clip.mixAndRender')" },
- { "wait": 500 },
- { "check": "timeline.tracks.length === Ui.transitionClipboard.tracks + 1 && timeline.clipAt(timeline.tracks.length - 1, timeline.clip(Ui.transitionClipboard.b).start + 2) > 0", "note": "Mix and Render puts the mix on a new track" },
- { "eval": "timeline.undo()" },
- { "wait": 100 },
- { "check": "timeline.tracks.length === Ui.transitionClipboard.tracks", "note": "and undoes in one step" },
- { "eval": "prefs.set('audioMacros', {}); timeline.selectIds([Ui.transitionClipboard.b]); audioProcessDialog.openFor('process', 'removeDc'); audioProcessDialog.ids = [Ui.transitionClipboard.b]; audioProcessDialog.addMacroStep(); audioProcessDialog.op = 'reverse'; audioProcessDialog.addMacroStep()" },
- { "wait": 100 },
- { "check": "audioProcessDialog.macroSteps.length === 2 && audioProcessDialog.macroSteps[1].op === 'reverse'", "note": "process steps collect into a macro" },
- { "check": "audioProcessDialog.saveMacro('Clean and Flip') && audioProcessDialog.macroNames.join() === 'Clean and Flip' && audioProcessDialog.macroSteps.length === 0", "note": "saved by name" },
- { "eval": "Ui.transitionClipboard.path2 = timeline.clip(Ui.transitionClipboard.b).path; audioProcessDialog.runMacro('Clean and Flip', [Ui.transitionClipboard.b])" },
- { "wait": 300 },
- { "check": "timeline.clip(Ui.transitionClipboard.b).path !== Ui.transitionClipboard.path2 && timeline.clip(Ui.transitionClipboard.b).path.indexOf('Processed') >= 0", "note": "running it processes the clip" },
- { "eval": "audioProcessDialog.deleteMacro('Clean and Flip'); audioProcessDialog.close()" },
- { "check": "audioProcessDialog.macroNames.length === 0", "note": "and Delete removes it" },
- { "eval": "program.seek(0); Ui.activePanel = 'timeline'; Ui.run('play.atSpeed075')" },
- { "wait": 200 },
- { "check": "program.playing && program.rate === 0.75", "note": "Play at 75% Speed plays on at three quarters" },
- { "eval": "program.pause()" },
- { "eval": "Ui.transitionClipboard.clipItem = (function f(o) { if (!o) return null; if (o.clipId === Ui.transitionClipboard.b && o.tipText) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c); if (r) return r } return null })(timelinePanel); Ui.transitionClipboard.clipItem.tipText()" },
- { "wait": 1500 },
- { "check": "Ui.transitionClipboard.clipItem.tipText().indexOf('Duration:') > 0 && /Loudness: -?[0-9.]+ LUFS, peak -?[0-9.]+ dBTP/.test(Ui.transitionClipboard.clipItem.tipText())", "note": "an audio clip's tooltip has its timing and, once measured, its loudness" },
- { "eval": "Ui.run('sequence.analyzeLoudness')" },
- { "wait": 4000 },
- { "check": "!clipOps.busy && clipOps.lastLoudness().lufs < 0 && clipOps.lastLoudness().lufs > -70 && clipOps.lastLoudness().seconds > 1", "note": "Sequence > Analyze Loudness measures the whole mix in the background" },
- { "check": "Ui.commandLabel('clip.duckUnderTopClip').indexOf('Duck') >= 0 && Ui.commandLabel('clip.followTopClip').indexOf('Follows') >= 0", "note": "Envelope Follower commands exist in Audio Options" }
+ {
+  "eval": "const t = Ui.transitionClipboard; t.pa = timeline.clip(t.a).path; audioProcessDialog.openFor('process', 'spectralEdit'); audioProcessDialog.ids = [t.a]; audioProcessDialog.apply()"
+ },
+ {
+  "wait": 800
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.a).path !== Ui.transitionClipboard.pa",
+  "note": "Spectral Edit renders the clip with the band taken out"
+ },
+ {
+  "eval": "audioGainDialog.openFor([Ui.transitionClipboard.b]); audioGainDialog.mode = 3; audioGainDialog.lufsTarget = '-20'"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "eval": "Array.from(audioGainDialog.buttons).find(b => b.primary).clicked()"
+ },
+ {
+  "wait": 1500
+ },
+ {
+  "check": "(t => { const v = timeline.clip(t.b).effects.find(e => e.type === 'volume').params.find(p => p.key === 'level').value; return Math.abs(timeline.measureLoudness(t.b) + v + 20) < 0.5 && v !== 0 })(Ui.transitionClipboard)",
+  "note": "Audio Gain: Normalize Loudness brings the clip to -20 LUFS"
+ },
+ {
+  "eval": "audioProcessDialog.openFor('analyze', 'spectrum'); audioProcessDialog.ids = [Ui.transitionClipboard.b]; audioProcessDialog.apply()"
+ },
+ {
+  "wait": 600
+ },
+ {
+  "check": "audioProcessDialog.spectrum && audioProcessDialog.spectrum.db.length === 4097 && audioProcessDialog.spectrum.peakHz > 0 && audioProcessDialog.report.indexOf('Hz') > 0",
+  "note": "Plot Spectrum measures the clip and reads its peak as a note"
+ },
+ {
+  "check": "(function f(o) { if (!o) return null; if (o.objectName === 'spectrumPlot') return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(audioProcessDialog.contentItem).visible",
+  "note": "and draws it"
+ },
+ {
+  "check": "clipOps.exportSpectrum(prefs.cacheDirectory + '/spectrum-test.txt', Ui.transitionClipboard.b, 1024, 0)",
+  "note": "Export writes it as text"
+ },
+ {
+  "eval": "audioProcessDialog.close()"
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard; t.pr = timeline.clip(t.b).path; audioProcessDialog.openFor('process', 'amplify'); audioProcessDialog.ids = [t.b]; audioProcessDialog.setValue('gain', -3); audioProcessDialog.apply()"
+ },
+ {
+  "wait": 800
+ },
+ {
+  "check": "audioProcessDialog.last && audioProcessDialog.last.op === 'amplify' && audioProcessDialog.last.options.gain === -3",
+  "note": "the last process is remembered with its settings"
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard; t.pr2 = timeline.clip(t.b).path; timeline.selectIds([t.b]); Ui.run('clip.repeatAudioProcess')"
+ },
+ {
+  "wait": 800
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.b).path !== Ui.transitionClipboard.pr2",
+  "note": "Repeat Last Audio Process runs it again on the selection"
+ },
+ {
+  "eval": "audioProcessDialog.close(); timeline.selectIds([Ui.transitionClipboard.b]); audioProcessDialog.openFor('process', 'clipFix'); audioProcessDialog.ids = [Ui.transitionClipboard.b]; audioProcessDialog.setValue('threshold', 1)"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "audioProcessDialog.levels.length === 201 && audioProcessDialog.caught > 1000",
+  "note": "Clip Fix counts the samples a low threshold would catch"
+ },
+ {
+  "eval": "audioProcessDialog.setValue('threshold', 100)"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "audioProcessDialog.caught === 0",
+  "note": "and none at full scale"
+ },
+ {
+  "eval": "audioProcessDialog.close()"
+ },
+ {
+  "eval": "Ui.transitionClipboard.at = timeline.clip(Ui.transitionClipboard.b).start; timeline.selectIds([Ui.transitionClipboard.b]); program.seek(Ui.transitionClipboard.at + 40); Ui.run('clip.align.startToCursor')"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.b).start === Ui.transitionClipboard.at + 40",
+  "note": "Align Start to Playhead moves the selected audio to the playhead"
+ },
+ {
+  "eval": "timeline.undo()"
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.b).start === Ui.transitionClipboard.at",
+  "note": "and undoes in one step"
+ },
+ {
+  "eval": "Ui.transitionClipboard.tracks = timeline.tracks.length; timeline.selectIds([Ui.transitionClipboard.b]); Ui.run('clip.duplicateToNewTrack')"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.tracks.length === Ui.transitionClipboard.tracks + 1 && timeline.clipAt(timeline.tracks.length - 1, timeline.clip(Ui.transitionClipboard.b).start) > 0",
+  "note": "Duplicate to New Track copies the audio onto a new track at the same time"
+ },
+ {
+  "eval": "timeline.undo()"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "timeline.tracks.length === Ui.transitionClipboard.tracks",
+  "note": "and undoes in one step"
+ },
+ {
+  "eval": "Ui.transitionClipboard.tracks = timeline.tracks.length; timeline.selectIds([Ui.transitionClipboard.b]); Ui.run('clip.mixAndRender')"
+ },
+ {
+  "wait": 500
+ },
+ {
+  "check": "timeline.tracks.length === Ui.transitionClipboard.tracks + 1 && timeline.clipAt(timeline.tracks.length - 1, timeline.clip(Ui.transitionClipboard.b).start + 2) > 0",
+  "note": "Mix and Render puts the mix on a new track"
+ },
+ {
+  "eval": "timeline.undo()"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "timeline.tracks.length === Ui.transitionClipboard.tracks",
+  "note": "and undoes in one step"
+ },
+ {
+  "eval": "prefs.set('audioMacros', {}); timeline.selectIds([Ui.transitionClipboard.b]); audioProcessDialog.openFor('process', 'removeDc'); audioProcessDialog.ids = [Ui.transitionClipboard.b]; audioProcessDialog.addMacroStep(); audioProcessDialog.op = 'reverse'; audioProcessDialog.addMacroStep()"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "audioProcessDialog.macroSteps.length === 2 && audioProcessDialog.macroSteps[1].op === 'reverse'",
+  "note": "process steps collect into a macro"
+ },
+ {
+  "check": "audioProcessDialog.saveMacro('Clean and Flip') && audioProcessDialog.macroNames.join() === 'Clean and Flip' && audioProcessDialog.macroSteps.length === 0",
+  "note": "saved by name"
+ },
+ {
+  "eval": "Ui.transitionClipboard.path2 = timeline.clip(Ui.transitionClipboard.b).path; audioProcessDialog.runMacro('Clean and Flip', [Ui.transitionClipboard.b])"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.b).path !== Ui.transitionClipboard.path2 && timeline.clip(Ui.transitionClipboard.b).path.indexOf('Processed') >= 0",
+  "note": "running it processes the clip"
+ },
+ {
+  "eval": "audioProcessDialog.deleteMacro('Clean and Flip'); audioProcessDialog.close()"
+ },
+ {
+  "check": "audioProcessDialog.macroNames.length === 0",
+  "note": "and Delete removes it"
+ },
+ {
+  "eval": "program.seek(0); Ui.activePanel = 'timeline'; Ui.run('play.atSpeed075')"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "program.playing && program.rate === 0.75",
+  "note": "Play at 75% Speed plays on at three quarters"
+ },
+ {
+  "eval": "program.pause()"
+ },
+ {
+  "eval": "Ui.transitionClipboard.clipItem = (function f(o) { if (!o) return null; if (o.clipId === Ui.transitionClipboard.b && o.tipText) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c); if (r) return r } return null })(timelinePanel); Ui.transitionClipboard.clipItem.tipText()"
+ },
+ {
+  "wait": 1500
+ },
+ {
+  "check": "Ui.transitionClipboard.clipItem.tipText().indexOf('Duration:') > 0 && /Loudness: -?[0-9.]+ LUFS, peak -?[0-9.]+ dBTP/.test(Ui.transitionClipboard.clipItem.tipText())",
+  "note": "an audio clip's tooltip has its timing and, once measured, its loudness"
+ },
+ {
+  "eval": "Ui.run('sequence.analyzeLoudness')"
+ },
+ {
+  "wait": 4000
+ },
+ {
+  "check": "!clipOps.busy && clipOps.lastLoudness().lufs < 0 && clipOps.lastLoudness().lufs > -70 && clipOps.lastLoudness().seconds > 1",
+  "note": "Sequence > Analyze Loudness measures the whole mix in the background"
+ },
+ {
+  "check": "Ui.commandLabel('clip.duckUnderTopClip').indexOf('Duck') >= 0 && Ui.commandLabel('clip.followTopClip').indexOf('Follows') >= 0",
+  "note": "Envelope Follower commands exist in Audio Options"
+ },
+ {
+  "eval": "Ui.transitionClipboard.markers = timeline.markers.length; timeline.selectIds([Ui.transitionClipboard.b]); audioProcessDialog.openFor('analyze', 'sounds'); audioProcessDialog.ids = [Ui.transitionClipboard.b]; audioProcessDialog.apply()"
+ },
+ {
+  "wait": 1500
+ },
+ {
+  "check": "!clipOps.busy && timeline.markers.length > Ui.transitionClipboard.markers",
+  "note": "Label Sounds analyses on a worker and adds its markers when done"
+ },
+ {
+  "eval": "timeline.selectIds([Ui.transitionClipboard.b]); Ui.run('clip.findClicks')"
+ },
+ {
+  "wait": 1500
+ },
+ {
+  "check": "!clipOps.busy && Ui.commandLabel('clip.findClicks') === 'Find Clicks'",
+  "note": "Find Clicks runs the click remover's detector in the background"
+ }
 ]
