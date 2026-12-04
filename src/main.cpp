@@ -1,5 +1,6 @@
 // a1edit: a non-linear video editor in the shape of Premiere Pro.
 
+#include "keyedlistmodel.h"
 #include "audioautotag.h"
 #include "apppaths.h"
 #include "audiopreview.h"
@@ -12,12 +13,20 @@
 #include "gesturewatch.h"
 #include "gpuguard.h"
 #include "fx_reframe.h"
+#include "bgremove.h"
+#include "imageedit.h"
 #include "colorlut.h"
 #include "ingest.h"
 #include "mediameta.h"
 #include "transcriber.h"
+#include "agentbridge.h"
+#include "transcriptedit.h"
 
 #include <QThreadPool>
+#include <QMediaDevices>
+#include <QThread>
+#include <private/qplatformaudiodevices_p.h>
+#include <private/qplatformmediaintegration_p.h>
 #include "ffmpeg.h"
 #include "mediapool.h"
 #include "mediaviews.h"
@@ -34,9 +43,13 @@
 #include "voiceover.h"
 #include "programview.h"
 #include "scopes.h"
+#include "collab.h"
 #include "keymap.h"
 #include "presetlibrary.h"
 #include "clipops.h"
+#include "motiontools.h"
+#include "screentools.h"
+#include "recorder.h"
 #include "project.h"
 #include "proxymanager.h"
 #include "mediajobs.h"
@@ -53,12 +66,19 @@
 #include <QFile>
 #include <QFont>
 #include <QFontDatabase>
+#include <QRegularExpression>
+#if defined(A1EDIT_PORTAL)
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusVariant>
+#endif
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
+#include <QQmlDebuggingEnabler>
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -78,6 +98,10 @@
 #include <QSGRendererInterface>
 #include <QMutex>
 #include <QStandardPaths>
+#include <ctime>
+#include <QElapsedTimer>
+#include <QFuture>
+#include <QtConcurrent/QtConcurrentRun>
 
 // Every message Qt and A1Edit log also goes to a file, a1edit.log in the
 // app's data folder (%LOCALAPPDATA%\a1edit on Windows), so a window that
@@ -99,6 +123,30 @@ static void logToFile(QtMsgType type, const QMessageLogContext &context, const Q
     if (g_previousHandler)
         g_previousHandler(type, context, message);
 }
+#if defined(A1EDIT_PORTAL)
+// The desktop's interface font family ("Adwaita Sans 11" from the settings
+// portal, which every desktop with a portal answers), or Noto Sans.
+static QString desktopInterfaceFont()
+{
+    QDBusMessage call = QDBusMessage::createMethodCall("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                                                       "org.freedesktop.portal.Settings", "ReadOne");
+    call << QStringLiteral("org.gnome.desktop.interface") << QStringLiteral("font-name");
+    const QDBusMessage reply = QDBusConnection::sessionBus().call(call, QDBus::Block, 300);
+    if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
+        QVariant value = reply.arguments().first();
+        while (value.canConvert<QDBusVariant>() && value.userType() == qMetaTypeId<QDBusVariant>())
+            value = value.value<QDBusVariant>().variant();
+        // "Family Name 11": the size goes; the app keeps its own.
+        const QString family = value.toString().remove(QRegularExpression("\\s+[0-9.]+$")).trimmed();
+        if (!family.isEmpty() && QFontDatabase::hasFamily(family))
+            return family;
+    }
+    return QStringLiteral("Noto Sans");
+}
+#elif !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+static QString desktopInterfaceFont() { return QStringLiteral("Noto Sans"); }
+#endif
+
 static void startLog()
 {
     const QString folder = apppaths::writable(QStandardPaths::GenericDataLocation) + "/a1edit";
@@ -114,6 +162,13 @@ static void startLog()
 
 int main(int argc, char *argv[])
 {
+    // Startup time to the first frame, for the log.
+    QElapsedTimer sinceStart;
+    sinceStart.start();
+    // A1EDIT_QML_PROFILE=1: lets qmlprofiler attach (-qmljsdebugger), to see
+    // which bindings and handlers cost the time.
+    if (qEnvironmentVariableIntValue("A1EDIT_QML_PROFILE") > 0)
+        QQmlDebuggingEnabler::enableDebugging(true);
 #ifdef Q_OS_MACOS
     // Opened from the Finder or the Dock, an app gets launchd's bare PATH,
     // without Homebrew, so ffmpeg and ffprobe (export, previews, scans)
@@ -153,6 +208,20 @@ int main(int argc, char *argv[])
     ff::quietLogs();
     if (command)
         return cli::run(argc, argv);
+    // Qt Multimedia's FFmpeg backend tries every hardware video API (VDPAU,
+    // CUDA, VA-API, QSV, Vulkan) when first used, over a second here. It
+    // loads on a pool thread beside the window, instead of on the GUI
+    // thread at startup or at the first play; its objects then belong to
+    // the GUI thread as if made there. Commands skip it: they never play
+    // audio, and one that ends first would tear Qt down under it.
+    QFuture<void> mediaWarmup = QtConcurrent::run([] {
+        QMediaDevices::defaultAudioOutput();
+        QPlatformMediaIntegration *integration = QPlatformMediaIntegration::instance();
+        if (QPlatformAudioDevices *devices = integration->audioDevices(); devices && devices->thread() == QThread::currentThread())
+            devices->moveToThread(QCoreApplication::instance()->thread());
+        if (integration->thread() == QThread::currentThread())
+            integration->moveToThread(QCoreApplication::instance()->thread());
+    });
     startLog();
     qInfo().noquote() << "A1Edit" << app.applicationVersion() << "on" << QSysInfo::prettyProductName() << QSysInfo::currentCpuArchitecture();
 
@@ -217,11 +286,22 @@ int main(int argc, char *argv[])
     // on Linux, where desktops differ.
 #if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
     QFont font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
-#else
-    QFont font("Noto Sans");
-#endif
     font.setPixelSize(11);
-    font.setHintingPreference(QFont::PreferFullHinting);
+#if defined(Q_OS_WIN)
+    // DirectWrite: full hinting means GDI-classic rendering, which widens
+    // and unevens the spacing at 11px (Explorer and Edge stopped drawing
+    // that way). Vertical hinting is ClearType natural: stems and the
+    // x-height snap to the pixel grid, letters keep their designed widths.
+    font.setHintingPreference(QFont::PreferVerticalHinting);
+#endif
+    // macOS: Core Text ignores hinting and draws as every native app does.
+#else
+    // Linux: the desktop's interface font when it says which, and
+    // fontconfig's hinting, as the rest of the desktop draws with; full
+    // hinting forced on top of it snaps glyphs and spaces them unevenly.
+    QFont font(desktopInterfaceFont());
+    font.setPixelSize(11);
+#endif
     app.setFont(font);
 
     Translator translator;
@@ -261,6 +341,13 @@ int main(int argc, char *argv[])
         if (pool.addNow(path))
             timeline.placeMedia(path, frame, track, false);
     });
+    // Punch-in takes cover exactly In to Out; the preroll and postroll they
+    // also recorded stay in the file as handles.
+    QObject::connect(&voiceOver, &VoiceOver::punchRecorded, &app,
+                     [&](const QString &path, int track, qint64 frame, qint64 in, qint64 out, double seconds) {
+                         program.pause();
+                         timeline.placePunchIn(path, track, frame, in, out, seconds);
+                     });
     // Finding out which encoders this ffmpeg and GPU can use takes a moment;
     // do it while the window loads rather than when Export opens.
     QThreadPool::globalInstance()->start([] { Exporter::availablePresets(); });
@@ -272,7 +359,11 @@ int main(int argc, char *argv[])
 #endif
     Session session(&pool, &timeline, &program, &source);
     PresetLibrary library(&timeline);
+    Collab collab(&project, &timeline, &pool, &prefs);
     ClipOps clipOps(&timeline, &pool);
+    MotionTools motionTools(&timeline);
+    ScreenTools screenTools(&timeline);
+    Recorder screenRecorder(&timeline, &pool);
 
     AudioAutoTagger autoTagger(&timeline);
     QObject::connect(&project, &Project::pathChanged, &autoTagger, &AudioAutoTagger::reset);
@@ -349,6 +440,7 @@ int main(int argc, char *argv[])
         project.setVersions(prefs.get("autosaveEnabled").toBool(), prefs.get("autosaveMinutes").toInt(),
                             prefs.get("autosaveMaxVersions").toInt());
         pool.setProperty("importFolders", prefs.get("mediaImportFolders").toBool());
+        pool.setProperty("importImageSequence", prefs.get("mediaImportImageSequence").toBool());
         proxies.setHeight(prefs.get("mediaProxyHeight").toInt());
         proxies.setCodec(prefs.get("mediaProxyCodec").toString());
         Compositor::setCacheDirectory(prefs.cacheDirectory());
@@ -490,9 +582,13 @@ int main(int argc, char *argv[])
         o.speakers = prefs.get("transcribeSpeakers").toString() == "auto";
         o.cache = prefs.get("analysisCache").toString();
         o.cacheFolder = Compositor::cacheDirectoryPath();
+        // The project's custom vocabulary goes to whisper as its prompt.
+        o.vocabulary = project.settings().value("transcriptVocabulary").toString();
+        o.skipSilence = prefs.get("transcribeSkipSilence").toBool();
         transcriber.setOptions(o);
     };
     applyTranscription();
+    QObject::connect(&project, &Project::settingsChanged, &transcriber, applyTranscription);
     // Camera RAW SDK folders (Preferences > Media).
     auto applyRawSdks = [&] {
         rawsdk::setLibraryPath(rawsdk::Braw, prefs.get("brawSdkPath").toString());
@@ -647,11 +743,17 @@ int main(int argc, char *argv[])
     // So does a finished Auto Reframe analysis, which until then left the
     // clip centered.
     reframe::onAnalyzed([&program, syncSequence] { QMetaObject::invokeMethod(&program, syncSequence, Qt::QueuedConnection); });
+    // Remove Background's analysis fills in the cut-out as it goes.
+    bgremove::MatteTool matteTool(&timeline);
+    QObject::connect(&matteTool, &bgremove::MatteTool::changed, &program, syncSequence);
+    imageedit::Editor imageEditor(&pool, &program);
+    QObject::connect(&imageEditor, &imageedit::Editor::changed, &program, syncSequence);
 
     qmlRegisterType<ProgramView>("A1Edit", 1, 0, "ProgramView");
     qmlRegisterType<WaveformItem>("A1Edit", 1, 0, "Waveform");
     qmlRegisterType<SpectrogramItem>("A1Edit", 1, 0, "Spectrogram");
     qmlRegisterType<ScopeItem>("A1Edit", 1, 0, "Scope");
+    qmlRegisterType<KeyedListModel>("A1Edit", 1, 0, "KeyedListModel");
     qmlRegisterSingletonInstance("A1Edit", 1, 0, "ScopeSource", ScopeSource::instance());
     qmlRegisterUncreatableType<Player>("A1Edit", 1, 0, "Player", "Players come from C++");
     qmlRegisterUncreatableType<FilePicker>("A1Edit", 1, 0, "FilePicker", "Pickers come from C++");
@@ -668,6 +770,7 @@ int main(int argc, char *argv[])
     QQmlApplicationEngine engine;
     engine.addImageProvider("thumb", new ThumbnailProvider);
     engine.addImageProvider("seqthumb", new SequenceThumbProvider);
+    engine.addImageProvider("imageedit", new imageedit::PreviewProvider);
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     QQmlContext *context = engine.rootContext();
     context->setContextProperty("translator", &translator);
@@ -693,9 +796,30 @@ int main(int argc, char *argv[])
     context->setContextProperty("ingest", &ingest);
     context->setContextProperty("mediaMeta", &mediaMeta);
     context->setContextProperty("transcriber", &transcriber);
+    // Text-based editing by word, and attach mode: agents drive this
+    // window over a local socket through the command registry.
+    TranscriptTools transcriptTools(&transcriber, &timeline, &project);
+    context->setContextProperty("transcriptTools", &transcriptTools);
+    agent::Context agentContext;
+    agentContext.timeline = &timeline;
+    agentContext.pool = &pool;
+    agentContext.project = &project;
+    agentContext.transcriber = &transcriber;
+    agentContext.presets = &library;
+    agentContext.objects = {{"timeline", &timeline},   {"mediaPool", &pool},         {"project", &project},
+                            {"transcriber", &transcriber}, {"transcriptTools", &transcriptTools}, {"presets", &library},
+                            {"clipOps", &clipOps},     {"voiceOver", &voiceOver}};
+    AgentBridge agentBridge(agentContext);
+    context->setContextProperty("agentBridge", &agentBridge);
     context->setContextProperty("mediaJobs", MediaJobs::instance());
     context->setContextProperty("library", &library);
+    collab.expose(context);
     context->setContextProperty("clipOps", &clipOps);
+    context->setContextProperty("motionTools", &motionTools);
+    context->setContextProperty("screenTools", &screenTools);
+    context->setContextProperty("screenRecorder", &screenRecorder);
+    context->setContextProperty("matteTool", &matteTool);
+    context->setContextProperty("imageEditor", &imageEditor);
     context->setContextProperty("platformName", QGuiApplication::platformName());
     context->setContextProperty("softwareInterface", interfacebackend::software());
     context->setContextProperty("interfaceRasterizer", interfacebackend::rasterizer());
@@ -715,10 +839,16 @@ int main(int argc, char *argv[])
         // What the log needs to tell a window that never appears from one
         // that appears somewhere out of sight.
         auto shown = std::make_shared<QMetaObject::Connection>();
-        *shown = QObject::connect(window, &QQuickWindow::frameSwapped, &app, [shown, window] {
+        *shown = QObject::connect(window, &QQuickWindow::frameSwapped, &app, [shown, window, sinceStart] {
             QObject::disconnect(*shown);
+            // The GUI thread's own CPU time tells startup work apart from a
+            // busy machine's waiting.
+            timespec cpu{};
+            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu);
             qInfo().noquote() << "First frame on screen" << (window->screen() ? window->screen()->name() : QString())
-                              << window->geometry() << "graphics API" << int(window->rendererInterface()->graphicsApi());
+                              << window->geometry() << "graphics API" << int(window->rendererInterface()->graphicsApi())
+                              << QString("after %1 ms (GUI thread CPU %2 ms)").arg(sinceStart.elapsed())
+                                     .arg(cpu.tv_sec * 1000 + cpu.tv_nsec / 1000000);
         }, Qt::QueuedConnection);
         QObject::connect(window, &QQuickWindow::sceneGraphError, &app, [](QQuickWindow::SceneGraphError, const QString &message) {
             qCritical().noquote() << "Scene graph error:" << message;
@@ -843,5 +973,7 @@ int main(int argc, char *argv[])
     PreviewCache::instance()->shutdown();
     // The player goes before an analysis that's still running would call it.
     reframe::onAnalyzed({});
+    // A quit in the first second finds Qt Multimedia still loading.
+    mediaWarmup.waitForFinished();
     return code;
 }
