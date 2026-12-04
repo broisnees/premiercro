@@ -373,7 +373,7 @@ Item {
                 const first = Math.floor(-origin / s / minor) * minor
                 ctx.strokeStyle = "#8a8a8a"
                 ctx.fillStyle = "#b8b8b8"
-                ctx.font = "9px sans-serif"
+                ctx.font = "9px '" + Style.font + "'"
                 ctx.lineWidth = 1
                 ctx.beginPath()
                 for (let v = first; origin + v * s <= length; v += minor) {
