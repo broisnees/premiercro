@@ -87,6 +87,9 @@ public:
     double truePeakDb() const { return m_truePeakDb.load(std::memory_order_relaxed); }
     void resetLoudness() { m_resetLoudness.store(true, std::memory_order_relaxed); }
     QVector<float> takeTrackPeaks();
+    // The Mix's channel count (6 for 5.1) and each channel's peak since the
+    // last take, before the fold to the device's stereo.
+    int takeMixPeaks(float out[8]);
 
     bool isSequential() const override { return true; }
     qint64 bytesAvailable() const override { return 1 << 20; }
@@ -121,6 +124,8 @@ private:
     quint64 m_generation = 0;
     SequenceSet m_scene;
     QVector<float> m_trackPeaks;
+    float m_mixPeaks[8] = {};
+    int m_mixChannels = 2;
     qint64 m_next = 0;
     qint64 m_loopFrom = 0, m_loopTo = -1;
     double m_speed = 1;
