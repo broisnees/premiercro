@@ -1,5 +1,7 @@
 #include "cli.h"
 
+#include "agentcli.h"
+
 #include "avidexport.h"
 #include "interchange.h"
 
@@ -24,7 +26,7 @@
 namespace {
 
 const QStringList kCommands{"probe", "new", "info", "frame", "presets", "export", "edl", "xml", "ale", "aaf", "markers", "skill",
-                            "help", "--help", "-h", "--version", "-v"};
+                            "help", "--help", "-h", "--version", "-v", "mcp", "run"};
 
 struct Output {
     bool json = false;
@@ -108,7 +110,9 @@ int usage(const Output &out)
                   "       a1edit ale PROJECT.a1edit OUT.ale [--json]\n"
                   "       a1edit aaf PROJECT.a1edit OUT.aaf [--json]\n"
                   "       a1edit markers PROJECT.a1edit OUT.csv|OUT.html [--json]\n"
-                  "       a1edit skill install");
+                  "       a1edit skill install\n"
+                  "       a1edit mcp PROJECT.a1edit [--read-only] [--http PORT]   (MCP server; --attach drives the open window)\n"
+                  "       a1edit run list | COMMAND [PROJECT.a1edit | --attach] [--NAME VALUE]... [--dry-run] [--json]");
 }
 
 }
@@ -128,6 +132,12 @@ int run(int argc, char *argv[])
     Output out;
     out.json = args.removeAll("--json") > 0;
     const QString command = args.takeFirst();
+
+    // The agent commands: every registry command by name, and the MCP server.
+    if (command == "mcp")
+        return agentcli::mcp(args);
+    if (command == "run")
+        return agentcli::run(args, out.json);
 
     if (command == "help" || command == "--help" || command == "-h")
         return usage(out);
