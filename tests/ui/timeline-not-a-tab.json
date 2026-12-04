@@ -1,0 +1,8 @@
+[
+ {"eval": "Ui.showPanel('timeline')"},
+ {"wait": 200},
+ {"check": "Ui.frameOf('timeline') === '' && Ui.activePanel === 'timeline'", "note": "showing the timeline (as Automate to Sequence does) makes it active and adds no empty tab to a frame"},
+ {"eval": "const next = Ui.copyLayout(); next.frames.D = next.frames.D.concat(['timeline']); Ui.commit(next); Ui.applyWorkspace(Ui.workspace)"},
+ {"wait": 200},
+ {"check": "Ui.frameOf('timeline') === '' && Ui.layout.frames.D.length > 0", "note": "a saved layout with a stray timeline tab loads without it"}
+]
