@@ -570,12 +570,15 @@ Item {
         // Slip and Slide get drawn cursors (TrimCursors), so the shape is
         // set from a function rather than bound.
         readonly property string cursorTool: Ui.tool
+        // The tools' own drawn pointers: blade, pen, magnifier, track select.
+        readonly property var drawnCursors: ({ slip: "slip", slide: "slide", razor: "razor", pen: "pen", zoom: "zoomIn",
+                                               trackForward: "trackForward", trackBackward: "trackBackward" })
         function applyCursor() {
-            if ((cursorTool === "slip" || cursorTool === "slide") && typeof trimCursors !== "undefined")
-                trimCursors.apply(bodyMouse, cursorTool, false)
+            const drawn = drawnCursors[cursorTool]
+            if (drawn && typeof trimCursors !== "undefined")
+                trimCursors.apply(bodyMouse, drawn, false)
             else
-                cursorShape = cursorTool === "razor" || cursorTool === "pen" || cursorTool === "spectralRepair" ? Qt.CrossCursor
-                            : cursorTool === "zoom" ? Qt.PointingHandCursor : Qt.ArrowCursor
+                cursorShape = cursorTool === "spectralRepair" ? Qt.CrossCursor : Qt.ArrowCursor
         }
         onCursorToolChanged: applyCursor()
         Component.onCompleted: applyCursor()
@@ -1151,11 +1154,11 @@ Item {
         // other tool none, so a disabled edge never shows a trim bracket and
         // the clip body's cursor shows through.
         readonly property string cursorKind: Ui.tool === "ripple" || Ui.tool === "roll" || Ui.tool === "slip" || Ui.tool === "slide" ? Ui.tool
-                                           : Ui.tool === "rateStretch" ? "" : Ui.tool === "select" ? "trim" : "none"
+                                           : Ui.tool === "rateStretch" ? "stretch" : Ui.tool === "select" ? "trim" : "none"
         function applyCursor() {
             if (cursorKind === "none")
                 cursorShape = undefined
-            else if (cursorKind === "" || typeof trimCursors === "undefined")
+            else if (typeof trimCursors === "undefined")
                 cursorShape = Qt.SizeHorCursor
             else
                 trimCursors.apply(edge, cursorKind, head)

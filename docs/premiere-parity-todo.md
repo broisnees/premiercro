@@ -54,15 +54,15 @@ Timeline clips and bands
 - [ ] A18 Toggle Trim Type
 - [ ] A19 Momentary tools (hold the key)
 Cursors
-- [ ] A20 Razor blade cursor
-- [ ] A21 Zoom magnifier cursor (+ / - with Alt)
-- [ ] A22 Track Select cursors
-- [ ] A23 Pen cursor
-- [ ] A24 Rate Stretch cursor
+- [x] A20 Razor blade cursor
+- [x] A21 Zoom magnifier cursor (+ / - with Alt)
+- [x] A22 Track Select cursors
+- [x] A23 Pen cursor
+- [x] A24 Rate Stretch cursor
 Ruler and markers
-- [ ] A25 Ruler right-click menu
-- [ ] A26 Marker menu: Go to Next / Previous Marker
-- [ ] A27 Marker menu: Ripple Sequence Markers, Copy Paste Including Markers
+- [x] A25 Ruler right-click menu
+- [x] A26 Marker menu: Go to Next / Previous Marker
+- [x] A27 Marker menu: Ripple Sequence Markers, Copy Paste Including Markers
 - [ ] A28 Alt-drag a marker to give it a duration
 - [ ] A29 Marker selection on the ruler
 - [ ] A30 Marker color submenu

@@ -77,7 +77,89 @@ QCursor make(const QString &kind, bool head)
     QPainter p(&pixmap);
     p.setRenderHint(QPainter::Antialiasing);
     const QColor red(0xe8, 0x3b, 0x3b), yellow(0xf2, 0xc9, 0x2c);
-    if (kind == "slip") {
+    // The tools' own pointers, as Premiere draws them: white with a dark
+    // outline so they read on any clip colour.
+    const QPen outline(Qt::black, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    QPoint hot(12, 12);
+    if (kind == "razor") {
+        // A razor blade, its cutting corner at the hot spot.
+        QPainterPath blade;
+        blade.moveTo(5, 19);
+        blade.lineTo(9, 9);
+        blade.lineTo(19, 3);
+        blade.lineTo(21, 5);
+        blade.lineTo(15, 15);
+        blade.closeSubpath();
+        p.setPen(outline);
+        p.setBrush(Qt::white);
+        p.drawPath(blade);
+        p.setBrush(Qt::black);
+        p.drawEllipse(QPointF(14.2, 9.2), 1.6, 1.6);
+        hot = QPoint(5, 19);
+    } else if (kind == "zoomIn" || kind == "zoomOut") {
+        p.setPen(QPen(Qt::black, 4, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(QPointF(14, 14), QPointF(20.5, 20.5));
+        p.setPen(QPen(Qt::white, 2, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(QPointF(14, 14), QPointF(20.5, 20.5));
+        p.setPen(outline);
+        p.setBrush(Qt::white);
+        p.drawEllipse(QPointF(9.5, 9.5), 6.5, 6.5);
+        p.setPen(QPen(Qt::black, 1.8, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(QPointF(6.5, 9.5), QPointF(12.5, 9.5));
+        if (kind == "zoomIn")
+            p.drawLine(QPointF(9.5, 6.5), QPointF(9.5, 12.5));
+        hot = QPoint(9, 9);
+    } else if (kind == "trackForward" || kind == "trackBackward") {
+        // The pointer with one arrow (or two) the way the selection runs.
+        const int dir = kind == "trackForward" ? 1 : -1;
+        const qreal x0 = dir > 0 ? 4 : 20;
+        QPainterPath pointer;
+        pointer.moveTo(x0, 3);
+        pointer.lineTo(x0, 17);
+        pointer.lineTo(x0 + 3.5 * dir, 13.5);
+        pointer.lineTo(x0 + 6 * dir, 19);
+        pointer.lineTo(x0 + 8 * dir, 18);
+        pointer.lineTo(x0 + 5.5 * dir, 12.5);
+        pointer.lineTo(x0 + 10 * dir, 12.5);
+        pointer.closeSubpath();
+        p.setPen(outline);
+        p.setBrush(Qt::white);
+        p.drawPath(pointer);
+        for (const qreal at : {14.0, 19.0}) {
+            QPainterPath head;
+            const qreal tip = dir > 0 ? at + 4 : 24 - at - 4;
+            head.moveTo(tip, 20);
+            head.lineTo(tip - 4 * dir, 16.5);
+            head.lineTo(tip - 4 * dir, 23.5);
+            head.closeSubpath();
+            p.setPen(QPen(Qt::black, 1.2));
+            p.setBrush(Qt::white);
+            p.drawPath(head);
+        }
+        hot = QPoint(int(x0), 3);
+    } else if (kind == "pen") {
+        // A pen nib, writing at its tip.
+        QPainterPath nib;
+        nib.moveTo(4, 20);
+        nib.lineTo(7, 12);
+        nib.lineTo(15, 4);
+        nib.lineTo(20, 9);
+        nib.lineTo(12, 17);
+        nib.closeSubpath();
+        p.setPen(outline);
+        p.setBrush(Qt::white);
+        p.drawPath(nib);
+        p.setPen(QPen(Qt::black, 1.3, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(QPointF(4.5, 19.5), QPointF(10, 14));
+        p.setBrush(Qt::black);
+        p.drawEllipse(QPointF(10.5, 13.5), 1.3, 1.3);
+        hot = QPoint(4, 20);
+    } else if (kind == "stretch") {
+        // Rate Stretch: the edge's bracket with a two-way arrow (it stretches
+        // time, not the content).
+        bracket(p, head ? 4 : 20, head ? 1 : -1, Qt::white);
+        twoWay(p, head ? 8 : 4, head ? 21 : 17, QColor(0xf2, 0xc9, 0x2c));
+    } else if (kind == "slip") {
         // The clip's edges stay put while its content moves between them.
         bracket(p, 3, 1, red);
         bracket(p, 21, -1, red);
@@ -107,10 +189,15 @@ QCursor make(const QString &kind, bool head)
         }
     }
     p.end();
-    return QCursor(pixmap, 12, 12);
+    return QCursor(pixmap, hot.x(), hot.y());
 }
 
 } // namespace
+
+bool TrimCursors::save(const QString &kind, bool head, const QString &path) const
+{
+    return make(kind, head).pixmap().save(path);
+}
 
 void TrimCursors::apply(QQuickItem *item, const QString &kind, bool head) const
 {

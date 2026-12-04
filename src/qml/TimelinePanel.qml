@@ -1207,8 +1207,14 @@ Item {
                         width: lanes.contentWidth
                         height: lanes.contentHeight
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        id: emptyLaneMouse
                         hoverEnabled: Ui.tool === "razor"
                         cursorShape: Ui.tool === "hand" ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.ArrowCursor
+                        // Track Select and Zoom show their drawn pointers here too.
+                        readonly property string drawnTool: Ui.tool === "trackForward" || Ui.tool === "trackBackward" ? Ui.tool
+                                                           : Ui.tool === "zoom" ? "zoomIn" : ""
+                        onDrawnToolChanged: if (drawnTool !== "" && typeof trimCursors !== "undefined") trimCursors.apply(emptyLaneMouse, drawnTool, false)
+                                            else cursorShape = Qt.binding(() => Ui.tool === "hand" ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.ArrowCursor)
                         property real pressGlobalX
                         property real pressGlobalY
                         property real startX
