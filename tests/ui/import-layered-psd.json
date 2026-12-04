@@ -1,0 +1,21 @@
+[
+ { "eval": "mediaPool.importFiles(['tests/data/layered.psd'], Ui.projectBin)" },
+ { "wait": 600 },
+ { "check": "importLayeredDialog.visible && importLayeredDialog.layers.length === 3 && importLayeredDialog.layers[0].name === 'Badge'", "note": "a layered PSD opens Import Layered File, top layer first" },
+ { "check": "importLayeredDialog.chosen().length === 3 && importLayeredDialog.info.width === 64", "note": "visible layers start checked" },
+ { "shot": "/tmp/claude-1000/-home-nees-a1edit/563016ce-7f95-4f26-a4fb-c507ebd37b0f/scratchpad/import-layered-psd.png" },
+ { "eval": "importLayeredDialog.mode = 3" },
+ { "eval": "importLayeredDialog.setChecked(2, false)" },
+ { "eval": "importLayeredDialog.accept()" },
+ { "wait": 800 },
+ { "check": "!importLayeredDialog.visible && timeline.frameWidth === 64 && timeline.frameHeight === 36", "note": "Sequence makes a sequence at the document's size" },
+ { "check": "timeline.rowCount() === 2 && mediaPool.bins.some(b => b.name === 'layered')", "note": "the checked layers, each on its own track, in a bin named after the file" },
+ { "check": "mediaPool.paths().some(p => p.endsWith('/Title.png')) && mediaPool.get(mediaPool.paths().find(p => p.endsWith('/Title.png'))).mediaWidth === 64", "note": "layer stills keep the document's size" },
+ { "wait": 300 },
+ { "shot": "/tmp/claude-1000/-home-nees-a1edit/563016ce-7f95-4f26-a4fb-c507ebd37b0f/scratchpad/import-layered-sequence.png" },
+ { "eval": "mediaPool.importFiles(['tests/data/layered.psd'], Ui.projectBin)" },
+ { "wait": 600 },
+ { "eval": "importLayeredDialog.mode = 0; importLayeredDialog.accept()" },
+ { "wait": 600 },
+ { "check": "mediaPool.paths().some(p => p.endsWith('/layered.psd')) && mediaPool.get(mediaPool.paths().find(p => p.endsWith('/layered.psd'))).isStill", "note": "Merge All Layers brings the PSD in as one still" }
+]
