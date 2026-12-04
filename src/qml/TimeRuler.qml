@@ -296,6 +296,9 @@ Item {
             required property int index
             readonly property var next: ruler.markers[index + 1]
             property real dragFrames: 0
+            // Alt-drag: the marker's new duration while dragging (-1: none).
+            property real dragDuration: -1
+            readonly property real shownDuration: dragDuration >= 0 ? dragDuration : modelData.duration
             readonly property real frame: modelData.frame + dragFrames
             readonly property color tint: Style.markerColor(modelData.color)
             z: 2
@@ -303,10 +306,10 @@ Item {
             y: ruler.height - 15
             height: 12
             Rectangle {
-                visible: tag.modelData.duration > 0
+                visible: tag.shownDuration > 0
                 x: 0
                 y: 2
-                width: Math.max(2, tag.modelData.duration * ruler.ppf)
+                width: Math.max(2, tag.shownDuration * ruler.ppf)
                 height: 6
                 color: Qt.alpha(tag.tint, 0.45)
             }
@@ -337,9 +340,12 @@ Item {
                 cursorShape: pressed ? Qt.SizeHorCursor : Qt.PointingHandCursor
                 property real pressX
                 property bool moved: false
+                property bool lengthen: false
                 onPressed: (event) => {
                     pressX = mapToItem(ruler, event.x, 0).x
                     moved = false
+                    // Alt-drag gives the marker a duration, as in Premiere.
+                    lengthen = (event.modifiers & Qt.AltModifier) !== 0
                     Ui.activePanel = "timeline"
                     if (event.button === Qt.RightButton) {
                         ruler.menuMarker = tag.modelData.frame
@@ -353,6 +359,10 @@ Item {
                     if (!moved && Math.abs(dx) < 3)
                         return
                     moved = true
+                    if (lengthen) {
+                        tag.dragDuration = Math.max(0, Math.round(dx / ruler.ppf))
+                        return
+                    }
                     let to = Math.max(0, Math.round(tag.modelData.frame + dx / ruler.ppf))
                     if (Ui.snapping)
                         to = timeline.snap(to, Math.max(1, Math.round(6 / ruler.ppf)), [], -1)
@@ -362,17 +372,23 @@ Item {
                     if (event.button !== Qt.LeftButton)
                         return
                     const m = tag.modelData
-                    if (moved && tag.dragFrames !== 0)
+                    if (moved && lengthen && tag.dragDuration >= 0)
+                        timeline.editMarker(m.frame, m.frame, tag.dragDuration, m.name, m.comment, m.color)
+                    else if (moved && tag.dragFrames !== 0)
                         timeline.editMarker(m.frame, m.frame + tag.dragFrames, m.duration, m.name, m.comment, m.color)
                     else if (!moved)
                         ruler.scrub(m.frame)
                     tag.dragFrames = 0
+                    tag.dragDuration = -1
                 }
                 onDoubleClicked: Ui.editMarker(tag.modelData.frame)
-                PTip {
+                Loader {
+                    active: grip.containsMouse
+                    sourceComponent: PTip {
                     visible: grip.containsMouse && !grip.pressed
                     text: (tag.modelData.name || qsTr("Marker")) + "  " + timeline.timecode(tag.modelData.frame)
                           + (tag.modelData.comment ? "\n" + tag.modelData.comment : "")
+                    }
                 }
             }
         }

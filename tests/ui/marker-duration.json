@@ -1,0 +1,14 @@
+[
+ {"wait": 800},
+ {"eval": "timeline.clearMarkers(); timeline.addMarker(30); true"},
+ {"wait": 300},
+ {"eval": "let grip = null; (function w(o) { if (!o || grip) return; if (o.lengthen !== undefined && o.visible) grip = o; for (const c of Array.from(o.children || [])) w(c) })(win.contentItem); const g = grip.mapToItem(null, grip.width / 2, grip.height / 2); Ui.transitionClipboard = { from: [g.x, g.y] }; true"},
+ {"eval": "true"},
+ {"press": "Ui.transitionClipboard.from.concat(['left', 'alt'])"},
+ {"move": "[Ui.transitionClipboard.from[0] + 10, Ui.transitionClipboard.from[1], 'left', 'alt']"},
+ {"move": "[Ui.transitionClipboard.from[0] + 60, Ui.transitionClipboard.from[1], 'left', 'alt']"},
+ {"release": "[Ui.transitionClipboard.from[0] + 60, Ui.transitionClipboard.from[1], 'left', 'alt']"},
+ {"wait": 300},
+ {"check": "timeline.markers.length === 1 && timeline.markers[0].frame === 30 && timeline.markers[0].duration > 5", "note": "Alt-dragging a marker gives it a duration, in place"},
+ {"quit": 0}
+]

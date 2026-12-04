@@ -63,7 +63,7 @@ Ruler and markers
 - [x] A25 Ruler right-click menu
 - [x] A26 Marker menu: Go to Next / Previous Marker
 - [x] A27 Marker menu: Ripple Sequence Markers, Copy Paste Including Markers
-- [ ] A28 Alt-drag a marker to give it a duration
+- [x] A28 Alt-drag a marker to give it a duration
 - [ ] A29 Marker selection on the ruler
 - [ ] A30 Marker color submenu
 - [x] A31 Cmd-click a timecode to switch to frames

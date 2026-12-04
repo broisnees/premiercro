@@ -96,13 +96,19 @@ void ScriptDriver::next()
         const QString kind = step.contains("press") ? "press" : step.contains("move") ? "move" : "release";
         const QJsonArray a = step.value(kind).toArray();
         const QPointF at(a.at(0).toDouble(), a.at(1).toDouble());
+        // Optional held keys after the button: [x, y, "left", "alt"] (or
+        // "ctrl", "shift", combined as "ctrl+alt").
+        Qt::KeyboardModifiers mods;
+        for (const QString &name : a.at(3).toString().split('+', Qt::SkipEmptyParts))
+            mods |= name == "ctrl" ? Qt::ControlModifier : name == "shift" ? Qt::ShiftModifier
+                  : name == "alt" ? Qt::AltModifier : Qt::NoModifier;
         if (kind == "press") {
-            mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton);
-            mouse(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+            mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton, mods);
+            mouse(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton, mods);
         } else if (kind == "move") {
-            mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::LeftButton);
+            mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::LeftButton, mods);
         } else {
-            mouse(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+            mouse(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton, mods);
         }
         delay = step.value("wait").toInt(16);
     } else if (step.contains("doubleClick")) {
