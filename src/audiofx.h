@@ -41,6 +41,18 @@ private:
         bool obsolete = false, made = false;
     };
     std::vector<Modern> m_modern;
+    // Each slot's Bypass and Channel Map: the dry sound delayed by the
+    // effect's latency (so bypassing keeps picture sync), the parsed map.
+    struct Routing {
+        QString text;
+        audiorack::ChannelMap map;
+        dsp::DelayLine dry;
+        int latency = -1;
+        bool fed = false; // the dry line holds the last slice's sound
+    };
+    std::vector<Routing> m_routing;
+    std::vector<float> m_scratch, m_input;
+    bool runSlot(int slot, const Effect &stored, const Effect &e, double time, float *samples, int frames, int rate);
 public:
     // Gain reduction per band in dB, for the editor's meters (last block).
     std::array<float, 4> bandReduction{};
