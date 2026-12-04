@@ -30,6 +30,12 @@
 #include "ffmpeg.h"
 #include "mediapool.h"
 #include "mediaviews.h"
+#include "iconprovider.h"
+#include <QSocketNotifier>
+#ifdef Q_OS_UNIX
+#include <csignal>
+#include <unistd.h>
+#endif
 #include "spectrogram.h"
 #include "interfacebackend.h"
 #include "parallel.h"
@@ -807,6 +813,7 @@ int main(int argc, char *argv[])
             engine.collectGarbage();
     });
     engine.addImageProvider("thumb", new ThumbnailProvider);
+    engine.addImageProvider("icon", new IconProvider);
     engine.addImageProvider("seqthumb", new SequenceThumbProvider);
     engine.addImageProvider("imageedit", new imageedit::PreviewProvider);
     engine.addImageProvider("audiotap", AudioTap::imageProvider());
@@ -868,6 +875,37 @@ int main(int argc, char *argv[])
     // A1EDIT_RUN="edit.selectAll,window.effectControls" runs registered
     // commands once the window is up, for scripted checks and demos.
     context->setContextProperty("startupCommands", qEnvironmentVariable("A1EDIT_RUN").split(',', Qt::SkipEmptyParts));
+#ifdef Q_OS_UNIX
+    // SIGTERM and SIGINT (kill, Ctrl+C, a logout, a test's timeout) quit
+    // the event loop as a normal quit does, so the crash guard and the
+    // session lock see a clean exit instead of a death.
+    static int quitPipe[2] = {-1, -1};
+    if (::pipe(quitPipe) == 0) {
+        auto *quitNotifier = new QSocketNotifier(quitPipe[0], QSocketNotifier::Read, &app);
+        QObject::connect(quitNotifier, &QSocketNotifier::activated, &app, [] { QCoreApplication::quit(); });
+        struct sigaction quitAction = {};
+        // A process stuck where the event loop can't run (a blocking call,
+        // a hang) must still go: the first signal also sets a 5 s alarm,
+        // whose default action ends the process, and a second signal ends
+        // it at once, as SIGTERM did before.
+        quitAction.sa_handler = [](int sig) {
+            static volatile sig_atomic_t asked = 0;
+            if (asked) {
+                ::signal(sig, SIG_DFL);
+                ::raise(sig);
+                return;
+            }
+            asked = 1;
+            ::alarm(5);
+            const char byte = 1;
+            [[maybe_unused]] auto n = ::write(quitPipe[1], &byte, 1);
+        };
+        sigemptyset(&quitAction.sa_mask);
+        quitAction.sa_flags = SA_RESTART;
+        sigaction(SIGTERM, &quitAction, nullptr);
+        sigaction(SIGINT, &quitAction, nullptr);
+    }
+#endif
     engine.load(QUrl("qrc:/qml/Main.qml"));
     if (engine.rootObjects().isEmpty()) {
         qCritical("The main window's QML didn't load; see the errors above.");
@@ -900,10 +938,28 @@ int main(int argc, char *argv[])
     if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); window && !softwareUi) {
         // The first frame on screen clears the crash guard's mark.
         auto swapped = std::make_shared<QMetaObject::Connection>();
-        *swapped = QObject::connect(window, &QQuickWindow::frameSwapped, &app, [swapped, uiStep] {
+        auto framed = std::make_shared<bool>(false);
+        *swapped = QObject::connect(window, &QQuickWindow::frameSwapped, &app, [swapped, framed, uiStep] {
             QObject::disconnect(*swapped);
+            *framed = true;
             gpuguard::end(uiStep);
         }, Qt::QueuedConnection);
+        // Quitting before the first frame counts against the GPU only as a
+        // hang: a window that sat there 10 s without painting. A quick quit
+        // while starting (the user, a script, the system asking politely)
+        // isn't the GPU's fault; counted, two of them put the interface on
+        // the software renderer for good.
+        auto shownClock = std::make_shared<QElapsedTimer>();
+        if (window->isVisible())
+            shownClock->start();
+        QObject::connect(window, &QWindow::visibleChanged, &app, [shownClock](bool visible) {
+            if (visible && !shownClock->isValid())
+                shownClock->start();
+        });
+        QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [framed, shownClock, uiStep] {
+            if (!*framed && (!shownClock->isValid() || shownClock->elapsed() < 10'000))
+                gpuguard::end(uiStep);
+        });
         // No usable GPU device at all: Qt Quick would stop with a fatal
         // error. Start again with the software renderer instead.
         QObject::connect(window, &QQuickWindow::sceneGraphError, &app,

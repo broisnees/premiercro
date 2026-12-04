@@ -36,6 +36,7 @@
 #include "audiopresets.h"
 #include "colorlut.h"
 #include "previewcache.h"
+#include "iconprovider.h"
 #include "clipops.h"
 #include "programview.h"
 #include "proxymanager.h"
@@ -10017,6 +10018,31 @@ private slots:
         state.setClipValue(audio, "maintainPitch", true);
         const int kept = frequency(state);
         QVERIFY2(std::abs(kept - 440) < 30, qPrintable(QString::number(kept))); // at 0.7 s of the source, at pitch
+    }
+
+    // Icons are drawn from Style.icons' SVG path data: arcs, lines, curves
+    // and closes land where the Shapes drew them, centered in the box.
+    void iconPathsParse()
+    {
+        // A full circle written as one arc (Style.icons' "record").
+        const QRectF circle = IconProvider::parsePath("M12 5 A7 7 0 1 1 11.99 5 Z").boundingRect();
+        QVERIFY2(std::abs(circle.left() - 5) < 0.1 && std::abs(circle.right() - 19) < 0.1
+                     && std::abs(circle.top() - 5) < 0.1 && std::abs(circle.bottom() - 19) < 0.1,
+                 qPrintable(QString("circle %1 %2 %3 %4").arg(circle.left()).arg(circle.top()).arg(circle.right()).arg(circle.bottom())));
+        // H, V and a quarter-circle arc with rounded corners.
+        const QRectF box = IconProvider::parsePath("M7 3.5 H17 A1.5 1.5 0 0 1 18.5 5 V13.6 L12 20.5 L5.5 13.6 V5 A1.5 1.5 0 0 1 7 3.5 Z").boundingRect();
+        QVERIFY(std::abs(box.left() - 5.5) < 0.05 && std::abs(box.right() - 18.5) < 0.05 && std::abs(box.top() - 3.5) < 0.05 && std::abs(box.bottom() - 20.5) < 0.05);
+        // Q and implicit lines after M.
+        const QPainterPath q = IconProvider::parsePath("M2 2 4 4 Q12 20 20 4");
+        QCOMPARE(q.elementCount() >= 4, true);
+        QVERIFY(std::abs(q.currentPosition().x() - 20) < 1e-9 && std::abs(q.currentPosition().y() - 4) < 1e-9);
+        // Rendered: opaque in the middle of a filled square, clear outside,
+        // and the centering offset shifts it.
+        const QImage image = IconProvider::render("M6 6 H18 V18 H6 Z", {}, 2, 0, 0, 48, Qt::white);
+        QCOMPARE(image.size(), QSize(48, 48));
+        QVERIFY(qAlpha(image.pixel(24, 24)) == 255 && qAlpha(image.pixel(4, 4)) == 0);
+        const QImage shifted = IconProvider::render("M6 6 H18 V18 H6 Z", {}, 2, 4, 0, 48, Qt::white);
+        QVERIFY(qAlpha(shifted.pixel(6, 24)) == 255 && qAlpha(shifted.pixel(30, 24)) == 0);
     }
 
     // The render bar's one-pass costs() gives what cost() gives at every

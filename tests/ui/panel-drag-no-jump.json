@@ -1,0 +1,20 @@
+[
+ {"wait": 800},
+ {"eval": "win.switchWorkspace('editing'); true"},
+ {"wait": 400},
+ {"eval": "Ui.transitionClipboard = { cWas: frameC.visible, bWidth: frameB.width }; true"},
+ {"check": "!Ui.transitionClipboard.cWas", "note": "the Editing workspace has no right column"},
+ {"eval": "Ui.dragPanel = 'project'; Ui.dragProxy.x = win.width / 2 - Ui.dragProxy.width / 2; true"},
+ {"wait": 200},
+ {"check": "!frameC.visible && Math.abs(frameB.width - Ui.transitionClipboard.bWidth) < 1", "note": "starting a panel drag in the middle opens no empty column and moves no panel"},
+ {"eval": "Ui.dragProxy.x = win.width - 60 - Ui.dragProxy.width / 2; true"},
+ {"wait": 200},
+ {"check": "frameC.visible", "note": "bringing the tab to the right edge opens the empty column to drop into"},
+ {"eval": "Ui.dragProxy.x = win.width / 2; true"},
+ {"wait": 200},
+ {"check": "frameC.visible", "note": "and it stays for the rest of the drag instead of flapping"},
+ {"eval": "Ui.dragPanel = ''; true"},
+ {"wait": 300},
+ {"check": "!frameC.visible && Math.abs(frameB.width - Ui.transitionClipboard.bWidth) < 1", "note": "ending the drag without a drop puts the layout back"},
+ {"quit": 0}
+]

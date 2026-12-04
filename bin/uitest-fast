@@ -29,7 +29,7 @@ v[0]["transOut"] = 30; v[1]["transIn"] = 30
 json.dump(d, open(p, "w"))
 PY
     start=$(date +%s)
-    HOME="$W" XDG_STATE_HOME="$W/state" XDG_CONFIG_HOME="$W/config" XDG_CACHE_HOME="$W/cache" QT_QPA_PLATFORM=xcb \
+    A1EDIT_HOME="$W" HOME="$W" XDG_STATE_HOME="$W/state" XDG_CONFIG_HOME="$W/config" XDG_CACHE_HOME="$W/cache" QT_QPA_PLATFORM=xcb \
         QT_FORCE_STDERR_LOGGING=1 A1EDIT_SCRIPT="$ROOT/tests/ui/$name.json" \
         timeout 150 xvfb-run -a -s "-screen 0 1920x1200x24" "${A1EDIT_BIN:-$ROOT/build/a1edit}" "$W/ui.a1edit" >"$W/out.txt" 2>"$W/err.txt"
     rc=$?

@@ -273,8 +273,11 @@ Item {
         visible: root.grid
         x: root.frame.x
         y: root.frame.y
-        width: root.frame.width
-        height: root.frame.height
+        // 1 x 1 while hidden: Qt repaints a Canvas whenever its size
+        // changes, shown or not, so hidden grids and rulers redrew on every
+        // panel and window resize step.
+        width: visible ? root.frame.width : 1
+        height: visible ? root.frame.height : 1
         z: 1
         property real step: root.gridStep
         onStepChanged: requestPaint()
@@ -354,11 +357,14 @@ Item {
         z: 4
         Canvas {
             id: ticks
-            anchors.fill: parent
+            // 1 x 1 while hidden (see the grid): only shown rulers repaint.
+            width: visible ? parent.width : 1
+            height: visible ? parent.height : 1
             property rect frame: root.frame
-            onFrameChanged: requestPaint()
-            onWidthChanged: requestPaint()
-            onHeightChanged: requestPaint()
+            onFrameChanged: if (visible) requestPaint()
+            onWidthChanged: if (visible) requestPaint()
+            onHeightChanged: if (visible) requestPaint()
+            onVisibleChanged: if (visible) requestPaint()
             onPaint: {
                 const ctx = getContext("2d")
                 ctx.reset()

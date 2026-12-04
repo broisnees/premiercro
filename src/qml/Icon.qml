@@ -1,6 +1,9 @@
 import QtQuick
-import QtQuick.Shapes
 
+// A glyph from Style.icons, drawn by the icon image provider (iconprovider.h)
+// once per size and colour at the screen's pixel density. Every Icon with the
+// same name, size and colour shares one cached image, and images clip like any
+// item: icons drawn as Shapes leaked past a scrolled panel's edge.
 Item {
     id: root
     property string name
@@ -11,50 +14,31 @@ Item {
     implicitWidth: size
     implicitHeight: size
 
-    // The shape is made the first time the icon shows, then kept. Most
+    // The image is asked for the first time the icon shows, then kept. Most
     // icons wait hidden (rows of closed menus, unchecked marks, submenu
-    // arrows, panels and dialogs not open yet); each of those now costs an
-    // item and a loader instead of a shape with two paths. A dialog's own
-    // window counts: its items stay "visible" while it is closed.
+    // arrows, panels and dialogs not open yet). A dialog's own window counts:
+    // its items stay "visible" while it is closed.
     readonly property bool showing: visible && Window.window !== null && Window.window.visible
     // Follows `showing` until it first changes, then stays true.
-    property bool shapeMade: showing
-    onShowingChanged: shapeMade = true
-    // Centered, never sized: a Loader with a size resizes its item, which
-    // squeezed the 24-unit drawing into the icon's box before the scale and
-    // pushed every glyph down and right by a sixth of its size.
-    Loader {
-        anchors.centerIn: parent
-        active: root.shapeMade
-        sourceComponent: shape
-    }
-    Component {
-        id: shape
-        Shape {
-            width: 24
-            height: 24
-            anchors.centerIn: parent
-            // `c`: how far the drawing sits off the middle of its 24-unit box
-            // (measured), taken back so every glyph is centered in its button.
-            anchors.horizontalCenterOffset: -(root.glyph.c ? root.glyph.c[0] : 0) * root.size / 24
-            anchors.verticalCenterOffset: -(root.glyph.c ? root.glyph.c[1] : 0) * root.size / 24
-            scale: root.size / 24
-            preferredRendererType: Shape.CurveRenderer
+    property bool made: showing
+    onShowingChanged: made = true
 
-            ShapePath {
-                fillColor: root.glyph.f ? root.color : "transparent"
-                strokeColor: "transparent"
-                strokeWidth: 0
-                PathSvg { path: root.glyph.f || "M0 0" }
-            }
-            ShapePath {
-                fillColor: "transparent"
-                strokeColor: root.glyph.s ? root.color : "transparent"
-                strokeWidth: root.glyph.w || 2
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-                PathSvg { path: root.glyph.s || "M0 0" }
-            }
-        }
+    function encode(path) {
+        return path ? Qt.btoa(path).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") : "~"
+    }
+    // Device pixels, so it is crisp on Retina and on 1x screens alike.
+    readonly property int pixels: Math.max(1, Math.round(size * Screen.devicePixelRatio))
+
+    Image {
+        anchors.fill: parent
+        visible: root.made && (root.glyph.f !== undefined || root.glyph.s !== undefined)
+        asynchronous: false
+        smooth: true
+        sourceSize: Qt.size(root.pixels, root.pixels)
+        source: visible ? "image://icon/" + root.pixels + "/" + root.color.toString().substring(1) + "/"
+                          + (root.glyph.w || 2) + "/" + (root.glyph.c ? root.glyph.c[0] : 0) + "/"
+                          + (root.glyph.c ? root.glyph.c[1] : 0) + "/" + root.encode(root.glyph.f) + "/"
+                          + root.encode(root.glyph.s)
+                        : ""
     }
 }

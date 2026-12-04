@@ -2725,12 +2725,12 @@ ApplicationWindow {
                         implicitWidth: 4
                         color: SplitHandle.pressed ? Style.accent : SplitHandle.hovered ? "#3a3a3a" : Style.window
                     }
-                    DockFrame { id: frameA; slot: "A"; visible: (Ui.layout.frames.A || []).length > 0 || Ui.dragPanel !== ""; SplitView.preferredWidth: win.width * 0.42; SplitView.minimumWidth: 260; onWidthChanged: if (topRow.resizing) sizeSaver.restart() }
+                    DockFrame { id: frameA; slot: "A"; visible: (Ui.layout.frames.A || []).length > 0 || win.dragRevealA; SplitView.preferredWidth: win.width * 0.42; SplitView.minimumWidth: 260; onWidthChanged: if (topRow.resizing) sizeSaver.restart() }
                     DockFrame { id: frameB; slot: "B"; SplitView.fillWidth: true; SplitView.minimumWidth: 320 }
                     DockFrame {
                         id: frameC
                         slot: "C"
-                        visible: (Ui.layout.frames.C || []).length > 0 || Ui.dragPanel !== ""
+                        visible: (Ui.layout.frames.C || []).length > 0 || win.dragRevealC
                         SplitView.preferredWidth: win.width * 0.24
                         SplitView.minimumWidth: 240
                         onWidthChanged: if (topRow.resizing) sizeSaver.restart()
@@ -2845,6 +2845,32 @@ ApplicationWindow {
 
     // ---- Overlays ----------------------------------------------------------------
 
+    // An empty side frame opens to take a dragged panel only once the tab
+    // comes near that side, then stays for the rest of the drag. It used to
+    // open as soon as any tab drag began, so the monitors shrank and every
+    // panel jumped under the pointer at the start of each drag.
+    property bool dragRevealA: false
+    property bool dragRevealC: false
+    Connections {
+        target: dragProxy
+        enabled: Ui.dragPanel !== ""
+        function onXChanged() {
+            const center = dragProxy.x + dragProxy.width / 2
+            if (center < 140)
+                win.dragRevealA = true
+            else if (center > win.width - 140)
+                win.dragRevealC = true
+        }
+    }
+    Connections {
+        target: Ui
+        function onDragPanelChanged() {
+            if (Ui.dragPanel === "") {
+                win.dragRevealA = false
+                win.dragRevealC = false
+            }
+        }
+    }
     Rectangle {
         id: dragProxy
         property string label

@@ -55,7 +55,7 @@ for ((i = 0; i < ${LOAD:-0}; ++i)); do
     taskset -c "$CORES" bash -c 'while :; do :; done' &
     LOADERS+=($!)
 done
-HOME="$W/home" XDG_STATE_HOME="$W/home/state" XDG_CONFIG_HOME="$W/home/config" XDG_CACHE_HOME="$W/home/cache" \
+A1EDIT_HOME="$W/home" HOME="$W/home" XDG_STATE_HOME="$W/home/state" XDG_CONFIG_HOME="$W/home/config" XDG_CACHE_HOME="$W/home/cache" \
     QT_QPA_PLATFORM=xcb QT_FORCE_STDERR_LOGGING=1 A1EDIT_PERF=1 LP_NUM_THREADS=2 \
     A1EDIT_SCRIPT="$ROOT/tests/perf/weak-machine.json" \
     env "${EXTRA[@]}" timeout 300 taskset -c "$CORES" xvfb-run -a -s "-screen 0 1920x1200x24" "$APP" "$W/ui.a1edit" \

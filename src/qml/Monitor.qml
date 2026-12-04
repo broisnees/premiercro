@@ -1249,11 +1249,15 @@ Item {
                 }
                 Connections { target: timeline; function onChanged() { motionPath.refresh() } }
                 Connections { target: overlay; function onClipIdChanged() { motionPath.refresh() } function onWantedChanged() { motionPath.refresh() } }
-                onPathDataChanged: pathCanvas.requestPaint()
-                onFrameChanged: pathCanvas.requestPaint()
+                onPathDataChanged: if (pathCanvas.visible) pathCanvas.requestPaint()
+                onFrameChanged: if (pathCanvas.visible) pathCanvas.requestPaint()
                 Canvas {
                     id: pathCanvas
-                    anchors.fill: parent
+                    // 1 x 1 while hidden: Qt repaints a Canvas on every size
+                    // change, so the hidden path redrew on each resize step.
+                    width: visible ? parent.width : 1
+                    height: visible ? parent.height : 1
+                    onVisibleChanged: if (visible) requestPaint()
                     onPaint: {
                         const ctx = getContext("2d")
                         ctx.reset()
@@ -1610,7 +1614,10 @@ Item {
                 Keys.onEscapePressed: Ui.maskDrawClip = 0
                 Canvas {
                     id: canvas
-                    anchors.fill: parent
+                    // 1 x 1 while hidden, as the motion path's canvas.
+                    width: visible ? parent.width : 1
+                    height: visible ? parent.height : 1
+                    onVisibleChanged: if (visible) requestPaint()
                     property bool showing: true // drawn on (or not yet cleared)
                     onPaint: {
                         const ctx = getContext("2d")
