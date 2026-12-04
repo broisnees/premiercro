@@ -528,14 +528,57 @@ int TimelineState::indexOf(int id) const
 
 Clip *TimelineState::find(int id)
 {
+    if (id == kStyleClip)
+        return &style;
     const int index = indexOf(id);
     return index < 0 ? nullptr : &clips[index];
 }
 
 const Clip *TimelineState::find(int id) const
 {
+    if (id == kStyleClip)
+        return &style;
     const int index = indexOf(id);
     return index < 0 ? nullptr : &clips[index];
+}
+
+Clip TimelineState::makeStyleClip()
+{
+    Clip clip;
+    clip.id = kStyleClip;
+    clip.kind = "adjustment";
+    clip.name = QStringLiteral("Sequence Style");
+    clip.track = kStyleTrack;
+    clip.start = 0;
+    // Long enough for any sequence (about 1,100 hours at 60 fps); keyframes
+    // sit on sequence frames since it starts at 0 with In at 0.
+    clip.duration = qint64(1) << 28;
+    return clip;
+}
+
+bool TimelineState::hasStyle() const
+{
+    for (const Effect &e : style.effects)
+        if (e.enabled)
+            return true;
+    return false;
+}
+
+TimelineState TimelineState::styled() const
+{
+    TimelineState out = *this;
+    if (!hasStyle())
+        return out;
+    Track top;
+    top.video = true;
+    top.name = QStringLiteral("Sequence Style");
+    out.tracks.append(top);
+    Clip clip = style;
+    clip.track = int(out.tracks.size()) - 1;
+    clip.duration = std::max<qint64>(1, duration());
+    out.clips.append(clip);
+    out.style.effects.clear();
+    return out;
 }
 
 QList<int> TimelineState::withLinked(const QList<int> &ids) const
@@ -1975,6 +2018,13 @@ static const ParamDef *paramDef(const QString &type, const QString &key)
     return nullptr;
 }
 
+// A switch (Bypass): each key holds its state until the next, so a key
+// added anywhere, even before the first, holds too.
+static bool isSwitch(const ParamDef &def)
+{
+    return def.min == 0 && def.max == 1 && def.step == 1 && def.choices.isEmpty();
+}
+
 bool TimelineState::setParam(int id, int index, const QString &key, double value, double keyTime)
 {
     Clip *clip = find(id);
@@ -1987,7 +2037,7 @@ bool TimelineState::setParam(int id, int index, const QString &key, double value
     value = qBound(def->min, value, def->max);
     Param &param = effect.params[key];
     if (param.animated() && def->animatable)
-        param.setKey(keyTime, value);
+        param.setKey(keyTime, value, isSwitch(*def) ? 1 : -1);
     else
         param.value = value;
     return true;
@@ -2006,7 +2056,7 @@ bool TimelineState::setAnimated(int id, int index, const QString &key, bool anim
     if (animated == param.animated())
         return false;
     if (animated) {
-        param.keys = {{keyTime, param.value, 0}};
+        param.keys = {{keyTime, param.value, isSwitch(*def) ? 1 : 0}};
     } else {
         param.value = param.at(keyTime);
         param.keys.clear();
@@ -2032,7 +2082,7 @@ bool TimelineState::toggleKey(int id, int index, const QString &key, double keyT
                 param.value = held;
             return true;
         }
-    param.setKey(keyTime, param.at(keyTime));
+    param.setKey(keyTime, param.at(keyTime), isSwitch(*def) ? 1 : -1);
     return true;
 }
 
@@ -2094,7 +2144,7 @@ bool TimelineState::setClipValue(int id, const QString &key, const QVariant &val
         clip->soundType = QStringList{"", "dialogue", "music", "sfx", "ambience"}.contains(value.toString()) ? value.toString() : QString();
     else if (key == "channels")
         clip->channels = value.toInt() >= Clip::PairChannel ? std::min(value.toInt(), Clip::PairChannel + 15)
-                       : value.toInt() >= Clip::PickChannel ? std::min(value.toInt(), Clip::PickChannel + 31) : std::clamp(value.toInt(), 0, 4);
+                       : value.toInt() >= Clip::PickChannel ? std::min(value.toInt(), Clip::PickChannel + 31) : std::clamp(value.toInt(), 0, 5);
     else if (key == "interpolation")
         clip->interpolation = std::clamp(value.toInt(), 0, 2);
     else if (key == "fieldMode")
@@ -2366,6 +2416,12 @@ QJsonObject TimelineState::toJson() const
                             }
                             return map;
                         }()},
+                       {"sequenceStyle", [this] {
+                            QJsonArray list;
+                            for (const Effect &e : style.effects)
+                                list.append(effectToJson(e));
+                            return list;
+                        }()},
                        {"nextId", nextId},
                        {"nextLink", nextLink},
                        {"in", double(inPoint)},
@@ -2402,6 +2458,8 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         const QJsonObject o = value.toObject();
         Caption c{o.value("id").toInt(), qint64(o.value("start").toDouble()), qint64(o.value("duration").toDouble()),
                   o.value("text").toString(), qMax(0, o.value("track").toInt()), qMax(0, o.value("style").toInt())};
+        c.words = o.value("words").toArray();
+        c.place = o.value("place").toString();
         if (c.id > 0 && c.duration > 0 && c.start >= 0)
             state.captions.append(c);
     }
@@ -2422,6 +2480,11 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         }
         if (!list.isEmpty())
             state.masterEffects.insert(it.key(), list);
+    }
+    for (const QJsonValue value : json.value("sequenceStyle").toArray()) {
+        const Effect e = effectFromJson(value.toObject());
+        if (const EffectDef *def = effects::find(e.type); def && def->video && !def->intrinsic && !def->layer)
+            state.style.effects.append(e);
     }
     std::sort(state.captions.begin(), state.captions.end(), [](const Caption &a, const Caption &b) { return a.start < b.start; });
     state.nextId = json.value("nextId").toInt(1);
@@ -2526,7 +2589,7 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         clip.item = object.value("item").toObject().toVariantMap();
         clip.channels = object.value("channels").toInt() >= Clip::PairChannel ? std::min(object.value("channels").toInt(), Clip::PairChannel + 15)
                       : object.value("channels").toInt() >= Clip::PickChannel ? std::min(object.value("channels").toInt(), Clip::PickChannel + 31)
-                                                                                : std::clamp(object.value("channels").toInt(), 0, 4);
+                                                                                : std::clamp(object.value("channels").toInt(), 0, 5);
         clip.sourceChannels = std::clamp(object.value("sourceChannels").toInt(), 0, 32);
         clip.interpolation = std::clamp(object.value("interpolation").toInt(), 0, 2);
         clip.fieldMode = std::clamp(object.value("fieldMode").toInt(), 0, 2);
