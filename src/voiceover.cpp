@@ -10,6 +10,7 @@
 #include <QFileInfo>
 #include <QMediaDevices>
 #include <QPermissions>
+#include <QTimer>
 #include <QtEndian>
 #include <cmath>
 
@@ -94,7 +95,66 @@ QString VoiceOver::takePath(const QString &folder, const QString &name)
 
 VoiceOver::VoiceOver(QObject *parent)
     : QObject(parent)
+    , m_fake(qEnvironmentVariableIntValue("A1EDIT_FAKE_MIC") != 0)
 {
+}
+
+void VoiceOver::setFakeInput(bool on)
+{
+    if (on == m_fake || m_recording)
+        return;
+    m_fake = on;
+    closeSource();
+    updateMeter();
+    emit recordingChanged();
+}
+
+// The fake input: a 440 Hz tone at -12 dBFS, as many samples as real time
+// has asked for since it opened, so a take's length matches the clock.
+void VoiceOver::fakeTick()
+{
+    if (!m_fakeTimer)
+        return;
+    const qint64 due = m_fakeClock.elapsed() * 48 - m_fakeSamples;
+    if (due <= 0)
+        return;
+    QByteArray data(int(due) * 2, Qt::Uninitialized);
+    auto *samples = reinterpret_cast<qint16 *>(data.data());
+    for (qint64 i = 0; i < due; ++i)
+        samples[i] = qint16(std::sin(2 * M_PI * 440 * double(m_fakeSamples + i) / 48000) * 0.25 * 32767);
+    m_fakeSamples += due;
+    consume(data);
+}
+
+void VoiceOver::consume(const QByteArray &data)
+{
+    if (data.isEmpty())
+        return;
+    // The take and the play-through get every sample as it comes.
+    if (m_recording && m_file) {
+        m_file->write(data);
+        m_dataBytes += data.size();
+    }
+    if (m_playThroughDevice)
+        m_playThroughDevice->write(data);
+    const QAudioFormat::SampleFormat kind = m_outFormat.sampleFormat();
+    float peak = 0;
+    if (kind == QAudioFormat::Float) {
+        const auto *samples = reinterpret_cast<const float *>(data.constData());
+        for (qsizetype i = 0; i < data.size() / 4; ++i)
+            peak = std::max(peak, std::abs(samples[i]));
+    } else if (kind == QAudioFormat::Int32) {
+        const auto *samples = reinterpret_cast<const qint32 *>(data.constData());
+        for (qsizetype i = 0; i < data.size() / 4; ++i)
+            peak = std::max(peak, float(std::abs(double(samples[i]) / 2147483648.0)));
+    } else {
+        const auto *samples = reinterpret_cast<const qint16 *>(data.constData());
+        for (qsizetype i = 0; i < data.size() / 2; ++i)
+            peak = std::max(peak, std::abs(samples[i] / 32768.0f));
+    }
+    // Falls back about 20 dB a second, as the mixer's meters do.
+    m_level = std::max(double(peak), m_level * 0.9);
+    emit levelChanged();
 }
 
 VoiceOver::~VoiceOver()
@@ -168,8 +228,21 @@ void VoiceOver::withMicrophone(const std::function<void()> &then)
 // when the device takes it, else what it prefers.
 bool VoiceOver::openSource()
 {
-    if (m_source)
+    if (sourceOpen())
         return true;
+    if (m_fake) {
+        m_outFormat = QAudioFormat();
+        m_outFormat.setSampleRate(48000);
+        m_outFormat.setChannelCount(1);
+        m_outFormat.setSampleFormat(QAudioFormat::Int16);
+        m_fakeTimer = new QTimer(this);
+        m_fakeTimer->setInterval(10);
+        connect(m_fakeTimer, &QTimer::timeout, this, &VoiceOver::fakeTick);
+        m_fakeSamples = 0;
+        m_fakeClock.start();
+        m_fakeTimer->start();
+        return true;
+    }
     const QAudioDevice device = inputFor(m_inputId);
     if (device.isNull())
         return false;
@@ -195,45 +268,20 @@ bool VoiceOver::openSource()
         m_source.reset();
         return false;
     }
-    const QAudioFormat::SampleFormat kind = format.sampleFormat();
     m_outFormat = format;
     m_outFormat.setChannelCount(1);
-    connect(m_sourceDevice, &QIODevice::readyRead, this, [this, kind] {
+    connect(m_sourceDevice, &QIODevice::readyRead, this, [this] {
         if (!m_sourceDevice || !m_source)
             return;
-        const QByteArray data = toMono(m_sourceDevice->readAll(), m_source->format(), m_channel);
-        if (data.isEmpty())
-            return;
-        // The take and the play-through get every sample as it comes.
-        if (m_recording && m_file) {
-            m_file->write(data);
-            m_dataBytes += data.size();
-        }
-        if (m_playThroughDevice)
-            m_playThroughDevice->write(data);
-        float peak = 0;
-        if (kind == QAudioFormat::Float) {
-            const auto *samples = reinterpret_cast<const float *>(data.constData());
-            for (qsizetype i = 0; i < data.size() / 4; ++i)
-                peak = std::max(peak, std::abs(samples[i]));
-        } else if (kind == QAudioFormat::Int32) {
-            const auto *samples = reinterpret_cast<const qint32 *>(data.constData());
-            for (qsizetype i = 0; i < data.size() / 4; ++i)
-                peak = std::max(peak, float(std::abs(double(samples[i]) / 2147483648.0)));
-        } else {
-            const auto *samples = reinterpret_cast<const qint16 *>(data.constData());
-            for (qsizetype i = 0; i < data.size() / 2; ++i)
-                peak = std::max(peak, std::abs(samples[i] / 32768.0f));
-        }
-        // Falls back about 20 dB a second, as the mixer's meters do.
-        m_level = std::max(double(peak), m_level * 0.9);
-        emit levelChanged();
+        consume(toMono(m_sourceDevice->readAll(), m_source->format(), m_channel));
     });
     return true;
 }
 
 void VoiceOver::closeSource()
 {
+    delete m_fakeTimer;
+    m_fakeTimer = nullptr;
     if (m_playThrough)
         m_playThrough->stop();
     m_playThrough.reset();
@@ -257,7 +305,7 @@ void VoiceOver::updateMeter()
         }
         return;
     }
-    if (m_source)
+    if (sourceOpen())
         return;
     withMicrophone([this] {
         if (m_metering || m_recording || m_armed >= 0)
@@ -269,7 +317,25 @@ bool VoiceOver::start(int track, qint64 frame, const QString &folder)
 {
     if (m_recording)
         return false;
-    if (inputFor(m_inputId).isNull()) {
+    m_punchIn = m_punchOut = -1;
+    return begin(track, frame, folder);
+}
+
+bool VoiceOver::startPunch(int track, qint64 frame, qint64 in, qint64 out, const QString &folder)
+{
+    if (m_recording || out <= in || frame > in)
+        return false;
+    m_punchIn = in;
+    m_punchOut = out;
+    if (begin(track, frame, folder))
+        return true;
+    m_punchIn = m_punchOut = -1;
+    return false;
+}
+
+bool VoiceOver::begin(int track, qint64 frame, const QString &folder)
+{
+    if (!m_fake && inputFor(m_inputId).isNull()) {
         emit message(tr("No microphone found; connect one to record a voice-over."));
         return false;
     }
@@ -329,7 +395,7 @@ void VoiceOver::finishFile()
 {
     if (!m_file)
         return;
-    const QAudioFormat format = m_source ? m_outFormat : QAudioFormat();
+    const QAudioFormat format = sourceOpen() ? m_outFormat : QAudioFormat();
     if (m_sourceDevice && m_source) {
         // What's buffered belongs to the take too.
         const QByteArray rest = toMono(m_sourceDevice->readAll(), m_source->format(), m_channel);
@@ -346,6 +412,7 @@ void VoiceOver::stop()
 {
     if (!m_recording)
         return;
+    fakeTick(); // the fake input's samples up to now belong to the take
     m_recording = false;
     finishFile();
     if (m_playThrough)
@@ -354,9 +421,13 @@ void VoiceOver::stop()
     m_playThroughDevice = nullptr;
     const QString path = m_path;
     m_path.clear();
+    const qint64 in = m_punchIn, out = m_punchOut;
+    m_punchIn = m_punchOut = -1;
     updateMeter();
     emit recordingChanged();
-    if (!path.isEmpty() && QFileInfo(path).size() > 44)
+    if (!path.isEmpty() && QFileInfo(path).size() > 44 && in >= 0)
+        emit punchRecorded(path, m_track, m_frame, in, out, m_outFormat.durationForBytes(qint32(qMin<qint64>(m_dataBytes, INT32_MAX))) / 1e6);
+    else if (!path.isEmpty() && QFileInfo(path).size() > 44)
         emit recorded(path, m_track, m_frame);
     else if (!path.isEmpty())
         emit message(tr("Recording failed: no sound came from the microphone."));
