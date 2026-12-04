@@ -35,7 +35,9 @@ Item {
     // The master clip Source mode shows: the first selected media clip's file.
     readonly property string sourcePath: clipData.kind === "media" ? (clipData.path || "") : ""
 
+    property bool stale: false
     function refresh() {
+        stale = false
         const list = ids.length ? timeline.sharedProperties(ids, program.position) : []
         const first = ids.length ? timeline.clip(ids[0], program.position) : ({})
         const speed = speedOf(ids)
@@ -47,8 +49,11 @@ Item {
         clipData = first
         speedInfo = speed
     }
-    onIdsChanged: refresh()
-    Connections { target: timeline; function onChanged() { panel.refresh() } }
+    // Hidden, a new selection waits for the panel to show: its rows are
+    // thousands of items, rebuilt on every click in the timeline otherwise.
+    onIdsChanged: if (visible) refresh(); else stale = true
+    // Hidden, it catches up when shown (onVisibleChanged) rather than on every edit.
+    Connections { target: timeline; function onChanged() { if (panel.visible || !panel.ids.length) panel.refresh(); else panel.stale = true } }
     Connections { target: program; function onPositionChanged() { if (panel.visible) panel.refresh() } }
     Connections { target: mediaPool; function onOrganizationChanged() { panel.poolRevision++ } function onRevisionChanged() { panel.poolRevision++ } }
     onVisibleChanged: if (visible) refresh()
