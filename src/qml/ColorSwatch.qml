@@ -1,21 +1,54 @@
 import QtQuick
 import QtQuick.Layouts
+import A1Edit
 
-// A color value: swatch plus a popup with presets and a hex field.
+// A color value: swatch plus a popup with presets and a hex field. With a
+// `dropperPurpose` it also gets Premiere's eyedropper: armed, the next click
+// on the Program monitor picks that pixel (Ctrl-click a 5x5 average), Esc
+// or right-click cancels.
 Item {
     id: swatch
     property string value: "#ffffff"
+    // Unique to what the swatch edits ("swatch:..."); empty, no eyedropper.
+    property string dropperPurpose: ""
+    readonly property bool dropperArmed: dropperPurpose !== "" && ScopeSource.picking && ScopeSource.pickPurpose === dropperPurpose
     signal edited(string value)
-    implicitWidth: 38
+    implicitWidth: dropperPurpose !== "" ? 38 + 4 + 20 : 38
     implicitHeight: 18
 
     Rectangle {
-        anchors.fill: parent
+        width: 38
+        height: parent.height
         radius: 2
         color: swatch.value
         border.color: "#7a7a7a"
+        MouseArea { anchors.fill: parent; onClicked: picker.open() }
     }
-    MouseArea { anchors.fill: parent; onClicked: picker.open() }
+    IconButton {
+        objectName: "swatchDropper"
+        visible: swatch.dropperPurpose !== ""
+        x: 42
+        width: 20
+        height: parent.height
+        icon: "eyedropper"
+        iconSize: 13
+        checked: swatch.dropperArmed
+        tip: qsTr("Eyedropper: click the Program Monitor to pick a color (Ctrl-click averages 5x5 pixels)")
+        onClicked: swatch.armDropper(!swatch.dropperArmed)
+    }
+    function armDropper(on) {
+        if (on)
+            ScopeSource.startPick(dropperPurpose)
+        else if (dropperArmed)
+            ScopeSource.cancelPick()
+    }
+    Connections {
+        target: swatch.dropperPurpose !== "" ? ScopeSource : null
+        function onPicked(purpose, color) {
+            if (purpose === swatch.dropperPurpose && color.valid)
+                swatch.edited(color.toString())
+        }
+    }
     PDialog {
         id: picker
         title: qsTr("Color Picker")
