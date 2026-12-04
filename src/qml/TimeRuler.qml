@@ -176,8 +176,50 @@ Item {
         preventStealing: true
         function scrubTo(x) { ruler.scrub(Math.max(0, Math.round((x + ruler.offset) / ruler.ppf))) }
         // Shift while dragging the playhead snaps it to edits and markers.
-        onPressed: (event) => { Ui.activePanel = "timeline"; Ui.activeMonitor = "program"; ruler.scrubShift = (event.modifiers & Qt.ShiftModifier) !== 0; scrubTo(event.x) }
-        onPositionChanged: (event) => { if (pressed) { ruler.scrubShift = (event.modifiers & Qt.ShiftModifier) !== 0; scrubTo(event.x) } }
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onPressed: (event) => {
+            Ui.activePanel = "timeline"
+            Ui.activeMonitor = "program"
+            // Right-click: Premiere's ruler menu (marks, markers).
+            if (event.button === Qt.RightButton) {
+                ruler.menuMarker = -1
+                rulerMenu.popup()
+                return
+            }
+            ruler.scrubShift = (event.modifiers & Qt.ShiftModifier) !== 0
+            scrubTo(event.x)
+        }
+        onPositionChanged: (event) => { if (pressed && (pressedButtons & Qt.LeftButton)) { ruler.scrubShift = (event.modifiers & Qt.ShiftModifier) !== 0; scrubTo(event.x) } }
+    }
+    // One menu for the ruler and every marker on it: `menuMarker` is the
+    // marker right-clicked, -1 for the bare ruler.
+    property real menuMarker: -1
+    PMenu {
+        id: rulerMenu
+        objectName: "rulerMenu"
+        PMenuItem { visible: ruler.menuMarker >= 0; height: visible ? implicitHeight : 0; text: qsTr("Edit Marker…"); onTriggered: Ui.editMarker(ruler.menuMarker) }
+        PMenuItem { visible: ruler.menuMarker >= 0; height: visible ? implicitHeight : 0; text: qsTr("Go to Marker"); onTriggered: ruler.scrub(ruler.menuMarker) }
+        PMenuItem { visible: ruler.menuMarker >= 0; height: visible ? implicitHeight : 0; text: qsTr("Clear Selected Marker"); onTriggered: timeline.removeMarker(ruler.menuMarker) }
+        PMenuSeparator { visible: ruler.menuMarker >= 0; height: visible ? implicitHeight : 0 }
+        PMenuItem { command: "markers.in" }
+        PMenuItem { command: "markers.out" }
+        PMenuItem { command: "markers.clip" }
+        PMenuItem { command: "markers.selection" }
+        PMenuSeparator {}
+        PMenuItem { command: "markers.goIn" }
+        PMenuItem { command: "markers.goOut" }
+        PMenuSeparator {}
+        PMenuItem { command: "markers.clearIn" }
+        PMenuItem { command: "markers.clearOut" }
+        PMenuItem { command: "markers.clearInOut" }
+        PMenuSeparator {}
+        PMenuItem { command: "markers.add" }
+        PMenuItem { command: "markers.next" }
+        PMenuItem { command: "markers.previous" }
+        PMenuItem { command: "markers.clearAll" }
+        PMenuSeparator {}
+        PMenuItem { command: "markers.ripple"; checkable: true; checked: !!prefs.markersRipple }
+        PMenuItem { command: "markers.copyPaste"; checkable: true; checked: typeof ops !== "undefined" && ops.markerOptions().copyPaste === true }
     }
     // The In/Out bar: drag an end to move In or Out, the middle to move the
     // whole range; a click without a drag scrubs as anywhere on the ruler.
@@ -299,8 +341,10 @@ Item {
                     pressX = mapToItem(ruler, event.x, 0).x
                     moved = false
                     Ui.activePanel = "timeline"
-                    if (event.button === Qt.RightButton)
-                        markerMenu.popup()
+                    if (event.button === Qt.RightButton) {
+                        ruler.menuMarker = tag.modelData.frame
+                        rulerMenu.popup()
+                    }
                 }
                 onPositionChanged: (event) => {
                     if (!pressed || pressedButtons !== Qt.LeftButton)
@@ -330,14 +374,6 @@ Item {
                     text: (tag.modelData.name || qsTr("Marker")) + "  " + timeline.timecode(tag.modelData.frame)
                           + (tag.modelData.comment ? "\n" + tag.modelData.comment : "")
                 }
-            }
-            PMenu {
-                id: markerMenu
-                PMenuItem { text: qsTr("Edit Marker…"); onTriggered: Ui.editMarker(tag.modelData.frame) }
-                PMenuItem { text: qsTr("Go to Marker"); onTriggered: ruler.scrub(tag.modelData.frame) }
-                PMenuSeparator {}
-                PMenuItem { text: qsTr("Clear Selected Marker"); onTriggered: timeline.removeMarker(tag.modelData.frame) }
-                PMenuItem { text: qsTr("Clear All Markers"); onTriggered: timeline.clearMarkers() }
             }
         }
     }

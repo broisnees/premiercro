@@ -180,8 +180,14 @@ void ScriptDriver::next()
                          : (combo.keyboardModifiers() & Qt::ShiftModifier ? name : name.toLower());
             if (combo.key() == Qt::Key_Space && !(combo.keyboardModifiers() & ~Qt::ShiftModifier))
                 text = QStringLiteral(" ");
-            QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
-                keyWindow(), QEvent::KeyPress, combo.key(), combo.keyboardModifiers(), text);
+            // Shortcuts first, as the platform does: on macOS Qt leaves the
+            // shortcut map to the Cocoa plugin, so a bare key event (as here,
+            // offscreen) never reached a Shortcut at all.
+            const bool taken = QWindowSystemInterface::handleShortcutEvent(keyWindow(), 0, combo.key(), combo.keyboardModifiers(),
+                                                                           0, 0, 0, text, false, 1);
+            if (!taken)
+                QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
+                    keyWindow(), QEvent::KeyPress, combo.key(), combo.keyboardModifiers(), text);
             QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
                 keyWindow(), QEvent::KeyRelease, combo.key(), combo.keyboardModifiers(), text);
         }
