@@ -17,13 +17,14 @@ using cplx = std::complex<double>;
 
 using Band = SmoothFilter;
 
-// Runs bands over the block in 32-sample steps, smoothing between steps.
+// Runs bands over the block in `step`-sample steps (32 unless asked),
+// smoothing between steps.
 template <typename Bands>
-void runBands(Bands &&bands, int count, float *samples, int frames, int rate)
+void runBands(Bands &&bands, int count, float *samples, int frames, int rate, int step = 32)
 {
-    const double k = SmoothFilter::glide(32, rate);
-    for (int start = 0; start < frames; start += 32) {
-        const int end = std::min(frames, start + 32);
+    const double k = SmoothFilter::glide(step, rate);
+    for (int start = 0; start < frames; start += step) {
+        const int end = std::min(frames, start + step);
         for (int b = 0; b < count; ++b) {
             Band &band = bands[b];
             band.step(k, rate);
@@ -476,7 +477,10 @@ public:
         for (int b = 0; b < n; ++b)
             anyMs |= mode[b] != 0;
         if (!anyDynamic && !anyMs) {
-            runBands(m_bands, n, samples, frames, rate);
+            // Ultra-Quiet: the filters glide every sample, not every 32,
+            // so a moving band makes no zipper noise.
+            const bool quiet = e.param(u"ultraQuiet"_s, time) >= 0.5;
+            runBands(m_bands, n, samples, frames, rate, quiet ? 1 : 32);
         } else {
             const double k = SmoothFilter::glide(32, rate);
             const double attack = coefficient(5, rate), release = coefficient(120, rate);
