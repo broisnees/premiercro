@@ -2102,6 +2102,61 @@ Item {
                 z: 20
                 sourceComponent: MotionMonitorTools {}
             }
+            // The anchor point's target, as Premiere's: a circle and cross
+            // where the layer turns and scales about; drag it to move the
+            // anchor (the picture stays where it is).
+            Item {
+                id: anchorTarget
+                objectName: monitor.isSource ? "" : "anchorTarget"
+                visible: overlay.visible
+                z: 21
+                readonly property point at: Qt.point(view.frameRect.x + (overlay.baseCx + overlay.anchorX) * overlay.sx,
+                                                     view.frameRect.y + (overlay.baseCy + overlay.anchorY) * overlay.s)
+                x: at.x - 10
+                y: at.y - 10
+                width: 20
+                height: 20
+                Rectangle { anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: "transparent"; border.color: "white"; border.width: 1.5 }
+                Rectangle { anchors.centerIn: parent; width: 20; height: 1.5; color: "white" }
+                Rectangle { anchors.centerIn: parent; width: 1.5; height: 20; color: "white" }
+                Rectangle { anchors.centerIn: parent; width: 14; height: 14; radius: 7; color: "transparent"; border.color: Qt.rgba(0, 0, 0, 0.5); border.width: 1 }
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -3
+                    hoverEnabled: true
+                    preventStealing: true
+                    cursorShape: Qt.CrossCursor
+                    property point start
+                    property real ax0
+                    property real ay0
+                    property real x0
+                    property real y0
+                    onPressed: (event) => {
+                        monitor.activate()
+                        start = mapToItem(monitor, event.x, event.y)
+                        ax0 = overlay.anchorX
+                        ay0 = overlay.anchorY
+                        x0 = overlay.bounds.x
+                        y0 = overlay.bounds.y
+                        timeline.beginGesture()
+                    }
+                    onPositionChanged: (event) => {
+                        if (!pressed)
+                            return
+                        const p = mapToItem(monitor, event.x, event.y)
+                        const dx = (p.x - start.x) / overlay.sx, dy = (p.y - start.y) / overlay.s
+                        // Moving the pivot of a turned layer would swing it:
+                        // Position takes back the swing, so it stays put.
+                        const a = overlay.turnRadians, c = Math.cos(a), sn = Math.sin(a)
+                        overlay.set("anchorX", Math.round((ax0 + dx) * 10) / 10)
+                        overlay.set("anchorY", Math.round((ay0 + dy) * 10) / 10)
+                        overlay.set("x", x0 - (dx - (c * dx - sn * dy)))
+                        overlay.set("y", y0 - (dy - (sn * dx + c * dy)))
+                    }
+                    onReleased: { overlay.finish(); timeline.endGesture() }
+                    onCanceled: { overlay.finish(); timeline.endGesture() }
+                }
+            }
             // Transform handles for the selected video clip (Motion).
             Item {
                 id: overlay
@@ -2145,8 +2200,17 @@ Item {
                 // which lands at most once a frame behind them.
                 property var live: ({})
                 readonly property real liveScale: live.scale !== undefined ? live.scale / Math.max(0.0001, bounds.scale || 100) : 1
-                readonly property real shownCx: live.x !== undefined ? timeline.frameWidth / 2 + live.x : (bounds.cx || 0)
-                readonly property real shownCy: live.y !== undefined ? timeline.frameHeight / 2 + live.y : (bounds.cy || 0)
+                // The anchor point: the pivot the layer turns and scales
+                // about, from the layer's center (sequence pixels).
+                readonly property real anchorX: live.anchorX !== undefined ? live.anchorX : (bounds.ax || 0)
+                readonly property real anchorY: live.anchorY !== undefined ? live.anchorY : (bounds.ay || 0)
+                readonly property real turnRadians: rotation * Math.PI / 180
+                readonly property real baseCx: live.x !== undefined ? timeline.frameWidth / 2 + live.x : (bounds.cx || 0)
+                readonly property real baseCy: live.y !== undefined ? timeline.frameHeight / 2 + live.y : (bounds.cy || 0)
+                // The box's center: turned about the anchor, it shifts by the
+                // anchor less the anchor turned.
+                readonly property real shownCx: baseCx + anchorX - (Math.cos(turnRadians) * anchorX - Math.sin(turnRadians) * anchorY)
+                readonly property real shownCy: baseCy + anchorY - (Math.sin(turnRadians) * anchorX + Math.cos(turnRadians) * anchorY)
                 readonly property real shownW: (bounds.w || 0) * liveScale
                 readonly property real shownH: (bounds.h || 0) * liveScale
                 x: view.frameRect.x + (shownCx - shownW / 2) * sx
@@ -2175,7 +2239,6 @@ Item {
                     border.color: Style.accent
                     border.width: 1
                 }
-                Rectangle { anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: "transparent"; border.color: Style.accent }
 
                 MouseArea {
                     anchors.fill: parent

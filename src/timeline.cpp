@@ -6558,6 +6558,8 @@ QVariantMap Timeline::clipBounds(int id, qint64 frame, bool fitToFrame) const
             {"scale", scale * 100},
             {"x", clip->param("motion", "x", time, 0)},
             {"y", clip->param("motion", "y", time, 0)},
+            {"ax", clip->param("motion", "anchorX", time, 0)},
+            {"ay", clip->param("motion", "anchorY", time, 0)},
             {"motionIndex", [clip] { for (int i = 0; i < clip->effects.size(); ++i) if (clip->effects[i].type == "motion") return i; return -1; }()}};
 }
 
