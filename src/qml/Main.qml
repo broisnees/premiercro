@@ -24,9 +24,19 @@ ApplicationWindow {
                                       || prompt.visible || confirm.visible || markerDialog.visible || interpretDialog.visible
                                       || buttonEditor.visible || addGuideDialog.visible
     // The header bar's modes: Import shows the import page over the
-    // workspace, Export opens Export Settings, Edit is the workspace.
+    // workspace, Export opens Export Settings, Edit is the workspace and
+    // Color the Color workspace (Edit goes back to the one I came from).
     property bool importMode: false
+    property string editWorkspace: "editing"
     function setMode(mode) {
+        if (mode === "color" || mode === "edit") {
+            if (mode === "color" && Ui.workspace !== "color") {
+                editWorkspace = Ui.workspace
+                switchWorkspace("color")
+            } else if (mode === "edit" && Ui.workspace === "color") {
+                switchWorkspace(editWorkspace !== "color" ? editWorkspace : "editing")
+            }
+        }
         if (mode === "import") {
             if (exportDialog.opened)
                 exportDialog.close()
@@ -112,6 +122,10 @@ ApplicationWindow {
                 done(paths[0])
         } else if (purpose.startsWith("ops:")) {
             ops.picked(purpose, paths)
+        } else if (purpose === "importSequence") {
+            // File > Import Image Sequence: the picked still's whole numbered run.
+            mediaPool.importFiles(paths.slice(0, 1), Ui.projectBin, 1)
+            win.rememberImports(paths.slice(0, 1))
         } else if (purpose === "import" || purpose === "importFolder") {
             // A project file imports its bins, media and sequences into this one.
             const projects = paths.filter(p => project.isProjectFile(p))
@@ -499,6 +513,9 @@ ApplicationWindow {
     function addItem(kind) { newItemDialog.openFor(kind) }
 
     EditorOps { id: ops; confirm: confirm; prompt: prompt }
+    // Screen recording and workflow commands, and the Command Palette.
+    ScreenCommands { id: screenCommands; registry: commands; toast: toast; host: win }
+    CollabCommands { id: collabCommands; registry: commands; toast: toast; host: win; prompt: prompt }
 
     // ---- Command registry ---------------------------------------------------------
     // Every command the app can run: menus show its key, the keymap lets the
@@ -522,6 +539,8 @@ ApplicationWindow {
             { id: "file.projectManager", label: qsTr("Project Manager…"), category: qsTr("File"), keys: [],
               run: () => win.openFolder("collect", qsTr("Project Manager: collect the project and its media into…")) },
             { id: "file.import", label: qsTr("Import…"), category: qsTr("File"), keys: ["Ctrl+I"], run: () => win.openFiles("import", qsTr("Import"), true, qsTr("Media"), win.mediaPatterns) },
+            { id: "file.importSequence", label: qsTr("Import Image Sequence..."), category: qsTr("File"), keys: [],
+              run: () => win.openFiles("importSequence", qsTr("Import Image Sequence"), false, qsTr("Numbered stills"), ["*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.bmp", "*.webp", "*.exr", "*.dpx", "*.tga"]) },
             { id: "file.importFolder", label: qsTr("Import Folder…"), category: qsTr("File"), keys: ["Ctrl+Alt+I"], run: () => win.openFolder("importFolder", qsTr("Import a folder as a bin")) },
             { id: "file.export", label: qsTr("Export Media…"), category: qsTr("File"), keys: ["Ctrl+M"], run: () => exportDialog.open() },
             { id: "file.exportFrame", label: qsTr("Export Frame…"), category: qsTr("File"), keys: ["Ctrl+Shift+E"], enabled: () => timeline.duration > 0,
@@ -1099,6 +1118,8 @@ ApplicationWindow {
               run: () => win.openFiles("layerFile", qsTr("New Layer from File"), false, qsTr("Images and Videos"), ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif", "*.tif", "*.tiff", "*.svg", "*.mp4", "*.mov", "*.mkv", "*.webm", "*.m4v", "*.avi", "*.mxf"]) },
             { id: "graphics.newPolygon", label: qsTr("New Layer > Polygon"), category: qsTr("Graphics and Titles"), keys: [],
               run: () => graphicsPanel.newLayer("shape", { shape: "Polygon" }) },
+            { id: "graphics.newStar", label: qsTr("New Layer > Star"), category: qsTr("Graphics and Titles"), keys: [],
+              run: () => graphicsPanel.newLayer("shape", { shape: "Star" }) },
             { id: "graphics.alignLeft", label: qsTr("Align > Left"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.align("left") },
             { id: "graphics.alignHCenter", label: qsTr("Align > Center Horizontally"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.align("hcenter") },
             { id: "graphics.alignRight", label: qsTr("Align > Right"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.align("right") },
@@ -1350,6 +1371,8 @@ ApplicationWindow {
             { id: "window.browser", label: qsTr("Media Browser"), category: qsTr("Window"), keys: ["Shift+8"], run: () => Ui.showPanel("browser") },
             { id: "window.reference", label: qsTr("Reference Monitor"), category: qsTr("Window"), keys: [], run: () => { if (Ui.referenceFrame === "") commands.run("view.setReference"); Ui.showPanel("reference") } },
             { id: "window.info", label: qsTr("Info"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("info") },
+            { id: "window.motion", label: qsTr("Motion"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("motion") },
+            { id: "window.imageEditor", label: qsTr("Image Editor"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("imageEditor") },
             { id: "window.metadata", label: qsTr("Metadata"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("metadata") },
             { id: "window.events", label: qsTr("Events"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("events") },
             { id: "window.properties", label: qsTr("Properties"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("properties") },
@@ -1393,12 +1416,14 @@ ApplicationWindow {
             { id: "workspace.slot7", label: qsTr("Workspace 7"), category: qsTr("Workspaces"), keys: ["Alt+Shift+7"], run: () => win.workspaceSlot(6) },
             { id: "workspace.slot8", label: qsTr("Workspace 8"), category: qsTr("Workspaces"), keys: ["Alt+Shift+8"], run: () => win.workspaceSlot(7) },
             { id: "workspace.slot9", label: qsTr("Workspace 9"), category: qsTr("Workspaces"), keys: ["Alt+Shift+9"], run: () => win.workspaceSlot(8) },
+            ...screenCommands.list,
+            ...collabCommands.list,
             // Help
             { id: "help.shortcuts", label: qsTr("Keyboard"), category: qsTr("Help"), keys: ["?"], run: () => keyboardDialog.open() },
             { id: "help.help", label: qsTr("A1Edit Help"), category: qsTr("Help"), keys: ["F1"], run: () => Qt.openUrlExternally("https://github.com/panelab/a1edit#readme") },
             { id: "help.about", label: qsTr("About A1Edit"), category: qsTr("Help"), keys: [], run: () => aboutDialog.open() },
             { id: "general.escape", label: qsTr("Deselect / Selection Tool"), category: qsTr("Application"), keys: ["Escape"],
-              run: () => { if (Ui.maximizedPanel !== "") Ui.maximizedPanel = ""; else { Ui.tool = "select"; Ui.selectedGap = null; timeline.clearSelection() } } },
+              run: () => { if (ScopeSource.picking) ScopeSource.cancelPick(); else if (Ui.maskDrawClip) Ui.maskDrawClip = 0; else if (Ui.maximizedPanel !== "") Ui.maximizedPanel = ""; else { Ui.tool = "select"; Ui.selectedGap = null; Ui.selectedEdits = []; timeline.clearSelection() } } },
             { id: "project.newBin", label: qsTr("New Bin"), category: qsTr("Project"), keys: ["Ctrl+/"], run: () => { if (Ui.activePanel === "effects") { effectsPanel.newCustomBin(); return } Ui.showPanel("project"); Ui.newBinRequested() } },
             { id: "project.listView", label: qsTr("List View"), category: qsTr("Project"), keys: ["Ctrl+PgUp"], run: () => Ui.projectViewRequested(true) },
             { id: "project.iconView", label: qsTr("Icon View"), category: qsTr("Project"), keys: ["Ctrl+PgDown"], run: () => Ui.projectViewRequested(false) },
@@ -1667,6 +1692,7 @@ ApplicationWindow {
         AppMenu {
             title: qsTr("&File")
             Cmd { command: "file.newProject" }
+            Cmd { command: "file.newProduction" }
             Cmd { command: "file.newSequence" }
             Cmd { command: "project.newBin" }
             Cmd { command: "file.newBinFromSelection" }
@@ -1687,6 +1713,22 @@ ApplicationWindow {
                 Cmd { command: "new.captions" }
             }
             Cmd { command: "file.open" }
+            Cmd { command: "file.openProduction" }
+            Cmd { command: "file.closeProduction" }
+            AppMenu {
+                title: qsTr("Team Project")
+                Cmd { command: "team.share" }
+                Cmd { command: "team.join" }
+                PMenuSeparator {}
+                Cmd { command: "team.shareChanges" }
+                Cmd { command: "team.getLatest" }
+                PMenuSeparator {}
+                Cmd { command: "team.lockSequence" }
+                Cmd { command: "team.unlockSequence" }
+                Cmd { command: "team.leave" }
+                PMenuSeparator {}
+                Cmd { command: "library.addSelection" }
+            }
             AppMenu {
                 title: qsTr("Open Recent")
                 Repeater {
@@ -1718,7 +1760,9 @@ ApplicationWindow {
                 }
             }
             Cmd { command: "file.importFolder" }
+            Cmd { command: "file.importSequence" }
             Cmd { command: "file.importFromBrowser" }
+            Cmd { command: "file.recordScreen" }
             Cmd { command: "effects.importPremiere" }
             PMenuSeparator {}
             Cmd { command: "file.linkMedia" }
@@ -1957,6 +2001,16 @@ ApplicationWindow {
             PMenuSeparator {}
             Cmd { command: "clip.removeTransitions" }
             Cmd { command: "clip.proxy" }
+            PMenuSeparator {}
+            AppMenu {
+                title: qsTr("Screen Recording")
+                Cmd { command: "screen.recordingLook" }
+                Cmd { command: "screen.addZoom" }
+                Cmd { command: "screen.editZoom" }
+                Cmd { command: "screen.autoZoomClicks" }
+                Cmd { command: "screen.autoZoomMotion" }
+            }
+            Cmd { command: "screen.bypassEffects"; checkable: true; checked: clipMenu.opened && timeline.selection.length > 0 && screenTools.stackBypassed(timeline.selection[0]) }
         }
         AppMenu {
             title: qsTr("&Sequence")
@@ -2081,6 +2135,13 @@ ApplicationWindow {
             PMenuSeparator {}
             Cmd { command: "markers.ripple"; checkable: true; checked: prefs.markersRipple }
             Cmd { command: "markers.copyPaste"; checkable: true; checked: ops.markerOptions().copyPaste === true }
+            PMenuSeparator {}
+            Cmd { command: "review.addNote" }
+            Cmd { command: "review.nextNote" }
+            Cmd { command: "review.previousNote" }
+            Cmd { command: "review.import" }
+            Cmd { command: "review.exportCsv" }
+            Cmd { command: "review.exportJson" }
         }
         AppMenu {
             title: qsTr("&Graphics and Titles")
@@ -2093,6 +2154,7 @@ ApplicationWindow {
                 Cmd { command: "graphics.newRectangle" }
                 Cmd { command: "graphics.newEllipse" }
                 Cmd { command: "graphics.newPolygon" }
+                Cmd { command: "graphics.newStar" }
                 Cmd { command: "graphics.newLayerFromFile" }
             }
             PMenuSeparator {}
@@ -2203,6 +2265,13 @@ ApplicationWindow {
             }
             Cmd { command: "view.grid"; checkable: true; checked: prefs.programGrid === true }
             Cmd { command: "view.snapGuides"; checkable: true; checked: prefs.programSnapGuides === true }
+            AppMenu {
+                title: qsTr("Safe Zones")
+                Cmd { command: "view.safeZoneOff"; checkable: true; checked: !prefs.screenSafeZone }
+                Cmd { command: "view.safeZoneShorts"; checkable: true; checked: prefs.screenSafeZone === "shorts" }
+                Cmd { command: "view.safeZoneReels"; checkable: true; checked: prefs.screenSafeZone === "reels" }
+                Cmd { command: "view.safeZoneTiktok"; checkable: true; checked: prefs.screenSafeZone === "tiktok" }
+            }
             PMenuSeparator {}
             Cmd { command: "monitor.buttonEditor" }
         }
@@ -2261,13 +2330,19 @@ ApplicationWindow {
             Cmd { command: "window.essentialGraphics" }
             Cmd { command: "window.graphicsTemplates" }
             Cmd { command: "window.history" }
+            Cmd { command: "window.libraries" }
             Cmd { command: "window.markers" }
+            Cmd { command: "window.production" }
+            Cmd { command: "window.review" }
+            Cmd { command: "window.teamProject" }
             Cmd { command: "window.text" }
             Cmd { command: "window.sound" }
             Cmd { command: "window.browser" }
             Cmd { command: "window.reference" }
+            Cmd { command: "window.imageEditor" }
             Cmd { command: "window.info" }
             Cmd { command: "window.metadata" }
+            Cmd { command: "window.motion" }
             Cmd { command: "window.timecode" }
             Cmd { command: "window.events" }
             Cmd { command: "window.properties" }
@@ -2282,6 +2357,8 @@ ApplicationWindow {
             Cmd { command: "window.clipMixer" }
             Cmd { command: "window.program" }
             Cmd { command: "window.timeline" }
+            PMenuSeparator {}
+            Cmd { command: "screen.commandPalette" }
         }
         AppMenu {
             title: qsTr("&Help")
@@ -2299,9 +2376,10 @@ ApplicationWindow {
             anchors.centerIn: parent
             spacing: 2
             visible: x > appMenuBar.width + 12
-            readonly property string mode: win.importMode ? "import" : exportDialog.opened ? "export" : "edit"
+            readonly property string mode: win.importMode ? "import" : exportDialog.opened ? "export" : Ui.workspace === "color" ? "color" : "edit"
             Repeater {
-                model: [{ id: "import", label: qsTr("Import") }, { id: "edit", label: qsTr("Edit") }, { id: "export", label: qsTr("Export") }]
+                model: [{ id: "import", label: qsTr("Import") }, { id: "edit", label: qsTr("Edit") }, { id: "color", label: qsTr("Color") },
+                        { id: "export", label: qsTr("Export") }]
                 Rectangle {
                     required property var modelData
                     objectName: "modeTab_" + modelData.id
@@ -2392,6 +2470,12 @@ ApplicationWindow {
         PropertiesPanel { id: propertiesPanel }
         GraphicsTemplatesPanel { id: templatesPanel }
         ColorManagementPanel { id: colorManagementPanel }
+        MotionPanel { id: motionPanel }
+        ImageEditor { id: imageEditorPanel }
+        ProductionPanel { id: productionPanel }
+        TeamPanel { id: teamPanel }
+        ReviewPanel { id: reviewPanel }
+        LibrariesPanel { id: librariesPanel }
         Component {
             id: binPanelComponent
             ProjectPanel {}
@@ -2399,13 +2483,21 @@ ApplicationWindow {
         Component.onCompleted: {
             Ui.binPanelFactory = (binId) => binPanelComponent.createObject(panelPool, { rootBin: binId })
             Ui.panelPool = panelPool
+            Ui.mainWindow = win
             Ui.panelItems = { source: sourcePanel, effectControls: effectControlsPanel, mixer: mixerPanel, clipMixer: clipMixerPanel, lumetri: lumetriPanel,
                               scopes: scopesPanel, program: programPanel, project: projectPanel, effects: effectsPanel,
                               graphics: graphicsPanel, markers: markersPanel, history: historyPanel, text: textPanel, sound: soundPanel,
                               info: infoPanel, metadata: metadataPanel, events: eventsPanel, progress: progressPanel, browser: browserPanel, reference: referencePanel,
-                              timecode: timecodePanel, properties: propertiesPanel, templates: templatesPanel, colorManagement: colorManagementPanel }
+                              timecode: timecodePanel, properties: propertiesPanel, templates: templatesPanel, colorManagement: colorManagementPanel, motion: motionPanel,
+                              imageEditor: imageEditorPanel, production: productionPanel, teamProject: teamPanel, review: reviewPanel,
+                              libraries: librariesPanel }
             // Bin tabs and windows saved in the layout come back with it.
             win.restoreBinPanels()
+            // Out of the window while waiting (still hidden, so the panels'
+            // stale checks hold): Qt walks every item in a window each frame
+            // a visibility or stacking change happens (a clip scrolling into
+            // view), and the waiting panels were half of all items.
+            Qt.callLater(() => { panelPool.parent = null })
         }
     }
 
@@ -2456,7 +2548,7 @@ ApplicationWindow {
     // Frame sizes as fractions of the window, so a workspace fits any screen.
     function currentSizes() {
         const w = Math.max(1, win.width), h = Math.max(1, win.height)
-        return { a: frameA.width / w, c: frameC.visible ? frameC.width / w : 0, d: frameD.width / w, top: topRow.height / h, tools: toolsFrame.width }
+        return { a: frameA.visible ? frameA.width / w : 0, c: frameC.visible ? frameC.width / w : 0, d: frameD.width / w, top: topRow.height / h, tools: toolsFrame.width, meters: metersFrame.width }
     }
     property bool sizesApplied: false
     function applySizes() {
@@ -2468,6 +2560,7 @@ ApplicationWindow {
         frameC.SplitView.preferredWidth = Math.max(240, win.width * (sizes.c || 0.24))
         frameD.SplitView.preferredWidth = Math.max(240, win.width * sizes.d)
         toolsFrame.SplitView.preferredWidth = toolsFrame.fitWidth(Math.max(40, Math.min(260, sizes.tools || 40)))
+        metersFrame.SplitView.preferredWidth = Math.max(48, Math.min(220, sizes.meters || 48))
         sizesApplied = true
     }
     onWidthChanged: if (!sizesApplied) Qt.callLater(applySizes)
@@ -2525,7 +2618,7 @@ ApplicationWindow {
                         implicitWidth: 4
                         color: SplitHandle.pressed ? Style.accent : SplitHandle.hovered ? "#3a3a3a" : Style.window
                     }
-                    DockFrame { id: frameA; slot: "A"; SplitView.preferredWidth: win.width * 0.42; SplitView.minimumWidth: 260; onWidthChanged: if (topRow.resizing) sizeSaver.restart() }
+                    DockFrame { id: frameA; slot: "A"; visible: (Ui.layout.frames.A || []).length > 0 || Ui.dragPanel !== ""; SplitView.preferredWidth: win.width * 0.42; SplitView.minimumWidth: 260; onWidthChanged: if (topRow.resizing) sizeSaver.restart() }
                     DockFrame { id: frameB; slot: "B"; SplitView.fillWidth: true; SplitView.minimumWidth: 320 }
                     DockFrame {
                         id: frameC
@@ -2545,7 +2638,7 @@ ApplicationWindow {
                         implicitWidth: 4
                         color: SplitHandle.pressed ? Style.accent : SplitHandle.hovered ? "#3a3a3a" : Style.window
                     }
-                    DockFrame { id: frameD; slot: "D"; SplitView.preferredWidth: 420; SplitView.minimumWidth: 240; onWidthChanged: if (bottomRow.resizing) sizeSaver.restart() }
+                    DockFrame { id: frameD; slot: "D"; visible: !win.colorWorkspace; SplitView.preferredWidth: 420; SplitView.minimumWidth: 240; onWidthChanged: if (bottomRow.resizing) sizeSaver.restart() }
                     // Drag its edges to widen it: the buttons wrap into more columns.
                     ToolsPanel {
                         id: toolsFrame; objectName: "toolsPanel"; SplitView.preferredWidth: 40; SplitView.minimumWidth: 40; SplitView.maximumWidth: 260
@@ -2556,8 +2649,14 @@ ApplicationWindow {
                             function onResizingChanged() { if (!bottomRow.resizing) toolsFrame.SplitView.preferredWidth = toolsFrame.fitWidth(toolsFrame.width) }
                         }
                     }
-                    TimelinePanels { id: timelineFrame; SplitView.fillWidth: true; SplitView.minimumWidth: 500 }
-                    AudioMeters { SplitView.preferredWidth: 48; SplitView.minimumWidth: 48; SplitView.maximumWidth: 48 }
+                    TimelinePanels { id: timelineFrame; visible: !win.colorWorkspace; SplitView.fillWidth: visible; SplitView.minimumWidth: 500 }
+                    // The Color workspace grades here instead of cutting.
+                    ColorPanel { id: colorPanel; objectName: "colorPanel"; visible: win.colorWorkspace; SplitView.fillWidth: visible; SplitView.minimumWidth: 500 }
+                    // Drag the divider to widen the meters (and their fader).
+                    AudioMeters {
+                        id: metersFrame; visible: !win.colorWorkspace; SplitView.preferredWidth: 48; SplitView.minimumWidth: 48; SplitView.maximumWidth: 220
+                        onWidthChanged: if (bottomRow.resizing) sizeSaver.restart()
+                    }
                 }
             }
 
@@ -2596,6 +2695,7 @@ ApplicationWindow {
         }
     }
     readonly property Item timelinePanel: timelineFrame.timelineView
+    readonly property bool colorWorkspace: Ui.workspace === "color"
 
     // Premiere's status bar: what the current tool does.
     readonly property var toolHints: ({
@@ -2759,6 +2859,7 @@ ApplicationWindow {
     ConfirmDialog { id: obsoleteAudioDialog }
     MarkerDialog { id: markerDialog }
     InterpretDialog { id: interpretDialog }
+    ImportLayeredDialog { id: importLayeredDialog }
     ButtonEditor { id: buttonEditor }
     AddGuideDialog { id: addGuideDialog }
     EditGuidesDialog { id: editGuidesDialog }
@@ -2798,4 +2899,6 @@ ApplicationWindow {
     Connections { target: Ui; function onClipFxRequested(clipId, index) { trackFxEditor.showClip(clipId, index) } }
     Connections { target: Ui; function onMarkerEditRequested(frame) { markerDialog.openFor(frame) } }
     ConfirmDialog { id: confirm }
+    // Agents driving this window (a1edit mcp --attach): confirm prompts and toasts.
+    AgentControl {}
 }
