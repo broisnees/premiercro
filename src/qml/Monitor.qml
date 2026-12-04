@@ -2133,7 +2133,7 @@ Item {
         }
 
         // Show Transport Controls (the panel menu), per monitor, kept.
-        MonitorTransport { id: transportRow; Layout.fillWidth: true; host: monitor; visible: prefs.get("monitorTransport_" + monitor.role) !== false }
+        MonitorTransport { id: transportRow; objectName: "transportRow"; Layout.fillWidth: true; host: monitor; visible: prefs["monitorTransport_" + monitor.role] !== false }
     }
 
     PMenu {

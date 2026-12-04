@@ -8,7 +8,9 @@
  {"check": "programPanel.displayMode === 'red'", "note": "Display Mode offers the Red channel (and Green, Blue)"},
  {"eval": "programPanel.displayMode = 'composite'; prefs.set('monitorTransport_program', false); true"},
  {"wait": 100},
- {"check": "!Ui.transitionClipboard.find(programPanel, 'transportRow') || prefs.get('monitorTransport_program') === false", "note": "Show Transport Controls hides the program transport"},
+ {"check": "Ui.transitionClipboard.find(programPanel, 'transportRow').visible === false", "note": "Show Transport Controls hides the program transport"},
  {"eval": "prefs.set('monitorTransport_program', true); true"},
+ {"wait": 100},
+ {"check": "Ui.transitionClipboard.find(programPanel, 'transportRow').visible === true", "note": "and shows it again"},
  {"quit": 0}
 ]
