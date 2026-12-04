@@ -1,0 +1,110 @@
+[
+ {
+  "eval": "Ui.transitionClipboard = { all: function all(o, n, out) { out = out || []; if (!o) return out; if (o.objectName === n) out.push(o); const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) all(c, n, out); return out } }; prefs.set('libraryFolder', project.path.replace(/[^/]*$/, '') + 'shared-lib'); prefs.set('collabAuthor', 'Ana')"
+ },
+ {
+  "run": "window.libraries"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "assetLibrary.folder.endsWith('shared-lib') && assetLibrary.items.length === 0",
+  "note": "the library follows its folder preference"
+ },
+ {
+  "eval": "assetLibrary.addPalette('Brand', ['#e63946', '#f1faee', '#1d3557'])"
+ },
+ {
+  "eval": "Ui.transitionClipboard.g = timeline.addGraphic([{ type: 'text', enabled: true, params: {}, strings: { text: 'Lower third', color: '#ffffff' } }], 0, 60, 'Lower third')"
+ },
+ {
+  "eval": "timeline.selectIds([Ui.transitionClipboard.g])"
+ },
+ {
+  "run": "library.addSelection"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "assetLibrary.items.length === 2 && assetLibrary.items.some(i => i.type === 'graphic' && i.name === 'Lower third') && assetLibrary.items.every(i => i.author === 'Ana')",
+  "note": "colors and the selected graphic go into the library"
+ },
+ {
+  "check": "Ui.transitionClipboard.all(win.contentItem, 'librarySwatch').filter(s => s.visible).length >= 3",
+  "note": "swatches show"
+ },
+ {
+  "eval": "const dir = assetLibrary.folder + '/items/'; prefs.writeJsonFile(dir + 'from-bob.json', { type: 'colors', name: 'Bob palette', author: 'Bob', created: '2099-01-01T00:00:00Z', colors: ['#000000'] }); assetLibrary.refresh()"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "assetLibrary.items.length === 3 && assetLibrary.items[2].author === 'Bob'",
+  "note": "another machine's addition in the shared folder shows up"
+ },
+ {
+  "eval": "const c = timeline.clip(Ui.transitionClipboard.g); Ui.transitionClipboard.layer = c.effects.find(e => e.type === 'text').index; timeline.selectIds([Ui.transitionClipboard.g]); graphicsPanel.layerIndex = Ui.transitionClipboard.layer"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "click": "(() => { const s = Ui.transitionClipboard.all(win.contentItem, 'librarySwatch').filter(s => s.color.toString() === '#e63946')[0]; const p = s.mapToItem(null, 8, 8); return [p.x, p.y] })()"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "(timeline.clip(Ui.transitionClipboard.g).effects.find(e => e.type === 'text').strings.find(s => s.key === 'color') || {}).value === '#e63946'",
+  "note": "clicking a swatch fills the picked graphics layer"
+ },
+ {
+  "eval": "const g = assetLibrary.items.find(i => i.type === 'graphic'); Ui.transitionClipboard.placed = assetLibrary.insert(g.id, 150, -1)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "Ui.transitionClipboard.placed > 0 && timeline.clip(Ui.transitionClipboard.placed).kind === 'title' && timeline.clip(Ui.transitionClipboard.placed).start === 150",
+  "note": "a library graphic goes onto the timeline"
+ },
+ {
+  "eval": "const row = Ui.transitionClipboard.all(win.contentItem, 'libraryList')[0]; const items = assetLibrary.items; Ui.transitionClipboard.dragFrom = (it => it.mapToItem(null, 120, it.height / 2))(row.itemAtIndex(row.model.findIndex(i => i.type === 'graphic'))); Ui.transitionClipboard.dragTo = timelinePanel.mapToItem(null, timelinePanel.width * 0.75, timelinePanel.height * 0.42); Ui.transitionClipboard.titleCount = () => { let n = 0; for (let id = 1; id < 500; ++id) { const c = timeline.clip(id); if (c && c.kind === 'title') ++n } return n }; Ui.transitionClipboard.n0 = Ui.transitionClipboard.titleCount()"
+ },
+ {
+  "press": "[Ui.transitionClipboard.dragFrom.x, Ui.transitionClipboard.dragFrom.y]",
+  "wait": 120
+ },
+ {
+  "move": "[Ui.transitionClipboard.dragFrom.x + 30, Ui.transitionClipboard.dragFrom.y + 10]",
+  "wait": 120
+ },
+ {
+  "move": "[Ui.transitionClipboard.dragTo.x - 40, Ui.transitionClipboard.dragTo.y]",
+  "wait": 120
+ },
+ {
+  "move": "[Ui.transitionClipboard.dragTo.x, Ui.transitionClipboard.dragTo.y]",
+  "wait": 120
+ },
+ {
+  "release": "[Ui.transitionClipboard.dragTo.x, Ui.transitionClipboard.dragTo.y]",
+  "wait": 120
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "Ui.transitionClipboard.titleCount() === Ui.transitionClipboard.n0 + 1",
+  "note": "dragging a library graphic onto the timeline places it"
+ },
+ {
+  "shot": "/tmp/claude-1000/-home-nees-a1edit/8a8331c5-c35d-4fa1-82cf-a61afd3d3504/scratchpad/shots/libraries.png"
+ },
+ {
+  "quit": 0
+ }
+]
