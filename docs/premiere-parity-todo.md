@@ -47,7 +47,7 @@ Timeline clips and bands
 - [ ] A11 M with a clip selected adds a clip marker
 - [x] A12 Razor Alt-click cuts one side of a linked pair
 - [ ] A13 Speed-ramp keyframe halves
-- [ ] A14 Open in Source loads the timeline instance (In/Out, matching frame)
+- [x] A14 Open in Source loads the timeline instance (In/Out, matching frame)
 - [ ] A15 Typed relative timecode (+15) moves / trims the selection
 - [x] A16 Nudge Clip Selection Up / Down (Alt+Up / Down)
 - [x] A17 Select Nearest Edit Point as Ripple In / Out, Roll, Trim In / Out

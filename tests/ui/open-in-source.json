@@ -1,0 +1,9 @@
+[
+ {"wait": 800},
+ {"eval": "const id = timeline.clipSummaries().find(c => c.video && c.start === 180).id; timeline.selectIds([id]); program.seek(200); Ui.transitionClipboard = { id: id, c: timeline.clip(id) }; Ui.run('clip.openInSource'); true"},
+ {"wait": 600},
+ {"check": "session.sourcePath === Ui.transitionClipboard.c.path", "note": "Open in Source loads the clip's media"},
+ {"check": "(() => { const c = Ui.transitionClipboard.c; const inF = Math.round(c.inPoint); return Math.abs(sourcePanel.markIn - inF) <= 1 && Math.abs(sourcePanel.markOut - (inF + c.length)) <= 1 })()", "note": "with the clip's In and Out marked"},
+ {"check": "Math.abs(source.position - (Math.round(Ui.transitionClipboard.c.inPoint) + 20)) <= 1", "note": "on the frame under the playhead"},
+ {"quit": 0}
+]

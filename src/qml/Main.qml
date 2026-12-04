@@ -1032,7 +1032,7 @@ ApplicationWindow {
             { id: "clip.nest", label: qsTr("Nest…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0, run: () => timeline.nestSelection() },
             { id: "clip.removeTransitions", label: qsTr("Remove Transitions"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0, run: () => timeline.removeTransitions() },
             { id: "clip.openInSource", label: qsTr("Open in Source Monitor"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0,
-              run: () => { session.loadSource(timeline.clip(timeline.selection[0]).path); Ui.activeMonitor = "source"; Ui.showSourceTab() } },
+              run: () => win.openClipInSource(timeline.selection[0]) },
             { id: "clip.revealInProject", label: qsTr("Reveal in Project"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0,
               run: () => { Ui.selectedMedia = timeline.clip(timeline.selection[0]).path; Ui.activePanel = "project" } },
             { id: "clip.proxy", label: qsTr("Create Proxies"), category: qsTr("Clip"), keys: [], run: () => proxies.create(timeline.selection.map(id => timeline.clipPath(id))) },
@@ -1665,6 +1665,24 @@ ApplicationWindow {
         }
     }
 
+    // A timeline clip in the Source Monitor as Premiere opens it: its media
+    // with the clip's In and Out marked and the frame under the playhead
+    // (or its first) showing.
+    function openClipInSource(id) {
+        const c = timeline.clip(id)
+        if (!c || !c.path)
+            return
+        session.loadSource(c.path)
+        if (c.kind === "media" && c.sourceUs >= 0) {
+            const span = Math.max(1, Math.round(c.length * (c.speed || 1)))
+            const first = Math.round(c.inPoint)
+            session.setSourceRangeFrames(first, first + span)
+            const into = program.position >= c.start && program.position < c.start + c.length ? Math.round((program.position - c.start) * (c.speed || 1)) : 0
+            source.seek(first + into)
+        }
+        Ui.activeMonitor = "source"
+        Ui.showSourceTab()
+    }
     // The edit point nearest the playhead, picked as `mode` on its incoming
     // clip's head (`head`) or outgoing clip's tail; the playhead goes to it.
     function pickNearestEdit(head, mode) {

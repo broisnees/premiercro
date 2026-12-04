@@ -883,9 +883,7 @@ Item {
                 timeline.openSequence(parseInt(String(clipItem.path).substring(11)))
                 return
             }
-            session.loadSource(clipItem.path)
-            Ui.activeMonitor = "source"
-            Ui.showSourceTab()
+            win.openClipInSource(clipItem.clipId)
         }
     }
 
