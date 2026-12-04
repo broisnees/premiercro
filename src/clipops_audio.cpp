@@ -47,6 +47,7 @@ std::vector<float> readClip(const TimelineState &state, const Clip &clip, int64_
         decoder.setPick(2 * (clip.channels - Clip::PairChannel), 2 * (clip.channels - Clip::PairChannel) + 1);
     else
         decoder.setPick(clip.channels >= Clip::PickChannel ? clip.channels - Clip::PickChannel : -1);
+    decoder.setSurround(clip.channels == Clip::Surround51);
     const int64_t start = state.framesToSamples(clip.in);
     const int64_t length = state.framesToSamples(clip.duration);
     const int64_t total = clip.sourceUs > 0 ? int64_t(double(clip.sourceUs) * rate / 1e6) : start + length + handle;
