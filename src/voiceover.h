@@ -2,12 +2,14 @@
 
 #include <QAudioFormat>
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <functional>
 #include <memory>
 
 class QAudioSink;
+class QTimer;
 class QBuffer;
 class QAudioSource;
 class QFile;
@@ -24,6 +26,14 @@ class VoiceOver : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
     Q_PROPERTY(int track READ track NOTIFY recordingChanged)
+    // The sequence frame the take began at, for the timeline's live clip
+    // (a punch-in's In, though the file starts in the preroll).
+    Q_PROPERTY(qint64 startFrame READ startFrame NOTIFY recordingChanged)
+    // A punch-in take's Out, where its clip will end; -1 otherwise.
+    Q_PROPERTY(qint64 punchOut READ punchOut NOTIFY recordingChanged)
+    // A tone from a timer instead of a device (A1EDIT_FAKE_MIC=1 sets it):
+    // takes record and land the same way on a machine without a microphone.
+    Q_PROPERTY(bool fakeInput READ fakeInput WRITE setFakeInput NOTIFY recordingChanged)
     Q_PROPERTY(double level READ level NOTIFY levelChanged)
     Q_PROPERTY(bool metering READ metering WRITE setMetering NOTIFY meteringChanged)
     // The audio track whose header R button is lit (-1 for none): the
@@ -36,6 +46,10 @@ public:
 
     bool recording() const { return m_recording; }
     int track() const { return m_track; }
+    qint64 startFrame() const { return m_punchIn >= 0 ? m_punchIn : m_frame; }
+    qint64 punchOut() const { return m_punchOut; }
+    bool fakeInput() const { return m_fake; }
+    void setFakeInput(bool on);
     double level() const { return m_level; } // linear peak, decaying
     bool metering() const { return m_metering; }
     void setMetering(bool on);
@@ -58,6 +72,9 @@ public:
 
     // Starts recording for `track` from sequence frame `frame` into `folder`.
     Q_INVOKABLE bool start(int track, qint64 frame, const QString &folder);
+    // Punch-in: records from `frame` (in the preroll) for a clip that will
+    // cover exactly `in` to `out`; the take ends with punchRecorded.
+    Q_INVOKABLE bool startPunch(int track, qint64 frame, qint64 in, qint64 out, const QString &folder);
     Q_INVOKABLE void stop();
 
     // A RIFF/WAVE header for samples in `format`, sized for `dataBytes`.
@@ -75,6 +92,9 @@ signals:
     void armedTrackChanged();
     // The take, ready to import and place.
     void recorded(const QString &path, int track, qint64 frame);
+    // A punch-in take: the file began at sequence frame `frame` and runs
+    // `seconds`; its clip goes from `in` to `out` on `track`.
+    void punchRecorded(const QString &path, int track, qint64 frame, qint64 in, qint64 out, double seconds);
     void message(const QString &text);
 
 private:
@@ -85,6 +105,12 @@ private:
     bool openSource();
     void closeSource();
     void finishFile();
+    // Mono samples from the input (or the fake one): into the take, the
+    // play-through and the meter.
+    void consume(const QByteArray &data);
+    void fakeTick();
+    bool begin(int track, qint64 frame, const QString &folder);
+    bool sourceOpen() const { return m_source || m_fakeTimer; }
     std::unique_ptr<QAudioSource> m_source;
     QIODevice *m_sourceDevice = nullptr;
     std::unique_ptr<QAudioSink> m_playThrough;
@@ -104,6 +130,11 @@ private:
     int m_track = -1;
     int m_armed = -1;
     qint64 m_frame = 0;
+    qint64 m_punchIn = -1, m_punchOut = -1;
+    bool m_fake = false;
+    QTimer *m_fakeTimer = nullptr;
+    qint64 m_fakeSamples = 0; // samples the fake input has produced
+    QElapsedTimer m_fakeClock;
     QString m_path;
     double m_level = 0;
 };
