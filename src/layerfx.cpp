@@ -1,5 +1,8 @@
 #include "layerfx.h"
 
+#include "bgremove.h"
+#include "generators.h"
+#include "colorlut.h"
 #include "compositor.h"
 #include "effects.h"
 #include "maskshape.h"
@@ -22,7 +25,10 @@ namespace {
 enum Kind {
     CornerPin = 1, Basic3D, Magnify, Offset, Spherize, Twirl, WaveWarp, Turbulent, Ramp, FourColor, LensFlare,
     Lightning, AlphaAdjust, ColorKey, LumaKey, Lighting, CameraBlur, Flicker, VrBlur, VrChroma, VrGradients,
-    VrDenoise, VrGlitch, VrFractal, VrGlow, VrPlaneToSphere, VrRotate, VrSharpen, RollingShutter, VrView
+    VrDenoise, VrGlitch, VrFractal, VrGlow, VrPlaneToSphere, VrRotate, VrSharpen, RollingShutter, VrView,
+    MatteCut, MatteUnder, // Remove Background (bgremove.cpp)
+    GlowBlur, Glow, Particles,
+    ColorAdjust
 };
 
 // ---- A little GLSL in C++, so apply() reads like layerfx.frag ----------------
@@ -256,6 +262,44 @@ V2 localOf(V3 d)
     return {lon / (2 * PI) + 0.5f, 0.5f - lat / PI};
 }
 
+// Hue, saturation and value of a straight color, each 0..1 (hsvOf() in
+// layerfx.frag).
+V3 hsvOf(V3 c)
+{
+    const float mx = std::max(c.x, std::max(c.y, c.z)), mn = std::min(c.x, std::min(c.y, c.z)), d = mx - mn;
+    float h = 0;
+    if (d > 1e-6f) {
+        if (mx == c.x)
+            h = (c.y - c.z) / d;
+        else if (mx == c.y)
+            h = (c.z - c.x) / d + 2;
+        else
+            h = (c.x - c.y) / d + 4;
+        h = h / 6;
+        if (h < 0)
+            h += 1;
+    }
+    return {h, mx > 0 ? d / mx : 0.0f, mx};
+}
+
+// An HSL (kind 1) or Luminance (kind 2) mask's key on a straight color:
+// b is hue center, half width, saturation min and max; c luminance min and
+// max and softness, all 0..1.
+float rangeKey(V3 col, int kind, V4 b, V4 c)
+{
+    const float soft = std::max(c.z, 0.001f);
+    const float y = clampf(luma(col), 0, 1);
+    float k = smoothstep(c.x - soft, c.x, y) * (1 - smoothstep(c.y, c.y + soft, y));
+    if (kind == 1) {
+        const V3 hsv = hsvOf(clamp(col, 0, 1));
+        float d = std::abs(hsv.x - b.x);
+        d = std::min(d, 1 - d);
+        k *= 1 - smoothstep(b.y, b.y + soft * 0.5f, d);
+        k *= smoothstep(b.z - soft, b.z, hsv.y) * (1 - smoothstep(b.w, b.w + soft, hsv.y));
+    }
+    return k;
+}
+
 // One pass over the whole picture, the CPU twin of layerfx.frag's main().
 struct Runner {
     const Pass &pass;
@@ -264,6 +308,9 @@ struct Runner {
     const float *p;
     float aspect;
     V2 texel;
+    const Img *before; // the picture as it came into the pass before (Glow's second pass)
+    // ColorAdjust's shape masks, one to a channel (channelCoverage()).
+    const QImage *cover = nullptr;
 
     V4 src(V2 q) const { return in.sample(q); }
     V2 pv(int i) const { return {p[i * 4], p[i * 4 + 1]}; }
@@ -320,6 +367,20 @@ struct Runner {
             total += w;
         }
         return sum / total;
+    }
+
+    // Glow's first pass reads what glows: the channels above the threshold
+    // (or the alpha above it), with how much glows in alpha.
+    V4 glowSource(V4 c) const
+    {
+        const float threshold = pf(1, 0), range = std::max(1 - threshold, 1e-3f);
+        const V3 s = straight(c);
+        if (pf(0, 3) > 0.5f) {
+            const float k = clampf((c.w - threshold) / range, 0, 1);
+            return v4(s * k, k);
+        }
+        const V3 b = vmax(s - splat(threshold), V3{}) / range * c.w;
+        return v4(b, std::max({b.x, b.y, b.z}));
     }
 
     V4 run(V2 uv) const
@@ -779,6 +840,56 @@ struct Runner {
                 const V3 c = straight(here) + (straight(here) - straight(blurred)) * pf(0, 1);
                 outc = v4(clamp(c, 0, 1) * here.w, here.w);
             }
+        } else if (kind == ColorAdjust) {
+            // A Color Mode Adjustment: Sharpness and Texture (unsharp masks
+            // one and three pixels wide), the grade's table, then its masks
+            // in order, each mixed in by its blend mode.
+            V4 c = here;
+            const float sharp = pf(0, 0), texture = pf(0, 1);
+            if (sharp != 0 || texture != 0) {
+                const V2 tx{texel.x, 0}, ty{0, texel.y};
+                const V4 n1 = (src(uv + tx) + src(uv - tx) + src(uv + ty) + src(uv - ty)) * 0.25f;
+                const V4 n3 = (src(uv + tx * 3.0f) + src(uv - tx * 3.0f) + src(uv + ty * 3.0f) + src(uv - ty * 3.0f)) * 0.25f;
+                c = here + (here - n1) * sharp + (here - n3) * texture;
+                c = v4(clamp(c.rgb(), 0, here.w), here.w);
+            }
+            V3 col = straight(c);
+            if (pass.lut && pf(1, 0) > 1.5f)
+                pass.lut->apply(col.x, col.y, col.z);
+            const V4 graded = v4(clamp(col, 0, 1) * here.w, here.w);
+            const int count = int(pf(0, 2) + 0.5f);
+            float m = 1;
+            if (count > 0) {
+                const V3 input = straight(here);
+                const int x = std::clamp(int(uv.x * in.w), 0, in.w - 1), y = std::clamp(int(uv.y * in.h), 0, in.h - 1);
+                const uchar *shapes = cover && !cover->isNull() ? cover->constScanLine(y) + x * 4 : nullptr;
+                for (int k = 0; k < count; ++k) {
+                    const V4 a{pf(2 + 3 * k, 0), pf(2 + 3 * k, 1), pf(2 + 3 * k, 2), pf(2 + 3 * k, 3)};
+                    const V4 b{pf(3 + 3 * k, 0), pf(3 + 3 * k, 1), pf(3 + 3 * k, 2), pf(3 + 3 * k, 3)};
+                    const V4 r{pf(4 + 3 * k, 0), pf(4 + 3 * k, 1), pf(4 + 3 * k, 2), pf(4 + 3 * k, 3)};
+                    const int maskKind = int(a.x + 0.5f), mode = int(a.y + 0.5f);
+                    float cover1;
+                    if (maskKind == 0) {
+                        cover1 = shapes ? shapes[std::clamp(int(r.w + 0.5f), 0, 3)] / 255.0f : 0.0f;
+                    } else {
+                        cover1 = rangeKey(input, maskKind, b, r);
+                        if (a.z > 0.5f)
+                            cover1 = 1 - cover1;
+                        cover1 *= a.w;
+                    }
+                    if (k == 0)
+                        m = mode == 1 ? 1 - cover1 : cover1;
+                    else if (mode == 0)
+                        m = std::max(m, cover1);
+                    else if (mode == 1)
+                        m = m * (1 - cover1);
+                    else if (mode == 2)
+                        m = std::min(m, cover1);
+                    else
+                        m = std::abs(m - cover1);
+                }
+            }
+            outc = mix(here, graded, m);
         } else if (kind == VrView) {
             V3 d{(uv.x * 2 - 1) * pf(4, 0), (1 - uv.y * 2) * pf(4, 1), 1};
             d = d * (1 / std::sqrt(dot(d, d)));
@@ -791,6 +902,55 @@ struct Runner {
             else if (layout == 2)
                 q.x *= 0.5f;
             outc = src(q);
+        } else if (kind == GlowBlur || kind == Glow) {
+            // Glow: a Gaussian over 2n + 1 taps, across in the first pass
+            // (from the bright parts) and down in the second.
+            const int n = int(pf(0, 2) + 0.5f);
+            const V2 step = kind == GlowBlur ? V2{pf(0, 0), 0} : V2{0, pf(0, 1)};
+            V4 sum;
+            float total = 0;
+            for (int j = 0; j <= 160 && j <= 2 * n; ++j) {
+                const float o = float(j - n), x = 3 * o / float(std::max(n, 1));
+                const float w = std::exp(-0.5f * x * x);
+                const V4 s = src(uv + step * o);
+                sum = sum + (kind == GlowBlur ? glowSource(s) : s) * w;
+                total += w;
+            }
+            sum = sum / total;
+            if (kind == GlowBlur) {
+                outc = sum;
+            } else {
+                const V4 base = before ? before->sample(uv) : here;
+                const float k = clampf(sum.w, 0, 1);
+                V3 glow = sum.rgb();
+                if (pf(1, 2) > 0.5f)
+                    glow = mix(pc(4), pc(3), smoothstep(0, 1, k)) * k;
+                glow = glow * pf(1, 1);
+                const V3 g = clamp(glow, 0, 1);
+                const float ga = std::max({g.x, g.y, g.z});
+                const int composite = int(pf(1, 3) + 0.5f), mode = int(pf(2, 0) + 0.5f);
+                if (composite == 0) {
+                    const V3 b = base.rgb();
+                    const V3 c = mode == 0 ? b + glow : mode == 1 ? b + g - b * g : vmax(b, g);
+                    const float a = base.w + ga * (1 - base.w);
+                    outc = v4(vmin(c, splat(a)), a);
+                } else if (composite == 1) {
+                    outc = base + v4(g, ga) * (1 - base.w);
+                } else {
+                    outc = v4(g, ga);
+                }
+            }
+        } else if (kind == Particles) {
+            // Particles: the picture drawn on the CPU over the layer, over
+            // black, or alone.
+            const V4 parts = overlay ? overlay->sample(uv) : V4{};
+            const int composite = int(pf(0, 0) + 0.5f);
+            if (composite == 1)
+                outc = {parts.x, parts.y, parts.z, 1};
+            else if (composite == 2)
+                outc = parts;
+            else
+                outc = parts + here * (1 - parts.w);
         } else if (kind == RollingShutter) {
             const int scan = int(pf(0, 3) + 0.5f);
             const float along = scan == 0 ? uv.y : scan == 1 ? 1 - uv.y : scan == 2 ? uv.x : 1 - uv.x;
@@ -811,6 +971,50 @@ struct Runner {
                     v = sum / total;
             }
             outc = src(uv + v * (pf(0, 2) * (along - 0.5f)));
+        } else if (kind == MatteCut) {
+            // Remove Background: the finished matte in the overlay's red.
+            const float a = overlay ? overlay->sample(uv).x : 1.0f;
+            const int view = int(pf(0, 0) + 0.5f), mode = int(pf(0, 1) + 0.5f);
+            V3 c = straight(here);
+            if (view == 1) {
+                outc = v4(splat(a) * here.w, here.w);
+            } else if (view == 2) {
+                outc = v4(mix(c, V3{1, 0, 0}, 0.5f * (1 - a)) * here.w, here.w);
+            } else {
+                // Spill: the backdrop's color taken out of the half-covered edge.
+                if (pf(3, 3) > 0.5f && a > 0 && a < 1) {
+                    const V3 f = clamp((c - pc(3) * (1 - a)) / std::max(a, 0.05f), 0, 1);
+                    c = mix(c, f, pf(0, 2));
+                }
+                const V4 fg = v4(c * (here.w * a), here.w * a);
+                V3 back{0, 0, 0};
+                if (mode == 1) {
+                    back = pc(1);
+                } else if (mode == 2) {
+                    back = mix(pc(1), pc(2), uv.y);
+                } else if (mode == 5) {
+                    // Portrait mode: the picture blurred, the subject left out
+                    // of the blur so it doesn't halo.
+                    const float radius = pf(0, 3);
+                    V3 sum{0, 0, 0};
+                    float total = 0;
+                    for (int i = 0; i < 48; ++i) {
+                        const float r = std::sqrt((float(i) + 0.5f) / 48) * radius;
+                        const float t = float(i) * 2.39996323f;
+                        const V2 q = uv + V2{std::cos(t) * r / aspect, std::sin(t) * r};
+                        const float w = 1.02f - (overlay ? overlay->sample(q).x : 0.0f);
+                        sum = sum + straight(src(q)) * w;
+                        total += w;
+                    }
+                    back = sum / total;
+                }
+                const float under = (mode == 1 || mode == 2 || mode == 5) ? here.w * (1 - a) : 0.0f;
+                outc = fg + v4(back * under, under);
+            }
+        } else if (kind == MatteUnder) {
+            // Remove Background's image or track background, under the cut-out.
+            const V4 b = overlay ? overlay->sample(uv) : V4{};
+            outc = here + b * (1 - here.w);
         }
         return outc;
     }
@@ -825,7 +1029,7 @@ const QStringList &types()
                                   "alphaAdjust", "colorKey", "lumaKey", "lightingEffects", "cameraBlur",
                                   "reduceFlicker", "vrBlur", "vrChroma", "vrGradients", "vrDenoise", "vrGlitch",
                                   "vrFractalNoise", "vrGlow", "vrPlaneToSphere", "vrProjection", "vrRotateSphere",
-                                  "vrSharpen", "rollingShutter"};
+                                  "vrSharpen", "rollingShutter", "glow", "particles"};
     return list;
 }
 
@@ -1012,10 +1216,12 @@ QImage drawLightning(const Effect &e, const Context &c, QSize pixels)
 
 }
 
-bool handles(const QString &type) { return types().contains(type); }
+bool handles(const QString &type) { return types().contains(type) || bgremove::handles(type) || generators::handles(type); }
 
 int inputTrack(const Effect &effect, double time)
 {
+    if (bgremove::handles(effect.type))
+        return bgremove::inputTrack(effect, time);
     return effect.type == "lightingEffects" ? int(effect.param("bumpLayer", time)) : 0;
 }
 
@@ -1054,6 +1260,14 @@ void fitDefaults(Effect &effect, QSizeF frame)
 
 void add(QVector<Pass> &passes, const Effect &e, const Context &c)
 {
+    if (bgremove::handles(e.type)) {
+        bgremove::add(passes, e, c);
+        return;
+    }
+    if (generators::handles(e.type)) {
+        generators::add(passes, e, c);
+        return;
+    }
     const double t = c.time;
     auto p = [&](const char *key) { return e.param(key, t); };
     const double W = std::max(1.0, c.frame.width()), H = std::max(1.0, c.frame.height());
@@ -1177,6 +1391,37 @@ void add(QVector<Pass> &passes, const Effect &e, const Context &c)
         const QSize pixels = (c.frame * c.motionScale * c.scale).toSize().expandedTo(QSize(1, 1)).boundedTo(QSize(8192, 8192));
         pass.image = drawLightning(e, c, pixels);
         put(pass, 0, float(p("blendMode")));
+    } else if (type == "glow") {
+        // Radius is in the clip's frame pixels; the blur's sigma is half of
+        // it and reaches three sigmas. The taps follow the rendered pixels
+        // (up to 80 each side), so a small preview stays quick.
+        const double radius = std::max(0.0, p("radius")), sigma = radius / 2;
+        const double rendered = sigma * c.motionScale * c.scale;
+        const int n = qBound(1, int(std::ceil(3 * rendered)), 80);
+        const double step = 3 * sigma / n;
+        const double intensity = std::max(0.0, p("intensity"));
+        const int composite = qBound(0, int(p("composite")), 2);
+        if (intensity <= 0 && composite < 2)
+            return;
+        put(pass, 0, float(step / W), float(step / H), float(n), p("basedOn") >= 0.5 ? 1 : 0);
+        put(pass, 1, float(qBound(0.0, p("threshold"), 100.0) / 100), float(intensity), p("colors") >= 0.5 ? 1 : 0, float(composite));
+        put(pass, 2, float(qBound(0, int(p("operation")), 2)));
+        putColor(pass, 3, colorOf(e, "colorA", "#ffffff"));
+        putColor(pass, 4, colorOf(e, "colorB", "#ffaa33"));
+        Pass first = pass;
+        first.kind = GlowBlur;
+        first.intermediate = true;
+        passes.append(first);
+        pass.kind = Glow;
+        pass.original = true;
+    } else if (type == "particles") {
+        pass.kind = Particles;
+        const int composite = qBound(0, int(p("composite")), 2);
+        if (composite == 0 && (p("birthRate") <= 0 || p("opacity") <= 0))
+            return;
+        const QSize pixels = (c.frame * c.motionScale * c.scale).toSize().expandedTo(QSize(1, 1)).boundedTo(QSize(8192, 8192));
+        pass.image = drawParticles(e, c, pixels);
+        put(pass, 0, float(composite));
     } else if (type == "alphaAdjust") {
         pass.kind = AlphaAdjust;
         put(pass, 0, float(p("opacity") / 100), p("ignoreAlpha") >= 0.5 ? 1 : 0, p("invertAlpha") >= 0.5 ? 1 : 0,
@@ -1343,6 +1588,80 @@ QImage maskCoverage(const Pass::Mask &mask, QSize size)
     return cover;
 }
 
+QImage channelCoverage(const Pass &pass, QSize size)
+{
+    QImage out(size, QImage::Format_RGBA8888);
+    out.fill(0);
+    for (int k = 0; k < std::min<int>(4, pass.channels.size()); ++k) {
+        if (pass.channels[k].shape <= 0)
+            continue;
+        const QImage cover = maskCoverage(pass.channels[k], size);
+        for (int y = 0; y < size.height(); ++y) {
+            const uchar *c = cover.constScanLine(y);
+            uchar *d = out.scanLine(y) + k;
+            for (int x = 0; x < size.width(); ++x, d += 4)
+                *d = c[x];
+        }
+    }
+    return out;
+}
+
+void addColorAdjust(QVector<Pass> &passes, const Effect &adjust, const QVector<const Effect *> &masks, double time,
+                    QSizeF layerSize)
+{
+    Pass pass;
+    pass.kind = ColorAdjust;
+    const bool detail = adjust.param("detailOn", time) >= 0.5;
+    const float sharpness = detail ? float(adjust.param("sharpness", time)) : 0;
+    const float texture = detail ? float(adjust.param("texture", time)) : 0;
+    // Positive values sharpen past the picture; negative ones soften
+    // toward the neighbors' average, all the way at -1.
+    const float sharp = sharpness > 0 ? sharpness * 1.5f : sharpness;
+    const float coarse = texture > 0 ? texture : texture * 0.8f;
+    pass.lut = lumetri::bakeStack({&adjust}, time);
+    if (!pass.lut && sharp == 0 && coarse == 0)
+        return;
+    int count = 0;
+    auto addShape = [&](const Pass::Mask &mask, int blend) {
+        if (count >= kMaxAdjustMasks || pass.channels.size() >= kMaxAdjustShapes)
+            return;
+        put(pass, 2 + 3 * count, 0, float(blend), 0, 1);
+        put(pass, 4 + 3 * count, 0, 0, 0, float(pass.channels.size()));
+        pass.channels.append(mask);
+        ++count;
+    };
+    // The Adjustment's own mask parameters (Effect Controls' mask tools).
+    if (adjust.param("maskShape", time) >= 1) {
+        Pass::Mask own;
+        readMask(adjust, time, layerSize, &own);
+        addShape(own, 0);
+    }
+    for (const Effect *mask : masks) {
+        if (!mask->enabled || count >= kMaxAdjustMasks)
+            continue;
+        const int kind = int(mask->param("maskKind", time));
+        const int blend = std::clamp(int(mask->param("blend", time)), 0, 3);
+        if (kind == 0) {
+            Pass::Mask shape;
+            readMask(*mask, time, layerSize, &shape);
+            // A Pen mask not drawn yet covers nothing: its channel stays 0.
+            addShape(shape, blend);
+            continue;
+        }
+        const float softness = float(std::clamp(mask->param("softness", time) / 100, 0.0, 1.0));
+        const float opacity = float(std::clamp(mask->param("maskOpacity", time) / 100, 0.0, 1.0));
+        put(pass, 2 + 3 * count, kind == 1 ? 1 : 2, float(blend), mask->param("maskInvert", time) >= 0.5 ? 1 : 0, opacity);
+        put(pass, 3 + 3 * count, float(std::fmod(mask->param("hueCenter", time) + 360, 360.0) / 360),
+            float(std::clamp(mask->param("hueRange", time), 1.0, 360.0) / 720), float(mask->param("satMin", time) / 100),
+            float(mask->param("satMax", time) / 100));
+        put(pass, 4 + 3 * count, float(mask->param("lumMin", time) / 100), float(mask->param("lumMax", time) / 100), softness, 0);
+        ++count;
+    }
+    put(pass, 0, sharp, coarse, float(count), colorpipe::options().tetrahedral ? 1 : 0);
+    put(pass, 1, pass.lut ? float(pass.lut->size) : 0);
+    passes.append(pass);
+}
+
 void readMask(const Effect &effect, double time, QSizeF layerSize, Pass::Mask *mask)
 {
     *mask = {};
@@ -1368,7 +1687,11 @@ void apply(QImage &image, const QVector<Pass> &passes)
     if (passes.isEmpty() || image.isNull())
         return;
     Img current = toImg(image);
-    for (const Pass &pass : passes) {
+    Img before; // what came into the pass before, for a pass that reads it
+    for (int index = 0; index < passes.size(); ++index) {
+        const Pass &pass = passes[index];
+        if (index + 1 < passes.size() && passes[index + 1].original)
+            before = current;
         Img overlay;
         QImage picture = pass.image;
         if (pass.input)
@@ -1379,22 +1702,31 @@ void apply(QImage &image, const QVector<Pass> &passes)
         next.w = current.w;
         next.h = current.h;
         next.px.resize(current.px.size());
+        const QImage cover = pass.channels.isEmpty() ? QImage() : channelCoverage(pass, QSize(current.w, current.h));
         const Runner runner{pass, current, picture.isNull() ? nullptr : &overlay, pass.p,
-                            float(current.w) / std::max(1, current.h), {1.0f / current.w, 1.0f / current.h}};
+                            float(current.w) / std::max(1, current.h), {1.0f / current.w, 1.0f / current.h},
+                            pass.original && !before.px.empty() ? &before : nullptr, &cover};
         parallelFor(current.h, qint64(current.w) * current.h, [&](int first, int last) {
             for (int y = first; y < last; ++y)
                 for (int x = 0; x < current.w; ++x)
                     next.px[size_t(y) * current.w + x] = runner.run({(x + 0.5f) / current.w, (y + 0.5f) / current.h});
         });
-        if (pass.mask.shape > 0) {
-            // Only inside the mask: the pass mixed over what came in.
+        if (pass.intermediate) {
+            // The GPU keeps what passes between the two passes in 8 bits.
+            for (V4 &c : next.px)
+                c = {std::round(clampf(c.x, 0, 1) * 255) / 255, std::round(clampf(c.y, 0, 1) * 255) / 255,
+                     std::round(clampf(c.z, 0, 1) * 255) / 255, std::round(clampf(c.w, 0, 1) * 255) / 255};
+        } else if (pass.mask.shape > 0) {
+            // Only inside the mask: the pass mixed over what came in (or,
+            // for a second pass, over what came into the first).
+            const Img &under = pass.original && !before.px.empty() ? before : current;
             const QImage cover = maskCoverage(pass.mask, QSize(current.w, current.h));
             for (int y = 0; y < current.h; ++y) {
                 const uchar *c = cover.constScanLine(y);
                 for (int x = 0; x < current.w; ++x) {
                     const float t = c[x] / 255.0f;
                     V4 &out = next.px[size_t(y) * current.w + x];
-                    const V4 &in = current.px[size_t(y) * current.w + x];
+                    const V4 &in = under.px[size_t(y) * current.w + x];
                     out = {in.x + (out.x - in.x) * t, in.y + (out.y - in.y) * t, in.z + (out.z - in.z) * t, in.w + (out.w - in.w) * t};
                 }
             }
