@@ -572,4 +572,25 @@ Selection select(const QImage &picture, QPoint seed)
     return out;
 }
 
+std::vector<uint8_t> cutGrid(int w, int h, const std::vector<float> &objectCost, const std::vector<float> &backgroundCost,
+                             const std::vector<float> &right, const std::vector<float> &down)
+{
+    MaxFlow flow(w * h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const int i = y * w + x;
+            // Labeled background pays the source link, object the sink link.
+            flow.terminal(i, backgroundCost[size_t(i)], objectCost[size_t(i)]);
+            if (x + 1 < w && right[size_t(i)] > 0)
+                flow.add(i, i + 1, right[size_t(i)], right[size_t(i)]);
+            if (y + 1 < h && down[size_t(i)] > 0)
+                flow.add(i, i + w, down[size_t(i)], down[size_t(i)]);
+        }
+    flow.run();
+    std::vector<uint8_t> out(size_t(w) * h);
+    for (int i = 0; i < w * h; ++i)
+        out[size_t(i)] = flow.sourceSide(i) ? 1 : 0;
+    return out;
+}
+
 } // namespace objectmask
