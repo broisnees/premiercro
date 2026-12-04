@@ -72,7 +72,7 @@ public:
     // Media Cache > Delete…: cache files for media not in `keep` (unused),
     // or all of them. Returns how many went.
     Q_INVOKABLE int deleteCacheFiles(bool unusedOnly, const QStringList &keep);
-    // A program on PATH, or empty.
+    // A program beside the A1Edit binary or on PATH, or empty.
     Q_INVOKABLE static QString findProgram(const QStringList &names);
     // General > Projects > Open in new window: a second A1Edit with
     // `path`. False if it couldn't start.

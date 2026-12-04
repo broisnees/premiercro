@@ -46,4 +46,14 @@ Root: HKA; Subkey: "Software\Classes\A1Edit.Project\DefaultIcon"; ValueType: str
 Root: HKA; Subkey: "Software\Classes\A1Edit.Project\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\a1edit.exe"" ""%1"""; Tasks: associate
 
 [Run]
+; a1edit.exe and the Qt DLLs are built with MSVC, so they need the Visual C++
+; runtime. vc_redist.x64.exe is already shipped in the folder, but copying it
+; there installs nothing: a machine whose MSVCP140.dll is older than the
+; toolset A1Edit was built with crashes at startup with 0xc0000005 inside
+; MSVCP140.dll -- the DLL loads, so there is no missing-dependency message,
+; and the GPU guard then blames the graphics driver and falls back to software
+; drawing before dying again. Install it before the first launch below.
+; Exit codes are not checked by [Run], so the 1638 a newer runtime returns is
+; harmless.
+Filename: "{app}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installing the Microsoft Visual C++ runtime..."; Flags: waituntilterminated skipifdoesntexist
 Filename: "{app}\a1edit.exe"; Description: "{cm:LaunchProgram,A1Edit}"; Flags: nowait postinstall skipifsilent
