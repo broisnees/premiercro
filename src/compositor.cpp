@@ -1,4 +1,7 @@
 #include "compositor.h"
+#include "imageedit.h"
+#include "shapelayer.h"
+#include "captionanim.h"
 #include "audiorack.h"
 #include "apppaths.h"
 
@@ -11,6 +14,11 @@
 #include "audiotap.h"
 #include "fx_auto.h"
 #include "fx_reframe.h"
+#include "screenfx.h"
+#include "behaviors.h"
+#include "motionblur.h"
+#include "parenting.h"
+#include "expressions.h"
 #include "previewcache.h"
 
 #include "audiodecoder.h"
@@ -714,21 +722,41 @@ QPainterPath layerPath(const Effect &e, double time, QRectF *background, QVector
         const QString kind = e.strings.value("shape").toString();
         if (kind == "Ellipse") {
             path.addEllipse(box);
-        } else if (kind == "Polygon") {
-            // A regular polygon inscribed in the box, a point at the top.
-            const int sides = std::clamp(int(std::lround(e.param("sides", time))), 3, 64);
-            QPolygonF polygon;
-            for (int i = 0; i < sides; ++i) {
-                const double angle = -M_PI / 2 + 2 * M_PI * i / sides;
-                polygon << QPointF(std::cos(angle) * w / 2, std::sin(angle) * h / 2);
+        } else if (kind == "Path") {
+            // The Pen tool's outline: corner points join straight, a point
+            // with a handle bends both sides of it (mirrored).
+            struct Point { QPointF at, out; };
+            QVector<Point> points;
+            for (const QString &item : e.strings.value("path").toString().split(';', Qt::SkipEmptyParts)) {
+                const QStringList v = item.split(',');
+                if (v.size() < 2)
+                    continue;
+                const QPointF at(v[0].toDouble() * w, v[1].toDouble() * h);
+                const QPointF out = v.size() >= 4 ? QPointF(v[2].toDouble() * w, v[3].toDouble() * h) : QPointF();
+                points.append({at, out});
             }
-            path.addPolygon(polygon);
-            path.closeSubpath();
+            if (points.size() >= 2) {
+                path.moveTo(points[0].at);
+                for (int i = 1; i <= points.size(); ++i) {
+                    const Point &a = points[i - 1], &b = points[i % points.size()];
+                    if (a.out.isNull() && b.out.isNull())
+                        path.lineTo(b.at);
+                    else
+                        path.cubicTo(a.at + a.out, b.at - b.out, b.at);
+                }
+                path.closeSubpath();
+            } else {
+                path.addRect(box);
+            }
+        } else if (kind == "Polygon" || kind == "Star") {
+            // A regular polygon or star inscribed in the box, a point at the top.
+            path = shapelayer::regular(e, time, w, h, kind == "Star");
         } else {
             const double r = e.param("corner", time) / 100.0 * qMin(w, h) / 2;
             path.addRoundedRect(box, r, r);
         }
-        return path;
+        // Offset, Wiggle and Trim Paths and the Repeater (shapelayer.h).
+        return shapelayer::operators(path, e, time);
     }
     QString content = effects::shapeText(e.strings.value("text").toString());
     const QString caps = e.strings.value("caps").toString();
@@ -1224,6 +1252,12 @@ Compositor::MediaSource Compositor::mediaSource(const TimelineState &state, cons
 {
     MediaSource source;
     source.path = clip.path;
+    // A still edited in the Image editor shows as its rendered recipe.
+    if (clip.kind == "media" && clip.sourceUs < 0 && !clip.path.isEmpty() && !forcedOffline(clip.path))
+        if (const QString edited = imageedit::renderedFor(clip.path); !edited.isEmpty()) {
+            source.path = edited;
+            return source;
+        }
     if (clip.kind != "media" || clip.sourceUs < 0 || clip.path.isEmpty() || forcedOffline(clip.path))
         return source;
     const Effect *warp = clip.effect("warpStabilizer");
@@ -1338,10 +1372,16 @@ FrameLayers Compositor::layers(const SequenceSet &set, qint64 frame, double scal
         if (const Caption *caption = state->captionAt(frame)) {
             const QSize pixels = (QSizeF(state->width, state->height) * qBound(0.05, scale, 1.0)).toSize();
             const CaptionStyle style = state->captionStyleFor(*caption);
+            // Animated captions change every frame; the key carries the
+            // frame only for them, so plain ones are still drawn once.
+            const bool moving = captionanim::animated(*caption, style);
             const QString key = caption->text + QString::number(pixels.width())
-                                + QJsonDocument(captionStyleToJson(style)).toJson(QJsonDocument::Compact);
+                                + QJsonDocument(captionStyleToJson(style)).toJson(QJsonDocument::Compact)
+                                + (moving ? QJsonDocument(captionToJson(*caption)).toJson(QJsonDocument::Compact)
+                                                + QString::number(frame - caption->start) : QString());
             if (m_captionKey != key) {
-                m_captionImage = captionImage(caption->text, pixels, style);
+                m_captionImage = moving ? captionanim::render(*caption, style, frame - caption->start, state->fps(), pixels)
+                                        : captionImage(caption->text, pixels, style);
                 m_captionKey = key;
             }
             Layer layer;
@@ -1359,7 +1399,7 @@ FrameLayers Compositor::layers(const SequenceSet &set, qint64 frame, double scal
         const TimelineState *state = set.find(set.root);
         if (state && PreviewCache::instance()->lookup(set.root, frame, &path, &us)) {
             VideoDecoder *decoder = video(qint64(qHash(path)) | (qint64(1) << 62), path);
-            if (const VideoFramePtr picture = decoder->isOpen() ? decoder->frame(us) : nullptr) {
+            if (const VideoFramePtr picture = decoder->isOpen() ? (decoder->setDraft(m_options.draft), decoder->frame(us)) : nullptr) {
                 Layer layer;
                 layer.kind = Layer::Frame;
                 layer.frame = picture;
@@ -1390,6 +1430,14 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
     const TimelineState *state = set.find(sequenceId);
     if (!state || depth > 6)
         return;
+    // Sequence Style: an adjustment clip on a track of its own over all the
+    // others (TimelineState::styled()); not on a track drawn as a matte.
+    if (onlyTrack < 0 && !matteSource && state->hasStyle()) {
+        SequenceSet styled = set;
+        styled.sequences[sequenceId] = state->styled();
+        build(styled, sequenceId, frame, scale, depth, out, onlyTrack, matteSource);
+        return;
+    }
     out->width = state->width;
     out->height = state->height;
     out->frame = frame;
@@ -1424,6 +1472,8 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
         for (const int index : state->clipsOnTrack(track)) {
             Clip masterScratch;
             const Clip &clip = state->withMasterEffects(state->clips[index], masterScratch);
+            // Expressions on this clip see it as thisLayer (expressions.cpp).
+            expressions::Scope expressionScope(state, &clip);
             starts.append({index, int(out->layers.size())});
             if (!clip.enabled || !clipSpan(*state, clip).active(frame))
                 continue;
@@ -1575,6 +1625,8 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 // rotation) wins over the decoded picture's, so interpreted
                 // pixel aspect and proxies both fit like the original.
                 QSize native = MediaInfo::knownDisplaySize(clip.path);
+                if (QSize edited; path != clip.path && !imageedit::renderedFor(clip.path, &edited).isEmpty())
+                    native = edited;
                 if (m_options.useProxies && path == clip.path) {
                     const QString proxy = proxyPathFor(clip.path);
                     if (QFileInfo::exists(proxy))
@@ -1597,7 +1649,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 // frames is the one shown.
                 if (flowFactor > 0)
                     us = us / flowFactor + 0.5e6 * state->fpsDen / state->fpsNum;
-                const VideoFramePtr picture = decoder && decoder->isOpen() ? decoder->frame(std::llround(us)) : nullptr;
+                const VideoFramePtr picture = decoder && decoder->isOpen() ? (decoder->setDraft(m_options.draft), decoder->frame(std::llround(us))) : nullptr;
                 if (!picture) {
                     layer.kind = Layer::Image;
                     layer.size = QSizeF(W, H) * motionScale;
@@ -1659,9 +1711,28 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             QVector<const Effect *> colorStack; // baked into one table after the loop
             std::deque<Effect> measured;        // the auto corrections' curves (fx_auto.cpp)
             std::deque<Effect> sectioned;       // Lumetri with its turned-off sections neutral
+            // Color Mode Adjustments with masks of their own (colorMask
+            // effects after them) grade as layer passes, each kept to its
+            // masks; every Adjustment after the first of those does too, so
+            // they stay in order.
+            QVector<bool> adjustPass(clip.effects.size(), false);
+            for (int i = 0, routed = 0; i < clip.effects.size(); ++i)
+                if (clip.effects[i].type == "colorMode" && clip.effects[i].enabled) {
+                    if (!routed)
+                        for (const int m : effects::adjustmentMasks(clip.effects, i))
+                            routed |= clip.effects[m].enabled;
+                    adjustPass[i] = routed;
+                }
             for (const Effect &stored : clip.effects) {
-                if (!stored.enabled)
+                if (!stored.enabled || stored.type == "colorMask")
                     continue;
+                if (const int at = int(&stored - clip.effects.constData()); adjustPass.value(at)) {
+                    QVector<const Effect *> masks;
+                    for (const int m : effects::adjustmentMasks(clip.effects, at))
+                        masks.append(&clip.effects[m]);
+                    layerfx::addColorAdjust(layer.fx, stored, masks, time, layer.size);
+                    continue;
+                }
                 const Effect &effect = stored.type == "lumetri" ? sectioned.emplace_back(lumetri::withSections(stored)) : stored;
                 ColorParams &c = layer.color;
                 SourceParams &src = layer.source;
@@ -1741,6 +1812,14 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                     layer.size *= effect.param("scale", time) / 100;
                     layer.rotation += effect.param("rotation", time);
                     layer.opacity *= effect.param("opacity", time) / 100;
+                } else if (behaviors::handles(effect.type)) {
+                    // Behaviors (behaviors.cpp): keyframe-free animation.
+                    const behaviors::Change change = behaviors::evaluate(effect, (shownFrame - clip.start) / state->fps(),
+                                                                         clip.duration / state->fps());
+                    layer.center += change.offset;
+                    layer.size *= change.scale;
+                    layer.rotation += change.rotation;
+                    layer.opacity *= change.opacity;
                 } else if (effect.type == "crop") {
                     layer.crop = QMarginsF(effect.param("left", time) / 100, effect.param("top", time) / 100,
                                            effect.param("right", time) / 100, effect.param("bottom", time) / 100);
@@ -1909,9 +1988,11 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 break;
             }
             // A masked Lumetri or color effect keeps the grade to its mask
-            // (the first one masked: the stack is graded as one).
+            // (the first one masked: the stack is graded as one). Adjustments
+            // drawn as passes keep to their own masks.
             for (const Effect &effect : clip.effects)
-                if (effects::gradesColor(effect.type) && effect.enabled && effect.param("maskShape", time) >= 1) {
+                if (effects::gradesColor(effect.type) && effect.enabled && effect.param("maskShape", time) >= 1
+                    && !adjustPass.value(int(&effect - clip.effects.constData()))) {
                     Layer::ColorMask &m = layer.colorMask;
                     m.shape = int(effect.param("maskShape", time));
                     const double w = effect.param("maskWidth", time) / 100, h = effect.param("maskHeight", time) / 100;
@@ -1951,6 +2032,14 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 layer.matteLuma = key->param("composite", time) >= 0.5;
                 layer.matteInvert = key->param("reverse", time) >= 0.5;
             }
+            // Motion blur (motionblur.cpp): where the layer stands across the
+            // shutter, so its shadow and the layer blur alike.
+            parenting::apply(parenting::delta(*state, clip, shownFrame), &layer);
+            motionblur::apply(*state, clip, shownFrame, time, scale, m_options.motionBlurCap, &layer);
+            // Screen recording effects (screenfx.cpp): the canvas and bubble
+            // shape the layer here; the cursor, zoom and keystrokes follow below.
+            const int screenFirst = int(out->layers.size());
+            screenfx::beforeLayer(*state, clip, time, frame, QSizeF(W, H), scale, m_options.backgroundJobs, layer, &out->layers);
             bool shadowOnly = false;
             if (const Effect *shadow = clip.effect("dropShadow"); shadow && shadow->enabled && layer.opacity > 0.001
                 && layer.kind != Layer::Solid) {
@@ -1986,7 +2075,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                         VideoDecoder *second = video(decoderKey(sequenceId, clip.id) | (qint64(1) << 61), mediaPath);
                         const double next = clip.reverse ? whole : whole + 1;
                         const qint64 us = std::llround(next * 1e6 * state->fpsDen / state->fpsNum * MediaInfo::interpretation(clip.path));
-                        if (const VideoFramePtr picture = second->isOpen() ? second->frame(us) : nullptr) {
+                        if (const VideoFramePtr picture = second->isOpen() ? (second->setDraft(m_options.draft), second->frame(us)) : nullptr) {
                             Layer blended = layer;
                             blended.frame = picture;
                             blended.opacity = layer.opacity * (clip.reverse ? 1 - fraction : fraction);
@@ -1997,6 +2086,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             }
             if (layer.opacity > 0.001)
                 burnIns(*state, clip, shownFrame, time, scale, layer, &out->layers);
+            screenfx::afterLayer(*state, clip, time, frame, QSizeF(W, H), scale, m_options.backgroundJobs, layer, screenFirst, &out->layers);
             if (!morphWaiting.isEmpty() && stabilizing.isEmpty()) {
                 Layer note;
                 note.kind = Layer::Image;
@@ -2061,17 +2151,28 @@ void Compositor::mixAudio(const SequenceSet &set, qint64 startSample, int frames
         m_lfeState.clear();
     }
     channels = std::clamp(channels, 1, 32);
+    m_masterChannels = mixCh;
+    m_masterPeaks.fill(0.0f);
     // Rendered audio previews play where they're current (Preferences >
     // Audio > Render audio when rendering video); they hold the stereo mix.
     if (mixCh == 2 && channels == 2 && m_options.usePreviews
         && AudioPreviews::instance()->read(set.root, startSample, frames, out, trackPeaks))
         return;
     ++m_tick;
+    const auto notePeaks = [&](const float *mixed) {
+        const int n = std::min(mixCh, int(m_masterPeaks.size()));
+        for (int i = 0; i < frames; ++i)
+            for (int c = 0; c < n; ++c)
+                m_masterPeaks[size_t(c)] = std::max(m_masterPeaks[size_t(c)], std::abs(mixed[size_t(i) * mixCh + c]));
+    };
     if (mixCh == channels) {
         mix(set, set.root, startSample, frames, out, trackPeaks, 0, mixCh);
+        if (mixCh > 2)
+            notePeaks(out);
     } else {
         std::vector<float> wide(size_t(frames) * mixCh);
         mix(set, set.root, startSample, frames, wide.data(), trackPeaks, 0, mixCh);
+        notePeaks(wide.data());
         std::fill(out, out + size_t(frames) * channels, 0.0f);
         constexpr float k = 0.70710678f;
         for (int i = 0; i < frames; ++i) {
@@ -2159,6 +2260,7 @@ void Compositor::readClipAudio(const SequenceSet &set, int sequenceId, const Tim
         decoder->setPick(2 * (clip.channels - Clip::PairChannel), 2 * (clip.channels - Clip::PairChannel) + 1);
     else
         decoder->setPick(clip.channels >= Clip::PickChannel ? clip.channels - Clip::PickChannel : -1);
+    decoder->setSurround(clip.channels == Clip::Surround51);
     if (decoder->isOpen())
     {
         // Interpreted footage plays its sound at the same new speed.
@@ -2250,6 +2352,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             const bool adaptive = track.kind == QLatin1String("adaptive");
             const int srcCh = adaptive ? std::clamp(track.routes.isEmpty() ? outCh : int(track.routes.size()), 1, 32) : 6;
             AudioDecoder *decoder = audio(decoderKey(sequenceId, clip.id) ^ (qint64(adaptive ? 0x5a : 0x51) << 48), clip.path, srcCh, adaptive);
+            decoder->setSurround(clip.channels == Clip::Surround51);
             std::vector<float> multi(size_t(count) * srcCh);
             if (decoder->isOpen()) {
                 if (std::abs(clip.speed - 1) < 1e-9 && !clip.reverse) {
@@ -3418,7 +3521,12 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
         p.restore();
     };
 
-    for (const Layer &layer : frame.layers) {
+    for (const Layer &drawn : frame.layers) {
+        // A motion-blurred layer draws as the average of its samples.
+        Layer blurred;
+        if (!drawn.motionSamples.isEmpty())
+            blurred = motionblur::flattened(drawn, frame, size);
+        const Layer &layer = drawn.motionSamples.isEmpty() ? drawn : blurred;
         if (layer.kind == Layer::Transition) {
             // Both sides drawn alone, then mixed pixel by pixel.
             const QImage from = layer.from ? flatten(*layer.from, size) : QImage();
