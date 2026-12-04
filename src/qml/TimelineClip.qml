@@ -98,10 +98,14 @@ Item {
     width: Math.max(2, shownLength * panel.ppf)
     height: toNewTrack ? panel.newTrackRect(panel.dragZone).height : panel.heightOf(shownRow) - 2
     z: moving || trimming ? 20 : selected ? 2 : 1
-    visible: x + width >= panel.viewLeft - 50 && x <= panel.viewRight + 50
+    visible: x + width >= panel.cullLeft && x <= panel.cullRight
 
-    readonly property real visLeft: Math.max(0, panel.viewLeft - x)
-    readonly property real visRight: Math.max(visLeft, Math.min(width, panel.viewRight - x))
+    // The part of the clip in view, for its thumbnails, waveform and the
+    // labels that stay on screen. A hidden clip doesn't read the scroll
+    // position at all, so scrolling never re-runs its bindings: they used
+    // to cascade through every off-screen clip's thumbnails and waveform.
+    readonly property real visLeft: visible ? Math.max(0, panel.viewLeft - x) : 0
+    readonly property real visRight: visible ? Math.max(visLeft, Math.min(width, panel.viewRight - x)) : 0
 
     Rectangle {
         id: body

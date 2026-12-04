@@ -100,6 +100,11 @@ Item {
     readonly property real dividerY: splitY
     readonly property real viewLeft: lanes.contentX
     readonly property real viewRight: lanes.contentX + lanes.width
+    // Clips show inside these bounds. They move in 256 px steps, with a
+    // screen of margin, so a scroll re-checks every clip's visibility only
+    // when it crosses a step, not on every pixel (500-clip timelines).
+    readonly property real cullLeft: Math.floor(lanes.contentX / 256) * 256 - 512
+    readonly property real cullRight: cullLeft + Math.ceil(lanes.width / 256) * 256 + 1024
 
     // Drag preview state, read by every clip.
     property var dragIds: []
