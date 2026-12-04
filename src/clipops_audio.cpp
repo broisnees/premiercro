@@ -476,6 +476,86 @@ bool ClipOps::processFilesLater(const QStringList &paths, const QVariantList &st
     return true;
 }
 
+bool ClipOps::previewAudioLater(int id, const QString &op, const QVariantMap &o, qint64 frame, double seconds)
+{
+    const TimelineState &now = m_timeline->state();
+    const Clip *clip = now.find(id);
+    if (m_previewing || !clip || clip->video || clip->kind != "media" || !processOps().contains(op))
+        return false;
+    // A window of the clip from `frame` (its start if outside it), up to
+    // `seconds` long; In/Out and the options' range keep their places.
+    TimelineState state = now;
+    Clip *c = state.find(id);
+    const qint64 at = frame > c->start && frame < c->end() ? frame : c->start;
+    const qint64 offset = at - c->start;
+    const qint64 length = std::max<qint64>(1, std::min<qint64>(c->duration - offset, qint64(std::ceil(seconds * state.fps()))));
+    QVariantMap options = o;
+    if (options.contains("fromSec")) {
+        const double shift = double(offset) / state.fps();
+        options["fromSec"] = options.value("fromSec").toDouble() - shift;
+        options["toSec"] = options.value("toSec").toDouble() - shift;
+    }
+    c->in += offset;
+    c->start += offset;
+    c->duration = length;
+    // Fades and Truncate Silence work on the whole clip; the window shows
+    // its start, which is what they change first.
+    const QString folder = QDir(QDir::tempPath()).filePath(QStringLiteral("a1edit-preview-%1").arg(QCoreApplication::applicationPid()));
+    QDir(folder).removeRecursively();
+    m_previewing = true;
+    auto *watcher = new QFutureWatcher<QString>(this);
+    connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher] {
+        const QString path = watcher->result();
+        watcher->deleteLater();
+        m_previewing = false;
+        emit audioPreviewReady(path);
+    });
+    watcher->setFuture(QtConcurrent::run([state, id, op, options, folder] {
+        const ProcessedBatch batch = processClips(state, {id}, op, options, folder, {});
+        if (batch.done.isEmpty())
+            return QString();
+        // Just the window (the render keeps handles either side), as 16-bit
+        // PCM, which every sound player takes.
+        const ProcessedAudio &d = batch.done.first();
+        const int rate = state.sampleRate();
+        const qint64 first = state.framesToSamples(d.newIn), count = state.framesToSamples(d.newDuration);
+        std::vector<float> sound(size_t(count) * 2);
+        {
+            AudioDecoder decoder(d.made, rate);
+            for (qint64 at = 0; at < count; at += 8192)
+                decoder.read(first + at, int(std::min<qint64>(8192, count - at)), sound.data() + size_t(at) * 2);
+        }
+        QFile::remove(d.made);
+        // A new name each time, so a player holding the last one reloads.
+        static std::atomic<int> serial{0};
+        const QString path = QDir(folder).filePath(QStringLiteral("preview-%1.wav").arg(++serial));
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly))
+            return QString();
+        const uint32_t bytes = uint32_t(sound.size() * 2);
+        auto u32 = [&](uint32_t v) { file.write(reinterpret_cast<const char *>(&v), 4); };
+        auto u16 = [&](uint16_t v) { file.write(reinterpret_cast<const char *>(&v), 2); };
+        file.write("RIFF", 4);
+        u32(36 + bytes);
+        file.write("WAVEfmt ", 8);
+        u32(16);
+        u16(1);
+        u16(2);
+        u32(uint32_t(rate));
+        u32(uint32_t(rate) * 4);
+        u16(4);
+        u16(16);
+        file.write("data", 4);
+        u32(bytes);
+        std::vector<int16_t> pcm(sound.size());
+        for (size_t i = 0; i < sound.size(); ++i)
+            pcm[i] = int16_t(std::lround(std::clamp(sound[i], -1.0f, 1.0f) * 32767.0f));
+        file.write(reinterpret_cast<const char *>(pcm.data()), qint64(bytes));
+        return file.commit() ? path : QString();
+    }));
+    return true;
+}
+
 void ClipOps::cancelTask()
 {
     if (m_cancel)

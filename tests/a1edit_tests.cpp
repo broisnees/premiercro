@@ -7579,6 +7579,45 @@ private slots:
         }
     }
 
+    void audioPreviewRendersTheWindow()
+    {
+        // Preview of Amplify -6 dB on a 2 s tone from 0.5 s in: 1.5 s of
+        // 16-bit sound at half the level, and the clip untouched.
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_tone}, {});
+        Timeline timeline(&pool);
+        ClipOps ops(&timeline, &pool);
+        int clip = -1;
+        for (const QVariant &id : timeline.placeMedia(m_tone, 0))
+            if (!timeline.state().find(id.toInt())->video)
+                clip = id.toInt();
+        QVERIFY(clip >= 0);
+        const QString before = timeline.state().find(clip)->path;
+        const qint64 half = qint64(timeline.state().fps() / 2);
+        QSignalSpy ready(&ops, &ClipOps::audioPreviewReady);
+        QVERIFY(ops.previewAudioLater(clip, "amplify", {{"gain", -6.0}}, half, 6));
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 10000);
+        const QString path = ready.first().at(0).toString();
+        QVERIFY(QFileInfo::exists(path));
+        const qint64 frames = (QFileInfo(path).size() - 44) / 4;
+        const qint64 expected = timeline.state().framesToSamples(timeline.state().find(clip)->duration - half);
+        QVERIFY2(std::abs(frames - expected) <= 2, qPrintable(QString("%1 %2").arg(frames).arg(expected)));
+        AudioDecoder original(m_tone, 48000), previewed(path, 48000);
+        std::vector<float> a(4800 * 2), b(4800 * 2);
+        original.read(48000, 4800, a.data());
+        previewed.read(24000, 4800, b.data());
+        double pa = 0, pb = 0;
+        for (size_t i = 0; i < a.size(); ++i) {
+            pa = std::max(pa, double(std::abs(a[i])));
+            pb = std::max(pb, double(std::abs(b[i])));
+        }
+        QVERIFY2(std::abs(20 * std::log10(pb / pa) + 6) < 0.2, qPrintable(QString::number(20 * std::log10(pb / pa))));
+        QCOMPARE(timeline.state().find(clip)->path, before);
+        QVERIFY(!timeline.canUndo() || timeline.undoText() != "Amplify");
+    }
+
     void spectralRepairFillsFromNeighbours()
     {
         // A 440 Hz tone with a loud 3 kHz squeak over its middle tenth of a

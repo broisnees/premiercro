@@ -1,0 +1,8 @@
+[
+ { "eval": "const ids = []; for (const t of timeline.tracks) { const id = timeline.clipAt(t.index, 30); if (id && !timeline.clipIsVideo(id)) ids.push(id) } Ui.transitionClipboard = { id: ids[0], path: timeline.clip(ids[0]).path }; timeline.selectIds([ids[0]]); program.seek(30); audioProcessDialog.openFor('process', 'amplify'); audioProcessDialog.setValue('gain', -6); audioProcessDialog.preview(); 'ok'" },
+ { "wait": 1500 },
+ { "check": "audioProcessDialog.visible && /preview-\\d+\\.wav$/.test(audioProcessDialog.previewPath) && timeline.clip(Ui.transitionClipboard.id).path === Ui.transitionClipboard.path && timeline.undoText !== 'Amplify'", "note": "Preview renders the op over a few seconds aside, with the dialog open and the clip untouched" },
+ { "eval": "audioProcessDialog.close(); 'ok'" },
+ { "wait": 200 },
+ { "check": "!audioProcessDialog.previewing", "note": "closing the dialog stops the preview" }
+]

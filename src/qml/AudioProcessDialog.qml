@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtMultimedia
 
 // Audacity's Effect, Analyze and Generate menus for clip audio: pick an
 // operation, set its values, and it renders into a new file the clip plays
@@ -181,6 +182,50 @@ PDialog {
     // The last process applied, for Repeat (Audacity's Repeat Last Effect).
     property var last: null
     property var pendingLast: null
+    // Preview: a few seconds of the first clip from the playhead through
+    // the op, rendered aside and played while the dialog stays open.
+    property string previewPath: ""
+    property bool previewWanted: false
+    readonly property bool previewing: previewWanted || previewSound.playing
+    function optionsNow() {
+        const options = Object.assign({}, values)
+        if (entry.op === "matchEq")
+            options.reference = ids[0]
+        return options
+    }
+    function preview() {
+        if (previewing) {
+            stopPreview()
+            return
+        }
+        const target = entry.op === "matchEq" ? ids[1] : ids[0]
+        if (mode !== "process" || files.length > 0 || target === undefined)
+            return
+        previewWanted = clipOps.previewAudioLater(target, entry.op, optionsNow(), program.position, 6)
+    }
+    function stopPreview() {
+        previewWanted = false
+        previewSound.stop()
+    }
+    onClosed: stopPreview()
+    SoundEffect {
+        id: previewSound
+        source: dialog.previewPath === "" ? "" : "file://" + dialog.previewPath
+        onStatusChanged: if (status === SoundEffect.Ready && dialog.previewWanted) { dialog.previewWanted = false; play() }
+    }
+    Connections {
+        target: clipOps
+        function onAudioPreviewReady(path) {
+            if (!dialog.previewWanted)
+                return
+            if (path === "") {
+                dialog.previewWanted = false
+                Ui.toast(qsTr("%1 changes nothing there.").arg(dialog.entry.name))
+                return
+            }
+            dialog.previewPath = path
+        }
+    }
     Connections {
         target: clipOps
         function onAudioProcessed(name, changed) {
@@ -594,6 +639,12 @@ PDialog {
         }
     }
     buttons: [
+        PButton {
+            objectName: "audioProcessPreview"
+            visible: dialog.mode === "process" && dialog.files.length === 0
+            text: dialog.previewing ? qsTr("Stop") : qsTr("Preview")
+            onClicked: dialog.preview()
+        },
         PButton { text: qsTr("Close"); onClicked: dialog.close() },
         PButton {
             objectName: "audioProcessApply"

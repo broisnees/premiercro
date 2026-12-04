@@ -164,6 +164,11 @@ public:
     // One undo step each.
     Q_INVOKABLE bool freezeTrackLater(int track, const QString &folder);
     Q_INVOKABLE bool unfreezeTrack(int track);
+    // Process Audio's Preview: a few seconds of clip `id` from `frame`
+    // through the op, rendered on a worker to a scratch file;
+    // audioPreviewReady(path, empty if it changed nothing) after. The clip
+    // is untouched.
+    Q_INVOKABLE bool previewAudioLater(int id, const QString &op, const QVariantMap &options, qint64 frame, double seconds = 6);
     Q_INVOKABLE bool processAudioLater(const QVariantList &ids, const QString &op, const QVariantMap &options, const QString &folder, const QString &name);
     // Analyze > Find Clipping / Label Sounds / Silence Finder / Beat Finder
     // on clip audio, as sequence markers: `op` clipping {startRun, stopRun},
@@ -279,6 +284,7 @@ signals:
     void sequenceLoudnessReady(const QVariantMap &result);
     void audioMarked(const QString &name, int added);
     void audioProcessed(const QString &name, int changed);
+    void audioPreviewReady(const QString &path);
     void progressChanged();
 
 private:
@@ -306,6 +312,7 @@ private:
     QString m_task;
     bool m_measuring = false;
     double m_progress = -1;
+    bool m_previewing = false;
     std::shared_ptr<std::atomic_bool> m_cancel;
     QVariantMap m_lastLoudness;
     QHash<QString, QVariantMap> m_loudness; // by clipLoudness's key; {} while measuring
