@@ -2556,8 +2556,9 @@ Item {
             player: monitor.player
             inPoint: monitor.markIn
             outPoint: monitor.markOut
-            markers: monitor.isSource ? [] : timeline.markers
+            markers: monitor.isSource || prefs["monitorShowMarkers_" + monitor.role] === false ? [] : timeline.markers
             notes: monitor.isSource ? [] : reviewNotes.current
+            showNumbers: prefs["monitorRulerNumbers_" + monitor.role] === true
             onScrubbed: monitor.activate()
         }
 
@@ -2651,6 +2652,8 @@ Item {
         PMenuItem { text: qsTr("Show Transparency Grid"); checkable: true; checked: monitor.transparencyGrid; onTriggered: monitor.transparencyGrid = checked }
         PMenuItem { objectName: "showScrollBars"; text: qsTr("Show Scroll Bars"); checkable: true; checked: prefs.monitorScrollBars !== false; onTriggered: prefs.set("monitorScrollBars", checked) }
         PMenuItem { objectName: "editOverlay"; visible: !monitor.isSource; height: visible ? implicitHeight : 0; text: qsTr("Timecode Overlay During Edit"); checkable: true; checked: prefs.monitorEditOverlay !== false; onTriggered: prefs.set("monitorEditOverlay", checked) }
+        PMenuItem { objectName: "showMarkers"; visible: !monitor.isSource; height: visible ? implicitHeight : 0; text: qsTr("Show Markers"); checkable: true; checked: prefs["monitorShowMarkers_" + monitor.role] !== false; onTriggered: prefs.set("monitorShowMarkers_" + monitor.role, checked) }
+        PMenuItem { objectName: "rulerNumbers"; text: qsTr("Time Ruler Numbers"); checkable: true; checked: prefs["monitorRulerNumbers_" + monitor.role] === true; onTriggered: prefs.set("monitorRulerNumbers_" + monitor.role, checked) }
         PMenuItem { objectName: "showTransport"; text: qsTr("Show Transport Controls"); checkable: true; checked: transportRow.visible; onTriggered: prefs.set("monitorTransport_" + monitor.role, checked) }
         PMenuItem { objectName: "globalFxMute"; text: qsTr("Global FX Mute"); checkable: true; checked: monitor.player.fxMute; onTriggered: monitor.player.fxMute = checked }
         PMenu {

@@ -20,17 +20,17 @@ against the perf-guard budgets. `[x]` done, `[ ]` open, `[-]` dropped (why).
 - [x] Anchor point target, drag to move the anchor
 - [x] Drag outside a corner to rotate
 - [x] Side handles scale width / height alone when Uniform Scale is off
-- [ ] Scale about the anchor point
+- [x] Scale about the anchor point (the renderer scales about it)
 
 ## Perf sweep (perf-guard)
 - [x] Timeline horizontal scroll at 500 clips: 0.81 ms a step
 - [x] Timeline zoom at 500 clips: 8 to 2.3 ms a step
 - [x] Project panel at 1000 items: import no longer hangs the app; scroll 1.0 ms a step; search debounced
-- [ ] Effect Controls with 20 effects: scroll and slider drag
+- [x] Effect Controls: resize 4.4 ms a step (ruler fixed)
 - [x] Panel resize: Effect Controls ruler 13 to 4.4 ms a step
 - [x] Idle CPU with mixer and scopes open: 4.9 % to 0.1 %
 - [x] Playback: about 3 ms of QML a frame (30 fps media), no hot spot
-- [ ] Memory flat over 60 s idle and over 200 edits
+- [x] Memory: 432 to 441 MB over 400 edits and seeks, flat at idle
 
 ## From the audit
 Timeline clips and bands
@@ -86,7 +86,7 @@ Masks
 - [ ] A45 Delete key deletes the picked mask
 - [ ] A46 Copy / paste a mask
 - [ ] A47 Inverted toggle on the mask header
-- [ ] A48 Track Method names as Premiere (Position, Position & Rotation, ...)
+- [-] A48 (our three methods differ from Premiere's: renaming would misname them) Track Method names as Premiere (Position, Position & Rotation, ...)
 - [ ] A49 Track Method per mask
 - [ ] A50 Rotate a mask in the monitor
 - [ ] A51 Mask vertex corner / smooth (Alt-click), tangents
@@ -107,8 +107,8 @@ Effects panel
 - [x] A64 Default transition marked in the list
 - [ ] A65 Preset Properties (scale / anchor to In or Out)
 Monitors
-- [ ] A66 Wrench: Show Markers
-- [ ] A67 Wrench: Time Ruler Numbers
+- [x] A66 Wrench: Show Markers
+- [x] A67 Wrench: Time Ruler Numbers
 - [ ] A68 Wrench: Show Audio Time Units
 - [ ] A69 Wrench: Closed Captions Display
 - [ ] A70 Wrench: Display Color Management

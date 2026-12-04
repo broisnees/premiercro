@@ -12,6 +12,8 @@ Item {
     property real outPoint: -1
     property var markers: []
     property var notes: [] // review notes
+    // Time Ruler Numbers (the monitor's wrench): timecodes above the ticks.
+    property bool showNumbers: false
     signal scrubbed()
     readonly property real total: Math.max(1, player ? player.duration : 1)
     readonly property real position: player ? player.position : 0
@@ -37,8 +39,23 @@ Item {
     }
     onTotalChanged: { viewStart = 0; viewEnd = 1 }
 
-    implicitHeight: 40
-    readonly property int rulerHeight: 22
+    implicitHeight: 40 + (showNumbers ? 12 : 0)
+    readonly property int rulerHeight: 22 + (showNumbers ? 12 : 0)
+    // Five timecodes across the shown part, as Premiere's numbers.
+    Repeater {
+        model: bar.showNumbers ? 5 : 0
+        Text {
+            required property int index
+            readonly property real frame: Math.round((bar.viewStart + bar.span * index / 4) * bar.total)
+            x: Math.max(0, Math.min(bar.width - width, bar.xOf(frame) - (index === 0 ? 0 : index === 4 ? width : width / 2)))
+            y: 0
+            text: bar.player ? bar.player.timecode(frame) : ""
+            color: Style.textFaint
+            font.family: Style.font
+            font.pixelSize: 9
+            font.features: { "tnum": 1 }
+        }
+    }
 
     // ---- Ruler ----
     Item {
