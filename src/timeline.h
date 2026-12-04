@@ -49,21 +49,24 @@ class Timeline : public QAbstractListModel {
     Q_PROPERTY(QString audioDisplayFormat READ audioDisplayFormat NOTIFY displayFormatChanged)
     Q_PROPERTY(int frameWidth READ frameWidth NOTIFY formatChanged)
     Q_PROPERTY(int frameHeight READ frameHeight NOTIFY formatChanged)
+    // The Sequence Style's clip id (TimelineState::kStyleClip): the effect,
+    // key and mask calls take it like a clip's.
+    Q_PROPERTY(int styleClipId READ styleClipId CONSTANT)
     Q_PROPERTY(QString formatText READ formatText NOTIFY formatChanged)
-    Q_PROPERTY(qint64 duration READ duration NOTIFY changed)
+    Q_PROPERTY(qint64 duration READ duration NOTIFY durationChanged)
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
-    Q_PROPERTY(QVariantList markers READ markers NOTIFY changed)
-    Q_PROPERTY(QVariantList captions READ captions NOTIFY changed)
-    Q_PROPERTY(bool showCaptions READ showCaptions WRITE setShowCaptions NOTIFY changed)
+    Q_PROPERTY(QVariantList markers READ markers NOTIFY markersChanged)
+    Q_PROPERTY(QVariantList captions READ captions NOTIFY captionsChanged)
+    Q_PROPERTY(bool showCaptions READ showCaptions WRITE setShowCaptions NOTIFY showCaptionsChanged)
     Q_PROPERTY(bool maskTracking READ maskTracking NOTIFY maskTrackingChanged)
     // Project > Project Read-Only: no edits at all until it's lifted.
     Q_PROPERTY(bool readOnly MEMBER m_readOnly NOTIFY readOnlyChanged)
     Q_PROPERTY(double maskTrackProgress READ maskTrackProgress NOTIFY maskTrackingChanged)
     // The sequence frame tracking last reached (Mask Path > Preview follows it).
     Q_PROPERTY(qint64 maskTrackFrame READ maskTrackFrame NOTIFY maskTrackingChanged)
-    Q_PROPERTY(qint64 inPoint READ inPoint NOTIFY changed)
-    Q_PROPERTY(qint64 outPoint READ outPoint NOTIFY changed)
-    Q_PROPERTY(double masterVolume READ masterVolume NOTIFY changed)
+    Q_PROPERTY(qint64 inPoint READ inPoint NOTIFY inOutChanged)
+    Q_PROPERTY(qint64 outPoint READ outPoint NOTIFY inOutChanged)
+    Q_PROPERTY(double masterVolume READ masterVolume NOTIFY masterVolumeChanged)
     Q_PROPERTY(QVariantList selection READ selection NOTIFY selectionChanged)
     Q_PROPERTY(int videoTarget READ videoTarget NOTIFY targetsChanged)
     // Ctrl+0 / Ctrl+9 untarget (or retarget) every video / audio track.
@@ -241,6 +244,14 @@ public:
     // 2 the audio only (the Source monitor's Drag Video/Audio Only).
     Q_INVOKABLE QVariantList placeMedia(const QString &path, qint64 frame, int track = -1, bool insert = false,
                                         qint64 inUs = -1, qint64 outUs = -1, qint64 fitLength = 0, int streams = 0);
+    // A punch-in voice-over take: the file began at sequence frame
+    // `takeFrame` (in the preroll); it's imported and its clip goes on audio
+    // track `track` exactly from `in` to `out` (Out exclusive), overwriting
+    // that range of that track only. With `takeSeconds` (the file's length)
+    // a take stopped early ends where its sound does, and one stopped
+    // before In is deleted and places nothing.
+    Q_INVOKABLE QVariantList placePunchIn(const QString &path, int track, qint64 takeFrame, qint64 in, qint64 out,
+                                          double takeSeconds = -1);
     // Dropping media on the Program Monitor's edit overlay: `zone` is
     // "insert" or "overwrite" (at `frame`, on the targeted tracks),
     // "placeOnTop" (at `frame`, on the first track above every clip in the
@@ -324,6 +335,10 @@ public:
     // [{slot, type, name, enabled, params, strings}], each param's value at
     // sequence frame `frame` and whether it's automated.
     Q_INVOKABLE QVariantList trackEffects(int track, double frame = 0) const;
+    // The channels an audio effect takes in and gives out, {in, out}, for
+    // the "In: 2 | Out: 2" footers: a clip's effect when `clipId` is set
+    // (`index` into its effects), else track `track`'s insert `index`.
+    Q_INVOKABLE QVariantMap effectChannels(int clipId, int track, int index) const;
     Q_INVOKABLE bool setTrackEffect(int track, int slot, const QString &type); // empty type clears the slot
     Q_INVOKABLE bool setTrackEffectEnabled(int track, int slot, bool enabled);
     Q_INVOKABLE bool setTrackEffectParam(int track, int slot, const QString &key, double value);
@@ -358,6 +373,9 @@ public:
     // Essential Sound. Loudness of a clip as it plays (its effects, not its
     // volume), in LUFS, approximated by K-weighting and 400 ms gated blocks.
     Q_INVOKABLE double measureLoudness(int id);
+    // measureLoudness off the GUI thread: a long clip mixes for a few hundred
+    // milliseconds. loudnessMeasured() answers the latest request only.
+    Q_INVOKABLE void measureLoudnessLater(int id);
     // Noise Reduction's Get Noise Profile: listens to clip `id` (through the
     // effects before slot `index`) between the In and Out points, or over
     // the whole clip when they don't cover part of it, and stores the noise
@@ -449,8 +467,8 @@ public:
     Q_INVOKABLE bool joinThroughEdits(const QVariantList &ids);
     Q_INVOKABLE int throughEditCount(const QVariantList &ids) const;
     // Work area bar; -1 follows the sequence's start or end.
-    Q_PROPERTY(qint64 workIn READ workIn NOTIFY changed)
-    Q_PROPERTY(qint64 workOut READ workOut NOTIFY changed)
+    Q_PROPERTY(qint64 workIn READ workIn NOTIFY workAreaChanged)
+    Q_PROPERTY(qint64 workOut READ workOut NOTIFY workAreaChanged)
     qint64 workIn() const { return m_state.workIn; }
     qint64 workOut() const { return m_state.workOut; }
     Q_INVOKABLE bool setWorkArea(qint64 in, qint64 out);
@@ -559,6 +577,20 @@ public:
     // The clip the tool works on at `frame`: a selected video clip there,
     // else the topmost one. 0 if none.
     Q_INVOKABLE int objectMaskTarget(qint64 frame) const;
+    // The Color panel. An Adjustment is a Color Mode effect named Adjust 1,
+    // Adjust 2... (Sequence Style 1... on the style clip); its masks are the
+    // colorMask effects after it. Each call is one undo step and returns
+    // the new effect's index, or -1.
+    Q_INVOKABLE int addColorAdjustment(int id);
+    Q_INVOKABLE bool removeColorAdjustment(int id, int index);
+    // A mask on the Adjustment at `adjustment`: kind 1 Ellipse, 2
+    // Rectangle (in `box` {x, y, w, h}, layer fractions, when given), 4 Pen
+    // (an empty path for the Program Monitor to draw), 5 Object (the
+    // object under fx, fy, fractions of the frame), 6 HSL and 7 Luminance
+    // (keyed on the color under fx, fy, or a default range without one).
+    Q_INVOKABLE int addColorMask(int id, int adjustment, int kind, qint64 frame, double fx = -1, double fy = -1,
+                                 const QVariantMap &box = {});
+    int styleClipId() const { return TimelineState::kStyleClip; }
     Q_INVOKABLE QVariantList sharedProperties(const QVariantList &ids, qint64 frame) const;
     // Sets one of them on every clip in `ids`, as one undo step.
     Q_INVOKABLE bool setSharedProperty(const QVariantList &ids, const QString &type, const QString &key, double value, qint64 frame);
@@ -615,7 +647,7 @@ public:
     // Graphics text styles: create one from a text layer (linking it), link
     // layers to one (0 unlinks), push a layer's look to its style and every
     // layer linked to it, or sync a layer back to its style.
-    Q_PROPERTY(QVariantList textStyles READ textStyles NOTIFY changed)
+    Q_PROPERTY(QVariantList textStyles READ textStyles NOTIFY textStylesChanged)
     QVariantList textStyles() const;
     Q_INVOKABLE int createTextStyle(int id, int index, const QString &name, qint64 frame = -1);
     Q_INVOKABLE bool setLayerTextStyle(int id, const QVariantList &indexes, int styleId);
@@ -654,9 +686,9 @@ public:
     Q_INVOKABLE int replaceObsoleteAudioEffects();
     // Caption tracks and styles (captions.cpp). `captions` lists the active
     // track's captions; styles are maps as captionStyleToJson writes them.
-    Q_PROPERTY(QVariantList captionTracks READ captionTracks NOTIFY changed)
-    Q_PROPERTY(int activeCaptionTrack READ activeCaptionTrack NOTIFY changed)
-    Q_PROPERTY(QVariantList captionStyles READ captionStyles NOTIFY changed)
+    Q_PROPERTY(QVariantList captionTracks READ captionTracks NOTIFY captionTracksChanged)
+    Q_PROPERTY(int activeCaptionTrack READ activeCaptionTrack NOTIFY captionTracksChanged)
+    Q_PROPERTY(QVariantList captionStyles READ captionStyles NOTIFY captionStylesChanged)
     QVariantList captionTracks() const;
     int activeCaptionTrack() const { return m_state.activeCaptionTrack; }
     QVariantList captionStyles() const;
@@ -734,6 +766,21 @@ public:
 
     // Queries
     Q_INVOKABLE QVariantMap clip(int id, qint64 frame = -1) const;
+    // clip() as JSON texts: the clip's own values, then one per effect.
+    // Panels that refresh on every edit compare the texts and parse only
+    // the parts that changed (Ui.shareParts), far cheaper than turning the
+    // whole map into script objects each time.
+    Q_INVOKABLE QStringList clipJson(int id, qint64 frame = -1) const;
+    // clipJson() cut finer, for panels that refresh on every step of a
+    // drag. The parts are the clip's own values, then for each effect its
+    // own values (with paramCount and stringCount) followed by one text per
+    // param and per string. Only the parts that differ from the one at the
+    // same place in `known` (the texts the caller holds) are sent:
+    // {count, at: [part indices], texts: [their texts]}. A drag on one value
+    // then hands the script one small text instead of the whole clip, which
+    // filled the script heap and ran the garbage collector mid-drag
+    // (Ui.shareClip).
+    Q_INVOKABLE QVariantMap clipParts(int id, qint64 frame, const QStringList &known) const;
     Q_INVOKABLE qint64 snap(qint64 frame, qint64 threshold, const QVariantList &exclude, qint64 playhead) const;
     Q_INVOKABLE qint64 nextEdit(qint64 frame) const { return m_state.nextEdit(frame); }
     Q_INVOKABLE qint64 previousEdit(qint64 frame) const { return m_state.previousEdit(frame); }
@@ -743,7 +790,7 @@ public:
     // Show Audio Time Units (the timeline menu): the sequence's ruler and
     // timecode count audio samples or milliseconds past each second, as
     // Project Settings' Audio Display Format says.
-    Q_PROPERTY(bool audioUnits READ audioUnits NOTIFY changed)
+    Q_PROPERTY(bool audioUnits READ audioUnits NOTIFY audioUnitsChanged)
     bool audioUnits() const { return m_state.settings.audioSamples; }
     Q_INVOKABLE bool setAudioUnits(bool on);
     Q_INVOKABLE QString audioTimecode(double frame) const;
@@ -787,11 +834,25 @@ public:
     void setEditPrefs(const EditPrefs &prefs) { m_prefs = prefs; }
 
 signals:
+    // Each fires only when its value moved (checkProperties(), after
+    // changed()), so bindings on them skip the edits that leave them be.
+    void audioUnitsChanged();
+    void captionStylesChanged();
+    void captionTracksChanged();
+    void captionsChanged();
+    void durationChanged();
+    void inOutChanged();
+    void markersChanged();
+    void masterVolumeChanged();
+    void showCaptionsChanged();
+    void textStylesChanged();
+    void workAreaChanged();
     void pluginsChanged();
     void nestSequencesChanged();
     void maskTrackingChanged();
     void readOnlyChanged();
     void maskTracked(int id, int frames);
+    void loudnessMeasured(int id, double lufs);
     // The first clip in an empty sequence differs from its settings (and
     // Preferences asks to be told): QML offers to change the sequence.
     void clipMismatch(const QString &name, int width, int height, int fpsNum, int fpsDen);
@@ -809,6 +870,10 @@ signals:
 
 private:
     const Clip *holdTarget(qint64 frame) const;
+    // The Object Mask's outline of what is under (fx, fy) in clip `id` at
+    // `frame`, as mask values ({maskShape, maskX, ..., maskPoints}); empty
+    // (with a message) when nothing stands out.
+    QVariantMap objectOutline(int id, qint64 frame, double fx, double fy);
     template <typename Edit>
     bool edit(const QString &label, Edit &&apply, const QString &mergeKey = {});
     bool editLibrary(const QString &label, const QVector<SequenceEntry> &next, int active);
@@ -845,7 +910,19 @@ private:
     mutable QHash<int, Derived> m_derived;
     mutable bool m_derivedValid = false;
     bool m_applying = false;
+    // The values behind the per-property signals, as last announced.
+    struct Announced {
+        qint64 duration = -1, inPoint = -2, outPoint = -2, workIn = -2, workOut = -2;
+        double masterVolume = -1e9;
+        bool showCaptions = false, audioUnits = false;
+        int activeCaptionTrack = -2;
+        QVariantList markers, captions, textStyles, captionTracks, captionStyles;
+        bool valid = false;
+    } m_announced;
+    QVariantList m_announcedSequences;
+    void checkProperties();
     QUndoStack m_undo;
+    std::atomic<int> m_loudnessRequest{0}; // measureLoudnessLater's latest
     int m_pluginRevision = 0;
     int m_gesture = 0;        // the press in progress, 0 outside one
     int m_gestureDepth = 0;
