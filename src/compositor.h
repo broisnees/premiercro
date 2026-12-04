@@ -7,6 +7,7 @@
 #include "transitions.h"
 #include "videodecoder.h"
 
+#include <array>
 #include <QColor>
 #include <QHash>
 #include <QImage>
@@ -141,6 +142,17 @@ struct Layer {
     // transparency the size of the frame, mixed as `transition` says.
     std::shared_ptr<FrameLayers> from, to;
     transitions::Params transition;
+    // Motion blur (motionblur.h): where the layer stood at moments across
+    // the shutter, relative to where it stands now, so a copy moved
+    // elsewhere (a drop shadow) blurs the same way. When there are any, the
+    // renderers average the picture drawn at each instead of drawing it once.
+    struct Sample {
+        QPointF offset;              // added to center
+        double scaleX = 1, scaleY = 1; // factors on size
+        double rotation = 0;         // degrees added
+        QPointF anchorOffset;        // added to anchor
+    };
+    QVector<Sample> motionSamples;
 };
 
 struct FrameLayers {
@@ -168,6 +180,13 @@ struct RenderOptions {
     // Export > Tone Mapping and SDR Conform: replaces each sequence's own
     // tone mapping for HDR media.
     std::optional<hdr::ToneMap> toneMap;
+    // Motion blur samples a layer at most this many times per frame; 0
+    // leaves it to the sequence's settings. The monitors lower it while
+    // scrubbing so a drag stays responsive.
+    int motionBlurCap = 0;
+    // Scrubbing: decoders show the nearest keyframe instead of decoding a
+    // long way to the exact frame (VideoDecoder::setDraft).
+    bool draft = false;
 };
 
 struct MediaJob;
@@ -194,6 +213,10 @@ public:
                   QVector<float> *trackPeaks = nullptr, int channels = 2);
     // The channels a sequence mixes to: 2, 6 for 5.1, or Multichannel's count.
     static int mixChannels(const SequenceSettings &settings);
+    // The Mix's width on the last mixAudio call and each channel's peak
+    // there, before any fold to fewer channels: the 5.1 meters.
+    int masterChannels() const { return m_masterChannels; }
+    float masterPeak(int channel) const { return channel >= 0 && channel < int(m_masterPeaks.size()) ? m_masterPeaks[size_t(channel)] : 0.0f; }
     void mixAudio(const TimelineState &state, qint64 startSample, int frames, float *out);
 
     static QImage offlineImage(const QString &name, QSize size);
@@ -306,6 +329,8 @@ private:
     struct FxEntry { std::unique_ptr<AudioFx> fx; qint64 nextSample = -1; };
     std::unordered_map<qint64, FxEntry> m_audioFx;
     std::unordered_map<qint64, float> m_lfeState; // the 5.1 panner's LFE low-pass, per bus
+    int m_masterChannels = 2;
+    std::array<float, 8> m_masterPeaks{};
     // The mix's sample rate: the root sequence's, nested sequences mixing at
     // it too. Decoders and effect state are rebuilt when it changes.
     int m_rate = TimelineState::defaultSampleRate;
