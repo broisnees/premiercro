@@ -1,0 +1,23 @@
+[
+ { "check": "Ui.commandEnabled('file.recordScreen')", "note": "Record Screen is offered where GStreamer and ffmpeg are" },
+ { "run": "file.recordScreen" },
+ { "wait": 400 },
+ { "check": "screenCommands.recorderDialog.visible && screenRecorder.state === 'idle'", "note": "the recorder dialog opens" },
+ { "wait": 3000 },
+ { "eval": "screenRecorder.start({ testSource: true, countdown: 1, microphone: true, sidecar: false })" },
+ { "check": "screenRecorder.state === 'countdown' && screenRecorder.countdown === 1", "note": "it counts down first" },
+ { "wait": 3500 },
+ { "check": "screenRecorder.state === 'recording' && screenRecorder.elapsed > 0.5", "note": "then records" },
+ { "eval": "screenRecorder.pause()" },
+ { "wait": 2500 },
+ { "check": "screenRecorder.state === 'paused'", "note": "Pause ends the segment" },
+ { "eval": "screenRecorder.resume()" },
+ { "wait": 1200 },
+ { "eval": "screenRecorder.stop()" },
+ { "wait": 12000 },
+ { "check": "screenRecorder.state === 'idle' && timeline.activeName.startsWith('Recording')", "note": "Stop joins the takes and opens them on a new sequence" },
+ { "check": "timeline.clip(timeline.clipAt(0, 5)).effects.some(e => e.type === 'screenCanvas')", "note": "the screen gets its canvas" },
+ { "check": "timeline.clipAt(3, 5) > 0", "note": "and the microphone its own track" },
+ { "check": "!screenCommands.recorderDialog.visible", "note": "and the dialog closes" },
+ { "quit": 0 }
+]
