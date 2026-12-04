@@ -2,6 +2,7 @@
 
 #include "mediainfo.h"
 #include "timeline.h"
+#include "transcriptedit.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -15,6 +16,8 @@
 #include <QStandardPaths>
 #include <QThread>
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 
 namespace {
 
@@ -174,27 +177,56 @@ QString Transcriber::storePath(const QString &path) const
 
 bool Transcriber::hasTranscript(const QString &path) const
 {
+    // Loaded, so a stored transcript of an older version of the file (one
+    // re-encoded or replaced at the same path) doesn't count as one.
+    return loadStore(path);
+}
+
+bool Transcriber::loadStore(const QString &path) const
+{
     if (m_memory.contains(path))
         return true;
     const QString store = storePath(path);
-    return !store.isEmpty() && QFileInfo::exists(store);
+    QFile file(store);
+    if (store.isEmpty() || !file.open(QIODevice::ReadOnly))
+        return false;
+    const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+    if (root.value("modified").toString() != QFileInfo(path).lastModified().toString(Qt::ISODate))
+        return false;
+    const_cast<Transcriber *>(this)->m_memory.insert(path, root.value("segments").toArray().toVariantList());
+    return true;
 }
 
 QVariantList Transcriber::transcriptOf(const QString &path) const
 {
-    if (auto it = m_memory.constFind(path); it != m_memory.constEnd())
-        return *it;
+    if (!loadStore(path))
+        return {};
+    return m_memory.value(path);
+}
+
+bool Transcriber::replaceTranscript(const QString &path, const QVariantList &segments)
+{
+    if (path.isEmpty())
+        return false;
+    m_memory.insert(path, segments);
+    writeStore(path, segments);
+    bump();
+    return true;
+}
+
+void Transcriber::writeStore(const QString &path, const QVariantList &segments) const
+{
     const QString store = storePath(path);
-    QFile file(store);
-    if (store.isEmpty() || !file.open(QIODevice::ReadOnly))
-        return {};
-    const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
-    // A transcript of an older version of the file doesn't count.
-    if (root.value("modified").toString() != QFileInfo(path).lastModified().toString(Qt::ISODate))
-        return {};
-    const QVariantList segments = root.value("segments").toArray().toVariantList();
-    const_cast<Transcriber *>(this)->m_memory.insert(path, segments);
-    return segments;
+    if (store.isEmpty())
+        return;
+    QDir().mkpath(QFileInfo(store).absolutePath());
+    QSaveFile file(store);
+    if (file.open(QIODevice::WriteOnly)) {
+        const QJsonObject root{{"media", path}, {"modified", QFileInfo(path).lastModified().toString(Qt::ISODate)},
+                               {"engine", QFileInfo(engine()).fileName()}, {"segments", QJsonArray::fromVariantList(segments)}};
+        file.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+        file.commit();
+    }
 }
 
 bool Transcriber::clearTranscript(const QString &path)
@@ -279,12 +311,91 @@ void Transcriber::next()
                                "-c:a", "pcm_s16le", m_work->filePath("audio.wav")});
 }
 
+QString Transcriber::promptText() const
+{
+    // The project's vocabulary (names, product terms) leads, so whisper
+    // spells them as I do; the filler sample keeps "um" and "uh".
+    QStringList parts;
+    if (!m_options.vocabulary.trimmed().isEmpty())
+        parts << m_options.vocabulary.trimmed();
+    if (m_options.keepFillers)
+        parts << fillerPrompt();
+    return parts.join(' ');
+}
+
+QString Transcriber::vadModel() const
+{
+    if (!isCpp() || !m_options.skipSilence)
+        return {};
+    if (m_vadChecked != engine()) {
+        m_vadChecked = engine();
+        QProcess help;
+        help.start(engine(), {"--help"});
+        help.waitForFinished(5000);
+        const QByteArray text = help.readAllStandardOutput() + help.readAllStandardError();
+        m_vadFound.clear();
+        if (text.contains("--vad")) {
+            const QString home = QDir::homePath();
+            for (const QString &folder : {QFileInfo(model()).absolutePath(), home + "/.cache/whisper.cpp", home + "/.local/share/whisper.cpp/models",
+                                          QString("/usr/share/whisper.cpp/models"), QString("/usr/local/share/whisper.cpp/models")}) {
+                const QFileInfoList files = QDir(folder).entryInfoList({"ggml-silero*.bin", "*vad*.bin"}, QDir::Files);
+                if (!files.isEmpty()) {
+                    m_vadFound = files.first().absoluteFilePath();
+                    break;
+                }
+            }
+        }
+    }
+    return m_vadFound;
+}
+
+// Without whisper's VAD, an energy gate: the quiet stretches come out of
+// the audio before decoding (less to decode, fewer hallucinated words in
+// the silence), and the times are mapped back afterwards.
+void Transcriber::gateSilence(const QString &wav)
+{
+    m_gate.clear();
+    if (!m_options.skipSilence || !vadModel().isEmpty())
+        return;
+    QFile file(wav);
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const QByteArray bytes = file.readAll();
+    file.close();
+    const qsizetype dataAt = bytes.indexOf("data");
+    if (dataAt < 0 || bytes.size() < dataAt + 8)
+        return;
+    const qsizetype start = dataAt + 8;
+    const qsizetype count = (bytes.size() - start) / 2;
+    QVector<float> samples(count);
+    const auto *pcm = reinterpret_cast<const qint16 *>(bytes.constData() + start);
+    for (qsizetype i = 0; i < count; ++i)
+        samples[i] = pcm[i] / 32768.0f;
+    const QVector<silence::Range> regions = silence::speechRegions(samples, 16000, -45, 16000, 4000);
+    qint64 kept = 0;
+    for (const silence::Range &r : regions)
+        kept += r.end - r.start;
+    // Not worth it for less than a tenth cut, or when it would cut it all.
+    if (regions.isEmpty() || kept > count * 9 / 10)
+        return;
+    QByteArray out = bytes.left(start);
+    for (const silence::Range &r : regions)
+        out.append(bytes.constData() + start + r.start * 2, (r.end - r.start) * 2);
+    const quint32 dataBytes = quint32(kept * 2), riff = quint32(out.size() - 8);
+    memcpy(out.data() + dataAt + 4, &dataBytes, 4);
+    memcpy(out.data() + 4, &riff, 4);
+    QSaveFile gated(wav);
+    if (gated.open(QIODevice::WriteOnly) && gated.write(out) == out.size() && gated.commit())
+        m_gate = regions;
+}
+
 void Transcriber::startEngine()
 {
     m_step = 2;
     m_progress = 0.1;
     emit changed();
     const QString wav = m_work->filePath("audio.wav");
+    gateSilence(wav);
     QStringList args;
     if (isCpp()) {
         // Full JSON: each token's time, for word-level editing.
@@ -294,13 +405,17 @@ void Transcriber::startEngine()
         // Speaker turns need a tinydiarize model.
         if (m_options.speakers && model().contains("tdrz"))
             args << "-tdrz";
-        if (m_options.keepFillers)
-            args << "--prompt" << fillerPrompt();
+        if (const QString prompt = promptText(); !prompt.isEmpty())
+            args << "--prompt" << prompt;
+        // whisper.cpp's own voice activity detection skips silence before
+        // decoding, when this build has it and a VAD model is installed.
+        if (const QString vad = vadModel(); !vad.isEmpty())
+            args << "--vad" << "-vm" << vad;
     } else {
         args << wav << "--model" << model() << "--output_format" << "json" << "--output_dir" << m_work->path()
              << "--verbose" << "True" << "--fp16" << "False" << "--word_timestamps" << "True";
-        if (m_options.keepFillers)
-            args << "--initial_prompt" << fillerPrompt();
+        if (const QString prompt = promptText(); !prompt.isEmpty())
+            args << "--initial_prompt" << prompt;
         if (!m_options.autoLanguage)
             args << "--language" << m_options.language;
     }
@@ -318,19 +433,11 @@ void Transcriber::finish(bool ok, const QString &error)
         else
             ok = false;
     }
+    if (ok && !m_gate.isEmpty())
+        segments = transcript::ungate(segments, m_gate, 16000);
     if (ok) {
         m_memory.insert(path, segments);
-        const QString store = storePath(path);
-        if (!store.isEmpty()) {
-            QDir().mkpath(QFileInfo(store).absolutePath());
-            QSaveFile file(store);
-            if (file.open(QIODevice::WriteOnly)) {
-                const QJsonObject root{{"media", path}, {"modified", QFileInfo(path).lastModified().toString(Qt::ISODate)},
-                                       {"engine", QFileInfo(engine()).fileName()}, {"segments", QJsonArray::fromVariantList(segments)}};
-                file.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
-                file.commit();
-            }
-        }
+        writeStore(path, segments);
         emit message(tr("Transcribed %1").arg(QFileInfo(path).fileName()));
         emit transcribed(path);
     } else if (!path.isEmpty()) {
@@ -362,10 +469,14 @@ QVariantList Transcriber::parseWhisperCpp(const QByteArray &json)
         QVariantList words;
         QString word;
         double wordStart = 0, wordEnd = 0;
+        // A word is as sure as its least sure token.
+        double wordP = 1;
         auto flush = [&] {
             if (!word.trimmed().isEmpty())
-                words.append(QVariantMap{{"start", wordStart}, {"end", qMax(wordEnd, wordStart + 0.02)}, {"text", word.trimmed()}});
+                words.append(QVariantMap{{"start", wordStart}, {"end", qMax(wordEnd, wordStart + 0.02)}, {"text", word.trimmed()},
+                                         {"p", std::round(wordP * 1000) / 1000}});
             word.clear();
+            wordP = 1;
         };
         for (const QJsonValue &t : s.value("tokens").toArray()) {
             const QJsonObject token = t.toObject();
@@ -380,6 +491,8 @@ QVariantList Transcriber::parseWhisperCpp(const QByteArray &json)
             }
             word += piece;
             wordEnd = to;
+            if (token.contains("p"))
+                wordP = qMin(wordP, token.value("p").toDouble());
         }
         flush();
         if (!words.isEmpty())
@@ -407,7 +520,8 @@ QVariantList Transcriber::parseWhisper(const QByteArray &json)
             const QJsonObject o = w.toObject();
             const QString word = o.value("word").toString().trimmed();
             if (!word.isEmpty())
-                words.append(QVariantMap{{"start", o.value("start").toDouble()}, {"end", o.value("end").toDouble()}, {"text", word}});
+                words.append(QVariantMap{{"start", o.value("start").toDouble()}, {"end", o.value("end").toDouble()}, {"text", word},
+                                         {"p", o.value("probability").toDouble(1)}});
         }
         if (!words.isEmpty())
             segment.insert("words", words);
@@ -425,6 +539,7 @@ QVariantList Transcriber::sequenceTranscript() const
         int clipId;
         QString path;
         QVariantList words;
+        int segment;
     };
     QVector<Line> lines;
     const TimelineState &state = m_timeline->state();
@@ -440,32 +555,37 @@ QVariantList Transcriber::sequenceTranscript() const
             continue;
         seen.insert(key);
         const QVariantList segments = transcriptOf(clip.path);
-        for (const QVariant &v : segments) {
-            const QVariantMap s = v.toMap();
+        for (int segmentIndex = 0; segmentIndex < segments.size(); ++segmentIndex) {
+            const QVariantMap s = segments[segmentIndex].toMap();
             const qint64 from = qint64(std::floor(s.value("start").toDouble() * fps)), to = qint64(std::ceil(s.value("end").toDouble() * fps));
             const qint64 a = qMax(from, clip.in), b = qMin(to, clip.in + clip.duration);
             if (b <= a)
                 continue;
             // Its words, in sequence frames; those trimmed off the clip go.
             QVariantList words;
-            for (const QVariant &w : wordsOf(s)) {
-                const QVariantMap word = w.toMap();
+            const QVariantList sourceWords = wordsOf(s);
+            for (int wordIndex = 0; wordIndex < sourceWords.size(); ++wordIndex) {
+                const QVariantMap word = sourceWords[wordIndex].toMap();
                 const qint64 wa = qMax(qint64(std::floor(word.value("start").toDouble() * fps)), clip.in);
                 const qint64 wb = qMin(qint64(std::ceil(word.value("end").toDouble() * fps)), clip.in + clip.duration);
                 if (wb <= wa)
                     continue;
                 const QString text = word.value("text").toString();
+                // Where the word lives in the file's transcript (to fix it)
+                // and how sure whisper was of it.
                 words.append(QVariantMap{{"start", wa - clip.in + clip.start}, {"end", wb - clip.in + clip.start},
-                                         {"text", text}, {"filler", isFiller(text)}});
+                                         {"text", text}, {"filler", isFiller(text)}, {"word", wordIndex},
+                                         {"p", word.value("p", 1.0)}});
             }
-            lines.append({a - clip.in + clip.start, b - clip.in + clip.start, s.value("text").toString(), s.value("speaker"), clip.id, clip.path, words});
+            lines.append({a - clip.in + clip.start, b - clip.in + clip.start, s.value("text").toString(), s.value("speaker"), clip.id, clip.path, words,
+                          segmentIndex});
         }
     }
     std::sort(lines.begin(), lines.end(), [](const Line &x, const Line &y) { return x.start < y.start; });
     QVariantList result;
     for (const Line &line : lines)
         result.append(QVariantMap{{"start", line.start}, {"end", line.end}, {"text", line.text}, {"speaker", line.speaker},
-                                  {"clipId", line.clipId}, {"path", line.path}, {"words", line.words}});
+                                  {"clipId", line.clipId}, {"path", line.path}, {"words", line.words}, {"segment", line.segment}});
     return result;
 }
 
