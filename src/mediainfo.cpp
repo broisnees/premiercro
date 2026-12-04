@@ -1,5 +1,6 @@
 #include "mediainfo.h"
 
+#include "imageseq.h"
 #include "rawsdk.h"
 
 #include <atomic>
@@ -127,6 +128,37 @@ MediaInfo MediaInfo::probe(const QString &path)
     MediaInfo info;
     info.path = path;
     info.name = QFileInfo(path).fileName();
+
+    // An image sequence: the first still says the size and format; the
+    // numbers it spans say how long it runs at the indeterminate rate.
+    if (imageseq::isPattern(path)) {
+        const std::shared_ptr<const imageseq::Run> run = imageseq::scan(path);
+        if (run->files.isEmpty()) {
+            info.error = tr("%1 is missing.").arg(path);
+            return info;
+        }
+        MediaInfo first = probe(run->files.first());
+        if (!first.valid || !first.hasVideo) {
+            info.error = first.error.isEmpty() ? tr("%1 has no picture.").arg(info.name) : first.error;
+            return info;
+        }
+        first.path = path;
+        first.name = QFileInfo(run->files.first()).fileName();
+        first.isStill = false;
+        first.hasAudio = false;
+        first.fpsNum = indeterminateNum;
+        first.fpsDen = indeterminateDen;
+        first.durationUs = qint64(std::llround(run->frames() * 1e6 * first.fpsDen / first.fpsNum));
+        imageseq::rememberRate(path, first.fpsNum, first.fpsDen);
+        {
+            // Interpret Footage's pixel aspect and field order, as for any file.
+            QMutexLocker lock(&sizesMutex);
+            first.pixelAspect = aspects.value(path, first.nativePixelAspect);
+            first.fieldOrder = fieldOrders.value(path, first.nativeFieldOrder);
+        }
+        first.width = qMax(2, int(first.codedWidth * first.pixelAspect + 0.5));
+        return finishProbe(first);
+    }
 
     if (!QFileInfo(path).isFile()) {
         info.error = tr("%1 is missing.").arg(path);
