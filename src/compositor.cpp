@@ -1996,6 +1996,13 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                             }
                 }
             }
+            // Motion's Anti-flicker Filter: a slight vertical blur, as
+            // Premiere softens thin lines that flicker on interlaced
+            // displays; only where no other blur is on the layer.
+            if (const double flicker = clip.param("motion", "antiFlicker", time, 0); flicker > 0 && layer.blur <= 0.5) {
+                layer.blur = 0.6 + 1.4 * flicker;
+                layer.blurAngle = 90;
+            }
             // The numbers and the stack's table, with the input LUT folded in.
             const auto finishColor = [&](ColorParams c, const QVector<const Effect *> &stack) {
             if (auto lut = lumetri::bakeStack(stack, time))

@@ -411,6 +411,8 @@ Item {
             rows.push({ kind: "check", param: byKey.uniform, label: byKey.uniform.label })
             rows.push({ kind: "param", param: byKey.rotation, label: byKey.rotation.label })
             rows.push({ kind: "pair", label: qsTr("Anchor Point"), params: [byKey.anchorX, byKey.anchorY], offset: [0, 0] })
+            if (byKey.antiFlicker)
+                rows.push({ kind: "param", param: byKey.antiFlicker, label: byKey.antiFlicker.label })
             return rows
         }
         // The mask rows Opacity and Lumetri share.

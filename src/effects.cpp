@@ -476,7 +476,8 @@ static QVector<EffectDef> builtinCatalog()
                    {"uniform", tr("Uniform Scale"), 1, 0, 1, 1, 0, "", {}, false},
                    {"rotation", tr("Rotation"), 0, -36000, 36000, 1, 1, "°"},
                    {"anchorX", tr("Anchor X"), 0, -20000, 20000, 1, 1, ""},
-                   {"anchorY", tr("Anchor Y"), 0, -20000, 20000, 1, 1, ""}},
+                   {"anchorY", tr("Anchor Y"), 0, -20000, 20000, 1, 1, ""},
+                   {"antiFlicker", tr("Anti-flicker Filter"), 0, 0, 1, 0.01, 2, ""}},
                   {}});
         d.append({"opacity", tr("Opacity"), "", true, true,
                   {{"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"},
