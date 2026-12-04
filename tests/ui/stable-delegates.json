@@ -1,0 +1,20 @@
+[
+ {"eval": "Ui.transitionClipboard = { fixed: ((root, name) => { const out = []; (function walk(o) { if (!o) return; if (o.objectName === name) out.push(o); for (const c of o.children) walk(c) })(root); return out })(mixerPanel, 'mixerMeterRms').length }"},
+ {"check": "mixerPanel.visible || Ui.transitionClipboard.fixed === 2", "note": "a mixer that never showed builds only its master meters, no track strips"},
+ {"eval": "Ui.transitionClipboard.arms = ((root, name) => { const out = []; (function walk(o) { if (!o) return; if (o.objectName === name) out.push(o); for (const c of o.children) walk(c) })(root); return out })(timelinePanel, 'recordArm'); Ui.transitionClipboard.audio = timeline.tracks.filter(t => !t.video).map(t => t.index)"},
+ {"check": "Ui.transitionClipboard.arms.length === timeline.tracks.length", "note": "one header per track"},
+ {"eval": "const a = Ui.transitionClipboard.audio[0]; timeline.setTrackFlag(a, 'muted', true); timeline.setTrackFlag(a, 'muted', false)"},
+ {"wait": 100},
+ {"check": "((root, name) => { const out = []; (function walk(o) { if (!o) return; if (o.objectName === name) out.push(o); for (const c of o.children) walk(c) })(root); return out })(timelinePanel, 'recordArm').every((h, i) => h === Ui.transitionClipboard.arms[i])", "note": "a mute keeps every track header (none rebuilt)"},
+ {"run": "window.audioMixer"},
+ {"wait": 300},
+ {"check": "mixerPanel.visible && ((root, name) => { const out = []; (function walk(o) { if (!o) return; if (o.objectName === name) out.push(o); for (const c of o.children) walk(c) })(root); return out })(mixerPanel, 'mixerMeterRms').length === Ui.transitionClipboard.fixed + 2 * mixerPanel.audioTracks.length", "note": "shown, the mixer builds a strip per track"},
+ {"eval": "Ui.transitionClipboard.meters = ((root, name) => { const out = []; (function walk(o) { if (!o) return; if (o.objectName === name) out.push(o); for (const c of o.children) walk(c) })(root); return out })(mixerPanel, 'mixerMeterRms'); timeline.setTrackFlag(Ui.transitionClipboard.audio[0], 'muted', true)"},
+ {"wait": 100},
+ {"check": "timeline.tracks.find(t => t.index === Ui.transitionClipboard.audio[0]).muted === true", "note": "the mute applied"},
+ {"check": "((root, name) => { const out = []; (function walk(o) { if (!o) return; if (o.objectName === name) out.push(o); for (const c of o.children) walk(c) })(root); return out })(mixerPanel, 'mixerMeterRms').every((m, i) => m === Ui.transitionClipboard.meters[i])", "note": "and the mixer strips updated in place"},
+ {"eval": "timeline.addTrack(false)"},
+ {"wait": 150},
+ {"check": "Ui.transitionClipboard.meters.every(m => m.parent !== null) && ((root, name) => { const out = []; (function walk(o) { if (!o) return; if (o.objectName === name) out.push(o); for (const c of o.children) walk(c) })(root); return out })(mixerPanel, 'mixerMeterRms').length === Ui.transitionClipboard.fixed + 2 * mixerPanel.audioTracks.length", "note": "a new track adds its strip and keeps the others"},
+ {"quit": 0}
+]
