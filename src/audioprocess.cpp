@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <random>
 #include <cstring>
 
 namespace audioprocess {
@@ -623,6 +624,138 @@ QString noteName(double hz, double *cents)
     if (cents)
         *cents = (midi - nearest) * 100;
     return QString::fromLatin1(names[((nearest % 12) + 12) % 12]) + QString::number(nearest / 12 - 1);
+}
+
+bool spectralRepair(Buffer &b, int rate, int64_t from, int64_t to, double lowHz, double highHz, const std::function<bool(double)> &progress)
+{
+    const int64_t n = frames(b);
+    from = std::clamp<int64_t>(from, 0, n);
+    to = std::clamp<int64_t>(to, from, n);
+    if (to <= from || rate <= 0 || highHz <= lowHz)
+        return true;
+    constexpr int size = 2048, hop = size / 4;
+    const int bins = size / 2;
+    const double binHz = double(rate) / size;
+    const int lo = std::clamp(int(std::floor(lowHz / binHz)), 0, bins), hi = std::clamp(int(std::ceil(highHz / binHz)), lo, bins);
+    // Frames on a grid from well before the area to well after it: the
+    // context either side (a quarter second) and a frame of overlap.
+    const int64_t context = rate / 4;
+    const int64_t k0 = (from - context - size) / hop - 1, k1 = (to + context + size) / hop + 1;
+    const int64_t count = k1 - k0 + 1;
+    dsp::Fft fft;
+    fft.setup(size);
+    std::vector<float> window(size);
+    for (int i = 0; i < size; ++i)
+        window[size_t(i)] = float(0.5 - 0.5 * std::cos(2 * M_PI * i / size));
+    auto sampleAt = [&](int64_t i, int c) { return i >= 0 && i < n ? b[size_t(i) * 2 + size_t(c)] : 0.0f; };
+    // Inside: the frame touches the area. Before/after: the whole frame
+    // is clear of it, within the context.
+    auto inside = [&](int64_t k) { return k * hop < to && k * hop + size > from; };
+    const int64_t outFrom = k0 * hop + size, outTo = k1 * hop; // fully covered by frames
+    Buffer out(b);
+    std::vector<std::complex<float>> spec(size);
+    std::vector<std::vector<std::complex<float>>> spectra(static_cast<size_t>(count));
+    std::mt19937 random(12345);
+    std::uniform_real_distribution<float> angle(-float(M_PI), float(M_PI));
+    for (int c = 0; c < 2; ++c) {
+        std::vector<double> before(size_t(bins) + 1, 0.0), after(size_t(bins) + 1, 0.0);
+        int beforeCount = 0, afterCount = 0;
+        for (int64_t k = k0; k <= k1; ++k) {
+            auto &frame = spectra[size_t(k - k0)];
+            frame.resize(size_t(bins) + 1);
+            for (int i = 0; i < size; ++i)
+                spec[size_t(i)] = {window[size_t(i)] * sampleAt(k * hop + i, c), 0.0f};
+            fft.forward(spec.data());
+            std::copy(spec.begin(), spec.begin() + bins + 1, frame.begin());
+            const int64_t start = k * hop, end = start + size;
+            std::vector<double> *side = end <= from && start >= from - context - size ? &before : start >= to && end <= to + context + size ? &after : nullptr;
+            if (side) {
+                for (int j = 0; j <= bins; ++j)
+                    (*side)[size_t(j)] += std::log(std::abs(frame[size_t(j)]) + 1e-9);
+                ++(side == &before ? beforeCount : afterCount);
+            }
+            if (progress && !progress(0.5 * (c + 0.25 * double(k - k0) / double(count))))
+                return false;
+        }
+        if (beforeCount == 0 && afterCount == 0)
+            continue;
+        for (int j = 0; j <= bins; ++j) {
+            before[size_t(j)] = beforeCount ? before[size_t(j)] / beforeCount : after[size_t(j)] / afterCount;
+            after[size_t(j)] = afterCount ? after[size_t(j)] / afterCount : before[size_t(j)];
+        }
+        // Inside, every bin of the band takes the level gliding from before
+        // to after; its own phase stays where there is any (so what was
+        // there under the noise keeps its shape), and where there isn't,
+        // the phase carries on turning as it did just before, so the fill
+        // adds up across overlapping frames instead of cancelling.
+        int64_t firstInside = -1, lastInside = -1;
+        for (int64_t k = k0; k <= k1; ++k)
+            if (inside(k)) {
+                if (firstInside < 0)
+                    firstInside = k;
+                lastInside = k;
+            }
+        if (firstInside < 0)
+            continue;
+        std::vector<float> advance(size_t(bins) + 1, 0.0f);
+        const int64_t lastBefore = firstInside - 1;
+        for (int j = 0; j <= bins; ++j) {
+            const double expected = 2 * M_PI * j * hop / size;
+            if (lastBefore - 1 >= k0) {
+                double d = std::arg(spectra[size_t(lastBefore - k0)][size_t(j)]) - std::arg(spectra[size_t(lastBefore - 1 - k0)][size_t(j)]) - expected;
+                d -= 2 * M_PI * std::round(d / (2 * M_PI));
+                advance[size_t(j)] = float(expected + d);
+            } else {
+                advance[size_t(j)] = float(expected);
+            }
+        }
+        for (int64_t k = firstInside; k <= lastInside; ++k) {
+            auto &frame = spectra[size_t(k - k0)];
+            const auto &previous = spectra[size_t(k - 1 - k0)];
+            const double t = lastInside > firstInside ? double(k - firstInside) / double(lastInside - firstInside) : 0.5;
+            for (int j = lo; j <= hi; ++j) {
+                // Half a bin of taper at the band's edges.
+                const double edge = j == lo || j == hi ? 0.5 : 1.0;
+                const double target = std::exp(before[size_t(j)] * (1 - t) + after[size_t(j)] * t);
+                const std::complex<float> v = frame[size_t(j)];
+                const double mag = std::abs(v);
+                std::complex<float> unit;
+                if (mag > target * 0.7)
+                    unit = v / float(mag);
+                else if (std::abs(previous[size_t(j)]) > 1e-12f)
+                    unit = std::polar(1.0f, std::arg(previous[size_t(j)]) + advance[size_t(j)]);
+                else
+                    unit = std::polar(1.0f, angle(random));
+                frame[size_t(j)] = unit * float(target * edge + mag * (1 - edge));
+            }
+            if (progress && !progress(0.5 * (c + 0.25 + 0.25 * double(k - firstInside) / double(lastInside - firstInside + 1))))
+                return false;
+        }
+        std::vector<double> accum(size_t(outTo - outFrom), 0.0);
+        for (int64_t k = k0; k <= k1; ++k) {
+            const auto &frame = spectra[size_t(k - k0)];
+            for (int j = 0; j <= bins; ++j)
+                spec[size_t(j)] = frame[size_t(j)];
+            for (int j = 1; j < bins; ++j)
+                spec[size_t(size - j)] = std::conj(spec[size_t(j)]);
+            fft.inverse(spec.data());
+            // Hann in and out at a quarter hop sums to 1.5.
+            for (int i = 0; i < size; ++i) {
+                const int64_t at = k * hop + i;
+                if (at >= outFrom && at < outTo)
+                    accum[size_t(at - outFrom)] += double(spec[size_t(i)].real()) * window[size_t(i)] / (size * 1.5);
+            }
+            if (progress && !progress(0.5 * (c + 0.5 + 0.5 * double(k - k0) / double(count))))
+                return false;
+        }
+        // Only the frames that changed are written back; the rest is
+        // the original exactly.
+        const int64_t a = std::max<int64_t>({0, outFrom, firstInside * hop}), z = std::min<int64_t>({n, outTo, lastInside * hop + size});
+        for (int64_t i = a; i < z; ++i)
+            out[size_t(i) * 2 + size_t(c)] = float(accum[size_t(i - outFrom)]);
+    }
+    b.swap(out);
+    return true;
 }
 
 void spectralEdit(Buffer &b, int rate, int64_t from, int64_t to, double lowHz, double highHz, SpectralMode mode, double gainDb)

@@ -8,7 +8,9 @@
 
 #include <QObject>
 #include <QVariant>
+#include <atomic>
 #include <functional>
+#include <memory>
 
 class MediaPool;
 class QProcess;
@@ -23,6 +25,8 @@ class ClipOps : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString task READ task NOTIFY busyChanged)
+    // The running background task's progress 0..1, -1 when none reports any.
+    Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
 
 public:
     ClipOps(Timeline *timeline, MediaPool *pool, QObject *parent = nullptr);
@@ -30,6 +34,9 @@ public:
 
     bool busy() const { return m_process != nullptr || m_measuring; }
     QString task() const { return m_task; }
+    double progress() const { return m_progress; }
+    // Stops the running background task (Process Audio); nothing changes.
+    Q_INVOKABLE void cancelTask();
 
     // Replace With Clip: the clips play `path` instead, lined up so the
     // sequence frame `frame` shows source time `sourceUs` (frame -1: each
@@ -144,6 +151,9 @@ public:
     // operations (adjustableFade, silence, repair) take the In/Out points
     // inside the clip, else the whole clip. One undo step; how many clips.
     Q_INVOKABLE int processAudio(const QVariantList &ids, const QString &op, const QVariantMap &options, const QString &folder);
+    // The same on a worker, with progress and Cancel; audioProcessed(name,
+    // clips changed, -1 if cancelled) when done. False while busy.
+    Q_INVOKABLE bool processAudioLater(const QVariantList &ids, const QString &op, const QVariantMap &options, const QString &folder, const QString &name);
     // Analyze > Find Clipping / Label Sounds / Silence Finder / Beat Finder
     // on clip audio, as sequence markers: `op` clipping {startRun, stopRun},
     // sounds {threshold, minSilence, minSound}, silences {threshold,
@@ -257,6 +267,8 @@ signals:
     void loudnessMeasured();
     void sequenceLoudnessReady(const QVariantMap &result);
     void audioMarked(const QString &name, int added);
+    void audioProcessed(const QString &name, int changed);
+    void progressChanged();
 
 private:
     struct Job {
@@ -267,6 +279,7 @@ private:
     };
     bool bakeEffects(const struct Clip &clip, const QString &folder);
     int addAudioMarkers(const QVector<struct Marker> &found);
+    int applyProcessed(const QString &op, struct ProcessedBatch batch);
     void enqueue(const QString &task, const Job &job);
     void runNext();
     void finishJob(bool ok);
@@ -281,6 +294,8 @@ private:
     Job m_current;
     QString m_task;
     bool m_measuring = false;
+    double m_progress = -1;
+    std::shared_ptr<std::atomic_bool> m_cancel;
     QVariantMap m_lastLoudness;
     QHash<QString, QVariantMap> m_loudness; // by clipLoudness's key; {} while measuring
 };

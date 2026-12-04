@@ -13,7 +13,9 @@
 #include "mediapool.h"
 #include "timeline.h"
 
+#include <QCoreApplication>
 #include <QDir>
+#include <QPointer>
 #include <QFutureWatcher>
 #include <QtConcurrent>
 #include <QFileInfo>
@@ -67,40 +69,62 @@ std::vector<float> readClip(const TimelineState &state, const Clip &clip, int64_
 
 }
 
-int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVariantMap &o, const QString &folder)
+// What processing one batch made, worked out off the GUI thread; the
+// timeline changes in applyProcessed.
+struct ProcessedAudio {
+    int id;
+    QString original, made;
+    qint64 oldIn, newIn, oldDuration, newDuration;
+    QVariantList effects; // baked in
+};
+struct ProcessedBatch {
+    QVector<ProcessedAudio> done;
+    QStringList skipped, failed;
+};
+
+namespace {
+
+const QStringList &processOps()
 {
-    namespace ap = audioprocess;
     static const QStringList ops{"normalize", "loudness", "amplify", "reverse", "fadeIn", "fadeOut", "studioFadeOut", "adjustableFade",
                                  "silence", "repair", "clipFix", "dropouts", "removeDc", "truncateSilence", "applyEffects",
-                                 "changeSpeed", "changeTempo", "changePitch", "paulstretch", "bleep", "mono", "resample", "reverseReverb", "matchEq", "spectralEdit", "wowFlutter"};
-    if (!ops.contains(op))
-        return 0;
-    const TimelineState &state = m_timeline->state();
+                                 "changeSpeed", "changeTempo", "changePitch", "paulstretch", "bleep", "mono", "resample", "reverseReverb", "matchEq", "spectralEdit",
+                                 "wowFlutter", "spectralRepair"};
+    return ops;
+}
+
+// Reads, processes and writes each clip's audio; thread-safe (works on a
+// copy of the state, touches no QObject). `progress` 0..1 returns false
+// to stop.
+ProcessedBatch processClips(const TimelineState &state, const QVariantList &ids, const QString &op, const QVariantMap &o, const QString &folder,
+                            const std::function<bool(double)> &progress)
+{
+    namespace ap = audioprocess;
+    ProcessedBatch batch;
     const int rate = state.sampleRate();
     QDir().mkpath(folder);
-    struct Done {
-        int id;
-        QString original, made;
-        qint64 oldIn, newIn, oldDuration, newDuration;
-        QVariantList effects; // baked in
-    };
-    QVector<Done> done;
-    QStringList skipped;
+    using Done = ProcessedAudio;
+    QVector<Done> &done = batch.done;
+    QStringList &skipped = batch.skipped;
     // Match EQ: the reference clip's sound, what the others are matched to.
     const int referenceId = op == "matchEq" ? o.value("reference", -1).toInt() : -1;
     ap::Buffer reference;
     if (op == "matchEq") {
         const Clip *ref = state.find(referenceId);
         if (!ref || ref->video || ref->kind != "media")
-            return 0;
+            return batch;
         int64_t before = 0, body = 0;
         const std::vector<float> all = readClip(state, *ref, rate, &before, &body);
         if (body <= 0)
-            return 0;
+            return batch;
         reference.assign(all.begin() + ptrdiff_t(before) * 2, all.begin() + ptrdiff_t(before + body) * 2);
     }
-    for (const QVariant &v : ids) {
-        const Clip *clip = state.find(v.toInt());
+    for (qsizetype index = 0; index < ids.size(); ++index) {
+        if (progress && !progress(double(index) / double(ids.size())))
+            return {};
+        // Progress within this clip.
+        auto within = [&](double f) { return !progress || progress((double(index) + f) / double(ids.size())); };
+        const Clip *clip = state.find(ids[index].toInt());
         if (!clip || clip->video || clip->kind != "media" || !state.editable(clip->track) || clip->id == referenceId)
             continue;
         if (std::abs(clip->speed - 1) > 1e-9 || clip->reverse || std::abs(MediaInfo::interpretation(clip->path) - 1) > 1e-6) {
@@ -179,6 +203,17 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
             ap::removeDc(part);
         } else if (op == "wowFlutter") {
             ap::removeWowFlutter(part, rate, o.value("amount", 100.0).toDouble() / 100);
+        } else if (op == "spectralRepair") {
+            // The painted area: seconds into the clip, when given, else
+            // the In/Out range.
+            if (o.contains("fromSec")) {
+                from = std::clamp<int64_t>(int64_t(o.value("fromSec").toDouble() * rate), 0, body);
+                to = std::clamp<int64_t>(int64_t(o.value("toSec").toDouble() * rate), from, body);
+            }
+            if (to <= from)
+                continue;
+            if (!ap::spectralRepair(part, rate, from, to, o.value("lowHz", 2000.0).toDouble(), o.value("highHz", 4000.0).toDouble(), within))
+                return {};
         } else if (op == "truncateSilence") {
             part = ap::truncateSilence(part, rate, o.value("threshold", -40.0).toDouble(), o.value("minDuration", 0.5).toDouble(),
                                        o.value("mode", 0).toInt(), o.value("truncateTo", 0.5).toDouble(), o.value("compress", 50.0).toDouble());
@@ -222,22 +257,98 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
         out.insert(out.end(), all.begin(), all.begin() + ptrdiff_t(newIn) * 2);
         out.insert(out.end(), part.begin(), part.end());
         out.insert(out.end(), all.begin() + ptrdiff_t(newIn + body) * 2, all.end());
-        const QString name = QFileInfo(clip->path).completeBaseName() + tr(" Processed");
+        const QString name = QFileInfo(clip->path).completeBaseName() + QCoreApplication::translate("ClipOps", " Processed");
         const QString path = freePath(folder, name, "wav");
-        if (!ap::writeWav(path, out, rate) || !m_pool->addNow(path, m_pool->binOf(clip->path))) {
-            emit message(tr("Couldn't write %1.").arg(QFileInfo(path).fileName()));
+        if (!ap::writeWav(path, out, rate)) {
+            batch.failed << QFileInfo(path).fileName();
             continue;
         }
         const int64_t newBody = int64_t(part.size() / 2);
         const qint64 newDuration = newBody == body ? clip->duration : std::max<qint64>(1, qint64(std::floor(state.samplesToFrames(double(newBody)))));
         done.append({clip->id, clip->path, path, clip->in, qint64(std::llround(state.samplesToFrames(double(newIn)))), clip->duration, newDuration, baked});
     }
-    if (!skipped.isEmpty())
-        emit message(tr("Set the speed back to 100 % to process %1.").arg(skipped.join(", ")));
+    return batch;
+}
+
+}
+
+int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVariantMap &o, const QString &folder)
+{
+    if (!processOps().contains(op))
+        return 0;
+    return applyProcessed(op, processClips(m_timeline->state(), ids, op, o, folder, {}));
+}
+
+bool ClipOps::processAudioLater(const QVariantList &ids, const QString &op, const QVariantMap &o, const QString &folder, const QString &name)
+{
+    if (m_measuring || !processOps().contains(op))
+        return false;
+    m_measuring = true;
+    m_task = name;
+    m_progress = 0;
+    m_cancel = std::make_shared<std::atomic_bool>(false);
+    emit busyChanged();
+    emit progressChanged();
+    auto *watcher = new QFutureWatcher<ProcessedBatch>(this);
+    connect(watcher, &QFutureWatcher<ProcessedBatch>::finished, this, [this, watcher, op, name] {
+        ProcessedBatch batch = watcher->result();
+        watcher->deleteLater();
+        const bool cancelled = m_cancel && *m_cancel;
+        m_measuring = false;
+        m_task.clear();
+        m_progress = -1;
+        m_cancel.reset();
+        emit busyChanged();
+        emit progressChanged();
+        emit audioProcessed(name, cancelled ? -1 : applyProcessed(op, std::move(batch)));
+    });
+    // Progress comes back at most a hundred times, not per frame.
+    QPointer<ClipOps> self(this);
+    auto cancel = m_cancel;
+    auto last = std::make_shared<int>(-1);
+    auto progress = [self, cancel, last](double f) {
+        const int step = int(f * 100);
+        if (step != *last) {
+            *last = step;
+            QMetaObject::invokeMethod(self, [self, f] {
+                if (self && self->m_progress >= 0) {
+                    self->m_progress = f;
+                    emit self->progressChanged();
+                }
+            }, Qt::QueuedConnection);
+        }
+        return !*cancel;
+    };
+    watcher->setFuture(QtConcurrent::run([state = m_timeline->state(), ids, op, o, folder, progress] {
+        return processClips(state, ids, op, o, folder, progress);
+    }));
+    return true;
+}
+
+void ClipOps::cancelTask()
+{
+    if (m_cancel)
+        *m_cancel = true;
+}
+
+int ClipOps::applyProcessed(const QString &op, ProcessedBatch batch)
+{
+    const TimelineState &state = m_timeline->state();
+    if (!batch.skipped.isEmpty())
+        emit message(tr("Set the speed back to 100 % to process %1.").arg(batch.skipped.join(", ")));
+    QVector<ProcessedAudio> done;
+    for (const ProcessedAudio &d : batch.done) {
+        if (m_pool->addNow(d.made, m_pool->binOf(d.original)))
+            done.append(d);
+        else
+            batch.failed << QFileInfo(d.made).fileName();
+    }
+    for (const QString &f : batch.failed)
+        emit message(tr("Couldn't write %1.").arg(f));
     if (done.isEmpty())
         return 0;
     QVariantMap rendered = m_pool->viewState("renderedFrom").toMap();
-    for (const Done &d : done) {
+    for (const ProcessedAudio &d : done) {
         // Restore Unrendered adds the offset back and puts back what changed.
         QVariantMap from{{"path", d.original}, {"offsetUs", state.framesToUs(d.oldIn - d.newIn)}, {"effects", d.effects}};
         if (d.newDuration != d.oldDuration)
@@ -252,10 +363,10 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
         {"repair", QT_TR_NOOP("Repair")}, {"clipFix", QT_TR_NOOP("Clip Fix")}, {"dropouts", QT_TR_NOOP("Repair Dropouts")},
         {"removeDc", QT_TR_NOOP("Remove DC Offset")}, {"truncateSilence", QT_TR_NOOP("Truncate Silence")}, {"applyEffects", QT_TR_NOOP("Apply Audio Effects")},
         {"changeSpeed", QT_TR_NOOP("Change Speed")}, {"changeTempo", QT_TR_NOOP("Change Tempo")}, {"changePitch", QT_TR_NOOP("Change Pitch")},
-        {"paulstretch", QT_TR_NOOP("Paulstretch")}, {"reverseReverb", QT_TR_NOOP("Reverse Reverb")}, {"matchEq", QT_TR_NOOP("Match EQ")}, {"spectralEdit", QT_TR_NOOP("Spectral Edit")}, {"bleep", QT_TR_NOOP("Bleep")}, {"wowFlutter", QT_TR_NOOP("Wow and Flutter Removal")},
+        {"paulstretch", QT_TR_NOOP("Paulstretch")}, {"reverseReverb", QT_TR_NOOP("Reverse Reverb")}, {"matchEq", QT_TR_NOOP("Match EQ")}, {"spectralEdit", QT_TR_NOOP("Spectral Edit")}, {"bleep", QT_TR_NOOP("Bleep")}, {"wowFlutter", QT_TR_NOOP("Wow and Flutter Removal")}, {"spectralRepair", QT_TR_NOOP("Spectral Repair")},
         {"mono", QT_TR_NOOP("Mix to Mono")}, {"resample", QT_TR_NOOP("Resample")}};
     m_timeline->editWith(tr(names.value(op)), [&](TimelineState &next) {
-        for (const Done &d : done) {
+        for (const ProcessedAudio &d : done) {
             Clip *c = next.find(d.id);
             if (!c || c->path != d.original)
                 continue;

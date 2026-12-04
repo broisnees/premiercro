@@ -20,6 +20,7 @@ Rectangle {
         roll: { icon: "roll", tip: qsTr("Rolling Edit Tool"), key: "N" },
         rateStretch: { icon: "rateStretch", tip: qsTr("Rate Stretch Tool"), key: "R" },
         razor: { icon: "razor", tip: qsTr("Razor Tool"), key: "C" },
+        spectralRepair: { icon: "spectralRepair", tip: qsTr("Spectral Repair Tool: drag over an audio clip's spectrogram to refill that area from the sound around it"), key: "" },
         slip: { icon: "slip", tip: qsTr("Slip Tool"), key: "Y" },
         slide: { icon: "slide", tip: qsTr("Slide Tool"), key: "U" },
         pen: { icon: "pen", tip: qsTr("Pen Tool: click a rubber band to add a keyframe"), key: "P" },
@@ -43,7 +44,7 @@ Rectangle {
     readonly property var groups: Ui.workspace === "color"
         ? [["select"], ["maskObject", "maskEllipse", "maskRect", "maskPen", "maskHsl", "maskLuma"], ["hand", "zoom"]]
         : [["select"], ["trackForward", "trackBackward"], ["ripple", "roll", "rateStretch"],
-           ["razor"], ["slip", "slide"], ["pen", "rectangle", "ellipse", "polygon"], ["objectMask"], ["hand", "zoom"], ["type", "verticalType"]]
+           ["razor", "spectralRepair"], ["slip", "slide"], ["pen", "rectangle", "ellipse", "polygon"], ["objectMask"], ["hand", "zoom"], ["type", "verticalType"]]
     // The tool each grouped slot shows: the last one picked from it.
     property var shown: ({})
     function front(group) {

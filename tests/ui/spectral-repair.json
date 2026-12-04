@@ -1,0 +1,17 @@
+[
+ { "eval": "const t = Ui.transitionClipboard = { find: (pred) => { let hit = null; (function f(o) { if (!o || hit) return; if (pred(o)) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return hit } }; prefs.timelineAudioView = 'spectrogram'; Ui.tool = 'spectralRepair'; 'ok'" },
+ { "wait": 600 },
+ { "eval": "const t = Ui.transitionClipboard; const a = t.find(o => o.clipId !== undefined && o.splitChannels !== undefined && !o.isVideo && o.width > 80); t.id = a.clipId; t.path = timeline.clip(a.clipId).path; const p = a.mapToItem(null, a.width * 0.3, a.height * 0.45); const q = a.mapToItem(null, a.width * 0.6, a.height * 0.8); t.drag = [Math.round(p.x), Math.round(p.y), Math.round(q.x), Math.round(q.y)]; JSON.stringify(t.drag)" },
+ { "drag": "Ui.transitionClipboard.drag" },
+ { "wait": 1500 },
+ { "check": "timeline.clip(Ui.transitionClipboard.id).path !== Ui.transitionClipboard.path && clipOps.isRendered(Ui.transitionClipboard.id) && !clipOps.busy && clipOps.progress < 0", "note": "dragging over a clip's spectrogram with the Spectral Repair tool renders a repaired copy on a worker, then the clip plays it" },
+ { "key": "Ctrl+Z" },
+ { "wait": 300 },
+ { "check": "timeline.clip(Ui.transitionClipboard.id).path === Ui.transitionClipboard.path", "note": "one undo step puts the original back" },
+ { "eval": "prefs.timelineAudioView = 'waveform'; Ui.tool = 'select'; 'ok'" },
+ { "wait": 300 },
+ { "drag": "(() => { Ui.tool = 'spectralRepair'; return Ui.transitionClipboard.drag })()" },
+ { "wait": 600 },
+ { "check": "timeline.clip(Ui.transitionClipboard.id).path === Ui.transitionClipboard.path", "note": "with the waveform showing, the tool explains itself and changes nothing" },
+ { "eval": "Ui.tool = 'select'; 'ok'" }
+]

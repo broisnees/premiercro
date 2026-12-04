@@ -71,6 +71,9 @@ PDialog {
             { op: "mono", name: qsTr("Mix Stereo Down to Mono"), fields: [] },
             { op: "resample", name: qsTr("Resample to the Sequence Rate"), fields: [] },
             { op: "removeDc", name: qsTr("Remove DC Offset"), fields: [] },
+            { op: "spectralRepair", name: qsTr("Spectral Repair (In/Out range, or drag with the Spectral Repair tool)"), fields: [
+                { key: "lowHz", label: qsTr("Low Frequency"), value: 2000, from: 0, to: 24000, step: 10, decimals: 0, suffix: " Hz" },
+                { key: "highHz", label: qsTr("High Frequency"), value: 4000, from: 10, to: 24000, step: 10, decimals: 0, suffix: " Hz" } ] },
             { op: "wowFlutter", name: qsTr("Wow and Flutter Removal (experimental)"), fields: [
                 { key: "amount", label: qsTr("Amount"), value: 100, from: 0, to: 100, step: 5, decimals: 0, suffix: " %" } ] },
             { op: "applyEffects", name: qsTr("Apply Audio Effects to the File"), fields: [] },
@@ -173,6 +176,15 @@ PDialog {
     property var spectrum: null
     // The last process applied, for Repeat (Audacity's Repeat Last Effect).
     property var last: null
+    property var pendingLast: null
+    Connections {
+        target: clipOps
+        function onAudioProcessed(name, changed) {
+            if (dialog.pendingLast && changed > 0)
+                dialog.last = dialog.pendingLast
+            dialog.pendingLast = null
+        }
+    }
     function repeatLast() {
         const clips = audioClips()
         if (!last || clips.length === 0)
@@ -267,10 +279,12 @@ PDialog {
                 }
                 options.reference = ids[0]
             }
-            const done = clipOps.processAudio(ids, entry.op, options, folder())
-            if (done > 0 && entry.op !== "matchEq")
-                last = { op: entry.op, name: entry.name, options: options }
-            Ui.toast(done > 0 ? qsTr("%1: %2 clip(s) processed.").arg(entry.name).arg(done) : qsTr("%1 changed nothing.").arg(entry.name))
+            // On a worker, with progress and Cancel; Main says how it went.
+            if (!clipOps.processAudioLater(ids, entry.op, options, folder(), entry.name)) {
+                Ui.toast(qsTr("Wait for %1 to finish.").arg(clipOps.task))
+                return
+            }
+            pendingLast = entry.op !== "matchEq" ? { op: entry.op, name: entry.name, options: options } : null
             close()
         } else if (mode === "analyze") {
             if (entry.op === "spectrum") {

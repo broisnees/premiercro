@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **489 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **491 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -367,7 +367,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **489 / 500 done**.
 329. [x] DC offset removal (Audacity Normalize option)
 330. [x] Mono-maker below a frequency
 331. [x] Hum removal: auto-detect 50/60 Hz
-332. [ ] Spectral repair: paint a time-frequency area and fill from neighbours
+332. [x] Spectral repair: paint a time-frequency area and fill from neighbours (Spectral Repair tool: drag a box on the clip spectrogram)
 333. [x] Spectral delete (Audacity spectral editing): remove a frequency band over a time range
 334. [x] Spectral editing tools: frequency select, center/width, notch/boost/cut
 335. [x] Spectrogram view for audio clips (Audacity's track view)
@@ -392,7 +392,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **489 / 500 done**.
 354. [x] Unit test: Label Sounds finds three tone bursts
 355. [x] Unit test: DC removal leaves mean 0
 356. [x] DeHummer: auto frequency
-357. [ ] Spectral repair perf (offline, progress bar)
+357. [x] Spectral repair perf (offline, progress bar)
 358. [x] Hum/buzz profile from a selection
 359. [x] Restoration effects keep latency compensated
 360. [x] Wow and flutter removal (pitch tracking) – experimental

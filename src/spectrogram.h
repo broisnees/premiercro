@@ -5,6 +5,7 @@
 #include <QMutex>
 #include <QObject>
 #include <QQuickPaintedItem>
+#include <algorithm>
 #include <QSet>
 #include <QThreadPool>
 #include <QVector>
@@ -74,6 +75,8 @@ public:
     void paint(QPainter *painter) override;
     // The picture for this item's settings at `size`, as paint() draws it.
     QImage render(QSize size) const;
+    // The frequency at `y` (0 the top) with this item's scale and range.
+    Q_INVOKABLE double hzAt(double y) const { return frequency(m_scale, 1 - std::clamp(y / std::max(1.0, height()), 0.0, 1.0), m_minHz, m_maxHz); }
 
     QString path() const { return m_path; }
     void setPath(const QString &path);

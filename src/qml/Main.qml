@@ -705,13 +705,13 @@ ApplicationWindow {
             { id: "clip.loudnessNormalize", label: qsTr("Loudness Normalization…"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
               run: () => audioProcessDialog.openFor("process", "loudness") },
             { id: "clip.reverseAudio", label: qsTr("Reverse Audio"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
-              run: () => clipOps.processAudio(audioProcessDialog.audioClips(), "reverse", {}, audioProcessDialog.folder()) },
+              run: () => clipOps.processAudioLater(audioProcessDialog.audioClips(), "reverse", {}, audioProcessDialog.folder(), qsTr("Reverse Audio")) },
             { id: "clip.truncateSilence", label: qsTr("Truncate Silence…"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
               run: () => audioProcessDialog.openFor("process", "truncateSilence") },
             { id: "clip.clipFix", label: qsTr("Clip Fix…"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
               run: () => audioProcessDialog.openFor("process", "clipFix") },
             { id: "clip.applyAudioEffects", label: qsTr("Apply Audio Effects to File"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
-              run: () => clipOps.processAudio(audioProcessDialog.audioClips(), "applyEffects", {}, audioProcessDialog.folder()) },
+              run: () => clipOps.processAudioLater(audioProcessDialog.audioClips(), "applyEffects", {}, audioProcessDialog.folder(), qsTr("Apply Audio Effects")) },
             { id: "clip.analyzeAudio", label: qsTr("Analyze Audio…"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
               run: () => audioProcessDialog.openFor("analyze") },
             { id: "clip.findClipping", label: qsTr("Find Clipping"), category: qsTr("Clip"), keys: [], enabled: () => audioProcessDialog.audioClips().length > 0,
@@ -1675,6 +1675,13 @@ ApplicationWindow {
     Connections { target: voiceOver; function onMessage(text) { toast.show(text) } }
     Connections { target: mediaJobs; function onMessage(text) { toast.show(text) } }
     Connections { target: clipOps; function onMessage(text) { toast.show(text) } }
+    Connections {
+        target: clipOps
+        function onAudioProcessed(name, changed) {
+            toast.show(changed > 0 ? qsTr("%1: %2 clip(s) processed.").arg(name).arg(changed)
+                       : changed < 0 ? qsTr("%1 cancelled.").arg(name) : qsTr("%1 changed nothing.").arg(name))
+        }
+    }
     Connections { target: clipOps; function onAudioMarked(name, added) { if (added > 0) toast.show(qsTr("%1: %2 marker(s) added.").arg(name).arg(added)) } }
     Connections { target: program; function onPlayingChanged() { if (!program.playing && voiceOver.recording) voiceOver.stop() } }
     Connections {
@@ -2892,6 +2899,48 @@ ApplicationWindow {
             font.pixelSize: Style.small
             elide: Text.ElideMiddle
             horizontalAlignment: Text.AlignHCenter
+        }
+    }
+
+    // A background task's progress (Process Audio, Spectral Repair), with
+    // Cancel; only there while one reports progress.
+    Rectangle {
+        objectName: "taskProgress"
+        visible: clipOps.progress >= 0
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 70
+        z: 1999
+        width: 340
+        height: 34
+        radius: Style.radius
+        color: Style.gray(0.16)
+        border.color: Style.border
+        Text {
+            x: 10
+            anchors.verticalCenter: parent.verticalCenter
+            width: 150
+            elide: Text.ElideRight
+            text: clipOps.task
+            color: Style.text
+            font.pixelSize: Style.small
+        }
+        Rectangle {
+            x: 166
+            anchors.verticalCenter: parent.verticalCenter
+            width: 90
+            height: 6
+            radius: 3
+            color: Style.gray(0.08)
+            Rectangle { width: parent.width * Math.max(0, clipOps.progress); height: parent.height; radius: 3; color: Style.accent }
+        }
+        PButton {
+            objectName: "taskCancel"
+            anchors.right: parent.right
+            anchors.rightMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            text: qsTr("Cancel")
+            onClicked: clipOps.cancelTask()
         }
     }
 

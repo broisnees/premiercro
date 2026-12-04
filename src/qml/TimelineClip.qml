@@ -132,10 +132,13 @@ Item {
         // badges at load (about 0.9 ms a clip, most of opening a 500-clip
         // project) though only a screenful shows.
         Loader {
+            id: bodyContent
             anchors.fill: parent
             active: clipItem.visible
             sourceComponent: Component {
                 Item {
+                // For the Spectral Repair tool, outside this component.
+                readonly property Item spectrogram: spectro
                 // Locked tracks show their clips hatched, as in Premiere. Made only
                 // for locked tracks.
                 Loader {
@@ -535,7 +538,7 @@ Item {
             if ((cursorTool === "slip" || cursorTool === "slide") && typeof trimCursors !== "undefined")
                 trimCursors.apply(bodyMouse, cursorTool, false)
             else
-                cursorShape = cursorTool === "razor" || cursorTool === "pen" ? Qt.CrossCursor
+                cursorShape = cursorTool === "razor" || cursorTool === "pen" || cursorTool === "spectralRepair" ? Qt.CrossCursor
                             : cursorTool === "zoom" ? Qt.PointingHandCursor : Qt.ArrowCursor
         }
         onCursorToolChanged: applyCursor()
@@ -584,8 +587,9 @@ Item {
                 panel.zoomBy((event.modifiers & Qt.AltModifier) ? 1 / 1.6 : 1.6, pressAt.x - panel.viewLeft)
                 return
             }
-            if (Ui.tool === "pen") {
-                // A click adds a key; a drag marquees keys (released below).
+            if (Ui.tool === "pen" || Ui.tool === "spectralRepair") {
+                // Pen: a click adds a key; a drag marquees keys. Spectral
+                // Repair: a drag marks the area to refill (released below).
                 penFrom = Qt.point(event.x, event.y)
                 return
             }
@@ -614,6 +618,20 @@ Item {
             if (!dragging && Math.abs(dx) < 4 && Math.abs(dy) < 4)
                 return
             dragging = true
+            if (Ui.tool === "spectralRepair") {
+                // The area stays inside the spectrogram.
+                const spectro = bodyContent.item ? bodyContent.item.spectrogram : null
+                if (!spectro || !spectro.visible || clipItem.isVideo)
+                    return
+                const top = spectro.mapToItem(bodyMouse, 0, 0).y, bottom = top + spectro.height
+                const y0 = Math.max(top, Math.min(bottom, penFrom.y)), y1 = Math.max(top, Math.min(bottom, event.y))
+                penMarquee.visible = true
+                penMarquee.x = Math.max(0, Math.min(penFrom.x, event.x))
+                penMarquee.width = Math.min(width, Math.max(penFrom.x, event.x)) - penMarquee.x
+                penMarquee.y = Math.min(y0, y1)
+                penMarquee.height = Math.abs(y1 - y0)
+                return
+            }
             if (Ui.tool === "pen") {
                 penMarquee.visible = true
                 penMarquee.x = Math.min(penFrom.x, event.x)
@@ -686,6 +704,28 @@ Item {
         onReleased: (event) => {
             if (event.button === Qt.RightButton)
                 return
+            if (Ui.tool === "spectralRepair") {
+                const shown = penMarquee.visible && penMarquee.width > 2 && penMarquee.height > 2
+                penMarquee.visible = false
+                if (clipItem.isVideo)
+                    return
+                const spectro = bodyContent.item ? bodyContent.item.spectrogram : null
+                if (!spectro || !spectro.visible) {
+                    Ui.toast(qsTr("Spectral Repair works on the spectrogram: set the audio view to Spectrogram or Multi-view."))
+                    return
+                }
+                if (!shown)
+                    return
+                const r = mapToItem(spectro, penMarquee.x, penMarquee.y)
+                const secOf = x => x / panel.ppf * clipItem.usPerFrame / 1e6
+                const options = { fromSec: secOf(penMarquee.x), toSec: secOf(penMarquee.x + penMarquee.width),
+                                  lowHz: spectro.hzAt(r.y + penMarquee.height), highHz: spectro.hzAt(r.y) }
+                const base = typeof project !== "undefined" && project.path !== "" ? project.path.substring(0, project.path.lastIndexOf("/"))
+                           : typeof prefs !== "undefined" ? prefs.cacheDirectory : ""
+                if (!clipOps.processAudioLater([clipItem.clipId], "spectralRepair", options, base + "/Processed Audio", qsTr("Spectral Repair")))
+                    Ui.toast(qsTr("Wait for %1 to finish.").arg(clipOps.task))
+                return
+            }
             if (Ui.tool === "pen") {
                 if (dragging) {
                     // The Pen's marquee picks the rubber-band keys inside it

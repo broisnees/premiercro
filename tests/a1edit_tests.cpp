@@ -7461,6 +7461,63 @@ private slots:
         QVERIFY2(still < 0.1, qPrintable(QString::number(still)));
     }
 
+    void spectralRepairFillsFromNeighbours()
+    {
+        // A 440 Hz tone with a loud 3 kHz squeak over its middle tenth of a
+        // second: repaired over 2-4 kHz, the squeak goes and the tone stays.
+        const int rate = 48000, n = rate * 2;
+        audioprocess::Buffer clean(size_t(n) * 2), b;
+        for (int i = 0; i < n; ++i)
+            clean[size_t(i) * 2] = clean[size_t(i) * 2 + 1] = float(0.3 * std::sin(2 * M_PI * 440 * i / rate));
+        b = clean;
+        const int from = rate, to = rate + rate / 10;
+        for (int i = from; i < to; ++i) {
+            const float s = float(0.5 * std::sin(2 * M_PI * 3000 * i / rate));
+            b[size_t(i) * 2] += s;
+            b[size_t(i) * 2 + 1] += s;
+        }
+        auto errorDb = [&](const audioprocess::Buffer &x, int a, int z) {
+            double e = 0, ref = 0;
+            for (int i = a; i < z; ++i) {
+                e += std::pow(double(x[size_t(i) * 2]) - clean[size_t(i) * 2], 2);
+                ref += std::pow(double(clean[size_t(i) * 2]), 2);
+            }
+            return 10 * std::log10(e / ref + 1e-30);
+        };
+        const double before = errorDb(b, from, to);
+        int calls = 0;
+        QElapsedTimer timer;
+        timer.start();
+        QVERIFY(audioprocess::spectralRepair(b, rate, from, to, 2000, 4000, [&](double) { ++calls; return true; }));
+        const qint64 ms = timer.elapsed();
+        const double after = errorDb(b, from, to);
+        qInfo() << "spectral repair: squeak error" << before << "dB ->" << after << "dB," << ms << "ms," << calls << "progress calls";
+        QVERIFY2(before > 0, qPrintable(QString::number(before)));
+        QVERIFY2(after < -25, qPrintable(QString::number(after))); // the clicks at its ends spread past the band
+        QVERIFY(calls > 10);
+        // Outside the area's frames, nothing moved.
+        for (int i : {0, rate / 2, rate - 4096, to + 4096, n - 1})
+            QCOMPARE(b[size_t(i) * 2], clean[size_t(i) * 2]);
+
+        // A dropout (50 ms of silence) in a tone is filled back to the
+        // tone's level.
+        audioprocess::Buffer gap = clean;
+        std::fill(gap.begin() + ptrdiff_t(from) * 2, gap.begin() + ptrdiff_t(from + rate / 20) * 2, 0.0f);
+        QVERIFY(audioprocess::spectralRepair(gap, rate, from, from + rate / 20, 50, 8000));
+        double rms = 0;
+        for (int i = from; i < from + rate / 20; ++i)
+            rms += double(gap[size_t(i) * 2]) * gap[size_t(i) * 2];
+        const double levelDb = 10 * std::log10(rms / (rate / 20)) - 10 * std::log10(0.3 * 0.3 / 2);
+        qInfo() << "spectral repair: dropout filled to" << levelDb << "dB of the tone";
+        QVERIFY2(std::abs(levelDb) < 2, qPrintable(QString::number(levelDb)));
+
+        // Stopped part way: untouched.
+        audioprocess::Buffer stopped = gap;
+        audioprocess::Buffer copy = stopped;
+        QVERIFY(!audioprocess::spectralRepair(stopped, rate, from, to, 100, 4000, [](double p) { return p < 0.3; }));
+        QVERIFY(stopped == copy);
+    }
+
     void spectralEditMeasuresRight()
     {
         // 500 Hz and 3 kHz together; edit the band 2-4 kHz in the middle second.

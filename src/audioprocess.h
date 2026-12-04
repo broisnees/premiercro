@@ -3,6 +3,7 @@
 #include <QString>
 #include <QVector>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 // Offline sound editing on whole stretches of audio, the operations
@@ -62,6 +63,13 @@ void reverseReverb(Buffer &b, int rate, double roomSize, double decay, double mi
 // The rest of the sound comes back untouched (bit-exact outside the range).
 enum SpectralMode { SpectralDelete, SpectralGain, SpectralKeepOnly };
 void spectralEdit(Buffer &b, int rate, int64_t from, int64_t to, double lowHz, double highHz, SpectralMode mode, double gainDb = 0);
+// Spectral repair (iZotope RX's Spectral Repair, Audition's Healing
+// Brush): the area [from, to) x [lowHz, highHz] is refilled from the sound
+// either side of it, each bin's level gliding from before to after; a
+// cough, a chair creak or a dropout goes, the rest stays bit for bit.
+// `progress` (0..1) returns false to stop; then `b` is untouched.
+bool spectralRepair(Buffer &b, int rate, int64_t from, int64_t to, double lowHz, double highHz,
+                    const std::function<bool(double)> &progress = {});
 // Plot Spectrum (Audacity's Frequency Analysis): the mid's spectrum
 // averaged over Hann/Hamming/Blackman/Blackman-Harris/Rectangular frames of
 // `size` (a power of two) at half overlap, in dB per bin 0..size/2, a
