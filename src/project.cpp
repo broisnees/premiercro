@@ -1,5 +1,6 @@
 #include "project.h"
 #include "apppaths.h"
+#include "imageseq.h"
 
 #include "mediapool.h"
 #include "timeline.h"
@@ -14,11 +15,13 @@
 #include <QJsonDocument>
 #include <QLocale>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
 #include <QStorageInfo>
 #include <QUrl>
+#include <QtConcurrent/QtConcurrentRun>
 
 namespace {
 constexpr int kFormatVersion = 2;
@@ -83,8 +86,14 @@ Project::Project(MediaPool *pool, Timeline *timeline, const QString &stateDirect
 
 Project::~Project()
 {
-    // A clean exit leaves nothing to recover.
+    // A clean exit leaves nothing to recover, once a write in flight ends.
+    m_background.waitForFinished();
     QFile::remove(m_autosaveFile);
+}
+
+void Project::runInBackground(std::function<void()> work)
+{
+    m_background = QtConcurrent::run(std::move(work));
 }
 
 QString Project::title() const
@@ -127,7 +136,29 @@ Project::Document Project::document() const
     document.open = m_timeline->openIds();
     document.organization = m_pool->organization();
     document.settings = QJsonObject::fromVariantMap(m_settings);
+    for (const Section &section : m_sections)
+        if (const QJsonValue value = section.save(); !value.isUndefined() && !value.isNull())
+            document.extra.insert(section.key, value);
     return document;
+}
+
+void Project::addSection(const QString &key, std::function<QJsonValue()> save, std::function<void(const QJsonValue &)> load)
+{
+    m_sections.append({key, std::move(save), std::move(load)});
+}
+
+void Project::loadSections(const QJsonObject &extra)
+{
+    for (const Section &section : m_sections)
+        section.load(extra.value(section.key));
+}
+
+void Project::markChanged()
+{
+    const bool was = dirty();
+    m_mediaDirty = true;
+    if (!was)
+        emit dirtyChanged();
 }
 
 bool Project::writeFile(const QString &path, const QStringList &media,
@@ -142,7 +173,7 @@ bool Project::writeFile(const QString &path, const QStringList &media,
     return writeFile(path, document, error);
 }
 
-bool Project::writeFile(const QString &path, const Document &document, QString *error)
+QJsonObject Project::toJson(const QString &path, const Document &document)
 {
     // Each file is stored absolute and relative to the project, so moving
     // the project folder together with its media keeps everything linked.
@@ -159,14 +190,23 @@ bool Project::writeFile(const QString &path, const Document &document, QString *
     QJsonArray openArray;
     for (const int id : document.open)
         openArray.append(id);
-    const QJsonObject root{{"app", "a1edit"},
-                           {"version", kFormatVersion},
-                           {"media", mediaArray},
-                           {"sequences", sequenceArray},
-                           {"activeSequence", document.active},
-                           {"openSequences", openArray},
-                           {"organization", document.organization},
-                           {"settings", document.settings}};
+    QJsonObject root{{"app", "a1edit"},
+                     {"version", kFormatVersion},
+                     {"media", mediaArray},
+                     {"sequences", sequenceArray},
+                     {"activeSequence", document.active},
+                     {"openSequences", openArray},
+                     {"organization", document.organization},
+                     {"settings", document.settings}};
+    for (auto it = document.extra.begin(); it != document.extra.end(); ++it)
+        if (!root.contains(it.key()))
+            root.insert(it.key(), it.value());
+    return root;
+}
+
+bool Project::writeFile(const QString &path, const Document &document, QString *error)
+{
+    const QJsonObject root = toJson(path, document);
 
     // QSaveFile writes beside the target and renames over it, so a crash
     // mid-save never leaves half a project.
@@ -271,6 +311,11 @@ bool Project::readFile(const QString &path, Document *document, QString *error)
         }
     document->organization = MediaPool::remapOrganization(root.value("organization").toObject(), document->relocated);
     document->settings = root.value("settings").toObject();
+    static const QSet<QString> known{"app", "version", "media", "sequences", "sequence", "activeSequence",
+                                     "openSequences", "organization", "settings"};
+    for (auto it = root.begin(); it != root.end(); ++it)
+        if (!known.contains(it.key()))
+            document->extra.insert(it.key(), it.value());
     return true;
 }
 
@@ -310,6 +355,10 @@ QVariantMap Project::defaultSettings()
         {"ingestMode", "copy"},             // copy, transcode, proxy, copyProxy
         {"ingestDestination", "project"},   // "project", "documents" or a folder
         {"ingestPreset", "prores422"},      // for Transcode: prores422, proresLt, dnxhr, h264
+        // Transcription: names given to speakers ({"1": "Ana"}) and the
+        // words whisper should know (names, product terms).
+        {"speakerNames", QVariantMap()},
+        {"transcriptVocabulary", QString()},
     };
 }
 
@@ -436,6 +485,7 @@ bool Project::open(const QString &path)
     m_timeline->reset(doc.sequences, doc.active, doc.open);
     m_path = QFileInfo(path).absoluteFilePath();
     applySettings(doc.settings);
+    loadSections(doc.extra);
     emit pathChanged();
     markClean();
     emit opened(m_path);
@@ -461,6 +511,7 @@ void Project::newProject()
     m_timeline->reset(TimelineState::makeDefault());
     m_path.clear();
     applySettings({});
+    loadSections({});
     emit pathChanged();
     markClean();
 }
@@ -479,6 +530,7 @@ bool Project::restoreRecovery()
         m_timeline->reset(doc.sequences, doc.active, doc.open);
         m_path.clear();
         applySettings(doc.settings);
+        loadSections(doc.extra);
         emit pathChanged();
         m_mediaDirty = true;
         emit dirtyChanged();
@@ -590,14 +642,28 @@ int Project::importProject(const QString &path, int bin, bool folder, bool dupli
 
 void Project::autosave()
 {
-    if (!dirty())
+    // Writing a big project takes long enough to hitch playback or a drag:
+    // the document is copied here (its parts are shared, so that's cheap)
+    // and serialized and written on a pool thread.
+    if (!dirty() || m_background.isRunning())
         return;
-    QString error;
-    writeFile(m_autosaveFile, document(), &error);
+    const QString path = m_autosaveFile;
+    const int generation = m_cleanGeneration;
+    QPointer<Project> self(this);
+    runInBackground([doc = document(), path, generation, self] {
+        QString error;
+        writeFile(path, doc, &error);
+        QMetaObject::invokeMethod(qApp, [self, path, generation] {
+            // Saved (clean) while this was writing: nothing to recover.
+            if (self && self->m_cleanGeneration != generation)
+                QFile::remove(path);
+        }, Qt::QueuedConnection);
+    });
 }
 
 void Project::markClean()
 {
+    ++m_cleanGeneration;
     m_mediaDirty = false;
     m_timeline->undoStack()->setClean();
     QFile::remove(m_autosaveFile);
@@ -657,25 +723,41 @@ void Project::saveVersion()
     m_retryTimer.stop();
     m_pendingSince.invalidate();
     const QFileInfo info(m_path);
-    QDir folder(versionsFolder());
-    folder.mkpath(".");
     const QString name = QString("%1-%2.a1edit").arg(info.completeBaseName(),
                                                    QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss"));
-    QString error;
-    if (!writeFile(folder.filePath(name), document(), &error))
-        return;
-    QFileInfoList versions = folder.entryInfoList({info.completeBaseName() + "-*.a1edit"}, QDir::Files, QDir::Time);
-    for (int i = m_keepVersions; i < versions.size(); ++i)
-        QFile::remove(versions[i].absoluteFilePath());
-    if (!m_backupFolder.isEmpty() && QDir().mkpath(m_backupFolder)) {
-        QDir backups(m_backupFolder);
-        writeFile(backups.filePath(name), document(), &error);
-        const QFileInfoList old = backups.entryInfoList({info.completeBaseName() + "-*.a1edit"}, QDir::Files, QDir::Time);
-        for (int i = m_keepVersions; i < old.size(); ++i)
-            QFile::remove(old[i].absoluteFilePath());
-    }
+    // The version and its backup are serialized, written and pruned on a
+    // pool thread, after any auto-save still writing.
+    m_background.waitForFinished();
+    runInBackground([doc = document(), folderPath = versionsFolder(), backupFolder = m_backupFolder,
+                     base = info.completeBaseName(), name, keep = m_keepVersions] {
+        QDir folder(folderPath);
+        folder.mkpath(".");
+        QString error;
+        if (!writeFile(folder.filePath(name), doc, &error))
+            return;
+        const QFileInfoList versions = folder.entryInfoList({base + "-*.a1edit"}, QDir::Files, QDir::Time);
+        for (int i = keep; i < versions.size(); ++i)
+            QFile::remove(versions[i].absoluteFilePath());
+        if (!backupFolder.isEmpty() && QDir().mkpath(backupFolder)) {
+            QDir backups(backupFolder);
+            writeFile(backups.filePath(name), doc, &error);
+            const QFileInfoList old = backups.entryInfoList({base + "-*.a1edit"}, QDir::Files, QDir::Time);
+            for (int i = keep; i < old.size(); ++i)
+                QFile::remove(old[i].absoluteFilePath());
+        }
+    });
     if (m_autosaveProject)
         save();
+}
+
+// Where a relinked item now lives: an image sequence takes the run of the
+// still that was picked (as MediaPool::relink does).
+static QString linkedPath(const QString &from, const QString &to)
+{
+    if (imageseq::isPattern(from) && !imageseq::isPattern(to))
+        if (const QString pattern = imageseq::patternFor(to); !pattern.isEmpty())
+            return pattern;
+    return to;
 }
 
 int Project::relinkFromFolder(const QString &folder)
@@ -692,11 +774,19 @@ int Project::relinkFromFolder(const QString &folder)
     }
     QHash<QString, QString> moves;
     for (const QString &path : offline) {
-        const QStringList candidates = byName.value(QFileInfo(path).fileName().toLower());
+        QStringList candidates = byName.value(QFileInfo(path).fileName().toLower());
+        // An image sequence: any still of its run, which links the run.
+        if (candidates.isEmpty() && imageseq::isPattern(path))
+            for (auto it = byName.cbegin(); it != byName.cend() && candidates.isEmpty(); ++it)
+                for (const QString &file : it.value())
+                    if (imageseq::matches(path, QFileInfo(file).fileName())) {
+                        candidates.append(file);
+                        break;
+                    }
         if (candidates.isEmpty())
             continue;
         if (m_pool->relink(path, candidates.first()))
-            moves.insert(path, candidates.first());
+            moves.insert(path, linkedPath(path, candidates.first()));
     }
     if (!moves.isEmpty())
         m_timeline->remapMedia(moves, true);
@@ -710,7 +800,7 @@ bool Project::relinkFile(const QString &from, const QString &to)
         emit message(tr("%1 can't be used: it isn't a readable media file.").arg(QFileInfo(to).fileName()));
         return false;
     }
-    m_timeline->remapMedia({{from, to}}, true);
+    m_timeline->remapMedia({{from, linkedPath(from, to)}}, true);
     return true;
 }
 
@@ -767,6 +857,20 @@ QString Project::collectFiles(const QString &folder)
     QHash<QString, QString> copies;
     QStringList failed;
     for (const QString &file : doc.media) {
+        // An image sequence copies every still of its run.
+        if (imageseq::isPattern(file)) {
+            const auto run = imageseq::scan(file);
+            bool copied = !run->files.isEmpty();
+            for (const QString &still : run->files) {
+                const QString to = target.filePath("Media/" + QFileInfo(still).fileName());
+                copied = (QFileInfo::exists(to) || QFile::copy(still, to)) && copied;
+            }
+            if (copied)
+                copies.insert(file, target.filePath("Media/" + QFileInfo(file).fileName()));
+            else
+                failed.append(QFileInfo(file).fileName());
+            continue;
+        }
         if (!QFileInfo::exists(file)) {
             failed.append(QFileInfo(file).fileName());
             continue;
