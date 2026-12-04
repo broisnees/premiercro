@@ -23,6 +23,9 @@ layout(std140, binding = 0) uniform LayerFx {
 layout(binding = 1) uniform sampler2D t0; // the layer so far (premultiplied)
 layout(binding = 2) uniform sampler2D t1; // a picture drawn on the CPU (Lightning) or another track (Bump Layer)
 layout(binding = 3) uniform sampler2D t2; // the effect's mask coverage in red, when info2.w is set
+                                          // (a Color Mode Adjustment: four shape masks, one to a channel)
+layout(binding = 4) uniform sampler2D t3; // a Color Mode Adjustment's grade, a 3D table laid out flat
+layout(binding = 5) uniform sampler2D t4; // the layer as it came into the pass before (Glow's second pass)
 
 const float PI = 3.14159265358979;
 
@@ -38,8 +41,103 @@ vec4 src1(vec2 q)
         q.y = 1.0 - q.y;
     return texture(t1, q);
 }
+vec4 src3(vec2 q)
+{
+    if (info2.x > 0.5)
+        q.y = 1.0 - q.y;
+    return texture(t4, q);
+}
 vec3 straight(vec4 c) { return c.a > 0.0 ? c.rgb / c.a : vec3(0.0); }
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// Glow's first pass reads what glows: the channels above the threshold
+// (or the alpha above it), with how much glows in alpha.
+vec4 glowSource(vec4 c)
+{
+    float threshold = p[1].x, range = max(1.0 - threshold, 1e-3);
+    vec3 s = straight(c);
+    if (p[0].w > 0.5) {
+        float k = clamp((c.a - threshold) / range, 0.0, 1.0);
+        return vec4(s * k, k);
+    }
+    vec3 b = max(s - vec3(threshold), vec3(0.0)) / range * c.a;
+    return vec4(b, max(b.r, max(b.g, b.b)));
+}
+
+// The Adjustment's table, read as fx.frag reads the layer's (trilinear, or
+// tetrahedral by Project Settings); ColorLut::apply() is the CPU twin.
+vec3 applyLut(vec3 c, float n)
+{
+    c = clamp(c, 0.0, 1.0) * (n - 1.0);
+    float slice = floor(c.b);
+    float next = min(slice + 1.0, n - 1.0);
+    float f = c.b - slice;
+    vec2 inSlice = vec2((c.r + 0.5) / (n * n), (c.g + 0.5) / n);
+    vec3 a = texture(t3, inSlice + vec2(slice / n, 0.0)).rgb;
+    vec3 b = texture(t3, inSlice + vec2(next / n, 0.0)).rgb;
+    return mix(a, b, f);
+}
+vec3 lutAt(vec3 i, float n)
+{
+    return texture(t3, vec2((i.b * n + i.r + 0.5) / (n * n), (i.g + 0.5) / n)).rgb;
+}
+vec3 applyLutTetra(vec3 c, float n)
+{
+    c = clamp(c, 0.0, 1.0) * (n - 1.0);
+    vec3 b = min(floor(c), vec3(n - 2.0));
+    vec3 f = c - b;
+    vec3 c000 = lutAt(b, n);
+    vec3 c111 = lutAt(b + vec3(1.0), n);
+    if (f.r > f.g) {
+        if (f.g > f.b)
+            return (1.0 - f.r) * c000 + (f.r - f.g) * lutAt(b + vec3(1, 0, 0), n) + (f.g - f.b) * lutAt(b + vec3(1, 1, 0), n) + f.b * c111;
+        if (f.r > f.b)
+            return (1.0 - f.r) * c000 + (f.r - f.b) * lutAt(b + vec3(1, 0, 0), n) + (f.b - f.g) * lutAt(b + vec3(1, 0, 1), n) + f.g * c111;
+        return (1.0 - f.b) * c000 + (f.b - f.r) * lutAt(b + vec3(0, 0, 1), n) + (f.r - f.g) * lutAt(b + vec3(1, 0, 1), n) + f.g * c111;
+    }
+    if (f.b > f.g)
+        return (1.0 - f.b) * c000 + (f.b - f.g) * lutAt(b + vec3(0, 0, 1), n) + (f.g - f.r) * lutAt(b + vec3(0, 1, 1), n) + f.r * c111;
+    if (f.b > f.r)
+        return (1.0 - f.g) * c000 + (f.g - f.b) * lutAt(b + vec3(0, 1, 0), n) + (f.b - f.r) * lutAt(b + vec3(0, 1, 1), n) + f.r * c111;
+    return (1.0 - f.g) * c000 + (f.g - f.r) * lutAt(b + vec3(0, 1, 0), n) + (f.r - f.b) * lutAt(b + vec3(1, 1, 0), n) + f.b * c111;
+}
+
+// Hue, saturation and value, each 0..1.
+vec3 hsvOf(vec3 c)
+{
+    float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), d = mx - mn;
+    float h = 0.0;
+    if (d > 1e-6) {
+        if (mx == c.r)
+            h = (c.g - c.b) / d;
+        else if (mx == c.g)
+            h = (c.b - c.r) / d + 2.0;
+        else
+            h = (c.r - c.g) / d + 4.0;
+        h = h / 6.0;
+        if (h < 0.0)
+            h += 1.0;
+    }
+    return vec3(h, mx > 0.0 ? d / mx : 0.0, mx);
+}
+
+// An HSL (kind 1) or Luminance (kind 2) mask's key on a straight color:
+// b is hue center, half width, saturation min and max; c luminance min and
+// max and softness, all 0..1.
+float rangeKey(vec3 col, int kind, vec4 b, vec4 c)
+{
+    float soft = max(c.z, 0.001);
+    float y = clamp(luma(col), 0.0, 1.0);
+    float k = smoothstep(c.x - soft, c.x, y) * (1.0 - smoothstep(c.y, c.y + soft, y));
+    if (kind == 1) {
+        vec3 hsv = hsvOf(clamp(col, 0.0, 1.0));
+        float d = abs(hsv.x - b.x);
+        d = min(d, 1.0 - d);
+        k *= 1.0 - smoothstep(b.y, b.y + soft * 0.5, d);
+        k *= smoothstep(b.z - soft, b.z, hsv.y) * (1.0 - smoothstep(b.w, b.w + soft, hsv.y));
+    }
+    return k;
+}
 
 // Hash without sine (Dave Hoskins), the same in float on GPU and CPU.
 float hash13(vec3 p3)
@@ -295,9 +393,12 @@ void main()
         vec2 dir = vec2(sin(p[0].w), -cos(p[0].w));
         vec2 across = vec2(-dir.y, dir.x);
         int samples = int(p[1].z + 0.5);
+        // No integer max(): GLSL 1.20 hasn't one, and the OpenGL backend
+        // would fail to compile the whole shader.
+        int count = samples < 1 ? 1 : samples;
         outc = vec4(0.0);
         for (int i = 0; i < 4; ++i) {
-            if (i >= max(samples, 1))
+            if (i >= count)
                 break;
             vec2 o = samples <= 1 ? vec2(0.0) : vec2(i == 0 || i == 3 ? -0.25 : 0.25, i < 2 ? -0.25 : 0.25);
             if (samples == 2)
@@ -309,7 +410,7 @@ void main()
             vec2 q = Q - across * offset;
             outc += src(vec2(q.x / aspect, q.y));
         }
-        outc /= float(max(samples, 1));
+        outc /= float(count);
     } else if (kind == 8) {
         // Turbulent Displace: type, amount, size, complexity; offset,
         // evolution (turns), seed; pinning, cycle on, cycle length.
@@ -721,6 +822,57 @@ void main()
             vec3 c = straight(here) + (straight(here) - straight(blurred)) * p[0].y;
             outc = vec4(clamp(c, 0.0, 1.0) * here.a, here.a);
         }
+    } else if (kind == 36) {
+        // A Color Mode Adjustment: Sharpness and Texture (unsharp masks one
+        // and three pixels wide), the grade's table, then its masks in
+        // order, each mixed in by its blend mode (0 add, 1 subtract, 2
+        // intersect, 3 difference).
+        vec4 c = here;
+        float sharp = p[0].x, texture1 = p[0].y;
+        if (sharp != 0.0 || texture1 != 0.0) {
+            vec2 tx = vec2(info.z, 0.0), ty = vec2(0.0, info.w);
+            vec4 n1 = (src(uv + tx) + src(uv - tx) + src(uv + ty) + src(uv - ty)) * 0.25;
+            vec4 n3 = (src(uv + tx * 3.0) + src(uv - tx * 3.0) + src(uv + ty * 3.0) + src(uv - ty * 3.0)) * 0.25;
+            c = here + (here - n1) * sharp + (here - n3) * texture1;
+            c = vec4(clamp(c.rgb, vec3(0.0), vec3(here.a)), here.a);
+        }
+        vec3 col = straight(c);
+        if (p[1].x > 1.5)
+            col = p[0].w > 0.5 ? applyLutTetra(col, p[1].x) : applyLut(col, p[1].x);
+        vec4 graded = vec4(clamp(col, 0.0, 1.0) * here.a, here.a);
+        int count = int(p[0].z + 0.5);
+        float m = 1.0;
+        if (count > 0) {
+            vec3 inputColor = straight(here);
+            vec4 shapes = texture(t2, vUv);
+            for (int k = 0; k < 7; ++k) {
+                if (k >= count)
+                    break;
+                vec4 a = p[2 + 3 * k], b = p[3 + 3 * k], r = p[4 + 3 * k];
+                int maskKind = int(a.x + 0.5), mode = int(a.y + 0.5);
+                float cover;
+                if (maskKind == 0) {
+                    int ch = int(r.w + 0.5);
+                    cover = ch == 0 ? shapes.r : ch == 1 ? shapes.g : ch == 2 ? shapes.b : shapes.a;
+                } else {
+                    cover = rangeKey(inputColor, maskKind, b, r);
+                    if (a.z > 0.5)
+                        cover = 1.0 - cover;
+                    cover *= a.w;
+                }
+                if (k == 0)
+                    m = mode == 1 ? 1.0 - cover : cover;
+                else if (mode == 0)
+                    m = max(m, cover);
+                else if (mode == 1)
+                    m = m * (1.0 - cover);
+                else if (mode == 2)
+                    m = min(m, cover);
+                else
+                    m = abs(m - cover);
+            }
+        }
+        outc = mix(here, graded, m);
     } else if (kind == 30) {
         // The monitors' VR view: a flat camera at the sphere's center,
         // turned by the rows p[1..3], tan of half its field of view across
@@ -734,6 +886,59 @@ void main()
         if (eyes == 1) q.y *= 0.5;
         else if (eyes == 2) q.x *= 0.5;
         outc = src(q);
+    } else if (kind == 33 || kind == 34) {
+        // Glow: a Gaussian over 2n + 1 taps, across in the first pass (from
+        // the bright parts) and down in the second, which lays it over the
+        // picture from before the first: on top (add, screen or lighten),
+        // behind, or alone.
+        int n = int(p[0].z + 0.5);
+        vec2 stepUv = kind == 33 ? vec2(p[0].x, 0.0) : vec2(0.0, p[0].y);
+        vec4 sum = vec4(0.0);
+        float total = 0.0;
+        for (int j = 0; j <= 160; ++j) {
+            if (j > 2 * n)
+                break;
+            float o = float(j - n), x = 3.0 * o / max(float(n), 1.0);
+            float w = exp(-0.5 * x * x);
+            vec4 s = src(uv + stepUv * o);
+            sum += (kind == 33 ? glowSource(s) : s) * w;
+            total += w;
+        }
+        sum /= total;
+        if (kind == 33) {
+            outc = sum;
+        } else {
+            vec4 base = src3(uv);
+            float k = clamp(sum.a, 0.0, 1.0);
+            vec3 glow = sum.rgb;
+            if (p[1].z > 0.5)
+                glow = mix(p[4].rgb, p[3].rgb, smoothstep(0.0, 1.0, k)) * k;
+            glow *= p[1].y;
+            vec3 g = clamp(glow, 0.0, 1.0);
+            float ga = max(g.r, max(g.g, g.b));
+            int composite = int(p[1].w + 0.5), mode = int(p[2].x + 0.5);
+            if (composite == 0) {
+                vec3 b = base.rgb;
+                vec3 c = mode == 0 ? b + glow : mode == 1 ? b + g - b * g : max(b, g);
+                float a = base.a + ga * (1.0 - base.a);
+                outc = vec4(min(c, vec3(a)), a);
+            } else if (composite == 1) {
+                outc = base + vec4(g, ga) * (1.0 - base.a);
+            } else {
+                outc = vec4(g, ga);
+            }
+        }
+    } else if (kind == 35) {
+        // Particles: the picture drawn on the CPU over the layer, over
+        // black, or alone.
+        vec4 parts = src1(uv);
+        int composite = int(p[0].x + 0.5);
+        if (composite == 1)
+            outc = vec4(parts.rgb, 1.0);
+        else if (composite == 2)
+            outc = parts;
+        else
+            outc = parts + here * (1.0 - parts.a);
     } else if (kind == 29) {
         // Rolling Shutter Repair: each line was read a little later than
         // the one before; move it back by the camera's motion over that
@@ -761,11 +966,57 @@ void main()
         }
         vec2 q = uv + v * p[0].z * (along - 0.5);
         outc = src(q);
+    } else if (kind == 31) {
+        // Remove Background (bgremove.cpp): the finished matte in t1's red.
+        // View, background, spill, blur radius; colors 1 and 2; backdrop.
+        float a = src1(uv).r;
+        int view = int(p[0].x + 0.5);
+        int mode = int(p[0].y + 0.5);
+        vec3 c = straight(here);
+        if (view == 1) {
+            outc = vec4(vec3(a) * here.a, here.a);
+        } else if (view == 2) {
+            outc = vec4(mix(c, vec3(1.0, 0.0, 0.0), 0.5 * (1.0 - a)) * here.a, here.a);
+        } else {
+            // Spill: the backdrop's color taken out of the half-covered edge.
+            if (p[3].w > 0.5 && a > 0.0 && a < 1.0) {
+                vec3 f = clamp((c - p[3].rgb * (1.0 - a)) / max(a, 0.05), 0.0, 1.0);
+                c = mix(c, f, p[0].z);
+            }
+            vec4 fg = vec4(c * (here.a * a), here.a * a);
+            vec3 back = vec3(0.0);
+            if (mode == 1) {
+                back = p[1].rgb;
+            } else if (mode == 2) {
+                back = mix(p[1].rgb, p[2].rgb, uv.y);
+            } else if (mode == 5) {
+                // Portrait mode: the picture blurred, the subject left out
+                // of the blur so it doesn't halo.
+                float radius = p[0].w;
+                vec3 sum = vec3(0.0);
+                float total = 0.0;
+                for (int i = 0; i < 48; ++i) {
+                    float r = sqrt((float(i) + 0.5) / 48.0) * radius;
+                    float t = float(i) * 2.39996323;
+                    vec2 q = uv + vec2(cos(t) * r / info.y, sin(t) * r);
+                    float w = 1.02 - src1(q).r;
+                    sum += straight(src(q)) * w;
+                    total += w;
+                }
+                back = sum / total;
+            }
+            float under = (mode == 1 || mode == 2 || mode == 5) ? here.a * (1.0 - a) : 0.0;
+            outc = fg + vec4(back * under, under);
+        }
+    } else if (kind == 32) {
+        // Remove Background's image or track background, under the cut-out.
+        outc = here + src1(uv) * (1.0 - here.a);
     }
 
-    // The effect's mask: the pass shows only where it covers.
+    // The effect's mask: the pass shows only where it covers (over the
+    // picture from before the first pass, for Glow's second).
     if (info2.w > 0.5)
-        outc = mix(here, outc, texture(t2, vUv).r);
+        outc = mix(kind == 34 ? src3(uv) : here, outc, texture(t2, vUv).r);
     if (info2.y > 0.5)
         outc = vec4(sil.rgb * outc.a, outc.a);
     fragColor = outc;
