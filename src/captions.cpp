@@ -44,15 +44,35 @@ QJsonObject captionToJson(const Caption &c)
         o.insert("track", c.track);
     if (c.style)
         o.insert("style", c.style);
+    if (!c.words.isEmpty())
+        o.insert("words", c.words);
+    if (!c.place.isEmpty())
+        o.insert("place", c.place);
     return o;
 }
 
 QJsonObject captionStyleToJson(const CaptionStyle &s)
 {
-    return {{"id", s.id}, {"name", s.name}, {"font", s.font}, {"size", s.size}, {"bold", s.bold}, {"italic", s.italic},
-            {"color", s.color}, {"background", s.background}, {"backgroundOpacity", s.backgroundOpacity},
-            {"outlineColor", s.outlineColor}, {"outline", s.outline}, {"align", s.align}, {"position", s.position},
-            {"margin", s.margin}};
+    QJsonObject o{{"id", s.id}, {"name", s.name}, {"font", s.font}, {"size", s.size}, {"bold", s.bold}, {"italic", s.italic},
+                  {"color", s.color}, {"background", s.background}, {"backgroundOpacity", s.backgroundOpacity},
+                  {"outlineColor", s.outlineColor}, {"outline", s.outline}, {"align", s.align}, {"position", s.position},
+                  {"margin", s.margin}};
+    // Animation keys only when used, so older files read the same.
+    if (s.animation != "none") {
+        o.insert("animation", s.animation);
+        o.insert("highlight", s.highlight);
+    }
+    if (!s.keywords.isEmpty())
+        o.insert("keywords", QJsonArray::fromStringList(s.keywords));
+    if (s.autoEmphasis)
+        o.insert("autoEmphasis", true);
+    if (!s.keywords.isEmpty() || s.autoEmphasis) {
+        o.insert("emphasisScale", s.emphasisScale);
+        o.insert("emphasisColor", s.emphasisColor);
+    }
+    if (s.uppercase)
+        o.insert("uppercase", true);
+    return o;
 }
 
 CaptionStyle captionStyleFromJson(const QJsonObject &o)
@@ -73,6 +93,16 @@ CaptionStyle captionStyleFromJson(const QJsonObject &o)
     s.align = QStringList{"Left", "Center", "Right"}.contains(align) ? align : "Center";
     s.position = o.value("position").toString() == "Top" ? "Top" : "Bottom";
     s.margin = std::clamp(o.value("margin").toDouble(s.margin), 0.0, 45.0);
+    const QString animation = o.value("animation").toString();
+    s.animation = QStringList{"pop", "bounce", "typewriter", "box", "karaoke"}.contains(animation) ? animation : "none";
+    s.highlight = o.value("highlight").toString(s.highlight);
+    for (const QJsonValue k : o.value("keywords").toArray())
+        if (!k.toString().trimmed().isEmpty())
+            s.keywords.append(k.toString().trimmed().left(60));
+    s.autoEmphasis = o.value("autoEmphasis").toBool();
+    s.emphasisScale = std::clamp(o.value("emphasisScale").toDouble(s.emphasisScale), 1.0, 3.0);
+    s.emphasisColor = o.value("emphasisColor").toString(s.emphasisColor);
+    s.uppercase = o.value("uppercase").toBool();
     return s;
 }
 
