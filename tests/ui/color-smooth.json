@@ -1,0 +1,36 @@
+[
+ { "eval": "win.switchWorkspace('color'); Ui.showPanel('lumetri'); const id = timeline.clipAt(0, 10); timeline.selectIds([id]); timeline.addEffect([id], 'lumetri'); Ui.transitionClipboard = { id: id }; id" },
+ { "wait": 600 },
+ { "check": "lumetriPanel.visible && lumetriPanel.effectIndex >= 0", "note": "Lumetri is up on the selected clip" },
+
+ { "check": "(() => { const id = Ui.transitionClipboard.id, parts = timeline.clipJson(id, 10), c = timeline.clip(id, 10); const head = JSON.parse(parts[0]); return parts.length === c.effects.length + 1 && head.name === c.name && head.start === c.start && head.effects === undefined && parts.slice(1).every((t, i) => JSON.parse(t).type === c.effects[i].type && JSON.parse(t).params.length === c.effects[i].params.length) })()", "note": "clipJson carries the clip and each effect as clip() does" },
+
+ { "eval": "(() => { const H = Ui.transitionClipboard; H.find = function f(o, pred) { if (!o) return null; if (pred(o)) return o; for (const c of Array.from(o.children || [])) { const r = f(c, pred); if (r) return r } return null }; H.huds = []; (function all(o) { if (o.objectName === 'colorHud' && o.shown !== undefined) H.huds.push(o); for (const c of Array.from(o.children || [])) all(c) })(win.contentItem); H.blinks = H.huds.map(() => 0); H.huds.forEach((h, i) => h.visibleChanged.connect(() => H.blinks[i]++)); prefs.set('colorHud', true); return H.huds.length })()" },
+ { "eval": "Ui.transitionClipboard.h0 = timeline.historyIndex; lumetriPanel.set('exposure', 0.5); lumetriPanel.set('exposure', 0.6); lumetriPanel.set('exposure', 0.7); 'set'" },
+ { "wait": 100 },
+ { "check": "(() => { const H = Ui.transitionClipboard, i = H.huds.findIndex(h => h.visible); return i >= 0 && H.blinks[i] === 1 })()", "note": "the HUD shows once and stays up through further edits (no hide and show per edit)" },
+ { "check": "Ui.colorHud.indexOf('0.70') >= 0", "note": "the HUD shows the last value" },
+
+ { "eval": "Ui.transitionClipboard.h1 = timeline.historyIndex; lumetriPanel.setPair('gammaX', 0.25, 'gammaY', -0.125); 'pair'" },
+ { "wait": 100 },
+ { "check": "timeline.historyIndex === Ui.transitionClipboard.h1 + 1", "note": "a wheel move is one edit" },
+ { "check": "lumetriPanel.value('gammaX', 0) === 0.25 && lumetriPanel.value('gammaY', 0) === -0.125", "note": "both wheel axes land" },
+
+ { "eval": "(() => { const H = Ui.transitionClipboard; H.points = H.find(win.contentItem, o => o.pointKeys !== undefined && o.handles !== undefined && o.clipId === H.id); if (!H.points) return 'no points'; H.handles0 = H.points.handles; timeline.setParam(H.id, lumetriPanel.effectIndex, 'exposure', 1.1, program.position); return 'edited' })()" },
+ { "wait": 100 },
+ { "check": "!Ui.transitionClipboard.points || Ui.transitionClipboard.points.handles === Ui.transitionClipboard.handles0", "note": "an edit that moves no point keeps the monitor's point handles (no full-size canvas repaint)" },
+
+ { "check": "!colorManagementPanel.visible && Object.keys(colorManagementPanel.clipData).length === 0", "note": "the hidden Color Management panel does not read the clip on every edit" },
+ { "check": "!motionPanel.visible && Object.keys(motionPanel.clipData).length === 0 && motionPanel.trackSource === 0", "note": "the hidden Motion panel does not either" },
+ { "eval": "Ui.showPanel('colorManagement'); 'cm'" },
+ { "wait": 300 },
+ { "check": "colorManagementPanel.visible && colorManagementPanel.clipData.name === timeline.clip(Ui.transitionClipboard.id).name", "note": "shown, it reads the clip again" },
+
+ { "eval": "timeline.undo(); 'undo'" },
+ { "wait": 200 },
+ { "check": "Math.abs(timeline.clip(Ui.transitionClipboard.id, program.position).effects[lumetriPanel.effectIndex].params.find(p => p.key === 'exposure').value - 0.7) < 1e-9", "note": "undo takes back the last edit" },
+ { "eval": "Ui.showPanel('lumetri'); 'back'" },
+ { "wait": 300 },
+ { "check": "Math.abs(lumetriPanel.value('exposure', 0) - 0.7) < 1e-9", "note": "Lumetri, hidden during the undo, catches up when shown" },
+ { "quit": 0 }
+]
