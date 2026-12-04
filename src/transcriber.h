@@ -10,6 +10,8 @@
 #include <QVariantList>
 #include <memory>
 
+#include "silence.h"
+
 class Timeline;
 
 // Preferences > Media Analysis & Transcription: speech to text on this
@@ -41,6 +43,11 @@ public:
         // Ask the engine to keep "um" and "uh", which whisper otherwise
         // tidies away, so Filler words has them to find.
         bool keepFillers = true;
+        // The project's custom vocabulary, sent as the prompt.
+        QString vocabulary;
+        // Skip silence before decoding: whisper-cli's --vad, else an
+        // energy gate here.
+        bool skipSilence = true;
     };
     explicit Transcriber(Timeline *timeline, QObject *parent = nullptr);
     ~Transcriber() override;
@@ -66,6 +73,10 @@ public:
     // [{start, end (seconds), text, speaker}] in the file's own time.
     Q_INVOKABLE QVariantList transcriptOf(const QString &path) const;
     Q_INVOKABLE bool clearTranscript(const QString &path);
+    // A corrected transcript for a file (a word fixed, say), kept as the
+    // engine's own would be.
+    Q_INVOKABLE bool replaceTranscript(const QString &path, const QVariantList &segments);
+    Options options() const { return m_options; }
     // The active sequence's transcript: each audio clip's segments placed
     // where the clip sits, in order: [{start, end (frames), text, speaker,
     // clipId, path}].
@@ -110,9 +121,14 @@ private:
     void next();
     void startEngine();
     void finish(bool ok, const QString &error);
+    bool loadStore(const QString &path) const;
     QString storePath(const QString &path) const;
     bool isCpp() const;
     void bump();
+    void writeStore(const QString &path, const QVariantList &segments) const;
+    QString promptText() const;
+    QString vadModel() const;
+    void gateSilence(const QString &wav);
 
     Timeline *m_timeline;
     Options m_options;
@@ -127,4 +143,6 @@ private:
     std::unique_ptr<QTemporaryDir> m_work;
     QHash<QString, QVariantList> m_memory;   // transcripts, by media path
     QSet<QString> m_failed;
+    QVector<silence::Range> m_gate; // the kept stretches of a gated file
+    mutable QString m_vadChecked, m_vadFound;
 };
