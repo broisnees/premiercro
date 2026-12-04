@@ -5,6 +5,14 @@ import QtQuick
 // playhead (counting down, with sound cues if they're on); with postroll,
 // playback runs on after the take stops. Track headers' microphone buttons
 // go through here.
+//
+// Punch-in: with sequence In and Out marks set, playback starts a preroll
+// before In (Voice-Over Record Settings' preroll, else Preferences >
+// Playback > Preroll), counts down to In, and the take's clip lands
+// exactly from In to Out on the track, over what was there. Playback runs
+// on for the postroll and stops. The file itself records from the start
+// of the preroll to the end of the postroll, so the clip has handles and
+// lines up with picture however late the sound card starts.
 Item {
     id: recorder
     // The track a take is waiting to start on (preroll), or -1.
@@ -17,6 +25,14 @@ Item {
     readonly property bool busy: waiting || voiceOver.recording
     // Postroll: playback continues this long after the take stops.
     readonly property bool postrolling: postroll.running
+    // A punch-in under way: its In and Out (Out exclusive), the track, and
+    // whether playback has reached Out.
+    property bool punching: false
+    property real punchIn: -1
+    property real punchOut: -1
+    property int punchTrack: -1
+    property bool punchArmed: false // waiting for playback's clock to start the file
+    property bool punchDone: false
 
     function toggle(track) {
         if (busy)
@@ -28,6 +44,10 @@ Item {
         if (busy)
             return
         postroll.stop()
+        if (timeline.inPoint >= 0 && timeline.outPoint > timeline.inPoint) {
+            startPunch(track)
+            return
+        }
         const at = program.position
         const pre = prefs.voiceOverPrerollOn ? Math.round(prefs.voiceOverPreroll * timeline.fps) : 0
         pendingTrack = track
@@ -41,8 +61,57 @@ Item {
         program.seek(Math.max(0, at - pre))
         program.play()
     }
+    function startPunch(track) {
+        const preSeconds = prefs.voiceOverPrerollOn ? prefs.voiceOverPreroll : prefs.playbackPreroll
+        const pre = Math.max(0, Math.round((preSeconds || 0) * timeline.fps))
+        punching = true
+        punchDone = false
+        punchIn = timeline.inPoint
+        punchOut = timeline.outPoint
+        punchTrack = track
+        pendingTrack = track
+        pendingFrame = punchIn
+        prerolled = true
+        countdown = 0
+        punchArmed = true
+        program.seek(Math.max(0, punchIn - pre))
+        program.play()
+    }
+    // Playback's clock is running from the preroll's first frame: the file
+    // starts here, so its samples line up with the frames playing.
+    function armPunch() {
+        punchArmed = false
+        if (!voiceOver.startPunch(punchTrack, program.position, punchIn, punchOut, project.recordingsFolder())) {
+            endPunch()
+            program.pause()
+        }
+    }
+    function endPunch() {
+        punching = false
+        punchArmed = false
+        punchDone = false
+        pendingTrack = -1
+        countdown = 0
+    }
+    // Out: the clip ends here; playback (and the file, as a handle) runs
+    // on through the postroll, at least half a second, then stops, which
+    // ends the take.
+    function reachOut() {
+        punchDone = true
+        const post = prefs.voiceOverPostrollOn ? prefs.voiceOverPostroll : prefs.playbackPostroll
+        postroll.interval = Math.max(500, (post || 0) * 1000)
+        postroll.restart()
+    }
     // The playhead has reached where the take belongs: record from here.
     function begin() {
+        if (punching) {
+            // The file is already running; the countdown ends.
+            pendingTrack = -1
+            countdown = 0
+            if (prefs.voiceOverCountdown)
+                voiceOver.cue(true)
+            return
+        }
         const track = pendingTrack
         pendingTrack = -1
         countdown = 0
@@ -60,6 +129,16 @@ Item {
         countdown = 0
     }
     function stop() {
+        if (punching) {
+            // Before In nothing is kept; after, the clip ends where it stopped.
+            const early = waiting
+            endPunch()
+            postroll.stop()
+            if (!early && voiceOver.recording)
+                voiceOver.stop()
+            program.pause()
+            return
+        }
         if (waiting) {
             cancel()
             program.pause()
@@ -68,16 +147,37 @@ Item {
         if (!voiceOver.recording)
             return
         voiceOver.stop()
-        if (prefs.voiceOverPostrollOn && prefs.voiceOverPostroll > 0)
+        if (prefs.voiceOverPostrollOn && prefs.voiceOverPostroll > 0) {
+            postroll.interval = Math.max(1, prefs.voiceOverPostroll) * 1000
             postroll.restart()
+        }
         else
             program.pause()
     }
-    Timer { id: postroll; interval: Math.max(1, prefs.voiceOverPostroll) * 1000; onTriggered: program.pause() }
+    Timer {
+        id: postroll
+        interval: Math.max(1, prefs.voiceOverPostroll) * 1000
+        onTriggered: {
+            if (recorder.punching) {
+                recorder.endPunch()
+                if (voiceOver.recording)
+                    voiceOver.stop()
+            }
+            program.pause()
+        }
+    }
     Connections {
         target: program
+        function onClockStarted() {
+            if (recorder.punchArmed)
+                recorder.armPunch()
+        }
         function onPositionChanged() {
-            if (!recorder.waiting)
+            if (recorder.punching && !recorder.waiting && !recorder.punchDone && program.position >= recorder.punchOut) {
+                recorder.reachOut()
+                return
+            }
+            if (!recorder.waiting || recorder.punchArmed)
                 return
             const left = recorder.pendingFrame - program.position
             if (left <= 0) {
@@ -96,6 +196,8 @@ Item {
         function onPlayingChanged() {
             if (program.playing)
                 return
+            if (recorder.punching)
+                recorder.endPunch()
             if (recorder.waiting)
                 recorder.cancel()
             postroll.stop()
