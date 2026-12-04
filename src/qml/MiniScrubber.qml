@@ -1,4 +1,5 @@
 import QtQuick
+import A1Edit
 
 // The bar under a monitor, as in Premiere: a tick ruler with the In/Out
 // range, markers and the blue playhead tab, and under it the zoom bar.
@@ -10,6 +11,7 @@ Item {
     property real inPoint: -1
     property real outPoint: -1
     property var markers: []
+    property var notes: [] // review notes
     signal scrubbed()
     readonly property real total: Math.max(1, player ? player.duration : 1)
     readonly property real position: player ? player.position : 0
@@ -64,11 +66,14 @@ Item {
         }
         readonly property int first: Math.floor(bar.viewStart * bar.total / step)
         Repeater {
-            model: Math.min(400, Math.ceil(ruler.width / Math.max(1, ruler.step * ruler.pxPerFrame)) + 2)
+            // Rounded up to fifty, so a sequence growing by a clip moves the
+            // ticks instead of making them all again; the spares hide.
+            model: Math.min(400, Math.ceil((Math.ceil(ruler.width / Math.max(1, ruler.step * ruler.pxPerFrame)) + 2) / 50) * 50)
             Rectangle {
                 required property int index
                 readonly property int tick: ruler.first + index
                 readonly property bool major: tick % 5 === 0
+                visible: x <= ruler.width
                 x: Math.round(bar.xOf(tick * ruler.step))
                 y: ruler.height - height - 1
                 width: 1
@@ -76,8 +81,11 @@ Item {
                 color: major ? Style.textDim : Style.textFaint
             }
         }
+        // Keyed on the marker's frame: adding one marker builds its flag
+        // only, not every flag.
+        KeyedListModel { id: markerModel; keyProperty: "frame"; values: bar.markers }
         Repeater {
-            model: bar.markers
+            model: markerModel
             Item {
                 required property var modelData
                 x: bar.xOf(modelData.frame)
@@ -108,6 +116,12 @@ Item {
             onPressed: (event) => { bar.scrubbed(); seekTo(event.x) }
             onPositionChanged: (event) => seekTo(event.x)
             onWheel: (wheel) => bar.zoomAround(wheel.x / width, (wheel.angleDelta.y || wheel.angleDelta.x) > 0 ? 0.8 : 1.25)
+        }
+        ReviewNoteMarks {
+            anchors.fill: parent
+            notes: bar.notes
+            xOf: (frame) => bar.xOf(frame)
+            flagSize: 7
         }
     }
 
