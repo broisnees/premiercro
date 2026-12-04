@@ -91,6 +91,18 @@ public:
     // it and opens it in `command` (or the first editor found, else the
     // desktop's choice for WAV). Saving in the editor updates the clip.
     Q_INVOKABLE bool editInAudioEditor(int id, const QString &folder, const QString &command);
+    // Live link to a compositor (Dynamic Link style): the clip's media,
+    // handles included, goes out as source.mov in a link folder under
+    // `folder` with a link.json naming render.mov beside it, and `command`
+    // runs ({source}, {output}, {dir}, {link}, {fps}, {frames}, {width},
+    // {height} filled in; empty opens the folder). Whenever the compositor
+    // writes render.mov and it settles, the clip plays it, in sync, no
+    // undo step after the first. Restore Unrendered goes back. Sending a
+    // linked clip again just reopens its comp.
+    Q_INVOKABLE bool sendToCompositor(int id, const QString &folder, const QString &command);
+    // Arms the links of every linked clip in the project (after opening
+    // one); returns how many links are watched.
+    Q_INVOKABLE int watchCompositorLinks();
     // The editor that would open, for the menu: a program name, or "".
     Q_INVOKABLE static QString audioEditor(const QString &command);
 
@@ -304,6 +316,17 @@ private:
     Timeline *m_timeline;
     MediaPool *m_pool;
     QProcess *m_process = nullptr;
+    struct CompositorLink {
+        QString dir, original;
+        qint64 offsetUs = 0;
+        QPair<qint64, qint64> seen{-1, -1}, applied{-1, -1}; // render's size and mtime
+    };
+    void armCompositorLink(const CompositorLink &link);
+    void launchCompositor(const QString &dir, const QString &command);
+    void checkCompositorLinks();
+    QHash<QString, CompositorLink> m_links; // by render file
+    QFileSystemWatcher *m_linkWatcher = nullptr;
+    QTimer *m_linkTimer = nullptr;
     QFileSystemWatcher *m_watcher = nullptr; // files out for editing
     QTimer *m_editedTimer = nullptr;
     QSet<QString> m_edited;

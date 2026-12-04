@@ -1850,6 +1850,7 @@ Item {
         PMenuItem { command: "edit.rippleDelete" }
         PMenuSeparator {}
         PMenuItem { command: "edit.editOriginal" }
+        PMenuItem { command: "clip.editInCompositor" }
         AItem { command: "clip.editInAudioEditor" }
         PMenu {
             title: qsTr("Audio Processing")

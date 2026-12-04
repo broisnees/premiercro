@@ -33,7 +33,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 21. **Review notes** synced to timecode; clicking a note jumps the playhead (Frame.io style).
 - [x] 22. **Shared asset library** for logos, color palettes, graphics and text styles.
 - [x] 23. **Interchange**: EDL, AAF, OMF and FCP XML import and export. *EDL, FCP XML and AAF import into a new sequence (File > Import EDL, XML or AAF; or drop the file). AAF import reads the top-level composition cut by cut through master clips to file locators, centered dissolves, nested compositions, stereo pairs and comment markers. [-] OMF export: OMF is the Bento container with no open writer or reader to check files against (Pro Tools and Media Composer aren't available here), and every app that reads OMF also reads the AAF we export.*
-- [ ] 24. **Live link to a compositor**: send a clip out, see the comp update in the timeline (Dynamic Link style).
+- [x] 24. **Live link to a compositor**: send a clip out, see the comp update in the timeline (Dynamic Link style). *Clip > Edit in Compositor: the clip (with handles, at the sequence rate) goes out as source.mov in a link folder and the compositor command from Preferences runs on it (Natron, Blender, Fusion: anything with a command line); each time the comp writes render.mov the clip plays it in sync, live, re-armed when the project opens; Restore Unrendered unlinks.*
 
 ## M3. Performance and proxies
 

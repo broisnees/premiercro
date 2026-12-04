@@ -154,8 +154,8 @@ section is roughly the order I'm building it in.
 
 - [x] Linux build (qmake), Arch PKGBUILD, desktop entry, icon
 - [x] macOS/Windows code paths (Metal/D3D11 export, VideoToolbox/D3D11VA decode, native file dialogs, lock-file recovery)
-- [~] CMake build for Windows (MSVC) and macOS bundles; windeployqt / macdeployqt packaging scripts (CMake builds and passes the tests on Linux; Windows and macOS untested until CI runs)
-- [~] CI builds on all three (.github/workflows/build.yml written, not yet run)
+- [x] CMake build for Windows (MSVC) and macOS bundles; windeployqt / macdeployqt packaging scripts (CI builds, passes the unit tests and packages on Windows x64, macOS Apple Silicon and Intel, Linux x86_64 and ARM64)
+- [x] CI builds on all three (.github/workflows/build.yml: build, unit tests and packages on five runners, green on master)
 
 ## Premiere parity checklist
 

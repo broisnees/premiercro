@@ -678,6 +678,15 @@ ApplicationWindow {
                   const folder = prefs.audioEditorRenderTo === "scratch" ? project.scratchFolder("capturedAudio") : path.substring(0, path.lastIndexOf("/"))
                   clipOps.editInAudioEditor(id, folder, prefs.audioEditorCommand)
               } },
+            { id: "clip.editInCompositor", label: qsTr("Edit in Compositor"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => timeline.clipIsVideo(id) && timeline.clipKind(id) === "media"),
+              run: () => {
+                  const id = timeline.selection.find(i => timeline.clipIsVideo(i) && timeline.clipKind(i) === "media")
+                  if (id) {
+                      const base = project.path !== "" ? project.path.substring(0, project.path.lastIndexOf("/")) : prefs.cacheDirectory
+                      clipOps.sendToCompositor(id, base + "/Compositor Links", prefs.compositorCommand)
+                  }
+              } },
             { id: "clip.renderReplace", label: qsTr("Render and Replace…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.some(id => timeline.clipKind(id) === "media"),
               run: () => clipOps.renderAndReplace(timeline.selection, ops.renderFolder()) },
             { id: "clip.renderReplaceEffects", label: qsTr("Render and Replace with Effects…"), category: qsTr("Clip"), keys: [],
@@ -2018,6 +2027,7 @@ ApplicationWindow {
             }
             Cmd { command: "clip.renderReplace" }
             Cmd { command: "clip.renderReplaceEffects" }
+            Cmd { command: "clip.editInCompositor" }
             Cmd { command: "clip.editInAudioEditor" }
             AppMenu {
                 title: qsTr("Audio Processing")
@@ -3054,6 +3064,8 @@ ApplicationWindow {
                 win.applySizes()
             if (mediaPool.offlinePaths().length > 0)
                 linkDialog.open()
+            // Clips linked to a compositor pick up renders made while closed.
+            clipOps.watchCompositorLinks()
             // Obsolete Audio Effects: Premiere offers to swap them for the
             // current ones on opening.
             const obsolete = timeline.obsoleteAudioEffects()

@@ -7466,6 +7466,78 @@ private slots:
     // moves to that sample's frame and its sound starts (or stops) on the
     // sample itself; the edges ride along when the clip moves, survive a
     // save, and fall away when a trim or split moves the frame edge.
+    // Edit in Compositor: the clip goes out with handles, the "compositor"
+    // (ffmpeg here) renders render.mov, and the clip plays it in sync;
+    // each later render shows up live; Restore Unrendered unlinks it.
+    void compositorLink()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        QTemporaryDir dir;
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        ClipOps ops(&timeline, &pool);
+        int clip = -1;
+        for (const QVariant &id : timeline.placeMedia(m_colors, 0))
+            if (timeline.state().find(id.toInt())->video)
+                clip = id.toInt();
+        QVERIFY(clip >= 0);
+        QVERIFY(timeline.trimClip(clip, true, 15)); // starts 1.5 s into the media
+        QCOMPARE(timeline.state().find(clip)->in, 15LL);
+        const Clip before = *timeline.state().find(clip);
+        auto frameAt = [&](qint64 frame) {
+            Compositor compositor;
+            return Compositor::flatten(compositor.layers(timeline.scene(), frame, 0.25), QSize(64, 36)).pixelColor(32, 18);
+        };
+        const QColor original = frameAt(before.start + 5);
+        // The compositor: a negative of the source, written to {output}.
+        const QString command = QString("ffmpeg -hide_banner -loglevel error -y -i {source} -vf negate -c:v mpeg4 -q:v 2 -f mov {output}.tmp.mov");
+        // Renders land whole: ffmpeg writes beside and the test renames,
+        // as compositors that render to a temporary file do.
+        QSignalSpy messages(&ops, &ClipOps::message);
+        QVERIFY(ops.sendToCompositor(clip, dir.path(), command));
+        const QString link = dir.filePath(QFileInfo(m_colors).completeBaseName() + " Comp");
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(link + "/render.mov.tmp.mov"), 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(!ops.busy(), 20000);
+        QVERIFY(QFileInfo::exists(link + "/source.mov"));
+        QVERIFY(QFileInfo::exists(link + "/link.json"));
+        QCOMPARE(timeline.state().find(clip)->item.value("compositorLink").toString(), link);
+        QTest::qWait(1500); // the "compositor" finishes writing
+        QVERIFY(QFile::rename(link + "/render.mov.tmp.mov", link + "/render.mov"));
+        QTRY_COMPARE_WITH_TIMEOUT(timeline.state().find(clip)->path, link + "/render.mov", 5000);
+        const Clip *now = timeline.state().find(clip);
+        QCOMPARE(now->start, before.start);
+        QCOMPARE(now->duration, before.duration);
+        QCOMPARE(now->in, timeline.state().usToFrames(1'000'000)); // the second of handles before it
+        const QColor negative = frameAt(before.start + 5);
+        QVERIFY2(std::abs(negative.red() - (255 - original.red())) < 40 && std::abs(negative.green() - (255 - original.green())) < 40,
+                 qPrintable(QString("%1 vs %2").arg(original.name(), negative.name())));
+        QCOMPARE(timeline.undoText(), QString("Compositor Render"));
+
+        // Rendered again (a different comp): live, no new undo step.
+        const int undoCount = timeline.undoStack()->count();
+        QVERIFY(QProcess::execute("ffmpeg", {"-hide_banner", "-loglevel", "error", "-y", "-i", link + "/source.mov", "-vf", "hue=h=180",
+                                             "-c:v", "mpeg4", "-q:v", "2", "-f", "mov", link + "/next.mov"}) == 0);
+        QFile::remove(link + "/render.mov");
+        QVERIFY(QFile::rename(link + "/next.mov", link + "/render.mov"));
+        auto updates = [&] {
+            int n = 0;
+            for (const QList<QVariant> &m : messages)
+                n += m.first().toString().startsWith("Updated from the compositor");
+            return n;
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(updates(), 2, 5000);
+        QVERIFY(frameAt(before.start + 5) != negative);
+        QCOMPARE(timeline.undoStack()->count(), undoCount);
+
+        // Restore Unrendered: the original media, timing and no link.
+        QCOMPARE(ops.restoreUnrendered({clip}), 1);
+        QCOMPARE(timeline.state().find(clip)->path, m_colors);
+        QCOMPARE(timeline.state().find(clip)->in, before.in);
+        QVERIFY(!timeline.state().find(clip)->item.contains("compositorLink"));
+    }
+
     void audioEdgesOnSamples()
     {
         if (m_tone.isEmpty())

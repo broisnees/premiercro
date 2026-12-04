@@ -343,6 +343,7 @@ QVariantMap Settings::defaults()
         // Audio
         {"audioMultithreadWaveforms", false},
         {"audioEditorRenderTo", "original"}, // Render Edit in Audio Editor files to: "scratch" or "original"
+        {"compositorCommand", ""},           // Edit in Compositor's command line ({source}, {output}...), empty opens the folder
         {"audioEditorCommand", ""},          // the audio editor to open, empty for the system's default
         // Audio Hardware
         {"audioForceDocumentRate", false},

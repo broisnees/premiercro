@@ -844,6 +844,7 @@ int ClipOps::restoreUnrendered(const QVariantList &ids)
             clip->path = original;
             clip->name = media ? media->name : QFileInfo(original).fileName();
             clip->in += state.usToFrames(from.value("offsetUs").toLongLong());
+            clip->item.remove("compositorLink"); // unlinked from its comp
             if (media)
                 clip->sourceUs = media->durationUs;
             if (from.contains("duration")) // Truncate Silence shortened it
