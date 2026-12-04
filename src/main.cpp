@@ -65,7 +65,10 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
+#include <QtGui/qtguiglobal.h>
+#if QT_CONFIG(vulkan)
 #include <QVulkanInstance>
+#endif
 #include <QDateTime>
 #include <QSysInfo>
 #include <QScreen>
@@ -170,6 +173,9 @@ int main(int argc, char *argv[])
     // Vulkan hangs the same way twice that step blocks too and the software
     // renderer takes over exactly as before. A backend asked for by hand wins
     // over all of this (interfacebackend.h).
+    // Only where Qt was built with Vulkan (not the macOS or Windows
+    // packages); elsewhere the software renderer takes over as before.
+#if QT_CONFIG(vulkan)
     if (softwareUi && !gpuOff && qEnvironmentVariableIsEmpty("QSG_RHI_BACKEND")
         && qEnvironmentVariableIsEmpty("QT_QUICK_BACKEND")) {
         QString vulkanProblem;
@@ -187,6 +193,7 @@ int main(int argc, char *argv[])
             }
         }
     }
+#endif
     if (softwareUi) {
         if (!uiGpuProblem.isEmpty())
             qWarning("Drawing without the GPU: %s", qPrintable(uiGpuProblem));

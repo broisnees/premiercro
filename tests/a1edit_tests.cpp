@@ -4169,7 +4169,8 @@ private slots:
             f.write(QJsonDocument(dump).toJson());
         }
         QFile doc(QFINDTESTDATA("../docs/audio-effects.md"));
-        if (!doc.open(QIODevice::ReadOnly))
+        // Text mode: a Windows checkout has CRLF line ends.
+        if (!doc.open(QIODevice::ReadOnly | QIODevice::Text))
             QSKIP("docs/audio-effects.md isn't there");
         const QString text = QString::fromUtf8(doc.readAll());
         for (const QString &name : std::as_const(names))
