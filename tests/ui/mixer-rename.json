@@ -1,0 +1,11 @@
+[
+ {"wait": 800},
+ {"eval": "win.switchWorkspace('editing'); Ui.showPanel('mixer'); true"},
+ {"wait": 600},
+ {"eval": "const out = []; (function w(o) { if (!o) return; if (o.objectName === 'stripName' && o.visible && o.enabled) out.push(o); for (const c of Array.from(o.children || [])) w(c) })(win.contentItem); const s = out[0]; const g = s.mapToItem(null, s.width / 2, s.height / 2); Ui.transitionClipboard = { at: [g.x, g.y], n: out.length }; true"},
+ {"doubleClick": "Ui.transitionClipboard.at"},
+ {"wait": 300},
+ {"check": "prompt.visible && Ui.transitionClipboard.n > 0", "note": "double-clicking a mixer strip's name asks for the track's new name"},
+ {"eval": "prompt.close(); true"},
+ {"quit": 0}
+]

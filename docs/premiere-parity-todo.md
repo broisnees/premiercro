@@ -128,7 +128,7 @@ Audio mixers
 - [ ] A82 Clip Mixer: keyframable mute
 - [ ] A83 Track Mixer: record-enable button
 - [ ] A84 Track Mixer: Show Audio Time Units
-- [ ] A85 Track Mixer: rename a track from the strip
+- [x] A85 Track Mixer: rename a track from the strip
 Graphics / Lumetri / Project
 - [ ] A86 Shape layer: Mask with Shape
 - [ ] A87 Type tool drag makes a paragraph text box
