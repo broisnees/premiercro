@@ -1,12 +1,28 @@
 #include "scopes.h"
 
+#include <QElapsedTimer>
 #include <QMetaObject>
+#include <QThread>
+#include <QThreadPool>
+#include <mutex>
 #include <QPainter>
 #include <QPainterPath>
+#include <QScopeGuard>
 #include <algorithm>
 #include <cmath>
 
 // ---- ScopeSource -----------------------------------------------------------------
+
+struct ScopeSource::Feed {
+    std::mutex mutex;
+    std::function<void()> waiting;
+    bool running = false;
+};
+
+ScopeSource::ScopeSource()
+    : m_feed(std::make_shared<Feed>())
+{
+}
 
 ScopeSource *ScopeSource::instance()
 {
@@ -14,18 +30,63 @@ ScopeSource *ScopeSource::instance()
     return &source;
 }
 
-void ScopeSource::deliver(const QImage &image)
+void ScopeSource::deliver(const QImage &image, const QRectF &covered)
 {
     // Measuring a few hundred pixels across is plenty for a scope and keeps
     // the per-frame work small.
     QImage small = image.width() > 384 ? image.scaledToWidth(384, Qt::SmoothTransformation) : image;
     small = small.convertToFormat(QImage::Format_RGBA8888);
-    QMetaObject::invokeMethod(this, [this, small] {
+    QMetaObject::invokeMethod(this, [this, small, image, covered] {
         m_frame = small;
+        m_covered = covered.isValid() ? covered : QRectF(0, 0, 1, 1);
+        // The full picture only while an eyedropper waits for a click.
+        m_full = m_purpose.isEmpty() ? QImage() : image;
         emit frameChanged();
         if (m_pending && !m_purpose.isEmpty())
-            pick(m_pendingAt.x(), m_pendingAt.y());
+            pick(m_pendingAt.x(), m_pendingAt.y(), m_pendingRadius);
     }, Qt::QueuedConnection);
+}
+
+QThreadPool *ScopeSource::pool()
+{
+    // Two threads: the readback's crop and scale, and the plots (a panel
+    // holds up to four), each one job at a time. Made on first use, after
+    // the ScopeSource singleton, so it is destroyed (waiting for its jobs)
+    // before the source the jobs post to.
+    static QThreadPool scopes;
+    static const bool setUp = [] {
+        scopes.setMaxThreadCount(2);
+        scopes.setObjectName("scopes");
+        return true;
+    }();
+    Q_UNUSED(setUp);
+    return &scopes;
+}
+
+void ScopeSource::deliverLater(std::function<void()> job)
+{
+    QThreadPool *threads = pool();
+    const std::shared_ptr<Feed> feed = m_feed;
+    {
+        std::lock_guard lock(feed->mutex);
+        if (feed->running) {
+            feed->waiting = std::move(job);
+            return;
+        }
+        feed->running = true;
+    }
+    threads->start([feed, job = std::move(job)]() mutable {
+        for (;;) {
+            job();
+            std::lock_guard lock(feed->mutex);
+            if (!feed->waiting) {
+                feed->running = false;
+                return;
+            }
+            job = std::move(feed->waiting);
+            feed->waiting = nullptr;
+        }
+    });
 }
 
 // ---- Eyedroppers and Auto ----------------------------------------------------------
@@ -49,23 +110,32 @@ void ScopeSource::cancelPick()
         return;
     m_purpose.clear();
     m_pending = false;
+    m_full = QImage();
     removeViewer();
     emit pickingChanged();
 }
 
-void ScopeSource::pick(double x, double y)
+void ScopeSource::pick(double x, double y, int radius)
 {
     if (m_purpose.isEmpty())
         return;
-    if (m_frame.isNull()) {
+    const QImage &from = radius >= 0 && !m_full.isNull() ? m_full : m_frame;
+    if (from.isNull() || (radius >= 0 && m_full.isNull())) {
+        // The full picture comes with the next frame read back.
         m_pending = true;
         m_pendingAt = QPointF(x, y);
+        m_pendingRadius = radius;
         return;
     }
+    // (x, y) is across the whole frame; the copy may hold only the part on
+    // screen (zoomed in).
+    const double u = m_covered.width() > 0 ? (x - m_covered.x()) / m_covered.width() : x;
+    const double v = m_covered.height() > 0 ? (y - m_covered.y()) / m_covered.height() : y;
     const QString purpose = m_purpose;
-    const QColor color = sample(m_frame, x, y, 2);
+    const QColor color = radius >= 0 ? samplePixels(from, u, v, radius) : sample(from, u, v, 2);
     m_purpose.clear();
     m_pending = false;
+    m_full = QImage();
     removeViewer();
     emit pickingChanged();
     emit picked(purpose, color);
@@ -88,6 +158,25 @@ QColor ScopeSource::sample(const QImage &frame, double x, double y, int radius)
         }
     }
     return QColor::fromRgbF(float(sum[0] / count / 255), float(sum[1] / count / 255), float(sum[2] / count / 255));
+}
+
+QColor ScopeSource::samplePixels(const QImage &frame, double x, double y, int radius)
+{
+    if (frame.isNull())
+        return {};
+    const int cx = std::clamp(int(x * frame.width()), 0, frame.width() - 1);
+    const int cy = std::clamp(int(y * frame.height()), 0, frame.height() - 1);
+    double sum[3] = {0, 0, 0};
+    int count = 0;
+    for (int py = std::max(0, cy - radius); py <= std::min(frame.height() - 1, cy + radius); ++py)
+        for (int px = std::max(0, cx - radius); px <= std::min(frame.width() - 1, cx + radius); ++px) {
+            const QColor c = frame.pixelColor(px, py);
+            sum[0] += c.redF();
+            sum[1] += c.greenF();
+            sum[2] += c.blueF();
+            ++count;
+        }
+    return QColor::fromRgbF(float(sum[0] / count), float(sum[1] / count), float(sum[2] / count));
 }
 
 QVariantMap ScopeSource::levelsOf(const QImage &frame)
@@ -370,6 +459,17 @@ QVector<int> ScopeItem::histogram(const QImage &frame, int channel, const QStrin
 
 ScopeItem::ScopeItem(QQuickItem *parent)
     : QQuickPaintedItem(parent)
+    , m_plotter([this](Plot &&plot) {
+        // A finished plot: swapping it in is all the GUI thread does.
+        QElapsedTimer clock;
+        clock.start();
+        const bool had = !m_shown.image.isNull();
+        m_shown = std::move(plot);
+        if (had != !m_shown.image.isNull())
+            emit hasFrameChanged();
+        update();
+        ScopeSource::s_guiNs += clock.nsecsElapsed();
+    })
 {
     setAntialiasing(true);
     setFillColor(Qt::black);
@@ -444,6 +544,7 @@ void ScopeItem::setScale(const QString &scale)
         return;
     m_scale = scale;
     emit optionsChanged();
+    rebuild();
     update();
 }
 
@@ -456,42 +557,139 @@ void ScopeItem::setClamp(bool on)
     rebuild();
 }
 
-void ScopeItem::rebuild()
+ScopeItem::Plot ScopeItem::compute(const Request &request)
 {
-    const QImage frame = ScopeSource::instance()->frame();
-    const bool had = !m_plot.isNull();
-    Options options = m_options;
-    options.brightness = m_brightness;
-    if (m_mode == "histogram") {
+    ++ScopeSource::s_plots;
+    const QImage &frame = request.frame;
+    const QString &mode = request.mode;
+    const Options &options = request.options;
+    Plot plot;
+    plot.mode = mode;
+    plot.options = options;
+    if (mode == "histogram") {
         for (int c = 0; c < 4; ++c)
-            m_hist[c] = histogram(frame, c, options.colorspace);
-        m_plot = frame.isNull() ? QImage() : QImage(1, 1, QImage::Format_RGB32);
-    } else if (m_mode == "parade" || m_mode == "paradeYuv") {
+            plot.hist[c] = histogram(frame, c, options.colorspace);
+        plot.image = frame.isNull() ? QImage() : QImage(1, 1, QImage::Format_RGB32);
+    } else if (mode == "parade" || mode == "paradeYuv") {
         // The monitors' Display Mode asks for YCbCr Parade by name.
-        if (m_mode == "paradeYuv" && !options.paradeType.startsWith("yuv"))
-            options.paradeType = "yuv";
-        m_plot = parade(frame, options);
-    } else if (m_mode == "vectorscope" || m_mode == "vectorscopeHls") {
-        m_plot = vectorscope(frame, m_mode == "vectorscopeHls", options);
+        Options built = options;
+        if (mode == "paradeYuv" && !built.paradeType.startsWith("yuv"))
+            built.paradeType = "yuv";
+        plot.image = parade(frame, built);
+    } else if (mode == "vectorscope" || mode == "vectorscopeHls") {
+        plot.image = vectorscope(frame, mode == "vectorscopeHls", options);
     } else {
-        const QString type = m_mode == "waveformRgb" ? "rgb" : m_mode == "waveformYc" ? "yc"
-                           : m_mode == "waveformYcNoChroma" ? "ycNoChroma" : "luma";
-        m_plot = waveform(frame, type, options);
+        const QString type = mode == "waveformRgb" ? "rgb" : mode == "waveformYc" ? "yc"
+                           : mode == "waveformYcNoChroma" ? "ycNoChroma" : "luma";
+        plot.image = waveform(frame, type, options);
     }
-    if (had != !m_plot.isNull())
-        emit hasFrameChanged();
-    update();
+    if (!plot.image.isNull() && request.device.isValid() && !request.size.isEmpty()) {
+        // The finished picture, drawn as the item's own paint would be:
+        // same device size, transform, hints and font, over the fill color.
+        plot.view = QImage(request.device, QImage::Format_ARGB32_Premultiplied);
+        plot.view.setDevicePixelRatio(request.devicePixelRatio);
+        plot.view.fill(Qt::black);
+        QPainter painter(&plot.view);
+        painter.setRenderHints(request.hints);
+        painter.setTransform(request.transform);
+        painter.setFont(request.font);
+        draw(&painter, QRectF(QPointF(0, 0), request.size), plot, request.scale);
+    }
+    plot.drawn = request;
+    plot.drawn.frame = QImage(); // not kept: the plot no longer needs it
+    return plot;
 }
 
-void ScopeItem::paintGraticule(QPainter *painter, const QRectF &area)
+struct ScopeItem::Plotter::State {
+    // Touched only on the thread that owns the Plotter.
+    std::function<void(Plot &&)> ready;
+    bool alive = true;
+    bool running = false;
+    bool queued = false;
+    Request next;
+};
+
+ScopeItem::Plotter::Plotter(std::function<void(Plot &&)> ready)
+    : m_state(std::make_shared<State>())
+{
+    m_state->ready = std::move(ready);
+}
+
+ScopeItem::Plotter::~Plotter()
+{
+    // A plot still building lands on a dead owner: drop it.
+    m_state->alive = false;
+    m_state->ready = nullptr;
+}
+
+bool ScopeItem::Plotter::busy() const
+{
+    return m_state->running;
+}
+
+void ScopeItem::Plotter::request(const Request &request)
+{
+    if (m_state->running) {
+        // Replaces any request already waiting: only the newest is built.
+        m_state->queued = true;
+        m_state->next = request;
+        return;
+    }
+    start(m_state, request);
+}
+
+void ScopeItem::Plotter::start(const std::shared_ptr<State> &state, const Request &request)
+{
+    state->running = true;
+    QObject *home = ScopeSource::instance(); // lives on the GUI thread and outlives the pool
+    ScopeSource::pool()->start([state, request, home] {
+        ScopeItem::Plot plot = ScopeItem::compute(request);
+        plot.thread = QThread::currentThread();
+        QMetaObject::invokeMethod(home, [state, plot = std::move(plot)]() mutable {
+            state->running = false;
+            if (!state->alive)
+                return;
+            if (state->queued) {
+                state->queued = false;
+                start(state, std::exchange(state->next, Request{}));
+            }
+            // Shown even when a newer one is on its way, so a steady
+            // stream of frames still moves the scope.
+            state->ready(std::move(plot));
+        }, Qt::QueuedConnection);
+    });
+}
+
+void ScopeItem::rebuild()
+{
+    // Hidden, nothing is built; showing the scope again rebuilds it.
+    if (!m_viewing)
+        return;
+    QElapsedTimer clock;
+    clock.start();
+    Request request = m_painted; // how to draw the picture, once the item has painted
+    request.frame = ScopeSource::instance()->frame();
+    request.mode = m_mode;
+    request.options = m_options;
+    request.options.brightness = m_brightness;
+    request.scale = m_scale;
+    request.size = size();
+    m_asked = request;
+    m_asked.frame = QImage();
+    m_redrawPosted = false;
+    m_plotter.request(request);
+    ScopeSource::s_guiNs += clock.nsecsElapsed();
+}
+
+void ScopeItem::paintGraticule(QPainter *painter, const QRectF &area, const Plot &plot, const QString &scale)
 {
     QFont font = painter->font();
     font.setPixelSize(9);
     painter->setFont(font);
-    const Rows rows(m_options.clamp);
+    const Rows rows(plot.options.clamp);
     const double span = rows.top - rows.bottom;
     auto yFor = [&](double level) { return area.top() + area.height() * (rows.top - level) / span; };
-    const int lowest = m_options.clamp ? 0 : -20, highest = m_options.clamp ? 100 : 120;
+    const int lowest = plot.options.clamp ? 0 : -20, highest = plot.options.clamp ? 100 : 120;
     for (int ire = lowest; ire <= highest; ire += 10) {
         const double y = yFor(ire / 100.0);
         painter->setPen(QPen(QColor(255, 255, 255, ire % 50 == 0 ? 70 : 32), 1));
@@ -505,26 +703,26 @@ void ScopeItem::paintGraticule(QPainter *painter, const QRectF &area)
     painter->setPen(QColor(170, 170, 170, 150));
     for (int quarter = 0; quarter <= 4; ++quarter) {
         const double level = quarter / 4.0;
-        const QString text = m_scale == "float" ? QString::number(level, 'f', 2) : QString::number(int(std::lround(level * 255)));
+        const QString text = scale == "float" ? QString::number(level, 'f', 2) : QString::number(int(std::lround(level * 255)));
         painter->drawText(QRectF(area.right() + 4, yFor(level) - 7, 40, 14), Qt::AlignLeft | Qt::AlignVCenter, text);
     }
 }
 
-void ScopeItem::paintVectorscope(QPainter *painter, const QRectF &bounds)
+void ScopeItem::paintVectorscope(QPainter *painter, const QRectF &bounds, const Plot &plot)
 {
     const double side = std::min(bounds.width(), bounds.height());
     const QRectF area(bounds.center().x() - side / 2, bounds.center().y() - side / 2, side, side);
-    painter->drawImage(area, m_plot);
+    painter->drawImage(area, plot.image);
     const QPointF center = area.center();
     const double radius = side / 2;
     float kr, kb;
-    weights(m_options.colorspace, kr, kb);
+    weights(plot.options.colorspace, kr, kb);
     const float kg = 1 - kr - kb;
     QFont font = painter->font();
     font.setPixelSize(9);
     painter->setFont(font);
     painter->setBrush(Qt::NoBrush);
-    if (m_mode == "vectorscopeHls") {
+    if (plot.mode == "vectorscopeHls") {
         // A hue ring around the edge, saturation rings every quarter.
         const double redAngle = std::atan2(0.5, -kr / (2 * (1 - kb)));
         for (int i = 0; i < 72; ++i) {
@@ -566,24 +764,24 @@ void ScopeItem::paintVectorscope(QPainter *painter, const QRectF &bounds)
     painter->drawLine(center, center + direction * radius);
 }
 
-void ScopeItem::paintHistogram(QPainter *painter, const QRectF &area)
+void ScopeItem::paintHistogram(QPainter *painter, const QRectF &area, const Plot &plot, const QString &scale)
 {
     // Ignore the very ends when scaling, so a clipped sky doesn't flatten
     // everything else.
     int peak = 1;
     for (int c = 0; c < 4; ++c)
-        for (int i = 2; i < 254 && i < m_hist[c].size(); ++i)
-            peak = std::max(peak, m_hist[c][i]);
+        for (int i = 2; i < 254 && i < plot.hist[c].size(); ++i)
+            peak = std::max(peak, plot.hist[c][i]);
     const QColor colors[4] = {QColor(230, 70, 70, 150), QColor(70, 210, 90, 150), QColor(80, 130, 240, 150), QColor(230, 230, 230, 90)};
     painter->setCompositionMode(QPainter::CompositionMode_Plus);
     for (int c = 0; c < 4; ++c) {
-        if (m_hist[c].size() != 256)
+        if (plot.hist[c].size() != 256)
             continue;
         QPainterPath path;
         path.moveTo(area.left(), area.bottom());
         for (int i = 0; i < 256; ++i) {
             const double x = area.left() + area.width() * i / 255.0;
-            const double height = std::min(1.0, double(m_hist[c][i]) / peak) * area.height() * 0.95;
+            const double height = std::min(1.0, double(plot.hist[c][i]) / peak) * area.height() * 0.95;
             path.lineTo(x, area.bottom() - height);
         }
         path.lineTo(area.right(), area.bottom());
@@ -602,14 +800,14 @@ void ScopeItem::paintHistogram(QPainter *painter, const QRectF &area)
     painter->setFont(font);
     const char *names[4] = {"R", "G", "B", "Y"};
     for (int c = 0; c < 4; ++c) {
-        if (m_hist[c].size() != 256)
+        if (plot.hist[c].size() != 256)
             continue;
         int low = 0, high = 255;
-        while (low < 255 && m_hist[c][low] == 0)
+        while (low < 255 && plot.hist[c][low] == 0)
             ++low;
-        while (high > 0 && m_hist[c][high] == 0)
+        while (high > 0 && plot.hist[c][high] == 0)
             --high;
-        auto text = [&](int v) { return m_scale == "float" ? QString::number(v / 255.0, 'f', 2) : QString::number(v); };
+        auto text = [&](int v) { return scale == "float" ? QString::number(v / 255.0, 'f', 2) : QString::number(v); };
         painter->setPen(colors[c].lighter(130));
         painter->drawText(QRectF(area.left() + 4, area.top() + 2 + c * 11, 160, 11), Qt::AlignLeft | Qt::AlignVCenter,
                           QString("%1  min %2  max %3").arg(names[c], text(low), text(high)));
@@ -618,29 +816,68 @@ void ScopeItem::paintHistogram(QPainter *painter, const QRectF &area)
 
 void ScopeItem::paint(QPainter *painter)
 {
-    const QRectF bounds = boundingRect();
-    if (m_plot.isNull())
+    QElapsedTimer clock;
+    clock.start();
+    const auto count = qScopeGuard([&] { ScopeSource::s_paintNs += clock.nsecsElapsed(); });
+    // This runs on the render thread while the GUI thread waits in sync:
+    // remember how the item paints, so the worker draws the same way.
+    m_painted.size = size();
+    m_painted.device = QSize(painter->device()->width(), painter->device()->height());
+    m_painted.devicePixelRatio = painter->device()->devicePixelRatio();
+    m_painted.transform = painter->transform();
+    m_painted.hints = painter->renderHints();
+    m_painted.font = painter->font();
+    if (m_shown.image.isNull())
         return;
-    painter->setRenderHint(QPainter::SmoothPixmapTransform);
-    if (m_mode == "vectorscope" || m_mode == "vectorscopeHls") {
-        paintVectorscope(painter, bounds.adjusted(8, 8, -8, -8));
+    const auto sameAs = [&](const Request &r) {
+        return r.size == m_painted.size && r.device == m_painted.device && r.devicePixelRatio == m_painted.devicePixelRatio
+            && r.transform == m_painted.transform
+            && r.hints == m_painted.hints && r.font == m_painted.font && r.scale == m_scale;
+    };
+    if (!m_shown.view.isNull() && sameAs(m_shown.drawn)) {
+        // The worker's finished picture, pixel for pixel.
+        painter->save();
+        painter->resetTransform();
+        painter->drawImage(QPoint(0, 0), m_shown.view);
+        painter->restore();
         return;
     }
-    if (m_mode == "histogram") {
-        paintHistogram(painter, bounds.adjusted(30, 10, -10, -10));
+    // Nothing finished for how the item paints now (first shown, resized):
+    // draw it here this once and ask the worker for pictures at this size.
+    draw(painter, boundingRect(), m_shown, m_scale);
+    if (!m_redrawPosted && !sameAs(m_asked)) {
+        m_redrawPosted = true;
+        QMetaObject::invokeMethod(this, [this] {
+            if (m_viewing)
+                rebuild();
+        }, Qt::QueuedConnection);
+    }
+}
+
+void ScopeItem::draw(QPainter *painter, const QRectF &bounds, const Plot &plot, const QString &scale)
+{
+    if (plot.image.isNull())
+        return;
+    painter->setRenderHint(QPainter::SmoothPixmapTransform);
+    if (plot.mode == "vectorscope" || plot.mode == "vectorscopeHls") {
+        paintVectorscope(painter, bounds.adjusted(8, 8, -8, -8), plot);
+        return;
+    }
+    if (plot.mode == "histogram") {
+        paintHistogram(painter, bounds.adjusted(30, 10, -10, -10), plot, scale);
         return;
     }
     const QRectF area = bounds.adjusted(30, 10, -34, -10);
-    painter->drawImage(area, m_plot);
-    paintGraticule(painter, area);
-    if (m_mode == "parade" || m_mode == "paradeYuv") {
+    painter->drawImage(area, plot.image);
+    paintGraticule(painter, area, plot, scale);
+    if (plot.mode == "parade" || plot.mode == "paradeYuv") {
         painter->setPen(QPen(QColor(255, 255, 255, 50), 1));
         for (int i = 1; i < 3; ++i) {
             const double x = area.left() + area.width() * i / 3;
             painter->drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()));
         }
         // Which columns are which.
-        const bool yuv = m_options.paradeType.startsWith("yuv");
+        const bool yuv = plot.options.paradeType.startsWith("yuv");
         const QStringList names = yuv ? QStringList{"Y", "Cb", "Cr"} : QStringList{"R", "G", "B"};
         QFont font = painter->font();
         font.setPixelSize(9);
