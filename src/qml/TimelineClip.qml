@@ -660,6 +660,9 @@ Item {
                 if (shift) {
                     timeline.clearSelection()
                     timeline.splitAt(frame)
+                } else if (event.modifiers & Qt.AltModifier) {
+                    // Alt: only the clicked side of a linked pair, as in Premiere.
+                    timeline.splitClipOnly(clipItem.clipId, frame)
                 } else {
                     timeline.splitClip(clipItem.clipId, frame)
                 }

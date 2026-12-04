@@ -1,0 +1,9 @@
+[
+ {"wait": 800},
+ {"eval": "Ui.tool = 'razor'; const v = timeline.topVideoClipAt(30); const c = timeline.clip(v); Ui.transitionClipboard = { v: v, link: c.link, audios: () => timeline.clipSummaries().filter(x => !x.video).length, a0: timeline.clipSummaries().filter(x => !x.video).length, v0: timeline.clipSummaries().filter(x => x.video).length }; const out = []; (function w(o) { if (!o) return; if (o.clipId === v && o.clipMarkers !== undefined) out.push(o); for (const k of Array.from(o.children || [])) w(k) })(win.contentItem); const item = out[0]; const g = item.mapToItem(null, (60 - item.start) * timelinePanel.ppf + 1, item.height / 2); Ui.transitionClipboard.at = [g.x, g.y, 'left', 'alt']; true"},
+ {"click": "Ui.transitionClipboard.at"},
+ {"wait": 200},
+ {"check": "timeline.clipSummaries().filter(x => x.video).length === Ui.transitionClipboard.v0 + 1 && Ui.transitionClipboard.audios() === Ui.transitionClipboard.a0", "note": "Alt-click with the Razor cuts the video side alone"},
+ {"eval": "Ui.tool = 'select'; true"},
+ {"quit": 0}
+]

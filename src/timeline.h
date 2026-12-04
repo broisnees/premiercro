@@ -332,6 +332,8 @@ public:
     Q_INVOKABLE bool flipClips(const QVariantList &ids, bool horizontal);
     Q_INVOKABLE bool slipIntoSync(int id);
     Q_INVOKABLE bool splitClip(int id, qint64 frame);
+    // The clip alone, not its linked partner (the Razor with Alt).
+    Q_INVOKABLE bool splitClipOnly(int id, qint64 frame);
     Q_INVOKABLE bool splitAt(qint64 frame);
     Q_INVOKABLE bool deleteSelection(bool ripple);
     Q_INVOKABLE bool rippleDeleteGap(int track, qint64 frame);

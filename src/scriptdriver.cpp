@@ -78,8 +78,10 @@ void ScriptDriver::next()
         const QJsonArray a = step.value("click").toArray();
         const QPointF at(a.at(0).toDouble(), a.at(1).toDouble());
         const Qt::MouseButton button = a.at(2).toString() == "right" ? Qt::RightButton : Qt::LeftButton;
-        const Qt::KeyboardModifiers mods = a.at(3).toString() == "ctrl" ? Qt::ControlModifier
-                                         : a.at(3).toString() == "shift" ? Qt::ShiftModifier : Qt::NoModifier;
+        Qt::KeyboardModifiers mods;
+        for (const QString &name : a.at(3).toString().split('+', Qt::SkipEmptyParts))
+            mods |= name == "ctrl" ? Qt::ControlModifier : name == "shift" ? Qt::ShiftModifier
+                  : name == "alt" ? Qt::AltModifier : Qt::NoModifier;
         mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton, mods);
         mouse(QEvent::MouseButtonPress, at, button, button, mods);
         mouse(QEvent::MouseButtonRelease, at, button, Qt::NoButton, mods);

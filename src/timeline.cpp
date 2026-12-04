@@ -2695,6 +2695,13 @@ bool Timeline::splitClip(int id, qint64 frame)
     return edit(tr("Razor"), [&](TimelineState &state) { state.split(group, frame); });
 }
 
+bool Timeline::splitClipOnly(int id, qint64 frame)
+{
+    if (!m_state.find(id))
+        return false;
+    return edit(tr("Razor"), [&](TimelineState &state) { state.split({id}, frame); });
+}
+
 bool Timeline::splitAt(qint64 frame)
 {
     QList<int> ids;
