@@ -1,0 +1,12 @@
+[
+ { "eval": "const id = timeline.clipAt(timeline.videoTarget, 30); timeline.selectIds([id]); program.seek(30); Ui.showPanel('effectControls'); Ui.transitionClipboard = { id: id }; timeline.addEffect([id], 'fractalNoise'); timeline.addEffect([id], 'progressBar')" },
+ { "wait": 600 },
+ { "check": "(() => { const fx = timeline.clip(Ui.transitionClipboard.id).effects; return fx.some(e => e.type === 'fractalNoise') && fx.some(e => e.type === 'progressBar') })()", "note": "Fractal Noise and Progress Bar go on a clip" },
+ { "check": "(() => { const fx = timeline.clip(Ui.transitionClipboard.id).effects.find(e => e.type === 'fractalNoise'); return fx.params.some(p => p.key === 'evolution') && fx.params.some(p => p.key === 'complexity') })()", "note": "with keyframable noise controls" },
+ { "eval": "const fx = timeline.clip(Ui.transitionClipboard.id).effects; const i = fx.findIndex(e => e.type === 'fractalNoise'); timeline.setParam(Ui.transitionClipboard.id, i, 'composite', 0, 30); timeline.setParam(Ui.transitionClipboard.id, i, 'opacity', 50, 30)" },
+ { "wait": 800 },
+ { "shot": "generators-effects.png" },
+ { "eval": "timeline.addEffect([Ui.transitionClipboard.id], 'audiogram')" },
+ { "wait": 600 },
+ { "check": "timeline.clip(Ui.transitionClipboard.id).effects.some(e => e.type === 'audiogram')", "note": "Audiogram goes on too" }
+]
