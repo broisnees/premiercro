@@ -153,6 +153,25 @@ const Param *Clip::remap() const
     return &*it;
 }
 
+std::pair<double, double> Clip::audioEdges(double fps) const
+{
+    std::pair<double, double> edges{double(start), double(end())};
+    if (video || reverse || std::abs(speed - 1) > 1e-9 || remap() || fps <= 0)
+        return edges;
+    // Source frames map one to one onto sequence frames at normal speed.
+    if (headSec >= 0) {
+        const double at = double(start) + (headSec * fps - double(in));
+        if (at > double(start) && at < double(start) + 1 && at < double(end()))
+            edges.first = at;
+    }
+    if (tailSec >= 0) {
+        const double at = double(start) + (tailSec * fps - double(in));
+        if (at < double(end()) && at > double(end()) - 1 && at > edges.first)
+            edges.second = at;
+    }
+    return edges;
+}
+
 double Clip::sourceAt(double frame) const
 {
     if (const Param *speed = remap()) {
@@ -2390,7 +2409,7 @@ QJsonObject TimelineState::toJson() const
         QJsonArray effectArray;
         for (const Effect &effect : clip.effects)
             effectArray.append(effectToJson(effect));
-        clipArray.append(QJsonObject{
+        QJsonObject clipObject{
             {"id", clip.id}, {"kind", clip.kind}, {"path", clip.path}, {"sequenceId", clip.sequenceId},
             {"name", clip.name}, {"track", clip.track}, {"start", double(clip.start)},
             {"duration", double(clip.duration)}, {"in", double(clip.in)}, {"sourceUs", double(clip.sourceUs)},
@@ -2403,7 +2422,12 @@ QJsonObject TimelineState::toJson() const
             {"transInSettings", QJsonObject::fromVariantMap(clip.transInSettings)},
             {"transOutSettings", QJsonObject::fromVariantMap(clip.transOutSettings)},
             {"item", QJsonObject::fromVariantMap(clip.item)},
-            {"markers", markersToJson(clip.markers)}});
+            {"markers", markersToJson(clip.markers)}};
+        if (clip.headSec >= 0)
+            clipObject.insert("headSec", clip.headSec);
+        if (clip.tailSec >= 0)
+            clipObject.insert("tailSec", clip.tailSec);
+        clipArray.append(clipObject);
     }
     const QJsonArray markerArray = markersToJson(markers);
     return QJsonObject{{"fps", QJsonArray{fpsNum, fpsDen}},
@@ -2605,6 +2629,8 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         clip.sourceUs = qint64(object.value("sourceUs").toDouble(-1));
         clip.speed = object.value("speed").toDouble(1);
         clip.reverse = object.value("reverse").toBool();
+        clip.headSec = object.value("headSec").toDouble(-1);
+        clip.tailSec = object.value("tailSec").toDouble(-1);
         clip.maintainPitch = object.value("maintainPitch").toBool();
         clip.stretchQuality = std::clamp(object.value("stretchQuality").toInt(), 0, 2);
         clip.stretchMode = std::clamp(object.value("stretchMode").toInt(), 0, 2);

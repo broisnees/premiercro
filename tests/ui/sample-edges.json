@@ -1,0 +1,15 @@
+[
+ { "eval": "const t = Ui.transitionClipboard = { find: (name) => { let hit = null; (function f(o) { if (!o || hit) return; if (o.objectName === name) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return hit } }; program.seek(30); Ui.run('sequence.sampleView'); 'ok'" },
+ { "wait": 400 },
+ { "eval": "const t = Ui.transitionClipboard; t.lens = t.find('sampleLens'); t.view = t.find('sampleView'); t.lens.zeroCrossings = false; t.lens.following = false; t.view.pixelsPerSample = 2; t.headWas = t.lens.edges[0]; t.lens.centerSample = t.headWas + 100; 'ok'" },
+ { "wait": 200 },
+ { "eval": "const t = Ui.transitionClipboard; const h = t.find('lensHead'); const p = h.mapToItem(null, 6, h.height * 0.25); t.drag = [Math.round(p.x), Math.round(p.y), Math.round(p.x) + 75, Math.round(p.y)]; JSON.stringify(t.drag)" },
+ { "check": "Ui.transitionClipboard.find('lensHead').visible", "note": "the clip's head shows as a handle in the Sample View" },
+ { "drag": "Ui.transitionClipboard.drag" },
+ { "wait": 300 },
+ { "check": "(() => { const t = Ui.transitionClipboard, c = timeline.clip(t.lens.clipId); const moved = t.lens.edges[0] - t.headWas; return timeline.undoText === 'Trim to Sample' && c.headSec > 0 && moved > 30 && moved < 45 && Math.abs(moved - Math.round(moved)) < 0.01 })()", "note": "dragging it trims the clip to that sample, one undo step, between frame edges" },
+ { "eval": "Ui.run('edit.undo'); 'ok'" },
+ { "wait": 200 },
+ { "check": "Math.abs(Ui.transitionClipboard.lens.edges[0] - Ui.transitionClipboard.headWas) < 0.01", "note": "undo puts the edge back" },
+ { "eval": "Ui.transitionClipboard.lens.close(); 'ok'" }
+]

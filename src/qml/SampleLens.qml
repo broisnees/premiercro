@@ -8,7 +8,9 @@ import A1Edit
 // up to 64 pixels a sample). A drag selects samples, snapped to zero
 // crossings when that's on; Shift+drag scrubs sample by sample; with Draw
 // on, a drag draws the samples under it. Selection tools and Apply write
-// a processed copy of the clip on a worker, one undo step each.
+// a processed copy of the clip on a worker, one undo step each. The
+// clip's edges show as handles: drag one to trim the clip to that sample
+// (snapped to a zero crossing when that's on), one undo step.
 Rectangle {
     id: lens
     objectName: "sampleLens"
@@ -26,6 +28,17 @@ Rectangle {
     property bool drawing: false
     property bool zeroCrossings: true
     property bool following: true
+    // Where the clip's sound starts and stops, in media samples.
+    // Positions below are written out as (sample - view.firstSample) *
+    // view.pixelsPerSample: view.xOf() is a call, which bindings don't
+    // re-run on scroll or zoom.
+    readonly property var edges: {
+        if (clipId < 0)
+            return [0, 0]
+        const e = timeline.clipAudioEdges(clipId)
+        void clip // re-read when the clip changes
+        return e.length === 2 ? [e[0] * samplesPerFrame - offset, e[1] * samplesPerFrame - offset] : [0, 0]
+    }
 
     function audioClipAt(frame) {
         const picked = timeline.selection.filter(id => !timeline.clipIsVideo(id) && timeline.clipKind(id) === "media")
@@ -178,13 +191,64 @@ Rectangle {
             color: Style.waveform
             // The playhead.
             Rectangle {
-                readonly property real at: view.xOf(program.position * lens.samplesPerFrame - lens.offset)
+                readonly property real at: (program.position * lens.samplesPerFrame - lens.offset - view.firstSample) * view.pixelsPerSample
                 visible: at >= 0 && at <= view.width
                 x: at
                 width: 1
                 height: parent.height
                 color: Style.accent
             }
+            // Outside the clip, dimmed; its edges, as handles.
+            Rectangle {
+                readonly property real edgeX: Math.min(view.width, (lens.edges[0] - view.firstSample) * view.pixelsPerSample)
+                visible: edgeX > 0
+                width: Math.max(0, edgeX)
+                height: parent.height
+                color: Qt.rgba(0, 0, 0, 0.55)
+            }
+            Rectangle {
+                readonly property real edgeX: Math.max(0, (lens.edges[1] - view.firstSample) * view.pixelsPerSample)
+                visible: edgeX < view.width
+                x: edgeX
+                width: Math.max(0, view.width - edgeX)
+                height: parent.height
+                color: Qt.rgba(0, 0, 0, 0.55)
+            }
+            component EdgeHandle: Item {
+                id: handle
+                required property bool head
+                property real dragSample: -1
+                readonly property real sample: dragSample >= 0 ? dragSample : lens.edges[head ? 0 : 1]
+                readonly property real at: (sample - view.firstSample) * view.pixelsPerSample
+                visible: at >= -6 && at <= view.width + 6
+                x: at - 6
+                width: 12
+                height: parent.height
+                z: 2
+                Rectangle { x: 5.5; width: 1; height: parent.height; color: Style.strong }
+                Rectangle { x: handle.head ? 6 : 0; y: 0; width: 6; height: 14; color: Style.strong }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.SizeHorCursor
+                    property real grab: 0
+                    onPressed: (event) => { lens.following = false; grab = handle.at - mapToItem(view, event.x, 0).x }
+                    onPositionChanged: (event) => {
+                        if (!pressed)
+                            return
+                        const s = view.sampleAt(Math.max(0, Math.min(view.width, mapToItem(view, event.x, 0).x + grab)))
+                        handle.dragSample = lens.zeroCrossings ? view.nearestZeroCrossing(s, 2048) : Math.round(s)
+                    }
+                    onReleased: {
+                        const s = handle.dragSample
+                        handle.dragSample = -1
+                        if (s >= 0 && Math.abs(s - lens.edges[handle.head ? 0 : 1]) >= 0.5
+                                && !timeline.trimAudioToSample(lens.clipId, handle.head, s / lens.rate))
+                            Ui.toast(qsTr("The clip can't be trimmed there."))
+                    }
+                }
+            }
+            EdgeHandle { objectName: "lensHead"; head: true }
+            EdgeHandle { objectName: "lensTail"; head: false }
             MouseArea {
                 id: mouse
                 anchors.fill: parent

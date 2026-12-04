@@ -2545,6 +2545,41 @@ bool Timeline::trimClip(int id, bool head, qint64 delta, bool ripple)
     });
 }
 
+bool Timeline::trimAudioToSample(int id, bool head, double sourceSec)
+{
+    const Clip *clip = m_state.find(id);
+    const double fps = m_state.fps();
+    if (!clip || clip->video || clip->reverse || std::abs(clip->speed - 1) > 1e-9 || clip->remap() || sourceSec < 0 || fps <= 0
+        || !m_state.editable(clip->track))
+        return false;
+    // The sequence frame (fractional) the sample plays at, and the frame
+    // edge it falls in: within a 1/1000 frame of an edge counts as on it.
+    const double at = double(clip->start) + (sourceSec * fps - double(clip->in));
+    const qint64 edge = head ? qint64(std::floor(at + 1e-3)) : qint64(std::ceil(at - 1e-3));
+    const qint64 delta = edge - (head ? clip->start : clip->end());
+    const bool onEdge = std::abs(at - double(edge)) < 1e-3;
+    if (head ? edge >= clip->end() : edge <= clip->start)
+        return false;
+    bool ok = true;
+    const bool changed = edit(tr("Trim to Sample"), [&](TimelineState &state) {
+        Clip *c = state.find(id);
+        if (delta != 0) {
+            const int link = c->link;
+            c->link = 0;
+            state.trim(id, head, delta, false);
+            c = state.find(id);
+            c->link = link;
+            if ((head ? c->start : c->end()) != edge) {
+                ok = false; // a neighbour or the media's end is in the way
+                state = m_state;
+                return;
+            }
+        }
+        (head ? c->headSec : c->tailSec) = onEdge ? -1 : sourceSec;
+    });
+    return changed && ok;
+}
+
 bool Timeline::rollEdit(int id, bool head, qint64 delta)
 {
     return edit(tr("Rolling Edit"), [&](TimelineState &state) { state.roll(id, head, delta); });
@@ -7192,6 +7227,7 @@ QVariantMap Timeline::clip(int id, qint64 frame) const
             {"inPoint", clip->in},         {"isVideo", clip->video},
             {"link", clip->link}, {"group", clip->group}, {"speed", clip->speed},
             {"reverse", clip->reverse},    {"label", clip->label}, {"maintainPitch", clip->maintainPitch},
+            {"headSec", clip->headSec},    {"tailSec", clip->tailSec},
             {"stretchQuality", clip->stretchQuality}, {"stretchMode", clip->stretchMode},
             {"soundType", clip->soundType}, {"ignoreTranscript", clip->ignoreTranscript}, {"channels", clip->channels}, {"sourceChannels", clip->sourceChannels}, {"layout", clip->layout()}, {"interpolation", clip->interpolation}, {"fieldMode", clip->fieldMode}, {"reverseFields", clip->reverseFields}, {"angle", clip->angle},
             {"holdAt", clip->holdAt}, {"holdFilters", clip->holdFilters}, {"fit", clip->fit}, {"colorClip", clip->colorClip},

@@ -2379,7 +2379,15 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         Clip masterScratch;
         const Clip &clip = state->withMasterEffects(stored, masterScratch);
         const ClipSpan span = clipSpan(*state, clip);
-        const qint64 spanFrom = toSamples(*state, span.from), spanTo = toSamples(*state, span.to);
+        qint64 spanFrom = toSamples(*state, span.from), spanTo = toSamples(*state, span.to);
+        // Sample-accurate edges, where no transition spans the edge.
+        if (clip.headSec >= 0 || clip.tailSec >= 0) {
+            const auto [head, tail] = clip.audioEdges(state->fps());
+            if (span.from == clip.start && head > double(clip.start))
+                spanFrom = std::llround(head * samplesPerFrame);
+            if (span.to == clip.end() && tail < double(clip.end()))
+                spanTo = std::llround(tail * samplesPerFrame);
+        }
         const bool wideClip = outCh > 2 && (track.kind == QLatin1String("5.1") || track.kind == QLatin1String("adaptive"))
                               && clip.kind == "media" && !forcedOffline(clip.path);
         // The clip's own effects' delay: its audio is read that far ahead,

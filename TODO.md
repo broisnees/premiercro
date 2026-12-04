@@ -448,7 +448,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 354. **Audio Gain dialog**: set gain, adjust gain, normalize max peak, normalize all peaks.
 - [x] 355. **Audio-only Source edits** and audio-only drag from the Source monitor.
 - [x] 356. **Expanded waveform editing**: zoom into samples, edit audio at sub-frame precision. *The Sample View: zoom past the timeline's closest zoom into a clip's samples; select at zero crossings, silence/fade/repair the selection, draw samples, Shift-scrub.*
-- [~] 357. **Audio time units** in the ruler for sample-accurate edits. *Edits inside a clip are sample-accurate in the Sample View. Left: clip edges (cuts, trims) on samples rather than frames.*
+- [x] 357. **Audio time units** in the ruler for sample-accurate edits. *Edits inside a clip are sample-accurate in the Sample View, and so are audio clip edges: drag the head or tail handle in the Sample View (snapped to a zero crossing when that's on) and the clip trims to that sample, its sound starting or stopping on it (kept in source time, so moves keep it).*
 - [x] 358. **Render and Replace** an audio clip with its effects baked in.
 - [x] 359. **Edit in an external audio editor** and see the change come back.
 - [x] 360. **Extract audio** from video clips to new WAV files.

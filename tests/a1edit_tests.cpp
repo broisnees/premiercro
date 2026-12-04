@@ -7462,6 +7462,96 @@ private slots:
         QVERIFY2(still < 0.1, qPrintable(QString::number(still)));
     }
 
+    // Clip edges on samples: trimmed to a sample, the clip's frame edge
+    // moves to that sample's frame and its sound starts (or stops) on the
+    // sample itself; the edges ride along when the clip moves, survive a
+    // save, and fall away when a trim or split moves the frame edge.
+    void audioEdgesOnSamples()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_tone}, {});
+        Timeline timeline(&pool);
+        int clip = -1;
+        for (const QVariant &id : timeline.placeMedia(m_tone, 0))
+            clip = id.toInt();
+        QVERIFY(clip >= 0);
+        const int rate = timeline.sampleRate();
+        const double spf = double(rate) * timeline.state().fpsDen / timeline.state().fpsNum;
+        auto mix = [&](qint64 at, int n) {
+            Compositor compositor;
+            std::vector<float> out(size_t(n) * 2, 0.0f);
+            compositor.mixAudio(timeline.scene(), at, n, out.data());
+            return out;
+        };
+        // The loudest sample in sequence samples [a, b).
+        auto peak = [&](qint64 a, qint64 b) {
+            const std::vector<float> out = mix(a, int(b - a));
+            float most = 0;
+            for (const float v : out)
+                most = std::max(most, std::abs(v));
+            return most;
+        };
+        const qint64 headSample = qint64(rate / 2) + 301, tailSample = qint64(rate * 3 / 2) + 707;
+        QVERIFY(timeline.trimAudioToSample(clip, true, double(headSample) / rate));
+        QVERIFY(timeline.trimAudioToSample(clip, false, double(tailSample) / rate));
+        const Clip *c = timeline.state().find(clip);
+        QCOMPARE(c->start, qint64(std::floor(headSample / spf)));
+        QCOMPARE(c->end(), qint64(std::ceil(tailSample / spf)));
+        QCOMPARE(c->in, c->start);
+        QVERIFY(c->headSec > 0 && c->tailSec > 0);
+        // Silent up to the head sample, sounding from it; the same at the tail.
+        QCOMPARE(peak(qint64(c->start * spf), headSample), 0.0f);
+        QVERIFY(peak(headSample, headSample + 48) > 0.02f);
+        QVERIFY(peak(tailSample - 48, tailSample) > 0.02f);
+        QCOMPARE(peak(tailSample, qint64(c->end() * spf) + 10), 0.0f);
+        QCOMPARE(timeline.undoText(), QString("Trim to Sample"));
+
+        // Moved ten frames: the edges move with it.
+        QVERIFY(timeline.moveClips({clip}, 10, 0));
+        const qint64 moved = qint64(std::llround(10 * spf));
+        QCOMPARE(peak(qint64(timeline.state().find(clip)->start * spf), headSample + moved), 0.0f);
+        QVERIFY(peak(headSample + moved, headSample + moved + 48) > 0.02f);
+        // Saved and read back.
+        const TimelineState again = TimelineState::fromJson(timeline.state().toJson());
+        QCOMPARE(again.find(clip)->headSec, timeline.state().find(clip)->headSec);
+        QCOMPARE(again.find(clip)->tailSec, timeline.state().find(clip)->tailSec);
+        // A frame trim at the head drops the head's sample edge (it's no
+        // longer in the first frame); the tail's stays.
+        QVERIFY(timeline.trimClip(clip, true, 2));
+        const auto edges = timeline.state().find(clip)->audioEdges(timeline.state().fps());
+        QCOMPARE(edges.first, double(timeline.state().find(clip)->start));
+        QVERIFY(edges.second < double(timeline.state().find(clip)->end()));
+        // Back on a frame edge: no sample edge kept.
+        const Clip *now = timeline.state().find(clip);
+        QVERIFY(timeline.trimAudioToSample(clip, false, (now->in + now->duration - 3) / timeline.state().fps()));
+        QCOMPARE(timeline.state().find(clip)->tailSec, -1.0);
+        // Video and sped-up clips refuse.
+        QVERIFY(!timeline.trimAudioToSample(-5, true, 0.1));
+
+        // Mix cost: 500 short clips, frame edges vs sample edges.
+        if (qEnvironmentVariableIsSet("A1EDIT_BENCH")) {
+            TimelineState big = TimelineState::makeDefault();
+            const MediaInfo info = MediaInfo::probe(m_tone);
+            for (int i = 0; i < 500; ++i)
+                big.place(info, 0, 100'000, i * 3, -1, 3, false, false, true);
+            auto run = [&] {
+                Compositor compositor;
+                std::vector<float> out(4800 * 2);
+                QElapsedTimer t;
+                t.start();
+                for (qint64 at = 0; at < 1500 * qint64(spf); at += 4800)
+                    compositor.mixAudio(SequenceSet{1, {{1, big}}}, at, 4800, out.data());
+                return t.elapsed();
+            };
+            const qint64 plain = run();
+            for (Clip &c : big.clips)
+                c.headSec = (c.in + 0.5) / big.fps();
+            qInfo() << "mix 500 clips, 50 s: frame edges" << plain << "ms, sample edges" << run() << "ms";
+        }
+    }
+
     void trackFreezePlaysTheSame()
     {
         // A tone through a Convolution Reverb insert: frozen, the track plays

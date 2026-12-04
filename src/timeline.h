@@ -304,6 +304,21 @@ public:
     Q_INVOKABLE bool rearrangeClips(const QVariantList &ids, qint64 frames, int rows);
     Q_INVOKABLE bool nudgeSelection(qint64 frames);
     Q_INVOKABLE bool trimClip(int id, bool head, qint64 delta, bool ripple = false);
+    // Trims an audio clip's head or tail to a sample: `sourceSec` seconds
+    // into its media. The frame edge moves to the frame holding that
+    // sample and the sound starts (or stops) on it; linked clips stay put.
+    // Normal-speed audio only; false when the edge can't go there.
+    Q_INVOKABLE bool trimAudioToSample(int id, bool head, double sourceSec);
+    // [head, tail]: where a clip's sound starts and stops, in fractional
+    // sequence frames (its sample-accurate edges, else its frame edges).
+    Q_INVOKABLE QVariantList clipAudioEdges(int id) const
+    {
+        const Clip *clip = m_state.find(id);
+        if (!clip)
+            return {};
+        const auto [head, tail] = clip->audioEdges(m_state.fps());
+        return {head, tail};
+    }
     Q_INVOKABLE bool rollEdit(int id, bool head, qint64 delta);
     // The edit point nearest `frame` on `track` (-1: the video target):
     // {frame, outgoing, incoming} with clip ids, 0 where there's no clip.
