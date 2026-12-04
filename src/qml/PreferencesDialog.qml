@@ -341,8 +341,10 @@ PDialog {
                     spacing: 10
                     // What the chosen output can do: its channels and rates.
                     // ALSA's plug layer resamples and remaps anything; JACK runs at its server's rate.
+                    // Asked of the device only while Preferences is open.
                     readonly property var info: nativeClass ? {"channels": 8, "minRate": 44100, "maxRate": 192000, "name": ""}
-                                                            : prefs.audioOutputInfo(prefs.audioDevice)
+                                              : !dialog.visible ? {"channels": 2, "minRate": 44100, "maxRate": 48000, "name": ""}
+                                              : prefs.audioOutputInfo(prefs.audioDevice)
                     readonly property var rates: [44100, 48000, 88200, 96000, 176400, 192000].filter(r => r >= info.minRate && r <= info.maxRate)
                     // The rate the buffer size is counted in.
                     readonly property int rate: prefs.audioForceDocumentRate ? 48000 : prefs.audioSampleRate
@@ -354,7 +356,10 @@ PDialog {
                         PComboBox {
                             objectName: "deviceClassChoice"
                             Layout.preferredWidth: 340
-                            readonly property var classes: program.audioDeviceClasses()
+                            // Device lists are asked of the system only while
+                            // Preferences is open: enumerating them took seconds
+                            // at startup for a closed dialog.
+                            readonly property var classes: dialog.visible ? program.audioDeviceClasses() : []
                             model: classes.map(c => c.available ? c.name : qsTr("%1 (not installed)").arg(c.name))
                             currentIndex: Math.max(0, classes.findIndex(c => c.id === hardware.deviceClass))
                             onActivated: (index) => {
@@ -378,7 +383,7 @@ PDialog {
                         PComboBox {
                             objectName: "inputChoice"
                             Layout.preferredWidth: 340
-                            readonly property var inputs: prefs.audioInputs()
+                            readonly property var inputs: dialog.visible ? prefs.audioInputs() : []
                             model: inputs.map(o => o.name)
                             currentIndex: Math.max(0, inputs.findIndex(o => o.id === prefs.audioInputDevice))
                             onActivated: (index) => prefs.set("audioInputDevice", inputs[index].id)
@@ -389,7 +394,7 @@ PDialog {
                         PComboBox {
                             objectName: "outputChoice"
                             Layout.preferredWidth: 340
-                            readonly property var outputs: hardware.nativeClass ? program.audioDevices(hardware.deviceClass) : prefs.audioOutputs()
+                            readonly property var outputs: !dialog.visible ? [] : hardware.nativeClass ? program.audioDevices(hardware.deviceClass) : prefs.audioOutputs()
                             model: outputs.map(o => o.name)
                             currentIndex: Math.max(0, outputs.findIndex(o => o.id === prefs.audioDevice))
                             onActivated: (index) => prefs.set("audioDevice", outputs[index].id)
@@ -525,7 +530,7 @@ PDialog {
                         label: qsTr("Default export format:")
                         PComboBox {
                             Layout.preferredWidth: 280
-                            readonly property var presets: exporter.presets
+                            readonly property var presets: dialog.visible ? exporter.presets : []
                             model: presets.map(p => p.label)
                             currentIndex: Math.max(0, presets.findIndex(p => p.id === prefs.graphicsDefaultPreset))
                             onActivated: (index) => prefs.set("graphicsDefaultPreset", presets[index].id)
@@ -893,7 +898,7 @@ PDialog {
                         PComboBox {
                             objectName: "playbackAudioDevice"
                             Layout.preferredWidth: 300
-                            readonly property var choices: program.audioDeviceClasses().filter(c => c.available).reduce((all, c) =>
+                            readonly property var choices: !dialog.visible ? [] : program.audioDeviceClasses().filter(c => c.available).reduce((all, c) =>
                                 all.concat((c.id === "pulse" ? prefs.audioOutputs() : program.audioDevices(c.id))
                                     .map(d => ({ "cls": c.id, "id": d.id, "name": c.name + ": " + d.name }))), [])
                             model: choices.map(c => c.name)
