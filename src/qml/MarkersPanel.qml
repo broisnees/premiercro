@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import A1Edit
 
 // Premiere's Markers panel: every sequence marker in time order, with a
 // search and per-color filters. Click jumps the playhead to a marker,
@@ -13,6 +14,23 @@ Item {
     readonly property var rows: timeline.markers.filter(m =>
         !hiddenColors.includes(m.color)
         && (query.length === 0 || (m.name + " " + m.comment).toLowerCase().includes(query.toLowerCase())))
+    // Rows keyed on the marker's frame (one marker per frame): adding or
+    // editing a marker updates its own row and keeps every other row, with
+    // its menu, instead of rebuilding the list.
+    // A hidden panel only notes that it's behind and catches up when shown.
+    KeyedListModel { id: rowModel; keyProperty: "frame" }
+    property bool stale: true
+    function refresh() {
+        if (!visible) {
+            stale = true
+            return
+        }
+        stale = false
+        rowModel.values = rows
+    }
+    onRowsChanged: refresh()
+    onVisibleChanged: if (visible && stale) refresh()
+    Component.onCompleted: refresh()
 
     ColumnLayout {
         anchors.fill: parent
@@ -69,7 +87,7 @@ Item {
             clip: true
             focus: true
             boundsBehavior: Flickable.StopAtBounds
-            model: panel.rows
+            model: rowModel
             readonly property real nameWidth: Math.max(90, Math.min(220, width * 0.28))
             ScrollBar.vertical: PScrollBar {}
             Keys.onDeletePressed: if (panel.selectedFrame >= 0) timeline.removeMarker(panel.selectedFrame)
@@ -77,6 +95,7 @@ Item {
 
             delegate: Rectangle {
                 id: row
+                objectName: "markerRow"
                 required property var modelData
                 required property int index
                 readonly property bool selected: modelData.frame === panel.selectedFrame
