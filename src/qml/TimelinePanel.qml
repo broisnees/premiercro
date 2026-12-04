@@ -1933,7 +1933,18 @@ Item {
             PMenuItem { text: qsTr("Default"); onTriggered: timeline.setClipValue(timeline.selection, "label", -1) }
         }
         PMenuSeparator {}
-        PMenuItem { text: qsTr("Add Marker"); onTriggered: timeline.addClipMarker(tl.menuClip, program.position) }
+        PMenuItem { text: qsTr("Add Clip Marker"); onTriggered: timeline.addClipMarker(tl.menuClip, program.position) }
+        PMenuItem {
+            text: qsTr("Clear Clip Markers")
+            enabled: tl.menuClip > 0 && (timeline.clip(tl.menuClip) || {}).markers !== undefined && timeline.clip(tl.menuClip).markers.length > 0
+            onTriggered: {
+                const id = tl.menuClip
+                timeline.beginGesture()
+                for (const m of timeline.clip(id).markers.slice())
+                    timeline.removeClipMarker(id, m.frame)
+                timeline.endGesture()
+            }
+        }
         PMenuSeparator {}
         PMenuItem { command: "clip.speed" }
         VItem { command: "clip.sceneDetect" }

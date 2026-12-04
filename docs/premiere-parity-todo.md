@@ -42,7 +42,7 @@ Timeline clips and bands
 - [ ] A6 Bezier handles on band keyframes
 - [x] A7 Band hover tooltip with the value
 - [ ] A8 Copy / paste band keyframes in the Timeline
-- [ ] A9 Clip marker context menu
+- [x] A9 Clip marker context menu
 - [ ] A10 Clip markers: double-click to edit, drag to move
 - [ ] A11 M with a clip selected adds a clip marker
 - [ ] A12 Razor Alt-click cuts one side of a linked pair
@@ -141,12 +141,12 @@ Follow-ups
 - [ ] A93 Gap menu: Paste
 - [ ] A94 Effect Controls keyframe drag constrain
 - [ ] A95 Band keyframe drag Shift constrain
-- [ ] A96 Clip menu: Add Clip Marker / Clear Clip Markers
+- [x] A96 Clip menu: Add Clip Marker / Clear Clip Markers
 - [ ] A97 Cmd+L Link
 - [ ] A98 Shift-drag scales the whole mask
 - [ ] A99 Mask tracking wrench (Track Method)
 - [ ] A100 Reorder effects by dragging in Effect Controls
 - [ ] A101 Source Monitor guides, rulers, grid
 - [ ] A102 Wrench: Snap Graphics
-- [ ] A103 Clip marker hover tooltip
+- [x] A103 Clip marker hover tooltip
 - [ ] A104 Band keyframe glyphs for ease and hold

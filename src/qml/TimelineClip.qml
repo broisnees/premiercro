@@ -112,6 +112,26 @@ Item {
     height: toNewTrack ? panel.newTrackRect(panel.dragZone).height : panel.heightOf(shownRow) - 2
     z: moving || trimming ? 20 : selected ? 2 : 1
     visible: x + width >= panel.cullLeft && x <= panel.cullRight
+    // The clip marker right-clicked, for its menu (built on first use).
+    property real markerMenuFrame: 0
+    property real markerMenuAt: 0
+    Loader {
+        id: clipMarkerMenuLoader
+        active: false
+        sourceComponent: PMenu {
+            PMenuItem { text: qsTr("Go to Clip Marker"); onTriggered: program.seek(clipItem.markerMenuAt) }
+            PMenuItem { text: qsTr("Clear Clip Marker"); onTriggered: timeline.removeClipMarker(clipItem.clipId, clipItem.markerMenuFrame) }
+            PMenuItem {
+                text: qsTr("Clear All Clip Markers")
+                onTriggered: {
+                    timeline.beginGesture()
+                    for (const m of clipItem.clipMarkers.slice())
+                        timeline.removeClipMarker(clipItem.clipId, m.frame)
+                    timeline.endGesture()
+                }
+            }
+        }
+    }
     // The content (thumbnails, waveform, badges, edges) is made when the clip
     // comes near the view and kept until the view rests with it away: a zoom
     // or scroll back and forth no longer builds and drops it at every step.
@@ -523,15 +543,26 @@ Item {
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             onClicked: (event) => {
-                                if (event.button === Qt.RightButton)
-                                    timeline.removeClipMarker(clipItem.clipId, clipMarker.modelData.frame)
-                                else
+                                if (event.button === Qt.RightButton) {
+                                    // Premiere's clip marker menu, made on first use.
+                                    clipItem.markerMenuFrame = clipMarker.modelData.frame
+                                    clipItem.markerMenuAt = Math.round(clipItem.start + clipMarker.modelData.x * clipItem.length)
+                                    clipMarkerMenuLoader.active = true
+                                    clipMarkerMenuLoader.item.popup()
+                                } else {
                                     program.seek(Math.round(clipItem.start + clipMarker.modelData.x * clipItem.length))
+                                }
                             }
                         }
                         Loader {
                             active: clipMarkerMouse.containsMouse
-                            sourceComponent: PTip { visible: clipMarkerMouse.containsMouse; text: (clipMarker.modelData.name || qsTr("Clip marker")) + qsTr(" (right-click to clear)") }
+                            sourceComponent: PTip {
+                                visible: clipMarkerMouse.containsMouse
+                                // Name, time and comment, as Premiere's marker tooltip.
+                                text: (clipMarker.modelData.name || qsTr("Clip Marker")) + "  "
+                                      + timeline.timecode(Math.round(clipItem.start + clipMarker.modelData.x * clipItem.length))
+                                      + (clipMarker.modelData.comment ? "\n" + clipMarker.modelData.comment : "")
+                            }
                         }
                     }
                 }
@@ -587,8 +618,31 @@ Item {
         property point penFrom
         acceptedButtons: Qt.LeftButton | Qt.RightButton
 
+        // A clip marker's flag under the pointer: the flags sit in the body,
+        // under this area, so their clicks are taken here.
+        function markerAt(x, y) {
+            if (y > 12 || !(typeof prefs === "undefined" || prefs.timelineClipMarkers))
+                return null
+            for (const m of clipItem.clipMarkers)
+                if (Math.abs(x - m.x * clipItem.width) <= 5)
+                    return m
+            return null
+        }
         onPressed: (event) => {
             Ui.selectedTransition = null
+            const marker = Ui.tool === "select" ? markerAt(event.x, event.y) : null
+            if (marker) {
+                const at = Math.round(clipItem.start + marker.x * clipItem.length)
+                if (event.button === Qt.RightButton) {
+                    clipItem.markerMenuFrame = marker.frame
+                    clipItem.markerMenuAt = at
+                    clipMarkerMenuLoader.active = true
+                    clipMarkerMenuLoader.item.popup()
+                } else {
+                    program.seek(at)
+                }
+                return
+            }
             if (event.button === Qt.RightButton) {
                 Ui.activePanel = "timeline"
                 if (!clipItem.selected)
