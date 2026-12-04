@@ -884,7 +884,22 @@ int main(int argc, char *argv[])
         auto *quitNotifier = new QSocketNotifier(quitPipe[0], QSocketNotifier::Read, &app);
         QObject::connect(quitNotifier, &QSocketNotifier::activated, &app, [] { QCoreApplication::quit(); });
         struct sigaction quitAction = {};
-        quitAction.sa_handler = [](int) { const char byte = 1; [[maybe_unused]] auto n = ::write(quitPipe[1], &byte, 1); };
+        // A process stuck where the event loop can't run (a blocking call,
+        // a hang) must still go: the first signal also sets a 5 s alarm,
+        // whose default action ends the process, and a second signal ends
+        // it at once, as SIGTERM did before.
+        quitAction.sa_handler = [](int sig) {
+            static volatile sig_atomic_t asked = 0;
+            if (asked) {
+                ::signal(sig, SIG_DFL);
+                ::raise(sig);
+                return;
+            }
+            asked = 1;
+            ::alarm(5);
+            const char byte = 1;
+            [[maybe_unused]] auto n = ::write(quitPipe[1], &byte, 1);
+        };
         sigemptyset(&quitAction.sa_mask);
         quitAction.sa_flags = SA_RESTART;
         sigaction(SIGTERM, &quitAction, nullptr);
