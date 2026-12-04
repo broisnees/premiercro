@@ -10,7 +10,9 @@ ToolTip {
     font.family: Style.font
     font.pixelSize: Style.small
     contentItem: Text {
-        text: tip.text
+        // Laid out only while shown: tips whose text follows a live value
+        // (a level, a timecode) would otherwise lay it out on every change.
+        text: tip.visible ? tip.text : ""
         color: Style.text
         font: tip.font
         renderType: Text.NativeRendering
