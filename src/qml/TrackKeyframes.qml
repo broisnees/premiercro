@@ -21,7 +21,17 @@ Item {
             timeline.moveTrackAutomationKey(track.index, "volume", from, to, db)
     }
     readonly property real volume: track.volume || 0
-    function refresh() { keys = visible ? timeline.trackAutomationKeys(track.index, "volume") : [] }
+    // Only a real change repaints: every edit calls this, and the line is
+    // drawn point by point across the whole view.
+    property string keysSignature: ""
+    function refresh() {
+        const next = visible ? timeline.trackAutomationKeys(track.index, "volume") : []
+        const signature = JSON.stringify(next)
+        if (signature === keysSignature)
+            return
+        keysSignature = signature
+        keys = next
+    }
     // Volume as height: -60 dB at the bottom to +15 dB at the top.
     function yOf(db) { return (1 - Math.max(0, Math.min(1, (db + 60) / 75))) * (height - 8) + 4 }
     function dbAt(y) { return Math.max(-60, Math.min(15, (1 - (y - 4) / Math.max(1, height - 8)) * 75 - 60)) }
@@ -37,15 +47,28 @@ Item {
     }
     onVisibleChanged: refresh()
     Component.onCompleted: refresh()
-    onKeysChanged: line.requestPaint()
-    onHeightChanged: line.requestPaint()
+    // Repainted only with keys: without them the line is the flat Rectangle
+    // below, which zooming and scrolling move for free (the Mix lane is
+    // always shown, and repainting it cost every zoom step milliseconds).
+    function repaint() { if (keys.length > 0) line.requestPaint() }
+    onKeysChanged: repaint()
+    onHeightChanged: repaint()
     Connections { target: timeline; function onChanged() { lane.refresh() } }
-    Connections { target: lanes; function onContentXChanged() { line.requestPaint() } }
-    Connections { target: lane.panel; function onPpfChanged() { line.requestPaint() } }
+    Connections { target: lanes; function onContentXChanged() { lane.repaint() } }
+    Connections { target: lane.panel; function onPpfChanged() { lane.repaint() } }
 
-    // Only the visible stretch is drawn; the lane can be very wide.
+    Rectangle {
+        visible: lane.keys.length === 0
+        width: parent.width
+        height: 1
+        y: Math.round(lane.yOf(lane.volume))
+        color: Qt.rgba(240 / 255, 210 / 255, 90 / 255, 0.95)
+    }
+    // Only the visible stretch is drawn; the lane can be very wide. The
+    // level is linear between keys, so the line is exact through them.
     Canvas {
         id: line
+        visible: lane.keys.length > 0
         x: lane.panel ? lane.panel.viewLeft : 0
         width: lane.panel ? lane.panel.viewRight - lane.panel.viewLeft : 0
         height: lane.height
@@ -56,11 +79,12 @@ Item {
             ctx.lineWidth = 1
             ctx.beginPath()
             const ppf = lane.panel.ppf
-            for (let px = 0; px <= width; px += 2) {
-                const y = lane.yOf(lane.valueAt((x + px) / ppf))
-                if (px === 0) ctx.moveTo(px, y)
-                else ctx.lineTo(px, y)
-            }
+            const from = x / ppf, to = (x + width) / ppf
+            ctx.moveTo(0, lane.yOf(lane.valueAt(from)))
+            for (const key of lane.keys)
+                if (key.frame > from && key.frame < to)
+                    ctx.lineTo(key.frame * ppf - x, lane.yOf(key.value))
+            ctx.lineTo(width, lane.yOf(lane.valueAt(to)))
             ctx.stroke()
         }
     }
