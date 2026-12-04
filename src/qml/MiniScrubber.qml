@@ -148,6 +148,26 @@ Item {
                     color: Qt.alpha(Style.markerColor(modelData.color), 0.45)
                 }
                 Icon { x: -5; name: "marker"; size: 10; color: Style.markerColor(modelData.color) }
+                // Click to go to it, double-click to edit it, as on the
+                // timeline's ruler; its name on hover.
+                MouseArea {
+                    objectName: "miniMarker"
+                    x: -6
+                    width: 12
+                    height: 12
+                    z: 4
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: { if (bar.player) bar.player.seek(modelData.frame); bar.scrubbed() }
+                    onDoubleClicked: Ui.editMarker(modelData.frame)
+                    Loader {
+                        active: parent.containsMouse
+                        sourceComponent: PTip {
+                            visible: true
+                            text: (modelData.name || qsTr("Marker")) + (modelData.comment ? "\n" + modelData.comment : "")
+                        }
+                    }
+                }
             }
         }
         // The playhead: a rounded blue tab with a point, and its line.

@@ -117,7 +117,7 @@ Monitors
 - [ ] A73 Source mini-ruler shows clip markers
 - [ ] A74 M in the Source Monitor adds a clip marker
 - [x] A75 Drag In / Out marks on the mini-ruler
-- [ ] A76 Mini-ruler markers clickable
+- [x] A76 Mini-ruler markers clickable
 Trim Mode
 - [ ] A77 Drag in the Outgoing / Incoming panes trims
 - [ ] A78 Out Shift / In Shift counters

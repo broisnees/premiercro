@@ -1,0 +1,10 @@
+[
+ {"wait": 800},
+ {"eval": "timeline.clearMarkers(); timeline.addMarker(90); program.seek(0); true"},
+ {"wait": 300},
+ {"eval": "let m = null; (function w(o) { if (!o || m) return; if (o.objectName === 'miniMarker' && o.visible) m = o; for (const c of Array.from(o.children || [])) w(c) })(programPanel); const g = m.mapToItem(null, m.width / 2, m.height / 2); Ui.transitionClipboard = { at: [g.x, g.y] }; true"},
+ {"click": "Ui.transitionClipboard.at"},
+ {"wait": 200},
+ {"check": "program.position === 90", "note": "clicking a marker on the monitor's ruler goes to it"},
+ {"quit": 0}
+]
