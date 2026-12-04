@@ -1,0 +1,123 @@
+[
+ {
+  "eval": "Ui.transitionClipboard = { all: function all(o, n, out) { out = out || []; if (!o) return out; if (o.objectName === n) out.push(o); const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) all(c, n, out); return out } }"
+ },
+ {
+  "run": "window.review"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "eval": "reviewNotes.add('Too dark here', 30)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "reviewNotes.current.length === 1 && reviewNotes.current[0].frame === 30 && reviewNotes.current[0].author !== ''",
+  "note": "a note is pinned to its frame with an author"
+ },
+ {
+  "check": "Ui.transitionClipboard.all(win.contentItem, 'reviewNoteMark').filter(m => m.visible).length >= 2",
+  "note": "the note shows on the timeline ruler and the Program monitor scrubber"
+ },
+ {
+  "eval": "program.seek(0)"
+ },
+ {
+  "wait": 150
+ },
+ {
+  "click": "(() => { const marks = Ui.transitionClipboard.all(win.contentItem, 'reviewNoteMark').filter(m => m.visible); const p = marks[0].mapToItem(null, 3, 3); return [p.x, p.y] })()"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "program.position === 30 && reviewNotes.selected === reviewNotes.current[0].id",
+  "note": "clicking a note mark jumps the playhead to it"
+ },
+ {
+  "eval": "program.seek(0); reviewNotes.selected = ''"
+ },
+ {
+  "wait": 150
+ },
+ {
+  "click": "(() => { const l = Ui.transitionClipboard.all(win.contentItem, 'reviewList')[0]; const p = l.mapToItem(null, 60, 12); return [p.x, p.y] })()"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "program.position === 30 && reviewNotes.selected !== ''",
+  "note": "clicking a note in the Review panel jumps the playhead"
+ },
+ {
+  "eval": "program.seek(75)"
+ },
+ {
+  "wait": 150
+ },
+ {
+  "eval": "const f = Ui.transitionClipboard.all(win.contentItem, 'reviewNoteField')[0]; f.text = 'Music, too loud'; f.accepted()"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "reviewNotes.current.length === 2 && reviewNotes.current[1].frame === 75 && reviewNotes.current[1].text === 'Music, too loud'",
+  "note": "typing a note adds it at the playhead"
+ },
+ {
+  "eval": "timeline.setInPoint(100); timeline.setOutPoint(140); reviewNotes.add('Trim this', 100, 140); reviewNotes.reply(reviewNotes.current[0].id, 'Fixed in grade'); reviewNotes.setResolved(reviewNotes.current[0].id, true)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "reviewNotes.current.length === 3 && reviewNotes.current[2].end === 140 && reviewNotes.current[0].resolved && reviewNotes.current[0].replies.length === 1",
+  "note": "ranges, replies and resolving"
+ },
+ {
+  "shot": "/tmp/claude-1000/-home-nees-a1edit/8a8331c5-c35d-4fa1-82cf-a61afd3d3504/scratchpad/shots/review.png"
+ },
+ {
+  "eval": "program.seek(0); commands.run('review.nextNote')"
+ },
+ {
+  "wait": 150
+ },
+ {
+  "check": "program.position === 30",
+  "note": "Go to Next Review Note"
+ },
+ {
+  "eval": "Ui.transitionClipboard.dir = project.path.replace(/[^/]*$/, ''); reviewNotes.exportCsv(Ui.transitionClipboard.dir + 'notes.csv'); reviewNotes.exportJson(Ui.transitionClipboard.dir + 'notes.json')"
+ },
+ {
+  "check": "prefs.readJsonFile(Ui.transitionClipboard.dir + 'notes.json').notes.length === 3",
+  "note": "JSON export"
+ },
+ {
+  "eval": "const ids = reviewNotes.current.map(n => n.id); for (const id of ids) reviewNotes.remove(id); Ui.transitionClipboard.count = reviewNotes.importFile(Ui.transitionClipboard.dir + 'notes.csv')"
+ },
+ {
+  "check": "Ui.transitionClipboard.count === 3 && reviewNotes.current.map(n => n.frame).join(',') === '30,75,100' && reviewNotes.current[2].end === 140 && reviewNotes.current[0].resolved && reviewNotes.current[1].text === 'Music, too loud'",
+  "note": "CSV export and import round trip (Frame.io columns)"
+ },
+ {
+  "eval": "project.save(); project.open(project.path)"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "reviewNotes.current.length === 3",
+  "note": "notes are saved in the project file"
+ },
+ {
+  "quit": 0
+ }
+]
