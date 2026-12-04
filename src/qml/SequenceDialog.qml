@@ -173,7 +173,9 @@ PDialog {
                             anchors.fill: parent
                             anchors.margins: 1
                             clip: true
-                            model: dialog.rows
+                            // Rows only while open: a closed dialog's window
+                            // still lays its list out.
+                            model: dialog.visible ? dialog.rows : []
                             ScrollBar.vertical: PScrollBar {}
                             delegate: Rectangle {
                                 required property var modelData
@@ -427,6 +429,49 @@ PDialog {
                         text: qsTr("Composite in Linear Color (requires GPU acceleration or max render quality)")
                         checked: !!dialog.form.settings.compositeLinear
                         onToggled: dialog.setS("compositeLinear", checked)
+                    }
+                    // Motion blur, as After Effects' Composition Settings >
+                    // Advanced: layers with their Motion Blur switch on (and
+                    // Transform effects using the composition's shutter)
+                    // blur with these.
+                    Heading { text: qsTr("Motion Blur") }
+                    Label { text: qsTr("Shutter Angle:") }
+                    RowLayout {
+                        PTextField {
+                            objectName: "shutterAngle"
+                            Layout.preferredWidth: 60
+                            text: dialog.form.settings.shutterAngle !== undefined ? dialog.form.settings.shutterAngle : 180
+                            validator: DoubleValidator { bottom: 0; top: 720 }
+                            onEditingFinished: dialog.setS("shutterAngle", Math.max(0, Math.min(720, parseFloat(text) || 0)))
+                        }
+                        Text { text: "°"; color: Style.textDim; font.pixelSize: Style.small; renderType: Text.NativeRendering }
+                    }
+                    Label { text: qsTr("Shutter Phase:") }
+                    RowLayout {
+                        PTextField {
+                            objectName: "shutterPhase"
+                            Layout.preferredWidth: 60
+                            text: dialog.form.settings.shutterPhase !== undefined ? dialog.form.settings.shutterPhase : -90
+                            validator: DoubleValidator { bottom: -360; top: 360 }
+                            onEditingFinished: dialog.setS("shutterPhase", Math.max(-360, Math.min(360, parseFloat(text) || 0)))
+                        }
+                        Text { text: "°"; color: Style.textDim; font.pixelSize: Style.small; renderType: Text.NativeRendering }
+                    }
+                    Label { text: qsTr("Samples Per Frame:") }
+                    PTextField {
+                        objectName: "blurSamples"
+                        Layout.preferredWidth: 60
+                        text: dialog.form.settings.blurSamples !== undefined ? dialog.form.settings.blurSamples : 16
+                        validator: IntValidator { bottom: 2; top: 64 }
+                        onEditingFinished: dialog.setS("blurSamples", Math.max(2, Math.min(64, parseInt(text) || 16)))
+                    }
+                    Label { text: qsTr("Adaptive Sample Limit:") }
+                    PTextField {
+                        objectName: "blurSampleLimit"
+                        Layout.preferredWidth: 60
+                        text: dialog.form.settings.blurSampleLimit !== undefined ? dialog.form.settings.blurSampleLimit : 128
+                        validator: IntValidator { bottom: 2; top: 256 }
+                        onEditingFinished: dialog.setS("blurSampleLimit", Math.max(2, Math.min(256, parseInt(text) || 128)))
                     }
                     Text {
                         Layout.columnSpan: 2
