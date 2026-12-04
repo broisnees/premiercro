@@ -1,0 +1,15 @@
+[
+ {"wait": 800},
+ {"eval": "const id = timeline.topVideoClipAt(30); program.seek(30); timeline.selectIds([id]); timeline.addEffect([id], 'crop'); const fx = timeline.clip(id).effects; const i = fx.findIndex(e => e.type === 'crop'); effectControlsPanel.selectedEffect = { clipId: id, index: i }; Ui.transitionClipboard = { id: id, i: i, find: function f(o, n) { if (!o) return null; if (o.objectName === n) return o; for (const c of Array.from(o.children || [])) { const r = f(c, n); if (r) return r } return null } }; true"},
+ {"wait": 400},
+ {"eval": "const C = Ui.transitionClipboard; const h = C.find(programPanel, 'cropHandle_left'); const g = h.mapToItem(null, h.width / 2, h.height / 2); C.from = [g.x, g.y]; true"},
+ {"check": "Ui.transitionClipboard.find(programPanel, 'cropHandles').visible", "note": "Crop picked in Effect Controls shows its edge handles"},
+ {"press": "Ui.transitionClipboard.from"},
+ {"move": "[Ui.transitionClipboard.from[0] + 10, Ui.transitionClipboard.from[1]]"},
+ {"move": "[Ui.transitionClipboard.from[0] + 60, Ui.transitionClipboard.from[1]]"},
+ {"wait": 40},
+ {"release": "[Ui.transitionClipboard.from[0] + 60, Ui.transitionClipboard.from[1]]"},
+ {"wait": 300},
+ {"check": "timeline.clip(Ui.transitionClipboard.id).effects[Ui.transitionClipboard.i].params.find(p => p.key === 'left').value > 5", "note": "dragging the left handle crops the left side"},
+ {"quit": 0}
+]

@@ -75,7 +75,7 @@ Program Monitor
 - [x] A35 Side handles drive Scale Width / Height when Uniform Scale is off
 - [x] A36 Handle cursors per corner and edge
 - [ ] A37 Rotate cursor outside the corners
-- [ ] A38 Crop handles
+- [x] A38 Crop handles
 - [ ] A39 Transform effect box and anchor
 - [ ] A40 Motion path spatial Bezier handles
 Masks

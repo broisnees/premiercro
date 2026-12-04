@@ -2436,6 +2436,80 @@ Item {
                         onCanceled: overlay.finish()
                     }
                 }
+                // Crop picked in Effect Controls: its four edges as handles on
+                // the picture, as in Premiere; drag one to crop that side.
+                Item {
+                    id: cropHandles
+                    objectName: "cropHandles"
+                    anchors.fill: parent
+                    // The picked effect, read from the timeline (once an edit),
+                    // so it holds even while Effect Controls is out of sight.
+                    readonly property var fx: {
+                        timeline.historyIndex
+                        const pick = effectControlsPanel.selectedEffect
+                        if (!pick || pick.clipId !== overlay.clipId)
+                            return null
+                        const c = timeline.clip(pick.clipId)
+                        const e = c ? c.effects.find(e => e.index === pick.index) : null
+                        return e && e.type === "crop" ? e : null
+                    }
+                    visible: fx !== null
+                    function val(k) {
+                        if (overlay.live["crop:" + k] !== undefined)
+                            return overlay.live["crop:" + k]
+                        const q = fx ? fx.params.find(p => p.key === k) : null
+                        return q ? q.value : 0
+                    }
+                    readonly property real l: val("left") / 100 * width
+                    readonly property real t: val("top") / 100 * height
+                    readonly property real r: width - val("right") / 100 * width
+                    readonly property real b: height - val("bottom") / 100 * height
+                    Rectangle {
+                        x: cropHandles.l; y: cropHandles.t
+                        width: Math.max(0, cropHandles.r - cropHandles.l); height: Math.max(0, cropHandles.b - cropHandles.t)
+                        color: "transparent"; border.color: "#f5c518"; border.width: 1
+                    }
+                    Repeater {
+                        model: ["left", "top", "right", "bottom"]
+                        Rectangle {
+                            id: cropHandle
+                            required property string modelData
+                            objectName: "cropHandle_" + modelData
+                            readonly property bool across: modelData === "left" || modelData === "right"
+                            x: (modelData === "left" ? cropHandles.l : modelData === "right" ? cropHandles.r : (cropHandles.l + cropHandles.r) / 2) - width / 2
+                            y: (modelData === "top" ? cropHandles.t : modelData === "bottom" ? cropHandles.b : (cropHandles.t + cropHandles.b) / 2) - height / 2
+                            width: across ? 6 : 18
+                            height: across ? 18 : 6
+                            radius: 2
+                            color: cropMouse.containsMouse || cropMouse.pressed ? "#f5c518" : "white"
+                            border.color: "#a07d00"
+                            MouseArea {
+                                id: cropMouse
+                                anchors.fill: parent
+                                anchors.margins: -5
+                                hoverEnabled: true
+                                preventStealing: true
+                                cursorShape: cropHandle.across ? Qt.SizeHorCursor : Qt.SizeVerCursor
+                                onPressed: timeline.beginGesture()
+                                onPositionChanged: (event) => {
+                                    if (!pressed || !cropHandles.fx)
+                                        return
+                                    const p = mapToItem(cropHandles, event.x, event.y)
+                                    const k = cropHandle.modelData
+                                    const pct = k === "left" ? p.x / cropHandles.width : k === "right" ? 1 - p.x / cropHandles.width
+                                              : k === "top" ? p.y / cropHandles.height : 1 - p.y / cropHandles.height
+                                    const v = Math.round(Math.max(0, Math.min(100, pct * 100)) * 10) / 10
+                                    const next = Object.assign({}, overlay.live)
+                                    next["crop:" + k] = v
+                                    overlay.live = next
+                                    liveEdit.set(overlay.clipId, cropHandles.fx.index, k, v)
+                                }
+                                onReleased: { liveEdit.flush(); overlay.live = ({}); timeline.endGesture() }
+                                onCanceled: { liveEdit.flush(); overlay.live = ({}); timeline.endGesture() }
+                            }
+                        }
+                    }
+                }
                 // Points of the clip's effects (Corner Pin, Ramp, Lens Flare...).
                 EffectPoints {
                     id: effectPoints
