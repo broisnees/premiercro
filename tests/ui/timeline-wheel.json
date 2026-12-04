@@ -1,20 +1,82 @@
 [
- { "eval": "Ui.showPanel('timeline'); prefs.timelineMouseScroll = 'horizontal'; timeline.setTrackHeights(0, 200); timeline.setTrackHeights(1, 200); (function f(o) { if (!o) return; if (o.objectName === 'timelineLanes') Ui.transitionClipboard = { lanes: o }; for (const c of Array.from(o.children || [])) f(c) })(timelinePanel); const l = Ui.transitionClipboard.lanes; l.contentX = 400; l.contentY = 0; const p = l.mapToItem(null, l.width / 2, l.height / 2); Ui.transitionClipboard.at = [Math.round(p.x), Math.round(p.y)]" },
- { "wait": 200 },
- { "check": "Ui.transitionClipboard.lanes.contentHeight > Ui.transitionClipboard.lanes.height + 100", "note": "the tracks are taller than the panel, so there is room to scroll down" },
- { "wheel": "[Ui.transitionClipboard.at[0], Ui.transitionClipboard.at[1], -120, 0, '', '']" },
- { "check": "Ui.transitionClipboard.lanes.contentX > 400 && Ui.transitionClipboard.lanes.contentY === 0", "note": "Horizontal mouse scrolling (the Windows default): the plain wheel goes across" },
- { "eval": "Ui.transitionClipboard.x = Ui.transitionClipboard.lanes.contentX" },
- { "wheel": "[Ui.transitionClipboard.at[0], Ui.transitionClipboard.at[1], -120, 0, '', 'ctrl']" },
- { "check": "Ui.transitionClipboard.lanes.contentY > 0 && Ui.transitionClipboard.lanes.contentX === Ui.transitionClipboard.x", "note": "Ctrl+wheel switches to up and down" },
- { "eval": "Ui.transitionClipboard.ppf = timelinePanel.ppf !== undefined ? timelinePanel.ppf : 0; Ui.transitionClipboard.w = Ui.transitionClipboard.lanes.contentWidth" },
- { "wheel": "[Ui.transitionClipboard.at[0], Ui.transitionClipboard.at[1], 120, 0, '', 'alt']" },
- { "check": "Ui.transitionClipboard.lanes.contentWidth > Ui.transitionClipboard.w", "note": "Alt+wheel zooms in" },
- { "eval": "prefs.timelineMouseScroll = 'vertical'; Ui.transitionClipboard.lanes.contentY = 0; Ui.transitionClipboard.x = Ui.transitionClipboard.lanes.contentX" },
- { "wheel": "[Ui.transitionClipboard.at[0], Ui.transitionClipboard.at[1], -120, 0, '', '']" },
- { "check": "Ui.transitionClipboard.lanes.contentY > 0 && Ui.transitionClipboard.lanes.contentX === Ui.transitionClipboard.x", "note": "Vertical (the macOS default): the plain wheel goes up and down" },
- { "wheel": "[Ui.transitionClipboard.at[0], Ui.transitionClipboard.at[1], -120, 0, '', 'shift']" },
- { "check": "Ui.transitionClipboard.lanes.contentX > Ui.transitionClipboard.x", "note": "and Shift goes across" },
- { "eval": "prefs.timelineMouseScroll = 'horizontal'; timeline.setTrackHeights(2, 0)" },
- { "quit": 0 }
+ {
+  "eval": "Ui.showPanel('timeline'); prefs.timelineMouseScroll = 'horizontal'; timeline.setTrackHeights(0, 200); timeline.setTrackHeights(1, 200); (function f(o) { if (!o) return; if (o.objectName === 'timelineLanes') Ui.transitionClipboard = { lanes: o }; for (const c of Array.from(o.children || [])) f(c) })(timelinePanel); const l = Ui.transitionClipboard.lanes; l.contentX = 400; timelinePanel.audioScroll = 0; const tp = timelinePanel; const p = l.mapToItem(null, l.width / 2, (tp.splitY + tp.dividerHeight + l.height) / 2); Ui.transitionClipboard.at = [Math.round(p.x), Math.round(p.y)]; const v = l.mapToItem(null, l.width / 2, tp.splitY / 2); Ui.transitionClipboard.videoAt = [Math.round(v.x), Math.round(v.y)]"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timelinePanel.maxAudioScroll > 100 && timelinePanel.maxVideoLift > 100",
+  "note": "the tracks are taller than the panel, so each half has room to scroll"
+ },
+ {
+  "wheel": "[Ui.transitionClipboard.at[0], Ui.transitionClipboard.at[1], -120, 0, '', '']"
+ },
+ {
+  "check": "Ui.transitionClipboard.lanes.contentX > 400 && timelinePanel.audioScroll === 0",
+  "note": "Horizontal mouse scrolling (the Windows default): the plain wheel goes across"
+ },
+ {
+  "eval": "Ui.transitionClipboard.x = Ui.transitionClipboard.lanes.contentX; Ui.transitionClipboard.audio = timelinePanel.audioScroll; 0"
+ },
+ {
+  "wheel": "[Ui.transitionClipboard.at[0], Ui.transitionClipboard.at[1], -60, 0, 'pixel', '']"
+ },
+ {
+  "check": "Ui.transitionClipboard.lanes.contentX > Ui.transitionClipboard.x && timelinePanel.audioScroll === Ui.transitionClipboard.audio",
+  "note": "a Wayland mouse's smooth wheel (pixel deltas with scroll phases) also goes across, not up and down"
+ },
+ {
+  "eval": "Ui.transitionClipboard.x = Ui.transitionClipboard.lanes.contentX"
+ },
+ {
+  "wheel": "[Ui.transitionClipboard.at[0], Ui.transitionClipboard.at[1], -120, 0, '', 'ctrl']"
+ },
+ {
+  "check": "timelinePanel.audioScroll > 0 && Ui.transitionClipboard.lanes.contentX === Ui.transitionClipboard.x",
+  "note": "Ctrl+wheel switches to up and down"
+ },
+ {
+  "eval": "Ui.transitionClipboard.ppf = timelinePanel.ppf !== undefined ? timelinePanel.ppf : 0; Ui.transitionClipboard.w = Ui.transitionClipboard.lanes.contentWidth"
+ },
+ {
+  "wheel": "[Ui.transitionClipboard.at[0], Ui.transitionClipboard.at[1], 120, 0, '', 'alt']"
+ },
+ {
+  "check": "Ui.transitionClipboard.lanes.contentWidth > Ui.transitionClipboard.w",
+  "note": "Alt+wheel zooms in"
+ },
+ {
+  "eval": "prefs.timelineMouseScroll = 'vertical'; timelinePanel.audioScroll = 0; Ui.transitionClipboard.x = Ui.transitionClipboard.lanes.contentX"
+ },
+ {
+  "wheel": "[Ui.transitionClipboard.at[0], Ui.transitionClipboard.at[1], -120, 0, '', '']"
+ },
+ {
+  "check": "timelinePanel.audioScroll > 0 && Ui.transitionClipboard.lanes.contentX === Ui.transitionClipboard.x",
+  "note": "Vertical (the macOS default): the plain wheel goes up and down"
+ },
+ {
+  "wheel": "[Ui.transitionClipboard.at[0], Ui.transitionClipboard.at[1], -120, 0, '', 'shift']"
+ },
+ {
+  "check": "Ui.transitionClipboard.lanes.contentX > Ui.transitionClipboard.x",
+  "note": "and Shift goes across"
+ },
+ {
+  "eval": "Ui.transitionClipboard.audio = timelinePanel.audioScroll; timelinePanel.videoLift = 0"
+ },
+ {
+  "wheel": "[Ui.transitionClipboard.videoAt[0], Ui.transitionClipboard.videoAt[1], 120, 0, '', '']"
+ },
+ {
+  "check": "timelinePanel.videoLift > 0 && timelinePanel.audioScroll === Ui.transitionClipboard.audio",
+  "note": "the wheel over the video half scrolls only it, up toward the top tracks"
+ },
+ {
+  "eval": "prefs.timelineMouseScroll = 'horizontal'; timeline.setTrackHeights(2, 0)"
+ },
+ {
+  "quit": 0
+ }
 ]
