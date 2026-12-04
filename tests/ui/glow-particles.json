@@ -1,0 +1,17 @@
+[
+ {"eval": "program.seek(60)"},
+ {"eval": "timeline.selectIds([timeline.clipAt(0, 60)])"},
+ {"check": "timeline.effectCatalog().some(e => e.type === 'glow' && e.category === 'Video Effects/Stylize') && timeline.effectCatalog().some(e => e.type === 'particles' && e.category === 'Video Effects/Generate')", "note": "Glow is under Stylize, Particles under Generate"},
+ {"check": "timeline.addEffect([timeline.clipAt(0, 60)], 'glow')", "note": "Glow goes on the clip"},
+ {"check": "timeline.addEffect([timeline.clipAt(0, 60)], 'particles')", "note": "Particles goes on too"},
+ {"run": "window.effectControls"},
+ {"wait": 700},
+ {"check": "(() => { const fx = timeline.clip(timeline.clipAt(0, 60)).effects; const glow = fx.find(e => e.type === 'glow'); const parts = fx.find(e => e.type === 'particles'); return glow.params.some(p => p.key === 'threshold') && parts.params.find(p => p.key === 'type').choices.length === 6 && parts.strings.some(s => s.key === 'color') })()", "note": "their controls are there, Type with its six kinds"},
+ {"eval": "(() => { const id = timeline.clipAt(0, 60); const fx = timeline.clip(id).effects.find(e => e.type === 'particles'); timeline.setParam(id, fx.index, 'type', 2, 60) })()"},
+ {"check": "timeline.clip(timeline.clipAt(0, 60)).effects.find(e => e.type === 'particles').params.find(p => p.key === 'type').value === 2", "note": "Type switches to Sparks"},
+ {"eval": "timeline.undo()"},
+ {"check": "timeline.clip(timeline.clipAt(0, 60)).effects.find(e => e.type === 'particles').params.find(p => p.key === 'type').value === 0", "note": "undo puts Snow back"},
+ {"eval": "(() => { const id = timeline.clipAt(0, 60); for (let i = 0; i < 10 && timeline.clip(id).effects.some(e => e.type === 'glow'); ++i) timeline.undo() })()"},
+ {"check": "!timeline.clip(timeline.clipAt(0, 60)).effects.some(e => e.type === 'glow' || e.type === 'particles')", "note": "undo takes both off"},
+ {"wait": 300}
+]
