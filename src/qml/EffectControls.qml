@@ -37,8 +37,13 @@ Item {
     property bool timelineView: true
     // The sequence markers that fall inside the clip, for the time ruler.
     readonly property var laneMarkers: timeline.markers.filter(m => m.frame >= clipStart && m.frame < clipStart + clipLength)
-    readonly property real leftWidth: timelineView ? Math.max(330, width * split) : width - 14
-    readonly property real laneWidth: timelineView ? Math.max(40, width - leftWidth - 14) : 0
+    // The keyframe area shows while the panel has room for it beside the
+    // properties; a narrow panel gives the properties the whole width.
+    // Squeezed, it pushed the property column out of sight but for its
+    // reset buttons.
+    readonly property bool lanesShown: timelineView && width >= 330 + 140 + 14
+    readonly property real leftWidth: lanesShown ? Math.max(330, Math.min(width * split, width - 140 - 14)) : width - 14
+    readonly property real laneWidth: lanesShown ? Math.max(40, width - leftWidth - 14) : 0
     readonly property var anyClip: videoId ? videoClip : audioClip
     // The Master chip: the master clip's effects (every clip of the media
     // gets them) instead of this clip's own.
@@ -830,7 +835,7 @@ Item {
             // The playhead through every lane, unbroken between effects.
             Rectangle {
                 objectName: "ecLanePlayhead"
-                visible: controls.timelineView && program.position >= controls.viewFirst && program.position <= controls.viewFirst + controls.viewFrames
+                visible: controls.lanesShown && program.position >= controls.viewFirst && program.position <= controls.viewFirst + controls.viewFrames
                 x: Math.round(controls.leftWidth + controls.laneX(program.position))
                 y: propertyFlick.contentY
                 width: 1
@@ -990,7 +995,7 @@ Item {
         Item {
             Layout.fillWidth: true
             Layout.preferredHeight: 18
-            visible: controls.timelineView
+            visible: controls.lanesShown
             Rectangle { anchors.fill: parent; color: Style.panel }
             Item {
                 id: ecZoomBar
@@ -1243,7 +1248,7 @@ Item {
             width: controls.laneWidth
             height: parent.height
             clip: true
-            visible: controls.timelineView
+            visible: controls.lanesShown
             Rectangle {
                 objectName: "ecClipBar"
                 visible: !!section.clipData && section.clipData.length > 0
@@ -1378,7 +1383,7 @@ Item {
         // Click picks all the keys there, drag moves them together,
         // double-click goes there.
         Rectangle {
-            visible: controls.timelineView && program.position >= controls.viewFirst && program.position <= controls.viewFirst + controls.viewFrames
+            visible: controls.lanesShown && program.position >= controls.viewFirst && program.position <= controls.viewFirst + controls.viewFrames
             x: controls.leftWidth + controls.laneX(program.position)
             width: 1
             height: parent.height
@@ -1391,7 +1396,7 @@ Item {
             width: controls.laneWidth
             height: parent.height
             clip: true
-            active: controls.timelineView && !!blockHeader.effectData && String(blockHeader.effectData.type).startsWith("behavior")
+            active: controls.lanesShown && !!blockHeader.effectData && String(blockHeader.effectData.type).startsWith("behavior")
             sourceComponent: BehaviorBlock {
                 view: controls
                 clipId: blockHeader.clipId
