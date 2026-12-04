@@ -10,16 +10,22 @@ MenuItem {
     // A dot instead of a check, for the one-of-many rows (the open sequence
     // in a mixer's menu, a radio group).
     property bool bullet: false
-    property string shortcut: command ? keymapText : ""
+    // Looked up once the menu first opens, not for every row of every
+    // menu while the window is built.
+    property string shortcut: command && (!menu || menu.measured !== false) ? keymapText : ""
     readonly property string keymapText: { if (!keymap) return ""; keymap.bindings; return command ? keymap.shortcutText(command) : "" }
     // A submenu row follows its menu's title, which may arrive after the row exists.
     text: command ? Ui.commandLabel(command) : subMenu ? subMenu.title : ""
-    enabled: command ? Ui.commandEnabled(command) : true
+    // Evaluated only while the menu shows: each closed menu's rows otherwise
+    // re-ran their command checks on every seek and edit.
+    enabled: command && (!menu || menu.visible) ? Ui.commandEnabled(command) : true
     onTriggered: if (command) Ui.run(command)
     implicitHeight: 22
-    implicitWidth: 230
-    font.family: Style.font
-    font.pixelSize: Style.body
+    // Its label and shortcut, room for the submenu arrow, and a margin:
+    // the menu takes its width from its widest row.
+    implicitWidth: contentItem.implicitWidth + (subMenu && !shortcut ? 20 : 0) + 14
+    // The font comes from the PMenu (Style.font at Style.body); setting it
+    // again on every row relaid each row's texts at creation.
     arrow: Icon {
         x: item.width - width - 8
         anchors.verticalCenter: parent.verticalCenter
