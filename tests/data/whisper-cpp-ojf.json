@@ -1,0 +1,600 @@
+{
+ "systeminfo": "AVX = 1",
+ "model": {
+  "type": "base"
+ },
+ "params": {
+  "model": "ggml-base.en.bin",
+  "language": "en",
+  "translate": false
+ },
+ "result": {
+  "language": "en"
+ },
+ "transcription": [
+  {
+   "timestamps": {
+    "from": "00:00:00,000",
+    "to": "00:00:01,250"
+   },
+   "offsets": {
+    "from": 0,
+    "to": 1250
+   },
+   "text": " Let me show you the app.",
+   "tokens": [
+    {
+     "text": "[_BEG_]",
+     "timestamps": {
+      "from": "00:00:00,000",
+      "to": "00:00:00,000"
+     },
+     "offsets": {
+      "from": 0,
+      "to": 0
+     },
+     "id": 50365,
+     "p": 0.99,
+     "t_dtw": -1
+    },
+    {
+     "text": " Let",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 0,
+      "to": 200
+     },
+     "id": 1000,
+     "p": 0.98,
+     "t_dtw": -1
+    },
+    {
+     "text": " me",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 200,
+      "to": 350
+     },
+     "id": 1000,
+     "p": 0.97,
+     "t_dtw": -1
+    },
+    {
+     "text": " show",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 350,
+      "to": 600
+     },
+     "id": 1000,
+     "p": 0.95,
+     "t_dtw": -1
+    },
+    {
+     "text": " you",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 600,
+      "to": 750
+     },
+     "id": 1000,
+     "p": 0.96,
+     "t_dtw": -1
+    },
+    {
+     "text": " the",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 750,
+      "to": 850
+     },
+     "id": 1000,
+     "p": 0.99,
+     "t_dtw": -1
+    },
+    {
+     "text": " app",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 850,
+      "to": 1200
+     },
+     "id": 1000,
+     "p": 0.93,
+     "t_dtw": -1
+    },
+    {
+     "text": ".",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 1200,
+      "to": 1250
+     },
+     "id": 1000,
+     "p": 0.9,
+     "t_dtw": -1
+    },
+    {
+     "text": "[_TT_150]",
+     "offsets": {
+      "from": 1250,
+      "to": 1250
+     },
+     "id": 50515,
+     "p": 0.5,
+     "t_dtw": -1
+    }
+   ],
+   "speaker_turn_next": false
+  },
+  {
+   "timestamps": {
+    "from": "00:00:01,800",
+    "to": "00:00:03,300"
+   },
+   "offsets": {
+    "from": 1800,
+    "to": 3300
+   },
+   "text": " Let me show you the new app.",
+   "tokens": [
+    {
+     "text": "[_BEG_]",
+     "timestamps": {
+      "from": "00:00:00,000",
+      "to": "00:00:00,000"
+     },
+     "offsets": {
+      "from": 1800,
+      "to": 1800
+     },
+     "id": 50365,
+     "p": 0.99,
+     "t_dtw": -1
+    },
+    {
+     "text": " Let",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 1800,
+      "to": 2000
+     },
+     "id": 1000,
+     "p": 0.98,
+     "t_dtw": -1
+    },
+    {
+     "text": " me",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 2000,
+      "to": 2150
+     },
+     "id": 1000,
+     "p": 0.97,
+     "t_dtw": -1
+    },
+    {
+     "text": " show",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 2150,
+      "to": 2400
+     },
+     "id": 1000,
+     "p": 0.95,
+     "t_dtw": -1
+    },
+    {
+     "text": " you",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 2400,
+      "to": 2550
+     },
+     "id": 1000,
+     "p": 0.96,
+     "t_dtw": -1
+    },
+    {
+     "text": " the",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 2550,
+      "to": 2650
+     },
+     "id": 1000,
+     "p": 0.99,
+     "t_dtw": -1
+    },
+    {
+     "text": " new",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 2650,
+      "to": 2900
+     },
+     "id": 1000,
+     "p": 0.94,
+     "t_dtw": -1
+    },
+    {
+     "text": " app",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 2900,
+      "to": 3250
+     },
+     "id": 1000,
+     "p": 0.93,
+     "t_dtw": -1
+    },
+    {
+     "text": ".",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 3250,
+      "to": 3300
+     },
+     "id": 1000,
+     "p": 0.9,
+     "t_dtw": -1
+    },
+    {
+     "text": "[_TT_150]",
+     "offsets": {
+      "from": 3300,
+      "to": 3300
+     },
+     "id": 50515,
+     "p": 0.5,
+     "t_dtw": -1
+    }
+   ],
+   "speaker_turn_next": false
+  },
+  {
+   "timestamps": {
+    "from": "00:00:03,800",
+    "to": "00:00:06,050"
+   },
+   "offsets": {
+    "from": 3800,
+    "to": 6050
+   },
+   "text": " Um, it runs on Kubernetes, you know.",
+   "tokens": [
+    {
+     "text": "[_BEG_]",
+     "timestamps": {
+      "from": "00:00:00,000",
+      "to": "00:00:00,000"
+     },
+     "offsets": {
+      "from": 3800,
+      "to": 3800
+     },
+     "id": 50365,
+     "p": 0.99,
+     "t_dtw": -1
+    },
+    {
+     "text": " Um",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 3800,
+      "to": 4100
+     },
+     "id": 1000,
+     "p": 0.62,
+     "t_dtw": -1
+    },
+    {
+     "text": ",",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 4100,
+      "to": 4150
+     },
+     "id": 1000,
+     "p": 0.8,
+     "t_dtw": -1
+    },
+    {
+     "text": " it",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 4300,
+      "to": 4450
+     },
+     "id": 1000,
+     "p": 0.97,
+     "t_dtw": -1
+    },
+    {
+     "text": " runs",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 4450,
+      "to": 4750
+     },
+     "id": 1000,
+     "p": 0.96,
+     "t_dtw": -1
+    },
+    {
+     "text": " on",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 4750,
+      "to": 4900
+     },
+     "id": 1000,
+     "p": 0.98,
+     "t_dtw": -1
+    },
+    {
+     "text": " Kub",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 4900,
+      "to": 5100
+     },
+     "id": 1000,
+     "p": 0.41,
+     "t_dtw": -1
+    },
+    {
+     "text": "ern",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 5100,
+      "to": 5250
+     },
+     "id": 1000,
+     "p": 0.31,
+     "t_dtw": -1
+    },
+    {
+     "text": "etes",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 5250,
+      "to": 5500
+     },
+     "id": 1000,
+     "p": 0.55,
+     "t_dtw": -1
+    },
+    {
+     "text": ",",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 5500,
+      "to": 5520
+     },
+     "id": 1000,
+     "p": 0.9,
+     "t_dtw": -1
+    },
+    {
+     "text": " you",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 5600,
+      "to": 5750
+     },
+     "id": 1000,
+     "p": 0.9,
+     "t_dtw": -1
+    },
+    {
+     "text": " know",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 5750,
+      "to": 6000
+     },
+     "id": 1000,
+     "p": 0.9,
+     "t_dtw": -1
+    },
+    {
+     "text": ".",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 6000,
+      "to": 6050
+     },
+     "id": 1000,
+     "p": 0.9,
+     "t_dtw": -1
+    },
+    {
+     "text": "[_TT_150]",
+     "offsets": {
+      "from": 6050,
+      "to": 6050
+     },
+     "id": 50515,
+     "p": 0.5,
+     "t_dtw": -1
+    }
+   ],
+   "speaker_turn_next": true
+  },
+  {
+   "timestamps": {
+    "from": "00:00:06,600",
+    "to": "00:00:07,450"
+   },
+   "offsets": {
+    "from": 6600,
+    "to": 7450
+   },
+   "text": " Thanks Ana.",
+   "tokens": [
+    {
+     "text": "[_BEG_]",
+     "timestamps": {
+      "from": "00:00:00,000",
+      "to": "00:00:00,000"
+     },
+     "offsets": {
+      "from": 6600,
+      "to": 6600
+     },
+     "id": 50365,
+     "p": 0.99,
+     "t_dtw": -1
+    },
+    {
+     "text": " Thanks",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 6600,
+      "to": 7000
+     },
+     "id": 1000,
+     "p": 0.97,
+     "t_dtw": -1
+    },
+    {
+     "text": " Ana",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 7000,
+      "to": 7400
+     },
+     "id": 1000,
+     "p": 0.88,
+     "t_dtw": -1
+    },
+    {
+     "text": ".",
+     "timestamps": {
+      "from": "",
+      "to": ""
+     },
+     "offsets": {
+      "from": 7400,
+      "to": 7450
+     },
+     "id": 1000,
+     "p": 0.9,
+     "t_dtw": -1
+    },
+    {
+     "text": "[_TT_150]",
+     "offsets": {
+      "from": 7450,
+      "to": 7450
+     },
+     "id": 50515,
+     "p": 0.5,
+     "t_dtw": -1
+    }
+   ],
+   "speaker_turn_next": false
+  },
+  {
+   "timestamps": {
+    "from": "00:00:08,000",
+    "to": "00:00:09,000"
+   },
+   "offsets": {
+    "from": 8000,
+    "to": 9000
+   },
+   "text": " [BLANK_AUDIO]",
+   "tokens": []
+  }
+ ]
+}
