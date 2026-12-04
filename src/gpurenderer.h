@@ -106,6 +106,11 @@ private:
     // Produces the texture a layer composites from, recording its passes.
     Texture *prepare(QRhiCommandBuffer *cb, const Layer &layer, double scale);
     Texture *renderNested(QRhiCommandBuffer *cb, const FrameLayers &frame, QSize size);
+    // A motion-blurred layer (Layer::motionSamples): its prepared texture
+    // drawn at every sample into a target-sized texture, each at an equal
+    // share, in motionblur_gpu.cpp. Composited in place of the layer.
+    Texture *motionBlur(QRhiCommandBuffer *cb, const Layer &layer, Texture *source, const QRectF &viewport, double scale,
+                        QSize targetSize, bool linear);
     // The layer's stylize passes (fx_stylize.h) over its prepared texture,
     // in gpustylize.cpp. Returns the texture holding the result.
     Texture *stylize(QRhiCommandBuffer *cb, Texture *layerTexture, const Layer &layer, QSizeF padFraction);
