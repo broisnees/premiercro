@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import A1Edit
 
 // Premiere's Text panel, Captions tab: every caption on the sequence in
 // time order, its text edited in place. Click a row to go to it; the row
@@ -21,6 +22,25 @@ Item {
         }
     }
 
+    // Caption rows keyed on the caption's id: editing one caption updates
+    // its own row, so the others keep their text field, caret and scroll
+    // position. Hidden, the list only notes that it's behind and catches up
+    // when shown.
+    KeyedListModel { id: captionRows; keyProperty: "id" }
+    property bool captionsStale: true
+    function refreshCaptions() {
+        if (!list.visible) {
+            captionsStale = true
+            return
+        }
+        captionsStale = false
+        captionRows.values = timeline.captions
+    }
+    Connections { target: timeline; function onCaptionsChanged() { panel.refreshCaptions() } }
+    // Transcript lines keyed on their start frame: fixing a word or a new
+    // pause updates the lines it touches instead of rebuilding the list.
+    KeyedListModel { id: transcriptRows; keyProperty: "start"; values: transcriptView.shown }
+
     // Premiere's Text panel tabs: Transcript, then Captions.
     property int tab: 1
     SettingsTabs {
@@ -39,7 +59,9 @@ Item {
         spacing: 0
         // Recomputed when a transcript arrives or the sequence changes.
         property int stamp: 0
-        Connections { target: timeline; function onChanged() { transcriptView.stamp++ } }
+        Connections { target: timeline; function onChanged() { if (transcriptView.visible) transcriptView.stamp++ } }
+        onVisibleChanged: if (visible) stamp++
+        Connections { target: transcriptTools; function onSpeakersChanged() { transcriptView.stamp++ } }
         id: transcriptView
         readonly property var lines: { transcriptView.stamp; transcriber.revision; return panel.tab === 0 ? transcriber.sequenceTranscript() : [] }
         // Pauses at least this long show as […] where they fall.
@@ -47,6 +69,12 @@ Item {
         readonly property var pauseList: { transcriptView.stamp; transcriber.revision; return panel.tab === 0 ? transcriber.pauses(pauseSeconds) : [] }
         readonly property var pauseEnds: { const m = {}; for (const p of pauseList) m[p.end] = p; return m }
         readonly property int fillerCount: lines.reduce((n, l) => n + (l.words || []).filter(w => w.filler).length, 0)
+        // Earlier takes of a sentence said again: struck through, and
+        // "takes" lists only the lines they're in.
+        readonly property var takes: { transcriptView.stamp; transcriber.revision; return panel.tab === 0 && lines.length ? transcriptTools.repeatedTakes(0.6) : [] }
+        function inTake(frame) { return takes.some(t => frame >= t.start && frame < t.end) }
+        // Words whisper wasn't sure of: underlined, click to fix.
+        readonly property real unsure: 0.5
         // Filter: "" all, "fillers" lines with filler words, "pauses" lines
         // after or with a pause.
         property string filter: ""
@@ -56,7 +84,21 @@ Item {
             return (line.words || []).some(w => pauseEnds[w.start] !== undefined)
         }
         readonly property var shown: lines.filter(l => (search.text === "" || l.text.toLowerCase().includes(search.text.toLowerCase()))
-                                                        && (filter === "" || (filter === "fillers" ? (l.words || []).some(w => w.filler) : hasPause(l))))
+                                                        && (filter === "" || (filter === "fillers" ? (l.words || []).some(w => w.filler)
+                                                                             : filter === "takes" ? (l.words || []).some(w => inTake(w.start)) : hasPause(l))))
+        function fixWord(link) {
+            const parts = link.split(":")
+            const line = lines[parseInt(parts[1])]
+            const word = line ? (line.words || [])[parseInt(parts[2])] : null
+            if (!word)
+                return
+            const all = transcriptTools.words()
+            const index = all.findIndex(w => w.start === word.start && w.text === word.text)
+            prompt.ask(qsTr("Fix Word"), word.text.trim(), (text) => {
+                if (text.trim() !== "" && index >= 0)
+                    transcriptTools.fixWord(index, text.trim())
+            })
+        }
         function escaped(text) { return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
         // A line as rich text: filler words marked, pauses as […].
         function richText(line) {
@@ -65,12 +107,19 @@ Item {
                 return escaped(line.text)
             const marked = filter === "fillers"
             const pauseColor = filter === "pauses" ? "#e3b65a" : Style.textFaint
+            const lineIndex = lines.findIndex(l => l.start === line.start && l.text === line.text)
             let out = ""
-            for (const w of words) {
+            for (let k = 0; k < words.length; ++k) {
+                const w = words[k]
                 if (pauseEnds[w.start] !== undefined)
                     out += "<font color='" + pauseColor + "'>[…]</font> "
-                out += w.filler ? "<font color='" + (marked ? "#ffb347" : Style.textDim) + "'>" + (marked ? "<u>" : "") + escaped(w.text) + (marked ? "</u>" : "") + "</font> "
-                                : escaped(w.text) + " "
+                let text = w.filler ? "<font color='" + (marked ? "#ffb347" : Style.textDim) + "'>" + (marked ? "<u>" : "") + escaped(w.text) + (marked ? "</u>" : "") + "</font>"
+                                    : escaped(w.text)
+                if (w.p !== undefined && w.p < unsure)
+                    text = "<a href='w:" + lineIndex + ":" + k + "'>" + text + "</a>"
+                if (takes.length && inTake(w.start))
+                    text = "<s><font color='" + (filter === "takes" ? "#e5484d" : Style.textDim) + "'>" + text + "</font></s>"
+                out += text + " "
             }
             return out.trim()
         }
@@ -83,7 +132,20 @@ Item {
                 objectName: "transcribeSequence"
                 text: transcriber.busy ? qsTr("Transcribing %1%").arg(Math.round(transcriber.progress * 100)) : qsTr("Transcribe")
                 enabled: !transcriber.busy
-                onClicked: Ui.run("captions.transcribe")
+                onClicked: {
+                    if (transcribeScope.currentIndex === 0)
+                        Ui.run("captions.transcribe")
+                    else if (transcriptTools.transcribeScope(transcribeScope.currentIndex === 1 ? "inout" : "selection") === 0)
+                        Ui.toast(qsTr("Nothing new to transcribe there"))
+                }
+            }
+            // What Transcribe covers: the sequence, In to Out, or the
+            // selected clips' media.
+            PComboBox {
+                id: transcribeScope
+                objectName: "transcribeScope"
+                Layout.preferredWidth: 104
+                model: [qsTr("Sequence"), qsTr("In to Out"), qsTr("Selected Clips")]
             }
             PButton { text: qsTr("Create Captions"); enabled: transcriptView.lines.length > 0; onClicked: { Ui.run("captions.fromTranscript"); panel.tab = 1 } }
         }
@@ -102,6 +164,14 @@ Item {
                 text: qsTr("Filler Words (%1)").arg(transcriptView.fillerCount)
                 primary: transcriptView.filter === "fillers"
                 onClicked: transcriptView.filter = transcriptView.filter === "fillers" ? "" : "fillers"
+            }
+            PButton {
+                objectName: "takesFilter"
+                compact: true
+                visible: transcriptView.takes.length > 0 || transcriptView.filter === "takes"
+                text: qsTr("Repeated Takes (%1)").arg(transcriptView.takes.length)
+                primary: transcriptView.filter === "takes"
+                onClicked: transcriptView.filter = transcriptView.filter === "takes" ? "" : "takes"
             }
             PButton {
                 objectName: "pauseFilter"
@@ -125,13 +195,83 @@ Item {
                 objectName: "deleteFiltered"
                 visible: transcriptView.filter !== ""
                 compact: true
-                text: transcriptView.filter === "fillers" ? qsTr("Delete All Filler Words") : qsTr("Delete All Pauses")
-                enabled: transcriptView.filter === "fillers" ? transcriptView.fillerCount > 0 : transcriptView.pauseList.length > 0
+                text: transcriptView.filter === "fillers" ? qsTr("Delete All Filler Words")
+                    : transcriptView.filter === "takes" ? qsTr("Delete Earlier Takes") : qsTr("Delete All Pauses")
+                enabled: transcriptView.filter === "fillers" ? transcriptView.fillerCount > 0
+                    : transcriptView.filter === "takes" ? transcriptView.takes.length > 0 : transcriptView.pauseList.length > 0
                 onClicked: {
+                    if (transcriptView.filter === "takes") {
+                        const r = agentBridge.run("transcript.removeTakes", {})
+                        Ui.toast(r.ok ? qsTr("Deleted %n take(s)", "", r.result.removed || 0) : r.error)
+                        return
+                    }
                     const n = transcriptView.filter === "fillers" ? transcriber.deleteFillerWords()
                                                                   : transcriber.deletePauses(transcriptView.pauseSeconds)
                     Ui.toast(transcriptView.filter === "fillers" ? qsTr("Deleted %n filler word(s)", "", n) : qsTr("Deleted %n pause(s)", "", n))
                 }
+            }
+        }
+        // Silence remover: finds quiet stretches in the mix, shows them in
+        // red on the timeline, then ripple-deletes them in one undo step.
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 6
+            Layout.rightMargin: 6
+            Layout.bottomMargin: 4
+            spacing: 6
+            // Names and jargon whisper should spell right, saved with the project.
+            PTextField {
+                objectName: "transcriptVocabulary"
+                Layout.preferredWidth: 150
+                placeholderText: qsTr("Vocabulary: names, terms")
+                text: project.settings.transcriptVocabulary || ""
+                onEditingFinished: if (text !== (project.settings.transcriptVocabulary || "")) project.setSettings({ transcriptVocabulary: text })
+            }
+            Text { text: qsTr("Silence below"); color: Style.textDim; font.pixelSize: Style.small }
+            PTextField {
+                id: silenceDb
+                objectName: "silenceDb"
+                Layout.preferredWidth: 40
+                text: "-45"
+                horizontalAlignment: TextInput.AlignRight
+                validator: DoubleValidator { bottom: -90; top: 0; decimals: 0 }
+            }
+            Text { text: qsTr("dB for"); color: Style.textDim; font.pixelSize: Style.small }
+            PTextField {
+                id: silenceSeconds
+                objectName: "silenceSeconds"
+                Layout.preferredWidth: 34
+                text: "0.5"
+                horizontalAlignment: TextInput.AlignRight
+                validator: DoubleValidator { bottom: 0.05; top: 60; decimals: 2 }
+            }
+            Text { text: qsTr("s"); color: Style.textDim; font.pixelSize: Style.small }
+            PButton {
+                objectName: "findSilences"
+                compact: true
+                text: qsTr("Find Silences")
+                enabled: timeline.duration > 0
+                onClicked: {
+                    const ranges = transcriptTools.silences(parseFloat(silenceDb.text) || -45, parseFloat(silenceSeconds.text) || 0.5, 0.1)
+                    transcriptTools.setPreview(ranges, "silence")
+                    if (ranges.length === 0)
+                        Ui.toast(qsTr("No silences that long"))
+                }
+            }
+            Item { Layout.fillWidth: true }
+            PButton {
+                objectName: "applyCutPreview"
+                compact: true
+                visible: (transcriptTools ? transcriptTools.previewRanges.length : 0) > 0
+                text: qsTr("Delete %n Silence(s)", "", (transcriptTools ? transcriptTools.previewRanges.length : 0))
+                onClicked: Ui.toast(qsTr("Deleted %n silence(s)", "", transcriptTools.applyPreview()))
+            }
+            IconButton {
+                visible: (transcriptTools ? transcriptTools.previewRanges.length : 0) > 0
+                icon: "close"
+                iconSize: 10
+                tip: qsTr("Clear Preview")
+                onClicked: transcriptTools.clearPreview()
             }
         }
         ListView {
@@ -140,7 +280,7 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            model: transcriptView.shown
+            model: transcriptRows
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
             delegate: Rectangle {
@@ -154,8 +294,16 @@ Item {
                 Text {
                     x: 10
                     y: 6
-                    text: qsTr("Speaker %1").arg(line.modelData.speaker || 1) + "   " + timeline.timecode(line.modelData.start)
+                    text: { transcriptView.stamp; return transcriptTools.speakerName(line.modelData.speaker || 1) + "   " + timeline.timecode(line.modelData.start) }
                     color: Style.textDim
+                    // Click the name to rename the speaker everywhere.
+                    MouseArea {
+                        width: parent.width
+                        height: parent.height
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: prompt.ask(qsTr("Rename Speaker"), transcriptTools.speakerName(line.modelData.speaker || 1),
+                                              (text) => transcriptTools.renameSpeaker(line.modelData.speaker || 1, text.trim()))
+                    }
                     font.pixelSize: Style.small
                     font.features: { "tnum": 1 }
                 }
@@ -166,12 +314,14 @@ Item {
                     width: parent.width - 20
                     text: transcriptView.richText(line.modelData)
                     textFormat: Text.StyledText
+                    linkColor: "#e3b65a"
+                    onLinkActivated: (link) => transcriptView.fixWord(link)
                     wrapMode: Text.Wrap
                     color: line.live ? Style.strong : Style.text
                     font.family: Style.font
                     font.pixelSize: Style.body + 1
                 }
-                MouseArea { anchors.fill: parent; onClicked: program.seek(line.modelData.start) }
+                MouseArea { z: -1; anchors.fill: parent; onClicked: program.seek(line.modelData.start) }
             }
             Text {
                 anchors.centerIn: parent
@@ -184,6 +334,7 @@ Item {
                     : search.text !== "" ? qsTr("Nothing matches.")
                     : transcriptView.filter === "fillers" ? qsTr("No filler words.")
                     : transcriptView.filter === "pauses" ? qsTr("No pauses that long.")
+                    : transcriptView.filter === "takes" ? qsTr("No repeated takes.")
                     : qsTr("No transcript yet. Transcribe makes one from the sequence's audio.")
                 color: Style.textFaint
                 font.pixelSize: Style.body
@@ -221,7 +372,9 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            model: timeline.captions
+            model: captionRows
+            onVisibleChanged: if (visible && panel.captionsStale) panel.refreshCaptions()
+            Component.onCompleted: panel.refreshCaptions()
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
             delegate: Rectangle {
@@ -249,6 +402,7 @@ Item {
                 }
                 TextArea {
                     id: field
+                    objectName: "captionText"
                     x: 96
                     y: 4
                     width: parent.width - x - 34
