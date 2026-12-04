@@ -3,6 +3,7 @@
  { "run": "clip.interpret" },
  { "wait": 300 },
  { "check": "interpretDialog.visible && interpretDialog.info.nativePixelAspect === 1 && interpretDialog.info.nativeFieldOrder === 'none'", "note": "Interpret Footage shows the file's pixel aspect and field order" },
+ { "check": "interpretDialog.alphaModes.length === 4 && interpretDialog.info.hasAlpha === false", "note": "the Alpha Channel choice is there, off for a file without alpha" },
  { "eval": "interpretDialog.conformAspect = true; interpretDialog.conformFields = true" },
  { "eval": "interpretDialog.close(); mediaPool.interpretFormat([mediaPool.paths()[0]], 0.9091, 'upper')" },
  { "check": "mediaPool.get(mediaPool.paths()[0]).mediaWidth === 1745", "note": "D1/DV NTSC narrows the displayed width" },

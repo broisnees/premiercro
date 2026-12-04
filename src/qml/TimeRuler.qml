@@ -15,7 +15,13 @@ Item {
     property var notes: [] // review notes
     property real position: 0
     property real duration: 0
+    // The In/Out bar while its ends or middle are dragged; -1 otherwise.
+    property real dragIn: -1
+    property real dragOut: -1
+    readonly property real shownIn: dragIn >= 0 ? dragIn : inPoint
+    readonly property real shownOut: dragOut >= 0 ? dragOut : outPoint
     signal scrub(real frame)
+    signal rangeMoved(real inFrame, real outFrame)
 
     clip: true
 
@@ -68,12 +74,12 @@ Item {
     }
 
     Rectangle {
-        visible: ruler.inPoint >= 0 || ruler.outPoint >= 0
-        x: Math.max(0, ruler.inPoint) * ruler.ppf - ruler.offset
-        width: Math.max(2, (ruler.outPoint >= 0 ? ruler.outPoint : ruler.duration) * ruler.ppf - ruler.offset - x)
+        visible: ruler.shownIn >= 0 || ruler.shownOut >= 0
+        x: Math.max(0, ruler.shownIn) * ruler.ppf - ruler.offset
+        width: Math.max(2, (ruler.shownOut >= 0 ? ruler.shownOut : ruler.duration) * ruler.ppf - ruler.offset - x)
         anchors.bottom: parent.bottom
         height: 5
-        color: Qt.alpha(Style.accent, 0.5)
+        color: Qt.alpha(Style.accent, ruler.dragIn >= 0 ? 0.75 : 0.5)
     }
     // The render bar, as Premiere's: green where a render preview plays,
     // yellow where effects run live, red where frames may drop until the
@@ -172,6 +178,65 @@ Item {
         // Shift while dragging the playhead snaps it to edits and markers.
         onPressed: (event) => { Ui.activePanel = "timeline"; Ui.activeMonitor = "program"; ruler.scrubShift = (event.modifiers & Qt.ShiftModifier) !== 0; scrubTo(event.x) }
         onPositionChanged: (event) => { if (pressed) { ruler.scrubShift = (event.modifiers & Qt.ShiftModifier) !== 0; scrubTo(event.x) } }
+    }
+    // The In/Out bar: drag an end to move In or Out, the middle to move the
+    // whole range; a click without a drag scrubs as anywhere on the ruler.
+    MouseArea {
+        id: rangeMouse
+        objectName: "inOutBar"
+        visible: ruler.inPoint >= 0 || ruler.outPoint >= 0
+        readonly property real barLeft: Math.max(0, ruler.inPoint) * ruler.ppf - ruler.offset
+        readonly property real barRight: (ruler.outPoint >= 0 ? ruler.outPoint : ruler.duration) * ruler.ppf - ruler.offset
+        x: barLeft - 4
+        width: Math.max(8, barRight - barLeft + 8)
+        anchors.bottom: parent.bottom
+        height: 8
+        z: 1
+        hoverEnabled: true
+        preventStealing: true
+        property string mode: ""
+        property real pressX: 0
+        property real startIn: 0
+        property real startOut: 0
+        property bool moved: false
+        function modeAt(x) { return x < 7 ? "in" : x > width - 7 ? "out" : "move" }
+        cursorShape: (pressed ? mode : modeAt(mouseX)) === "move" ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.SizeHorCursor
+        onPressed: (event) => {
+            Ui.activePanel = "timeline"
+            mode = modeAt(event.x)
+            pressX = mapToItem(ruler, event.x, 0).x
+            startIn = Math.max(0, ruler.inPoint)
+            startOut = ruler.outPoint >= 0 ? ruler.outPoint : ruler.duration
+            moved = false
+        }
+        onPositionChanged: (event) => {
+            if (!pressed)
+                return
+            const d = Math.round((mapToItem(ruler, event.x, 0).x - pressX) / ruler.ppf)
+            if (d !== 0)
+                moved = true
+            if (!moved)
+                return
+            if (mode === "in") {
+                ruler.dragIn = Math.max(0, Math.min(startOut - 1, startIn + d))
+                ruler.dragOut = startOut
+            } else if (mode === "out") {
+                ruler.dragIn = startIn
+                ruler.dragOut = Math.max(startIn + 1, startOut + d)
+            } else {
+                const by = Math.max(-startIn, d)
+                ruler.dragIn = startIn + by
+                ruler.dragOut = startOut + by
+            }
+        }
+        onReleased: (event) => {
+            if (moved && ruler.dragIn >= 0)
+                ruler.rangeMoved(ruler.dragIn, ruler.dragOut)
+            else
+                ruler.scrub(Math.max(0, Math.round((mapToItem(ruler, event.x, 0).x + ruler.offset) / ruler.ppf)))
+            ruler.dragIn = ruler.dragOut = -1
+            moved = false
+        }
     }
     // Markers: a colored tag per marker, a band for its duration and its
     // name beside it when there's room. Click jumps to it, drag moves it,

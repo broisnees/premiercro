@@ -443,6 +443,7 @@ int main(int argc, char *argv[])
         pool.setProperty("importImageSequence", prefs.get("mediaImportImageSequence").toBool());
         proxies.setHeight(prefs.get("mediaProxyHeight").toInt());
         proxies.setCodec(prefs.get("mediaProxyCodec").toString());
+        proxies.setWatermark(prefs.get("mediaProxyWatermark").toBool());
         Compositor::setCacheDirectory(prefs.cacheDirectory());
         // Thumbnails kept: the Memory number, within what RAM allows (about
         // 40 KB each).

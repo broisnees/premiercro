@@ -1,0 +1,123 @@
+[
+ {
+  "eval": "Ui.transitionClipboard = { find: (root, pred) => { let hit = null; (function f(o) { if (!o || hit) return; if (pred(o)) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(root); return hit } }"
+ },
+ {
+  "eval": "program.seek(298)"
+ },
+ {
+  "key": "Shift+T"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "Ui.trimMode && program.position === 300 && Ui.player() === program",
+  "note": "Trim mode at the edit, the Program monitor driven"
+ },
+ {
+  "eval": "Ui.trimKind = 'out'; Ui.trimNudge(-20); Ui.trimKind = 'roll'; Ui.transitionClipboard.before = timeline.clip(timeline.clipAt(0, 200)).length; 0"
+ },
+ {
+  "key": "L"
+ },
+ {
+  "wait": 150
+ },
+ {
+  "check": "Ui.dynamicTrim !== null && program.playing",
+  "note": "L plays from the edit, trimming dynamically"
+ },
+ {
+  "wait": 800
+ },
+ {
+  "key": "K"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "Ui.dynamicTrim === null && !program.playing",
+  "note": "K stops"
+ },
+ {
+  "check": "(() => { const n = timeline.clip(timeline.clipAt(0, 200)).length; const b = Ui.transitionClipboard.before; return n > b && n <= b + 20 && n - b === program.position - 280 })()",
+  "note": "the edit rolled to where playback stopped, as far as the media allows"
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "wait": 150
+ },
+ {
+  "check": "timeline.clip(timeline.clipAt(0, 200)).length === Ui.transitionClipboard.before",
+  "note": "one undo step"
+ },
+ {
+  "eval": "Ui.trimMode = false"
+ },
+ {
+  "key": "L"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "key": "K"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "Ui.dynamicTrim === null && timeline.clip(timeline.clipAt(0, 200)).length === Ui.transitionClipboard.before",
+  "note": "outside Trim mode J/K/L just play"
+ },
+ {
+  "eval": "prefs.set('mediaProxyCodec', 'prores'); prefs.set('mediaProxyHeight', 720); prefs.set('mediaProxyWatermark', true); preferencesDialog.openNamed('Media')"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard; const f = t.find(preferencesDialog.contentItem, o => o.objectName === 'proxyPresetName'); f.text = 'Review 720'; t.find(preferencesDialog.contentItem, o => o.objectName === 'saveProxyPreset').clicked(); 0"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "prefs.mediaProxyPresets.length === 1 && prefs.mediaProxyPresets[0].name === 'Review 720' && prefs.mediaProxyPresets[0].height === 720 && prefs.mediaProxyPresets[0].watermark === true",
+  "note": "Save Preset keeps the proxy format, size and watermark under a name"
+ },
+ {
+  "check": "Ui.transitionClipboard.find(preferencesDialog.contentItem, o => o.objectName === 'proxyPresetBox').currentIndex === 1",
+  "note": "the preset shows as chosen while the settings match"
+ },
+ {
+  "eval": "prefs.set('mediaProxyCodec', 'h264'); prefs.set('mediaProxyHeight', 540); prefs.set('mediaProxyWatermark', false)"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "Ui.transitionClipboard.find(preferencesDialog.contentItem, o => o.objectName === 'proxyPresetBox').currentIndex === 0",
+  "note": "changed settings read as Custom"
+ },
+ {
+  "eval": "const b = Ui.transitionClipboard.find(preferencesDialog.contentItem, o => o.objectName === 'proxyPresetBox'); b.activated(1); 0"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "prefs.mediaProxyCodec === 'prores' && prefs.mediaProxyHeight === 720 && prefs.mediaProxyWatermark === true",
+  "note": "picking the preset applies it"
+ },
+ {
+  "eval": "prefs.set('mediaProxyPresets', []); prefs.set('mediaProxyCodec', 'h264'); prefs.set('mediaProxyHeight', 540); prefs.set('mediaProxyWatermark', false); preferencesDialog.close()"
+ },
+ {
+  "quit": true
+ }
+]

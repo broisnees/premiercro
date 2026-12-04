@@ -29,6 +29,23 @@
 MediaPool::MediaPool(QObject *parent)
     : QAbstractListModel(parent)
 {
+    connect(this, &QAbstractItemModel::rowsInserted, this, &MediaPool::updateOffline);
+    connect(this, &QAbstractItemModel::rowsRemoved, this, &MediaPool::updateOffline);
+    connect(this, &QAbstractItemModel::modelReset, this, &MediaPool::updateOffline);
+    connect(this, &QAbstractItemModel::dataChanged, this, &MediaPool::updateOffline);
+}
+
+void MediaPool::updateOffline()
+{
+    QSet<QString> now;
+    for (const Item &item : m_items)
+        if (!item.info.valid || m_forcedOffline.contains(item.info.path))
+            now.insert(item.info.path);
+    if (now == m_offlineSet)
+        return;
+    m_offlineSet = std::move(now);
+    ++m_offlineRevision;
+    emit offlineChanged();
 }
 
 int MediaPool::rowCount(const QModelIndex &parent) const
@@ -895,6 +912,7 @@ QVariantMap MediaPool::interpretation(const QString &path) const
     return {{"num", rate.first}, {"den", rate.second}, {"nativeNum", info.nativeFpsNum}, {"nativeDen", info.nativeFpsDen},
             {"pixelAspect", m_aspects.value(path, 0.0)}, {"nativePixelAspect", info.nativePixelAspect},
             {"fieldOrder", m_fieldOrders.value(path)}, {"nativeFieldOrder", info.nativeFieldOrder},
+            {"alpha", m_alphaModes.value(path)}, {"hasAlpha", info.hasAlpha},
             {"hasVideo", info.hasVideo && !info.isStill}, {"isStill", info.isStill}};
 }
 
@@ -920,6 +938,24 @@ void MediaPool::interpretFormat(const QStringList &paths, double pixelAspect, co
     bump();
 }
 
+void MediaPool::interpretAlpha(const QStringList &paths, const QString &mode)
+{
+    for (const QString &path : paths) {
+        if (rowOf(path) < 0)
+            continue;
+        if (mode == "ignore" || mode == "invert" || mode == "premultiplied")
+            m_alphaModes.insert(path, mode);
+        else
+            m_alphaModes.remove(path);
+        MediaInfo::setInterpretedAlpha(path, mode);
+    }
+    // Open decoders read the mode once; pictures decode again.
+    emit sourceSettingsChanged();
+    emit organizationChanged();
+    emit edited();
+    bump();
+}
+
 void MediaPool::clearInterpretations()
 {
     for (auto it = m_interpreted.begin(); it != m_interpreted.end(); ++it)
@@ -931,6 +967,9 @@ void MediaPool::clearInterpretations()
     for (auto it = m_fieldOrders.begin(); it != m_fieldOrders.end(); ++it)
         MediaInfo::setInterpretedFieldOrder(it.key(), {});
     m_fieldOrders.clear();
+    for (auto it = m_alphaModes.begin(); it != m_alphaModes.end(); ++it)
+        MediaInfo::setInterpretedAlpha(it.key(), {});
+    m_alphaModes.clear();
 }
 
 QVariantMap MediaPool::freeformPositions() const
@@ -1041,6 +1080,7 @@ void MediaPool::setFreeformTileSize(double size)
 void MediaPool::publishOffline()
 {
     Compositor::setForcedOffline(m_forcedOffline);
+    updateOffline();
 }
 
 QJsonObject MediaPool::organization() const
@@ -1083,6 +1123,9 @@ QJsonObject MediaPool::organization() const
         aspects.insert(it.key(), it.value());
     for (auto it = m_fieldOrders.begin(); it != m_fieldOrders.end(); ++it)
         fields.insert(it.key(), it.value());
+    QJsonObject alphas;
+    for (auto it = m_alphaModes.begin(); it != m_alphaModes.end(); ++it)
+        alphas.insert(it.key(), it.value());
     QJsonObject positions;
     for (auto it = m_freeform.begin(); it != m_freeform.end(); ++it)
         positions.insert(it.key(), QJsonArray{it->x(), it->y()});
@@ -1094,7 +1137,7 @@ QJsonObject MediaPool::organization() const
     };
     return QJsonObject{{"bins", binArray}, {"placement", placement}, {"labels", labels}, {"hidden", hidden}, {"colorOverride", colorOverrides}, {"audioFormat", audioFormats}, {"masterSpeed", masterSpeeds}, {"inputLut", inputLuts},
                        {"subclips", subclipArray}, {"offline", offline}, {"interpret", interpret},
-                       {"pixelAspect", aspects}, {"fieldOrder", fields},
+                       {"pixelAspect", aspects}, {"fieldOrder", fields}, {"alphaMode", alphas},
                        {"freeform", QJsonObject{{"positions", positions}, {"tileSize", m_freeformTileSize}}},
                        {"viewState", m_viewState}, {"offlineFiles", offlineFilesJson()}, {"imageEdits", imageedit::recipes()},
                        {"layered", layeredJson()}};
@@ -1208,6 +1251,12 @@ void MediaPool::setOrganization(const QJsonObject &json)
             MediaInfo::setInterpretedFieldOrder(it.key(), it.value().toString());
             reprobe.insert(it.key());
         }
+    const QJsonObject alphas = json.value("alphaMode").toObject();
+    for (auto it = alphas.begin(); it != alphas.end(); ++it)
+        if (QStringList{"ignore", "invert", "premultiplied"}.contains(it.value().toString()) && rowOf(it.key()) >= 0) {
+            m_alphaModes.insert(it.key(), it.value().toString());
+            MediaInfo::setInterpretedAlpha(it.key(), it.value().toString());
+        }
     // Stills made from PSD layers: made again from the PSD when the cache
     // lost them or the PSD was saved since.
     m_layered.clear();
@@ -1268,7 +1317,7 @@ QJsonObject MediaPool::remapOrganization(const QJsonObject &json, const QHash<QS
     for (auto it = old.begin(); it != old.end(); ++it)
         interpret.insert(paths.value(it.key(), it.key()), it.value());
     result.insert("interpret", interpret);
-    for (const char *section : {"pixelAspect", "fieldOrder", "offlineFiles", "imageEdits"}) {
+    for (const char *section : {"pixelAspect", "fieldOrder", "alphaMode", "offlineFiles", "imageEdits"}) {
         QJsonObject remapped;
         const QJsonObject object = json.value(section).toObject();
         for (auto it = object.begin(); it != object.end(); ++it)

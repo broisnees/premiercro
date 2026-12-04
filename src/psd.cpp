@@ -7,6 +7,7 @@
 #include <QtEndian>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace psd {
@@ -491,24 +492,210 @@ Document read(const QString &path, bool pixels)
     return parse(file.readAll(), pixels);
 }
 
+namespace {
+
+// Photoshop's blend modes, by their four-letter keys, as the W3C
+// compositing spec writes them (which follows Photoshop): B(backdrop,
+// source) per channel for the separable ones, on the whole color for Hue,
+// Saturation, Color and Luminosity.
+enum class Mode { Normal, Dissolve, Darken, Multiply, ColorBurn, LinearBurn, DarkerColor, Lighten, Screen, ColorDodge,
+                  LinearDodge, LighterColor, Overlay, SoftLight, HardLight, VividLight, LinearLight, PinLight, HardMix,
+                  Difference, Exclusion, Subtract, Divide, Hue, Saturation, Color, Luminosity };
+
+Mode modeOf(const QByteArray &key)
+{
+    static const QHash<QByteArray, Mode> keys{
+        {"norm", Mode::Normal},       {"pass", Mode::Normal},      {"diss", Mode::Dissolve},   {"dark", Mode::Darken},
+        {"mul ", Mode::Multiply},     {"idiv", Mode::ColorBurn},   {"lbrn", Mode::LinearBurn}, {"dkCl", Mode::DarkerColor},
+        {"lite", Mode::Lighten},      {"scrn", Mode::Screen},      {"div ", Mode::ColorDodge}, {"lddg", Mode::LinearDodge},
+        {"lgCl", Mode::LighterColor}, {"over", Mode::Overlay},     {"sLit", Mode::SoftLight},  {"hLit", Mode::HardLight},
+        {"vLit", Mode::VividLight},   {"lLit", Mode::LinearLight}, {"pLit", Mode::PinLight},   {"hMix", Mode::HardMix},
+        {"diff", Mode::Difference},   {"smud", Mode::Exclusion},   {"fsub", Mode::Subtract},   {"fdiv", Mode::Divide},
+        {"hue ", Mode::Hue},          {"sat ", Mode::Saturation},  {"colr", Mode::Color},      {"lum ", Mode::Luminosity}};
+    return keys.value(key, Mode::Normal);
+}
+
+float channel(Mode mode, float b, float s)
+{
+    switch (mode) {
+    case Mode::Darken: return std::min(b, s);
+    case Mode::Multiply: return b * s;
+    case Mode::ColorBurn: return b >= 1 ? 1 : s <= 0 ? 0 : 1 - std::min(1.0f, (1 - b) / s);
+    case Mode::LinearBurn: return std::max(0.0f, b + s - 1);
+    case Mode::Lighten: return std::max(b, s);
+    case Mode::Screen: return b + s - b * s;
+    case Mode::ColorDodge: return b <= 0 ? 0 : s >= 1 ? 1 : std::min(1.0f, b / (1 - s));
+    case Mode::LinearDodge: return std::min(1.0f, b + s);
+    case Mode::Overlay: return channel(Mode::HardLight, s, b);
+    case Mode::SoftLight: {
+        if (s <= 0.5f)
+            return b - (1 - 2 * s) * b * (1 - b);
+        const float d = b <= 0.25f ? ((16 * b - 12) * b + 4) * b : std::sqrt(b);
+        return b + (2 * s - 1) * (d - b);
+    }
+    case Mode::HardLight: return s <= 0.5f ? b * 2 * s : channel(Mode::Screen, b, 2 * s - 1);
+    case Mode::VividLight: return s <= 0.5f ? channel(Mode::ColorBurn, b, 2 * s) : channel(Mode::ColorDodge, b, 2 * s - 1);
+    case Mode::LinearLight: return std::clamp(b + 2 * s - 1, 0.0f, 1.0f);
+    case Mode::PinLight: return s <= 0.5f ? std::min(b, 2 * s) : std::max(b, 2 * s - 1);
+    case Mode::HardMix: return b + s >= 1 ? 1 : 0;
+    case Mode::Difference: return std::abs(b - s);
+    case Mode::Exclusion: return b + s - 2 * b * s;
+    case Mode::Subtract: return std::max(0.0f, b - s);
+    case Mode::Divide: return s <= 0 ? (b > 0 ? 1 : 0) : std::min(1.0f, b / s);
+    default: return s;
+    }
+}
+
+float lum(const float c[3]) { return 0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2]; }
+
+void clipColor(float c[3])
+{
+    const float l = lum(c), n = std::min({c[0], c[1], c[2]}), x = std::max({c[0], c[1], c[2]});
+    for (int i = 0; i < 3; ++i) {
+        if (n < 0)
+            c[i] = l + (c[i] - l) * l / std::max(1e-6f, l - n);
+        if (x > 1)
+            c[i] = l + (c[i] - l) * (1 - l) / std::max(1e-6f, x - l);
+    }
+}
+
+void setLum(float c[3], float l)
+{
+    const float d = l - lum(c);
+    for (int i = 0; i < 3; ++i)
+        c[i] += d;
+    clipColor(c);
+}
+
+void setSat(float c[3], float s)
+{
+    int hi = 0, lo = 0;
+    for (int i = 1; i < 3; ++i) {
+        if (c[i] > c[hi]) hi = i;
+        if (c[i] < c[lo]) lo = i;
+    }
+    if (hi == lo) {
+        c[0] = c[1] = c[2] = 0;
+        return;
+    }
+    const int mid = 3 - hi - lo;
+    const float range = c[hi] - c[lo];
+    c[mid] = (c[mid] - c[lo]) * s / range;
+    c[hi] = s;
+    c[lo] = 0;
+}
+
+float sat(const float c[3]) { return std::max({c[0], c[1], c[2]}) - std::min({c[0], c[1], c[2]}); }
+
+// B(backdrop, source) for one pixel, unpremultiplied.
+void blendColor(Mode mode, const float b[3], const float s[3], float out[3])
+{
+    float c[3] = {s[0], s[1], s[2]};
+    switch (mode) {
+    case Mode::DarkerColor:
+        std::copy(b, b + 3, out);
+        if (lum(s) < lum(b))
+            std::copy(s, s + 3, out);
+        return;
+    case Mode::LighterColor:
+        std::copy(b, b + 3, out);
+        if (lum(s) > lum(b))
+            std::copy(s, s + 3, out);
+        return;
+    case Mode::Hue:
+        setSat(c, sat(b));
+        setLum(c, lum(b));
+        break;
+    case Mode::Saturation:
+        std::copy(b, b + 3, c);
+        setSat(c, sat(s));
+        setLum(c, lum(b));
+        break;
+    case Mode::Color:
+        setLum(c, lum(b));
+        break;
+    case Mode::Luminosity:
+        std::copy(b, b + 3, c);
+        setLum(c, lum(s));
+        break;
+    default:
+        for (int i = 0; i < 3; ++i)
+            c[i] = channel(mode, b[i], s[i]);
+    }
+    std::copy(c, c + 3, out);
+}
+
+// Draws `layer` onto the premultiplied 16-bit canvas with its blend mode:
+// result = (1 - as) * backdrop + as * ((1 - ab) * source + ab * B(backdrop, source)).
+void blendLayer(QImage &canvas, const Layer &layer)
+{
+    const QImage source = layer.image.convertToFormat(QImage::Format_RGBA64);
+    const Mode mode = modeOf(layer.blendMode);
+    const QRect area = layer.rect.intersected(canvas.rect());
+    const float opacity = layer.opacity / 255.0f;
+    quint32 seed = 0x9e3779b9u;
+    for (int y = area.top(); y <= area.bottom(); ++y) {
+        auto *dst = reinterpret_cast<QRgba64 *>(canvas.scanLine(y));
+        const auto *src = reinterpret_cast<const QRgba64 *>(source.constScanLine(y - layer.rect.top()));
+        for (int x = area.left(); x <= area.right(); ++x) {
+            const QRgba64 sp = src[x - layer.rect.left()];
+            float as = sp.alpha() / 65535.0f * opacity;
+            if (mode == Mode::Dissolve) {
+                // Dissolve: each pixel is all source or all backdrop, the
+                // share of source pixels its opacity.
+                seed = seed * 1664525u + 1013904223u;
+                as = (seed >> 8) / 16777216.0f < as ? 1.0f : 0.0f;
+            }
+            if (as <= 0)
+                continue;
+            const QRgba64 dp = dst[x];
+            const float ab = dp.alpha() / 65535.0f;
+            const float s[3] = {sp.red() / 65535.0f, sp.green() / 65535.0f, sp.blue() / 65535.0f};
+            float b[3] = {0, 0, 0};
+            if (ab > 0) {
+                b[0] = dp.red() / 65535.0f / ab;
+                b[1] = dp.green() / 65535.0f / ab;
+                b[2] = dp.blue() / 65535.0f / ab;
+            }
+            float mixed[3];
+            blendColor(mode == Mode::Dissolve ? Mode::Normal : mode, b, s, mixed);
+            const float a = as + ab * (1 - as);
+            float premul[3];
+            for (int i = 0; i < 3; ++i) {
+                const float shown = (1 - ab) * s[i] + ab * std::clamp(mixed[i], 0.0f, 1.0f);
+                premul[i] = (1 - as) * b[i] * ab + as * shown;
+            }
+            const auto q = [](float v) { return quint16(std::lround(std::clamp(v, 0.0f, 1.0f) * 65535.0f)); };
+            dst[x] = QRgba64::fromRgba64(q(premul[0]), q(premul[1]), q(premul[2]), q(a));
+        }
+    }
+}
+
+}
+
 QImage merge(const Document &doc, const QList<int> &layers)
 {
     const bool deep = doc.depth > 8;
-    QImage canvas(doc.size, deep ? QImage::Format_RGBA64_Premultiplied : QImage::Format_ARGB32_Premultiplied);
+    // 16 bits while stacking, so the blend modes' arithmetic doesn't band;
+    // handed back at the document's depth.
+    QImage canvas(doc.size, QImage::Format_RGBA64_Premultiplied);
     if (canvas.isNull())
         return {};
     canvas.fill(Qt::transparent);
     QList<int> order = layers;
     std::sort(order.begin(), order.end());
-    QPainter painter(&canvas);
     for (const int i : order) {
         if (i < 0 || i >= doc.layers.size() || doc.layers[i].image.isNull())
             continue;
         const Layer &layer = doc.layers[i];
-        painter.setOpacity(layer.opacity / 255.0);
-        painter.drawImage(layer.rect.topLeft(), layer.image);
+        if (modeOf(layer.blendMode) == Mode::Normal) {
+            QPainter painter(&canvas);
+            painter.setOpacity(layer.opacity / 255.0);
+            painter.drawImage(layer.rect.topLeft(), layer.image);
+        } else {
+            blendLayer(canvas, layer);
+        }
     }
-    painter.end();
     return canvas.convertToFormat(deep ? QImage::Format_RGBA64 : QImage::Format_ARGB32);
 }
 

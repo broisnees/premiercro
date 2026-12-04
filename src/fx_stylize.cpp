@@ -447,6 +447,22 @@ V4 runPixel(const StyleOp &op, const Sampler &S, const Sampler *M, float u, floa
         hslToRgb(h, s, l, r, g, b);
         return premultiplied(r, g, b, orig.a);
     }
+    case StyleOp::Grain: {
+        // Film grain: soft value noise a grain wide, strongest in the
+        // midtones (film's grain hides in deep shadow and clipped white),
+        // with some color noise per channel when asked.
+        const float gu = u / std::max(p[1], 0.000001f) + p[3] * 13, gv = v / std::max(p[2], 0.000001f) + p[3] * 7;
+        const float nl = (valueNoise(gu, gv) - 0.5f) * 2;
+        const float l = luma(c);
+        const float weight = 1 - p[5] * (2 * l - 1) * (2 * l - 1);
+        const float d = nl * p[0] * weight;
+        float rgb[3] = {c.r, c.g, c.b};
+        for (int i = 0; i < 3; ++i) {
+            const float nc = p[4] > 0 ? (valueNoise(gu + 31.7f * (i + 1), gv - 17.3f * (i + 1)) - 0.5f) * 2 : nl;
+            rgb[i] = clamp01(rgb[i] + d + (nc - nl) * p[4] * p[0] * weight);
+        }
+        return premultiplied(rgb[0], rgb[1], rgb[2], orig.a);
+    }
     case StyleOp::Hold:
         return S(fract(u + p[0] + p[1] * v + 1), fract(v + p[2] + 1));
     case StyleOp::BevelEdges:
@@ -1093,6 +1109,13 @@ void appendCatalog(QVector<EffectDef> &d)
                {"focal", tr("Focal Length"), 500, 10, 10000, 1, 0, ""},
                {"distance", tr("Distance"), 10, 1, 100, 0.1, 1, ""},
                {"zoom", tr("Zoom"), 10, 1, 100, 0.1, 1, ""}}, {}});
+    d.append({"grain", tr("Grain"), "Video Effects/Noise & Grain", true, false,
+              {{"intensity", tr("Intensity"), 20, 0, 100, 0.5, 1, " %"},
+               {"size", tr("Size"), 1.5, 0.5, 20, 0.1, 1, ""},
+               {"color", tr("Color"), 0, 0, 100, 0.5, 1, " %"},
+               {"midtones", tr("Midtone Weighting"), 60, 0, 100, 0.5, 1, " %"},
+               {"animate", tr("Animate"), 1, 0, 1, 1, 0, "", {}, false},
+               {"seed", tr("Random Seed"), 0, 0, 1000, 1, 0, ""}}, {}});
     d.append({"noiseAlpha", tr("Noise Alpha"), obsolete, true, false,
               {{"noise", tr("Noise"), 0, 0, 1, 1, 0, "", {tr("Uniform Random"), tr("Squared Random")}, false},
                {"amount", tr("Amount"), 0, 0, 100, 0.5, 1, " %"},
@@ -1114,7 +1137,7 @@ bool handles(const QString &type)
                                      "strobeLight", "emboss", "texturize", "edgeFeather", "horizontalHold", "verticalHold",
                                      "blockDissolve", "gradientWipe", "linearWipe", "radialWipe", "venetianBlinds",
                                      "channelBlur", "compoundBlur", "convolutionKernel", "median", "dustScratches",
-                                     "noiseHls", "noiseHlsAuto", "bevelAlpha", "bevelEdges", "cellPattern", "checkerboard",
+                                     "noiseHls", "noiseHlsAuto", "grain", "bevelAlpha", "bevelEdges", "cellPattern", "checkerboard",
                                      "circle", "ellipse", "grid", "differenceMatte", "nonRedKey", "removeMatte",
                                      "cameraView", "noiseAlpha", "writeOn", "arithmetic", "blendLayers", "calculations",
                                      "compoundArithmetic", "setMatte", "solidComposite", "eyedropperFill", "imageMatteKey"};
@@ -1409,6 +1432,17 @@ QVector<StyleOp> make(const Effect &e, double time, double frame, double fps, QS
         p[5] = P("zoom") / 10;
         p[6] = lw;
         p[7] = lh;
+    } else if (t == "grain") {
+        op.kind = StyleOp::Grain;
+        p[0] = P("intensity") / 100 * 0.35f;
+        // A grain is `size` pixels of the picture across.
+        p[1] = std::max(0.5f, P("size")) / lw;
+        p[2] = std::max(0.5f, P("size")) / lh;
+        p[3] = P("seed") + (P("animate") >= 0.5 ? float(std::fmod(std::floor(frame), 997.0)) * 0.61f : 0.0f);
+        p[4] = P("color") / 100;
+        p[5] = P("midtones") / 100;
+        if (p[0] <= 0)
+            return {};
     } else if (t == "noiseAlpha") {
         op.kind = StyleOp::NoiseAlpha;
         p[0] = P("amount") / 100;

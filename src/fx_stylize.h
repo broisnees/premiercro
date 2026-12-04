@@ -23,7 +23,7 @@ struct StyleOp {
         Texturize, BlockDissolve, GradientWipe, LinearWipe, RadialWipe, VenetianBlinds, EdgeFeather, ChannelBlur,
         Convolution, Median, NoiseHls, Hold, BevelEdges, BevelAlpha, Checkerboard, Circle, Ellipse, Grid,
         CellPattern, DifferenceMatte, NonRedKey, RemoveMatte, CompoundBlur, CameraView, NoiseAlpha, WriteOn,
-        Arithmetic, Blend, Calculations, CompoundArithmetic, SetMatte, SolidComposite, EyedropperFill, ImageMatte
+        Arithmetic, Blend, Calculations, CompoundArithmetic, SetMatte, SolidComposite, EyedropperFill, ImageMatte, Grain
     };
     int kind = None;
     float p[12] = {};

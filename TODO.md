@@ -2,7 +2,7 @@
 
 Every Premiere Pro feature I want in A1Edit, as 31 **macro** features
 (whole systems or panels) broken into numbered **minor** features. Checked
-items already work, `[~]` items are partly there with what is left noted. Sources: Premiere's own feature set, a fast-editing setup
+items already work, `[~]` items are partly there with what is left noted, and `[-]` items can't be done offline (the reason is noted). Sources: Premiere's own feature set, a fast-editing setup
 video, and an r/premiere thread on the features editors can't live without.
 
 ## M1. Media import and the Project bin
@@ -16,7 +16,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 7. **Label colors** on clips and bins, with "select all clips with this label".
 - [x] 8. **Subclips** from a Source In/Out range.
 - [x] 9. **Relink offline media** and **Replace Footage** keeping every edit.
-- [~] 10. **Interpret Footage** in batch: conform frame rate (60 to 24), pixel aspect, alpha, field order. *Left: alpha interpretation.*
+- [x] 10. **Interpret Footage** in batch: conform frame rate (60 to 24), pixel aspect, alpha, field order. *Alpha: Straight (from file), Premultiplied, Ignore or Invert, saved with the project.*
 - [x] 11. **Colorspace override** per clip (Rec.709, log, HDR).
 - [x] 12. **Image sequences and layered PSDs** on import.
 - [x] 13. **Media Browser** panel to browse disk without importing.
@@ -44,9 +44,9 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 29. **Playback resolution** setting.
 - [x] 30. **YUV to RGB in a shader** for smooth 4K playback.
 - [x] 31. **Create proxies on ingest** with presets.
-- [~] 32. **Custom proxy presets** (codec, size). *Left: saving named proxy presets.*
+- [x] 32. **Custom proxy presets** (codec, size). *Named presets (format, size, watermark) saved in Preferences > Media.*
 - [x] 33. **One-click proxy toggle** in the monitor.
-- [ ] 34. **Proxy watermark** so nobody exports proxies by mistake.
+- [x] 34. **Proxy watermark** so nobody exports proxies by mistake. *Preferences > Media burns a PROXY plate into new proxies.*
 - [x] 35. **Render previews** for In to Out, with the red/yellow/green render bar.
 - [~] 36. **Smart rendering**: pass untouched ProRes/DNx frames straight through on export. *Left: pass-through for untouched ProRes/DNx outside the MXF rewrap preset.*
 - [x] 37. **Media cache** folder setting with auto-delete after N days.
@@ -119,7 +119,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 88. **Selection follows playhead**, so one-key commands need no click.
 - [x] 89. **Auto-scroll modes**: none, page, smooth.
 - [x] 90. **Type a timecode** to move the playhead.
-- [ ] 91. **Undo selection changes**.
+- [x] 91. **Undo selection changes**. Edit > Undo Selection (Ctrl+Alt+Z) and Redo Selection (Ctrl+Alt+Shift+Z) step through clip selections apart from edit undo; quick changes (a marquee) count as one.
 
 ## M8. Editing tools and trim commands
 
@@ -136,7 +136,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 102. **Rate Stretch** tool (`R`).
 - [x] 103. **Zoom** tool (`Z`).
 - [x] 104. **Extend edit to playhead** (`E`).
-- [~] 105. **Trim mode** (`Shift+T`) with dynamic J/K/L trimming. *Left: dynamic J/K/L trimming.*
+- [x] 105. **Trim mode** (`Shift+T`) with dynamic J/K/L trimming. *J/L play from the edit point and K commits the edit where playback stopped, clamped to the media.*
 - [x] 106. **Morph Cut** to hide jump cuts in talking heads.
 - [x] 107. **Replace with clip** from the bin or Source monitor.
 
@@ -166,7 +166,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 123. **Effect enable, reorder and reset**.
 - [x] 124. **Anchor point and uniform scale**.
 - [x] 125. **Blend modes** (screen, multiply, overlay and the rest).
-- [~] 126. **Separate Ease In and Ease Out**, bindable to keys (`.` and `,`). *Left: Ease In/Out as bindable shortcuts.*
+- [x] 126. **Separate Ease In and Ease Out**, bindable to keys (`.` and `,`). Ease In, Ease Out, Linear, Hold, Bezier, Auto and Continuous Bezier are commands (Keyframes category) acting on the selected keys, ready to bind in Keyboard Shortcuts; unbound by default since `,` and `.` are Insert and Overwrite.
 - [x] 127. **Bezier handles and a speed graph**.
 - [x] 128. **Keyframes shown on timeline clips**.
 - [x] 129. **Multi-select, copy and paste keyframes**.
@@ -179,7 +179,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 133. **Paste Attributes** (`Ctrl+Alt+V`), all attributes at once. The checkbox dialog is item 315.
 - [x] 134. **Remove Attributes** selectively.
 - [x] 135. **Save an effect stack as a preset**.
-- [~] 136. **Import and export preset packs**. *Left: exporting effect presets as a pack.*
+- [x] 136. **Import and export preset packs**. *Export Effect Presets (all, or one from its right-click menu) as an .a1presets pack; Import Presets reads packs and .prfpst.*
 - [x] 137. **Anchor preset keyframes to In or Out** (transform up at the start, down at the end).
 - [x] 138. **Adjustment layers**.
 
@@ -196,7 +196,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 147. **Track Matte and Luma Key**.
 - [x] 148. **Warp Stabilizer**.
 - [x] 149. **Lens Distortion, Mirror, Corner Pin**.
-- [~] 150. **Drop Shadow, Glow, Noise and Grain**. *Left: a standalone Grain effect.*
+- [x] 150. **Drop Shadow, Glow, Noise and Grain**. Grain (Video Effects > Noise & Grain): soft film grain with Intensity, Size, Color, Midtone Weighting, Animate and Seed, on the CPU and GPU renderers alike; stylize passes now work on color mattes too.
 - [x] 151. **Generators**: color matte, gradient, black video, bars and tone, counting leader.
 - [ ] 152. **OpenFX plugin hosting**.
 
@@ -257,13 +257,13 @@ video, and an r/premiere thread on the features editors can't live without.
 ## M18. Captions and transcription
 
 - [x] 195. **Speech to text** transcription of clips and sequences.
-- [~] 196. **Transcript search** to find sound bites across hours of footage. *Left: search across source clips and the project.*
-- [~] 197. **Text-based editing**: cut the sequence by editing the transcript. *Left: select transcript text and cut it.*
+- [x] 196. **Transcript search** to find sound bites across hours of footage. *The Text panel searches This Sequence or All Media; a hit opens its clip in the Source monitor at the line.*
+- [x] 197. **Text-based editing**: cut the sequence by editing the transcript. *Click, drag or Shift+click words in the transcript, then Delete ripple-cuts them (one undo step).*
 - [x] 198. **Caption track and styles**, with an opaque or translucent background.
 - [x] 199. **Import and export SRT, VTT, SCC**.
-- [ ] 200. **Align a pasted script** to the audio for exact captions.
+- [x] 200. **Align a pasted script** to the audio for exact captions. *Captions > Align Script: the pasted script's wording, timed by an edit-distance alignment to the transcript.*
 - [x] 201. **Convert captions to graphics** so they can animate and fade.
-- [~] 202. **Burn-in captions on export** and translate them. *Left: caption translation.*
+- [-] 202. **Burn-in captions on export** and translate them. *Burn-in done. Translation needs a translation model or online service; none ships offline, so it is left out.*
 
 ## M19. Workspaces and UI
 
@@ -271,10 +271,10 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 204. **Shortcut overlay** (`?`).
 - [x] 205. **Undo history panel**.
 - [x] 206. **Dockable panels** across several monitors.
-- [~] 207. **Save, switch and export workspaces**. *Left: export a workspace to a file.*
+- [x] 207. **Save, switch and export workspaces**. Workspaces > Export Workspace… writes the layout and panel sizes to a `.a1workspace` file; Import Workspace… adds one as a custom workspace.
 - [x] 208. **Jump to a panel by shortcut** even when closed (Project, Effect Controls, Effects).
 - [x] 209. **Maximize the panel under the cursor** (`` ` ``).
-- [~] 210. **Keyboard shortcut editor** (`Ctrl+Alt+K`): keyboard map, search, drag a command onto a key, conflicts, presets, right-click any command to bind it. *Left: right-click any command to bind it.*
+- [x] 210. **Keyboard shortcut editor** (`Ctrl+Alt+K`): keyboard map, search, drag a command onto a key, conflicts, presets, right-click any command to bind it. Right-click any command in a menu to open Keyboard Shortcuts on it.
 - [x] 211. **Preferences dialog**: appearance brightness, highlight color, timeline and playback settings.
 
 ## M20. Export
@@ -296,7 +296,7 @@ video, and an r/premiere thread on the features editors can't live without.
 
 - [x] 224. **Scene Edit Detection**: cut an already-edited file at its cuts.
 - [x] 225. **Auto Reframe** for 9x16 and 1x1 versions.
-- [ ] 226. **Generative Extend** of a clip's head or tail.
+- [-] 226. **Generative Extend** of a clip's head or tail. *Not possible offline: it needs a generative video model, which A1Edit doesn't ship.*
 - [x] 227. **Object masking and tracking**.
 - [x] 228. **Auto color** and shot matching.
 
@@ -305,7 +305,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 229. **Sequence tab** above the timeline.
 - [x] 230. **Timeline Display Settings** menu: thumbnails, waveforms, clip names, track heights.
 - [x] 231. **Tab close button and panel menu** (≡) on each sequence tab.
-- [~] 232. **Several sequence tabs at once**: drag to reorder, middle-click to close. *Left: drag tabs to reorder, middle-click to close.*
+- [x] 232. **Several sequence tabs at once**: drag to reorder, middle-click to close. Sequence tabs drag sideways to reorder (a line marks where) and close on a middle-click.
 - [x] 233. **Timecode in Premiere's blue**, not white.
 - [x] 234. **Scrub the timecode**: drag on it left or right to move the playhead.
 - [x] 235. **Type into the timecode**: `500` means 00:00:05:00, `+30` moves 30 frames ahead, `-1.` one second back.
@@ -334,16 +334,16 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 255. **Blue shield-shaped playhead head** with a blue line, instead of the white square.
 - [x] 256. **Playhead line through every track**, down past the audio scrollbar.
 - [x] 257. **Adaptive tick spacing** at every zoom level.
-- [~] 258. **In/Out range bar** with draggable ends and a draggable middle to move the whole range. *Left: dragging the In/Out bar ends and middle.*
+- [x] 258. **In/Out range bar** with draggable ends and a draggable middle to move the whole range. The ruler's In/Out bar: drag an end to move In or Out, the middle to move the range, in one undo step.
 - [x] 259. **In/Out shading** across all tracks.
 - [x] 260. **Markers with color and duration bars**; drag to move, double-click to edit.
 - [x] 261. **Marker hover tooltip** with name and comment.
 - [x] 262. **Render bar** under the ruler: red, yellow, green.
-- [~] 263. **Snap indicator**: vertical line with arrowheads where a clip snaps. *Left: snap indicator line with arrowheads.*
+- [x] 263. **Snap indicator**: vertical line with arrowheads where a clip snaps. A white line with arrowheads runs down the lanes where a dragged clip, edge or drop snaps.
 - [x] 264. **Shift while scrubbing** snaps the playhead to edits and markers.
 - [x] 265. **Time display formats**: timecode, frames, feet+frames, audio samples.
 - [x] 266. **Drop-frame timecode** for 29.97 and 59.94.
-- [ ] 267. **Darker area after the sequence end**.
+- [x] 267. **Darker area after the sequence end**. The lanes past the sequence's end are shaded darker.
 
 ## M24. Track headers
 
@@ -374,18 +374,18 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 289. **Waveform** on audio clips.
 - [x] 290. **fx badge**, yellow when keyframed.
 - [x] 291. **Label color menu** on clips.
-- [~] 292. **Premiere's default label colors**: video Iris, audio Caribbean, stills Lavender, nests Forest, adjustment layers Lavender, titles Mango. *Left: default labels for titles (Mango) and adjustment layers (Lavender).*
+- [x] 292. **Premiere's default label colors**: video Iris, audio Caribbean, stills Lavender, nests Forest, adjustment layers Lavender, titles Mango. Titles and graphics default to Mango, adjustment layers to Lavender.
 - [x] 293. **Premiere's 16 label swatches** with names (Violet, Iris, Caribbean, Lavender, Cerulean, Forest, Rose, Mango and the rest).
 - [x] 294. **Still images get their own label color** (today the JPEG and the MP4 share purple).
 - [x] 295. **Still image thumbnails**: show the picture, not an empty dark box.
 - [x] 296. **Rectified waveform** filling the clip height, per channel on tall tracks (today it is a thin line).
-- [~] 297. **fx badge colors**: grey none, yellow Motion/Opacity changed, purple effect added, both. *Left: badge colors by effect type (grey, yellow Motion/Opacity, purple effect).*
+- [x] 297. **fx badge colors**: grey none, yellow Motion/Opacity changed, purple effect added, both. Grey untouched, yellow when Motion/Opacity/Volume or another fixed effect changed, purple with an added effect, green for both; a red underline when the master clip has effects.
 - [x] 298. **Selected clip**: brighter body and white outline.
-- [ ] 299. **Linked clip names underlined**.
-- [~] 300. **Out-of-sync badge** with the frame offset in red, and Move/Slip into Sync. *Left: Move/Slip into Sync.*
-- [ ] 301. **Media-end triangles** in clip corners when the clip reaches the media's first or last frame.
+- [x] 299. **Linked clip names underlined**. Linked clips have their names underlined.
+- [x] 300. **Out-of-sync badge** with the frame offset in red, and Move/Slip into Sync. Right-click an out-of-sync clip: Move into Sync or Slip into Sync (the partner stays put).
+- [x] 301. **Media-end triangles** in clip corners when the clip reaches the media's first or last frame. A corner triangle shows where a clip reaches its media's first or last frame.
 - [x] 302. **Speed in the clip name**: `[200%]`, `[-100%]` for reverse.
-- [~] 303. **Offline media** drawn red with "Media Offline". *Left: offline clips drawn red on the timeline.*
+- [x] 303. **Offline media** drawn red with "Media Offline". Clips whose media is missing or made offline are drawn red with "Media Offline", without thumbnails or waveforms.
 - [x] 304. **Transitions drawn as a shaded block** with the name, trimmable from either edge.
 - [x] 305. **Clip markers** drawn on the clip.
 - [x] 306. **Keyframe dots on rubber bands**: drag to change, Ctrl-click to add.
@@ -400,18 +400,18 @@ video, and an r/premiere thread on the features editors can't live without.
 
 - [x] 313. **Copy and cut** keep effects and keyframes.
 - [x] 314. **Paste and Paste Insert** at the playhead.
-- [~] 315. **Paste Attributes dialog**: checkboxes for Motion, Opacity, Time Remapping, Volume, Channel Volume, Panner and each effect. *Left: Paste Attributes dialog with checkboxes.*
-- [ ] 316. **Scale Attribute Times** option to stretch keyframes to the target clip's length.
-- [~] 317. **Paste to the lowest targeted track**, as Premiere does by default, or to the same track. *Left: paste to the lowest targeted track.*
+- [x] 315. **Paste Attributes dialog**: checkboxes for Motion, Opacity, Time Remapping, Volume, Channel Volume, Panner and each effect. Paste Attributes (Ctrl+Alt+V) opens a dialog listing Motion, Opacity, Time Remapping, Volume, Channel Volume, Panner and each copied effect, with checkboxes.
+- [x] 316. **Scale Attribute Times** option to stretch keyframes to the target clip's length. Scale Attribute Times in the dialog stretches keys to each target's length; off, they keep their distance from the clip's start.
+- [x] 317. **Paste to the lowest targeted track**, as Premiere does by default, or to the same track. Paste goes to the lowest targeted track of each kind, keeping the copied clips' spacing across tracks; Preferences > Timeline turns it off to paste on the clips' own tracks.
 - [x] 318. **Paste Insert** shortcut (`Ctrl+Shift+V`).
 - [x] 319. **Alt-drag to duplicate** a clip with its effects.
 - [x] 320. **Alt-drag one half of a linked clip** without the other.
-- [~] 321. **Ctrl+Alt-drag to swap** two clips (rearrange edit). *Left: Ctrl+Alt-drag swap.*
+- [x] 321. **Ctrl+Alt-drag to swap** two clips (rearrange edit). Ctrl+Alt held as a clip drag starts is Premiere's rearrange: extract (the gap closes) and insert where it's dropped; dropped past a neighbor, the two swap.
 - [x] 322. **Copy between sequences** keeping track layout and offsets.
-- [ ] 323. **Copy one effect** in Effect Controls and paste onto many clips.
+- [x] 323. **Copy one effect** in Effect Controls and paste onto many clips. With an effect picked in Effect Controls, Copy copies just it; Paste puts it on every selected clip of the same kind, keys kept in place.
 - [x] 324. **Copy and paste keyframes** between clips at the playhead.
 - [x] 325. **Copy a transition** and paste it onto other edits.
-- [ ] 326. **Drag an effect from Effect Controls** onto another clip.
+- [x] 326. **Drag an effect from Effect Controls** onto another clip. An effect's heading in Effect Controls drags onto any timeline clip, which gets a copy with its keys.
 - [x] 327. **Copy and paste markers**.
 - [x] 328. **Paste keeps link groups** between video and audio.
 
@@ -425,7 +425,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 334. **Linked Selection toggle** decides whether linked clips select together.
 - [x] 335. **Select edit points**: click an edit for a red bracket, Ctrl-click for yellow ripple, several at once.
 - [x] 336. **Double-click a clip** to open it in the Source monitor.
-- [~] 337. **Shift-drag** moves a clip between tracks without changing time. *Left: moving between tracks with time locked.*
+- [x] 337. **Shift-drag** moves a clip between tracks without changing time. Shift locks a clip drag to one axis: mostly up or down keeps the time and moves between tracks; mostly sideways pins the track.
 - [x] 338. **Fuller context menu**: Group, Synchronize, Merge Clips, Make Subsequence, Multi-Camera, Frame Hold, Time Interpolation, Scale/Set to Frame Size, Link Media, Make Offline, Properties.
 - [x] 339. **Drop ghost from the bin** at the clip's real length.
 - [x] 340. **Drop onto the Program monitor**: Insert, Overwrite, Overlay, Replace, Place on Top, Append at End.
@@ -453,7 +453,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 359. **Edit in an external audio editor** and see the change come back.
 - [x] 360. **Extract audio** from video clips to new WAV files.
 - [x] 361. **Essential Sound panel**: tag clip type, then Loudness, Repair, Clarity, Creative and Volume per type.
-- [~] 362. **Audio presets** (podcast voice, phone call, radio, underwater, large room). *Left: underwater preset.*
+- [x] 362. **Audio presets** (podcast voice, phone call, radio, underwater, large room). Essential Sound has Podcast Voice, From Radio, From Telephone, Underwater (dialogue, SFX, ambience) and Large Room presets.
 - [x] 363. **Audio Effects category** in the Effects panel: Amplitude, Delay, Filter and EQ, Modulation, Noise Reduction, Reverb, Special, Stereo Imagery, Time and Pitch.
 - [x] 364. **Single effects**: Amplify, Channel Mixer, Hard Limiter, Tube-modeled Compressor, Analog Delay, Notch Filter, High/Low Pass, Bass, Treble, Chorus/Flanger, Phaser, Vocal Enhancer, Pitch Shifter, Stereo Expander.
 - [x] 365. **Audio effect editor windows** with curves and presets, not only sliders.
@@ -468,17 +468,17 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 371. **Import stills** with a default 5-second duration.
 - [x] 372. **Still image default duration** preference in seconds or frames.
 - [x] 373. **Scale stills to frame size** on import (preference).
-- [ ] 374. **Keep full resolution** of large stills when zooming in, instead of the downscaled frame.
+- [x] 374. **Keep full resolution** of large stills when zooming in, instead of the downscaled frame. Zoomed in past fit, the Program Monitor renders above the sequence's resolution (up to 4x, 8192 px), so a large still or a title keeps its detail; at fit nothing costs more.
 - [x] 375. **Layered PSD import** as a sequence, merged image or chosen layers.
 - [x] 376. **Transparent PNG / PSD** with correct alpha over lower tracks.
 - [x] 377. **Image sequence import** from numbered files at a chosen frame rate.
-- [ ] 378. **Ken Burns pan and zoom** presets for photos.
-- [~] 379. **Rotate and flip** stills without opening Effect Controls. *Left: rotate/flip commands for stills.*
+- [x] 378. **Ken Burns pan and zoom** presets for photos. Clip > Ken Burns: Zoom In, Zoom Out, Pan Left/Right/Up/Down key Motion from the clip's first frame to its last, sized to the sequence so no edge shows.
+- [x] 379. **Rotate and flip** stills without opening Effect Controls. Clip > Rotate and Flip: Rotate 90° Clockwise/Counterclockwise (Motion's rotation, keys and all) and Flip Horizontal/Vertical (adds or removes the Flip effect), bindable.
 - [x] 380. **Edit Original** opens the image in an external image editor and reloads it.
 - [x] 381. **Export Frame** as JPEG, PNG, TIFF, BMP, DPX.
 - [x] 382. **Freeze frame to a still** in the bin.
 - [x] 383. **Photo slideshow**: Automate to Sequence with default transitions between stills.
-- [~] 384. **EXIF orientation** respected on import. *Left: EXIF orientation for imported stills.*
+- [x] 384. **EXIF orientation** respected on import. Stills read their EXIF orientation (ffmpeg doesn't), so portrait photos import upright at their turned size.
 - [x] 385. **Image-control effects on stills**: Brightness & Contrast, Color Balance, Levels, Curves, Unsharp Mask.
 
 ## M30. Effect Controls, Project and monitor UI
@@ -497,7 +497,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 397. **Double-click a sequence in the bin** to open it in the timeline.
 - [x] 398. **Monitor button editor** (+) to add or remove transport buttons.
 - [x] 399. **Monitor settings menu**: paused resolution, high quality playback, display mode (composite, alpha, waveform), overlays.
-- [~] 400. **Monitor zoom with scrollbars**. *Left: monitor scrollbars when zoomed.*
+- [x] 400. **Monitor zoom with scrollbars**. A zoomed-in monitor shows scrollbars along its bottom and right; drag a thumb or click the bar to pan.
 
 ## M31. Menus, panels and dialogs
 
@@ -517,10 +517,10 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 411. **Zoom tree walks**: clips toggling visibility while zooming still make Qt walk the item tree. Measured on 300 clips: the toggling costs about 0.4 ms a step; the cost was the fade handles' visibility binding (prefs and track reads, twice per clip per step), now worked out once per clip. A zoom step went from 13 ms to 5 ms.
 - [x] 412. **Waveforms drawn during sync**: `WaveformItem` still draws on the render thread while the GUI waits. It works out its columns in `updatePolish()` on the GUI thread; the sync copies them into scene graph geometry (GPU) or shows the picture painted in polish (software renderer).
 - [x] 413. **Scopes stall seen once**: one real-GPU run built only 128 scope plots in playback and none during a drag. Not reproduced (no display here; an unfocused window's frame callbacks are the compositor's to throttle). Found and fixed a real gap on the way: a frame drawn inside the scopes' 100 ms readback interval was skipped, so the last frame of a drag never reached the scopes; a skipped readback now asks for one more draw when the interval is up (checked on OpenGL: the scopes end on the final picture).
-- [ ] 414. **YCbCr Parade labels**: the monitor's YCbCr Parade labels its columns R G B when the panel's parade type is RGB.
-- [ ] 415. **Default track height**: 44 px is taller than Premiere's. Decide on a smaller default and check the scripts that click by row.
-- [ ] 416. **Eyedropper keyframes**: a color picked with the eyedropper can't be keyframed yet.
-- [ ] 417. **PSD blend modes**: layered PSD import only does Normal.
+- [x] 414. **YCbCr Parade labels**: the monitor's YCbCr Parade labels its columns R G B when the panel's parade type is RGB. The monitor's parade now carries the panel's options, so YCbCr Parade labels its columns Y Cb Cr.
+- [x] 415. **Default track height**: 44 px is taller than Premiere's. Decide on a smaller default and check the scripts that click by row. Default is 36 px, about Premiere's; double-click reset and the header use it. The six UI scripts that click by pixel set 44 px rows first.
+- [x] 416. **Eyedropper keyframes**: a color picked with the eyedropper can't be keyframed yet. Colors key through their stopwatch (Effect Controls) with prev/add/next key buttons; a keyed color is three hidden params (`key@r/g/b`), so undo, save, presets and paste carry it, and the compositor draws each frame's color.
+- [x] 417. **PSD blend modes**: layered PSD import only does Normal. `psd::merge` blends every Photoshop mode (Multiply, Screen, Overlay, Soft/Hard/Vivid/Linear/Pin Light, Hard Mix, Difference, Exclusion, Subtract, Divide, Hue, Saturation, Color, Luminosity, Dissolve, Darker/Lighter Color...) with the W3C formulas, at 8 and 16 bits.
 
 ### Drag start latency
 

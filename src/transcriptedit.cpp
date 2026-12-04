@@ -75,6 +75,125 @@ QVariantList words(const QVariantList &sequenceLines)
     return out;
 }
 
+QVariantList alignScript(const QVariantList &words, const QString &script, int maxChars, qint64 pauseFrames)
+{
+    QVariantList out;
+    const QStringList tokens = script.simplified().split(' ', Qt::SkipEmptyParts);
+    const int n = int(tokens.size()), m = int(words.size());
+    if (n == 0 || m == 0)
+        return out;
+    QStringList a, b;
+    for (const QString &t : tokens)
+        a.append(bare(t));
+    for (const QVariant &w : words)
+        b.append(bare(w.toMap().value("text").toString()));
+    // Edit distance, keeping each cell's move: 0 diagonal, 1 skip a script
+    // word, 2 skip a transcript word. Punctuation-only script tokens cost
+    // nothing to skip.
+    std::vector<uint8_t> move(size_t(n + 1) * size_t(m + 1));
+    std::vector<int> prev(m + 1), cur(m + 1);
+    for (int j = 0; j <= m; ++j) {
+        prev[j] = j;
+        move[j] = 2;
+    }
+    for (int i = 1; i <= n; ++i) {
+        const int skipA = a[i - 1].isEmpty() ? 0 : 1;
+        cur[0] = prev[0] + skipA;
+        move[size_t(i) * (m + 1)] = 1;
+        for (int j = 1; j <= m; ++j) {
+            const int diag = prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : a[i - 1].isEmpty() ? 2 : 1);
+            const int up = prev[j] + skipA, left = cur[j - 1] + 1;
+            // Ties skip transcript words: walking back from the end, that
+            // lines the script up with the earliest place it was said.
+            int best = diag;
+            uint8_t how = 0;
+            if (up < best) { best = up; how = 1; }
+            if (left <= best) { best = left; how = 2; }
+            cur[j] = best;
+            move[size_t(i) * (m + 1) + j] = how;
+        }
+        std::swap(prev, cur);
+    }
+    // Walk back: each script word paired with a transcript word, or none.
+    std::vector<int> pair(n, -1);
+    for (int i = n, j = m; i > 0 || j > 0;) {
+        const uint8_t how = move[size_t(i) * (m + 1) + j];
+        if (i > 0 && j > 0 && how == 0) {
+            if (!a[i - 1].isEmpty())
+                pair[i - 1] = j - 1;
+            --i;
+            --j;
+        } else if (i > 0 && (how == 1 || j == 0)) {
+            --i;
+        } else {
+            --j;
+        }
+    }
+    // Unpaired script words take their time from the words around them.
+    std::vector<qint64> start(n, -1), end(n, -1);
+    for (int i = 0; i < n; ++i)
+        if (pair[i] >= 0) {
+            const QVariantMap w = words[pair[i]].toMap();
+            start[i] = w.value("start").toLongLong();
+            end[i] = qMax(start[i] + 1, w.value("end").toLongLong());
+        }
+    const qint64 first = words.first().toMap().value("start").toLongLong();
+    const qint64 last = words.last().toMap().value("end").toLongLong();
+    for (int i = 0; i < n;) {
+        if (start[i] >= 0) {
+            ++i;
+            continue;
+        }
+        int k = i;
+        while (k < n && start[k] < 0)
+            ++k;
+        const qint64 from = i > 0 ? end[i - 1] : first;
+        const qint64 to = k < n ? start[k] : last;
+        const int count = k - i;
+        for (int c = 0; c < count; ++c) {
+            start[i + c] = from + (to - from) * c / count;
+            end[i + c] = qMax(start[i + c] + 1, from + (to - from) * (c + 1) / count);
+        }
+        i = k;
+    }
+    // Captions: up to two lines of maxChars, ending at a sentence's end or
+    // a pause.
+    const int limit = qMax(8, maxChars) * 2;
+    QString text;
+    qint64 capStart = 0, capEnd = 0, lastOut = 0;
+    auto flush = [&] {
+        if (text.isEmpty())
+            return;
+        QString shown = text;
+        if (shown.size() > maxChars) {
+            int cut = shown.lastIndexOf(' ', shown.size() / 2 + 4);
+            if (cut <= 0)
+                cut = shown.indexOf(' ', shown.size() / 2);
+            if (cut > 0)
+                shown[cut] = '\n';
+        }
+        const qint64 s0 = qMax(capStart, lastOut);
+        const qint64 e0 = qMax(s0 + 1, capEnd);
+        out.append(QVariantMap{{"start", s0}, {"end", e0}, {"text", shown}});
+        lastOut = e0;
+        text.clear();
+    };
+    for (int i = 0; i < n; ++i) {
+        const QString &token = tokens[i];
+        if (!text.isEmpty() && (text.size() + 1 + token.size() > limit || start[i] - capEnd > pauseFrames))
+            flush();
+        if (text.isEmpty())
+            capStart = start[i];
+        text += (text.isEmpty() ? "" : " ") + token;
+        capEnd = end[i];
+        const QChar tail = token.back();
+        if (tail == '.' || tail == '?' || tail == '!' || tail == QChar(0x2026))
+            flush();
+    }
+    flush();
+    return out;
+}
+
 QVariantList find(const QVariantList &words, const QString &phrase)
 {
     const QStringList wanted = bareWords(phrase);
@@ -330,6 +449,29 @@ QVariantList TranscriptTools::find(const QString &phrase) const
     return transcript::find(words(), phrase);
 }
 
+QVariantList TranscriptTools::searchMedia(const QString &phrase, const QStringList &paths, int limit) const
+{
+    QVariantList out;
+    const QString needle = phrase.simplified();
+    if (needle.isEmpty())
+        return out;
+    for (const QString &path : paths) {
+        if (!m_transcriber->hasTranscript(path))
+            continue;
+        for (const QVariant &segment : m_transcriber->transcriptOf(path)) {
+            const QVariantMap map = segment.toMap();
+            const QString text = map.value("text").toString().simplified();
+            if (!text.contains(needle, Qt::CaseInsensitive))
+                continue;
+            out.append(QVariantMap{{"path", path}, {"start", map.value("start")}, {"end", map.value("end")},
+                                   {"text", text}, {"speaker", map.value("speaker")}});
+            if (out.size() >= limit)
+                return out;
+        }
+    }
+    return out;
+}
+
 QVariantList TranscriptTools::fillerHits(const QStringList &extra) const
 {
     return transcript::fillers(words(), extra);
@@ -357,6 +499,25 @@ QVariantList TranscriptTools::silences(double thresholdDb, double minSeconds, do
                                                          std::llround(padSeconds * fps)))
         out.append(QVariantMap{{"start", r.start}, {"end", r.end}});
     return out;
+}
+
+int TranscriptTools::alignScript(const QString &script, int maxChars, bool replaceExisting)
+{
+    const qint64 pause = std::llround(m_timeline->state().fps());
+    const QVariantList captions = transcript::alignScript(words(), script, maxChars, pause);
+    if (captions.isEmpty())
+        return 0;
+    m_timeline->editWith(tr("Align Script"), [&](TimelineState &state) {
+        if (replaceExisting)
+            while (!state.captions.isEmpty())
+                state.removeCaption(state.captions.first().id);
+        for (const QVariant &v : captions) {
+            const QVariantMap c = v.toMap();
+            const qint64 start = c.value("start").toLongLong();
+            state.addCaption(start, qMax<qint64>(1, c.value("end").toLongLong() - start), c.value("text").toString());
+        }
+    });
+    return int(captions.size());
 }
 
 bool TranscriptTools::cutWords(int from, int to)

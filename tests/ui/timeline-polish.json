@@ -1,0 +1,170 @@
+[
+ {
+  "wait": 800
+ },
+ {
+  "eval": "const p = mediaPool.paths().find(x => mediaPool.get(x).hasAudio && mediaPool.get(x).hasVideo); timeline.selectAll(); timeline.deleteSelection(false); const ids = timeline.placeMedia(p, 0, 0, false); const ids2 = timeline.placeMedia(p, 400, 0, false); timeline.clearSelection(); Ui.transitionClipboard = { path: p, ids: ids, ids2: ids2, find: (pred) => { let hit = null; (function f(o) { if (!o || hit) return; if (pred(o)) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return hit } }"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard; t.video = t.find(o => o.clipId === t.ids[0] && o.splitChannels !== undefined); t.fx = t.find(o => o.objectName === 'fxBadge' && o.parent && o.parent.parent && o.parent.parent.parent === t.video)"
+ },
+ {
+  "check": "Ui.transitionClipboard.video !== null && Ui.transitionClipboard.fx !== null && Ui.transitionClipboard.fx.lit === 0",
+  "note": "an untouched clip's fx badge is grey"
+ },
+ {
+  "eval": "timeline.setParam(Ui.transitionClipboard.ids[0], 1, 'opacity', 50, 0)"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "Ui.transitionClipboard.fx.lit === 1 && String(Ui.transitionClipboard.fx.color) === '#e3c249'",
+  "note": "a changed Opacity lights it yellow"
+ },
+ {
+  "eval": "timeline.addEffect([Ui.transitionClipboard.ids[0]], 'lumetri')"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "Ui.transitionClipboard.fx.lit === 3",
+  "note": "Opacity changed and an effect added: green"
+ },
+ {
+  "check": "Ui.transitionClipboard.video.atMediaStart && Ui.transitionClipboard.video.atMediaEnd",
+  "note": "a whole-file clip shows both media-end triangles"
+ },
+ {
+  "eval": "timeline.trimClip(Ui.transitionClipboard.ids[0], true, 10)"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "!Ui.transitionClipboard.video.atMediaStart && Ui.transitionClipboard.video.atMediaEnd",
+  "note": "trimming the head drops the start triangle"
+ },
+ {
+  "check": "(t => { const l = t.find(o => o.text !== undefined && o.font !== undefined && o.font.underline === true && o.parent && o.parent.parent && o.parent.parent.parent === t.video); return l !== null })(Ui.transitionClipboard)",
+  "note": "a linked clip's name is underlined"
+ },
+ {
+  "check": "(t => { const s = t.find(o => o.objectName === 'pastEndShade'); return s !== null && s.visible && s.width > 0 })(Ui.transitionClipboard)",
+  "note": "the lanes after the sequence end are shaded"
+ },
+ {
+  "eval": "mediaPool.makeOffline([Ui.transitionClipboard.path])"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "Ui.transitionClipboard.video.offline",
+  "note": "a clip whose media is offline knows it"
+ },
+ {
+  "check": "(t => { const o = t.find(x => x.objectName === 'offlineText' && x.parent && x.parent.parent === t.video); return o !== null && o.visible })(Ui.transitionClipboard)",
+  "note": "and says Media Offline in red"
+ },
+ {
+  "eval": "timeline.undo(); timeline.undo(); timeline.undo()"
+ },
+ {
+  "eval": "timeline.selectIds([Ui.transitionClipboard.ids[0]])"
+ },
+ {
+  "wait": 500
+ },
+ {
+  "eval": "timeline.selectIds([Ui.transitionClipboard.ids2[0]])"
+ },
+ {
+  "run": "edit.undoSelection"
+ },
+ {
+  "check": "timeline.isSelected(Ui.transitionClipboard.ids[0]) && !timeline.isSelected(Ui.transitionClipboard.ids2[0])",
+  "note": "Undo Selection goes back to the earlier pick"
+ },
+ {
+  "run": "edit.redoSelection"
+ },
+ {
+  "check": "timeline.isSelected(Ui.transitionClipboard.ids2[0])",
+  "note": "Redo Selection comes forward again"
+ },
+ {
+  "eval": "timeline.setParam(Ui.transitionClipboard.ids[0], 1, 'opacity', 40, 0); timeline.selectIds([Ui.transitionClipboard.ids[0]]); timeline.copySelection(); timeline.selectIds([Ui.transitionClipboard.ids2[0]])"
+ },
+ {
+  "run": "edit.pasteAttributes"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "pasteAttributesDialog.visible && pasteAttributesDialog.attributes.some(a => a.key === 'v:opacity') && pasteAttributesDialog.attributes.some(a => a.key === 'a:volume')",
+  "note": "Paste Attributes lists Opacity, Volume and the rest with checkboxes"
+ },
+ {
+  "eval": "const next = Object.assign({}, pasteAttributesDialog.checked); for (const k in next) next[k] = k === 'v:opacity'; pasteAttributesDialog.checked = next"
+ },
+ {
+  "eval": "timeline.pasteAttributesWith(pasteAttributesDialog.chosen(), pasteAttributesDialog.scaleTimes); pasteAttributesDialog.close()"
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.ids2[0]).effects.find(e => e.type === 'opacity').params.find(p => p.key === 'opacity').value === 40",
+  "note": "only the checked Opacity is pasted"
+ },
+ {
+  "eval": "timeline.setInOutRange(30, 90)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "(t => { const b = t.find(o => o.objectName === 'inOutBar'); return b !== null && b.visible && b.width > 8 })(Ui.transitionClipboard)",
+  "note": "the In/Out bar has a handle to drag"
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard; const b = t.find(o => o.objectName === 'inOutBar'); const p = b.mapToItem(null, b.width / 2, b.height / 2); t.bar = [Math.round(p.x), Math.round(p.y)]; t.bar"
+ },
+ {
+  "check": "timeline.inPoint === 30 && timeline.outPoint === 90",
+  "note": "In and Out set as one range"
+ },
+ {
+  "eval": "timeline.undo(); timeline.inPoint"
+ },
+ {
+  "check": "timeline.inPoint !== 30",
+  "note": "one undo takes the range back"
+ },
+ {
+  "eval": "timelinePanel.snapLineFrame = 50; timelinePanel.dragMode = 'move'"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "(t => { const s = t.find(o => o.objectName === 'snapIndicator'); return s !== null && s.visible })(Ui.transitionClipboard)",
+  "note": "the snap indicator shows while a drag snaps"
+ },
+ {
+  "eval": "timelinePanel.resetDrag()"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "(t => { const s = t.find(o => o.objectName === 'snapIndicator'); return s !== null && !s.visible })(Ui.transitionClipboard)",
+  "note": "and goes when the drag ends"
+ },
+ {
+  "quit": 0
+ }
+]

@@ -576,6 +576,7 @@ ScopeItem::Plot ScopeItem::compute(const Request &request)
         if (mode == "paradeYuv" && !built.paradeType.startsWith("yuv"))
             built.paradeType = "yuv";
         plot.image = parade(frame, built);
+        plot.options = built; // the labels name the columns drawn: Y Cb Cr here
     } else if (mode == "vectorscope" || mode == "vectorscopeHls") {
         plot.image = vectorscope(frame, mode == "vectorscopeHls", options);
     } else {

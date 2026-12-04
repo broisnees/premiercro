@@ -47,6 +47,13 @@ QVariantList repeatedTakes(const QVariantList &words, double threshold = 0.6, in
 // subsequence of words over the longer one's length.
 double similarity(const QString &a, const QString &b);
 
+// Align a pasted script to the speech: the script's words lined up with
+// the transcript's (an edit-distance alignment, so misheard, missing and
+// extra words are bridged), then cut into captions at sentence ends, long
+// pauses and `maxChars` a line (two lines a caption). Each caption keeps
+// the script's own wording: [{start, end (frames), text}].
+QVariantList alignScript(const QVariantList &words, const QString &script, int maxChars = 42, qint64 pauseFrames = 30);
+
 // Whisper's word confidence: words under `threshold` are worth a look.
 QVariantList lowConfidence(const QVariantList &words, double threshold = 0.5);
 
@@ -78,6 +85,10 @@ public:
 
     Q_INVOKABLE QVariantList words() const;
     Q_INVOKABLE QVariantList find(const QString &phrase) const;
+    // Transcript search across source media: every line of these files'
+    // transcripts holding `phrase` (any case), [{path, start, end (seconds),
+    // text, speaker}], file by file, at most `limit` of them.
+    Q_INVOKABLE QVariantList searchMedia(const QString &phrase, const QStringList &paths, int limit = 500) const;
     Q_INVOKABLE QVariantList fillerHits(const QStringList &extra = {}) const;
     Q_INVOKABLE QVariantList repeatedTakes(double threshold = 0.6) const;
     Q_INVOKABLE QVariantList lowConfidence(double threshold = 0.5) const;
@@ -87,6 +98,9 @@ public:
 
     // Ripple-deletes words from..to (inclusive), one undo step.
     Q_INVOKABLE bool cutWords(int from, int to);
+    // Captions from a pasted script, timed by the sequence transcript (see
+    // transcript::alignScript); one undo step. Returns how many were made.
+    Q_INVOKABLE int alignScript(const QString &script, int maxChars = 42, bool replaceExisting = true);
     Q_INVOKABLE int deleteRanges(const QVariantList &ranges, const QString &label);
     Q_INVOKABLE bool fixWord(int index, const QString &text);
     Q_INVOKABLE bool renameSpeaker(const QVariant &speaker, const QString &name);

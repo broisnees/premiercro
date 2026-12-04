@@ -69,6 +69,20 @@ struct Effect {
     QMap<QString, Param> params;
     QVariantMap strings; // text, font names and colors for titles and tints
     double param(const QString &key, double time) const;
+    // Keyframed colors: a color string animates through three hidden params,
+    // "<key>@r", "@g" and "@b" (0..255), so undo, saving, presets and paste
+    // carry the keys as they carry any param's. The string keeps the color
+    // shown with no keys.
+    static QString colorChannel(const QString &key, int channel);
+    bool colorAnimated(const QString &key) const;
+    QColor colorAt(const QString &key, double time, const QString &fallback = QStringLiteral("#ffffff")) const;
+    void setColorKey(const QString &key, double time, const QColor &color);
+    void clearColorKeys(const QString &key);
+    // The keys' times (all three channels share them).
+    QVector<double> colorKeyTimes(const QString &key) const;
+    bool hasColorKeys() const;
+    // Each animated color string set to its color at `time`, for the renderer.
+    void resolveColors(double time);
     bool operator==(const Effect &) const = default;
 };
 

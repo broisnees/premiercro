@@ -5,6 +5,7 @@ import QtQuick
 // keyboard talks to, the panel maximized with `~`, and the media being
 // dragged out of the bin.
 QtObject {
+    id: ui
     property string tool: "select"
     // Menus open now (PMenu counts itself): the app's shortcuts wait.
     property int openMenus: 0
@@ -418,6 +419,60 @@ QtObject {
         if (timeline.trimEdit(point.outgoing, point.incoming, trimKind, delta))
             program.seek(point.frame + (trimKind === "in" ? 0 : delta))
     }
+    // Dynamic trimming: in Trim mode, J and L play from the edit point and
+    // K (or any stop) moves the edit to where playback stopped.
+    property var dynamicTrim: null // the edit point being trimmed
+    function shuttleTrim(direction, slow) {
+        if (direction === 0) {
+            program.shuttle(0)
+            return
+        }
+        if (!dynamicTrim) {
+            const point = timeline.editPointAt(program.position)
+            if (!point.frame && point.frame !== 0) {
+                slow ? program.shuttleSlow(direction) : program.shuttle(direction)
+                return
+            }
+            program.seek(point.frame)
+            dynamicTrim = point
+        }
+        slow ? program.shuttleSlow(direction) : program.shuttle(direction)
+    }
+    function finishDynamicTrim() {
+        const point = dynamicTrim
+        if (!point)
+            return
+        dynamicTrim = null
+        // Played past what the media allows: the edit goes as far as it
+        // can, and the playhead lands on where it went.
+        const edge = () => {
+            const out = point.outgoing ? timeline.clip(point.outgoing) : null
+            const inc = point.incoming ? timeline.clip(point.incoming) : null
+            return out && out.clipId ? out.start + out.length : inc && inc.clipId ? inc.start : point.frame
+        }
+        let delta = Math.round(program.position - point.frame)
+        if (delta !== 0 && !timeline.trimEdit(point.outgoing, point.incoming, trimKind, delta)) {
+            let lo = 0, hi = Math.abs(delta)
+            const sign = Math.sign(delta)
+            while (hi - lo > 1) {
+                const mid = Math.floor((lo + hi) / 2)
+                if (timeline.canTrimEdit(point.outgoing, point.incoming, trimKind, sign * mid)) lo = mid
+                else hi = mid
+            }
+            if (lo > 0)
+                timeline.trimEdit(point.outgoing, point.incoming, trimKind, sign * lo)
+        }
+        program.seek(trimKind === "in" ? point.frame : edge())
+    }
+    readonly property Connections dynamicTrimWatch: Connections {
+        target: program
+        function onPlayingChanged() {
+            // Once the stop has settled (the player's last frame lands).
+            if (!program.playing && ui.dynamicTrim)
+                Qt.callLater(ui.finishDynamicTrim)
+        }
+    }
+    onTrimModeChanged: if (!trimMode && dynamicTrim) { program.pause(); dynamicTrim = null }
     property bool captionTrack: false    // show the caption track before any caption exists
     signal captionEditRequested(int id)
     signal trackFxRequested(int track, int slot)
@@ -428,6 +483,8 @@ QtObject {
         return selectedKeys.some(k => k.clipId === clipId && k.index === index && k.key === key && Math.abs(k.frame - frame) < 0.5)
     }
     signal layoutApplied()
+    // A menu row right-clicked: open Keyboard Shortcuts on its command.
+    signal bindCommandRequested(string command)
 
     function workspaceById(id) {
         const all = builtInWorkspaces.concat(customWorkspaces)
@@ -777,6 +834,29 @@ QtObject {
         customWorkspaces = customWorkspaces.concat([entry])
         prefs.set("workspaceCustom", JSON.stringify(customWorkspaces))
         applyWorkspace(id)
+    }
+    // Export Workspace: the current layout (and its panel sizes) as a file
+    // another machine can import; Import adds it as a custom workspace.
+    function workspaceFile(sizes) {
+        const w = projectWorkspace()
+        const layout = JSON.parse(JSON.stringify(w.layout))
+        if (sizes)
+            layout.sizes = sizes
+        return { format: "a1edit-workspace", version: 1, name: w.name, layout: layout }
+    }
+    function importWorkspaceFile(data) {
+        if (!data || data.format !== "a1edit-workspace" || !data.layout || !data.layout.frames)
+            return false
+        const entry = JSON.parse(JSON.stringify(data.layout))
+        entry.id = "custom-" + Date.now()
+        let name = String(data.name || "Imported")
+        while (builtInWorkspaces.concat(customWorkspaces).some(w => w.name === name))
+            name += " " + qsTr("(Imported)")
+        entry.name = name
+        customWorkspaces = customWorkspaces.concat([entry])
+        prefs.set("workspaceCustom", JSON.stringify(customWorkspaces))
+        applyWorkspace(entry.id)
+        return true
     }
     function deleteWorkspace(id) {
         customWorkspaces = customWorkspaces.filter(w => w.id !== id)

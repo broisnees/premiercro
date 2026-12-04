@@ -1,0 +1,107 @@
+[
+ {
+  "eval": "Ui.transitionClipboard = { find: (root, pred) => { let hit = null; (function f(o) { if (!o || hit) return; if (pred(o)) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(root); return hit } }"
+ },
+ {
+  "eval": "transcriber.replaceTranscript(mediaPool.paths()[0], [{start: 0.2, end: 2.0, text: 'hello there my friend', speaker: 1}, {start: 2.5, end: 4.5, text: 'this is a test', speaker: 1}]); Ui.showPanel('text'); textPanel.tab = 0; 0"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "transcriptTools.words().length >= 8",
+  "note": "the sequence transcript has its words"
+ },
+ {
+  "eval": "Ui.transitionClipboard.before = timeline.duration; const v = Ui.transitionClipboard.find(textPanel, o => o.objectName === 'transcriptView'); v.pickWord(1, false); v.pickWord(2, true); 0"
+ },
+ {
+  "check": "Ui.transitionClipboard.find(textPanel, o => o.objectName === 'transcriptView').selCount === 2",
+  "note": "a word and a Shift+click pick two words"
+ },
+ {
+  "check": "(t => t !== null && t.visible && t.text.indexOf('2') >= 0)(Ui.transitionClipboard.find(textPanel, o => o.objectName === 'transcriptCut'))",
+  "note": "Delete 2 Words shows"
+ },
+ {
+  "check": "Ui.transitionClipboard.find(textPanel, o => o.objectName === 'transcriptView').richText(Ui.transitionClipboard.find(textPanel, o => o.objectName === 'transcriptView').lines[0]).indexOf('<u>') >= 0",
+  "note": "the picked words are marked in the text"
+ },
+ {
+  "eval": "Ui.activePanel = 'text'"
+ },
+ {
+  "key": "Delete"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "timeline.duration < Ui.transitionClipboard.before && Ui.transitionClipboard.find(textPanel, o => o.objectName === 'transcriptView').selCount === 0",
+  "note": "Delete ripple-cuts the picked words from the sequence"
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.duration === Ui.transitionClipboard.before",
+  "note": "one undo step"
+ },
+ {
+  "eval": "Ui.transitionClipboard.find(textPanel, o => o.objectName === 'transcriptView').searchMedia = true; Ui.transitionClipboard.find(textPanel, o => o.objectName === 'transcriptSearch').text = 'A TEST'; 0"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "Ui.transitionClipboard.find(textPanel, o => o.objectName === 'transcriptView').mediaHits.length === 1 && Ui.transitionClipboard.find(textPanel, o => o.objectName === 'transcriptView').mediaHits[0].text === 'this is a test'",
+  "note": "All Media search finds the line in the clip's own transcript"
+ },
+ {
+  "check": "Ui.transitionClipboard.find(textPanel, o => o.objectName === 'transcriptMediaHits').visible",
+  "note": "the hits list replaces the sequence lines"
+ },
+ {
+  "eval": "Ui.transitionClipboard.find(textPanel, o => o.objectName === 'transcriptView').openHit(Ui.transitionClipboard.find(textPanel, o => o.objectName === 'transcriptView').mediaHits[0])"
+ },
+ {
+  "wait": 500
+ },
+ {
+  "check": "Ui.activeMonitor === 'source' && source.position > 0",
+  "note": "a hit opens its clip in the Source monitor at the line"
+ },
+ {
+  "eval": "Ui.transitionClipboard.find(textPanel, o => o.objectName === 'transcriptView').searchMedia = false; Ui.transitionClipboard.find(textPanel, o => o.objectName === 'transcriptSearch').text = ''; Ui.run('captions.alignScript')"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "alignScriptDialog.visible",
+  "note": "Align Script opens"
+ },
+ {
+  "eval": "alignScriptDialog.script = 'Hello there, my friend! This is a test.'; alignScriptDialog.apply()"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.captions.length >= 2 && timeline.captions[0].text === 'Hello there, my friend!' && timeline.captions[1].text === 'This is a test.'",
+  "note": "captions take the script's words and punctuation"
+ },
+ {
+  "check": "timeline.captions[0].start <= 8 && timeline.captions[1].start >= 70",
+  "note": "and the transcript's timing"
+ },
+ {
+  "eval": "alignScriptDialog.close(); transcriber.clearTranscript(mediaPool.paths()[0])"
+ },
+ {
+  "quit": 0
+ }
+]

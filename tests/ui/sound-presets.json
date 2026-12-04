@@ -18,7 +18,7 @@
   "wait": 200
  },
  {
-  "check": "soundPanel.presets.length === 5 && soundPanel.presets.every(p => p.type === 'dialogue')",
+  "check": "soundPanel.presets.length === 9 && soundPanel.presets.every(p => p.type === 'dialogue') && soundPanel.presets.some(p => p.name === 'Underwater')",
   "note": "the Preset list holds the Dialogue presets"
  },
  {

@@ -472,7 +472,7 @@ Item {
                 mixer: ["mixer.showHideTracks", "mixer.loop", "mixer.meterInputs", "mixer.touchAfterWrite"],
                 program: ["view.safeMargins", "file.exportFrame", "view.rulers", "view.guides", "view.addGuide", "monitor.buttonEditor"],
                 source: ["view.safeMargins", "monitor.buttonEditor"],
-                effects: ["effects.importPremiere"],
+                effects: ["effects.importPremiere", "effects.exportPresets"],
                 lumetri: ["lumetri.browseLook", "lumetri.saveCube"],
                 effectControls: ["effectControls.timelineView", "effectControls.pinToClip", "effectControls.snap", "effectControls.audioUnits",
                                  "effectControls.loopAudio", "effectControls.audioPlayback",

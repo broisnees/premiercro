@@ -699,6 +699,54 @@ PDialog {
                     Row2 { label: ""; Check { key: "mediaCreateProxies"; text: qsTr("Create proxies on import") } }
                     Row2 { label: qsTr("Proxy resolution:"); Choice { key: "mediaProxyHeight"; values: [360, 540, 720, 1080]; labels: ["640 × 360", "960 × 540", "1280 × 720", "1920 × 1080"] } }
                     Row2 { label: qsTr("Proxy format:"); Choice { key: "mediaProxyCodec"; values: ["h264", "prores"]; labels: [qsTr("H.264 (small files)"), qsTr("Apple ProRes 422 Proxy (light to play)")] } }
+                    Row2 { label: ""; Check { key: "mediaProxyWatermark"; text: qsTr("Add a \u201cPROXY\u201d watermark to new proxies") } }
+                    // Named proxy presets: the format, size and watermark
+                    // above saved under a name, applied by picking it.
+                    Row2 {
+                        label: qsTr("Proxy preset:")
+                        PComboBox {
+                            id: proxyPresetBox
+                            objectName: "proxyPresetBox"
+                            Layout.preferredWidth: 240
+                            readonly property var presets: prefs.mediaProxyPresets || []
+                            readonly property int matching: presets.findIndex(p => p.codec === prefs.mediaProxyCodec
+                                && Number(p.height) === Number(prefs.mediaProxyHeight) && (p.watermark === true) === (prefs.mediaProxyWatermark === true))
+                            model: [qsTr("(Custom)")].concat(presets.map(p => p.name))
+                            currentIndex: matching + 1
+                            // A new model resets the index; show the match again.
+                            onModelChanged: currentIndex = Qt.binding(() => matching + 1)
+                            onActivated: (index) => {
+                                if (index < 1)
+                                    return
+                                const p = presets[index - 1]
+                                prefs.set("mediaProxyCodec", p.codec)
+                                prefs.set("mediaProxyHeight", Number(p.height))
+                                prefs.set("mediaProxyWatermark", p.watermark === true)
+                            }
+                        }
+                        PButton {
+                            text: qsTr("Delete")
+                            enabled: proxyPresetBox.currentIndex > 0
+                            onClicked: prefs.set("mediaProxyPresets", proxyPresetBox.presets.filter((p, i) => i !== proxyPresetBox.currentIndex - 1))
+                        }
+                    }
+                    Row2 {
+                        label: ""
+                        PTextField { id: proxyPresetName; objectName: "proxyPresetName"; Layout.preferredWidth: 240; placeholderText: qsTr("Preset name") }
+                        PButton {
+                            objectName: "saveProxyPreset"
+                            text: qsTr("Save Preset")
+                            enabled: proxyPresetName.text.trim() !== ""
+                            onClicked: {
+                                const name = proxyPresetName.text.trim()
+                                const list = (prefs.mediaProxyPresets || []).filter(p => p.name !== name)
+                                list.push({ name: name, codec: prefs.mediaProxyCodec, height: Number(prefs.mediaProxyHeight),
+                                            watermark: prefs.mediaProxyWatermark === true })
+                                prefs.set("mediaProxyPresets", list)
+                                proxyPresetName.text = ""
+                            }
+                        }
+                    }
                     Heading { text: qsTr("Import") }
                     Row2 { label: ""; Check { key: "mediaImportFolders"; text: qsTr("Import the files inside dropped folders") } }
                     Row2 { label: ""; Check { key: "mediaAllowDuplicates"; text: qsTr("Allow duplicate media during project import") } }
@@ -955,6 +1003,7 @@ PDialog {
                     Row2 { label: qsTr("Default track height:"); NumberField { key: "timelineTrackHeight"; from: 24; to: 160; suffix: qsTr("px") } }
                     Row2 { label: ""; Check { key: "timelineFocusAfterEdit"; text: qsTr("Set focus on the Timeline when performing Insert/Overwrite edits") } }
                     Row2 { label: ""; Check { key: "timelineSnapPlayhead"; text: qsTr("Snap playhead in Timeline when Snap is enabled") } }
+                    Row2 { label: ""; Check { key: "timelinePasteToTargets"; text: qsTr("Paste to the lowest targeted track (off: to the copied clips' own tracks)") } }
                     Row2 { label: ""; Check { key: "timelineReturnToStart"; text: qsTr("At playback end, return to beginning when restarting playback") } }
                     Row2 { label: ""; Check { key: "timelineOutOfSync"; text: qsTr("Display out of sync indicators for unlinked clips") } }
                     Row2 { label: ""; Check { key: "timelinePlayAfterRender"; text: qsTr("Play after rendering previews") } }

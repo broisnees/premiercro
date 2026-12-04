@@ -187,6 +187,61 @@ Item {
                 actionSafe: Qt.size(Number(project.settings.actionSafeH), Number(project.settings.actionSafeV))
                 displayGamma: prefs.colorDisplayManagement ? Number(project.settings.viewerGamma || 2.2) / 2.2 : 1
             }
+            // Zoomed past the panel: scrollbars along the bottom and right,
+            // as Premiere's, showing which part is in view; drag one to pan.
+            Repeater {
+                model: [true, false]
+                Rectangle {
+                    id: bar
+                    required property bool modelData
+                    readonly property bool horizontal: modelData
+                    readonly property real viewLength: horizontal ? view.width : view.height
+                    readonly property real content: horizontal ? view.frameRect.width : view.frameRect.height
+                    readonly property real start: horizontal ? view.frameRect.x : view.frameRect.y
+                    objectName: horizontal ? "monitorScrollH" : "monitorScrollV"
+                    visible: view.zoom > 0 && content > viewLength + 1
+                    x: horizontal ? view.x : view.x + view.width - width
+                    y: horizontal ? view.y + view.height - height : view.y
+                    width: horizontal ? view.width - 8 : 8
+                    height: horizontal ? 8 : view.height - 8
+                    color: Qt.rgba(0, 0, 0, 0.35)
+                    z: 5
+                    readonly property real track: horizontal ? width : height
+                    readonly property real thumbLength: Math.max(20, track * viewLength / Math.max(1, content))
+                    readonly property real thumbStart: Math.max(0, Math.min(track - thumbLength, -start / Math.max(1, content - viewLength) * (track - thumbLength)))
+                    // Puts the thumb at `at` px along the bar: the frame's
+                    // edge (and so the pan) follows.
+                    function scrollTo(at) {
+                        const t = Math.max(0, Math.min(1, at / Math.max(1, track - thumbLength)))
+                        const edge = -t * (content - viewLength)
+                        const centred = (viewLength - content) / 2
+                        view.pan = horizontal ? Qt.point(edge - centred, view.pan.y) : Qt.point(view.pan.x, edge - centred)
+                    }
+                    Rectangle {
+                        x: bar.horizontal ? bar.thumbStart : 1
+                        y: bar.horizontal ? 1 : bar.thumbStart
+                        width: bar.horizontal ? bar.thumbLength : bar.width - 2
+                        height: bar.horizontal ? bar.height - 2 : bar.thumbLength
+                        radius: 3
+                        color: thumbMouse.pressed ? Qt.rgba(1, 1, 1, 0.7) : thumbMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(1, 1, 1, 0.4)
+                    }
+                    MouseArea {
+                        id: thumbMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        preventStealing: true
+                        property real grab: 0
+                        onPressed: (event) => {
+                            const at = bar.horizontal ? event.x : event.y
+                            // On the thumb: drag it from where it was held;
+                            // elsewhere on the bar: jump there.
+                            grab = at >= bar.thumbStart && at <= bar.thumbStart + bar.thumbLength ? at - bar.thumbStart : bar.thumbLength / 2
+                            bar.scrollTo(at - grab)
+                        }
+                        onPositionChanged: (event) => { if (pressed) bar.scrollTo((bar.horizontal ? event.x : event.y) - grab) }
+                    }
+                }
+            }
             // In the VR view a drag looks around: across turns pan, up and
             // down tilts, by the degrees the picture moved under the mouse;
             // the wheel narrows or widens the field of view.

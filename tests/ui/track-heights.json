@@ -1,4 +1,6 @@
 [
+    {"eval": "prefs.set('timelineTrackHeight', 44)", "note": "the clicks below are placed for 44 px rows"},
+    {"wait": 300},
  { "eval": "timeline.tracks.map(t => t.label + ':' + t.height).join(' ')" },
  { "drag": [560, 789, 560, 849] },
  { "wait": 200 },

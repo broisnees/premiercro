@@ -95,10 +95,24 @@ Item {
         { name: qsTr("Clean Up Noisy Dialogue"), type: "dialogue", fx: { denoise: { amount: 60 }, highpass: { cutoff: 100 }, dehummer: { frequency: 1 } } },
         { name: qsTr("From Telephone"), type: "dialogue", fx: { eq: { low: -24, lowFrequency: 400, mid: 6, midFrequency: 1500, midQ: 0.7, high: -24, highFrequency: 3400 } } },
         { name: qsTr("From Inside"), type: "dialogue", fx: { reverb: { mix: 20, roomSize: 25, damping: 60 } } },
+        { name: qsTr("Podcast Voice"), type: "dialogue", fx: { highpass: { cutoff: 90 }, deesser: { threshold: -30, reduction: 5 },
+              compressor: { threshold: -24, ratio: 3.5, makeup: 5 },
+              eq: { low: -4, lowFrequency: 150, mid: 3, midFrequency: 2500, midQ: 0.8, high: 2, highFrequency: 9000 } } },
+        { name: qsTr("From Radio"), type: "dialogue", fx: { highpass: { cutoff: 250 }, compressor: { threshold: -20, ratio: 4, makeup: 4 },
+              eq: { low: -10, lowFrequency: 250, mid: 4, midFrequency: 2000, midQ: 0.9, high: -6, highFrequency: 6000 } } },
+        // Muffled highs, a heavier low end and a dark, close wash: heard
+        // through water.
+        { name: qsTr("Underwater"), type: "dialogue", fx: { eq: { low: 4, lowFrequency: 200, mid: 2, midFrequency: 350, midQ: 0.7, high: -24, highFrequency: 700 },
+              reverb: { mix: 35, roomSize: 55, damping: 95 } } },
         { name: qsTr("Background Music"), type: "music", fx: { eq: { low: 0, lowFrequency: 150, mid: -3, midFrequency: 2500, midQ: 0.8, high: 0, highFrequency: 8000 } } },
         { name: qsTr("Wide Ambience"), type: "ambience", fx: { stereo: { width: 160 } } },
         { name: qsTr("Large Room"), type: "ambience", fx: { reverb: { mix: 30, roomSize: 90, damping: 30 }, stereo: { width: 140 } } },
-        { name: qsTr("Outdoor Effect"), type: "sfx", fx: { reverb: { mix: 15, roomSize: 40, damping: 85 } } }
+        { name: qsTr("Outdoor Effect"), type: "sfx", fx: { reverb: { mix: 15, roomSize: 40, damping: 85 } } },
+        { name: qsTr("Underwater"), type: "sfx", fx: { eq: { low: 4, lowFrequency: 200, mid: 2, midFrequency: 350, midQ: 0.7, high: -24, highFrequency: 700 },
+              reverb: { mix: 40, roomSize: 60, damping: 95 } } },
+        { name: qsTr("Underwater"), type: "ambience", fx: { eq: { low: 3, lowFrequency: 200, mid: 0, midFrequency: 350, midQ: 0.7, high: -24, highFrequency: 700 },
+              reverb: { mix: 45, roomSize: 70, damping: 95 }, stereo: { width: 120 } } },
+        { name: qsTr("Large Room"), type: "dialogue", fx: { reverb: { mix: 25, roomSize: 90, damping: 30 } } }
     ]
     readonly property var userPresets: { try { return JSON.parse(prefs.soundPresets) } catch (e) { return [] } }
     readonly property var presets: builtInPresets.concat(userPresets).filter(p => p.type === type)

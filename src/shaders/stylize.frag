@@ -663,6 +663,22 @@ void main()
         if (p0.y > 0.5)
             k = 1.0 - k;
         result = orig * k;
+    } else if (kind == 43) {
+        // Grain: soft value noise a grain wide, strongest in the midtones,
+        // with color noise per channel when asked (fx_stylize.cpp's twin).
+        vec2 g = lv / max(vec2(p0.y, p0.z), vec2(0.000001)) + vec2(p0.w * 13.0, p0.w * 7.0);
+        float nl = (valueNoise(g) - 0.5) * 2.0;
+        vec3 c = straight(orig);
+        float l = luma(c);
+        float weight = 1.0 - p1.y * (2.0 * l - 1.0) * (2.0 * l - 1.0);
+        float d = nl * p0.x * weight;
+        vec3 outc;
+        for (int i = 0; i < 3; ++i) {
+            float k = float(i + 1);
+            float nc = p1.x > 0.0 ? (valueNoise(g + vec2(31.7 * k, -17.3 * k)) - 0.5) * 2.0 : nl;
+            outc[i] = clamp(c[i] + d + (nc - nl) * p1.x * p0.x * weight, 0.0, 1.0);
+        }
+        result = vec4(outc * orig.a, orig.a);
     }
     fragColor = result;
 }

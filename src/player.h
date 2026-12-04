@@ -111,7 +111,9 @@ public:
     // Frames read ahead while playing: at most `frames`, and no more than
     // `budgetGb` of memory for them (0 keeps the current budget).
     void setPrefetch(int frames, double budgetGb = 0);
-    void setViewSize(QSizeF pixels);
+    // `zoomed`: the monitor is zoomed in past fit, so the picture renders
+    // above the sequence's resolution (large stills, text stay sharp).
+    void setViewSize(QSizeF pixels, bool zoomed = false);
     FrameLayers frame() const;
 
     qint64 position() const { return m_position; }
@@ -343,6 +345,7 @@ private:
     bool m_autoGaveUp = false; // stepping down didn't help in this play
     QElapsedTimer m_adaptClock;
     QSizeF m_viewSize{960, 540};
+    bool m_zoomed = false;
     QTimer m_timer;
     QTimer m_scrubIdle;
     QTimer m_scrubRelease; // lets the suspended scrub stream go

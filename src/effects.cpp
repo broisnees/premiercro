@@ -295,6 +295,69 @@ bool keyframeFromJson(const QJsonArray &k, Keyframe &key)
     return true;
 }
 
+QString Effect::colorChannel(const QString &key, int channel)
+{
+    static const char *names[3] = {"@r", "@g", "@b"};
+    return key + QLatin1String(names[qBound(0, channel, 2)]);
+}
+
+bool Effect::colorAnimated(const QString &key) const
+{
+    const auto it = params.find(colorChannel(key, 0));
+    return it != params.end() && it->animated();
+}
+
+QColor Effect::colorAt(const QString &key, double time, const QString &fallback) const
+{
+    if (!colorAnimated(key))
+        return QColor(strings.value(key, fallback).toString());
+    int rgb[3];
+    for (int c = 0; c < 3; ++c)
+        rgb[c] = qBound(0, int(std::lround(params.value(colorChannel(key, c)).at(time))), 255);
+    return QColor(rgb[0], rgb[1], rgb[2]);
+}
+
+void Effect::setColorKey(const QString &key, double time, const QColor &color)
+{
+    const int rgb[3] = {color.red(), color.green(), color.blue()};
+    for (int c = 0; c < 3; ++c) {
+        Param &p = params[colorChannel(key, c)];
+        p.value = rgb[c];
+        p.setKey(time, rgb[c]);
+    }
+}
+
+void Effect::clearColorKeys(const QString &key)
+{
+    for (int c = 0; c < 3; ++c)
+        params.remove(colorChannel(key, c));
+}
+
+QVector<double> Effect::colorKeyTimes(const QString &key) const
+{
+    QVector<double> times;
+    for (const Keyframe &k : params.value(colorChannel(key, 0)).keys)
+        times.append(k.time);
+    return times;
+}
+
+bool Effect::hasColorKeys() const
+{
+    for (auto it = params.cbegin(); it != params.cend(); ++it)
+        if (it.key().endsWith(QLatin1String("@r")) && it->animated())
+            return true;
+    return false;
+}
+
+void Effect::resolveColors(double time)
+{
+    for (auto it = params.cbegin(); it != params.cend(); ++it)
+        if (it.key().endsWith(QLatin1String("@r")) && it->animated()) {
+            const QString key = it.key().chopped(2);
+            strings.insert(key, colorAt(key, time).name());
+        }
+}
+
 double Effect::param(const QString &key, double time) const
 {
     const auto it = params.find(key);

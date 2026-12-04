@@ -1313,10 +1313,31 @@ Item {
         height: 28
         color: picked ? Qt.alpha(Style.accent, 0.25) : Style.panel
         // A click on the heading picks the effect for Remove Selected
-        // Effect (Backspace) and Effect Enabled.
+        // Effect (Backspace) and Effect Enabled; dragging it onto a clip in
+        // the timeline puts a copy of the effect, with its keys, there.
         MouseArea {
+            id: headerMouse
+            objectName: "ecEffectDrag"
             anchors.fill: parent
-            onPressed: (event) => { Ui.activePanel = "effectControls"; Ui.selectedKeys = []; blockHeader.pickedRequested(); event.accepted = false }
+            drag.target: blockHeader.effectData && blockHeader.effectData.type !== "text" ? Ui.dragProxy : null
+            drag.threshold: 6
+            onPressed: (event) => {
+                Ui.activePanel = "effectControls"
+                Ui.selectedKeys = []
+                blockHeader.pickedRequested()
+                Ui.placeDragProxy(this, event.x, event.y)
+            }
+            onPositionChanged: (event) => { if (pressed) Ui.followPointer(this, event.x, event.y) }
+            drag.onActiveChanged: {
+                if (drag.active) {
+                    const fx = blockHeader.effectData
+                    Ui.beginMediaDrag({ name: blockHeader.title, type: fx.type, video: blockHeader.clipId === controls.videoId,
+                                        fromClip: blockHeader.clipId, fromIndex: fx.index }, ["a1edit/effect"])
+                    Ui.followPointer(headerMouse, headerMouse.mouseX, headerMouse.mouseY)
+                } else {
+                    Ui.endMediaDrag()
+                }
+            }
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
         Row {
@@ -1702,7 +1723,24 @@ Item {
                         width: controls.leftWidth
                         height: entry.kind === "text" ? 66 : entry.kind === "curve" ? 150 : 28
                         spacing: 6
-                        Item { Layout.preferredWidth: 44 }
+                        Item {
+                            Layout.preferredWidth: 44
+                            Layout.preferredHeight: 22
+                            Layout.alignment: Qt.AlignTop
+                            // A color's stopwatch, as a number's: keys it over time.
+                            IconButton {
+                                objectName: "ecColorStopwatch"
+                                x: 18
+                                width: 24
+                                visible: entry.kind === "color"
+                                icon: entry.animated === true ? "stopwatchOn" : "stopwatch"
+                                iconSize: 17
+                                checked: entry.animated === true
+                                tint: Style.text
+                                tip: qsTr("Toggle animation")
+                                onClicked: timeline.setColorAnimated(block.clipId, block.fx.index, entry.key, entry.animated !== true, program.position)
+                            }
+                        }
                         Text { Layout.preferredWidth: 110; Layout.alignment: Qt.AlignTop; Layout.topMargin: 6; text: entry.label || ""; color: Style.text; font.pixelSize: Style.body }
                         Loader {
                             Layout.fillWidth: true
@@ -2406,10 +2444,48 @@ Item {
             property int clipId
             property int effectIndex
             height: 20
+            // Keyframed (its stopwatch on): a change, picked with the
+            // eyedropper or typed, keys the color at the playhead.
+            readonly property bool animated: !!entry && entry.animated === true
+            readonly property var keys: animated ? entry.keys : []
+            readonly property bool onKey: keys.some(f => Math.abs(f - program.position) < 0.5)
             ColorSwatch {
                 value: colorRoot.entry ? colorRoot.entry.value : "#ffffff"
                 dropperPurpose: colorRoot.entry ? "swatch:ec:" + colorRoot.clipId + ":" + colorRoot.effectIndex + ":" + colorRoot.entry.key : ""
-                onEdited: (v) => timeline.setString(colorRoot.clipId, colorRoot.effectIndex, colorRoot.entry.key, v)
+                onEdited: (v) => timeline.setColor(colorRoot.clipId, colorRoot.effectIndex, colorRoot.entry.key, v, program.position)
+            }
+            Row {
+                objectName: "ecColorKeyNavigator"
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                visible: colorRoot.animated
+                readonly property bool hasPrev: colorRoot.keys.some(f => f < program.position - 0.5)
+                readonly property bool hasNext: colorRoot.keys.some(f => f > program.position + 0.5)
+                NavButton {
+                    iconSize: 17
+                    icon: "kfPrev"
+                    enabled: parent.hasPrev
+                    ink: enabled ? Style.gray(0.62) : Style.gray(0.3)
+                    tip: qsTr("Go to Previous Keyframe")
+                    onClicked: program.seek(Math.max(...colorRoot.keys.filter(f => f < program.position - 0.5)))
+                }
+                NavButton {
+                    objectName: "ecColorAddKey"
+                    icon: colorRoot.onKey ? "kfLinear" : "keyframeOutline"
+                    iconSize: 13
+                    ink: colorRoot.onKey ? Style.accent : Style.gray(0.62)
+                    tip: qsTr("Add/Remove Keyframe")
+                    onClicked: colorRoot.onKey ? timeline.removeColorKey(colorRoot.clipId, colorRoot.effectIndex, colorRoot.entry.key, program.position)
+                                               : timeline.setColor(colorRoot.clipId, colorRoot.effectIndex, colorRoot.entry.key, colorRoot.entry.value, program.position)
+                }
+                NavButton {
+                    iconSize: 17
+                    icon: "kfNext"
+                    enabled: parent.hasNext
+                    ink: enabled ? Style.gray(0.62) : Style.gray(0.3)
+                    tip: qsTr("Go to Next Keyframe")
+                    onClicked: program.seek(Math.min(...colorRoot.keys.filter(f => f > program.position + 0.5)))
+                }
             }
         }
     }

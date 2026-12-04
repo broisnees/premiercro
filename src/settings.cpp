@@ -110,13 +110,15 @@ QVariantMap Settings::defaults()
         // kind's own color.
         {"labelVideo", 0},
         {"labelAudio", 2},
-        {"labelTitle", -1},
+        {"labelTitle", 7}, // Mango, as Premiere labels graphics
         {"labelSequence", 5},
         // Media
         {"mediaScaling", "fit"},
         {"mediaCreateProxies", false},
         {"mediaProxyHeight", 540},
         {"mediaProxyCodec", "h264"},
+        {"mediaProxyWatermark", false},
+        {"mediaProxyPresets", QVariantList()}, // saved {name, codec, height, watermark}
         {"mediaImportFolders", true},
         {"mediaImportImageSequence", false}, // Import's Image Sequence option
         // Media cache
@@ -143,12 +145,13 @@ QVariantMap Settings::defaults()
         // Timeline
         {"timelineVideoTransitionFrames", 30},
         {"timelineStillSeconds", 5},
-        {"timelineTrackHeight", 44},
+        {"timelineTrackHeight", 36}, // about Premiere's default track height
         {"timelineHeaderWidth", 208},
         {"timelineThumbnails", "head"},
         {"timelineWaveforms", true},
         {"timelineScroll", "page"},
         {"timelineSnapPlayhead", true},
+        {"timelinePasteToTargets", true}, // Premiere pastes to the lowest targeted track
         {"timelineShowNames", true},
         {"timelineBands", false},
         // Timeline Display Settings (wrench) and Timeline preferences
@@ -259,7 +262,7 @@ QVariantMap Settings::defaults()
         {"labelBin", 7},
         {"labelMovie", 1},
         {"labelStill", 3},
-        {"labelAdjustment", -1},
+        {"labelAdjustment", 3}, // Lavender
         // Workspaces: the one in use, each one's rearranged panels and frame
         // sizes as JSON, and the ones I've saved myself.
         {"workspaceName", "editing"},

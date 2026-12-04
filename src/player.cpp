@@ -260,11 +260,12 @@ void Player::setAudioOutput(const AudioOutputOptions &input)
         play();
 }
 
-void Player::setViewSize(QSizeF pixels)
+void Player::setViewSize(QSizeF pixels, bool zoomed)
 {
-    if (pixels.width() < 2 || pixels.height() < 2 || pixels == m_viewSize)
+    if (pixels.width() < 2 || pixels.height() < 2 || (pixels == m_viewSize && zoomed == m_zoomed))
         return;
     m_viewSize = pixels;
+    m_zoomed = zoomed;
     {
         std::lock_guard lock(m_mutex);
         ++m_generation;
@@ -343,7 +344,11 @@ FrameLayers Player::frame() const
 double Player::previewScale() const
 {
     const double fit = m_highQuality ? 1.0 : qMin(m_viewSize.width() / m_state.width, m_viewSize.height() / m_state.height);
-    return qBound(0.05, fit, 1.0) / currentDivisor();
+    // Zoomed in, the frame renders as large as it shows (to 4x, 8192 px),
+    // so a big photo or a title keeps its detail instead of the sequence-size
+    // frame blown up. At fit it never goes past the sequence's own size.
+    const double most = m_zoomed && !m_highQuality ? qBound(1.0, 8192.0 / qMax(1, qMax(m_state.width, m_state.height)), 4.0) : 1.0;
+    return qBound(0.05, fit, most) / currentDivisor();
 }
 
 qint64 Player::lastFrame() const

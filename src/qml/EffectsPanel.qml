@@ -283,6 +283,8 @@ Item {
                         if (event.button === Qt.RightButton) {
                             if (entry.modelData.custom)
                                 customMenu.popup()
+                            else if (entry.modelData.preset || entry.modelData.key === "Presets")
+                                presetMenu.popup()
                             return
                         }
                         if (!entry.modelData.folder)
@@ -292,6 +294,20 @@ Item {
                         panel.openFolders = next
                     }
                     onDoubleClicked: if (!entry.modelData.folder) panel.apply(entry.modelData)
+                }
+                PMenu {
+                    id: presetMenu
+                    PMenuItem {
+                        text: entry.modelData.preset ? qsTr("Export Preset…") : qsTr("Export All Presets…")
+                        onTriggered: win.exportPresets(entry.modelData.preset ? [entry.modelData.path] : [])
+                    }
+                    PMenuItem { text: qsTr("Import Presets…"); onTriggered: Ui.run("effects.importPremiere") }
+                    PMenuItem {
+                        visible: entry.modelData.preset === true
+                        height: visible ? implicitHeight : 0
+                        text: qsTr("Delete Preset")
+                        onTriggered: library.deletePreset(entry.modelData.path)
+                    }
                 }
                 PMenu {
                     id: customMenu

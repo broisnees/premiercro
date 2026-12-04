@@ -519,7 +519,7 @@ void ProgramView::pushViewSize()
         return;
     const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
     const QRectF rect = frameRect();
-    m_player->setViewSize(QSizeF(rect.width() * dpr, rect.height() * dpr));
+    m_player->setViewSize(QSizeF(rect.width() * dpr, rect.height() * dpr), m_zoom > 0);
 }
 
 void ProgramView::geometryChange(const QRectF &next, const QRectF &old)

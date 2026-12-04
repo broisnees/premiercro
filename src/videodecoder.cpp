@@ -1,4 +1,5 @@
 #include "videodecoder.h"
+#include "mediainfo.h"
 
 #include "colorlut.h"
 #include "imageseq.h"
@@ -70,6 +71,7 @@ VideoDecoder::VideoDecoder(const QString &path, bool hardware)
     m_timeBase = stream->time_base;
     m_startPts = stream->start_time != AV_NOPTS_VALUE ? stream->start_time : 0;
     m_rotation = ff::displayRotation(stream);
+    m_alphaMode = MediaInfo::interpretedAlpha(m_path);
     if (stream->avg_frame_rate.num > 0 && stream->avg_frame_rate.den > 0)
         m_framePeriodUs = av_rescale(1'000'000, stream->avg_frame_rate.den, stream->avg_frame_rate.num);
     {
@@ -83,11 +85,12 @@ VideoDecoder::VideoDecoder(const QString &path, bool hardware)
     if (sar.num > 0 && sar.den > 0)
         width = width * sar.num / sar.den;
     m_display = QSize(qMax(2, int(width + 0.5)), qMax(2, par->height));
-    if (m_rotation == 90 || m_rotation == 270)
-        m_display.transpose();
-
     const QString demuxer = QString::fromUtf8(m_format->iformat->name);
     m_still = demuxer.startsWith("image2") || demuxer.endsWith("_pipe") || stream->nb_frames == 1;
+    if (m_rotation == 0 && m_still)
+        m_rotation = ff::exifRotation(m_path);
+    if (m_rotation == 90 || m_rotation == 270)
+        m_display.transpose();
 
     m_packet = av_packet_alloc();
     m_cur = av_frame_alloc();
@@ -660,6 +663,25 @@ VideoFramePtr VideoDecoder::normalize()
         || sws_scale(m_normalizeSws, src->data, src->linesize, 0, src->height, out->data, out->linesize) <= 0) {
         av_frame_free(&out);
         return nullptr;
+    }
+    if (rgba && !m_alphaMode.isEmpty() && (descriptor->flags & AV_PIX_FMT_FLAG_ALPHA)) {
+        // Interpret Footage > Alpha Channel: opaque, inverted, or colors
+        // that were stored multiplied by alpha, divided back out.
+        const int mode = m_alphaMode == "ignore" ? 0 : m_alphaMode == "invert" ? 1 : 2;
+        for (int y = 0; y < out->height; ++y) {
+            uint8_t *row = out->data[0] + size_t(y) * size_t(out->linesize[0]);
+            for (int x = 0; x < out->width; ++x) {
+                uint8_t *px = row + x * 4;
+                if (mode == 0) {
+                    px[3] = 255;
+                } else if (mode == 1) {
+                    px[3] = uint8_t(255 - px[3]);
+                } else if (px[3] > 0 && px[3] < 255) {
+                    for (int c = 0; c < 3; ++c)
+                        px[c] = uint8_t(std::min(255, (px[c] * 255 + px[3] / 2) / px[3]));
+                }
+            }
+        }
     }
     result->format = rgba ? VideoFrame::RGBA : target == AV_PIX_FMT_YUV420P ? VideoFrame::YUV420P : VideoFrame::YUV420P16;
     result->bits = target == AV_PIX_FMT_YUV420P12LE ? 12 : target == AV_PIX_FMT_YUV420P10LE ? 10 : 8;

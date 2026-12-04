@@ -35,6 +35,9 @@ class MediaPool : public QAbstractListModel {
     // Bumps on any change to items, bins, placement or labels, so views
     // that build their own rows know to rebuild.
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
+    // Bumps only when the set of offline items changes, for the timeline's
+    // red Media Offline clips (isOffline()).
+    Q_PROPERTY(int offlineRevision READ offlineRevision NOTIFY offlineChanged)
     // Tile width in the Project panel's Freeform view, saved with the project.
     Q_PROPERTY(double freeformTileSize READ freeformTileSize WRITE setFreeformTileSize NOTIFY organizationChanged)
 
@@ -87,6 +90,8 @@ public:
     Q_INVOKABLE static QVariantMap probe(const QString &path);
     Q_INVOKABLE void setMarks(const QString &path, qint64 inUs, qint64 outUs);
     Q_INVOKABLE QStringList offlinePaths() const;
+    Q_INVOKABLE bool isOffline(const QString &path) const { return m_offlineSet.contains(path); }
+    int offlineRevision() const { return m_offlineRevision; }
     // Replaces an item's file with another (Link Media), re-probing it.
     bool relink(const QString &from, const QString &to);
     Q_INVOKABLE static QString formatDuration(qint64 us, double fps);
@@ -159,6 +164,8 @@ public:
     // Interpret Footage > Pixel Aspect Ratio (0 uses the file's) and Field
     // Order ("" uses the file's; "none", "upper" or "lower" otherwise).
     Q_INVOKABLE void interpretFormat(const QStringList &paths, double pixelAspect, const QString &fieldOrder);
+    // Interpret Footage > Alpha Channel ("", "ignore", "invert", "premultiplied").
+    Q_INVOKABLE void interpretAlpha(const QStringList &paths, const QString &mode);
     // New > Offline File: a placeholder for media I don't have yet, with the
     // format and length I give it ({name, folder, width, height, fpsNum, fpsDen,
     // durationUs, hasVideo, hasAudio, sampleRate, channels}). It stays
@@ -206,6 +213,7 @@ signals:
     void message(const QString &text);
     void organizationChanged();
     void revisionChanged();
+    void offlineChanged();
     void grown(const QString &path, qint64 durationUs);
     void sourceSettingsChanged(); // pictures need decoding again
     void findFacesProgress();
@@ -236,6 +244,9 @@ private:
     struct Subclip { int id; QString name; QString path; qint64 inUs; qint64 outUs; };
     QVector<Subclip> m_subclips;
     QSet<QString> m_forcedOffline;
+    QSet<QString> m_offlineSet;
+    int m_offlineRevision = 0;
+    void updateOffline();
     QSet<QString> m_hidden;
     QHash<QString, int> m_colorOverrides;
     QHash<QString, QString> m_inputLuts;
@@ -244,6 +255,7 @@ private:
     QHash<QString, QPair<int, int>> m_interpreted;
     QHash<QString, double> m_aspects;      // Interpret Footage pixel aspect
     QHash<QString, QString> m_fieldOrders; // Interpret Footage field order
+    QHash<QString, QString> m_alphaModes;  // Interpret Footage alpha channel
     void clearInterpretations();
     QHash<QString, QPointF> m_freeform;
     double m_freeformTileSize = 150;

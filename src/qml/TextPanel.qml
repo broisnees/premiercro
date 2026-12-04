@@ -43,6 +43,8 @@ Item {
 
     // Premiere's Text panel tabs: Transcript, then Captions.
     property int tab: 1
+    // Delete in the Text panel: the transcript words picked, cut.
+    function cutTranscriptSelection() { return tab === 0 && transcriptView.cutSelection() }
     SettingsTabs {
         id: tabs
         x: 8
@@ -63,6 +65,7 @@ Item {
         onVisibleChanged: if (visible) stamp++
         Connections { target: transcriptTools; function onSpeakersChanged() { transcriptView.stamp++ } }
         id: transcriptView
+        objectName: "transcriptView"
         readonly property var lines: { transcriptView.stamp; transcriber.revision; return panel.tab === 0 ? transcriber.sequenceTranscript() : [] }
         // Pauses at least this long show as […] where they fall.
         readonly property real pauseSeconds: prefs.transcriptPauseSeconds || 1
@@ -99,6 +102,54 @@ Item {
                     transcriptTools.fixWord(index, text.trim())
             })
         }
+        // Text-based editing: words picked in the transcript (click, drag,
+        // Shift+click), by their index in transcriptTools.words(); Delete
+        // ripple-cuts them from the sequence.
+        readonly property var allWords: { transcriptView.stamp; transcriber.revision; return panel.tab === 0 ? transcriptTools.words() : [] }
+        // "line:k" (a line's k-th word) -> index in allWords.
+        readonly property var wordIndex: {
+            const map = {}, seen = {}
+            for (let i = 0; i < allWords.length; ++i) {
+                const w = allWords[i]
+                const k = seen[w.line] || 0
+                seen[w.line] = k + 1
+                map[w.line + ":" + k] = i
+            }
+            return map
+        }
+        property int selAnchor: -1
+        property int selEnd: -1
+        readonly property int selFrom: Math.min(selAnchor, selEnd)
+        readonly property int selTo: Math.max(selAnchor, selEnd)
+        readonly property int selCount: selAnchor < 0 ? 0 : selTo - selFrom + 1
+        onAllWordsChanged: { selAnchor = -1; selEnd = -1 }
+        function pickWord(index, extend) {
+            if (index < 0) {
+                selAnchor = selEnd = -1
+                return
+            }
+            if (!extend || selAnchor < 0)
+                selAnchor = index
+            selEnd = index
+        }
+        function cutSelection() {
+            if (selCount === 0)
+                return false
+            const from = selFrom, to = selTo
+            selAnchor = selEnd = -1
+            return transcriptTools.cutWords(from, to)
+        }
+        // Search scope: this sequence's lines, or every file's transcript.
+        property bool searchMedia: false
+        readonly property var mediaHits: { transcriber.revision; mediaPool.revision; return panel.tab === 0 && searchMedia && search.text.trim() !== ""
+                                           ? transcriptTools.searchMedia(search.text, mediaPool.paths()) : [] }
+        function openHit(hit) {
+            session.loadSource(hit.path)
+            Ui.activeMonitor = "source"
+            Ui.activePanel = "source"
+            Ui.showSourceTab()
+            Qt.callLater(() => source.seek(Math.round(hit.start * (source.fps || 30))))
+        }
         function escaped(text) { return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
         // A line as rich text: filler words marked, pauses as […].
         function richText(line) {
@@ -115,8 +166,13 @@ Item {
                     out += "<font color='" + pauseColor + "'>[…]</font> "
                 let text = w.filler ? "<font color='" + (marked ? "#ffb347" : Style.textDim) + "'>" + (marked ? "<u>" : "") + escaped(w.text) + (marked ? "</u>" : "") + "</font>"
                                     : escaped(w.text)
+                const global = wordIndex[lineIndex + ":" + k]
+                if (global !== undefined && selCount > 0 && global >= selFrom && global <= selTo)
+                    text = "<font color='" + Style.accent + "'><u>" + text + "</u></font>"
                 if (w.p !== undefined && w.p < unsure)
-                    text = "<a href='w:" + lineIndex + ":" + k + "'>" + text + "</a>"
+                    text = "<a href='w:" + lineIndex + ":" + k + "'><font color='#e3b65a'>" + text + "</font></a>"
+                else
+                    text = "<a href='s:" + lineIndex + ":" + k + "'>" + text + "</a>"
                 if (takes.length && inTake(w.start))
                     text = "<s><font color='" + (filter === "takes" ? "#e5484d" : Style.textDim) + "'>" + text + "</font></s>"
                 out += text + " "
@@ -127,7 +183,25 @@ Item {
             Layout.fillWidth: true
             Layout.margins: 6
             spacing: 6
-            PTextField { id: search; Layout.fillWidth: true; placeholderText: qsTr("Search the transcript") }
+            PTextField {
+                id: search
+                objectName: "transcriptSearch"
+                Layout.fillWidth: true
+                placeholderText: transcriptView.searchMedia ? qsTr("Search every clip's transcript") : qsTr("Search the transcript")
+            }
+            PComboBox {
+                objectName: "transcriptSearchScope"
+                Layout.preferredWidth: 130
+                model: [qsTr("This Sequence"), qsTr("All Media")]
+                currentIndex: transcriptView.searchMedia ? 1 : 0
+                onActivated: (index) => transcriptView.searchMedia = index === 1
+            }
+            PButton {
+                objectName: "transcriptCut"
+                visible: transcriptView.selCount > 0
+                text: qsTr("Delete %n Word(s)", "", transcriptView.selCount)
+                onClicked: transcriptView.cutSelection()
+            }
             PButton {
                 objectName: "transcribeSequence"
                 text: transcriber.busy ? qsTr("Transcribing %1%").arg(Math.round(transcriber.progress * 100)) : qsTr("Transcribe")
@@ -148,6 +222,7 @@ Item {
                 model: [qsTr("Sequence"), qsTr("In to Out"), qsTr("Selected Clips")]
             }
             PButton { text: qsTr("Create Captions"); enabled: transcriptView.lines.length > 0; onClicked: { Ui.run("captions.fromTranscript"); panel.tab = 1 } }
+            PButton { objectName: "alignScriptButton"; text: qsTr("Align Script…"); enabled: transcriptView.lines.length > 0; onClicked: Ui.run("captions.alignScript") }
         }
         // Text-based editing: filler words and pauses, found, shown and
         // deleted from the sequence in one go.
@@ -274,9 +349,56 @@ Item {
                 onClicked: transcriptTools.clearPreview()
             }
         }
+        // All Media: the lines in every clip's transcript that match; click
+        // one to open its clip in the Source monitor at that moment.
+        ListView {
+            id: mediaHitList
+            objectName: "transcriptMediaHits"
+            visible: transcriptView.searchMedia && search.text.trim() !== ""
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            model: transcriptView.mediaHits
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            delegate: Rectangle {
+                required property var modelData
+                width: ListView.view.width
+                height: hitText.contentHeight + 30
+                color: hitMouse.containsMouse ? Style.hover : "transparent"
+                Text {
+                    x: 10
+                    y: 6
+                    text: parent.modelData.path.split("/").pop() + "   " + timeline.timecode(Math.round(parent.modelData.start * timeline.fps))
+                    color: Style.textDim
+                    font.pixelSize: Style.small
+                    font.features: { "tnum": 1 }
+                }
+                Text {
+                    id: hitText
+                    x: 10
+                    y: 22
+                    width: parent.width - 20
+                    text: parent.modelData.text
+                    wrapMode: Text.Wrap
+                    color: Style.text
+                    font.family: Style.font
+                    font.pixelSize: Style.body + 1
+                }
+                MouseArea { id: hitMouse; anchors.fill: parent; hoverEnabled: true; onClicked: transcriptView.openHit(parent.modelData) }
+            }
+            Text {
+                anchors.centerIn: parent
+                visible: mediaHitList.count === 0
+                text: qsTr("No transcript in the project says that.")
+                color: Style.textFaint
+                font.pixelSize: Style.body
+            }
+        }
         ListView {
             WheelScroller {}
             id: transcriptList
+            visible: !mediaHitList.visible
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -314,10 +436,52 @@ Item {
                     width: parent.width - 20
                     text: transcriptView.richText(line.modelData)
                     textFormat: Text.StyledText
-                    linkColor: "#e3b65a"
-                    onLinkActivated: (link) => transcriptView.fixWord(link)
+                    linkColor: color
                     wrapMode: Text.Wrap
                     color: line.live ? Style.strong : Style.text
+                    // Click a word to go to it and pick it, drag or
+                    // Shift+click to pick more; an unsure (amber) word
+                    // clicked opens Fix Word.
+                    MouseArea {
+                        anchors.fill: parent
+                        property bool dragged: false
+                        function wordAt(x, y) {
+                            const link = words.linkAt(x, y)
+                            if (link === "")
+                                return { link: "", index: -1 }
+                            const parts = link.split(":")
+                            const index = transcriptView.wordIndex[parts[1] + ":" + parts[2]]
+                            return { link: link, index: index === undefined ? -1 : index }
+                        }
+                        onPressed: (mouse) => {
+                            Ui.activePanel = "text"
+                            dragged = false
+                            const hit = wordAt(mouse.x, mouse.y)
+                            if (hit.index < 0) {
+                                transcriptView.pickWord(-1, false)
+                                program.seek(line.modelData.start)
+                                return
+                            }
+                            transcriptView.pickWord(hit.index, (mouse.modifiers & Qt.ShiftModifier) !== 0)
+                        }
+                        onPositionChanged: (mouse) => {
+                            const hit = wordAt(mouse.x, mouse.y)
+                            if (pressed && hit.index >= 0 && hit.index !== transcriptView.selEnd) {
+                                dragged = true
+                                transcriptView.pickWord(hit.index, true)
+                            }
+                        }
+                        onClicked: (mouse) => {
+                            const hit = wordAt(mouse.x, mouse.y)
+                            if (hit.index < 0 || dragged || (mouse.modifiers & Qt.ShiftModifier))
+                                return
+                            const w = transcriptView.allWords[hit.index]
+                            if (w)
+                                program.seek(w.start)
+                            if (hit.link.startsWith("w:"))
+                                transcriptView.fixWord(hit.link)
+                        }
+                    }
                     font.family: Style.font
                     font.pixelSize: Style.body + 1
                 }

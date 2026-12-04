@@ -9,7 +9,7 @@ import QtQuick.Layouts
 Rectangle {
     id: header
     property var track: ({})
-    property int baseHeight: 44
+    property int baseHeight: 36
     property Item panel: null
     property int row: -1
     readonly property bool isTarget: track.index === (track.video ? timeline.videoTarget : timeline.audioTarget)

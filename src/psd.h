@@ -12,8 +12,8 @@
 // read the flattened picture, so Import Layered File needs its own reader.
 // Covers RGB and Grayscale at 8 or 16 bits, layer pixels stored raw, RLE
 // (PackBits) or ZIP, layer names (Unicode when present), positions,
-// opacity, visibility, folders and layer masks. Every layer draws with the
-// Normal blend mode. Adjustment and fill layers have no pixels of their own
+// opacity, visibility, folders, layer masks and Photoshop's 27 blend
+// modes (merge() applies them; a folder's Pass Through draws as Normal). Adjustment and fill layers have no pixels of their own
 // and are left out of the list; PSB (large document) files are refused.
 namespace psd {
 

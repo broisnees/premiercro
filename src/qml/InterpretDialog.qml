@@ -30,6 +30,12 @@ PDialog {
         return order === "upper" ? qsTr("Upper Field First") : order === "lower" ? qsTr("Lower Field First") : qsTr("No Fields (Progressive Scan)")
     }
     property bool conformAspect: false
+    // Alpha Channel: "" uses the file's, the rest reinterpret it.
+    readonly property var alphaModes: ["", "premultiplied", "ignore", "invert"]
+    function alphaName(mode) {
+        return mode === "premultiplied" ? qsTr("Premultiplied Alpha") : mode === "ignore" ? qsTr("Ignore Alpha Channel")
+             : mode === "invert" ? qsTr("Invert Alpha Channel") : qsTr("Straight Alpha (from File)")
+    }
     property bool conformFields: false
 
     function openFor(list) {
@@ -45,6 +51,7 @@ PDialog {
         aspectBox.currentIndex = best
         conformFields = info.fieldOrder !== ""
         fieldBox.currentIndex = Math.max(0, fieldOrders.indexOf(conformFields ? info.fieldOrder : "none"))
+        alphaBox.currentIndex = Math.max(0, alphaModes.indexOf(info.alpha || ""))
         rateField.text = assume ? (info.num / info.den).toFixed(3).replace(/\.?0+$/, "") : (nativeRate ? nativeRate.toFixed(3).replace(/\.?0+$/, "") : "24")
         open()
     }
@@ -137,6 +144,15 @@ PDialog {
                 model: dialog.fieldOrders.map(o => dialog.fieldName(o))
             }
         }
+
+        Text { Layout.topMargin: 6; text: qsTr("Alpha Channel"); color: Style.textDim; font.pixelSize: Style.small; font.weight: Font.DemiBold }
+        PComboBox {
+            id: alphaBox
+            objectName: "interpretAlpha"
+            enabled: dialog.info.hasAlpha === true
+            Layout.preferredWidth: 260
+            model: dialog.alphaModes.map(m => dialog.alphaName(m))
+        }
     }
     // OK applies all three; the format half also re-fits clips already in a
     // sequence, since their size comes from the file's display size.
@@ -149,6 +165,8 @@ PDialog {
         }
         mediaPool.interpretFormat(paths, conformAspect ? aspects[aspectBox.currentIndex].value : 0,
                                   conformFields ? fieldOrders[fieldBox.currentIndex] : "")
+        if (info.hasAlpha === true || (info.alpha || "") !== "")
+            mediaPool.interpretAlpha(paths, alphaModes[alphaBox.currentIndex])
     }
     buttons: [
         PButton { text: qsTr("Cancel"); onClicked: dialog.close() },

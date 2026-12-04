@@ -72,6 +72,11 @@ public:
     Q_INVOKABLE bool removeFromCustomBin(int bin, const QString &key);
     // Imports every preset in a Premiere .prfpst file; returns a short report.
     Q_INVOKABLE QString importPremierePresets(const QString &path);
+    // Preset packs: the effect presets at `presetPaths` (all of them when
+    // empty) in one .a1presets file (JSON), which Import Presets reads back
+    // beside Premiere's .prfpst.
+    Q_INVOKABLE bool exportPresetPack(const QString &path, const QStringList &presetPaths = {});
+    Q_INVOKABLE QString importPresetPack(const QString &path);
 
     // The parsing half of the importer, without saving: for tests.
     struct Imported {

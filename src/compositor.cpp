@@ -1470,8 +1470,20 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
         // Where each clip's layers start, for transitions::pairLayers().
         QVector<QPair<int, int>> starts;
         for (const int index : state->clipsOnTrack(track)) {
-            Clip masterScratch;
-            const Clip &clip = state->withMasterEffects(state->clips[index], masterScratch);
+            Clip masterScratch, colorScratch;
+            const Clip &mastered = state->withMasterEffects(state->clips[index], masterScratch);
+            // Keyframed colors (Effect::resolveColors): this frame's color in
+            // each animated string, so every effect reads it as it reads a
+            // fixed one. Only a clip that has some is copied.
+            const Clip &clip = [&]() -> const Clip & {
+                if (!std::any_of(mastered.effects.cbegin(), mastered.effects.cend(), [](const Effect &e) { return e.hasColorKeys(); }))
+                    return mastered;
+                colorScratch = mastered;
+                const double at = colorScratch.sourceAt(double(frame));
+                for (Effect &e : colorScratch.effects)
+                    e.resolveColors(at);
+                return colorScratch;
+            }();
             // Expressions on this clip see it as thisLayer (expressions.cpp).
             expressions::Scope expressionScope(state, &clip);
             starts.append({index, int(out->layers.size())});
@@ -2035,6 +2047,14 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             // Motion blur (motionblur.cpp): where the layer stands across the
             // shutter, so its shadow and the layer blur alike.
             parenting::apply(parenting::delta(*state, clip, shownFrame), &layer);
+            // A color matte with a stylize pass (Grain, Noise HLS...) needs
+            // pixels for the pass to work on.
+            if (layer.kind == Layer::Solid && !layer.styles.isEmpty()) {
+                QImage fill((layer.size * scale).toSize().expandedTo(QSize(1, 1)), QImage::Format_ARGB32_Premultiplied);
+                fill.fill(layer.solid);
+                layer.kind = Layer::Image;
+                layer.image = fill;
+            }
             motionblur::apply(*state, clip, shownFrame, time, scale, m_options.motionBlurCap, &layer);
             // Screen recording effects (screenfx.cpp): the canvas and bubble
             // shape the layer here; the cursor, zoom and keystrokes follow below.

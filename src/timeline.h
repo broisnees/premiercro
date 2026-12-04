@@ -94,7 +94,7 @@ public:
         VideoRole, LinkRole, SelectedRole, SourceUsRole, InUsRole, PrevRole, NextRole, TransInRole, TransOutRole,
         TransInTypeRole, TransOutTypeRole, SpeedRole, ReverseRole, LabelRole, EnabledRole, EffectCountRole,
         VolumeRole, KeyframedRole, SequenceIdRole, BandRole, ThroughRole, SyncOffsetRole, DuplicatesRole,
-        ClipMarkersRole, SourceNameRole, LayoutRole, ChannelModeRole, SoundTypeRole
+        ClipMarkersRole, SourceNameRole, LayoutRole, ChannelModeRole, SoundTypeRole, FxStateRole
     };
 
     explicit Timeline(MediaPool *pool = nullptr, QObject *parent = nullptr);
@@ -196,6 +196,8 @@ public:
                                 int videoTracks = 3, int audioTracks = 3);
     Q_INVOKABLE void openSequence(int id);
     Q_INVOKABLE void closeSequence(int id);
+    // Sequence tabs dragged into a new order.
+    Q_INVOKABLE void moveOpenSequence(int from, int to);
     Q_INVOKABLE bool renameSequence(int id, const QString &name);
     Q_INVOKABLE bool deleteSequence(int id);
     Q_INVOKABLE int duplicateSequence(int id);
@@ -291,6 +293,10 @@ public:
     // Ctrl-drag: an insert edit at the drop point, pushing later clips on
     // the receiving tracks right; with `copy` the originals stay.
     Q_INVOKABLE bool insertMoveClips(const QVariantList &ids, qint64 frames, int rows, bool copy);
+    // Ctrl+Alt-drag, Premiere's rearrange edit: the clips are extracted
+    // (the gap closes on their tracks) and inserted where they're dropped,
+    // so a clip dropped past its neighbor swaps places with it.
+    Q_INVOKABLE bool rearrangeClips(const QVariantList &ids, qint64 frames, int rows);
     Q_INVOKABLE bool nudgeSelection(qint64 frames);
     Q_INVOKABLE bool trimClip(int id, bool head, qint64 delta, bool ripple = false);
     Q_INVOKABLE bool rollEdit(int id, bool head, qint64 delta);
@@ -300,7 +306,23 @@ public:
     // Trim an edit point: mode "roll", "out" (ripple the outgoing tail) or
     // "in" (ripple the incoming head), by `delta` frames.
     Q_INVOKABLE bool trimEdit(int outgoing, int incoming, const QString &mode, qint64 delta);
+    // Whether trimEdit would change anything (dynamic trimming finds how far it can go).
+    Q_INVOKABLE bool canTrimEdit(int outgoing, int incoming, const QString &mode, qint64 delta) const;
     Q_INVOKABLE bool slipClips(const QVariantList &ids, qint64 delta);
+    // The out-of-sync badge's menu: Move into Sync slides the clip back
+    // into line with its linked partner; Slip into Sync keeps it in place
+    // and slips its source instead. The partner stays put.
+    Q_INVOKABLE bool moveIntoSync(int id);
+    // Clip > Rotate 90° Clockwise / Counterclockwise and Flip Horizontal /
+    // Vertical, without Effect Controls: Motion's rotation turns (keys
+    // and all); a flip adds the Flip effect, or takes it off again.
+    Q_INVOKABLE bool rotateClips(const QVariantList &ids, double degrees);
+    // Ken Burns: Motion keys from the clip's first frame to its last that
+    // slowly zoom ("zoomIn", "zoomOut") or pan across ("panLeft", "panRight",
+    // "panUp", "panDown": the way the view travels) a photo or any clip.
+    Q_INVOKABLE bool kenBurns(const QVariantList &ids, const QString &style);
+    Q_INVOKABLE bool flipClips(const QVariantList &ids, bool horizontal);
+    Q_INVOKABLE bool slipIntoSync(int id);
     Q_INVOKABLE bool splitClip(int id, qint64 frame);
     Q_INVOKABLE bool splitAt(qint64 frame);
     Q_INVOKABLE bool deleteSelection(bool ripple);
@@ -503,12 +525,32 @@ public:
     Q_INVOKABLE int markerIndexAt(qint64 frame) const;
     Q_INVOKABLE bool setInPoint(qint64 frame);
     Q_INVOKABLE bool setOutPoint(qint64 frame);
+    // Both at once, one undo step: the In/Out bar dragged on the ruler.
+    Q_INVOKABLE bool setInOutRange(qint64 in, qint64 out);
     Q_INVOKABLE bool clearInOut();
     Q_INVOKABLE bool markClip(qint64 frame);
     Q_INVOKABLE bool copySelection();
     Q_INVOKABLE bool cutSelection(bool ripple);
-    Q_INVOKABLE bool paste(qint64 frame, bool insert);
+    // With toTargets (Premiere's way, Preferences > Timeline) the copied
+    // clips land on the lowest targeted track of their kind, keeping their
+    // spacing across tracks; otherwise on the tracks they came from.
+    Q_INVOKABLE bool paste(qint64 frame, bool insert, bool toTargets = false);
     Q_INVOKABLE bool pasteAttributes();
+    // The Paste Attributes dialog: [{key, name, video}] the copied clips
+    // offer (Motion, Opacity, Time Remapping, Volume, Channel Volume,
+    // Panner, then each added effect), and pasting the checked ones. With
+    // scaleTimes (Scale Attribute Times) keyframes stretch to the target's
+    // length; without, they keep their distance from the clip's start.
+    Q_INVOKABLE QVariantList clipboardAttributes() const;
+    // One effect (or a few) copied in Effect Controls, then pasted onto
+    // every selected clip of the same kind; copying clips clears it. And
+    // the same straight from one clip to others, for an effect dragged out
+    // of Effect Controls onto a clip.
+    Q_INVOKABLE bool copyEffects(int clipId, const QVariantList &indices);
+    Q_INVOKABLE bool hasEffectClipboard() const { return !m_effectClipboard.isEmpty(); }
+    Q_INVOKABLE bool pasteEffects(const QVariantList &ids);
+    Q_INVOKABLE bool applyEffectsFrom(int sourceId, const QVariantList &indices, const QVariantList &ids);
+    Q_INVOKABLE bool pasteAttributesWith(const QStringList &keys, bool scaleTimes);
     // Edit > Remove Attributes: [{type, name, video}] the clips carry, and
     // taking the chosen ones off (fixed effects go back to defaults).
     Q_INVOKABLE QVariantList attributesOf(const QVariantList &ids) const;
@@ -619,6 +661,13 @@ public:
     Q_INVOKABLE bool setAnimated(int id, int index, const QString &key, bool animated, qint64 frame);
     Q_INVOKABLE bool toggleKey(int id, int index, const QString &key, qint64 frame);
     Q_INVOKABLE bool setString(int id, int index, const QString &key, const QString &value);
+    // A color string: with keys (its stopwatch on), a key at `frame`, as
+    // any keyframed value; without, the fixed color.
+    Q_INVOKABLE bool setColor(int id, int index, const QString &key, const QString &value, qint64 frame);
+    // The color's stopwatch: on keys it at `frame` with its current color;
+    // off drops the keys and keeps the color shown at `frame`.
+    Q_INVOKABLE bool setColorAnimated(int id, int index, const QString &key, bool on, qint64 frame);
+    Q_INVOKABLE bool removeColorKey(int id, int index, const QString &key, qint64 frame);
     Q_INVOKABLE bool resetEffect(int id, int index);
     // Presets and templates. Keyframe times in the JSON are relative to the
     // clip's in point, so they land the same way on any clip.
@@ -767,6 +816,12 @@ public:
     Q_INVOKABLE void selectRange(qint64 from, qint64 to, int rowFrom, int rowTo, bool additive);
     Q_INVOKABLE void clearSelection();
     Q_INVOKABLE bool isSelected(int id) const { return m_selection.contains(id); }
+    // Undo Selection / Redo Selection: steps back through clip selections,
+    // apart from edit undo. Changes within a moment (a marquee) count as one.
+    Q_INVOKABLE bool undoSelection();
+    Q_INVOKABLE bool redoSelection();
+    Q_INVOKABLE bool canUndoSelection() const { return !m_selectionUndo.isEmpty(); }
+    Q_INVOKABLE bool canRedoSelection() const { return !m_selectionRedo.isEmpty(); }
     Q_INVOKABLE QVariantList dragGroup(int id) const;
     Q_INVOKABLE void setTarget(int track);
 
@@ -943,7 +998,13 @@ private:
     int m_gestureDepth = 0;
     int m_gestureSerial = 0;
     QSet<int> m_selection;
+    QVector<QSet<int>> m_selectionUndo, m_selectionRedo;
+    QElapsedTimer m_selectionPushed;
+    bool m_restoringSelection = false;
+    bool restoreSelection(QVector<QSet<int>> &from, QVector<QSet<int>> &to);
     QVector<Clip> m_clipboard;
+    QVector<Effect> m_effectClipboard;
+    Clip m_effectSource;
     int m_videoTarget = 0;
     bool m_videoTargeted = true;
     QSet<int> m_extraTargets;

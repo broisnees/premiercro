@@ -52,6 +52,7 @@ Item {
     required property var duplicates
     required property var clipMarkers
     required property string sourceName
+    required property int fxState
     property Item panel
 
     readonly property var trackInfo: panel.tracks[row] || ({})
@@ -74,6 +75,12 @@ Item {
     readonly property real sourceFrames: sourceUs < 0 ? 1e12 : Math.floor(sourceUs * timeline.fps / 1e6 + 1e-6)
     readonly property real usPerFrame: 1e6 / timeline.fps
     readonly property bool modified: effectCount > 0 || keyframed
+    // The file is missing or made offline: drawn red, "Media Offline".
+    readonly property bool offline: kind === "media" && path !== "" && (mediaPool.offlineRevision, mediaPool.isOffline(path))
+    // The clip starts at the media's first frame, or ends at its last:
+    // Premiere's small corner triangles.
+    readonly property bool atMediaStart: kind === "media" && sourceUs >= 0 && (reverse ? inPoint + length * speed >= sourceFrames - 0.5 : inPoint <= 0.5)
+    readonly property bool atMediaEnd: kind === "media" && sourceUs >= 0 && (reverse ? inPoint <= 0.5 : inPoint + length * speed >= sourceFrames - 0.5)
     // Preferences > Media > Show iXML metadata: the recorder's channel
     // names (BOOM, LAV 1...) beside an audio clip's name.
     readonly property string ixmlName: !isVideo && kind === "media" && typeof prefs !== "undefined" && prefs.mediaShowIxml
@@ -111,7 +118,8 @@ Item {
         id: body
         anchors.fill: parent
         radius: Math.min(3, theme.radius)
-        color: !clipItem.isVideo && clipItem.shownLabel < 0 && clipItem.kind === "media"
+        color: clipItem.offline ? (clipItem.selected ? "#d2463c" : "#b3322a")
+               : !clipItem.isVideo && clipItem.shownLabel < 0 && clipItem.kind === "media"
                ? (clipItem.selected ? Style.audioClipSelected : Style.audioClip)
                : (clipItem.selected ? Qt.lighter(clipItem.baseColor, 1.18) : clipItem.baseColor)
         opacity: clipItem.trackOff || !clipItem.clipEnabled ? 0.35 : (clipItem.moving ? 0.8 : 1)
@@ -161,7 +169,7 @@ Item {
                     // hidden, so every clip of a long sequence asked for its head
                     // frame at once (500 exact-frame 4K decodes keeping three cores
                     // busy for minutes). A clip scrolled away cancels its request.
-                    readonly property bool shown: clipItem.visible && clipItem.isVideo && clipItem.kind === "media" && clipItem.width > 30 && clipItem.height > 34 && mode !== "none"
+                    readonly property bool shown: clipItem.visible && clipItem.isVideo && clipItem.kind === "media" && !clipItem.offline && clipItem.width > 30 && clipItem.height > 34 && mode !== "none"
                     readonly property real thumbHeight: parent.height - 18
                     readonly property real thumbWidth: Math.max(8, thumbHeight * 16 / 9)
                     readonly property int first: Math.floor(clipItem.visLeft / thumbWidth)
@@ -215,7 +223,7 @@ Item {
                     }
                 }
                 Rectangle {
-                    visible: !clipItem.isVideo && clipItem.kind === "media" && clipItem.shownLabel < 0 && (typeof prefs === "undefined" || prefs.timelineWaveforms)
+            visible: !clipItem.isVideo && clipItem.kind === "media" && !clipItem.offline && clipItem.shownLabel < 0 && (typeof prefs === "undefined" || prefs.timelineWaveforms)
                     x: 1
                     y: clipItem.headerHeight
                     width: parent.width - 2
@@ -227,7 +235,7 @@ Item {
                 Spectrogram {
                     id: spectro
                     readonly property string view: typeof prefs === "undefined" ? "waveform" : prefs.timelineAudioView
-                    visible: view !== "waveform" && !clipItem.isVideo && clipItem.kind === "media" && (typeof prefs === "undefined" || prefs.timelineWaveforms)
+            visible: view !== "waveform" && !clipItem.isVideo && clipItem.kind === "media" && !clipItem.offline && (typeof prefs === "undefined" || prefs.timelineWaveforms)
                     x: clipItem.visLeft
                     y: clipItem.headerHeight
                     width: clipItem.visRight - clipItem.visLeft
@@ -252,7 +260,7 @@ Item {
                         readonly property bool multiView: spectro.view === "multi"
                         readonly property real laneTop: multiView ? spectro.height : 0
                         readonly property real laneHeight: (clipItem.height - clipItem.headerHeight - 2 - laneTop) / (clipItem.splitChannels ? 2 : 1)
-                        visible: spectro.view !== "spectrogram" && !clipItem.isVideo && clipItem.kind === "media" && (typeof prefs === "undefined" || prefs.timelineWaveforms)
+                visible: spectro.view !== "spectrogram" && !clipItem.isVideo && clipItem.kind === "media" && !clipItem.offline && (typeof prefs === "undefined" || prefs.timelineWaveforms)
                         x: clipItem.visLeft
                         y: clipItem.headerHeight + laneTop + index * laneHeight
                         width: clipItem.visRight - clipItem.visLeft
@@ -332,6 +340,8 @@ Item {
                         color: "#f2f4f7"
                         font.pixelSize: Style.body
                         font.weight: Font.Medium
+                // Linked clips have their names underlined, as in Premiere.
+                font.underline: clipItem.link !== 0
                         width: Math.max(0, clipItem.visRight - clipItem.visLeft - 30 - (clipItem.syncOffset !== 0 ? 40 : 0))
                         visible: !clipItem.hasPrefs || (clipItem.isVideo || clipItem.kind !== "media" ? prefs.timelineShowNames : prefs.timelineAudioNames)
                         elide: Text.ElideRight
@@ -387,7 +397,11 @@ Item {
                         width: 15
                         height: 11
                         radius: 2
-                        color: clipItem.modified ? (clipItem.isVideo ? "#e3c249" : "#a687d8") : "transparent"
+                // Grey: nothing changed; yellow: Motion, Opacity, Volume or
+                // another fixed effect changed; purple: an effect applied;
+                // green: both. A red underline: the master clip has effects.
+                readonly property int lit: clipItem.fxState & 3
+                color: ["transparent", "#e3c249", "#a687d8", "#5fc46a"][lit]
                         border.color: clipItem.keyframed ? "white" : "transparent"
                         Text {
                             anchors.centerIn: parent
@@ -395,11 +409,53 @@ Item {
                             font.pixelSize: 10
                             font.italic: true
                             font.bold: true
-                            color: clipItem.modified ? "#1c1c1c" : Qt.rgba(1, 1, 1, 0.55)
+                    color: fxBadge.lit ? "#1c1c1c" : Qt.rgba(1, 1, 1, 0.55)
+                }
+                Rectangle {
+                    objectName: "fxMasterLine"
+                    visible: (clipItem.fxState & 4) !== 0
+                    anchors.top: parent.bottom
+                    width: parent.width
+                    height: 2
+                    color: "#e0473d"
                         }
                     }
                 }
 
+        Text {
+            objectName: "offlineText"
+            visible: clipItem.offline && clipItem.visRight - clipItem.visLeft > 60 && clipItem.height > 24
+            x: clipItem.visLeft + (clipItem.visRight - clipItem.visLeft - width) / 2
+            y: clipItem.headerHeight + (parent.height - clipItem.headerHeight - height) / 2
+            text: qsTr("Media Offline")
+            color: "white"
+            font.family: Style.font
+            font.pixelSize: Style.small
+            font.bold: true
+        }
+        // Media ends: a corner triangle where the clip reaches the media's
+        // first or last frame, so there's nothing more to trim out to. A
+        // square turned 45 degrees on the corner, cut by the body's clip.
+        Rectangle {
+            objectName: "mediaStartMark"
+            visible: clipItem.atMediaStart && clipItem.width > 16
+            x: -5
+            y: -5
+            width: 10
+            height: 10
+            rotation: 45
+            color: Qt.rgba(1, 1, 1, 0.7)
+        }
+        Rectangle {
+            objectName: "mediaEndMark"
+            visible: clipItem.atMediaEnd && clipItem.width > 16
+            x: parent.width - 5
+            y: -5
+            width: 10
+            height: 10
+            rotation: 45
+            color: Qt.rgba(1, 1, 1, 0.7)
+        }
                 // Duplicate frame markers: a colored stripe along the bottom where
                 // another clip shows the same source frames.
                 Repeater {
@@ -495,7 +551,7 @@ Item {
                 Ui.activePanel = "timeline"
                 if (!clipItem.selected)
                     timeline.select(clipItem.clipId, false)
-                panel.openClipMenu(clipItem.clipId)
+                panel.openClipMenu(clipItem.clipId, clipItem.syncOffset)
                 return
             }
             Ui.activePanel = "timeline"
@@ -545,6 +601,8 @@ Item {
                 timeline.select(clipItem.clipId, shift)
             panel.dragIds = timeline.dragGroup(clipItem.clipId)
             panel.dragVideo = clipItem.isVideo
+            // Ctrl+Alt held as the drag starts: a rearrange edit.
+            panel.dragRearrange = (event.modifiers & Qt.ControlModifier) !== 0 && (event.modifiers & Qt.AltModifier) !== 0
         }
         onPositionChanged: (event) => {
             const p = mapToItem(clipItem.parent, event.x, event.y)
@@ -595,14 +653,22 @@ Item {
                 else
                     f = panel.snap(clipItem.start + clipItem.length + f, panel.dragIds) - clipItem.start - clipItem.length
             }
+            // Shift locks the drag to one axis: mostly sideways pins the
+            // clips to their tracks, mostly up or down keeps their time and
+            // moves them between tracks.
+            const shifted = (event.modifiers & Qt.ShiftModifier) !== 0
+            const upDown = shifted && Math.abs(dy) > Math.abs(dx)
+            if (upDown)
+                f = 0
             f = Math.max(f, -clipItem.start)
             panel.dragMode = "move"
             panel.dragFrames = f
             // Premiere's modifiers while dragging: Alt duplicates, Ctrl
-            // inserts, Shift pins the clips to their tracks.
-            panel.dragCopy = (event.modifiers & Qt.AltModifier) !== 0
-            panel.dragInsert = (event.modifiers & Qt.ControlModifier) !== 0
-            const pinned = (event.modifiers & Qt.ShiftModifier) !== 0
+            // inserts; Ctrl+Alt from the start rearranges (extract, then
+            // insert: dropped past a neighbor, the two swap).
+            panel.dragCopy = !panel.dragRearrange && (event.modifiers & Qt.AltModifier) !== 0
+            panel.dragInsert = panel.dragRearrange || (event.modifiers & Qt.ControlModifier) !== 0
+            const pinned = shifted && !upDown
             // Rows can differ in height, so find the row under the clip's middle.
             panel.dragRows = pinned ? 0 : panel.rowAt(panel.rowY(clipItem.row) + panel.heightOf(clipItem.row) / 2 + dy) - clipItem.row
             // Past the top video track (or the bottom audio one): a new track.
@@ -610,7 +676,8 @@ Item {
                 panel.followDragEdge(p.y)
             const zone = pinned || panel.dragInsert || panel.dragCopy ? 0 : panel.newTrackZone(p.y)
             panel.dragZone = zone === (clipItem.isVideo ? 1 : 2) ? zone : 0
-            Ui.statusHint = panel.dragCopy && panel.dragInsert ? qsTr("Duplicate and insert clip. Use Shift to pin to a track.")
+            Ui.statusHint = panel.dragRearrange ? qsTr("Rearrange: extract the clip and insert it here; drop past a neighbor to swap them.")
+                          : panel.dragCopy && panel.dragInsert ? qsTr("Duplicate and insert clip. Use Shift to pin to a track.")
                           : panel.dragCopy ? qsTr("Duplicate clip. Use Shift to pin to a track.")
                           : panel.dragInsert ? qsTr("Insert clip, shifting clips after it. Use Shift to pin to a track, Alt to duplicate.")
                           : qsTr("Use Shift, Alt, and Ctrl for other options.")
@@ -639,9 +706,11 @@ Item {
             }
             if (dragging) {
                 const mode = panel.dragMode, ids = panel.dragIds, frames = panel.dragFrames, rows = panel.dragRows
-                const copy = panel.dragCopy, insert = panel.dragInsert, zone = panel.dragZone
+                const copy = panel.dragCopy, insert = panel.dragInsert, zone = panel.dragZone, rearrange = panel.dragRearrange
                 panel.resetDrag()
-                if (mode === "move" && zone > 0)
+                if (mode === "move" && rearrange)
+                    timeline.rearrangeClips(ids, frames, rows)
+                else if (mode === "move" && zone > 0)
                     panel.moveToNewTrack(ids, frames, clipItem.row, clipItem.isVideo)
                 else if (mode === "move" && insert)
                     timeline.insertMoveClips(ids, frames, rows, copy)
@@ -951,7 +1020,10 @@ Item {
             const effect = Ui.dragMedia
             if (!effect)
                 return
-            if (effect.transition) {
+            if (effect.fromClip !== undefined) {
+                // An effect dragged out of Effect Controls: a copy, keys and all.
+                timeline.applyEffectsFrom(effect.fromClip, [effect.fromIndex], [clipItem.clipId])
+            } else if (effect.transition) {
                 const frame = clipItem.start + (drop.x < clipItem.width / 2 ? 0 : clipItem.length)
                 timeline.applyTransitionToClip(clipItem.clipId, frame, effect.type,
                                                Ui.transitionFrames(effect.video))

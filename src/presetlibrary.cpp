@@ -886,11 +886,67 @@ QList<PresetLibrary::Imported> PresetLibrary::parsePremierePresets(const QByteAr
     return result;
 }
 
+bool PresetLibrary::exportPresetPack(const QString &path, const QStringList &presetPaths)
+{
+    QStringList files = presetPaths;
+    if (files.isEmpty())
+        for (const QVariant &preset : presets())
+            files.append(preset.toMap().value("path").toString());
+    QJsonArray list;
+    for (const QString &file : files) {
+        const QJsonObject json = readJson(file);
+        if (!json.value("effects").toArray().isEmpty())
+            list.append(json);
+    }
+    if (list.isEmpty()) {
+        emit message(tr("There are no effect presets to export."));
+        return false;
+    }
+    if (!writeJson(path, QJsonObject{{"format", "a1edit-presets"}, {"version", 1}, {"presets", list}})) {
+        emit message(tr("Couldn't write %1.").arg(QFileInfo(path).fileName()));
+        return false;
+    }
+    emit message(tr("Exported %n preset(s) to %1.", "", int(list.size())).arg(QFileInfo(path).fileName()));
+    return true;
+}
+
+QString PresetLibrary::importPresetPack(const QString &path)
+{
+    const QJsonObject pack = readJson(path);
+    if (pack.value("format").toString() != "a1edit-presets")
+        return tr("%1 isn't a preset pack.").arg(QFileInfo(path).fileName());
+    int saved = 0;
+    for (const QJsonValue value : pack.value("presets").toArray()) {
+        QJsonObject preset = value.toObject();
+        // Effects A1Edit doesn't know (from a newer version) are dropped;
+        // a preset left with none isn't saved.
+        QJsonArray effects;
+        for (const QJsonValue effect : preset.value("effects").toArray())
+            if (effects::find(effect.toObject().value("type").toString()))
+                effects.append(effect);
+        const QString name = preset.value("name").toString().trimmed();
+        if (effects.isEmpty() || name.isEmpty())
+            continue;
+        preset.insert("effects", effects);
+        preset.insert("kind", "effects");
+        if (writeJson(fileNameFor(presetDir(), name), preset))
+            ++saved;
+    }
+    emit changed();
+    const QString report = tr("Imported %n preset(s) from %1.", "", saved).arg(QFileInfo(path).fileName());
+    emit message(report);
+    return report;
+}
+
 QString PresetLibrary::importPremierePresets(const QString &path)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return tr("Couldn't open %1.").arg(QFileInfo(path).fileName());
+    if (file.peek(64).trimmed().startsWith('{')) {
+        file.close();
+        return importPresetPack(path);
+    }
     const QList<Imported> list = parsePremierePresets(file.readAll(), m_timeline ? m_timeline->fps() : 30);
     int saved = 0;
     QStringList skipped;

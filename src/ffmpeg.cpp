@@ -1,6 +1,8 @@
 #include "ffmpeg.h"
 
 #include <QFileInfo>
+#include <QImageIOHandler>
+#include <QImageReader>
 #include <QHash>
 #include <QMutex>
 #include <QProcess>
@@ -35,6 +37,23 @@ int displayRotation(const AVStream *stream)
     if (degrees < 0)
         degrees += 360;
     return degrees;
+}
+
+int exifRotation(const QString &path)
+{
+    QImageReader reader(path);
+    switch (int(reader.transformation())) {
+    case QImageIOHandler::TransformationRotate180:
+        return 180;
+    case QImageIOHandler::TransformationRotate90:
+    case QImageIOHandler::TransformationMirrorAndRotate90:
+        return 90;
+    case QImageIOHandler::TransformationRotate270:
+    case QImageIOHandler::TransformationFlipAndRotate90:
+        return 270;
+    default:
+        return 0;
+    }
 }
 
 AVBufferRef *sharedHardwareDevice(AVHWDeviceType type)

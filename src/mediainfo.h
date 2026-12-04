@@ -61,10 +61,16 @@ struct MediaInfo {
     static void setInterpretedAspect(const QString &path, double pixelAspect);
     // Field order to assume: "upper", "lower" or "none"; empty clears it.
     static void setInterpretedFieldOrder(const QString &path, const QString &order);
+    // Interpret Footage > Alpha Channel: "ignore" (opaque), "invert", or
+    // "premultiplied" (colors already multiplied by alpha, to be undone);
+    // empty uses the file's alpha as it is. Decoders opened after read it.
+    static void setInterpretedAlpha(const QString &path, const QString &mode);
+    static QString interpretedAlpha(const QString &path);
 
     // Bits per sample of the picture, and its HDR transfer: "" for SDR,
     // "PQ" (SMPTE ST 2084) or "HLG". HDR is tone-mapped to the Rec. 709
     // sequence when drawn.
     int bitDepth = 8;
+    bool hasAlpha = false; // the picture carries an alpha channel
     QString hdr;
 };

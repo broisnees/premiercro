@@ -84,6 +84,23 @@ void MediaInfo::setInterpretedFieldOrder(const QString &path, const QString &ord
         fieldOrders.remove(path);
 }
 
+static QHash<QString, QString> alphaModes; // path -> Interpret Footage alpha
+
+void MediaInfo::setInterpretedAlpha(const QString &path, const QString &mode)
+{
+    QMutexLocker lock(&sizesMutex);
+    if (mode == "ignore" || mode == "invert" || mode == "premultiplied")
+        alphaModes.insert(path, mode);
+    else
+        alphaModes.remove(path);
+}
+
+QString MediaInfo::interpretedAlpha(const QString &path)
+{
+    QMutexLocker lock(&sizesMutex);
+    return alphaModes.value(path);
+}
+
 static QString tr(const char *text) { return QCoreApplication::translate("MediaInfo", text); }
 
 QString MediaInfo::summary() const
@@ -264,16 +281,20 @@ MediaInfo MediaInfo::probe(const QString &path)
         }
         info.width = qMax(2, int(par->width * info.pixelAspect + 0.5));
         info.height = par->height;
-        if (const AVPixFmtDescriptor *descriptor = av_pix_fmt_desc_get(AVPixelFormat(par->format)))
+        if (const AVPixFmtDescriptor *descriptor = av_pix_fmt_desc_get(AVPixelFormat(par->format))) {
             info.bitDepth = descriptor->comp[0].depth;
+            info.hasAlpha = (descriptor->flags & AV_PIX_FMT_FLAG_ALPHA) != 0;
+        }
         info.hdr = par->color_trc == AVCOL_TRC_SMPTE2084 ? QStringLiteral("PQ")
                  : par->color_trc == AVCOL_TRC_ARIB_STD_B67 ? QStringLiteral("HLG") : QString();
-        const int rotation = ff::displayRotation(stream);
-        if (rotation == 90 || rotation == 270)
-            std::swap(info.width, info.height);
-
         const QString demuxer = QString::fromUtf8(format->iformat->name);
         info.isStill = demuxer.startsWith("image2") || demuxer.endsWith("_pipe") || stream->nb_frames == 1;
+        // Photos say their orientation in EXIF rather than a display matrix.
+        int rotation = ff::displayRotation(stream);
+        if (rotation == 0 && info.isStill)
+            rotation = ff::exifRotation(path);
+        if (rotation == 90 || rotation == 270)
+            std::swap(info.width, info.height);
 
         const AVRational rate = av_guess_frame_rate(format, const_cast<AVStream *>(stream), nullptr);
         if (!info.isStill && rate.num > 0 && rate.den > 0 && av_q2d(rate) <= 240) {

@@ -1,0 +1,90 @@
+[
+ {
+  "wait": 800
+ },
+ {
+  "eval": "Ui.transitionClipboard = { findIn: (root, pred) => { let hit = null; (function f(o) { if (!o || hit) return; if (pred(o)) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(root); return hit }, find: (pred) => { let hit = null; (function f(o) { if (!o || hit) return; if (pred(o)) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return hit } }"
+ },
+ {
+  "eval": "Ui.transitionClipboard.before = Ui.customWorkspaces.length; Ui.transitionClipboard.file = Ui.workspaceFile([]); Ui.transitionClipboard.file.format"
+ },
+ {
+  "check": "Ui.transitionClipboard.file.format === 'a1edit-workspace' && Ui.transitionClipboard.file.layout.frames !== undefined",
+  "note": "Export Workspace writes the layout as a workspace file"
+ },
+ {
+  "check": "Ui.importWorkspaceFile(Ui.transitionClipboard.file) && Ui.customWorkspaces.length === Ui.transitionClipboard.before + 1",
+  "note": "Import Workspace adds it as a custom workspace"
+ },
+ {
+  "check": "!Ui.importWorkspaceFile({ format: 'something else' })",
+  "note": "a file that isn't a workspace is refused"
+ },
+ {
+  "eval": "Ui.bindCommandRequested('clip.flipH')"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "keyboardDialog.visible && keyboardDialog.selectedCommand === 'clip.flipH'",
+  "note": "right-clicking a menu command opens Keyboard Shortcuts on it"
+ },
+ {
+  "eval": "keyboardDialog.close()"
+ },
+ {
+  "check": "keymap.commandList().some(c => c.id === 'keyframes.easeIn') && keymap.commandList().some(c => c.id === 'keyframes.easeOut')",
+  "note": "Ease In and Ease Out are bindable commands"
+ },
+ {
+  "eval": "programPanel.zoom = 4"
+ },
+ {
+  "wait": 500
+ },
+ {
+  "check": "(t => { const h = t.findIn(programPanel, o => o.objectName === 'monitorScrollH'); const v = t.findIn(programPanel, o => o.objectName === 'monitorScrollV'); return h !== null && h.visible && v !== null && v.visible })(Ui.transitionClipboard)",
+  "note": "a zoomed-in monitor shows scrollbars"
+ },
+ {
+  "eval": "const h = Ui.transitionClipboard.findIn(programPanel, o => o.objectName === 'monitorScrollH'); Ui.transitionClipboard.panBefore = programPanel.zoom; h.scrollTo(0); 0"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "(t => { const h = t.findIn(programPanel, o => o.objectName === 'monitorScrollH'); return Math.abs(h.thumbStart) < 1 })(Ui.transitionClipboard)",
+  "note": "dragging the scrollbar to its start shows the picture's left edge"
+ },
+ {
+  "eval": "programPanel.zoom = 0"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "(t => { const h = t.findIn(programPanel, o => o.objectName === 'monitorScrollH'); return h === null || !h.visible })(Ui.transitionClipboard)",
+  "note": "at fit the scrollbars go"
+ },
+ {
+  "eval": "const id = timeline.topVideoClipAt(10); Ui.transitionClipboard.id = id; timeline.selectIds([id])"
+ },
+ {
+  "run": "clip.kenBurns.zoomIn"
+ },
+ {
+  "check": "(c => c.effects.find(e => e.type === 'motion').params.find(p => p.key === 'scale').keys.length === 2)(timeline.clip(Ui.transitionClipboard.id))",
+  "note": "Ken Burns Zoom In keys Motion's scale from start to end"
+ },
+ {
+  "run": "clip.flipH"
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.id).effects.some(e => e.type === 'flipH')",
+  "note": "Flip Horizontal from the Clip menu"
+ },
+ {
+  "quit": 0
+ }
+]

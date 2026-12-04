@@ -20,6 +20,17 @@ MenuItem {
     // re-ran their command checks on every seek and edit.
     enabled: command && (!menu || menu.visible) ? Ui.commandEnabled(command) : true
     onTriggered: if (command) Ui.run(command)
+    // Right-click a command's row to give it a shortcut: the Keyboard
+    // Shortcuts editor opens on it.
+    TapHandler {
+        enabled: item.command !== ""
+        acceptedButtons: Qt.RightButton
+        onTapped: {
+            if (item.menu)
+                item.menu.dismiss()
+            Ui.bindCommandRequested(item.command)
+        }
+    }
     implicitHeight: 24
     // Its label and shortcut, room for the submenu arrow, and a margin:
     // the menu takes its width from its widest row.

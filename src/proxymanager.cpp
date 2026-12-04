@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QPainter>
 #include <QRegularExpression>
 
 ProxyManager::ProxyManager(QObject *parent)
@@ -109,9 +110,19 @@ void ProxyManager::next()
     const QString target = Compositor::proxyPathFor(m_current);
     QDir().mkpath(QFileInfo(target).absolutePath());
     m_partial = target + ".partial.mp4";
-    m_process.start("ffmpeg", QStringList{"-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-nostats",
-                               "-i", m_current, "-map", "0:v:0", "-map", "0:a?",
-                               "-vf", QString("scale=-2:%1").arg(m_height)}
+    QStringList picture{"-i", m_current, "-map", "0:v:0", "-map", "0:a?", "-vf", QString("scale=-2:%1").arg(m_height)};
+    if (m_watermark) {
+        // The mark is a PNG made here (no font setup needed in ffmpeg),
+        // laid in the bottom-right corner of every frame.
+        const QString mark = QDir(Compositor::cacheDirectoryPath()).filePath(QString("proxy-watermark-%1.png").arg(m_height));
+        QDir().mkpath(QFileInfo(mark).absolutePath());
+        if (QFileInfo::exists(mark) || watermarkImage(m_height).save(mark))
+            picture = {"-i", m_current, "-i", mark, "-filter_complex",
+                       QString("[0:v:0]scale=-2:%1[v];[v][1:v]overlay=W-w-%2:H-h-%2[p]").arg(m_height).arg(m_height / 30),
+                       "-map", "[p]", "-map", "0:a?"};
+    }
+    m_process.start("ffmpeg", QStringList{"-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-nostats"}
+                              + picture
                               + (m_codec == "prores"
                                      ? ff::proresArguments("proxy", "yuv422p10le") + QStringList{"-c:a", "pcm_s16le", "-f", "mov", m_partial}
                                      : QStringList{"-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-g", "12",
@@ -160,4 +171,25 @@ void ProxyManager::finished(int code, QProcess::ExitStatus status)
     }
     m_partial.clear();
     next();
+}
+
+QImage ProxyManager::watermarkImage(int height)
+{
+    const int h = qMax(24, height / 9);
+    QFont font;
+    font.setBold(true);
+    font.setPixelSize(h * 6 / 10);
+    font.setLetterSpacing(QFont::PercentageSpacing, 110);
+    const int w = QFontMetrics(font).horizontalAdvance(QStringLiteral("PROXY")) + h;
+    QImage image(w, h, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0, 0, 0, 140));
+    painter.drawRoundedRect(QRectF(image.rect()), h / 6.0, h / 6.0);
+    painter.setFont(font);
+    painter.setPen(QColor(255, 255, 255, 220));
+    painter.drawText(image.rect(), Qt::AlignCenter, QStringLiteral("PROXY"));
+    return image;
 }

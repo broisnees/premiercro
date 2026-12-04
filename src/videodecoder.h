@@ -122,6 +122,7 @@ private:
     VideoFramePtr normalize();
 
     QString m_path;
+    QString m_alphaMode; // Interpret Footage > Alpha Channel, read when opened
     // Camera RAW (.braw, .r3d) through the vendor's SDK instead of FFmpeg.
     std::unique_ptr<rawsdk::Clip> m_raw;
     double m_rawFps = 0;

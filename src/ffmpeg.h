@@ -26,6 +26,10 @@ void quietLogs();
 // Clockwise rotation in degrees (0, 90, 180, 270) from the stream's display
 // matrix, which phones use for portrait video.
 int displayRotation(const AVStream *stream);
+// A still photo's EXIF orientation as a clockwise rotation (0, 90, 180,
+// 270): cameras and phones store portrait shots sideways and say so there.
+// Mirrored orientations keep their rotation part.
+int exifRotation(const QString &path);
 
 // Hardware decoding shares one device context per type across every decoder,
 // because creating a CUDA context costs far more than opening a file.

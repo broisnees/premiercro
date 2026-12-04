@@ -1,4 +1,6 @@
 [
+    {"eval": "prefs.set('timelineTrackHeight', 44)", "note": "the clicks below are placed for 44 px rows"},
+    {"wait": 300},
  {"eval": "const a = timeline.clipAt(0, 5); timeline.trimClip(a, true, 30); Ui.transitionClipboard = ({ a: a, start: timeline.clip(a).start, inPoint: timeline.clip(a).inPoint, len: timeline.clip(a).length }); 0"},
  {"check": "Ui.transitionClipboard.inPoint === 30", "note": "the head trim leaves 30 frames of handle"},
  {"key": "Y"},

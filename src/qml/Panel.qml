@@ -12,6 +12,11 @@ Rectangle {
     property alias extras: extraRow.data
     property var panelMenu: null
     property var closable: []          // tab indexes that show a close button
+    // Tabs drag sideways to reorder (sequence tabs), emitting tabMoved.
+    property bool reorderable: false
+    property int dragFrom: -1
+    property int dragTo: -1
+    signal tabMoved(int from, int to)
     signal tabClicked(int index)
     signal tabClosed(int index)
     signal tabMenu(int index)
@@ -34,9 +39,11 @@ Rectangle {
         color: Style.header
 
         Row {
+            id: tabRow
             anchors { left: parent.left; leftMargin: 4; top: parent.top; bottom: parent.bottom }
             spacing: 0
             Repeater {
+                id: tabs
                 model: panel.titles
                 Item {
                     width: tabLabel.implicitWidth + 22 + (closeButton.visible ? 16 : 0)
@@ -59,9 +66,41 @@ Rectangle {
                         color: Ui.activePanel === panel.panelId ? Style.accent : Style.gray(0.55)
                     }
                     MouseArea {
+                        id: tabMouse
                         anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                        property real pressX: 0
+                        onPressed: (event) => { pressX = event.x; panel.dragFrom = -1; panel.dragTo = -1 }
+                        // Dragged past a few pixels: the tab it's over is
+                        // where it goes, marked with a line until release.
+                        onPositionChanged: (event) => {
+                            if (!panel.reorderable || !(pressedButtons & Qt.LeftButton))
+                                return
+                            if (panel.dragFrom < 0 && Math.abs(event.x - pressX) < 8)
+                                return
+                            panel.dragFrom = index
+                            const p = mapToItem(tabRow, event.x, height / 2)
+                            let to = 0
+                            for (let i = 0; i < tabs.count; ++i) {
+                                const t = tabs.itemAt(i)
+                                if (t && p.x > t.x + t.width / 2)
+                                    to = i + 1
+                            }
+                            panel.dragTo = to
+                        }
+                        onReleased: {
+                            const from = panel.dragFrom, to = panel.dragTo
+                            panel.dragFrom = panel.dragTo = -1
+                            if (from >= 0 && to >= 0 && to !== from && to !== from + 1)
+                                panel.tabMoved(from, to > from ? to - 1 : to)
+                        }
                         onClicked: (event) => {
+                            // Middle-click closes a tab that has a close button.
+                            if (event.button === Qt.MiddleButton) {
+                                if (panel.closable.indexOf(index) >= 0)
+                                    panel.tabClosed(index)
+                                return
+                            }
                             panel.current = index
                             Ui.activePanel = panel.panelId
                             panel.tabClicked(index)
@@ -91,6 +130,15 @@ Rectangle {
                 tip: qsTr("Panel menu")
                 onClicked: if (panel.panelMenu) panel.panelMenu.popup(this, 0, height)
             }
+        }
+        // Where a dragged tab will land.
+        Rectangle {
+            visible: panel.dragFrom >= 0 && panel.dragTo >= 0
+            readonly property Item at: tabs.itemAt(Math.min(panel.dragTo, tabs.count - 1))
+            x: tabRow.x + (at ? (panel.dragTo >= tabs.count ? at.x + at.width : at.x) : 0) - 1
+            width: 2
+            height: parent.height
+            color: Style.accent
         }
         Row {
             id: extraRow

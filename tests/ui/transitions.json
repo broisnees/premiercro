@@ -1,4 +1,6 @@
 [
+    {"eval": "prefs.set('timelineTrackHeight', 44)", "note": "the clicks below are placed for 44 px rows"},
+    {"wait": 300},
  { "check": "timeline.effectCatalog().filter(e => e.transition && e.video).length === 47", "note": "the Effects panel lists Premiere's 47 video transitions" },
  { "check": "timeline.effectCatalog().filter(e => e.category === 'Video Transitions/3D Motion').map(e => e.name).join(',') === 'Cube Spin,Flip Over'", "note": "3D Motion holds Cube Spin and Flip Over" },
  { "check": "timeline.effectCatalog().filter(e => e.category === 'Video Transitions/Immersive Video').length === 8", "note": "eight Immersive Video transitions" },

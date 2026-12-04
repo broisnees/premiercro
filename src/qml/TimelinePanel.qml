@@ -14,7 +14,10 @@ Item {
     property int resizingHeaderWidth: -1
     readonly property int headerWidth: resizingHeaderWidth > 0 ? resizingHeaderWidth
                                      : Math.max(150, Math.min(480, prefs.timelineHeaderWidth || 208))
-    readonly property int trackHeight: typeof prefs === "undefined" ? 52 : prefs.timelineTrackHeight
+    // Premiere's tracks open at about this height (Preferences > Timeline >
+    // Default track height changes it; the zoom bar's double-click resets to it).
+    readonly property int defaultTrackHeight: 36
+    readonly property int trackHeight: typeof prefs === "undefined" ? defaultTrackHeight : prefs.timelineTrackHeight
     readonly property int dividerHeight: 6
     readonly property var tracks: timeline.tracks
     // Track rows keyed by track: a mute, solo or volume change updates the
@@ -116,6 +119,7 @@ Item {
     // modifiers); the originals stay put and an outline shows where.
     property bool dragCopy: false
     property bool dragInsert: false
+    property bool dragRearrange: false
     // Where each dragged clip will land, as outlines in lane coordinates.
     readonly property var dragGhosts: {
         if (dragMode !== "move" || !(dragCopy || dragInsert))
@@ -238,9 +242,13 @@ Item {
         }
     }
     function frameAt(x) { return Math.max(0, Math.round(x / ppf)) }
+    // Where the last snap caught, for the snap indicator; -1 when it didn't.
+    property real snapLineFrame: -1
     function snap(frame, exclude) {
         // A trim preview moves the playhead; snap to where it was.
-        return Ui.snapping ? timeline.snap(frame, Math.max(1, Math.round(10 / ppf)), exclude || [], trimReturn >= 0 ? trimReturn : program.position) : frame
+        const s = Ui.snapping ? timeline.snap(frame, Math.max(1, Math.round(10 / ppf)), exclude || [], trimReturn >= 0 ? trimReturn : program.position) : frame
+        snapLineFrame = s !== frame ? s : -1
+        return s
     }
     function razorFrame(x) { return snap(frameAt(x), []) }
     // The furthest out the ruler goes: the whole sequence across the view,
@@ -274,12 +282,14 @@ Item {
         lanes.contentX = 0
     }
     function resetDrag() {
+        snapLineFrame = -1
         dragIds = []
         dragMode = ""
         dragFrames = 0
         dragRows = 0
         dragCopy = false
         dragInsert = false
+        dragRearrange = false
         trimId = 0
         trimLink = 0
         hint = ""
@@ -295,8 +305,10 @@ Item {
         hint = text
     }
     property int menuClip: 0
-    function openClipMenu(id) {
+    property int menuSync: 0 // the menu clip's out-of-sync frames
+    function openClipMenu(id, sync) {
         menuClip = id
+        menuSync = sync || 0
         clipMenu.popup()
     }
     function addBandKey(clipItem, contentX, localY) {
@@ -765,6 +777,7 @@ Item {
                 notes: reviewNotes.current
                 position: program.position
                 duration: timeline.duration
+                onRangeMoved: (inFrame, outFrame) => timeline.setInOutRange(Math.round(inFrame), Math.round(outFrame))
                 onScrub: (frame) => {
                     program.pause()
                     // Preferences > Timeline > Snap playhead in Timeline when Snap
@@ -1082,7 +1095,59 @@ Item {
                             }
                         }
                     }
+                    // Past the sequence's end the lanes go darker, as in
+                    // Premiere: one shade over the rows in each half.
+                    Repeater {
+                        model: [videoBack.inner, audioBack.inner]
+                        Rectangle {
+                            required property var modelData
+                            objectName: "pastEndShade"
+                            parent: modelData
+                            z: 5
+                            x: timeline.duration * tl.ppf
+                            width: Math.max(0, lanes.contentWidth - x)
+                            height: tl.lanesHeight
+                            color: Style.light ? "#14000000" : "#38000000"
+                        }
+                    }
                     Divider { width: lanes.contentWidth; z: 12 }
+                    // The snap indicator: a line down the lanes with arrowheads
+                    // where a dragged clip, edge or drop snaps, as Premiere's.
+                    Item {
+                        id: snapIndicator
+                        objectName: "snapIndicator"
+                        visible: tl.snapLineFrame >= 0 && (tl.dragMode !== "" || tl.dropping)
+                        z: 30
+                        x: tl.snapLineFrame * tl.ppf
+                        width: 1
+                        height: tl.lanesHeight
+                        Rectangle { x: -0.5; width: 1; height: parent.height; color: "white" }
+                        // Arrowheads pointing in at the line from both sides,
+                        // at the top and bottom.
+                        Repeater {
+                            model: [{ y: 2, side: -1 }, { y: 2, side: 1 }, { y: snapIndicator.height - 9, side: -1 }, { y: snapIndicator.height - 9, side: 1 }]
+                            Canvas {
+                                required property var modelData
+                                x: modelData.side < 0 ? -7 : 1
+                                y: modelData.y
+                                width: 6
+                                height: 7
+                                onPaint: {
+                                    const ctx = getContext("2d")
+                                    ctx.reset()
+                                    ctx.fillStyle = "white"
+                                    ctx.beginPath()
+                                    if (modelData.side < 0) {
+                                        ctx.moveTo(0, 0); ctx.lineTo(6, 3.5); ctx.lineTo(0, 7)
+                                    } else {
+                                        ctx.moveTo(6, 0); ctx.lineTo(0, 3.5); ctx.lineTo(6, 7)
+                                    }
+                                    ctx.closePath()
+                                    ctx.fill()
+                                }
+                            }
+                        }
+                    }
                     Rectangle {
                         visible: timeline.inPoint >= 0 || timeline.outPoint >= 0
                         x: Math.max(0, timeline.inPoint) * tl.ppf
@@ -1611,9 +1676,9 @@ Item {
                                                 for (const t of tl.tracks)
                                                     if (t.video === !vBar.audio)
                                                         timeline.setTrackHeight(t.index, 0)
-                                                    else if (!(t.height > 0) && tl.trackHeight !== 44)
+                                                    else if (!(t.height > 0) && tl.trackHeight !== tl.defaultTrackHeight)
                                                         timeline.setTrackHeight(t.index, tl.trackHeight)
-                                                prefs.set("timelineTrackHeight", 44)
+                                                prefs.set("timelineTrackHeight", tl.defaultTrackHeight)
                                             }
                                         }
                                     }
@@ -1755,6 +1820,22 @@ Item {
     component ASeparator: PMenuSeparator { visible: tl.menuAudio; height: visible ? implicitHeight : 0 }
     PMenu {
         id: clipMenu
+        // Out of sync with its linked partner: Premiere's two fixes.
+        PMenuItem {
+            objectName: "moveIntoSync"
+            visible: tl.menuSync !== 0
+            height: visible ? implicitHeight : 0
+            text: qsTr("Move into Sync")
+            onTriggered: timeline.moveIntoSync(tl.menuClip)
+        }
+        PMenuItem {
+            objectName: "slipIntoSync"
+            visible: tl.menuSync !== 0
+            height: visible ? implicitHeight : 0
+            text: qsTr("Slip into Sync")
+            onTriggered: timeline.slipIntoSync(tl.menuClip)
+        }
+        PMenuSeparator { visible: tl.menuSync !== 0; height: visible ? implicitHeight : 0 }
         PMenuItem { command: "edit.cut" }
         PMenuItem { command: "edit.copy" }
         PMenuItem { command: "edit.pasteAttributes" }
@@ -2021,7 +2102,7 @@ Item {
             text: qsTr("Ripple Delete")
             onTriggered: timeline.rippleDeleteGap(tl.menuTrack, tl.menuFrame)
         }
-        PMenuItem { text: qsTr("Paste"); enabled: timeline.hasClipboard(); onTriggered: timeline.paste(tl.menuFrame, false) }
+        PMenuItem { text: qsTr("Paste"); enabled: timeline.hasClipboard(); onTriggered: timeline.paste(tl.menuFrame, false, prefs.timelinePasteToTargets !== false) }
         PMenuItem { text: qsTr("Add Marker"); onTriggered: timeline.addMarker(tl.menuFrame) }
         PMenuSeparator {}
         PMenuItem { command: "sequence.addVideoTrack" }

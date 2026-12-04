@@ -2,6 +2,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QImage>
 #include <QProcess>
 #include <QStringList>
 
@@ -29,6 +30,12 @@ public:
     // Ingest settings: "h264" (small, fast to make) or "prores" (ProRes 422
     // Proxy: bigger files, lighter to decode).
     void setCodec(const QString &codec) { m_codec = codec == "prores" ? codec : QStringLiteral("h264"); }
+    // Burn "PROXY" into the corner of new proxies, so a render made from
+    // them can't pass for the real thing.
+    void setWatermark(bool on) { m_watermark = on; }
+    bool watermark() const { return m_watermark; }
+    // The picture laid over each proxy, for a proxy `height` lines tall.
+    static QImage watermarkImage(int height);
     // Attach Proxies: use a proxy made elsewhere for `path`.
     Q_INVOKABLE bool attach(const QString &path, const QString &proxyFile);
 
@@ -54,5 +61,6 @@ private:
     qint64 m_durationUs = 0;
     int m_height = 540;
     QString m_codec = "h264";
+    bool m_watermark = false;
     int m_revision = 0;
 };
