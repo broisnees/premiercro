@@ -166,6 +166,17 @@ Item {
             program.pause()
         }
     }
+    // A take records until it is stopped: playback runs on past the end of
+    // the sequence instead of pausing there, which used to end the take as
+    // soon as the playhead reached the last clip. A punch-in has its Out.
+    Connections {
+        target: voiceOver
+        function onRecordingChanged() {
+            program.runOn = voiceOver.recording && !recorder.punching
+            if (!voiceOver.recording && !program.playing && program.position > program.duration)
+                program.seek(program.duration)
+        }
+    }
     Connections {
         target: program
         function onClockStarted() {

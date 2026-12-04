@@ -51,6 +51,9 @@ class Player : public QObject {
     Q_PROPERTY(double levelRight READ levelRight NOTIFY levelsChanged)
     Q_PROPERTY(QString audioError READ audioError NOTIFY audioErrorChanged)
     Q_PROPERTY(bool loop READ loop WRITE setLoop NOTIFY loopChanged)
+    // Recording: playback runs on past the sequence's end, into empty
+    // time, until it is stopped, as Premiere's voice-over record does.
+    Q_PROPERTY(bool runOn READ runOn WRITE setRunOn NOTIFY runOnChanged)
     // Audio Meters' Solo buttons: 0 none, 1 left, 2 right (shared by every player).
     Q_PROPERTY(int soloChannel READ soloChannel WRITE setSoloChannel NOTIFY soloChannelChanged)
     Q_PROPERTY(QVariantList trackLevels READ trackLevels NOTIFY levelsChanged)
@@ -204,6 +207,8 @@ public:
     int soloChannel() const;
     void setSoloChannel(int which);
     void setLoop(bool loop);
+    bool runOn() const { return m_runOn; }
+    void setRunOn(bool on) { if (on != m_runOn) { m_runOn = on; emit runOnChanged(); } }
 
     // Audio Hardware > Device Class: the classes this system offers and a
     // class's devices (AudioOut).
@@ -253,6 +258,7 @@ signals:
     void soloChannelChanged();
     void audioErrorChanged();
     void loopChanged();
+    void runOnChanged();
     void frameReady();
     // Playing has its first frame and the clock runs (after play() or a
     // seek while playing).
@@ -314,6 +320,7 @@ private:
     qint64 m_playFrom = 0;
     qint64 m_stopAt = -1;
     bool m_loop = false;
+    bool m_runOn = false;
     bool looping() const;
     void armLoop();
     int m_auditionClip = 0;

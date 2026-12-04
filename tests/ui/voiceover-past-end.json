@@ -1,0 +1,16 @@
+[
+ {"wait": 800},
+ {"eval": "voiceOver.fakeInput = true; prefs.set('voiceOverPrerollOn', false); prefs.set('voiceOverPostrollOn', false); timeline.setInPoint(-1); timeline.setOutPoint(-1); const a = timeline.tracks.find(t => !t.video).index; Ui.transitionClipboard = { a: a, end: program.duration, at: program.duration - 15 }; program.seek(Ui.transitionClipboard.at); voiceOver.armedTrack = a; Ui.voiceOverRecorder.start(a); true"},
+ {"wait": 300},
+ {"check": "voiceOver.recording && program.playing && program.runOn", "note": "a take starts half a second before the end and playback runs on"},
+ {"wait": 2200},
+ {"check": "voiceOver.recording && program.playing", "note": "it keeps recording past the end of the sequence instead of stopping there"},
+ {"check": "program.position > Ui.transitionClipboard.end + 30", "note": "the playhead moves on into empty time"},
+ {"eval": "Ui.voiceOverRecorder.stop(); true"},
+ {"wait": 600},
+ {"check": "!voiceOver.recording && !program.playing && !program.runOn", "note": "Stop ends the take and playback"},
+ {"check": "(t => { const c = timeline.clip(timeline.clipAt(t.a, t.at + 1)); return c && c.path.indexOf('Voice-over') >= 0 && c.length > 60 })(Ui.transitionClipboard)", "note": "the whole take lands on the track, past the old end"},
+ {"check": "program.duration > Ui.transitionClipboard.end + 30", "note": "and the sequence grows to hold it"},
+ {"eval": "voiceOver.armedTrack = -1; voiceOver.fakeInput = false; true"},
+ {"quit": 0}
+]
