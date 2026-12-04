@@ -30,6 +30,7 @@
 #include "ffmpeg.h"
 #include "mediapool.h"
 #include "mediaviews.h"
+#include "iconprovider.h"
 #include "spectrogram.h"
 #include "interfacebackend.h"
 #include "parallel.h"
@@ -807,6 +808,7 @@ int main(int argc, char *argv[])
             engine.collectGarbage();
     });
     engine.addImageProvider("thumb", new ThumbnailProvider);
+    engine.addImageProvider("icon", new IconProvider);
     engine.addImageProvider("seqthumb", new SequenceThumbProvider);
     engine.addImageProvider("imageedit", new imageedit::PreviewProvider);
     engine.addImageProvider("audiotap", AudioTap::imageProvider());
