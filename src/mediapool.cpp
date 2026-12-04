@@ -3,18 +3,24 @@
 #include <QJSValue>
 
 #include "colorlut.h"
+#include "imageedit.h"
 #include "compositor.h"
 #include "facefind.h"
+#include "imageseq.h"
+#include "psd.h"
 #include "rawsdk.h"
 #include "videodecoder.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QMetaMethod>
 #include <QRegularExpression>
 #include <QPointer>
 #include <QThread>
 #include <QThreadPool>
+#include <QtConcurrent/QtConcurrentMap>
 #include <QUrl>
 #include <QSet>
 #include <algorithm>
@@ -95,9 +101,16 @@ QString MediaPool::formatDuration(qint64 us, double fps)
 
 int MediaPool::rowOf(const QString &path) const
 {
+    // Views and the renderers ask for files by path all the time: a found
+    // row is remembered, and checked on use since rows move and relink.
+    if (const auto it = m_rowCache.constFind(path); it != m_rowCache.cend() && *it < m_items.size()
+                                                     && m_items[*it].info.path == path)
+        return *it;
     for (int i = 0; i < m_items.size(); ++i)
-        if (m_items[i].info.path == path)
+        if (m_items[i].info.path == path) {
+            m_rowCache.insert(path, i);
             return i;
+        }
     return -1;
 }
 
@@ -143,18 +156,34 @@ void MediaPool::add(const MediaInfo &info)
 void MediaPool::load(const QStringList &paths, const QHash<QString, QPair<qint64, qint64>> &marks)
 {
     clear();
-    for (const QString &path : paths) {
-        add(MediaInfo::probe(path));
-        const auto mark = marks.value(path, {-1, -1});
-        m_items.last().inUs = mark.first;
-        m_items.last().outUs = mark.second;
+    // Opening a project probes every file. Side by side on the pool's
+    // threads, and announced once at the end, that no longer costs one
+    // probe after another on the GUI thread plus a rebuild of every view
+    // that lists media for each file.
+    const QList<MediaInfo> infos = QtConcurrent::blockingMapped<QList<MediaInfo>>(paths, &MediaInfo::probe);
+    beginResetModel();
+    for (int i = 0; i < infos.size(); ++i) {
+        int row = rowOf(infos[i].path);
+        if (row >= 0) {
+            m_items[row].info = infos[i];
+        } else {
+            row = int(m_items.size());
+            m_items.append(Item{infos[i]});
+        }
+        const auto mark = marks.value(paths[i], {-1, -1});
+        m_items[row].inUs = mark.first;
+        m_items[row].outUs = mark.second;
     }
+    endResetModel();
+    emit countChanged();
+    bump();
 }
 
 void MediaPool::clear()
 {
     beginResetModel();
     m_items.clear();
+    m_rowCache.clear();
     m_subclips.clear();
     m_forcedOffline.clear();
     m_hidden.clear();
@@ -167,6 +196,7 @@ void MediaPool::clear()
     m_audioFormats.clear();
     m_masterSpeeds.clear();
     m_offlineFiles.clear();
+    m_layered.clear();
     publishOffline();
     clearInterpretations();
     m_freeform.clear();
@@ -210,8 +240,9 @@ void MediaPool::collectFolder(const QString &folder, int bin, QStringList *files
     }
 }
 
-void MediaPool::importFiles(const QVariantList &pathsOrUrls, int bin)
+void MediaPool::importFiles(const QVariantList &pathsOrUrls, int bin, int sequence)
 {
+    const bool asSequence = sequence < 0 ? m_importSequence : sequence > 0;
     QStringList paths;
     for (const QVariant &value : pathsOrUrls) {
         const QString text = value.toString();
@@ -231,7 +262,36 @@ void MediaPool::importFiles(const QVariantList &pathsOrUrls, int bin)
             collectFolder(path, folderBin, &found, 0);
             if (found.isEmpty())
                 emit message(tr("%1 has no media files.").arg(QFileInfo(path).fileName()));
+            if (asSequence) {
+                // Each numbered run goes into the bin its first still was headed for.
+                for (const QString &item : imageseq::group(found)) {
+                    if (!imageseq::isPattern(item) || rowOf(item) >= 0 || m_inFlight.contains(item))
+                        continue;
+                    const std::shared_ptr<const imageseq::Run> run = imageseq::scan(item);
+                    const int target = m_arrivingBin.value(run->files.first());
+                    for (const QString &file : run->files)
+                        if (found.removeOne(file))
+                            m_arrivingBin.remove(file);
+                    found.append(item);
+                    if (target)
+                        m_arrivingBin.insert(item, target);
+                }
+            }
             paths += found;
+            continue;
+        }
+        // Image Sequence: a numbered still brings in its whole run, once.
+        if (asSequence)
+            if (const QString pattern = imageseq::patternFor(path); !pattern.isEmpty()) {
+                if (rowOf(pattern) >= 0 || m_inFlight.contains(pattern) || paths.contains(pattern))
+                    continue;
+                path = pattern;
+            }
+        // A PSD with layers asks how to come in (Import Layered File), when
+        // there's a window to ask in; otherwise its flattened picture does.
+        if (QFileInfo(path).suffix().compare("psd", Qt::CaseInsensitive) == 0
+            && isSignalConnected(QMetaMethod::fromSignal(&MediaPool::layeredFileImport)) && psd::layerCount(path) > 1) {
+            emit layeredFileImport(path, bin);
             continue;
         }
         if (bin)
@@ -294,6 +354,7 @@ void MediaPool::remove(const QString &path)
     endRemoveRows();
     m_binOf.remove(path);
     m_labelOf.remove(path);
+    m_layered.remove(path);
     emit countChanged();
     emit edited();
     bump();
@@ -309,6 +370,7 @@ QVariantMap MediaPool::get(const QString &path) const
     for (auto it = roles.begin(); it != roles.end(); ++it)
         map.insert(QString::fromUtf8(it.value()), data(index(row), it.key()));
     map.insert("pixelAspect", m_items[row].info.pixelAspect);
+    map.insert("channels", m_items[row].info.channels); // Modify > Audio Channels reads it
     return map;
 }
 
@@ -387,11 +449,16 @@ bool MediaPool::reprobe(const QString &path)
     return true;
 }
 
-bool MediaPool::relink(const QString &from, const QString &to)
+bool MediaPool::relink(const QString &from, const QString &toPath)
 {
     const int row = rowOf(from);
     if (row < 0)
         return false;
+    // An image sequence links to the run of whichever still is picked.
+    QString to = toPath;
+    if (imageseq::isPattern(from) && !imageseq::isPattern(to))
+        if (const QString pattern = imageseq::patternFor(to); !pattern.isEmpty())
+            to = pattern;
     const MediaInfo info = MediaInfo::probe(to);
     if (!info.valid)
         return false;
@@ -615,7 +682,7 @@ void MediaPool::setHidden(const QStringList &keys, bool hidden)
 
 void MediaPool::setAudioFormat(const QStringList &paths, int format)
 {
-    format = std::clamp(format, -1, 3);
+    format = std::clamp(format, -1, 4);
     bool changed = false;
     for (const QString &path : paths) {
         if (rowOf(path) < 0 || audioFormat(path) == format)
@@ -1019,15 +1086,24 @@ QJsonObject MediaPool::organization() const
     QJsonObject positions;
     for (auto it = m_freeform.begin(); it != m_freeform.end(); ++it)
         positions.insert(it.key(), QJsonArray{it->x(), it->y()});
+    auto layeredJson = [this] {
+        QJsonObject layered;
+        for (auto it = m_layered.begin(); it != m_layered.end(); ++it)
+            layered.insert(it.key(), it.value());
+        return layered;
+    };
     return QJsonObject{{"bins", binArray}, {"placement", placement}, {"labels", labels}, {"hidden", hidden}, {"colorOverride", colorOverrides}, {"audioFormat", audioFormats}, {"masterSpeed", masterSpeeds}, {"inputLut", inputLuts},
                        {"subclips", subclipArray}, {"offline", offline}, {"interpret", interpret},
                        {"pixelAspect", aspects}, {"fieldOrder", fields},
                        {"freeform", QJsonObject{{"positions", positions}, {"tileSize", m_freeformTileSize}}},
-                       {"viewState", m_viewState}, {"offlineFiles", offlineFilesJson()}};
+                       {"viewState", m_viewState}, {"offlineFiles", offlineFilesJson()}, {"imageEdits", imageedit::recipes()},
+                       {"layered", layeredJson()}};
 }
 
 void MediaPool::setOrganization(const QJsonObject &json)
 {
+    // Image editor recipes; a project without any has none.
+    imageedit::setRecipes(json.value("imageEdits").toObject());
     m_bins.clear();
     m_binOf.clear();
     m_labelOf.clear();
@@ -1085,7 +1161,7 @@ void MediaPool::setOrganization(const QJsonObject &json)
     m_audioFormats.clear();
     const QJsonObject audioFormats = json.value("audioFormat").toObject();
     for (auto it = audioFormats.begin(); it != audioFormats.end(); ++it)
-        m_audioFormats.insert(it.key(), std::clamp(it.value().toInt(), -1, 3));
+        m_audioFormats.insert(it.key(), std::clamp(it.value().toInt(), -1, 4));
     for (auto it = m_inputLuts.begin(); it != m_inputLuts.end(); ++it)
         colorpipe::setInputLut(it.key(), {});
     m_inputLuts.clear();
@@ -1132,6 +1208,18 @@ void MediaPool::setOrganization(const QJsonObject &json)
             MediaInfo::setInterpretedFieldOrder(it.key(), it.value().toString());
             reprobe.insert(it.key());
         }
+    // Stills made from PSD layers: made again from the PSD when the cache
+    // lost them or the PSD was saved since.
+    m_layered.clear();
+    const QJsonObject layered = json.value("layered").toObject();
+    for (auto it = layered.begin(); it != layered.end(); ++it) {
+        const QJsonObject spec = it.value().toObject();
+        m_layered.insert(it.key(), spec);
+        const QFileInfo still(it.key()), source(spec.value("psd").toString());
+        if (source.isFile() && (!still.exists() || source.lastModified() > still.lastModified()) && renderLayered(it.key(), spec)
+            && rowOf(it.key()) >= 0)
+            reprobe.insert(it.key());
+    }
     // Files that were interpreted before, or are now, probe again so their
     // rate and size match what the project says.
     for (const QString &path : reprobe)
@@ -1180,7 +1268,7 @@ QJsonObject MediaPool::remapOrganization(const QJsonObject &json, const QHash<QS
     for (auto it = old.begin(); it != old.end(); ++it)
         interpret.insert(paths.value(it.key(), it.key()), it.value());
     result.insert("interpret", interpret);
-    for (const char *section : {"pixelAspect", "fieldOrder", "offlineFiles"}) {
+    for (const char *section : {"pixelAspect", "fieldOrder", "offlineFiles", "imageEdits"}) {
         QJsonObject remapped;
         const QJsonObject object = json.value(section).toObject();
         for (auto it = object.begin(); it != object.end(); ++it)
@@ -1385,4 +1473,143 @@ QVariantMap MediaPool::rawSdkStatus() const
         out.insert(key, QVariantMap{{"built", rawsdk::built(vendor)}, {"loaded", loaded}, {"text", loaded ? rawsdk::status(vendor) : error}});
     }
     return out;
+}
+
+QVariantMap MediaPool::layeredFile(const QString &path)
+{
+    const psd::Document doc = psd::read(path, false);
+    if (!doc.valid)
+        return {{"valid", false}, {"error", doc.error}};
+    QVariantList layers;
+    for (int i = 0; i < doc.layers.size(); ++i) {
+        const psd::Layer &layer = doc.layers[i];
+        layers.append(QVariantMap{{"index", i}, {"name", layer.name}, {"folder", layer.folder}, {"visible", layer.visible},
+                                  {"x", layer.rect.x()}, {"y", layer.rect.y()}, {"width", layer.rect.width()},
+                                  {"height", layer.rect.height()}, {"opacity", layer.opacity}});
+    }
+    return {{"valid", true}, {"width", doc.size.width()}, {"height", doc.size.height()}, {"depth", doc.depth}, {"layers", layers}};
+}
+
+// The layers a spec names, found by index while the name still matches and
+// by name when the PSD's layers moved.
+static QList<int> specLayers(const psd::Document &doc, const QJsonObject &spec)
+{
+    QList<int> found;
+    for (const QJsonValue value : spec.value("layers").toArray()) {
+        const QJsonObject layer = value.toObject();
+        const int index = layer.value("index").toInt(-1);
+        const QString name = layer.value("name").toString();
+        if (index >= 0 && index < doc.layers.size() && doc.layers[index].name == name) {
+            found.append(index);
+            continue;
+        }
+        for (int i = 0; i < doc.layers.size(); ++i)
+            if (doc.layers[i].name == name) {
+                found.append(i);
+                break;
+            }
+    }
+    return found;
+}
+
+bool MediaPool::renderLayered(const QString &still, const QJsonObject &spec)
+{
+    const psd::Document doc = psd::read(spec.value("psd").toString());
+    if (!doc.valid)
+        return false;
+    const QList<int> layers = specLayers(doc, spec);
+    if (layers.isEmpty())
+        return false;
+    const QImage image = psd::merge(doc, layers);
+    QDir().mkpath(QFileInfo(still).absolutePath());
+    return !image.isNull() && image.save(still, "PNG");
+}
+
+QVariantMap MediaPool::importLayered(const QString &path, const QString &mode, const QVariantList &layers, int bin)
+{
+    const QString source = QFileInfo(path).absoluteFilePath();
+    if (mode == "document") {
+        if (!addNow(source, bin))
+            return {{"error", tr("%1 can't be read.").arg(QFileInfo(source).fileName())}};
+        return {{"paths", QStringList{source}}, {"bin", bin}};
+    }
+    const psd::Document doc = psd::read(source);
+    if (!doc.valid)
+        return {{"error", doc.error}};
+    QList<int> chosen;
+    for (const QVariant &value : layers)
+        if (const int i = value.toInt(); i >= 0 && i < doc.layers.size() && !chosen.contains(i))
+            chosen.append(i);
+    std::sort(chosen.begin(), chosen.end());
+    if (chosen.isEmpty())
+        return {{"error", tr("Pick at least one layer.")}};
+
+    // The stills live in the cache folder, one folder per PSD; the project
+    // keeps how to make them again.
+    const QFileInfo info(source);
+    const QString hash = QString::fromLatin1(QCryptographicHash::hash(source.toUtf8(), QCryptographicHash::Sha1).toHex().left(8));
+    QDir folder(Compositor::cacheDirectoryPath() + "/Layered Files/" + info.completeBaseName() + "-" + hash);
+    folder.mkpath(".");
+    auto safe = [](QString name) {
+        static const QRegularExpression bad(QStringLiteral("[/\\\\:*?\"<>|\\x00-\\x1f]"));
+        name.replace(bad, "_");
+        name = name.trimmed();
+        return name.isEmpty() ? QStringLiteral("Layer") : name.left(120);
+    };
+    auto layerSpec = [&](const QList<int> &list) {
+        QJsonArray array;
+        for (const int i : list)
+            array.append(QJsonObject{{"index", i}, {"name", doc.layers[i].name}});
+        return QJsonObject{{"psd", source}, {"layers", array}};
+    };
+    auto make = [&](const QString &name, const QList<int> &list) -> QString {
+        const QString still = folder.filePath(name + ".png");
+        const QImage image = psd::merge(doc, list);
+        if (image.isNull() || !image.save(still, "PNG"))
+            return {};
+        m_layered.insert(still, layerSpec(list));
+        return still;
+    };
+
+    QStringList made;
+    int target = bin;
+    if (mode == "merged") {
+        if (const QString still = make(info.completeBaseName() + " Merged", chosen); !still.isEmpty())
+            made.append(still);
+    } else if (mode == "individual" || mode == "sequence") {
+        target = newBin(info.completeBaseName(), bin);
+        QSet<QString> used;
+        for (const int i : chosen) {
+            QString name = safe(doc.layers[i].name);
+            for (int n = 2; used.contains(name.toLower()); ++n)
+                name = safe(doc.layers[i].name) + QString(" %1").arg(n);
+            used.insert(name.toLower());
+            if (const QString still = make(name, {i}); !still.isEmpty())
+                made.append(still);
+        }
+    } else {
+        return {{"error", tr("Unknown import mode %1.").arg(mode)}};
+    }
+    QStringList imported;
+    for (const QString &still : made) {
+        // A layer brought in again replaces its earlier still.
+        if (rowOf(still) >= 0) {
+            reprobe(still);
+            moveToBin({still}, target);
+            imported.append(still);
+        } else if (addNow(still, target)) {
+            imported.append(still);
+        }
+    }
+    if (imported.isEmpty())
+        return {{"error", tr("The layers of %1 can't be written to the cache folder.").arg(info.fileName())}};
+    emit organizationChanged();
+    emit edited();
+    return {{"paths", imported}, {"bin", target}, {"width", doc.size.width()}, {"height", doc.size.height()},
+            {"name", info.completeBaseName()}};
+}
+
+QString MediaPool::imageSequenceOf(const QString &file)
+{
+    return imageseq::patternFor(QFileInfo(file).absoluteFilePath());
 }
