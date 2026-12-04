@@ -148,7 +148,11 @@ Item {
         Item {
             id: thumbs
             readonly property string mode: typeof prefs === "undefined" ? "head" : prefs.timelineThumbnails
-            readonly property bool shown: clipItem.isVideo && clipItem.kind === "media" && clipItem.width > 30 && clipItem.height > 34 && mode !== "none"
+            // Only while the clip is near the view: Images load even when
+            // hidden, so every clip of a long sequence asked for its head
+            // frame at once (500 exact-frame 4K decodes keeping three cores
+            // busy for minutes). A clip scrolled away cancels its request.
+            readonly property bool shown: clipItem.visible && clipItem.isVideo && clipItem.kind === "media" && clipItem.width > 30 && clipItem.height > 34 && mode !== "none"
             readonly property real thumbHeight: parent.height - 18
             readonly property real thumbWidth: Math.max(8, thumbHeight * 16 / 9)
             readonly property int first: Math.floor(clipItem.visLeft / thumbWidth)
