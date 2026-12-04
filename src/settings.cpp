@@ -264,6 +264,9 @@ QVariantMap Settings::defaults()
         {"memoryOptimize", "performance"},
         {"playbackAudioOffsetMs", 0},
         {"playbackBackgroundVideo", true},
+        // The top bar's playback volume, 0..1, and its mute.
+        {"playbackMonitorVolume", 1.0},
+        {"playbackMonitorMute", false},
         {"labelColors", QStringList()},
         {"labelBin", 7},
         {"labelMovie", 1},

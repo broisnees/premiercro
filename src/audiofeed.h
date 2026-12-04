@@ -100,6 +100,9 @@ public:
     // Audio Meters solo: 0 plays both channels, 1 only the left and 2 only
     // the right, each on both speakers. The meters still show the mix.
     static std::atomic<int> solo;
+    // The top bar's playback volume (0..1, already curved): what I hear,
+    // never what is exported or metered.
+    static std::atomic<float> monitorGain;
     static void applySolo(float *stereo, qint64 frames, int which);
 
 protected:

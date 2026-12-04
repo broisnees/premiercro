@@ -212,6 +212,7 @@ void AudioFeed::mapChannels(const float *stereo, qint64 frames, float *out, int 
 }
 
 std::atomic<int> AudioFeed::solo{0};
+std::atomic<float> AudioFeed::monitorGain{1.0f};
 
 void AudioFeed::applySolo(float *stereo, qint64 frames, int which)
 {
@@ -269,6 +270,9 @@ qint64 AudioFeed::readData(char *data, qint64 maxSize)
     m_shortTermLufs.store(m_loudness.shortTerm(), std::memory_order_relaxed);
     m_truePeakDb.store(m_loudness.truePeakDb(), std::memory_order_relaxed);
     applySolo(out.data(), frames, solo.load(std::memory_order_relaxed));
+    if (const float gain = monitorGain.load(std::memory_order_relaxed); gain != 1.0f)
+        for (float &sample : out)
+            sample *= gain;
     std::vector<float> mapped;
     const float *device = out.data();
     if (channels != 2 || m_options.mapLeft != 0 || m_options.mapRight != 1) {

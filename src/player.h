@@ -222,6 +222,10 @@ public:
     Q_INVOKABLE void scrub(qint64 frame);
     void setScrubAudio(bool on) { m_scrubAudio = on; }
     Q_INVOKABLE void step(int frames);
+    // Top bar playback volume, 0..1 as the slider shows it (curved so the
+    // middle of the slider sounds like half as loud); the mix, the meters
+    // and exports don't change.
+    Q_INVOKABLE static void setMonitorVolume(double level);
     Q_INVOKABLE void play();
     Q_INVOKABLE void pause();
     Q_INVOKABLE void togglePlay();

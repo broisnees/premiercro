@@ -1724,6 +1724,7 @@ ApplicationWindow {
         Ui.voiceOverRecorder = voiceOverRecorder
         Ui.voiceOverSettings = voiceOverSettings
         Ui.transitionDialog = transitionDialog
+        program.setMonitorVolume(prefs.playbackMonitorMute ? 0 : prefs.playbackMonitorVolume)
         Ui.restoreWorkspaces()
         Qt.callLater(applySizes)
         program.resolution = prefs.playbackResolution
@@ -2533,6 +2534,51 @@ ApplicationWindow {
             visible: !win.showHome
             IconButton { icon: "undo"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Undo"); enabled: timeline.canUndo; onClicked: timeline.undo() }
             IconButton { icon: "redo"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Redo"); enabled: timeline.canRedo; onClicked: timeline.redo() }
+            // Playback volume: what I hear, not the mix or the export.
+            IconButton {
+                id: volumeButton
+                objectName: "monitorVolumeButton"
+                readonly property real level: prefs.playbackMonitorMute ? 0 : prefs.playbackMonitorVolume
+                icon: level <= 0 ? "speakerMuted" : level < 0.5 ? "speakerLow" : "speaker"
+                implicitHeight: 20; implicitWidth: 22; iconSize: 12
+                checked: volumePopup.opened
+                tip: qsTr("Playback Volume: %1 (what you hear; the mix and exports don't change)").arg(prefs.playbackMonitorMute ? qsTr("muted") : Math.round(prefs.playbackMonitorVolume * 100) + "%")
+                onClicked: volumePopup.opened ? volumePopup.close() : volumePopup.open()
+                onRightClicked: prefs.set("playbackMonitorMute", !prefs.playbackMonitorMute)
+                Popup {
+                    id: volumePopup
+                    objectName: "monitorVolumePopup"
+                    y: parent.height + 6
+                    x: parent.width - width
+                    width: 200
+                    padding: 10
+                    background: Rectangle { color: Style.menu; border.color: Style.tipBorder; radius: 8 }
+                    contentItem: RowLayout {
+                        spacing: 8
+                        IconButton {
+                            icon: prefs.playbackMonitorMute ? "speakerMuted" : "speaker"
+                            iconSize: 13; implicitWidth: 22; implicitHeight: 22
+                            tip: prefs.playbackMonitorMute ? qsTr("Unmute") : qsTr("Mute")
+                            onClicked: prefs.set("playbackMonitorMute", !prefs.playbackMonitorMute)
+                        }
+                        PSlider {
+                            objectName: "monitorVolumeSlider"
+                            Layout.fillWidth: true
+                            from: 0; to: 1
+                            value: prefs.playbackMonitorVolume
+                            onMoved: { prefs.set("playbackMonitorVolume", value); if (prefs.playbackMonitorMute && value > 0) prefs.set("playbackMonitorMute", false) }
+                        }
+                        Text {
+                            Layout.preferredWidth: 32
+                            horizontalAlignment: Text.AlignRight
+                            text: prefs.playbackMonitorMute ? "—" : Math.round(prefs.playbackMonitorVolume * 100) + "%"
+                            color: Style.textDim
+                            font.pixelSize: Style.small
+                            font.features: { "tnum": 1 }
+                        }
+                    }
+                }
+            }
             IconButton { icon: "maximize"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Maximize Video Output"); checked: videoOutput.shown; onClicked: commands.run("window.videoOutput") }
             IconButton { icon: "settings"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Preferences"); onClicked: preferencesDialog.open(0) }
             IconButton { icon: "help"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Keyboard Shortcuts"); onClicked: keyboardDialog.open() }
@@ -2854,6 +2900,13 @@ ApplicationWindow {
 
     // ---- Overlays ----------------------------------------------------------------
 
+    Connections {
+        target: prefs
+        function onChanged(key) {
+            if (key === "playbackMonitorVolume" || key === "playbackMonitorMute")
+                program.setMonitorVolume(prefs.playbackMonitorMute ? 0 : prefs.playbackMonitorVolume)
+        }
+    }
     // An empty side frame opens to take a dragged panel only once the tab
     // comes near that side, then stays for the rest of the drag. It used to
     // open as soon as any tab drag began, so the monitors shrank and every

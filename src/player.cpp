@@ -480,6 +480,13 @@ void Player::step(int frames)
     seek(m_position + frames);
 }
 
+void Player::setMonitorVolume(double level)
+{
+    level = qBound(0.0, level, 1.0);
+    // About 40 dB of travel: a slider at half is roughly -12 dB.
+    AudioFeed::monitorGain.store(level <= 0 ? 0.0f : float(std::pow(level, 2.0)), std::memory_order_relaxed);
+}
+
 void Player::play()
 {
     if (m_state.duration() <= 0)
