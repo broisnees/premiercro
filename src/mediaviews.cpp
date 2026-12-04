@@ -17,6 +17,10 @@
 #include <QThread>
 #include <QUrl>
 #include <cmath>
+#include <algorithm>
+#include <atomic>
+#include <memory>
+#include <QDateTime>
 
 namespace {
 
@@ -57,33 +61,88 @@ void writePeaks(const QString &file, const QFileInfo &media, const QVector<float
 }
 QMutex thumbnailMutex;
 
+// Thumbnails decode on a pool of their own, newest request first: when I
+// scroll or zoom the timeline, the tiles now on screen come before the
+// ones that already scrolled away (and those are cancelled if not started).
+QThreadPool *thumbnailPool()
+{
+    static QThreadPool *pool = [] {
+        auto *p = new QThreadPool(qApp);
+        p->setMaxThreadCount(qBound(2, QThread::idealThreadCount() / 3, 6));
+        p->setExpiryTimeout(30000);
+        return p;
+    }();
+    return pool;
+}
+std::atomic<int> thumbnailOrder{0};
+
 class ThumbnailResponse : public QQuickImageResponse {
 public:
     ThumbnailResponse(const QString &id, QSize size)
     {
-        const qint64 us = id.section('/', 0, 0).toLongLong();
+        // "k<us>": a timeline tile, the keyframe at or before the time is
+        // enough; plain "<us>": that exact frame.
+        QString time = id.section('/', 0, 0);
+        const bool keyframe = time.startsWith('k');
+        if (keyframe)
+            time.remove(0, 1);
+        const qint64 us = time.toLongLong();
         const QString path = QUrl::fromPercentEncoding(id.section('/', 1).toUtf8());
         QPointer<ThumbnailResponse> self(this);
-        backgroundPool()->start([self, path, us, size] {
+        std::shared_ptr<std::atomic_bool> cancelled = m_cancelled;
+        thumbnailPool()->start([self, path, us, size, keyframe, cancelled] {
+            if (cancelled->load())
+                return;
             becomeBackgroundThread();
-            const QImage image = ThumbnailProvider::render(path, us, size);
+            const QImage image = ThumbnailProvider::render(path, us, size, keyframe);
             QMetaObject::invokeMethod(qApp, [self, image] {
                 if (!self)
                     return;
                 self->m_image = image;
                 emit self->finished();
             }, Qt::QueuedConnection);
-        });
+        }, thumbnailOrder.fetch_add(1));
     }
     QQuickTextureFactory *textureFactory() const override { return QQuickTextureFactory::textureFactoryForImage(m_image); }
+    void cancel() override
+    {
+        m_cancelled->store(true);
+        emit finished();
+    }
 
 private:
     QImage m_image;
+    std::shared_ptr<std::atomic_bool> m_cancelled = std::make_shared<std::atomic_bool>(false);
 };
+
+// Each thumbnail thread keeps its last few files open: opening a long 4K
+// file (its index, the codec) costs more than decoding one keyframe.
+VideoDecoder *thumbnailDecoder(const QString &path)
+{
+    struct Open { QString path; QDateTime modified; std::unique_ptr<VideoDecoder> decoder; };
+    static thread_local std::vector<Open> open;
+    const QDateTime modified = QFileInfo(path).lastModified();
+    for (size_t i = 0; i < open.size(); ++i)
+        if (open[i].path == path) {
+            if (open[i].modified == modified && open[i].decoder->isOpen()) {
+                std::rotate(open.begin(), open.begin() + i, open.begin() + i + 1);
+                return open.front().decoder.get();
+            }
+            open.erase(open.begin() + i);
+            break;
+        }
+    auto decoder = std::make_unique<VideoDecoder>(path, false);
+    if (!decoder->isOpen())
+        return nullptr;
+    open.insert(open.begin(), {path, modified, std::move(decoder)});
+    if (open.size() > 3)
+        open.pop_back();
+    return open.front().decoder.get();
+}
 
 }
 
-QImage ThumbnailProvider::render(const QString &path, qint64 us, QSize size)
+QImage ThumbnailProvider::render(const QString &path, qint64 us, QSize size, bool keyframe)
 {
     // QML often asks for one side only; fit inside a box tall or wide enough
     // that the given side decides.
@@ -94,7 +153,8 @@ QImage ThumbnailProvider::render(const QString &path, qint64 us, QSize size)
     else if (size.width() <= 0)
         size.setWidth(size.height() * 4);
     size = size.boundedTo(QSize(640, 640));
-    const QString key = QString("%1|%2|%3x%4").arg(path).arg(us).arg(size.width()).arg(size.height());
+    auto keyFor = [&](const QString &time) { return QString("%1|%2|%3x%4").arg(path, time).arg(size.width()).arg(size.height()); };
+    QString key = keyFor(QString::number(us));
     {
         QMutexLocker lock(&thumbnailMutex);
         if (const QImage *cached = thumbnailCache().object(key))
@@ -102,8 +162,21 @@ QImage ThumbnailProvider::render(const QString &path, qint64 us, QSize size)
     }
     // Thumbnails decode in software: many small decodes in parallel would
     // only queue behind each other on the GPU.
-    VideoDecoder decoder(path, false);
-    QImage image = decoder.isOpen() ? decoder.frameAt(us, size) : QImage();
+    VideoDecoder *decoder = thumbnailDecoder(path);
+    QImage image;
+    if (decoder && keyframe) {
+        // Every time between two keyframes shares one picture (and one
+        // cache entry), so a zoom or scroll mostly finds them ready.
+        if (const qint64 k = decoder->keyframeBefore(us); k >= 0) {
+            key = keyFor("k" + QString::number(k));
+            QMutexLocker lock(&thumbnailMutex);
+            if (const QImage *cached = thumbnailCache().object(key))
+                return *cached;
+        }
+        image = decoder->keyframeAt(us, size);
+    } else if (decoder) {
+        image = decoder->frameAt(us, size);
+    }
     if (image.isNull()) {
         image = QImage(size, QImage::Format_ARGB32_Premultiplied);
         image.fill(QColor("#2a2a2a"));
@@ -413,12 +486,22 @@ void WaveformItem::paint(QPainter *painter)
     const int w = int(width()), h = int(height());
     if (m_peaks.isEmpty() || w <= 0 || h <= 2 || m_endUs <= m_startUs)
         return;
-    painter->setPen(m_color);
     const double bucketsPerPixel = (m_endUs - m_startUs) / 1e6 * WaveformStore::kBucketsPerSecond / w;
     const double first = m_startUs / 1e6 * WaveformStore::kBucketsPerSecond;
     const double middle = h / 2.0;
     m_clippedColumns = 0;
+    // The columns go to the painter in runs of one color, a call per run
+    // rather than per pixel: zooming repaints every visible waveform.
+    QVector<QLineF> lines;
+    lines.reserve(w);
     bool red = false;
+    const auto flush = [&] {
+        if (lines.isEmpty())
+            return;
+        painter->setPen(red ? m_clipColor : m_color);
+        painter->drawLines(lines.constData(), int(lines.size()));
+        lines.clear();
+    };
     for (int x = 0; x < w; ++x) {
         const int from = int(first + x * bucketsPerPixel);
         const int to = qMax(from + 1, int(first + (x + 1) * bucketsPerPixel));
@@ -430,7 +513,7 @@ void WaveformItem::paint(QPainter *painter)
         const double amplitude = qMin(1.0, double(peak) * m_gain);
         const bool clipped = m_showClipping && double(peak) * m_gain >= 0.999;
         if (clipped != red) {
-            painter->setPen(clipped ? m_clipColor : m_color);
+            flush();
             red = clipped;
         }
         m_clippedColumns += clipped;
@@ -440,11 +523,12 @@ void WaveformItem::paint(QPainter *painter)
             // Premiere draws rectified waveforms rising from the bottom.
             const double top = h - level * (h - 1);
             if (h - top >= 0.5)
-                painter->drawLine(QPointF(x + 0.5, top), QPointF(x + 0.5, h));
+                lines.append(QLineF(x + 0.5, top, x + 0.5, h));
         } else {
             const double half = level * (middle - 1);
             if (half >= 0.5)
-                painter->drawLine(QPointF(x + 0.5, middle - half), QPointF(x + 0.5, middle + half));
+                lines.append(QLineF(x + 0.5, middle - half, x + 0.5, middle + half));
         }
     }
+    flush();
 }
