@@ -76,6 +76,10 @@ using VideoFramePtr = std::shared_ptr<const VideoFrame>;
 class VideoDecoder {
 public:
     explicit VideoDecoder(const QString &path, bool hardware = true);
+    // Stepping back keeps the frames decoded on the way (up to 384 MB) for
+    // the monitors' frame-by-frame scrubbing. Thumbnail decoders turn it
+    // off: they jump about a file and never read those frames back.
+    void setScrubCache(bool on) { m_scrubCache = on; if (!on) { m_back.clear(); m_backBytes = 0; } }
     ~VideoDecoder();
 
     VideoDecoder(const VideoDecoder &) = delete;
@@ -181,6 +185,7 @@ private:
     std::map<qint64, Cached> m_back;
     qint64 m_backBytes = 0;
     bool m_refill = false;
+    bool m_scrubCache = true;
     bool m_draft = false;
     void keepBehind(qint64 from, qint64 until);
     VideoFramePtr cachedBehind(qint64 us, qint64 *start) const;
