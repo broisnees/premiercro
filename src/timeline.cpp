@@ -291,7 +291,16 @@ QHash<int, Timeline::Derived> Timeline::computeDerived() const
         const double a = c.sourceAt(double(c.start)), b = c.sourceAt(double(c.end()));
         return qMakePair(qMin(a, b), qMax(a, b));
     };
-    for (const Clip &clip : clips) {
+    // Each clip's source range once: worked out per pair, a timeline cut
+    // from one long file (250 pieces of an interview) evaluated sourceAt
+    // 125,000 times on every edit.
+    QVector<QPair<double, double>> ranges(clips.size());
+    for (const auto &[path, members] : videoByPath.asKeyValueRange())
+        for (int i : members)
+            if (clips[i].kind == "media")
+                ranges[i] = range(clips[i]);
+    for (int self = 0; self < clips.size(); ++self) {
+        const Clip &clip = clips[self];
         Derived d;
         const Clip *before = first(byEnd, clip.track, clip.start, clip.id);
         d.prev = before != nullptr;
@@ -313,12 +322,12 @@ QHash<int, Timeline::Derived> Timeline::computeDerived() const
         // also shows: [{from, to (0..1 along the clip), color}]. A clip shows
         // at most 32; past that they'd be slivers on top of each other.
         if (clip.video && clip.kind == "media" && clip.holdAt < 0) {
-            const auto mine = range(clip);
+            const auto mine = ranges[self];
             for (int i : videoByPath.value(clip.path)) {
                 const Clip &other = clips[i];
                 if (other.id == clip.id)
                     continue;
-                const auto theirs = range(other);
+                const auto theirs = clips[i].kind == "media" ? ranges[i] : range(other);
                 const double from = qMax(mine.first, theirs.first), to = qMin(mine.second, theirs.second);
                 if (to - from < 0.5)
                     continue;
