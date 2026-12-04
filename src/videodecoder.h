@@ -10,6 +10,7 @@
 #include <memory>
 
 namespace rawsdk { class Clip; }
+namespace imageseq { struct Run; }
 
 // HDR to the Rec. 709 sequence, the same math as toSdr() in shaders/fx.frag.
 // `rgb` holds non-linear Rec. 2020 R'G'B' (PQ or HLG encoded); it comes back
@@ -92,6 +93,17 @@ public:
     QImage frameAt(qint64 us, QSize maxSize = {});
     // The same frame, unscaled and in a GPU-friendly layout.
     VideoFramePtr frame(qint64 us);
+    // The keyframe at or before `us`, from the container's index, in
+    // microseconds (-1 when the file has no index, or is a still or RAW).
+    qint64 keyframeBefore(qint64 us) const;
+    // That keyframe's picture, decoding no other frame: a timeline thumbnail
+    // costs one decode instead of up to a whole group of pictures.
+    QImage keyframeAt(qint64 us, QSize maxSize = {});
+    // Scrubbing: frame() lands on the keyframe before a target that would
+    // need a long decode (a seek back, a jump past the next keyframe, or a
+    // long way ahead), so a drag across long-GOP 4K stays live. The monitor
+    // turns it off when the drag rests and shows the exact frame.
+    void setDraft(bool on) { m_draft = on; }
 
     static AVPixelFormat pickFormat(AVCodecContext *context, const AVPixelFormat *formats);
 
@@ -111,6 +123,13 @@ private:
     double m_rawFps = 0;
     qint64 m_rawFrames = 0;
     qint64 rawIndex(qint64 us) const;
+    // Image sequences (imageseq.h): each number is a still of its own,
+    // decoded by a still decoder kept for the file last shown.
+    std::shared_ptr<const imageseq::Run> m_sequence;
+    double m_sequenceFps = 30;
+    QString m_sequenceFile;
+    std::unique_ptr<VideoDecoder> m_sequenceStill;
+    VideoDecoder *sequenceStill(qint64 us);
     int m_logTransfer = -1; // the file's camera log encoding, once looked up
     int m_logOverride = -1; // Source Settings' choice, -1 for none
     int m_logGeneration = -1;
@@ -162,6 +181,7 @@ private:
     std::map<qint64, Cached> m_back;
     qint64 m_backBytes = 0;
     bool m_refill = false;
+    bool m_draft = false;
     void keepBehind(qint64 from, qint64 until);
     VideoFramePtr cachedBehind(qint64 us, qint64 *start) const;
 };
