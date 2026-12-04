@@ -24,14 +24,14 @@ Item {
     property var target: ({})
     // Every Lumetri Color on the clip, and which one the panel edits
     // (the instance dropdown); the first by default.
-    readonly property var instances: (target.effects || []).filter(e => e.type === "lumetri")
+    readonly property var instances: Ui.stable("lumetri.instances", (target.effects || []).filter(e => e.type === "lumetri"))
     property int instance: 0
     readonly property var effect: instances.length ? instances[Math.min(instance, instances.length - 1)] : null
     function addInstance() {
         if (!targetId)
             return
         timeline.addEffect([targetId], "lumetri")
-        refresh()
+        refresh(true)
         instance = instances.length - 1
     }
     function renameInstance(name) {
@@ -55,7 +55,22 @@ Item {
     }
     property var collapsed: ({ hsl: true, vignette: true })
 
-    function refresh() { target = targetId ? timeline.clip(targetId, program.position) : ({}) }
+    // Replaced only when the clip's data changed, with what didn't change
+    // kept as it was (Ui.shareClip): a slider drag then moves that slider,
+    // not every control here. Hidden (another tab), the panel catches up
+    // when shown, or when an edit or Save .cube needs the values now.
+    property string targetKey: ""
+    property bool stale: false
+    function refresh(force) {
+        if (!visible && force !== true && targetKey !== "") {
+            stale = true
+            return
+        }
+        stale = false
+        target = Ui.shareClip(targetId, program.position, target)
+        targetKey = "loaded"
+    }
+    onVisibleChanged: if (visible && stale) refresh()
     onTargetIdChanged: { instance = 0; refresh() }
     Connections { target: timeline; function onChanged() { panel.refresh() } }
     Connections {
@@ -69,10 +84,12 @@ Item {
     function ensure() {
         if (!targetId)
             return -1
+        if (stale)
+            refresh(true)
         if (effectIndex >= 0)
             return effectIndex
         timeline.addEffect([targetId], "lumetri")
-        refresh()
+        refresh(true)
         return effectIndex
     }
     function value(key, fallback) { return values[key] !== undefined ? values[key] : fallback }
@@ -88,6 +105,22 @@ Item {
                 Ui.colorHud = name + "  " + (typeof v === "number" ? (Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(1)) : String(v))
                 Ui.colorHudStamp = Date.now()
             }
+        }
+    }
+    // A wheel's two axes as one edit: two would apply, broadcast and
+    // refresh the panels twice per pointer move.
+    function setPair(keyX, x, keyY, y) {
+        const index = ensure()
+        if (index < 0)
+            return
+        const values = {}
+        values[keyX] = x
+        values[keyY] = y
+        timeline.setParams(targetId, index, values, program.position)
+        if (prefs.colorHud) {
+            const name = keyX.replace(/X$/, "").replace(/^./, c => c.toUpperCase())
+            Ui.colorHud = name + "  " + x.toFixed(2) + ", " + y.toFixed(2)
+            Ui.colorHudStamp = Date.now()
         }
     }
     // Apply Match: the wheels that bring this clip to the reference frame.
@@ -201,6 +234,8 @@ Item {
     Connections {
         target: ScopeSource
         function onPicked(purpose, color) {
+            if (panel.stale)
+                panel.refresh(true)
             if (purpose === "wb")
                 panel.whiteBalance(color)
             else if (purpose.startsWith("hsl:"))
@@ -225,6 +260,8 @@ Item {
         autoPending = false
         autoTimer.stop()
         ScopeSource.watch(false)
+        if (stale)
+            refresh(true)
         const levels = ScopeSource.levels()
         if (levels.low === undefined) {
             Ui.toast(qsTr("Auto needs the Program monitor showing the clip."))
@@ -245,7 +282,11 @@ Item {
 
     // Save .cube / .look: the grade as the panel holds it, Basic Correction
     // first (the path's extension picks the format).
-    function saveCube(path) { return library.saveLumetriCube(path, values, strings) }
+    function saveCube(path) {
+        if (stale)
+            refresh(true)
+        return library.saveLumetriCube(path, values, strings)
+    }
 
     // ---- Layout ----------------------------------------------------------------
     ColumnLayout {
@@ -275,7 +316,10 @@ Item {
                     visible: panel.targetId !== 0
                     Layout.preferredWidth: 150
                     readonly property int instanceCount: panel.instances.length
-                    model: (instanceCount ? panel.instances.map(e => e.name) : [qsTr("Lumetri Color")])
+                    // A string, so the list (and its popup) is rebuilt only
+                    // when a name changes, not with every value.
+                    readonly property string instanceNames: panel.instances.map(e => e.name).join("\n")
+                    model: (instanceCount ? instanceNames.split("\n") : [qsTr("Lumetri Color")])
                            .concat([qsTr("Add Lumetri Color"), qsTr("Rename…")])
                     sections: [Math.max(1, instanceCount)]
                     currentIndex: Math.min(panel.instance, Math.max(0, instanceCount - 1))
@@ -1125,8 +1169,7 @@ Item {
                             x /= length
                             y /= length
                         }
-                        panel.set(wheel.keyX, Math.round(x * 1000) / 1000)
-                        panel.set(wheel.keyY, Math.round(y * 1000) / 1000)
+                        panel.setPair(wheel.keyX, Math.round(x * 1000) / 1000, wheel.keyY, Math.round(y * 1000) / 1000)
                     }
                     onPressed: (e) => {
                         startX = e.x
@@ -1137,7 +1180,7 @@ Item {
                             place(e)
                     }
                     onPositionChanged: (e) => { if (pressed) place(e) }
-                    onDoubleClicked: { if (prefs.colorDoubleClickReset) { panel.set(wheel.keyX, 0); panel.set(wheel.keyY, 0) } }
+                    onDoubleClicked: { if (prefs.colorDoubleClickReset) panel.setPair(wheel.keyX, 0, wheel.keyY, 0) }
                 }
             }
         }
