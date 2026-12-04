@@ -626,6 +626,11 @@ public:
     Q_INVOKABLE bool setMaskPoints(int id, qint64 frame, const QVariantList &points, int shape, int effect = -1);
     // Moves one polygon or path point to (u, v), layer fractions.
     Q_INVOKABLE bool moveMaskPoint(int id, qint64 frame, int point, double u, double v, double w = 1000, double h = 1000, int effect = -1);
+    // A vertex added on the mask's path where it's nearest (u, v), layer
+    // fractions; an ellipse or rectangle becomes a path of points first, as
+    // in Premiere. Removing one keeps at least three.
+    Q_INVOKABLE bool insertMaskPoint(int id, qint64 frame, double u, double v, double w = 1000, double h = 1000, int effect = -1);
+    Q_INVOKABLE bool removeMaskPoint(int id, qint64 frame, int point, int effect = -1);
     // `effect` in the mask calls: the effect whose mask (an index; -1 for
     // Opacity's). Lumetri Color has one too.
     // The clip the tool works on at `frame`: a selected video clip there,

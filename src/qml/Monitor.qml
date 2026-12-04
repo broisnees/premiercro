@@ -1660,6 +1660,87 @@ Item {
                 property var drawn: []
                 property int dragPoint: -1
                 property point dragAt
+                // A drag on the mask (a vertex, its inside, the center, the
+                // feather or expansion handle): edits land at most once a
+                // frame, the whole drag one undo step.
+                property bool dragging: false
+                property string lastGeoKey: ""
+                function geoKey() {
+                    const c = timeline.clip(clipId)
+                    if (!c)
+                        return ""
+                    let animated = false
+                    const parts = [clipId, c.start, c.track, c.speed, c.inPoint, timeline.frameWidth, timeline.frameHeight]
+                    for (const e of c.effects) {
+                        parts.push(e.type, e.enabled)
+                        for (const q of e.params)
+                            if (!q.key.startsWith("mask")) {
+                                parts.push(q.value)
+                                animated = animated || q.animated
+                            }
+                    }
+                    if (animated)
+                        parts.push(program.position)
+                    return parts.join("|")
+                }
+                property var pendingEdit: null
+                function beginDrag() { dragging = true; timeline.beginGesture() }
+                function queue(edit) { pendingEdit = edit; if (!editTimer.running) editTimer.start() }
+                function applyPending() {
+                    const e = pendingEdit
+                    pendingEdit = null
+                    if (e)
+                        e()
+                }
+                function endDrag() {
+                    editTimer.stop()
+                    applyPending()
+                    timeline.endGesture()
+                    dragging = false
+                    refresh()
+                }
+                Timer { id: editTimer; interval: 16; onTriggered: maskOverlay.applyPending() }
+                // The mask's effect, its feather and expansion (layer pixels).
+                property int fxIndex: -1
+                property real feather: 0
+                property real expansion: 0
+                function readValues() {
+                    const c = clipId > 0 ? timeline.clip(clipId) : null
+                    const all = c ? c.effects : []
+                    const fx = effect >= 0 && all[effect] ? all[effect] : all.find(e => e.type === "opacity" && e.params.some(q => q.key === "maskShape" && q.value >= 1))
+                    fxIndex = fx ? fx.index : -1
+                    const val = (k) => { const q = fx ? fx.params.find(q => q.key === k) : null; return q ? q.value : 0 }
+                    feather = val("maskFeather")
+                    expansion = val("maskExpansion")
+                }
+                // The outline in this item's pixels, its centre and its top.
+                readonly property var viewOutline: (info.outline || []).map(p => toView(p.x, p.y))
+                readonly property point viewCenter: info.center ? toView(info.center.x, info.center.y) : Qt.point(0, 0)
+                readonly property point viewTop: {
+                    let best = Qt.point(0, 0), y = 1e9
+                    for (const q of viewOutline)
+                        if (q.y < y) { y = q.y; best = q }
+                    return best
+                }
+                function inside(x, y) {
+                    const pts = viewOutline
+                    let hit = false
+                    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++)
+                        if ((pts[i].y > y) !== (pts[j].y > y) && x < (pts[j].x - pts[i].x) * (y - pts[i].y) / (pts[j].y - pts[i].y) + pts[i].x)
+                            hit = !hit
+                    return hit
+                }
+                function nearPath(x, y, within) {
+                    const pts = viewOutline
+                    for (let i = 0; i < pts.length; ++i) {
+                        const a = pts[i], b = pts[(i + 1) % pts.length]
+                        const dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy
+                        const t = len > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / len)) : 0
+                        if (Math.hypot(x - a.x - dx * t, y - a.y - dy * t) <= within)
+                            return true
+                    }
+                    return false
+                }
                 visible: !monitor.isSource && !program.playing && !Ui.trimMode && clipId > 0 && (drawing || (info.shape > 0 && (timeline.selection.indexOf(clipId) >= 0 || clipId === timeline.styleClipId)))
                 function refresh() {
                     if (monitor.isSource || clipId <= 0) {
@@ -1682,8 +1763,21 @@ Item {
                         }
                         return
                     }
-                    geo = timeline.layerGeometry(clipId, program.position)
+                    // Mid-drag only the mask changes: the layer's place (which
+                    // composes the frame) is kept from the drag's start.
+                    if (!dragging || !geo.w) {
+                        // The layer's place depends on the clip's own effects
+                        // (all but its masks) and, only where those are
+                        // keyframed, on the frame: scrubbing a still layer or
+                        // an edit elsewhere keeps the last one.
+                        const key = geoKey()
+                        if (key !== lastGeoKey || !geo.w) {
+                            geo = timeline.layerGeometry(clipId, program.position)
+                            lastGeoKey = key
+                        }
+                    }
                     info = geo.w ? timeline.maskOutline(clipId, program.position, geo.w, geo.h, effect) : ({ shape: 0 })
+                    readValues()
                     canvas.showing = true
                     canvas.requestPaint()
                 }
@@ -1741,10 +1835,37 @@ Item {
                                 ctx.closePath()
                             ctx.stroke()
                         }
-                        if (o.drawing)
+                        if (o.drawing) {
                             line(o.drawn, false)
-                        else
-                            line(o.info.outline || [], true)
+                            return
+                        }
+                        const pts = o.viewOutline
+                        if (pts.length < 2)
+                            return
+                        const path = (list) => {
+                            ctx.beginPath()
+                            list.forEach((q, i) => { if (i === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y) })
+                            ctx.closePath()
+                        }
+                        // A dark edge under the line keeps it readable on any picture.
+                        ctx.strokeStyle = "rgba(0,0,0,0.55)"
+                        ctx.lineWidth = 3
+                        path(pts)
+                        ctx.stroke()
+                        ctx.strokeStyle = "#f5c518"
+                        ctx.lineWidth = 1.5
+                        path(pts)
+                        ctx.stroke()
+                        // The feather's reach, dashed, outside the edge.
+                        const reach = (o.feather + Math.max(0, o.expansion)) * o.s
+                        if (reach > 1) {
+                            const c = o.viewCenter
+                            ctx.setLineDash([4, 3])
+                            ctx.lineWidth = 1
+                            path(pts.map(q => { const dx = q.x - c.x, dy = q.y - c.y, l = Math.max(1, Math.hypot(dx, dy)); return Qt.point(c.x + dx * (l + reach) / l, c.y + dy * (l + reach) / l) }))
+                            ctx.stroke()
+                            ctx.setLineDash([])
+                        }
                     }
                 }
                 // Drawing: every click adds a point.
@@ -1777,32 +1898,126 @@ Item {
                         color: "#f5c518"; border.color: "black"
                     }
                 }
-                // Editing: drag a point, or the center to move the whole mask.
+                // Editing, as in Premiere, all through one area so a drag
+                // never loses its grab while the handles rebuild: drag a
+                // vertex, the feather or expansion handle, the center or the
+                // inside; Cmd-click the path to add a vertex, Cmd-click a
+                // vertex to delete it. Anywhere else the click goes on to the
+                // picture below.
+                MouseArea {
+                    id: editMouse
+                    objectName: "maskEditArea"
+                    anchors.fill: parent
+                    visible: !maskOverlay.drawing && maskOverlay.info.shape > 0
+                    preventStealing: true
+                    property string what: "" // "point", "move", "feather", "expansion"
+                    property point start
+                    property point startCenter
+                    function hitPoint(x, y) {
+                        const pts = maskOverlay.info.points || []
+                        for (let i = 0; i < pts.length; ++i) {
+                            const q = maskOverlay.toView(pts[i].x, pts[i].y)
+                            if (Math.abs(q.x - x) <= 7 && Math.abs(q.y - y) <= 7)
+                                return i
+                        }
+                        return -1
+                    }
+                    onPressed: (event) => {
+                        const o = maskOverlay
+                        what = ""
+                        const cmd = (event.modifiers & Qt.ControlModifier) !== 0
+                        const point = hitPoint(event.x, event.y)
+                        if (point >= 0 && cmd) {
+                            timeline.removeMaskPoint(o.clipId, program.position, point, o.effect)
+                            return
+                        }
+                        if (point >= 0) {
+                            what = "point"
+                            o.beginDrag()
+                            // An ellipse becomes eight points the first time a
+                            // vertex moves; its four shown ones are every
+                            // other one of those.
+                            const shape = o.info.shape
+                            const q = o.toView(o.info.points[point].x, o.info.points[point].y)
+                            const p = o.toLayer(q.x, q.y)
+                            timeline.moveMaskPoint(o.clipId, program.position, point, p.x, p.y, o.geo.w, o.geo.h, o.effect)
+                            o.dragPoint = shape === 1 ? point * 2 : point
+                            o.dragAt = q
+                            return
+                        }
+                        const near = (item) => item.visible && Math.abs(item.x + item.width / 2 - event.x) <= 8 && Math.abs(item.y + item.height / 2 - event.y) <= 8
+                        if (edgeHandles.visible && near(featherHandle)) { what = "feather"; o.beginDrag(); return }
+                        if (edgeHandles.visible && near(expansionHandle)) { what = "expansion"; o.beginDrag(); return }
+                        if (cmd && o.nearPath(event.x, event.y, 6)) {
+                            const p = o.toLayer(event.x, event.y)
+                            timeline.insertMaskPoint(o.clipId, program.position, p.x, p.y, o.geo.w, o.geo.h, o.effect)
+                            return
+                        }
+                        const onCenter = Math.hypot(event.x - o.viewCenter.x, event.y - o.viewCenter.y) <= 9
+                        if ((onCenter || o.inside(event.x, event.y)) && o.fxIndex >= 0 && o.info.center) {
+                            what = "move"
+                            start = Qt.point(event.x, event.y)
+                            startCenter = Qt.point(o.info.center.x, o.info.center.y)
+                            o.beginDrag()
+                            return
+                        }
+                        event.accepted = false
+                    }
+                    onPositionChanged: (event) => {
+                        const o = maskOverlay
+                        if (!pressed || !o.dragging)
+                            return
+                        const clip = o.clipId, index = o.fxIndex, fx = o.effect, w = o.geo.w, h = o.geo.h
+                        if (what === "point") {
+                            o.dragAt = Qt.point(event.x, event.y)
+                            const p = o.toLayer(event.x, event.y), point = o.dragPoint
+                            o.queue(() => timeline.moveMaskPoint(clip, program.position, point, p.x, p.y, w, h, fx))
+                        } else if (what === "move") {
+                            const c = o.toView(startCenter.x, startCenter.y)
+                            const to = o.toLayer(c.x + event.x - start.x, c.y + event.y - start.y)
+                            o.queue(() => timeline.setParams(clip, index, { maskX: to.x * 100, maskY: to.y * 100 }, program.position, qsTr("Move Mask")))
+                        } else if (what === "expansion") {
+                            const value = Math.round((o.viewTop.y - event.y) / Math.max(0.001, o.s) * 10) / 10
+                            o.expansion = value
+                            o.queue(() => timeline.setParams(clip, index, { maskExpansion: value }, program.position, qsTr("Mask Expansion")))
+                        } else if (what === "feather") {
+                            const value = Math.max(0, Math.round((edgeHandles.expansionY - 12 - event.y) / Math.max(0.001, o.s) * 10) / 10)
+                            o.feather = value
+                            o.queue(() => timeline.setParams(clip, index, { maskFeather: value }, program.position, qsTr("Mask Feather")))
+                        }
+                        canvas.requestPaint()
+                    }
+                    function finish() {
+                        if (maskOverlay.dragging)
+                            maskOverlay.endDrag()
+                        maskOverlay.dragPoint = -1
+                        what = ""
+                    }
+                    onReleased: finish()
+                    onCanceled: finish()
+                }
+                // The vertices, keyed by their count so a drag's edits don't
+                // rebuild them; hover only (the area above takes the press).
                 Repeater {
-                    model: maskOverlay.drawing ? [] : (maskOverlay.info.points || [])
+                    model: maskOverlay.drawing ? 0 : (maskOverlay.info.points || []).length
                     Rectangle {
                         id: pointHandle
                         objectName: "maskPoint"
-                        required property var modelData
                         required property int index
-                        readonly property point at: maskOverlay.dragPoint === index ? maskOverlay.dragAt : maskOverlay.toView(modelData.x, modelData.y)
-                        x: at.x - 5; y: at.y - 5; width: 10; height: 10
-                        color: pointMouse.containsMouse || pointMouse.pressed ? "white" : "#f5c518"
-                        border.color: "black"
+                        readonly property var point: (maskOverlay.info.points || [])[index]
+                        readonly property point at: maskOverlay.dragPoint >= 0 && editMouse.what === "point" && (maskOverlay.info.shape === 1 ? index * 2 : index) === maskOverlay.dragPoint && maskOverlay.dragging
+                                                    ? maskOverlay.dragAt : point ? maskOverlay.toView(point.x, point.y) : Qt.point(-100, -100)
+                        x: at.x - 4.5; y: at.y - 4.5; width: 9; height: 9
+                        color: pointHover.containsMouse ? "#f5c518" : "white"
+                        border.color: "#f5c518"
+                        border.width: 1.5
                         MouseArea {
-                            id: pointMouse
+                            id: pointHover
                             anchors.fill: parent
-                            anchors.margins: -4
+                            anchors.margins: -5
                             hoverEnabled: true
-                            preventStealing: true
+                            acceptedButtons: Qt.NoButton
                             cursorShape: Qt.SizeAllCursor
-                            onPressed: { maskOverlay.dragPoint = pointHandle.index; maskOverlay.dragAt = pointHandle.at }
-                            onPositionChanged: (event) => { if (pressed) maskOverlay.dragAt = mapToItem(maskOverlay, event.x, event.y) }
-                            onReleased: {
-                                const p = maskOverlay.toLayer(maskOverlay.dragAt.x, maskOverlay.dragAt.y)
-                                maskOverlay.dragPoint = -1
-                                timeline.moveMaskPoint(maskOverlay.clipId, program.position, pointHandle.index, p.x, p.y, maskOverlay.geo.w, maskOverlay.geo.h, maskOverlay.effect)
-                            }
                         }
                     }
                 }
@@ -1810,26 +2025,42 @@ Item {
                     id: centerHandle
                     objectName: "maskCenter"
                     visible: !maskOverlay.drawing && maskOverlay.info.shape > 0 && !!maskOverlay.info.center
-                    property point dragOffset: Qt.point(0, 0)
-                    readonly property point at: maskOverlay.info.center ? maskOverlay.toView(maskOverlay.info.center.x, maskOverlay.info.center.y) : Qt.point(0, 0)
-                    x: at.x + dragOffset.x - 6; y: at.y + dragOffset.y - 6; width: 12; height: 12; radius: 6
+                    readonly property point at: maskOverlay.viewCenter
+                    x: at.x - 6; y: at.y - 6; width: 12; height: 12; radius: 6
                     color: "transparent"; border.color: "#f5c518"; border.width: 2
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -4
-                        preventStealing: true
-                        cursorShape: Qt.SizeAllCursor
-                        property point start
-                        onPressed: (event) => start = mapToItem(maskOverlay, event.x, event.y)
-                        onPositionChanged: (event) => { if (pressed) { const p = mapToItem(maskOverlay, event.x, event.y); centerHandle.dragOffset = Qt.point(p.x - start.x, p.y - start.y) } }
-                        onReleased: {
-                            const c = maskOverlay.toLayer(centerHandle.at.x + centerHandle.dragOffset.x, centerHandle.at.y + centerHandle.dragOffset.y)
-                            centerHandle.dragOffset = Qt.point(0, 0)
-                            const all = timeline.clip(maskOverlay.clipId).effects
-                            const fx = maskOverlay.effect >= 0 && all[maskOverlay.effect] ? all[maskOverlay.effect] : all.find(e => e.type === "opacity")
-                            if (fx)
-                                timeline.setParams(maskOverlay.clipId, fx.index, { maskX: c.x * 100, maskY: c.y * 100 }, program.position, qsTr("Move Mask"))
-                        }
+                    MouseArea { anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; acceptedButtons: Qt.NoButton; cursorShape: Qt.SizeAllCursor }
+                }
+                // Expansion (square) and feather (circle) handles on a line
+                // up from the mask's top, as in Premiere.
+                Item {
+                    id: edgeHandles
+                    anchors.fill: parent
+                    visible: !maskOverlay.drawing && maskOverlay.info.shape > 0 && maskOverlay.viewOutline.length > 2
+                    readonly property real expansionY: maskOverlay.viewTop.y - maskOverlay.expansion * maskOverlay.s
+                    readonly property real featherY: expansionY - 12 - maskOverlay.feather * maskOverlay.s
+                    Rectangle {
+                        x: maskOverlay.viewTop.x - 0.5
+                        y: Math.min(edgeHandles.featherY, maskOverlay.viewTop.y)
+                        width: 1
+                        height: Math.abs(maskOverlay.viewTop.y - edgeHandles.featherY)
+                        color: "#f5c518"
+                        opacity: 0.8
+                    }
+                    Rectangle {
+                        id: expansionHandle
+                        objectName: "maskExpansionHandle"
+                        x: maskOverlay.viewTop.x - 4; y: edgeHandles.expansionY - 4; width: 8; height: 8
+                        color: expansionHover.containsMouse || editMouse.what === "expansion" ? "#f5c518" : "white"
+                        border.color: "#f5c518"
+                        MouseArea { id: expansionHover; anchors.fill: parent; anchors.margins: -5; hoverEnabled: true; acceptedButtons: Qt.NoButton; cursorShape: Qt.SizeVerCursor }
+                    }
+                    Rectangle {
+                        id: featherHandle
+                        objectName: "maskFeatherHandle"
+                        x: maskOverlay.viewTop.x - 5; y: edgeHandles.featherY - 5; width: 10; height: 10; radius: 5
+                        color: featherHover.containsMouse || editMouse.what === "feather" ? "#f5c518" : "white"
+                        border.color: "#f5c518"
+                        MouseArea { id: featherHover; anchors.fill: parent; anchors.margins: -5; hoverEnabled: true; acceptedButtons: Qt.NoButton; cursorShape: Qt.SizeVerCursor }
                     }
                 }
             }
