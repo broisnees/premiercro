@@ -126,15 +126,62 @@ void VoiceOver::fakeTick()
     consume(data);
 }
 
-void VoiceOver::consume(const QByteArray &data)
+void VoiceOver::applyGain(QByteArray &data, const QAudioFormat &format, double gain)
 {
-    if (data.isEmpty())
+    if (std::abs(gain - 1) < 1e-6 || data.isEmpty())
         return;
-    // The take and the play-through get every sample as it comes.
-    if (m_recording && m_file) {
-        m_file->write(data);
-        m_dataBytes += data.size();
+    char *bytes = data.data();
+    switch (format.sampleFormat()) {
+    case QAudioFormat::Float: {
+        auto *samples = reinterpret_cast<float *>(bytes);
+        for (qsizetype i = 0; i < data.size() / 4; ++i)
+            samples[i] = float(qBound(-1.0, samples[i] * gain, 1.0));
+        break;
     }
+    case QAudioFormat::Int32: {
+        auto *samples = reinterpret_cast<qint32 *>(bytes);
+        for (qsizetype i = 0; i < data.size() / 4; ++i)
+            samples[i] = qint32(qBound(-2147483648.0, std::round(samples[i] * gain), 2147483647.0));
+        break;
+    }
+    case QAudioFormat::Int16: {
+        auto *samples = reinterpret_cast<qint16 *>(bytes);
+        for (qsizetype i = 0; i < data.size() / 2; ++i)
+            samples[i] = qint16(qBound(-32768.0, std::round(samples[i] * gain), 32767.0));
+        break;
+    }
+    case QAudioFormat::UInt8: {
+        auto *samples = reinterpret_cast<quint8 *>(bytes);
+        for (qsizetype i = 0; i < data.size(); ++i)
+            samples[i] = quint8(qBound(0.0, std::round((samples[i] - 128) * gain) + 128, 255.0));
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+void VoiceOver::writeTake(const QByteArray &data)
+{
+    if (!m_file || data.isEmpty())
+        return;
+    const qint64 skip = qMin<qint64>(m_skipBytes, data.size());
+    m_skipBytes -= skip;
+    if (skip == data.size())
+        return;
+    m_file->write(data.constData() + skip, data.size() - skip);
+    m_dataBytes += data.size() - skip;
+}
+
+void VoiceOver::consume(const QByteArray &input)
+{
+    if (input.isEmpty())
+        return;
+    QByteArray data = input;
+    applyGain(data, m_outFormat, m_gain);
+    // The take and the play-through get every sample as it comes.
+    if (m_recording && m_file)
+        writeTake(data);
     if (m_playThroughDevice)
         m_playThroughDevice->write(data);
     const QAudioFormat::SampleFormat kind = m_outFormat.sampleFormat();
@@ -378,6 +425,9 @@ bool VoiceOver::begin(int track, qint64 frame, const QString &folder)
         file->write(wavHeader(m_outFormat, 0));
         m_file = std::move(file);
         m_dataBytes = 0;
+        // Whole samples of the latency, dropped as they come in.
+        m_skipBytes = m_outFormat.bytesForDuration(qint64(m_latencyMs) * 1000) / qMax(1, m_outFormat.bytesPerFrame())
+                      * m_outFormat.bytesPerFrame();
         // Unless the input is muted while recording, it plays through.
         if (m_monitor) {
             m_playThrough = std::make_unique<QAudioSink>(QMediaDevices::defaultAudioOutput(), m_outFormat);
@@ -403,9 +453,9 @@ void VoiceOver::finishFile()
     const QAudioFormat format = sourceOpen() ? m_outFormat : QAudioFormat();
     if (m_sourceDevice && m_source) {
         // What's buffered belongs to the take too.
-        const QByteArray rest = toMono(m_sourceDevice->readAll(), m_source->format(), m_channel);
-        m_file->write(rest);
-        m_dataBytes += rest.size();
+        QByteArray rest = toMono(m_sourceDevice->readAll(), m_source->format(), m_channel);
+        applyGain(rest, m_outFormat, m_gain);
+        writeTake(rest);
     }
     if (format.isValid() && m_file->seek(0))
         m_file->write(wavHeader(format, m_dataBytes));

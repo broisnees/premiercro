@@ -195,6 +195,8 @@ int latency(const Effect &e, double time, int rate)
         return 0;
     if (e.type == QLatin1String("denoise"))
         return rate > 50000 ? 2048 : 1024;
+    if (e.type == QLatin1String("adaptiveNoise")) // its STFT's frame
+        return 512 << std::clamp(int(e.param(QStringLiteral("fftSize"), time)), 0, 3);
     if (const int restore = restoreLatency(e, time, rate))
         return restore;
     if (const int creative = creativeLatency(e, time, rate))

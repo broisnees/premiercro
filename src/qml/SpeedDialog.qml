@@ -64,7 +64,7 @@ PDialog {
             objectName: "stretchMode"
             Layout.fillWidth: true
             enabled: pitchBox.checked && qualityBox.currentIndex < 2
-            model: [qsTr("Polyphonic"), qsTr("Monophonic")]
+            model: [qsTr("Polyphonic"), qsTr("Monophonic"), qsTr("Percussive")]
         }
         Item { width: 1 }
         PCheckBox { id: rippleBox; text: qsTr("Ripple Edit, Shifting Trailing Clips"); enabled: dialog.paths.length === 0 }

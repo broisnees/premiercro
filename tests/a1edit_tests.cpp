@@ -4630,6 +4630,53 @@ private slots:
         QVERIFY(toneThrough(bandStop, 2000) < -30);
         QVERIFY(std::abs(toneThrough(bandStop, 100)) < 0.5);
 
+        // Checked against the textbook responses: the bilinear transform puts
+        // the analog prototype's Omega at tan(pi f / rate) / tan(pi fc / rate),
+        // where Butterworth is 1 / (1 + Omega^2n) and Chebyshev I is
+        // 1 / (1 + eps^2 T_n(Omega)^2) (even orders peak at 0 dB, as scipy's).
+        {
+            const int n = 6;
+            const double ripple = 1, eps2 = std::pow(10.0, ripple / 10) - 1;
+            auto omega = [](double hz) { return std::tan(M_PI * hz / 48000) / std::tan(M_PI * 1000.0 / 48000); };
+            auto chebyshevT = [n](double w) { return w <= 1 ? std::cos(n * std::acos(w)) : std::cosh(n * std::acosh(w)); };
+            for (double hz : {150.0, 400.0, 700.0, 900.0, 1000.0, 1150.0, 1400.0, 1800.0, 2500.0}) {
+                const double w = omega(hz);
+                const double butterworth = -10 * std::log10(1 + std::pow(w, 2 * n));
+                const double chebyshev = -10 * std::log10(1 + eps2 * std::pow(chebyshevT(w), 2)); // even n: DC at -ripple, peaks at 0
+                const double tolerance = [](double db) { return db > -40 ? 0.1 : 0.6; }(std::min(butterworth, chebyshev));
+                const double gotB = toneThrough({rackEffect("scientificFilter", {{"type", 1}, {"order", n}, {"cutoff", 1000}})}, hz);
+                const double gotC = toneThrough({rackEffect("scientificFilter", {{"type", 2}, {"order", n}, {"cutoff", 1000}, {"ripple", ripple}})}, hz);
+                QVERIFY2(std::abs(gotB - butterworth) < (butterworth > -40 ? 0.1 : 0.6), qPrintable(QString("butterworth %1 Hz: %2 vs %3").arg(hz).arg(gotB).arg(butterworth)));
+                QVERIFY2(std::abs(gotC - chebyshev) < tolerance, qPrintable(QString("chebyshev %1 Hz: %2 vs %3").arg(hz).arg(gotC).arg(chebyshev)));
+            }
+            // Elliptic: equiripple both sides. The passband stays within the
+            // ripple and reaches it at the edge; past the first crossing of
+            // the attenuation the stopband never comes back above it, and
+            // its lobes do reach it.
+            const Effect elliptic = rackEffect("scientificFilter", {{"type", 3}, {"order", n}, {"cutoff", 1000}, {"ripple", ripple}, {"attenuation", 60}});
+            double lowest = 0;
+            for (double hz : {100.0, 300.0, 500.0, 700.0, 850.0, 950.0}) {
+                const double got = toneThrough({elliptic}, hz);
+                QVERIFY2(got < 0.05 && got > -ripple - 0.05, qPrintable(QString("elliptic pass %1 Hz: %2").arg(hz).arg(got)));
+                lowest = std::min(lowest, got);
+            }
+            QVERIFY2(lowest < -ripple + 0.2, qPrintable(QString::number(lowest))); // ripples reach the bound
+            QVERIFY2(std::abs(toneThrough({elliptic}, 1000) + ripple) < 0.1, "the edge sits at the ripple");
+            bool stopped = false;
+            double loudestStop = -200;
+            for (double hz = 1000; hz < 6000; hz *= 1.02) {
+                const double got = toneThrough({elliptic}, hz);
+                if (!stopped && got <= -60)
+                    stopped = true;
+                else if (stopped) {
+                    QVERIFY2(got < -59.5, qPrintable(QString("elliptic stop %1 Hz: %2").arg(hz).arg(got)));
+                    loudestStop = std::max(loudestStop, got);
+                }
+            }
+            QVERIFY(stopped);
+            QVERIFY2(loudestStop > -61.5, qPrintable(QString::number(loudestStop))); // the lobes reach the attenuation
+        }
+
         // FFT Filter: the curve's point at 3 kHz down 40 dB.
         QVector<Effect> fft{rackEffect("fftFilter", {{"point6", -40}})};
         QVERIFY(toneThrough(fft, 3000) < -35);
@@ -8508,6 +8555,21 @@ private slots:
             after += hiss[i] * hiss[i];
         const double before = (0.02 * 0.02 / 12) * 48000 * 2;
         QVERIFY2(after < before * 0.2, qPrintable(QString("%1 %2").arg(after).arg(before)));
+        // A tone well over the hiss comes through at its level.
+        {
+            AudioFx fx;
+            std::vector<float> mixed(48000 * 2 * 4);
+            quint32 noiseSeed = 5;
+            for (int i = 0; i < 48000 * 4; ++i) {
+                noiseSeed = noiseSeed * 1664525u + 1013904223u;
+                const float n = (float(noiseSeed >> 8) / float(1u << 24) - 0.5f) * 0.02f;
+                mixed[size_t(i) * 2] = mixed[size_t(i) * 2 + 1] = n + (i > 48000 * 2 ? float(0.2 * std::sin(2 * M_PI * 1000.0 * i / 48000)) : 0.0f);
+            }
+            for (int at = 0; at < 48000 * 4; at += 1024)
+                fx.process(chain, 0, mixed.data() + size_t(at) * 2, std::min(1024, 48000 * 4 - at), 48000);
+            const double tone = amplitudeAt(mixed, 48000 * 3, 48000 * 4, 1000);
+            QVERIFY2(tone > 0.2 * 0.85 && tone < 0.2 * 1.1, qPrintable(QString::number(tone)));
+        }
     }
 
     void binauralPlacesSources()
@@ -8701,6 +8763,29 @@ private slots:
         }
         const double amplitude = 2 * std::hypot(re, im) / (to - from);
         QVERIFY2(std::abs(20 * std::log10(amplitude / 0.3)) < 1, qPrintable(QString::number(amplitude)));
+        // Higher Frequencies gates the hiss up top as well: with the first
+        // difference standing in for a high pass, the hiss left there is
+        // well under what All Frequencies leaves, and the tone still holds.
+        {
+            const std::vector<float> higher = run({{"amount", 80}, {"focus", 4}});
+            auto highs = [&](const std::vector<float> &v) {
+                double sum = 0;
+                for (int i = rate + latency + 1; i < rate * 2; ++i) {
+                    const double d = double(v[size_t(i) * 2]) - v[size_t(i - 1) * 2];
+                    sum += d * d;
+                }
+                return sum;
+            };
+            const double extra = 10 * std::log10(highs(clean) / highs(higher));
+            QVERIFY2(extra > 5, qPrintable(QString::number(extra)));
+            double hre = 0, him = 0;
+            for (int i = from; i < to; ++i) {
+                const double x = higher[size_t(i + latency) * 2], ph = 2 * M_PI * 1000 * i / rate;
+                hre += x * std::cos(ph);
+                him += x * std::sin(ph);
+            }
+            QVERIFY(std::abs(20 * std::log10(2 * std::hypot(hre, him) / (to - from) / 0.3)) < 1);
+        }
         // Output Noise Only is exactly what was taken away.
         const std::vector<float> noise = run({{"amount", 80}, {"noiseOnly", 1}});
         double error = 0;
@@ -9622,6 +9707,88 @@ private slots:
                          qPrintable(QString("quality %1 mode %2: %3 Hz, steadiness %4 (legacy %5)")
                                         .arg(quality).arg(mode).arg(hz).arg(steady).arg(legacy)));
             }
+    }
+
+    // Percussive stretching keeps each hit once: drum-like bursts every
+    // quarter second, slowed to half speed with pitch kept, give one onset
+    // per hit, where the plain grains repeat them.
+    void stretchKeepsTransients()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString path = m_media.filePath("hits.wav");
+        QVERIFY(ffmpeg({"-y", "-f", "lavfi", "-i", "aevalsrc=0.8*sin(2*PI*2000*t)*exp(-60*mod(t\\,0.25)):d=3:s=48000", path}));
+        const MediaInfo info = MediaInfo::probe(path);
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> ids = state.place(info, -1, -1, 0, -1, 3, false);
+        QCOMPARE(ids.size(), 1);
+        const int audio = ids.first();
+        QVERIFY(state.setSpeed({audio}, 0.5, false, false));
+        state.setClipValue(audio, "maintainPitch", true);
+        state.setClipValue(audio, "stretchQuality", 1);
+        // Onsets: 5 ms blocks whose energy jumps eightfold, over 2 s from 1 s
+        // in (the source's 0.5 s to 1.5 s: four hits), mixed in chunks.
+        auto onsets = [&](int mode) {
+            state.setClipValue(audio, "stretchMode", mode);
+            Compositor compositor;
+            const int frames = 96000;
+            std::vector<float> buffer(size_t(frames) * 2);
+            for (int at = 0; at < frames; at += 1024)
+                compositor.mixAudio(state, 48000 + at, std::min(1024, frames - at), buffer.data() + size_t(at) * 2);
+            int count = 0;
+            double e1 = 1, e2 = 1;
+            for (int b = 0; b + 240 <= frames; b += 240) {
+                double e = 0;
+                for (int i = b; i < b + 240; ++i)
+                    e += double(buffer[size_t(i) * 2]) * buffer[size_t(i) * 2];
+                if (b > 0 && e > 8 * std::max(e1, e2) && e > 1e-3)
+                    ++count;
+                e2 = e1;
+                e1 = e;
+            }
+            return count;
+        };
+        const int percussive = onsets(2), plain = onsets(0);
+        QVERIFY2(percussive == 4, qPrintable(QString("percussive %1, polyphonic %2").arg(percussive).arg(plain)));
+        QVERIFY2(plain > percussive, qPrintable(QString("percussive %1, polyphonic %2").arg(percussive).arg(plain)));
+    }
+
+    // Time Remapping is the picture's; with Maintain Audio Pitch on, the
+    // linked audio follows the remap too, at its own pitch.
+    void remapKeepsPitch()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Two seconds: 440 Hz, then 880 Hz.
+        const QString path = m_media.filePath("twotone.mov");
+        QVERIFY(ffmpeg({"-y", "-f", "lavfi", "-i", "color=red:s=64x48:r=10:d=2", "-f", "lavfi", "-i",
+                        "aevalsrc=0.5*sin(2*PI*if(lt(t\\,1)\\,440\\,880)*t):d=2:s=48000", "-c:v", "mjpeg", "-c:a", "pcm_s16le",
+                        "-shortest", path}));
+        const MediaInfo info = MediaInfo::probe(path);
+        QVERIFY(info.hasAudio && info.hasVideo);
+        TimelineState state = TimelineState::makeDefault();
+        const QList<int> ids = state.place(info, -1, -1, 0, 0, 3, false);
+        int audio = 0, video = 0;
+        for (const int id : ids)
+            (state.find(id)->video ? video : audio) = id;
+        QVERIFY(audio && video && state.find(audio)->link != 0);
+        state.find(video)->effect("timeRemap")->params["speed"].value = 50;
+        QVERIFY(state.find(video)->remap());
+        // Zero crossings over 0.2 s from 1.4 s in, times five: Hz.
+        auto frequency = [&](const TimelineState &s) {
+            Compositor compositor;
+            std::vector<float> buffer(9600 * 2);
+            compositor.mixAudio(s, 48000 * 14 / 10, 9600, buffer.data());
+            int crossings = 0;
+            for (size_t i = 2; i < buffer.size(); i += 2)
+                crossings += (buffer[i - 2] < 0) != (buffer[i] < 0);
+            return crossings * 5 / 2;
+        };
+        const int plain = frequency(state);
+        QVERIFY2(std::abs(plain - 880) < 30, qPrintable(QString::number(plain))); // the audio doesn't follow by default
+        state.setClipValue(audio, "maintainPitch", true);
+        const int kept = frequency(state);
+        QVERIFY2(std::abs(kept - 440) < 30, qPrintable(QString::number(kept))); // at 0.7 s of the source, at pitch
     }
 
     // The render bar's one-pass costs() gives what cost() gives at every
@@ -16001,6 +16168,76 @@ private slots:
         voice.stop();
         QCOMPARE(plain.size(), 1);
         QCOMPARE(punched.size(), 1);
+    }
+
+    // Input gain scales the samples, held at full scale; latency drops the
+    // start of the take.
+    void voiceOverGainAndLatency()
+    {
+        QAudioFormat format;
+        format.setSampleRate(48000);
+        format.setChannelCount(1);
+        format.setSampleFormat(QAudioFormat::Int16);
+        QByteArray data(4 * 2, 0);
+        auto *samples = reinterpret_cast<qint16 *>(data.data());
+        samples[0] = 1000;
+        samples[1] = -1000;
+        samples[2] = 20000;
+        samples[3] = -20000;
+        VoiceOver::applyGain(data, format, 2.0);
+        QCOMPARE(samples[0], qint16(2000));
+        QCOMPARE(samples[1], qint16(-2000));
+        QCOMPARE(samples[2], qint16(32767));
+        QCOMPARE(samples[3], qint16(-32768));
+
+        VoiceOver voice;
+        voice.setFakeInput(true);
+        voice.setLatencyMs(200);
+        QSignalSpy taken(&voice, &VoiceOver::recorded);
+        QElapsedTimer clock;
+        QVERIFY(voice.start(0, 0, m_media.filePath("latency")));
+        clock.start();
+        QTest::qWait(500);
+        voice.stop();
+        const qint64 elapsed = clock.elapsed();
+        QCOMPARE(taken.size(), 1);
+        const qint64 bytes = QFileInfo(taken.first().at(0).toString()).size() - 44;
+        const double seconds = bytes / 2.0 / 48000;
+        // About 0.2 s short of the time recorded.
+        QVERIFY2(seconds < elapsed / 1000.0 - 0.15 && seconds > 0.1, qPrintable(QString("%1 of %2").arg(seconds).arg(elapsed)));
+    }
+
+    // The Audio Analysis panel's feed: a 1 kHz tone in the left channel
+    // only peaks at 1 kHz, reads as uncorrelated and lands on the left
+    // diagonal of the phase scope; nothing is kept unless watched.
+    void audioTapMixAnalysis()
+    {
+        AudioTap *tap = AudioTap::instance();
+        std::vector<float> tone(4096 * 2, 0.0f);
+        for (int i = 0; i < 4096; ++i)
+            tone[size_t(i) * 2] = 0.5f * float(std::sin(2 * M_PI * 1000.0 * i / 48000));
+        tap->setWatchMix(false);
+        tap->pushMix(tone.data(), 4096, 48000);
+        QCOMPARE(tap->mixLevels().first().toDouble(), -90.0);
+        tap->setWatchMix(true);
+        tap->pushMix(tone.data(), 4096, 48000);
+        const QVariantList bands = tap->mixSpectrum(96);
+        QCOMPARE(bands.size(), 96);
+        int loudest = 0;
+        for (int b = 1; b < bands.size(); ++b)
+            if (bands[b].toDouble() > bands[loudest].toDouble())
+                loudest = b;
+        const double centre = 20.0 * std::pow(1000.0, (loudest + 0.5) / 96);
+        QVERIFY2(centre > 900 && centre < 1100, qPrintable(QString::number(centre)));
+        QVERIFY(std::abs(tap->mixLevels().first().toDouble() - 20 * std::log10(0.5)) < 0.2);
+        QVERIFY(std::abs(tap->mixCorrelation()) < 1e-6);
+        const QVariantList points = tap->mixGoniometer(64);
+        QCOMPARE(points.size(), 128);
+        // Left only: side = -mid.
+        for (int i = 0; i < points.size(); i += 2)
+            QVERIFY(std::abs(points[i].toDouble() + points[i + 1].toDouble()) < 1e-6);
+        tap->setWatchMix(false);
+        QCOMPARE(tap->mixGoniometer(64).size(), 0);
     }
 
     void voiceOverWavHeader()

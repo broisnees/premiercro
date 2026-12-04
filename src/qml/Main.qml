@@ -1313,6 +1313,7 @@ ApplicationWindow {
             { id: "window.program", label: qsTr("Program Monitor"), category: qsTr("Window"), keys: ["Shift+4"], run: () => { Ui.showPanel("program"); Ui.activeMonitor = "program" } },
             { id: "window.effectControls", label: qsTr("Effect Controls"), category: qsTr("Window"), keys: ["Shift+5"], run: () => Ui.showPanel("effectControls") },
             { id: "window.audioMixer", label: qsTr("Audio Track Mixer"), category: qsTr("Window"), keys: ["Shift+6"], run: () => Ui.showPanel("mixer") },
+            { id: "window.audioAnalysis", label: qsTr("Audio Analysis"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("audioAnalysis") },
             { id: "window.effects", label: qsTr("Effects"), category: qsTr("Window"), keys: ["Shift+7"], run: () => Ui.showPanel("effects") },
             { id: "window.essentialGraphics", label: qsTr("Essential Graphics"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("graphics") },
             { id: "window.history", label: qsTr("History"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("history") },
@@ -2451,6 +2452,7 @@ ApplicationWindow {
             Cmd { command: "window.source" }
             Cmd { command: "window.effectControls" }
             Cmd { command: "window.audioMixer" }
+            Cmd { command: "window.audioAnalysis" }
             Cmd { command: "window.audioClipEffectEditor" }
             Cmd { command: "window.clipMixer" }
             Cmd { command: "window.program" }
@@ -2574,6 +2576,7 @@ ApplicationWindow {
         TeamPanel { id: teamPanel }
         ReviewPanel { id: reviewPanel }
         LibrariesPanel { id: librariesPanel }
+        AudioAnalysisPanel { id: audioAnalysisPanel }
         Component {
             id: binPanelComponent
             ProjectPanel {}
@@ -2588,7 +2591,7 @@ ApplicationWindow {
                               info: infoPanel, metadata: metadataPanel, events: eventsPanel, progress: progressPanel, browser: browserPanel, reference: referencePanel,
                               timecode: timecodePanel, properties: propertiesPanel, templates: templatesPanel, colorManagement: colorManagementPanel, motion: motionPanel,
                               imageEditor: imageEditorPanel, production: productionPanel, teamProject: teamPanel, review: reviewPanel,
-                              libraries: librariesPanel }
+                              libraries: librariesPanel, audioAnalysis: audioAnalysisPanel }
             // Bin tabs and windows saved in the layout come back with it.
             win.restoreBinPanels()
             // Out of the window while waiting (still hidden, so the panels'

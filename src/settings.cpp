@@ -163,6 +163,8 @@ QVariantMap Settings::defaults()
         // Voice-Over Record Settings (right-click a track's microphone)
         {"voiceOverName", "Voice-over"},
         {"voiceOverInputChannel", -1}, // -1 mixes every channel of the input
+        {"voiceOverGain", 0.0},        // dB on the input
+        {"voiceOverLatencyMs", 0},     // dropped from each take's start
         {"voiceOverCountdown", true},
         {"voiceOverPrerollOn", false},
         {"voiceOverPreroll", 2},

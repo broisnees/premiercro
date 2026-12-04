@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **471 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **484 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -106,12 +106,12 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **471 / 500 done**.
 89. [x] Reduce / Residue output modes
 90. [x] Isolate mode (keep the noise)
 91. [x] Learn profile automatically from the quietest second when none is captured
-92. [ ] Adaptive Noise Reduction: switch to the same shared spectral core
+92. [x] Adaptive Noise Reduction: switch to the same shared spectral core
 93. [x] DeReverb rewritten spectrally (late-reverb power estimate per bin, subtract)
 94. [x] DeHummer: tracking notches that follow drift of mains frequency (±1 Hz)
 95. [x] DeHummer: Q per harmonic, and a "Filter" choice (Notch/Comb)
 96. [x] DeHummer: Output Hum Only
-97. [~] Hiss reduction (high-band spectral gate) as part of DeNoise focus "Higher" (standalone DeHiss done)
+97. [x] Hiss reduction (high-band spectral gate) as part of DeNoise focus "Higher" (standalone DeHiss done)
 98. [x] Wind noise reduction (low-band adaptive high-pass)
 99. [x] Plosive/pop reduction (low-frequency burst detector + HPF)
 100. [x] Breath reduction (detect broadband low-level breaths between words)
@@ -198,7 +198,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **471 / 500 done**.
 175. [x] Filter Curve EQ: presets (Bass Boost, Treble Cut, Telephone, AM Radio, RIAA, Walkie-talkie)
 176. [x] Bass and Treble (Audacity): shelves at 250 Hz / 4 kHz with volume and link
 177. [x] Bass/Treble effects rebuilt to Audacity's curves
-178. [ ] Scientific Filter: correct Chebyshev and Elliptic design checked against reference
+178. [x] Scientific Filter: correct Chebyshev and Elliptic design checked against reference
 179. [x] FFT Filter: point curve interpolated in log frequency, phase-free
 180. [x] Tilt EQ
 181. [x] Telephone / radio filter effect
@@ -238,7 +238,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **471 / 500 done**.
 212. [x] Change Speed and Pitch together (vari-speed) as a clip operation
 213. [x] Paulstretch (Audacity): stretch factor, time resolution
 214. [x] Sliding Stretch (Audacity): tempo and pitch that change over the clip
-215. [ ] Time stretch with transient preservation
+215. [x] Time stretch with transient preservation (Speed/Duration > Algorithm > Percussive)
 216. [x] Maintain Audio Pitch for speed changes upgraded to WSOLA/phase vocoder
 217. [x] Reverse clip audio (Audacity Reverse)
 218. [x] Vocoder (Audacity): carrier track/tone, bands, output
@@ -255,9 +255,9 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **471 / 500 done**.
 229. [x] Unit test: Paulstretch output length = factor × input
 230. [x] Unit test: Reverse is exact
 231. [x] Pitch Shifter latency compensated
-232. [ ] Pitch Shifter: crossfade window adapts to the pitch period (less warble on voice)
+232. [x] Pitch Shifter: crossfade window adapts to the pitch period (less warble on voice) (superseded: the Pitch Shifter is now a phase-locked vocoder, with no grain crossfade to warble)
 233. [x] Speed/Duration dialog: audio quality choice (Fast/High)
-234. [ ] Time Remapping keeps pitch when asked
+234. [x] Time Remapping keeps pitch when asked (linked audio with Maintain Audio Pitch follows its picture's remap)
 235. [x] Pitch Shifter presets (Chipmunk, Deep Voice, Octave Up/Down, Robot)
 236. [x] Formant shift effect (voice gender)
 237. [x] Varispeed/tape effect with wow/flutter
@@ -439,9 +439,9 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **471 / 500 done**.
 395. [x] Master meter: true peak and LUFS short-term readout
 396. [x] Meter ballistics options (PPM, VU, K-14/K-20, digital)
 397. [x] Meter clip indicators that hold until clicked
-398. [ ] Spectrum analyzer panel (realtime)
-399. [ ] Spectrogram analyzer panel (realtime)
-400. [ ] Phase scope panel
+398. [x] Spectrum analyzer panel (realtime)
+399. [x] Spectrogram analyzer panel (realtime)
+400. [x] Phase scope panel
 401. [x] Unit test: Loudness Normalization hits target ±0.5 LU
 402. [x] Unit test: Normalize peak hits target ±0.1 dB
 403. [x] Unit test: Contrast measures 20 dB for a 20 dB difference
@@ -509,10 +509,10 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **471 / 500 done**.
 459. [x] Stereo track to mono (Audacity Tracks > Mix > Mix Stereo Down to Mono)
 460. [x] Split stereo to mono (exists as Breakout) verified
 461. [x] Align tracks (start to zero, to cursor, end to end)
-462. [ ] Recording: punch-in on a range with pre-roll
-463. [ ] Recording: input level meter and gain
-464. [ ] Recording: monitor input
-465. [ ] Recording: overdub with latency correction
+462. [x] Recording: punch-in on a range with pre-roll
+463. [x] Recording: input level meter and gain
+464. [x] Recording: monitor input
+465. [x] Recording: overdub with latency correction
 466. [x] Effect presets: save/load user presets for every audio effect
 467. [x] Effect presets: factory presets menu in the effect header
 468. [x] Effect A/B compare and reset per audio effect

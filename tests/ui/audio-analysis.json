@@ -1,0 +1,39 @@
+[
+ {
+  "eval": "Ui.showPanel('audioAnalysis'); program.seek(0); program.play()"
+ },
+ {
+  "wait": 1500
+ },
+ {
+  "check": "Ui.panelItems.audioAnalysis.visible && Ui.panelItems.audioAnalysis.spectrum.length === 96 && Ui.panelItems.audioAnalysis.columns > 10",
+  "note": "Window > Audio Analysis shows the playing mix: a 96-band spectrum and a spectrogram that scrolls"
+ },
+ {
+  "check": "audioTap.watchingMix() && Ui.panelItems.audioAnalysis.points !== undefined",
+  "note": "while it shows, the panel watches the master mix as the device plays it"
+ },
+ {
+  "eval": "program.pause(); Ui.panelItems.audioAnalysis.toggle('spectrogram')"
+ },
+ {
+  "check": "!Ui.panelItems.audioAnalysis.shown.includes('spectrogram') && Ui.panelItems.audioAnalysis.shown.length === 2",
+  "note": "each view turns off on its own"
+ },
+ {
+  "shot": "audio-analysis.png"
+ },
+ {
+  "eval": "Ui.panelItems.audioAnalysis.toggle('spectrogram')"
+ },
+ {
+  "eval": "Ui.showPanel('mixer')"
+ },
+ {
+  "check": "!Ui.panelItems.audioAnalysis.visible && !audioTap.watchingMix()",
+  "note": "hidden, it stops watching"
+ },
+ {
+  "quit": true
+ }
+]

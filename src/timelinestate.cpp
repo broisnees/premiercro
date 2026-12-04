@@ -2160,7 +2160,7 @@ bool TimelineState::setClipValue(int id, const QString &key, const QVariant &val
     else if (key == "stretchQuality")
         clip->stretchQuality = std::clamp(value.toInt(), 0, 2);
     else if (key == "stretchMode")
-        clip->stretchMode = std::clamp(value.toInt(), 0, 1);
+        clip->stretchMode = std::clamp(value.toInt(), 0, 2);
     else if (key == "ignoreTranscript")
         clip->ignoreTranscript = value.toBool();
     else if (key == "soundType")
@@ -2606,7 +2606,7 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         clip.reverse = object.value("reverse").toBool();
         clip.maintainPitch = object.value("maintainPitch").toBool();
         clip.stretchQuality = std::clamp(object.value("stretchQuality").toInt(), 0, 2);
-        clip.stretchMode = std::clamp(object.value("stretchMode").toInt(), 0, 1);
+        clip.stretchMode = std::clamp(object.value("stretchMode").toInt(), 0, 2);
         clip.soundType = object.value("soundType").toString();
         clip.ignoreTranscript = object.value("ignoreTranscript").toBool();
         clip.item = object.value("item").toObject().toVariantMap();

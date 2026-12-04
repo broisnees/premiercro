@@ -52,10 +52,15 @@ void AudioTap::push(int track, const float *before, const float *after, int fram
 
 QVariantList AudioTap::spectrum(bool input, int bands) const
 {
+    return spectrumOf(input ? 1 : 0, bands);
+}
+
+QVariantList AudioTap::spectrumOf(int which, int bands) const
+{
     std::vector<float> mono;
     {
         QMutexLocker lock(&m_mutex);
-        const std::vector<float> &from = input ? m_before : m_after;
+        const std::vector<float> &from = kept(which);
         const size_t n = std::min<size_t>(2048, from.size() / 2);
         mono.resize(n);
         const size_t start = from.size() / 2 - n;
@@ -71,7 +76,7 @@ QVariantList AudioTap::spectrum(bool input, int bands) const
     }
     // A windowed DFT at each band's center frequency (Goertzel), so the
     // log-spaced bands each get an exact bin.
-    const double rate = m_rate.load();
+    const double rate = which == 2 ? m_mixRate.load() : m_rate.load();
     double windowSum = 0;
     std::vector<double> windowed(n);
     for (int i = 0; i < n; ++i) {
@@ -95,6 +100,25 @@ QVariantList AudioTap::spectrum(bool input, int bands) const
     return out;
 }
 
+void AudioTap::setWatchMix(bool on)
+{
+    if (m_watchMix.exchange(on) != on && !on) {
+        QMutexLocker lock(&m_mutex);
+        m_mix.clear();
+    }
+}
+
+void AudioTap::pushMix(const float *stereo, int frames, int rate)
+{
+    if (!m_watchMix.load() || frames <= 0)
+        return;
+    m_mixRate = rate;
+    QMutexLocker lock(&m_mutex);
+    m_mix.insert(m_mix.end(), stereo, stereo + size_t(frames) * 2);
+    if (m_mix.size() > kKeep * 2)
+        m_mix.erase(m_mix.begin(), m_mix.end() - kKeep * 2);
+}
+
 QVariantList AudioTap::reduction() const
 {
     QMutexLocker lock(&m_mutex);
@@ -103,8 +127,13 @@ QVariantList AudioTap::reduction() const
 
 QVariantList AudioTap::levels(bool input) const
 {
+    return levelsOf(input ? 1 : 0);
+}
+
+QVariantList AudioTap::levelsOf(int which) const
+{
     QMutexLocker lock(&m_mutex);
-    const std::vector<float> &from = input ? m_before : m_after;
+    const std::vector<float> &from = kept(which);
     float peak[2] = {0, 0};
     const size_t n = std::min<size_t>(1024, from.size() / 2);
     for (size_t i = from.size() / 2 - n; i < from.size() / 2; ++i)
@@ -115,8 +144,13 @@ QVariantList AudioTap::levels(bool input) const
 
 double AudioTap::correlation(bool input) const
 {
+    return correlationOf(input ? 1 : 0);
+}
+
+double AudioTap::correlationOf(int which) const
+{
     QMutexLocker lock(&m_mutex);
-    const std::vector<float> &from = input ? m_before : m_after;
+    const std::vector<float> &from = kept(which);
     double lr = 0, ll = 0, rr = 0;
     for (size_t i = 0; i + 1 < from.size(); i += 2) {
         lr += double(from[i]) * from[i + 1];
@@ -129,8 +163,13 @@ double AudioTap::correlation(bool input) const
 
 double AudioTap::monoLoss(bool input) const
 {
+    return monoLossOf(input ? 1 : 0);
+}
+
+double AudioTap::monoLossOf(int which) const
+{
     QMutexLocker lock(&m_mutex);
-    const std::vector<float> &from = input ? m_before : m_after;
+    const std::vector<float> &from = kept(which);
     double stereo = 0, mono = 0;
     for (size_t i = 0; i + 1 < from.size(); i += 2) {
         const double l = from[i], r = from[i + 1];
@@ -144,8 +183,13 @@ double AudioTap::monoLoss(bool input) const
 
 QVariantList AudioTap::goniometer(bool input, int count) const
 {
+    return goniometerOf(input ? 1 : 0, count);
+}
+
+QVariantList AudioTap::goniometerOf(int which, int count) const
+{
     QMutexLocker lock(&m_mutex);
-    const std::vector<float> &from = input ? m_before : m_after;
+    const std::vector<float> &from = kept(which);
     const size_t frames = from.size() / 2, n = std::min<size_t>(std::clamp(count, 0, 4096), frames);
     QVariantList out;
     out.reserve(int(n) * 2);

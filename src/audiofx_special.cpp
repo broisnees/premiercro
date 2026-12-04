@@ -356,10 +356,13 @@ private:
 };
 
 // ---- Adaptive Noise Reduction ----------------------------------------------------------
-// Learns the noise per frequency as it plays (the slowly rising minimum of
-// each bin's power) and pulls down bins near it, no further than Reduce
-// Noise By, no faster than the Spectral Decay Rate, with the gains smoothed
-// over the Broadband Preservation width.
+// The same spectral core as DeNoise and Noise Reduction (SpectralDenoiser:
+// minimum-statistics noise tracking and a decision-directed Wiener gain),
+// with Premiere's controls on it: Reduce Noise By is the deepest cut,
+// Noisiness, Fine Tune Noise Floor and Signal Threshold scale the noise
+// estimate, Spectral Decay Rate limits how fast a bin's gain falls, and
+// Broadband Preservation smooths the gains over that width (twice as wide
+// in High Quality Mode).
 
 class AdaptiveNoiseNode : public AudioNode {
 public:
@@ -367,79 +370,36 @@ public:
     {
         static const int sizes[4] = {512, 1024, 2048, 4096};
         const int size = sizes[std::clamp(int(e.param(u"fftSize"_s, time)), 0, 3)];
-        if (size != m_stft.size()) {
+        if (size != m_stft.size() || rate != m_rate) {
+            m_rate = rate;
             m_stft.setup(size);
-            for (int c = 0; c < 2; ++c) {
-                m_noise[c].assign(size_t(size) / 2 + 1, -1.0f);
-                m_power[c].assign(size_t(size) / 2 + 1, 0.0f);
-                m_hops[c] = 0;
-                m_gain[c].assign(size_t(size) / 2 + 1, 1.0f);
-            }
-            m_scratch.assign(size_t(size) / 2 + 1, 1.0f);
+            m_denoiser.setup(size / 2 + 1, double(m_stft.hop()) / rate);
         }
-        const float floorGain = float(dbToGain(-std::max(0.0, e.param(u"reduce"_s, time))));
-        const float noisiness = float(1 + e.param(u"noisiness"_s, time) / 100 * 4);
-        const float floorTune = float(std::pow(10.0, e.param(u"noiseFloor"_s, time) / 10));
-        const float threshold = float(std::pow(10.0, e.param(u"threshold"_s, time) / 10));
-        const double hop = size / 4.0 / rate;
-        // How far a bin's gain may fall per hop: 60 dB over the decay time.
-        const float fall = float(dbToGain(-60 * hop / std::max(0.001, e.param(u"decay"_s, time) / 1000)));
-        // The noise estimate creeps up 3 dB a second and drops at once.
-        const float rise = float(std::pow(10.0, 0.3 * hop));
-        const int spread = std::max(0, int(e.param(u"broadband"_s, time) / (double(rate) / size) / 2));
+        const double hop = double(m_stft.hop()) / rate;
+        SpectralDenoiser::Settings set;
+        set.floorGain = float(dbToGain(-std::max(0.0, e.param(u"reduce"_s, time))));
+        set.oversubtract = float((1 + e.param(u"noisiness"_s, time) / 100 * 2) * std::pow(10.0, e.param(u"noiseFloor"_s, time) / 10)
+                                 * std::pow(10.0, e.param(u"threshold"_s, time) / 10));
+        // 60 dB over the decay time, at most, per hop.
+        set.release = float(dbToGain(-60 * hop / std::max(0.001, e.param(u"decay"_s, time) / 1000)));
         const bool highQuality = e.param(u"highQuality"_s, time) >= 0.5;
-        const int bins = size / 2 + 1;
-        m_stft.process(samples, frames, [&](int c, std::complex<float> *spectrum) {
-            std::vector<float> &noise = m_noise[c], &gain = m_gain[c], &smooth = m_power[c];
-            const bool learning = m_hops[c]++ < int(0.5 / hop);
-            for (int k = 0; k < bins; ++k) {
-                // The bin's power, smoothed over a few hops. Near the noise
-                // estimate it pulls the estimate toward itself; well above
-                // (a signal) the estimate only creeps up.
-                float &power = smooth[size_t(k)];
-                float &n = noise[size_t(k)];
-                power = n < 0 ? std::norm(spectrum[k]) : power * 0.8f + std::norm(spectrum[k]) * 0.2f;
-                if (n < 0)
-                    n = power;
-                else if (learning || power < n * 3) // the first half second learns from everything
-                    n += (power - n) * 0.05f;
-                else
-                    n *= rise;
-                const float noisePower = n * floorTune * noisiness;
-                // Wiener-like: how much of the bin is above the noise.
-                float g = power > noisePower * threshold ? 1 - noisePower / std::max(power, 1e-20f) : 0;
-                g = std::max(floorGain, g);
-                g = std::max(g, gain[size_t(k)] * fall);
-                m_scratch[size_t(k)] = g;
-            }
-            // Broadband preservation: average the gains over a band, twice
-            // in high quality mode, so nothing narrow gets carved out.
-            for (int pass = 0; pass < (highQuality ? 2 : 1) && spread > 0; ++pass) {
-                float sum = 0;
-                int count = 0;
-                for (int k = 0; k < std::min(bins, spread + 1); ++k) {
-                    sum += m_scratch[size_t(k)];
-                    ++count;
-                }
-                for (int k = 0; k < bins; ++k) {
-                    gain[size_t(k)] = sum / count;
-                    if (k + spread + 1 < bins) { sum += m_scratch[size_t(k + spread + 1)]; ++count; }
-                    if (k - spread >= 0) { sum -= m_scratch[size_t(k - spread)]; --count; }
-                }
-                std::copy(gain.begin(), gain.end(), m_scratch.begin());
-            }
-            for (int k = 0; k < bins; ++k) {
-                gain[size_t(k)] = m_scratch[size_t(k)];
-                spectrum[k] *= gain[size_t(k)];
-            }
+        set.smoothBins = std::clamp(int(e.param(u"broadband"_s, time) / (double(rate) / size) / 2) * (highQuality ? 2 : 1), 0, 64);
+        set.attackHold = 0.2f;
+        m_stft.processStereo(samples, frames, [&](std::complex<float> *l, std::complex<float> *r) {
+            m_denoiser.process(l, r, set);
         });
     }
-    void reset() override { m_stft.clear(); }
+    void reset() override
+    {
+        m_stft.clear();
+        m_denoiser.clear();
+    }
+    int latency() const override { return m_stft.latency(); }
 
 private:
+    int m_rate = 0;
     Stft m_stft;
-    std::vector<float> m_noise[2], m_power[2], m_gain[2], m_scratch;
-    int m_hops[2] = {0, 0};
+    SpectralDenoiser m_denoiser;
 };
 
 
@@ -483,8 +443,26 @@ public:
         set.release = float(dbToGain(-60 * hopSeconds / 0.1));
         set.attackHold = 0.3f;
         set.residue = e.param(u"noiseOnly"_s, time) >= 0.5;
+        // Higher Frequencies also gates hiss: above 3 kHz a bin the Wiener
+        // gain doesn't call signal (under 0.7) closes further toward
+        // the floor, and opens again at once when something rises out of it.
+        // The Wiener gain alone leaves a hiss residue there the ear hears most.
+        const bool gate = focus == 4 && !set.residue;
+        const int bins = size / 2 + 1, gateFrom = std::clamp(int(3000.0 * size / rate), 1, bins);
+        if (gate && int(m_gate.size()) != bins)
+            m_gate.assign(size_t(bins), 1.0f);
+        const float gateFloor = float(dbToGain(-18 * amount)), gateFall = float(dbToGain(-60 * hopSeconds / 0.15));
         m_stft.processStereo(samples, frames, [&](std::complex<float> *l, std::complex<float> *r) {
             m_denoiser.process(l, r, set);
+            if (!gate)
+                return;
+            const std::vector<float> &gains = m_denoiser.gains();
+            for (int k = gateFrom; k < bins; ++k) {
+                float &g = m_gate[size_t(k)];
+                g = gains[size_t(k)] > 0.7f ? 1.0f : std::max(gateFloor, g * gateFall);
+                l[k] *= g;
+                r[k] *= g;
+            }
         });
         m_gain.set(dbToGain(e.param(u"gain"_s, time)));
         const double k = std::exp(-1.0 / (0.01 * rate));
@@ -499,6 +477,7 @@ public:
         m_stft.clear();
         m_denoiser.clear();
         m_gain.reset();
+        std::fill(m_gate.begin(), m_gate.end(), 1.0f);
     }
     int latency() const override { return m_stft.latency(); }
 
@@ -506,7 +485,7 @@ private:
     int m_rate = 0, m_focus = -1;
     Stft m_stft;
     SpectralDenoiser m_denoiser;
-    std::vector<float> m_weights;
+    std::vector<float> m_weights, m_gate;
     Smoothed m_gain;
 };
 }

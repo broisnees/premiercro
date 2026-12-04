@@ -58,6 +58,32 @@ PDialog {
             currentIndex: Math.min(count - 1, prefs.voiceOverInputChannel + 1)
             onActivated: (index) => prefs.set("voiceOverInputChannel", index - 1)
         }
+        Text { text: qsTr("Gain:"); color: Style.text; font.pixelSize: Style.body; Layout.alignment: Qt.AlignRight }
+        RowLayout {
+            spacing: 8
+            PTextField {
+                objectName: "voiceOverGain"
+                Layout.preferredWidth: 56
+                text: Number(prefs.voiceOverGain).toFixed(1)
+                horizontalAlignment: TextInput.AlignRight
+                validator: DoubleValidator { bottom: -48; top: 24; decimals: 1 }
+                onEditingFinished: prefs.set("voiceOverGain", Math.max(-48, Math.min(24, parseFloat(text) || 0)))
+            }
+            Text { text: qsTr("dB"); color: Style.textDim; font.pixelSize: Style.body }
+        }
+        Text { text: qsTr("Latency:"); color: Style.text; font.pixelSize: Style.body; Layout.alignment: Qt.AlignRight }
+        RowLayout {
+            spacing: 8
+            PTextField {
+                objectName: "voiceOverLatency"
+                Layout.preferredWidth: 56
+                text: String(prefs.voiceOverLatencyMs)
+                horizontalAlignment: TextInput.AlignRight
+                validator: IntValidator { bottom: 0; top: 2000 }
+                onEditingFinished: prefs.set("voiceOverLatencyMs", Math.max(0, Math.min(2000, parseInt(text) || 0)))
+            }
+            Text { text: qsTr("ms, dropped from each take so overdubs land in time"); color: Style.textDim; font.pixelSize: Style.body; Layout.fillWidth: true; wrapMode: Text.Wrap }
+        }
         Item { width: 1; height: 1 }
         PCheckBox {
             objectName: "voiceOverCountdown"

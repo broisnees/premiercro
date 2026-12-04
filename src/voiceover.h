@@ -5,6 +5,8 @@
 #include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
+#include <QtGlobal>
+#include <cmath>
 #include <functional>
 #include <memory>
 
@@ -63,6 +65,13 @@ public:
     // Voice-Over Record Settings > Input: which of the input's channels a
     // take records (0 the first), or -1 for all of them mixed to mono.
     void setInputChannel(int channel) { m_channel = qMax(-1, channel); }
+    // Voice-Over Record Settings > Gain: dB the input is raised or lowered
+    // by before the take, the play-through and the meter.
+    void setInputGain(double db) { m_gain = std::pow(10.0, qBound(-48.0, db, 24.0) / 20.0); }
+    // Voice-Over Record Settings > Latency: how late the input arrives
+    // after the sound it answers (output plus input buffering); takes drop
+    // that much from their start, so overdubs land in time.
+    void setLatencyMs(int ms) { m_latencyMs = qBound(0, ms, 2000); }
     // Voice-Over Record Settings > Name: takes are "Name 1.wav", "Name 2.wav"...
     void setTakeName(const QString &name) { m_takeName = name.trimmed(); }
 
@@ -84,6 +93,8 @@ public:
     static QByteArray toMono(const QByteArray &data, const QAudioFormat &format, int channel);
     // The next free "name N.wav" in `folder`.
     static QString takePath(const QString &folder, const QString &name);
+    // Samples in `format` times `gain`, held at full scale.
+    static void applyGain(QByteArray &data, const QAudioFormat &format, double gain);
 
 signals:
     void recordingChanged();
@@ -105,6 +116,8 @@ private:
     bool openSource();
     void closeSource();
     void finishFile();
+    // Into the take, less what's left of the latency to drop.
+    void writeTake(const QByteArray &data);
     // Mono samples from the input (or the fake one): into the take, the
     // play-through and the meter.
     void consume(const QByteArray &data);
@@ -126,6 +139,9 @@ private:
     bool m_metering = false;
     bool m_monitor = false;
     int m_channel = -1;
+    double m_gain = 1;
+    int m_latencyMs = 0;
+    qint64 m_skipBytes = 0;
     QString m_takeName;
     int m_track = -1;
     int m_armed = -1;

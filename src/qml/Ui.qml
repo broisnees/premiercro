@@ -199,7 +199,7 @@ QtObject {
     // workspace until it is reset, as in Premiere.
     readonly property var allPanels: ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "program",
                                       "project", "effects", "graphics", "markers", "history", "text", "sound",
-                                      "info", "metadata", "events", "progress", "browser", "reference", "timecode", "properties", "templates", "colorManagement"]
+                                      "info", "metadata", "events", "progress", "browser", "reference", "timecode", "properties", "templates", "colorManagement", "audioAnalysis"]
     readonly property var builtInWorkspaces: [
         { id: "editing", name: qsTr("Editing"),
           frames: { A: ["source", "effectControls", "mixer", "lumetri", "scopes"], B: ["program"], C: [],
@@ -522,6 +522,7 @@ QtObject {
         case "properties": return qsTr("Properties")
         case "templates": return qsTr("Graphics Templates")
         case "colorManagement": return qsTr("Color Management")
+        case "audioAnalysis": return qsTr("Audio Analysis")
         case "motion": return qsTr("Motion")
         case "imageEditor": return qsTr("Image Editor")
         case "production": return production.active ? qsTr("Production: %1").arg(production.name) : qsTr("Production")
@@ -553,7 +554,7 @@ QtObject {
             movePanel(id, frameOf("project") || "D", -1)
     }
     function defaultSlot(id) {
-        return ["program", "reference", "imageEditor"].includes(id) ? "B" : ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "timecode", "colorManagement"].includes(id) ? "A" : "D"
+        return ["program", "reference", "imageEditor"].includes(id) ? "B" : ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "timecode", "colorManagement", "audioAnalysis"].includes(id) ? "A" : "D"
     }
     function frameOf(id) {
         for (const slot of Object.keys(layout.frames || {}))

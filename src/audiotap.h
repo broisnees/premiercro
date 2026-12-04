@@ -53,10 +53,31 @@ public:
     // The effect's built-in presets: [{name, values}] (audiopresets.h).
     Q_INVOKABLE QVariantList presets(const QString &type) const;
 
+    // The Audio Analysis panel's feed: the playing master mix (stereo),
+    // kept while `watchMix` is on, apart from the track tap above.
+    Q_INVOKABLE void setWatchMix(bool on);
+    Q_INVOKABLE bool watchingMix() const { return m_watchMix.load(); }
+    void pushMix(const float *stereo, int frames, int rate);
+    Q_INVOKABLE QVariantList mixSpectrum(int bands = 96) const { return spectrumOf(2, bands); }
+    Q_INVOKABLE QVariantList mixLevels() const { return levelsOf(2); }
+    Q_INVOKABLE double mixCorrelation() const { return correlationOf(2); }
+    Q_INVOKABLE double mixMonoLoss() const { return monoLossOf(2); }
+    Q_INVOKABLE QVariantList mixGoniometer(int count) const { return goniometerOf(2, count); }
+
 signals:
     void trackChanged();
 
 private:
+    // 0 the tapped track after its effects, 1 before, 2 the master mix.
+    const std::vector<float> &kept(int which) const { return which == 2 ? m_mix : which == 1 ? m_before : m_after; }
+    QVariantList spectrumOf(int which, int bands) const;
+    QVariantList levelsOf(int which) const;
+    double correlationOf(int which) const;
+    double monoLossOf(int which) const;
+    QVariantList goniometerOf(int which, int count) const;
+    std::atomic<bool> m_watchMix{false};
+    std::atomic<int> m_mixRate{48000};
+    std::vector<float> m_mix;
     std::atomic<int> m_rate{48000}; // the mix rate the kept samples run at
     explicit AudioTap(QObject *parent = nullptr) : QObject(parent) {}
     std::atomic<int> m_track{-1};

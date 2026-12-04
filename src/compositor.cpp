@@ -2166,6 +2166,17 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
 
 // ---- Audio ------------------------------------------------------------------------
 
+namespace {
+// What a Time Remapping curve is, for caching what depends on it.
+quint64 remapKey(const Param &speed)
+{
+    quint64 key = qHash(speed.value);
+    for (const Keyframe &k : speed.keys)
+        key = key * 1099511628211ull ^ qHash(k.time) ^ (qHash(k.value) << 1) ^ (quint64(k.interpolation) << 3);
+    return key;
+}
+}
+
 void Compositor::mixAudio(const TimelineState &state, qint64 startSample, int frames, float *out)
 {
     SequenceSet set;
@@ -2462,7 +2473,17 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             }
             continue;
         }
-        if (std::abs(clip.speed - 1) < 1e-9 && !clip.reverse) {
+        // Time Remapping is the picture's (as in Premiere); asked to keep
+        // its pitch (Maintain Audio Pitch on the audio), linked audio follows
+        // its picture's remap too, through the grains below.
+        const Clip *remapped = nullptr;
+        if (clip.maintainPitch && clip.link != 0 && !clip.reverse)
+            for (const Clip &other : state->clips)
+                if (other.link == clip.link && other.video && other.start == clip.start && other.remap()) {
+                    remapped = &other;
+                    break;
+                }
+        if (std::abs(clip.speed - 1) < 1e-9 && !clip.reverse && !remapped) {
             readClipAudio(set, sequenceId, *state, clip, sourceStart, count, scratch.data(), depth);
         } else if (clip.maintainPitch && !clip.reverse) {
             // Maintain Audio Pitch: overlap-add of Hann-windowed grains.
@@ -2475,7 +2496,8 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             // keeps phases together; Monophonic uses short grains for one
             // voice, Polyphonic long ones for music.
             const int quality = clip.stretchQuality;
-            const int kGrain = quality == 0 ? 2048 : clip.stretchMode == 1 ? 1024 : 4096;
+            const bool percussive = clip.stretchMode == 2;
+            const int kGrain = quality == 0 || percussive ? 2048 : clip.stretchMode == 1 ? 1024 : 4096;
             const int kHop = kGrain / 2;
             const int search = quality == 0 ? 0 : quality == 1 ? kGrain / 4 : kGrain / 2;
             const int stride = quality == 2 ? 1 : 2;
@@ -2487,7 +2509,10 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             source.resize(size_t(kGrain) * 2);
             std::vector<float> window, reference;
             auto sourceAtGrain = [&](qint64 grainStart) {
-                return clip.sourceAt(clip.start + double(grainStart) / samplesPerFrame) * samplesPerFrame;
+                const double frame = clip.start + double(grainStart) / samplesPerFrame;
+                if (remapped) // the picture's source frame, moved to the audio's own In
+                    return (remapped->sourceAt(frame) - remapped->in + clip.in) * samplesPerFrame;
+                return clip.sourceAt(frame) * samplesPerFrame;
             };
             // Grain j lines up with what grain j - 1 (as shifted) plays next:
             // a chain, restarted unshifted every kAnchor grains so a jump
@@ -2496,7 +2521,8 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
             const quint64 stretchKey = qHash(QByteArray::number(clip.id) + ':' + QByteArray::number(clip.speed, 'g', 12) + ':'
                                              + QByteArray::number(clip.in) + ':' + QByteArray::number(clip.start) + ':'
                                              + QByteArray::number(quality * 2 + clip.stretchMode) + ':'
-                                             + QByteArray::number(qHash(clip.path)));
+                                             + QByteArray::number(qHash(clip.path)) + ':'
+                                             + QByteArray::number(remapped ? remapKey(*remapped->remap()) : 0));
             auto bestShift = [&](qint64 j, int previous) {
                 const double next = sourceAtGrain((j - 1) * kHop) + previous + kHop;
                 const double at = sourceAtGrain(j * kHop);
@@ -2540,7 +2566,79 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
                 }
                 return shift;
             };
-            for (qint64 k = floorDiv(relFrom - kGrain + 1, kHop); k * kHop < relTo; ++k) {
+            const qint64 firstGrain = floorDiv(relFrom - kGrain + 1, kHop), lastGrain = floorDiv(relTo - 1, kHop);
+            // Percussive: each onset (a jump in short-term energy) plays once,
+            // from the grain that holds it nearest its middle, at full level
+            // for a moment; the other grains holding it drop it, so a slowed
+            // drum hit doesn't flam. Regions are in clip samples (output).
+            struct Region { qint64 from, to; qint64 grain; bool own; };
+            std::vector<Region> regions;
+            if (percussive) {
+                constexpr int kBlock = 128, kBefore = 32, kAfter = 384;
+                std::vector<float> grainAudio(size_t(kGrain) * 2);
+                std::vector<double> onsets; // source samples
+                // Grains a little past the chunk too, so every call agrees.
+                for (qint64 k = firstGrain - 2; k <= lastGrain + 2; ++k) {
+                    const double at = sourceAtGrain(k * kHop) + shiftFor(k);
+                    readClipAudio(set, sequenceId, *state, clip, at, kGrain, grainAudio.data(), depth);
+                    double e1 = 0, e2 = 0;
+                    for (int b = 0; b * kBlock < kGrain; ++b) {
+                        double e = 0;
+                        for (int i = b * kBlock; i < (b + 1) * kBlock; ++i)
+                            e += double(grainAudio[size_t(i) * 2]) * grainAudio[size_t(i) * 2]
+                                 + double(grainAudio[size_t(i) * 2 + 1]) * grainAudio[size_t(i) * 2 + 1];
+                        if (b >= 2 && e > 8 * std::max(e1, e2) && e > 1e-5 * kBlock) {
+                            // Within the block, the first sample over a tenth of its peak.
+                            float peak = 0;
+                            for (int i = b * kBlock; i < (b + 1) * kBlock; ++i)
+                                peak = std::max(peak, std::abs(grainAudio[size_t(i) * 2]) + std::abs(grainAudio[size_t(i) * 2 + 1]));
+                            int start = b * kBlock;
+                            while (start < (b + 1) * kBlock - 1
+                                   && std::abs(grainAudio[size_t(start) * 2]) + std::abs(grainAudio[size_t(start) * 2 + 1]) < peak * 0.1f)
+                                ++start;
+                            const double p = std::round(at) + start;
+                            if (std::none_of(onsets.begin(), onsets.end(), [&](double o) { return std::abs(o - p) < kBlock * 2; }))
+                                onsets.push_back(p);
+                        }
+                        e2 = e1;
+                        e1 = e;
+                    }
+                }
+                for (const double p : onsets) {
+                    qint64 owner = 0;
+                    double best = -1;
+                    std::vector<std::pair<qint64, qint64>> holders; // grain, where it plays the onset
+                    for (qint64 k = firstGrain - 4; k <= lastGrain + 4; ++k) {
+                        const double i = p - std::round(sourceAtGrain(k * kHop) + shiftFor(k));
+                        if (i < kBefore || i >= kGrain - kAfter)
+                            continue;
+                        holders.push_back({k, k * kHop + qint64(i)});
+                        const double w = 0.5 - 0.5 * std::cos(2 * M_PI * i / kGrain);
+                        if (w > best) {
+                            best = w;
+                            owner = k;
+                        }
+                    }
+                    for (const auto &[k, o] : holders)
+                        regions.push_back({o - kBefore, o + kAfter, k, k == owner});
+                }
+            }
+            // A grain's weight at clip sample t: its Hann window, unless an
+            // onset region says otherwise (with 32-sample ramps at the end).
+            auto weight = [&](qint64 k, qint64 t, double hann) {
+                double w = hann;
+                for (const Region &r : regions) {
+                    if (t < r.from || t >= r.to)
+                        continue;
+                    const double ramp = std::min(1.0, double(r.to - t) / 32.0);
+                    if (r.own)
+                        w = k == r.grain ? hann + (1 - hann) * ramp : hann * (1 - ramp);
+                    else if (k == r.grain)
+                        w = hann * (1 - ramp);
+                }
+                return w;
+            };
+            for (qint64 k = firstGrain; k * kHop < relTo; ++k) {
                 const qint64 grainStart = k * kHop;
                 const qint64 a = std::max(grainStart, relFrom), b = std::min(grainStart + kGrain, relTo);
                 if (b <= a)
@@ -2550,7 +2648,8 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
                 readClipAudio(set, sequenceId, *state, clip, at + double(a - grainStart), length, source.data(), depth);
                 for (int i = 0; i < length; ++i) {
                     const double phase = double(a - grainStart + i) / kGrain;
-                    const float w = float(0.5 - 0.5 * std::cos(2 * M_PI * phase));
+                    const double hann = 0.5 - 0.5 * std::cos(2 * M_PI * phase);
+                    const float w = float(regions.empty() ? hann : weight(k, a + i, hann));
                     const size_t into = size_t(a - relFrom + i) * 2;
                     scratch[into] += source[size_t(i) * 2] * w;
                     scratch[into + 1] += source[size_t(i) * 2 + 1] * w;
