@@ -4,6 +4,7 @@
 
 #include <QCache>
 #include <QHash>
+#include <QImage>
 #include <QMutex>
 #include <QQuickAsyncImageProvider>
 #include <QQuickPaintedItem>
@@ -67,7 +68,12 @@ private:
     QString m_cacheFolder;
 };
 
-class WaveformItem : public QQuickPaintedItem {
+// Drawn as scene graph geometry: the columns are worked out in
+// updatePolish() on the GUI thread, before the render thread syncs, and the
+// sync only copies them into a vertex buffer. (A QQuickPaintedItem painted
+// every visible waveform into an image there while the GUI waited, and
+// uploaded each as a texture, on every zoom step.)
+class WaveformItem : public QQuickItem {
     Q_OBJECT
     Q_PROPERTY(QString path READ path WRITE setPath NOTIFY changed)
     Q_PROPERTY(double startUs READ startUs WRITE setStartUs NOTIFY changed)
@@ -88,7 +94,8 @@ class WaveformItem : public QQuickPaintedItem {
 
 public:
     explicit WaveformItem(QQuickItem *parent = nullptr);
-    void paint(QPainter *painter) override;
+    // The same columns with a painter (tests, exports of a picture).
+    void paint(QPainter *painter);
 
     QString path() const { return m_path; }
     void setPath(const QString &path);
@@ -106,7 +113,24 @@ public:
 signals:
     void changed();
 
+protected:
+    void updatePolish() override;
+    QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;
+    void geometryChange(const QRectF &next, const QRectF &last) override;
+
 private:
+    // One pixel column: its top and bottom in item pixels, and whether it clips.
+    struct Column {
+        float top, bottom;
+        bool red;
+    };
+    QVector<Column> columns();
+    void redraw();
+    QVector<Column> m_columns; // from updatePolish(), for the next sync
+    // The software renderer draws no custom geometry: there the columns are
+    // painted into this picture in updatePolish() and shown as an image.
+    QImage m_picture;
+    bool software() const;
     QString m_path;
     double m_startUs = 0;
     double m_endUs = 0;

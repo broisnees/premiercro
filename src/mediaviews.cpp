@@ -7,6 +7,11 @@
 
 #include <QCoreApplication>
 #include <QPainter>
+#include <QQuickWindow>
+#include <QSGGeometryNode>
+#include <QSGImageNode>
+#include <QSGRendererInterface>
+#include <QSGVertexColorMaterial>
 #include <QPointer>
 #include <QThreadPool>
 #include <QCryptographicHash>
@@ -412,16 +417,28 @@ QVector<float> WaveformStore::peaks(const QString &path, int channel)
 }
 
 WaveformItem::WaveformItem(QQuickItem *parent)
-    : QQuickPaintedItem(parent)
+    : QQuickItem(parent)
 {
-    setAntialiasing(false);
-    connect(this, &WaveformItem::changed, this, [this] { update(); });
+    setFlag(ItemHasContents);
+    connect(this, &WaveformItem::changed, this, [this] { redraw(); });
     connect(WaveformStore::instance(), &WaveformStore::ready, this, [this](const QString &path) {
         if (path == m_path) {
             m_peaks = WaveformStore::instance()->peaks(path, m_channel);
-            update();
+            redraw();
         }
     });
+}
+
+void WaveformItem::redraw()
+{
+    polish(); // updatePolish() works out the columns and asks for the sync
+}
+
+void WaveformItem::geometryChange(const QRectF &next, const QRectF &last)
+{
+    QQuickItem::geometryChange(next, last);
+    if (next.size() != last.size())
+        redraw();
 }
 
 void WaveformItem::setPath(const QString &path)
@@ -431,7 +448,6 @@ void WaveformItem::setPath(const QString &path)
     m_path = path;
     m_peaks = path.isEmpty() ? QVector<float>() : WaveformStore::instance()->peaks(path, m_channel);
     emit changed();
-    update();
 }
 
 void WaveformItem::setChannel(int channel)
@@ -442,7 +458,6 @@ void WaveformItem::setChannel(int channel)
     m_channel = channel;
     m_peaks = m_path.isEmpty() ? QVector<float>() : WaveformStore::instance()->peaks(m_path, m_channel);
     emit changed();
-    update();
 }
 
 void WaveformItem::setStartUs(double us)
@@ -451,7 +466,6 @@ void WaveformItem::setStartUs(double us)
         return;
     m_startUs = us;
     emit changed();
-    update();
 }
 
 void WaveformItem::setEndUs(double us)
@@ -460,7 +474,6 @@ void WaveformItem::setEndUs(double us)
         return;
     m_endUs = us;
     emit changed();
-    update();
 }
 
 void WaveformItem::setColor(const QColor &color)
@@ -469,7 +482,6 @@ void WaveformItem::setColor(const QColor &color)
         return;
     m_color = color;
     emit changed();
-    update();
 }
 
 void WaveformItem::setGain(double gain)
@@ -478,44 +490,31 @@ void WaveformItem::setGain(double gain)
         return;
     m_gain = gain;
     emit changed();
-    update();
 }
 
-void WaveformItem::paint(QPainter *painter)
+QVector<WaveformItem::Column> WaveformItem::columns()
 {
+    QVector<Column> out;
+    m_clippedColumns = 0;
     const int w = int(width()), h = int(height());
     if (m_peaks.isEmpty() || w <= 0 || h <= 2 || m_endUs <= m_startUs)
-        return;
+        return out;
     const double bucketsPerPixel = (m_endUs - m_startUs) / 1e6 * WaveformStore::kBucketsPerSecond / w;
     const double first = m_startUs / 1e6 * WaveformStore::kBucketsPerSecond;
     const double middle = h / 2.0;
-    m_clippedColumns = 0;
-    // The columns go to the painter in runs of one color, a call per run
-    // rather than per pixel: zooming repaints every visible waveform.
-    QVector<QLineF> lines;
-    lines.reserve(w);
-    bool red = false;
-    const auto flush = [&] {
-        if (lines.isEmpty())
-            return;
-        painter->setPen(red ? m_clipColor : m_color);
-        painter->drawLines(lines.constData(), int(lines.size()));
-        lines.clear();
-    };
+    out.reserve(w);
+    const int count = int(m_peaks.size());
+    const float *peaks = m_peaks.constData();
     for (int x = 0; x < w; ++x) {
         const int from = int(first + x * bucketsPerPixel);
         const int to = qMax(from + 1, int(first + (x + 1) * bucketsPerPixel));
         float peak = 0;
-        for (int i = qMax(0, from); i < qMin(to, int(m_peaks.size())); ++i)
-            peak = qMax(peak, m_peaks[i]);
+        for (int i = qMax(0, from); i < qMin(to, count); ++i)
+            peak = qMax(peak, peaks[i]);
         // Logarithmic: 48 dB up the height, as Premiere's scaling lifts quiet
         // material so dialogue reads; linear shows the peaks as they are.
         const double amplitude = qMin(1.0, double(peak) * m_gain);
         const bool clipped = m_showClipping && double(peak) * m_gain >= 0.999;
-        if (clipped != red) {
-            flush();
-            red = clipped;
-        }
         m_clippedColumns += clipped;
         const double level = m_logarithmic ? (amplitude <= 0 ? 0.0 : qBound(0.0, 1 + 20 * std::log10(amplitude) / 48, 1.0))
                                            : amplitude;
@@ -523,12 +522,119 @@ void WaveformItem::paint(QPainter *painter)
             // Premiere draws rectified waveforms rising from the bottom.
             const double top = h - level * (h - 1);
             if (h - top >= 0.5)
-                lines.append(QLineF(x + 0.5, top, x + 0.5, h));
+                out.append({float(top), float(h), clipped});
+            else
+                out.append({0, 0, false});
         } else {
             const double half = level * (middle - 1);
             if (half >= 0.5)
-                lines.append(QLineF(x + 0.5, middle - half, x + 0.5, middle + half));
+                out.append({float(middle - half), float(middle + half), clipped});
+            else
+                out.append({0, 0, false});
         }
     }
-    flush();
+    return out;
+}
+
+bool WaveformItem::software() const
+{
+    return window() && window()->rendererInterface()->graphicsApi() == QSGRendererInterface::Software;
+}
+
+void WaveformItem::updatePolish()
+{
+    m_columns = columns();
+    if (software()) {
+        const int w = int(width()), h = int(height());
+        if (m_columns.isEmpty() || w <= 0 || h <= 0) {
+            m_picture = QImage();
+        } else {
+            if (m_picture.size() != QSize(w, h))
+                m_picture = QImage(w, h, QImage::Format_ARGB32_Premultiplied);
+            m_picture.fill(Qt::transparent);
+            QPainter painter(&m_picture);
+            for (int x = 0; x < m_columns.size(); ++x) {
+                const Column &c = m_columns[x];
+                if (c.bottom > c.top)
+                    painter.fillRect(QRectF(x, c.top, 1, c.bottom - c.top), c.red ? m_clipColor : m_color);
+            }
+        }
+    }
+    // The sync after this polish draws these columns.
+    update();
+}
+
+QSGNode *WaveformItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
+{
+    if (software()) {
+        if (m_picture.isNull()) {
+            delete old;
+            return nullptr;
+        }
+        auto *image = static_cast<QSGImageNode *>(old);
+        if (!image)
+            image = window()->createImageNode();
+        image->setTexture(window()->createTextureFromImage(m_picture));
+        image->setOwnsTexture(true);
+        image->setRect(QRectF(0, 0, m_picture.width(), m_picture.height()));
+        return image;
+    }
+    // A one-pixel-wide quad (two triangles) per column with something in it,
+    // colored per vertex: the clip color or the clipping red.
+    int drawn = 0;
+    for (const Column &c : std::as_const(m_columns))
+        drawn += c.bottom > c.top;
+    if (drawn == 0) {
+        delete old;
+        return nullptr;
+    }
+    auto *node = static_cast<QSGGeometryNode *>(old);
+    if (!node) {
+        node = new QSGGeometryNode;
+        auto *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_ColoredPoint2D(), 0);
+        geometry->setDrawingMode(QSGGeometry::DrawTriangles);
+        node->setGeometry(geometry);
+        node->setFlag(QSGNode::OwnsGeometry);
+        node->setMaterial(new QSGVertexColorMaterial);
+        node->setFlag(QSGNode::OwnsMaterial);
+    }
+    QSGGeometry *geometry = node->geometry();
+    geometry->allocate(drawn * 6);
+    auto *v = geometry->vertexDataAsColoredPoint2D();
+    // Premultiplied, as the vertex color material expects.
+    const auto rgba = [](const QColor &c, uchar out[4]) {
+        const float a = float(c.alphaF());
+        out[0] = uchar(qRound(c.redF() * a * 255));
+        out[1] = uchar(qRound(c.greenF() * a * 255));
+        out[2] = uchar(qRound(c.blueF() * a * 255));
+        out[3] = uchar(qRound(a * 255));
+    };
+    uchar normal[4], red[4];
+    rgba(m_color, normal);
+    rgba(m_clipColor, red);
+    for (int x = 0, i = 0; x < m_columns.size(); ++x) {
+        const Column &c = m_columns[x];
+        if (c.bottom <= c.top)
+            continue;
+        const uchar *k = c.red ? red : normal;
+        const float l = float(x), r = float(x + 1);
+        v[i++].set(l, c.top, k[0], k[1], k[2], k[3]);
+        v[i++].set(r, c.top, k[0], k[1], k[2], k[3]);
+        v[i++].set(l, c.bottom, k[0], k[1], k[2], k[3]);
+        v[i++].set(r, c.top, k[0], k[1], k[2], k[3]);
+        v[i++].set(r, c.bottom, k[0], k[1], k[2], k[3]);
+        v[i++].set(l, c.bottom, k[0], k[1], k[2], k[3]);
+    }
+    node->markDirty(QSGNode::DirtyGeometry);
+    return node;
+}
+
+void WaveformItem::paint(QPainter *painter)
+{
+    const QVector<Column> list = columns();
+    for (int x = 0; x < list.size(); ++x) {
+        const Column &c = list[x];
+        if (c.bottom > c.top)
+            painter->fillRect(QRectF(x, c.top, 1, c.bottom - c.top), c.red ? m_clipColor : m_color);
+    }
 }

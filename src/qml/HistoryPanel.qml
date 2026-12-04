@@ -1,11 +1,15 @@
 import QtQuick
 import QtQuick.Controls
+import A1Edit
 
 ListView {
     WheelScroller {}
     id: list
     clip: true
-    model: timeline.history
+    // Keyed on the step's position: a new undo step adds its row only, and
+    // an undo or a merged step (a drag's) updates its row in place, instead
+    // of the string list rebuilding every visible row on each edit.
+    model: KeyedListModel { keyProperty: "index"; values: timeline.history.map((text, index) => ({ index: index, text: text })) }
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: PScrollBar {}
     onCountChanged: positionViewAtEnd()
@@ -32,13 +36,13 @@ ListView {
 
     delegate: Rectangle {
         required property int index
-        required property string modelData
+        required property var modelData
         width: ListView.view.width
         height: 26
         color: index === timeline.historyIndex ? Qt.alpha(Style.accent, 0.25) : mouse.containsMouse ? Style.hover : "transparent"
         Text {
             anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
-            text: modelData
+            text: modelData.text
             color: index > timeline.historyIndex ? Style.textFaint : Style.text
             font.pixelSize: Style.body
         }

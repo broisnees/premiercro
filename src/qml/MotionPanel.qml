@@ -23,7 +23,7 @@ Item {
     property real staggerFrames: 2
     // The tracker follows footage (the first selected video file clip) and
     // moves the other selected clip with it.
-    readonly property int trackSource: (timeline.historyIndex, visible && ids.find(id => timeline.clip(id).kind === "media") || 0)
+    readonly property int trackSource: (timeline.historyIndex, visible && ids.find(id => timeline.clipKind(id) === "media") || 0)
     readonly property int trackTarget: ids.find(id => id !== trackSource) || 0
     Connections { target: motionTools; function onTracked(message) { Ui.toast(message) } }
 

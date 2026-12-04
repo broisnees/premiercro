@@ -64,7 +64,7 @@ PDialog {
             const codes = {}
             const stamps = mediaPool.viewState("timecode") || {}
             for (const id of ids) {
-                const path = timeline.clip(id).path
+                const path = timeline.clipPath(id)
                 if (stamps[path] !== undefined)
                     codes[path] = stamps[path]
             }

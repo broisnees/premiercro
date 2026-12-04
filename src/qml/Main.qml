@@ -561,10 +561,10 @@ ApplicationWindow {
             { id: "file.propertiesFile", label: qsTr("Get Properties for File…"), category: qsTr("File"), keys: [],
               run: () => win.openFiles("properties", qsTr("Get Properties for"), false, qsTr("Media"), win.mediaPatterns) },
             { id: "file.propertiesSelection", label: qsTr("Get Properties for Selection"), category: qsTr("File"), keys: ["Ctrl+Shift+H"],
-              enabled: () => win.pickedMedia().length > 0 || timeline.selection.some(id => timeline.clip(id).kind === "media"),
+              enabled: () => win.pickedMedia().length > 0 || timeline.selection.some(id => timeline.clipKind(id) === "media"),
               run: () => {
-                  const id = timeline.selection.find(id => timeline.clip(id).kind === "media")
-                  propertiesDialog.openFor(Ui.activePanel !== "timeline" && win.pickedMedia().length > 0 ? win.pickedMedia()[0] : id ? timeline.clip(id).path : win.pickedMedia()[0])
+                  const id = timeline.selection.find(id => timeline.clipKind(id) === "media")
+                  propertiesDialog.openFor(Ui.activePanel !== "timeline" && win.pickedMedia().length > 0 ? win.pickedMedia()[0] : id ? timeline.clipPath(id) : win.pickedMedia()[0])
               } },
             { id: "file.quit", label: qsTr("Exit"), category: qsTr("File"), keys: ["Ctrl+Q"], run: () => win.close() },
             // Edit
@@ -629,29 +629,29 @@ ApplicationWindow {
             { id: "clip.replaceFromBin", label: qsTr("From Bin"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0 && ops.pickedMedia().length > 0,
               run: () => ops.replaceFromBin() },
             { id: "clip.editInAudioEditor", label: qsTr("Edit in Audio Editor"), category: qsTr("Clip"), keys: [],
-              enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id) && timeline.clip(id).kind === "media"),
+              enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id) && timeline.clipKind(id) === "media"),
               run: () => {
-                  const id = timeline.selection.find(i => !timeline.clipIsVideo(i) && timeline.clip(i).kind === "media")
+                  const id = timeline.selection.find(i => !timeline.clipIsVideo(i) && timeline.clipKind(i) === "media")
                   if (!id) return
                   // Preferences > Audio > Render files to: beside the original, or the Captured Audio scratch disk.
-                  const path = timeline.clip(id).path
+                  const path = timeline.clipPath(id)
                   const folder = prefs.audioEditorRenderTo === "scratch" ? project.scratchFolder("capturedAudio") : path.substring(0, path.lastIndexOf("/"))
                   clipOps.editInAudioEditor(id, folder, prefs.audioEditorCommand)
               } },
-            { id: "clip.renderReplace", label: qsTr("Render and Replace…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.some(id => timeline.clip(id).kind === "media"),
+            { id: "clip.renderReplace", label: qsTr("Render and Replace…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.some(id => timeline.clipKind(id) === "media"),
               run: () => clipOps.renderAndReplace(timeline.selection, ops.renderFolder()) },
             { id: "clip.renderReplaceEffects", label: qsTr("Render and Replace with Effects…"), category: qsTr("Clip"), keys: [],
               enabled: () => timeline.selection.some(id => { const c = timeline.clip(id); return c.kind === "media" && c.isVideo }),
               run: () => clipOps.renderAndReplace(timeline.selection, ops.renderFolder(), true) },
-            { id: "clip.audioRenderReplace", label: qsTr("Render and Replace"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id) && timeline.clip(id).kind === "media"),
+            { id: "clip.audioRenderReplace", label: qsTr("Render and Replace"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.some(id => !timeline.clipIsVideo(id) && timeline.clipKind(id) === "media"),
               run: () => clipOps.renderAndReplace(timeline.selection.filter(id => !timeline.clipIsVideo(id)), ops.renderFolder()) },
             { id: "clip.restoreUnrendered", label: qsTr("Restore Unrendered"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.some(id => clipOps.isRendered(id)),
               run: () => clipOps.restoreUnrendered(timeline.selection) },
             { id: "clip.extractAudio", label: qsTr("Extract Audio"), category: qsTr("Clip"), keys: [],
-              enabled: () => ops.pickedMedia().some(p => mediaPool.get(p).hasAudio === true) || timeline.selection.some(id => timeline.clip(id).kind === "media"),
+              enabled: () => ops.pickedMedia().some(p => mediaPool.get(p).hasAudio === true) || timeline.selection.some(id => timeline.clipKind(id) === "media"),
               run: () => {
                   const paths = Ui.activePanel !== "timeline" && ops.pickedMedia().length > 0 ? ops.pickedMedia()
-                              : timeline.selection.map(id => timeline.clip(id).path).filter((p, i, all) => p && all.indexOf(p) === i)
+                              : timeline.selection.map(id => timeline.clipPath(id)).filter((p, i, all) => p && all.indexOf(p) === i)
                   clipOps.extractAudio(paths, prefs.cacheDirectory + "/Extracted", Ui.projectBin)
               } },
             // Audacity's Effect, Analyze and Generate menus for clip audio.
@@ -808,10 +808,10 @@ ApplicationWindow {
             { id: "edit.removeUnused", label: qsTr("Remove Unused"), category: qsTr("Edit"), keys: [], run: () => win.removeUnused() },
             { id: "edit.consolidateDuplicates", label: qsTr("Consolidate Duplicates"), category: qsTr("Edit"), keys: [], run: () => project.consolidateDuplicates() },
             { id: "edit.editOriginal", label: qsTr("Edit Original"), category: qsTr("Edit"), keys: ["Ctrl+E"],
-              enabled: () => timeline.selection.some(id => timeline.clip(id).path !== "") || win.pickedMedia().length > 0,
+              enabled: () => timeline.selection.some(id => timeline.clipPath(id) !== "") || win.pickedMedia().length > 0,
               run: () => {
-                  const id = timeline.selection.find(id => timeline.clip(id).kind === "media")
-                  const path = Ui.activePanel === "project" && win.pickedMedia().length > 0 ? win.pickedMedia()[0] : id ? timeline.clip(id).path : win.pickedMedia()[0]
+                  const id = timeline.selection.find(id => timeline.clipKind(id) === "media")
+                  const path = Ui.activePanel === "project" && win.pickedMedia().length > 0 ? win.pickedMedia()[0] : id ? timeline.clipPath(id) : win.pickedMedia()[0]
                   if (path) Qt.openUrlExternally("file://" + path)
               } },
             { id: "edit.keyboard", label: qsTr("Keyboard Shortcuts…"), category: qsTr("Edit"), keys: ["Ctrl+Alt+K"], run: () => keyboardDialog.open() },
@@ -981,7 +981,7 @@ ApplicationWindow {
               run: () => { session.loadSource(timeline.clip(timeline.selection[0]).path); Ui.activeMonitor = "source"; Ui.showSourceTab() } },
             { id: "clip.revealInProject", label: qsTr("Reveal in Project"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0,
               run: () => { Ui.selectedMedia = timeline.clip(timeline.selection[0]).path; Ui.activePanel = "project" } },
-            { id: "clip.proxy", label: qsTr("Create Proxies"), category: qsTr("Clip"), keys: [], run: () => proxies.create(timeline.selection.map(id => timeline.clip(id).path)) },
+            { id: "clip.proxy", label: qsTr("Create Proxies"), category: qsTr("Clip"), keys: [], run: () => proxies.create(timeline.selection.map(id => timeline.clipPath(id))) },
             // Sequence
             { id: "sequence.settings", label: qsTr("Sequence Settings…"), category: qsTr("Sequence"), keys: [], run: () => sequenceDialog.openSettings() },
             { id: "sequence.rename", label: qsTr("Rename Sequence…"), category: qsTr("Sequence"), keys: [],
@@ -1065,9 +1065,9 @@ ApplicationWindow {
                   program.pause(); program.seek(frame); Ui.activeMonitor = "program"; Ui.showPanel("program")
               } },
             { id: "sequence.revealNested", label: qsTr("Reveal Nested Sequence"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+F"],
-              enabled: () => timeline.selection.some(id => timeline.clip(id).kind === "sequence"),
+              enabled: () => timeline.selection.some(id => timeline.clipKind(id) === "sequence"),
               run: () => {
-                  const clip = timeline.clip(timeline.selection.find(id => timeline.clip(id).kind === "sequence"))
+                  const clip = timeline.clip(timeline.selection.find(id => timeline.clipKind(id) === "sequence"))
                   const inside = Math.max(0, Math.round(clip.inPoint + (Math.max(clip.start, Math.min(program.position, clip.start + clip.length - 1)) - clip.start) * clip.speed))
                   timeline.openSequence(clip.sequenceId)
                   program.seek(inside)
@@ -1135,7 +1135,7 @@ ApplicationWindow {
             { id: "graphics.selectNextLayer", label: qsTr("Select > Select Next Layer"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+Alt+]"], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.selectLayer(1) },
             { id: "graphics.selectPreviousLayer", label: qsTr("Select > Select Previous Layer"), category: qsTr("Graphics and Titles"), keys: ["Ctrl+Alt+["], enabled: () => graphicsPanel.graphicId !== 0, run: () => graphicsPanel.selectLayer(-1) },
             { id: "clip.restoreCaptions", label: qsTr("Restore Captions from Graphic"), category: qsTr("Clip"), keys: [],
-              enabled: () => timeline.selection.some(id => timeline.clip(id).kind === "title"),
+              enabled: () => timeline.selection.some(id => timeline.clipKind(id) === "title"),
               run: () => { const made = timeline.restoreCaptionsFromGraphics(timeline.selection); if (made.length === 0) toast.show(qsTr("The selected graphics have no text to make captions from.")) } },
             { id: "graphics.upgradeCaption", label: qsTr("Upgrade Caption to Graphic"), category: qsTr("Graphics and Titles"), keys: [], enabled: () => Ui.selectedCaption !== 0,
               run: () => { if (timeline.upgradeCaptionsToGraphics([Ui.selectedCaption]).length) { Ui.selectedCaption = 0; Ui.effectControlsRequested() } } },
@@ -1312,7 +1312,7 @@ ApplicationWindow {
               enabled: () => timeline.selection.some(id => timeline.clipIsVideo(id)), run: () => frameHoldDialog.openFor(timeline.selection) },
             { id: "clip.sourceSettings", label: qsTr("Source Settings…"), category: qsTr("Clip"), keys: [],
               run: () => sourceSettingsDialog.openFor(Ui.activePanel === "project" ? Ui.projectSelection.slice()
-                                                      : timeline.selection.map(id => timeline.clip(id).path)) },
+                                                      : timeline.selection.map(id => timeline.clipPath(id))) },
             { id: "clip.fieldOptions", label: qsTr("Field Options…"), category: qsTr("Clip"), keys: [],
               enabled: () => timeline.selection.some(id => timeline.clipIsVideo(id)), run: () => fieldOptionsDialog.openFor(timeline.selection) },
             { id: "clip.addFrameHold", label: qsTr("Add Frame Hold"), category: qsTr("Clip"), keys: [], run: () => timeline.addFrameHold(program.position) },
@@ -1482,7 +1482,7 @@ ApplicationWindow {
                 return
             }
             if (id === "internal.saveTemplate") {
-                const graphic = timeline.selection.find(i => timeline.clip(i).kind === "title")
+                const graphic = timeline.selection.find(i => timeline.clipKind(i) === "title")
                 if (graphic)
                     prompt.ask(qsTr("Save as Template"), timeline.clip(graphic).name, (text) => library.saveTemplate(text, graphic))
                 return

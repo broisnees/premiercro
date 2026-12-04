@@ -1116,6 +1116,8 @@ Item {
     // fades the clip in (or out) with the default transition, as long as
     // the drag goes; a transition already there resizes from its own box.
     HoverHandler { id: clipHover }
+    readonly property bool fadeHandlesOn: hasPrefs && (isVideo ? prefs.timelineVideoFades : prefs.timelineAudioFades)
+                                         && kind !== "leader" && height >= 16 && !moving && !trimming && trackInfo.locked !== true
     component FadeHandle: Item {
         id: fade
         required property bool head
@@ -1123,9 +1125,10 @@ Item {
         readonly property string defaultType: clipItem.isVideo ? prefs.transitionVideoDefault : prefs.transitionAudioDefault
         property bool dragging: false
         objectName: head ? "fadeIn" : "fadeOut"
-        visible: clipItem.hasPrefs && (clipItem.isVideo ? prefs.timelineVideoFades : prefs.timelineAudioFades)
-                 && (frames <= 0 || dragging) && clipItem.kind !== "leader" && clipItem.width >= 24 && clipItem.height >= 16
-                 && !clipItem.moving && !clipItem.trimming && clipItem.trackInfo.locked !== true
+        // The part that doesn't move with zoom is worked out once per clip
+        // (fadeHandlesOn): a zoom step then re-checks only the width here,
+        // for both handles of every clip.
+        visible: clipItem.fadeHandlesOn && (frames <= 0 || dragging) && clipItem.width >= 24
         // Drawn while the pointer is over the clip; the corner grabs either way.
         readonly property bool shown: clipHover.hovered || area.containsMouse || dragging
         z: 31

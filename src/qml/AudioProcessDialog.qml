@@ -228,7 +228,7 @@ PDialog {
     }
     function spectrumSize() { return 512 << Number(values.size || 0) }
 
-    function audioClips() { return timeline.selection.filter(id => !timeline.clipIsVideo(id) && timeline.clip(id).kind === "media") }
+    function audioClips() { return timeline.selection.filter(id => !timeline.clipIsVideo(id) && timeline.clipKind(id) === "media") }
     function openFor(which, preset) {
         mode = which
         if (which !== "generate") {

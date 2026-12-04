@@ -10,10 +10,10 @@ PDialog {
     property var ids: []
     function openFor(selection) {
         // The Sequence menu's version works on every video clip when none is picked.
-        let list = selection.filter(id => timeline.clipIsVideo(id) && timeline.clip(id).kind === "media")
+        let list = selection.filter(id => timeline.clipIsVideo(id) && timeline.clipKind(id) === "media")
         if (list.length === 0 && selection.length === 0) {
             timeline.selectAll()
-            list = timeline.selection.filter(id => timeline.clipIsVideo(id) && timeline.clip(id).kind === "media")
+            list = timeline.selection.filter(id => timeline.clipIsVideo(id) && timeline.clipKind(id) === "media")
             timeline.clearSelection()
         }
         if (list.length === 0) {

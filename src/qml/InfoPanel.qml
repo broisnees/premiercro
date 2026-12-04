@@ -12,11 +12,19 @@ Item {
     // Replaced only when the clip's data changed, so edits elsewhere don't
     // redraw the panel.
     property bool stale: false
+    // Ui.shareClip hands back the same object when nothing changed (only
+    // the changed parts cross over), instead of the whole clip and its JSON
+    // on every edit and click. Hidden, the panel catches up when shown.
     function refresh() {
+        if (!visible && clipId) {
+            stale = true
+            return
+        }
         stale = false
-        const data = clipId ? timeline.clip(clipId, program.position) : ({})
-        const key = JSON.stringify(data)
-        if (key !== clipKey) { clipKey = key; clipData = data }
+        if (!clipId && clipData.clipId === undefined)
+            return
+        const data = clipId ? Ui.shareClip(clipId, program.position, clipData.clipId === clipId ? clipData : null) : ({})
+        if (data !== clipData) { clipKey = String(clipId); clipData = data }
     }
     onClipIdChanged: refresh()
     onVisibleChanged: if (visible && stale) refresh()

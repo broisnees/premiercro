@@ -11,11 +11,9 @@ Item {
     property int browseSource: 0
     readonly property var browseShown: Ui.filterTemplates(library.templates, browseQuery, browseSource)
     readonly property int graphicId: {
-        for (const id of timeline.selection) {
-            const kind = timeline.clip(id).kind
-            if (kind === "title")
+        for (const id of timeline.selection)
+            if (timeline.clipKind(id) === "title")
                 return id
-        }
         return 0
     }
     property var graphic: ({})
@@ -25,7 +23,12 @@ Item {
     // A hidden panel only notes that it's behind and catches up when shown:
     // rebuilding its rows on every edit of a drag costs the monitor frames.
     property bool stale: false
-    function refresh() {
+    function refresh(force) {
+        // Hidden, a new selection waits for the panel to show.
+        if (!visible && graphicId && force !== true) {
+            stale = true
+            return
+        }
         stale = false
         // No graphic selected: keep the empty object rather than hand out a
         // new one on every edit, which reran the layer lists on each drag step.
@@ -34,6 +37,9 @@ Item {
         graphic = graphicId ? timeline.clip(graphicId, program.position) : ({})
     }
     onVisibleChanged: if (visible && stale) refresh()
+    // Commands run with the panel hidden (Align, Arrange, nudges) read the
+    // graphic as it is now.
+    function catchUp() { if (stale) refresh(true) }
     onGraphicIdChanged: { refresh(); layerIndex = -1; picked = [] }
     function pickLayer(index, additive) {
         if (additive)
@@ -80,6 +86,7 @@ Item {
     // The layers the Graphics and Titles commands act on: the picked ones,
     // else every layer of the selected graphic.
     function targetLayers() {
+        catchUp()
         const all = layers.map(l => l.index)
         const chosen = picked.filter(i => all.includes(i))
         return chosen.length ? chosen : (layerIndex >= 0 && all.includes(layerIndex) ? [layerIndex] : all)
@@ -87,6 +94,7 @@ Item {
 
     // Nudge Selected Object: the picked layers move by whole pixels.
     function nudgeLayers(dx, dy) {
+        catchUp()
         if (!graphicId || layerIndex < 0)
             return false
         refresh()
@@ -109,6 +117,7 @@ Item {
     // `extra` sets parameters (a shape tool's size and position). Returns
     // {clipId, index} of the layer, or null.
     function newLayer(type, strings, extra) {
+        catchUp()
         // Ellipses and polygons start as round as they are wide.
         const params = type === "shape" && (strings.shape === "Ellipse" || strings.shape === "Polygon" || strings.shape === "Star") ? { width: 300, height: 300 } : {}
         Object.assign(params, extra || {})
@@ -144,6 +153,7 @@ Item {
     // New Layer > From File, or an image layer's Replace in Effect Controls.
     property var pendingReplace: null
     function layerFromFile(path) {
+        catchUp()
         const target = pendingReplace
         pendingReplace = null
         if (target)
@@ -152,6 +162,7 @@ Item {
             newLayer("image", { path: path })
     }
     function arrange(how) {
+        catchUp()
         if (!graphicId || layerIndex < 0)
             return
         const index = timeline.arrangeLayer(graphicId, layerIndex, how)
@@ -159,11 +170,13 @@ Item {
             pickLayer(index, false)
     }
     function align(how) {
+        catchUp()
         if (graphicId)
             timeline.alignLayers(graphicId, targetLayers(), how, program.position)
     }
     // Select Next Layer goes up the stack (toward the front), wrapping.
     function selectLayer(step) {
+        catchUp()
         if (!graphicId || layers.length === 0)
             return
         const order = layers.map(l => l.index).reverse() // back to front

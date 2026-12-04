@@ -512,10 +512,10 @@ video, and an r/premiere thread on the features editors can't live without.
 
 - [x] 407. **Stable marker ids**: moving a marker rebuilds its row in the Markers panel and loses its selection, because markers are keyed by frame. Give markers an id in C++ and key the lists on it.
 - [x] 408. **Review-note flags** (`ReviewNoteMarks.qml`) still use a JS array model; move them to `KeyedListModel` like the marker lists.
-- [ ] 409. **Clip nudge creates 56 objects** somewhere on the timeline. Trace it with qmlprofiler and keep those delegates.
-- [ ] 410. **Selection cost**: one click still costs about 13 ms, half of it in Essential Graphics. Gate it while hidden and narrow what it reads.
-- [ ] 411. **Zoom tree walks**: clips toggling visibility while zooming still make Qt walk the item tree. Keep off-screen clips in the tree without toggling `visible`.
-- [ ] 412. **Waveforms drawn during sync**: `WaveformItem` still draws on the render thread while the GUI waits. Draw the strips on a worker and hand over images.
+- [x] 409. **Clip nudge creates 56 objects** somewhere on the timeline. Traced with qmlprofiler: what was left was the History panel, whose string-list model rebuilt every visible row on each new undo step; it's keyed by position now. A nudge creates no objects.
+- [x] 410. **Selection cost**: one click still costs about 13 ms, half of it in Essential Graphics. Essential Graphics and the Info panel read only the clip's kind (`timeline.clipKind`) or shared parts, and wait while hidden; selecting now takes 1 ms (2 ms worst).
+- [x] 411. **Zoom tree walks**: clips toggling visibility while zooming still make Qt walk the item tree. Measured on 300 clips: the toggling costs about 0.4 ms a step; the cost was the fade handles' visibility binding (prefs and track reads, twice per clip per step), now worked out once per clip. A zoom step went from 13 ms to 5 ms.
+- [x] 412. **Waveforms drawn during sync**: `WaveformItem` still draws on the render thread while the GUI waits. It works out its columns in `updatePolish()` on the GUI thread; the sync copies them into scene graph geometry (GPU) or shows the picture painted in polish (software renderer).
 - [ ] 413. **Scopes stall seen once**: one real-GPU run built only 128 scope plots in playback and none during a drag. Not reproduced in 7 runs; check frame callbacks when the window is unfocused.
 - [ ] 414. **YCbCr Parade labels**: the monitor's YCbCr Parade labels its columns R G B when the panel's parade type is RGB.
 - [ ] 415. **Default track height**: 44 px is taller than Premiere's. Decide on a smaller default and check the scripts that click by row.

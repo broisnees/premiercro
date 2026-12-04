@@ -817,6 +817,10 @@ public:
     // The highest enabled video clip at `frame`: what the Program shows on top.
     Q_INVOKABLE int topVideoClipAt(qint64 frame) const;
     Q_INVOKABLE bool clipIsVideo(int id) const { const Clip *c = m_state.find(id); return c && c->video; }
+    // One field of a clip, for checks that would otherwise convert the whole
+    // clip (every effect and param) to script just to read it.
+    Q_INVOKABLE QString clipKind(int id) const { const Clip *c = m_state.find(id); return c ? c->kind : QString(); }
+    Q_INVOKABLE QString clipPath(int id) const { const Clip *c = m_state.find(id); return c ? c->path : QString(); }
     Q_INVOKABLE QVariantList effectCatalog() const;
     // Audio Plug-in Manager: scans the plug-in folders (`extra` first) for
     // LADSPA plug-ins and adds new ones to the catalog; returns how many
