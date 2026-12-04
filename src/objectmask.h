@@ -28,4 +28,12 @@ Selection select(const QImage &picture, QPoint seed);
 // through edge pixel centers), simplified to at most `maxPoints` points.
 QVector<QPointF> outline(const Selection &selection, int maxPoints = 64);
 
+// The same graph cut on a whole w x h grid, for the matte tools
+// (matte.cpp): `objectCost` is what each pixel pays to be labeled object,
+// `backgroundCost` what it pays to be labeled background (use a large
+// number to fix a label), and `right` / `down` what cutting between a
+// pixel and its neighbor costs. Returns 1 for the object's pixels.
+std::vector<uint8_t> cutGrid(int w, int h, const std::vector<float> &objectCost, const std::vector<float> &backgroundCost,
+                             const std::vector<float> &right, const std::vector<float> &down);
+
 }
