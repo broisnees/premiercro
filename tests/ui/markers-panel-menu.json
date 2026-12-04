@@ -1,0 +1,10 @@
+[
+ {"wait": 800},
+ {"eval": "timeline.clearMarkers(); timeline.addMarker(10); timeline.addMarker(40); Ui.showPanel('markers'); Ui.transitionClipboard = { all: function f(o, n, out) { if (!o) return out; if (o.objectName === n) out.push(o); for (const c of Array.from(o.children || [])) f(c, n, out); return out } }; true"},
+ {"wait": 500},
+ {"eval": "const rows = Ui.transitionClipboard.all(win.contentItem, 'markerRow', []).filter(r => r.visible); const r = rows.find(x => x.modelData.frame === 40); const g = r.mapToItem(null, 40, r.height / 2); Ui.transitionClipboard.at = [g.x, g.y, 'right']; true"},
+ {"click": "Ui.transitionClipboard.at"},
+ {"wait": 300},
+ {"check": "(() => { const rows = Ui.transitionClipboard.all(win.contentItem, 'markerRow', []); const lv = rows[0].ListView.view; const m = Array.from(lv.data).concat(Array.from(lv.contentItem.data)).find(o => o.itemAt !== undefined && o.visible); return !!m })()", "note": "right-clicking a marker row opens the shared menu"},
+ {"quit": 0}
+]
