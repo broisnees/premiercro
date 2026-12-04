@@ -64,6 +64,86 @@ void AudioRack::reset()
 
 namespace audiorack {
 
+ChannelMap parseChannelMap(const QString &text)
+{
+    ChannelMap map;
+    const QStringList halves = text.split(u';');
+    for (int h = 0; h < 2 && h < halves.size(); ++h) {
+        const QStringList parts = halves[h].split(u',');
+        for (int c = 0; c < 2 && c < parts.size(); ++c) {
+            bool ok = false;
+            const int v = parts[c].trimmed().toInt(&ok);
+            if (ok)
+                (h == 0 ? map.in : map.out)[c] = std::clamp(v, -1, 5);
+        }
+    }
+    map.identity = map.in[0] == 0 && map.in[1] == 1 && map.out[0] == 0 && map.out[1] == 1;
+    return map;
+}
+
+ChannelMap channelMap(const Effect &e)
+{
+    const auto it = e.strings.constFind(QStringLiteral("channelMap"));
+    return it == e.strings.constEnd() ? ChannelMap{} : parseChannelMap(it->toString());
+}
+
+ChannelCounts channelCounts(const Effect &e, int channels)
+{
+    channels = std::max(1, channels);
+    if (channels > 2)
+        return {channels, channels};
+    const ChannelMap map = channelMap(e);
+    if (map.identity)
+        return {channels, channels};
+    // Mono: both sides carry the one channel, so any input or output counts once.
+    int in = 0, out = 0;
+    bool outUsed[2] = {false, false};
+    for (int i = 0; i < 2; ++i) {
+        in += map.in[i] >= 0 ? 1 : 0;
+        if (map.out[i] >= 0 && map.out[i] < 2)
+            outUsed[map.out[i]] = true;
+    }
+    out = int(outUsed[0]) + int(outUsed[1]);
+    if (channels == 1)
+        return {std::min(in, 1), std::min(out, 1)};
+    return {in, out};
+}
+
+bool bypassed(const Effect &e, double time)
+{
+    const auto it = e.params.constFind(QStringLiteral("bypass"));
+    return it != e.params.constEnd() && it->at(time) >= 0.5;
+}
+
+bool parseCurve(const QString &text, bool spline, dsp::TransferCurve &curve)
+{
+    std::vector<std::pair<double, double>> points;
+    for (const QString &pair : text.split(u';', Qt::SkipEmptyParts)) {
+        const QStringList xy = pair.split(u',');
+        bool okIn = false, okOut = false;
+        if (xy.size() != 2)
+            continue;
+        const double in = xy[0].trimmed().toDouble(&okIn), out = xy[1].trimmed().toDouble(&okOut);
+        if (okIn && okOut && std::isfinite(in) && std::isfinite(out))
+            points.emplace_back(std::clamp(in, -200.0, 50.0), std::clamp(out, -200.0, 50.0));
+    }
+    std::sort(points.begin(), points.end());
+    curve.in.clear();
+    curve.out.clear();
+    for (const auto &p : points)
+        if (curve.in.empty() || p.first > curve.in.back() + 1e-6) {
+            curve.in.push_back(p.first);
+            curve.out.push_back(p.second);
+        }
+    curve.spline = spline;
+    if (curve.in.size() < 2) {
+        curve.in.clear();
+        curve.out.clear();
+    }
+    curve.prepare();
+    return !curve.empty();
+}
+
 int sidechainOf(const Effect &e)
 {
     const auto it = e.params.constFind(QStringLiteral("sidechain"));
@@ -236,6 +316,12 @@ double transferDb(const Effect &e, double in)
     if (t == QLatin1String("compressor")) {
         const double thr = p("threshold"), ratio = std::max(1.0, p("ratio")), knee = std::max(0.0, p("knee"));
         double makeup = p("makeup");
+        dsp::TransferCurve curve;
+        if (parseCurve(e.strings.value(QStringLiteral("curve")).toString(), p("spline") >= 0.5, curve)) {
+            if (p("autoMakeup") >= 0.5)
+                makeup += std::max(0.0, -curve.outDb(0)) / 2;
+            return curve.outDb(in) + makeup;
+        }
         if (p("autoMakeup") >= 0.5)
             makeup += compressionDb(0, thr, ratio, knee) / 2;
         return in - compressionDb(in, thr, ratio, knee) + makeup;
@@ -277,8 +363,13 @@ double transferDb(const Effect &e, double in)
 QVariantList transfer(const QString &type, const QVariantMap &values, const QVariantList &inDb)
 {
     Effect e = effects::make(type);
-    for (auto it = values.begin(); it != values.end(); ++it)
-        e.params[it.key()] = Param{it.value().toDouble(), {}};
+    for (auto it = values.begin(); it != values.end(); ++it) {
+        // Text values (a drawn curve) are the effect's strings.
+        if (it.value().typeId() == QMetaType::QString && e.strings.contains(it.key()))
+            e.strings[it.key()] = it.value().toString();
+        else
+            e.params[it.key()] = Param{it.value().toDouble(), {}};
+    }
     QVariantList out;
     for (const QVariant &v : inDb) {
         const double db = transferDb(e, v.toDouble());
