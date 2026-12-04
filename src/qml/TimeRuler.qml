@@ -1,4 +1,5 @@
 import QtQuick
+import A1Edit
 
 // Timecode ruler: ticks, In/Out range, markers, and the playhead handle.
 // Dragging in it scrubs.
@@ -11,6 +12,7 @@ Item {
     property real inPoint: -1
     property real outPoint: -1
     property var markers: []
+    property var notes: [] // review notes
     property real position: 0
     property real duration: 0
     signal scrub(real frame)
@@ -34,7 +36,11 @@ Item {
     readonly property int parts: major === 1 ? 1 : major === 2 ? 2 : (major % 5 === 0 ? 5 : 4)
     readonly property real minor: major / parts
     readonly property real firstTick: Math.floor(offset / ppf / major) * major
-    readonly property int tickCount: Math.ceil(width / (minor * ppf)) + parts + 1
+    // Ticks are at least 22 px apart (a major tick spans 110 px or more, in
+    // at most five parts), so a count from the width alone covers it at any
+    // zoom. A count that followed the zoom made the Repeater rebuild every
+    // tick and label on each zoom step; the spare ticks wait past the edge.
+    readonly property int tickCount: Math.max(Math.ceil(width / 22) + 6, Math.ceil(width / (minor * ppf)) + parts + 1)
 
     Repeater {
         model: ruler.tickCount
@@ -42,6 +48,7 @@ Item {
             required property int index
             readonly property real frame: ruler.firstTick + index * ruler.minor
             readonly property bool isMajor: index % ruler.parts === 0
+            visible: x <= ruler.width
             x: Math.round(frame * ruler.ppf - ruler.offset)
             y: ruler.height - height - 3
             width: 1
@@ -49,10 +56,10 @@ Item {
             color: "#5a5a5a"
             Text {
                 // Sequence menu > Time Ruler Numbers hides them.
-                visible: parent.isMajor && prefs.timelineRulerNumbers !== false
+                visible: parent.isMajor && parent.visible && prefs.timelineRulerNumbers !== false
                 x: 4
                 y: -12
-                text: timeline.audioUnits ? timeline.audioTimecode(parent.frame) : timeline.timecode(Math.round(parent.frame))
+                text: !visible ? "" : timeline.audioUnits ? timeline.audioTimecode(parent.frame) : timeline.timecode(Math.round(parent.frame))
                 color: Style.textDim
                 font.pixelSize: 10
                 font.features: { "tnum": 1 }
@@ -155,10 +162,14 @@ Item {
     // Markers: a colored tag per marker, a band for its duration and its
     // name beside it when there's room. Click jumps to it, drag moves it,
     // double-click opens the Marker dialog, right-click offers the rest.
+    // Keyed on the marker's frame: adding or moving one marker builds or
+    // updates that tag only, not every tag with its menu.
+    KeyedListModel { id: markerModel; keyProperty: "frame"; values: ruler.markers }
     Repeater {
-        model: ruler.markers
+        model: markerModel
         Item {
             id: tag
+            objectName: "markerTag"
             required property var modelData
             required property int index
             readonly property var next: ruler.markers[index + 1]
@@ -249,5 +260,10 @@ Item {
                 PMenuItem { text: qsTr("Clear All Markers"); onTriggered: timeline.clearMarkers() }
             }
         }
+    }
+    ReviewNoteMarks {
+        anchors.fill: parent
+        notes: ruler.notes
+        xOf: (frame) => frame * ruler.ppf - ruler.offset
     }
 }
