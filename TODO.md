@@ -528,9 +528,5 @@ Measured with `perf.dragStart()` (A1EDIT_PERF) and the drag-start benchmark on t
 In the Edit workspace the first frame of a drag lands 5-20 ms after the move that caused it.
 The pause shows in the Color workspace, where Effect Controls and Lumetri drags run the script GC 2-3 times per one-second drag (60-130 ms cycles).
 
-- [~] 418. **No GC pause at drag start**: `Timeline::clipParts` + `Ui.shareClip` send only changed params (50 Lumetri edits: 16.9 MB to 3.4 MB of script heap). *Left:*
-  - LumetriPanel `values`/`strings` maps (LumetriPanel.qml:42) rebuild 72 entries on every step; read the one param instead.
-  - ~1.6 MB per 50 edits allocated outside any QML function (find which C++ to script conversion).
-  - Effect Controls refresh (EffectControls.qml:129, rowsFor, sameRow) and the Monitor transform overlay (`bounds` replaced on every edit, Monitor.qml:1697) still allocate on every step.
-  - Run an incremental GC when idle after a drag, so the next drag starts with a fresh heap budget.
+- [x] 418. **No GC pause at drag start**: `Timeline::clipParts` + `Ui.shareClip` send only changed params (50 Lumetri edits: 16.9 MB to 3.4 MB of script heap). Then (qmlprofiler memory events, 50 Lumetri edits in the Color workspace): the Properties panel's refresh compared the whole clip, fetched twice, as JSON on every edit (43 MB); it now asks `timeline.propertiesKey()` and fetches only on a change. 46.3 MB to 2.7 MB allocated, and 200 edits run 10 GC cycles instead of 73. Lumetri reads the one param it shows instead of a 72-entry map, Effect Controls rebuilds only the edited effect's rows without throwaway arrays, the Monitor transform overlay gets null from `clipBoundsIfChanged()` when the clip didn't move, and a script GC runs half a second after a drag when nothing plays (`GestureWatch::setAfterDrag`).
 - [ ] 419. **Scrub audio stream on the GUI thread**: each trim or playhead drag start creates a PipeWire context and stream (`QAudioSink::start`), and the stop 500 ms after a scrub runs `malloc_trim` (about 19 ms). Keep the sink suspended instead of stopped.

@@ -1696,19 +1696,27 @@ Item {
                 property var bounds: ({})
                 function refresh() {
                     if (!wanted) {
-                        bounds = ({})
+                        if (bounds.valid)
+                            bounds = ({})
                         return
                     }
                     // clipBounds is empty for audio, so the first video clip wins.
                     for (const id of timeline.selection) {
-                        const b = timeline.clipBounds(id, program.position, prefs.mediaScaling === "fit")
-                        if (b.valid && program.position >= b.start && program.position < b.end) {
+                        // The shown clip's bounds come back null when they
+                        // didn't change: an edit that didn't move it (a
+                        // Lumetri drag) neither allocates nor fires bindings.
+                        const b = id === clipId && bounds.valid ? timeline.clipBoundsIfChanged(id, program.position, prefs.mediaScaling === "fit", bounds)
+                                                                : timeline.clipBounds(id, program.position, prefs.mediaScaling === "fit")
+                        const now = b === null ? bounds : b
+                        if (now.valid && program.position >= now.start && program.position < now.end) {
                             clipId = id
-                            bounds = b
+                            if (b !== null)
+                                bounds = b
                             return
                         }
                     }
-                    bounds = ({})
+                    if (bounds.valid)
+                        bounds = ({})
                 }
                 onWantedChanged: refresh()
                 Connections { target: timeline; function onChanged() { overlay.refresh() } function onSelectionChanged() { overlay.refresh() } }

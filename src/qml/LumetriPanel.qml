@@ -39,19 +39,27 @@ Item {
             timeline.setString(targetId, effectIndex, "instanceName", name.trim())
     }
     readonly property int effectIndex: effect ? effect.index : -1
-    readonly property var values: {
-        const map = {}
-        if (effect)
-            for (const p of effect.params)
-                map[p.key] = p.value
-        return map
-    }
-    readonly property var strings: {
-        const map = {}
-        if (effect)
-            for (const s of effect.strings)
-                map[s.key] = s.value
-        return map
+    // Where each key sits in the effect's params and strings, so value() reads
+    // the one entry instead of a map of all 72 rebuilt on every drag step.
+    // Mutated, never reassigned: filling it doesn't notify any binding. A
+    // lookup that finds another key there (the layout changed) re-indexes.
+    readonly property var slots: ({ params: {}, strings: {} })
+    function lookup(list, index, key) {
+        if (!list)
+            return undefined
+        let at = index[key]
+        const stale = at === undefined || (at < 0 ? index["\u0000n"] !== list.length : !list[at] || list[at].key !== key)
+        if (stale) {
+            for (const k in index)
+                delete index[k]
+            for (let i = 0; i < list.length; ++i)
+                index[list[i].key] = i
+            index["\u0000n"] = list.length
+            at = index[key]
+            if (at === undefined)
+                at = index[key] = -1 // not there: no re-index per call while the list keeps its length
+        }
+        return at < 0 ? undefined : list[at].value
     }
     property var collapsed: ({ hsl: true, vignette: true })
 
@@ -92,8 +100,14 @@ Item {
         refresh(true)
         return effectIndex
     }
-    function value(key, fallback) { return values[key] !== undefined ? values[key] : fallback }
-    function text(key, fallback) { return strings[key] !== undefined && strings[key] !== "" ? strings[key] : fallback }
+    function value(key, fallback) {
+        const v = effect ? lookup(effect.params, slots.params, key) : undefined
+        return v !== undefined ? v : fallback
+    }
+    function text(key, fallback) {
+        const v = effect ? lookup(effect.strings, slots.strings, key) : undefined
+        return v !== undefined && v !== "" ? v : fallback
+    }
     function set(key, v) {
         const index = ensure()
         if (index >= 0) {
@@ -285,6 +299,14 @@ Item {
     function saveCube(path) {
         if (stale)
             refresh(true)
+        // The whole grade as maps, built here, once per save.
+        const values = {}, strings = {}
+        if (effect) {
+            for (const p of effect.params)
+                values[p.key] = p.value
+            for (const s of effect.strings)
+                strings[s.key] = s.value
+        }
         return library.saveLumetriCube(path, values, strings)
     }
 

@@ -592,6 +592,12 @@ public:
                                  const QVariantMap &box = {});
     int styleClipId() const { return TimelineState::kStyleClip; }
     Q_INVOKABLE QVariantList sharedProperties(const QVariantList &ids, qint64 frame) const;
+    // A short key for what the Properties panel shows of `ids` at `frame`:
+    // sharedProperties(), and each clip without its effects' values (their
+    // type, name, index and state only). The panel fetches the rest only
+    // when the key changed, so a drag on a value it doesn't show (Lumetri)
+    // costs it a few bytes instead of the whole clip, twice, as JSON.
+    Q_INVOKABLE QString propertiesKey(const QVariantList &ids, qint64 frame) const;
     // Sets one of them on every clip in `ids`, as one undo step.
     Q_INVOKABLE bool setSharedProperty(const QVariantList &ids, const QString &type, const QString &key, double value, qint64 frame);
     Q_INVOKABLE bool resetSharedProperties(const QVariantList &ids, const QString &type);
@@ -823,6 +829,10 @@ public:
     // Where a video clip sits in the frame at `frame` (sequence pixels):
     // center, size and rotation, for the monitor's transform handles.
     Q_INVOKABLE QVariantMap clipBounds(int id, qint64 frame, bool fitToFrame) const;
+    // clipBounds(), or null when it equals `previous` (what the last call
+    // gave): the monitor's overlay asks on every edit, and an edit that
+    // didn't move the clip then hands the script engine nothing to collect.
+    Q_INVOKABLE QVariant clipBoundsIfChanged(int id, qint64 frame, bool fitToFrame, const QVariantMap &previous) const;
     // Where each layer of a graphic sits in the sequence frame at `frame`:
     // [{index, type, text, cx, cy, w, h, rotation, fontSize, font, weight,
     //   italic, align, color}], with the clip's Motion applied.

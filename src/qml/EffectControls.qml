@@ -108,20 +108,42 @@ Item {
     // The rows each block showed last, by clip and effect: a row equal to
     // last time's (same kind and label, the same value objects) is reused.
     property var rowMemo: ({})
+    // Compared without Object.keys() or closures: this runs for the edited
+    // effect on every drag step, and each array it made was garbage.
+    function sameRow(a, b) {
+        if (!a || !b)
+            return false
+        let count = 0
+        for (const k in b) {
+            ++count
+            const x = a[k], y = b[k]
+            if (x === y)
+                continue
+            if (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length)
+                return false
+            for (let i = 0; i < x.length; ++i)
+                if (x[i] !== y[i])
+                    return false
+        }
+        for (const k in a)
+            --count
+        return count === 0
+    }
+    // Last time's array itself when every row is the same, so the rows'
+    // bindings don't fire at all.
     function reuseRows(key, rows) {
         const was = rowMemo[key] || []
-        const sameRow = (a, b) => {
-            if (!a || !b)
-                return false
-            const keys = Object.keys(b)
-            if (Object.keys(a).length !== keys.length)
-                return false
-            return keys.every(k => a[k] === b[k] || (Array.isArray(a[k]) && Array.isArray(b[k]) && a[k].length === b[k].length
-                                                      && a[k].every((x, i) => x === b[k][i])))
+        let same = was.length === rows.length
+        for (let i = 0; i < rows.length; ++i) {
+            if (sameRow(was[i], rows[i]))
+                rows[i] = was[i]
+            else
+                same = false
         }
-        const out = rows.map((r, i) => sameRow(was[i], r) ? was[i] : r)
-        rowMemo[key] = out
-        return out
+        if (same)
+            return was
+        rowMemo[key] = rows
+        return rows
     }
     onVisibleChanged: if (visible && stale) refresh()
     onVideoIdChanged: { resetView(); refresh() }
@@ -1431,7 +1453,13 @@ Item {
         readonly property bool audioFx: clipId === controls.audioId && fx.intrinsic === false && fx.video !== true
         readonly property var bypassParam: audioFx && fx.params ? (fx.params.find(p => p.key === "bypass") || null) : null
         readonly property var rows: {
-            const all = fx && fx.params ? controls.rowsFor(fx, clipData.effects).filter(r => !bypassParam || r.param !== bypassParam) : []
+            // Only a Color panel Adjustment or mask reads the clip's other
+            // effects: any other block doesn't depend on clipData, so an
+            // edit to one effect doesn't rebuild every block's rows.
+            const others = fx && (fx.type === "colorMode" || fx.type === "colorMask") ? clipData.effects : null
+            let all = fx && fx.params ? controls.rowsFor(fx, others) : []
+            if (bypassParam)
+                all = all.filter(r => r.param !== bypassParam)
             if (!controls.onlyKeyframed)
                 return controls.reuseRows(clipId + ":" + fx.index, all)
             return controls.reuseRows(clipId + ":" + fx.index + ":keyed", all.filter(r => (r.kind === "param" || r.kind === "pair" || r.kind === "check")

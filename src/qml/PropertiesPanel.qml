@@ -36,18 +36,18 @@ Item {
     readonly property string sourcePath: clipData.kind === "media" ? (clipData.path || "") : ""
 
     property bool stale: false
+    // The key is worked out in C++ (timeline.propertiesKey): an edit the
+    // panel doesn't show, a Lumetri drag, then allocates a few bytes here
+    // rather than the clip twice and its JSON (640 KB a step).
     function refresh() {
         stale = false
-        const list = ids.length ? timeline.sharedProperties(ids, program.position) : []
-        const first = ids.length ? timeline.clip(ids[0], program.position) : ({})
-        const speed = speedOf(ids)
-        const key = JSON.stringify([list, ids, first.name, first.effects, speed])
+        const key = ids.length ? timeline.propertiesKey(ids, program.position) : ""
         if (key === groupsKey)
             return
         groupsKey = key
-        groups = list
-        clipData = first
-        speedInfo = speed
+        groups = ids.length ? timeline.sharedProperties(ids, program.position) : []
+        clipData = ids.length ? timeline.clip(ids[0], program.position) : ({})
+        speedInfo = speedOf(ids)
     }
     // Hidden, a new selection waits for the panel to show: its rows are
     // thousands of items, rebuilt on every click in the timeline otherwise.

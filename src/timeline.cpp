@@ -4904,6 +4904,25 @@ QVariantList Timeline::sharedProperties(const QVariantList &ids, qint64 frame) c
     return out;
 }
 
+QString Timeline::propertiesKey(const QVariantList &ids, qint64 frame) const
+{
+    if (ids.isEmpty())
+        return {};
+    QByteArray bytes = QJsonDocument(QJsonArray::fromVariantList(sharedProperties(ids, frame))).toJson(QJsonDocument::Compact);
+    for (const QVariant &id : ids) {
+        QVariantMap map = clip(id.toInt(), frame);
+        QVariantList effects;
+        for (const QVariant &value : map.take("effects").toList()) {
+            const QVariantMap e = value.toMap();
+            effects.append(QVariantMap{{"type", e.value("type")}, {"name", e.value("name")}, {"index", e.value("index")},
+                                       {"enabled", e.value("enabled")}, {"intrinsic", e.value("intrinsic")}});
+        }
+        map.insert("effects", effects);
+        bytes += QJsonDocument(QJsonObject::fromVariantMap(map)).toJson(QJsonDocument::Compact);
+    }
+    return QString::number(quint64(qHash(bytes, 0)), 16) + u'-' + QString::number(bytes.size());
+}
+
 bool Timeline::setSharedProperty(const QVariantList &ids, const QString &type, const QString &key, double value, qint64 frame)
 {
     QList<int> targets;
@@ -5737,6 +5756,19 @@ QVariantMap Timeline::clipBounds(int id, qint64 frame, bool fitToFrame) const
             {"x", clip->param("motion", "x", time, 0)},
             {"y", clip->param("motion", "y", time, 0)},
             {"motionIndex", [clip] { for (int i = 0; i < clip->effects.size(); ++i) if (clip->effects[i].type == "motion") return i; return -1; }()}};
+}
+
+QVariant Timeline::clipBoundsIfChanged(int id, qint64 frame, bool fitToFrame, const QVariantMap &previous) const
+{
+    const QVariantMap next = clipBounds(id, frame, fitToFrame);
+    // From script, numbers come back as doubles: compare as numbers.
+    bool same = next.size() == previous.size();
+    for (auto it = next.cbegin(); same && it != next.cend(); ++it) {
+        const auto was = previous.constFind(it.key());
+        same = was != previous.cend()
+               && (it->typeId() == QMetaType::Bool ? was->toBool() == it->toBool() : was->toDouble() == it->toDouble());
+    }
+    return same ? QVariant::fromValue(nullptr) : QVariant(next);
 }
 
 double Timeline::bandFromValue(bool video, double value)

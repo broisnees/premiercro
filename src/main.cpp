@@ -763,11 +763,19 @@ int main(int argc, char *argv[])
     if (const QStringList folders = prefs.get("audioPluginFolders").toStringList(); !folders.isEmpty())
         timeline.scanAudioPlugins(folders);
     // A mouse press to its release is one undo step (see gesturewatch.h).
-    app.installEventFilter(new GestureWatch(&timeline, &app));
+    auto *gestureWatch = new GestureWatch(&timeline, &app);
+    app.installEventFilter(gestureWatch);
     // Auto-save versions wait for a quiet moment (no input, no playback).
     app.installEventFilter(&project);
     project.setBusyCheck([&] { return program.playing() || source.playing(); });
     QQmlApplicationEngine engine;
+    // Collect the script heap while idle after a drag (gesturewatch.h), not
+    // when the next drag runs out of budget in its first frames. Skipped
+    // while playing: a full collection would cost a frame or two there.
+    gestureWatch->setAfterDrag([&] {
+        if (!program.playing() && !source.playing())
+            engine.collectGarbage();
+    });
     engine.addImageProvider("thumb", new ThumbnailProvider);
     engine.addImageProvider("seqthumb", new SequenceThumbProvider);
     engine.addImageProvider("imageedit", new imageedit::PreviewProvider);
@@ -970,6 +978,7 @@ int main(int argc, char *argv[])
     memoryWatch.start();
 
     const int code = app.exec();
+    gestureWatch->setAfterDrag({}); // the engine goes before the watch
     // Thumbnails still waiting are nobody's now; don't make the way out
     // wait for them (only for the ones being drawn).
     backgroundPool()->clear();
