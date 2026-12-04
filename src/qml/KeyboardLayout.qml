@@ -68,8 +68,12 @@ Item {
          ["K", "K", 1], ["L", "L", 1], [";", ";", 1], ["'", "'", 1], ["Enter", "Return", 2.25]],
         [["Shift", "@Shift", 2.25], ["Z", "Z", 1], ["X", "X", 1], ["C", "C", 1], ["V", "V", 1], ["B", "B", 1], ["N", "N", 1], ["M", "M", 1],
          [",", ",", 1], [".", ".", 1], ["/", "/", 1], ["Shift", "@Shift", 2.75]],
-        [["Ctrl", "@Ctrl", 1.25], ["Super", "@Meta", 1.25], ["Alt", "@Alt", 1.25], ["Space", "Space", 6.25], ["Alt", "@Alt", 1.25],
-         ["Super", "@Meta", 1.25], ["Menu", null, 1.25], ["Ctrl", "@Ctrl", 1.25]]
+        // A Mac keyboard's bottom row (Qt's Ctrl is Command there), else a PC's.
+        Qt.platform.os === "osx"
+            ? [["fn", null, 1], ["⌃ control", "@Meta", 1.25], ["⌥ option", "@Alt", 1.25], ["⌘ command", "@Ctrl", 1.5], ["Space", "Space", 6],
+               ["⌘ command", "@Ctrl", 1.5], ["⌥ option", "@Alt", 1.25], ["⌃ control", "@Meta", 1.25]]
+            : [["Ctrl", "@Ctrl", 1.25], ["Super", "@Meta", 1.25], ["Alt", "@Alt", 1.25], ["Space", "Space", 6.25], ["Alt", "@Alt", 1.25],
+               ["Super", "@Meta", 1.25], ["Menu", null, 1.25], ["Ctrl", "@Ctrl", 1.25]]
     ]
     readonly property var navigation: [
         [["Ins", "Ins", 1], ["Home", "Home", 1], ["PgUp", "PgUp", 1]],

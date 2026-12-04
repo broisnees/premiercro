@@ -1,0 +1,19 @@
+[
+ {"wait": 800},
+ {"eval": "keyboardDialog.open(); Ui.transitionClipboard = { owner: keymap.conflictFor('window.markers', 'Shift+A'), before: keymap.keys('window.markers') }; true"},
+ {"wait": 300},
+ {"check": "Ui.transitionClipboard.owner !== ''", "note": "Shift+A belongs to another command by default"},
+ {"eval": "keyboardDialog.assign('window.markers', 'Shift+A'); true"},
+ {"check": "keyboardDialog.pending !== null && keymap.keys('window.markers').indexOf('Shift+A') < 0 && keymap.keys(Ui.transitionClipboard.owner).indexOf('Shift+A') >= 0", "note": "a key in use asks first and changes nothing yet"},
+ {"eval": "keyboardDialog.cancelPending(); true"},
+ {"check": "keyboardDialog.pending === null && keymap.keys(Ui.transitionClipboard.owner).indexOf('Shift+A') >= 0", "note": "Cancel leaves both commands as they were"},
+ {"eval": "keyboardDialog.assign('window.markers', 'Shift+A'); keyboardDialog.confirmPending(); true"},
+ {"check": "keymap.keys('window.markers').indexOf('Shift+A') >= 0 && keymap.keys(Ui.transitionClipboard.owner).indexOf('Shift+A') < 0", "note": "Reassign gives the key to the new command"},
+ {"check": "keyboardDialog.conflict !== null", "note": "with Undo still offered"},
+ {"eval": "keyboardDialog.undoConflict(); true"},
+ {"check": "keymap.keys(Ui.transitionClipboard.owner).indexOf('Shift+A') >= 0 && keymap.keys('window.markers').indexOf('Shift+A') < 0", "note": "Undo puts it back"},
+ {"eval": "keyboardDialog.assign('window.markers', 'Ctrl+Alt+Shift+F9'); true"},
+ {"check": "keyboardDialog.pending === null && keymap.keys('window.markers').indexOf('Ctrl+Alt+Shift+F9') >= 0", "note": "a free key is set straight away"},
+ {"eval": "keymap.resetAll(); keyboardDialog.close(); true"},
+ {"quit": 0}
+]
