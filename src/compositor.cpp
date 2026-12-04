@@ -2202,6 +2202,7 @@ void Compositor::mixAudio(const SequenceSet &set, qint64 startSample, int frames
         m_rate = rate;
         m_audio.clear();
         m_audioFx.clear();
+        m_frozen.clear();
         m_lfeState.clear();
     }
     channels = std::clamp(channels, 1, 32);
@@ -2369,11 +2370,11 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
     if (outCh <= 2)
         for (int t = 0; t < int(state->tracks.size()); ++t)
             if (!state->tracks[t].video)
-                trackShift[size_t(t)] = AudioFx::latency(state->tracks[t].effects, startSample / samplesPerFrame, m_rate);
+                trackShift[size_t(t)] = state->tracks[t].frozen.isEmpty() ? AudioFx::latency(state->tracks[t].effects, startSample / samplesPerFrame, m_rate) : 0;
 
     for (const Clip &stored : state->clips) {
         const Track &track = state->tracks[stored.track];
-        if (track.video || track.muted || (anySolo && !track.solo) || !stored.enabled)
+        if (track.video || track.muted || (anySolo && !track.solo) || !stored.enabled || !track.frozen.isEmpty())
             continue;
         Clip masterScratch;
         const Clip &clip = state->withMasterEffects(stored, masterScratch);
@@ -2770,6 +2771,22 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         }
     }
 
+    // Frozen tracks: their render (clips and inserts, already lined up)
+    // fills the bus instead.
+    for (int t = 0; t < int(state->tracks.size()); ++t) {
+        const Track &track = state->tracks[t];
+        if (track.video || track.frozen.isEmpty() || track.muted || (anySolo && !track.solo))
+            continue;
+        auto &decoder = m_frozen[track.frozen];
+        if (!decoder)
+            decoder = std::make_shared<AudioDecoder>(track.frozen, m_rate);
+        if (!decoder->isOpen())
+            continue;
+        std::vector<float> &bus = buses[t];
+        bus.assign(size_t(frames) * 2, 0.0f);
+        decoder->read(startSample, frames, bus.data());
+    }
+
     // The buses: insert effects (they keep ringing after the last clip, so a
     // track with effects runs even when silent), then automated volume and
     // pan, then into the mix.
@@ -2813,7 +2830,7 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
                       const QVector<Send> &sends, bool toMix) {
         bool hasFx = false;
         for (const Effect &effect : track.effects)
-            hasFx |= effect.enabled;
+            hasFx |= effect.enabled && track.frozen.isEmpty(); // a frozen track's are in its render
         const bool tapped = depth == 0 && AudioTap::instance()->track() == busId;
         std::vector<float> before;
         if (tapped)

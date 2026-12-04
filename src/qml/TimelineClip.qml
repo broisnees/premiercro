@@ -143,7 +143,7 @@ Item {
                 // for locked tracks.
                 Loader {
                     anchors.fill: parent
-                    active: clipItem.trackInfo.locked === true
+                    active: clipItem.trackInfo.locked === true || clipItem.trackInfo.frozen === true
                     sourceComponent: Component {
                 Canvas {
                     Component.onCompleted: requestPaint()

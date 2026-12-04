@@ -1375,7 +1375,7 @@ QVariantList Timeline::tracks() const
                                      return true;
                                  }()},
                                 {"automation", t.automation}, {"output", t.output}, {"effectCount", int(t.effects.size())},
-                                {"safe", t.safe},
+                                {"safe", t.safe}, {"frozen", !t.frozen.isEmpty()},
                                 {"effectNames", [&t] {
                                      QStringList names;
                                      for (const Effect &e : t.effects)
@@ -3084,7 +3084,7 @@ QVariantMap Timeline::effectChannels(int clipId, int track, int index) const
 
 bool Timeline::setTrackEffect(int track, int slot, const QString &type)
 {
-    if (!m_state.bus(track) || m_state.bus(track)->video || slot < 0 || slot >= 5)
+    if (!m_state.bus(track) || !m_state.bus(track)->frozen.isEmpty() || m_state.bus(track)->video || slot < 0 || slot >= 5)
         return false;
     if (!type.isEmpty()) {
         const EffectDef *def = effects::find(type);
@@ -3133,7 +3133,7 @@ QJsonArray Timeline::clipAudioEffectsJson(int id) const
 
 bool Timeline::pasteTrackEffects(int track, const QJsonArray &list, bool replace)
 {
-    if (!m_state.bus(track) || m_state.bus(track)->video)
+    if (!m_state.bus(track) || !m_state.bus(track)->frozen.isEmpty() || m_state.bus(track)->video)
         return false;
     QVector<Effect> chain;
     for (const QJsonValue &v : list) {
@@ -3159,14 +3159,14 @@ bool Timeline::pasteTrackEffects(int track, const QJsonArray &list, bool replace
 
 bool Timeline::setTrackEffectEnabled(int track, int slot, bool enabled)
 {
-    if (!m_state.bus(track) || slot < 0 || slot >= m_state.bus(track)->effects.size())
+    if (!m_state.bus(track) || !m_state.bus(track)->frozen.isEmpty() || slot < 0 || slot >= m_state.bus(track)->effects.size())
         return false;
     return edit(tr("Track Effect"), [&](TimelineState &state) { (*state.bus(track)).effects[slot].enabled = enabled; });
 }
 
 bool Timeline::setTrackEffectParam(int track, int slot, const QString &key, double value)
 {
-    if (!m_state.bus(track) || slot < 0 || slot >= m_state.bus(track)->effects.size())
+    if (!m_state.bus(track) || !m_state.bus(track)->frozen.isEmpty() || slot < 0 || slot >= m_state.bus(track)->effects.size())
         return false;
     return edit(tr("Track Effect"), [&](TimelineState &state) {
         Effect &e = (*state.bus(track)).effects[slot];
@@ -3179,7 +3179,7 @@ bool Timeline::setTrackEffectParam(int track, int slot, const QString &key, doub
 
 bool Timeline::setTrackEffectParams(int track, int slot, const QVariantMap &values, const QString &undoText)
 {
-    if (!m_state.bus(track) || slot < 0 || slot >= m_state.bus(track)->effects.size())
+    if (!m_state.bus(track) || !m_state.bus(track)->frozen.isEmpty() || slot < 0 || slot >= m_state.bus(track)->effects.size())
         return false;
     return edit(undoText.isEmpty() ? tr("Track Effect") : undoText, [&](TimelineState &state) {
         Effect &e = (*state.bus(track)).effects[slot];
@@ -3199,7 +3199,7 @@ bool Timeline::setTrackEffectParams(int track, int slot, const QVariantMap &valu
 
 bool Timeline::setTrackEffectString(int track, int slot, const QString &key, const QString &value)
 {
-    if (!m_state.bus(track) || slot < 0 || slot >= m_state.bus(track)->effects.size())
+    if (!m_state.bus(track) || !m_state.bus(track)->frozen.isEmpty() || slot < 0 || slot >= m_state.bus(track)->effects.size())
         return false;
     return edit(tr("Track Effect"), [&](TimelineState &state) { (*state.bus(track)).effects[slot].strings[key] = value; });
 }
@@ -3300,7 +3300,7 @@ bool Timeline::clearTrackAutomation(int track, qint64 frame)
 bool Timeline::writeTrackEffectAutomation(int track, int slot, const QString &key, double value, qint64 frame)
 {
     const Track *t = m_state.bus(track);
-    if (!t || slot < 0 || slot >= t->effects.size())
+    if (!t || !t->frozen.isEmpty() || slot < 0 || slot >= t->effects.size())
         return false;
     const EffectDef *def = effects::find(t->effects[slot].type);
     const ParamDef *found = nullptr;

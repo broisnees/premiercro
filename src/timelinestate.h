@@ -62,6 +62,10 @@ struct Track {
     QVector<int> routes;
     int output = -1;             // -1 the Mix, else a submix index
     QVector<Send> sends;         // up to five
+    // Freeze Track: the track's clips and inserts rendered to this file
+    // (from the sequence's start); it plays instead, the fader, pan and
+    // sends still live, and the track can't be edited until unfrozen.
+    QString frozen;
     double volumeAt(double frame) const { return automation != "off" && volumeAuto.animated() ? volumeAuto.at(frame) : volume; }
     double panAt(double frame) const { return automation != "off" && panAuto.animated() ? panAuto.at(frame) : pan; }
     bool operator==(const Track &) const = default;
@@ -438,7 +442,7 @@ struct TimelineState {
     int trackNumber(int track) const;
     int trackOfKind(bool video, int number) const;
     bool validTrack(int track) const { return track >= 0 && track < tracks.size(); }
-    bool editable(int track) const { return track == kStyleTrack || (validTrack(track) && !tracks[track].locked); }
+    bool editable(int track) const { return track == kStyleTrack || (validTrack(track) && !tracks[track].locked && tracks[track].frozen.isEmpty()); }
 
     // Edits. Each returns whether it changed anything.
     void adoptFormat(const MediaInfo &info);

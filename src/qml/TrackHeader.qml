@@ -185,6 +185,22 @@ Rectangle {
         onCanceled: if (header.panel) header.panel.resizingRow = -1
         onDoubleClicked: timeline.setTrackHeight(header.track.index, 0)
     }
+    // Freeze Track: the track plays its render; editing waits for Unfreeze.
+    // In the corner, so it shows however small the track is.
+    Rectangle {
+        objectName: "frozenBadge"
+        visible: header.track.frozen === true
+        anchors.right: parent.right
+        anchors.rightMargin: 3
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 2
+        z: 5
+        width: frozenText.implicitWidth + 8
+        height: 13
+        radius: 3
+        color: Qt.rgba(0.2, 0.42, 0.75, 0.85)
+        Text { id: frozenText; anchors.centerIn: parent; text: qsTr("Frozen"); color: "white"; font.pixelSize: Style.small - 2 }
+    }
     PMenu {
         id: trackMenu
         PMenuItem { text: qsTr("Rename"); onTriggered: nameField.edit() }
@@ -197,6 +213,21 @@ Rectangle {
         PMenuItem { command: "sequence.addSubmix"; visible: header.track.video === false }
         PMenuSeparator {}
         PMenuItem { text: header.track.locked ? qsTr("Unlock Track") : qsTr("Lock Track"); onTriggered: timeline.setTrackFlag(header.track.index, "locked", !header.track.locked) }
+        PMenuItem {
+            objectName: "freezeTrackItem"
+            visible: header.track.video === false
+            enabled: header.track.frozen === true || (!clipOps.busy && header.track.kind !== "5.1" && header.track.kind !== "adaptive" && header.track.empty === false)
+            text: header.track.frozen === true ? qsTr("Unfreeze Track") : qsTr("Freeze Track")
+            onTriggered: {
+                if (header.track.frozen === true) {
+                    clipOps.unfreezeTrack(header.track.index)
+                    return
+                }
+                const base = typeof project !== "undefined" && project.path !== "" ? project.path.substring(0, project.path.lastIndexOf("/"))
+                           : typeof prefs !== "undefined" ? prefs.cacheDirectory : ""
+                clipOps.freezeTrackLater(header.track.index, base + "/Frozen Tracks")
+            }
+        }
         PMenuItem { text: qsTr("Sync Lock"); checkable: true; checked: header.track.syncLock !== false; onTriggered: timeline.setTrackFlag(header.track.index, "syncLock", checked) }
         PMenuItem { text: qsTr("Target for Edits"); onTriggered: timeline.setTarget(header.track.index) }
         PMenuSeparator {}

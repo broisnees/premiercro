@@ -328,6 +328,8 @@ private:
     std::unordered_map<qint64, AudioEntry> m_audio;
     struct FxEntry { std::unique_ptr<AudioFx> fx; qint64 nextSample = -1; };
     std::unordered_map<qint64, FxEntry> m_audioFx;
+    // Frozen tracks' renders, by path.
+    QHash<QString, std::shared_ptr<class AudioDecoder>> m_frozen;
     std::unordered_map<qint64, float> m_lfeState; // the 5.1 panner's LFE low-pass, per bus
     int m_masterChannels = 2;
     std::array<float, 8> m_masterPeaks{};

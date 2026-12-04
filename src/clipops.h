@@ -158,6 +158,12 @@ public:
     // file), written as "<name> <macro>.wav" in `folder` and added beside
     // the original; on a worker, audioProcessed(name, files made) after.
     Q_INVOKABLE bool processFilesLater(const QStringList &paths, const QVariantList &steps, const QString &folder, const QString &name);
+    // Freeze Track: the audio track's clips and inserts rendered (on a
+    // worker, with progress) to a file that plays instead, so heavy
+    // effects cost nothing; the track can't be edited until unfrozen.
+    // One undo step each.
+    Q_INVOKABLE bool freezeTrackLater(int track, const QString &folder);
+    Q_INVOKABLE bool unfreezeTrack(int track);
     Q_INVOKABLE bool processAudioLater(const QVariantList &ids, const QString &op, const QVariantMap &options, const QString &folder, const QString &name);
     // Analyze > Find Clipping / Label Sounds / Silence Finder / Beat Finder
     // on clip audio, as sequence markers: `op` clipping {startRun, stopRun},

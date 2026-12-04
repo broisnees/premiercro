@@ -2372,7 +2372,7 @@ QJsonObject TimelineState::toJson() const
                                            return list;
                                        }()},
                                       {"volumeAuto", paramToJson(track.volumeAuto)}, {"panAuto", paramToJson(track.panAuto)},
-                                      {"safe", QJsonArray::fromStringList(track.safe)},
+                                      {"safe", QJsonArray::fromStringList(track.safe)}, {"frozen", track.frozen},
                                       {"effects", [&track] {
                                            QJsonArray list;
                                            for (const Effect &e : track.effects)
@@ -2540,6 +2540,7 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         track.solo = object.value("solo").toBool();
         track.locked = object.value("locked").toBool();
         track.syncLock = object.value("syncLock").toBool(true);
+        track.frozen = object.value("frozen").toString();
         const QString keyframes = object.value("keyframes").toString();
         track.keyframes = keyframes == "track" || keyframes == "none" || keyframes == "timeRemap" ? keyframes : QString();
         track.volume = object.value("volume").toDouble(0);

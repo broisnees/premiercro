@@ -6,6 +6,7 @@
 
 #include "audiodecoder.h"
 #include "audiofx.h"
+#include "audiodsp.h"
 #include "audioprocess.h"
 #include "compositor.h"
 #include "effects.h"
@@ -1167,6 +1168,164 @@ bool ClipOps::crossfadeTracks(const QVariantList &ids, const QString &type)
             next.setTransition(outId, false, length, type);
         next.setTransition(inId, true, length, type);
     });
+}
+
+namespace {
+
+// Freeze Track's render: the track alone, fader, pan, sends and the Mix
+// flat, from the sequence start to its last clip plus a ringing tail,
+// streamed to a float WAV a block at a time (memory stays one block).
+QString renderFrozen(SequenceSet scene, int track, const QString &folder, const QString &base, const std::function<bool(double)> &progress)
+{
+    TimelineState &solo = scene.sequences[scene.root];
+    qint64 end = 0;
+    for (const Clip &clip : std::as_const(solo.clips))
+        if (clip.track == track)
+            end = std::max(end, clip.end());
+    for (int t = 0; t < solo.tracks.size(); ++t) {
+        Track &k = solo.tracks[t];
+        k.solo = false;
+        if (!k.video && t != track)
+            k.muted = true;
+    }
+    Track &only = solo.tracks[track];
+    only.muted = false;
+    only.volume = 0;
+    only.volumeAuto = Param();
+    only.pan = 0;
+    only.panAuto = Param();
+    only.automation = "off";
+    only.output = -1;
+    only.sends.clear();
+    if (only.kind == "mono")
+        only.kind.clear(); // the sum to mono stays live, after the render
+    solo.masterVolume = 0;
+    solo.masterAutomation = "off";
+    const int rate = solo.sampleRate();
+    const qint64 last = solo.framesToSamples(end) + 3 * qint64(rate);
+    if (end <= 0 || last > qint64(rate) * 3 * 3600)
+        return {};
+    // The pan law's center loss comes back out: playback pans again.
+    const QString &law = solo.settings.panLaw;
+    double left = 1, right = 1;
+    dsp::panGains(0, law == QLatin1String("-3") ? 1 : law == QLatin1String("-4.5") ? 2 : law == QLatin1String("-6") ? 3 : 0, left, right);
+    QDir().mkpath(folder);
+    const QString path = freePath(folder, base, "wav");
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return {};
+    const uint32_t dataBytes = uint32_t(last * 2 * qint64(sizeof(float)));
+    auto u32 = [&](uint32_t v) { file.write(reinterpret_cast<const char *>(&v), 4); };
+    auto u16 = [&](uint16_t v) { file.write(reinterpret_cast<const char *>(&v), 2); };
+    file.write("RIFF", 4);
+    u32(36 + dataBytes);
+    file.write("WAVEfmt ", 8);
+    u32(16);
+    u16(3);
+    u16(2);
+    u32(uint32_t(rate));
+    u32(uint32_t(rate) * 8);
+    u16(8);
+    u16(32);
+    file.write("data", 4);
+    u32(dataBytes);
+    RenderOptions options;
+    options.usePreviews = false;
+    Compositor compositor(options);
+    constexpr int block = 4800;
+    std::vector<float> chunk(size_t(block) * 2);
+    for (qint64 at = 0; at < last; at += block) {
+        const int n = int(std::min<qint64>(block, last - at));
+        std::fill(chunk.begin(), chunk.end(), 0.0f);
+        compositor.mixAudio(scene, at, n, chunk.data(), nullptr, 2);
+        for (int i = 0; i < n; ++i) {
+            chunk[size_t(i) * 2] = left > 0 ? float(chunk[size_t(i) * 2] / left) : 0.0f;
+            chunk[size_t(i) * 2 + 1] = right > 0 ? float(chunk[size_t(i) * 2 + 1] / right) : 0.0f;
+        }
+        file.write(reinterpret_cast<const char *>(chunk.data()), qint64(n) * 2 * qint64(sizeof(float)));
+        if (progress && !progress(double(at + n) / double(last))) {
+            file.cancelWriting();
+            return {};
+        }
+    }
+    return file.commit() ? path : QString();
+}
+
+}
+
+bool ClipOps::freezeTrackLater(int track, const QString &folder)
+{
+    const TimelineState &state = m_timeline->state();
+    if (m_measuring || !state.validTrack(track) || state.tracks[track].video || !state.tracks[track].frozen.isEmpty())
+        return false;
+    const Track &t = state.tracks[track];
+    if (t.kind == "5.1" || t.kind == "adaptive") {
+        emit message(tr("5.1 and Adaptive tracks can't be frozen."));
+        return false;
+    }
+    if (std::none_of(state.clips.begin(), state.clips.end(), [&](const Clip &c) { return c.track == track; })) {
+        emit message(tr("Nothing on %1 to freeze.").arg(state.trackName(track)));
+        return false;
+    }
+    const QString name = tr("Freeze %1").arg(state.trackName(track));
+    m_measuring = true;
+    m_task = name;
+    m_progress = 0;
+    m_cancel = std::make_shared<std::atomic_bool>(false);
+    emit busyChanged();
+    emit progressChanged();
+    auto *watcher = new QFutureWatcher<QString>(this);
+    connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, track, name] {
+        const QString path = watcher->result();
+        watcher->deleteLater();
+        const bool cancelled = m_cancel && *m_cancel;
+        m_measuring = false;
+        m_task.clear();
+        m_progress = -1;
+        m_cancel.reset();
+        emit busyChanged();
+        emit progressChanged();
+        if (path.isEmpty()) {
+            if (!cancelled)
+                emit message(tr("Couldn't freeze the track."));
+            emit audioProcessed(name, cancelled ? -1 : 0);
+            return;
+        }
+        const bool done = m_timeline->editWith(tr("Freeze Track"), [&](TimelineState &next) {
+            if (next.validTrack(track))
+                next.tracks[track].frozen = path;
+        });
+        emit audioProcessed(name, done ? 1 : 0);
+    });
+    QPointer<ClipOps> self(this);
+    auto cancel = m_cancel;
+    auto last = std::make_shared<int>(-1);
+    auto progress = [self, cancel, last](double f) {
+        const int step = int(f * 100);
+        if (step != *last) {
+            *last = step;
+            QMetaObject::invokeMethod(self, [self, f] {
+                if (self && self->m_progress >= 0) {
+                    self->m_progress = f;
+                    emit self->progressChanged();
+                }
+            }, Qt::QueuedConnection);
+        }
+        return !*cancel;
+    };
+    const QString base = tr("%1 Frozen").arg(state.trackName(track));
+    watcher->setFuture(QtConcurrent::run([scene = m_timeline->scene(), track, folder, base, progress] {
+        return renderFrozen(scene, track, folder, base, progress);
+    }));
+    return true;
+}
+
+bool ClipOps::unfreezeTrack(int track)
+{
+    const TimelineState &state = m_timeline->state();
+    if (!state.validTrack(track) || state.tracks[track].frozen.isEmpty())
+        return false;
+    return m_timeline->editWith(tr("Unfreeze Track"), [&](TimelineState &next) { next.tracks[track].frozen.clear(); });
 }
 
 int ClipOps::mixAndRender(const QVariantList &ids, const QString &folder)

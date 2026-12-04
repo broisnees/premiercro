@@ -7461,6 +7461,73 @@ private slots:
         QVERIFY2(still < 0.1, qPrintable(QString::number(still)));
     }
 
+    void trackFreezePlaysTheSame()
+    {
+        // A tone through a Convolution Reverb insert: frozen, the track plays
+        // its render (the same sound, the fader still live) for a fraction
+        // of the CPU, can't be edited, and unfreezes in one undo step.
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        QTemporaryDir dir;
+        MediaPool pool;
+        pool.load({m_tone}, {});
+        Timeline timeline(&pool);
+        ClipOps ops(&timeline, &pool);
+        int clip = -1;
+        for (const QVariant &id : timeline.placeMedia(m_tone, 0))
+            if (!timeline.state().find(id.toInt())->video)
+                clip = id.toInt();
+        QVERIFY(clip >= 0);
+        const int track = timeline.state().find(clip)->track;
+        QVERIFY(timeline.setTrackEffect(track, 0, "convolutionReverb"));
+        auto mix = [&](qint64 at, int n, double *ms = nullptr) {
+            Compositor compositor;
+            const SequenceSet scene = timeline.scene();
+            std::vector<float> out(size_t(n) * 2, 0.0f);
+            // Run up to `at` first so the reverb is warm, as in playback.
+            std::vector<float> warm(4800 * 2);
+            for (qint64 s = std::max<qint64>(0, at - 48000); s < at; s += 4800) {
+                std::fill(warm.begin(), warm.end(), 0.0f);
+                compositor.mixAudio(scene, s, int(std::min<qint64>(4800, at - s)), warm.data());
+            }
+            QElapsedTimer timer;
+            timer.start();
+            for (int i = 0; i < n; i += 4800)
+                compositor.mixAudio(scene, at + i, std::min(4800, n - i), out.data() + size_t(i) * 2);
+            if (ms)
+                *ms = double(timer.nsecsElapsed()) / 1e6;
+            return out;
+        };
+        double liveMs = 0, frozenMs = 0;
+        const std::vector<float> live = mix(48000, 48000, &liveMs);
+        QSignalSpy done(&ops, &ClipOps::audioProcessed);
+        QVERIFY(ops.freezeTrackLater(track, dir.path()));
+        QVERIFY(ops.busy());
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 20000);
+        QCOMPARE(done.first().at(1).toInt(), 1);
+        QVERIFY(!timeline.state().tracks[track].frozen.isEmpty());
+        QVERIFY(!timeline.state().editable(track));
+        const std::vector<float> frozen = mix(48000, 48000, &frozenMs);
+        double worst = 0, level = 0;
+        for (size_t i = 0; i < live.size(); ++i) {
+            worst = std::max(worst, double(std::abs(live[i] - frozen[i])));
+            level = std::max(level, double(std::abs(live[i])));
+        }
+        qInfo() << "freeze: worst difference" << worst << "of peak" << level << "; 1 s mixed live" << liveMs << "ms, frozen" << frozenMs << "ms";
+        QVERIFY(level > 0.05);
+        QVERIFY2(worst < 1e-3, qPrintable(QString::number(worst)));
+        // The fader stays live.
+        QVERIFY(timeline.setTrackFlag(track, "volume", -6.0));
+        const std::vector<float> quieter = mix(48000, 4800);
+        QVERIFY2(std::abs(quieter[2000] - frozen[2000] * 0.501f) < 1e-3, qPrintable(QString::number(quieter[2000])));
+        timeline.undo();
+        QVERIFY(ops.unfreezeTrack(track));
+        QVERIFY(timeline.state().tracks[track].frozen.isEmpty());
+        QVERIFY(timeline.state().editable(track));
+        timeline.undo();
+        QVERIFY(!timeline.state().tracks[track].frozen.isEmpty());
+    }
+
     void spectralRepairFillsFromNeighbours()
     {
         // A 440 Hz tone with a loud 3 kHz squeak over its middle tenth of a

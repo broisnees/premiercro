@@ -1,0 +1,62 @@
+[
+ {
+  "eval": "const t = timeline.tracks.find(t => !t.video && !t.empty); Ui.transitionClipboard = { track: t.index, clip: timeline.clipAt(t.index, 30) }; clipOps.freezeTrackLater(t.index, prefs.cacheDirectory + '/Frozen Tracks')"
+ },
+ {
+  "wait": 3000
+ },
+ {
+  "check": "timeline.tracks.find(t => t.index === Ui.transitionClipboard.track).frozen === true && !clipOps.busy",
+  "note": "Freeze Track renders the track on a worker and marks it frozen"
+ },
+ {
+  "check": "(() => { let hit = null; (function f(o) { if (!o || hit) return; if (o.objectName === 'frozenBadge' && o.visible) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return !!hit })()",
+  "note": "the track header shows Frozen"
+ },
+ {
+  "eval": "timeline.selectIds([Ui.transitionClipboard.clip]); timeline.deleteSelection(false); 'ok'"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.clip) !== undefined && timeline.clip(Ui.transitionClipboard.clip).path !== undefined && !timeline.setTrackEffect(Ui.transitionClipboard.track, 0, 'studioReverb')",
+  "note": "a frozen track's clips and inserts can't be edited"
+ },
+ {
+  "eval": "clipOps.unfreezeTrack(Ui.transitionClipboard.track)"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.tracks.find(t => t.index === Ui.transitionClipboard.track).frozen === false",
+  "note": "Unfreeze Track puts it back to live"
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.tracks.find(t => t.index === Ui.transitionClipboard.track).frozen === true",
+  "note": "unfreezing is one undo step"
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.tracks.find(t => t.index === Ui.transitionClipboard.track).frozen === false",
+  "note": "and so is freezing (after undoing the linked picture's delete)"
+ }
+]
