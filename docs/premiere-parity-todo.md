@@ -99,7 +99,7 @@ Effect Controls
 - [ ] A57 Rove Across Time
 - [ ] A58 Motion: Anti-flicker Filter
 - [x] A59 Commands: Next / Previous Keyframe, Add / Remove Keyframe
-- [ ] A60 Keyframe drag snaps to keys, In / Out, clip edges
+- [x] A60 Keyframe drag snaps to keys, In / Out, clip edges
 - [x] A61 Up / Down arrows step a focused value (Shift x10)
 Effects panel
 - [ ] A62 Accelerated / 32-bit / YUV badges and filters

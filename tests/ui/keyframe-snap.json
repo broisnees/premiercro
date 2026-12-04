@@ -1,0 +1,8 @@
+[
+ {"wait": 800},
+ {"eval": "win.switchWorkspace('editing'); const id = timeline.topVideoClipAt(30); timeline.selectIds([id]); program.seek(30); timeline.setAnimated(id, 0, 'scale', true, 30); program.seek(60); timeline.setParam(id, 0, 'scale', 80, 60); program.seek(5); Ui.showPanel('effectControls'); Ui.selectedKeys = [{ clipId: id, index: 0, key: 'scale', frame: 30 }]; effectControlsPanel.snapKeys = true; true"},
+ {"wait": 500},
+ {"check": "Math.abs(effectControlsPanel.snapKeyFrame(60 + 1 / effectControlsPanel.lanePxPerFrame) - 60) < 0.01", "note": "a dragged keyframe snaps to another keyframe"},
+ {"check": "effectControlsPanel.snapKeyFrame(45) === 45", "note": "and not far from one"},
+ {"quit": 0}
+]

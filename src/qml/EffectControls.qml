@@ -254,8 +254,38 @@ Item {
     }
 
     // Lands on the playhead when within 5 px of it.
+    // Keyframes dragged with snapping on catch the playhead, the clip's
+    // ends, the sequence In and Out, and the other (unpicked) keyframes, as
+    // in Premiere, within 5 pixels.
     function snapKeyFrame(frame) {
-        return snapKeys && Math.abs(frame - program.position) * lanePxPerFrame < 5 ? program.position : frame
+        if (!snapKeys)
+            return frame
+        let best = frame, bestDistance = 5 / Math.max(1e-6, lanePxPerFrame)
+        const consider = (f) => {
+            const d = Math.abs(frame - f)
+            if (d < bestDistance) {
+                bestDistance = d
+                best = f
+            }
+        }
+        consider(program.position)
+        consider(clipStart)
+        consider(clipStart + clipLength)
+        if (timeline.inPoint >= 0)
+            consider(timeline.inPoint)
+        if (timeline.outPoint >= 0)
+            consider(timeline.outPoint)
+        for (const pair of [[videoId, videoClip], [audioId, audioClip]]) {
+            const c = pair[1]
+            if (!pair[0] || !c || !c.effects)
+                continue
+            for (const e of c.effects)
+                for (const p of e.params)
+                    for (const k of p.keys || [])
+                        if (!Ui.isKeySelected(pair[0], e.index, p.key, k.frame))
+                            consider(k.frame)
+        }
+        return best
     }
     function finishKeyDrag() {
         const delta = keyDrag
