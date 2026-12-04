@@ -83,8 +83,9 @@ public:
     static FrameLayers vrViewOf(const FrameLayers &frame, double pan, double tilt, double fov, double aspect, int layout);
     static FrameLayers layersForDisplay(const FrameLayers &frame, const QString &mode, bool grid, QSize gridSize);
     // Hands the Lumetri Scopes the picture as the signal is: `image` is
-    // what the monitor shows, through a Viewer Gamma of `gamma`.
-    static void feedScopes(QImage image, float gamma);
+    // what the monitor shows, through a Viewer Gamma of `gamma`; `covered`
+    // is the part of the frame it holds (0..1), less than all when zoomed in.
+    static void feedScopes(QImage image, float gamma, const QRectF &covered = QRectF(0, 0, 1, 1));
 
 signals:
     void playerChanged();
