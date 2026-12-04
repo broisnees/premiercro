@@ -1055,6 +1055,7 @@ ApplicationWindow {
             { id: "sequence.lift", label: qsTr("Lift"), category: qsTr("Sequence"), keys: [";"], run: () => timeline.liftInOut(false) },
             { id: "sequence.extract", label: qsTr("Extract"), category: qsTr("Sequence"), keys: ["'"], run: () => timeline.liftInOut(true) },
             { id: "sequence.zoomIn", label: qsTr("Zoom In"), category: qsTr("Sequence"), keys: ["=", "+"], run: () => timelinePanel.zoomBy(1.5) },
+            { id: "sequence.sampleView", label: qsTr("Sample View"), category: qsTr("Sequence"), keys: [], run: () => timelinePanel.sampleView.toggle() },
             { id: "sequence.zoomOut", label: qsTr("Zoom Out"), category: qsTr("Sequence"), keys: ["-"], run: () => timelinePanel.zoomBy(1 / 1.5) },
             { id: "sequence.zoomFit", label: qsTr("Zoom to Sequence"), category: qsTr("Sequence"), keys: ["\\"], run: () => timelinePanel.zoomToFit() },
             { id: "sequence.snap", label: qsTr("Snap in Timeline"), category: qsTr("Sequence"), keys: ["S"], run: () => Ui.snapping = !Ui.snapping },

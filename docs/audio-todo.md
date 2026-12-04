@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **493 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **497 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -495,9 +495,9 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **493 / 500 done**.
 445. [x] Volume keyframes interpolate in dB (natural fades), not linear amplitude
 446. [x] Pan keyframes smoothed (no zipper)
 447. [x] Effect parameter automation interpolated per sample block, not per chunk
-448. [ ] Draw tool: edit individual samples when zoomed in (Audacity)
-449. [ ] Zoom to sample level in the timeline waveform
-450. [ ] Snap to zero crossings (Audacity "At Zero Crossings")
+448. [x] Draw tool: edit individual samples when zoomed in (Audacity)
+449. [x] Zoom to sample level in the timeline waveform (zooming past the closest frame zoom opens the Sample View under the lanes; the lanes themselves stop at 80 px a frame, since scene-graph positions are floats and jitter past ~16 M px)
+450. [x] Snap to zero crossings (Audacity "At Zero Crossings") – the Sample View's selection; timeline cuts stay on frames
 451. [x] Split cut / split delete (Audacity) on audio
 452. [x] Silence audio (Audacity Edit > Silence) on a range
 453. [x] Duplicate a range to a new track
@@ -525,7 +525,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **493 / 500 done**.
 475. [x] Chain latency shown per track
 476. [x] Clip-level audio effects tail (reverb rings past the clip edge)
 477. [x] Track freeze (render track effects to a temporary file, unfreeze)
-478. [ ] Audio scrubbing at sample level with Shift (Audacity Scrub/Seek)
+478. [x] Audio scrubbing at sample level with Shift (Audacity Scrub/Seek) – Shift+drag in the Sample View
 479. [x] Play-at-speed (Audacity transcription toolbar)
 480. [x] Loop playback of a range with click-free loop points
 

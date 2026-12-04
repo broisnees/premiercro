@@ -92,7 +92,7 @@ const QStringList &processOps()
     static const QStringList ops{"normalize", "loudness", "amplify", "reverse", "fadeIn", "fadeOut", "studioFadeOut", "adjustableFade",
                                  "silence", "repair", "clipFix", "dropouts", "removeDc", "truncateSilence", "applyEffects",
                                  "changeSpeed", "changeTempo", "changePitch", "paulstretch", "bleep", "mono", "resample", "reverseReverb", "matchEq", "spectralEdit",
-                                 "wowFlutter", "spectralRepair"};
+                                 "wowFlutter", "spectralRepair", "drawSamples"};
     return ops;
 }
 
@@ -147,6 +147,12 @@ ProcessedBatch processClips(const TimelineState &state, const QVariantList &ids,
                 from = state.framesToSamples(a - clip->start);
                 to = std::min(body, int64_t(state.framesToSamples(b - clip->start)));
             }
+        }
+        // An exact range in seconds into the clip (the Sample View's
+        // selection, a Spectral Repair box) over In/Out.
+        if (o.contains("fromSec")) {
+            from = std::clamp<int64_t>(std::llround(o.value("fromSec").toDouble() * rate), 0, body);
+            to = std::clamp<int64_t>(std::llround(o.value("toSec").toDouble() * rate), from, body);
         }
         const int64_t seconds = int64_t(o.value("seconds", 1.0).toDouble() * rate);
         QVariantList baked;
@@ -206,13 +212,21 @@ ProcessedBatch processClips(const TimelineState &state, const QVariantList &ids,
             ap::removeDc(part);
         } else if (op == "wowFlutter") {
             ap::removeWowFlutter(part, rate, o.value("amount", 100.0).toDouble() / 100);
-        } else if (op == "spectralRepair") {
-            // The painted area: seconds into the clip, when given, else
-            // the In/Out range.
-            if (o.contains("fromSec")) {
-                from = std::clamp<int64_t>(int64_t(o.value("fromSec").toDouble() * rate), 0, body);
-                to = std::clamp<int64_t>(int64_t(o.value("toSec").toDouble() * rate), from, body);
+        } else if (op == "drawSamples") {
+            // The Draw tool's samples: [[sample into the clip, left, right]].
+            int64_t changed = 0;
+            for (const QVariant &v : o.value("edits").toList()) {
+                const QVariantList e = v.toList();
+                const int64_t at = e.value(0).toLongLong();
+                if (e.size() < 3 || at < 0 || at >= body)
+                    continue;
+                part[size_t(at) * 2] = std::clamp(e.value(1).toFloat(), -1.0f, 1.0f);
+                part[size_t(at) * 2 + 1] = std::clamp(e.value(2).toFloat(), -1.0f, 1.0f);
+                ++changed;
             }
+            if (changed == 0)
+                continue;
+        } else if (op == "spectralRepair") {
             if (to <= from)
                 continue;
             if (!ap::spectralRepair(part, rate, from, to, o.value("lowHz", 2000.0).toDouble(), o.value("highHz", 4000.0).toDouble(), within))
@@ -500,7 +514,7 @@ int ClipOps::applyProcessed(const QString &op, ProcessedBatch batch)
         {"repair", QT_TR_NOOP("Repair")}, {"clipFix", QT_TR_NOOP("Clip Fix")}, {"dropouts", QT_TR_NOOP("Repair Dropouts")},
         {"removeDc", QT_TR_NOOP("Remove DC Offset")}, {"truncateSilence", QT_TR_NOOP("Truncate Silence")}, {"applyEffects", QT_TR_NOOP("Apply Audio Effects")},
         {"changeSpeed", QT_TR_NOOP("Change Speed")}, {"changeTempo", QT_TR_NOOP("Change Tempo")}, {"changePitch", QT_TR_NOOP("Change Pitch")},
-        {"paulstretch", QT_TR_NOOP("Paulstretch")}, {"reverseReverb", QT_TR_NOOP("Reverse Reverb")}, {"matchEq", QT_TR_NOOP("Match EQ")}, {"spectralEdit", QT_TR_NOOP("Spectral Edit")}, {"bleep", QT_TR_NOOP("Bleep")}, {"wowFlutter", QT_TR_NOOP("Wow and Flutter Removal")}, {"spectralRepair", QT_TR_NOOP("Spectral Repair")},
+        {"paulstretch", QT_TR_NOOP("Paulstretch")}, {"reverseReverb", QT_TR_NOOP("Reverse Reverb")}, {"matchEq", QT_TR_NOOP("Match EQ")}, {"spectralEdit", QT_TR_NOOP("Spectral Edit")}, {"bleep", QT_TR_NOOP("Bleep")}, {"wowFlutter", QT_TR_NOOP("Wow and Flutter Removal")}, {"spectralRepair", QT_TR_NOOP("Spectral Repair")}, {"drawSamples", QT_TR_NOOP("Draw Samples")},
         {"mono", QT_TR_NOOP("Mix to Mono")}, {"resample", QT_TR_NOOP("Resample")}};
     m_timeline->editWith(tr(names.value(op)), [&](TimelineState &next) {
         for (const ProcessedAudio &d : done) {

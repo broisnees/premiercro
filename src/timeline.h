@@ -832,6 +832,7 @@ public:
 
     // Queries
     Q_INVOKABLE QVariantMap clip(int id, qint64 frame = -1) const;
+    Q_INVOKABLE int sampleRate() const { return m_state.sampleRate(); }
     // clip() as JSON texts: the clip's own values, then one per effect.
     // Panels that refresh on every edit compare the texts and parse only
     // the parts that changed (Ui.shareParts), far cheaper than turning the

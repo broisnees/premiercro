@@ -220,6 +220,9 @@ public:
     // A seek from dragging the playhead: also plays a few milliseconds of
     // sound at the new spot when audio scrubbing is on.
     Q_INVOKABLE void scrub(qint64 frame);
+    // Sample-level scrub (the Sample View with Shift): a short grain of
+    // the sequence's sound from exactly `sample`, the picture on its frame.
+    Q_INVOKABLE void scrubSample(qint64 sample);
     void setScrubAudio(bool on) { m_scrubAudio = on; }
     Q_INVOKABLE void step(int frames);
     Q_INVOKABLE void play();

@@ -36,6 +36,7 @@
 #include <csignal>
 #include <unistd.h>
 #endif
+#include "sampleview.h"
 #include "spectrogram.h"
 #include "interfacebackend.h"
 #include "parallel.h"
@@ -788,6 +789,7 @@ int main(int argc, char *argv[])
     qmlRegisterType<ProgramView>("A1Edit", 1, 0, "ProgramView");
     qmlRegisterType<WaveformItem>("A1Edit", 1, 0, "Waveform");
     qmlRegisterType<SpectrogramItem>("A1Edit", 1, 0, "Spectrogram");
+    qmlRegisterType<SampleViewItem>("A1Edit", 1, 0, "SampleView");
     qmlRegisterType<ScopeItem>("A1Edit", 1, 0, "Scope");
     qmlRegisterType<KeyedListModel>("A1Edit", 1, 0, "KeyedListModel");
     qmlRegisterSingletonInstance("A1Edit", 1, 0, "ScopeSource", ScopeSource::instance());

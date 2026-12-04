@@ -38,6 +38,7 @@
 #include "previewcache.h"
 #include "iconprovider.h"
 #include "clipops.h"
+#include "sampleview.h"
 #include "programview.h"
 #include "proxymanager.h"
 #include "scopes.h"
@@ -7526,6 +7527,56 @@ private slots:
         QVERIFY(timeline.state().editable(track));
         timeline.undo();
         QVERIFY(!timeline.state().tracks[track].frozen.isEmpty());
+    }
+
+    void sampleViewReadsDrawsAndSnaps()
+    {
+        // The Sample View on a 1 kHz tone at 48 kHz: values as the media has
+        // them, zero crossings every 24 samples, drawn samples over them,
+        // and a repaint well inside a frame at every zoom.
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        SampleViewItem view;
+        view.setRate(48000);
+        view.setPath(m_tone);
+        view.setSize(QSizeF(1600, 140));
+        AudioDecoder decoder(m_tone, 48000);
+        std::vector<float> truth(4800 * 2);
+        decoder.read(10000, 4800, truth.data());
+        for (int i : {0, 7, 1234, 4799})
+            // The tone is 44.1 kHz: read from another start, the resampler
+            // lands within a thousandth.
+            QVERIFY2(std::abs(view.value(10000 + i, 0) - truth[size_t(i) * 2]) < 2e-3, qPrintable(QString("%1 %2").arg(view.value(10000 + i, 0)).arg(truth[size_t(i) * 2])));
+        const double crossing = view.nearestZeroCrossing(10005.4, 64);
+        const qint64 c = qint64(crossing);
+        QVERIFY(std::abs(view.value(c, 0)) <= std::abs(view.value(c - 1, 0)) || std::abs(view.value(c, 0)) <= std::abs(view.value(c + 1, 0)));
+        QVERIFY(std::abs(view.value(c, 0)) < 0.15); // 1 kHz at 48 kHz moves ~0.13 a sample at its zero
+        QVERIFY(std::abs(crossing - 10005.4) <= 13);
+        view.draw(20000, 0.5, 20010, -0.5, 0);
+        QCOMPARE(view.editCount(), 11);
+        QVERIFY(std::abs(view.value(20005, 0)) < 1e-6);
+        QVERIFY(std::abs(view.value(20000, 0) - 0.5) < 1e-6);
+        const QVariantList edits = view.edits();
+        QCOMPARE(edits.size(), 11);
+        QVERIFY(std::abs(edits[0].toList()[2].toDouble() - view.value(20000, 1)) < 1e-6); // right untouched
+        QImage image(1600, 140, QImage::Format_ARGB32_Premultiplied);
+        for (const double pps : {1.0 / 64, 1.0, 8.0}) {
+            view.setPixelsPerSample(pps);
+            view.setFirstSample(30000);
+            QPainter warm(&image);
+            view.paint(&warm);
+            warm.end();
+            QElapsedTimer timer;
+            timer.start();
+            for (int i = 0; i < 20; ++i) {
+                view.setFirstSample(30000 + i * 3);
+                QPainter painter(&image);
+                view.paint(&painter);
+            }
+            const double ms = double(timer.nsecsElapsed()) / 1e6 / 20;
+            qInfo() << "sample view paint at" << pps << "px a sample:" << ms << "ms";
+            QVERIFY2(ms < 8, qPrintable(QString::number(ms)));
+        }
     }
 
     void spectralRepairFillsFromNeighbours()

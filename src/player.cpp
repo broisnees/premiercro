@@ -887,6 +887,32 @@ void Player::scrub(qint64 frame)
     m_scrubIdle.start();
 }
 
+void Player::scrubSample(qint64 sample)
+{
+    if (m_playing || sample < 0)
+        return;
+    {
+        std::lock_guard lock(m_mutex);
+        m_draft = true;
+    }
+    m_draftIdle.start();
+    seek(qint64(std::floor(m_state.samplesToFrames(double(sample)))));
+    if (!m_scrubAudio || !ensureAudio())
+        return;
+    // 25 ms: long enough to hear, short enough that a slow drag moves it.
+    m_feed->burst(m_scene, sample, m_state.sampleRate() / 40);
+    if (m_native) {
+        if (!m_native->active())
+            m_native->start(m_feed);
+    } else if (m_sink->state() == QAudio::SuspendedState) {
+        m_scrubRelease.stop();
+        m_sink->resume();
+    } else if (m_sink->state() != QAudio::ActiveState && m_sink->state() != QAudio::IdleState) {
+        m_sink->start(m_feed);
+    }
+    m_scrubIdle.start();
+}
+
 bool Player::ensureNativeAudio()
 {
     if (m_native)

@@ -9,6 +9,7 @@ import A1Edit
 Item {
     id: tl
     readonly property real ppf: Ui.pxPerFrame
+    readonly property Item sampleView: sampleLens
     // The track headers' width: drag their right edge; double-click it for
     // the default. Stored in preferences on release.
     property int resizingHeaderWidth: -1
@@ -255,6 +256,11 @@ Item {
     // as Premiere stops, so zooming out never leaves the lanes half empty.
     readonly property real minPpf: Math.max(0.002, Math.min(80, (lanes.width - 60) / Math.max(1, timeline.duration + timeline.fps * 10)))
     function zoomBy(factor, anchorX) {
+        // Past the closest zoom: the Sample View takes over, at the playhead.
+        if (factor > 1 && ppf >= 80 && sampleLens.clipId < 0) {
+            sampleLens.openAtPlayhead()
+            return
+        }
         const ax = anchorX === undefined ? Math.min(lanes.width / 2, program.position * ppf - lanes.contentX) : anchorX
         const frame = (lanes.contentX + ax) / ppf
         Ui.pxPerFrame = Math.max(minPpf, Math.min(80, ppf * factor))
@@ -2260,5 +2266,14 @@ Item {
         PMenuSeparator {}
         PMenuItem { command: "timeline.customizeVideoHeader" }
         PMenuItem { command: "timeline.customizeAudioHeader" }
+    }
+    // The Sample View, over the bottom of the lanes.
+    SampleLens {
+        id: sampleLens
+        anchors.left: parent.left
+        anchors.leftMargin: tl.headerWidth
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        z: 40
     }
 }
