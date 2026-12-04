@@ -2,8 +2,8 @@ import QtQuick
 
 // Premiere's icon button. Flat by default: the glyph alone, lit on hover and
 // blue when checked. `chip` gives the rounded square of the Timeline's
-// toggles (Insert as Nest, Snap, Linked Selection): grey at rest, filled
-// light with a dark glyph while on. `flat: false` is a bordered push button.
+// toggles (Insert as Nest, Snap, Linked Selection): the glyph alone while
+// off, on a grey square while on. `flat: false` is a bordered push button.
 Item {
     id: button
     property string icon
@@ -31,7 +31,7 @@ Item {
     opacity: enabled ? 1 : 0.35
 
     readonly property color ink: selected ? Style.accentText
-                               : chip && checked ? (Style.light ? "white" : "#1e1e1e")
+                               : chip && checked ? Style.strong
                                : segment && checked ? Style.strong
                                : checked ? Style.accent
                                : mouse.containsMouse ? Style.strong : tint
@@ -42,8 +42,8 @@ Item {
         color: button.selected ? (mouse.pressed ? Qt.darker(Style.accent, 1.15) : mouse.containsMouse ? Qt.lighter(Style.accent, 1.12) : Style.accent)
                : button.segment && button.checked ? (mouse.pressed ? Style.gray(0.26) : mouse.containsMouse ? Style.gray(0.36) : Style.gray(0.32))
                : button.chip
-               ? (button.checked ? (mouse.pressed ? Style.gray(0.70) : mouse.containsMouse ? Style.gray(0.90) : Style.gray(0.82))
-                                 : (mouse.pressed ? Style.pressed : mouse.containsMouse ? Style.gray(0.30) : Style.gray(0.235)))
+               ? (button.checked ? (mouse.pressed ? Style.gray(0.30) : mouse.containsMouse ? Style.gray(0.40) : Style.gray(0.35))
+                                 : (mouse.pressed ? Style.pressed : mouse.containsMouse ? Style.hover : "transparent"))
                : mouse.pressed ? Style.pressed
                : mouse.containsMouse ? Style.hover
                : button.flat ? "transparent" : Style.raised
