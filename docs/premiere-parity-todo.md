@@ -8,9 +8,9 @@ against the perf-guard budgets. `[x]` done, `[ ]` open, `[-]` dropped (why).
 - [x] Default labels as Premiere: Video Iris, Movie (A/V) Violet, Audio Caribbean
 - [x] Audio clip channel labels (L / R) at the clip's left edge, as Premiere (already there for stereo clips)
 - [x] Audio crossfade drawn as Premiere's box: see-through, light outline, two crossing curves; Constant Power by default
-- [ ] Track header keyframe navigator (add/remove, previous, next) on tall audio tracks
-- [ ] Audio master meter: S (solo) buttons under each channel, dB scale
-- [ ] Monitor control tooltips (Select Playback Resolution, Select Zoom Level, Settings)
+- [x] Track header keyframe navigator (already there when expanded)
+- [x] Audio master meter: S (solo) buttons (already there)
+- [x] Monitor control tooltips (Select Playback Resolution, Select Zoom Level)
 
 ## Masks and Program Monitor
 - [x] Live mask drags at frame rate, one undo step
@@ -19,7 +19,7 @@ against the perf-guard budgets. `[x]` done, `[ ]` open, `[-]` dropped (why).
 - [x] Mask (1) group in Effect Controls
 - [x] Anchor point target, drag to move the anchor
 - [x] Drag outside a corner to rotate
-- [ ] Side handles scale width / height alone when Uniform Scale is off
+- [x] Side handles scale width / height alone when Uniform Scale is off
 - [ ] Scale about the anchor point
 
 ## Perf sweep (perf-guard)
@@ -71,9 +71,9 @@ Track headers
 - [ ] A32 Audio track keyframes: Panner Balance, Mute
 - [ ] A33 Video track keyframes: Motion, effect parameters
 Program Monitor
-- [ ] A34 Click the picture selects the topmost clip under the pointer
-- [ ] A35 Side handles drive Scale Width / Height when Uniform Scale is off
-- [ ] A36 Handle cursors per corner and edge
+- [x] A34 Click the picture selects the topmost clip under the pointer
+- [x] A35 Side handles drive Scale Width / Height when Uniform Scale is off
+- [x] A36 Handle cursors per corner and edge
 - [ ] A37 Rotate cursor outside the corners
 - [ ] A38 Crop handles
 - [ ] A39 Transform effect box and anchor

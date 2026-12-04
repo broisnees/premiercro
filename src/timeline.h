@@ -908,6 +908,9 @@ public:
     // Where a video clip sits in the frame at `frame` (sequence pixels):
     // center, size and rotation, for the monitor's transform handles.
     Q_INVOKABLE QVariantMap clipBounds(int id, qint64 frame, bool fitToFrame) const;
+    // The topmost video clip whose picture covers (x, y), sequence pixels,
+    // at `frame`; 0 when none. A click in the Program Monitor selects it.
+    Q_INVOKABLE int pictureClipAt(qint64 frame, double x, double y, bool fitToFrame) const;
     // clipBounds(), or null when it equals `previous` (what the last call
     // gave): the monitor's overlay asks on every edit, and an edit that
     // didn't move the clip then hands the script engine nothing to collect.

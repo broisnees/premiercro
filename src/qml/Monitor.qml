@@ -609,6 +609,16 @@ Item {
                                 textEditor.begin(id, layers[0])
                         }
                         Ui.tool = "select"
+                        return
+                    }
+                    // A click on the picture picks the topmost clip there, as
+                    // in Premiere (its handles then show).
+                    if (Ui.tool === "select" && !monitor.isSource && event.button === Qt.LeftButton) {
+                        const r = view.frameRect
+                        const sx = r.width / Math.max(1, timeline.frameWidth), s = r.height / Math.max(1, timeline.frameHeight)
+                        const id = timeline.pictureClipAt(program.position, (event.x - r.x) / sx, (event.y - r.y) / s, prefs.mediaScaling === "fit")
+                        if (id > 0 && timeline.selection.indexOf(id) < 0)
+                            timeline.selectIds([id])
                     }
                 }
                 onPositionChanged: (event) => {
@@ -2211,7 +2221,11 @@ Item {
                 // anchor less the anchor turned.
                 readonly property real shownCx: baseCx + anchorX - (Math.cos(turnRadians) * anchorX - Math.sin(turnRadians) * anchorY)
                 readonly property real shownCy: baseCy + anchorY - (Math.sin(turnRadians) * anchorX + Math.cos(turnRadians) * anchorY)
-                readonly property real shownW: (bounds.w || 0) * liveScale
+                // Uniform Scale off: Scale Width drives the width alone.
+                readonly property real liveScaleW: bounds.uniform === false
+                                                   ? (live.scaleWidth !== undefined ? live.scaleWidth / Math.max(0.0001, bounds.scaleWidth || 100) : 1)
+                                                   : liveScale
+                readonly property real shownW: (bounds.w || 0) * liveScaleW
                 readonly property real shownH: (bounds.h || 0) * liveScale
                 x: view.frameRect.x + (shownCx - shownW / 2) * sx
                 y: view.frameRect.y + (shownCy - shownH / 2) * s
@@ -2282,30 +2296,63 @@ Item {
                 Repeater {
                     model: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1]]
                     Rectangle {
+                        id: scaleHandle
                         required property var modelData
+                        objectName: "scaleHandle"
+                        // A side handle, not a corner: with Uniform Scale off it
+                        // stretches one way only, as in Premiere.
+                        readonly property bool side: modelData[0] === 0.5 || modelData[1] === 0.5
+                        readonly property bool across: modelData[1] === 0.5 // drives the width
                         x: modelData[0] * overlay.width - 4
                         y: modelData[1] * overlay.height - 4
                         width: 8; height: 8
-                        color: "white"
+                        color: handleMouse.containsMouse || handleMouse.pressed ? Style.accent : "white"
                         border.color: Style.accent
                         MouseArea {
+                            id: handleMouse
                             anchors.fill: parent
                             anchors.margins: -4
-                            cursorShape: Qt.SizeFDiagCursor
+                            hoverEnabled: true
+                            // Each handle's own resize cursor.
+                            cursorShape: scaleHandle.side ? (scaleHandle.across ? Qt.SizeHorCursor : Qt.SizeVerCursor)
+                                         : (scaleHandle.modelData[0] === scaleHandle.modelData[1] ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor)
                             property real startDistance
                             property real startScale
-                            function distance(p) {
-                                const c = overlay.mapToItem(monitor, overlay.width / 2, overlay.height / 2)
-                                return Math.hypot(p.x - c.x, p.y - c.y)
+                            property real startWidth
+                            property real startAlong
+                            // From the box's center, and along the box's own
+                            // axis (it may be turned).
+                            function center() { return overlay.mapToItem(monitor, overlay.width / 2, overlay.height / 2) }
+                            function distance(p) { const c = center(); return Math.hypot(p.x - c.x, p.y - c.y) }
+                            function along(p) {
+                                const c = center(), a = overlay.rotation * Math.PI / 180
+                                const dx = p.x - c.x, dy = p.y - c.y
+                                return Math.abs(scaleHandle.across ? dx * Math.cos(a) + dy * Math.sin(a) : -dx * Math.sin(a) + dy * Math.cos(a))
                             }
                             preventStealing: true
                             onPressed: (event) => {
-                                startDistance = Math.max(1, distance(mapToItem(monitor, event.x, event.y)))
+                                const p = mapToItem(monitor, event.x, event.y)
+                                startDistance = Math.max(1, distance(p))
+                                startAlong = Math.max(1, along(p))
                                 startScale = overlay.bounds.scale
+                                startWidth = overlay.bounds.scaleWidth || overlay.bounds.scale
                             }
                             onPositionChanged: (event) => {
-                                if (pressed)
-                                    overlay.set("scale", Math.max(0, startScale * distance(mapToItem(monitor, event.x, event.y)) / startDistance))
+                                if (!pressed)
+                                    return
+                                const p = mapToItem(monitor, event.x, event.y)
+                                if (overlay.bounds.uniform === false && scaleHandle.side) {
+                                    const k = along(p) / startAlong
+                                    if (scaleHandle.across)
+                                        overlay.set("scaleWidth", Math.max(0, Math.round(startWidth * k * 10) / 10))
+                                    else
+                                        overlay.set("scale", Math.max(0, Math.round(startScale * k * 10) / 10))
+                                    return
+                                }
+                                const k = distance(p) / startDistance
+                                overlay.set("scale", Math.max(0, startScale * k))
+                                if (overlay.bounds.uniform === false)
+                                    overlay.set("scaleWidth", Math.max(0, startWidth * k))
                             }
                             onReleased: overlay.finish()
                             onCanceled: overlay.finish()

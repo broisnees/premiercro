@@ -1,0 +1,11 @@
+[
+ {"wait": 800},
+ {"eval": "program.seek(30); timeline.selectIds([]); Ui.transitionClipboard = { find: function f(o, n) { if (!o) return null; if (o.objectName === n) return o; for (const c of Array.from(o.children || [])) { const r = f(c, n); if (r) return r } return null } }; true"},
+ {"wait": 300},
+ {"eval": "const pp = programPanel; const g = pp.mapToItem(null, pp.width / 2, pp.height * 0.4); Ui.transitionClipboard.at = [g.x, g.y]; true"},
+ {"click": "Ui.transitionClipboard.at"},
+ {"wait": 200},
+ {"check": "timeline.selection.indexOf(timeline.topVideoClipAt(30)) >= 0", "note": "clicking the picture selects the clip under the pointer"},
+ {"check": "timeline.pictureClipAt(30, -50, -50, false) === 0", "note": "nothing is picked off the picture"},
+ {"quit": 0}
+]

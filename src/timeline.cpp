@@ -6521,6 +6521,30 @@ QVariantList Timeline::graphicLayers(int id, qint64 frame) const
     return list;
 }
 
+int Timeline::pictureClipAt(qint64 frame, double x, double y, bool fitToFrame) const
+{
+    int best = 0, bestTrack = -1;
+    for (const Clip &clip : m_state.clips) {
+        if (clip.start > frame || clip.end() <= frame || clip.track <= bestTrack || clip.kind == "transition"
+            || !m_state.tracks.value(clip.track).video || m_state.tracks.value(clip.track).hidden || !clip.enabled)
+            continue;
+        const QVariantMap b = clipBounds(clip.id, frame, fitToFrame);
+        if (!b.value("valid").toBool())
+            continue;
+        // Into the box's own frame: about the anchor, then unturned.
+        const double ax = b.value("ax").toDouble(), ay = b.value("ay").toDouble();
+        const double a = qDegreesToRadians(b.value("rotation").toDouble());
+        const double px = b.value("cx").toDouble() + ax, py = b.value("cy").toDouble() + ay; // the pivot
+        const double dx = x - px, dy = y - py;
+        const double lx = std::cos(-a) * dx - std::sin(-a) * dy + ax, ly = std::sin(-a) * dx + std::cos(-a) * dy + ay;
+        if (std::abs(lx) <= b.value("w").toDouble() / 2 && std::abs(ly) <= b.value("h").toDouble() / 2) {
+            best = clip.id;
+            bestTrack = clip.track;
+        }
+    }
+    return best;
+}
+
 QVariantMap Timeline::clipBounds(int id, qint64 frame, bool fitToFrame) const
 {
     const Clip *clip = m_state.find(id);
@@ -6547,15 +6571,20 @@ QVariantMap Timeline::clipBounds(int id, qint64 frame, bool fitToFrame) const
         native = QSizeF(m_state.width, m_state.height);
     const double fit = fitToFrame ? qMin(m_state.width / native.width(), m_state.height / native.height()) : 1.0;
     const double scale = clip->param("motion", "scale", time, 100) / 100.0;
+    // Uniform Scale off: Scale is the height, Scale Width the width.
+    const bool uniform = clip->param("motion", "uniform", time, 1) >= 0.5;
+    const double scaleWidth = uniform ? scale : clip->param("motion", "scaleWidth", time, 100) / 100.0;
     return {{"valid", true},
             {"start", clip->start},
             {"end", clip->end()},
             {"cx", m_state.width / 2.0 + clip->param("motion", "x", time, 0)},
             {"cy", m_state.height / 2.0 + clip->param("motion", "y", time, 0)},
-            {"w", native.width() * fit * scale},
+            {"w", native.width() * fit * scaleWidth},
             {"h", native.height() * fit * scale},
             {"rotation", clip->param("motion", "rotation", time, 0)},
             {"scale", scale * 100},
+            {"scaleWidth", scaleWidth * 100},
+            {"uniform", uniform},
             {"x", clip->param("motion", "x", time, 0)},
             {"y", clip->param("motion", "y", time, 0)},
             {"ax", clip->param("motion", "anchorX", time, 0)},
