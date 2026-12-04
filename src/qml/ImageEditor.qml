@@ -112,7 +112,9 @@ Item {
                 onPressedChanged: if (pressed) reload()
                 onActivated: (index) => { if (items[index]) imageEditor.open(items[index].path) }
                 Component.onCompleted: reload()
-                Connections { target: mediaPool; function onCountChanged() { openBox.reload() } }
+                // While shown: an import's every file reloaded it, hidden.
+                Connections { target: mediaPool; enabled: openBox.visible; function onCountChanged() { openBox.reload() } }
+                onVisibleChanged: if (visible) reload()
             }
             PButton {
                 objectName: "imageOpenSelected"

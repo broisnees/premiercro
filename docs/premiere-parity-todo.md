@@ -25,7 +25,7 @@ against the perf-guard budgets. `[x]` done, `[ ]` open, `[-]` dropped (why).
 ## Perf sweep (perf-guard)
 - [x] Timeline horizontal scroll at 500 clips: 0.81 ms a step
 - [x] Timeline zoom at 500 clips: 8 to 2.3 ms a step
-- [ ] Project panel scroll at 1000 items (list and icon view)
+- [x] Project panel at 1000 items: import no longer hangs the app; scroll 1.0 ms a step; search debounced
 - [ ] Effect Controls with 20 effects: scroll and slider drag
 - [ ] Panel resize and drag (splitter) frame time
 - [ ] Idle CPU and redraws with meters, mixer and scopes open

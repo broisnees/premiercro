@@ -5,6 +5,7 @@ import QtQuick.Layouts
 // The Progress panel: everything working in the background, with a bar and
 // a way to stop it where it can stop.
 Item {
+    id: progressPanel
     readonly property var jobs: [
         { name: qsTr("Export"), active: exporter.running, progress: exporter.progress, detail: exporter.status, cancel: () => exporter.cancel() },
         { name: qsTr("Render Previews"), active: previews.busy, progress: previews.progress, detail: "", cancel: () => previews.cancel() },
@@ -26,10 +27,14 @@ Item {
         anchors.fill: parent
         anchors.margins: 8
         spacing: 10
+        // Keyed by the jobs' count, not the fresh list: an import's every
+        // file rebuilt the rows before.
         Repeater {
-            model: parent.parent.running
+            model: progressPanel.jobs.length
             ColumnLayout {
-                required property var modelData
+                required property int index
+                readonly property var modelData: progressPanel.jobs[index] || ({})
+                visible: modelData.active === true
                 width: parent.width
                 spacing: 4
                 RowLayout {
