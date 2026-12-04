@@ -36,10 +36,19 @@ Item {
     readonly property real frameW: (bounds.w || 1) / Math.max(0.0001, (bounds.scale === undefined ? 100 : bounds.scale) / 100)
     readonly property real frameH: (bounds.h || 1) / Math.max(0.0001, (bounds.scale === undefined ? 100 : bounds.scale) / 100)
 
+    // Matches the JSON of an effect that has points, so the rest (Lumetri
+    // with its hundreds of values) is never parsed.
+    readonly property var pointTypes: new RegExp('"type":"(' + Object.keys(pointKeys).join("|") + ')"')
+    property string handlesJson: "[]"
     function refresh() {
         const list = []
-        const c = clipId ? timeline.clip(clipId, Math.round(position)) : null
-        const fxs = c && c.effects ? c.effects : []
+        // Runs on every edit: the clip as JSON text costs far less than
+        // timeline.clip(), whose map JS converts value by value.
+        const parts = clipId ? timeline.clipJson(clipId, Math.round(position)) : []
+        const fxs = []
+        for (let i = 1; i < parts.length; ++i)
+            if (pointTypes.test(parts[i]))
+                fxs.push(JSON.parse(parts[i]))
         for (let i = 0; i < fxs.length; ++i) {
             const fx = fxs[i]
             const keys = pointKeys[fx.type]
@@ -61,6 +70,11 @@ Item {
                                 x: byKey[keys[k][0]], y: byKey[keys[k][1]] })
             }
         }
+        // Each new list repaints the outline canvas, as big as the monitor.
+        const json = JSON.stringify(list)
+        if (json === handlesJson)
+            return
+        handlesJson = json
         handles = list
     }
     onClipIdChanged: refresh()
