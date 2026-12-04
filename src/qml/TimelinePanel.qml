@@ -9,36 +9,95 @@ import A1Edit
 Item {
     id: tl
     readonly property real ppf: Ui.pxPerFrame
-    readonly property int headerWidth: 208
+    // The track headers' width: drag their right edge; double-click it for
+    // the default. Stored in preferences on release.
+    property int resizingHeaderWidth: -1
+    readonly property int headerWidth: resizingHeaderWidth > 0 ? resizingHeaderWidth
+                                     : Math.max(150, Math.min(480, prefs.timelineHeaderWidth || 208))
     readonly property int trackHeight: typeof prefs === "undefined" ? 52 : prefs.timelineTrackHeight
     readonly property int dividerHeight: 6
     readonly property var tracks: timeline.tracks
+    // Track rows keyed by track: a mute, solo or volume change updates the
+    // headers and lanes in place instead of rebuilding every one.
+    KeyedListModel { id: trackModel; keyProperty: "index"; values: tl.tracks }
+    // Marker lines and caption blocks, keyed the same way: one marker or
+    // caption edit touches its own item only.
+    KeyedListModel { id: markerLineModel; keyProperty: "frame"; values: timeline.markers }
+    KeyedListModel { id: captionBlockModel; keyProperty: "id"; values: timeline.captions }
     readonly property int videoRows: tracks.filter(t => t.video).length
     // Each track can be its own height; rows stack from these offsets, with
     // the divider between the video and audio tracks.
     // The caption track sits above the video tracks once there are captions.
     readonly property int captionHeight: timeline.captions.length > 0 || timeline.captionTracks.length > 0 || Ui.captionTrack ? 26 : 0
+    // Premiere's split timeline: the video tracks above a draggable divider,
+    // the audio tracks below it, each half scrolling on its own. Rows are
+    // placed where they show on screen: video rows rise from the divider
+    // (V1 against it), audio rows hang below it.
+    property real splitPos: -1          // the divider dragged here; -1 places it
+    property real videoLift: 0          // the video half scrolled up, away from V1
+    property real audioScroll: 0        // the audio half scrolled down, away from A1
+    // Blank room opened above the top video track while a drag is held at
+    // the top edge, so a clip can be dropped onto a new track there.
+    property real dropHeadroom: 0
+    readonly property real videoStack: {
+        let h = captionHeight
+        for (let i = 0; i < videoRows; ++i)
+            h += heightOf(i)
+        return h
+    }
+    readonly property real audioStack: {
+        let h = busHeight + mixHeight + 24
+        for (let i = videoRows; i < tracks.length; ++i)
+            h += heightOf(i)
+        return h
+    }
+    // Placed: everything fits as one stack; otherwise the audio tracks get
+    // their room and the video half at least half the panel.
+    readonly property real splitY: {
+        const h = lanes.height
+        const s = splitPos >= 0 ? splitPos
+                : videoStack + dividerHeight + audioStack <= h ? videoStack
+                : Math.max(Math.min(videoStack, h / 2), h - dividerHeight - audioStack)
+        return Math.round(Math.max(Math.min(24, videoStack), Math.min(s, h - dividerHeight - 24)))
+    }
+    readonly property real maxVideoLift: Math.max(0, videoStack + dropHeadroom - splitY)
+    readonly property real maxAudioScroll: Math.max(0, audioStack - (lanes.height - splitY - dividerHeight))
+    onMaxVideoLiftChanged: if (videoLift > maxVideoLift) videoLift = maxVideoLift
+    onMaxAudioScrollChanged: if (audioScroll > maxAudioScroll) audioScroll = maxAudioScroll
+    // Scrolls the half under `y` by `dy` pixels (positive: further down the tracks).
+    function scrollRows(y, dy) {
+        if (y < splitY + dividerHeight / 2 && videoRows > 0)
+            videoLift = Math.max(0, Math.min(maxVideoLift, videoLift - dy))
+        else
+            audioScroll = Math.max(0, Math.min(maxAudioScroll, audioScroll + dy))
+    }
     readonly property var rowOffsets: {
         const out = []
-        let y = captionHeight
-        for (let i = 0; i < tracks.length; ++i) {
-            if (i === videoRows)
-                y += dividerHeight
+        let y = splitY + videoLift
+        for (let i = 0; i < videoRows; ++i)
+            y -= heightOf(i)
+        for (let i = 0; i < videoRows; ++i) {
             out.push(y)
             y += heightOf(i)
         }
-        if (tracks.length === videoRows)
-            y += dividerHeight
+        y = splitY + dividerHeight - audioScroll
+        for (let i = videoRows; i < tracks.length; ++i) {
+            out.push(y)
+            y += heightOf(i)
+        }
         out.push(y)
         return out
     }
+    // The caption track's top, above the video tracks.
+    readonly property real captionY: splitY + videoLift - videoStack
+    // Where the audio tracks end: the submixes and the Mix follow.
     readonly property real lanesHeight: rowOffsets[rowOffsets.length - 1]
     // The Mix track under the audio tracks: the master volume and its keyframes.
     readonly property real mixHeight: prefs.timelineShowMix === false ? 0 : 34
     // Submix tracks, a row each between the audio tracks and the Mix.
     readonly property var submixRows: prefs.timelineShowMix === false ? [] : timeline.submixes
     readonly property real busHeight: submixRows.length * 34
-    readonly property real dividerY: videoRows < tracks.length ? rowOffsets[videoRows] - dividerHeight : lanesHeight - dividerHeight
+    readonly property real dividerY: splitY
     readonly property real viewLeft: lanes.contentX
     readonly property real viewRight: lanes.contentX + lanes.width
 
@@ -83,6 +142,29 @@ Item {
     property real dropFrame: 0
     property real dropLength: 0
     property var dropRows: []
+    // 1 or 2 while a drop (or a clip drag, dragZone) would make a new
+    // video or audio track (newTrackZone).
+    property int dropZone: 0
+    property int dragZone: 0
+    // The outline of a clip on the track a drop or drag would make.
+    function newTrackRect(zone) {
+        if (zone === 1) {
+            const top = Math.max(0, captionY - trackHeight)
+            return Qt.rect(0, top + 1, 0, Math.max(4, captionY - top - 2))
+        }
+        return Qt.rect(0, lanesHeight + 1, 0, trackHeight - 2)
+    }
+    // A clip drag released over a new-track zone: make the track, then
+    // move the clips onto it, as one undo step.
+    function moveToNewTrack(ids, frames, clipRow, video) {
+        const rowsBefore = tracks.length
+        timeline.beginGesture()
+        const made = timeline.addTrack(video)
+        if (made)
+            timeline.moveClips(ids, frames, video ? -(clipRow + 1) : rowsBefore - clipRow)
+        timeline.endGesture()
+        return made
+    }
 
     // While a header's edge is dragged, its height previews here and is
     // stored once on release (storing rebuilds the track list).
@@ -93,28 +175,62 @@ Item {
             return resizingHeight
         const t = tracks[row]
         const h = t && t.height > 0 ? t.height : trackHeight
-        return zoomScale === 1 ? h : Math.max(22, Math.min(400, Math.round(h * zoomScale)))
+        const scaled = zoomScale !== 1 && t && (zoomVideo === undefined || t.video === zoomVideo)
+        return scaled ? Math.max(22, Math.min(400, Math.round(h * zoomScale))) : h
     }
-    // While a round end of the vertical zoom bar is dragged, every track
-    // scales by this, live; the release stores the heights.
+    // While a round end of a half's zoom bar is dragged, that half's tracks
+    // (zoomVideo; every track when undefined) scale by this, live; the
+    // release stores the heights.
     property real zoomScale: 1
+    property var zoomVideo: undefined
     function commitZoomScale() {
-        const s = zoomScale
+        const s = zoomScale, video = zoomVideo
+        zoomScale = 1
+        zoomVideo = undefined
         if (s === 1)
             return
         const fit = (h) => Math.max(22, Math.min(400, Math.round(h * s)))
-        for (const t of tracks)
-            if (t.height > 0)
-                timeline.setTrackHeight(t.index, fit(t.height))
-        prefs.set("timelineTrackHeight", Math.max(24, Math.min(160, Math.round(prefs.timelineTrackHeight * s))))
-        zoomScale = 1
+        for (const t of tracks) {
+            if (video !== undefined && t.video !== video)
+                continue
+            if (t.height > 0 || video !== undefined)
+                timeline.setTrackHeight(t.index, fit(t.height > 0 ? t.height : trackHeight))
+        }
+        if (video === undefined)
+            prefs.set("timelineTrackHeight", Math.max(24, Math.min(160, Math.round(prefs.timelineTrackHeight * s))))
     }
     function rowY(row) { return rowOffsets[Math.max(0, Math.min(row, rowOffsets.length - 1))] }
+    // The row in the half under `y`, the nearest one past either end.
     function rowAt(y) {
-        for (let i = 0; i < tracks.length; ++i)
+        const audio = videoRows === 0 || (videoRows < tracks.length && y >= splitY + dividerHeight / 2)
+        const from = audio ? videoRows : 0, to = audio ? tracks.length : videoRows
+        for (let i = from; i < to; ++i)
             if (y < rowOffsets[i] + heightOf(i))
-                return Math.max(0, y < rowOffsets[i] ? i - 1 : i)
-        return Math.max(0, tracks.length - 1)
+                return i
+        return Math.max(0, to - 1)
+    }
+    // The row under `y`, or -1 over blank space or the divider.
+    function rowUnder(y) {
+        const row = rowAt(y)
+        return row < tracks.length && y >= rowOffsets[row] && y < rowOffsets[row] + heightOf(row) ? row : -1
+    }
+    // Over the blank space above the top video track (and its caption
+    // track) or below the bottom audio track: a drop there makes a new
+    // track, as in Premiere. 0 elsewhere, 1 for a new video, 2 audio.
+    function newTrackZone(y) {
+        if (y < splitY && videoRows > 0 && y < captionY)
+            return 1
+        if (y >= splitY + dividerHeight && y >= lanesHeight)
+            return 2
+        return 0
+    }
+    // While dragging at the top of the video half, open blank room above
+    // the top track and scroll to it; it closes once the drag ends.
+    function followDragEdge(y) {
+        if (y < 14 && y < splitY && dropHeadroom === 0) {
+            dropHeadroom = 40
+            videoLift = maxVideoLift
+        }
     }
     function frameAt(x) { return Math.max(0, Math.round(x / ppf)) }
     function snap(frame, exclude) {
@@ -163,6 +279,9 @@ Item {
         trimLink = 0
         hint = ""
         Ui.statusHint = ""
+        dropHeadroom = 0
+        dragZone = 0
+        Ui.slipPreview = null
     }
     // The time readout follows the pointer, just below it, as Premiere's does.
     function showHint(text, item, x, y) {
@@ -333,9 +452,14 @@ Item {
         const media = Ui.dragMedia
         if (!media)
             return
-        const row = rowAt(y)
-        const startUs = Math.max(0, media.inUs)
-        const endUs = media.outUs > 0 ? media.outUs : (media.isStill ? startUs + 5e6 : media.durationUs)
+        followDragEdge(y)
+        const zone = newTrackZone(y)
+        dropZone = zone === 1 && media.hasVideo !== false ? 1 : zone === 2 && media.hasAudio ? 2 : 0
+        const row = dropZone === 1 ? 0 : dropZone === 2 ? tracks.length - 1 : rowAt(y)
+        // A library graphic carries no times: it drops as a still would, so
+        // the length (and the snapped frame) stays a number.
+        const startUs = Math.max(0, media.inUs || 0)
+        const endUs = media.outUs > 0 ? media.outUs : (media.isStill || !(media.durationUs > 0) ? startUs + 5e6 : media.durationUs)
         dropLength = Math.max(1, Math.floor((endUs - startUs) * timeline.fps / 1e6))
         let frame = frameAt(x)
         if (Ui.snapping) {
@@ -345,8 +469,10 @@ Item {
         dropFrame = Math.max(0, frame)
         const rows = []
         const video = tracks[row].video
-        const partner = partnerRow(row)
-        if (video ? media.hasVideo : media.hasAudio)
+        // A new track's partner is the last one of the other kind, where
+        // placeMedia puts it.
+        const partner = dropZone === 1 ? tracks.length - 1 : dropZone === 2 ? 0 : partnerRow(row)
+        if ((video ? media.hasVideo : media.hasAudio) && dropZone === 0)
             rows.push(row)
         if ((video ? media.hasAudio : media.hasVideo) && partner >= 0)
             rows.push(partner)
@@ -356,11 +482,61 @@ Item {
             dropRows = rows
         dropping = true
     }
-    onDroppingChanged: Ui.dropPreview = dropping
+    onDroppingChanged: {
+        Ui.dropPreview = dropping
+        if (!dropping) {
+            dropZone = 0
+            dropHeadroom = 0
+        }
+    }
+
+    // One half of the split headers or lanes: it clips what scrolls out of
+    // it, and its inner item keeps the panel's own coordinates.
+    component Half: Item {
+        property bool audio
+        readonly property alias inner: innerItem
+        y: audio ? tl.splitY + tl.dividerHeight : 0
+        height: audio ? Math.max(0, lanes.height - y) : tl.splitY
+        clip: true
+        Item { id: innerItem; y: -parent.y; width: parent.width; height: lanes.height }
+    }
+    // The divider between the halves: drag it to give one half more room,
+    // double-click to place it again.
+    component Divider: Rectangle {
+        objectName: "trackDivider"
+        y: tl.splitY
+        height: tl.dividerHeight
+        color: dividerMouse.containsMouse || dividerMouse.pressed ? Style.gray(0.3) : Style.window
+        MouseArea {
+            id: dividerMouse
+            anchors { fill: parent; topMargin: -2; bottomMargin: -2 }
+            hoverEnabled: true
+            preventStealing: true
+            cursorShape: Qt.SplitVCursor
+            property real pressY
+            property real startSplit
+            // Placed again: the divider moving away under the pointer
+            // mustn't count as a drag.
+            property bool placed: false
+            onPressed: (event) => { pressY = mapToItem(tl, 0, event.y).y; startSplit = tl.splitY; placed = false }
+            onPositionChanged: (event) => {
+                if (pressed && !placed)
+                    tl.splitPos = Math.max(24, Math.min(lanes.height - tl.dividerHeight - 24, startSplit + mapToItem(tl, 0, event.y).y - pressY))
+            }
+            onDoubleClicked: { placed = true; tl.splitPos = -1 }
+        }
+    }
 
     Connections {
         target: program
+        // The view follows only a playhead that really moved: a repaint or
+        // an edit that re-announces the same frame must not pull the view
+        // back after I've scrolled away from it.
+        property real lastFollowed: -1
         function onPositionChanged() {
+            if (program.position === lastFollowed)
+                return
+            lastFollowed = program.position
             if (prefs.timelineScroll === "none" && program.playing)
                 return
             const x = program.position * tl.ppf
@@ -394,10 +570,13 @@ Item {
                 anchors.topMargin: 4
                 anchors.bottomMargin: 6
                 spacing: 4
-                TextInput {
+                TimecodeField {
                     id: timecodeInput
+                    objectName: "timelineTimecode"
+                    player: program
                     // With Show Audio Time Units, seconds then samples or ms.
-                    function shown() { return timeline.audioUnits ? timeline.audioTimecode(program.position) : timeline.timecode(program.position) }
+                    shown: timeline.audioUnits ? timeline.audioTimecode(program.position) : timeline.timecode(program.position)
+                    parse: parsed
                     function parsed(input) {
                         const parts = input.trim().split(/[:;.]/)
                         if (!timeline.audioUnits || parts.length !== 4 || parts.some(p => !/^\d+$/.test(p)))
@@ -407,45 +586,35 @@ Item {
                         const seconds = +parts[0] * 3600 + +parts[1] * 60 + +parts[2] + +parts[3] / unit
                         return Math.round(seconds * timeline.fps)
                     }
-                    text: shown()
-                    color: Style.accent
-                    font.pixelSize: 19
-                    font.features: { "tnum": 1 }
-                    selectByMouse: true
-                    onAccepted: {
-                        program.seek(parsed(text))
-                        text = Qt.binding(() => shown())
-                        tl.forceActiveFocus()
-                    }
-                    onActiveFocusChanged: if (!activeFocus) text = Qt.binding(() => shown())
-                    Keys.onEscapePressed: tl.forceActiveFocus()
+                    font.pixelSize: 16
+                    onDone: tl.forceActiveFocus()
                 }
                 RowLayout {
-                spacing: 8
+                spacing: 4
                 IconButton {
                     objectName: "nestSequencesButton"
-                    chip: true; icon: "insertNest"; iconSize: 17
+                    chip: true; icon: "insertNest"; iconSize: 15; implicitWidth: 24; implicitHeight: 22
                     tip: timeline.nestSequences ? qsTr("Insert and overwrite sequences as nests (click for individual clips)")
                                                 : qsTr("Insert and overwrite sequences as individual clips (click for nests)")
                     checked: timeline.nestSequences
                     onClicked: prefs.set("timelineNestSequences", !timeline.nestSequences)
                 }
                 Binding { target: timeline; property: "nestSequences"; value: prefs.timelineNestSequences !== false }
-                IconButton { chip: true; icon: "magnet"; iconSize: 18; tip: qsTr("Snap in Timeline"); shortcut: "S"; checked: Ui.snapping; onClicked: Ui.snapping = !Ui.snapping }
-                IconButton { chip: true; icon: "link"; iconSize: 18; tip: qsTr("Linked Selection"); checked: timeline.linkedSelection; onClicked: timeline.linkedSelection = !timeline.linkedSelection }
+                IconButton { chip: true; icon: "magnet"; iconSize: 15; implicitWidth: 24; implicitHeight: 22; tip: qsTr("Snap in Timeline"); shortcut: "S"; checked: Ui.snapping; onClicked: Ui.snapping = !Ui.snapping }
+                IconButton { chip: true; icon: "link"; iconSize: 15; implicitWidth: 24; implicitHeight: 22; tip: qsTr("Linked Selection"); checked: timeline.linkedSelection; onClicked: timeline.linkedSelection = !timeline.linkedSelection }
                 IconButton {
                     objectName: "selectionFollowsButton"
-                    chip: true; icon: "selectionFollows"; iconSize: 18
+                    chip: true; icon: "selectionFollows"; iconSize: 15; implicitWidth: 24; implicitHeight: 22
                     tip: qsTr("Selection Follows Playhead")
                     checked: Ui.selectionFollowsPlayhead
                     onClicked: Ui.run("sequence.selectionFollowsPlayhead")
                 }
-                IconButton { icon: "addMarker"; iconSize: 16; tip: qsTr("Add Marker"); shortcut: "M"; onClicked: Ui.run("markers.add") }
-                IconButton { icon: "wrench"; iconSize: 17; tip: qsTr("Timeline Display Settings"); onClicked: displayMenu.popup(this, 0, height) }
+                IconButton { icon: "addMarker"; iconSize: 14; implicitWidth: 24; implicitHeight: 22; tip: qsTr("Add Marker"); shortcut: "M"; onClicked: Ui.run("markers.add") }
+                IconButton { icon: "wrench"; iconSize: 14; implicitWidth: 24; implicitHeight: 22; tip: qsTr("Timeline Display Settings"); onClicked: displayMenu.popup(this, 0, height) }
                 // Caption track options: show them, pick the active track, add one.
                 IconButton {
                     objectName: "captionOptionsButton"
-                    text: "CC"
+                    text: "CC"; tint: Style.textDim; implicitHeight: 22
                     tip: qsTr("Caption Track Options")
                     onClicked: captionOptionsMenu.popup(this, 0, height)
                     PMenu {
@@ -573,9 +742,9 @@ Item {
                 Row {
                     anchors { left: parent.left; leftMargin: 6; verticalCenter: parent.verticalCenter }
                     spacing: 2
-                    IconButton { icon: "plus"; iconSize: 12; text: "V"; tip: qsTr("Add Video Track"); onClicked: timeline.addTrack(true) }
-                    IconButton { icon: "plus"; iconSize: 12; text: "A"; tip: qsTr("Add Audio Track"); onClicked: timeline.addTrack(false) }
-                    IconButton { icon: "plus"; iconSize: 12; text: "…"; tip: qsTr("Add Tracks…"); onClicked: tl.openAddTracks() }
+                    IconButton { icon: "plus"; iconSize: 10; implicitHeight: 20; tint: Style.textDim; text: "V"; tip: qsTr("Add Video Track"); onClicked: timeline.addTrack(true) }
+                    IconButton { icon: "plus"; iconSize: 10; implicitHeight: 20; tint: Style.textDim; text: "A"; tip: qsTr("Add Audio Track"); onClicked: timeline.addTrack(false) }
+                    IconButton { icon: "plus"; iconSize: 10; implicitHeight: 20; tint: Style.textDim; text: "…"; tip: qsTr("Add Tracks…"); onClicked: tl.openAddTracks() }
                 }
                 Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Style.border }
             }
@@ -588,6 +757,7 @@ Item {
                 inPoint: timeline.inPoint
                 outPoint: timeline.outPoint
                 markers: timeline.markers
+                notes: reviewNotes.current
                 position: program.position
                 duration: timeline.duration
                 onScrub: (frame) => {
@@ -606,16 +776,52 @@ Item {
             spacing: 0
 
             Item {
+                id: headerColumn
                 Layout.preferredWidth: tl.headerWidth
                 Layout.fillHeight: true
                 clip: true
+                // The wheel over the headers scrolls the tracks up and down
+                // (Alt and Shift on a header resize it instead).
+                MouseArea {
+                    anchors.fill: parent
+                    z: -1
+                    acceptedButtons: Qt.NoButton
+                    onWheel: (wheel) => {
+                        const amount = wheel.pixelDelta.y || wheel.angleDelta.y || wheel.angleDelta.x
+                        tl.scrollRows(wheel.y, -amount)
+                    }
+                }
+                // The headers' right edge: drag to resize them.
+                MouseArea {
+                    objectName: "headerResize"
+                    x: parent.width - 5
+                    width: 6
+                    height: parent.height
+                    z: 10
+                    hoverEnabled: true
+                    cursorShape: Qt.SplitHCursor
+                    property real startX
+                    property int startWidth
+                    onPressed: (event) => { startX = mapToItem(tl, event.x, 0).x; startWidth = tl.headerWidth; tl.resizingHeaderWidth = startWidth }
+                    onPositionChanged: (event) => {
+                        if (pressed)
+                            tl.resizingHeaderWidth = Math.max(150, Math.min(480, Math.round(startWidth + mapToItem(tl, event.x, 0).x - startX)))
+                    }
+                    onReleased: { prefs.set("timelineHeaderWidth", tl.resizingHeaderWidth); tl.resizingHeaderWidth = -1 }
+                    onCanceled: tl.resizingHeaderWidth = -1
+                    onDoubleClicked: { tl.resizingHeaderWidth = -1; prefs.set("timelineHeaderWidth", 208) }
+                    Rectangle { anchors.right: parent.right; width: 2; height: parent.height; color: Style.accent; visible: parent.containsMouse || parent.pressed }
+                }
+                Half { id: videoHeads; width: parent.width }
+                Half { id: audioHeads; audio: true; width: parent.width }
                 Item {
-                    y: -lanes.contentY
                     width: parent.width
-                    height: tl.lanesHeight
+                    height: parent.height
                     // Caption track header.
                     Rectangle {
+                        parent: videoHeads.inner
                         visible: tl.captionHeight > 0
+                        y: tl.captionY
                         width: tl.headerWidth - 1
                         height: tl.captionHeight
                         color: Style.panelAlt
@@ -662,11 +868,14 @@ Item {
                             onClicked: timeline.showCaptions = !timeline.showCaptions
                         }
                     }
-                    Repeater {
-                        model: tl.tracks
+                    Instantiator {
+                        // Keyed by track: a track's mute, height or first clip
+                        // updates its row in place, and a new track adds one.
+                        model: trackModel
                         TrackHeader {
-                            required property var modelData
                             required property int index
+                            required property var modelData
+                            parent: modelData.video ? videoHeads.inner : audioHeads.inner
                             y: tl.rowY(index)
                             width: tl.headerWidth - 1
                             height: tl.heightOf(index)
@@ -676,20 +885,16 @@ Item {
                             track: modelData
                         }
                     }
-                    Rectangle {
-                        y: tl.dividerY
-                        width: parent.width
-                        height: tl.dividerHeight
-                        color: Style.window
-                    }
+                    Divider { width: parent.width }
                     // Mix track header: its level at the playhead, and the
                     // automation mode it follows.
-                    Repeater {
+                    Instantiator {
                         model: tl.submixRows
                         Rectangle {
                             required property var modelData
                             required property int index
                             objectName: "submixHeader" + index
+                            parent: audioHeads.inner
                             y: tl.lanesHeight + index * 34
                             width: tl.headerWidth - 1
                             height: 34
@@ -723,6 +928,7 @@ Item {
                     }
                     Rectangle {
                         objectName: "mixTrackHeader"
+                        parent: audioHeads.inner
                         visible: tl.mixHeight > 0
                         y: tl.lanesHeight + tl.busHeight
                         width: tl.headerWidth - 1
@@ -760,19 +966,28 @@ Item {
                     interactive: false
                     boundsBehavior: Flickable.StopAtBounds
                     contentWidth: Math.max(width, (timeline.duration + Math.max(300, timeline.fps * 60)) * tl.ppf)
-                    contentHeight: Math.max(height, tl.lanesHeight + tl.busHeight + tl.mixHeight + 24)
+                    // The halves scroll the rows; the view itself only goes across.
+                    contentHeight: height
 
+                    // Row backgrounds go in the back halves, under the empty
+                    // lane's mouse area; clips in the front ones, over it.
+                    Half { id: videoBack; width: lanes.contentWidth }
+                    Half { id: audioBack; audio: true; width: lanes.contentWidth }
+                    Half { id: videoFront; width: lanes.contentWidth; z: 10 }
+                    Half { id: audioFront; audio: true; width: lanes.contentWidth; z: 10 }
 
                     // The caption track: a block per caption; click to pick,
                     // drag to move, drag an edge to trim, double-click to edit.
                     Rectangle {
+                        parent: videoBack.inner
                         visible: tl.captionHeight > 0
+                        y: tl.captionY
                         width: lanes.contentWidth
                         height: tl.captionHeight
                         color: Style.gray(0.110)
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.gray(0.094) }
                         Repeater {
-                            model: timeline.captions
+                            model: captionBlockModel
                             Rectangle {
                                 id: captionBlock
                                 required property var modelData
@@ -842,11 +1057,14 @@ Item {
                             }
                         }
                     }
-                    Repeater {
-                        model: tl.tracks
+                    Instantiator {
+                        // Keyed by track: a track's mute, height or first clip
+                        // updates its row in place, and a new track adds one.
+                        model: trackModel
                         Rectangle {
-                            required property var modelData
                             required property int index
+                            required property var modelData
+                            parent: modelData.video ? videoBack.inner : audioBack.inner
                             y: tl.rowY(index)
                             width: lanes.contentWidth
                             height: tl.heightOf(index)
@@ -859,12 +1077,7 @@ Item {
                             }
                         }
                     }
-                    Rectangle {
-                        y: tl.dividerY
-                        width: lanes.contentWidth
-                        height: tl.dividerHeight
-                        color: Style.window
-                    }
+                    Divider { width: lanes.contentWidth; z: 12 }
                     Rectangle {
                         visible: timeline.inPoint >= 0 || timeline.outPoint >= 0
                         x: Math.max(0, timeline.inPoint) * tl.ppf
@@ -873,13 +1086,28 @@ Item {
                         color: Qt.alpha(Style.accent, 0.04)
                     }
                     Repeater {
-                        model: timeline.markers
+                        model: markerLineModel
                         Rectangle {
                             required property var modelData
                             x: modelData.frame * tl.ppf
                             width: 1
                             height: tl.lanesHeight
                             color: Qt.alpha(Style.markerColor(modelData.color), 0.45)
+                        }
+                    }
+                    // What a silence, filler or take cut would remove, in
+                    // red, until I apply or clear it (Text panel).
+                    Repeater {
+                        model: transcriptTools ? transcriptTools.previewRanges : []
+                        Rectangle {
+                            required property var modelData
+                            objectName: "cutPreview"
+                            x: modelData.start * tl.ppf
+                            width: Math.max(1, (modelData.end - modelData.start) * tl.ppf)
+                            height: tl.lanesHeight
+                            color: Qt.alpha("#e5484d", 0.28)
+                            border.width: 1
+                            border.color: Qt.alpha("#e5484d", 0.7)
                         }
                     }
 
@@ -893,7 +1121,9 @@ Item {
                         property real pressGlobalX
                         property real pressGlobalY
                         property real startX
-                        property real startY
+                        property real startLift
+                        property real startAudio
+                        property bool handVideo
                         onPressed: (event) => {
                             Ui.activePanel = "timeline"
                             Ui.activeMonitor = "program"
@@ -902,13 +1132,17 @@ Item {
                             pressGlobalX = g.x
                             pressGlobalY = g.y
                             startX = lanes.contentX
-                            startY = lanes.contentY
+                            startLift = tl.videoLift
+                            startAudio = tl.audioScroll
+                            handVideo = event.y < tl.splitY + tl.dividerHeight / 2 && tl.videoRows > 0
+                            // A click on the empty lane lets go of picked edit points.
+                            Ui.selectedEdits = []
                             if (event.button === Qt.RightButton) {
                                 tl.menuFrame = tl.frameAt(event.x)
                                 tl.menuTrack = timeline.trackAtRow(tl.rowAt(event.y))
                                 // Right-click in a gap between clips picks it and
                                 // offers Ripple Delete alone, as Premiere does.
-                                const gap = event.y < tl.lanesHeight ? timeline.gapAt(tl.menuTrack, tl.menuFrame) : ({})
+                                const gap = tl.rowUnder(event.y) >= 0 ? timeline.gapAt(tl.menuTrack, tl.menuFrame) : ({})
                                 if (gap.end !== undefined && gap.start < tl.menuFrame) {
                                     timeline.clearSelection()
                                     Ui.selectedGap = { track: tl.menuTrack, row: tl.rowAt(event.y), start: gap.start, end: gap.end }
@@ -934,7 +1168,7 @@ Item {
                                     timeline.clearSelection()
                                 // A plain click between two clips picks the gap.
                                 Ui.selectedGap = null
-                                if (!(event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) && event.y < tl.lanesHeight) {
+                                if (!(event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) && tl.rowUnder(event.y) >= 0) {
                                     const row = tl.rowAt(event.y)
                                     const track = timeline.trackAtRow(row)
                                     const gap = timeline.gapAt(track, tl.frameAt(event.x))
@@ -980,7 +1214,10 @@ Item {
                                 return
                             const g = mapToGlobal(event.x, event.y)
                             lanes.contentX = Math.max(0, Math.min(lanes.contentWidth - lanes.width, startX - (g.x - pressGlobalX)))
-                            lanes.contentY = Math.max(0, Math.min(lanes.contentHeight - lanes.height, startY - (g.y - pressGlobalY)))
+                            if (handVideo)
+                                tl.videoLift = Math.max(0, Math.min(tl.maxVideoLift, startLift + (g.y - pressGlobalY)))
+                            else
+                                tl.audioScroll = Math.max(0, Math.min(tl.maxAudioScroll, startAudio - (g.y - pressGlobalY)))
                         }
                     }
 
@@ -994,31 +1231,49 @@ Item {
                         onDropped: (drop) => {
                             const media = Ui.dragMedia
                             const row = tl.rowAt(drop.y)
+                            const zone = tl.dropZone
+                            const rowsBefore = tl.tracks.length
                             tl.dropping = false
                             if (!media)
                                 return
                             Ui.activePanel = "timeline"
                             if (media.transition !== undefined)
                                 return
-                            timeline.placeMedia(media.mediaPath || media.path, tl.dropFrame, timeline.trackAtRow(row),
+                            // Above the top track or below the bottom one: a
+                            // new track first, then the clip on it, one undo step.
+                            const newTrack = zone > 0
+                            timeline.beginGesture()
+                            const track = newTrack && timeline.addTrack(zone === 1) ? rowsBefore : timeline.trackAtRow(row)
+                            if (media.libraryItem) { // the Libraries panel
+                                assetLibrary.insert(media.libraryItem, tl.dropFrame, track)
+                                timeline.endGesture()
+                                drop.accept()
+                                return
+                            }
+                            timeline.placeMedia(media.mediaPath || media.path, tl.dropFrame, track,
                                                 (drop.modifiers & Qt.ControlModifier) !== 0, media.inUs, media.outUs, 0, media.streams || 0)
+                            timeline.endGesture()
                             drop.accept()
                         }
                     }
 
-                    Repeater {
+                    Instantiator {
                         model: timeline
-                        delegate: TimelineClip { panel: tl }
+                        // Each clip sits in its half, which clips it.
+                        delegate: TimelineClip { panel: tl; parent: isVideo ? videoFront.inner : audioFront.inner }
                     }
 
                     // Show Track Keyframes: the track's volume line over its
                     // clips, so its points can be grabbed anywhere; presses
                     // away from the line go through to the clips.
-                    Repeater {
-                        model: tl.tracks
+                    Instantiator {
+                        // Keyed by track: a track's mute, height or first clip
+                        // updates its row in place, and a new track adds one.
+                        model: trackModel
                         TrackKeyframes {
-                            required property var modelData
                             required property int index
+                            required property var modelData
+                            parent: modelData.video ? videoFront.inner : audioFront.inner
                             visible: modelData.video === false && modelData.keyframes === "track"
                             y: tl.rowY(index)
                             width: lanes.contentWidth
@@ -1031,11 +1286,12 @@ Item {
 
                     // The Mix track's lane: the master volume line; Ctrl-click
                     // (or the Pen) adds a point, drag moves one.
-                    Repeater {
+                    Instantiator {
                         model: tl.submixRows
                         Item {
                             required property var modelData
                             required property int index
+                            parent: audioFront.inner
                             y: tl.lanesHeight + index * 34
                             width: lanes.contentWidth
                             height: 34
@@ -1051,6 +1307,7 @@ Item {
                         }
                     }
                     Rectangle {
+                        parent: audioFront.inner
                         visible: tl.mixHeight > 0
                         y: tl.lanesHeight + tl.busHeight
                         width: lanes.contentWidth
@@ -1060,6 +1317,7 @@ Item {
                     }
                     TrackKeyframes {
                         objectName: "mixTrackKeys"
+                        parent: audioFront.inner
                         visible: tl.mixHeight > 0
                         y: tl.lanesHeight + tl.busHeight
                         width: lanes.contentWidth
@@ -1069,6 +1327,22 @@ Item {
                         z: 25
                     }
 
+                    // A drop over a new-track zone: the clip on the track it
+                    // would make.
+                    Rectangle {
+                        objectName: "newTrackGhost"
+                        readonly property int zone: tl.dropping ? tl.dropZone : 0
+                        readonly property rect box: tl.newTrackRect(zone)
+                        visible: zone > 0
+                        x: tl.dropFrame * tl.ppf
+                        y: box.y
+                        width: Math.max(2, tl.dropLength * tl.ppf)
+                        height: box.height
+                        radius: Math.min(3, theme.radius)
+                        color: Qt.alpha(zone === 1 ? Style.videoClip : Style.audioClip, 0.55)
+                        border.color: "white"
+                        z: 30
+                    }
                     Repeater {
                         model: tl.dropping ? tl.dropRows : []
                         Rectangle {
@@ -1149,6 +1423,43 @@ Item {
                         color: "white"
                         z: 40
                     }
+                    // The voice-over take as it records: a clip from where it
+                    // began to the playhead, on its track, until it lands.
+                    Rectangle {
+                        id: liveTake
+                        objectName: "liveTake"
+                        readonly property int row: voiceOver.recording ? tl.tracks.findIndex(t => t.index === voiceOver.track) : -1
+                        readonly property real frames: Math.max(0, (voiceOver.punchOut >= 0 ? Math.min(program.position, voiceOver.punchOut) : program.position) - voiceOver.startFrame)
+                        visible: row >= 0
+                        x: voiceOver.startFrame * tl.ppf
+                        y: row >= 0 ? tl.rowY(row) + 1 : 0
+                        width: Math.max(2, frames * tl.ppf)
+                        height: row >= 0 ? tl.heightOf(row) - 2 : 0
+                        radius: 3
+                        color: Qt.rgba(0.42, 0.1, 0.09, 0.94)
+                        border.color: "#e0483e"
+                        border.width: 2
+                        clip: true
+                        z: 46
+                        // The input level, rising from the bottom.
+                        Rectangle {
+                            anchors.bottom: parent.bottom
+                            anchors.right: parent.right
+                            anchors.margins: 2
+                            width: Math.min(parent.width - 4, 6)
+                            height: (parent.height - 4) * Math.min(1, voiceOver.level)
+                            color: "#ff8a80"
+                        }
+                        Text {
+                            x: 6
+                            y: 3
+                            text: qsTr("● REC %1 · Space to stop").arg(timeline.timecode(Math.round(liveTake.frames)))
+                            color: "white"
+                            font.family: Style.font
+                            font.pixelSize: Style.small
+                            font.features: { "tnum": 1 }
+                        }
+                    }
                     Rectangle {
                         x: program.position * tl.ppf
                         width: 1
@@ -1170,98 +1481,136 @@ Item {
                     anchors.fill: lanes
                     acceptedButtons: Qt.NoButton
                     onWheel: (wheel) => {
-                        const pixel = wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0
+                        const mods = wheel.modifiers
+                        const alt = (mods & Qt.AltModifier) !== 0, ctrl = (mods & Qt.ControlModifier) !== 0, shift = (mods & Qt.ShiftModifier) !== 0
+                        // Only a touchpad moves the view one to one on both
+                        // axes. A Wayland mouse also sends pixel deltas and
+                        // scroll phases, so those can't tell a wheel from a
+                        // pad: taken as a pad, the plain wheel scrolled the
+                        // tracks instead of going across as Premiere does.
+                        const trackpad = (wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0)
+                                         && wheel.device && wheel.device.type === PointerDevice.TouchPad
+                        // Smooth pixel steps when the device gives them, notches otherwise.
+                        const pixels = wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y : wheel.pixelDelta.x
+                        // Qt turns Alt+wheel (and some mice turn Shift+wheel)
+                        // into a sideways scroll: take whichever axis moved.
+                        const notch = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.angleDelta.x
                         const across = prefs.timelineMouseScroll !== "vertical"
-                        // Horizontal scrolling (Windows): Ctrl scrolls up and
-                        // down instead; Alt zooms. Vertical (macOS): Ctrl and
-                        // Alt zoom.
-                        const ctrlVertical = across && (wheel.modifiers & Qt.ControlModifier) && !(wheel.modifiers & Qt.AltModifier)
-                        if (ctrlVertical && !pixel) {
-                            lanes.contentY = Math.max(0, Math.min(lanes.contentHeight - lanes.height, lanes.contentY - (wheel.angleDelta.y || wheel.angleDelta.x)))
-                        } else if (wheel.modifiers & (Qt.AltModifier | Qt.ControlModifier)) {
-                            // A trackpad zooms in proportion to the swipe; a wheel a step a notch.
-                            tl.zoomBy(pixel ? Math.exp(wheel.pixelDelta.y * 0.01) : wheel.angleDelta.y > 0 ? 1.25 : 0.8, wheel.x)
-                        } else if (pixel) {
-                            // A trackpad scrolls both ways at once, one to one, as native views do.
-                            lanes.contentX = Math.max(0, Math.min(lanes.contentWidth - lanes.width, lanes.contentX - wheel.pixelDelta.x))
-                            lanes.contentY = Math.max(0, Math.min(lanes.contentHeight - lanes.height, lanes.contentY - wheel.pixelDelta.y))
-                        } else if (wheel.angleDelta.x === 0 && ((wheel.modifiers & Qt.ShiftModifier) !== 0) === across) {
-                            // Timeline Mouse Scrolling: the plain wheel goes
-                            // across (Shift: up and down), or the other way round.
-                            lanes.contentY = Math.max(0, Math.min(lanes.contentHeight - lanes.height, lanes.contentY - wheel.angleDelta.y))
+                        const clampX = (x) => Math.max(0, Math.min(Math.max(0, lanes.contentWidth - lanes.width), x))
+                        if (alt || (ctrl && !across)) {
+                            // Alt (and Ctrl with vertical scrolling) zooms at the
+                            // pointer, in proportion to how far the wheel turned,
+                            // so a high-resolution wheel zooms as fast as a notched one.
+                            const amount = trackpad ? (wheel.pixelDelta.y || wheel.pixelDelta.x) * 0.01 : notch / 120 * Math.log(1.25)
+                            if (amount !== 0)
+                                tl.zoomBy(Math.exp(amount), wheel.x)
+                        } else if (trackpad && !shift && !ctrl) {
+                            lanes.contentX = clampX(lanes.contentX - wheel.pixelDelta.x)
+                            tl.scrollRows(wheel.y, -wheel.pixelDelta.y)
                         } else {
-                            const delta = wheel.angleDelta.x !== 0 ? wheel.angleDelta.x : wheel.angleDelta.y
-                            lanes.contentX = Math.max(0, Math.min(lanes.contentWidth - lanes.width, lanes.contentX - delta))
+                            const amount = pixels !== 0 ? pixels : notch
+                            // A tilt wheel's sideways push always goes across.
+                            const sideways = wheel.angleDelta.y === 0 && wheel.angleDelta.x !== 0 && !shift
+                            // Timeline Mouse Scrolling: the plain wheel goes
+                            // across and Shift or Ctrl up and down, or the
+                            // other way round.
+                            const vertical = !sideways && (across ? (shift || ctrl) : !shift)
+                            if (vertical)
+                                tl.scrollRows(wheel.y, -amount)
+                            else
+                                lanes.contentX = clampX(lanes.contentX - amount)
                         }
                     }
                 }
 
-                // The vertical zoom scroll bar: drag the bar to scroll the
-                // tracks, its round ends to make every track taller or shorter.
+                // The vertical zoom scroll bars, one per half: drag a bar to
+                // scroll its tracks, its round ends to make that half's
+                // tracks taller or shorter.
                 Item {
                     id: vZoomBar
                     anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
                     width: 16
-                    readonly property real total: Math.max(1, lanes.contentHeight)
                     readonly property real knob: 13
-                    readonly property real room: height - knob
-                    Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 6; height: parent.height; radius: 3; color: Style.gray(0.15) }
-                    Rectangle {
-                        id: vThumb
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: lanes.contentY / vZoomBar.total * vZoomBar.room
-                        height: Math.max(vZoomBar.knob * 2, Math.min(1, lanes.height / vZoomBar.total) * vZoomBar.room + vZoomBar.knob)
-                        width: 12
-                        radius: 6
-                        color: vThumbMouse.pressed || vThumbMouse.containsMouse ? Style.gray(0.50) : Style.gray(0.42)
-                        MouseArea {
-                            id: vThumbMouse
-                            anchors { fill: parent; topMargin: vZoomBar.knob; bottomMargin: vZoomBar.knob }
-                            hoverEnabled: true
-                            preventStealing: true
-                            property real pressY
-                            property real startContent
-                            onPressed: (event) => { pressY = mapToItem(vZoomBar, 0, event.y).y; startContent = lanes.contentY }
-                            onPositionChanged: (event) => {
-                                if (!pressed)
-                                    return
-                                const dy = mapToItem(vZoomBar, 0, event.y).y - pressY
-                                lanes.contentY = Math.max(0, Math.min(lanes.contentHeight - lanes.height, startContent + dy / vZoomBar.room * vZoomBar.total))
+                    Repeater {
+                        model: [false, true]
+                        Item {
+                            id: vBar
+                            required property bool modelData
+                            readonly property bool audio: modelData
+                            y: audio ? tl.splitY + tl.dividerHeight : 0
+                            width: parent.width
+                            height: audio ? Math.max(0, lanes.height - y) : tl.splitY
+                            visible: height > vZoomBar.knob * 2
+                            readonly property real total: Math.max(1, height, audio ? tl.audioStack : tl.videoStack + tl.dropHeadroom)
+                            readonly property real room: height - vZoomBar.knob
+                            // How far below the top of its tracks the half shows.
+                            readonly property real offset: audio ? tl.audioScroll : tl.maxVideoLift - tl.videoLift
+                            function scrollTo(offset) {
+                                if (audio)
+                                    tl.audioScroll = Math.max(0, Math.min(tl.maxAudioScroll, offset))
+                                else
+                                    tl.videoLift = Math.max(0, Math.min(tl.maxVideoLift, tl.maxVideoLift - offset))
                             }
-                        }
-                        Repeater {
-                            model: [0, 1]
+                            Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 6; height: parent.height; radius: 3; color: Style.gray(0.15) }
                             Rectangle {
-                                required property int modelData
-                                objectName: "trackZoomKnob" + modelData
-                                y: modelData === 0 ? 0 : vThumb.height - height
+                                id: vThumb
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                width: vZoomBar.knob; height: vZoomBar.knob; radius: width / 2
-                                color: Style.gray(0.13)
-                                border.width: 2
-                                border.color: vKnobMouse.pressed || vKnobMouse.containsMouse ? Style.strong : Style.text
+                                y: vBar.offset / vBar.total * vBar.room
+                                height: Math.max(vZoomBar.knob * 2, Math.min(1, vBar.height / vBar.total) * vBar.room + vZoomBar.knob)
+                                width: 12
+                                radius: 6
+                                color: vThumbMouse.pressed || vThumbMouse.containsMouse ? Style.gray(0.50) : Style.gray(0.42)
                                 MouseArea {
-                                    id: vKnobMouse
-                                    anchors { fill: parent; margins: -3 }
+                                    id: vThumbMouse
+                                    anchors { fill: parent; topMargin: vZoomBar.knob; bottomMargin: vZoomBar.knob }
                                     hoverEnabled: true
                                     preventStealing: true
-                                    cursorShape: Qt.SizeVerCursor
                                     property real pressY
-                                    onPressed: (event) => { pressY = mapToItem(vZoomBar, 0, event.y).y; tl.zoomScale = 1 }
+                                    property real startOffset
+                                    onPressed: (event) => { pressY = mapToItem(vBar, 0, event.y).y; startOffset = vBar.offset }
                                     onPositionChanged: (event) => {
-                                        if (!pressed)
-                                            return
-                                        const dy = mapToItem(vZoomBar, 0, event.y).y - pressY
-                                        // A shorter bar shows fewer, taller tracks.
-                                        tl.zoomScale = Math.pow(1.01, modelData === 1 ? -dy : dy)
+                                        if (pressed)
+                                            vBar.scrollTo(startOffset + (mapToItem(vBar, 0, event.y).y - pressY) / vBar.room * vBar.total)
                                     }
-                                    onReleased: tl.commitZoomScale()
-                                    onCanceled: tl.commitZoomScale()
-                                    onDoubleClicked: {
-                                        for (const t of tl.tracks)
-                                            if (t.height > 0)
-                                                timeline.setTrackHeight(t.index, 0)
-                                        prefs.set("timelineTrackHeight", 44)
+                                }
+                                Repeater {
+                                    model: [0, 1]
+                                    Rectangle {
+                                        required property int modelData
+                                        objectName: "trackZoomKnob" + modelData
+                                        y: modelData === 0 ? 0 : vThumb.height - height
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        width: vZoomBar.knob; height: vZoomBar.knob; radius: width / 2
+                                        color: Style.gray(0.13)
+                                        border.width: 2
+                                        border.color: vKnobMouse.pressed || vKnobMouse.containsMouse ? Style.strong : Style.text
+                                        MouseArea {
+                                            id: vKnobMouse
+                                            anchors { fill: parent; margins: -3 }
+                                            hoverEnabled: true
+                                            preventStealing: true
+                                            cursorShape: Qt.SizeVerCursor
+                                            property real pressY
+                                            onPressed: (event) => { pressY = mapToItem(vZoomBar, 0, event.y).y; tl.zoomScale = 1; tl.zoomVideo = !vBar.audio }
+                                            onPositionChanged: (event) => {
+                                                if (!pressed)
+                                                    return
+                                                const dy = mapToItem(vZoomBar, 0, event.y).y - pressY
+                                                // A shorter bar shows fewer, taller tracks.
+                                                tl.zoomScale = Math.pow(1.01, modelData === 1 ? -dy : dy)
+                                            }
+                                            onReleased: tl.commitZoomScale()
+                                            onCanceled: tl.commitZoomScale()
+                                            // The half's tracks back to the default height.
+                                            onDoubleClicked: {
+                                                for (const t of tl.tracks)
+                                                    if (t.video === !vBar.audio)
+                                                        timeline.setTrackHeight(t.index, 0)
+                                                    else if (!(t.height > 0) && tl.trackHeight !== 44)
+                                                        timeline.setTrackHeight(t.index, tl.trackHeight)
+                                                prefs.set("timelineTrackHeight", 44)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1280,6 +1629,18 @@ Item {
             Layout.leftMargin: tl.headerWidth
             readonly property real total: Math.max(1, lanes.contentWidth)
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 6; radius: 3; color: Style.gray(0.15) }
+            // A press on the track beside the bar centers the view there and
+            // keeps dragging from that point.
+            MouseArea {
+                anchors.fill: parent
+                preventStealing: true
+                property real grab: 0
+                function place(x) {
+                    lanes.contentX = Math.max(0, Math.min(lanes.contentWidth - lanes.width, x / zoomBar.width * zoomBar.total - lanes.width / 2))
+                }
+                onPressed: (event) => place(event.x)
+                onPositionChanged: (event) => { if (pressed) place(event.x) }
+            }
             Rectangle {
                 id: thumb
                 x: lanes.contentX / zoomBar.total * zoomBar.width
@@ -1291,6 +1652,8 @@ Item {
                 MouseArea {
                     id: thumbMouse
                     hoverEnabled: true
+                    preventStealing: true
+                    cursorShape: pressed ? Qt.ClosedHandCursor : Qt.ArrowCursor
                     anchors.fill: parent
                     anchors.leftMargin: 8
                     anchors.rightMargin: 8
@@ -1425,6 +1788,7 @@ Item {
         PMenuItem { command: "clip.mergeClips" }
         PMenuItem { command: "clip.nest" }
         VItem { command: "sequence.makeSubsequence" }
+        PMenuItem { command: "sequence.revealNested" }
         PMenu {
             title: qsTr("Multi-Camera")
             PMenuItem { command: "clip.multicamEnable"; checkable: true; checked: timeline.selection.some(id => timeline.multicamEnabled(id)) }
@@ -1445,6 +1809,8 @@ Item {
             PMenuSeparator {}
             PMenuItem { text: qsTr("Default"); onTriggered: timeline.setClipValue(timeline.selection, "label", -1) }
         }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Add Marker"); onTriggered: timeline.addClipMarker(tl.menuClip, program.position) }
         PMenuSeparator {}
         PMenuItem { command: "clip.speed" }
         VItem { command: "clip.sceneDetect" }
@@ -1559,6 +1925,16 @@ Item {
             checked: menuData.kind === "adjustment" || (!!menuData.item && menuData.item.adjustmentLayer === true)
             onTriggered: timeline.setItemSettings(tl.menuClip, { adjustmentLayer: checked })
         }
+        // After Effects' Motion Blur switch: the layer blurs as it moves, at
+        // the sequence's shutter (Sequence Settings > Motion Blur).
+        VItem {
+            objectName: "clipMenuMotionBlur"
+            enabled: tl.menuVideo
+            text: qsTr("Motion Blur")
+            checkable: true
+            checked: (timeline.historyIndex, tl.menuClip > 0 && motionTools.motionBlur(tl.menuClip))
+            onTriggered: motionTools.setMotionBlur(timeline.selection.filter(i => timeline.clipIsVideo(i)).concat([tl.menuClip]), checked)
+        }
         PMenuSeparator {}
         PMenuItem { command: "file.linkMedia" }
         PMenuItem {
@@ -1605,7 +1981,6 @@ Item {
         PMenuItem { command: "edit.selectMatching" }
         PMenuItem { command: "clip.removeTransitions" }
         PMenuItem { command: "sequence.renderSelection" }
-        PMenuItem { text: qsTr("Add Clip Marker"); onTriggered: timeline.addClipMarker(tl.menuClip, program.position) }
         PMenuItem { command: "window.effectControls" }
     }
     // Essential Sound's tools for the clip menu's Enhance Audio, made on
