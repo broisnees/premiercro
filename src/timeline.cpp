@@ -585,6 +585,21 @@ void Timeline::applyLibrary(const QVector<SequenceEntry> &sequences, int active)
     loadActive(m_sequences[entryIndex(m_active)].state);
 }
 
+// The roles that differ when a clip only moved in time, or in time and
+// track; empty (every role) for any other change. Band and clip markers
+// are placed against the clip's start, so they go along.
+QList<int> Timeline::movedRoles(const Clip &was, const Clip &now)
+{
+    Clip probe = was;
+    probe.start = now.start;
+    if (probe == now)
+        return {StartRole, BandRole, ClipMarkersRole};
+    probe.track = now.track;
+    if (probe == now)
+        return {StartRole, TrackRole, RowRole, BandRole, ClipMarkersRole};
+    return {};
+}
+
 void Timeline::applyState(int sequenceId, const TimelineState &incoming)
 {
     // Undo restores edits, not how tall I've made the tracks since.
@@ -629,9 +644,16 @@ void Timeline::applyState(int sequenceId, const TimelineState &incoming)
     for (int row = 0; row < m_state.clips.size(); ++row) {
         const Clip &updated = next.clips[nextRows.value(m_state.clips[row].id)];
         present.insert(updated.id);
-        if (!(updated == m_state.clips[row]) || tracksDiffer) {
+        if (tracksDiffer) {
             m_state.clips[row] = updated;
             emit dataChanged(index(row), index(row));
+        } else if (!(updated == m_state.clips[row])) {
+            // A clip that only moved (a ripple shifts hundreds) announces
+            // just what moved: with no roles every delegate re-read all of
+            // them and re-ran every binding, over half of a ripple edit.
+            const QList<int> roles = movedRoles(m_state.clips[row], updated);
+            m_state.clips[row] = updated;
+            emit dataChanged(index(row), index(row), roles);
         }
     }
     QVector<Clip> added;

@@ -920,6 +920,7 @@ private:
         }
     };
     QHash<int, Derived> computeDerived() const;
+    static QList<int> movedRoles(const Clip &was, const Clip &now);
     const Derived &derived(int clipId) const;
     mutable QHash<int, Derived> m_derived;
     mutable bool m_derivedValid = false;
