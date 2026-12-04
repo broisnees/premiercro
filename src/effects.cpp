@@ -1648,7 +1648,7 @@ static QVector<EffectDef> builtinCatalog()
                    {"point6", tr("3 kHz"), 0, -60, 20, 0.1, 1, " dB"},
                    {"point7", tr("7 kHz"), 0, -60, 20, 0.1, 1, " dB"},
                    {"point8", tr("16 kHz"), 0, -60, 20, 0.1, 1, " dB"}}, {}});
-        d.append({"filterCurve", tr("Filter Curve EQ"), "Audio Effects/Filter and EQ", false, false,
+        d.append({"filterCurve", tr("Filter Curve EQ"), "Audio Effects/Audacity", false, false,
                   {{"length", tr("Filter Length"), 1, 0, 3, 1, 0, "", {tr("2048 taps"), tr("4096 taps"), tr("8192 taps"), tr("16384 taps")}, false},
                    {"scale", tr("Frequency Scale"), 0, 0, 1, 1, 0, "", {tr("Logarithmic"), tr("Linear")}, false},
                    {"range", tr("Curve Range"), 24, 6, 60, 1, 0, " dB", {}, false},
@@ -1817,7 +1817,7 @@ static QVector<EffectDef> builtinCatalog()
                    {"detRelease", tr("Detector Release"), 10, 1, 5000, 1, 0, " ms"},
                    {"sidechainLp", tr("Sidechain Low Pass"), 0, 0, 20000, 10, 0, " Hz"}},
                   {{"curve", tr("Transfer Curve"), "", "hidden"}}});
-        d.append({"autoDuck", tr("Auto Duck"), "Audio Effects/Amplitude and Compression", false, false,
+        d.append({"autoDuck", tr("Auto Duck"), "Audio Effects/Audacity", false, false,
                   {{"sidechain", tr("Duck Under"), 1, 0, 16, 1, 0, "", sidechainChoices(), false},
                    {"amount", tr("Duck Amount"), -12, -60, 0, 0.5, 1, " dB"},
                    {"threshold", tr("Threshold"), -30, -70, 0, 0.5, 1, " dB"},
@@ -1899,7 +1899,7 @@ static QVector<EffectDef> builtinCatalog()
                    {"attack", tr("Attack"), 2, 0, 200, 0.5, 1, " ms"},
                    {"release", tr("Release"), 150, 1, 3000, 1, 0, " ms"},
                    {"detect", tr("Detection"), 0, 0, 1, 1, 0, "", {tr("RMS"), tr("Peak")}, false}}, {}});
-        d.append({"noiseGate", tr("Noise Gate"), "Audio Effects/Amplitude and Compression", false, false,
+        d.append({"noiseGate", tr("Noise Gate"), "Audio Effects/Audacity", false, false,
                   {{"threshold", tr("Threshold"), -40, -96, 0, 0.5, 1, " dB"},
                    {"reduction", tr("Level Reduction"), -24, -100, 0, 0.5, 1, " dB"},
                    {"attack", tr("Attack"), 10, 0, 1000, 1, 0, " ms"},
@@ -1923,7 +1923,7 @@ static QVector<EffectDef> builtinCatalog()
                   {{"cutoff", tr("Cutoff"), 8000, 20, 20000, 10, 0, " Hz"},
                    {"slope", tr("Slope"), 1, 0, 5, 1, 0, "", {tr("6 dB/Octave"), tr("12 dB/Octave"), tr("18 dB/Octave"), tr("24 dB/Octave"), tr("36 dB/Octave"), tr("48 dB/Octave")}, false},
                    {"resonance", tr("Resonance"), 0, 0, 100, 0.5, 0, " %"}}, {}});
-        d.append({"bassTreble", tr("Bass and Treble"), "Audio Effects/Filter and EQ", false, false,
+        d.append({"bassTreble", tr("Bass and Treble"), "Audio Effects/Audacity", false, false,
                   {{"bass", tr("Bass"), 0, -30, 30, 0.1, 1, " dB"},
                    {"treble", tr("Treble"), 0, -30, 30, 0.1, 1, " dB"},
                    {"volume", tr("Volume"), 0, -30, 30, 0.1, 1, " dB"},
@@ -1974,7 +1974,7 @@ static QVector<EffectDef> builtinCatalog()
                    {"shimmer", tr("Shimmer"), 40, 0, 100, 0.5, 1, " %"},
                    {"damping", tr("Damping"), 40, 0, 100, 0.5, 1, " %"},
                    {"mix", tr("Mix"), 40, 0, 100, 0.5, 1, " %"}}, {}});
-        d.append({"audacityReverb", tr("Reverb"), "Audio Effects/Reverb", false, false,
+        d.append({"audacityReverb", tr("Reverb"), "Audio Effects/Audacity", false, false,
                   {{"roomSize", tr("Room Size"), 75, 0, 100, 0.5, 0, " %"},
                    {"preDelay", tr("Pre-delay"), 10, 0, 200, 0.5, 0, " ms"},
                    {"reverberance", tr("Reverberance"), 50, 0, 100, 0.5, 0, " %"},
@@ -1985,7 +1985,7 @@ static QVector<EffectDef> builtinCatalog()
                    {"dryGain", tr("Dry Gain"), -1, -20, 10, 0.1, 1, " dB"},
                    {"width", tr("Stereo Width"), 100, 0, 100, 0.5, 0, " %"},
                    {"wetOnly", tr("Wet Only"), 0, 0, 1, 1, 0, "", {}, false}}, {}});
-        d.append({"audioEcho", tr("Echo"), "Audio Effects/Delay and Echo", false, false,
+        d.append({"audioEcho", tr("Echo"), "Audio Effects/Audacity", false, false,
                   {{"delay", tr("Delay Time"), 1, 0.001, 10, 0.001, 3, " s", {}, false},
                    {"decay", tr("Decay Factor"), 0.5, 0, 0.99, 0.01, 2, ""}}, {}});
         d.append({"denoise", tr("DeNoise"), "Audio Effects/Noise Reduction/Restoration", false, false,
@@ -2026,7 +2026,7 @@ static QVector<EffectDef> builtinCatalog()
                   {{"attack", tr("Attack"), 0, -24, 24, 0.1, 1, " dB"},
                    {"sustain", tr("Sustain"), 0, -24, 24, 0.1, 1, " dB"},
                    {"output", tr("Output Gain"), 0, -24, 24, 0.1, 1, " dB"}}, {}});
-        d.append({"leveler", tr("Leveler"), "Audio Effects/Amplitude and Compression", false, false,
+        d.append({"leveler", tr("Leveler"), "Audio Effects/Audacity", false, false,
                   {{"target", tr("Target Level"), -18, -40, 0, 0.5, 1, " dB"},
                    {"maxBoost", tr("Max Boost"), 12, 0, 30, 0.5, 1, " dB"},
                    {"maxCut", tr("Max Cut"), 12, 0, 30, 0.5, 1, " dB"},
@@ -2038,7 +2038,7 @@ static QVector<EffectDef> builtinCatalog()
                    {"mode", tr("Shape"), 1, 0, 1, 1, 0, "", {tr("Hard"), tr("Soft")}, false},
                    {"oversample", tr("Oversampling"), 2, 0, 2, 1, 0, "", {tr("Off"), tr("2x"), tr("4x")}, false},
                    {"output", tr("Output Gain"), 0, -24, 24, 0.1, 1, " dB"}}, {}});
-        d.append({"noiseReduction", tr("Noise Reduction"), "Audio Effects/Noise Reduction/Restoration", false, false,
+        d.append({"noiseReduction", tr("Noise Reduction"), "Audio Effects/Audacity", false, false,
                   {{"reduction", tr("Noise Reduction"), 12, 0, 48, 0.5, 1, " dB"},
                    {"sensitivity", tr("Sensitivity"), 6, 0, 24, 0.25, 2, " dB"},
                    {"smoothing", tr("Frequency Smoothing"), 3, 0, 12, 1, 0, " bands", {}, false},
@@ -2085,7 +2085,7 @@ static QVector<EffectDef> builtinCatalog()
                    {"tone", tr("Tone"), 800, 100, 5000, 10, 0, " Hz"}}, {}});
         d.append({"tapeStop", tr("Tape Stop"), "Audio Effects/Time and Pitch", false, false,
                   {{"speed", tr("Tape Speed"), 100, 0, 100, 0.5, 1, " %"}}, {}});
-        d.append({"vocoder", tr("Vocoder"), "Audio Effects/Modulation", false, false,
+        d.append({"vocoder", tr("Vocoder"), "Audio Effects/Audacity", false, false,
                   {{"carrier", tr("Carrier"), 0, 0, 2, 1, 0, "", {tr("Sawtooth"), tr("Noise"), tr("Sidechain Track")}, false},
                    {"sidechain", tr("Sidechain"), 0, 0, 16, 1, 0, "", sidechainChoices(), false},
                    {"pitch", tr("Carrier Pitch"), 110, 20, 2000, 1, 1, " Hz"},
@@ -2134,7 +2134,7 @@ static QVector<EffectDef> builtinCatalog()
                   {{"delay", tr("Delay"), 15, 0, 40, 0.1, 1, " ms"},
                    {"side", tr("Delayed Side"), 0, 0, 1, 1, 0, "", {tr("Right"), tr("Left")}, false},
                    {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
-        d.append({"monoSum", tr("Stereo to Mono"), "Audio Effects/Stereo Imagery", false, false,
+        d.append({"monoSum", tr("Stereo to Mono"), "Audio Effects/Audacity", false, false,
                   {{"mode", tr("Mode"), 0, 0, 3, 1, 0, "", {tr("Sum"), tr("Left Only"), tr("Right Only"), tr("Phase-Aligned Sum")}, false}}, {}});
         d.append({"polarity", tr("Polarity (Phase Invert)"), "Audio Effects/Stereo Imagery", false, false,
                   {{"invertLeft", tr("Invert Left"), 0, 0, 1, 1, 0, "", {}, false},
@@ -2148,7 +2148,7 @@ static QVector<EffectDef> builtinCatalog()
                    {"sideGain", tr("Side Level"), 0, -60, 12, 0.1, 1, " dB"}}, {}});
         d.append({"stereoRotation", tr("Stereo Rotation"), "Audio Effects/Stereo Imagery", false, false,
                   {{"angle", tr("Angle"), 0, -90, 90, 0.5, 1, "°"}}, {}});
-        d.append({"vocalReduction", tr("Vocal Reduction and Isolation"), "Audio Effects/Stereo Imagery", false, false,
+        d.append({"vocalReduction", tr("Vocal Reduction and Isolation"), "Audio Effects/Audacity", false, false,
                   {{"action", tr("Action"), 0, 0, 3, 1, 0, "", {tr("Remove Vocals"), tr("Isolate Vocals"), tr("Remove Vocals to Mono"), tr("Remove Center Classic (Mono)")}, false},
                    {"strength", tr("Strength"), 2, 0.1, 50, 0.1, 1, ""},
                    {"lowCut", tr("Low Cut for Vocals"), 120, 0, 2000, 1, 0, " Hz"},
@@ -2203,7 +2203,7 @@ static QVector<EffectDef> builtinCatalog()
                    {"rate", tr("Sample Rate"), 11025, 100, 48000, 1, 0, " Hz"},
                    {"dither", tr("Dither"), 0, 0, 1, 1, 0, "", {}, false},
                    {"mix", tr("Mix"), 100, 0, 100, 0.5, 0, " %"}}, {}});
-        d.append({"tremolo", tr("Tremolo"), "Audio Effects/Modulation", false, false,
+        d.append({"tremolo", tr("Tremolo"), "Audio Effects/Audacity", false, false,
                   {{"wave", tr("Waveform"), 0, 0, 4, 1, 0, "", {tr("Sine"), tr("Triangle"), tr("Sawtooth"), tr("Inverse Sawtooth"), tr("Square")}, false},
                    {"phase", tr("Starting Phase"), 0, 0, 360, 1, 0, " °"},
                    {"stereoPhase", tr("Stereo Phase"), 0, 0, 180, 1, 0, " °"},
@@ -2211,7 +2211,7 @@ static QVector<EffectDef> builtinCatalog()
                    {"frequency", tr("Frequency"), 4, 0.1, 30, 0.05, 2, " Hz"},
                    {"sync", tr("Sync to Tempo"), 0, 0, 12, 1, 0, "", noteChoices(), false},
                    {"bpm", tr("Tempo"), 120, 20, 300, 0.1, 1, " BPM"}}, {}});
-        d.append({"wahwah", tr("Wahwah"), "Audio Effects/Modulation", false, false,
+        d.append({"wahwah", tr("Wahwah"), "Audio Effects/Audacity", false, false,
                   {{"frequency", tr("LFO Frequency"), 1.5, 0.1, 4, 0.05, 2, " Hz"},
                    {"phase", tr("LFO Start Phase"), 0, 0, 360, 1, 0, " °"},
                    {"depth", tr("Depth"), 70, 0, 100, 0.5, 0, " %"},
