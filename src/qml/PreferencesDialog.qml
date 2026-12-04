@@ -789,6 +789,18 @@ PDialog {
                     }
                     Note { objectName: "r3dSdkStatus"; text: rawSdks.status.r3d ? rawSdks.status.r3d.text : "" }
                     Note { text: qsTr(".braw and .r3d files decode through their makers' SDKs, which can't ship with A1Edit: download them from Blackmagic Design and RED, build with BRAW_SDK_DIR and R3DSDK_DIR, and name the run-time folders here.") }
+                    Heading { text: qsTr("Edit in Compositor") }
+                    Row2 {
+                        label: qsTr("Compositor:")
+                        PTextField {
+                            objectName: "compositorCommand"
+                            Layout.fillWidth: true
+                            placeholderText: qsTr("e.g. natron {source} (empty opens the link folder)")
+                            text: prefs.compositorCommand
+                            onEditingFinished: prefs.set("compositorCommand", text.trim())
+                        }
+                    }
+                    Note { text: qsTr("Edit in Compositor sends the clip, with a second of handles, as source.mov in a link folder and runs this command ({source}, {output}, {dir}, {fps}, {frames}, {width}, {height} are filled in). Each time the compositor writes render.mov there, the clip plays it.") }
                 }
                 ColumnLayout { // Media Analysis & Transcription
                     spacing: 10

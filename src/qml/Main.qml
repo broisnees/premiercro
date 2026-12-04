@@ -147,8 +147,8 @@ ApplicationWindow {
             const projects = paths.filter(p => project.isProjectFile(p))
             for (const p of projects)
                 project.importProject(p, Ui.projectBin, prefs.mediaProjectFolder === true, prefs.mediaAllowDuplicates === true, prefs.mediaHideDependent === true)
-            // EDLs and Final Cut Pro XML become sequences of the project's media.
-            const lists = paths.filter(p => !project.isProjectFile(p) && /\.(edl|xml)$/i.test(p))
+            // EDLs, Final Cut Pro XML and AAF become sequences of the project's media.
+            const lists = paths.filter(p => !project.isProjectFile(p) && /\.(edl|xml|aaf)$/i.test(p))
             for (const p of lists)
                 win.importSequenceList(p)
             const media = paths.filter(p => !project.isProjectFile(p) && !lists.includes(p))
@@ -680,6 +680,15 @@ ApplicationWindow {
                   const folder = prefs.audioEditorRenderTo === "scratch" ? project.scratchFolder("capturedAudio") : path.substring(0, path.lastIndexOf("/"))
                   clipOps.editInAudioEditor(id, folder, prefs.audioEditorCommand)
               } },
+            { id: "clip.editInCompositor", label: qsTr("Edit in Compositor"), category: qsTr("Clip"), keys: [],
+              enabled: () => timeline.selection.some(id => timeline.clipIsVideo(id) && timeline.clipKind(id) === "media"),
+              run: () => {
+                  const id = timeline.selection.find(i => timeline.clipIsVideo(i) && timeline.clipKind(i) === "media")
+                  if (id) {
+                      const base = project.path !== "" ? project.path.substring(0, project.path.lastIndexOf("/")) : prefs.cacheDirectory
+                      clipOps.sendToCompositor(id, base + "/Compositor Links", prefs.compositorCommand)
+                  }
+              } },
             { id: "clip.renderReplace", label: qsTr("Render and Replace…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.some(id => timeline.clipKind(id) === "media"),
               run: () => clipOps.renderAndReplace(timeline.selection, ops.renderFolder()) },
             { id: "clip.renderReplaceEffects", label: qsTr("Render and Replace with Effects…"), category: qsTr("Clip"), keys: [],
@@ -1066,6 +1075,17 @@ ApplicationWindow {
             { id: "sequence.lift", label: qsTr("Lift"), category: qsTr("Sequence"), keys: [";"], run: () => timeline.liftInOut(false) },
             { id: "sequence.extract", label: qsTr("Extract"), category: qsTr("Sequence"), keys: ["'"], run: () => timeline.liftInOut(true) },
             { id: "sequence.zoomIn", label: qsTr("Zoom In"), category: qsTr("Sequence"), keys: ["=", "+"], run: () => timelinePanel.zoomBy(1.5) },
+            { id: "sequence.labelsTrack", label: qsTr("Show Labels Track"), category: qsTr("Sequence"), keys: [], run: () => prefs.set("timelineLabelsTrack", !prefs.timelineLabelsTrack) },
+            { id: "markers.importLabels", label: qsTr("Import Labels…"), category: qsTr("Markers"), keys: [],
+              run: () => win.chooseFile(false, qsTr("Import Labels"), "", qsTr("Audacity labels"), ["*.txt"], (file) => {
+                  const n = timeline.importLabels(file)
+                  toast.show(n > 0 ? qsTr("%n label(s) imported as markers.", "", n) : qsTr("No labels in %1.").arg(file.split("/").pop()))
+                  if (n > 0) prefs.set("timelineLabelsTrack", true)
+              }) },
+            { id: "markers.exportLabels", label: qsTr("Export Labels…"), category: qsTr("Markers"), keys: [], enabled: () => timeline.markers.length > 0,
+              run: () => win.chooseFile(true, qsTr("Export Labels"), timeline.activeName + " labels.txt", qsTr("Audacity labels"), ["*.txt"],
+                                        (file) => toast.show(timeline.exportLabels(file) ? qsTr("Saved %1").arg(file.split("/").pop()) : qsTr("Couldn't save the labels."))) },
+            { id: "sequence.sampleView", label: qsTr("Sample View"), category: qsTr("Sequence"), keys: [], run: () => timelinePanel.sampleView.toggle() },
             { id: "sequence.zoomOut", label: qsTr("Zoom Out"), category: qsTr("Sequence"), keys: ["-"], run: () => timelinePanel.zoomBy(1 / 1.5) },
             { id: "sequence.zoomFit", label: qsTr("Zoom to Sequence"), category: qsTr("Sequence"), keys: ["\\"], run: () => timelinePanel.zoomToFit() },
             { id: "sequence.snap", label: qsTr("Snap in Timeline"), category: qsTr("Sequence"), keys: ["S"], run: () => Ui.snapping = !Ui.snapping },
@@ -1490,8 +1510,8 @@ ApplicationWindow {
               run: () => win.saveFile("aaf", qsTr("Export AAF"), timeline.activeName + ".aaf", qsTr("Advanced Authoring Format"), ["*.aaf"]) },
             { id: "file.quickExport", label: qsTr("Quick Export…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
               run: () => quickExportDialog.openNow() },
-            { id: "file.importEdlXml", label: qsTr("Import EDL or XML…"), category: qsTr("File"), keys: [],
-              run: () => win.chooseFile(false, qsTr("Import EDL or Final Cut Pro XML"), "", qsTr("EDL and XML"), ["*.edl", "*.EDL", "*.xml", "*.XML"],
+            { id: "file.importEdlXml", label: qsTr("Import EDL, XML or AAF…"), category: qsTr("File"), keys: [],
+              run: () => win.chooseFile(false, qsTr("Import EDL, Final Cut Pro XML or AAF"), "", qsTr("EDL, XML and AAF"), ["*.edl", "*.EDL", "*.xml", "*.XML", "*.aaf", "*.AAF"],
                                         (path) => win.importSequenceList(path)) },
             { id: "file.exportEdl", label: qsTr("EDL…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
               run: () => win.saveFile("edl", qsTr("Export EDL"), timeline.activeName + ".edl", qsTr("CMX 3600 EDL"), ["*.edl"]) },
@@ -2071,6 +2091,7 @@ ApplicationWindow {
             }
             Cmd { command: "clip.renderReplace" }
             Cmd { command: "clip.renderReplaceEffects" }
+            Cmd { command: "clip.editInCompositor" }
             Cmd { command: "clip.editInAudioEditor" }
             AppMenu {
                 title: qsTr("Audio Processing")
@@ -2249,6 +2270,8 @@ ApplicationWindow {
             Cmd { command: "sequence.zoomIn" }
             Cmd { command: "sequence.zoomOut" }
             Cmd { command: "sequence.zoomFit" }
+            Cmd { command: "sequence.sampleView" }
+            Cmd { command: "sequence.labelsTrack"; checkable: true; checked: prefs.timelineLabelsTrack === true }
             PMenuSeparator {}
             Cmd { command: "sequence.snap"; checkable: true; checked: Ui.snapping }
             Cmd { command: "sequence.linkedSelection"; checkable: true; checked: timeline.linkedSelection }
@@ -2304,6 +2327,9 @@ ApplicationWindow {
             Cmd { command: "markers.edit" }
             Cmd { command: "markers.clear" }
             Cmd { command: "markers.clearAll" }
+            PMenuSeparator {}
+            Cmd { command: "markers.importLabels" }
+            Cmd { command: "markers.exportLabels" }
             PMenuSeparator {}
             Cmd { command: "markers.ripple"; checkable: true; checked: prefs.markersRipple }
             Cmd { command: "markers.copyPaste"; checkable: true; checked: ops.markerOptions().copyPaste === true }
@@ -3157,6 +3183,8 @@ ApplicationWindow {
                 win.applySizes()
             if (mediaPool.offlinePaths().length > 0)
                 linkDialog.open()
+            // Clips linked to a compositor pick up renders made while closed.
+            clipOps.watchCompositorLinks()
             // Obsolete Audio Effects: Premiere offers to swap them for the
             // current ones on opening.
             const obsolete = timeline.obsoleteAudioEffects()

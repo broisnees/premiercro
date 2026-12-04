@@ -1,0 +1,11 @@
+[
+ { "eval": "const id = timeline.tracks.filter(t => t.video).map(t => timeline.clipAt(t.index, 10)).find(i => i > 0); Ui.transitionClipboard = { id: id, path: timeline.clipPath(id) }; timeline.selectSingle(id, false); prefs.set('compositorCommand', 'ffmpeg -hide_banner -loglevel error -y -i {source} -vf negate -c:v mpeg4 -q:v 3 -f mov {output}'); 'ok'" },
+ { "check": "commands.enabled('clip.editInCompositor')", "note": "Edit in Compositor is offered for a video clip" },
+ { "eval": "Ui.run('clip.editInCompositor'); 'ok'" },
+ { "wait": 12000 },
+ { "check": "(() => { const p = timeline.clipPath(Ui.transitionClipboard.id); return p.endsWith('/render.mov') && p.indexOf('Compositor Links') >= 0 && timeline.undoText === 'Compositor Render' })()", "note": "the compositor renders and the clip plays its render, in place, one undo step" },
+ { "eval": "Ui.run('clip.restoreUnrendered'); 'ok'" },
+ { "wait": 300 },
+ { "check": "timeline.clipPath(Ui.transitionClipboard.id) === Ui.transitionClipboard.path", "note": "Restore Unrendered goes back to the original media" },
+ { "eval": "prefs.set('compositorCommand', ''); 'ok'" }
+]

@@ -32,8 +32,8 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 20. **Team projects** with live saving and change merging.
 - [x] 21. **Review notes** synced to timecode; clicking a note jumps the playhead (Frame.io style).
 - [x] 22. **Shared asset library** for logos, color palettes, graphics and text styles.
-- [~] 23. **Interchange**: EDL, AAF, OMF and FCP XML import and export. *Left: OMF export and AAF import. EDL and FCP XML import into a new sequence (File > Import EDL/XML) are in.*
-- [ ] 24. **Live link to a compositor**: send a clip out, see the comp update in the timeline (Dynamic Link style).
+- [x] 23. **Interchange**: EDL, AAF, OMF and FCP XML import and export. *EDL, FCP XML and AAF import into a new sequence (File > Import EDL, XML or AAF; or drop the file). AAF import reads the top-level composition cut by cut through master clips to file locators, centered dissolves, nested compositions, stereo pairs and comment markers. [-] OMF export: OMF is the Bento container with no open writer or reader to check files against (Pro Tools and Media Composer aren't available here), and every app that reads OMF also reads the AAF we export.*
+- [x] 24. **Live link to a compositor**: send a clip out, see the comp update in the timeline (Dynamic Link style). *Clip > Edit in Compositor: the clip (with handles, at the sequence rate) goes out as source.mov in a link folder and the compositor command from Preferences runs on it (Natron, Blender, Fusion: anything with a command line); each time the comp writes render.mov the clip plays it in sync, live, re-armed when the project opens; Restore Unrendered unlinks.*
 
 ## M3. Performance and proxies
 
@@ -48,7 +48,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 33. **One-click proxy toggle** in the monitor.
 - [x] 34. **Proxy watermark** so nobody exports proxies by mistake. *Preferences > Media burns a PROXY plate into new proxies.*
 - [x] 35. **Render previews** for In to Out, with the red/yellow/green render bar.
-- [~] 36. **Smart rendering**: pass untouched ProRes/DNx frames straight through on export. *Left: pass-through for untouched ProRes/DNx outside the MXF rewrap preset.*
+- [x] 36. **Smart rendering**: pass untouched ProRes/DNx frames straight through on export. *ProRes and DNxHR exports (MOV and MXF) copy every stretch that is one untouched clip of the same codec, profile, pixel format, size and rate, encode the rest, and join them; plain exports only (no output scaling, LUT, overlays, burn-in or loudness pass). The MXF Match Source preset still rewraps a single clip.*
 - [x] 37. **Media cache** folder setting with auto-delete after N days.
 - [x] 38. **Memory reserve** setting for other apps.
 - [x] 39. **Dropped-frame indicator** in the monitor.
@@ -198,7 +198,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 149. **Lens Distortion, Mirror, Corner Pin**.
 - [x] 150. **Drop Shadow, Glow, Noise and Grain**. Grain (Video Effects > Noise & Grain): soft film grain with Intensity, Size, Color, Midtone Weighting, Animate and Seed, on the CPU and GPU renderers alike; stylize passes now work on color mattes too.
 - [x] 151. **Generators**: color matte, gradient, black video, bars and tone, counting leader.
-- [ ] 152. **OpenFX plugin hosting**.
+- [x] 152. **OpenFX plugin hosting**. *.ofx.bundle plug-ins from OFX_PLUGIN_PATH, the system OFX folder and ~/OFX/Plugins become effects under Video Effects > OpenFX (filter and general contexts, 8-bit or float), their double, int, 2D/3D, boolean, choice and color parameters keyframable in Effect Controls; rendered on the CPU over the clip's picture before the built-in effects. No overlays (on-screen controls), custom or parametric parameters, or GPU render suites.*
 
 ## M14. Transitions
 
@@ -250,7 +250,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 189. **Shapes** (rectangle, ellipse, pen).
 - [x] 190. **Responsive design**: pin layers to the frame or each other.
 - [x] 191. **Essential Graphics panel**.
-- [~] 192. **Motion graphics templates** with editable fields. *Left: Adobe .mogrt.*
+- [x] 192. **Motion graphics templates** with editable fields. *Our own templates with editable fields are in. [-] Adobe .mogrt: one made in After Effects carries an After Effects project that only After Effects' renderer can play, and one made in Premiere carries Adobe's undocumented graphics format; neither can be rendered without Adobe's software.*
 - [x] 193. **Text styles** that live in the bin, and **Replace Fonts** across the project.
 - [x] 194. **Rolling and crawling credits**.
 
@@ -447,8 +447,8 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 353. **Pull a whole clip's level** by dragging the rubber band up or down.
 - [x] 354. **Audio Gain dialog**: set gain, adjust gain, normalize max peak, normalize all peaks.
 - [x] 355. **Audio-only Source edits** and audio-only drag from the Source monitor.
-- [ ] 356. **Expanded waveform editing**: zoom into samples, edit audio at sub-frame precision.
-- [~] 357. **Audio time units** in the ruler for sample-accurate edits. *Left: sample-accurate edits.*
+- [x] 356. **Expanded waveform editing**: zoom into samples, edit audio at sub-frame precision. *The Sample View: zoom past the timeline's closest zoom into a clip's samples; select at zero crossings, silence/fade/repair the selection, draw samples, Shift-scrub.*
+- [x] 357. **Audio time units** in the ruler for sample-accurate edits. *Edits inside a clip are sample-accurate in the Sample View, and so are audio clip edges: drag the head or tail handle in the Sample View (snapped to a zero crossing when that's on) and the clip trims to that sample, its sound starting or stopping on it (kept in source time, so moves keep it).*
 - [x] 358. **Render and Replace** an audio clip with its effects baked in.
 - [x] 359. **Edit in an external audio editor** and see the change come back.
 - [x] 360. **Extract audio** from video clips to new WAV files.

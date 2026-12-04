@@ -1,4 +1,5 @@
 #include "compositor.h"
+#include "ofxhost.h"
 #include "imageedit.h"
 #include "shapelayer.h"
 #include "captionanim.h"
@@ -1446,6 +1447,7 @@ FrameLayers Compositor::layers(const SequenceSet &set, qint64 frame, double scal
 }
 
 static void refineKey(Layer &layer);
+static void applyOpenFx(Layer &layer, const Clip &clip, double time, double fps);
 
 void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, double scale, int depth, FrameLayers *out,
                        int onlyTrack, bool matteSource)
@@ -2098,6 +2100,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                         m.points = maskshape::parsePoints(effect.strings.value("maskPoints").toString());
                     break;
                 }
+            applyOpenFx(layer, clip, time, state->fps());
             if (layer.keyRefine.active)
                 refineKey(layer);
             if (const Effect *op = clip.effect("opacity"); op && op->enabled) {
@@ -2436,7 +2439,15 @@ void Compositor::mix(const SequenceSet &set, int sequenceId, qint64 startSample,
         Clip masterScratch;
         const Clip &clip = state->withMasterEffects(stored, masterScratch);
         const ClipSpan span = clipSpan(*state, clip);
-        const qint64 spanFrom = toSamples(*state, span.from), spanTo = toSamples(*state, span.to);
+        qint64 spanFrom = toSamples(*state, span.from), spanTo = toSamples(*state, span.to);
+        // Sample-accurate edges, where no transition spans the edge.
+        if (clip.headSec >= 0 || clip.tailSec >= 0) {
+            const auto [head, tail] = clip.audioEdges(state->fps());
+            if (span.from == clip.start && head > double(clip.start))
+                spanFrom = std::llround(head * samplesPerFrame);
+            if (span.to == clip.end() && tail < double(clip.end()))
+                spanTo = std::llround(tail * samplesPerFrame);
+        }
         const bool wideClip = outCh > 2 && (track.kind == QLatin1String("5.1") || track.kind == QLatin1String("adaptive"))
                               && clip.kind == "media" && !forcedOffline(clip.path);
         // The clip's own effects' delay: its audio is read that far ahead,
@@ -3456,6 +3467,38 @@ static void boxBlur(std::vector<float> &plane, int w, int h, int radius)
 // the two grades by it, and leaves the layer an Image with nothing else to
 // grade. Denoise blurs a little and pulls the key back to hard, so specks
 // drop out and pinholes fill; Blur softens its edge.
+// OpenFX plug-ins run on the CPU over the clip's picture, in their order,
+// before the built-in effects (which then grade and move the result).
+static void applyOpenFx(Layer &layer, const Clip &clip, double time, double fps)
+{
+    QVector<const Effect *> plugins;
+    for (const Effect &e : clip.effects)
+        if (e.enabled && ofx::isPlugin(e.type))
+            plugins.append(&e);
+    if (plugins.isEmpty() || layer.silhouette || layer.kind == Layer::Solid || layer.kind == Layer::Transition)
+        return;
+    QSize pixels = layer.kind == Layer::Frame && layer.frame ? layer.frame->display
+                   : layer.kind == Layer::Image                ? layer.image.size()
+                                                               : layer.size.toSize();
+    pixels = pixels.boundedTo(QSize(4096, 4096)).expandedTo(QSize(1, 1));
+    QImage picture = sourceImage(layer, pixels);
+    if (picture.isNull())
+        return;
+    if (layer.source.active())
+        processSource(picture, layer.source, 1.0);
+    picture = picture.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    bool changed = false;
+    for (const Effect *e : plugins)
+        changed |= ofx::render(*e, picture, time, fps);
+    if (!changed)
+        return;
+    layer.kind = Layer::Image;
+    layer.image = picture;
+    layer.frame.reset();
+    layer.nested.reset();
+    layer.source = {};
+}
+
 static void refineKey(Layer &layer)
 {
     const Layer::KeyRefine refine = layer.keyRefine;

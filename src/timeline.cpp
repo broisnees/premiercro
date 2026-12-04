@@ -1527,8 +1527,10 @@ int Timeline::importInterchange(const QString &path)
         return 0;
     }
     const QByteArray bytes = file.readAll();
-    const bool xml = bytes.trimmed().startsWith('<');
-    interchange::Imported imported = xml ? interchange::parseFcpXml(bytes)
+    const bool aaf = bytes.startsWith(QByteArray::fromHex("d0cf11e0a1b11ae1"));
+    const bool xml = !aaf && bytes.trimmed().startsWith('<');
+    interchange::Imported imported = aaf ? avidexport::parseAaf(bytes)
+                                   : xml ? interchange::parseFcpXml(bytes)
                                          : interchange::parseEdl(QString::fromUtf8(bytes), m_state.fps());
     if (!imported.error.isEmpty()) {
         emit message(imported.error);
@@ -1608,8 +1610,9 @@ int Timeline::importInterchange(const QString &path)
             continue;
         }
         qint64 sourceIn = p.sourceIn;
-        // EDL source times count from the file's own start timecode.
-        if (!info.startTimecode.isEmpty()) {
+        // EDL source times count from the file's own start timecode (an
+        // AAF's from the file's start).
+        if (!aaf && !info.startTimecode.isEmpty()) {
             const qint64 origin = interchange::timecodeFrames(info.startTimecode, state.fps());
             if (origin > 0 && sourceIn >= origin)
                 sourceIn -= origin;
@@ -1641,6 +1644,15 @@ int Timeline::importInterchange(const QString &path)
             }
         ++placed;
     }
+    for (const Marker &marker : imported.markers) {
+        if (state.markerAt(marker.frame) >= 0)
+            continue;
+        state.markers.append(marker);
+    }
+    if (!imported.markers.isEmpty()) {
+        std::sort(state.markers.begin(), state.markers.end(), [](const Marker &a, const Marker &b) { return a.frame < b.frame; });
+        state.assignMarkerIds();
+    }
     if (placed == 0) {
         emit message(tr("None of the clips in %1 were found among the project's media.").arg(QFileInfo(path).fileName()));
         return 0;
@@ -1648,7 +1660,7 @@ int Timeline::importInterchange(const QString &path)
     QVector<SequenceEntry> next = library();
     next.append(entry);
     m_open.append(entry.id);
-    editLibrary(tr("Import %1").arg(xml ? "XML" : "EDL"), next, entry.id);
+    editLibrary(tr("Import %1").arg(aaf ? "AAF" : xml ? "XML" : "EDL"), next, entry.id);
     missing.removeDuplicates();
     emit message(missing.isEmpty() ? tr("Imported %n clip(s) into “%1”.", "", placed).arg(entry.name)
                                    : tr("Imported %n clip(s) into “%1”; not found: %2.", "", placed).arg(entry.name, missing.mid(0, 8).join(", ")));
@@ -2547,6 +2559,41 @@ bool Timeline::trimClip(int id, bool head, qint64 delta, bool ripple)
         if (Clip *clip = state.find(id))
             clip->link = link;
     });
+}
+
+bool Timeline::trimAudioToSample(int id, bool head, double sourceSec)
+{
+    const Clip *clip = m_state.find(id);
+    const double fps = m_state.fps();
+    if (!clip || clip->video || clip->reverse || std::abs(clip->speed - 1) > 1e-9 || clip->remap() || sourceSec < 0 || fps <= 0
+        || !m_state.editable(clip->track))
+        return false;
+    // The sequence frame (fractional) the sample plays at, and the frame
+    // edge it falls in: within a 1/1000 frame of an edge counts as on it.
+    const double at = double(clip->start) + (sourceSec * fps - double(clip->in));
+    const qint64 edge = head ? qint64(std::floor(at + 1e-3)) : qint64(std::ceil(at - 1e-3));
+    const qint64 delta = edge - (head ? clip->start : clip->end());
+    const bool onEdge = std::abs(at - double(edge)) < 1e-3;
+    if (head ? edge >= clip->end() : edge <= clip->start)
+        return false;
+    bool ok = true;
+    const bool changed = edit(tr("Trim to Sample"), [&](TimelineState &state) {
+        Clip *c = state.find(id);
+        if (delta != 0) {
+            const int link = c->link;
+            c->link = 0;
+            state.trim(id, head, delta, false);
+            c = state.find(id);
+            c->link = link;
+            if ((head ? c->start : c->end()) != edge) {
+                ok = false; // a neighbour or the media's end is in the way
+                state = m_state;
+                return;
+            }
+        }
+        (head ? c->headSec : c->tailSec) = onEdge ? -1 : sourceSec;
+    });
+    return changed && ok;
 }
 
 bool Timeline::rollEdit(int id, bool head, qint64 delta)
@@ -4845,6 +4892,72 @@ bool Timeline::removeMarker(qint64 frame)
 bool Timeline::clearMarkers()
 {
     return edit(tr("Clear All Markers"), [&](TimelineState &state) { state.markers.clear(); });
+}
+
+int Timeline::importLabels(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return 0;
+    const double fps = m_state.fps();
+    QVector<Marker> labels;
+    while (!file.atEnd()) {
+        const QString line = QString::fromUtf8(file.readLine()).trimmed();
+        // A "\\" line carries a spectral label's frequencies: not kept.
+        if (line.isEmpty() || line.startsWith('\\'))
+            continue;
+        const QStringList parts = line.split('\t');
+        bool okStart = false, okEnd = false;
+        const double start = parts.value(0).toDouble(&okStart), end = parts.value(1).toDouble(&okEnd);
+        if (!okStart || !okEnd || start < 0 || !std::isfinite(start) || !std::isfinite(end))
+            continue;
+        Marker m;
+        m.frame = qint64(std::llround(start * fps));
+        m.duration = std::max<qint64>(0, qint64(std::llround(end * fps)) - m.frame);
+        m.name = parts.mid(2).join('\t');
+        labels.append(m);
+    }
+    if (labels.isEmpty())
+        return 0;
+    const bool done = edit(tr("Import Labels"), [&](TimelineState &state) {
+        for (const Marker &m : std::as_const(labels)) {
+            auto at = std::lower_bound(state.markers.begin(), state.markers.end(), m.frame, [](const Marker &a, qint64 f) { return a.frame < f; });
+            if (at != state.markers.end() && at->frame == m.frame) {
+                at->duration = m.duration;
+                at->name = m.name;
+            } else {
+                state.markers.insert(at, m);
+            }
+        }
+    });
+    return done ? int(labels.size()) : 0;
+}
+
+bool Timeline::addLabel(qint64 frame, qint64 duration, const QString &name)
+{
+    if (frame < 0 || m_state.markerAt(frame) >= 0)
+        return false;
+    return edit(tr("Add Label"), [&](TimelineState &state) {
+        Marker m;
+        m.frame = frame;
+        m.duration = std::max<qint64>(0, duration);
+        m.name = name;
+        auto at = std::lower_bound(state.markers.begin(), state.markers.end(), frame, [](const Marker &a, qint64 f) { return a.frame < f; });
+        state.markers.insert(at, m);
+    });
+}
+
+bool Timeline::exportLabels(const QString &path) const
+{
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+        return false;
+    const double fps = m_state.fps();
+    for (const Marker &m : m_state.markers) {
+        const QString name = QString(m.name).replace('\t', ' ').replace('\n', ' ');
+        file.write(QStringLiteral("%1\t%2\t%3\n").arg(double(m.frame) / fps, 0, 'f', 6).arg(double(m.frame + m.duration) / fps, 0, 'f', 6).arg(name).toUtf8());
+    }
+    return file.commit();
 }
 
 bool Timeline::addMarker(qint64 frame)
@@ -7295,6 +7408,7 @@ QVariantMap Timeline::clip(int id, qint64 frame) const
             {"inPoint", clip->in},         {"isVideo", clip->video},
             {"link", clip->link}, {"group", clip->group}, {"speed", clip->speed},
             {"reverse", clip->reverse},    {"label", clip->label}, {"maintainPitch", clip->maintainPitch},
+            {"headSec", clip->headSec},    {"tailSec", clip->tailSec},
             {"stretchQuality", clip->stretchQuality}, {"stretchMode", clip->stretchMode},
             {"soundType", clip->soundType}, {"ignoreTranscript", clip->ignoreTranscript}, {"channels", clip->channels}, {"sourceChannels", clip->sourceChannels}, {"layout", clip->layout()}, {"interpolation", clip->interpolation}, {"fieldMode", clip->fieldMode}, {"reverseFields", clip->reverseFields}, {"angle", clip->angle},
             {"holdAt", clip->holdAt}, {"holdFilters", clip->holdFilters}, {"fit", clip->fit}, {"colorClip", clip->colorClip},

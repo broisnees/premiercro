@@ -1,0 +1,4 @@
+[
+ { "check": "(() => { const c = timeline.effectCatalog(); const inFolder = f => c.filter(e => e.category === 'Audio Effects/' + f).map(e => e.name); const want = { 'Delay and Echo': ['Analog Delay', 'Delay', 'Multitap Delay'], 'Reverb': ['Convolution Reverb', 'Studio Reverb', 'Surround Reverb'], 'Time and Pitch': ['Pitch Shifter'], 'Stereo Imagery': ['Stereo Expander'] }; return Object.keys(want).every(f => want[f].every(n => inFolder(f).includes(n))) })()", "note": "Premiere's effects keep Premiere's names and folders" },
+ { "check": "(() => { const a = timeline.effectCatalog().filter(e => e.category === 'Audio Effects/Audacity').map(e => e.name); return ['Auto Duck', 'Leveler', 'Noise Gate', 'Echo', 'Bass and Treble', 'Filter Curve EQ', 'Tremolo', 'Vocoder', 'Wahwah', 'Noise Reduction', 'Reverb', 'Vocal Reduction and Isolation'].every(n => a.includes(n)) })()", "note": "Audacity's effects live under Audio Effects/Audacity" }
+]

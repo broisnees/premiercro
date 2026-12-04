@@ -307,6 +307,21 @@ public:
     Q_INVOKABLE bool rearrangeClips(const QVariantList &ids, qint64 frames, int rows);
     Q_INVOKABLE bool nudgeSelection(qint64 frames);
     Q_INVOKABLE bool trimClip(int id, bool head, qint64 delta, bool ripple = false);
+    // Trims an audio clip's head or tail to a sample: `sourceSec` seconds
+    // into its media. The frame edge moves to the frame holding that
+    // sample and the sound starts (or stops) on it; linked clips stay put.
+    // Normal-speed audio only; false when the edge can't go there.
+    Q_INVOKABLE bool trimAudioToSample(int id, bool head, double sourceSec);
+    // [head, tail]: where a clip's sound starts and stops, in fractional
+    // sequence frames (its sample-accurate edges, else its frame edges).
+    Q_INVOKABLE QVariantList clipAudioEdges(int id) const
+    {
+        const Clip *clip = m_state.find(id);
+        if (!clip)
+            return {};
+        const auto [head, tail] = clip->audioEdges(m_state.fps());
+        return {head, tail};
+    }
     Q_INVOKABLE bool rollEdit(int id, bool head, qint64 delta);
     // The edit point nearest `frame` on `track` (-1: the video target):
     // {frame, outgoing, incoming} with clip ids, 0 where there's no clip.
@@ -536,6 +551,14 @@ public:
     // Add Chapter Marker, Add Flash Cue Marker: a marker of that type at frame.
     Q_INVOKABLE bool addTypedMarker(qint64 frame, const QString &type);
     Q_INVOKABLE bool clearMarkers();
+    // Audacity label files: lines of start, end (seconds from the sequence
+    // start) and text, tab-separated. Import makes a marker per label (a
+    // range marker where end > start), replacing any on the same frame;
+    // one undo step. Returns how many.
+    Q_INVOKABLE int importLabels(const QString &path);
+    // A named marker over `duration` frames (a label), one undo step.
+    Q_INVOKABLE bool addLabel(qint64 frame, qint64 duration, const QString &name);
+    Q_INVOKABLE bool exportLabels(const QString &path) const;
     Q_INVOKABLE int markerIndexAt(qint64 frame) const;
     Q_INVOKABLE bool setInPoint(qint64 frame);
     Q_INVOKABLE bool setOutPoint(qint64 frame);
@@ -846,6 +869,7 @@ public:
 
     // Queries
     Q_INVOKABLE QVariantMap clip(int id, qint64 frame = -1) const;
+    Q_INVOKABLE int sampleRate() const { return m_state.sampleRate(); }
     // clip() as JSON texts: the clip's own values, then one per effect.
     // Panels that refresh on every edit compare the texts and parse only
     // the parts that changed (Ui.shareParts), far cheaper than turning the

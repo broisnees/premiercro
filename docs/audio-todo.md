@@ -5,7 +5,7 @@ guessed), and A1Edit has the sound tools Audacity has, plus Premiere's.
 Audacity is GPL and A1Edit is MIT, so its algorithms are reimplemented from
 their published descriptions; no Audacity code is copied.
 
-Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **493 / 500 done**.
+Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **500 / 500 done**.
 
 ## A. DSP foundation (30)
 
@@ -495,15 +495,15 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **493 / 500 done**.
 445. [x] Volume keyframes interpolate in dB (natural fades), not linear amplitude
 446. [x] Pan keyframes smoothed (no zipper)
 447. [x] Effect parameter automation interpolated per sample block, not per chunk
-448. [ ] Draw tool: edit individual samples when zoomed in (Audacity)
-449. [ ] Zoom to sample level in the timeline waveform
-450. [ ] Snap to zero crossings (Audacity "At Zero Crossings")
+448. [x] Draw tool: edit individual samples when zoomed in (Audacity)
+449. [x] Zoom to sample level in the timeline waveform (zooming past the closest frame zoom opens the Sample View under the lanes; the lanes themselves stop at 80 px a frame, since scene-graph positions are floats and jitter past ~16 M px)
+450. [x] Snap to zero crossings (Audacity "At Zero Crossings") – the Sample View's selection; timeline cuts stay on frames
 451. [x] Split cut / split delete (Audacity) on audio
 452. [x] Silence audio (Audacity Edit > Silence) on a range
 453. [x] Duplicate a range to a new track
 454. [x] Trim audio to range
 455. [x] Sync-lock tracks (exists) verified for audio edits
-456. [ ] Labels track (Audacity) mapped to markers with ranges
+456. [x] Labels track (Audacity) mapped to markers with ranges
 457. [x] Mix and Render tracks to a new track (Audacity Mix and Render)
 458. [x] Resample clip to the project rate (offline, high quality)
 459. [x] Stereo track to mono (Audacity Tracks > Mix > Mix Stereo Down to Mono)
@@ -516,7 +516,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **493 / 500 done**.
 466. [x] Effect presets: save/load user presets for every audio effect
 467. [x] Effect presets: factory presets menu in the effect header
 468. [x] Effect A/B compare and reset per audio effect
-469. [ ] Effect "preview" (play the selection with the effect while the dialog is open)
+469. [x] Effect "preview" (play the selection with the effect while the dialog is open)
 470. [x] Macros (Audacity): apply a chain of effects to many clips at once
 471. [x] Batch process audio files (Macro on files) from the Project panel
 472. [x] Repeat last audio effect (Ctrl+R)
@@ -525,7 +525,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **493 / 500 done**.
 475. [x] Chain latency shown per track
 476. [x] Clip-level audio effects tail (reverb rings past the clip edge)
 477. [x] Track freeze (render track effects to a temporary file, unfreeze)
-478. [ ] Audio scrubbing at sample level with Shift (Audacity Scrub/Seek)
+478. [x] Audio scrubbing at sample level with Shift (Audacity Scrub/Seek) – Shift+drag in the Sample View
 479. [x] Play-at-speed (Audacity transcription toolbar)
 480. [x] Loop playback of a range with click-free loop points
 
@@ -538,7 +538,7 @@ Legend: `[ ]` to do, `[~]` partly done, `[x]` done. Count: **493 / 500 done**.
 485. [x] Spectral effects editors show the spectrum and the gain mask
 486. [x] Knobs in editors support fine drag (Shift) and double-click reset
 487. [x] Editors resizable and remember their size
-488. [ ] Effect names match Premiere's list exactly and Audacity's extras live under "Audio Effects/Audacity"
+488. [x] Effect names match Premiere's list exactly and Audacity's extras live under "Audio Effects/Audacity"
 489. [x] Search finds audio effects by Audacity names too
 490. [x] Track fx editor works for clip effects as well
 491. [x] Meters inside editors update at 30 fps without UI-thread stalls

@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <new>
 
+#include "ofxhost.h"
 #include "audioautotag.h"
 #include "keyedlistmodel.h"
 #include "audiopreview.h"
@@ -38,6 +39,7 @@
 #include "previewcache.h"
 #include "iconprovider.h"
 #include "clipops.h"
+#include "sampleview.h"
 #include "programview.h"
 #include "proxymanager.h"
 #include "scopes.h"
@@ -7461,6 +7463,257 @@ private slots:
         QVERIFY2(still < 0.1, qPrintable(QString::number(still)));
     }
 
+    // Clip edges on samples: trimmed to a sample, the clip's frame edge
+    // moves to that sample's frame and its sound starts (or stops) on the
+    // sample itself; the edges ride along when the clip moves, survive a
+    // save, and fall away when a trim or split moves the frame edge.
+    // Edit in Compositor: the clip goes out with handles, the "compositor"
+    // (ffmpeg here) renders render.mov, and the clip plays it in sync;
+    // each later render shows up live; Restore Unrendered unlinks it.
+    // OpenFX hosting: two test plug-ins, built here, found in a bundle,
+    // described into effects with their parameters, and rendered: 8-bit
+    // with a slider and a menu, float with a color, instance data and an
+    // unconnected optional clip.
+    void openFxPlugins()
+    {
+#if defined(Q_OS_LINUX)
+        const QString compiler = QStandardPaths::findExecutable("c++");
+        if (compiler.isEmpty() || m_colors.isEmpty())
+            QSKIP("needs a C++ compiler and ffmpeg");
+        QTemporaryDir dir;
+        const QString root = QFileInfo(QStringLiteral(__FILE__)).absolutePath() + "/..";
+        const QString binary = dir.filePath("Tests.ofx.bundle/Contents/Linux-x86-64/Tests.ofx");
+        QDir().mkpath(QFileInfo(binary).absolutePath());
+        QProcess build;
+        build.start(compiler, {"-shared", "-fPIC", "-O1", "-std=c++17", "-I" + root + "/src/ofx", root + "/tests/ofx/testplugins.cpp", "-o", binary});
+        QVERIFY(build.waitForFinished(120000));
+        QVERIFY2(build.exitCode() == 0, build.readAllStandardError().constData());
+
+        const QVector<EffectDef> defs = ofx::scan({dir.path()});
+        QCOMPARE(defs.size(), 2);
+        effects::addPlugins(defs);
+        const EffectDef *mix = effects::find("ofx:test.a1edit.Mix");
+        QVERIFY(mix);
+        QCOMPARE(mix->name, QString("Test Mix"));
+        QCOMPARE(mix->category, QString("Video Effects/OpenFX/A1Edit Tests"));
+        QCOMPARE(mix->params.size(), 2);
+        QCOMPARE(mix->params[0].key, QString("amount"));
+        QCOMPARE(mix->params[0].defaultValue, 1.0);
+        QCOMPARE(mix->params[1].choices, QStringList({"All", "Red Only"}));
+        const EffectDef *tint = effects::find("ofx:test.a1edit.Tint");
+        QVERIFY(tint);
+        QCOMPARE(tint->strings.size(), 1);
+        QCOMPARE(tint->strings[0].kind, QString("color"));
+        QVERIFY(ofx::scan({dir.path()}).isEmpty()); // each binary once
+
+        TimelineState state = TimelineState::makeDefault();
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        const QList<int> ids = state.place(info, 0, 1'000'000, 0, 0, -1, false, true, false);
+        QVERIFY(!ids.isEmpty());
+        const int id = ids.first();
+        auto pixel = [&](const TimelineState &s) {
+            Compositor compositor;
+            return Compositor::flatten(compositor.layers(s, 2, 0.25), QSize(64, 36)).pixelColor(32, 18);
+        };
+        const QColor plain = pixel(state);
+        QVERIFY(state.addEffect(id, "ofx:test.a1edit.Mix"));
+        const QColor negative = pixel(state);
+        auto near = [](int a, int b) { return std::abs(a - b) <= 6; };
+        QVERIFY2(near(negative.red(), 255 - plain.red()) && near(negative.green(), 255 - plain.green()) && near(negative.blue(), 255 - plain.blue()),
+                 qPrintable(plain.name() + " -> " + negative.name()));
+        // Amount at half: grey; Red Only: green and blue as they were.
+        state.find(id)->effects.last().params["channels"] = Param{1, {}};
+        const QColor redOnly = pixel(state);
+        QVERIFY(near(redOnly.red(), 255 - plain.red()) && near(redOnly.green(), plain.green()) && near(redOnly.blue(), plain.blue()));
+        state.find(id)->effects.last().params["channels"] = Param{0, {}};
+        state.find(id)->effects.last().params["amount"] = Param{0.5, {}};
+        const QColor half = pixel(state);
+        QVERIFY2(near(half.red(), 128) && near(half.green(), 128), qPrintable(half.name()));
+        // Off: as it was.
+        state.find(id)->effects.last().enabled = false;
+        QCOMPARE(pixel(state), plain);
+
+        // Float: the color halves, lift adds to red.
+        QVERIFY(state.addEffect(id, "ofx:test.a1edit.Tint"));
+        state.find(id)->effects.last().strings["color"] = "#808080";
+        state.find(id)->effects.last().params["lift"] = Param{0.2, {}};
+        const QColor tinted = pixel(state);
+        QVERIFY2(near(tinted.green(), plain.green() / 2) && near(tinted.red(), std::min(255, plain.red() / 2 + 51)),
+                 qPrintable(plain.name() + " -> " + tinted.name()));
+
+        // Speed: a 1080p frame through the 8-bit plug-in.
+        if (qEnvironmentVariableIsSet("A1EDIT_BENCH")) {
+            QImage frame(1920, 1080, QImage::Format_RGBA8888_Premultiplied);
+            frame.fill(QColor(40, 90, 200));
+            Effect e = effects::make("ofx:test.a1edit.Mix");
+            QElapsedTimer t;
+            t.start();
+            for (int i = 0; i < 20; ++i) {
+                QImage copy = frame;
+                ofx::render(e, copy, i, 25);
+            }
+            qInfo() << "OpenFX 1080p frame:" << t.elapsed() / 20.0 << "ms";
+        }
+#else
+        QSKIP("the test plug-ins build on Linux");
+#endif
+    }
+
+    void compositorLink()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        QTemporaryDir dir;
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        ClipOps ops(&timeline, &pool);
+        int clip = -1;
+        for (const QVariant &id : timeline.placeMedia(m_colors, 0))
+            if (timeline.state().find(id.toInt())->video)
+                clip = id.toInt();
+        QVERIFY(clip >= 0);
+        QVERIFY(timeline.trimClip(clip, true, 15)); // starts 1.5 s into the media
+        QCOMPARE(timeline.state().find(clip)->in, 15LL);
+        const Clip before = *timeline.state().find(clip);
+        auto frameAt = [&](qint64 frame) {
+            Compositor compositor;
+            return Compositor::flatten(compositor.layers(timeline.scene(), frame, 0.25), QSize(64, 36)).pixelColor(32, 18);
+        };
+        const QColor original = frameAt(before.start + 5);
+        // The compositor: a negative of the source, written to {output}.
+        const QString command = QString("ffmpeg -hide_banner -loglevel error -y -i {source} -vf negate -c:v mpeg4 -q:v 2 -f mov {output}.tmp.mov");
+        // Renders land whole: ffmpeg writes beside and the test renames,
+        // as compositors that render to a temporary file do.
+        QSignalSpy messages(&ops, &ClipOps::message);
+        QVERIFY(ops.sendToCompositor(clip, dir.path(), command));
+        const QString link = dir.filePath(QFileInfo(m_colors).completeBaseName() + " Comp");
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(link + "/render.mov.tmp.mov"), 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(!ops.busy(), 20000);
+        QVERIFY(QFileInfo::exists(link + "/source.mov"));
+        QVERIFY(QFileInfo::exists(link + "/link.json"));
+        QCOMPARE(timeline.state().find(clip)->item.value("compositorLink").toString(), link);
+        QTest::qWait(1500); // the "compositor" finishes writing
+        QVERIFY(QFile::rename(link + "/render.mov.tmp.mov", link + "/render.mov"));
+        QTRY_COMPARE_WITH_TIMEOUT(timeline.state().find(clip)->path, link + "/render.mov", 5000);
+        const Clip *now = timeline.state().find(clip);
+        QCOMPARE(now->start, before.start);
+        QCOMPARE(now->duration, before.duration);
+        QCOMPARE(now->in, timeline.state().usToFrames(1'000'000)); // the second of handles before it
+        const QColor negative = frameAt(before.start + 5);
+        QVERIFY2(std::abs(negative.red() - (255 - original.red())) < 40 && std::abs(negative.green() - (255 - original.green())) < 40,
+                 qPrintable(QString("%1 vs %2").arg(original.name(), negative.name())));
+        QCOMPARE(timeline.undoText(), QString("Compositor Render"));
+
+        // Rendered again (a different comp): live, no new undo step.
+        const int undoCount = timeline.undoStack()->count();
+        QVERIFY(QProcess::execute("ffmpeg", {"-hide_banner", "-loglevel", "error", "-y", "-i", link + "/source.mov", "-vf", "hue=h=180",
+                                             "-c:v", "mpeg4", "-q:v", "2", "-f", "mov", link + "/next.mov"}) == 0);
+        QFile::remove(link + "/render.mov");
+        QVERIFY(QFile::rename(link + "/next.mov", link + "/render.mov"));
+        auto updates = [&] {
+            int n = 0;
+            for (const QList<QVariant> &m : messages)
+                n += m.first().toString().startsWith("Updated from the compositor");
+            return n;
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(updates(), 2, 5000);
+        QVERIFY(frameAt(before.start + 5) != negative);
+        QCOMPARE(timeline.undoStack()->count(), undoCount);
+
+        // Restore Unrendered: the original media, timing and no link.
+        QCOMPARE(ops.restoreUnrendered({clip}), 1);
+        QCOMPARE(timeline.state().find(clip)->path, m_colors);
+        QCOMPARE(timeline.state().find(clip)->in, before.in);
+        QVERIFY(!timeline.state().find(clip)->item.contains("compositorLink"));
+    }
+
+    void audioEdgesOnSamples()
+    {
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_tone}, {});
+        Timeline timeline(&pool);
+        int clip = -1;
+        for (const QVariant &id : timeline.placeMedia(m_tone, 0))
+            clip = id.toInt();
+        QVERIFY(clip >= 0);
+        const int rate = timeline.sampleRate();
+        const double spf = double(rate) * timeline.state().fpsDen / timeline.state().fpsNum;
+        auto mix = [&](qint64 at, int n) {
+            Compositor compositor;
+            std::vector<float> out(size_t(n) * 2, 0.0f);
+            compositor.mixAudio(timeline.scene(), at, n, out.data());
+            return out;
+        };
+        // The loudest sample in sequence samples [a, b).
+        auto peak = [&](qint64 a, qint64 b) {
+            const std::vector<float> out = mix(a, int(b - a));
+            float most = 0;
+            for (const float v : out)
+                most = std::max(most, std::abs(v));
+            return most;
+        };
+        const qint64 headSample = qint64(rate / 2) + 301, tailSample = qint64(rate * 3 / 2) + 707;
+        QVERIFY(timeline.trimAudioToSample(clip, true, double(headSample) / rate));
+        QVERIFY(timeline.trimAudioToSample(clip, false, double(tailSample) / rate));
+        const Clip *c = timeline.state().find(clip);
+        QCOMPARE(c->start, qint64(std::floor(headSample / spf)));
+        QCOMPARE(c->end(), qint64(std::ceil(tailSample / spf)));
+        QCOMPARE(c->in, c->start);
+        QVERIFY(c->headSec > 0 && c->tailSec > 0);
+        // Silent up to the head sample, sounding from it; the same at the tail.
+        QCOMPARE(peak(qint64(c->start * spf), headSample), 0.0f);
+        QVERIFY(peak(headSample, headSample + 48) > 0.02f);
+        QVERIFY(peak(tailSample - 48, tailSample) > 0.02f);
+        QCOMPARE(peak(tailSample, qint64(c->end() * spf) + 10), 0.0f);
+        QCOMPARE(timeline.undoText(), QString("Trim to Sample"));
+
+        // Moved ten frames: the edges move with it.
+        QVERIFY(timeline.moveClips({clip}, 10, 0));
+        const qint64 moved = qint64(std::llround(10 * spf));
+        QCOMPARE(peak(qint64(timeline.state().find(clip)->start * spf), headSample + moved), 0.0f);
+        QVERIFY(peak(headSample + moved, headSample + moved + 48) > 0.02f);
+        // Saved and read back.
+        const TimelineState again = TimelineState::fromJson(timeline.state().toJson());
+        QCOMPARE(again.find(clip)->headSec, timeline.state().find(clip)->headSec);
+        QCOMPARE(again.find(clip)->tailSec, timeline.state().find(clip)->tailSec);
+        // A frame trim at the head drops the head's sample edge (it's no
+        // longer in the first frame); the tail's stays.
+        QVERIFY(timeline.trimClip(clip, true, 2));
+        const auto edges = timeline.state().find(clip)->audioEdges(timeline.state().fps());
+        QCOMPARE(edges.first, double(timeline.state().find(clip)->start));
+        QVERIFY(edges.second < double(timeline.state().find(clip)->end()));
+        // Back on a frame edge: no sample edge kept.
+        const Clip *now = timeline.state().find(clip);
+        QVERIFY(timeline.trimAudioToSample(clip, false, (now->in + now->duration - 3) / timeline.state().fps()));
+        QCOMPARE(timeline.state().find(clip)->tailSec, -1.0);
+        // Video and sped-up clips refuse.
+        QVERIFY(!timeline.trimAudioToSample(-5, true, 0.1));
+
+        // Mix cost: 500 short clips, frame edges vs sample edges.
+        if (qEnvironmentVariableIsSet("A1EDIT_BENCH")) {
+            TimelineState big = TimelineState::makeDefault();
+            const MediaInfo info = MediaInfo::probe(m_tone);
+            for (int i = 0; i < 500; ++i)
+                big.place(info, 0, 100'000, i * 3, -1, 3, false, false, true);
+            auto run = [&] {
+                Compositor compositor;
+                std::vector<float> out(4800 * 2);
+                QElapsedTimer t;
+                t.start();
+                for (qint64 at = 0; at < 1500 * qint64(spf); at += 4800)
+                    compositor.mixAudio(SequenceSet{1, {{1, big}}}, at, 4800, out.data());
+                return t.elapsed();
+            };
+            const qint64 plain = run();
+            for (Clip &c : big.clips)
+                c.headSec = (c.in + 0.5) / big.fps();
+            qInfo() << "mix 500 clips, 50 s: frame edges" << plain << "ms, sample edges" << run() << "ms";
+        }
+    }
+
     void trackFreezePlaysTheSame()
     {
         // A tone through a Convolution Reverb insert: frozen, the track plays
@@ -7526,6 +7779,95 @@ private slots:
         QVERIFY(timeline.state().editable(track));
         timeline.undo();
         QVERIFY(!timeline.state().tracks[track].frozen.isEmpty());
+    }
+
+    void sampleViewReadsDrawsAndSnaps()
+    {
+        // The Sample View on a 1 kHz tone at 48 kHz: values as the media has
+        // them, zero crossings every 24 samples, drawn samples over them,
+        // and a repaint well inside a frame at every zoom.
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        SampleViewItem view;
+        view.setRate(48000);
+        view.setPath(m_tone);
+        view.setSize(QSizeF(1600, 140));
+        AudioDecoder decoder(m_tone, 48000);
+        std::vector<float> truth(4800 * 2);
+        decoder.read(10000, 4800, truth.data());
+        for (int i : {0, 7, 1234, 4799})
+            // The tone is 44.1 kHz: read from another start, the resampler
+            // lands within a thousandth.
+            QVERIFY2(std::abs(view.value(10000 + i, 0) - truth[size_t(i) * 2]) < 2e-3, qPrintable(QString("%1 %2").arg(view.value(10000 + i, 0)).arg(truth[size_t(i) * 2])));
+        const double crossing = view.nearestZeroCrossing(10005.4, 64);
+        const qint64 c = qint64(crossing);
+        QVERIFY(std::abs(view.value(c, 0)) <= std::abs(view.value(c - 1, 0)) || std::abs(view.value(c, 0)) <= std::abs(view.value(c + 1, 0)));
+        QVERIFY(std::abs(view.value(c, 0)) < 0.15); // 1 kHz at 48 kHz moves ~0.13 a sample at its zero
+        QVERIFY(std::abs(crossing - 10005.4) <= 13);
+        view.draw(20000, 0.5, 20010, -0.5, 0);
+        QCOMPARE(view.editCount(), 11);
+        QVERIFY(std::abs(view.value(20005, 0)) < 1e-6);
+        QVERIFY(std::abs(view.value(20000, 0) - 0.5) < 1e-6);
+        const QVariantList edits = view.edits();
+        QCOMPARE(edits.size(), 11);
+        QVERIFY(std::abs(edits[0].toList()[2].toDouble() - view.value(20000, 1)) < 1e-6); // right untouched
+        QImage image(1600, 140, QImage::Format_ARGB32_Premultiplied);
+        for (const double pps : {1.0 / 64, 1.0, 8.0}) {
+            view.setPixelsPerSample(pps);
+            view.setFirstSample(30000);
+            QPainter warm(&image);
+            view.paint(&warm);
+            warm.end();
+            QElapsedTimer timer;
+            timer.start();
+            for (int i = 0; i < 20; ++i) {
+                view.setFirstSample(30000 + i * 3);
+                QPainter painter(&image);
+                view.paint(&painter);
+            }
+            const double ms = double(timer.nsecsElapsed()) / 1e6 / 20;
+            qInfo() << "sample view paint at" << pps << "px a sample:" << ms << "ms";
+            QVERIFY2(ms < 8, qPrintable(QString::number(ms)));
+        }
+    }
+
+    void audioPreviewRendersTheWindow()
+    {
+        // Preview of Amplify -6 dB on a 2 s tone from 0.5 s in: 1.5 s of
+        // 16-bit sound at half the level, and the clip untouched.
+        if (m_tone.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        MediaPool pool;
+        pool.load({m_tone}, {});
+        Timeline timeline(&pool);
+        ClipOps ops(&timeline, &pool);
+        int clip = -1;
+        for (const QVariant &id : timeline.placeMedia(m_tone, 0))
+            if (!timeline.state().find(id.toInt())->video)
+                clip = id.toInt();
+        QVERIFY(clip >= 0);
+        const QString before = timeline.state().find(clip)->path;
+        const qint64 half = qint64(timeline.state().fps() / 2);
+        QSignalSpy ready(&ops, &ClipOps::audioPreviewReady);
+        QVERIFY(ops.previewAudioLater(clip, "amplify", {{"gain", -6.0}}, half, 6));
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 10000);
+        const QString path = ready.first().at(0).toString();
+        QVERIFY(QFileInfo::exists(path));
+        const qint64 frames = (QFileInfo(path).size() - 44) / 4;
+        const qint64 expected = timeline.state().framesToSamples(timeline.state().find(clip)->duration - half);
+        QVERIFY2(std::abs(frames - expected) <= 2, qPrintable(QString("%1 %2").arg(frames).arg(expected)));
+        AudioDecoder original(m_tone, 48000), previewed(path, 48000);
+        std::vector<float> a(4800 * 2), b(4800 * 2);
+        original.read(48000, 4800, a.data());
+        previewed.read(24000, 4800, b.data());
+        double pa = 0, pb = 0;
+        for (size_t i = 0; i < a.size(); ++i) {
+            pa = std::max(pa, double(std::abs(a[i])));
+            pb = std::max(pb, double(std::abs(b[i])));
+        }
+        QVERIFY2(std::abs(20 * std::log10(pb / pa) + 6) < 0.2, qPrintable(QString::number(20 * std::log10(pb / pa))));
+        QCOMPARE(timeline.state().find(clip)->path, before);
+        QVERIFY(!timeline.canUndo() || timeline.undoText() != "Amplify");
     }
 
     void spectralRepairFillsFromNeighbours()
@@ -12346,6 +12688,93 @@ private slots:
         }
     }
 
+    // AAF import: our own AAF read back into the same cut, its dissolve
+    // centered on the cut, the stereo pair as one track, and its markers;
+    // a damaged file is refused, never read past its end.
+    void aafImport()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        state.place(info, 0, 1'000'000, 0, 0, 3, false, true, true);
+        const QList<int> second = state.place(info, 1'000'000, 3'000'000, 10, 0, 3, false, true, true);
+        QVERIFY(state.setTransition(second.first(), true, 4, "dissolve"));
+        state.toggleMarker(7);
+        state.setMarker(7, Marker{7, 0, "Intro", "check the mix", 0});
+        const QByteArray bytes = avidexport::aaf("Cut", state);
+
+        const interchange::Imported parsed = avidexport::parseAaf(bytes);
+        QVERIFY2(parsed.error.isEmpty(), qPrintable(parsed.error));
+        QCOMPARE(parsed.title, QString("Cut"));
+        QCOMPARE(parsed.fps, state.fps());
+        QCOMPARE(parsed.markers.size(), 1);
+        QCOMPARE(parsed.markers.first().frame, 7LL);
+        QCOMPARE(parsed.markers.first().name, QString("Intro"));
+        QCOMPARE(parsed.markers.first().comment, QString("check the mix"));
+        int sound = 0;
+        for (const interchange::Placement &p : parsed.clips) {
+            QCOMPARE(p.path, m_colors);
+            sound += !p.video;
+            if (!p.video)
+                QCOMPARE(p.track, 1); // L and R as one stereo track
+        }
+        QCOMPARE(sound, 2);
+
+        QTemporaryDir dir;
+        QFile out(dir.filePath("cut.aaf"));
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(bytes);
+        out.close();
+        MediaPool pool;
+        pool.load({m_colors}, {});
+        Timeline timeline(&pool);
+        const int id = timeline.importInterchange(out.fileName());
+        QVERIFY(id > 0);
+        timeline.openSequence(id);
+        QVector<const Clip *> video, audio;
+        for (const Clip &c : timeline.state().clips)
+            (c.video ? video : audio).append(&c);
+        auto byStart = [](const Clip *a, const Clip *b) { return a->start < b->start; };
+        std::sort(video.begin(), video.end(), byStart);
+        std::sort(audio.begin(), audio.end(), byStart);
+        QCOMPARE(video.size(), 2);
+        QCOMPARE(video[0]->start, 0LL);
+        QCOMPARE(video[0]->duration, 10LL);
+        QCOMPARE(video[0]->in, 0LL);
+        QCOMPARE(video[1]->start, 10LL);
+        QCOMPARE(video[1]->duration, 20LL);
+        QCOMPARE(video[1]->in, 10LL);
+        QCOMPARE(video[1]->transIn, 4LL);
+        QCOMPARE(audio.size(), 2);
+        QCOMPARE(audio[0]->track, audio[1]->track);
+        QCOMPARE(audio[1]->start, 10LL);
+        QCOMPARE(audio[1]->in, 10LL);
+        QCOMPARE(timeline.state().markers.size(), 1);
+        QCOMPARE(timeline.state().markers.first().name, QString("Intro"));
+
+        // Damaged: cut short, or its sectors scribbled on.
+        QVERIFY(!avidexport::parseAaf(bytes.left(600)).error.isEmpty());
+        QVERIFY(!avidexport::parseAaf(QByteArray("not an aaf")).error.isEmpty());
+        QByteArray scribbled = bytes;
+        for (qsizetype i = 512; i < scribbled.size(); i += 97)
+            scribbled[i] = char(0xFF);
+        avidexport::parseAaf(scribbled); // anything but a crash
+
+        // Speed: a 500-clip sequence.
+        if (qEnvironmentVariableIsSet("A1EDIT_BENCH")) {
+            TimelineState big = TimelineState::makeDefault();
+            for (int i = 0; i < 500; ++i)
+                big.place(info, 0, 1'000'000, i * 25, 0, 3, false, true, true);
+            QElapsedTimer t;
+            t.start();
+            const QByteArray file = avidexport::aaf("Big", big);
+            const qint64 write = t.restart();
+            const interchange::Imported read = avidexport::parseAaf(file);
+            qInfo() << "AAF 500 clips:" << file.size() << "bytes, write" << write << "ms, read" << t.elapsed() << "ms," << read.clips.size() << "placements";
+        }
+    }
+
     void frameHoldOnBothRenderers()
     {
         if (m_colors.isEmpty())
@@ -13996,6 +14425,92 @@ private slots:
         for (const QPoint p : {QPoint(32, 24), QPoint(17, 13), QPoint(2, 2), QPoint(44, 24)})
             QVERIFY2(std::abs(QColor(gpu.pixel(p)).red() - QColor(cpu.pixel(p)).red()) < 40,
                      qPrintable(QString("(%1, %2) gpu %3 cpu %4").arg(p.x()).arg(p.y()).arg(QColor(gpu.pixel(p)).red()).arg(QColor(cpu.pixel(p)).red())));
+    }
+
+    void smartRenderCopiesUntouchedProRes()
+    {
+        // A ProRes HQ clip, then the same clip in black and white: exported
+        // as ProRes HQ, the first stretch's frames are the source's packets
+        // byte for byte, the second is encoded, and the file plays through.
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString source = m_media.filePath("smart.mov");
+        if (!ffmpeg({"-f", "lavfi", "-i", "testsrc2=s=320x240:r=10:d=3", "-f", "lavfi", "-i", "sine=d=3:sample_rate=48000",
+                     "-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", "-c:a", "pcm_s16le", source}))
+            QSKIP("this ffmpeg can't write ProRes");
+        const MediaInfo info = MediaInfo::probe(source);
+        TimelineState state = TimelineState::makeDefault();
+        state.width = 320;
+        state.height = 240;
+        state.fpsNum = 10;
+        state.fpsDen = 1;
+        state.place(info, -1, -1, 0, 0, 3, false);
+        const QList<int> second = state.place(info, -1, -1, 30, 0, 3, false);
+        for (int id : second)
+            if (state.find(id)->video)
+                state.find(id)->effects.append(effects::make("bw"));
+        const QString out = m_media.filePath("smart-out.mov");
+        QString renderer, error;
+        QElapsedTimer timer;
+        timer.start();
+        QVERIFY2(Exporter::run(single(state), 0, 60, out, "prores", [](double) { return true; }, &error, false, {}, &renderer,
+                               Exporter::Settings()), qPrintable(error));
+        const qint64 smartMs = timer.elapsed();
+        QVERIFY2(renderer.startsWith("smart render: 1 of 2"), qPrintable(renderer));
+        auto packets = [&](const QString &file) {
+            QProcess p;
+            p.start("ffmpeg", {"-v", "error", "-i", file, "-map", "0:v:0", "-c", "copy", "-f", "framemd5", "-"});
+            p.waitForFinished(60000);
+            QStringList hashes;
+            for (const QString &line : QString::fromUtf8(p.readAllStandardOutput()).split('\n'))
+                if (!line.startsWith('#') && line.count(',') >= 5)
+                    hashes << line.section(',', 5).trimmed();
+            return hashes;
+        };
+        const QStringList made = packets(out), original = packets(source);
+        QCOMPARE(made.size(), 60);
+        QCOMPARE(made.mid(0, 30), original.mid(0, 30));
+        QVERIFY(made.mid(30) != original.mid(0, 30)); // black and white, encoded
+        const MediaInfo result = MediaInfo::probe(out);
+        QVERIFY(result.hasAudio);
+        QVERIFY2(std::abs(result.durationUs - 6'000'000) < 150'000, qPrintable(QString::number(result.durationUs)));
+        // The same export encoding every frame, for the time it saves.
+        Exporter::Settings full;
+        full.smartRender = false;
+        timer.restart();
+        QVERIFY2(Exporter::run(single(state), 0, 60, out, "prores", [](double) { return true; }, &error, false, {}, &renderer, full),
+                 qPrintable(error));
+        qInfo() << "smart render 60 frames:" << smartMs << "ms; encoding all:" << timer.elapsed() << "ms";
+        QVERIFY(!renderer.startsWith("smart"));
+        // A1EDIT_BENCH: 1080p, 20 s, the last 5 s graded.
+        if (qEnvironmentVariableIsSet("A1EDIT_BENCH")) {
+            const QString big = m_media.filePath("smart1080.mov");
+            QVERIFY(ffmpeg({"-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=25:d=20", "-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt",
+                            "yuv422p10le", big}));
+            TimelineState hd = TimelineState::makeDefault();
+            hd.width = 1920;
+            hd.height = 1080;
+            hd.fpsNum = 25;
+            hd.fpsDen = 1;
+            const MediaInfo bigInfo = MediaInfo::probe(big);
+            hd.place(bigInfo, -1, -1, 0, 0, 3, false);
+            for (Clip &c : hd.clips)
+                if (c.video) {
+                    c.duration = 375;
+                }
+            for (int id : hd.place(bigInfo, 15'000'000, 20'000'000, 375, 0, 3, false))
+                if (hd.find(id)->video)
+                    hd.find(id)->effects.append(effects::make("bw"));
+            for (const bool smart : {true, false}) {
+                Exporter::Settings settings;
+                settings.smartRender = smart;
+                QElapsedTimer t;
+                t.start();
+                QVERIFY2(Exporter::run(single(hd), 0, 500, m_media.filePath("smart1080-out.mov"), "prores", [](double) { return true; }, &error,
+                                       false, {}, &renderer, settings), qPrintable(error));
+                qInfo() << "1080p 20 s ProRes HQ export, smart" << smart << ":" << t.elapsed() << "ms" << renderer;
+            }
+        }
     }
 
     void mxfMatchSourceRewrap()

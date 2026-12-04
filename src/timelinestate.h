@@ -182,6 +182,12 @@ struct Clip {
     qint64 sourceUs = -1; // source length; -1 for stills and titles
     double speed = 1;     // 2 plays twice as fast
     bool reverse = false;
+    // Sample-accurate audio edges: where the sound starts and stops, in
+    // source seconds, inside the clip's first and last frames (-1 none,
+    // the frame edge). Kept in source time, they stay right when the clip
+    // moves; a trim or split that moves the frame edge leaves them outside
+    // that frame, where they are ignored (see audioEdges()).
+    double headSec = -1, tailSec = -1;
     bool maintainPitch = false; // speed changes keep the audio's pitch
     // How Maintain Audio Pitch stretches: 0 Legacy (plain grains), 1
     // Rendered Medium, 2 Rendered High (grains lined up with the sound);
@@ -259,6 +265,10 @@ struct Clip {
     // Source time (frames into the media) shown at sequence frame `frame`.
     double sourceAt(double frame) const;
     double frameAt(double sourceTime) const; // inverse of sourceAt
+    // Where the sound starts and stops, in sequence frames (fractional):
+    // the sample-accurate edges when they lie in the first and last
+    // frames, else the frame edges. Audio at normal speed only.
+    std::pair<double, double> audioEdges(double fps) const;
     // Time Remapping's Speed when it changes anything (keyed, or not 100%),
     // which sourceAt and frameAt then follow; video only, not reversed.
     const Param *remap() const;

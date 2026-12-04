@@ -583,3 +583,492 @@ QByteArray aaf(const QString &title, const TimelineState &state)
 }
 
 }
+
+// ---- AAF import ---------------------------------------------------------------------
+
+namespace avidexport {
+
+namespace {
+
+// One stored object: its class and its properties by pid (form, value).
+struct Stored {
+    int entry = -1;
+    QByteArray classId;
+    QHash<quint16, QPair<quint16, QByteArray>> properties;
+    bool has(quint16 pid) const { return properties.contains(pid); }
+    QByteArray value(quint16 pid) const { return properties.value(pid).second; }
+    qint64 i64(quint16 pid, qint64 otherwise = 0) const
+    {
+        const QByteArray v = value(pid);
+        return v.size() >= 8 ? qFromLittleEndian<qint64>(v.constData()) : v.size() >= 4 ? qFromLittleEndian<qint32>(v.constData()) : otherwise;
+    }
+    quint32 u32(quint16 pid) const
+    {
+        const QByteArray v = value(pid);
+        return v.size() >= 4 ? qFromLittleEndian<quint32>(v.constData()) : 0;
+    }
+    double rational(quint16 pid) const
+    {
+        const QByteArray v = value(pid);
+        if (v.size() < 8)
+            return 0;
+        const qint32 num = qFromLittleEndian<qint32>(v.constData()), den = qFromLittleEndian<qint32>(v.constData() + 4);
+        return den > 0 && num > 0 ? double(num) / den : 0;
+    }
+    QString text(quint16 pid) const
+    {
+        const QByteArray v = value(pid);
+        QString out;
+        for (int i = 0; i + 1 < v.size(); i += 2) {
+            const char16_t c = qFromLittleEndian<quint16>(v.constData() + i);
+            if (c == 0)
+                break;
+            out.append(QChar(c));
+        }
+        return out;
+    }
+    // A weak reference's key (the data definition's AUID, say).
+    QByteArray weakKey(quint16 pid) const
+    {
+        const QByteArray v = value(pid);
+        if (v.size() < 5)
+            return {};
+        return v.mid(5, quint8(v[4]));
+    }
+};
+
+class AafReader
+{
+public:
+    explicit AafReader(const CompoundReader &file) : m_file(file) {}
+
+    const Stored &object(int entry)
+    {
+        if (auto it = m_objects.constFind(entry); it != m_objects.constEnd())
+            return *it;
+        Stored stored;
+        stored.entry = entry;
+        stored.classId = m_file.classId(entry);
+        const QByteArray s = m_file.stream(m_file.child(entry, "properties"));
+        if (s.size() >= 4 && s[0] == char(0x4c)) {
+            const int count = qFromLittleEndian<quint16>(s.constData() + 2);
+            qint64 at = 4 + qint64(count) * 6;
+            for (int i = 0; i < count && 4 + (i + 1) * 6 <= s.size(); ++i) {
+                const char *h = s.constData() + 4 + i * 6;
+                const quint16 pid = qFromLittleEndian<quint16>(h), form = qFromLittleEndian<quint16>(h + 2),
+                              size = qFromLittleEndian<quint16>(h + 4);
+                if (at + size > s.size())
+                    break;
+                stored.properties.insert(pid, {form, s.mid(at, size)});
+                at += size;
+            }
+        }
+        return *m_objects.insert(entry, stored);
+    }
+    // A strong reference's object, or -1.
+    int strong(const Stored &object, quint16 pid)
+    {
+        if (!object.has(pid))
+            return -1;
+        return m_file.child(object.entry, object.text(pid));
+    }
+    // A vector's or set's members, in order.
+    QVector<int> members(const Stored &object, quint16 pid)
+    {
+        QVector<int> out;
+        if (!object.has(pid))
+            return out;
+        const quint16 form = object.properties.value(pid).first;
+        const QString name = object.text(pid);
+        const QByteArray index = m_file.stream(m_file.child(object.entry, name + " index"));
+        if (index.size() < 12)
+            return out;
+        const quint32 count = qFromLittleEndian<quint32>(index.constData());
+        int at = 12, keySize = 0, stride = 4;
+        if (form == 0x3A) { // a set: the key's pid and size, then key, refcount and key per member
+            if (index.size() < 15)
+                return out;
+            keySize = quint8(index[14]);
+            at = 15;
+            stride = 8 + keySize;
+        }
+        for (quint32 i = 0; i < count && at + stride <= index.size(); ++i, at += stride) {
+            const quint32 local = qFromLittleEndian<quint32>(index.constData() + at);
+            const int entry = m_file.child(object.entry, QString("%1{%2}").arg(name).arg(local, 0, 16));
+            if (entry >= 0)
+                out.append(entry);
+        }
+        return out;
+    }
+
+private:
+    const CompoundReader &m_file;
+    QHash<int, Stored> m_objects;
+};
+
+bool isKind(const QByteArray &key, std::initializer_list<const char *> ids)
+{
+    for (const char *id : ids)
+        if (key == auid(id))
+            return true;
+    return false;
+}
+bool isPicture(const QByteArray &key)
+{
+    return isKind(key, {kPicture, "6f3c8ce1-6cef-11d2-807d-006008143e6f", "05cba731-1daa-11d3-80ad-006008143e6f"});
+}
+bool isSound(const QByteArray &key) { return isKind(key, {kSound, "78e1ebe1-6cef-11d2-807d-006008143e6f"}); }
+
+struct Mob {
+    int entry = -1;
+    enum Kind { Composition, Master, Source, Other } kind = Other;
+    QString name;
+    QByteArray usage;
+    QHash<quint32, int> mobSlotList; // by slot id
+};
+
+// One clip as a composition track plays it, in that track's edit units.
+struct Cut {
+    qint64 recordIn = 0, recordOut = 0, transIn = 0;
+    double sourceSeconds = 0;
+    QString path, name;
+    QByteArray mob;
+    quint32 sourceSlot = 0;
+};
+
+class AafImport
+{
+public:
+    AafImport(AafReader &reader) : r(reader) {}
+    AafReader &r;
+    QHash<QByteArray, Mob> mobs;
+
+    // A slot's segment, and its edit rate.
+    QPair<int, double> segmentOf(int slotEntry)
+    {
+        const Stored &slot = r.object(slotEntry);
+        const double rate = slot.has(0x4b01) ? slot.rational(0x4b01) : slot.rational(0x4901);
+        return {r.strong(slot, 0x4803), rate};
+    }
+    // The first source clip a segment plays (through sequences, effects
+    // and essence groups).
+    int firstSourceClip(int entry, int depth = 0)
+    {
+        if (entry < 0 || depth > 32)
+            return -1;
+        const Stored &o = r.object(entry);
+        if (o.has(0x1101))
+            return entry;
+        for (const quint16 pid : {quint16(0x1001), quint16(0x0b02), quint16(0x0501)})
+            for (const int child : r.members(o, pid))
+                if (const int found = firstSourceClip(child, depth + 1); found >= 0)
+                    return found;
+        if (o.has(0x0f01))
+            return firstSourceClip(r.strong(o, 0x0f01), depth + 1);
+        return -1;
+    }
+    // A master or source mob's slot followed down to a file: its path
+    // when a locator gives one, the clip's name, and how far into the
+    // file the slot starts.
+    void resolve(const QByteArray &mobId, quint32 slotId, Cut &cut, int depth = 0)
+    {
+        auto it = mobs.constFind(mobId);
+        if (it == mobs.constEnd() || depth > 16)
+            return;
+        const Mob &mob = *it;
+        if (cut.name.isEmpty() || mob.kind == Mob::Master)
+            cut.name = mob.name;
+        if (mob.kind == Mob::Source) {
+            const Stored &mobObject = r.object(mob.entry);
+            const int descriptor = r.strong(mobObject, 0x4701);
+            if (descriptor >= 0)
+                for (const int locator : r.members(r.object(descriptor), 0x2f01)) {
+                    const QString url = r.object(locator).text(0x4001);
+                    if (url.isEmpty())
+                        continue;
+                    const QUrl parsed(url);
+                    cut.path = parsed.isLocalFile() ? parsed.toLocalFile() : url;
+                    return;
+                }
+        }
+        if (mob.kind == Mob::Source && !cut.path.isEmpty())
+            return;
+        // On down: the clip the slot plays (a master clip's file, a file's tape).
+        const int slot = mob.mobSlotList.value(slotId, -1);
+        if (slot < 0)
+            return;
+        const auto [segment, rate] = segmentOf(slot);
+        const int clip = firstSourceClip(segment);
+        if (clip < 0)
+            return;
+        const Stored &c = r.object(clip);
+        const QByteArray next = c.value(0x1101);
+        if (!mobs.contains(next) || mobs[next].kind == Mob::Composition)
+            return;
+        // A master clip's offset into its file counts; a file's own into
+        // its tape is timecode, which the import reads from the media.
+        if (mob.kind == Mob::Master && rate > 0)
+            cut.sourceSeconds += double(c.i64(0x1201)) / rate;
+        resolve(next, c.u32(0x1102), cut, depth + 1);
+    }
+
+    // The cuts of one segment placed at `at`; returns its length.
+    qint64 walk(int entry, qint64 at, double rate, QVector<Cut> &cuts, int depth = 0)
+    {
+        if (entry < 0 || depth > 32)
+            return 0;
+        const Stored &o = r.object(entry);
+        const qint64 length = qMax<qint64>(0, o.i64(0x0202));
+        if (o.has(0x1001)) {
+            qint64 p = at;
+            qint64 transition = 0, cutPoint = 0;
+            for (const int child : r.members(o, 0x1001)) {
+                const Stored &c = r.object(child);
+                if (c.has(0x1801)) {
+                    // A transition overlaps the segments either side.
+                    transition = qMax<qint64>(0, c.i64(0x0202));
+                    cutPoint = qBound<qint64>(0, c.i64(0x1802), transition);
+                    p -= transition;
+                    continue;
+                }
+                const int before = cuts.size();
+                const qint64 advance = walk(child, p, rate, cuts, depth + 1);
+                if (transition > 0 && cuts.size() > before) {
+                    // Ours is centered: the cut at the cut point, the
+                    // incoming clip from there, the outgoing one up to it.
+                    Cut &incoming = cuts[before];
+                    if (incoming.recordIn == p) {
+                        const qint64 cutAt = p + cutPoint;
+                        incoming.recordIn = cutAt;
+                        incoming.sourceSeconds += rate > 0 ? cutPoint / rate : 0;
+                        incoming.transIn = transition;
+                        if (before > 0 && cuts[before - 1].recordOut > cutAt)
+                            cuts[before - 1].recordOut = cutAt;
+                    }
+                }
+                transition = cutPoint = 0;
+                p += advance;
+            }
+            return length > 0 ? length : p - at;
+        }
+        if (o.has(0x1101)) {
+            const QByteArray mobId = o.value(0x1101);
+            const qint64 start = o.i64(0x1201);
+            auto it = mobs.constFind(mobId);
+            if (it == mobs.constEnd() || length <= 0)
+                return length;
+            if (it->kind == Mob::Composition) {
+                // A nested composition: its cuts in the window this clip plays.
+                const int slot = it->mobSlotList.value(o.u32(0x1102), -1);
+                if (slot < 0 || depth > 24)
+                    return length;
+                const auto [segment, nestedRate] = segmentOf(slot);
+                QVector<Cut> nested;
+                walk(segment, 0, nestedRate > 0 ? nestedRate : rate, nested, depth + 1);
+                const double scale = nestedRate > 0 ? rate / nestedRate : 1;
+                for (Cut c : nested) {
+                    const qint64 a = qMax(start, c.recordIn), b = qMin(start + length, c.recordOut);
+                    if (b <= a)
+                        continue;
+                    if (rate > 0 && nestedRate > 0)
+                        c.sourceSeconds += double(a - c.recordIn) / nestedRate;
+                    c.recordIn = at + qint64(std::llround((a - start) * scale));
+                    c.recordOut = at + qint64(std::llround((b - start) * scale));
+                    c.transIn = qint64(std::llround(c.transIn * scale));
+                    cuts.append(c);
+                }
+                return length;
+            }
+            Cut cut;
+            cut.recordIn = at;
+            cut.recordOut = at + length;
+            cut.sourceSeconds = rate > 0 ? double(start) / rate : 0;
+            cut.mob = mobId;
+            cut.sourceSlot = o.u32(0x1102);
+            resolve(mobId, cut.sourceSlot, cut);
+            cuts.append(cut);
+            return length;
+        }
+        // Effects play their first input; a selector its selection; an
+        // essence group its first choice; a nested scope its last slot.
+        int inner = -1;
+        if (o.has(0x0b02)) {
+            const QVector<int> inputs = r.members(o, 0x0b02);
+            inner = inputs.isEmpty() ? -1 : inputs.first();
+        } else if (o.has(0x0f01)) {
+            inner = r.strong(o, 0x0f01);
+        } else if (o.has(0x0501)) {
+            const QVector<int> choices = r.members(o, 0x0501);
+            inner = choices.isEmpty() ? -1 : choices.first();
+        } else if (o.has(0x0c01)) {
+            const QVector<int> mobSlotList = r.members(o, 0x0c01);
+            inner = mobSlotList.isEmpty() ? -1 : mobSlotList.last();
+        }
+        if (inner >= 0) {
+            const qint64 innerLength = walk(inner, at, rate, cuts, depth + 1);
+            return length > 0 ? length : innerLength;
+        }
+        return length; // filler, timecode, edge code, scope reference
+    }
+};
+
+}
+
+interchange::Imported parseAaf(const QByteArray &bytes)
+{
+    interchange::Imported imported;
+    CompoundReader file;
+    if (!file.open(bytes)) {
+        imported.error = QCoreApplication::translate("Timeline", "This isn't an AAF file.");
+        return imported;
+    }
+    AafReader reader(file);
+    AafImport aaf(reader);
+    const int header = reader.strong(reader.object(0), 0x0002);
+    const int content = header >= 0 ? reader.strong(reader.object(header), 0x3b03) : -1;
+    if (content < 0) {
+        imported.error = QCoreApplication::translate("Timeline", "This AAF file has no content to import.");
+        return imported;
+    }
+    const QByteArray composition = auid(kCompositionMob), master = auid(kMasterMob), source = auid(kSourceMob);
+    QVector<QByteArray> order;
+    for (const int entry : reader.members(reader.object(content), 0x1901)) {
+        const Stored &o = reader.object(entry);
+        Mob mob;
+        mob.entry = entry;
+        mob.kind = o.classId == composition ? Mob::Composition
+                   : o.classId == master    ? Mob::Master
+                   : o.classId == source || o.has(0x4701) ? Mob::Source
+                                                          : Mob::Other;
+        mob.name = o.text(0x4402);
+        mob.usage = o.value(0x4408);
+        for (const int slot : reader.members(o, 0x4403))
+            mob.mobSlotList.insert(reader.object(slot).u32(0x4801), slot);
+        aaf.mobs.insert(o.value(0x4401), mob);
+        order.append(o.value(0x4401));
+    }
+    // The top-level composition: marked so, else the first with no usage
+    // (not a subclip), else the first.
+    const QByteArray topLevel = auid("0d010102-0101-0700-060e-2b3404010101");
+    QByteArray chosen;
+    for (const int pass : {0, 1, 2})
+        for (const QByteArray &id : order) {
+            const Mob &m = aaf.mobs[id];
+            if (chosen.isEmpty() && m.kind == Mob::Composition
+                && (pass == 2 || (pass == 0 && m.usage == topLevel) || (pass == 1 && m.usage.isEmpty())))
+                chosen = id;
+        }
+    if (chosen.isEmpty()) {
+        imported.error = QCoreApplication::translate("Timeline", "This AAF file has no sequence in it.");
+        return imported;
+    }
+    const Mob &top = aaf.mobs[chosen];
+    imported.title = top.name;
+    // Its tracks in slot order.
+    const QVector<int> mobSlotList = reader.members(reader.object(top.entry), 0x4403);
+    struct Track {
+        bool video = false;
+        double rate = 0;
+        QVector<Cut> cuts;
+    };
+    QVector<Track> tracks;
+    QVector<int> markerSlots;
+    for (const int slot : mobSlotList) {
+        const auto [segment, rate] = aaf.segmentOf(slot);
+        if (segment < 0)
+            continue;
+        const Stored &s = reader.object(segment);
+        const QByteArray kind = s.weakKey(0x0201);
+        if (reader.object(slot).has(0x4901)) {
+            markerSlots.append(slot);
+            continue;
+        }
+        bool video = isPicture(kind), sound = isSound(kind);
+        if (!video && !sound) {
+            const QString name = reader.object(slot).text(0x4802);
+            video = name.startsWith('V');
+            sound = name.startsWith('A');
+            if (!video && !sound)
+                continue; // timecode, edge code, data
+        }
+        Track track;
+        track.video = video;
+        track.rate = rate;
+        aaf.walk(segment, 0, rate, track.cuts);
+        tracks.append(track);
+        if (video && imported.fps <= 0 && rate > 0)
+            imported.fps = rate;
+    }
+    for (const Track &t : tracks)
+        if (imported.fps <= 0 && t.rate > 0 && t.rate < 1000)
+            imported.fps = t.rate;
+    if (imported.fps <= 0)
+        imported.fps = 25;
+    const double fps = imported.fps;
+    auto frames = [&](qint64 units, double rate) { return rate > 0 ? qint64(std::llround(units * fps / rate)) : units; };
+
+    // The two sides of a stereo pair (the same clips, the next channel,
+    // or a mono source's one channel on both) become one track.
+    auto pairs = [](const Track &a, const Track &b) {
+        if (a.video || b.video || a.cuts.size() != b.cuts.size() || a.rate != b.rate)
+            return false;
+        for (int i = 0; i < a.cuts.size(); ++i) {
+            const Cut &x = a.cuts[i], &y = b.cuts[i];
+            if (x.mob != y.mob || x.recordIn != y.recordIn || x.recordOut != y.recordOut || (y.sourceSlot != x.sourceSlot + 1 && y.sourceSlot != x.sourceSlot))
+                return false;
+        }
+        return true;
+    };
+    int videoTrack = 0, audioTrack = 0;
+    for (int i = 0; i < tracks.size(); ++i) {
+        const Track &t = tracks[i];
+        const int number = t.video ? ++videoTrack : ++audioTrack;
+        if (!t.video && i + 1 < tracks.size() && pairs(t, tracks[i + 1]))
+            ++i;
+        for (const Cut &cut : t.cuts) {
+            if (cut.path.isEmpty() && cut.name.isEmpty())
+                continue;
+            interchange::Placement p;
+            p.video = t.video;
+            p.track = number;
+            p.name = cut.name;
+            p.path = cut.path;
+            p.recordIn = frames(cut.recordIn, t.rate);
+            p.recordOut = frames(cut.recordOut, t.rate);
+            if (p.recordOut <= p.recordIn)
+                continue;
+            p.sourceIn = qint64(std::llround(cut.sourceSeconds * fps));
+            p.sourceOut = p.sourceIn + (p.recordOut - p.recordIn);
+            p.transIn = frames(cut.transIn, t.rate);
+            imported.clips.append(p);
+        }
+    }
+    // Comment markers: "name: comment" as we write them.
+    for (const int slot : markerSlots) {
+        const auto [segment, rate] = aaf.segmentOf(slot);
+        if (segment < 0)
+            continue;
+        QVector<int> events = reader.members(reader.object(segment), 0x1001);
+        if (events.isEmpty())
+            events = {segment};
+        for (const int event : events) {
+            const Stored &e = reader.object(event);
+            if (!e.has(0x0601))
+                continue;
+            Marker marker;
+            marker.frame = qMax<qint64>(0, frames(e.i64(0x0601), rate));
+            const qint64 length = e.i64(0x0202);
+            marker.duration = length > 1 ? frames(length, rate) : 0;
+            const QString text = e.text(0x0602);
+            const int colon = text.indexOf(": ");
+            marker.name = colon > 0 ? text.left(colon) : text;
+            marker.comment = colon > 0 ? text.mid(colon + 2) : QString();
+            imported.markers.append(marker);
+        }
+    }
+    if (imported.clips.isEmpty() && imported.markers.isEmpty())
+        imported.error = QCoreApplication::translate("Timeline", "The AAF's sequence has no clips in it.");
+    return imported;
+}
+
+}
