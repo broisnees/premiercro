@@ -1,4 +1,6 @@
 #include "player.h"
+
+#include <limits>
 #include "audiofeed.h"
 
 #include <QFileInfo>
@@ -480,7 +482,7 @@ void Player::play()
     if (m_playing && m_rate == 1)
         return;
     m_stopAt = -1;
-    if (m_position >= lastFrame()) {
+    if (m_position >= lastFrame() && !m_runOn) {
         if (!m_returnToStart)
             return;
         m_position = 0;
@@ -694,7 +696,8 @@ void Player::tick()
     elapsed = qMax(0.0, elapsed);
     qint64 frame = m_playFrom + qint64(std::floor(elapsed * m_state.fps() * m_rate));
 
-    const qint64 end = m_stopAt >= 0 ? m_stopAt : m_state.duration();
+    // Running on (a recording) never reaches an end by itself.
+    const qint64 end = m_stopAt >= 0 ? m_stopAt : m_runOn && m_rate > 0 ? std::numeric_limits<qint64>::max() : m_state.duration();
     bool finished = false;
     const qint64 loopFrom = m_stopAt >= 0 ? m_playFrom : 0;
     if (frame >= end && looping() && m_audioLive && m_rate == 1 && end > loopFrom) {

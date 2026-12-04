@@ -8,7 +8,7 @@ Menu {
     // As wide as its longest row (label, shortcut, submenu arrow), within
     // reason: a one-row menu stays a small sheet, a long label doesn't run
     // off the screen.
-    property real minWidth: 160
+    property real minWidth: 180
     property real maxWidth: 440
     // Measured from the first opening on: while the menu is being built,
     // each new row would measure every row again, in menus never opened.

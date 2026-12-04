@@ -194,6 +194,65 @@ int PreviewCache::cost(const SequenceSet &scene, qint64 frame)
     return live || layers >= 2 ? 1 : 0;
 }
 
+// cost() at each of `points` (sorted), in one pass: each clip's own flags are
+// worked out once, and only the clips under a point are looked at there.
+// cost() for every interval scanned every clip each time, which on a
+// 500-clip timeline cost the render bar 20 ms on every edit.
+QVector<int> PreviewCache::costs(const SequenceSet &scene, const QVector<qint64> &points)
+{
+    QVector<int> out(points.size(), 0);
+    const TimelineState *state = scene.find(scene.root);
+    if (!state)
+        return out;
+    struct Item {
+        ClipSpan span;
+        qint64 transInEnd, transOutStart;
+        bool heavy, live;
+    };
+    std::vector<Item> items;
+    items.reserve(state->clips.size());
+    for (const Clip &clip : state->clips) {
+        if (!visibleVideo(*state, clip))
+            continue;
+        Item item{clipSpan(*state, clip), clip.start + clip.transIn, clip.end() - clip.transOut, false, false};
+        if (item.span.to <= item.span.from)
+            continue;
+        if (clip.kind == "sequence" || clip.kind == "adjustment" || clip.item.value("adjustmentLayer").toBool())
+            item.heavy = true;
+        if (clip.speed != 1.0 || clip.reverse)
+            item.live = true;
+        for (const Effect &effect : clip.effects) {
+            if (!effect.enabled)
+                continue;
+            if (effect.type == "blur" && effect.param("blurriness", 0) > 0)
+                item.heavy = true;
+            else if (effect.type == "motion" || effect.type == "opacity")
+                item.live |= effect.param("blend", 0) != 0 || effect.param("maskShape", 0) != 0;
+            else if (effect.type != "volume" && effect.type != "panner" && effect.type != "channelGain" && effect.type != "timeRemap" && !effects::isLayer(effect.type))
+                item.live = true;
+        }
+        items.push_back(item);
+    }
+    std::sort(items.begin(), items.end(), [](const Item &a, const Item &b) { return a.span.from < b.span.from; });
+    std::vector<const Item *> active;
+    size_t next = 0;
+    for (int i = 0; i < points.size(); ++i) {
+        const qint64 frame = points[i];
+        while (next < items.size() && items[next].span.from <= frame)
+            active.push_back(&items[next++]);
+        std::erase_if(active, [frame](const Item *item) { return !item->span.active(double(frame)); });
+        int layers = 0;
+        bool heavy = false, live = false;
+        for (const Item *item : active) {
+            ++layers;
+            heavy |= item->heavy;
+            live |= item->live || frame < item->transInEnd || frame >= item->transOutStart;
+        }
+        out[i] = heavy || layers >= 5 ? 2 : live || layers >= 2 ? 1 : 0;
+    }
+    return out;
+}
+
 // ---- Scene and validity --------------------------------------------------------------
 
 void PreviewCache::setScene(const SequenceSet &scene)
@@ -251,6 +310,7 @@ void PreviewCache::revalidate()
     QVariantList bar;
     if (const TimelineState *state = m_scene.find(m_scene.root)) {
         const QVector<qint64> points = boundaries(*state, 0, state->duration());
+        const QVector<int> levels = costs(m_scene, points);
         auto push = [&](qint64 from, qint64 to, const QString &kind) {
             if (to <= from)
                 return;
@@ -267,7 +327,7 @@ void PreviewCache::revalidate()
         for (int i = 0; i + 1 < points.size(); ++i) {
             qint64 from = points[i];
             const qint64 to = points[i + 1];
-            const int level = cost(m_scene, from);
+            const int level = levels[i];
             // Previews cut through intervals, so walk them in pieces.
             while (from < to) {
                 const Segment *covering = nullptr;
@@ -333,9 +393,10 @@ void PreviewCache::render(qint64 from, qint64 to, int minCost)
     {
         QMutexLocker lock(&m_mutex);
         const QVector<qint64> points = boundaries(*state, from, to);
+        const QVector<int> levels = costs(m_scene, points);
         for (int i = 0; i + 1 < points.size(); ++i) {
             const qint64 a = points[i], b = points[i + 1];
-            if (cost(m_scene, a) < std::max(1, minCost))
+            if (levels[i] < std::max(1, minCost))
                 continue;
             bool covered = false;
             for (const Segment &segment : std::as_const(m_valid))

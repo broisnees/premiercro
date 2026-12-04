@@ -1,0 +1,23 @@
+[
+ {"wait": 800},
+ {"eval": "voiceOver.fakeInput = true; prefs.set('voiceOverPrerollOn', false); prefs.set('voiceOverPostrollOn', false); prefs.set('voiceOverCountdown', true); timeline.setInPoint(-1); timeline.setOutPoint(-1); const a = timeline.tracks.find(t => !t.video).index; Ui.transitionClipboard = { a: a }; program.seek(30); voiceOver.armedTrack = a; Ui.voiceOverRecorder.start(a); true"},
+ {"wait": 200},
+ {"check": "Ui.voiceOverRecorder.waiting && Ui.voiceOverRecorder.countdown === 3 && !voiceOver.recording && !program.playing", "note": "with no preroll, the take counts down 3 where the playhead stands"},
+ {"check": "(function f(o) { if (!o) return false; if (o.objectName === 'voiceOverButton' && o.icon === 'stop') return true; for (const c of Array.from(o.children || [])) if (f(c)) return true; return false })(win.contentItem)", "note": "and the track's microphone button turns into Stop"},
+ {"wait": 1100},
+ {"check": "Ui.voiceOverRecorder.countdown === 2 && !voiceOver.recording", "note": "2"},
+ {"wait": 2200},
+ {"check": "voiceOver.recording && program.playing && !Ui.voiceOverRecorder.waiting", "note": "then it records and plays"},
+ {"wait": 300},
+ {"check": "voiceOver.level > 0", "note": "with the input level live for the REC tag's meter"},
+ {"eval": "Ui.voiceOverRecorder.stop(); true"},
+ {"wait": 500},
+ {"check": "!voiceOver.recording && (function f(o) { if (!o) return false; if (o.objectName === 'voiceOverButton' && o.icon === 'mic') return true; for (const c of Array.from(o.children || [])) if (f(c)) return true; return false })(win.contentItem)", "note": "Stop ends it and the button is a microphone again"},
+ {"eval": "Ui.voiceOverRecorder.start(Ui.transitionClipboard.a); true"},
+ {"wait": 300},
+ {"eval": "Ui.voiceOverRecorder.stop(); true"},
+ {"wait": 3200},
+ {"check": "!voiceOver.recording && !Ui.voiceOverRecorder.waiting", "note": "Stop during the countdown calls the take off"},
+ {"eval": "voiceOver.armedTrack = -1; voiceOver.fakeInput = false; true"},
+ {"quit": 0}
+]

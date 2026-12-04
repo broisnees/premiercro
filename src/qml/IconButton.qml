@@ -26,7 +26,8 @@ Item {
     signal rightClicked()
     signal pressAndHold()
 
-    implicitWidth: text ? label.implicitWidth + (icon ? iconSize + 16 : 16) : (chip ? 28 : 26)
+    // A labelled button: 10 px each side, the glyph 5 px from its label.
+    implicitWidth: text ? label.implicitWidth + (icon ? iconSize + 5 : 0) + 20 : (chip ? 28 : 26)
     implicitHeight: chip ? 28 : 24
     opacity: enabled ? 1 : 0.35
 

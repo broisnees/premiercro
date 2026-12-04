@@ -78,15 +78,22 @@ Item {
     // The render bar, as Premiere's: green where a render preview plays,
     // yellow where effects run live, red where frames may drop until the
     // stretch is rendered (Enter renders In to Out).
+    // Keyed on the count: an edit hands over a new list, and a Repeater on
+    // the list itself rebuilt every segment (each with its tip and menu) on
+    // every edit. Now segments stay and only follow their entry.
+    readonly property var renderBar: previews.renderBar
+    property var barPick: ({ from: 0, to: 0, state: "" })
     Repeater {
-        model: previews.renderBar
+        model: ruler.renderBar.length
         Rectangle {
-            required property var modelData
-            x: modelData.from * ruler.ppf - ruler.offset
+            id: segment
+            required property int index
+            readonly property var entry: ruler.renderBar[index] || ({ from: 0, to: 0, state: "" })
+            x: entry.from * ruler.ppf - ruler.offset
             anchors.bottom: parent.bottom
-            width: Math.max(1, (modelData.to - modelData.from) * ruler.ppf)
+            width: Math.max(1, (entry.to - entry.from) * ruler.ppf)
             height: 3
-            color: modelData.state === "rendered" ? "#3fbf5f" : modelData.state === "heavy" ? "#d9443b" : "#e6d24a"
+            color: entry.state === "rendered" ? "#3fbf5f" : entry.state === "heavy" ? "#d9443b" : "#e6d24a"
             z: 4
             // Over the bar: double-click renders this stretch; right-click
             // for render and delete.
@@ -97,28 +104,35 @@ Item {
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onPressed: (event) => {
-                    if (event.button === Qt.RightButton)
+                    if (event.button === Qt.RightButton) {
+                        ruler.barPick = segment.entry
                         barMenu.popup()
-                    else
+                    } else {
                         event.accepted = false
+                    }
                 }
-                onDoubleClicked: if (modelData.state !== "rendered") previews.render(modelData.from, modelData.to)
-                PTip {
-                    visible: barMouse.containsMouse
-                    text: modelData.state === "rendered" ? qsTr("Rendered preview: plays from the render file")
-                        : modelData.state === "heavy" ? qsTr("Needs rendering for smooth playback; double-click to render")
-                        : qsTr("Plays in real time; double-click to render anyway")
+                onDoubleClicked: if (segment.entry.state !== "rendered") previews.render(segment.entry.from, segment.entry.to)
+                // The tip is made while the pointer is over the segment.
+                Loader {
+                    active: barMouse.containsMouse
+                    sourceComponent: PTip {
+                        visible: true
+                        text: segment.entry.state === "rendered" ? qsTr("Rendered preview: plays from the render file")
+                            : segment.entry.state === "heavy" ? qsTr("Needs rendering for smooth playback; double-click to render")
+                            : qsTr("Plays in real time; double-click to render anyway")
+                    }
                 }
-            }
-            PMenu {
-                id: barMenu
-                PMenuItem { enabled: modelData.state !== "rendered" && !previews.busy; text: qsTr("Render This Section"); onTriggered: previews.render(modelData.from, modelData.to) }
-                PMenuItem { enabled: modelData.state === "rendered"; text: qsTr("Delete Render Files Here"); onTriggered: previews.deleteRange(modelData.from, modelData.to) }
-                PMenuSeparator {}
-                PMenuItem { command: "sequence.renderInOut" }
-                PMenuItem { command: "sequence.deleteRenderFiles" }
             }
         }
+    }
+    // One menu for every segment, about the one right-clicked.
+    PMenu {
+        id: barMenu
+        PMenuItem { enabled: ruler.barPick.state !== "rendered" && !previews.busy; text: qsTr("Render This Section"); onTriggered: previews.render(ruler.barPick.from, ruler.barPick.to) }
+        PMenuItem { enabled: ruler.barPick.state === "rendered"; text: qsTr("Delete Render Files Here"); onTriggered: previews.deleteRange(ruler.barPick.from, ruler.barPick.to) }
+        PMenuSeparator {}
+        PMenuItem { command: "sequence.renderInOut" }
+        PMenuItem { command: "sequence.deleteRenderFiles" }
     }
     Rectangle {
         visible: previews.busy

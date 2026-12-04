@@ -179,6 +179,8 @@ QtObject {
         sequence: { c: [0, 1], f: "M3 5 H21 V9 H3 Z M3 11 H14 V15 H3 Z M3 17 H18 V21 H3 Z" },
         proxy: { c: [0, 1], s: "M4 6 H14 V16 H4 Z M10 10 H20 V20 H10 Z", w: 1.8 },
         record: { f: "M12 5 A7 7 0 1 1 11.99 5 Z" },
+        transition: { f: "M3 5 L12 12 L3 19 Z M21 5 L12 12 L21 19 Z" },
+        stop: { f: "M8 6 H16 A2 2 0 0 1 18 8 V16 A2 2 0 0 1 16 18 H8 A2 2 0 0 1 6 16 V8 A2 2 0 0 1 8 6 Z" },
         check: { s: "M5 12.5 L10 17.5 L19 7", w: 2.4 },
         dot: { f: "M12 9 A3 3 0 1 1 11.99 9 Z" },
         slide: { s: "M3 4 V20 M21 4 V20", f: "M7 7.5 H17 V16.5 H7 Z M9.5 12 L12 9.8 V14.2 Z M14.5 12 L12 9.8 V14.2 Z", w: 2.2 },

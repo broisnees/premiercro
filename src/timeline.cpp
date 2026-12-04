@@ -291,7 +291,16 @@ QHash<int, Timeline::Derived> Timeline::computeDerived() const
         const double a = c.sourceAt(double(c.start)), b = c.sourceAt(double(c.end()));
         return qMakePair(qMin(a, b), qMax(a, b));
     };
-    for (const Clip &clip : clips) {
+    // Each clip's source range once: worked out per pair, a timeline cut
+    // from one long file (250 pieces of an interview) evaluated sourceAt
+    // 125,000 times on every edit.
+    QVector<QPair<double, double>> ranges(clips.size());
+    for (const auto &[path, members] : videoByPath.asKeyValueRange())
+        for (int i : members)
+            if (clips[i].kind == "media")
+                ranges[i] = range(clips[i]);
+    for (int self = 0; self < clips.size(); ++self) {
+        const Clip &clip = clips[self];
         Derived d;
         const Clip *before = first(byEnd, clip.track, clip.start, clip.id);
         d.prev = before != nullptr;
@@ -313,12 +322,12 @@ QHash<int, Timeline::Derived> Timeline::computeDerived() const
         // also shows: [{from, to (0..1 along the clip), color}]. A clip shows
         // at most 32; past that they'd be slivers on top of each other.
         if (clip.video && clip.kind == "media" && clip.holdAt < 0) {
-            const auto mine = range(clip);
+            const auto mine = ranges[self];
             for (int i : videoByPath.value(clip.path)) {
                 const Clip &other = clips[i];
                 if (other.id == clip.id)
                     continue;
-                const auto theirs = range(other);
+                const auto theirs = clips[i].kind == "media" ? ranges[i] : range(other);
                 const double from = qMax(mine.first, theirs.first), to = qMin(mine.second, theirs.second);
                 if (to - from < 0.5)
                     continue;
@@ -576,6 +585,21 @@ void Timeline::applyLibrary(const QVector<SequenceEntry> &sequences, int active)
     loadActive(m_sequences[entryIndex(m_active)].state);
 }
 
+// The roles that differ when a clip only moved in time, or in time and
+// track; empty (every role) for any other change. Band and clip markers
+// are placed against the clip's start, so they go along.
+QList<int> Timeline::movedRoles(const Clip &was, const Clip &now)
+{
+    Clip probe = was;
+    probe.start = now.start;
+    if (probe == now)
+        return {StartRole, BandRole, ClipMarkersRole};
+    probe.track = now.track;
+    if (probe == now)
+        return {StartRole, TrackRole, RowRole, BandRole, ClipMarkersRole};
+    return {};
+}
+
 void Timeline::applyState(int sequenceId, const TimelineState &incoming)
 {
     // Undo restores edits, not how tall I've made the tracks since.
@@ -620,9 +644,16 @@ void Timeline::applyState(int sequenceId, const TimelineState &incoming)
     for (int row = 0; row < m_state.clips.size(); ++row) {
         const Clip &updated = next.clips[nextRows.value(m_state.clips[row].id)];
         present.insert(updated.id);
-        if (!(updated == m_state.clips[row]) || tracksDiffer) {
+        if (tracksDiffer) {
             m_state.clips[row] = updated;
             emit dataChanged(index(row), index(row));
+        } else if (!(updated == m_state.clips[row])) {
+            // A clip that only moved (a ripple shifts hundreds) announces
+            // just what moved: with no roles every delegate re-read all of
+            // them and re-ran every binding, over half of a ripple edit.
+            const QList<int> roles = movedRoles(m_state.clips[row], updated);
+            m_state.clips[row] = updated;
+            emit dataChanged(index(row), index(row), roles);
         }
     }
     QVector<Clip> added;

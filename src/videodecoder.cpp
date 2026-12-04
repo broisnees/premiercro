@@ -309,7 +309,7 @@ bool VideoDecoder::position(qint64 us)
     const bool farAhead = m_hasCur && us > m_curUs + kForwardDecodeLimitUs && !(m_eof && !m_hasNext);
     if ((!m_hasCur && !m_hasNext) || before || farAhead) {
         seek(us);
-        m_refill = before;
+        m_refill = before && m_scrubCache;
     }
 
     // Decoding far ahead (a seek lands on the keyframe before the target,

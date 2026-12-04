@@ -20,10 +20,10 @@ MenuItem {
     // re-ran their command checks on every seek and edit.
     enabled: command && (!menu || menu.visible) ? Ui.commandEnabled(command) : true
     onTriggered: if (command) Ui.run(command)
-    implicitHeight: 22
+    implicitHeight: 24
     // Its label and shortcut, room for the submenu arrow, and a margin:
     // the menu takes its width from its widest row.
-    implicitWidth: contentItem.implicitWidth + (subMenu && !shortcut ? 20 : 0) + 14
+    implicitWidth: contentItem.implicitWidth + (subMenu && !shortcut ? 20 : 0) + 24
     // The font comes from the PMenu (Style.font at Style.body); setting it
     // again on every row relaid each row's texts at creation.
     arrow: Icon {

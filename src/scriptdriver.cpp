@@ -65,7 +65,7 @@ void ScriptDriver::next()
     int delay = 60;
     // A click or drag may give its coordinates as an expression that
     // returns the array, to aim at items found at run time.
-    for (const QString &name : {QStringLiteral("click"), QStringLiteral("doubleClick"), QStringLiteral("drag"), QStringLiteral("wheel"), QStringLiteral("press"), QStringLiteral("move"), QStringLiteral("release")})
+    for (const QString &name : {QStringLiteral("click"), QStringLiteral("doubleClick"), QStringLiteral("drag"), QStringLiteral("wheel"), QStringLiteral("press"), QStringLiteral("move"), QStringLiteral("release"), QStringLiteral("hover")})
         if (step.value(name).isString()) {
             QQmlContext *context = m_engine->contextForObject(m_window) ? m_engine->contextForObject(m_window) : m_engine->rootContext();
             QQmlExpression expression(context, m_window, step.value(name).toString());
@@ -83,6 +83,12 @@ void ScriptDriver::next()
         mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton, mods);
         mouse(QEvent::MouseButtonPress, at, button, button, mods);
         mouse(QEvent::MouseButtonRelease, at, button, Qt::NoButton, mods);
+    } else if (step.contains("hover")) {
+        // The pointer moving with no button held, as when it passes over
+        // an item after a click: {"hover": [x, y]}.
+        const QJsonArray a = step.value("hover").toArray();
+        mouse(QEvent::MouseMove, QPointF(a.at(0).toDouble(), a.at(1).toDouble()), Qt::NoButton, Qt::NoButton);
+        delay = step.value("wait").toInt(16);
     } else if (step.contains("press") || step.contains("move") || step.contains("release")) {
         // A drag held across steps, so waits between the moves let frames
         // draw as they would under a hand: {"press": [x, y]}, any number of

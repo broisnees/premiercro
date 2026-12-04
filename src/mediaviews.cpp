@@ -139,6 +139,10 @@ VideoDecoder *thumbnailDecoder(const QString &path)
     auto decoder = std::make_unique<VideoDecoder>(path, false);
     if (!decoder->isOpen())
         return nullptr;
+    // Newest request first means a thread keeps jumping back in the file:
+    // each jump filled the decoder's 384 MB scrub cache with frames no
+    // thumbnail reads (2.5 GB on a 500-clip 4K timeline).
+    decoder->setScrubCache(false);
     open.insert(open.begin(), {path, modified, std::move(decoder)});
     if (open.size() > 3)
         open.pop_back();
