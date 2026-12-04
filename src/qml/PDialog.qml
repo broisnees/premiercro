@@ -53,10 +53,17 @@ Window {
             requestActivate()
             return
         }
+        if (!transientParent && Ui.mainWindow)
+            transientParent = Ui.mainWindow
         aboutToShow()
         announced = true
         place()
         visible = true
+        // Qt holds a Window back until the item it is declared in has a
+        // window, and a panel waiting in the pool has none: its dialogs
+        // belong to the app's window, and show() puts them up regardless.
+        if (!visible)
+            show()
     }
     function close() {
         if (!visible)
