@@ -13,6 +13,7 @@ namespace {
 constexpr int kModeRgba = 0, kModeYuv = 1, kModeNv12 = 2, kModeSolid = 3, kModeBlur = 4, kModeComposite = 5;
 constexpr int kBlendReplace = 4;
 constexpr int kBlendTransition = 8; // normal blending, drawn by transition.frag
+constexpr int kBlendAccumulate = 9; // adds color and alpha: motion blur's samples (motionblur_gpu.cpp)
 
 // transition.frag's view of the uniform buffer: the vertex shader's two
 // matrices, then transitions::pack()'s numbers and where the frame sits.
@@ -214,6 +215,10 @@ QRhiGraphicsPipeline *GpuRenderer::pipeline(QRhiRenderPassDescriptor *pass, int 
     case 3: // screen
         b.srcColor = QRhiGraphicsPipeline::One;
         b.dstColor = QRhiGraphicsPipeline::OneMinusSrcColor;
+        break;
+    case kBlendAccumulate:
+        b.srcColor = b.srcAlpha = QRhiGraphicsPipeline::One;
+        b.dstColor = b.dstAlpha = QRhiGraphicsPipeline::One;
         break;
     default:
         b.srcColor = QRhiGraphicsPipeline::One;
@@ -558,6 +563,7 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
     Q_UNUSED(clearAll)
     const double scale = viewport.width() / qMax(1, frame.width);
     QVector<Texture *> prepared, mattes;
+    QVector<Texture *> blurred(frame.layers.size(), nullptr); // motion blur's averages, by layer
     QVector<std::array<Texture *, 3>> sides(frame.layers.size(), {nullptr, nullptr, nullptr});
     prepared.reserve(frame.layers.size());
     const QSize viewportSize = viewport.size().toSize().expandedTo(QSize(1, 1));
@@ -571,6 +577,8 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
             continue;
         }
         prepared.append(prepare(cb, layer, scale));
+        if (!layer.motionSamples.isEmpty() && (prepared.last() || layer.kind == Layer::Solid))
+            blurred[prepared.size() - 1] = motionBlur(cb, layer, prepared.last(), viewport, scale, targetSize, frame.linear);
         // A Track Matte Key's matte, drawn the size of this frame's viewport
         // so the composite can look it up by position.
         mattes.append(layer.matte ? renderNested(cb, *layer.matte, viewport.size().toSize().expandedTo(QSize(1, 1))) : nullptr);
@@ -600,6 +608,18 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
             updates->updateDynamicBuffer(draw->uniforms, 0, sizeof(TransitionUniforms), &u);
             const std::array<Texture *, 3> &side = sides[index];
             bind(draw, side[0]->texture, side[1]->texture, side[2] ? side[2]->texture : nullptr);
+            return draw;
+        }
+        if (Texture *average = blurred[index]) {
+            // Motion blur: the samples' average, already placed in a
+            // target-sized texture, goes in with the layer's opacity and matte.
+            Uniforms u = baseUniforms(projection, fullQuad(targetSize));
+            put(u.misc, kModeComposite, flipRt ? 1 : 0, float(layer.opacity), 0);
+            put(u.seq, float(viewport.x()), float(viewport.y()), float(viewport.width()), float(viewport.height()));
+            put(u.fx8, layer.matte ? 1 : 0, layer.matteLuma ? 1 : 0, layer.matteInvert ? 1 : 0, 0);
+            updates->updateDynamicBuffer(draw->uniforms, 0, sizeof(Uniforms), &u);
+            Texture *matte = mattes[index];
+            bind(draw, average->texture, matte ? matte->texture : nullptr);
             return draw;
         }
         const int turn = layer.kind == Layer::Frame && layer.frame ? layer.frame->rotation : 0;
@@ -649,7 +669,7 @@ void GpuRenderer::composite(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRh
         bind(draw, t0, t1);
         return draw;
     };
-    auto drawable = [&](int i) { return frame.layers[i].kind == Layer::Solid || prepared[i]; };
+    auto drawable = [&](int i) { return frame.layers[i].kind == Layer::Solid || prepared[i] || blurred[i]; };
     auto pipelineFor = [&](int i) { return frame.layers[i].kind == Layer::Transition ? kBlendTransition : 0; };
 
     // Composite in Linear Color goes the accumulating way below, in half
