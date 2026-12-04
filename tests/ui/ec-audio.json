@@ -20,6 +20,8 @@
  { "check": "prefs.ecAudioPlayback === true", "note": "and back on" },
  { "eval": "const id = Ui.transitionClipboard.id; timeline.selectIds([id]); timeline.addEffect([id], 'parametricEq'); Ui.showPanel('effectControls')" },
  { "wait": 400 },
+ { "eval": "(function f(o) { if (!o) return []; let r = o.objectName === 'individualParams' ? [o] : []; for (const c of Array.from(o.children || [])) r = r.concat(f(c)); return r })(effectControlsPanel).filter(o => o.visible && !o.open).forEach(o => o.toggle())", "note": "open Individual Parameters, where the response sits" },
+ { "wait": 300 },
  { "check": "(function f(o) { if (!o) return []; let r = o.objectName === 'fxResponse' ? [o] : []; for (const c of Array.from(o.children || [])) r = r.concat(f(c)); return r })(effectControlsPanel).some(o => o.visible && o.db.length === 96 && o.db.every(v => Math.abs(v) < 0.01))", "note": "an EQ draws its (flat) response in Effect Controls" },
  { "eval": "const c = timeline.clip(Ui.transitionClipboard.id); const fx = c.effects.find(e => e.type === 'parametricEq'); timeline.setParam(Ui.transitionClipboard.id, fx.index, 'gain3', 9, 0)" },
  { "wait": 300 },
