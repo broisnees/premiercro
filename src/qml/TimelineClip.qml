@@ -909,27 +909,37 @@ Item {
             }
             }
         }
+        // Whether the pointer is on the line, from a passive hover handler:
+        // a hover-enabled mouse area over the whole clip kept the trim
+        // edges, edit points and the clip body under it from seeing the
+        // pointer, which broke them once the lines show by default.
+        HoverHandler {
+            id: bandHover
+            // Off the line it sets no cursor, so the tool's cursor from the
+            // clip body shows through.
+            cursorShape: bandMouse.onLine ? (Ui.tool === "pen" || (point.modifiers & Qt.ControlModifier) ? Qt.CrossCursor : Qt.SizeVerCursor) : undefined
+            onPointChanged: bandMouse.onLine = hovered && (Ui.tool === "select" || Ui.tool === "pen")
+                                               && point.position.x > bandMouse.edgeZone && point.position.x < rubber.width - bandMouse.edgeZone
+                                               && Math.abs(point.position.y - (1 - rubber.lineAt(point.position.x / rubber.width)) * rubber.height) < 4
+            onHoveredChanged: if (!hovered) bandMouse.onLine = false
+        }
         MouseArea {
             id: bandMouse
             anchors.fill: parent
-            hoverEnabled: true
             preventStealing: true
             property bool onLine: false
             property real startY
             property real startLevel
-            // Off the line it sets no cursor, so the tool's cursor from the
-            // clip body shows through.
-            cursorShape: onLine ? (Ui.tool === "pen" || (keyMods & Qt.ControlModifier) ? Qt.CrossCursor : Qt.SizeVerCursor) : undefined
-            property int keyMods: 0
+            // The trim edges win near the clip's ends, as in Premiere: an
+            // audio clip's 0 dB line runs through the middle of its edges.
+            readonly property real edgeZone: Math.min(8, width / 4)
             function near(event) {
-                return Math.abs(event.y - (1 - rubber.lineAt(event.x / width)) * height) < 4
+                return event.x > edgeZone && event.x < width - edgeZone
+                       && Math.abs(event.y - (1 - rubber.lineAt(event.x / width)) * height) < 4
             }
             onPositionChanged: (event) => {
-                keyMods = event.modifiers
-                if (!pressed) {
-                    onLine = (Ui.tool === "select" || Ui.tool === "pen") && near(event)
+                if (!pressed)
                     return
-                }
                 if (rubber.keys.length > 0)
                     return
                 const value = Math.max(0, Math.min(1, startLevel - (event.y - startY) / height))
@@ -937,7 +947,6 @@ Item {
                 const shown = rubber.label(value)
                 panel.showHint(shown, rubber, event.x, event.y)
             }
-            onExited: onLine = false
             onPressed: (event) => {
                 if (!((Ui.tool === "select" || Ui.tool === "pen") && near(event))) {
                     event.accepted = false

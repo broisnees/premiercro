@@ -153,9 +153,11 @@ QVariantMap Settings::defaults()
         {"timelineSnapPlayhead", true},
         {"timelinePasteToTargets", true}, // Premiere pastes to the lowest targeted track
         {"timelineShowNames", true},
-        // Show Video / Audio Keyframes: on, as in Premiere, so the opacity and
-        // volume lines (and their keyframes) are on the clips to Ctrl-click.
-        {"timelineBands", true},
+        // Show Audio Keyframes on, as in Premiere: audio clips carry their
+        // volume line and keyframes to Ctrl-click. Video's opacity line
+        // stays off: on a collapsed video track it runs through the middle
+        // of the clip, where clips are grabbed to move them.
+        {"timelineBands", false},
         // Timeline Display Settings (wrench) and Timeline preferences
         {"timelineAudioBands", true},
         {"timelineDuplicateFrames", false},
