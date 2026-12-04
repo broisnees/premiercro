@@ -83,7 +83,13 @@ QVariantList PresetLibrary::looks() const
                                     {"folder", builtIn ? lookFolder(file) : QStringLiteral("Creative")}});
         }
     };
-    add(":/looks", true);
+    // The built-in looks never change: read their titles once, not on every
+    // binding that asks (each title read used to decompress a whole .cube).
+    static const QVariantList builtIns = [&] {
+        add(":/looks", true);
+        return std::exchange(list, {});
+    }();
+    list = builtIns;
     add(lookDir(), false);
     return list;
 }
