@@ -1,0 +1,17 @@
+[
+ { "eval": "win.switchWorkspace('color'); Ui.showPanel('scopes'); scopesPanel.applyPreset(scopesPanel.presets[0]); program.seek(20); ScopeSource.resetCost(); 'scopes'" },
+ { "wait": 300 },
+ { "eval": "program.play(); 'play'" },
+ { "wait": 2500 },
+ { "eval": "program.pause(); Ui.transitionClipboard = ScopeSource.cost(); JSON.stringify(Ui.transitionClipboard)" },
+ { "check": "Ui.transitionClipboard.plots >= 8", "note": "the four scopes keep building while the Program monitor plays" },
+ { "check": "Ui.transitionClipboard.guiMs / Ui.transitionClipboard.plots < 0.25", "note": "the plots are built on the scopes' worker: the GUI thread only swaps each finished one in" },
+ { "check": "(function f(o) { if (!o) return 0; let n = o.paradeType !== undefined && o.brightness !== undefined && o.visible && o.hasFrame ? 1 : 0; for (const c of Array.from(o.children || [])) n += f(c); return n  })(scopesPanel) === 4", "note": "and each of the four shows a plot" },
+ { "eval": "Ui.showPanel('lumetri'); 'hide'" },
+ { "wait": 400 },
+ { "eval": "ScopeSource.resetCost(); program.play(); 'play hidden'" },
+ { "wait": 1500 },
+ { "eval": "program.pause(); JSON.stringify(ScopeSource.cost())" },
+ { "check": "ScopeSource.cost().plots === 0", "note": "hidden, the scopes build nothing" },
+ { "quit": 0 }
+]
