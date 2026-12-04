@@ -54,6 +54,8 @@ public:
     static QByteArray signature(const SequenceSet &scene, qint64 from, qint64 to);
     // 2 heavy, 1 live effects, 0 plain media, for one frame of the root.
     static int cost(const SequenceSet &scene, qint64 frame);
+    // cost() at each of a sorted list of frames, in one pass.
+    static QVector<int> costs(const SequenceSet &scene, const QVector<qint64> &points);
 
     // Scratch Disks > Video Previews and Audio Previews: empty keeps them
     // in the media cache's previews folder. Previews already rendered

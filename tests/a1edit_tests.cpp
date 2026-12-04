@@ -316,7 +316,7 @@ private:
     QString m_tone;
     QString m_noise;
     // gpuPicture()'s device, made the first time it's asked for.
-#if QT_CONFIG(vulkan)
+#if QT_CONFIG(vulkan) && defined(Q_OS_LINUX)
     std::unique_ptr<QVulkanInstance> m_vulkan;
 #endif
     std::unique_ptr<QRhi> m_rhi;
@@ -9206,6 +9206,37 @@ private slots:
                          qPrintable(QString("quality %1 mode %2: %3 Hz, steadiness %4 (legacy %5)")
                                         .arg(quality).arg(mode).arg(hz).arg(steady).arg(legacy)));
             }
+    }
+
+    // The render bar's one-pass costs() gives what cost() gives at every
+    // frame: stacked tracks, transitions, speed, effects, a disabled clip.
+    void previewCostsMatchCost()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const MediaInfo info = MediaInfo::probe(m_colors);
+        TimelineState state = TimelineState::makeDefault();
+        QList<int> ids;
+        for (int i = 0; i < 12; ++i)
+            ids.append(state.place(info, 0, 1'000'000, i * 6, i % 3, 3, false).first());
+        SequenceSet scene = single(state);
+        TimelineState &s = scene.sequences[0];
+        s.find(ids[1])->transIn = 4;
+        s.find(ids[2])->transOut = 5;
+        s.find(ids[3])->speed = 2.0;
+        s.find(ids[4])->effects.append(effects::make("bw"));
+        Effect blur = effects::make("blur");
+        blur.params["blurriness"] = Param{20, {}};
+        s.find(ids[5])->effects.append(blur);
+        s.find(ids[6])->enabled = false;
+        s.find(ids[7])->reverse = true;
+        QVector<qint64> frames;
+        for (qint64 f = 0; f <= s.duration() + 2; ++f)
+            frames.append(f);
+        const QVector<int> swept = PreviewCache::costs(scene, frames);
+        for (int i = 0; i < frames.size(); ++i)
+            QVERIFY2(swept[i] == PreviewCache::cost(scene, frames[i]),
+                     qPrintable(QString("frame %1: sweep %2, cost %3").arg(frames[i]).arg(swept[i]).arg(PreviewCache::cost(scene, frames[i]))));
     }
 
     void renderPreviewsFollowEdits()
