@@ -568,7 +568,14 @@ private:
 
 // ---- Dynamics Processing (compressor) ---------------------------------------------------
 // The shared control path (GainControl) with lookahead, auto makeup and a
-// parallel mix. The meter shows the gain reduction.
+// parallel mix. The meter shows the gain reduction. With a drawn transfer
+// curve (the "curve" text: points of input and output dB, straight or
+// spline segments between them, as Premiere's Dynamics tab draws) the curve
+// sets the static gain instead of Threshold, Ratio and Knee: each segment
+// flatter than 1:1 compresses, steeper expands. The Settings tab's level
+// detector (input gain, attack, release, Peak or RMS, a band of the
+// sidechain) feeds it; the gain processor (Attack, Release) smooths the
+// gain it asks for.
 
 class DynamicsProcessingNode : public AudioNode {
 public:
@@ -593,6 +600,19 @@ public:
         }
         set.sidechainHz = e.param(u"sidechainHp"_s, time);
         m_control.setSidechain(set.sidechainHz, rate);
+        set.sidechainLpHz = e.param(u"sidechainLp"_s, time);
+        m_control.setSidechainLowPass(set.sidechainLpHz, rate);
+        set.inputGain = dbToGain(e.param(u"inputGain"_s, time));
+        set.rmsCoef = coefficient(std::max(1.0, e.param(u"detRelease"_s, time)), rate);
+        const double detAttack = e.param(u"detAttack"_s, time);
+        set.detAttack = detAttack > 0 ? coefficient(detAttack, rate) : -1;
+        const bool spline = e.param(u"spline"_s, time) >= 0.5;
+        const QString curveText = e.strings.value(u"curve"_s).toString();
+        if (curveText != m_curveText || spline != m_curve.spline) {
+            m_curveText = curveText;
+            audiorack::parseCurve(curveText, spline, m_curve);
+        }
+        set.curve = m_curve.empty() ? nullptr : &m_curve;
         const bool keyed = audiorack::sidechainOf(e) > 0;
         const int look = int(std::clamp(e.param(u"lookahead"_s, time), 0.0, 20.0) * 0.001 * rate);
         if (look != m_look) {
@@ -603,7 +623,7 @@ public:
         // Auto makeup brings a 0 dB peak back to where it was, less half.
         double makeup = e.param(u"makeup"_s, time);
         if (e.param(u"autoMakeup"_s, time) >= 0.5)
-            makeup += compressionDb(0, set.threshold, set.ratio, set.knee) / 2;
+            makeup += set.curve ? std::max(0.0, -m_curve.outDb(0)) / 2 : compressionDb(0, set.threshold, set.ratio, set.knee) / 2;
         m_makeup.set(dbToGain(makeup));
         m_mix.set(std::clamp(e.param(u"mix"_s, time) / 100, 0.0, 1.0));
         const double glide = std::exp(-1.0 / (0.01 * rate));
@@ -646,6 +666,8 @@ private:
     DelayLine m_delay;
     int m_look = -1;
     Smoothed m_makeup, m_mix;
+    TransferCurve m_curve;
+    QString m_curveText;
 };
 
 // ---- Expander -------------------------------------------------------------------------
