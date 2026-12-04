@@ -11,7 +11,7 @@ MenuItem {
     // in a mixer's menu, a radio group).
     property bool bullet: false
     property string shortcut: command ? keymapText : ""
-    readonly property string keymapText: { keymap.bindings; return command ? keymap.shortcutText(command) : "" }
+    readonly property string keymapText: { if (!keymap) return ""; keymap.bindings; return command ? keymap.shortcutText(command) : "" }
     // A submenu row follows its menu's title, which may arrive after the row exists.
     text: command ? Ui.commandLabel(command) : subMenu ? subMenu.title : ""
     enabled: command ? Ui.commandEnabled(command) : true

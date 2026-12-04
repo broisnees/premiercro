@@ -26,7 +26,9 @@ cmake --build "$BUILD" --parallel
 APPDIR="$BUILD/AppDir"
 rm -rf "$APPDIR"
 DESTDIR="$APPDIR" cmake --install "$BUILD"
+# ffmpeg and ffprobe beside a1edit, which puts its own folder first on PATH.
 cp "$(command -v ffmpeg)" "$APPDIR/usr/bin/ffmpeg"
+cp "$(command -v ffprobe)" "$APPDIR/usr/bin/ffprobe"
 
 TOOLS="$BUILD/tools"
 mkdir -p "$TOOLS"
@@ -52,7 +54,7 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 export LDAI_OUTPUT="$ROOT/dist/A1Edit-$ARCH.AppImage"
 rm -f "$LDAI_OUTPUT"
 (cd "$BUILD" && "linuxdeploy-$ARCH.AppImage" --appdir "$APPDIR" \
-    --executable "$APPDIR/usr/bin/a1edit" --executable "$APPDIR/usr/bin/ffmpeg" \
+    --executable "$APPDIR/usr/bin/a1edit" --executable "$APPDIR/usr/bin/ffmpeg" --executable "$APPDIR/usr/bin/ffprobe" \
     --desktop-file "$APPDIR/usr/share/applications/a1edit.desktop" \
     --icon-file "$APPDIR/usr/share/icons/hicolor/scalable/apps/a1edit.svg" \
     --plugin qt --output appimage)

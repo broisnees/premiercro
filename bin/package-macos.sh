@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds A1Edit.app with CMake and makes it self-contained: Qt and
-# FFmpeg (from Homebrew) copied in by macdeployqt, the icon made from
+# FFmpeg (from Homebrew, libraries and the ffmpeg and ffprobe programs)
+# copied in by macdeployqt, the icon made from
 # src/icon.svg, an ad-hoc signature, and a .dmg next to it.
 #
 #   bin/package-macos.sh [build-dir]
@@ -47,9 +48,21 @@ cp "$BUILD/a1edit.icns" "$APP/Contents/Resources/a1edit.icns"
 /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'A1Edit records voice-over from the microphone.'" \
     "$APP/Contents/Info.plist" 2>/dev/null || true
 
+# The ffmpeg and ffprobe programs go in beside a1edit (proxies, ingest,
+# render previews, exports and media scans run them), so nobody has to
+# install FFmpeg; the app puts its own folder first on PATH.
+for tool in ffmpeg ffprobe; do
+    src="$(command -v "$tool")" || { echo "$tool not found; brew install ffmpeg" >&2; exit 1; }
+    # Homebrew's are symlinks into the Cellar; copy the real file.
+    cp -L "$src" "$APP/Contents/MacOS/$tool"
+    chmod 755 "$APP/Contents/MacOS/$tool"
+done
+
 # Qt's frameworks, the QML it imports, and every non-system dylib the app
-# links (FFmpeg and its codecs from Homebrew).
-macdeployqt "$APP" -qmldir="$ROOT/src/qml" -always-overwrite
+# and the ffmpeg and ffprobe programs link (FFmpeg and its codecs from
+# Homebrew).
+macdeployqt "$APP" -qmldir="$ROOT/src/qml" -always-overwrite \
+    -executable="$APP/Contents/MacOS/ffmpeg" -executable="$APP/Contents/MacOS/ffprobe"
 codesign --force --deep --sign - "$APP"
 
 DMG="$BUILD/A1Edit-$(uname -m).dmg"
