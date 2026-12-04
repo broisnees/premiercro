@@ -1,0 +1,136 @@
+[
+ {
+  "eval": "project.save(); Ui.transitionClipboard = { folder: project.path.replace(/[^/]*$/, '') + 'team', answer: 'Added a marker' }; prefs.set('collabAuthor', 'Alice')"
+ },
+ {
+  "run": "window.teamProject"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "run": "team.share"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "teamProject.shared && teamProject.latestVersion === 1 && teamProject.baseVersion === 1 && !teamProject.incoming && teamProject.versions.length === 1",
+  "note": "Share Project makes version 1 in the team folder"
+ },
+ {
+  "check": "teamProject.folder.endsWith('.a1team') && prefs.readJsonFile(teamProject.folder + '/team.json').name === 'ui'",
+  "note": "the team folder is NAME.a1team"
+ },
+ {
+  "eval": "timeline.addMarker(30)"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "check": "teamProject.outgoing",
+  "note": "my edit is a change to share"
+ },
+ {
+  "run": "team.shareChanges"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "teamProject.latestVersion === 2 && teamProject.versions[0].comment === 'Added a marker' && teamProject.versions[0].author === 'Alice' && !teamProject.outgoing",
+  "note": "Share My Changes publishes version 2 with who and what"
+ },
+ {
+  "eval": "const f = teamProject.folder + '/versions/'; const v = prefs.readJsonFile(f + '000002.a1edit'); const seq = v.sequences[0].sequence; seq.markers.push({ frame: 60, duration: 0, name: 'From Bob', comment: '', color: 1, type: '', url: '', target: '' }); prefs.writeJsonFile(f + '000003.a1edit', v); prefs.writeJsonFile(f + '000003.json', { version: 3, author: 'Bob', comment: 'Marked the drop', changes: ['Sequence 01: markers'] }); teamProject.refresh()"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "teamProject.incoming && teamProject.latestVersion === 3 && teamProject.collaborators.includes('Bob')",
+  "note": "another copy's version shows as incoming"
+ },
+ {
+  "eval": "timeline.addMarker(90)"
+ },
+ {
+  "run": "team.getLatest"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "timeline.markers.map(m => m.frame).join(',') === '30,60,90' && teamProject.baseVersion === 3 && teamProject.outgoing",
+  "note": "Get Latest merges their marker with my unshared one"
+ },
+ {
+  "eval": "timeline.editMarker(30, 30, 0, 'Mine', '', 0); const f = teamProject.folder + '/versions/'; const v = prefs.readJsonFile(f + '000003.a1edit'); v.sequences[0].sequence.markers[0].name = 'Theirs'; prefs.writeJsonFile(f + '000004.a1edit', v); prefs.writeJsonFile(f + '000004.json', { version: 4, author: 'Bob', comment: 'Renamed' }); teamProject.refresh()"
+ },
+ {
+  "run": "team.getLatest"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "teamProject.conflicts.length === 1 && collabCommands.conflictDialog.visible && teamProject.conflicts[0].label.indexOf('Marker') === 0",
+  "note": "the same marker changed on both sides opens the conflict dialog"
+ },
+ {
+  "shot": "/tmp/claude-1000/-home-nees-a1edit/8a8331c5-c35d-4fa1-82cf-a61afd3d3504/scratchpad/shots/team-conflict.png"
+ },
+ {
+  "eval": "collabCommands.conflictDialog.chooseAll('theirs'); collabCommands.conflictDialog.close(); teamProject.resolve(collabCommands.conflictDialog.choices)"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "teamProject.conflicts.length === 0 && timeline.markers[0].name === 'Theirs' && timeline.markers.length === 3 && teamProject.baseVersion === 4",
+  "note": "keeping theirs resolves it, the rest merged"
+ },
+ {
+  "run": "team.lockSequence"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "teamProject.lockedBy(timeline.activeSequence) === 'Alice'",
+  "note": "locking a sequence"
+ },
+ {
+  "eval": "Ui.transitionClipboard.answer = 'Merged'"
+ },
+ {
+  "run": "team.shareChanges"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "teamProject.latestVersion === 5 && !teamProject.outgoing",
+  "note": "the locker can still share"
+ },
+ {
+  "eval": "teamProject.restoreVersion(2)"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "timeline.markers.length === 1 && teamProject.outgoing",
+  "note": "restoring a version makes it my working copy"
+ },
+ {
+  "shot": "/tmp/claude-1000/-home-nees-a1edit/8a8331c5-c35d-4fa1-82cf-a61afd3d3504/scratchpad/shots/team.png"
+ },
+ {
+  "run": "team.unlockSequence"
+ },
+ {
+  "quit": 0
+ }
+]
