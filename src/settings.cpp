@@ -118,9 +118,18 @@ QVariantMap Settings::defaults()
         {"mediaProxyHeight", 540},
         {"mediaProxyCodec", "h264"},
         {"mediaImportFolders", true},
+        {"mediaImportImageSequence", false}, // Import's Image Sequence option
         // Media cache
         {"mediaCacheLocation", cache},
         {"mediaCacheMaxGb", 20},
+        // Collaboration: my name on review notes, shared versions and
+        // library items; the asset library's folder (empty: the default
+        // one); live saving of team projects; my own media cache while a
+        // production's is in use.
+        {"collabAuthor", QString()},
+        {"libraryFolder", QString()},
+        {"teamAutoSaveSeconds", 20},
+        {"productionSavedCache", QString()},
         // Memory
         {"memoryMaxDecoders", 10},
         {"memoryPrefetchFrames", 6},
@@ -135,6 +144,7 @@ QVariantMap Settings::defaults()
         {"timelineVideoTransitionFrames", 30},
         {"timelineStillSeconds", 5},
         {"timelineTrackHeight", 44},
+        {"timelineHeaderWidth", 208},
         {"timelineThumbnails", "head"},
         {"timelineWaveforms", true},
         {"timelineScroll", "page"},
@@ -362,6 +372,7 @@ QVariantMap Settings::defaults()
         {"transcribeAuto", false},
         {"transcribeScope", "sequence"},      // sequence, all
         {"transcribeSpeakers", "none"},       // none, auto
+        {"transcribeSkipSilence", true},      // whisper-cli --vad, else an energy gate
         {"transcribeAutoLanguage", false},
         {"transcribeLanguage", "en"},
         {"transcribeCommand", ""},            // a whisper CLI, found on PATH when empty
