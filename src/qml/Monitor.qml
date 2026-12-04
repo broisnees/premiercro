@@ -2654,6 +2654,20 @@ Item {
             markers: monitor.isSource || prefs["monitorShowMarkers_" + monitor.role] === false ? [] : timeline.markers
             notes: monitor.isSource ? [] : reviewNotes.current
             showNumbers: prefs["monitorRulerNumbers_" + monitor.role] === true
+            // Marks dragged on the ruler: the sequence's as one undo step.
+            property bool rangeGesture: false
+            onRangeDragged: (inPoint, outPoint) => {
+                if (monitor.isSource) {
+                    session.setSourceRangeFrames(Math.round(inPoint), Math.round(outPoint))
+                    return
+                }
+                if (!rangeGesture) {
+                    rangeGesture = true
+                    timeline.beginGesture()
+                }
+                timeline.setInOutRange(Math.round(inPoint), Math.round(outPoint))
+            }
+            onRangeDragDone: if (rangeGesture) { rangeGesture = false; timeline.endGesture() }
             onScrubbed: monitor.activate()
         }
 

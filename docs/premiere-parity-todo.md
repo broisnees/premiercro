@@ -116,7 +116,7 @@ Monitors
 - [ ] A72 Source: Audio Waveform display mode
 - [ ] A73 Source mini-ruler shows clip markers
 - [ ] A74 M in the Source Monitor adds a clip marker
-- [ ] A75 Drag In / Out marks on the mini-ruler
+- [x] A75 Drag In / Out marks on the mini-ruler
 - [ ] A76 Mini-ruler markers clickable
 Trim Mode
 - [ ] A77 Drag in the Outgoing / Incoming panes trims

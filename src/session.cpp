@@ -155,6 +155,13 @@ void Session::markSourceOut()
                      m_source->state().framesToUs(m_source->position() + 1));
 }
 
+void Session::setSourceRangeFrames(qint64 in, qint64 out)
+{
+    if (m_sourcePath.isEmpty())
+        return;
+    setSourceMarks(in >= 0 ? m_source->state().framesToUs(in) : -1, out >= 0 ? m_source->state().framesToUs(out) : -1);
+}
+
 void Session::clearSourceMarks()
 {
     if (!m_sourcePath.isEmpty())

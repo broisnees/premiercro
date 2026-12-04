@@ -15,6 +15,9 @@ Item {
     // Time Ruler Numbers (the monitor's wrench): timecodes above the ticks.
     property bool showNumbers: false
     signal scrubbed()
+    // In or Out dragged on the ruler: the new range, and when the drag ends.
+    signal rangeDragged(real inPoint, real outPoint)
+    signal rangeDragDone()
     readonly property real total: Math.max(1, player ? player.duration : 1)
     readonly property real position: player ? player.position : 0
 
@@ -71,6 +74,36 @@ Item {
             y: 10
             height: parent.height - 10
             color: Qt.alpha(Style.accent, 0.28)
+        }
+        // The In and Out marks' edges: drag one to move it, as in Premiere.
+        Repeater {
+            model: [0, 1]
+            MouseArea {
+                required property int modelData
+                readonly property bool isIn: modelData === 0
+                readonly property real at: isIn ? bar.inPoint : bar.outPoint
+                objectName: isIn ? "miniInHandle" : "miniOutHandle"
+                visible: at >= 0
+                x: bar.xOf(at) - 5
+                y: 8
+                width: 10
+                height: ruler.height - 8
+                z: 3
+                hoverEnabled: true
+                preventStealing: true
+                cursorShape: Qt.SizeHorCursor
+                onPositionChanged: (event) => {
+                    if (!pressed)
+                        return
+                    const f = bar.frameAt(mapToItem(ruler, event.x, 0).x)
+                    if (isIn)
+                        bar.rangeDragged(Math.min(f, bar.outPoint >= 0 ? bar.outPoint - 1 : f), bar.outPoint)
+                    else
+                        bar.rangeDragged(bar.inPoint, Math.max(f, bar.inPoint >= 0 ? bar.inPoint + 1 : f))
+                }
+                onReleased: bar.rangeDragDone()
+                onCanceled: bar.rangeDragDone()
+            }
         }
         // A tick every `step` frames, a long one every fifth.
         readonly property real pxPerFrame: width / (bar.total * bar.span)
