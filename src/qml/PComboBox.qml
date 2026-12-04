@@ -16,7 +16,7 @@ ComboBox {
     focusPolicy: Qt.TabFocus
     // Elided text normally; a TextInput when `editable` (Enter commits
     // through onAccepted, the list stays a click on the chevron away).
-    contentItem: editable ? editItem : labelItem
+    contentItem: editItem ? editItem : labelItem
     readonly property Item labelItem: Text {
         leftPadding: 8
         rightPadding: 24
@@ -26,19 +26,24 @@ ComboBox {
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
-    readonly property Item editItem: TextInput {
-        leftPadding: 8
-        rightPadding: 24
-        text: box.editText
-        font: box.font
-        color: box.enabled ? Style.text : Style.textFaint
-        selectionColor: Style.accent
-        selectedTextColor: "white"
-        verticalAlignment: Text.AlignVCenter
-        clip: true
-        selectByMouse: true
-        validator: box.validator
-        inputMethodHints: box.inputMethodHints
+    // The text input is made only for an editable box: most never are.
+    readonly property Item editItem: editable ? editComponent.createObject(box) : null
+    Component {
+        id: editComponent
+        TextInput {
+            leftPadding: 8
+            rightPadding: 24
+            text: box.editText
+            font: box.font
+            color: box.enabled ? Style.text : Style.textFaint
+            selectionColor: Style.accent
+            selectedTextColor: "white"
+            verticalAlignment: Text.AlignVCenter
+            clip: true
+            selectByMouse: true
+            validator: box.validator
+            inputMethodHints: box.inputMethodHints
+        }
     }
     indicator: Icon {
         x: box.width - width - 6
@@ -103,21 +108,32 @@ ComboBox {
         y: box.height + 2
         width: Math.max(box.width, 150)
         padding: 4
-        implicitHeight: Math.min(list.contentHeight + topPadding + bottomPadding, 520)
+        implicitHeight: Math.min((listLoader.item ? listLoader.item.contentHeight : 0) + topPadding + bottomPadding, 520)
         // Opens straight away, the list built once per opening.
         enter: null
         exit: null
-        contentItem: ListView {
-            id: list
-            clip: contentHeight > height + 0.5
-            interactive: contentHeight > height + 0.5
-            model: box.popup.visible ? box.delegateModel : null
-            boundsBehavior: Flickable.StopAtBounds
-            highlightFollowsCurrentItem: false
-            // A long list opens with the current entry in view.
-            onCountChanged: if (count > 0 && box.currentIndex >= 0) positionViewAtIndex(box.currentIndex, ListView.Contain)
-            WheelScroller {}
-            ScrollBar.vertical: PScrollBar {}
+        // The list view is made the first time the box opens.
+        contentItem: Loader {
+            id: listLoader
+            active: shown || box.popup.visible
+            property bool shown: false
+            onLoaded: shown = true
+            sourceComponent: listComponent
+        }
+        Component {
+            id: listComponent
+            ListView {
+                id: list
+                clip: contentHeight > height + 0.5
+                interactive: contentHeight > height + 0.5
+                model: box.popup.visible ? box.delegateModel : null
+                boundsBehavior: Flickable.StopAtBounds
+                highlightFollowsCurrentItem: false
+                // A long list opens with the current entry in view.
+                onCountChanged: if (count > 0 && box.currentIndex >= 0) positionViewAtIndex(box.currentIndex, ListView.Contain)
+                WheelScroller {}
+                ScrollBar.vertical: PScrollBar {}
+            }
         }
         // Concentric with the rows: their radius (4) plus the padding.
         background: Rectangle {
