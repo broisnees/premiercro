@@ -223,7 +223,7 @@ Item {
                 pixelAspect: prefs.monitorAspectCorrection === false ? 1
                              : monitor.isSource ? (session.sourcePath !== "" && !session.sourcePath.startsWith("sequence://") ? (mediaPool.get(session.sourcePath).pixelAspect || 1) : 1)
                              : (timeline.sequenceSettings.pixelAspect || 1)
-                showSafeMargins: Ui.safeMargins && !monitor.isSource
+                showSafeMargins: monitor.isSource ? Ui.safeMarginsSource : Ui.safeMargins
                 feedsScopes: !monitor.isSource
                 transparencyGrid: monitor.transparencyGrid
                 displayField: monitor.displayField
@@ -2775,7 +2775,20 @@ Item {
         PMenuSeparator {}
         PMenuItem { text: qsTr("Loop"); checkable: true; checked: monitor.player.loop; onTriggered: monitor.player.loop = checked }
         PMenuItem { text: qsTr("Show Dropped Frame Indicator"); checkable: true; checked: prefs.monitorDroppedFrames === true; onTriggered: prefs.set("monitorDroppedFrames", checked) }
-        PMenuItem { text: qsTr("Safe Margins"); checkable: true; checked: Ui.safeMargins; onTriggered: Ui.safeMargins = checked; visible: !monitor.isSource }
+        PMenuItem {
+            objectName: "monitorSafeMargins"
+            text: qsTr("Safe Margins")
+            checkable: true
+            checked: monitor.isSource ? Ui.safeMarginsSource : Ui.safeMargins
+            onTriggered: { if (monitor.isSource) Ui.safeMarginsSource = checked; else Ui.safeMargins = checked }
+        }
+        PMenuItem {
+            objectName: "displayColorManagement"
+            text: qsTr("Display Color Management")
+            checkable: true
+            checked: prefs.colorDisplayManagement === true
+            onTriggered: prefs.set("colorDisplayManagement", checked)
+        }
         PMenuItem { objectName: "overlaysToggle"; text: qsTr("Overlays"); checkable: true; checked: prefs.monitorOverlays === true; onTriggered: prefs.set("monitorOverlays", checked) }
         PMenuItem { text: qsTr("Overlay Settings…"); onTriggered: overlaySettingsDialog.openDialog() }
         PMenuItem { text: qsTr("Gang Source and Program"); checkable: true; checked: Ui.gangMonitors; onTriggered: Ui.gangMonitors = checked }

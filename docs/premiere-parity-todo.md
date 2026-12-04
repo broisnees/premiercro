@@ -111,8 +111,8 @@ Monitors
 - [x] A67 Wrench: Time Ruler Numbers
 - [ ] A68 Wrench: Show Audio Time Units
 - [ ] A69 Wrench: Closed Captions Display
-- [ ] A70 Wrench: Display Color Management
-- [ ] A71 Safe Margins in the Source Monitor
+- [x] A70 Wrench: Display Color Management
+- [x] A71 Safe Margins in the Source Monitor
 - [ ] A72 Source: Audio Waveform display mode
 - [ ] A73 Source mini-ruler shows clip markers
 - [ ] A74 M in the Source Monitor adds a clip marker
@@ -138,11 +138,11 @@ Graphics / Lumetri / Project
 - [ ] A91 I / O while hover-scrubbing a thumbnail
 Follow-ups
 - [ ] A92 Ruler marker menu: Add / Edit for range markers
-- [ ] A93 Gap menu: Paste
+- [-] A93 (Premiere's gap menu has only Ripple Delete) Gap menu: Paste
 - [ ] A94 Effect Controls keyframe drag constrain
 - [ ] A95 Band keyframe drag Shift constrain
 - [x] A96 Clip menu: Add Clip Marker / Clear Clip Markers
-- [ ] A97 Cmd+L Link
+- [x] A97 Cmd+L Link
 - [ ] A98 Shift-drag scales the whole mask
 - [ ] A99 Mask tracking wrench (Track Method)
 - [ ] A100 Reorder effects by dragging in Effect Controls

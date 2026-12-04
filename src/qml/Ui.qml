@@ -13,6 +13,8 @@ QtObject {
     // attaching Screen itself hung thousands of connections on the screen,
     // and each one unloaded (a clip leaving the view) searched them all.
     property real devicePixelRatio: 2
+    // Safe Margins in the Source Monitor, apart from the Program's.
+    property bool safeMarginsSource: false
     // A clip edit in progress in the timeline (move, trim, ripple, roll,
     // slip, slide): its mode, the frames it has moved and the edit point,
     // for the Program Monitor's Timecode Overlay During Edit; null when none.
