@@ -14,10 +14,36 @@ Item {
     readonly property string type: first.soundType || ""
     property real measured: -70
 
-    function refresh() { first = ids.length ? timeline.clip(ids[0], program.position) : ({}) }
+    // A hidden panel only notes that it's behind; it catches up when shown,
+    // so edits elsewhere (a drag in the monitor) don't rebuild it each step.
+    property bool stale: false
+    function refresh() {
+        if (!visible) {
+            stale = true
+            return
+        }
+        stale = false
+        first = ids.length ? timeline.clip(ids[0], program.position) : ({})
+    }
     onIdsChanged: { refresh(); measureTimer.restart() }
-    Connections { target: timeline; function onChanged() { panel.refresh() } }
-    Timer { id: measureTimer; interval: 350; onTriggered: panel.measured = panel.ids.length ? timeline.measureLoudness(panel.ids[0]) : -70 }
+    // Measuring mixes the whole clip: only for the panel on screen, and off
+    // the GUI thread, so selecting a long clip doesn't freeze the timeline.
+    onVisibleChanged: if (visible) { if (stale) refresh(); measureTimer.restart() }
+    Connections {
+        target: timeline
+        function onChanged() { panel.refresh() }
+        function onLoudnessMeasured(id, lufs) { if (panel.ids.length && id === panel.ids[0]) panel.measured = lufs }
+    }
+    Timer {
+        id: measureTimer
+        interval: 350
+        onTriggered: {
+            if (!panel.ids.length)
+                panel.measured = -70
+            else if (panel.visible)
+                timeline.measureLoudnessLater(panel.ids[0])
+        }
+    }
 
     // ---- Effects behind the controls ----------------------------------------------
     function fxIndex(clip, type) { return clip && clip.effects ? clip.effects.findIndex(e => e.type === type) : -1 }
