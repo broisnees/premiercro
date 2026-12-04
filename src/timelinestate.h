@@ -6,6 +6,7 @@
 #include "sequencesettings.h"
 
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 #include <QSet>
@@ -91,6 +92,12 @@ struct Caption {
     QString text;
     int track = 0; // which caption track
     int style = 0; // a caption style of its own, or 0 for its track's
+    // Animated captions: each word's time, in frames from `start`
+    // ([{text, start, end}]), so the current word can be lit as it is said.
+    QJsonArray words;
+    // Where it sits when moved off a face: "" as its style says, or
+    // "Top", "Middle", "Bottom".
+    QString place;
     qint64 end() const { return start + duration; }
     bool operator==(const Caption &) const = default;
 };
@@ -112,6 +119,17 @@ struct CaptionStyle {
     QString align = "Center";      // Left, Center, Right
     QString position = "Bottom";   // Bottom, Top
     double margin = 7;
+    // Animated captions (captionanim.h): how the current word shows (none,
+    // pop, bounce, typewriter, box, karaoke), in which color, and the
+    // words to emphasize ("word" or "word=emoji"), plus the longest word of
+    // each caption when autoEmphasis is on.
+    QString animation = "none";
+    QString highlight = "#ffd23f";
+    QStringList keywords;
+    bool autoEmphasis = false;
+    double emphasisScale = 1.25;
+    QString emphasisColor = "#ff5c5c";
+    bool uppercase = false;
     bool operator==(const CaptionStyle &) const = default;
 };
 
@@ -161,6 +179,9 @@ struct Clip {
     bool ignoreTranscript = false; // left out of the sequence's transcript (Text panel, captions)
     int channels = 0;           // 0 stereo, 1 left only, 2 right only, 3 mono mix, 4 swapped, PickChannel + n source channel n alone
     static constexpr int PickChannel = 16;
+    // Modify > Audio Channels > 5.1: the media's first six channels as one
+    // 5.1 clip (L, R, C, LFE, Ls, Rs), whatever layout the file names.
+    static constexpr int Surround51 = 5;
     // PairChannel + n: source channels 2n and 2n+1 as left and right, a
     // stereo pair from multichannel mono media.
     static constexpr int PairChannel = 64;
@@ -170,6 +191,8 @@ struct Clip {
     // The clip's audio layout: 1 mono, 2 stereo, 6 5.1, else that many.
     int layout() const
     {
+        if (channels == Surround51 && sourceChannels >= 6)
+            return 6;
         if (channels >= PairChannel)
             return 2;
         if ((channels >= 1 && channels <= 3) || channels >= PickChannel)
@@ -285,6 +308,19 @@ struct TimelineState {
     // `stored` with its media's master effects after its fixed ones, in
     // `scratch`; `stored` itself when there are none.
     const Clip &withMasterEffects(const Clip &stored, Clip &scratch) const;
+    // Sequence Style (the Color panel's Sequence tab): a look over the whole
+    // sequence. It is an adjustment clip on no track that spans any length;
+    // find(kStyleClip) returns it, so effect edits, keyframes (on sequence
+    // frames) and undo work on it as on any clip, and the compositor draws
+    // it as an adjustment layer over every track (styled()).
+    static constexpr int kStyleClip = 1 << 30;
+    static constexpr int kStyleTrack = -100;
+    static Clip makeStyleClip();
+    Clip style = makeStyleClip();
+    bool hasStyle() const;
+    // A copy with the style placed as an adjustment clip on a new top video
+    // track, so rendering needs nothing else to draw it.
+    TimelineState styled() const;
     // The style a caption burns in with: its own, its track's, or the default.
     CaptionStyle captionStyleFor(const Caption &caption) const;
     const CaptionStyle *findCaptionStyle(int id) const;
@@ -393,7 +429,7 @@ struct TimelineState {
     int trackNumber(int track) const;
     int trackOfKind(bool video, int number) const;
     bool validTrack(int track) const { return track >= 0 && track < tracks.size(); }
-    bool editable(int track) const { return validTrack(track) && !tracks[track].locked; }
+    bool editable(int track) const { return track == kStyleTrack || (validTrack(track) && !tracks[track].locked); }
 
     // Edits. Each returns whether it changed anything.
     void adoptFormat(const MediaInfo &info);
