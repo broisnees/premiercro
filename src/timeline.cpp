@@ -1519,6 +1519,142 @@ bool Timeline::exportSrt(const QString &path) const
     return file.commit();
 }
 
+int Timeline::importInterchange(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        emit message(tr("Couldn't open %1.").arg(QFileInfo(path).fileName()));
+        return 0;
+    }
+    const QByteArray bytes = file.readAll();
+    const bool xml = bytes.trimmed().startsWith('<');
+    interchange::Imported imported = xml ? interchange::parseFcpXml(bytes)
+                                         : interchange::parseEdl(QString::fromUtf8(bytes), m_state.fps());
+    if (!imported.error.isEmpty()) {
+        emit message(imported.error);
+        return 0;
+    }
+    // Where each clip's media is: the named file, else the project's media
+    // with that clip name (or reel name, or file name).
+    QHash<QString, QString> byName;
+    if (m_pool)
+        for (const QString &p : m_pool->paths()) {
+            const QFileInfo info(p);
+            byName.insert(info.fileName().toLower(), p);
+            byName.insert(info.completeBaseName().toLower(), p);
+            if (const MediaInfo *media = m_pool->info(p))
+                byName.insert(media->name.toLower(), p);
+        }
+    auto resolve = [&](const interchange::Placement &p) -> QString {
+        if (!p.path.isEmpty() && QFileInfo::exists(p.path))
+            return p.path;
+        for (const QString &key : {QFileInfo(p.path).fileName(), p.name, QFileInfo(p.name).completeBaseName(), p.reel})
+            if (!key.isEmpty() && byName.contains(key.toLower()))
+                return byName.value(key.toLower());
+        return {};
+    };
+    // The sequence's format: the list's own rate when it gives one, else
+    // (an EDL) the open sequence's, or the first picture's media when
+    // nothing has set one yet, the list read again at that rate.
+    MediaInfo picture;
+    for (const interchange::Placement &p : imported.clips) {
+        const QString media = p.video ? resolve(p) : QString();
+        if (media.isEmpty())
+            continue;
+        const MediaInfo *known = m_pool ? m_pool->info(media) : nullptr;
+        picture = known ? *known : MediaInfo::probe(media);
+        if (picture.valid && picture.hasVideo)
+            break;
+        picture = {};
+    }
+    int fpsNum = m_state.fpsNum, fpsDen = m_state.fpsDen;
+    if (imported.fps > 0) {
+        const bool whole = std::abs(imported.fps - std::round(imported.fps)) < 1e-3;
+        fpsNum = whole ? int(std::lround(imported.fps)) : int(std::lround(std::ceil(imported.fps) * 1000));
+        fpsDen = whole ? 1 : 1001;
+    } else if (!m_state.formatSet && picture.valid) {
+        TimelineState probe = TimelineState::makeDefault();
+        probe.adoptFormat(picture);
+        if (probe.fpsNum * qint64(fpsDen) != qint64(fpsNum) * probe.fpsDen) {
+            fpsNum = probe.fpsNum;
+            fpsDen = probe.fpsDen;
+            imported = interchange::parseEdl(QString::fromUtf8(bytes), double(fpsNum) / fpsDen);
+        }
+    }
+    int videoTracks = 1, audioTracks = 1;
+    for (const interchange::Placement &p : imported.clips)
+        (p.video ? videoTracks : audioTracks) = qMax(p.video ? videoTracks : audioTracks, p.track);
+    SequenceEntry entry;
+    entry.id = m_nextSequence++;
+    entry.name = (imported.title.isEmpty() ? QFileInfo(path).completeBaseName() : imported.title).left(80);
+    entry.state = TimelineState::makeDefault(qBound(1, qMax(3, videoTracks), 32), qBound(1, qMax(3, audioTracks), 32));
+    entry.state.setFormat(!m_state.formatSet && picture.valid ? picture.width : m_state.width,
+                          !m_state.formatSet && picture.valid ? picture.height : m_state.height, fpsNum, fpsDen);
+    TimelineState &state = entry.state;
+    int placed = 0;
+    QStringList missing;
+    for (const interchange::Placement &p : imported.clips) {
+        const QString media = resolve(p);
+        if (media.isEmpty()) {
+            missing.append(p.name.isEmpty() ? p.reel : p.name);
+            continue;
+        }
+        if (m_pool && !m_pool->info(media))
+            m_pool->addNow(media);
+        const MediaInfo *known = m_pool ? m_pool->info(media) : nullptr;
+        const MediaInfo info = known ? *known : MediaInfo::probe(media);
+        if (!info.valid || (p.video && !info.hasVideo) || (!p.video && !info.hasAudio)) {
+            missing.append(QFileInfo(media).fileName());
+            continue;
+        }
+        qint64 sourceIn = p.sourceIn;
+        // EDL source times count from the file's own start timecode.
+        if (!info.startTimecode.isEmpty()) {
+            const qint64 origin = interchange::timecodeFrames(info.startTimecode, state.fps());
+            if (origin > 0 && sourceIn >= origin)
+                sourceIn -= origin;
+        }
+        // No timecode of its own but read as one starting at an hour (as
+        // most lists are): the hours go.
+        const qint64 mediaFrames = state.usToFrames(info.durationUs);
+        const qint64 hour = qint64(std::llround(state.fps())) * 3600;
+        if (mediaFrames > 0 && sourceIn >= mediaFrames && hour > 0)
+            sourceIn %= hour;
+        const qint64 length = p.recordOut - p.recordIn;
+        const qint64 inUs = state.framesToUs(qMax<qint64>(0, sourceIn));
+        // Half a frame over, so rounding back to frames keeps the length.
+        const qint64 outUs = state.framesToUs(qMax<qint64>(0, sourceIn) + qint64(std::llround(length * p.speed))) + state.framesToUs(1) / 2;
+        const int track = state.trackOfKind(p.video, p.track);
+        if (track < 0)
+            continue;
+        const QList<int> ids = state.place(info, inUs, outUs, p.recordIn, p.video ? track : -1, p.video ? -1 : track, false,
+                                           p.video, !p.video);
+        if (ids.isEmpty())
+            continue;
+        if (std::abs(p.speed - 1) > 1e-6)
+            state.setSpeed(ids, p.speed, false, false);
+        for (const int id : ids)
+            if (Clip *clip = state.find(id)) {
+                clip->link = 0;
+                if (p.transIn > 0)
+                    clip->transIn = qMin(p.transIn, clip->duration);
+            }
+        ++placed;
+    }
+    if (placed == 0) {
+        emit message(tr("None of the clips in %1 were found among the project's media.").arg(QFileInfo(path).fileName()));
+        return 0;
+    }
+    QVector<SequenceEntry> next = library();
+    next.append(entry);
+    m_open.append(entry.id);
+    editLibrary(tr("Import %1").arg(xml ? "XML" : "EDL"), next, entry.id);
+    missing.removeDuplicates();
+    emit message(missing.isEmpty() ? tr("Imported %n clip(s) into “%1”.", "", placed).arg(entry.name)
+                                   : tr("Imported %n clip(s) into “%1”; not found: %2.", "", placed).arg(entry.name, missing.mid(0, 8).join(", ")));
+    return entry.id;
+}
+
 bool Timeline::exportInterchange(const QString &kind, const QString &path) const
 {
     QString text;

@@ -75,7 +75,10 @@ void clone(QImage &picture, const QImage &mask, QPointF from)
         const int sy = std::clamp(y + dy, 0, h - 1);
         const QRgb *from = reinterpret_cast<const QRgb *>(source.constScanLine(sy));
         for (int x = 0; x < w; ++x) {
-            const int a = std::max<int>(m[x] ? 200 : 0, s[x]);
+            // Inside the stroke the copy is whole; the softened mask only
+            // feathers its edge (how soft a smooth scale comes out differs
+            // between platforms, so it never decides the inside).
+            const int a = m[x] ? 255 : s[x];
             if (!a)
                 continue;
             const QRgb c = from[std::clamp(x + dx, 0, w - 1)], o = line[x];
@@ -506,7 +509,7 @@ bool save(const QImage &image, const QString &path, const QString &format, int q
     if (image.isNull())
         return false;
     QDir().mkpath(QFileInfo(path).absolutePath());
-    QImageWriter writer(path, format == "jpg" ? "jpeg" : format.toLatin1());
+    QImageWriter writer(path, format == "jpg" ? QByteArray("jpeg") : format.toLatin1());
     writer.setQuality(std::clamp(quality, 0, 100));
     // JPEG has no alpha: flattened on white rather than black.
     if (format == "jpg" && image.hasAlphaChannel()) {

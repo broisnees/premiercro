@@ -3,13 +3,13 @@
   "wait": 800
  },
  {
-  "eval": "const p = mediaPool.paths().find(x => mediaPool.get(x).hasAudio && mediaPool.get(x).hasVideo); timeline.selectAll(); timeline.deleteSelection(false); const ids = timeline.placeMedia(p, 0, 0, false); const ids2 = timeline.placeMedia(p, 400, 0, false); timeline.clearSelection(); Ui.transitionClipboard = { path: p, ids: ids, ids2: ids2, find: (pred) => { let hit = null; (function f(o) { if (!o || hit) return; if (pred(o)) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return hit } }"
+  "eval": "const p = mediaPool.paths().find(x => mediaPool.get(x).hasAudio && mediaPool.get(x).hasVideo); timeline.selectAll(); timeline.deleteSelection(false); const ids = timeline.placeMedia(p, 0, 0, false); const ids2 = timeline.placeMedia(p, 400, 0, false); timeline.clearSelection(); Ui.transitionClipboard = { path: p, ids: ids, inside: (o, r) => { for (let q = o ? o.parent : null; q; q = q.parent) if (q === r) return true; return false }, ids2: ids2, find: (pred) => { let hit = null; (function f(o) { if (!o || hit) return; if (pred(o)) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return hit } }"
  },
  {
   "wait": 400
  },
  {
-  "eval": "const t = Ui.transitionClipboard; t.video = t.find(o => o.clipId === t.ids[0] && o.splitChannels !== undefined); t.fx = t.find(o => o.objectName === 'fxBadge' && o.parent && o.parent.parent && o.parent.parent.parent === t.video)"
+  "eval": "const t = Ui.transitionClipboard; t.video = t.find(o => o.clipId === t.ids[0] && o.splitChannels !== undefined); t.fx = t.find(o => o.objectName === 'fxBadge' && t.inside(o, t.video))"
  },
  {
   "check": "Ui.transitionClipboard.video !== null && Ui.transitionClipboard.fx !== null && Ui.transitionClipboard.fx.lit === 0",
@@ -50,7 +50,7 @@
   "note": "trimming the head drops the start triangle"
  },
  {
-  "check": "(t => { const l = t.find(o => o.text !== undefined && o.font !== undefined && o.font.underline === true && o.parent && o.parent.parent && o.parent.parent.parent === t.video); return l !== null })(Ui.transitionClipboard)",
+  "check": "(t => { const l = t.find(o => o.text !== undefined && o.font !== undefined && o.font.underline === true && t.inside(o, t.video)); return l !== null })(Ui.transitionClipboard)",
   "note": "a linked clip's name is underlined"
  },
  {
@@ -68,7 +68,7 @@
   "note": "a clip whose media is offline knows it"
  },
  {
-  "check": "(t => { const o = t.find(x => x.objectName === 'offlineText' && x.parent && x.parent.parent === t.video); return o !== null && o.visible })(Ui.transitionClipboard)",
+  "check": "(t => { const o = t.find(x => x.objectName === 'offlineText' && t.inside(x, t.video)); return o !== null && o.visible })(Ui.transitionClipboard)",
   "note": "and says Media Offline in red"
  },
  {

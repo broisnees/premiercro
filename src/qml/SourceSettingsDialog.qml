@@ -13,7 +13,7 @@ PDialog {
     readonly property int detected: paths.length ? mediaPool.detectedLog(paths[0]) : 0
     function openFor(list) {
         paths = list.filter(p => p && !p.startsWith("bin:") && !p.startsWith("sequence://") && !p.startsWith("search:")
-                                 && !p.startsWith("shortcut:") && !p.startsWith("subclip://") && mediaPool.get(p).hasVideo)
+                                 && !p.startsWith("shortcut:") && !p.startsWith("textstyle:") && !p.startsWith("subclip://") && mediaPool.get(p).hasVideo)
         if (paths.length === 0) {
             Ui.toast(qsTr("Select a video clip or file to change its source settings."))
             return

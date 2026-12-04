@@ -198,6 +198,11 @@ void VoiceOver::setArmedTrack(int track)
 
 void VoiceOver::withMicrophone(const std::function<void()> &then)
 {
+    // The fake input (tests, demos) has no microphone to ask for.
+    if (m_fake) {
+        then();
+        return;
+    }
 #if QT_CONFIG(permissions)
     const QMicrophonePermission microphone;
     switch (qApp->checkPermission(microphone)) {

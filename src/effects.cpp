@@ -513,6 +513,11 @@ static QVector<EffectDef> builtinCatalog()
             // A second stroke, outside the first.
             {"stroke2On", tr("Second Stroke"), 0, 0, 1, 1, 0, "", {}, false},
             {"outline2", tr("Second Stroke Width"), 4, 0, 200, 0.5, 1, ""},
+            // Depth: the letters (or shape) extruded at an angle, as the
+            // Legacy Titler's Depth stroke.
+            {"depthOn", tr("Depth"), 0, 0, 1, 1, 0, "", {}, false},
+            {"depthSize", tr("Depth Size"), 12, 0, 300, 0.5, 1, ""},
+            {"depthAngle", tr("Depth Angle"), 135, -360, 360, 1, 0, "°"},
             // Linear Gradient fills turn by this angle: 90 runs left to right, 180 top to bottom.
             {"gradientAngle", tr("Gradient Angle"), 90, -360, 360, 1, 0, "°"},
             {"shadowOn", tr("Shadow"), 0, 0, 1, 1, 0, "", {}, false},
@@ -555,6 +560,7 @@ static QVector<EffectDef> builtinCatalog()
                         {"color2", tr("Gradient End Color"), "#3a6ea5", "color"},
                         {"outlineColor", tr("Stroke Color"), "#000000", "color"},
                         {"outlineColor2", tr("Second Stroke Color"), "#ffffff", "color"},
+                        {"depthColor", tr("Depth Color"), "#404040", "color"},
                         {"shadowColor", tr("Shadow Color"), "#000000", "color"},
                         {"shadow2Color", tr("Second Shadow Color"), "#000000", "color"},
                         {"bgColor", tr("Background Color"), "#000000", "color"}}};
@@ -573,6 +579,7 @@ static QVector<EffectDef> builtinCatalog()
                          {"color2", tr("Gradient End Color"), "#0b2a4a", "color"},
                          {"outlineColor", tr("Stroke Color"), "#ffffff", "color"},
                          {"outlineColor2", tr("Second Stroke Color"), "#000000", "color"},
+                         {"depthColor", tr("Depth Color"), "#404040", "color"},
                          {"shadowColor", tr("Shadow Color"), "#000000", "color"},
                          {"shadow2Color", tr("Second Shadow Color"), "#000000", "color"}}};
         shape.layer = true;

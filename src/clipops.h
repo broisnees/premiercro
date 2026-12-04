@@ -45,6 +45,17 @@ public:
     // The offset in 1/100 s by which `b`'s sound lags `a`'s, each read from
     // its own start (microseconds); 0 when either has no sound.
     static int audioLag(const QString &a, qint64 aStartUs, const QString &b, qint64 bStartUs);
+    // Drift between two recordings of the same sound (a camera's and a
+    // recorder's, whose clocks differ a little): how many seconds of `b`
+    // pass for each second of `a`, from the lag measured near the start and
+    // again `spanUs` later. 1 when they keep time, 0 when it can't tell
+    // (no sound, or under 30 s to measure over).
+    static double audioDrift(const QString &a, qint64 aStartUs, const QString &b, qint64 bStartUs, qint64 spanUs);
+    // Synchronize > Audio with drift correction: each selected sound clip
+    // recorded apart from the reference is sped up or slowed (a few parts
+    // in ten thousand, pitch unchanged to the ear) to keep in step with it,
+    // then lined up by sound. Returns how many were corrected.
+    Q_INVOKABLE int correctDrift(const QVariantList &ids);
 
     // Clip > Merge Clips: a video file and the sound recorded apart from it
     // in a new sequence (the merged clip), lined up by In points ("in"),

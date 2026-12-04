@@ -3,7 +3,7 @@
   "wait": 800
  },
  {
-  "eval": "const p = mediaPool.paths().find(x => mediaPool.get(x).hasAudio && mediaPool.get(x).hasVideo); timeline.selectAll(); timeline.deleteSelection(false); const ids = timeline.placeMedia(p, 0, 0, false); timeline.setTrackHeights(0, 0); timeline.setTrackHeights(1, 60); timeline.clearSelection(); Ui.transitionClipboard = { path: p, ids: ids, find: (pred) => { let hit = null; (function f(o) { if (!o || hit) return; if (pred(o)) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return hit } }"
+  "eval": "const p = mediaPool.paths().find(x => mediaPool.get(x).hasAudio && mediaPool.get(x).hasVideo); timeline.selectAll(); timeline.deleteSelection(false); const ids = timeline.placeMedia(p, 0, 0, false); timeline.setTrackHeights(0, 0); timeline.setTrackHeights(1, 60); timeline.clearSelection(); Ui.transitionClipboard = { path: p, ids: ids, inside: (o, r) => { for (let q = o ? o.parent : null; q; q = q.parent) if (q === r) return true; return false }, find: (pred) => { let hit = null; (function f(o) { if (!o || hit) return; if (pred(o)) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return hit } }"
  },
  {
   "wait": 400
@@ -20,7 +20,7 @@
   "note": "a stereo clip on a tall track splits into L and R lanes"
  },
  {
-  "eval": "const t = Ui.transitionClipboard; t.fx = t.find(o => o.objectName === 'fxBadge' && t.audio && o.parent && o.parent.parent && o.parent.parent.parent === t.audio)"
+  "eval": "const t = Ui.transitionClipboard; t.fx = t.find(o => o.objectName === 'fxBadge' && t.audio && t.inside(o, t.audio))"
  },
  {
   "check": "Ui.transitionClipboard.fx !== null && Ui.transitionClipboard.fx.visible",
@@ -43,7 +43,7 @@
   "wait": 200
  },
  {
-  "eval": "const t = Ui.transitionClipboard; t.audio = t.find(o => o.clipId !== undefined && o.splitChannels !== undefined && !o.isVideo && t.ids.indexOf(o.clipId) >= 0); t.sound = t.find(o => o.objectName === 'soundBadge' && o.parent && o.parent.parent && o.parent.parent.parent === t.audio)"
+  "eval": "const t = Ui.transitionClipboard; t.audio = t.find(o => o.clipId !== undefined && o.splitChannels !== undefined && !o.isVideo && t.ids.indexOf(o.clipId) >= 0); t.sound = t.find(o => o.objectName === 'soundBadge' && t.inside(o, t.audio))"
  },
  {
   "check": "Ui.transitionClipboard.audio.soundType === 'dialogue' && Ui.transitionClipboard.sound.visible",
@@ -86,7 +86,7 @@
   "wait": 200
  },
  {
-  "eval": "const t = Ui.transitionClipboard; t.fadeIn = t.find(o => o.objectName === 'fadeIn' && o.parent === t.audio)"
+  "eval": "const t = Ui.transitionClipboard; t.fadeIn = t.find(o => o.objectName === 'fadeIn' && t.inside(o, t.audio))"
  },
  {
   "check": "!Ui.transitionClipboard.fadeIn.shown && Ui.transitionClipboard.fadeIn.visible",
@@ -125,7 +125,7 @@
   "wait": 100
  },
  {
-  "eval": "const t = Ui.transitionClipboard; t.names = [t.audio, t.video].map(c => t.find(o => o.elide === Text.ElideRight && o.text !== undefined && o.parent && o.parent.parent && o.parent.parent.parent === c))"
+  "eval": "const t = Ui.transitionClipboard; t.names = [t.audio, t.video].map(c => t.find(o => o.elide === Text.ElideRight && o.text !== undefined && t.inside(o, c)))"
  },
  {
   "check": "!Ui.transitionClipboard.names[0].visible && Ui.transitionClipboard.names[1].visible",

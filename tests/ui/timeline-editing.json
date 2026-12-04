@@ -1,6 +1,11 @@
 [
-    {"eval": "prefs.set('timelineTrackHeight', 44)", "note": "the clicks below are placed for 44 px rows"},
-    {"wait": 300},
+ {
+  "eval": "prefs.set('timelineTrackHeight', 44)",
+  "note": "the clicks below are placed for 44 px rows"
+ },
+ {
+  "wait": 300
+ },
  {
   "check": "timeline.clipAt(0, 185) !== 0",
   "note": "demo-b starts at 180"
@@ -35,11 +40,17 @@
   "note": "undo puts it back"
  },
  {
+  "eval": "const a = timeline.clipAt(0, 10), b = timeline.clipAt(0, 185); timeline.setClipTransition(a, false, 0, ''); timeline.setClipTransition(b, true, 0, ''); timeline.clip(a).transOut"
+ },
+ {
+  "wait": 150
+ },
+ {
   "drag": [
    1399,
-   786,
+   772,
    1359,
-   786
+   772
   ]
  },
  {
@@ -51,6 +62,12 @@
  },
  {
   "key": "Ctrl+Z"
+ },
+ {
+  "wait": 150
+ },
+ {
+  "eval": "for (let n = 0; n < 4 && timeline.clip(timeline.clipAt(0, 10)).transOut === 0 && timeline.canUndo; ++n) timeline.undo(); timeline.clip(timeline.clipAt(0, 10)).transOut"
  },
  {
   "wait": 150

@@ -1144,6 +1144,29 @@ QImage Compositor::renderGraphic(const QVector<Effect> &unpinned, double time, d
             painter.restore();
             continue;
         }
+        // Depth: the layer's silhouette (strokes included) stacked back
+        // along the angle, nearest copy last, solid under the face.
+        if (e.param("depthOn", time) >= 0.5 && e.param("depthSize", time) > 0) {
+            QPainterPath silhouette = path;
+            if (stroke || stroke2) {
+                QPainterPathStroker stroker;
+                stroker.setWidth((stroke ? strokeWidth : 0) * 2 + (stroke2 ? stroke2Width : 0) * 2);
+                const QPen outline = graphicsPen(Qt::black, strokeWidth * 2, e.type == "text");
+                stroker.setJoinStyle(outline.joinStyle());
+                stroker.setCapStyle(outline.capStyle());
+                stroker.setMiterLimit(outline.miterLimit());
+                silhouette = silhouette.united(stroker.createStroke(path));
+            }
+            const double depth = e.param("depthSize", time);
+            const double angle = qDegreesToRadians(e.param("depthAngle", time));
+            const QPointF step(std::sin(angle), -std::cos(angle));
+            const QColor depthColor(e.strings.value("depthColor", "#404040").toString());
+            // A copy every device pixel or so, at most 96: smooth edges
+            // without hundreds of fills on a deep extrusion.
+            const int copies = qBound(1, int(std::ceil(depth * scale * layerScale)), 96);
+            for (int i = copies; i >= 1; --i)
+                painter.fillPath(silhouette.translated(step * (depth * i / copies)), depthColor);
+        }
         // Stroke position: Outer (Premiere's default) under the fill,
         // Center on the outline, Inner clipped inside it.
         const int strokePosition = int(e.param("strokePosition", time));

@@ -85,6 +85,14 @@ ApplicationWindow {
                    qsTr("Preset packs"), ["*.a1presets"],
                    (file) => library.exportPresetPack(file.endsWith(".a1presets") ? file : file + ".a1presets", paths))
     }
+    function importSequenceList(path) {
+        const id = timeline.importInterchange(path)
+        if (id > 0) {
+            mediaPool.moveToBin(["sequence://" + id], Ui.projectBin)
+            timeline.openSequence(id)
+        }
+        return id
+    }
     function chooseFolder(heading, done) {
         pendingFolderCallback = done
         openFolder("folderCallback", heading)
@@ -137,7 +145,11 @@ ApplicationWindow {
             const projects = paths.filter(p => project.isProjectFile(p))
             for (const p of projects)
                 project.importProject(p, Ui.projectBin, prefs.mediaProjectFolder === true, prefs.mediaAllowDuplicates === true, prefs.mediaHideDependent === true)
-            const media = paths.filter(p => !project.isProjectFile(p))
+            // EDLs and Final Cut Pro XML become sequences of the project's media.
+            const lists = paths.filter(p => !project.isProjectFile(p) && /\.(edl|xml)$/i.test(p))
+            for (const p of lists)
+                win.importSequenceList(p)
+            const media = paths.filter(p => !project.isProjectFile(p) && !lists.includes(p))
             if (media.length)
                 mediaPool.importFiles(media, Ui.projectBin)
             win.rememberImports(paths)
@@ -519,6 +531,8 @@ ApplicationWindow {
                 projectPanel.removeSearchBin(key)
             else if (key.startsWith("shortcut:"))
                 projectPanel.removeShortcut(key)
+            else if (key.startsWith("textstyle:"))
+                timeline.deleteTextStyle(parseInt(key.substring(10)))
             else if (key.startsWith("sequence://"))
                 timeline.deleteSequence(parseInt(key.substring(11)))
             else if (key.startsWith("bin:"))
@@ -819,7 +833,7 @@ ApplicationWindow {
             { id: "edit.find", label: qsTr("Find…"), category: qsTr("Edit"), keys: ["Ctrl+F"], run: () => { Ui.showPanel("project"); Ui.findRequested() } },
             { id: "edit.findFaces", label: qsTr("Find Faces"), category: qsTr("Edit"), keys: [], enabled: () => !mediaPool.findingFaces && mediaPool.count > 0,
               // The Project panel's selection, or everything when nothing is picked.
-              run: () => mediaPool.findFaces(Ui.projectSelection.filter(k => !k.startsWith("bin:") && !k.startsWith("search:") && !k.startsWith("shortcut:"))) },
+              run: () => mediaPool.findFaces(Ui.projectSelection.filter(k => !k.startsWith("bin:") && !k.startsWith("search:") && !k.startsWith("shortcut:") && !k.startsWith("textstyle:"))) },
             { id: "edit.selectFindBox", label: qsTr("Select Find Box"), category: qsTr("Application"), keys: ["Shift+F"], run: () => { Ui.showPanel("project"); Ui.findRequested() } },
             { id: "edit.selectLabelGroup", label: qsTr("Select Label Group"), category: qsTr("Edit"), keys: [],
               enabled: () => timeline.selection.length > 0 || Ui.projectSelection.length > 0,
@@ -1449,6 +1463,9 @@ ApplicationWindow {
               run: () => win.saveFile("aaf", qsTr("Export AAF"), timeline.activeName + ".aaf", qsTr("Advanced Authoring Format"), ["*.aaf"]) },
             { id: "file.quickExport", label: qsTr("Quick Export…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
               run: () => quickExportDialog.openNow() },
+            { id: "file.importEdlXml", label: qsTr("Import EDL or XML…"), category: qsTr("File"), keys: [],
+              run: () => win.chooseFile(false, qsTr("Import EDL or Final Cut Pro XML"), "", qsTr("EDL and XML"), ["*.edl", "*.EDL", "*.xml", "*.XML"],
+                                        (path) => win.importSequenceList(path)) },
             { id: "file.exportEdl", label: qsTr("EDL…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
               run: () => win.saveFile("edl", qsTr("Export EDL"), timeline.activeName + ".edl", qsTr("CMX 3600 EDL"), ["*.edl"]) },
             { id: "file.exportXml", label: qsTr("Final Cut Pro XML…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
@@ -1821,6 +1838,7 @@ ApplicationWindow {
             Cmd { command: "file.importSequence" }
             Cmd { command: "file.importFromBrowser" }
             Cmd { command: "file.recordScreen" }
+            Cmd { command: "file.importEdlXml" }
             Cmd { command: "effects.importPremiere" }
             Cmd { command: "effects.exportPresets" }
             PMenuSeparator {}

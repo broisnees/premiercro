@@ -7,6 +7,8 @@
 #include <QFileInfo>
 #include <QSet>
 #include <QUrl>
+#include <QRegularExpression>
+#include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 
 #include <algorithm>
@@ -477,4 +479,272 @@ QString markersHtml(const QString &title, const TimelineState &state)
         .arg(title.toHtmlEscaped(), rows);
 }
 
+// ---- Import ------------------------------------------------------------------
+
+qint64 timecodeFrames(const QString &timecode, double fps)
+{
+    const QStringList parts = timecode.trimmed().split(QRegularExpression("[:;.]"));
+    if (parts.size() != 4)
+        return -1;
+    const qint64 h = parts[0].toLongLong(), m = parts[1].toLongLong(), sec = parts[2].toLongLong(), f = parts[3].toLongLong();
+    const int base = int(std::llround(fps > 0 ? fps : 30));
+    qint64 frames = ((h * 60 + m) * 60 + sec) * base + f;
+    // Drop frame: two frame numbers (four at 59.94) skipped each minute
+    // but every tenth.
+    if (timecode.contains(';') && (base == 30 || base == 60)) {
+        const qint64 drop = base == 30 ? 2 : 4;
+        const qint64 minutes = h * 60 + m;
+        frames -= drop * (minutes - minutes / 10);
+    }
+    return frames;
 }
+
+Imported parseEdl(const QString &text, double fps)
+{
+    Imported out;
+    static const QRegularExpression event(
+        R"(^\s*(\d{1,6})\s+(\S+)\s+(\S+)\s+(C|D|W\d+|K\S*)\s+(\d{1,3}\s+)?(\d\d[:;.]\d\d[:;.]\d\d[:;.]\d\d)\s+(\d\d[:;.]\d\d[:;.]\d\d[:;.]\d\d)\s+(\d\d[:;.]\d\d[:;.]\d\d[:;.]\d\d)\s+(\d\d[:;.]\d\d[:;.]\d\d[:;.]\d\d))");
+    static const QRegularExpression m2(R"(^\s*M2\s+(\S+)\s+(-?[\d.]+)\s+)");
+    QVector<int> lastEvent; // the placements the newest event line made
+    for (const QString &raw : text.split('\n')) {
+        const QString line = raw.trimmed();
+        if (line.startsWith("TITLE:")) {
+            out.title = line.mid(6).trimmed();
+            continue;
+        }
+        if (line.startsWith('*')) {
+            const QString body = line.mid(1).trimmed();
+            auto value = [&](const QString &key) { return body.mid(key.size()).trimmed(); };
+            for (const int i : std::as_const(lastEvent)) {
+                Placement &p = out.clips[i];
+                if (body.startsWith("FROM CLIP NAME:", Qt::CaseInsensitive) && p.transIn == 0)
+                    p.name = value("FROM CLIP NAME:");
+                else if (body.startsWith("TO CLIP NAME:", Qt::CaseInsensitive))
+                    p.name = value("TO CLIP NAME:");
+                else if (body.startsWith("SOURCE FILE:", Qt::CaseInsensitive))
+                    p.path = value("SOURCE FILE:");
+            }
+            continue;
+        }
+        if (const auto match = m2.match(line); match.hasMatch()) {
+            const double rate = match.captured(2).toDouble();
+            for (const int i : std::as_const(lastEvent))
+                if (out.clips[i].reel == match.captured(1) && fps > 0 && rate != 0)
+                    out.clips[i].speed = std::abs(rate) / std::llround(fps);
+            continue;
+        }
+        const auto match = event.match(line);
+        if (!match.hasMatch())
+            continue;
+        const QString channel = match.captured(3).toUpper();
+        const QString kind = match.captured(4).toUpper();
+        Placement p;
+        p.reel = match.captured(2);
+        p.sourceIn = timecodeFrames(match.captured(6), fps);
+        p.sourceOut = timecodeFrames(match.captured(7), fps);
+        p.recordIn = timecodeFrames(match.captured(8), fps);
+        p.recordOut = timecodeFrames(match.captured(9), fps);
+        // A zero-length cut is the outgoing side of the dissolve that follows.
+        if (p.recordOut <= p.recordIn) {
+            lastEvent.clear();
+            continue;
+        }
+        const qint64 dissolve = kind == "D" ? match.captured(5).trimmed().toLongLong() : 0;
+        if (p.reel == "BL" || p.reel == "BLK" || p.reel == "BLACK") {
+            lastEvent.clear();
+            continue;
+        }
+        lastEvent.clear();
+        auto add = [&](bool video, int track) {
+            Placement q = p;
+            q.video = video;
+            q.track = track;
+            q.transIn = video ? dissolve : 0;
+            out.clips.append(q);
+            lastEvent.append(int(out.clips.size()) - 1);
+        };
+        // V, A, A2, A3..., B (picture and sound), AA (two sound tracks),
+        // AA/V, A/V, A2/V.
+        const QStringList parts = channel.split('/');
+        for (const QString &part : parts) {
+            if (part == "V")
+                add(true, 1);
+            else if (part == "B")
+                add(true, 1), add(false, 1);
+            else if (part == "AA")
+                add(false, 1), add(false, 2);
+            else if (part == "A")
+                add(false, 1);
+            else if (part.startsWith('A') && part.mid(1).toInt() > 0)
+                add(false, part.mid(1).toInt());
+        }
+    }
+    if (out.clips.isEmpty()) {
+        out.error = QObject::tr("No events in this EDL.");
+        return out;
+    }
+    // Record times start at the first event's hour.
+    qint64 first = out.clips.first().recordIn;
+    for (const Placement &p : std::as_const(out.clips))
+        first = qMin(first, p.recordIn);
+    const qint64 hour = qint64(std::llround(fps > 0 ? fps : 30)) * 3600;
+    const qint64 origin = first / hour * hour;
+    for (Placement &p : out.clips) {
+        p.recordIn -= origin;
+        p.recordOut -= origin;
+        // A dissolve centered on the cut: the cut is half its length in,
+        // where the outgoing clip (the one ending at this event's start on
+        // the same track) gets its frames back.
+        if (p.transIn > 0) {
+            const qint64 half = p.transIn / 2;
+            for (Placement &q : out.clips)
+                if (&q != &p && q.video == p.video && q.track == p.track && q.recordOut == p.recordIn) {
+                    q.recordOut += half;
+                    q.sourceOut += qint64(std::llround(half * q.speed));
+                }
+            p.recordIn += half;
+            p.sourceIn += qint64(std::llround(half * p.speed));
+        }
+    }
+    return out;
+}
+
+Imported parseFcpXml(const QByteArray &bytes)
+{
+    Imported out;
+    QXmlStreamReader xml(bytes);
+    QHash<QString, QString> files; // file id -> path
+    QHash<QString, QString> fileNames;
+    bool inSequence = false, done = false;
+    int depth = 0, sequenceDepth = -1;
+    bool video = true;
+    int track = 0;
+    // The open clip item and the transition before it.
+    struct Item { Placement p; qint64 start = 0, end = 0; QString fileId; bool open = false; int depth = 0; } item;
+    int transitionDepth = -1;
+    qint64 lastTransitionStart = -1, lastTransitionEnd = -1;
+    QVector<Item> items;
+    QStringList path;
+    while (!xml.atEnd() && !done) {
+        const auto token = xml.readNext();
+        if (token == QXmlStreamReader::StartElement) {
+            ++depth;
+            const QString name = xml.name().toString();
+            path.append(name);
+            if (name == "sequence" && sequenceDepth < 0) {
+                inSequence = true;
+                sequenceDepth = depth;
+                continue;
+            }
+            if (!inSequence)
+                continue;
+            // The sequence's own media and tracks (not a clip's file's, nor a
+            // nested sequence's inside a clip).
+            if (!item.open && name == "video" && path.size() >= 2 && path[path.size() - 2] == "media")
+                video = true, track = 0;
+            else if (!item.open && name == "audio" && path.size() >= 2 && path[path.size() - 2] == "media")
+                video = false, track = 0;
+            else if (!item.open && name == "track" && path.size() >= 2 && (path[path.size() - 2] == "video" || path[path.size() - 2] == "audio"))
+                ++track;
+            else if (name == "clipitem" && !item.open) {
+                item = Item();
+                item.open = true;
+                item.depth = depth;
+                item.p.video = video;
+                item.p.track = track;
+            } else if (name == "transitionitem" && !item.open) {
+                lastTransitionStart = lastTransitionEnd = -1;
+                transitionDepth = depth;
+            } else if (name == "file" && item.open && depth == item.depth + 1) {
+                const QString id = xml.attributes().value("id").toString();
+                item.fileId = id;
+            } else if (name == "timebase" && out.fps <= 0) {
+                out.fps = xml.readElementText().toDouble();
+                --depth;
+                path.removeLast();
+            } else if ((item.open && (depth == item.depth + 1 || depth == item.depth + 2)) || (transitionDepth > 0 && depth == transitionDepth + 1)) {
+                const QString parent = path.size() >= 2 ? path[path.size() - 2] : QString();
+                const bool own = (parent == "clipitem" && item.open && depth == item.depth + 1)
+                              || (parent == "file" && item.open && depth == item.depth + 2)
+                              || (parent == "transitionitem" && depth == transitionDepth + 1);
+                if (own) {
+                    const QString text = xml.readElementText(QXmlStreamReader::SkipChildElements);
+                    --depth;
+                    path.removeLast();
+                    if (parent == "transitionitem") {
+                        if (name == "start") lastTransitionStart = text.toLongLong();
+                        else if (name == "end") lastTransitionEnd = text.toLongLong();
+                    } else if (parent == "clipitem") {
+                        if (name == "name") item.p.name = text;
+                        else if (name == "start") item.start = text.toLongLong();
+                        else if (name == "end") item.end = text.toLongLong();
+                        else if (name == "in") item.p.sourceIn = text.toLongLong();
+                        else if (name == "out") item.p.sourceOut = text.toLongLong();
+                    } else if (parent == "file" && item.open) {
+                        if (name == "pathurl") {
+                            QString local = QUrl(text).toLocalFile();
+                            if (local.isEmpty())
+                                local = QUrl::fromPercentEncoding(text.toUtf8()).replace("file://localhost", "");
+                            files.insert(item.fileId, local);
+                        } else if (name == "name") {
+                            fileNames.insert(item.fileId, text);
+                        }
+                    }
+                }
+            }
+        } else if (token == QXmlStreamReader::EndElement) {
+            const QString name = xml.name().toString();
+            if (name == "transitionitem" && depth == transitionDepth)
+                transitionDepth = -1;
+            if (name == "clipitem" && item.open && depth == item.depth) {
+                // -1 edges sit inside a transition: the cut is its middle.
+                if (item.start < 0 && lastTransitionStart >= 0) {
+                    item.start = (lastTransitionStart + lastTransitionEnd) / 2;
+                    item.p.transIn = lastTransitionEnd - lastTransitionStart;
+                } else if (lastTransitionEnd >= 0 && lastTransitionStart == item.start) {
+                    item.p.transIn = lastTransitionEnd - lastTransitionStart; // from black
+                }
+                item.open = false;
+                items.append(item);
+                lastTransitionStart = lastTransitionEnd = -1;
+            }
+            if (name == "sequence" && depth == sequenceDepth)
+                done = true;
+            --depth;
+            if (!path.isEmpty())
+                path.removeLast();
+        }
+    }
+    if (xml.hasError() && items.isEmpty()) {
+        out.error = xml.errorString();
+        return out;
+    }
+    // An edge left at -1 (a transition after it): the next clip's start.
+    for (int i = 0; i < items.size(); ++i) {
+        Item &it = items[i];
+        if (it.end < 0) {
+            for (int j = i + 1; j < items.size(); ++j)
+                if (items[j].p.video == it.p.video && items[j].p.track == it.p.track) {
+                    it.end = items[j].start;
+                    break;
+                }
+        }
+        if (it.end <= it.start)
+            continue;
+        it.p.recordIn = it.start;
+        it.p.recordOut = it.end;
+        it.p.path = files.value(it.fileId);
+        if (it.p.name.isEmpty())
+            it.p.name = fileNames.value(it.fileId);
+        const qint64 length = it.end - it.start;
+        if (it.p.sourceOut > it.p.sourceIn && length > 0)
+            it.p.speed = double(it.p.sourceOut - it.p.sourceIn) / double(length);
+        out.clips.append(it.p);
+    }
+    if (out.clips.isEmpty())
+        out.error = QObject::tr("No clips in this XML's sequence.");
+    return out;
+}
+
+}
+

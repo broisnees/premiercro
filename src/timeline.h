@@ -158,6 +158,11 @@ public:
     // File > Export > EDL ("edl"), Final Cut Pro XML ("xml") or Markers
     // ("markers", CSV or HTML by the file's extension) for the open sequence.
     Q_INVOKABLE bool exportInterchange(const QString &kind, const QString &path) const;
+    // File > Import of an EDL (.edl) or Final Cut Pro XML (.xml): a new
+    // sequence with its clips, found by the source file the list names,
+    // else by clip name or reel among the project's media. Returns the new
+    // sequence's id, or 0 with a message.
+    Q_INVOKABLE int importInterchange(const QString &path);
     qint64 inPoint() const { return m_state.inPoint; }
     qint64 outPoint() const { return m_state.outPoint; }
     double masterVolume() const { return m_state.masterVolume; }

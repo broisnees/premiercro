@@ -1,0 +1,51 @@
+[
+ {
+  "eval": "Ui.transitionClipboard = { a: timeline.addGraphic([{ type: 'text', enabled: true, params: {}, strings: { text: 'One', font: 'Noto Sans' } }], 30, 60, 'G1'), b: timeline.addGraphic([{ type: 'text', enabled: true, params: { size: 40 }, strings: { text: 'Two' } }], 120, 60, 'G2') }; 0"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard; const e = timeline.clip(t.a).effects.find(x => x.type === 'text'); timeline.setString(t.a, e.index, 'color', '#ff0000'); t.style = timeline.createTextStyle(t.a, e.index, 'Red Title'); Ui.showPanel('project'); 0"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "Ui.transitionClipboard.style > 0 && projectPanel.allItems.some(i => i.isTextStyle && i.name === 'Red Title' && i.path === 'textstyle:' + Ui.transitionClipboard.style)",
+  "note": "a new text style shows in the Project panel"
+ },
+ {
+  "eval": "timeline.selectIds([Ui.transitionClipboard.b]); projectPanel.openItem(projectPanel.allItems.find(i => i.isTextStyle))"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.textStyleMatches(Ui.transitionClipboard.b, timeline.clip(Ui.transitionClipboard.b).effects.find(x => x.type === 'text').index)",
+  "note": "opening it with a graphic selected applies the style"
+ },
+ {
+  "eval": "Ui.projectSelection = ['textstyle:' + Ui.transitionClipboard.style]; Ui.activePanel = 'project'; win.removeProjectItem()"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "!projectPanel.allItems.some(i => i.isTextStyle) && timeline.textStyles.length === 0",
+  "note": "deleting the item deletes the style"
+ },
+ {
+  "key": "Ctrl+Z"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.textStyles.length === 1",
+  "note": "undo brings it back"
+ },
+ {
+  "quit": 0
+ }
+]

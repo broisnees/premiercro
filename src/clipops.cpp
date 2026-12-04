@@ -41,7 +41,7 @@ QList<int> toIds(const QVariantList &ids)
 
 // A loudness envelope at 100 per second over two minutes from `startUs`,
 // rises only so a clap stands out, as the multicam sync uses.
-QVector<float> envelope(const QString &path, qint64 startUs)
+QVector<float> envelope(const QString &path, qint64 startUs, int hops = 12000)
 {
     AudioDecoder decoder(path, 48000);
     QVector<float> out;
@@ -50,7 +50,7 @@ QVector<float> envelope(const QString &path, qint64 startUs)
     constexpr int hop = 480;
     std::vector<float> buffer(hop * 2);
     const qint64 first = qMax<qint64>(0, startUs) * 48 / 1000;
-    for (int i = 0; i < 12000; ++i) {
+    for (int i = 0; i < hops; ++i) {
         decoder.read(first + qint64(i) * hop, hop, buffer.data());
         double sum = 0;
         for (float v : buffer)
@@ -168,6 +168,106 @@ int ClipOps::audioLag(const QString &a, qint64 aStartUs, const QString &b, qint6
         }
     }
     return best;
+}
+
+double ClipOps::audioDrift(const QString &a, qint64 aStartUs, const QString &b, qint64 bStartUs, qint64 spanUs)
+{
+    // Short windows (30 s), so the lag hardly changes inside one: near the
+    // start and near the end, each searched around the overall lag.
+    constexpr int window = 3000;    // hops of 10 ms
+    const qint64 later = spanUs - 40'000'000;
+    if (later < 30'000'000)
+        return 0;
+    if (!MediaInfo::probe(a).hasAudio || !MediaInfo::probe(b).hasAudio)
+        return 0;
+    const int coarse = audioLag(a, aStartUs, b, bStartUs);
+    auto lagAt = [&](qint64 offsetUs) -> double {
+        const QVector<float> first = envelope(a, aStartUs + offsetUs, window);
+        const QVector<float> second = envelope(b, bStartUs + offsetUs, window + 1200);
+        if (first.isEmpty() || second.isEmpty())
+            return 0;
+        auto score = [&](int lag) {
+            double sum = 0;
+            for (int i = 0; i < first.size(); ++i) {
+                const int j = i + lag;
+                if (j >= 0 && j < second.size())
+                    sum += double(first[i]) * second[j];
+            }
+            return sum;
+        };
+        int best = coarse;
+        double bestScore = -1;
+        for (int lag = coarse - 300; lag <= coarse + 300; ++lag)
+            if (const double s = score(lag); s > bestScore) {
+                bestScore = s;
+                best = lag;
+            }
+        // Between hops: the parabola through the peak and its neighbours.
+        const double l = score(best - 1), r = score(best + 1), denominator = l - 2 * bestScore + r;
+        return best + (denominator < 0 ? 0.5 * (l - r) / denominator : 0.0);
+    };
+    const double start = lagAt(0), end = lagAt(later);
+    // a[t] matches b[t + lag]: b runs (end - start) hundredths of a second
+    // ahead over `later`.
+    return 1.0 + (end - start) / 100.0 / (double(later) / 1e6);
+}
+
+int ClipOps::correctDrift(const QVariantList &ids)
+{
+    const TimelineState &now = m_timeline->state();
+    QList<const Clip *> clips;
+    for (const int id : toIds(ids))
+        if (const Clip *clip = now.find(id))
+            clips.append(clip);
+    if (clips.size() < 2) {
+        emit message(tr("Select two or more clips to synchronize."));
+        return 0;
+    }
+    // The reference, as Synchronize picks it, and its sound.
+    const Clip *reference = nullptr;
+    for (const Clip *clip : clips)
+        if (clip->video && clip->track == m_timeline->videoTarget())
+            reference = clip;
+    if (!reference)
+        for (const Clip *clip : clips)
+            if (!reference || now.displayRow(clip->track) < now.displayRow(reference->track))
+                reference = clip;
+    const Clip *refSound = reference;
+    if (reference->video)
+        for (const Clip &c : now.clips)
+            if (reference->link && c.link == reference->link && !c.video)
+                refSound = &c;
+    if (refSound->video || refSound->kind != "media") {
+        emit message(tr("The reference clip has no sound to sync by."));
+        return 0;
+    }
+    const MediaInfo refInfo = MediaInfo::probe(refSound->path);
+    const qint64 refStart = clipStartUs(now, *refSound);
+    QHash<int, double> speeds;
+    for (const Clip *clip : clips) {
+        if (clip == refSound || clip == reference || clip->video || clip->kind != "media" || clip->path == refSound->path)
+            continue;
+        const MediaInfo info = MediaInfo::probe(clip->path);
+        const qint64 start = clipStartUs(now, *clip);
+        const qint64 span = qMin(refInfo.durationUs - refStart, info.durationUs - start);
+        const double rate = audioDrift(refSound->path, refStart, clip->path, start, span);
+        if (rate <= 0) {
+            emit message(tr("%1 is too short to measure drift (it takes over two and a half minutes).").arg(clip->name));
+            continue;
+        }
+        if (std::abs(rate - 1.0) < 2e-5 || std::abs(rate - 1.0) > 0.01) // in step, or not the same sound
+            continue;
+        speeds.insert(clip->id, clip->speed * rate);
+    }
+    if (speeds.isEmpty())
+        return 0;
+    m_timeline->editWith(tr("Correct Drift"), [&](TimelineState &state) {
+        for (auto it = speeds.cbegin(); it != speeds.cend(); ++it)
+            state.setSpeed({it.key()}, it.value(), false, false);
+    });
+    synchronize(ids, "audio");
+    emit message(tr("Corrected the drift of %n clip(s).", "", int(speeds.size())));
+    return int(speeds.size());
 }
 
 bool ClipOps::synchronize(const QVariantList &ids, const QString &mode, const QVariantMap &timecodes)

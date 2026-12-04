@@ -1,0 +1,39 @@
+[
+ {
+  "eval": "program.seek(30); Ui.showPanel('program'); Ui.tool = 'pen'"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "eval": "programPanel.penPoints = [{x: 300, y: 200, hx: 0, hy: 0}, {x: 420, y: 330, hx: 30, hy: 0}, {x: 260, y: 330, hx: 0, hy: 0}]; 0"
+ },
+ {
+  "check": "programPanel.penPoints.length === 3",
+  "note": "the Pen collects its points"
+ },
+ {
+  "eval": "Ui.transitionClipboard = programPanel.finishPen(); 0"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "programPanel.penPoints.length === 0 && Ui.transitionClipboard !== null && Ui.transitionClipboard.clipId > 0",
+  "note": "closing the outline makes a graphic"
+ },
+ {
+  "check": "(m => { const e = timeline.clip(m.clipId).effects.find(x => x.index === m.index); return e && e.type === 'shape' })(Ui.transitionClipboard)",
+  "note": "with a Shape layer"
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.clipId).kind === 'title'",
+  "note": "a graphic clip on the timeline"
+ },
+ {
+  "eval": "Ui.tool = 'select'"
+ },
+ {
+  "quit": 0
+ }
+]

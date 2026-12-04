@@ -1,32 +1,106 @@
 [
- { "wait": 500 },
- { "eval": "const t = Ui.transitionClipboard = { find: (pred) => { let hit = null; (function f(o) { if (!o || hit) return; if (pred(o)) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return hit }, all: (pred) => { const out = []; (function f(o) { if (!o) return; if (pred(o)) out.push(o); for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return out } }; const c = t.find(o => o.clipId !== undefined && o.splitChannels !== undefined && o.isVideo && o.start > 0); t.id = c.clipId; timeline.trimClip(t.id, true, 30); t.inPoint = timeline.clip(t.id).inPoint; const p = c.mapToItem(null, Math.min(c.width / 2, 80), c.height / 2 + 6); t.at = [Math.round(p.x), Math.round(p.y)]; JSON.stringify([t.at, t.inPoint])" },
- { "key": "Y" },
- { "wait": 200 },
- { "press": "Ui.transitionClipboard.at" },
- { "move": "[Ui.transitionClipboard.at[0] + 8, Ui.transitionClipboard.at[1]]" },
- { "move": "[Ui.transitionClipboard.at[0] + 40, Ui.transitionClipboard.at[1]]" },
- { "wait": 300 },
- { "check": "Ui.slipPreview !== null && Ui.slipPreview.clipId === Ui.transitionClipboard.id && !Ui.slipPreview.slide", "note": "a Slip drag drives the Program Monitor's four-up" },
- { "check": "Ui.transitionClipboard.all(o => o.cursorTool !== undefined).every(o => o.cursorShape === Qt.BitmapCursor)", "note": "the Slip cursor stays while dragging" },
- { "eval": "const t = Ui.transitionClipboard; t.labels = t.all(o => o.objectName === 'slipPaneLabel' && o.visible).map(o => o.text); JSON.stringify(t.labels)" },
- { "check": "Ui.transitionClipboard.labels.length === 4 && Ui.transitionClipboard.labels[0].indexOf('Previous Out') === 0 && Ui.transitionClipboard.labels[1].indexOf('Next In') === 0", "note": "the four panes: previous out and next in on top" },
- { "check": "(l => l[2].indexOf('In  ' + timeline.timecode(Ui.transitionClipboard.inPoint + Ui.slipPreview.frames)) === 0 && l[3].indexOf('Out  ') === 0)(Ui.transitionClipboard.labels)", "note": "the slipped clip's new in and out below, with their timecodes" },
- { "check": "Ui.slipPreview.frames < 0", "note": "dragging right slips toward earlier source" },
- { "release": "[Ui.transitionClipboard.at[0] + 40, Ui.transitionClipboard.at[1]]" },
- { "wait": 200 },
- { "check": "Ui.slipPreview === null && Ui.transitionClipboard.all(o => o.objectName === 'slipPaneLabel').length === 0", "note": "the four-up goes away on release" },
- { "check": "timeline.clip(Ui.transitionClipboard.id).inPoint < Ui.transitionClipboard.inPoint", "note": "and the slip is made" },
- { "key": "U" },
- { "wait": 100 },
- { "press": "Ui.transitionClipboard.at" },
- { "move": "[Ui.transitionClipboard.at[0] - 8, Ui.transitionClipboard.at[1]]" },
- { "move": "[Ui.transitionClipboard.at[0] - 20, Ui.transitionClipboard.at[1]]" },
- { "wait": 300 },
- { "eval": "JSON.stringify(Ui.transitionClipboard.all(o => o.objectName === 'slipPaneLabel' && o.visible).map(o => o.text))" },
- { "check": "Ui.slipPreview !== null && Ui.slipPreview.slide && Ui.transitionClipboard.all(o => o.objectName === 'slipPaneLabel' && o.visible).length === 4", "note": "the Slide tool shows its four-up too" },
- { "release": "[Ui.transitionClipboard.at[0] - 20, Ui.transitionClipboard.at[1]]" },
- { "wait": 100 },
- { "key": "V" },
- { "quit": 0 }
+ {
+  "wait": 500
+ },
+ {
+  "eval": "timelinePanel.zoomToFit(); 0"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard = { find: (pred) => { let hit = null; (function f(o) { if (!o || hit) return; if (pred(o)) { hit = o; return } for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return hit }, all: (pred) => { const out = []; (function f(o) { if (!o) return; if (pred(o)) out.push(o); for (const c of Array.from(o.children || [])) f(c) })(win.contentItem); return out } }; const c = t.find(o => o.clipId !== undefined && o.splitChannels !== undefined && o.isVideo && o.start > 0); t.id = c.clipId; timeline.trimClip(t.id, true, 30); t.inPoint = timeline.clip(t.id).inPoint; const p = c.mapToItem(null, Math.min(c.width / 2, c.transIn * c.width / Math.max(1, c.length) + 10), c.height / 2 + 6); t.at = [Math.round(p.x), Math.round(p.y)]; JSON.stringify([t.at, t.inPoint])"
+ },
+ {
+  "key": "Y"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "press": "Ui.transitionClipboard.at"
+ },
+ {
+  "move": "[Ui.transitionClipboard.at[0] + 8, Ui.transitionClipboard.at[1]]"
+ },
+ {
+  "move": "[Ui.transitionClipboard.at[0] + 40, Ui.transitionClipboard.at[1]]"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "Ui.slipPreview !== null && Ui.slipPreview.clipId === Ui.transitionClipboard.id && !Ui.slipPreview.slide",
+  "note": "a Slip drag drives the Program Monitor's four-up"
+ },
+ {
+  "check": "Ui.transitionClipboard.all(o => o.cursorTool !== undefined).every(o => o.cursorShape === Qt.BitmapCursor)",
+  "note": "the Slip cursor stays while dragging"
+ },
+ {
+  "eval": "const t = Ui.transitionClipboard; t.labels = t.all(o => o.objectName === 'slipPaneLabel' && o.visible).map(o => o.text); JSON.stringify(t.labels)"
+ },
+ {
+  "check": "Ui.transitionClipboard.labels.length === 4 && Ui.transitionClipboard.labels[0].indexOf('Previous Out') === 0 && Ui.transitionClipboard.labels[1].indexOf('Next In') === 0",
+  "note": "the four panes: previous out and next in on top"
+ },
+ {
+  "check": "(l => l[2].indexOf('In  ' + timeline.timecode(Ui.transitionClipboard.inPoint + Ui.slipPreview.frames)) === 0 && l[3].indexOf('Out  ') === 0)(Ui.transitionClipboard.labels)",
+  "note": "the slipped clip's new in and out below, with their timecodes"
+ },
+ {
+  "check": "Ui.slipPreview.frames < 0",
+  "note": "dragging right slips toward earlier source"
+ },
+ {
+  "release": "[Ui.transitionClipboard.at[0] + 40, Ui.transitionClipboard.at[1]]"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "Ui.slipPreview === null && Ui.transitionClipboard.all(o => o.objectName === 'slipPaneLabel').length === 0",
+  "note": "the four-up goes away on release"
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.id).inPoint < Ui.transitionClipboard.inPoint",
+  "note": "and the slip is made"
+ },
+ {
+  "key": "U"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "press": "Ui.transitionClipboard.at"
+ },
+ {
+  "move": "[Ui.transitionClipboard.at[0] - 8, Ui.transitionClipboard.at[1]]"
+ },
+ {
+  "move": "[Ui.transitionClipboard.at[0] - 20, Ui.transitionClipboard.at[1]]"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "eval": "JSON.stringify(Ui.transitionClipboard.all(o => o.objectName === 'slipPaneLabel' && o.visible).map(o => o.text))"
+ },
+ {
+  "check": "Ui.slipPreview !== null && Ui.slipPreview.slide && Ui.transitionClipboard.all(o => o.objectName === 'slipPaneLabel' && o.visible).length === 4",
+  "note": "the Slide tool shows its four-up too"
+ },
+ {
+  "release": "[Ui.transitionClipboard.at[0] - 20, Ui.transitionClipboard.at[1]]"
+ },
+ {
+  "wait": 100
+ },
+ {
+  "key": "V"
+ },
+ {
+  "quit": 0
+ }
 ]

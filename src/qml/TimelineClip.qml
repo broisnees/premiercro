@@ -1020,7 +1020,12 @@ Item {
             const effect = Ui.dragMedia
             if (!effect)
                 return
-            if (effect.fromClip !== undefined) {
+            if (effect.isTextStyle) {
+                // A text style from the bin: every text layer of the graphic takes it.
+                const layers = (timeline.clip(clipItem.clipId).effects || []).filter(e => e.type === "text").map(e => e.index)
+                if (layers.length > 0)
+                    timeline.setLayerTextStyle(clipItem.clipId, layers, effect.styleId)
+            } else if (effect.fromClip !== undefined) {
                 // An effect dragged out of Effect Controls: a copy, keys and all.
                 timeline.applyEffectsFrom(effect.fromClip, [effect.fromIndex], [clipItem.clipId])
             } else if (effect.transition) {

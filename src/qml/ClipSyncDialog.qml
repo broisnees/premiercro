@@ -71,6 +71,8 @@ PDialog {
             if (point === "marker" && markerBox.currentIndex >= 0 && markerNames.length > 0)
                 codes.marker = markerNames[markerBox.currentIndex]
             clipOps.synchronize(ids, point, codes)
+            if (point === "audio" && driftBox.checked)
+                clipOps.correctDrift(ids)
         }
         close()
     }
@@ -98,6 +100,15 @@ PDialog {
             model: dialog.markerNames.map(n => n || qsTr("(unnamed)"))
         }
         PCheckBox { id: removeBox; visible: dialog.merging; text: qsTr("Remove Audio from AV Clip"); Layout.columnSpan: 2 }
+        // Recorders and cameras keep slightly different time: over a long
+        // take the sound slides out of sync unless it is stretched to match.
+        PCheckBox {
+            id: driftBox
+            objectName: "syncCorrectDrift"
+            visible: !dialog.merging && dialog.points[pointBox.currentIndex] && dialog.points[pointBox.currentIndex][0] === "audio"
+            text: qsTr("Correct drift (stretch the audio to stay in sync)")
+            Layout.columnSpan: 2
+        }
         Text {
             Layout.columnSpan: 2
             Layout.fillWidth: true

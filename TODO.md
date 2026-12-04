@@ -32,7 +32,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 20. **Team projects** with live saving and change merging.
 - [x] 21. **Review notes** synced to timecode; clicking a note jumps the playhead (Frame.io style).
 - [x] 22. **Shared asset library** for logos, color palettes, graphics and text styles.
-- [~] 23. **Interchange**: EDL, AAF, OMF and FCP XML import and export. *Left: OMF export; import of EDL, AAF and XML.*
+- [~] 23. **Interchange**: EDL, AAF, OMF and FCP XML import and export. *Left: OMF export and AAF import. EDL and FCP XML import into a new sequence (File > Import EDL/XML) are in.*
 - [ ] 24. **Live link to a compositor**: send a clip out, see the comp update in the timeline (Dynamic Link style).
 
 ## M3. Performance and proxies
@@ -67,7 +67,7 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 45. **Sequences in the Source monitor**, editing pieces of one sequence into another.
 - [x] 46. **Multicam source sequence**, synced by audio, timecode or In point.
 - [x] 47. **Multicam editing** with an angle viewer and live angle switching.
-- [~] 48. **Audio drift correction** when syncing separately recorded audio. *Left: drift correction (time-stretching the audio).*
+- [x] 48. **Audio drift correction** when syncing separately recorded audio. Synchronize > Correct Drift measures the drift near the start and the end and retimes the audio.
 - [x] 49. **Default media scaling** preference: none, Set to Frame Size, Scale to Frame Size.
 
 ## M5. Source monitor
@@ -246,12 +246,12 @@ video, and an r/premiere thread on the features editors can't live without.
 - [x] 185. **Titles** on the timeline with text and stroke.
 - [x] 186. **Type tool** (`T`) to type straight on the Program monitor.
 - [x] 187. **Typography**: font, size, tracking, kerning, leading, faux italic and slant.
-- [~] 188. **Multiple strokes, depth stroke, shadows, background box**. *Left: depth stroke.*
-- [~] 189. **Shapes** (rectangle, ellipse, pen). *Left: drawing shapes with the Pen tool.*
+- [x] 188. **Multiple strokes, depth stroke, shadows, background box**.
+- [x] 189. **Shapes** (rectangle, ellipse, pen).
 - [x] 190. **Responsive design**: pin layers to the frame or each other.
 - [x] 191. **Essential Graphics panel**.
 - [~] 192. **Motion graphics templates** with editable fields. *Left: Adobe .mogrt.*
-- [~] 193. **Text styles** that live in the bin, and **Replace Fonts** across the project. *Left: text styles as bin items.*
+- [x] 193. **Text styles** that live in the bin, and **Replace Fonts** across the project.
 - [x] 194. **Rolling and crawling credits**.
 
 ## M18. Captions and transcription

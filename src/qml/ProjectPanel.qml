@@ -499,11 +499,11 @@ Item {
             const u = usage[item.path]
             return String(u ? (id === "videoUsage" ? u.video : u.audio) : 0)
         }
-        case "status": return item.isBin || item.isSearchBin ? "" : item.offline ? qsTr("Offline") : qsTr("Online")
+        case "status": return item.isBin || item.isSearchBin || item.isTextStyle ? "" : item.offline ? qsTr("Offline") : qsTr("Online")
         case "mediaType":
-            return item.isBin ? qsTr("Bin") : item.isSearchBin ? qsTr("Search Bin") : item.isSequence ? qsTr("Sequence")
+            return item.isBin ? qsTr("Bin") : item.isSearchBin ? qsTr("Search Bin") : item.isTextStyle ? qsTr("Text Style") : item.isSequence ? qsTr("Sequence")
                  : item.isSubclip ? qsTr("Subclip") : item.isStill ? qsTr("Still Image") : item.hasVideo ? qsTr("Movie") : qsTr("Audio")
-        case "filePath": return item.isBin || item.isSearchBin || item.isSequence ? "" : (item.mediaPath || item.path)
+        case "filePath": return item.isBin || item.isSearchBin || item.isSequence || item.isTextStyle ? "" : (item.mediaPath || item.path)
         case "proxy": { proxies.revision; return item.isBin || item.isSearchBin || item.isSequence || item.isSubclip ? "" : proxies.status(item.path) === "ready" ? qsTr("Attached") : "" }
         case "proxyPath": { proxies.revision; return item.isBin || item.isSearchBin || item.isSequence || item.isSubclip ? "" : proxies.proxyFile(item.path) }
         case "colorSpace": {
@@ -598,6 +598,26 @@ Item {
                  durationText: "", summary: qsTr("Project Shortcut: %1").arg(s.path), hasVideo: false, hasAudio: false,
                  isStill: false, offline: false, fps: 0, videoInfo: "", audioInfo: "", durationUs: -1, inUs: -1, outUs: -1,
                  bin: mediaPool.binOf(key), label: mediaPool.labelOf(key) }
+    }
+    // Text styles (Essential Graphics > Create Style) live in the bin too:
+    // drag one onto a graphic, or open it with graphics selected, to apply.
+    function describeStyle(st) {
+        const key = "textstyle:" + st.id
+        return { isBin: false, isTextStyle: true, styleId: st.id, isSequence: false, sequenceId: 0, path: key, name: st.name,
+                 durationText: "", summary: qsTr("Text Style: %1, %2").arg(st.font).arg(Math.round(st.size)),
+                 hasVideo: false, hasAudio: false, isStill: false, offline: false, fps: 0, videoInfo: "", audioInfo: "",
+                 durationUs: -1, inUs: -1, outUs: -1, bin: mediaPool.binOf(key), label: mediaPool.labelOf(key) }
+    }
+    // A style applied to every text layer of these graphic clips.
+    function applyStyle(styleId, clipIds) {
+        let applied = 0
+        for (const id of clipIds) {
+            const clip = timeline.clip(id)
+            const layers = clip && clip.effects ? clip.effects.filter(e => e.type === "text").map(e => e.index) : []
+            if (layers.length > 0 && timeline.setLayerTextStyle(id, layers, styleId))
+                ++applied
+        }
+        return applied
     }
     function removeSearchBin(key) {
         const id = parseInt(key.substring(7))
@@ -711,6 +731,11 @@ Item {
             selected = []
             return
         }
+        if (item.isTextStyle) {
+            const n = applyStyle(item.styleId, timeline.selection)
+            Ui.toast(n > 0 ? qsTr("Applied “%1” to %n graphic(s)", "", n).arg(item.name) : qsTr("Select graphics in the timeline to apply “%1”").arg(item.name))
+            return
+        }
         if (item.isShortcut) {
             // Opens the project it points at, after asking about unsaved work.
             const target = item.target
@@ -755,7 +780,7 @@ Item {
         selected = keys
         Ui.projectSelection = keys
         const last = keys.length > 0 ? keys[keys.length - 1] : ""
-        Ui.selectedMedia = last.startsWith("bin:") || last.startsWith("search:") || last.startsWith("shortcut:") ? "" : last
+        Ui.selectedMedia = last.startsWith("bin:") || last.startsWith("search:") || last.startsWith("shortcut:") || last.startsWith("textstyle:") ? "" : last
         if (last !== "")
             cursorKey = last
     }
@@ -910,8 +935,9 @@ Item {
     readonly property var allItems: {
         mediaPool.revision
         shortcutRevision
+        timeline.textStyles
         const all = timeline.sequences.map(describe).concat(mediaPool.items().map(describe)).concat(mediaPool.subclips.map(describeSubclip))
-                    .concat(shortcuts.map(describeShortcut))
+                    .concat(shortcuts.map(describeShortcut)).concat(timeline.textStyles.map(describeStyle))
         for (const i of all)
             i.hidden = mediaPool.isHidden(i.path)
         return viewHidden ? all : all.filter(i => !i.hidden)
@@ -1383,7 +1409,7 @@ Item {
             if (!outside && (v.x < 0 || v.y < 0 || v.x > canvas.width || v.y > canvas.height)) {
                 outside = true
                 canvas.cancelMove()
-                Ui.beginMediaDrag(item, item.isBin ? ["a1edit/bin"] : ["a1edit/media"])
+                Ui.beginMediaDrag(item, item.isBin ? ["a1edit/bin"] : item.isTextStyle ? ["a1edit/effect"] : ["a1edit/media"])
             }
             if (outside) {
                 // Moving the proxy is what sends the drag on to drop targets.
@@ -1434,7 +1460,7 @@ Item {
             if (freeform)
                 return
             if (drag.active) {
-                Ui.beginMediaDrag(item, item.isBin ? ["a1edit/bin"] : ["a1edit/media"])
+                Ui.beginMediaDrag(item, item.isBin ? ["a1edit/bin"] : item.isTextStyle ? ["a1edit/effect"] : ["a1edit/media"])
                 Ui.followPointer(this, mouseX, mouseY)
             } else
                 Ui.endMediaDrag()
@@ -1483,7 +1509,7 @@ Item {
             Icon {
                 visible: !previewImage.visible && preview.item !== null
                 anchors.centerIn: parent
-                name: !preview.item ? "film" : preview.item.isBin ? "folder" : preview.item.isSearchBin ? "search" : preview.item.isShortcut ? "exportArrow" : preview.item.isSequence ? "sequence" : preview.item.hasVideo ? "film" : "wave"
+                name: !preview.item ? "film" : preview.item.isBin ? "folder" : preview.item.isSearchBin ? "search" : preview.item.isTextStyle ? "type" : preview.item.isShortcut ? "exportArrow" : preview.item.isSequence ? "sequence" : preview.item.hasVideo ? "film" : "wave"
                 size: 26
                 color: Style.textDim
             }
@@ -1598,7 +1624,7 @@ Item {
                 Icon {
                     visible: !thumbImage.visible
                     anchors.centerIn: parent
-                    name: cell.item.isBin ? "folder" : cell.item.isSearchBin ? "search" : cell.item.isShortcut ? "exportArrow" : cell.item.offline ? "close" : cell.item.isSequence ? "sequence" : cell.item.hasVideo ? "film" : "wave"
+                    name: cell.item.isBin ? "folder" : cell.item.isSearchBin ? "search" : cell.item.isTextStyle ? "type" : cell.item.isShortcut ? "exportArrow" : cell.item.offline ? "close" : cell.item.isSequence ? "sequence" : cell.item.hasVideo ? "film" : "wave"
                     size: 30
                     color: cell.item.isBin || cell.item.isSearchBin ? "#b9a46a" : cell.item.offline ? Style.danger : cell.item.isSequence ? Style.sequenceClip
                          : cell.item.hasVideo ? Style.videoClip : Style.audioClip
@@ -1803,7 +1829,7 @@ Item {
                         }
                         Icon {
                             anchors.verticalCenter: parent.verticalCenter
-                            name: line.item.isBin ? "folder" : line.item.isSearchBin ? "search" : line.item.isShortcut ? "exportArrow" : line.item.offline ? "close" : line.item.isSequence ? "sequence" : line.item.hasVideo ? "film" : "wave"
+                            name: line.item.isBin ? "folder" : line.item.isSearchBin ? "search" : line.item.isTextStyle ? "type" : line.item.isShortcut ? "exportArrow" : line.item.offline ? "close" : line.item.isSequence ? "sequence" : line.item.hasVideo ? "film" : "wave"
                             size: 12
                             color: line.item.isBin || line.item.isSearchBin ? "#b9a46a" : line.item.offline ? Style.danger : line.item.isSequence ? Style.sequenceClip : line.item.hasVideo ? Style.videoClip : "#3aa77a"
                         }
