@@ -2486,7 +2486,8 @@ ApplicationWindow {
             id: modeTabs
             anchors.centerIn: parent
             spacing: 2
-            visible: x > appMenuBar.width + 12
+            // No project on Home: nothing to switch, undo or export.
+            visible: x > appMenuBar.width + 12 && !win.showHome
             readonly property string mode: win.importMode ? "import" : exportDialog.opened ? "export" : Ui.workspace === "color" ? "color" : "edit"
             Repeater {
                 model: [{ id: "import", label: qsTr("Import") }, { id: "edit", label: qsTr("Edit") }, { id: "color", label: qsTr("Color") },
@@ -2529,6 +2530,7 @@ ApplicationWindow {
             anchors.rightMargin: 6
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
+            visible: !win.showHome
             IconButton { icon: "undo"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Undo"); enabled: timeline.canUndo; onClicked: timeline.undo() }
             IconButton { icon: "redo"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Redo"); enabled: timeline.canRedo; onClicked: timeline.redo() }
             IconButton { icon: "maximize"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Maximize Video Output"); checked: videoOutput.shown; onClicked: commands.run("window.videoOutput") }

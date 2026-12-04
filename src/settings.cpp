@@ -614,6 +614,7 @@ QVariantMap Settings::fileDetails(const QString &path)
     if (!info.exists())
         return {};
     return {{"size", double(info.size())}, {"modified", info.lastModified().toString("yyyy-MM-dd HH:mm")},
+            {"modifiedMs", double(info.lastModified().toMSecsSinceEpoch())},
             {"created", info.birthTime().isValid() ? info.birthTime().toString("yyyy-MM-dd HH:mm") : QString()},
             {"folder", info.absolutePath()}, {"name", info.fileName()}};
 }
