@@ -11,6 +11,28 @@ Item {
     readonly property var player: isSource ? source : program
     // The box a shape tool is drawing, in the picture area's coordinates.
     property rect shapeDraw: Qt.rect(-1, -1, 0, 0)
+    // The Pen tool's points so far, in the picture area's coordinates:
+    // { x, y, hx, hy }, hx and hy the out handle a drag pulls.
+    property var penPoints: []
+    property bool penDragging: false
+    function cancelPen() { penPoints = []; penDragging = false }
+    // Closes the Pen's outline into a shape layer of the graphic (Path).
+    function finishPen() {
+        const pts = penPoints
+        cancelPen()
+        if (pts.length < 2)
+            return null
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+        for (const q of pts) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y) }
+        const w = Math.max(4, x1 - x0), h = Math.max(4, y1 - y0)
+        const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
+        const n = (v) => Math.round(v * 10000) / 10000
+        const path = pts.map(q => [n((q.x - cx) / w), n((q.y - cy) / h), n(q.hx / w), n(q.hy / h)].join(",")).join(";")
+        return placeLayer("shape", { shape: "Path", path: path }, cx - w / 2, cy - h / 2, w, h)
+    }
+    Connections { target: Ui; function onToolChanged() { if (Ui.tool !== "pen") monitor.cancelPen() } }
+    Shortcut { sequences: ["Return", "Enter"]; enabled: monitor.penPoints.length > 1; onActivated: monitor.finishPen() }
+    Shortcut { sequence: "Escape"; enabled: monitor.penPoints.length > 0; onActivated: monitor.cancelPen() }
     function frameRectForTest() { return view.frameRect }
     // Source clip menu: Close shows the clip opened before; Close All empties it.
     function closeSource() {
@@ -68,6 +90,22 @@ Item {
         timeline.selectIds([id])
         Ui.showPanel("effectControls")
         return true
+    }
+    // The Color panel's mask tools: a click (Object, HSL, Luminance, Pen)
+    // or a drag (Ellipse, Rectangle; `w` and `h` in this item's pixels)
+    // in the picture adds a mask to the panel's Adjustment.
+    function colorMaskAt(x, y, w, h) {
+        const r = view.frameRect
+        const fx = (x - r.x) / r.width, fy = (y - r.y) / r.height
+        if (!Ui.colorPanel || fx < 0 || fy < 0 || fx > 1 || fy > 1)
+            return false
+        const added = Ui.colorPanel.addMask(Ui.tool, fx, fy, w > 4 && h > 4 ? { x: fx, y: fy, w: w / r.width, h: h / r.height } : null)
+        // The Pen's first click is its first point.
+        if (added && Ui.tool === "maskPen" && maskOverlay.drawing) {
+            maskOverlay.drawn = [maskOverlay.toLayer(x, y)]
+            maskOverlay.forceActiveFocus()
+        }
+        return added
     }
     readonly property string role: isSource ? "source" : "program"
     readonly property real markIn: isSource ? session.sourceIn : timeline.inPoint
@@ -218,7 +256,10 @@ Item {
                 id: colorHud
                 objectName: "colorHud"
                 z: 6
-                visible: !monitor.isSource && prefs.colorHud && Ui.colorHud !== "" && hudTimer.running
+                visible: !monitor.isSource && prefs.colorHud && Ui.colorHud !== "" && shown
+                // Not hudTimer.running: restart() stops it first, and that blink
+                // of visibility on every edit makes Qt re-walk the whole item tree.
+                property bool shown: false
                 readonly property string corner: prefs.colorHudPosition || "topLeft"
                 x: corner.endsWith("Left") ? view.x + 12 : view.x + view.width - width - 12
                 y: corner.startsWith("top") ? 12 : view.height - height - 12
@@ -256,10 +297,11 @@ Item {
                 Timer {
                     id: hudTimer
                     interval: Math.max(200, prefs.colorHudSeconds * 1000)
+                    onTriggered: colorHud.shown = false
                 }
                 Connections {
                     target: Ui
-                    function onColorHudStampChanged() { hudTimer.restart() }
+                    function onColorHudStampChanged() { colorHud.shown = true; hudTimer.restart() }
                 }
             }
             MonitorScopes {
@@ -282,13 +324,55 @@ Item {
             }
 
             // Click, pan, Type tool and the context menu.
+            // The Pen tool's outline so far: its points, handles and segments.
+            Canvas {
+                id: penPreview
+                objectName: "penPreview"
+                z: 7
+                anchors.fill: parent
+                visible: monitor.penPoints.length > 0
+                Connections { target: monitor; function onPenPointsChanged() { penPreview.requestPaint() } }
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.reset()
+                    const pts = monitor.penPoints
+                    if (!pts.length)
+                        return
+                    ctx.strokeStyle = Style.accent
+                    ctx.lineWidth = 1.5
+                    ctx.beginPath()
+                    ctx.moveTo(pts[0].x, pts[0].y)
+                    for (let i = 1; i < pts.length; ++i) {
+                        const a = pts[i - 1], b = pts[i]
+                        if (!a.hx && !a.hy && !b.hx && !b.hy)
+                            ctx.lineTo(b.x, b.y)
+                        else
+                            ctx.bezierCurveTo(a.x + a.hx, a.y + a.hy, b.x - b.hx, b.y - b.hy, b.x, b.y)
+                    }
+                    ctx.stroke()
+                    for (let i = 0; i < pts.length; ++i) {
+                        const q = pts[i]
+                        if (q.hx || q.hy) {
+                            ctx.strokeStyle = Style.textDim
+                            ctx.lineWidth = 1
+                            ctx.beginPath(); ctx.moveTo(q.x - q.hx, q.y - q.hy); ctx.lineTo(q.x + q.hx, q.y + q.hy); ctx.stroke()
+                        }
+                        // The first point is bigger: click it to close the shape.
+                        const r = i === 0 && pts.length > 2 ? 5 : 3.5
+                        ctx.fillStyle = i === 0 ? "#ffffff" : Style.accent
+                        ctx.strokeStyle = Style.accent
+                        ctx.fillRect(q.x - r, q.y - r, r * 2, r * 2)
+                        ctx.strokeRect(q.x - r, q.y - r, r * 2, r * 2)
+                    }
+                }
+            }
             // The outline a shape tool is drawing.
             Rectangle {
                 z: 7
                 visible: monitor.shapeDraw.x >= 0
                 x: monitor.shapeDraw.x; y: monitor.shapeDraw.y
                 width: monitor.shapeDraw.width; height: monitor.shapeDraw.height
-                radius: Ui.tool === "ellipse" ? Math.min(width, height) / 2 : 0
+                radius: Ui.tool === "ellipse" || Ui.tool === "maskEllipse" ? Math.min(width, height) / 2 : 0
                 color: "transparent"
                 border.color: Style.accent
                 border.width: 1
@@ -300,7 +384,7 @@ Item {
                 // middle-button drag, under a hand cursor.
                 readonly property bool panning: pressed && view.zoom > 0 && (Ui.tool === "hand" || pressedButtons & Qt.MiddleButton)
                 cursorShape: panning ? Qt.ClosedHandCursor : Ui.tool === "hand" ? Qt.OpenHandCursor : (Ui.tool === "type" || Ui.tool === "verticalType") && !monitor.isSource ? Qt.IBeamCursor
-                             : (Ui.tool === "rectangle" || Ui.tool === "ellipse" || Ui.tool === "polygon" || Ui.tool === "objectMask") && !monitor.isSource ? Qt.CrossCursor : Qt.ArrowCursor
+                             : (Ui.tool === "rectangle" || Ui.tool === "ellipse" || Ui.tool === "polygon" || Ui.tool === "pen" || Ui.tool === "objectMask" || Ui.tool.startsWith("mask")) && !monitor.isSource ? Qt.CrossCursor : Qt.ArrowCursor
                 property point pressAt
                 property point startPan
                 property real stepCarry: 0
@@ -324,8 +408,23 @@ Item {
                     }
                     if (event.button === Qt.MiddleButton)
                         return
-                    if ((Ui.tool === "rectangle" || Ui.tool === "ellipse" || Ui.tool === "polygon") && !monitor.isSource) {
+                    if ((Ui.tool === "rectangle" || Ui.tool === "ellipse" || Ui.tool === "polygon" || Ui.tool === "maskEllipse" || Ui.tool === "maskRect") && !monitor.isSource) {
                         shapeDraw = Qt.rect(event.x, event.y, 0, 0)
+                        return
+                    }
+                    if (Ui.tool === "pen" && !monitor.isSource) {
+                        // Click the first point again to close the outline.
+                        const pts = monitor.penPoints
+                        if (pts.length > 2 && Math.hypot(event.x - pts[0].x, event.y - pts[0].y) <= 8) {
+                            monitor.finishPen()
+                            return
+                        }
+                        monitor.penPoints = pts.concat([{ x: event.x, y: event.y, hx: 0, hy: 0 }])
+                        monitor.penDragging = true
+                        return
+                    }
+                    if (Ui.tool.startsWith("mask") && !monitor.isSource) {
+                        monitor.colorMaskAt(event.x, event.y, 0, 0)
                         return
                     }
                     if (Ui.tool === "objectMask" && !monitor.isSource) {
@@ -373,6 +472,17 @@ Item {
                             Ui.dragProxy.y = q.y - Ui.dragProxy.height / 2
                         }
                     }
+                    if (monitor.penDragging && pressed) {
+                        // A drag pulls the point's handles: a smooth point.
+                        const pts = monitor.penPoints.slice()
+                        const last = Object.assign({}, pts[pts.length - 1])
+                        const dx = event.x - last.x, dy = event.y - last.y
+                        last.hx = Math.hypot(dx, dy) > 3 ? dx : 0
+                        last.hy = Math.hypot(dx, dy) > 3 ? dy : 0
+                        pts[pts.length - 1] = last
+                        monitor.penPoints = pts
+                        return
+                    }
                     if (shapeDraw.x >= 0 && pressed) {
                         // Shift keeps it square, as in Premiere.
                         let w = event.x - pressAt.x, h = event.y - pressAt.y
@@ -385,6 +495,10 @@ Item {
                     }
                 }
                 onReleased: {
+                    if (monitor.penDragging) {
+                        monitor.penDragging = false
+                        return
+                    }
                     if (mediaDragging) {
                         mediaDragging = false
                         Ui.endMediaDrag()
@@ -392,14 +506,27 @@ Item {
                     }
                     if (shapeDraw.x < 0)
                         return
-                    const r = shapeDraw
+                    // A copy: `r = shapeDraw` would follow the reset below.
+                    const r = Qt.rect(shapeDraw.x, shapeDraw.y, shapeDraw.width, shapeDraw.height)
                     shapeDraw = Qt.rect(-1, -1, 0, 0)
+                    if (Ui.tool.startsWith("mask")) {
+                        monitor.colorMaskAt(r.x, r.y, r.width, r.height)
+                        return
+                    }
                     const shape = Ui.tool === "rectangle" ? "Rectangle" : Ui.tool === "ellipse" ? "Ellipse" : "Polygon"
                     // A click without a drag makes the default size.
                     monitor.placeLayer("shape", { shape: shape }, r.x, r.y, r.width > 4 ? r.width : 0, r.height > 4 ? r.height : 0)
                 }
                 onCanceled: if (mediaDragging) { mediaDragging = false; Ui.endMediaDrag() }
                 onDoubleClicked: (event) => {
+                    // Double-click ends the Pen's outline.
+                    if (Ui.tool === "pen" && !monitor.isSource) {
+                        if (monitor.penPoints.length > 2) {
+                            monitor.penPoints = monitor.penPoints.slice(0, -1)
+                            monitor.finishPen()
+                        }
+                        return
+                    }
                     if (!textEditor.editAt(event.x, event.y))
                         monitor.player.togglePlay()
                 }
@@ -441,10 +568,22 @@ Item {
                 onPressed: (event) => {
                     if (event.button === Qt.RightButton)
                         ScopeSource.cancelPick()
-                    else
-                        ScopeSource.pick(event.x / width, event.y / height)
+                    else // a color parameter's reads the pixel, Ctrl-click a 5x5 average
+                        ScopeSource.pick(event.x / width, event.y / height, !ScopeSource.pickPurpose.startsWith("swatch:") ? -1
+                                         : (event.modifiers & Qt.ControlModifier) ? 2 : 0)
                 }
                 Rectangle { anchors.fill: parent; color: "transparent"; border.color: Style.accent; border.width: 1 }
+            }
+
+            // Remove Background's brush: include and exclude strokes on the
+            // Program picture, armed from Effect Controls.
+            MatteBrush {
+                visible: !monitor.isSource && (Ui.tool === "matteInclude" || Ui.tool === "matteExclude")
+                x: view.x + view.frameRect.x
+                y: view.y + view.frameRect.y
+                width: view.frameRect.width
+                height: view.frameRect.height
+                z: 50
             }
 
             // Overlays: text in the picture's corners, as Overlay Settings
@@ -722,6 +861,16 @@ Item {
                     asynchronous: true
                     source: Ui.trimFrame
                 }
+            }
+
+            // Slip and Slide tool drags: Premiere's four-up of the frames
+            // around the clip's edits.
+            Loader {
+                objectName: "slipPreview"
+                anchors.fill: parent
+                z: 61
+                active: !monitor.isSource && Ui.slipPreview !== null
+                sourceComponent: Component { SlipPreview {} }
             }
 
             // Trim mode: the edit point under the playhead as two frames, the
@@ -1023,7 +1172,14 @@ Item {
                 readonly property rect frame: view.frameRect
                 readonly property real s: frame.height / Math.max(1, timeline.frameHeight)
                 readonly property real sx: frame.width / Math.max(1, timeline.frameWidth) // wider with non-square pixels
-                function refresh() { pathData = overlay.clipId && overlay.wanted ? timeline.motionPath(overlay.clipId) : ({}) }
+                function refresh() {
+                    const next = overlay.clipId && overlay.wanted ? timeline.motionPath(overlay.clipId) : ({})
+                    // A new empty object on every edit would repaint the
+                    // monitor-sized path canvas for nothing.
+                    if (next.points === undefined && pathData.points === undefined && next.motionIndex === pathData.motionIndex)
+                        return
+                    pathData = next
+                }
                 // A key handle being dragged, in frame pixels: drawn there and
                 // moved on release (an edit mid-drag rebuilds the handles).
                 property real dragFrame: -1
@@ -1249,19 +1405,28 @@ Item {
                     }
                 }
                 Rectangle {
-                    visible: voiceOver.recording
+                    objectName: "recordingStop"
+                    // A punch-in records through its preroll; the tag shows from In.
+                    visible: voiceOver.recording && !(parent.recorder && parent.recorder.waiting)
                     x: 10
                     y: 10
                     width: recLabel.implicitWidth + 26
                     height: 22
                     radius: 11
-                    color: Qt.rgba(0, 0, 0, 0.6)
-                    Rectangle { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: "#e0483e" }
+                    color: stopMouse.containsMouse ? Qt.rgba(0.88, 0.28, 0.24, 0.85) : Qt.rgba(0, 0, 0, 0.6)
+                    Rectangle { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: stopMouse.containsMouse ? 1 : 4; color: stopMouse.containsMouse ? "white" : "#e0483e" }
+                    MouseArea {
+                        id: stopMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: if (Ui.voiceOverRecorder) Ui.voiceOverRecorder.stop()
+                    }
                     Text {
                         id: recLabel
                         x: 20
                         anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Recording")
+                        text: qsTr("Recording %1 · Stop").arg(timeline.timecode(Math.max(0, program.position - voiceOver.startFrame)))
                         color: "white"
                         font.family: Style.font
                         font.pixelSize: Style.small
@@ -1277,6 +1442,21 @@ Item {
                 visible: !monitor.isSource && !Ui.trimMode
                 picture: view
             }
+            // Platform safe zones (View menu) and the zoom block being edited
+            // from a clip's zoom lane (SafeZoneOverlay.qml, ZoomOverlay.qml).
+            SafeZoneOverlay {
+                anchors.fill: parent
+                z: 41
+                visible: !monitor.isSource && !Ui.trimMode && m !== null
+                picture: view
+            }
+            Loader {
+                objectName: monitor.isSource ? "" : "zoomOverlay"
+                anchors.fill: parent
+                z: 45
+                active: !monitor.isSource && typeof screenTools !== "undefined" && screenTools.editing.clipId > 0
+                sourceComponent: Component { ZoomOverlay { picture: view } }
+            }
 
             // The selected clip's Opacity mask: its outline, its points to
             // drag, its center to move it by; and Free Draw Bezier, where
@@ -1288,6 +1468,7 @@ Item {
                 anchors.fill: parent
                 z: 60
                 readonly property int clipId: Ui.maskDrawClip > 0 ? Ui.maskDrawClip
+                                            : Ui.maskClip === timeline.styleClipId && Ui.maskEffect >= 0 ? Ui.maskClip
                                             : timeline.selection.length > 0 ? timeline.objectMaskTarget(program.position) : 0
                 readonly property bool drawing: Ui.maskDrawClip > 0
                 readonly property int effect: Ui.maskClip === clipId ? Ui.maskEffect : -1
@@ -1297,15 +1478,31 @@ Item {
                 property var drawn: []
                 property int dragPoint: -1
                 property point dragAt
-                visible: !monitor.isSource && !program.playing && !Ui.trimMode && clipId > 0 && (drawing || (info.shape > 0 && timeline.selection.indexOf(clipId) >= 0))
+                visible: !monitor.isSource && !program.playing && !Ui.trimMode && clipId > 0 && (drawing || (info.shape > 0 && (timeline.selection.indexOf(clipId) >= 0 || clipId === timeline.styleClipId)))
                 function refresh() {
                     if (monitor.isSource || clipId <= 0) {
                         geo = ({})
                         info = ({ shape: 0 })
                         return
                     }
+                    // Placing the layer composes the frame (opening and
+                    // decoding its media), too slow for every scrub step: only
+                    // a clip with a mask, or one being drawn, needs it.
+                    if (!drawing && !(timeline.maskOutline(clipId, program.position, 1000, 1000, effect).shape > 0)) {
+                        geo = ({})
+                        info = ({ shape: 0 })
+                        // Cleared once: repainting the empty, monitor-sized
+                        // canvas on every edit and click cost each one a copy
+                        // of the whole bitmap.
+                        if (canvas.showing) {
+                            canvas.showing = false
+                            canvas.requestPaint()
+                        }
+                        return
+                    }
                     geo = timeline.layerGeometry(clipId, program.position)
                     info = geo.w ? timeline.maskOutline(clipId, program.position, geo.w, geo.h, effect) : ({ shape: 0 })
+                    canvas.showing = true
                     canvas.requestPaint()
                 }
                 onClipIdChanged: refresh()
@@ -1341,6 +1538,7 @@ Item {
                 Canvas {
                     id: canvas
                     anchors.fill: parent
+                    property bool showing: true // drawn on (or not yet cleared)
                     onPaint: {
                         const ctx = getContext("2d")
                         ctx.reset()
@@ -1380,6 +1578,7 @@ Item {
                             }
                         }
                         maskOverlay.drawn = maskOverlay.drawn.concat([p])
+                        canvas.showing = true
                         canvas.requestPaint()
                     }
                     onDoubleClicked: maskOverlay.finishDrawing()
@@ -1476,6 +1675,17 @@ Item {
                 Timer { id: flushTimer; interval: 16; onTriggered: liveEdit.flush() }
             }
 
+            // The Motion panel's Motion Sketch and Anchor Point tool
+            // (MotionMonitorTools.qml), over the frame while one is on.
+            Loader {
+                active: !monitor.isSource && motionTools.monitorMode !== ""
+                x: view.frameRect.x
+                y: view.frameRect.y
+                width: view.frameRect.width
+                height: view.frameRect.height
+                z: 20
+                sourceComponent: MotionMonitorTools {}
+            }
             // Transform handles for the selected video clip (Motion).
             Item {
                 id: overlay
@@ -1665,13 +1875,31 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            Text {
-                text: monitor.player.timecode(monitor.player.position)
-                color: Style.accent
+            // Drag on the timecode to scrub, click to type one.
+            TimecodeField {
+                objectName: monitor.isSource ? "sourceTimecode" : "programTimecode"
+                player: monitor.player
+                shown: monitor.player.timecode(monitor.player.position)
                 font.family: Style.font
                 font.pixelSize: 15
-                font.features: { "tnum": 1 }
                 renderType: Text.NativeRendering
+                // The source counts from its own start timecode at its own rate.
+                parse: (input) => {
+                    if (!monitor.isSource)
+                        return timeline.parseTimecode(input, monitor.player.position)
+                    const frames = (t) => {
+                        const parts = t.trim().split(/[:;.]/).map(Number)
+                        if (parts.some(isNaN))
+                            return NaN
+                        const last = parts.pop()
+                        let seconds = 0
+                        for (const p of parts)
+                            seconds = seconds * 60 + p
+                        return seconds * Math.round(monitor.player.fps || 30) + last
+                    }
+                    return frames(input) - frames(monitor.player.timecode(0))
+                }
+                onDone: { monitor.activate(); monitor.forceActiveFocus() }
             }
             // Zoom: pick a level, type any percentage, or drag sideways on
             // the number to zoom smoothly, as in Premiere.
@@ -1750,6 +1978,7 @@ Item {
             inPoint: monitor.markIn
             outPoint: monitor.markOut
             markers: monitor.isSource ? [] : timeline.markers
+            notes: monitor.isSource ? [] : reviewNotes.current
             onScrubbed: monitor.activate()
         }
 
