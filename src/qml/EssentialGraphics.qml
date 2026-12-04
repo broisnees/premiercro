@@ -22,7 +22,18 @@ Item {
     property int layerIndex: -1
     // Layers picked for Align and Distribute: Ctrl-click adds one.
     property var picked: []
-    function refresh() { graphic = graphicId ? timeline.clip(graphicId, program.position) : ({}) }
+    // A hidden panel only notes that it's behind and catches up when shown:
+    // rebuilding its rows on every edit of a drag costs the monitor frames.
+    property bool stale: false
+    function refresh() {
+        stale = false
+        // No graphic selected: keep the empty object rather than hand out a
+        // new one on every edit, which reran the layer lists on each drag step.
+        if (!graphicId && Object.keys(graphic).length === 0)
+            return
+        graphic = graphicId ? timeline.clip(graphicId, program.position) : ({})
+    }
+    onVisibleChanged: if (visible && stale) refresh()
     onGraphicIdChanged: { refresh(); layerIndex = -1; picked = [] }
     function pickLayer(index, additive) {
         if (additive)
@@ -64,7 +75,7 @@ Item {
         if (e.type === "image")
             return string("path").split("/").pop() || qsTr("Image")
         const kind = string("shape")
-        return kind === "Ellipse" ? qsTr("Ellipse") : kind === "Polygon" ? qsTr("Polygon") : qsTr("Rectangle")
+        return kind === "Ellipse" ? qsTr("Ellipse") : kind === "Polygon" ? qsTr("Polygon") : kind === "Star" ? qsTr("Star") : kind === "Path" ? qsTr("Path") : qsTr("Rectangle")
     }
     // The layers the Graphics and Titles commands act on: the picked ones,
     // else every layer of the selected graphic.
@@ -99,7 +110,7 @@ Item {
     // {clipId, index} of the layer, or null.
     function newLayer(type, strings, extra) {
         // Ellipses and polygons start as round as they are wide.
-        const params = type === "shape" && (strings.shape === "Ellipse" || strings.shape === "Polygon") ? { width: 300, height: 300 } : {}
+        const params = type === "shape" && (strings.shape === "Ellipse" || strings.shape === "Polygon" || strings.shape === "Star") ? { width: 300, height: 300 } : {}
         Object.assign(params, extra || {})
         let made = null
         if (graphicId) {
@@ -159,7 +170,7 @@ Item {
         const at = order.indexOf(layerIndex)
         pickLayer(order[at < 0 ? (step > 0 ? 0 : order.length - 1) : (at + step + order.length) % order.length], false)
     }
-    Connections { target: timeline; function onChanged() { panel.refresh() } }
+    Connections { target: timeline; function onChanged() { if (panel.visible || !panel.graphicId) panel.refresh(); else panel.stale = true } }
     readonly property var layers: (graphic.effects || []).filter(e => e.type === "text" || e.type === "shape" || e.type === "image").reverse()
     // Layer groups: a header row heads each run of a group's members, which
     // fold away when the group is collapsed.
