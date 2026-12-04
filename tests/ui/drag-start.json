@@ -1,0 +1,19 @@
+[
+{ "wait": 1200 },
+{ "eval": "(() => { const H = Ui.transitionClipboard = {}; H.canon = function c(v) { if (v && typeof v === 'object' && typeof v.length === 'number') return '[' + Array.from(v).map(c).join(',') + ']'; if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + c(v[k])).join(',') + '}'; return JSON.stringify(v) }; H.id = timeline.clipAt(0, 10); timeline.addEffect([H.id], 'lumetri'); H.fx = timeline.clip(H.id).effects.findIndex(e => e.type === 'lumetri'); H.c0 = Ui.shareClip(H.id, 10, ({})); return H.fx })()" },
+{ "check": "(() => { const H = Ui.transitionClipboard; return H.canon(H.c0) === H.canon(timeline.clip(H.id, 10)) })()", "note": "shareClip builds what timeline.clip() returns" },
+{ "check": "(() => { const H = Ui.transitionClipboard, got = timeline.clipParts(H.id, 10, H.c0.__parts); return got.count === H.c0.__parts.length && got.at.length === 0 && got.texts.length === 0 })()", "note": "clipParts sends nothing back for texts the caller already holds" },
+{ "check": "(() => { const H = Ui.transitionClipboard; return Ui.shareClip(H.id, 10, H.c0) === H.c0 })()", "note": "nothing changed: the same object" },
+{ "eval": "(() => { const H = Ui.transitionClipboard; timeline.setParam(H.id, H.fx, 'exposure', 0.75, 10); H.sent = Array.from(timeline.clipParts(H.id, 10, H.c0.__parts).texts).map(t => t.length); H.c1 = Ui.shareClip(H.id, 10, H.c0); return H.sent.join(',') })()" },
+{ "check": "Ui.transitionClipboard.sent.length === 1 && Ui.transitionClipboard.sent[0] < 400", "note": "a one-value edit sends one small text (the param), not the effect or the clip" },
+{ "check": "(() => { const H = Ui.transitionClipboard, a = H.c0.effects[H.fx], b = H.c1.effects[H.fx]; const k = a.params.findIndex(p => p.key === 'exposure'); return H.canon(H.c1) === H.canon(timeline.clip(H.id, 10)) && a !== b && a.params[k] !== b.params[k] && b.params[k].value === 0.75 && a.params.every((p, i) => i === k || p === b.params[i]) && a.strings.every((s, i) => s === b.strings[i]) && H.c0.effects.every((e, i) => i === H.fx || e === H.c1.effects[i]) })()", "note": "the edited param is new; every other param, string and effect is the object it was" },
+{ "eval": "(() => { const H = Ui.transitionClipboard; timeline.setParam(H.id, H.fx, 'contrast', 20, 10); timeline.setString(H.id, H.fx, 'instanceName', 'Grade'); timeline.addEffect([H.id], 'gaussianBlur'); H.c2 = Ui.shareClip(H.id, 10, H.c1); timeline.removeEffect(H.id, 0); H.c3 = Ui.shareClip(H.id, 10, H.c2); H.c4 = Ui.shareClip(timeline.clipAt(0, 200), 10, H.c3); H.c5 = Ui.shareClip(0, 10, H.c4); return 'ok' })()" },
+{ "check": "(() => { const H = Ui.transitionClipboard; return H.canon(H.c2) === H.canon(timeline.clip(H.id, 10)) || 'c2' })()", "note": "strings, added effects and renames come through" },
+{ "check": "(() => { const H = Ui.transitionClipboard; return H.canon(H.c3) === H.canon(timeline.clip(H.id, 10)) && H.canon(H.c4) === H.canon(timeline.clip(timeline.clipAt(0, 200), 10)) && Object.keys(H.c5).length === 0 })()", "note": "a removed effect, another clip and no clip come through" },
+{ "eval": "(() => { const H = Ui.transitionClipboard; for (let i = 0; i < 6; ++i) timeline.undo(); return timeline.clip(H.id).effects.length })()" },
+{ "eval": "(() => { const H = Ui.transitionClipboard; Ui.showPanel('lumetri'); timeline.selectIds([H.id]); H.p0 = lumetriPanel.target; return 0 })()" },
+{ "wait": 300 },
+{ "eval": "(() => { const H = Ui.transitionClipboard; H.t0 = lumetriPanel.target; H.e0 = lumetriPanel.effect; lumetriPanel.set('exposure', 0.4); H.t1 = lumetriPanel.target; return lumetriPanel.value('exposure', 0) })()" },
+{ "check": "(() => { const H = Ui.transitionClipboard; return lumetriPanel.value('exposure', 0) === 0.4 && H.t1 !== H.t0 && H.t1.effects[0] === H.t0.effects[0] })()", "note": "a Lumetri slider step replaces its value and keeps the clip's other effects" },
+{ "quit": 0 }
+]
