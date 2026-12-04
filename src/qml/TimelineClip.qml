@@ -91,9 +91,12 @@ Item {
     readonly property bool trackOff: isVideo ? trackInfo.hidden === true : trackInfo.muted === true
 
     x: shownStart * panel.ppf
-    y: panel.rowY(shownRow) + 1
+    // Dragged over the blank space past the top (or bottom) track: on the
+    // new track the drop makes.
+    readonly property bool toNewTrack: moving && panel.dragZone === (isVideo ? 1 : 2)
+    y: toNewTrack ? panel.newTrackRect(panel.dragZone).y : panel.rowY(shownRow) + 1
     width: Math.max(2, shownLength * panel.ppf)
-    height: panel.heightOf(shownRow) - 2
+    height: toNewTrack ? panel.newTrackRect(panel.dragZone).height : panel.heightOf(shownRow) - 2
     z: moving || trimming ? 20 : selected ? 2 : 1
     visible: x + width >= panel.viewLeft - 50 && x <= panel.viewRight + 50
 
@@ -171,7 +174,7 @@ Item {
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 sourceSize.height: 72
-                source: visible ? thumbs.url(thumbs.usAt(clipItem.width - 1)) : ""
+                source: visible ? "image://thumb/k" + thumbs.usAt(clipItem.width - 1) + "/" + encodeURIComponent(clipItem.path) : ""
             }
             Repeater {
                 model: thumbs.shown && thumbs.mode === "continuous" ? Math.max(0, Math.min(200, thumbs.last - thumbs.first)) : 0
@@ -188,7 +191,9 @@ Item {
                     sourceSize.height: 72
                     // The frame at each thumbnail's left edge, on a coarse
                     // grid so zooming reuses cached frames.
-                    source: thumbs.url(Math.round(thumbs.usAt(leftX) / 1e5) * 1e5)
+                    // A keyframe ("k") is enough for a tile: one decode, shared
+                    // by every tile and zoom level between two keyframes.
+                    source: "image://thumb/k" + Math.round(thumbs.usAt(leftX) / 1e5) * 1e5 + "/" + encodeURIComponent(clipItem.path)
                 }
             }
         }
@@ -447,8 +452,18 @@ Item {
         enabled: Ui.tool !== "hand"
         hoverEnabled: true
         preventStealing: true
-        cursorShape: Ui.tool === "razor" ? Qt.CrossCursor : Ui.tool === "slip" || Ui.tool === "slide" ? Qt.SizeHorCursor
-                   : Ui.tool === "zoom" ? Qt.PointingHandCursor : Ui.tool === "pen" ? Qt.CrossCursor : Qt.ArrowCursor
+        // Slip and Slide get drawn cursors (TrimCursors), so the shape is
+        // set from a function rather than bound.
+        readonly property string cursorTool: Ui.tool
+        function applyCursor() {
+            if ((cursorTool === "slip" || cursorTool === "slide") && typeof trimCursors !== "undefined")
+                trimCursors.apply(bodyMouse, cursorTool, false)
+            else
+                cursorShape = cursorTool === "razor" || cursorTool === "pen" ? Qt.CrossCursor
+                            : cursorTool === "zoom" ? Qt.PointingHandCursor : Qt.ArrowCursor
+        }
+        onCursorToolChanged: applyCursor()
+        Component.onCompleted: applyCursor()
         property point pressAt
         property bool dragging: false
         property point penFrom
@@ -478,12 +493,15 @@ Item {
                 }
                 return
             }
-            if (Ui.tool === "trackForward") {
-                timeline.selectForward(clipItem.start, shift ? -1 : clipItem.track)
-                return
-            }
-            if (Ui.tool === "trackBackward") {
-                timeline.selectBackward(clipItem.start + clipItem.length, shift ? -1 : clipItem.track)
+            // Track Select picks everything forward (or back) of the click,
+            // then drags it all, as in Premiere.
+            if (Ui.tool === "trackForward" || Ui.tool === "trackBackward") {
+                if (Ui.tool === "trackForward")
+                    timeline.selectForward(clipItem.start, shift ? -1 : clipItem.track)
+                else
+                    timeline.selectBackward(clipItem.start + clipItem.length, shift ? -1 : clipItem.track)
+                panel.dragIds = timeline.dragGroup(clipItem.clipId)
+                panel.dragVideo = clipItem.isVideo
                 return
             }
             if (Ui.tool === "zoom") {
@@ -495,9 +513,11 @@ Item {
                 penFrom = Qt.point(event.x, event.y)
                 return
             }
-            // A click on the clip itself lets go of picked rubber-band keys.
+            // A click on the clip itself lets go of picked rubber-band keys
+            // and edit points.
             if (Ui.selectedKeys.some(k => k.band))
                 Ui.selectedKeys = []
+            Ui.selectedEdits = []
             // Alt-click picks one side of a linked or grouped clip, as in Premiere.
             if (event.modifiers & Qt.AltModifier)
                 timeline.selectSingle(clipItem.clipId, shift)
@@ -510,7 +530,7 @@ Item {
             const p = mapToItem(clipItem.parent, event.x, event.y)
             if (Ui.tool === "razor")
                 panel.razorX = panel.razorFrame(p.x) * panel.ppf
-            if (!pressed || Ui.tool === "razor" || Ui.tool === "trackForward" || Ui.tool === "trackBackward")
+            if (!pressed || Ui.tool === "razor")
                 return
             const dx = p.x - pressAt.x, dy = p.y - pressAt.y
             if (!dragging && Math.abs(dx) < 4 && Math.abs(dy) < 4)
@@ -528,17 +548,24 @@ Item {
                 const f = Math.round(dx / panel.ppf)
                 panel.dragMode = "slide"
                 panel.dragFrames = f
+                Ui.slipPreview = { clipId: clipItem.clipId, frames: f, slide: true }
                 panel.showHint(qsTr("Slide %1").arg(panel.signedTimecode(f)), clipItem, event.x, event.y)
                 return
             }
             if (Ui.tool === "slip") {
+                // A clip that already uses all of its media has nothing to slip.
+                if (clipItem.sourceFrames > 0 && clipItem.sourceFrames - clipItem.length <= 0) {
+                    panel.showHint(qsTr("Can't slip: the clip already uses all of its media. Trim it first."), clipItem, event.x, event.y)
+                    return
+                }
                 const f = Math.max(-clipItem.inPoint, Math.min(clipItem.sourceFrames - clipItem.inPoint - clipItem.length, -Math.round(dx / panel.ppf)))
                 panel.dragMode = "slip"
                 panel.dragFrames = f
+                Ui.slipPreview = { clipId: clipItem.clipId, frames: f, slide: false }
                 panel.showHint(qsTr("Slip %1 · In %2").arg(panel.signedTimecode(f)).arg(timeline.timecode(clipItem.inPoint + f)), clipItem, event.x, event.y)
                 return
             }
-            if (Ui.tool !== "select")
+            if (Ui.tool !== "select" && Ui.tool !== "trackForward" && Ui.tool !== "trackBackward")
                 return
             let f = Math.round(dx / panel.ppf)
             if (Ui.snapping) {
@@ -558,6 +585,11 @@ Item {
             const pinned = (event.modifiers & Qt.ShiftModifier) !== 0
             // Rows can differ in height, so find the row under the clip's middle.
             panel.dragRows = pinned ? 0 : panel.rowAt(panel.rowY(clipItem.row) + panel.heightOf(clipItem.row) / 2 + dy) - clipItem.row
+            // Past the top video track (or the bottom audio one): a new track.
+            if (!pinned && !panel.dragInsert && !panel.dragCopy)
+                panel.followDragEdge(p.y)
+            const zone = pinned || panel.dragInsert || panel.dragCopy ? 0 : panel.newTrackZone(p.y)
+            panel.dragZone = zone === (clipItem.isVideo ? 1 : 2) ? zone : 0
             Ui.statusHint = panel.dragCopy && panel.dragInsert ? qsTr("Duplicate and insert clip. Use Shift to pin to a track.")
                           : panel.dragCopy ? qsTr("Duplicate clip. Use Shift to pin to a track.")
                           : panel.dragInsert ? qsTr("Insert clip, shifting clips after it. Use Shift to pin to a track, Alt to duplicate.")
@@ -587,9 +619,11 @@ Item {
             }
             if (dragging) {
                 const mode = panel.dragMode, ids = panel.dragIds, frames = panel.dragFrames, rows = panel.dragRows
-                const copy = panel.dragCopy, insert = panel.dragInsert
+                const copy = panel.dragCopy, insert = panel.dragInsert, zone = panel.dragZone
                 panel.resetDrag()
-                if (mode === "move" && insert)
+                if (mode === "move" && zone > 0)
+                    panel.moveToNewTrack(ids, frames, clipItem.row, clipItem.isVideo)
+                else if (mode === "move" && insert)
                     timeline.insertMoveClips(ids, frames, rows, copy)
                 else if (mode === "move" && copy && (frames !== 0 || rows !== 0))
                     timeline.duplicateClips(ids, frames, rows)
@@ -754,7 +788,9 @@ Item {
             property bool onLine: false
             property real startY
             property real startLevel
-            cursorShape: onLine ? (Ui.tool === "pen" || (keyMods & Qt.ControlModifier) ? Qt.CrossCursor : Qt.SizeVerCursor) : Qt.ArrowCursor
+            // Off the line it sets no cursor, so the tool's cursor from the
+            // clip body shows through.
+            cursorShape: onLine ? (Ui.tool === "pen" || (keyMods & Qt.ControlModifier) ? Qt.CrossCursor : Qt.SizeVerCursor) : undefined
             property int keyMods: 0
             function near(event) {
                 return Math.abs(event.y - (1 - rubber.lineAt(event.x / width)) * height) < 4
@@ -924,10 +960,16 @@ Item {
         hoverEnabled: true
         preventStealing: true
         // Premiere's trim cursors: red bracket, yellow for ripple, a double
-        // bracket for roll; Rate Stretch keeps the plain resize arrow.
-        readonly property string cursorKind: Ui.tool === "ripple" ? "ripple" : Ui.tool === "roll" ? "roll" : Ui.tool === "rateStretch" ? "" : "trim"
+        // bracket for roll; Rate Stretch keeps the plain resize arrow. Under
+        // Slip and Slide the edges show that tool's cursor, and under any
+        // other tool none, so a disabled edge never shows a trim bracket and
+        // the clip body's cursor shows through.
+        readonly property string cursorKind: Ui.tool === "ripple" || Ui.tool === "roll" || Ui.tool === "slip" || Ui.tool === "slide" ? Ui.tool
+                                           : Ui.tool === "rateStretch" ? "" : Ui.tool === "select" ? "trim" : "none"
         function applyCursor() {
-            if (cursorKind === "" || typeof trimCursors === "undefined")
+            if (cursorKind === "none")
+                cursorShape = undefined
+            else if (cursorKind === "" || typeof trimCursors === "undefined")
                 cursorShape = Qt.SizeHorCursor
             else
                 trimCursors.apply(edge, cursorKind, head)
@@ -938,10 +980,13 @@ Item {
         onEntered: Ui.statusHint = Ui.tool === "select" ? qsTr("To trim, drag edge. Use Ctrl to ripple trim, Alt to trim one side of a linked clip.") : ""
         onExited: if (!pressed) Ui.statusHint = ""
 
+        property bool moved: false
         onPressed: (event) => {
             Ui.activePanel = "timeline"
-            if (!clipItem.selected)
+            // Shift-click adds an edit point; the clip selection stays.
+            if (!clipItem.selected && !(event.modifiers & Qt.ShiftModifier))
                 timeline.select(clipItem.clipId, false)
+            moved = false
             pressX = mapToItem(clipItem.parent, event.x, 0).x
             panel.trimId = clipItem.clipId
             panel.trimHead = head
@@ -965,6 +1010,9 @@ Item {
             if (!pressed)
                 return
             const x = mapToItem(clipItem.parent, event.x, 0).x
+            if (!moved && Math.abs(x - pressX) < 3)
+                return
+            moved = true
             let d = Math.round((x - pressX) / panel.ppf)
             const point = head ? clipItem.start : clipItem.start + clipItem.length
             if (Ui.snapping)
@@ -982,12 +1030,21 @@ Item {
             panel.showHint(label + panel.signedTimecode(d) + "  " + qsTr("Duration: %1").arg(timeline.timecode(clipItem.length + (head ? -d : d))),
                            clipItem, edge.x + event.x, event.y)
         }
-        onReleased: {
+        onReleased: (event) => {
             const d = panel.dragFrames, mode = panel.dragMode
             panel.resetDrag()
             panel.endTrimPreview()
+            if (!moved) {
+                edge.pickEdit(event)
+                return
+            }
             if (d === 0)
                 return
+            // A picked edit point dragged: every picked one trims with it.
+            if (Ui.editMode(clipItem.clipId, head) !== "" && Ui.selectedEdits.length > 1) {
+                Ui.trimSelectedEdits(d)
+                return
+            }
             if (mode === "roll")
                 timeline.rollEdit(clipItem.clipId, head, d)
             else if (mode === "stretch")
@@ -996,6 +1053,34 @@ Item {
                 timeline.trimClip(clipItem.clipId, head, d, mode === "ripple")
         }
         onCanceled: { panel.resetDrag(); panel.endTrimPreview() }
+        // A click on the edge picks the edit point, as Premiere's Selection
+        // tool does: a red bracket to trim, yellow with Ctrl to ripple (the
+        // Ripple and Rolling tools pick theirs). Shift adds or removes one;
+        // a linked partner cut at the same frame comes too, unless Alt.
+        function pickEdit(event) {
+            if (Ui.tool === "rateStretch")
+                return
+            const mode = Ui.tool === "ripple" ? "ripple" : Ui.tool === "roll" ? "roll"
+                       : (event.modifiers & Qt.ControlModifier) ? "ripple" : "trim"
+            const frame = head ? clipItem.start : clipItem.start + clipItem.length
+            let ids = [clipItem.clipId]
+            if (timeline.linkedSelection && !(event.modifiers & Qt.AltModifier) && clipItem.link !== 0)
+                for (const id of timeline.dragGroup(clipItem.clipId)) {
+                    const c = timeline.clip(id)
+                    if (id !== clipItem.clipId && c.link === clipItem.link && (head ? c.start : c.start + c.length) === frame)
+                        ids.push(id)
+                }
+            const picked = ids.map(id => ({ clipId: id, head: head, mode: mode }))
+            const same = (a, b) => a.clipId === b.clipId && a.head === b.head
+            if (event.modifiers & Qt.ShiftModifier) {
+                const had = Ui.editMode(clipItem.clipId, head) !== ""
+                const rest = Ui.selectedEdits.filter(e => !picked.some(p => same(p, e)))
+                Ui.selectedEdits = had ? rest : rest.concat(picked)
+            } else {
+                timeline.clearSelection()
+                Ui.selectedEdits = picked
+            }
+        }
 
         Rectangle {
             visible: edge.containsMouse || edge.pressed
@@ -1006,6 +1091,25 @@ Item {
     }
     Edge { head: true; anchors.left: parent.left }
     Edge { head: false; anchors.right: parent.right }
+
+    // A picked edit point: Premiere's bracket on the clip's edge, red to
+    // trim or roll, yellow to ripple.
+    component Bracket: Item {
+        required property bool head
+        readonly property string mode: Ui.editMode(clipItem.clipId, head)
+        objectName: "editBracket"
+        visible: mode !== ""
+        x: head ? 0 : clipItem.width - width
+        width: Math.max(3, Math.min(8, clipItem.width / 2))
+        height: clipItem.height
+        z: 32
+        readonly property color tint: mode === "ripple" ? "#f2c230" : "#e5372c"
+        Rectangle { x: parent.head ? 0 : parent.width - 3; width: 3; height: parent.height; color: parent.tint }
+        Rectangle { width: parent.width; height: 3; color: parent.tint }
+        Rectangle { y: parent.height - 3; width: parent.width; height: 3; color: parent.tint }
+    }
+    Bracket { head: true }
+    Bracket { head: false }
 
     // Fade handles, as Premiere 24.5 added them: a small square at the
     // clip's top corners while the pointer is over it. Dragging one inward
@@ -1199,4 +1303,11 @@ Item {
     // Only clips with a transition at that end make a box.
     Loader { active: clipItem.transIn > 0; z: 30; sourceComponent: Component { TransitionBox { head: true } } }
     Loader { active: clipItem.transOut > 0; z: 30; x: clipItem.width - width; sourceComponent: Component { TransitionBox { head: false } } }
+    // Smart Zoom's zoom blocks (ZoomLane.qml), along the bottom of the clip.
+    Loader {
+        active: clipItem.isVideo && typeof screenTools !== "undefined" && (screenTools.revision, screenTools.hasZoom(clipItem.clipId))
+        z: 25
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: 1 }
+        sourceComponent: Component { ZoomLane { host: clipItem; panel: clipItem.panel } }
+    }
 }
