@@ -1,0 +1,15 @@
+[
+ {"wait": 800},
+ {"eval": "voiceOver.fakeInput = true; prefs.set('voiceOverPrerollOn', false); prefs.set('voiceOverPostrollOn', false); prefs.set('playbackPreroll', 1); prefs.set('playbackPostroll', 0); const a = timeline.tracks.find(t => !t.video).index; const v = timeline.tracks.find(t => t.video).index; Ui.transitionClipboard = { a: a, v: v, video: timeline.clipAt(v, 70), under: timeline.clipAt(a, 70) }; timeline.setInPoint(60); timeline.setOutPoint(90); voiceOver.armedTrack = a; Ui.voiceOverRecorder.start(a)"},
+ {"wait": 150},
+ {"check": "Ui.voiceOverRecorder.punching && Ui.voiceOverRecorder.waiting && program.playing && program.position < 60 && program.position >= 60 - timeline.fps - 3", "note": "with In and Out set, the take prerolls a second (Preferences > Playback > Preroll) before In"},
+ {"check": "voiceOver.recording && voiceOver.startFrame === 60 && voiceOver.punchOut === 90", "note": "the file records through the preroll, for a clip from In to Out"},
+ {"wait": 3800},
+ {"check": "!program.playing && !voiceOver.recording && !Ui.voiceOverRecorder.punching", "note": "at Out the take stops after its postroll and playback stops"},
+ {"check": "(t => { const id = timeline.clipAt(t.a, 60); const c = timeline.clip(id); return id !== t.under && c.start === 60 && c.length === 30 && Math.round(c.inPoint) >= 25 && c.path.indexOf('Voice-over') >= 0 })(Ui.transitionClipboard)", "note": "the take lands exactly from In to Out on the armed track"},
+ {"check": "(t => timeline.clipAt(t.a, 59) === t.under && timeline.clipAt(t.a, 90) !== timeline.clipAt(t.a, 60) && timeline.clipAt(t.a, 90) > 0 && timeline.clipAt(t.v, 70) === t.video)(Ui.transitionClipboard)", "note": "overwriting only that range of that track: the video above is untouched"},
+ {"eval": "timeline.undo()"},
+ {"check": "(t => timeline.clipAt(t.a, 70) === t.under)(Ui.transitionClipboard)", "note": "one undo takes the punch-in back out"},
+ {"eval": "timeline.setInPoint(-1); timeline.setOutPoint(-1); voiceOver.armedTrack = -1; voiceOver.fakeInput = false"},
+ {"quit": 0}
+]
