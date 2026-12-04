@@ -72,7 +72,7 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
     namespace ap = audioprocess;
     static const QStringList ops{"normalize", "loudness", "amplify", "reverse", "fadeIn", "fadeOut", "studioFadeOut", "adjustableFade",
                                  "silence", "repair", "clipFix", "dropouts", "removeDc", "truncateSilence", "applyEffects",
-                                 "changeSpeed", "changeTempo", "changePitch", "paulstretch", "bleep", "mono", "resample", "reverseReverb", "matchEq", "spectralEdit"};
+                                 "changeSpeed", "changeTempo", "changePitch", "paulstretch", "bleep", "mono", "resample", "reverseReverb", "matchEq", "spectralEdit", "wowFlutter"};
     if (!ops.contains(op))
         return 0;
     const TimelineState &state = m_timeline->state();
@@ -177,6 +177,8 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
                 continue;
         } else if (op == "removeDc") {
             ap::removeDc(part);
+        } else if (op == "wowFlutter") {
+            ap::removeWowFlutter(part, rate, o.value("amount", 100.0).toDouble() / 100);
         } else if (op == "truncateSilence") {
             part = ap::truncateSilence(part, rate, o.value("threshold", -40.0).toDouble(), o.value("minDuration", 0.5).toDouble(),
                                        o.value("mode", 0).toInt(), o.value("truncateTo", 0.5).toDouble(), o.value("compress", 50.0).toDouble());
@@ -250,7 +252,7 @@ int ClipOps::processAudio(const QVariantList &ids, const QString &op, const QVar
         {"repair", QT_TR_NOOP("Repair")}, {"clipFix", QT_TR_NOOP("Clip Fix")}, {"dropouts", QT_TR_NOOP("Repair Dropouts")},
         {"removeDc", QT_TR_NOOP("Remove DC Offset")}, {"truncateSilence", QT_TR_NOOP("Truncate Silence")}, {"applyEffects", QT_TR_NOOP("Apply Audio Effects")},
         {"changeSpeed", QT_TR_NOOP("Change Speed")}, {"changeTempo", QT_TR_NOOP("Change Tempo")}, {"changePitch", QT_TR_NOOP("Change Pitch")},
-        {"paulstretch", QT_TR_NOOP("Paulstretch")}, {"reverseReverb", QT_TR_NOOP("Reverse Reverb")}, {"matchEq", QT_TR_NOOP("Match EQ")}, {"spectralEdit", QT_TR_NOOP("Spectral Edit")}, {"bleep", QT_TR_NOOP("Bleep")},
+        {"paulstretch", QT_TR_NOOP("Paulstretch")}, {"reverseReverb", QT_TR_NOOP("Reverse Reverb")}, {"matchEq", QT_TR_NOOP("Match EQ")}, {"spectralEdit", QT_TR_NOOP("Spectral Edit")}, {"bleep", QT_TR_NOOP("Bleep")}, {"wowFlutter", QT_TR_NOOP("Wow and Flutter Removal")},
         {"mono", QT_TR_NOOP("Mix to Mono")}, {"resample", QT_TR_NOOP("Resample")}};
     m_timeline->editWith(tr(names.value(op)), [&](TimelineState &next) {
         for (const Done &d : done) {

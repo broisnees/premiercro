@@ -7412,6 +7412,54 @@ private slots:
         QVERIFY(std::abs(db(run(k, 1, 0.5, 0.304)) - 20 * std::log10(std::sqrt(0.99))) < 0.15); // 608 ms in all
     }
 
+    void wowFlutterRemoved()
+    {
+        // A tone on a wobbling tape: 4 Hz, +-1 % speed. Measured by zero
+        // crossings of the 440 Hz partial alone, the wobble falls under
+        // 0.25 % and the length stays put.
+        const int rate = 48000, n = rate * 4;
+        audioprocess::Buffer b(size_t(n) * 2);
+        double phase = 0;
+        for (int i = 0; i < n; ++i) {
+            const double v = 1 + 0.01 * std::sin(2 * M_PI * 4 * i / rate);
+            phase += 2 * M_PI * 440 * v / rate;
+            const float s = float(0.5 * std::sin(phase));
+            b[size_t(i) * 2] = b[size_t(i) * 2 + 1] = s;
+        }
+        auto wobble = [&](const audioprocess::Buffer &x) {
+            std::vector<double> crossings;
+            for (int i = rate / 2; i < n - rate / 2; ++i) {
+                const float a = x[size_t(i - 1) * 2], c = x[size_t(i) * 2];
+                if (a < 0 && c >= 0)
+                    crossings.push_back(i - 1 + a / (a - c));
+            }
+            double worst = 0;
+            for (size_t i = 1; i < crossings.size(); ++i)
+                worst = std::max(worst, std::abs(rate / (crossings[i] - crossings[i - 1]) / 440 - 1));
+            return worst * 100;
+        };
+        const double before = wobble(b);
+        QElapsedTimer timer;
+        timer.start();
+        const double measured = audioprocess::removeWowFlutter(b, rate, 1.0);
+        const qint64 ms = timer.elapsed();
+        const double after = wobble(b);
+        qInfo() << "wow and flutter: measured" << measured << "% before" << before << "% after" << after << "%," << ms << "ms for 4 s";
+        QVERIFY2(before > 0.9, qPrintable(QString::number(before)));
+        QVERIFY2(measured > 0.6 && measured < 1.4, qPrintable(QString::number(measured)));
+        QVERIFY2(after < 0.25, qPrintable(QString::number(after)));
+        QCOMPARE(b.size(), size_t(n) * 2);
+        // A steady chord with a note change is left alone.
+        audioprocess::Buffer steady(size_t(n) * 2);
+        for (int i = 0; i < n; ++i) {
+            const double hz = i < n / 2 ? 440 : 523.25;
+            const float s = float(0.3 * std::sin(2 * M_PI * hz * i / rate) + 0.2 * std::sin(2 * M_PI * hz * 1.5 * i / rate));
+            steady[size_t(i) * 2] = steady[size_t(i) * 2 + 1] = s;
+        }
+        const double still = audioprocess::removeWowFlutter(steady, rate, 0.0);
+        QVERIFY2(still < 0.1, qPrintable(QString::number(still)));
+    }
+
     void spectralEditMeasuresRight()
     {
         // 500 Hz and 3 kHz together; edit the band 2-4 kHz in the middle second.

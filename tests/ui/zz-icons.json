@@ -1,0 +1,7 @@
+[
+ { "wait": 500 },
+ { "eval": "Ui.transitionClipboard = { names: Object.keys(Style.icons), host: Qt.createQmlObject('import QtQuick; Rectangle { color: \"black\"; width: 96; height: 96; z: 100000 }', win.contentItem) }; Ui.transitionClipboard.icon = Qt.createQmlObject('import QtQuick; Icon { anchors.centerIn: parent; size: 96; color: \"white\" }', Ui.transitionClipboard.host); Ui.transitionClipboard.names.length" },
+ { "eval": "Ui.transitionClipboard.i = 0; Ui.transitionClipboard.step = function() { const t = Ui.transitionClipboard; if (t.i >= t.names.length) return; t.icon.name = t.names[t.i]; const n = t.names[t.i]; t.host.grabToImage(r => { r.saveToFile('/tmp/claude-1001/-home-ubuntu--t3-projects-premiercro/0c312fa8-7861-4cc6-b054-37771bcf822c/scratchpad/icons/' + n + '.png'); t.i++; t.step() }) }; Ui.transitionClipboard.step()" },
+ { "wait": 8000 },
+ { "eval": "Ui.transitionClipboard.i" }
+]

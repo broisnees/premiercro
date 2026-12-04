@@ -192,6 +192,131 @@ void removeDc(Buffer &b)
     }
 }
 
+double removeWowFlutter(Buffer &b, int rate, double amount)
+{
+    const int64_t n = frames(b);
+    constexpr int size = 2048;
+    const int hop = std::max(32, rate / 375);
+    if (n < size * 2 || rate <= 0)
+        return 0;
+    amount = std::clamp(amount, 0.0, 1.0);
+    // 1. Per hop, how much the strongest steady partials moved in log
+    // frequency (phase-vocoder instantaneous frequency, frame to frame).
+    dsp::Fft fft;
+    fft.setup(size);
+    std::vector<float> window(size);
+    for (int i = 0; i < size; ++i)
+        window[size_t(i)] = float(0.5 - 0.5 * std::cos(2 * M_PI * i / size));
+    const int bins = size / 2;
+    const int lo = std::max(2, int(80.0 * size / rate)), hi = std::min(bins - 2, int(5000.0 * size / rate));
+    std::vector<std::complex<float>> spec(size);
+    const size_t binCount = size_t(bins);
+    std::vector<float> mag(binCount), lastMag(binCount, 0.0f), phase(binCount), lastPhase(binCount), freq(binCount), lastFreq(binCount, 0.0f);
+    const int64_t count = (n - size) / hop + 1;
+    std::vector<double> slope(size_t(count), 0.0);
+    std::vector<std::pair<float, int>> peaks;
+    for (int64_t f = 0; f < count; ++f) {
+        const size_t at = size_t(f * hop) * 2;
+        for (int i = 0; i < size; ++i)
+            spec[size_t(i)] = {window[size_t(i)] * 0.5f * (b[at + size_t(i) * 2] + b[at + size_t(i) * 2 + 1]), 0.0f};
+        fft.forward(spec.data());
+        float top = 0;
+        for (int k = lo; k <= hi; ++k) {
+            mag[size_t(k)] = std::abs(spec[size_t(k)]);
+            phase[size_t(k)] = std::arg(spec[size_t(k)]);
+            top = std::max(top, mag[size_t(k)]);
+        }
+        for (int k = lo; k <= hi; ++k) {
+            double d = phase[size_t(k)] - lastPhase[size_t(k)] - 2 * M_PI * k * hop / size;
+            d -= 2 * M_PI * std::round(d / (2 * M_PI));
+            freq[size_t(k)] = float(k + d * size / (2 * M_PI * hop));
+        }
+        // Spectral flux: a frame where the sound itself changes (an onset,
+        // a note change) says nothing about the speed.
+        double flux = 0, total = 0;
+        for (int k = lo; k <= hi; ++k) {
+            flux += std::abs(mag[size_t(k)] - lastMag[size_t(k)]);
+            total += mag[size_t(k)];
+        }
+        if (f >= 2 && top > 1e-4f && flux < 0.1 * total) {
+            peaks.clear();
+            for (int k = lo + 1; k < hi; ++k) {
+                const float m = mag[size_t(k)];
+                if (m > top * 0.03f && m >= mag[size_t(k - 1)] && m > mag[size_t(k + 1)])
+                    peaks.push_back({m, k});
+            }
+            const size_t keep = std::min<size_t>(8, peaks.size());
+            std::partial_sort(peaks.begin(), peaks.begin() + ptrdiff_t(keep), peaks.end(), std::greater<>());
+            double sum = 0, weight = 0;
+            for (size_t i = 0; i < keep; ++i) {
+                const int k = peaks[i].second;
+                // Only partials holding steady: an onset or a decay is a
+                // note, not a wobble.
+                if (lastFreq[size_t(k)] <= 0 || freq[size_t(k)] <= 0 || std::abs(peaks[i].first - lastMag[size_t(k)]) > 0.05f * peaks[i].first)
+                    continue;
+                const double r = std::log(double(freq[size_t(k)]) / lastFreq[size_t(k)]);
+                if (std::abs(r) > 0.0015) // faster than any wobble: a note change
+                    continue;
+                sum += r * peaks[i].first;
+                weight += peaks[i].first;
+            }
+            if (weight > 0)
+                slope[size_t(f)] = sum / weight;
+        }
+        std::swap(phase, lastPhase);
+        std::swap(freq, lastFreq);
+        std::swap(mag, lastMag);
+    }
+    // 2. Integrate to log speed and keep 0.3..12 Hz: a short centered
+    // average less a long one (zero phase, so nothing shifts).
+    std::vector<double> speed(size_t(count), 0.0), prefix(size_t(count) + 1, 0.0);
+    double acc = 0;
+    for (int64_t f = 0; f < count; ++f) {
+        acc += slope[size_t(f)];
+        speed[size_t(f)] = acc;
+        prefix[size_t(f) + 1] = prefix[size_t(f)] + acc;
+    }
+    const double frameRate = double(rate) / hop;
+    auto average = [&](int64_t f, int64_t half) {
+        const int64_t a = std::max<int64_t>(0, f - half), z = std::min<int64_t>(count - 1, f + half);
+        return (prefix[size_t(z) + 1] - prefix[size_t(a)]) / double(z - a + 1);
+    };
+    const int64_t shortHalf = std::max<int64_t>(1, int64_t(frameRate / 24 / 2)), longHalf = std::max<int64_t>(2, int64_t(frameRate / 0.3 / 2));
+    std::vector<double> wobble(static_cast<size_t>(count));
+    double peak = 0;
+    for (int64_t f = 0; f < count; ++f) {
+        wobble[size_t(f)] = average(f, shortHalf) - average(f, longHalf);
+        peak = std::max(peak, std::abs(wobble[size_t(f)]));
+    }
+    if (amount <= 0)
+        return peak * 100;
+    // 3. Read the input at the inverse speed: where it ran fast its cycles
+    // sit packed together, so step through them slower, and every partial
+    // lands back on its true pitch.
+    const Buffer in = b;
+    const double centre = size / 2.0;
+    auto speedAt = [&](double p) {
+        const double x = std::clamp((p - centre) / hop, 0.0, double(count - 1));
+        const int64_t i = std::min<int64_t>(int64_t(x), count - 2 < 0 ? 0 : count - 2);
+        const double t = x - double(i);
+        const double w = count > 1 ? wobble[size_t(i)] * (1 - t) + wobble[size_t(i) + 1] * t : wobble[0];
+        return std::exp(-amount * w);
+    };
+    auto sample = [&](int64_t i, int c) { return in[size_t(std::clamp<int64_t>(i, 0, n - 1)) * 2 + size_t(c)]; };
+    double p = 0;
+    for (int64_t i = 0; i < n; ++i) {
+        const int64_t k = int64_t(std::floor(p));
+        const float t = float(p - double(k));
+        for (int c = 0; c < 2; ++c) {
+            // Catmull-Rom.
+            const float y0 = sample(k - 1, c), y1 = sample(k, c), y2 = sample(k + 1, c), y3 = sample(k + 2, c);
+            b[size_t(i) * 2 + size_t(c)] = y1 + 0.5f * t * (y2 - y0 + t * (2 * y0 - 5 * y1 + 4 * y2 - y3 + t * (3 * (y1 - y2) + y3 - y0)));
+        }
+        p += speedAt(p);
+    }
+    return peak * 100;
+}
+
 void normalize(Buffer &b, double peakDb, bool removeDcOffset, bool independent)
 {
     if (removeDcOffset)

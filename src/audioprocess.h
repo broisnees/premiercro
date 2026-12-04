@@ -30,6 +30,11 @@ Stats stats(const Buffer &b, int rate);
 double contrastDb(const Buffer &foreground, const Buffer &background);
 
 void removeDc(Buffer &b);
+// Wow and flutter removal: the playback speed wobble of tape and vinyl
+// (0.3 to 12 Hz), measured from the drift of the strongest partials and
+// undone by resampling at the inverse speed. `amount` 0..1; the length
+// stays the same. Returns the measured wobble, peak, in percent.
+double removeWowFlutter(Buffer &b, int rate, double amount);
 // Peak to `peakDb`; `independent` normalizes each channel on its own.
 void normalize(Buffer &b, double peakDb, bool removeDcOffset, bool independent);
 // Integrated loudness (LUFS) or RMS to `target`; false if silent.

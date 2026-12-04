@@ -71,6 +71,8 @@ PDialog {
             { op: "mono", name: qsTr("Mix Stereo Down to Mono"), fields: [] },
             { op: "resample", name: qsTr("Resample to the Sequence Rate"), fields: [] },
             { op: "removeDc", name: qsTr("Remove DC Offset"), fields: [] },
+            { op: "wowFlutter", name: qsTr("Wow and Flutter Removal (experimental)"), fields: [
+                { key: "amount", label: qsTr("Amount"), value: 100, from: 0, to: 100, step: 5, decimals: 0, suffix: " %" } ] },
             { op: "applyEffects", name: qsTr("Apply Audio Effects to the File"), fields: [] },
             { op: "changeSpeed", name: qsTr("Change Speed (tempo and pitch)"), fields: [
                 { key: "percent", label: qsTr("Percent Change"), value: 0, from: -99, to: 4900, step: 1, decimals: 2, suffix: " %" } ] },
