@@ -54,6 +54,10 @@ class Player : public QObject {
     // Recording: playback runs on past the sequence's end, into empty
     // time, until it is stopped, as Premiere's voice-over record does.
     Q_PROPERTY(bool runOn READ runOn WRITE setRunOn NOTIFY runOnChanged)
+    // Global FX Mute: the monitor plays with every video effect off but
+    // Motion and Opacity, for a quick before and after; the sequence keeps
+    // them.
+    Q_PROPERTY(bool fxMute READ fxMute WRITE setFxMute NOTIFY fxMuteChanged)
     // Audio Meters' Solo buttons: 0 none, 1 left, 2 right (shared by every player).
     Q_PROPERTY(int soloChannel READ soloChannel WRITE setSoloChannel NOTIFY soloChannelChanged)
     Q_PROPERTY(QVariantList trackLevels READ trackLevels NOTIFY levelsChanged)
@@ -210,6 +214,8 @@ public:
     void setSoloChannel(int which);
     void setLoop(bool loop);
     bool runOn() const { return m_runOn; }
+    bool fxMute() const { return m_fxMute; }
+    void setFxMute(bool on);
     void setRunOn(bool on) { if (on != m_runOn) { m_runOn = on; emit runOnChanged(); } }
 
     // Audio Hardware > Device Class: the classes this system offers and a
@@ -265,6 +271,7 @@ signals:
     void audioErrorChanged();
     void loopChanged();
     void runOnChanged();
+    void fxMuteChanged();
     void frameReady();
     // Playing has its first frame and the clock runs (after play() or a
     // seek while playing).
@@ -327,6 +334,7 @@ private:
     qint64 m_stopAt = -1;
     bool m_loop = false;
     bool m_runOn = false;
+    bool m_fxMute = false;
     bool looping() const;
     void armLoop();
     int m_auditionClip = 0;

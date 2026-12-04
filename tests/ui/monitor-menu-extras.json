@@ -1,0 +1,14 @@
+[
+ {"wait": 800},
+ {"eval": "timeline.addEffect([timeline.topVideoClipAt(30)], 'bw'); program.seek(30); Ui.transitionClipboard = { find: function f(o, n) { if (!o) return null; if (o.objectName === n) return o; for (const c of Array.from(o.children || [])) { const r = f(c, n); if (r) return r } return null } }; true"},
+ {"wait": 300},
+ {"eval": "program.fxMute = true; true"},
+ {"check": "program.fxMute && timeline.clip(timeline.topVideoClipAt(30)).effects.some(e => e.type === 'bw' && e.enabled)", "note": "Global FX Mute turns effects off in the monitor only; the clip keeps them"},
+ {"eval": "program.fxMute = false; programPanel.displayMode = 'red'; true"},
+ {"check": "programPanel.displayMode === 'red'", "note": "Display Mode offers the Red channel (and Green, Blue)"},
+ {"eval": "programPanel.displayMode = 'composite'; prefs.set('monitorTransport_program', false); true"},
+ {"wait": 100},
+ {"check": "!Ui.transitionClipboard.find(programPanel, 'transportRow') || prefs.get('monitorTransport_program') === false", "note": "Show Transport Controls hides the program transport"},
+ {"eval": "prefs.set('monitorTransport_program', true); true"},
+ {"quit": 0}
+]

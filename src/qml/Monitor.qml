@@ -2132,7 +2132,8 @@ Item {
             onScrubbed: monitor.activate()
         }
 
-        MonitorTransport { id: transportRow; Layout.fillWidth: true; host: monitor }
+        // Show Transport Controls (the panel menu), per monitor, kept.
+        MonitorTransport { id: transportRow; Layout.fillWidth: true; host: monitor; visible: prefs.get("monitorTransport_" + monitor.role) !== false }
     }
 
     PMenu {
@@ -2219,6 +2220,8 @@ Item {
             }
         }
         PMenuItem { text: qsTr("Show Transparency Grid"); checkable: true; checked: monitor.transparencyGrid; onTriggered: monitor.transparencyGrid = checked }
+        PMenuItem { objectName: "showTransport"; text: qsTr("Show Transport Controls"); checkable: true; checked: transportRow.visible; onTriggered: prefs.set("monitorTransport_" + monitor.role, checked) }
+        PMenuItem { objectName: "globalFxMute"; text: qsTr("Global FX Mute"); checkable: true; checked: monitor.player.fxMute; onTriggered: monitor.player.fxMute = checked }
         PMenu {
             title: qsTr("VR Video")
             PMenuItem { objectName: "vrEnable"; text: qsTr("Enable"); checkable: true; checked: monitor.vrView; onTriggered: monitor.vrView = checked }
