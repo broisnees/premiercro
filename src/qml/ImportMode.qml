@@ -33,7 +33,9 @@ Rectangle {
             if (copyMedia && copyFolder.trim() !== "")
                 ingest.add(media, "copy", copyFolder.trim(), "")
             if (newSequence) {
-                pending = media
+                // With Image Sequence on, a run's stills are one item.
+                const items = prefs.mediaImportImageSequence === true ? media.map(p => mediaPool.imageSequenceOf(p) || p) : media
+                pending = items.filter((p, i) => items.indexOf(p) === i)
                 pendingSequence = sequenceName.trim() !== "" ? sequenceName.trim() : qsTr("Sequence 01")
                 makeSequence.restart()
             }
@@ -103,6 +105,8 @@ Rectangle {
                     placeholderText: qsTr("Folder to copy into")
                     onEditingFinished: page.copyFolder = text
                 }
+                // Premiere's Image Sequence option: numbered stills come in as one clip.
+                PCheckBox { objectName: "importImageSequence"; text: qsTr("Image Sequence"); checked: prefs.mediaImportImageSequence === true; onToggled: prefs.set("mediaImportImageSequence", checked) }
                 PCheckBox { objectName: "importNewBin"; text: qsTr("New bin"); checked: page.newBin; onToggled: page.newBin = checked }
                 PTextField { Layout.fillWidth: true; enabled: page.newBin; text: page.binName; onEditingFinished: page.binName = text }
                 PCheckBox { objectName: "importNewSequence"; text: qsTr("Create new sequence"); checked: page.newSequence; onToggled: page.newSequence = checked }
