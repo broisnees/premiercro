@@ -139,15 +139,15 @@ ColumnLayout {
             PCheckBox { text: qsTr("Italic"); checked: root.look.italic === true; onToggled: root.edit("italic", checked) }
         }
         Text { text: qsTr("Text"); color: Style.text; font.pixelSize: Style.small }
-        ColorSwatch { value: root.look.color || "#ffffff"; onEdited: (v) => root.edit("color", v) }
+        ColorSwatch { value: root.look.color || "#ffffff"; dropperPurpose: "swatch:caption:color"; onEdited: (v) => root.edit("color", v) }
         Text { text: qsTr("Outline"); color: Style.text; font.pixelSize: Style.small }
         Row {
             spacing: 6
-            ColorSwatch { value: root.look.outlineColor || "#000000"; onEdited: (v) => root.edit("outlineColor", v) }
+            ColorSwatch { value: root.look.outlineColor || "#000000"; dropperPurpose: "swatch:caption:outlineColor"; onEdited: (v) => root.edit("outlineColor", v) }
             HotNumber { value: root.look.outline || 0; from: 0; to: 50; step: 0.5; decimals: 1; suffix: " %"; onEdited: (v) => root.edit("outline", v) }
         }
         Text { text: qsTr("Background"); color: Style.text; font.pixelSize: Style.small }
-        ColorSwatch { value: root.look.background || "#000000"; onEdited: (v) => root.edit("background", v) }
+        ColorSwatch { value: root.look.background || "#000000"; dropperPurpose: "swatch:caption:background"; onEdited: (v) => root.edit("background", v) }
         Text { text: qsTr("Opacity"); color: Style.text; font.pixelSize: Style.small }
         HotNumber { value: root.look.backgroundOpacity !== undefined ? root.look.backgroundOpacity : 75; from: 0; to: 100; step: 1; decimals: 0; suffix: " %"; onEdited: (v) => root.edit("backgroundOpacity", v) }
         Text { text: qsTr("Align"); color: Style.text; font.pixelSize: Style.small }
@@ -173,6 +173,68 @@ ColumnLayout {
             text: qsTr("Upgrade to Graphic")
             enabled: root.picked !== null
             onClicked: Ui.run("graphics.upgradeCaption")
+        }
+
+        // Word-by-word animation. Captions with word timings (made from a
+        // transcript) light up each word as it's spoken.
+        Text { text: qsTr("Animation"); color: Style.text; font.pixelSize: Style.small }
+        PComboBox {
+            objectName: "captionAnimationBox"
+            readonly property var values: ["none", "pop", "bounce", "typewriter", "box", "karaoke"]
+            Layout.fillWidth: true
+            model: [qsTr("None"), qsTr("Pop"), qsTr("Bounce"), qsTr("Typewriter"), qsTr("Highlight Box"), qsTr("Karaoke")]
+            currentIndex: Math.max(0, values.indexOf(root.look.animation || "none"))
+            onActivated: (index) => root.edit("animation", values[index])
+        }
+        Text { text: qsTr("Highlight"); color: Style.text; font.pixelSize: Style.small }
+        ColorSwatch { value: root.look.highlight || "#ffd23f"; dropperPurpose: "swatch:caption:highlight"; onEdited: (v) => root.edit("highlight", v) }
+        Text { text: qsTr("Emphasis"); color: Style.text; font.pixelSize: Style.small }
+        Row {
+            spacing: 6
+            ColorSwatch { value: root.look.emphasisColor || "#ff5c5c"; dropperPurpose: "swatch:caption:emphasisColor"; onEdited: (v) => root.edit("emphasisColor", v) }
+            HotNumber { value: root.look.emphasisScale || 1.25; from: 1; to: 3; step: 0.05; decimals: 2; suffix: "x"; onEdited: (v) => root.edit("emphasisScale", v) }
+        }
+        Row {
+            Layout.columnSpan: 2
+            spacing: 6
+            PCheckBox { text: qsTr("Auto Emphasis"); checked: root.look.autoEmphasis === true; onToggled: root.edit("autoEmphasis", checked) }
+            PCheckBox { text: qsTr("Uppercase"); checked: root.look.uppercase === true; onToggled: root.edit("uppercase", checked) }
+        }
+        Text { text: qsTr("Keywords"); color: Style.text; font.pixelSize: Style.small }
+        PTextField {
+            objectName: "captionKeywords"
+            Layout.columnSpan: 3
+            Layout.fillWidth: true
+            placeholderText: qsTr("launch, free, word=emoji")
+            text: (root.look.keywords || []).join(", ")
+            onEditingFinished: root.edit("keywords", text.split(",").map(s => s.trim()).filter(s => s.length > 0))
+        }
+        Text { text: qsTr("Words/Line"); color: Style.text; font.pixelSize: Style.small }
+        HotNumber { id: wordsPerLine; value: 4; from: 1; to: 12; step: 1; decimals: 0; onEdited: (v) => value = v }
+        Text { text: qsTr("Lines"); color: Style.text; font.pixelSize: Style.small }
+        HotNumber { id: linesPer; value: 1; from: 1; to: 3; step: 1; decimals: 0; onEdited: (v) => value = v }
+        PButton {
+            objectName: "animateCaptions"
+            Layout.columnSpan: 2
+            text: qsTr("Animated Captions")
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("Rebuild this track's captions from the transcript, a few words at a time")
+            onClicked: {
+                const animation = root.look.animation && root.look.animation !== "none" ? root.look.animation : "pop"
+                const r = agentBridge.run("captions.animate", { preset: animation, maxWordsPerLine: wordsPerLine.value, lines: linesPer.value })
+                Ui.toast(r.ok ? qsTr("%1 animated captions").arg(r.result.captions) : r.error)
+            }
+        }
+        PButton {
+            objectName: "dodgeFaces"
+            Layout.columnSpan: 2
+            text: qsTr("Move Off Faces")
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("Move captions that would cover a face to the top or middle")
+            onClicked: {
+                const r = agentBridge.run("captions.dodgeFaces", {})
+                Ui.toast(r.ok ? qsTr("Moved %1 captions").arg(r.result.moved) : r.error)
+            }
         }
     }
 }
