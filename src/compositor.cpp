@@ -1794,6 +1794,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                         c.vignette = float(amount / 3);
                         c.vignetteMid = float(effect.param("vignetteMidpoint", time) / 100);
                         c.vignetteFeather = float(effect.param("vignetteFeather", time) / 100);
+                        c.vignetteRound = float(effect.param("vignetteRoundness", time) / 100);
                     }
                 } else if (effect.type == "brightness") {
                     c.active = true;
@@ -1802,6 +1803,48 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 } else if (effect.type == "gamma") {
                     c.active = true;
                     c.gamma *= effect.param("gamma", time) / 10;
+                } else if (effects::masksAsStyle(effect.type) && effect.param("maskShape", time) >= 1) {
+                    // A masked Sharpen, Unsharp Mask, Mosaic, Noise, Vignette,
+                    // Directional Blur or Mirror runs as a pass of its own,
+                    // so it changes the picture only inside its mask.
+                    StyleOp op;
+                    const QString &t = effect.type;
+                    if (t == "sharpen") {
+                        op.kind = StyleOp::Sharpen;
+                        op.p[0] = float(effect.param("amount", time) / 100);
+                    } else if (t == "unsharpMask") {
+                        op.kind = StyleOp::Unsharp;
+                        op.p[0] = float(effect.param("amount", time) / 100);
+                        op.p[1] = float(effect.param("radius", time));
+                        op.p[2] = float(effect.param("threshold", time) / 255);
+                    } else if (t == "mosaic") {
+                        op.kind = StyleOp::Mosaic;
+                        op.p[0] = float(effect.param("horizontal", time));
+                        op.p[1] = float(effect.param("vertical", time));
+                    } else if (t == "noise") {
+                        op.kind = StyleOp::Noise;
+                        op.p[0] = float(effect.param("amount", time) / 100);
+                        op.p[1] = effect.param("color", time) >= 0.5 ? 1 : 0;
+                        op.p[2] = float(frame % 997);
+                    } else if (t == "vignette") {
+                        op.kind = StyleOp::Vignette;
+                        op.p[0] = float(effect.param("amount", time) / 100);
+                        op.p[1] = float(effect.param("midpoint", time) / 100);
+                        op.p[2] = float(effect.param("feather", time) / 100);
+                    } else if (t == "directionalBlur") {
+                        op.kind = StyleOp::DirectionalBlur;
+                        const double length = effect.param("length", time);
+                        op.p[0] = float(length / qMax(1.0, layer.size.width()));
+                        op.p[1] = float(length / qMax(1.0, layer.size.height()));
+                        op.p[2] = float(qDegreesToRadians(effect.param("direction", time)));
+                    } else {
+                        op.kind = StyleOp::Mirror;
+                        op.p[0] = float(0.5 + effect.param("x", time) / W);
+                        op.p[1] = float(0.5 + effect.param("y", time) / H);
+                        op.p[2] = float(qDegreesToRadians(effect.param("angle", time)));
+                    }
+                    layerfx::readMask(effect, time, layer.size, &op.mask);
+                    layer.styles += op;
                 } else if (effect.type == "vignette") {
                     c.active = true;
                     c.vignette = effect.param("amount", time) / 100;
@@ -1904,6 +1947,12 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                                 ops.clear();
                         }
                     }
+                    if (effect.param("maskShape", time) >= 1) {
+                        layerfx::Pass::Mask mask;
+                        layerfx::readMask(effect, time, layer.size, &mask);
+                        for (StyleOp &op : ops)
+                            op.mask = mask;
+                    }
                     layer.styles += ops;
                 } else if (autofx::handles(effect.type)) {
                     // Auto Color, Contrast and Levels, Equalize and
@@ -1949,6 +1998,13 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                             }
                 }
             }
+            // Motion's Anti-flicker Filter: a slight vertical blur, as
+            // Premiere softens thin lines that flicker on interlaced
+            // displays; only where no other blur is on the layer.
+            if (const double flicker = clip.param("motion", "antiFlicker", time, 0); flicker > 0 && layer.blur <= 0.5) {
+                layer.blur = 0.6 + 1.4 * flicker;
+                layer.blurAngle = 90;
+            }
             // The numbers and the stack's table, with the input LUT folded in.
             const auto finishColor = [&](ColorParams c, const QVector<const Effect *> &stack) {
             if (auto lut = lumetri::bakeStack(stack, time))
@@ -1984,6 +2040,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                         neutral.vignette = numbers.vignette;
                         neutral.vignetteMid = numbers.vignetteMid;
                         neutral.vignetteFeather = numbers.vignetteFeather;
+                        neutral.vignetteRound = numbers.vignetteRound;
                         neutral.lut = combined;
                         c = neutral;
                     }
@@ -3133,11 +3190,28 @@ void gradePixel(float &r, float &g, float &b, const ColorParams &c)
     r = std::clamp(r, 0.0f, 1.0f); g = std::clamp(g, 0.0f, 1.0f); b = std::clamp(b, 0.0f, 1.0f);
 }
 
-float vignetteFactor(float u, float v, const ColorParams &c)
+// How far out (0 the centre, 1 a corner) a point is for the vignette, by
+// its Roundness: the frame's oval at 0, a circle at 1, toward a rounded
+// rectangle below 0. The GPU's twin is in fx.frag.
+float vignetteDistance(float u, float v, float roundness, float aspect)
+{
+    float dx = u - 0.5f, dy = v - 0.5f;
+    if (roundness > 0) {
+        const float sx = 1 + (aspect - 1) * roundness;
+        return std::hypot(dx * sx, dy) / std::hypot(0.5f * sx, 0.5f);
+    }
+    if (roundness < 0) {
+        const float p = 2 - roundness * 10;
+        return std::pow(std::pow(std::abs(2 * dx), p) + std::pow(std::abs(2 * dy), p), 1 / p) / std::pow(2.0f, 1 / p);
+    }
+    return std::hypot(dx, dy) * 1.4142f;
+}
+
+float vignetteFactor(float u, float v, const ColorParams &c, float aspect = 16.0f / 9.0f)
 {
     if (c.vignette == 0)
         return 1;
-    const float d = std::hypot(u - 0.5f, v - 0.5f) * 1.4142f;
+    const float d = vignetteDistance(u, v, c.vignetteRound, aspect);
     const float edge = smooth(c.vignetteMid, c.vignetteMid + std::max(0.02f, c.vignetteFeather), d);
     return c.vignette < 0 ? 1 + c.vignette * edge : 1 + c.vignette * edge; // positive brightens the edge
 }
@@ -3541,7 +3615,7 @@ void Compositor::grade(QImage &image, const ColorParams &color)
             gradePixel(r, g, b, color);
             if (color.lut)
                 color.lut->apply(r, g, b);
-            const float v = vignetteFactor((x + 0.5f) / width, (y + 0.5f) / height, color);
+            const float v = vignetteFactor((x + 0.5f) / width, (y + 0.5f) / height, color, float(width) / std::max(1, height));
             r = std::clamp(r * v, 0.0f, 1.0f); g = std::clamp(g * v, 0.0f, 1.0f); b = std::clamp(b * v, 0.0f, 1.0f);
             const float scale = premultiplied ? a : 1.0f;
             p[0] = uchar(std::lround(r * scale * 255));

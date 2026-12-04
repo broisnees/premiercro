@@ -137,6 +137,9 @@ public:
     qint64 duration() const { return m_state.duration(); }
     QVariantList tracks() const;
     QVariantList markers() const;
+    // Every clip of the open sequence in brief, for the Search panel:
+    // [{id, name, start, track, video, kind, effects: [names]}].
+    Q_INVOKABLE QVariantList clipSummaries() const;
     QVariantList captions() const; // [{id, start, duration, text, timecode, endTimecode}]
     bool showCaptions() const { return m_state.showCaptions; }
     void setShowCaptions(bool on);
@@ -344,6 +347,8 @@ public:
     Q_INVOKABLE bool flipClips(const QVariantList &ids, bool horizontal);
     Q_INVOKABLE bool slipIntoSync(int id);
     Q_INVOKABLE bool splitClip(int id, qint64 frame);
+    // The clip alone, not its linked partner (the Razor with Alt).
+    Q_INVOKABLE bool splitClipOnly(int id, qint64 frame);
     Q_INVOKABLE bool splitAt(qint64 frame);
     Q_INVOKABLE bool deleteSelection(bool ripple);
     Q_INVOKABLE bool rippleDeleteGap(int track, qint64 frame);
@@ -369,6 +374,10 @@ public:
     Q_INVOKABLE bool setClipValue(const QVariantList &ids, const QString &key, const QVariant &value);
     Q_INVOKABLE bool setLinked(bool linked);
     Q_INVOKABLE bool setTrackFlag(int track, const QString &flag, const QVariant &value);
+    // Toggle Mute / Solo / Track Output for All Targeted Tracks: `flag` on
+    // the targeted tracks of a kind, turned on unless all of them have it
+    // already. One undo step.
+    Q_INVOKABLE bool toggleTargetedFlag(bool video, const QString &flag);
     // Track heights are how I look at the sequence, not edits: they save
     // with the project but stay out of undo.
     Q_INVOKABLE void setTrackHeight(int track, int height);
@@ -642,6 +651,11 @@ public:
     Q_INVOKABLE bool setMaskPoints(int id, qint64 frame, const QVariantList &points, int shape, int effect = -1);
     // Moves one polygon or path point to (u, v), layer fractions.
     Q_INVOKABLE bool moveMaskPoint(int id, qint64 frame, int point, double u, double v, double w = 1000, double h = 1000, int effect = -1);
+    // A vertex added on the mask's path where it's nearest (u, v), layer
+    // fractions; an ellipse or rectangle becomes a path of points first, as
+    // in Premiere. Removing one keeps at least three.
+    Q_INVOKABLE bool insertMaskPoint(int id, qint64 frame, double u, double v, double w = 1000, double h = 1000, int effect = -1);
+    Q_INVOKABLE bool removeMaskPoint(int id, qint64 frame, int point, int effect = -1);
     // `effect` in the mask calls: the effect whose mask (an index; -1 for
     // Opacity's). Lumetri Color has one too.
     // The clip the tool works on at `frame`: a selected video clip there,
@@ -896,6 +910,9 @@ public:
     bool dropFrameRate() const { return m_state.fpsDen == 1001 && (qRound64(m_state.fps()) == 30 || qRound64(m_state.fps()) == 60); }
     void setDropFrame(bool on);
     Q_INVOKABLE qint64 parseTimecode(const QString &text, qint64 fallback) const;
+    // Start Time: the timecode the open sequence starts at ("01:00:00:00").
+    Q_INVOKABLE bool setStartTimecode(const QString &text);
+    Q_INVOKABLE QString startTimecodeText() const { return m_state.timecode(m_state.startTimecode); }
     Q_INVOKABLE int trackAtRow(int row) const;
     Q_INVOKABLE int clipAt(int track, qint64 frame) const;
     // The highest enabled video clip at `frame`: what the Program shows on top.
@@ -917,6 +934,9 @@ public:
     // Where a video clip sits in the frame at `frame` (sequence pixels):
     // center, size and rotation, for the monitor's transform handles.
     Q_INVOKABLE QVariantMap clipBounds(int id, qint64 frame, bool fitToFrame) const;
+    // The topmost video clip whose picture covers (x, y), sequence pixels,
+    // at `frame`; 0 when none. A click in the Program Monitor selects it.
+    Q_INVOKABLE int pictureClipAt(qint64 frame, double x, double y, bool fitToFrame) const;
     // clipBounds(), or null when it equals `previous` (what the last call
     // gave): the monitor's overlay asks on every edit, and an edit that
     // didn't move the clip then hands the script engine nothing to collect.
@@ -1004,6 +1024,9 @@ private:
         }
     };
     QHash<int, Derived> computeDerived() const;
+    // parseTimecode's work; `relative` for the +/- forms, which don't count
+    // from the sequence's Start Time.
+    qint64 parseTimecodeIn(const QString &text, qint64 fallback, bool relative) const;
     static QList<int> movedRoles(const Clip &was, const Clip &now);
     const Derived &derived(int clipId) const;
     mutable QHash<int, Derived> m_derived;

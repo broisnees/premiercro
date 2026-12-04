@@ -6,9 +6,15 @@ import QtQuick
 // point in time and level; Alt-click one to delete it.
 Item {
     id: lane
-    property Item panel
+    property TimelinePanel panel
     property var track: ({})
     property var keys: []
+    // The automated value: "volume" (dB, -60 to +15) or "pan" (Panner
+    // Balance, -100 left to +100 right).
+    property string key: "volume"
+    readonly property real low: key === "pan" ? -100 : -60
+    readonly property real high: key === "pan" ? 100 : 15
+    function valueText(v) { return key === "pan" ? (Math.abs(v) < 0.5 ? qsTr("Center") : (v < 0 ? "L " : "R ") + Math.round(Math.abs(v))) : v.toFixed(1) + " dB" }
     // A point being dragged: drawn where it's going and moved on release
     // (an edit mid-drag would rebuild the points under the mouse).
     property real dragFrom: -1
@@ -18,23 +24,23 @@ Item {
         const from = dragFrom, to = dragTo, db = dragDb
         dragFrom = -1
         if (from >= 0)
-            timeline.moveTrackAutomationKey(track.index, "volume", from, to, db)
+            timeline.moveTrackAutomationKey(track.index, lane.key, from, to, db)
     }
-    readonly property real volume: track.volume || 0
+    readonly property real volume: key === "pan" ? (track.pan || 0) : (track.volume || 0)
     // Only a real change repaints: every edit calls this, and the line is
     // drawn point by point across the whole view.
     property string keysSignature: ""
     function refresh() {
-        const next = visible ? timeline.trackAutomationKeys(track.index, "volume") : []
+        const next = visible ? timeline.trackAutomationKeys(track.index, lane.key) : []
         const signature = JSON.stringify(next)
         if (signature === keysSignature)
             return
         keysSignature = signature
         keys = next
     }
-    // Volume as height: -60 dB at the bottom to +15 dB at the top.
-    function yOf(db) { return (1 - Math.max(0, Math.min(1, (db + 60) / 75))) * (height - 8) + 4 }
-    function dbAt(y) { return Math.max(-60, Math.min(15, (1 - (y - 4) / Math.max(1, height - 8)) * 75 - 60)) }
+    // The value as height: the low end at the bottom, the high at the top.
+    function yOf(db) { return (1 - Math.max(0, Math.min(1, (db - low) / (high - low)))) * (height - 8) + 4 }
+    function dbAt(y) { return Math.max(low, Math.min(high, (1 - (y - 4) / Math.max(1, height - 8)) * (high - low) + low)) }
     function valueAt(frame) {
         if (keys.length === 0)
             return volume
@@ -102,7 +108,7 @@ Item {
             }
             Ui.activePanel = "timeline"
             const frame = Math.round(event.x / lane.panel.ppf)
-            timeline.writeTrackAutomation(lane.track.index, "volume", lane.valueAt(frame), frame)
+            timeline.writeTrackAutomation(lane.track.index, lane.key, lane.valueAt(frame), frame)
         }
     }
     Repeater {
@@ -130,7 +136,7 @@ Item {
                     Ui.activePanel = "timeline"
                     removing = (event.modifiers & Qt.AltModifier) !== 0
                     if (removing)
-                        timeline.removeTrackAutomationKey(lane.track.index, "volume", point.modelData.frame)
+                        timeline.removeTrackAutomationKey(lane.track.index, lane.key, point.modelData.frame)
                 }
                 onPositionChanged: (event) => {
                     if (!pressed || removing)
@@ -140,7 +146,7 @@ Item {
                         lane.dragFrom = point.modelData.frame
                     lane.dragTo = Math.max(0, Math.round(p.x / lane.panel.ppf))
                     lane.dragDb = lane.dbAt(p.y)
-                    lane.panel.showHint(lane.dragDb.toFixed(1) + " dB · " + timeline.timecode(lane.dragTo), lane, p.x, p.y)
+                    lane.panel.showHint(lane.valueText(lane.dragDb) + " · " + timeline.timecode(lane.dragTo), lane, p.x, p.y)
                 }
                 onReleased: {
                     lane.panel.hint = ""

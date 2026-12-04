@@ -73,6 +73,17 @@ Item {
         width: 76
         height: 22
         onAccepted: { hot.commit(text.trim() === "" ? NaN : Number(text.replace(',', '.'))); hot.editing = false }
+        // Up and Down step the value as it's typed (Shift ten steps), as in
+        // Premiere; each step lands at once.
+        function stepBy(n) {
+            const now = Number(text.replace(',', '.'))
+            const v = Math.min(hot.to, Math.max(hot.from, (isNaN(now) ? hot.value : now) + n * hot.step))
+            text = v.toFixed(hot.decimals)
+            hot.commit(v)
+            selectAll()
+        }
+        Keys.onUpPressed: (event) => stepBy((event.modifiers & Qt.ShiftModifier) ? 10 : 1)
+        Keys.onDownPressed: (event) => stepBy((event.modifiers & Qt.ShiftModifier) ? -10 : -1)
         // Clicking away commits, as in Premiere; Escape cancels.
         onEscaped: hot.editing = false
         onActiveFocusChanged: {

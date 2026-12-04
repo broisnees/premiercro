@@ -27,7 +27,7 @@ Item {
         return path ? Qt.btoa(path).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") : "~"
     }
     // Device pixels, so it is crisp on Retina and on 1x screens alike.
-    readonly property int pixels: Math.max(1, Math.round(size * Screen.devicePixelRatio))
+    readonly property int pixels: Math.max(1, Math.round(size * Ui.devicePixelRatio))
 
     Image {
         anchors.fill: parent

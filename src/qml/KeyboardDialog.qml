@@ -52,6 +52,7 @@ PDialog {
     property bool clipboardButton: false
     onAboutToShow: {
         conflict = null
+        pending = null
         notice = ""
         clipboardButton = (keymap.keyboardModifiers() & (Qt.ControlModifier | Qt.ShiftModifier)) === (Qt.ControlModifier | Qt.ShiftModifier)
     }
@@ -79,15 +80,33 @@ PDialog {
         const mods = board.order.filter(m => board.modifiers.includes(m) || down[m])
         return mods.concat([key]).join("+")
     }
+    // A key already in use asks first: `pending` holds the assignment until
+    // Reassign (or Enter) takes the key, Cancel (or Escape) leaves both
+    // commands as they were. Taking it silently, with a warning after,
+    // read as though the shortcut hadn't been set.
+    property var pending: null
     function assign(id, sequence) {
         if (id === "" || sequence === "")
             return
         const owner = keymap.conflictFor(id, sequence)
-        const before = { sequence: sequence, id: id, owner: owner, idKeys: keymap.keys(id), ownerKeys: owner !== "" ? keymap.keys(owner) : [] }
-        keymap.addKey(id, sequence)
-        conflict = owner !== "" ? before : null
         notice = ""
+        if (owner !== "") {
+            pending = { sequence: sequence, id: id, owner: owner }
+            catcher.forceActiveFocus()
+            return
+        }
+        keymap.addKey(id, sequence)
+        conflict = null
     }
+    function confirmPending() {
+        if (!pending)
+            return
+        const p = pending
+        pending = null
+        conflict = { sequence: p.sequence, id: p.id, owner: p.owner, idKeys: keymap.keys(p.id), ownerKeys: keymap.keys(p.owner) }
+        keymap.addKey(p.id, p.sequence)
+    }
+    function cancelPending() { pending = null }
     // The warning's Undo puts both commands' keys back; Clear takes the
     // key off the command I just gave it to, leaving it free.
     function undoConflict() {
@@ -181,7 +200,10 @@ PDialog {
             spacing: 6
             Text { text: qsTr("Modifiers:"); color: Style.textDim; font.pixelSize: Style.small }
             Repeater {
-                model: [["Ctrl", qsTr("Ctrl")], ["Shift", qsTr("Shift")], ["Alt", qsTr("Alt")], ["Meta", qsTr("Super")]]
+                // The Mac's own names: Qt's Ctrl is the Command key there.
+                model: Qt.platform.os === "osx"
+                       ? [["Ctrl", qsTr("⌘ Command")], ["Shift", qsTr("⇧ Shift")], ["Alt", qsTr("⌥ Option")], ["Meta", qsTr("⌃ Control")]]
+                       : [["Ctrl", qsTr("Ctrl")], ["Shift", qsTr("Shift")], ["Alt", qsTr("Alt")], ["Meta", qsTr("Super")]]
                 PButton {
                     required property var modelData
                     objectName: "modifier-" + modelData[0]
@@ -305,8 +327,13 @@ PDialog {
                                 }
                             }
                             IconButton {
+                                objectName: "addShortcut"
                                 icon: "plus"
                                 iconSize: 11
+                                // Says what it does, and that it's listening.
+                                text: dialog.recording === line.modelData.id ? qsTr("Type shortcut…")
+                                      : line.modelData.display.length === 0 ? qsTr("Add") : ""
+                                flat: dialog.recording !== line.modelData.id
                                 tip: qsTr("Add shortcut: click, then press the keys")
                                 checked: dialog.recording === line.modelData.id
                                 onClicked: {
@@ -389,6 +416,32 @@ PDialog {
             wrapMode: Text.Wrap
             renderType: Text.NativeRendering
         }
+        // A key in use: which command has it, and the choice.
+        Rectangle {
+            objectName: "keyboardPending"
+            visible: dialog.pending !== null
+            Layout.fillWidth: true
+            implicitHeight: 40
+            radius: 6
+            color: Qt.alpha(Style.warning, 0.12)
+            border.color: Qt.alpha(Style.warning, 0.45)
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 6
+                spacing: 8
+                Text {
+                    Layout.fillWidth: true
+                    text: dialog.pending ? qsTr("%1 is already used by “%2”. Give it to “%3” instead?")
+                                           .arg(keymap.nativeText(dialog.pending.sequence)).arg(keymap.labelFor(dialog.pending.owner)).arg(keymap.labelFor(dialog.pending.id)) : ""
+                    color: Style.strong
+                    font.pixelSize: Style.body
+                    elide: Text.ElideRight
+                }
+                PButton { objectName: "pendingCancel"; text: qsTr("Cancel"); compact: true; onClicked: dialog.cancelPending() }
+                PButton { objectName: "pendingReassign"; text: qsTr("Reassign"); compact: true; primary: true; onClicked: dialog.confirmPending() }
+            }
+        }
         // A key taken from another command: say which (click it to find
         // it in the list), with Undo and Clear.
         RowLayout {
@@ -443,8 +496,16 @@ PDialog {
     // Captures the next key press while recording.
     Item {
         id: catcher
-        focus: dialog.recording !== ""
+        focus: dialog.recording !== "" || dialog.pending !== null
         Keys.onPressed: (event) => {
+            if (dialog.pending) {
+                event.accepted = true
+                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                    dialog.confirmPending()
+                else if (event.key === Qt.Key_Escape)
+                    dialog.cancelPending()
+                return
+            }
             if (dialog.recording === "")
                 return
             event.accepted = true

@@ -111,8 +111,26 @@ GpuRenderer::Texture *GpuRenderer::stylize(QRhiCommandBuffer *cb, Texture *layer
         u.tint[3] = tint ? 1 : 0;
         Draw *draw = nextDraw();
         QRhiResourceUpdateBatch *updates = m_rhi->nextResourceUpdateBatch();
+        // The effect's mask, its coverage in red, as a layer pass's.
+        QRhiTexture *maskTexture = nullptr;
+        if (op.mask.shape > 0) {
+            const QImage cover = layerfx::maskCoverage(op.mask, size);
+            QImage red(size, QImage::Format_RGBA8888);
+            red.fill(Qt::black);
+            for (int y = 0; y < size.height(); ++y) {
+                const uchar *c = cover.constScanLine(y);
+                uchar *line = red.scanLine(y);
+                for (int x = 0; x < size.width(); ++x)
+                    line[x * 4] = c[x];
+            }
+            if (Texture *uploaded = acquire(size, QRhiTexture::RGBA8, false)) {
+                updates->uploadTexture(uploaded->texture, red);
+                maskTexture = uploaded->texture;
+            }
+        }
+        u.pad[3] = maskTexture ? 1 : 0;
         updates->updateDynamicBuffer(draw->uniforms, 0, sizeof(StyleUniforms), &u);
-        bind(draw, current->texture, map ? map->texture : nullptr);
+        bind(draw, current->texture, map ? map->texture : nullptr, maskTexture);
         cb->beginPass(out->target, Qt::transparent, {1.0f, 0}, updates);
         cb->setGraphicsPipeline(ps);
         cb->setViewport(QRhiViewport(0, 0, size.width(), size.height()));

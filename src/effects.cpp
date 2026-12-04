@@ -481,7 +481,8 @@ static QVector<EffectDef> builtinCatalog()
                    {"uniform", tr("Uniform Scale"), 1, 0, 1, 1, 0, "", {}, false},
                    {"rotation", tr("Rotation"), 0, -36000, 36000, 1, 1, "°"},
                    {"anchorX", tr("Anchor X"), 0, -20000, 20000, 1, 1, ""},
-                   {"anchorY", tr("Anchor Y"), 0, -20000, 20000, 1, 1, ""}},
+                   {"anchorY", tr("Anchor Y"), 0, -20000, 20000, 1, 1, ""},
+                   {"antiFlicker", tr("Anti-flicker Filter"), 0, 0, 1, 0.01, 2, ""}},
                   {}});
         d.append({"opacity", tr("Opacity"), "", true, true,
                   {{"opacity", tr("Opacity"), 100, 0, 100, 0.5, 1, " %"},
@@ -674,6 +675,7 @@ static QVector<EffectDef> builtinCatalog()
                    {"vignetteAmount", tr("Vignette Amount"), 0, -3, 3, 0.01, 2, ""},
                    {"vignetteMidpoint", tr("Vignette Midpoint"), 50, 0, 100, 0.5, 1, ""},
                    {"vignetteFeather", tr("Vignette Feather"), 50, 0, 100, 0.5, 1, ""},
+                   {"vignetteRoundness", tr("Vignette Roundness"), 0, -100, 100, 0.5, 1, ""},
                    // A mask keeps the grade to one area (Effect Controls),
                    // with Opacity's shapes and tracking.
                    {"maskShape", tr("Mask"), 0, 0, 4, 1, 0, "", {tr("None"), tr("Ellipse"), tr("Rectangle"), tr("4-Point Polygon"), tr("Free Draw Bezier")}, false},
@@ -2317,7 +2319,8 @@ static QVector<EffectDef> builtinCatalog()
         // Premiere. The color effects grade as one, so the first masked
         // one's mask holds the whole grade.
         for (EffectDef &def : d) {
-            if (!layerfx::handles(def.type) && def.type != "blur" && def.type != "fastBlur" && !gradesColor(def.type))
+            if (!layerfx::handles(def.type) && !stylize::handles(def.type) && !masksAsStyle(def.type) && def.type != "blur"
+                && def.type != "fastBlur" && !gradesColor(def.type))
                 continue;
             if (std::any_of(def.params.begin(), def.params.end(), [](const ParamDef &p) { return p.key == "maskShape"; }))
                 continue;
@@ -2406,6 +2409,12 @@ bool isLayer(const QString &type)
 {
     const EffectDef *def = find(type);
     return def && def->layer;
+}
+
+bool masksAsStyle(const QString &type)
+{
+    static const QSet<QString> types{"sharpen", "unsharpMask", "mosaic", "noise", "vignette", "directionalBlur", "mirror"};
+    return types.contains(type);
 }
 
 bool gradesColor(const QString &type)

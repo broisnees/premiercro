@@ -1,0 +1,22 @@
+[
+ {"wait": 800},
+ {"eval": "const id = timeline.topVideoClipAt(30); program.seek(30); timeline.selectIds([id]); timeline.setParams(id, 0, { scale: 50, scaleWidth: 50, uniform: 0 }, 30); Ui.transitionClipboard = { id: id, all: function f(o, n, out) { if (!o) return out; if (o.objectName === n) out.push(o); for (const c of Array.from(o.children || [])) f(c, n, out); return out } }; true"},
+ {"wait": 400},
+ {"eval": "const C = Ui.transitionClipboard; C.v = (k) => timeline.clip(C.id).effects[0].params.find(q => q.key === k).value; const hs = C.all(programPanel, 'scaleHandle', []); const right = hs.find(h => h.modelData[0] === 1 && h.modelData[1] === 0.5); const top = hs.find(h => h.modelData[0] === 0.5 && h.modelData[1] === 0); const g = right.mapToItem(null, 4, 4); C.r = [g.x, g.y]; const t = top.mapToItem(null, 4, 4); C.t = [t.x, t.y]; C.ov = C.all(programPanel, 'transformOverlay', [])[0]; C.w0 = C.ov.width; true"},
+ {"check": "Math.abs(Ui.transitionClipboard.ov.width / Ui.transitionClipboard.ov.height - 16 / 9) < 0.05", "note": "the box follows Scale Width too"},
+ {"press": "Ui.transitionClipboard.r"},
+ {"move": "[Ui.transitionClipboard.r[0] + 10, Ui.transitionClipboard.r[1]]"},
+ {"move": "[Ui.transitionClipboard.r[0] + 60, Ui.transitionClipboard.r[1]]"},
+ {"wait": 40},
+ {"release": "[Ui.transitionClipboard.r[0] + 60, Ui.transitionClipboard.r[1]]"},
+ {"wait": 300},
+ {"check": "Ui.transitionClipboard.v('scaleWidth') > 60 && Ui.transitionClipboard.v('scale') === 50", "note": "with Uniform Scale off the side handle stretches the width alone"},
+ {"press": "Ui.transitionClipboard.t"},
+ {"move": "[Ui.transitionClipboard.t[0], Ui.transitionClipboard.t[1] - 10]"},
+ {"move": "[Ui.transitionClipboard.t[0], Ui.transitionClipboard.t[1] - 40]"},
+ {"wait": 40},
+ {"release": "[Ui.transitionClipboard.t[0], Ui.transitionClipboard.t[1] - 40]"},
+ {"wait": 300},
+ {"check": "Ui.transitionClipboard.v('scale') > 60", "note": "and the top handle the height"},
+ {"quit": 0}
+]

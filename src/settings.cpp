@@ -108,7 +108,7 @@ QVariantMap Settings::defaults()
         // Labels
         // Label defaults per kind of item: a label index, or -1 for the
         // kind's own color.
-        {"labelVideo", 0},
+        {"labelVideo", 1}, // Iris, as Premiere
         {"labelAudio", 2},
         {"labelTitle", 7}, // Mango, as Premiere labels graphics
         {"labelSequence", 5},
@@ -160,6 +160,7 @@ QVariantMap Settings::defaults()
         {"timelineBands", false},
         // Timeline Display Settings (wrench) and Timeline preferences
         {"timelineAudioBands", true},
+        {"timelineWaveformLabelColor", true},
         {"timelineDuplicateFrames", false},
         {"timelineThroughEdits", false},
         {"timelineClipMarkers", true},
@@ -234,6 +235,7 @@ QVariantMap Settings::defaults()
         // Labels: names and colors over Premiere's sixteen ([] keeps them),
         // and defaults for the kinds the four above don't cover.
         {"labelNames", QStringList()},
+        {"toolsPinned", QVariantList()},
         // General, Appearance, Auto Save, Media Cache, Memory and Playback.
         {"generalOpenProject", "dialog"},
         {"timelineFitClip", ""},
@@ -256,7 +258,7 @@ QVariantMap Settings::defaults()
         {"graphicsMissingFont", "Noto Sans"},
         {"graphicsEmojiFont", "Noto Color Emoji"},
         {"graphicsCaptionFont", "Noto Sans"}, // "source" uses the file's start timecode, "generate" counts from zero
-        {"transitionAudioDefault", "crossfade"}, // the Fit Clip answer to always use, "" asks
+        {"transitionAudioDefault", "constantPower"}, // Premiere's default crossfade
         {"generalLoadErrors", true},
         {"appearanceContrast", "normal"},
         {"autosaveSaveProject", false},
@@ -265,9 +267,20 @@ QVariantMap Settings::defaults()
         {"memoryOptimize", "performance"},
         {"playbackAudioOffsetMs", 0},
         {"playbackBackgroundVideo", true},
+        // The top bar's playback volume, 0..1, and its mute.
+        {"playbackMonitorVolume", 1.0},
+        {"playbackMonitorMute", false},
+        {"monitorScrollBars", true},
+        {"monitorEditOverlay", true},
+        {"monitorShowMarkers_source", true},
+        {"monitorShowMarkers_program", true},
+        {"monitorRulerNumbers_source", false},
+        {"monitorRulerNumbers_program", false},
+        {"monitorTransport_source", true},
+        {"monitorTransport_program", true},
         {"labelColors", QStringList()},
         {"labelBin", 7},
-        {"labelMovie", 1},
+        {"labelMovie", 0}, // Violet: clips with picture and sound
         {"labelStill", 3},
         {"labelAdjustment", 3}, // Lavender
         // Workspaces: the one in use, each one's rearranged panels and frame

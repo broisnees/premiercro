@@ -45,6 +45,17 @@ QtObject {
     readonly property color hover: gray(0.235)
     readonly property color pressed: gray(0.290)
     readonly property color menu: gray(0.165)
+    // macOS's own menus, opaque: a hairline rim inside a dark outline, rows a
+    // little larger than the panels' text, shortcuts and arrows in the
+    // secondary label colour.
+    readonly property color menuRim: light ? "#c8c8c8" : Qt.rgba(1, 1, 1, 0.14)
+    readonly property color menuOutline: light ? "#33000000" : "#cc000000"
+    readonly property color menuSecondary: light ? Qt.rgba(0, 0, 0, 0.5) : Qt.rgba(1, 1, 1, 0.5)
+    readonly property color menuDisabled: light ? Qt.rgba(0, 0, 0, 0.26) : Qt.rgba(1, 1, 1, 0.26)
+    readonly property color menuSeparator: light ? Qt.rgba(0, 0, 0, 0.1) : Qt.rgba(1, 1, 1, 0.1)
+    readonly property int menuFont: body + 2
+    readonly property int menuRow: 22
+    readonly property int menuRadius: 10
     readonly property color text: ink(0.925)
     readonly property color textDim: ink(0.663)
     readonly property color textFaint: ink(0.431)
@@ -145,6 +156,8 @@ QtObject {
         lock: { f: "M5 10.5 H19 V21 H5 Z M11 14 H13 V18 H11 Z", s: "M8 10.5 V7.5 A4 4 0 0 1 16 7.5 V10.5", w: 2 },
         unlock: { f: "M5 10.5 H19 V21 H5 Z M11 14 H13 V18 H11 Z", s: "M8 10.5 V7.5 A4 4 0 0 1 15.8 6.3", w: 2 },
         speaker: { c: [0.5, 0], f: "M3 9 H7.5 L13 4.5 V19.5 L7.5 15 H3 Z", s: "M16 8.5 A5 5 0 0 1 16 15.5 M18.5 6 A8.5 8.5 0 0 1 18.5 18", w: 1.8 },
+        speakerLow: { c: [-1, 0], f: "M3 9 H7.5 L13 4.5 V19.5 L7.5 15 H3 Z", s: "M16 8.5 A5 5 0 0 1 16 15.5", w: 1.8 },
+        speakerMuted: { c: [0.5, 0], f: "M3 9 H7.5 L13 4.5 V19.5 L7.5 15 H3 Z", s: "M16 9 L21.5 14.5 M21.5 9 L16 14.5", w: 1.8 },
         camera: { f: "M2.5 8 A2 2 0 0 1 4.5 6 H7.6 L9.3 3.8 H14.7 L16.4 6 H19.5 A2 2 0 0 1 21.5 8 V18 A2 2 0 0 1 19.5 20 H4.5 A2 2 0 0 1 2.5 18 Z M12 8.6 A4.3 4.3 0 1 0 12.01 8.6 Z M12 10.8 A2.1 2.1 0 1 1 11.99 10.8 Z" },
         safe: { s: "M3 5 H21 V19 H3 Z M7 8.5 H17 V15.5 H7 Z", w: 1.6 },
         folder: { f: "M2.5 5 A1 1 0 0 1 3.5 4 H9.5 L11.5 6.5 H20.5 A1 1 0 0 1 21.5 7.5 V19 A1 1 0 0 1 20.5 20 H3.5 A1 1 0 0 1 2.5 19 Z" },
@@ -153,7 +166,7 @@ QtObject {
         undo: { s: "M8 13 L3.5 8.5 L8 4 M3.5 8.5 H14 A6 6 0 0 1 14 20.5 H10", w: 2.2 },
         redo: { s: "M16 13 L20.5 8.5 L16 4 M20.5 8.5 H10 A6 6 0 0 0 10 20.5 H14", w: 2.2 },
         wave: { s: "M3 12 H4.5 M7 8.5 V15.5 M10.5 5 V19 M14 8 V16 M17.5 10 V14 M21 12 H19.5", w: 2.2 },
-        film: { f: "M3 4 H21 V20 H3 Z", s: "" },
+        film: { s: "M4.5 4 H19.5 V20 H4.5 Z M8.5 4 V20 M15.5 4 V20 M4.5 9.3 H8.5 M4.5 14.7 H8.5 M15.5 9.3 H19.5 M15.5 14.7 H19.5", w: 1.8 },
         power: { c: [0, -0.88], s: "M12 3 V11 M7 6.2 A7.5 7.5 0 1 0 17 6.2", w: 2 },
         playInOut: { s: "M6 4 H3 V20 H6 M18 4 H21 V20 H18", f: "M9 7 L16 12 L9 17 Z", w: 1.8 },
         loop: { s: "M17 2.5 L20.5 6 L17 9.5 M3.5 12 V10 A4 4 0 0 1 7.5 6 H20 M7 21.5 L3.5 18 L7 14.5 M20.5 12 V14 A4 4 0 0 1 16.5 18 H4", w: 2 },

@@ -1,0 +1,11 @@
+[
+ {"wait": 800},
+ {"eval": "program.seek(175); Ui.run('sequence.selectEditRippleIn'); true"},
+ {"wait": 100},
+ {"check": "Ui.selectedEdits.length === 1 && Ui.selectedEdits[0].head === true && Ui.selectedEdits[0].mode === 'ripple' && program.position === 180", "note": "Select Nearest Edit Point as Ripple In"},
+ {"eval": "Ui.run('sequence.toggleTrimType'); true"},
+ {"check": "Ui.selectedEdits[0].mode === 'roll'", "note": "Toggle Trim Type cycles ripple to roll"},
+ {"eval": "Ui.run('sequence.selectEditTrimOut'); true"},
+ {"check": "Ui.selectedEdits[0].head === false && Ui.selectedEdits[0].mode === 'trim'", "note": "Select Nearest Edit Point as Trim Out"},
+ {"quit": 0}
+]

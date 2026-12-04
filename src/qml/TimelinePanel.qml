@@ -10,6 +10,10 @@ Item {
     id: tl
     readonly property real ppf: Ui.pxPerFrame
     readonly property Item sampleView: sampleLens
+    // Once the view rests, clips that left it drop their content.
+    signal sweepContent()
+    Timer { id: sweepTimer; interval: 700; onTriggered: tl.sweepContent() }
+    onPpfChanged: sweepTimer.restart()
     // The track headers' width: drag their right edge; double-click it for
     // the default. Stored in preferences on release.
     property int resizingHeaderWidth: -1
@@ -107,6 +111,7 @@ Item {
     // Clips show inside these bounds. They move in 256 px steps, with a
     // screen of margin, so a scroll re-checks every clip's visibility only
     // when it crosses a step, not on every pixel (500-clip timelines).
+    onCullLeftChanged: sweepTimer.restart()
     readonly property real cullLeft: Math.floor(lanes.contentX / 256) * 256 - 512
     readonly property real cullRight: cullLeft + Math.ceil(lanes.width / 256) * 256 + 1024
 
@@ -114,6 +119,22 @@ Item {
     property var dragIds: []
     property string dragMode: ""
     property real dragFrames: 0
+    // What the Program Monitor's Timecode Overlay During Edit shows: set
+    // while a clip edit runs, only when the frame count changes.
+    readonly property var editFeedback: {
+        if (dragMode === "" || dragMode === "marquee")
+            return null
+        const id = trimId > 0 && dragMode !== "move" && dragMode !== "slide" && dragMode !== "slip" ? trimId : (dragIds.length ? dragIds[0] : 0)
+        const c = id ? timeline.clip(id) : null
+        if (!c)
+            return null
+        const d = Math.round(dragFrames)
+        const point = dragMode === "move" || dragMode === "slide" ? c.start + d
+                    : dragMode === "slip" ? c.start
+                    : trimHead ? c.start + d : c.start + c.length + d
+        return { mode: dragMode, delta: d, frame: point }
+    }
+    onEditFeedbackChanged: Ui.editFeedback = editFeedback
     property int dragRows: 0
     property bool dragVideo: true
     // Alt-drag copies the clips, Ctrl-drag inserts them (Premiere's
@@ -1192,8 +1213,14 @@ Item {
                         width: lanes.contentWidth
                         height: lanes.contentHeight
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        id: emptyLaneMouse
                         hoverEnabled: Ui.tool === "razor"
                         cursorShape: Ui.tool === "hand" ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.ArrowCursor
+                        // Track Select and Zoom show their drawn pointers here too.
+                        readonly property string drawnTool: Ui.tool === "trackForward" || Ui.tool === "trackBackward" ? Ui.tool
+                                                           : Ui.tool === "zoom" ? "zoomIn" : ""
+                        onDrawnToolChanged: if (drawnTool !== "" && typeof trimCursors !== "undefined") trimCursors.apply(emptyLaneMouse, drawnTool, false)
+                                            else cursorShape = Qt.binding(() => Ui.tool === "hand" ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.ArrowCursor)
                         property real pressGlobalX
                         property real pressGlobalY
                         property real startX
@@ -1350,7 +1377,8 @@ Item {
                             required property int index
                             required property var modelData
                             parent: modelData.video ? videoFront.inner : audioFront.inner
-                            visible: modelData.video === false && modelData.keyframes === "track"
+                            visible: modelData.video === false && (modelData.keyframes === "track" || modelData.keyframes === "trackPan")
+                            key: modelData.keyframes === "trackPan" ? "pan" : "volume"
                             y: tl.rowY(index)
                             width: lanes.contentWidth
                             height: tl.heightOf(index)
@@ -1913,7 +1941,18 @@ Item {
             PMenuItem { text: qsTr("Default"); onTriggered: timeline.setClipValue(timeline.selection, "label", -1) }
         }
         PMenuSeparator {}
-        PMenuItem { text: qsTr("Add Marker"); onTriggered: timeline.addClipMarker(tl.menuClip, program.position) }
+        PMenuItem { text: qsTr("Add Clip Marker"); onTriggered: timeline.addClipMarker(tl.menuClip, program.position) }
+        PMenuItem {
+            text: qsTr("Clear Clip Markers")
+            enabled: tl.menuClip > 0 && (timeline.clip(tl.menuClip) || {}).markers !== undefined && timeline.clip(tl.menuClip).markers.length > 0
+            onTriggered: {
+                const id = tl.menuClip
+                timeline.beginGesture()
+                for (const m of timeline.clip(id).markers.slice())
+                    timeline.removeClipMarker(id, m.frame)
+                timeline.endGesture()
+            }
+        }
         PMenuSeparator {}
         PMenuItem { command: "clip.speed" }
         VItem { command: "clip.sceneDetect" }
@@ -2155,9 +2194,16 @@ Item {
             checked: prefs.timelineRulerNumbers !== false
             onTriggered: prefs.set("timelineRulerNumbers", checked)
         }
+        // Start Time: the timecode the sequence's first frame shows.
+        PMenuItem {
+            objectName: "sequenceStartTime"
+            text: qsTr("Start Time…")
+            onTriggered: prompt.ask(qsTr("Start Time"), timeline.startTimecodeText(), (text) => { if (text && !timeline.setStartTimecode(text)) Ui.toast(qsTr("Type a timecode such as 01:00:00:00.")) })
+        }
         PMenuSeparator {}
         // The waveform and track-height options, which Premiere keeps here
         // rather than under the wrench.
+        PMenuItem { objectName: "waveformLabelColor"; text: qsTr("Audio Waveforms Use Label Color"); checkable: true; checked: prefs.timelineWaveformLabelColor !== false; onTriggered: prefs.set("timelineWaveformLabelColor", checked) }
         PMenuItem { text: qsTr("Rectified Audio Waveforms"); checkable: true; checked: prefs.timelineRectified; onTriggered: prefs.set("timelineRectified", checked) }
         PMenuItem { text: qsTr("Logarithmic Waveform Scaling"); checkable: true; checked: prefs.timelineLogWaveforms; onTriggered: prefs.set("timelineLogWaveforms", checked) }
         PMenuItem { text: qsTr("Dynamic Waveforms"); checkable: true; checked: prefs.timelineDynamicWaveforms; onTriggered: prefs.set("timelineDynamicWaveforms", checked) }

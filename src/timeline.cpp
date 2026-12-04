@@ -1696,6 +1696,22 @@ bool Timeline::exportInterchange(const QString &kind, const QString &path) const
     return file.commit();
 }
 
+QVariantList Timeline::clipSummaries() const
+{
+    QVariantList out;
+    out.reserve(m_state.clips.size());
+    for (const Clip &clip : m_state.clips) {
+        QStringList names;
+        for (const Effect &effect : clip.effects)
+            if (const EffectDef *def = effects::find(effect.type); def && !def->name.isEmpty())
+                names.append(def->name);
+        out.append(QVariantMap{{"id", clip.id}, {"name", clip.name.isEmpty() ? QFileInfo(clip.path).fileName() : clip.name},
+                               {"start", clip.start}, {"track", clip.track}, {"video", clip.video}, {"kind", clip.kind},
+                               {"effects", names}});
+    }
+    return out;
+}
+
 QVariantList Timeline::markers() const
 {
     QVariantList list;
@@ -2724,6 +2740,13 @@ bool Timeline::splitClip(int id, qint64 frame)
 {
     const QList<int> group = expand({id});
     return edit(tr("Razor"), [&](TimelineState &state) { state.split(group, frame); });
+}
+
+bool Timeline::splitClipOnly(int id, qint64 frame)
+{
+    if (!m_state.find(id))
+        return false;
+    return edit(tr("Razor"), [&](TimelineState &state) { state.split({id}, frame); });
 }
 
 bool Timeline::splitAt(qint64 frame)
@@ -4673,7 +4696,7 @@ void Timeline::setTrackKeyframes(int track, const QString &mode)
 {
     if (!m_state.validTrack(track))
         return;
-    const QString value = mode == "track" || mode == "none" || mode == "timeRemap" ? mode : QString();
+    const QString value = mode == "track" || mode == "trackPan" || mode == "none" || mode == "timeRemap" ? mode : QString();
     if (m_state.tracks[track].keyframes == value)
         return;
     m_state.tracks[track].keyframes = value;
@@ -4693,6 +4716,25 @@ bool Timeline::setSyncLockAll(bool video, bool on)
         for (Track &track : state.tracks)
             if (track.video == video)
                 track.syncLock = on;
+    });
+}
+
+bool Timeline::toggleTargetedFlag(bool video, const QString &flag)
+{
+    QList<int> tracks;
+    for (const QVariant &v : targetedTracksVariant())
+        if (const int t = v.toInt(); t >= 0 && t < m_state.tracks.size() && m_state.tracks[t].video == video)
+            tracks.append(t);
+    if (tracks.isEmpty())
+        return false;
+    auto has = [&](int t) {
+        const Track &track = m_state.tracks[t];
+        return flag == "hidden" ? track.hidden : flag == "muted" ? track.muted : flag == "solo" ? track.solo : false;
+    };
+    const bool on = !std::all_of(tracks.begin(), tracks.end(), has);
+    return edit(tr("Track Setting"), [&](TimelineState &state) {
+        for (int t : tracks)
+            state.setTrackFlag(t, flag, on);
     });
 }
 
@@ -5753,6 +5795,40 @@ QVariantMap Timeline::layerGeometry(int id, qint64 frame) const
     return {};
 }
 
+namespace {
+// The points an ellipse or rectangle becomes when one of its vertices is
+// edited: the rectangle's corners as a polygon, the ellipse as eight points
+// of a smooth path (four would bow it in between); `shape` gets the kind.
+// The vertices shown for it (Premiere's four) are `shown`'s indices.
+QVector<QPointF> editablePoints(const MaskFrame &m, int *shape, QVector<int> *shown = nullptr)
+{
+    if (m.shape == maskshape::Rectangle) {
+        *shape = maskshape::Polygon;
+        if (shown)
+            *shown = {0, 1, 2, 3};
+        return maskshape::defaultPoints();
+    }
+    if (m.shape == maskshape::Ellipse) {
+        *shape = maskshape::Bezier;
+        if (shown)
+            *shown = {0, 2, 4, 6};
+        QVector<QPointF> pts;
+        for (int i = 0; i < 8; ++i) {
+            const double a = -M_PI / 2 + i * M_PI / 4;
+            pts.append(QPointF(0.5 * std::cos(a), 0.5 * std::sin(a)));
+        }
+        return pts;
+    }
+    *shape = m.shape;
+    if (shown) {
+        shown->clear();
+        for (int i = 0; i < m.points.size(); ++i)
+            shown->append(i);
+    }
+    return m.points.size() >= 3 ? m.points : maskshape::defaultPoints();
+}
+}
+
 QVariantMap Timeline::maskOutline(int id, qint64 frame, double w, double h, int effect) const
 {
     const Clip *clip = m_state.find(id);
@@ -5769,10 +5845,14 @@ QVariantMap Timeline::maskOutline(int id, qint64 frame, double w, double h, int 
     for (const QPolygonF &polygon : path.toFillPolygons())
         for (const QPointF &p : polygon)
             outline.append(QVariantMap{{"x", p.x() / layer.width()}, {"y", p.y() / layer.height()}});
-    if (m.shape >= maskshape::Polygon) {
+    {
+        // Every shape's vertices, an ellipse's and rectangle's too.
+        int kind = 0;
+        QVector<int> shown;
+        const QVector<QPointF> rel = editablePoints(m, &kind, &shown);
         const QTransform turn = QTransform().translate(m.box.center().x(), m.box.center().y()).rotate(m.rotation);
-        for (const QPointF &rel : m.points) {
-            const QPointF p = turn.map(QPointF(rel.x() * m.box.width(), rel.y() * m.box.height()));
+        for (const int i : shown) {
+            const QPointF p = turn.map(QPointF(rel[i].x() * m.box.width(), rel[i].y() * m.box.height()));
             points.append(QVariantMap{{"x", p.x() / layer.width()}, {"y", p.y() / layer.height()}});
         }
     }
@@ -5831,14 +5911,84 @@ bool Timeline::moveMaskPoint(int id, qint64 frame, int point, double u, double v
         return false;
     const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
     const QSizeF layer(std::max(1.0, w), std::max(1.0, h));
-    MaskFrame m = maskFrameOf(clip->effects[index], time, layer);
-    if (point < 0 || point >= m.points.size() || m.box.width() <= 0 || m.box.height() <= 0)
+    const MaskFrame m = maskFrameOf(clip->effects[index], time, layer);
+    if (m.shape <= 0 || m.box.width() <= 0 || m.box.height() <= 0)
+        return false;
+    int kind = 0;
+    QVector<int> shown;
+    QVector<QPointF> pts = editablePoints(m, &kind, &shown);
+    if (point < 0 || point >= shown.size())
         return false;
     // Back through the turn into the box's own fractions.
     const QPointF at = QTransform().rotate(-m.rotation).map(QPointF(u * layer.width(), v * layer.height()) - m.box.center());
-    m.points[point] = QPointF(at.x() / m.box.width(), at.y() / m.box.height());
+    pts[shown[point]] = QPointF(at.x() / m.box.width(), at.y() / m.box.height());
     return edit(tr("Mask Path"), [&](TimelineState &state) {
-        state.find(id)->effects[index].strings["maskPoints"] = maskshape::formatPoints(m.points);
+        if (kind != m.shape)
+            state.setParam(id, index, "maskShape", kind, time);
+        state.find(id)->effects[index].strings["maskPoints"] = maskshape::formatPoints(pts);
+    }, QStringLiteral("maskPoint:%1:%2").arg(id).arg(index));
+}
+
+bool Timeline::insertMaskPoint(int id, qint64 frame, double u, double v, double w, double h, int effect)
+{
+    const Clip *clip = m_state.find(id);
+    const int index = clip ? maskEffect(*clip, effect) : -1;
+    if (index < 0)
+        return false;
+    const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
+    const QSizeF layer(std::max(1.0, w), std::max(1.0, h));
+    const MaskFrame m = maskFrameOf(clip->effects[index], time, layer);
+    if (m.shape <= 0 || m.box.width() <= 0 || m.box.height() <= 0)
+        return false;
+    int kind = 0;
+    QVector<QPointF> pts = editablePoints(m, &kind);
+    const QPointF at = QTransform().rotate(-m.rotation).map(QPointF(u * layer.width(), v * layer.height()) - m.box.center());
+    const QPointF rel(at.x() / m.box.width(), at.y() / m.box.height());
+    // Onto the nearest side, measured in the layer's pixels.
+    int best = 0;
+    double bestDistance = 1e300;
+    for (int i = 0; i < pts.size(); ++i) {
+        const QPointF a(pts[i].x() * m.box.width(), pts[i].y() * m.box.height());
+        const QPointF b(pts[(i + 1) % pts.size()].x() * m.box.width(), pts[(i + 1) % pts.size()].y() * m.box.height());
+        const QPointF p(at);
+        const QPointF ab = b - a;
+        const double len = QPointF::dotProduct(ab, ab);
+        const double t = len > 0 ? std::clamp(QPointF::dotProduct(p - a, ab) / len, 0.0, 1.0) : 0;
+        const QPointF d = p - (a + ab * t);
+        const double distance = QPointF::dotProduct(d, d);
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            best = i;
+        }
+    }
+    pts.insert(best + 1, rel);
+    return edit(tr("Add Mask Vertex"), [&](TimelineState &state) {
+        if (kind != m.shape)
+            state.setParam(id, index, "maskShape", kind, time);
+        state.find(id)->effects[index].strings["maskPoints"] = maskshape::formatPoints(pts);
+    });
+}
+
+bool Timeline::removeMaskPoint(int id, qint64 frame, int point, int effect)
+{
+    const Clip *clip = m_state.find(id);
+    const int index = clip ? maskEffect(*clip, effect) : -1;
+    if (index < 0)
+        return false;
+    const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
+    const MaskFrame m = maskFrameOf(clip->effects[index], time, QSizeF(1000, 1000));
+    if (m.shape <= 0)
+        return false;
+    int kind = 0;
+    QVector<int> shown;
+    QVector<QPointF> pts = editablePoints(m, &kind, &shown);
+    if (point < 0 || point >= shown.size() || pts.size() <= 3)
+        return false;
+    pts.removeAt(shown[point]);
+    return edit(tr("Delete Mask Vertex"), [&](TimelineState &state) {
+        if (kind != m.shape)
+            state.setParam(id, index, "maskShape", kind, time);
+        state.find(id)->effects[index].strings["maskPoints"] = maskshape::formatPoints(pts);
     });
 }
 
@@ -6491,6 +6641,30 @@ QVariantList Timeline::graphicLayers(int id, qint64 frame) const
     return list;
 }
 
+int Timeline::pictureClipAt(qint64 frame, double x, double y, bool fitToFrame) const
+{
+    int best = 0, bestTrack = -1;
+    for (const Clip &clip : m_state.clips) {
+        if (clip.start > frame || clip.end() <= frame || clip.track <= bestTrack || clip.kind == "transition"
+            || !m_state.tracks.value(clip.track).video || m_state.tracks.value(clip.track).hidden || !clip.enabled)
+            continue;
+        const QVariantMap b = clipBounds(clip.id, frame, fitToFrame);
+        if (!b.value("valid").toBool())
+            continue;
+        // Into the box's own frame: about the anchor, then unturned.
+        const double ax = b.value("ax").toDouble(), ay = b.value("ay").toDouble();
+        const double a = qDegreesToRadians(b.value("rotation").toDouble());
+        const double px = b.value("cx").toDouble() + ax, py = b.value("cy").toDouble() + ay; // the pivot
+        const double dx = x - px, dy = y - py;
+        const double lx = std::cos(-a) * dx - std::sin(-a) * dy + ax, ly = std::sin(-a) * dx + std::cos(-a) * dy + ay;
+        if (std::abs(lx) <= b.value("w").toDouble() / 2 && std::abs(ly) <= b.value("h").toDouble() / 2) {
+            best = clip.id;
+            bestTrack = clip.track;
+        }
+    }
+    return best;
+}
+
 QVariantMap Timeline::clipBounds(int id, qint64 frame, bool fitToFrame) const
 {
     const Clip *clip = m_state.find(id);
@@ -6517,17 +6691,24 @@ QVariantMap Timeline::clipBounds(int id, qint64 frame, bool fitToFrame) const
         native = QSizeF(m_state.width, m_state.height);
     const double fit = fitToFrame ? qMin(m_state.width / native.width(), m_state.height / native.height()) : 1.0;
     const double scale = clip->param("motion", "scale", time, 100) / 100.0;
+    // Uniform Scale off: Scale is the height, Scale Width the width.
+    const bool uniform = clip->param("motion", "uniform", time, 1) >= 0.5;
+    const double scaleWidth = uniform ? scale : clip->param("motion", "scaleWidth", time, 100) / 100.0;
     return {{"valid", true},
             {"start", clip->start},
             {"end", clip->end()},
             {"cx", m_state.width / 2.0 + clip->param("motion", "x", time, 0)},
             {"cy", m_state.height / 2.0 + clip->param("motion", "y", time, 0)},
-            {"w", native.width() * fit * scale},
+            {"w", native.width() * fit * scaleWidth},
             {"h", native.height() * fit * scale},
             {"rotation", clip->param("motion", "rotation", time, 0)},
             {"scale", scale * 100},
+            {"scaleWidth", scaleWidth * 100},
+            {"uniform", uniform},
             {"x", clip->param("motion", "x", time, 0)},
             {"y", clip->param("motion", "y", time, 0)},
+            {"ax", clip->param("motion", "anchorX", time, 0)},
+            {"ay", clip->param("motion", "anchorY", time, 0)},
             {"motionIndex", [clip] { for (int i = 0; i < clip->effects.size(); ++i) if (clip->effects[i].type == "motion") return i; return -1; }()}};
 }
 
@@ -7427,6 +7608,30 @@ qint64 Timeline::previousMarker(qint64 frame) const
 
 qint64 Timeline::parseTimecode(const QString &text, qint64 fallback) const
 {
+    return parseTimecodeIn(text, fallback, false);
+}
+
+bool Timeline::setStartTimecode(const QString &text)
+{
+    const QStringList parts = text.trimmed().split(QRegularExpression("[:;.,]"), Qt::SkipEmptyParts);
+    if (parts.isEmpty() || parts.size() > 4)
+        return false;
+    qint64 fields[4] = {0, 0, 0, 0};
+    for (int i = 0; i < parts.size(); ++i) {
+        bool ok = false;
+        const qint64 value = parts[i].toLongLong(&ok);
+        if (!ok || value < 0)
+            return false;
+        fields[4 - parts.size() + i] = value;
+    }
+    const qint64 frames = m_state.framesFromTimecode(fields[0], fields[1], fields[2], fields[3]);
+    if (frames == m_state.startTimecode)
+        return true;
+    return edit(tr("Start Time"), [&](TimelineState &state) { state.startTimecode = frames; });
+}
+
+qint64 Timeline::parseTimecodeIn(const QString &text, qint64 fallback, bool relative) const
+{
     // 00:01:02:03 with any separators, bare digits read from the right in
     // pairs as Premiere does, or +/- a number of frames from `fallback`.
     QString digits = text.trimmed();
@@ -7444,7 +7649,7 @@ qint64 Timeline::parseTimecode(const QString &text, qint64 fallback) const
     if (digits.startsWith('+') || digits.startsWith('-')) {
         bool ok = false;
         const qint64 delta = TimelineState::displayOptions().video == "frames" ? digits.mid(1).toLongLong(&ok)
-                                                                               : parseTimecode(digits.mid(1), -1);
+                                                                               : parseTimecodeIn(digits.mid(1), -1, true);
         ok = delta >= 0;
         return ok ? qMax<qint64>(0, fallback + (digits.startsWith('-') ? -delta : delta)) : fallback;
     }
@@ -7470,7 +7675,8 @@ qint64 Timeline::parseTimecode(const QString &text, qint64 fallback) const
             return fallback;
         fields[4 - parts.size() + i] = value;
     }
-    return m_state.framesFromTimecode(fields[0], fields[1], fields[2], fields[3]);
+    const qint64 frames = m_state.framesFromTimecode(fields[0], fields[1], fields[2], fields[3]);
+    return relative ? frames : qMax<qint64>(0, frames - m_state.startTimecode);
 }
 
 void Timeline::setDisplayOptions(const QString &video, int frameStart, const QString &audio)

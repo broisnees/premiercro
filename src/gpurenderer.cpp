@@ -446,7 +446,7 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
     put(u.fx10, float(padFraction.width()), float(padFraction.height()), tintNow ? 1 : 0, colorpipe::options().linearEffects ? 1 : 0);
     put(u.fx11, layer.silhouetteColor.redF(), layer.silhouetteColor.greenF(), layer.silhouetteColor.blueF(), sp.fields);
     put(u.fx12, layer.toneMap.method, layer.toneMap.gain, layer.toneMap.contrast, layer.toneMap.knee);
-    put(u.fx13, layer.toneMap.highlightSat, layer.toneMap.gamutCompress ? 1 : 0, 0, 0);
+    put(u.fx13, layer.toneMap.highlightSat, layer.toneMap.gamutCompress ? 1 : 0, c.vignetteRound, 0);
     if (layer.maskShape > 0) {
         // Feather and expansion are in layer pixels; the shader works in uv.
         const double w = qMax(1.0, layer.size.width()), h = qMax(1.0, layer.size.height());

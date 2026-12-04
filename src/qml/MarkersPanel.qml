@@ -95,6 +95,15 @@ Item {
             Keys.onDeletePressed: if (panel.selectedMarker) timeline.removeMarker(panel.selectedMarker.frame)
             Keys.onReturnPressed: if (panel.selectedMarker) Ui.editMarker(panel.selectedMarker.frame)
 
+            // One menu for every row, on the selected marker.
+            PMenu {
+                id: rowMenu
+                PMenuItem { text: qsTr("Edit Marker…"); onTriggered: if (panel.selectedMarker) Ui.editMarker(panel.selectedMarker.frame) }
+                PMenuItem { text: qsTr("Go to Marker"); onTriggered: if (panel.selectedMarker) program.seek(panel.selectedMarker.frame) }
+                PMenuItem { text: qsTr("Clear Marker"); onTriggered: if (panel.selectedMarker) timeline.removeMarker(panel.selectedMarker.frame) }
+                PMenuSeparator {}
+                PMenuItem { text: qsTr("Clear All Markers"); onTriggered: timeline.clearMarkers() }
+            }
             delegate: Rectangle {
                 id: row
                 objectName: "markerRow"
@@ -130,13 +139,6 @@ Item {
                             program.seek(row.modelData.frame)
                     }
                     onDoubleClicked: Ui.editMarker(row.modelData.frame)
-                }
-                PMenu {
-                    id: rowMenu
-                    PMenuItem { text: qsTr("Edit Marker…"); onTriggered: Ui.editMarker(row.modelData.frame) }
-                    PMenuItem { text: qsTr("Clear Marker"); onTriggered: timeline.removeMarker(row.modelData.frame) }
-                    PMenuSeparator {}
-                    PMenuItem { text: qsTr("Clear All Markers"); onTriggered: timeline.clearMarkers() }
                 }
             }
 

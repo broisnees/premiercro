@@ -24,6 +24,44 @@ Item {
         return [e.custom ? "c" + e.bin : "", e.folder ? "f" : "i", e.key !== undefined ? e.key : (e.type || "") + "|" + (e.path || "") + "|" + (e.name || "")].join("/")
     }
 
+    function isDefault(item) { return item.type === (item.video ? prefs.transitionVideoDefault : prefs.transitionAudioDefault) }
+    // The list's right-click menus, one each for every row: they act on the
+    // picked entry.
+    PMenu {
+        id: presetMenu
+        PMenuItem {
+            text: panel.picked && panel.picked.preset ? qsTr("Export Preset…") : qsTr("Export All Presets…")
+            onTriggered: win.exportPresets(panel.picked && panel.picked.preset ? [panel.picked.path] : [])
+        }
+        PMenuItem { text: qsTr("Import Presets…"); onTriggered: Ui.run("effects.importPremiere") }
+        PMenuItem {
+            visible: !!panel.picked && panel.picked.preset === true
+            height: visible ? implicitHeight : 0
+            text: qsTr("Delete Preset")
+            onTriggered: library.deletePreset(panel.picked.path)
+        }
+    }
+    PMenu {
+        id: customMenu
+        PMenuItem {
+            visible: !!panel.picked && panel.picked.folder === true
+            height: visible ? implicitHeight : 0
+            text: qsTr("Rename")
+            onTriggered: { const item = panel.picked; prompt.ask(qsTr("Rename Custom Bin"), item.name, (text) => library.renameCustomBin(item.bin, text)) }
+        }
+        PMenuItem { text: panel.picked && panel.picked.folder ? qsTr("Delete Custom Bin") : qsTr("Remove from Bin"); onTriggered: panel.deletePicked() }
+    }
+    PMenu {
+        id: transitionMenu
+        objectName: "transitionMenu"
+        PMenuItem {
+            objectName: "setDefaultTransition"
+            text: qsTr("Set Selected as Default Transition")
+            enabled: !!panel.picked && !panel.isDefault(panel.picked)
+            onTriggered: prefs.set(panel.picked.video ? "transitionVideoDefault" : "transitionAudioDefault", panel.picked.type)
+        }
+        PMenuItem { text: qsTr("Apply to Selection"); enabled: timeline.selection.length > 0; onTriggered: panel.apply(panel.picked) }
+    }
     function keyOf(item) { return item.preset ? "p:" + item.path : (item.transition ? "t:" : "e:") + item.type }
     function itemFor(key) {
         if (key.startsWith("p:"))
@@ -239,6 +277,17 @@ Item {
                     spacing: 6
                     Icon {
                         anchors.verticalCenter: parent.verticalCenter
+                        // The default transition's icon is outlined, as in Premiere.
+                        Rectangle {
+                            visible: entry.modelData.transition === true && panel.isDefault(entry.modelData)
+                            anchors.centerIn: parent
+                            width: parent.width + 5
+                            height: parent.height + 5
+                            radius: 3
+                            color: "transparent"
+                            border.color: Style.accent
+                            border.width: 1.5
+                        }
                         name: entry.modelData.folder ? ((panel.openFolders[entry.modelData.key] !== false || panel.filter !== "") ? "chevronDown" : "chevronRight")
                                                      : entry.modelData.preset || entry.modelData.look ? "star" : entry.modelData.transition ? "roll" : "fx"
                         size: entry.modelData.folder ? 10 : 13
@@ -285,6 +334,8 @@ Item {
                                 customMenu.popup()
                             else if (entry.modelData.preset || entry.modelData.key === "Presets")
                                 presetMenu.popup()
+                            else if (entry.modelData.transition)
+                                transitionMenu.popup()
                             return
                         }
                         if (!entry.modelData.folder)
@@ -294,30 +345,6 @@ Item {
                         panel.openFolders = next
                     }
                     onDoubleClicked: if (!entry.modelData.folder) panel.apply(entry.modelData)
-                }
-                PMenu {
-                    id: presetMenu
-                    PMenuItem {
-                        text: entry.modelData.preset ? qsTr("Export Preset…") : qsTr("Export All Presets…")
-                        onTriggered: win.exportPresets(entry.modelData.preset ? [entry.modelData.path] : [])
-                    }
-                    PMenuItem { text: qsTr("Import Presets…"); onTriggered: Ui.run("effects.importPremiere") }
-                    PMenuItem {
-                        visible: entry.modelData.preset === true
-                        height: visible ? implicitHeight : 0
-                        text: qsTr("Delete Preset")
-                        onTriggered: library.deletePreset(entry.modelData.path)
-                    }
-                }
-                PMenu {
-                    id: customMenu
-                    PMenuItem {
-                        visible: entry.modelData.folder === true
-                        height: visible ? implicitHeight : 0
-                        text: qsTr("Rename")
-                        onTriggered: prompt.ask(qsTr("Rename Custom Bin"), entry.modelData.name, (text) => library.renameCustomBin(entry.modelData.bin, text))
-                    }
-                    PMenuItem { text: entry.modelData.folder ? qsTr("Delete Custom Bin") : qsTr("Remove from Bin"); onTriggered: panel.deletePicked() }
                 }
             }
         }

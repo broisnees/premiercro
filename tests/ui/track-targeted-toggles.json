@@ -1,0 +1,14 @@
+[
+ {"wait": 800},
+ {"eval": "Ui.transitionClipboard = { track: (i) => timeline.tracks.find(t => t.index === i), targeted: () => timeline.targetedTracks.filter(i => !Ui.transitionClipboard.track(i).video) }; Ui.transitionClipboard.targeted().length"},
+ {"eval": "timeline.toggleTargetedFlag(false, 'muted'); true"},
+ {"check": "Ui.transitionClipboard.targeted().length > 0 && Ui.transitionClipboard.targeted().every(i => Ui.transitionClipboard.track(i).muted)", "note": "Toggle Mute for All Targeted Audio Tracks mutes them"},
+ {"check": "timeline.tracks.filter(t => !t.video && !Ui.transitionClipboard.targeted().includes(t.index)).every(t => !t.muted)", "note": "and only them"},
+ {"eval": "timeline.undo(); true"},
+ {"check": "timeline.tracks.every(t => !t.muted)", "note": "one undo takes it back"},
+ {"eval": "timeline.toggleTargetedFlag(false, 'solo'); timeline.toggleTargetedFlag(false, 'solo'); true"},
+ {"check": "timeline.tracks.every(t => !t.solo)", "note": "toggling solo twice turns it back off"},
+ {"eval": "timeline.toggleTargetedFlag(true, 'hidden'); true"},
+ {"check": "timeline.targetedTracks.filter(i => Ui.transitionClipboard.track(i).video).every(i => Ui.transitionClipboard.track(i).hidden)", "note": "Toggle Track Output turns targeted video tracks' output off"},
+ {"quit": 0}
+]

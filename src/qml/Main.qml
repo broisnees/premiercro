@@ -7,6 +7,8 @@ import A1Edit
 
 ApplicationWindow {
     id: win
+    // The one Screen attachment the icons read their pixel ratio from.
+    Binding { target: Ui; property: "devicePixelRatio"; value: win.Screen.devicePixelRatio }
     width: 1680
     height: 1000
     minimumWidth: 1100
@@ -1012,6 +1014,15 @@ ApplicationWindow {
             { id: "trim.forward", label: qsTr("Trim Forward"), category: qsTr("Sequence"), keys: ["Ctrl+Right"], run: () => win.nudgeObject(1, 0) || Ui.trimNudge(1) },
             { id: "trim.backwardMany", label: qsTr("Trim Backward Many"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+Left"], run: () => win.nudgeObject(-5, 0) || Ui.trimNudge(-Ui.largeTrimFrames()) },
             { id: "trim.forwardMany", label: qsTr("Trim Forward Many"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+Right"], run: () => win.nudgeObject(5, 0) || Ui.trimNudge(Ui.largeTrimFrames()) },
+            // Premiere's Select Nearest Edit Point as ...: the edit nearest
+            // the playhead on the targeted tracks, picked as that kind of trim.
+            { id: "sequence.selectEditRippleIn", label: qsTr("Select Nearest Edit Point as Ripple In"), category: qsTr("Sequence"), keys: [], run: () => win.pickNearestEdit(true, "ripple") },
+            { id: "sequence.selectEditRippleOut", label: qsTr("Select Nearest Edit Point as Ripple Out"), category: qsTr("Sequence"), keys: [], run: () => win.pickNearestEdit(false, "ripple") },
+            { id: "sequence.selectEditRoll", label: qsTr("Select Nearest Edit Point as Roll"), category: qsTr("Sequence"), keys: [], run: () => win.pickNearestEdit(true, "roll") },
+            { id: "sequence.selectEditTrimIn", label: qsTr("Select Nearest Edit Point as Trim In"), category: qsTr("Sequence"), keys: [], run: () => win.pickNearestEdit(true, "trim") },
+            { id: "sequence.selectEditTrimOut", label: qsTr("Select Nearest Edit Point as Trim Out"), category: qsTr("Sequence"), keys: [], run: () => win.pickNearestEdit(false, "trim") },
+            { id: "sequence.toggleTrimType", label: qsTr("Toggle Trim Type"), category: qsTr("Sequence"), keys: [], enabled: () => Ui.selectedEdits.length > 0,
+              run: () => { const next = { trim: "ripple", ripple: "roll", roll: "trim" }; Ui.selectedEdits = Ui.selectedEdits.map(e => Object.assign({}, e, { mode: next[e.mode] || "trim" })) } },
             { id: "sequence.closeGap", label: qsTr("Close Gap"), category: qsTr("Sequence"), keys: [], run: () => timeline.closeGaps() },
             { id: "sequence.nextGap", label: qsTr("Go to Next Gap"), category: qsTr("Sequence"), keys: ["Shift+;"], run: () => program.seek(timeline.nextGap(program.position)) },
             { id: "sequence.previousGap", label: qsTr("Go to Previous Gap"), category: qsTr("Sequence"), keys: ["Ctrl+Shift+;"], run: () => program.seek(timeline.previousGap(program.position)) },
@@ -1030,7 +1041,7 @@ ApplicationWindow {
             { id: "clip.nest", label: qsTr("Nest…"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0, run: () => timeline.nestSelection() },
             { id: "clip.removeTransitions", label: qsTr("Remove Transitions"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0, run: () => timeline.removeTransitions() },
             { id: "clip.openInSource", label: qsTr("Open in Source Monitor"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0,
-              run: () => { session.loadSource(timeline.clip(timeline.selection[0]).path); Ui.activeMonitor = "source"; Ui.showSourceTab() } },
+              run: () => win.openClipInSource(timeline.selection[0]) },
             { id: "clip.revealInProject", label: qsTr("Reveal in Project"), category: qsTr("Clip"), keys: [], enabled: () => timeline.selection.length > 0,
               run: () => { Ui.selectedMedia = timeline.clip(timeline.selection[0]).path; Ui.activePanel = "project" } },
             { id: "clip.proxy", label: qsTr("Create Proxies"), category: qsTr("Clip"), keys: [], run: () => proxies.create(timeline.selection.map(id => timeline.clipPath(id))) },
@@ -1081,6 +1092,10 @@ ApplicationWindow {
             { id: "sequence.linkedSelection", label: qsTr("Linked Selection"), category: qsTr("Sequence"), keys: [], run: () => timeline.linkedSelection = !timeline.linkedSelection },
             { id: "sequence.addVideoTrack", label: qsTr("Add Video Track"), category: qsTr("Sequence"), keys: [], run: () => timeline.addTrack(true) },
             { id: "sequence.addAudioTrack", label: qsTr("Add Audio Track"), category: qsTr("Sequence"), keys: [], run: () => timeline.addTrack(false) },
+            { id: "sequence.nudgeUp", label: qsTr("Nudge Clip Selection Up"), category: qsTr("Sequence"), keys: ["Alt+Up"],
+              enabled: () => timeline.selection.length > 0, run: () => timeline.moveClips(timeline.selection, 0, -1) },
+            { id: "sequence.nudgeDown", label: qsTr("Nudge Clip Selection Down"), category: qsTr("Sequence"), keys: ["Alt+Down"],
+              enabled: () => timeline.selection.length > 0, run: () => timeline.moveClips(timeline.selection, 0, 1) },
             { id: "sequence.nudgeLeft", label: qsTr("Nudge Clip Selection Left One Frame"), category: qsTr("Sequence"), keys: ["Alt+Left"], run: () => timeline.nudgeSelection(-1) },
             { id: "sequence.nudgeRight", label: qsTr("Nudge Clip Selection Right One Frame"), category: qsTr("Sequence"), keys: ["Alt+Right"], run: () => timeline.nudgeSelection(1) },
             { id: "sequence.nudgeLeftMany", label: qsTr("Nudge Clip Selection Left Five Frames"), category: qsTr("Sequence"), keys: ["Alt+Shift+Left"], run: () => timeline.nudgeSelection(-prefs.trimLargeOffset) },
@@ -1269,6 +1284,15 @@ ApplicationWindow {
             { id: "play.stepBackMany", label: qsTr("Step Back Many Frames"), category: qsTr("Playback"), keys: ["Shift+Left"], run: () => Ui.player().step(-prefs.playbackStepLarge) },
             { id: "play.stepForwardMany", label: qsTr("Step Forward Many Frames"), category: qsTr("Playback"), keys: ["Shift+Right"], run: () => Ui.player().step(prefs.playbackStepLarge) },
             { id: "play.previousEdit", label: qsTr("Go to Previous Edit Point"), category: qsTr("Playback"), keys: ["Up"], run: () => { program.pause(); program.seek(timeline.nextTargetedEdit(program.position, false)) } },
+            // Effect Controls' keyframe navigator as commands (Premiere has
+            // them in Keyboard Shortcuts): the clip shown there, or the
+            // first selected clip.
+            { id: "keyframe.next", label: qsTr("Go to Next Keyframe"), category: qsTr("Effect Controls"), keys: [],
+              run: () => { const id = effectControlsPanel.videoId || timeline.selection[0] || 0; if (id) { program.pause(); program.seek(timeline.nextKey(id, program.position, true)) } } },
+            { id: "keyframe.previous", label: qsTr("Go to Previous Keyframe"), category: qsTr("Effect Controls"), keys: [],
+              run: () => { const id = effectControlsPanel.videoId || timeline.selection[0] || 0; if (id) { program.pause(); program.seek(timeline.nextKey(id, program.position, false)) } } },
+            { id: "keyframe.toggle", label: qsTr("Add or Remove Keyframe"), category: qsTr("Effect Controls"), keys: [],
+              run: () => effectControlsPanel.toggleKeyAtPlayhead() },
             { id: "play.nextEdit", label: qsTr("Go to Next Edit Point"), category: qsTr("Playback"), keys: ["Down"], run: () => { program.pause(); program.seek(timeline.nextTargetedEdit(program.position, true)) } },
             { id: "play.start", label: qsTr("Go to Sequence-Clip Start"), category: qsTr("Playback"), keys: ["Home"], run: () => Ui.player().seek(0) },
             { id: "play.end", label: qsTr("Go to Sequence-Clip End"), category: qsTr("Playback"), keys: ["End"], run: () => Ui.player().seek(Ui.player().duration) },
@@ -1497,6 +1521,7 @@ ApplicationWindow {
               run: () => win.saveFile("markers", qsTr("Export Markers"), timeline.activeName + " markers.csv", qsTr("Markers (CSV or HTML)"), ["*.csv", "*.html"]) },
             { id: "captions.toggle", label: qsTr("Show Captions"), category: qsTr("Captions"), keys: [], run: () => timeline.showCaptions = !timeline.showCaptions },
             { id: "window.markers", label: qsTr("Markers"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("markers") },
+            { id: "window.search", label: qsTr("Search"), category: qsTr("Window"), keys: [], run: () => { Ui.showPanel("search"); searchPanel.focusField() } },
             { id: "lumetri.browseLook", label: qsTr("Browse for a Look…"), category: qsTr("Color"), keys: [],
               run: () => win.openFiles("look", qsTr("Choose a Look (.cube LUT or .look)"), false, qsTr("Looks"), ["*.cube", "*.CUBE", "*.look", "*.LOOK"]) },
             { id: "window.scopes", label: qsTr("Lumetri Scopes"), category: qsTr("Window"), keys: [], run: () => Ui.showPanel("scopes") },
@@ -1660,6 +1685,39 @@ ApplicationWindow {
         }
     }
 
+    // A timeline clip in the Source Monitor as Premiere opens it: its media
+    // with the clip's In and Out marked and the frame under the playhead
+    // (or its first) showing.
+    function openClipInSource(id) {
+        const c = timeline.clip(id)
+        if (!c || !c.path)
+            return
+        session.loadSource(c.path)
+        if (c.kind === "media" && c.sourceUs >= 0) {
+            const span = Math.max(1, Math.round(c.length * (c.speed || 1)))
+            const first = Math.round(c.inPoint)
+            session.setSourceRangeFrames(first, first + span)
+            const into = program.position >= c.start && program.position < c.start + c.length ? Math.round((program.position - c.start) * (c.speed || 1)) : 0
+            source.seek(first + into)
+        }
+        Ui.activeMonitor = "source"
+        Ui.showSourceTab()
+    }
+    // The edit point nearest the playhead, picked as `mode` on its incoming
+    // clip's head (`head`) or outgoing clip's tail; the playhead goes to it.
+    function pickNearestEdit(head, mode) {
+        const p = timeline.editPointAt(program.position)
+        if (p.frame === undefined)
+            return false
+        const clipId = mode === "roll" ? (p.incoming || p.outgoing) : head ? p.incoming : p.outgoing
+        if (!clipId)
+            return false
+        Ui.selectedEdits = [{ clipId: clipId, head: mode === "roll" ? p.incoming !== 0 : head, mode: mode }]
+        program.seek(p.frame)
+        Ui.activePanel = "timeline"
+        return true
+    }
+
     // ---- Wiring -----------------------------------------------------------------
 
     Connections { target: mediaPool; function onMessage(text) { toast.show(text) } }
@@ -1744,6 +1802,7 @@ ApplicationWindow {
         Ui.voiceOverRecorder = voiceOverRecorder
         Ui.voiceOverSettings = voiceOverSettings
         Ui.transitionDialog = transitionDialog
+        program.setMonitorVolume(prefs.playbackMonitorMute ? 0 : prefs.playbackMonitorVolume)
         Ui.restoreWorkspaces()
         Qt.callLater(applySizes)
         program.resolution = prefs.playbackResolution
@@ -1788,12 +1847,17 @@ ApplicationWindow {
             implicitHeight: 26
             contentItem: Text {
                 text: barItem.text.replace("&", "")
-                color: barItem.highlighted ? "white" : Style.text
+                color: barItem.highlighted ? Style.strong : Style.text
                 font: barItem.font
                 verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: Text.AlignHCenter
             }
-            background: Rectangle { color: barItem.highlighted ? Style.hover : "transparent" }
+            // As the macOS menu bar: a rounded highlight inset in the bar.
+            background: Rectangle {
+                anchors { fill: parent; topMargin: 3; bottomMargin: 3 }
+                radius: 5
+                color: barItem.highlighted ? (Style.light ? Qt.rgba(0, 0, 0, 0.1) : Qt.rgba(1, 1, 1, 0.14)) : "transparent"
+            }
         }
         AppMenu {
             title: qsTr("&File")
@@ -2468,6 +2532,7 @@ ApplicationWindow {
             Cmd { command: "window.history" }
             Cmd { command: "window.libraries" }
             Cmd { command: "window.markers" }
+            Cmd { command: "window.search" }
             Cmd { command: "window.production" }
             Cmd { command: "window.review" }
             Cmd { command: "window.teamProject" }
@@ -2559,6 +2624,52 @@ ApplicationWindow {
             visible: !win.showHome
             IconButton { icon: "undo"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Undo"); enabled: timeline.canUndo; onClicked: timeline.undo() }
             IconButton { icon: "redo"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Redo"); enabled: timeline.canRedo; onClicked: timeline.redo() }
+            IconButton { objectName: "searchButton"; icon: "search"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Search the open project"); onClicked: commands.run("window.search") }
+            // Playback volume: what I hear, not the mix or the export.
+            IconButton {
+                id: volumeButton
+                objectName: "monitorVolumeButton"
+                readonly property real level: prefs.playbackMonitorMute ? 0 : prefs.playbackMonitorVolume
+                icon: level <= 0 ? "speakerMuted" : level < 0.5 ? "speakerLow" : "speaker"
+                implicitHeight: 20; implicitWidth: 22; iconSize: 12
+                checked: volumePopup.opened
+                tip: qsTr("Playback Volume: %1 (what you hear; the mix and exports don't change)").arg(prefs.playbackMonitorMute ? qsTr("muted") : Math.round(prefs.playbackMonitorVolume * 100) + "%")
+                onClicked: volumePopup.opened ? volumePopup.close() : volumePopup.open()
+                onRightClicked: prefs.set("playbackMonitorMute", !prefs.playbackMonitorMute)
+                Popup {
+                    id: volumePopup
+                    objectName: "monitorVolumePopup"
+                    y: parent.height + 6
+                    x: parent.width - width
+                    width: 200
+                    padding: 10
+                    background: Rectangle { color: Style.menu; border.color: Style.tipBorder; radius: 8 }
+                    contentItem: RowLayout {
+                        spacing: 8
+                        IconButton {
+                            icon: prefs.playbackMonitorMute ? "speakerMuted" : "speaker"
+                            iconSize: 13; implicitWidth: 22; implicitHeight: 22
+                            tip: prefs.playbackMonitorMute ? qsTr("Unmute") : qsTr("Mute")
+                            onClicked: prefs.set("playbackMonitorMute", !prefs.playbackMonitorMute)
+                        }
+                        PSlider {
+                            objectName: "monitorVolumeSlider"
+                            Layout.fillWidth: true
+                            from: 0; to: 1
+                            value: prefs.playbackMonitorVolume
+                            onMoved: { prefs.set("playbackMonitorVolume", value); if (prefs.playbackMonitorMute && value > 0) prefs.set("playbackMonitorMute", false) }
+                        }
+                        Text {
+                            Layout.preferredWidth: 32
+                            horizontalAlignment: Text.AlignRight
+                            text: prefs.playbackMonitorMute ? "—" : Math.round(prefs.playbackMonitorVolume * 100) + "%"
+                            color: Style.textDim
+                            font.pixelSize: Style.small
+                            font.features: { "tnum": 1 }
+                        }
+                    }
+                }
+            }
             IconButton { icon: "maximize"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Maximize Video Output"); checked: videoOutput.shown; onClicked: commands.run("window.videoOutput") }
             IconButton { icon: "settings"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Preferences"); onClicked: preferencesDialog.open(0) }
             IconButton { icon: "help"; implicitHeight: 20; implicitWidth: 22; iconSize: 12; tip: qsTr("Keyboard Shortcuts"); onClicked: keyboardDialog.open() }
@@ -2600,6 +2711,7 @@ ApplicationWindow {
         TextPanel { id: textPanel }
         EssentialSound { id: soundPanel }
         InfoPanel { id: infoPanel }
+        SearchPanel { id: searchPanel }
         MetadataPanel { id: metadataPanel }
         EventsPanel { id: eventsPanel }
         ProgressPanel { id: progressPanel }
@@ -2630,7 +2742,7 @@ ApplicationWindow {
                               info: infoPanel, metadata: metadataPanel, events: eventsPanel, progress: progressPanel, browser: browserPanel, reference: referencePanel,
                               timecode: timecodePanel, properties: propertiesPanel, templates: templatesPanel, colorManagement: colorManagementPanel, motion: motionPanel,
                               imageEditor: imageEditorPanel, production: productionPanel, teamProject: teamPanel, review: reviewPanel,
-                              libraries: librariesPanel, audioAnalysis: audioAnalysisPanel }
+                              libraries: librariesPanel, audioAnalysis: audioAnalysisPanel, search: searchPanel }
             // Bin tabs and windows saved in the layout come back with it.
             win.restoreBinPanels()
             // Out of the window while waiting (still hidden, so the panels'
@@ -2880,6 +2992,13 @@ ApplicationWindow {
 
     // ---- Overlays ----------------------------------------------------------------
 
+    Connections {
+        target: prefs
+        function onChanged(key) {
+            if (key === "playbackMonitorVolume" || key === "playbackMonitorMute")
+                program.setMonitorVolume(prefs.playbackMonitorMute ? 0 : prefs.playbackMonitorVolume)
+        }
+    }
     // An empty side frame opens to take a dragged panel only once the tab
     // comes near that side, then stays for the rest of the drag. It used to
     // open as soon as any tab drag began, so the monitors shrank and every

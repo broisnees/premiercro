@@ -1,0 +1,8 @@
+[
+ {"wait": 800},
+ {"eval": "const id = timeline.topVideoClipAt(30); Ui.transitionClipboard = { missing: [] }; for (const t of ['mosaic', 'sharpen', 'unsharpMask', 'noise', 'vignette', 'directionalBlur', 'mirror', 'findEdges', 'emboss', 'grain', 'brushStrokes']) { timeline.addEffect([id], t); const fx = timeline.clip(id).effects; const last = fx[fx.length - 1]; if (last.type !== t || !last.params.some(p => p.key === 'maskShape')) Ui.transitionClipboard.missing.push(t) } true"},
+ {"check": "Ui.transitionClipboard.missing.length === 0", "note": "Sharpen, Mosaic, Noise, Vignette, the blurs, Mirror and the Stylize effects take masks, as in Premiere"},
+ {"eval": "const id = timeline.topVideoClipAt(30); const fx = timeline.clip(id).effects; const i = fx.findIndex(e => e.type === 'mosaic'); timeline.setMaskShape(id, 30, 1, i); true"},
+ {"check": "timeline.clip(timeline.topVideoClipAt(30)).effects.find(e => e.type === 'mosaic').params.find(p => p.key === 'maskShape').value === 1", "note": "an ellipse mask on Mosaic"},
+ {"quit": 0}
+]

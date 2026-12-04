@@ -10,7 +10,7 @@ Rectangle {
     id: header
     property var track: ({})
     property int baseHeight: 36
-    property Item panel: null
+    property TimelinePanel panel: null
     property int row: -1
     readonly property bool isTarget: track.index === (track.video ? timeline.videoTarget : timeline.audioTarget)
     // The target cell lights only while its kind is targeted (Ctrl+0/9).
@@ -80,9 +80,12 @@ Rectangle {
         const c = timeline.clip(id)
         return c.effects ? c.effects.findIndex(e => e.type === bandEffect) : -1
     }
+    // The track automation the keyframe buttons work on: volume, or the
+    // Panner's Balance.
+    readonly property string autoKey: keyframeMode === "trackPan" ? "pan" : "volume"
     function goToKey(forward) {
-        if (keyframeMode === "track") {
-            const keys = timeline.trackAutomationKeys(track.index, "volume")
+        if (keyframeMode === "track" || keyframeMode === "trackPan") {
+            const keys = timeline.trackAutomationKeys(track.index, autoKey)
             const now = program.position
             let best = -1
             for (const k of keys) {
@@ -109,13 +112,13 @@ Rectangle {
             program.seek(next)
     }
     function toggleKey() {
-        if (keyframeMode === "track") {
-            const keys = timeline.trackAutomationKeys(track.index, "volume")
+        if (keyframeMode === "track" || keyframeMode === "trackPan") {
+            const keys = timeline.trackAutomationKeys(track.index, autoKey)
             const here = keys.find(k => Math.abs(k.frame - program.position) < 0.5)
             if (here)
-                timeline.removeTrackAutomationKey(track.index, "volume", here.frame)
+                timeline.removeTrackAutomationKey(track.index, autoKey, here.frame)
             else
-                timeline.writeTrackAutomation(track.index, "volume", track.volume || 0, program.position)
+                timeline.writeTrackAutomation(track.index, autoKey, autoKey === "pan" ? (track.pan || 0) : (track.volume || 0), program.position)
             return
         }
         const id = clipHere()
@@ -212,6 +215,12 @@ Rectangle {
         PMenuItem { command: "sequence.deleteEmptyTracks" }
         PMenuItem { command: "sequence.addSubmix"; visible: header.track.video === false }
         PMenuSeparator {}
+        // As Premiere's track menu: on every targeted track of this kind,
+        // in one undo step.
+        PMenuItem { objectName: "toggleTargetedOutput"; visible: header.track.video === true; height: visible ? implicitHeight : 0; text: qsTr("Toggle Track Output for All Targeted Video Tracks"); onTriggered: timeline.toggleTargetedFlag(true, "hidden") }
+        PMenuItem { objectName: "toggleTargetedMute"; visible: header.track.video === false; height: visible ? implicitHeight : 0; text: qsTr("Toggle Mute for All Targeted Audio Tracks"); onTriggered: timeline.toggleTargetedFlag(false, "muted") }
+        PMenuItem { objectName: "toggleTargetedSolo"; visible: header.track.video === false; height: visible ? implicitHeight : 0; text: qsTr("Toggle Solo for All Targeted Audio Tracks"); onTriggered: timeline.toggleTargetedFlag(false, "solo") }
+        PMenuSeparator {}
         PMenuItem { text: header.track.locked ? qsTr("Unlock Track") : qsTr("Lock Track"); onTriggered: timeline.setTrackFlag(header.track.index, "locked", !header.track.locked) }
         PMenuItem {
             objectName: "freezeTrackItem"
@@ -251,6 +260,13 @@ Rectangle {
             checkable: true
             checked: header.keyframeMode === "track"
             onTriggered: timeline.setTrackKeyframes(header.track.index, "track")
+        }
+        PMenuItem {
+            visible: header.track.video === false
+            text: qsTr("Track Keyframes (Panner: Balance)")
+            checkable: true
+            checked: header.keyframeMode === "trackPan"
+            onTriggered: timeline.setTrackKeyframes(header.track.index, "trackPan")
         }
         PMenuItem {
             text: qsTr("Hide Keyframes")

@@ -1,0 +1,16 @@
+[
+ {"wait": 800},
+ {"eval": "timeline.setInOutRange(30, 120); Ui.transitionClipboard = { find: function f(o, n) { if (!o) return null; if (o.objectName === n && o.visible) return o; for (const c of Array.from(o.children || [])) { const r = f(c, n); if (r) return r } return null } }; true"},
+ {"wait": 300},
+ {"eval": "const C = Ui.transitionClipboard; const h = C.find(programPanel, 'miniInHandle'); const g = h.mapToItem(null, h.width / 2, h.height / 2); C.from = [g.x, g.y]; true"},
+ {"press": "Ui.transitionClipboard.from"},
+ {"move": "[Ui.transitionClipboard.from[0] + 10, Ui.transitionClipboard.from[1]]"},
+ {"move": "[Ui.transitionClipboard.from[0] + 50, Ui.transitionClipboard.from[1]]"},
+ {"release": "[Ui.transitionClipboard.from[0] + 50, Ui.transitionClipboard.from[1]]"},
+ {"wait": 200},
+ {"check": "timeline.inPoint > 30 && timeline.outPoint === 120", "note": "dragging the In mark on the monitor's ruler moves it"},
+ {"eval": "timeline.undo(); true"},
+ {"wait": 100},
+ {"check": "timeline.inPoint === 30", "note": "as one undo step"},
+ {"quit": 0}
+]

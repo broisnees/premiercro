@@ -1,0 +1,16 @@
+[
+ {"wait": 800},
+ {"eval": "Ui.transitionClipboard = { find: function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null } }; Ui.transitionClipboard.btn = Ui.transitionClipboard.find(win.menuBar, 'monitorVolumeButton'); const p = Ui.transitionClipboard.btn.mapToItem(null, 11, 10); Ui.transitionClipboard.at = [p.x, p.y]; !!Ui.transitionClipboard.btn"},
+ {"check": "Ui.transitionClipboard.btn.icon === 'speaker'", "note": "the top bar has a playback volume button, at full volume"},
+ {"click": "Ui.transitionClipboard.at"},
+ {"wait": 200},
+ {"check": "Ui.transitionClipboard.btn.checked", "note": "a click opens its slider"},
+ {"eval": "prefs.set('playbackMonitorVolume', 0.3); true"},
+ {"wait": 100},
+ {"check": "Ui.transitionClipboard.btn.icon === 'speakerLow' && timeline.masterVolume === timeline.masterVolume", "note": "turning it down shows the quieter icon"},
+ {"click": "[Ui.transitionClipboard.at[0], Ui.transitionClipboard.at[1], 'right']"},
+ {"wait": 100},
+ {"check": "prefs.playbackMonitorMute && Ui.transitionClipboard.btn.icon === 'speakerMuted'", "note": "right-click mutes"},
+ {"eval": "prefs.set('playbackMonitorMute', false); prefs.set('playbackMonitorVolume', 1); true"},
+ {"quit": 0}
+]

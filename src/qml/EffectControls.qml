@@ -37,8 +37,13 @@ Item {
     property bool timelineView: true
     // The sequence markers that fall inside the clip, for the time ruler.
     readonly property var laneMarkers: timeline.markers.filter(m => m.frame >= clipStart && m.frame < clipStart + clipLength)
-    readonly property real leftWidth: timelineView ? Math.max(330, width * split) : width - 14
-    readonly property real laneWidth: timelineView ? Math.max(40, width - leftWidth - 14) : 0
+    // The keyframe area shows while the panel has room for it beside the
+    // properties; a narrow panel gives the properties the whole width.
+    // Squeezed, it pushed the property column out of sight but for its
+    // reset buttons.
+    readonly property bool lanesShown: timelineView && width >= 330 + 140 + 14
+    readonly property real leftWidth: lanesShown ? Math.max(330, Math.min(width * split, width - 140 - 14)) : width - 14
+    readonly property real laneWidth: lanesShown ? Math.max(40, width - leftWidth - 14) : 0
     readonly property var anyClip: videoId ? videoClip : audioClip
     // The Master chip: the master clip's effects (every clip of the media
     // gets them) instead of this clip's own.
@@ -57,6 +62,63 @@ Item {
     property bool audioUnits: false      // Show Audio Time Units
     property var expanded: ({})          // properties twirled open to their graphs
     property var selectedEffect: null    // {clipId, index}: Remove Selected Effect, Effect Enabled
+    // The effect heading's right-click menu: one for every heading.
+    property Item menuHeader: null
+    function openEffectMenu(header) {
+        menuHeader = header
+        effectMenu.popup()
+    }
+    PMenu {
+        id: effectMenu
+        readonly property var fx: controls.menuHeader ? controls.menuHeader.effectData : null
+        readonly property int targetClip: controls.menuHeader ? controls.menuHeader.clipId : 0
+        PMenuItem {
+            text: qsTr("Cut")
+            enabled: !!effectMenu.fx && controls.menuHeader.removable
+            onTriggered: { timeline.copyEffects(effectMenu.targetClip, [effectMenu.fx.index]); controls.menuHeader.removed() }
+        }
+        PMenuItem { text: qsTr("Copy"); enabled: !!effectMenu.fx; onTriggered: timeline.copyEffects(effectMenu.targetClip, [effectMenu.fx.index]) }
+        PMenuItem { text: qsTr("Paste"); enabled: timeline.hasEffectClipboard() && effectMenu.targetClip > 0; onTriggered: timeline.pasteEffects([effectMenu.targetClip]) }
+        PMenuItem {
+            text: qsTr("Clear")
+            enabled: !!effectMenu.fx && controls.menuHeader.removable
+            onTriggered: controls.menuHeader.removed()
+        }
+        PMenuSeparator {}
+        PMenuItem {
+            text: qsTr("Effect Enabled")
+            checkable: true
+            enabled: !!effectMenu.fx && controls.menuHeader.canToggle
+            checked: !!effectMenu.fx && effectMenu.fx.enabled !== false
+            onTriggered: timeline.setEffectEnabled(effectMenu.targetClip, effectMenu.fx.index, checked)
+        }
+        PMenuItem {
+            text: qsTr("Save Preset…")
+            enabled: !!effectMenu.fx && controls.menuHeader.canToggle
+            onTriggered: Ui.run("internal.savePreset:" + effectMenu.targetClip + ":" + controls.menuHeader.blockKey)
+        }
+        PMenuSeparator {}
+        PMenuItem { text: qsTr("Reset Effect"); enabled: !!effectMenu.fx; onTriggered: controls.menuHeader.reset() }
+    }
+    // Add or Remove Keyframe (the command): on the picked effect's keyframed
+    // properties, else on every keyframed property of the clip, as one step.
+    function toggleKeyAtPlayhead() {
+        const id = selectedEffect ? selectedEffect.clipId : (videoId || timeline.selection[0] || 0)
+        const clip = id ? timeline.clip(id) : null
+        if (!clip)
+            return false
+        const effects = selectedEffect ? clip.effects.filter(e => e.index === selectedEffect.index) : clip.effects
+        let any = false
+        timeline.beginGesture()
+        for (const fx of effects)
+            for (const p of fx.params)
+                if (p.animated) {
+                    timeline.toggleKey(id, fx.index, p.key, program.position)
+                    any = true
+                }
+        timeline.endGesture()
+        return any
+    }
     readonly property real clipStart: pinned ? (anyClip.start || 0) : 0
     readonly property real clipLength: pinned ? Math.max(1, anyClip.length || 1) : Math.max(1, timeline.duration, (anyClip.start || 0) + (anyClip.length || 1))
     readonly property var selectedFx: {
@@ -192,8 +254,38 @@ Item {
     }
 
     // Lands on the playhead when within 5 px of it.
+    // Keyframes dragged with snapping on catch the playhead, the clip's
+    // ends, the sequence In and Out, and the other (unpicked) keyframes, as
+    // in Premiere, within 5 pixels.
     function snapKeyFrame(frame) {
-        return snapKeys && Math.abs(frame - program.position) * lanePxPerFrame < 5 ? program.position : frame
+        if (!snapKeys)
+            return frame
+        let best = frame, bestDistance = 5 / Math.max(1e-6, lanePxPerFrame)
+        const consider = (f) => {
+            const d = Math.abs(frame - f)
+            if (d < bestDistance) {
+                bestDistance = d
+                best = f
+            }
+        }
+        consider(program.position)
+        consider(clipStart)
+        consider(clipStart + clipLength)
+        if (timeline.inPoint >= 0)
+            consider(timeline.inPoint)
+        if (timeline.outPoint >= 0)
+            consider(timeline.outPoint)
+        for (const pair of [[videoId, videoClip], [audioId, audioClip]]) {
+            const c = pair[1]
+            if (!pair[0] || !c || !c.effects)
+                continue
+            for (const e of c.effects)
+                for (const p of e.params)
+                    for (const k of p.keys || [])
+                        if (!Ui.isKeySelected(pair[0], e.index, p.key, k.frame))
+                            consider(k.frame)
+        }
+        return best
     }
     function finishKeyDrag() {
         const delta = keyDrag
@@ -319,11 +411,16 @@ Item {
             rows.push({ kind: "check", param: byKey.uniform, label: byKey.uniform.label })
             rows.push({ kind: "param", param: byKey.rotation, label: byKey.rotation.label })
             rows.push({ kind: "pair", label: qsTr("Anchor Point"), params: [byKey.anchorX, byKey.anchorY], offset: [0, 0] })
+            if (byKey.antiFlicker)
+                rows.push({ kind: "param", param: byKey.antiFlicker, label: byKey.antiFlicker.label })
             return rows
         }
         // The mask rows Opacity and Lumetri share.
         const maskRows = () => {
             if (byKey.maskShape.value >= 1) {
+                // Premiere's group: the mask's own heading, picked to show
+                // and edit it in the Program Monitor, twirled shut to hide.
+                rows.push({ kind: "maskHeader", param: byKey.maskShape, label: qsTr("Mask (%1)").arg(1) })
                 rows.push({ kind: "maskPath", param: byKey.maskShape, label: qsTr("Mask Path") })
                 rows.push({ kind: "pair", label: qsTr("Mask Center"), params: [byKey.maskX, byKey.maskY], offset: [0, 0] })
                 rows.push({ kind: "pair", label: qsTr("Mask Size"), params: [byKey.maskWidth, byKey.maskHeight], offset: [0, 0] })
@@ -337,10 +434,12 @@ Item {
             }
         }
         if (fx.type === "opacity") {
+            // As Premiere orders it: the mask tools, the mask, then
+            // Opacity and Blend Mode.
             rows.push({ kind: "maskTools", param: byKey.maskShape, label: "" })
+            maskRows()
             rows.push({ kind: "param", param: byKey.opacity, label: byKey.opacity.label })
             rows.push({ kind: "choice", param: byKey.blend, label: byKey.blend.label })
-            maskRows()
             return rows
         }
         if (fx.type === "lumetri") {
@@ -374,7 +473,7 @@ Item {
                                           [qsTr("Highlights"), "gainX", "gainY", "gainL"]])
             section(qsTr("HSL Secondary"), ["hslOn", "hslHue", "hslRange", "hslSoftness", "hslSatMin", "hslLumMin", "hslLumMax",
                                             "hslHueShift", "hslSaturation", "hslLuminance"])
-            section(qsTr("Vignette"), ["vignetteAmount", "vignetteMidpoint", "vignetteFeather"])
+            section(qsTr("Vignette"), ["vignetteAmount", "vignetteMidpoint", "vignetteRoundness", "vignetteFeather"])
             return rows.filter(r => r.kind === "heading" || (r.param !== undefined ? !!r.param : r.params.every(x => !!x)))
         }
         // A shape shows Roundness only as a rectangle and Sides only as a polygon.
@@ -752,27 +851,36 @@ Item {
                 readonly property real minor: major / parts
                 readonly property real firstTick: Math.floor(controls.viewFirst / major) * major
                 readonly property int tickCount: Math.min(400, Math.ceil(width / Math.max(1, minor * ppf)) + parts + 1)
+                // Ticks and labels in counts rounded up to 16, the spares
+                // hidden: resizing the panel or zooming no longer builds and
+                // drops ticks (and a label for every minor tick) each step.
                 Repeater {
-                    model: laneHeader.tickCount
+                    model: Math.ceil(laneHeader.tickCount / 16) * 16
                     Rectangle {
                         required property int index
                         readonly property real frame: laneHeader.firstTick + index * laneHeader.minor
                         readonly property bool isMajor: index % laneHeader.parts === 0
+                        visible: index < laneHeader.tickCount
                         x: Math.round(controls.laneX(frame))
                         anchors.bottom: parent.bottom
                         width: 1
                         height: isMajor ? 9 : 4
                         color: Style.gray(0.42)
-                        Text {
-                            visible: parent.isMajor
-                            x: 3
-                            y: -13
-                            text: controls.audioUnits ? controls.timeText(parent.frame) : timeline.timecode(Math.round(parent.frame))
-                            color: Style.textDim
-                            font.family: Style.font
-                            font.pixelSize: 10
-                            font.features: { "tnum": 1 }
-                        }
+                    }
+                }
+                Repeater {
+                    model: Math.ceil(laneHeader.tickCount / laneHeader.parts / 8) * 8
+                    Text {
+                        required property int index
+                        readonly property real frame: laneHeader.firstTick + index * laneHeader.major
+                        visible: index * laneHeader.parts < laneHeader.tickCount
+                        x: Math.round(controls.laneX(frame)) + 3
+                        y: laneHeader.height - 13 - 9
+                        text: visible ? (controls.audioUnits ? controls.timeText(frame) : timeline.timecode(Math.round(frame))) : ""
+                        color: Style.textDim
+                        font.family: Style.font
+                        font.pixelSize: 10
+                        font.features: { "tnum": 1 }
                     }
                 }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
@@ -830,7 +938,7 @@ Item {
             // The playhead through every lane, unbroken between effects.
             Rectangle {
                 objectName: "ecLanePlayhead"
-                visible: controls.timelineView && program.position >= controls.viewFirst && program.position <= controls.viewFirst + controls.viewFrames
+                visible: controls.lanesShown && program.position >= controls.viewFirst && program.position <= controls.viewFirst + controls.viewFrames
                 x: Math.round(controls.leftWidth + controls.laneX(program.position))
                 y: propertyFlick.contentY
                 width: 1
@@ -990,7 +1098,7 @@ Item {
         Item {
             Layout.fillWidth: true
             Layout.preferredHeight: 18
-            visible: controls.timelineView
+            visible: controls.lanesShown
             Rectangle { anchors.fill: parent; color: Style.panel }
             Item {
                 id: ecZoomBar
@@ -1243,7 +1351,7 @@ Item {
             width: controls.laneWidth
             height: parent.height
             clip: true
-            visible: controls.timelineView
+            visible: controls.lanesShown
             Rectangle {
                 objectName: "ecClipBar"
                 visible: !!section.clipData && section.clipData.length > 0
@@ -1319,12 +1427,21 @@ Item {
             id: headerMouse
             objectName: "ecEffectDrag"
             anchors.fill: parent
+            // The panel scrolls (it's a Flickable): an up or down drag on a
+            // heading is the effect's, to reorder it, not a scroll.
+            preventStealing: true
             drag.target: blockHeader.effectData && blockHeader.effectData.type !== "text" ? Ui.dragProxy : null
             drag.threshold: 6
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
             onPressed: (event) => {
                 Ui.activePanel = "effectControls"
                 Ui.selectedKeys = []
                 blockHeader.pickedRequested()
+                // Right-click: Premiere's effect menu (one, shared).
+                if (event.button === Qt.RightButton) {
+                    controls.openEffectMenu(blockHeader)
+                    return
+                }
                 Ui.placeDragProxy(this, event.x, event.y)
             }
             onPositionChanged: (event) => { if (pressed) Ui.followPointer(this, event.x, event.y) }
@@ -1340,6 +1457,28 @@ Item {
             }
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.border }
+        // Another of this clip's effects dropped on the heading moves there,
+        // as dragging effects up and down does in Premiere.
+        DropArea {
+            id: reorderDrop
+            objectName: "ecReorderDrop"
+            anchors.fill: parent
+            keys: ["a1edit/effect"]
+            readonly property var dragged: Ui.dragMedia
+            enabled: !!blockHeader.effectData && blockHeader.removable && !!dragged && dragged.fromClip === blockHeader.clipId
+                     && dragged.fromIndex !== blockHeader.effectData.index
+            onDropped: (drop) => {
+                timeline.moveEffect(blockHeader.clipId, dragged.fromIndex, blockHeader.effectData.index)
+                drop.accept()
+            }
+        }
+        Rectangle {
+            visible: reorderDrop.containsDrag
+            width: parent.width
+            height: 2
+            y: reorderDrop.dragged && reorderDrop.dragged.fromIndex < (blockHeader.effectData ? blockHeader.effectData.index : 0) ? parent.height - 2 : 0
+            color: Style.accent
+        }
         Row {
             anchors.verticalCenter: parent.verticalCenter
             x: 2 + blockHeader.indent
@@ -1378,7 +1517,7 @@ Item {
         // Click picks all the keys there, drag moves them together,
         // double-click goes there.
         Rectangle {
-            visible: controls.timelineView && program.position >= controls.viewFirst && program.position <= controls.viewFirst + controls.viewFrames
+            visible: controls.lanesShown && program.position >= controls.viewFirst && program.position <= controls.viewFirst + controls.viewFrames
             x: controls.leftWidth + controls.laneX(program.position)
             width: 1
             height: parent.height
@@ -1391,7 +1530,7 @@ Item {
             width: controls.laneWidth
             height: parent.height
             clip: true
-            active: controls.timelineView && !!blockHeader.effectData && String(blockHeader.effectData.type).startsWith("behavior")
+            active: controls.lanesShown && !!blockHeader.effectData && String(blockHeader.effectData.type).startsWith("behavior")
             sourceComponent: BehaviorBlock {
                 view: controls
                 clipId: blockHeader.clipId
@@ -1479,6 +1618,12 @@ Item {
             // edit to one effect doesn't rebuild every block's rows.
             const others = fx && (fx.type === "colorMode" || fx.type === "colorMask") ? clipData.effects : null
             let all = fx && fx.params ? controls.rowsFor(fx, others) : []
+            // A twirled-shut mask keeps only its heading.
+            if (controls.collapsed[clipId + ":" + fx.index + ":mask"]) {
+                const isMask = (p) => !!p && p.key.startsWith("mask")
+                all = all.filter(r => r.kind === "maskHeader" || r.kind === "maskTools"
+                                      || !(r.kind === "maskPath" || (r.kind === "pair" ? r.params.some(isMask) : isMask(r.param))))
+            }
             if (bypassParam)
                 all = all.filter(r => r.param !== bypassParam)
             if (!controls.onlyKeyframed)
@@ -1897,7 +2042,16 @@ Item {
             checked: propertyRow.animated
             tint: Style.text
             tip: qsTr("Toggle animation")
-            onClicked: propertyRow.setAll(!propertyRow.animated)
+            // Turning it off deletes the keyframes: Premiere asks first.
+            onClicked: {
+                if (!propertyRow.animated || propertyRow.keyFrames.length === 0) {
+                    propertyRow.setAll(!propertyRow.animated)
+                    return
+                }
+                const row = propertyRow
+                confirm.ask(qsTr("Delete keyframes?"), qsTr("This action will delete existing keyframes. Do you want to continue?"),
+                            qsTr("OK"), () => row.setAll(false))
+            }
         }
         // Expression, loop or wiggle on the property: "=" before the label
         // as in After Effects, red with the error in place of the values
@@ -1998,7 +2152,61 @@ Item {
             MouseArea { id: errorHover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
             PTip { visible: errorHover.containsMouse; text: propertyRow.modError }
         }
+        // A mask's heading: twirl, name on a bar lit while it's picked.
+        Rectangle {
+            objectName: "maskHeader"
+            visible: propertyRow.row.kind === "maskHeader"
+            readonly property string key: propertyRow.clipId + ":" + propertyRow.effectIndex + ":mask"
+            readonly property bool shut: controls.collapsed[key] === true
+            readonly property bool picked: Ui.maskClip === propertyRow.clipId && Ui.maskEffect === propertyRow.effectIndex
+            x: 22
+            width: Math.max(80, controls.leftWidth - 64)
+            height: 20
+            anchors.verticalCenter: parent.verticalCenter
+            radius: 4
+            color: picked ? Style.gray(0.3) : headerHover.containsMouse ? Style.hover : Style.gray(0.2)
+            Icon {
+                id: maskTwirl
+                x: 4
+                anchors.verticalCenter: parent.verticalCenter
+                name: parent.shut ? "chevronRight" : "chevronDown"
+                size: 12
+                color: Style.textDim
+            }
+            Text {
+                x: 22
+                anchors.verticalCenter: parent.verticalCenter
+                text: propertyRow.row.label || ""
+                color: parent.picked ? Style.strong : Style.text
+                font.family: Style.font
+                font.pixelSize: Style.body + 1
+            }
+            MouseArea {
+                id: headerHover
+                anchors.fill: parent
+                hoverEnabled: true
+                onClicked: (event) => {
+                    const header = parent
+                    if (event.x < 20) {
+                        const next = Object.assign({}, controls.collapsed)
+                        next[header.key] = !header.shut
+                        controls.collapsed = next
+                        return
+                    }
+                    // Picks the mask: its outline and handles show in the
+                    // Program Monitor; click again to let it go.
+                    if (header.picked) {
+                        Ui.maskClip = 0
+                        Ui.maskEffect = -1
+                    } else {
+                        Ui.maskClip = propertyRow.clipId
+                        Ui.maskEffect = propertyRow.effectIndex
+                    }
+                }
+            }
+        }
         Text {
+            visible: propertyRow.row.kind !== "maskHeader"
             x: propertyRow.row.kind === "heading" ? 26 : propertyRow.modded ? 62 : 52
             anchors.verticalCenter: parent.verticalCenter
             width: propertyRow.row.kind === "heading" ? 240 : propertyRow.modded ? 98 : 108
@@ -2184,7 +2392,7 @@ Item {
             x: controls.leftWidth - 30
             anchors.verticalCenter: parent.verticalCenter
             width: 26
-            visible: propertyRow.row.kind !== "maskTools" && propertyRow.row.kind !== "maskPath" && propertyRow.row.kind !== "heading"
+            visible: propertyRow.row.kind !== "maskTools" && propertyRow.row.kind !== "maskPath" && propertyRow.row.kind !== "heading" && propertyRow.row.kind !== "maskHeader"
             icon: "resetArrow"
             iconSize: 17
             tint: Style.text

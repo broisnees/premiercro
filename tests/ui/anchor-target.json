@@ -1,0 +1,19 @@
+[
+ {"wait": 800},
+ {"eval": "const id = timeline.topVideoClipAt(30); program.seek(30); timeline.selectIds([id]); timeline.setParams(id, 0, { rotation: 30, anchorX: 40, anchorY: 20 }, 30); Ui.transitionClipboard = { id: id, find: function f(o, n) { if (!o) return null; if (o.objectName === n) return o; for (const c of Array.from(o.children || [])) { const r = f(c, n); if (r) return r } return null } }; true"},
+ {"wait": 400},
+ {"eval": "const C = Ui.transitionClipboard; C.t = C.find(programPanel, 'anchorTarget'); C.ov = C.find(programPanel, 'transformOverlay'); C.cx = C.ov.shownCx; C.cy = C.ov.shownCy; const g = C.t.mapToItem(null, C.t.width / 2, C.t.height / 2); C.from = [g.x, g.y]; true"},
+ {"check": "Ui.transitionClipboard.t.visible", "note": "the anchor point shows as a target over the selected clip"},
+ {"press": "Ui.transitionClipboard.from"},
+ {"move": "[Ui.transitionClipboard.from[0] + 10, Ui.transitionClipboard.from[1]]"},
+ {"move": "[Ui.transitionClipboard.from[0] + 50, Ui.transitionClipboard.from[1] + 20]"},
+ {"wait": 40},
+ {"release": "[Ui.transitionClipboard.from[0] + 50, Ui.transitionClipboard.from[1] + 20]"},
+ {"wait": 300},
+ {"check": "(() => { const p = timeline.clip(Ui.transitionClipboard.id).effects[0].params; return p.find(q => q.key === 'anchorX').value > 50 && p.find(q => q.key === 'anchorY').value > 25 })()", "note": "dragging the target moves the anchor point"},
+ {"check": "Math.abs(Ui.transitionClipboard.ov.shownCx - Ui.transitionClipboard.cx) < 0.6 && Math.abs(Ui.transitionClipboard.ov.shownCy - Ui.transitionClipboard.cy) < 0.6", "note": "and the picture stays where it was"},
+ {"eval": "timeline.undo(); true"},
+ {"wait": 200},
+ {"check": "timeline.clip(Ui.transitionClipboard.id).effects[0].params.find(q => q.key === 'anchorX').value === 40", "note": "one undo step"},
+ {"quit": 0}
+]

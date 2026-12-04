@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 
 // Premiere's Tools panel: rounded buttons that wrap into as many columns as
 // the panel is wide, the active tool filled blue. Tools that share a slot
@@ -6,7 +7,9 @@ import QtQuick
 // and Slide, the shapes, the masks, Hand and Zoom) carry a small corner
 // triangle; click it, press and hold, or right-click to pick another from a
 // menu with their icons, and the slot keeps showing the last one used, as in
-// Premiere.
+// Premiere. Drag a tool out of that menu onto the panel and it gets a slot
+// of its own there (kept); drag it off the panel, or right-click it, to put
+// it back in its group.
 Rectangle {
     id: panel
     color: Style.panel
@@ -46,11 +49,99 @@ Rectangle {
         maskHsl: { icon: "maskHsl", tip: qsTr("HSL Mask Tool: click a color in the Program Monitor"), key: "" },
         maskLuma: { icon: "maskLuma", tip: qsTr("Luminance Mask Tool: click a brightness in the Program Monitor"), key: "" }
     })
-    readonly property var groups: Ui.workspace === "color"
+    readonly property var baseGroups: Ui.workspace === "color"
         ? [["select"], ["maskObject", "maskEllipse", "maskRect", "maskPen", "maskHsl", "maskLuma"], ["hand", "zoom"]]
         : [["select"], ["trackForward", "trackBackward"], ["ripple", "roll", "rateStretch"],
            ["razor", "spectralRepair"], ["slip", "slide"], ["pen"], ["rectangle", "ellipse", "polygon"],
            ["opacityEllipse", "opacityRect", "opacityPen", "objectMask"], ["hand", "zoom"], ["type", "verticalType"]]
+    // Tools taken out of their group, each with the slot index it sits at.
+    readonly property var pinned: (prefs.toolsPinned || []).filter(p => baseGroups.some(g => g.length > 1 && g.indexOf(p.id) >= 0))
+    readonly property var groups: {
+        const ids = pinned.map(p => p.id)
+        const out = []
+        for (const g of baseGroups) {
+            const rest = g.filter(t => ids.indexOf(t) < 0)
+            if (rest.length)
+                out.push(rest)
+        }
+        for (const p of pinned.slice().sort((a, b) => a.index - b.index))
+            out.splice(Math.max(0, Math.min(p.index, out.length)), 0, [p.id])
+        return out
+    }
+    function isPinned(id) { return pinned.some(p => p.id === id) }
+    function groupName(id) {
+        const g = baseGroups.find(g => g.indexOf(id) >= 0) || [id]
+        return tools[g[0]].tip.split(":")[0]
+    }
+    function pinTool(id, index) {
+        const list = (prefs.toolsPinned || []).filter(p => p.id !== id)
+            .map(p => p.index >= index ? { id: p.id, index: p.index + 1 } : { id: p.id, index: p.index })
+        prefs.set("toolsPinned", list.concat([{ id: id, index: index }]))
+    }
+    function unpinTool(id) {
+        const gone = pinned.find(p => p.id === id)
+        if (!gone)
+            return
+        prefs.set("toolsPinned", (prefs.toolsPinned || []).filter(p => p.id !== id)
+                  .map(p => p.index > gone.index ? { id: p.id, index: p.index - 1 } : { id: p.id, index: p.index }))
+    }
+    // The slot a point (in the panel) drops at: before the nearest slot's
+    // centre, or after the last; -1 off the panel.
+    function dropIndex(x, y) {
+        if (x < 0 || y < 0 || x > width || y > height)
+            return -1
+        let best = groups.length, bestDistance = 1e9
+        for (let i = 0; i < slots.count; ++i) {
+            const s = slots.itemAt(i)
+            if (!s)
+                continue
+            const c = s.mapToItem(panel, s.width / 2, s.height / 2)
+            const d = Math.hypot(c.x - x, c.y - y)
+            if (d < bestDistance) {
+                bestDistance = d
+                best = x < c.x ? i : i + 1
+            }
+        }
+        return best
+    }
+    // A tool being dragged out of a menu or off the panel.
+    property string dragTool: ""
+    property point dragAt: Qt.point(0, 0)
+    function finishDrag(id, scene, fromSlot) {
+        const at = panel.mapFromItem(null, scene.x, scene.y)
+        const index = dropIndex(at.x, at.y)
+        dragTool = ""
+        if (index < 0) {
+            if (fromSlot)
+                unpinTool(id)
+            return
+        }
+        if (fromSlot) {
+            const current = groups.findIndex(g => g.length === 1 && g[0] === id)
+            if (current >= 0 && (index === current || index === current + 1))
+                return
+            unpinTool(id)
+            pinTool(id, index > current ? index - 1 : index)
+        } else {
+            pinTool(id, index)
+        }
+        Ui.tool = id
+    }
+    Rectangle {
+        // The dragged tool under the pointer.
+        parent: Overlay.overlay
+        visible: panel.dragTool !== ""
+        x: panel.dragAt.x - width / 2
+        y: panel.dragAt.y - height / 2
+        width: panel.cell
+        height: panel.cell
+        radius: 6
+        z: 1000
+        color: Style.accent
+        opacity: 0.9
+        Icon { anchors.centerIn: parent; name: panel.dragTool !== "" ? panel.tools[panel.dragTool].icon : ""; size: 15; color: "white" }
+    }
+
     // The tool each grouped slot shows: the last one picked from it.
     property var shown: ({})
     function front(group) {
@@ -75,6 +166,7 @@ Rectangle {
         width: panel.columns * (panel.cell + 4) - 4
         spacing: 4
         Repeater {
+            id: slots
             model: panel.groups
             IconButton {
                 id: slot
@@ -93,6 +185,25 @@ Rectangle {
                 onClicked: Ui.tool = toolId
                 onPressAndHold: if (modelData.length > 1) groupMenu.popup(slot, slot.width, 0)
                 onRightClicked: if (modelData.length > 1) groupMenu.popup(slot, slot.width, 0)
+                                else if (panel.isPinned(toolId)) pinMenu.popup(slot, slot.width, 0)
+                // A tool with a slot of its own: drag it to move it, off the
+                // panel to put it back in its group.
+                DragHandler {
+                    enabled: slot.modelData.length === 1 && panel.isPinned(slot.toolId)
+                    target: null
+                    dragThreshold: 6
+                    onActiveChanged: if (active) { panel.dragAt = centroid.scenePosition; panel.dragTool = slot.toolId } else panel.finishDrag(slot.toolId, panel.dragAt, true)
+                    onCentroidChanged: if (active) panel.dragAt = centroid.scenePosition
+                    onTranslationChanged: if (active) panel.dragAt = centroid.scenePosition
+                }
+                PMenu {
+                    id: pinMenu
+                    PMenuItem {
+                        objectName: "toolReturn"
+                        text: qsTr("Return to %1 Group").arg(panel.groupName(slot.toolId))
+                        onTriggered: panel.unpinTool(slot.toolId)
+                    }
+                }
                 // The corner triangle of a slot holding several tools; a click
                 // on it opens the slot's menu straight away.
                 Icon {
@@ -125,6 +236,32 @@ Rectangle {
                             bullet: true
                             checked: Ui.tool === toolId
                             onTriggered: panel.pick(slot.modelData, toolId)
+                            // Dragged out onto the panel: a slot of its own. A
+                            // plain click still picks the tool.
+                            MouseArea {
+                                anchors.fill: parent
+                                preventStealing: true
+                                property point start
+                                property bool dragging: false
+                                onPressed: (mouse) => { start = Qt.point(mouse.x, mouse.y); dragging = false }
+                                onPositionChanged: (mouse) => {
+                                    if (!dragging && Math.hypot(mouse.x - start.x, mouse.y - start.y) > 6) {
+                                        dragging = true
+                                        panel.dragTool = toolId
+                                    }
+                                    if (dragging)
+                                        panel.dragAt = mapToItem(null, mouse.x, mouse.y)
+                                }
+                                onReleased: (mouse) => {
+                                    if (!dragging)
+                                        return
+                                    const scene = mapToItem(null, mouse.x, mouse.y)
+                                    dragging = false
+                                    groupMenu.dismiss()
+                                    panel.finishDrag(toolId, scene, false)
+                                }
+                                onClicked: if (!dragging) { panel.pick(slot.modelData, toolId); groupMenu.dismiss() }
+                            }
                         }
                     }
                 }

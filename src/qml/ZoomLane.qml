@@ -9,7 +9,7 @@ Item {
     id: lane
     objectName: "zoomLane"
     property Item host
-    property Item panel
+    property TimelinePanel panel
     readonly property int clipId: host ? host.clipId : 0
     readonly property var blocks: { screenTools.revision; return clipId ? screenTools.zoomBlocks(clipId) : [] }
     readonly property real ppf: panel ? panel.ppf : 1

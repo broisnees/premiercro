@@ -9,6 +9,16 @@ QtObject {
     property string tool: "select"
     // Menus open now (PMenu counts itself): the app's shortcuts wait.
     property int openMenus: 0
+    // The window's device pixel ratio, read once (Main.qml): every Icon
+    // attaching Screen itself hung thousands of connections on the screen,
+    // and each one unloaded (a clip leaving the view) searched them all.
+    property real devicePixelRatio: 2
+    // Safe Margins in the Source Monitor, apart from the Program's.
+    property bool safeMarginsSource: false
+    // A clip edit in progress in the timeline (move, trim, ripple, roll,
+    // slip, slide): its mode, the frames it has moved and the edit point,
+    // for the Program Monitor's Timecode Overlay During Edit; null when none.
+    property var editFeedback: null
     property bool snapping: true
     // Sequence > Selection Follows Playhead: the clips under the playhead on
     // the targeted tracks are picked as it moves.
@@ -199,7 +209,7 @@ QtObject {
     // workspace until it is reset, as in Premiere.
     readonly property var allPanels: ["source", "effectControls", "mixer", "clipMixer", "lumetri", "scopes", "program",
                                       "project", "effects", "graphics", "markers", "history", "text", "sound",
-                                      "info", "metadata", "events", "progress", "browser", "reference", "timecode", "properties", "templates", "colorManagement", "audioAnalysis"]
+                                      "info", "metadata", "events", "progress", "browser", "reference", "timecode", "properties", "templates", "colorManagement", "audioAnalysis", "search"]
     readonly property var builtInWorkspaces: [
         { id: "editing", name: qsTr("Editing"),
           frames: { A: ["source", "effectControls", "mixer", "lumetri", "scopes"], B: ["program"], C: [],
@@ -513,6 +523,7 @@ QtObject {
         case "text": return qsTr("Text")
         case "sound": return qsTr("Essential Sound")
         case "info": return qsTr("Info")
+        case "search": return qsTr("Search")
         case "metadata": return qsTr("Metadata")
         case "events": return qsTr("Events")
         case "progress": return qsTr("Progress")

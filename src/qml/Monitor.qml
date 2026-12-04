@@ -197,8 +197,8 @@ Item {
     readonly property var playbackResolutions: [0].concat(resolutions)
     function resolutionName(divisor) { return divisor === 0 ? qsTr("Auto") : divisor === 1 ? qsTr("Full") : "1/" + divisor }
     readonly property var displayModes: monitor.isSource
-        ? [["composite", qsTr("Composite Video")], ["alpha", qsTr("Alpha")]]
-        : [["composite", qsTr("Composite Video")], ["alpha", qsTr("Alpha")], ["allScopes", qsTr("All Scopes")],
+        ? [["composite", qsTr("Composite Video")], ["alpha", qsTr("Alpha")], ["red", qsTr("Red")], ["green", qsTr("Green")], ["blue", qsTr("Blue")]]
+        : [["composite", qsTr("Composite Video")], ["alpha", qsTr("Alpha")], ["red", qsTr("Red")], ["green", qsTr("Green")], ["blue", qsTr("Blue")], ["allScopes", qsTr("All Scopes")],
            ["vectorscope", qsTr("Vectorscope")], ["ycWaveform", qsTr("YC Waveform")], ["ycbcrParade", qsTr("YCbCr Parade")],
            ["rgbParade", qsTr("RGB Parade")], ["vectWaveYcbcr", qsTr("Vect/YC Wave/YCbCr Parade")],
            ["vectWaveRgb", qsTr("Vect/YC Wave/RGB Parade")]]
@@ -223,7 +223,7 @@ Item {
                 pixelAspect: prefs.monitorAspectCorrection === false ? 1
                              : monitor.isSource ? (session.sourcePath !== "" && !session.sourcePath.startsWith("sequence://") ? (mediaPool.get(session.sourcePath).pixelAspect || 1) : 1)
                              : (timeline.sequenceSettings.pixelAspect || 1)
-                showSafeMargins: Ui.safeMargins && !monitor.isSource
+                showSafeMargins: monitor.isSource ? Ui.safeMarginsSource : Ui.safeMargins
                 feedsScopes: !monitor.isSource
                 transparencyGrid: monitor.transparencyGrid
                 displayField: monitor.displayField
@@ -232,13 +232,56 @@ Item {
                 vrTilt: monitor.vrTilt
                 vrFov: monitor.vrFov
                 vrLayout: monitor.isSource ? "mono" : (timeline.sequenceSettings.vrLayout || "mono")
-                displayMode: monitor.displayMode === "alpha" ? "alpha" : "composite"
+                displayMode: ["alpha", "red", "green", "blue"].includes(monitor.displayMode) ? monitor.displayMode : "composite"
                 // Project Settings > General safe areas, and > Color Viewer
                 // Gamma while Display Color Management is on: a picture
                 // graded for a 2.4 display looks here as it will there.
                 titleSafe: Qt.size(Number(project.settings.titleSafeH), Number(project.settings.titleSafeV))
                 actionSafe: Qt.size(Number(project.settings.actionSafeH), Number(project.settings.actionSafeV))
                 displayGamma: prefs.colorDisplayManagement ? Number(project.settings.viewerGamma || 2.2) / 2.2 : 1
+            }
+            // Timecode Overlay During Edit: while a clip is moved or trimmed
+            // in the timeline, how far and where the edit point now sits.
+            Rectangle {
+                objectName: "editTimecodeOverlay"
+                readonly property var info: Ui.editFeedback
+                visible: !monitor.isSource && info !== null && prefs.monitorEditOverlay !== false
+                anchors.horizontalCenter: view.horizontalCenter
+                anchors.bottom: view.bottom
+                anchors.bottomMargin: 14
+                z: 6
+                width: overlayRow.implicitWidth + 20
+                height: 28
+                radius: 6
+                color: Qt.rgba(0, 0, 0, 0.72)
+                border.color: Qt.rgba(1, 1, 1, 0.12)
+                Row {
+                    id: overlayRow
+                    anchors.centerIn: parent
+                    spacing: 10
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: !parent.parent.info ? "" : ({ move: qsTr("Move"), trim: qsTr("Trim"), ripple: qsTr("Ripple"), roll: qsTr("Roll"),
+                                                           slip: qsTr("Slip"), slide: qsTr("Slide"), stretch: qsTr("Rate Stretch") })[parent.parent.info.mode] || ""
+                        color: Style.textDim
+                        font.pixelSize: Style.small
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: !parent.parent.info ? "" : (parent.parent.info.delta < 0 ? "−" : "+") + timeline.smpteTimecode(Math.abs(parent.parent.info.delta))
+                        color: parent.parent.info && parent.parent.info.delta !== 0 ? "#ffd75e" : "white"
+                        font.pixelSize: Style.body + 1
+                        font.weight: Font.DemiBold
+                        font.features: { "tnum": 1 }
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: !parent.parent.info ? "" : timeline.timecode(parent.parent.info.frame)
+                        color: "white"
+                        font.pixelSize: Style.body + 1
+                        font.features: { "tnum": 1 }
+                    }
+                }
             }
             // Zoomed past the panel: scrollbars along the bottom and right,
             // as Premiere's, showing which part is in view; drag one to pan.
@@ -252,7 +295,7 @@ Item {
                     readonly property real content: horizontal ? view.frameRect.width : view.frameRect.height
                     readonly property real start: horizontal ? view.frameRect.x : view.frameRect.y
                     objectName: horizontal ? "monitorScrollH" : "monitorScrollV"
-                    visible: view.zoom > 0 && content > viewLength + 1
+                    visible: view.zoom > 0 && content > viewLength + 1 && prefs.monitorScrollBars !== false
                     x: horizontal ? view.x : view.x + view.width - width
                     y: horizontal ? view.y + view.height - height : view.y
                     width: horizontal ? view.width - 8 : 8
@@ -566,6 +609,16 @@ Item {
                                 textEditor.begin(id, layers[0])
                         }
                         Ui.tool = "select"
+                        return
+                    }
+                    // A click on the picture picks the topmost clip there, as
+                    // in Premiere (its handles then show).
+                    if (Ui.tool === "select" && !monitor.isSource && event.button === Qt.LeftButton) {
+                        const r = view.frameRect
+                        const sx = r.width / Math.max(1, timeline.frameWidth), s = r.height / Math.max(1, timeline.frameHeight)
+                        const id = timeline.pictureClipAt(program.position, (event.x - r.x) / sx, (event.y - r.y) / s, prefs.mediaScaling === "fit")
+                        if (id > 0 && timeline.selection.indexOf(id) < 0)
+                            timeline.selectIds([id])
                     }
                 }
                 onPositionChanged: (event) => {
@@ -1617,6 +1670,89 @@ Item {
                 property var drawn: []
                 property int dragPoint: -1
                 property point dragAt
+                // A drag on the mask (a vertex, its inside, the center, the
+                // feather or expansion handle): edits land at most once a
+                // frame, the whole drag one undo step.
+                property bool dragging: false
+                property string lastGeoKey: ""
+                function geoKey() {
+                    const c = timeline.clip(clipId)
+                    if (!c)
+                        return ""
+                    let animated = false
+                    const parts = [clipId, c.start, c.track, c.speed, c.inPoint, timeline.frameWidth, timeline.frameHeight]
+                    for (const e of c.effects) {
+                        parts.push(e.type, e.enabled)
+                        for (const q of e.params)
+                            if (!q.key.startsWith("mask")) {
+                                parts.push(q.value)
+                                animated = animated || q.animated
+                            }
+                    }
+                    if (animated)
+                        parts.push(program.position)
+                    return parts.join("|")
+                }
+                property var pendingEdit: null
+                function beginDrag() { dragging = true; timeline.beginGesture() }
+                function queue(edit) { pendingEdit = edit; if (!editTimer.running) editTimer.start() }
+                function applyPending() {
+                    const e = pendingEdit
+                    pendingEdit = null
+                    if (e)
+                        e()
+                }
+                function endDrag() {
+                    editTimer.stop()
+                    applyPending()
+                    timeline.endGesture()
+                    dragging = false
+                    refresh()
+                }
+                Timer { id: editTimer; interval: 16; onTriggered: maskOverlay.applyPending() }
+                // The mask's effect, its feather and expansion (layer pixels).
+                property int fxIndex: -1
+                property real feather: 0
+                property real expansion: 0
+                property real maskRotation: 0
+                function readValues() {
+                    const c = clipId > 0 ? timeline.clip(clipId) : null
+                    const all = c ? c.effects : []
+                    const fx = effect >= 0 && all[effect] ? all[effect] : all.find(e => e.type === "opacity" && e.params.some(q => q.key === "maskShape" && q.value >= 1))
+                    fxIndex = fx ? fx.index : -1
+                    const val = (k) => { const q = fx ? fx.params.find(q => q.key === k) : null; return q ? q.value : 0 }
+                    feather = val("maskFeather")
+                    expansion = val("maskExpansion")
+                    maskRotation = val("maskRotation")
+                }
+                // The outline in this item's pixels, its centre and its top.
+                readonly property var viewOutline: (info.outline || []).map(p => toView(p.x, p.y))
+                readonly property point viewCenter: info.center ? toView(info.center.x, info.center.y) : Qt.point(0, 0)
+                readonly property point viewTop: {
+                    let best = Qt.point(0, 0), y = 1e9
+                    for (const q of viewOutline)
+                        if (q.y < y) { y = q.y; best = q }
+                    return best
+                }
+                function inside(x, y) {
+                    const pts = viewOutline
+                    let hit = false
+                    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++)
+                        if ((pts[i].y > y) !== (pts[j].y > y) && x < (pts[j].x - pts[i].x) * (y - pts[i].y) / (pts[j].y - pts[i].y) + pts[i].x)
+                            hit = !hit
+                    return hit
+                }
+                function nearPath(x, y, within) {
+                    const pts = viewOutline
+                    for (let i = 0; i < pts.length; ++i) {
+                        const a = pts[i], b = pts[(i + 1) % pts.length]
+                        const dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy
+                        const t = len > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / len)) : 0
+                        if (Math.hypot(x - a.x - dx * t, y - a.y - dy * t) <= within)
+                            return true
+                    }
+                    return false
+                }
                 visible: !monitor.isSource && !program.playing && !Ui.trimMode && clipId > 0 && (drawing || (info.shape > 0 && (timeline.selection.indexOf(clipId) >= 0 || clipId === timeline.styleClipId)))
                 function refresh() {
                     if (monitor.isSource || clipId <= 0) {
@@ -1639,8 +1775,21 @@ Item {
                         }
                         return
                     }
-                    geo = timeline.layerGeometry(clipId, program.position)
+                    // Mid-drag only the mask changes: the layer's place (which
+                    // composes the frame) is kept from the drag's start.
+                    if (!dragging || !geo.w) {
+                        // The layer's place depends on the clip's own effects
+                        // (all but its masks) and, only where those are
+                        // keyframed, on the frame: scrubbing a still layer or
+                        // an edit elsewhere keeps the last one.
+                        const key = geoKey()
+                        if (key !== lastGeoKey || !geo.w) {
+                            geo = timeline.layerGeometry(clipId, program.position)
+                            lastGeoKey = key
+                        }
+                    }
                     info = geo.w ? timeline.maskOutline(clipId, program.position, geo.w, geo.h, effect) : ({ shape: 0 })
+                    readValues()
                     canvas.showing = true
                     canvas.requestPaint()
                 }
@@ -1698,10 +1847,37 @@ Item {
                                 ctx.closePath()
                             ctx.stroke()
                         }
-                        if (o.drawing)
+                        if (o.drawing) {
                             line(o.drawn, false)
-                        else
-                            line(o.info.outline || [], true)
+                            return
+                        }
+                        const pts = o.viewOutline
+                        if (pts.length < 2)
+                            return
+                        const path = (list) => {
+                            ctx.beginPath()
+                            list.forEach((q, i) => { if (i === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y) })
+                            ctx.closePath()
+                        }
+                        // A dark edge under the line keeps it readable on any picture.
+                        ctx.strokeStyle = "rgba(0,0,0,0.55)"
+                        ctx.lineWidth = 3
+                        path(pts)
+                        ctx.stroke()
+                        ctx.strokeStyle = "#f5c518"
+                        ctx.lineWidth = 1.5
+                        path(pts)
+                        ctx.stroke()
+                        // The feather's reach, dashed, outside the edge.
+                        const reach = (o.feather + Math.max(0, o.expansion)) * o.s
+                        if (reach > 1) {
+                            const c = o.viewCenter
+                            ctx.setLineDash([4, 3])
+                            ctx.lineWidth = 1
+                            path(pts.map(q => { const dx = q.x - c.x, dy = q.y - c.y, l = Math.max(1, Math.hypot(dx, dy)); return Qt.point(c.x + dx * (l + reach) / l, c.y + dy * (l + reach) / l) }))
+                            ctx.stroke()
+                            ctx.setLineDash([])
+                        }
                     }
                 }
                 // Drawing: every click adds a point.
@@ -1734,32 +1910,145 @@ Item {
                         color: "#f5c518"; border.color: "black"
                     }
                 }
-                // Editing: drag a point, or the center to move the whole mask.
+                // Editing, as in Premiere, all through one area so a drag
+                // never loses its grab while the handles rebuild: drag a
+                // vertex, the feather or expansion handle, the center or the
+                // inside; Cmd-click the path to add a vertex, Cmd-click a
+                // vertex to delete it. Anywhere else the click goes on to the
+                // picture below.
+                MouseArea {
+                    id: editMouse
+                    objectName: "maskEditArea"
+                    anchors.fill: parent
+                    visible: !maskOverlay.drawing && maskOverlay.info.shape > 0
+                    preventStealing: true
+                    property string what: "" // "point", "move", "feather", "expansion"
+                    property point start
+                    property point startCenter
+                    function hitPoint(x, y) {
+                        const pts = maskOverlay.info.points || []
+                        for (let i = 0; i < pts.length; ++i) {
+                            const q = maskOverlay.toView(pts[i].x, pts[i].y)
+                            if (Math.abs(q.x - x) <= 7 && Math.abs(q.y - y) <= 7)
+                                return i
+                        }
+                        return -1
+                    }
+                    onPressed: (event) => {
+                        const o = maskOverlay
+                        what = ""
+                        const cmd = (event.modifiers & Qt.ControlModifier) !== 0
+                        const point = hitPoint(event.x, event.y)
+                        if (point >= 0 && cmd) {
+                            timeline.removeMaskPoint(o.clipId, program.position, point, o.effect)
+                            return
+                        }
+                        if (point >= 0) {
+                            what = "point"
+                            o.beginDrag()
+                            // An ellipse becomes eight points the first time a
+                            // vertex moves; its four shown ones are every
+                            // other one of those.
+                            const shape = o.info.shape
+                            const q = o.toView(o.info.points[point].x, o.info.points[point].y)
+                            const p = o.toLayer(q.x, q.y)
+                            timeline.moveMaskPoint(o.clipId, program.position, point, p.x, p.y, o.geo.w, o.geo.h, o.effect)
+                            o.dragPoint = shape === 1 ? point * 2 : point
+                            o.dragAt = q
+                            return
+                        }
+                        const near = (item) => item.visible && Math.abs(item.x + item.width / 2 - event.x) <= 8 && Math.abs(item.y + item.height / 2 - event.y) <= 8
+                        if (edgeHandles.visible && near(featherHandle)) { what = "feather"; o.beginDrag(); return }
+                        if (edgeHandles.visible && near(expansionHandle)) { what = "expansion"; o.beginDrag(); return }
+                        if (cmd && o.nearPath(event.x, event.y, 6)) {
+                            const p = o.toLayer(event.x, event.y)
+                            timeline.insertMaskPoint(o.clipId, program.position, p.x, p.y, o.geo.w, o.geo.h, o.effect)
+                            return
+                        }
+                        // Just outside the edge: turn the mask about its center,
+                        // as Premiere does past a mask's vertices.
+                        if (!o.inside(event.x, event.y) && o.nearPath(event.x, event.y, 16) && !o.nearPath(event.x, event.y, 4) && o.fxIndex >= 0) {
+                            what = "rotate"
+                            start = Qt.point(event.x, event.y)
+                            startCenter = Qt.point(o.maskRotation, 0)
+                            o.beginDrag()
+                            return
+                        }
+                        const onCenter = Math.hypot(event.x - o.viewCenter.x, event.y - o.viewCenter.y) <= 9
+                        if ((onCenter || o.inside(event.x, event.y)) && o.fxIndex >= 0 && o.info.center) {
+                            what = "move"
+                            start = Qt.point(event.x, event.y)
+                            startCenter = Qt.point(o.info.center.x, o.info.center.y)
+                            o.beginDrag()
+                            return
+                        }
+                        event.accepted = false
+                    }
+                    onPositionChanged: (event) => {
+                        const o = maskOverlay
+                        if (!pressed || !o.dragging)
+                            return
+                        const clip = o.clipId, index = o.fxIndex, fx = o.effect, w = o.geo.w, h = o.geo.h
+                        if (what === "point") {
+                            o.dragAt = Qt.point(event.x, event.y)
+                            const p = o.toLayer(event.x, event.y), point = o.dragPoint
+                            o.queue(() => timeline.moveMaskPoint(clip, program.position, point, p.x, p.y, w, h, fx))
+                        } else if (what === "move") {
+                            const c = o.toView(startCenter.x, startCenter.y)
+                            const to = o.toLayer(c.x + event.x - start.x, c.y + event.y - start.y)
+                            o.queue(() => timeline.setParams(clip, index, { maskX: to.x * 100, maskY: to.y * 100 }, program.position, qsTr("Move Mask")))
+                        } else if (what === "rotate") {
+                            const c = o.viewCenter
+                            const a0 = Math.atan2(start.y - c.y, start.x - c.x), a1 = Math.atan2(event.y - c.y, event.x - c.x)
+                            let d = (a1 - a0) * 180 / Math.PI
+                            d = d > 180 ? d - 360 : d < -180 ? d + 360 : d
+                            let r = startCenter.x + d
+                            if (event.modifiers & Qt.ShiftModifier)
+                                r = Math.round(r / 15) * 15
+                            const value = Math.round(r * 10) / 10
+                            o.queue(() => timeline.setParams(clip, index, { maskRotation: value }, program.position, qsTr("Mask Rotation")))
+                        } else if (what === "expansion") {
+                            const value = Math.round((o.viewTop.y - event.y) / Math.max(0.001, o.s) * 10) / 10
+                            o.expansion = value
+                            o.queue(() => timeline.setParams(clip, index, { maskExpansion: value }, program.position, qsTr("Mask Expansion")))
+                        } else if (what === "feather") {
+                            const value = Math.max(0, Math.round((edgeHandles.expansionY - 12 - event.y) / Math.max(0.001, o.s) * 10) / 10)
+                            o.feather = value
+                            o.queue(() => timeline.setParams(clip, index, { maskFeather: value }, program.position, qsTr("Mask Feather")))
+                        }
+                        canvas.requestPaint()
+                    }
+                    function finish() {
+                        if (maskOverlay.dragging)
+                            maskOverlay.endDrag()
+                        maskOverlay.dragPoint = -1
+                        what = ""
+                    }
+                    onReleased: finish()
+                    onCanceled: finish()
+                }
+                // The vertices, keyed by their count so a drag's edits don't
+                // rebuild them; hover only (the area above takes the press).
                 Repeater {
-                    model: maskOverlay.drawing ? [] : (maskOverlay.info.points || [])
+                    model: maskOverlay.drawing ? 0 : (maskOverlay.info.points || []).length
                     Rectangle {
                         id: pointHandle
                         objectName: "maskPoint"
-                        required property var modelData
                         required property int index
-                        readonly property point at: maskOverlay.dragPoint === index ? maskOverlay.dragAt : maskOverlay.toView(modelData.x, modelData.y)
-                        x: at.x - 5; y: at.y - 5; width: 10; height: 10
-                        color: pointMouse.containsMouse || pointMouse.pressed ? "white" : "#f5c518"
-                        border.color: "black"
+                        readonly property var point: (maskOverlay.info.points || [])[index]
+                        readonly property point at: maskOverlay.dragPoint >= 0 && editMouse.what === "point" && (maskOverlay.info.shape === 1 ? index * 2 : index) === maskOverlay.dragPoint && maskOverlay.dragging
+                                                    ? maskOverlay.dragAt : point ? maskOverlay.toView(point.x, point.y) : Qt.point(-100, -100)
+                        x: at.x - 4.5; y: at.y - 4.5; width: 9; height: 9
+                        color: pointHover.containsMouse ? "#f5c518" : "white"
+                        border.color: "#f5c518"
+                        border.width: 1.5
                         MouseArea {
-                            id: pointMouse
+                            id: pointHover
                             anchors.fill: parent
-                            anchors.margins: -4
+                            anchors.margins: -5
                             hoverEnabled: true
-                            preventStealing: true
+                            acceptedButtons: Qt.NoButton
                             cursorShape: Qt.SizeAllCursor
-                            onPressed: { maskOverlay.dragPoint = pointHandle.index; maskOverlay.dragAt = pointHandle.at }
-                            onPositionChanged: (event) => { if (pressed) maskOverlay.dragAt = mapToItem(maskOverlay, event.x, event.y) }
-                            onReleased: {
-                                const p = maskOverlay.toLayer(maskOverlay.dragAt.x, maskOverlay.dragAt.y)
-                                maskOverlay.dragPoint = -1
-                                timeline.moveMaskPoint(maskOverlay.clipId, program.position, pointHandle.index, p.x, p.y, maskOverlay.geo.w, maskOverlay.geo.h, maskOverlay.effect)
-                            }
                         }
                     }
                 }
@@ -1767,26 +2056,42 @@ Item {
                     id: centerHandle
                     objectName: "maskCenter"
                     visible: !maskOverlay.drawing && maskOverlay.info.shape > 0 && !!maskOverlay.info.center
-                    property point dragOffset: Qt.point(0, 0)
-                    readonly property point at: maskOverlay.info.center ? maskOverlay.toView(maskOverlay.info.center.x, maskOverlay.info.center.y) : Qt.point(0, 0)
-                    x: at.x + dragOffset.x - 6; y: at.y + dragOffset.y - 6; width: 12; height: 12; radius: 6
+                    readonly property point at: maskOverlay.viewCenter
+                    x: at.x - 6; y: at.y - 6; width: 12; height: 12; radius: 6
                     color: "transparent"; border.color: "#f5c518"; border.width: 2
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -4
-                        preventStealing: true
-                        cursorShape: Qt.SizeAllCursor
-                        property point start
-                        onPressed: (event) => start = mapToItem(maskOverlay, event.x, event.y)
-                        onPositionChanged: (event) => { if (pressed) { const p = mapToItem(maskOverlay, event.x, event.y); centerHandle.dragOffset = Qt.point(p.x - start.x, p.y - start.y) } }
-                        onReleased: {
-                            const c = maskOverlay.toLayer(centerHandle.at.x + centerHandle.dragOffset.x, centerHandle.at.y + centerHandle.dragOffset.y)
-                            centerHandle.dragOffset = Qt.point(0, 0)
-                            const all = timeline.clip(maskOverlay.clipId).effects
-                            const fx = maskOverlay.effect >= 0 && all[maskOverlay.effect] ? all[maskOverlay.effect] : all.find(e => e.type === "opacity")
-                            if (fx)
-                                timeline.setParams(maskOverlay.clipId, fx.index, { maskX: c.x * 100, maskY: c.y * 100 }, program.position, qsTr("Move Mask"))
-                        }
+                    MouseArea { anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; acceptedButtons: Qt.NoButton; cursorShape: Qt.SizeAllCursor }
+                }
+                // Expansion (square) and feather (circle) handles on a line
+                // up from the mask's top, as in Premiere.
+                Item {
+                    id: edgeHandles
+                    anchors.fill: parent
+                    visible: !maskOverlay.drawing && maskOverlay.info.shape > 0 && maskOverlay.viewOutline.length > 2
+                    readonly property real expansionY: maskOverlay.viewTop.y - maskOverlay.expansion * maskOverlay.s
+                    readonly property real featherY: expansionY - 12 - maskOverlay.feather * maskOverlay.s
+                    Rectangle {
+                        x: maskOverlay.viewTop.x - 0.5
+                        y: Math.min(edgeHandles.featherY, maskOverlay.viewTop.y)
+                        width: 1
+                        height: Math.abs(maskOverlay.viewTop.y - edgeHandles.featherY)
+                        color: "#f5c518"
+                        opacity: 0.8
+                    }
+                    Rectangle {
+                        id: expansionHandle
+                        objectName: "maskExpansionHandle"
+                        x: maskOverlay.viewTop.x - 4; y: edgeHandles.expansionY - 4; width: 8; height: 8
+                        color: expansionHover.containsMouse || editMouse.what === "expansion" ? "#f5c518" : "white"
+                        border.color: "#f5c518"
+                        MouseArea { id: expansionHover; anchors.fill: parent; anchors.margins: -5; hoverEnabled: true; acceptedButtons: Qt.NoButton; cursorShape: Qt.SizeVerCursor }
+                    }
+                    Rectangle {
+                        id: featherHandle
+                        objectName: "maskFeatherHandle"
+                        x: maskOverlay.viewTop.x - 5; y: edgeHandles.featherY - 5; width: 10; height: 10; radius: 5
+                        color: featherHover.containsMouse || editMouse.what === "feather" ? "#f5c518" : "white"
+                        border.color: "#f5c518"
+                        MouseArea { id: featherHover; anchors.fill: parent; anchors.margins: -5; hoverEnabled: true; acceptedButtons: Qt.NoButton; cursorShape: Qt.SizeVerCursor }
                     }
                 }
             }
@@ -1827,6 +2132,61 @@ Item {
                 height: view.frameRect.height
                 z: 20
                 sourceComponent: MotionMonitorTools {}
+            }
+            // The anchor point's target, as Premiere's: a circle and cross
+            // where the layer turns and scales about; drag it to move the
+            // anchor (the picture stays where it is).
+            Item {
+                id: anchorTarget
+                objectName: monitor.isSource ? "" : "anchorTarget"
+                visible: overlay.visible
+                z: 21
+                readonly property point at: Qt.point(view.frameRect.x + (overlay.baseCx + overlay.anchorX) * overlay.sx,
+                                                     view.frameRect.y + (overlay.baseCy + overlay.anchorY) * overlay.s)
+                x: at.x - 10
+                y: at.y - 10
+                width: 20
+                height: 20
+                Rectangle { anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: "transparent"; border.color: "white"; border.width: 1.5 }
+                Rectangle { anchors.centerIn: parent; width: 20; height: 1.5; color: "white" }
+                Rectangle { anchors.centerIn: parent; width: 1.5; height: 20; color: "white" }
+                Rectangle { anchors.centerIn: parent; width: 14; height: 14; radius: 7; color: "transparent"; border.color: Qt.rgba(0, 0, 0, 0.5); border.width: 1 }
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -3
+                    hoverEnabled: true
+                    preventStealing: true
+                    cursorShape: Qt.CrossCursor
+                    property point start
+                    property real ax0
+                    property real ay0
+                    property real x0
+                    property real y0
+                    onPressed: (event) => {
+                        monitor.activate()
+                        start = mapToItem(monitor, event.x, event.y)
+                        ax0 = overlay.anchorX
+                        ay0 = overlay.anchorY
+                        x0 = overlay.bounds.x
+                        y0 = overlay.bounds.y
+                        timeline.beginGesture()
+                    }
+                    onPositionChanged: (event) => {
+                        if (!pressed)
+                            return
+                        const p = mapToItem(monitor, event.x, event.y)
+                        const dx = (p.x - start.x) / overlay.sx, dy = (p.y - start.y) / overlay.s
+                        // Moving the pivot of a turned layer would swing it:
+                        // Position takes back the swing, so it stays put.
+                        const a = overlay.turnRadians, c = Math.cos(a), sn = Math.sin(a)
+                        overlay.set("anchorX", Math.round((ax0 + dx) * 10) / 10)
+                        overlay.set("anchorY", Math.round((ay0 + dy) * 10) / 10)
+                        overlay.set("x", x0 - (dx - (c * dx - sn * dy)))
+                        overlay.set("y", y0 - (dy - (sn * dx + c * dy)))
+                    }
+                    onReleased: { overlay.finish(); timeline.endGesture() }
+                    onCanceled: { overlay.finish(); timeline.endGesture() }
+                }
             }
             // Transform handles for the selected video clip (Motion).
             Item {
@@ -1871,9 +2231,22 @@ Item {
                 // which lands at most once a frame behind them.
                 property var live: ({})
                 readonly property real liveScale: live.scale !== undefined ? live.scale / Math.max(0.0001, bounds.scale || 100) : 1
-                readonly property real shownCx: live.x !== undefined ? timeline.frameWidth / 2 + live.x : (bounds.cx || 0)
-                readonly property real shownCy: live.y !== undefined ? timeline.frameHeight / 2 + live.y : (bounds.cy || 0)
-                readonly property real shownW: (bounds.w || 0) * liveScale
+                // The anchor point: the pivot the layer turns and scales
+                // about, from the layer's center (sequence pixels).
+                readonly property real anchorX: live.anchorX !== undefined ? live.anchorX : (bounds.ax || 0)
+                readonly property real anchorY: live.anchorY !== undefined ? live.anchorY : (bounds.ay || 0)
+                readonly property real turnRadians: rotation * Math.PI / 180
+                readonly property real baseCx: live.x !== undefined ? timeline.frameWidth / 2 + live.x : (bounds.cx || 0)
+                readonly property real baseCy: live.y !== undefined ? timeline.frameHeight / 2 + live.y : (bounds.cy || 0)
+                // The box's center: turned about the anchor, it shifts by the
+                // anchor less the anchor turned.
+                readonly property real shownCx: baseCx + anchorX - (Math.cos(turnRadians) * anchorX - Math.sin(turnRadians) * anchorY)
+                readonly property real shownCy: baseCy + anchorY - (Math.sin(turnRadians) * anchorX + Math.cos(turnRadians) * anchorY)
+                // Uniform Scale off: Scale Width drives the width alone.
+                readonly property real liveScaleW: bounds.uniform === false
+                                                   ? (live.scaleWidth !== undefined ? live.scaleWidth / Math.max(0.0001, bounds.scaleWidth || 100) : 1)
+                                                   : liveScale
+                readonly property real shownW: (bounds.w || 0) * liveScaleW
                 readonly property real shownH: (bounds.h || 0) * liveScale
                 x: view.frameRect.x + (shownCx - shownW / 2) * sx
                 y: view.frameRect.y + (shownCy - shownH / 2) * s
@@ -1901,7 +2274,6 @@ Item {
                     border.color: Style.accent
                     border.width: 1
                 }
-                Rectangle { anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: "transparent"; border.color: Style.accent }
 
                 MouseArea {
                     anchors.fill: parent
@@ -1945,30 +2317,63 @@ Item {
                 Repeater {
                     model: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1]]
                     Rectangle {
+                        id: scaleHandle
                         required property var modelData
+                        objectName: "scaleHandle"
+                        // A side handle, not a corner: with Uniform Scale off it
+                        // stretches one way only, as in Premiere.
+                        readonly property bool side: modelData[0] === 0.5 || modelData[1] === 0.5
+                        readonly property bool across: modelData[1] === 0.5 // drives the width
                         x: modelData[0] * overlay.width - 4
                         y: modelData[1] * overlay.height - 4
                         width: 8; height: 8
-                        color: "white"
+                        color: handleMouse.containsMouse || handleMouse.pressed ? Style.accent : "white"
                         border.color: Style.accent
                         MouseArea {
+                            id: handleMouse
                             anchors.fill: parent
                             anchors.margins: -4
-                            cursorShape: Qt.SizeFDiagCursor
+                            hoverEnabled: true
+                            // Each handle's own resize cursor.
+                            cursorShape: scaleHandle.side ? (scaleHandle.across ? Qt.SizeHorCursor : Qt.SizeVerCursor)
+                                         : (scaleHandle.modelData[0] === scaleHandle.modelData[1] ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor)
                             property real startDistance
                             property real startScale
-                            function distance(p) {
-                                const c = overlay.mapToItem(monitor, overlay.width / 2, overlay.height / 2)
-                                return Math.hypot(p.x - c.x, p.y - c.y)
+                            property real startWidth
+                            property real startAlong
+                            // From the box's center, and along the box's own
+                            // axis (it may be turned).
+                            function center() { return overlay.mapToItem(monitor, overlay.width / 2, overlay.height / 2) }
+                            function distance(p) { const c = center(); return Math.hypot(p.x - c.x, p.y - c.y) }
+                            function along(p) {
+                                const c = center(), a = overlay.rotation * Math.PI / 180
+                                const dx = p.x - c.x, dy = p.y - c.y
+                                return Math.abs(scaleHandle.across ? dx * Math.cos(a) + dy * Math.sin(a) : -dx * Math.sin(a) + dy * Math.cos(a))
                             }
                             preventStealing: true
                             onPressed: (event) => {
-                                startDistance = Math.max(1, distance(mapToItem(monitor, event.x, event.y)))
+                                const p = mapToItem(monitor, event.x, event.y)
+                                startDistance = Math.max(1, distance(p))
+                                startAlong = Math.max(1, along(p))
                                 startScale = overlay.bounds.scale
+                                startWidth = overlay.bounds.scaleWidth || overlay.bounds.scale
                             }
                             onPositionChanged: (event) => {
-                                if (pressed)
-                                    overlay.set("scale", Math.max(0, startScale * distance(mapToItem(monitor, event.x, event.y)) / startDistance))
+                                if (!pressed)
+                                    return
+                                const p = mapToItem(monitor, event.x, event.y)
+                                if (overlay.bounds.uniform === false && scaleHandle.side) {
+                                    const k = along(p) / startAlong
+                                    if (scaleHandle.across)
+                                        overlay.set("scaleWidth", Math.max(0, Math.round(startWidth * k * 10) / 10))
+                                    else
+                                        overlay.set("scale", Math.max(0, Math.round(startScale * k * 10) / 10))
+                                    return
+                                }
+                                const k = distance(p) / startDistance
+                                overlay.set("scale", Math.max(0, startScale * k))
+                                if (overlay.bounds.uniform === false)
+                                    overlay.set("scaleWidth", Math.max(0, startWidth * k))
                             }
                             onReleased: overlay.finish()
                             onCanceled: overlay.finish()
@@ -1988,8 +2393,9 @@ Item {
                         cursorShape: Qt.CrossCursor
                         property real startAngle
                         property real startRotation
+                        // About the anchor point, the pivot the layer turns on.
                         function angle(p) {
-                            const c = overlay.mapToItem(monitor, overlay.width / 2, overlay.height / 2)
+                            const c = anchorTarget.mapToItem(monitor, anchorTarget.width / 2, anchorTarget.height / 2)
                             return Math.atan2(p.y - c.y, p.x - c.x) * 180 / Math.PI
                         }
                         onPressed: (event) => {
@@ -2007,6 +2413,122 @@ Item {
                         }
                         onReleased: overlay.finish()
                         onCanceled: overlay.finish()
+                    }
+                }
+                // Just outside each corner, as in Premiere: drag to turn the
+                // layer about its anchor (Shift: 15 degree steps).
+                Repeater {
+                    model: [[0, 0], [1, 0], [0, 1], [1, 1]]
+                    MouseArea {
+                        required property var modelData
+                        objectName: "rotateZone"
+                        x: modelData[0] * overlay.width + (modelData[0] ? 2 : -18)
+                        y: modelData[1] * overlay.height + (modelData[1] ? 2 : -18)
+                        width: 16
+                        height: 16
+                        hoverEnabled: true
+                        preventStealing: true
+                        cursorShape: Qt.CrossCursor
+                        property real startAngle
+                        property real startRotation
+                        function angle(p) {
+                            const c = anchorTarget.mapToItem(monitor, anchorTarget.width / 2, anchorTarget.height / 2)
+                            return Math.atan2(p.y - c.y, p.x - c.x) * 180 / Math.PI
+                        }
+                        ToolTip.visible: containsMouse && !pressed
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Drag to rotate")
+                        onPressed: (event) => {
+                            monitor.activate()
+                            startAngle = angle(mapToItem(monitor, event.x, event.y))
+                            startRotation = overlay.bounds.rotation
+                        }
+                        onPositionChanged: (event) => {
+                            if (!pressed)
+                                return
+                            let d = angle(mapToItem(monitor, event.x, event.y)) - startAngle
+                            d = d > 180 ? d - 360 : d < -180 ? d + 360 : d
+                            let r = startRotation + d
+                            if (event.modifiers & Qt.ShiftModifier)
+                                r = Math.round(r / 15) * 15
+                            overlay.set("rotation", Math.round(r * 10) / 10)
+                        }
+                        onReleased: overlay.finish()
+                        onCanceled: overlay.finish()
+                    }
+                }
+                // Crop picked in Effect Controls: its four edges as handles on
+                // the picture, as in Premiere; drag one to crop that side.
+                Item {
+                    id: cropHandles
+                    objectName: "cropHandles"
+                    anchors.fill: parent
+                    // The picked effect, read from the timeline (once an edit),
+                    // so it holds even while Effect Controls is out of sight.
+                    readonly property var fx: {
+                        timeline.historyIndex
+                        const pick = effectControlsPanel.selectedEffect
+                        if (!pick || pick.clipId !== overlay.clipId)
+                            return null
+                        const c = timeline.clip(pick.clipId)
+                        const e = c ? c.effects.find(e => e.index === pick.index) : null
+                        return e && e.type === "crop" ? e : null
+                    }
+                    visible: fx !== null
+                    function val(k) {
+                        if (overlay.live["crop:" + k] !== undefined)
+                            return overlay.live["crop:" + k]
+                        const q = fx ? fx.params.find(p => p.key === k) : null
+                        return q ? q.value : 0
+                    }
+                    readonly property real l: val("left") / 100 * width
+                    readonly property real t: val("top") / 100 * height
+                    readonly property real r: width - val("right") / 100 * width
+                    readonly property real b: height - val("bottom") / 100 * height
+                    Rectangle {
+                        x: cropHandles.l; y: cropHandles.t
+                        width: Math.max(0, cropHandles.r - cropHandles.l); height: Math.max(0, cropHandles.b - cropHandles.t)
+                        color: "transparent"; border.color: "#f5c518"; border.width: 1
+                    }
+                    Repeater {
+                        model: ["left", "top", "right", "bottom"]
+                        Rectangle {
+                            id: cropHandle
+                            required property string modelData
+                            objectName: "cropHandle_" + modelData
+                            readonly property bool across: modelData === "left" || modelData === "right"
+                            x: (modelData === "left" ? cropHandles.l : modelData === "right" ? cropHandles.r : (cropHandles.l + cropHandles.r) / 2) - width / 2
+                            y: (modelData === "top" ? cropHandles.t : modelData === "bottom" ? cropHandles.b : (cropHandles.t + cropHandles.b) / 2) - height / 2
+                            width: across ? 6 : 18
+                            height: across ? 18 : 6
+                            radius: 2
+                            color: cropMouse.containsMouse || cropMouse.pressed ? "#f5c518" : "white"
+                            border.color: "#a07d00"
+                            MouseArea {
+                                id: cropMouse
+                                anchors.fill: parent
+                                anchors.margins: -5
+                                hoverEnabled: true
+                                preventStealing: true
+                                cursorShape: cropHandle.across ? Qt.SizeHorCursor : Qt.SizeVerCursor
+                                onPressed: timeline.beginGesture()
+                                onPositionChanged: (event) => {
+                                    if (!pressed || !cropHandles.fx)
+                                        return
+                                    const p = mapToItem(cropHandles, event.x, event.y)
+                                    const k = cropHandle.modelData
+                                    const pct = k === "left" ? p.x / cropHandles.width : k === "right" ? 1 - p.x / cropHandles.width
+                                              : k === "top" ? p.y / cropHandles.height : 1 - p.y / cropHandles.height
+                                    const v = Math.round(Math.max(0, Math.min(100, pct * 100)) * 10) / 10
+                                    const next = Object.assign({}, overlay.live)
+                                    next["crop:" + k] = v
+                                    overlay.live = next
+                                    liveEdit.set(overlay.clipId, cropHandles.fx.index, k, v)
+                                }
+                                onReleased: { liveEdit.flush(); overlay.live = ({}); timeline.endGesture() }
+                                onCanceled: { liveEdit.flush(); overlay.live = ({}); timeline.endGesture() }
+                            }
+                        }
                     }
                 }
                 // Points of the clip's effects (Corner Pin, Ramp, Lens Flare...).
@@ -2056,6 +2578,7 @@ Item {
             PComboBox {
                 id: zoomBox
                 objectName: monitor.isSource ? "sourceZoom" : "programZoom"
+                tip: qsTr("Select Zoom Level")
                 Layout.preferredWidth: 84
                 editable: true
                 model: [qsTr("Fit"), "10%", "25%", "50%", "75%", "100%", "150%", "200%", "400%"]
@@ -2101,6 +2624,7 @@ Item {
             Item { Layout.fillWidth: true }
             PComboBox {
                 visible: !monitor.isSource
+                tip: qsTr("Select Playback Resolution")
                 Layout.preferredWidth: 84
                 // Auto names the step it's at while it has stepped down.
                 model: monitor.playbackResolutions.map(r => r === 0 && monitor.player.currentDivisor > 1 && monitor.player.playing
@@ -2127,12 +2651,28 @@ Item {
             player: monitor.player
             inPoint: monitor.markIn
             outPoint: monitor.markOut
-            markers: monitor.isSource ? [] : timeline.markers
+            markers: monitor.isSource || prefs["monitorShowMarkers_" + monitor.role] === false ? [] : timeline.markers
             notes: monitor.isSource ? [] : reviewNotes.current
+            showNumbers: prefs["monitorRulerNumbers_" + monitor.role] === true
+            // Marks dragged on the ruler: the sequence's as one undo step.
+            property bool rangeGesture: false
+            onRangeDragged: (inPoint, outPoint) => {
+                if (monitor.isSource) {
+                    session.setSourceRangeFrames(Math.round(inPoint), Math.round(outPoint))
+                    return
+                }
+                if (!rangeGesture) {
+                    rangeGesture = true
+                    timeline.beginGesture()
+                }
+                timeline.setInOutRange(Math.round(inPoint), Math.round(outPoint))
+            }
+            onRangeDragDone: if (rangeGesture) { rangeGesture = false; timeline.endGesture() }
             onScrubbed: monitor.activate()
         }
 
-        MonitorTransport { id: transportRow; Layout.fillWidth: true; host: monitor }
+        // Show Transport Controls (the panel menu), per monitor, kept.
+        MonitorTransport { id: transportRow; objectName: "transportRow"; Layout.fillWidth: true; host: monitor; visible: prefs["monitorTransport_" + monitor.role] !== false }
     }
 
     PMenu {
@@ -2219,6 +2759,12 @@ Item {
             }
         }
         PMenuItem { text: qsTr("Show Transparency Grid"); checkable: true; checked: monitor.transparencyGrid; onTriggered: monitor.transparencyGrid = checked }
+        PMenuItem { objectName: "showScrollBars"; text: qsTr("Show Scroll Bars"); checkable: true; checked: prefs.monitorScrollBars !== false; onTriggered: prefs.set("monitorScrollBars", checked) }
+        PMenuItem { objectName: "editOverlay"; visible: !monitor.isSource; height: visible ? implicitHeight : 0; text: qsTr("Timecode Overlay During Edit"); checkable: true; checked: prefs.monitorEditOverlay !== false; onTriggered: prefs.set("monitorEditOverlay", checked) }
+        PMenuItem { objectName: "showMarkers"; visible: !monitor.isSource; height: visible ? implicitHeight : 0; text: qsTr("Show Markers"); checkable: true; checked: prefs["monitorShowMarkers_" + monitor.role] !== false; onTriggered: prefs.set("monitorShowMarkers_" + monitor.role, checked) }
+        PMenuItem { objectName: "rulerNumbers"; text: qsTr("Time Ruler Numbers"); checkable: true; checked: prefs["monitorRulerNumbers_" + monitor.role] === true; onTriggered: prefs.set("monitorRulerNumbers_" + monitor.role, checked) }
+        PMenuItem { objectName: "showTransport"; text: qsTr("Show Transport Controls"); checkable: true; checked: transportRow.visible; onTriggered: prefs.set("monitorTransport_" + monitor.role, checked) }
+        PMenuItem { objectName: "globalFxMute"; text: qsTr("Global FX Mute"); checkable: true; checked: monitor.player.fxMute; onTriggered: monitor.player.fxMute = checked }
         PMenu {
             title: qsTr("VR Video")
             PMenuItem { objectName: "vrEnable"; text: qsTr("Enable"); checkable: true; checked: monitor.vrView; onTriggered: monitor.vrView = checked }
@@ -2243,7 +2789,20 @@ Item {
         PMenuSeparator {}
         PMenuItem { text: qsTr("Loop"); checkable: true; checked: monitor.player.loop; onTriggered: monitor.player.loop = checked }
         PMenuItem { text: qsTr("Show Dropped Frame Indicator"); checkable: true; checked: prefs.monitorDroppedFrames === true; onTriggered: prefs.set("monitorDroppedFrames", checked) }
-        PMenuItem { text: qsTr("Safe Margins"); checkable: true; checked: Ui.safeMargins; onTriggered: Ui.safeMargins = checked; visible: !monitor.isSource }
+        PMenuItem {
+            objectName: "monitorSafeMargins"
+            text: qsTr("Safe Margins")
+            checkable: true
+            checked: monitor.isSource ? Ui.safeMarginsSource : Ui.safeMargins
+            onTriggered: { if (monitor.isSource) Ui.safeMarginsSource = checked; else Ui.safeMargins = checked }
+        }
+        PMenuItem {
+            objectName: "displayColorManagement"
+            text: qsTr("Display Color Management")
+            checkable: true
+            checked: prefs.colorDisplayManagement === true
+            onTriggered: prefs.set("colorDisplayManagement", checked)
+        }
         PMenuItem { objectName: "overlaysToggle"; text: qsTr("Overlays"); checkable: true; checked: prefs.monitorOverlays === true; onTriggered: prefs.set("monitorOverlays", checked) }
         PMenuItem { text: qsTr("Overlay Settings…"); onTriggered: overlaySettingsDialog.openDialog() }
         PMenuItem { text: qsTr("Gang Source and Program"); checkable: true; checked: Ui.gangMonitors; onTriggered: Ui.gangMonitors = checked }

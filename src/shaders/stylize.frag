@@ -17,12 +17,13 @@ layout(std140, binding = 0) uniform Style {
     vec4 p2;
     vec4 c1;
     vec4 c2;
-    vec4 pad;  // room around the layer in the texture, a fraction per side (x, y); quarter turns clockwise (z)
+    vec4 pad;  // room around the layer in the texture, a fraction per side (x, y); quarter turns clockwise (z); masked (w)
     vec4 tint; // a drop shadow's color (rgb), on in w: its shape in that color
 };
 
 layout(binding = 1) uniform sampler2D t0; // the layer, premultiplied
 layout(binding = 2) uniform sampler2D t1; // another track's picture, for the kinds that use one
+layout(binding = 3) uniform sampler2D t2; // the effect's mask coverage in red, when pad.w is set
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
@@ -679,6 +680,64 @@ void main()
             outc[i] = clamp(c[i] + d + (nc - nl) * p1.x * p0.x * weight, 0.0, 1.0);
         }
         result = vec4(outc * orig.a, orig.a);
+    } else if (kind == 44) {
+        // Sharpen (masked): the layer draw's cross kernel.
+        vec4 around = S(lv + vec2(texel.x, 0.0)) + S(lv - vec2(texel.x, 0.0)) + S(lv + vec2(0.0, texel.y)) + S(lv - vec2(0.0, texel.y));
+        result = vec4(clamp(orig.rgb * (1.0 + 4.0 * p0.x) - around.rgb * p0.x, vec3(0.0), vec3(orig.a)), orig.a);
+    } else if (kind == 45) {
+        // Unsharp Mask (masked): away from a Gaussian of the neighborhood.
+        float sigma = max(p0.y, 0.1);
+        vec3 sum = vec3(0.0);
+        float total = 0.0;
+        for (int j = -3; j <= 3; ++j)
+            for (int i = -3; i <= 3; ++i) {
+                vec2 o = vec2(float(i), float(j)) * 0.75;
+                float w = exp(-0.5 * dot(o, o));
+                sum += S(lv + o * sigma * texel).rgb * w;
+                total += w;
+            }
+        vec3 diff = orig.rgb - sum / total;
+        result = orig;
+        if (abs(luma(diff)) > p0.z)
+            result.rgb = clamp(orig.rgb + diff * p0.x, vec3(0.0), vec3(orig.a));
+    } else if (kind == 46) {
+        // Mosaic (masked): blocks across and down.
+        vec2 n = max(p0.xy, vec2(1.0));
+        result = S((floor(lv * n) + 0.5) / n);
+    } else if (kind == 47) {
+        // Noise (masked): per pixel and per frame, grey or colored.
+        vec2 q = floor(lv / texel) + vec2(p0.z * 17.0, p0.z * 31.0);
+        float n1 = fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+        vec3 n = vec3(n1);
+        if (p0.y > 0.5) {
+            n.g = fract(sin(dot(q, vec2(39.3468, 11.1353))) * 24634.6345) - 0.5;
+            n.b = fract(sin(dot(q, vec2(73.156, 52.235))) * 31415.9265) - 0.5;
+        }
+        result = vec4(clamp(straight(orig) + n * p0.x, 0.0, 1.0) * orig.a, orig.a);
+    } else if (kind == 48) {
+        // Vignette (masked).
+        float d = length(lv - 0.5) * 1.4142;
+        float edge = smoothstep(p0.y, p0.y + max(p0.z, 0.02), d);
+        result = vec4(clamp(straight(orig) * (1.0 + p0.x * edge), 0.0, 1.0) * orig.a, orig.a);
+    } else if (kind == 49) {
+        // Directional Blur (masked): taps along the angle, Length long
+        // (as fractions of the layer's width and height).
+        vec2 dir = vec2(cos(p0.z) * p0.x, sin(p0.z) * p0.y);
+        vec4 sum = vec4(0.0);
+        for (int i = 0; i < 17; ++i)
+            sum += S(lv + dir * (float(i) / 16.0 - 0.5));
+        result = sum / 17.0;
+    } else if (kind == 50) {
+        // Mirror (masked): reflect what lies past the line.
+        vec2 n = vec2(cos(p0.z), sin(p0.z));
+        vec2 q = lv;
+        float side = dot(q - p0.xy, n);
+        if (side > 0.0)
+            q -= 2.0 * side * n;
+        result = S(q);
     }
+    // The effect's mask: the pass shows only where it covers.
+    if (pad.w > 0.5)
+        result = mix(orig, result, texture(t2, vUv).r);
     fragColor = result;
 }

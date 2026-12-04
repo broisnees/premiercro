@@ -1054,6 +1054,17 @@ Item {
                     color: Style.text
                     font.pixelSize: Style.small
                 }
+                // Double-click the strip's name to rename its track (or submix).
+                MouseArea {
+                    objectName: "stripName"
+                    anchors.fill: parent
+                    enabled: !strip.master && !mixer.clipMixer
+                    onDoubleClicked: {
+                        const index = strip.trackIndex
+                        prompt.ask(strip.submix ? qsTr("Rename Submix") : qsTr("Rename Track"), strip.trackInfo.label || "",
+                                   (text) => timeline.setTrackFlag(index, "name", text))
+                    }
+                }
             }
         }
     }

@@ -2,6 +2,7 @@
 
 #include <limits>
 #include "audiofeed.h"
+#include "effects.h"
 
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -167,6 +168,12 @@ void Player::setScene(const SequenceSet &scene)
         m_renderWidth = root->width;
         m_renderHeight = root->height;
         m_renderScene = scene;
+        if (m_fxMute)
+            for (TimelineState &state : m_renderScene.sequences)
+                for (Clip &clip : state.clips)
+                    for (Effect &effect : clip.effects)
+                        if (const EffectDef *def = effects::find(effect.type); def && def->video && !def->intrinsic)
+                            effect.enabled = false;
         ++m_generation;
         m_ahead.clear();
     }
@@ -478,6 +485,23 @@ void Player::step(int frames)
 {
     pause();
     seek(m_position + frames);
+}
+
+void Player::setFxMute(bool on)
+{
+    if (on == m_fxMute)
+        return;
+    m_fxMute = on;
+    setScene(SequenceSet(m_scene)); // the render copy again, muted or not
+    requestRender();
+    emit fxMuteChanged();
+}
+
+void Player::setMonitorVolume(double level)
+{
+    level = qBound(0.0, level, 1.0);
+    // About 40 dB of travel: a slider at half is roughly -12 dB.
+    AudioFeed::monitorGain.store(level <= 0 ? 0.0f : float(std::pow(level, 2.0)), std::memory_order_relaxed);
 }
 
 void Player::play()

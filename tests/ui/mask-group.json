@@ -1,0 +1,17 @@
+[
+ {"wait": 800},
+ {"eval": "win.switchWorkspace('editing'); const id = timeline.topVideoClipAt(30); program.seek(30); timeline.selectIds([id]); timeline.setMaskShape(id, 30, 1); Ui.showPanel('effectControls'); frameA.SplitView.preferredWidth = 640; Ui.transitionClipboard = { id: id, all: function f(o, n, out) { if (!o) return out; if (o.objectName === n) out.push(o); for (const c of Array.from(o.children || [])) f(c, n, out); return out } }; true"},
+ {"wait": 600},
+ {"eval": "const C = Ui.transitionClipboard; C.h = C.all(effectControlsPanel, 'maskHeader', []).find(h => h.visible); C.rowsBefore = C.all(effectControlsPanel, 'maskHeader', []).length; const g = C.h.mapToItem(null, 60, C.h.height / 2); C.pick = [g.x, g.y]; const t = C.h.mapToItem(null, 9, C.h.height / 2); C.twirl = [t.x, t.y]; true"},
+ {"check": "Ui.transitionClipboard.h && Ui.transitionClipboard.h.visible", "note": "the mask has its own Mask (1) heading"},
+ {"click": "Ui.transitionClipboard.pick"},
+ {"wait": 200},
+ {"check": "Ui.maskClip === Ui.transitionClipboard.id && Ui.maskEffect >= 0", "note": "clicking it picks the mask"},
+ {"click": "Ui.transitionClipboard.twirl"},
+ {"wait": 300},
+ {"check": "Ui.transitionClipboard.all(effectControlsPanel, 'maskHeader', []).some(h => h.visible && h.shut === true)", "note": "the twirl shuts the group"},
+ {"click": "Ui.transitionClipboard.twirl"},
+ {"wait": 300},
+ {"check": "Ui.transitionClipboard.all(effectControlsPanel, 'maskHeader', []).some(h => h.visible && h.shut === false)", "note": "and opens it again"},
+ {"quit": 0}
+]

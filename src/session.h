@@ -37,6 +37,8 @@ public:
     Q_INVOKABLE void markSourceIn();
     Q_INVOKABLE void markSourceOut();
     Q_INVOKABLE void clearSourceMarks();
+    // In and Out as frames (-1 for none): the marks dragged on the ruler.
+    Q_INVOKABLE void setSourceRangeFrames(qint64 in, qint64 out);
     Q_INVOKABLE bool editSource(bool overwrite);
     // Three- and four-point editing: Insert or Overwrite follow the
     // sequence In and Out as well as the source's. When both sides are

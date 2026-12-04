@@ -78,8 +78,10 @@ void ScriptDriver::next()
         const QJsonArray a = step.value("click").toArray();
         const QPointF at(a.at(0).toDouble(), a.at(1).toDouble());
         const Qt::MouseButton button = a.at(2).toString() == "right" ? Qt::RightButton : Qt::LeftButton;
-        const Qt::KeyboardModifiers mods = a.at(3).toString() == "ctrl" ? Qt::ControlModifier
-                                         : a.at(3).toString() == "shift" ? Qt::ShiftModifier : Qt::NoModifier;
+        Qt::KeyboardModifiers mods;
+        for (const QString &name : a.at(3).toString().split('+', Qt::SkipEmptyParts))
+            mods |= name == "ctrl" ? Qt::ControlModifier : name == "shift" ? Qt::ShiftModifier
+                  : name == "alt" ? Qt::AltModifier : Qt::NoModifier;
         mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton, mods);
         mouse(QEvent::MouseButtonPress, at, button, button, mods);
         mouse(QEvent::MouseButtonRelease, at, button, Qt::NoButton, mods);
@@ -96,13 +98,19 @@ void ScriptDriver::next()
         const QString kind = step.contains("press") ? "press" : step.contains("move") ? "move" : "release";
         const QJsonArray a = step.value(kind).toArray();
         const QPointF at(a.at(0).toDouble(), a.at(1).toDouble());
+        // Optional held keys after the button: [x, y, "left", "alt"] (or
+        // "ctrl", "shift", combined as "ctrl+alt").
+        Qt::KeyboardModifiers mods;
+        for (const QString &name : a.at(3).toString().split('+', Qt::SkipEmptyParts))
+            mods |= name == "ctrl" ? Qt::ControlModifier : name == "shift" ? Qt::ShiftModifier
+                  : name == "alt" ? Qt::AltModifier : Qt::NoModifier;
         if (kind == "press") {
-            mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton);
-            mouse(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+            mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton, mods);
+            mouse(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton, mods);
         } else if (kind == "move") {
-            mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::LeftButton);
+            mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::LeftButton, mods);
         } else {
-            mouse(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+            mouse(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton, mods);
         }
         delay = step.value("wait").toInt(16);
     } else if (step.contains("doubleClick")) {
@@ -180,8 +188,14 @@ void ScriptDriver::next()
                          : (combo.keyboardModifiers() & Qt::ShiftModifier ? name : name.toLower());
             if (combo.key() == Qt::Key_Space && !(combo.keyboardModifiers() & ~Qt::ShiftModifier))
                 text = QStringLiteral(" ");
-            QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
-                keyWindow(), QEvent::KeyPress, combo.key(), combo.keyboardModifiers(), text);
+            // Shortcuts first, as the platform does: on macOS Qt leaves the
+            // shortcut map to the Cocoa plugin, so a bare key event (as here,
+            // offscreen) never reached a Shortcut at all.
+            const bool taken = QWindowSystemInterface::handleShortcutEvent(keyWindow(), 0, combo.key(), combo.keyboardModifiers(),
+                                                                           0, 0, 0, text, false, 1);
+            if (!taken)
+                QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
+                    keyWindow(), QEvent::KeyPress, combo.key(), combo.keyboardModifiers(), text);
             QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
                 keyWindow(), QEvent::KeyRelease, combo.key(), combo.keyboardModifiers(), text);
         }

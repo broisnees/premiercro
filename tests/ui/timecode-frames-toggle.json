@@ -1,0 +1,11 @@
+[
+ {"wait": 800},
+ {"eval": "Ui.transitionClipboard = { all: function f(o, n, out) { if (!o) return out; if (o.objectName === n) out.push(o); for (const c of Array.from(o.children || [])) f(c, n, out); return out } }; const t = Ui.transitionClipboard.all(win.contentItem, 'timecodeScrub', []).filter(x => x.visible)[0]; const g = t.mapToItem(null, t.width / 2, t.height / 2); Ui.transitionClipboard.at = [g.x, g.y, 'left', 'ctrl']; Ui.transitionClipboard.before = timeline.displayFormat; true"},
+ {"click": "Ui.transitionClipboard.at"},
+ {"wait": 200},
+ {"check": "timeline.displayFormat === 'frames'", "note": "Cmd-click a timecode shows frames"},
+ {"click": "Ui.transitionClipboard.at"},
+ {"wait": 200},
+ {"check": "timeline.displayFormat === 'timecode'", "note": "and again timecode"},
+ {"quit": 0}
+]

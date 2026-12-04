@@ -1,0 +1,12 @@
+[
+ {"wait": 800},
+ {"eval": "program.seek(20); timeline.addMarker ? timeline.addMarker(20) : Ui.run('markers.add'); Ui.transitionClipboard = { all: function f(o, n, out) { if (!o) return out; if (o.objectName === n) out.push(o); for (const c of Array.from(o.children || [])) f(c, n, out); return out } }; true"},
+ {"wait": 300},
+ {"eval": "const C = Ui.transitionClipboard; function f(o) { if (!o) return null; if (o.menuMarker !== undefined && o.scrub !== undefined) return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null } C.r = f(win.contentItem); const g = C.r.mapToItem(null, C.r.width * 0.7, C.r.height / 2); C.at = [g.x, g.y]; true"},
+ {"click": "Ui.transitionClipboard.at.concat(['right'])"},
+ {"wait": 300},
+ {"check": "Array.from(Ui.transitionClipboard.r.data).some(o => o.objectName === 'rulerMenu' && o.visible)", "note": "right-clicking the bare ruler opens Premiere's ruler menu"},
+ {"check": "Ui.transitionClipboard.r.menuMarker === -1", "note": "with no marker picked"},
+ {"eval": "const m = Array.from(Ui.transitionClipboard.r.data).find(o => o.objectName === 'rulerMenu'); m.dismiss(); true"},
+ {"quit": 0}
+]

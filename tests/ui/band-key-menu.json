@@ -1,0 +1,13 @@
+[
+ {"wait": 800},
+ {"eval": "const a = timeline.tracks.filter(t => !t.video)[0]; timeline.setTrackHeight(a.index, 80); const id = timeline.clipSummaries().find(c => !c.video && c.start === 0).id; timeline.setBand(id, 0.8, 30, true); timeline.setBand(id, 0.5, 90, true); Ui.transitionClipboard = { id: id }; true"},
+ {"wait": 400},
+ {"eval": "const C = Ui.transitionClipboard; const dots = []; (function w(o) { if (!o) return; if (o.objectName === 'bandKey' && o.visible) dots.push(o); for (const c of Array.from(o.children || [])) w(c) })(win.contentItem); const d = dots.find(x => Math.abs(x.modelData.frame - 90) < 1); C.d = d; const g = d.mapToItem(null, d.width / 2, d.height / 2); C.at = [g.x, g.y, 'right']; C.count = dots.length; true"},
+ {"click": "Ui.transitionClipboard.at"},
+ {"wait": 300},
+ {"check": "(() => { let m = null; (function w(o) { if (!o) return; if (o.objectName === 'bandKeyMenu' || (o.item && o.item.objectName === 'bandKeyMenu')) m = o.item || o; for (const c of Array.from(o.data || [])) if (!m) w(c) })(win.contentItem); Ui.transitionClipboard.m = m; return !!m && m.visible })()", "note": "right-clicking a band keyframe opens its menu"},
+ {"eval": "const m = Ui.transitionClipboard.m; let hold = null; for (let i = 0; i < m.count; ++i) if (m.itemAt(i).text === qsTr('Hold')) hold = m.itemAt(i); hold.triggered(); m.dismiss(); true"},
+ {"wait": 200},
+ {"check": "timeline.clip(Ui.transitionClipboard.id).effects.some(e => e.params.some(p => p.keys.some(k => Math.abs(k.frame - 90) < 1 && k.interpolation === 1)))", "note": "Hold sets the key's interpolation"},
+ {"quit": 0}
+]

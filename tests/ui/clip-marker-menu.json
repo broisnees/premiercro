@@ -1,0 +1,13 @@
+[
+ {"wait": 800},
+ {"eval": "const id = timeline.topVideoClipAt(30); timeline.addClipMarker(id, 30); timeline.addClipMarker(id, 60); Ui.transitionClipboard = { id: id }; true"},
+ {"wait": 400},
+ {"eval": "const C = Ui.transitionClipboard; const out = []; (function w(o) { if (!o) return; if (o.clipId === C.id && o.clipMarkers !== undefined) out.push(o); for (const c of Array.from(o.children || [])) w(c) })(win.contentItem); C.clip = out[0]; const flags = []; (function w(o) { if (!o) return; if (o.modelData && o.modelData.frame !== undefined && o.modelData.x !== undefined && o.width === 8) flags.push(o); for (const c of Array.from(o.children || [])) w(c) })(C.clip); const f = flags.find(x => x.modelData.frame === 60); const g = f.mapToItem(null, 4, 4); C.at = [g.x, g.y, 'right']; true"},
+ {"click": "Ui.transitionClipboard.at"},
+ {"wait": 300},
+ {"check": "Ui.transitionClipboard.clip.markerMenuFrame === 60", "note": "right-clicking a clip marker opens its menu"},
+ {"eval": "const C = Ui.transitionClipboard; const l = Array.from(C.clip.data).find(o => o.sourceComponent !== undefined && o.item && o.item.itemAt !== undefined && o.item.count === 3); l.item.itemAt(1).triggered(); l.item.dismiss(); true"},
+ {"wait": 200},
+ {"check": "timeline.clip(Ui.transitionClipboard.id).markers.length === 1 && timeline.clip(Ui.transitionClipboard.id).markers[0].frame === 30", "note": "Clear Clip Marker removes that one"},
+ {"quit": 0}
+]

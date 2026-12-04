@@ -13,6 +13,9 @@ Item {
     // "list", "icon" or "freeform", as Premiere's three views.
     property string viewMode: "icon"
     readonly property bool listMode: viewMode === "list"
+    // The list's top in 200 px steps: the tiles read it to know they're
+    // near the view without re-checking at every pixel of a scroll.
+    readonly property real tilesTop: Math.floor(list.contentY / 200) * 200
     readonly property bool freeformMode: viewMode === "freeform"
     property real tileWidth: 150
     property string filter: ""
@@ -575,7 +578,7 @@ Item {
     }
     // New > Project Shortcut: an item that opens another project.
     property int shortcutRevision: 0
-    readonly property var shortcuts: { mediaPool.revision; shortcutRevision; return mediaPool.viewState("projectShortcuts") || [] }
+    readonly property var shortcuts: { bin.poolRevision; shortcutRevision; return mediaPool.viewState("projectShortcuts") || [] }
     function newProjectShortcut(path) {
         const list = shortcuts.slice()
         const id = list.reduce((m, s) => Math.max(m, s.id), 0) + 1
@@ -821,7 +824,7 @@ Item {
     // Freeform layouts: Save as New Layout keeps where every tile sits and
     // the clip size; Restore puts them back; Delete forgets one.
     property int layoutRevision: 0
-    readonly property var freeformLayouts: { mediaPool.revision; layoutRevision; return mediaPool.viewState("freeformLayouts") || ({}) }
+    readonly property var freeformLayouts: { bin.poolRevision; layoutRevision; return mediaPool.viewState("freeformLayouts") || ({}) }
     readonly property var freeformLayoutNames: Object.keys(freeformLayouts).sort()
     function saveFreeformLayout(name) {
         if (!name)
@@ -868,7 +871,7 @@ Item {
         canvas.pinAll()
     }
     // Freeform clip metadata: one column's value under each tile's name.
-    readonly property string freeformInfo: { mediaPool.revision; layoutRevision; return mediaPool.viewState("freeformInfo") || "" }
+    readonly property string freeformInfo: { bin.poolRevision; layoutRevision; return mediaPool.viewState("freeformInfo") || "" }
     function setFreeformInfo(id) {
         mediaPool.setViewState("freeformInfo", id)
         ++layoutRevision
@@ -932,8 +935,26 @@ Item {
 
     // View Hidden: hidden items show (dimmed) instead of dropping out.
     property bool viewHidden: false
+    // The pool's revision as the lists read it: at once for an edit, at most
+    // five times a second while an import is still probing files (each file
+    // probed bumped the revision, and every list was rebuilt for each one).
+    property int poolRevision: 0 // set at load (Component.onCompleted)
+    Connections {
+        target: mediaPool
+        function onRevisionChanged() {
+            if (mediaPool.pending > 0) {
+                if (!poolRevisionTimer.running)
+                    poolRevisionTimer.start()
+            } else {
+                poolRevisionTimer.stop()
+                bin.poolRevision = mediaPool.revision
+            }
+        }
+        function onPendingChanged() { if (mediaPool.pending === 0) { poolRevisionTimer.stop(); bin.poolRevision = mediaPool.revision } }
+    }
+    Timer { id: poolRevisionTimer; interval: 200; onTriggered: bin.poolRevision = mediaPool.revision }
     readonly property var allItems: {
-        mediaPool.revision
+        bin.poolRevision
         shortcutRevision
         timeline.textStyles
         const all = timeline.sequences.map(describe).concat(mediaPool.items().map(describe)).concat(mediaPool.subclips.map(describeSubclip))
@@ -955,7 +976,17 @@ Item {
                  inUs: sub.inUs, outUs: sub.outUs, fps: media.fps || 0, videoInfo: media.videoInfo || "",
                  audioInfo: media.audioInfo || "", bin: mediaPool.binOf(sub.key), label: mediaPool.labelOf(sub.key) }
     }
-    readonly property var allBins: { mediaPool.revision; return mediaPool.bins.map(describeBin) }
+    readonly property var allBins: { bin.poolRevision; return mediaPool.bins.map(describeBin) }
+    // How many items and bins each bin holds, counted once per change (each
+    // bin tile filtered every item for its own count).
+    readonly property var binCounts: {
+        const counts = ({})
+        for (const i of allItems)
+            counts[i.bin] = (counts[i.bin] || 0) + 1
+        for (const b of allBins)
+            counts[b.bin] = (counts[b.bin] || 0) + 1
+        return counts
+    }
 
     function describeSearch(s) {
         return { isBin: false, isSearchBin: true, searchId: s.id, query: s.query, path: "search:" + s.id, name: s.name, bin: s.parent,
@@ -1102,7 +1133,11 @@ Item {
                 objectName: "projectSearch"
                 Layout.fillWidth: true
                 placeholderText: qsTr("Search")
-                onTextChanged: bin.filter = text.toLowerCase()
+                // A moment after typing stops (or at once when cleared or on
+                // Enter): each keystroke rebuilt the list of a big bin.
+                onTextChanged: { if (text === "") { filterTimer.stop(); bin.filter = "" } else filterTimer.restart() }
+                onAccepted: { filterTimer.stop(); bin.filter = text.toLowerCase() }
+                Timer { id: filterTimer; interval: 120; onTriggered: bin.filter = searchField.text.toLowerCase() }
                 Keys.onEscapePressed: { text = ""; bin.forceActiveFocus() }
                 Connections {
                     target: Ui
@@ -1330,6 +1365,7 @@ Item {
     }
     // Files imported while a bin is open land in it (Main passes this on).
     Component.onCompleted: {
+        poolRevision = mediaPool.revision
         Ui.projectBin = currentBin
         sortedMetadata = metadata
         usageTimer.start()
@@ -1597,6 +1633,13 @@ Item {
             readonly property string proxyState: { proxies.revision; return item.isSequence || item.isBin || item.isSubclip ? "none" : proxies.status(item.path) }
             width: tileSize
             height: tileSize * 9 / 16 + 28 + (freeform && bin.freeformInfo !== "" ? 14 : 0)
+            // Near the view (a screen's margin): only then does the tile ask
+            // for its thumbnail, kept once it has one. A big bin asked for
+            // every thumbnail at once, a decode each, though a screenful shows.
+            readonly property bool near: freeform || (y + height >= bin.tilesTop - 400 && y <= bin.tilesTop + list.height + 600)
+            property bool seen: false
+            onNearChanged: if (near) seen = true
+            Component.onCompleted: if (near) seen = true
 
             Rectangle {
                 id: thumb
@@ -1619,7 +1662,7 @@ Item {
                     retainWhileLoading: true
                     fillMode: Image.PreserveAspectFit
                     sourceSize.width: 320
-                    source: visible ? bin.thumbSource(cell.item) : ""
+                    source: visible && cell.seen ? bin.thumbSource(cell.item) : ""
                 }
                 Icon {
                     visible: !thumbImage.visible
@@ -1638,8 +1681,9 @@ Item {
                     text: {
                         if (cell.item.isSearchBin)
                             return qsTr("Search: %1").arg(cell.item.query)
-                        bin.allItems
-                        return qsTr("%n item(s)", "", bin.allItems.filter(i => i.bin === cell.item.binId).length + bin.allBins.filter(b => b.bin === cell.item.binId).length)
+                        if (!cell.item.isBin)
+                            return ""
+                        return qsTr("%n item(s)", "", bin.binCounts[cell.item.binId] || 0)
                     }
                     color: Style.textFaint
                     font.pixelSize: Style.small
@@ -1957,14 +2001,17 @@ Item {
         // Where every tile on screen sits: its saved spot, or, for one I
         // haven't placed yet, the first grid cell no placed tile covers.
         readonly property var placed: {
-            mediaPool.revision
+            bin.poolRevision
             const saved = mediaPool.freeformPositions()
             const out = {}
-            const taken = []
+            // The grid cells covered by placed tiles, as a set: each new tile
+            // checked every placed one before (quadratic on a big bin).
+            const taken = new Set()
+            const cellKey = (x, y) => Math.round(x / cellW) + ":" + Math.round(y / cellH)
             for (const r of bin.rows)
                 if (saved[r.item.path]) {
                     out[r.item.path] = saved[r.item.path]
-                    taken.push(saved[r.item.path])
+                    taken.add(cellKey(saved[r.item.path].x, saved[r.item.path].y))
                 }
             let slot = 0
             for (const r of bin.rows) {
@@ -1972,9 +2019,9 @@ Item {
                     continue
                 for (;; ++slot) {
                     const p = { x: (slot % columns) * cellW, y: Math.floor(slot / columns) * cellH }
-                    if (!taken.some(t => Math.abs(t.x - p.x) < cellW * 0.75 && Math.abs(t.y - p.y) < cellH * 0.75)) {
+                    if (!taken.has(cellKey(p.x, p.y))) {
                         out[r.item.path] = p
-                        taken.push(p)
+                        taken.add(cellKey(p.x, p.y))
                         ++slot
                         break
                     }

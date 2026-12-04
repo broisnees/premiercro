@@ -132,6 +132,9 @@ int addPlugins(const QVector<EffectDef> &defs);
 // The effects that go into the clip's one color grade (Lumetri, the color
 // correctors, Tint, Brightness...).
 bool gradesColor(const QString &type);
+// The source-space effects that run as a stylize pass when masked (Sharpen,
+// Unsharp Mask, Mosaic, Noise, Vignette, Directional Blur, Mirror).
+bool masksAsStyle(const QString &type);
 // The colorMask effects that belong to the Color Mode Adjustment (colorMode)
 // at `index`: those after it, up to the next colorMode.
 QVector<int> adjustmentMasks(const QVector<Effect> &list, int index);

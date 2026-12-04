@@ -1,0 +1,21 @@
+[
+ {"wait": 800},
+ {"eval": "timeline.addMarker(40); timeline.addEffect([timeline.topVideoClipAt(20)], 'bw'); commands.run('window.search'); true"},
+ {"wait": 300},
+ {"check": "searchPanel.visible", "note": "Window > Search (and the top bar's magnifier) shows the Search panel"},
+ {"eval": "searchPanel.query = 'b.mp4'; true"},
+ {"wait": 400},
+ {"check": "searchPanel.results.some(r => r.kind === 'media' && r.name === 'b.mp4') && searchPanel.results.some(r => r.kind === 'clip' && r.name.indexOf('b.mp4') === 0)", "note": "a name finds the media in the project and its clips in the sequence"},
+ {"eval": "searchPanel.query = 'black'; true"},
+ {"wait": 400},
+ {"check": "searchPanel.results.some(r => r.kind === 'effect')", "note": "an effect's name finds the clips it's on"},
+ {"eval": "searchPanel.scope = 2; searchPanel.query = 'sequence'; true"},
+ {"wait": 400},
+ {"check": "searchPanel.results.length > 0 && searchPanel.results.every(r => r.kind === 'sequence')", "note": "the scope narrows it to sequences"},
+ {"eval": "searchPanel.scope = 0; searchPanel.query = 'b.mp4'; true"},
+ {"wait": 400},
+ {"eval": "const r = searchPanel.results.find(r => r.kind === 'clip'); Ui.transitionClipboard = { id: r.id }; searchPanel.open(r); true"},
+ {"wait": 200},
+ {"check": "timeline.selection.indexOf(Ui.transitionClipboard.id) >= 0", "note": "opening a clip result selects it (with its linked partner)"},
+ {"quit": 0}
+]
