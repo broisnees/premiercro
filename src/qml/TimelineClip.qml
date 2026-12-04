@@ -86,7 +86,7 @@ Item {
     readonly property string ixmlName: !isVideo && kind === "media" && typeof prefs !== "undefined" && prefs.mediaShowIxml
                                        ? Ui.ixmlChannels(clipId, path) : ""
     readonly property string labelKind: kind === "title" ? "title" : kind === "sequence" ? "sequence" : kind === "adjustment" ? "adjustment"
-                                        : kind !== "media" ? "video" : sourceUs < 0 ? "still" : link !== 0 ? "movie" : isVideo ? "video" : "audio"
+                                        : kind !== "media" ? "video" : sourceUs < 0 ? "still" : !isVideo ? "audio" : link !== 0 ? "movie" : "video"
     // Show Sequence Label Color: a nest takes its sequence's label from the
     // Project panel.
     readonly property int sequenceLabel: kind === "sequence" && hasPrefs && prefs.timelineSequenceLabel
@@ -95,6 +95,11 @@ Item {
     readonly property color baseColor: Style.labelColor(shownLabel, kind === "title" ? Style.titleClip
                                                                : kind === "sequence" ? Style.sequenceClip
                                                                : isVideo ? Style.videoClip : Style.audioClip)
+    // Premiere's audio clip: a dark body in the label's shade, the waveform
+    // in the label colour (light grey once picked), the name on a tab of
+    // the label colour.
+    readonly property bool audioLook: !isVideo && kind === "media" && !offline && shownLabel >= 0
+    readonly property color audioTint: Qt.tint(Qt.lighter(baseColor, 2.3), Qt.rgba(0.82, 0.9, 0.86, 0.38))
     readonly property bool trackOff: isVideo ? trackInfo.hidden === true : trackInfo.muted === true
 
     x: shownStart * panel.ppf
@@ -121,6 +126,7 @@ Item {
         color: clipItem.offline ? (clipItem.selected ? "#d2463c" : "#b3322a")
                : !clipItem.isVideo && clipItem.shownLabel < 0 && clipItem.kind === "media"
                ? (clipItem.selected ? Style.audioClipSelected : Style.audioClip)
+               : clipItem.audioLook ? (clipItem.selected ? Qt.lighter(clipItem.baseColor, 1.12) : clipItem.baseColor)
                : (clipItem.selected ? Qt.lighter(clipItem.baseColor, 1.18) : clipItem.baseColor)
         opacity: clipItem.trackOff || !clipItem.clipEnabled ? 0.35 : (clipItem.moving ? 0.8 : 1)
         border.width: clipItem.selected ? 2 : 1
@@ -280,7 +286,9 @@ Item {
                         showClipping: typeof prefs === "undefined" || prefs.timelineShowClipping
                         // On a labeled clip the waveform is a light tint of the label.
                         // Audio Waveforms Use Label Color (the timeline's menu).
-                        color: clipItem.shownLabel >= 0 && (typeof prefs === "undefined" || prefs.timelineWaveformLabelColor !== false) ? Qt.lighter(clipItem.baseColor, clipItem.selected ? 2.6 : 2.2)
+                        color: clipItem.selected && clipItem.audioLook ? "#d4d4d4"
+                             : clipItem.shownLabel >= 0 && (typeof prefs === "undefined" || prefs.timelineWaveformLabelColor !== false) ? clipItem.audioTint
+                             : clipItem.shownLabel >= 0 ? "#bdbdbd"
                              : clipItem.selected ? Style.waveformSelected : Style.waveform
                     // The lane's channel, in the corner, with a line between the two.
                     Rectangle {
@@ -336,12 +344,25 @@ Item {
                         }
                     }
                     Text {
+                        id: clipName
+                        // The audio clip's name sits on a tab of its label colour.
+                        leftPadding: clipItem.audioLook ? 5 : 0
+                        rightPadding: clipItem.audioLook ? 6 : 0
+                        Rectangle {
+                            visible: clipItem.audioLook && parent.visible && parent.text !== ""
+                            z: -1
+                            y: -1
+                            width: Math.min(parent.width, parent.implicitWidth)
+                            height: parent.height + 1
+                            radius: 2
+                            color: clipItem.audioTint
+                        }
                         text: (typeof prefs !== "undefined" && prefs.timelineSourceNames ? clipItem.sourceName : clipItem.name)
                               + (clipItem.kind === "media" && clipItem.link !== 0 ? (clipItem.isVideo ? " [V]" : " [A]") : "")
                               + (Math.abs(clipItem.speed - 1) > 1e-6 || clipItem.reverse
                                  ? " [" + (clipItem.reverse ? "-" : "") + Math.round(clipItem.speed * 100) + "%]" : "")
                               + (clipItem.ixmlName !== "" ? " · " + clipItem.ixmlName : "")
-                        color: "#f2f4f7"
+                        color: clipItem.audioLook ? "#101410" : "#f2f4f7"
                         font.pixelSize: Style.body
                         font.weight: Font.Medium
                 // Linked clips have their names underlined, as in Premiere.
