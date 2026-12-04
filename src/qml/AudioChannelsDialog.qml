@@ -11,7 +11,8 @@ PDialog {
     property var paths: []
     property int channels: 2
     readonly property var formats: [[-1, qsTr("Use Preference (Default Audio Tracks)")], [0, qsTr("One Clip (Mono, Stereo, 5.1 or Multichannel)")],
-                                    [1, qsTr("Mono: a Clip per Channel")], [2, qsTr("Stereo Pairs")], [3, qsTr("Mono as Stereo")]]
+                                    [1, qsTr("Mono: a Clip per Channel")], [2, qsTr("Stereo Pairs")], [3, qsTr("Mono as Stereo")],
+                                    [4, qsTr("5.1: Channels 1-6 as L, R, C, LFE, Ls, Rs")]]
 
     function openFor(keys) {
         paths = keys.filter(k => !k.startsWith("bin:") && !k.startsWith("sequence://") && !k.startsWith("subclip://")
@@ -26,7 +27,12 @@ PDialog {
         open()
     }
     function accept() {
-        mediaPool.setAudioFormat(paths, formats[formatBox.currentIndex][0])
+        const format = formats[formatBox.currentIndex][0]
+        // 5.1 needs six channels to read; media with fewer keeps its format.
+        const fit = format === 4 ? paths.filter(p => (mediaPool.get(p).channels || 0) >= 6) : paths
+        if (fit.length < paths.length)
+            Ui.toast(qsTr("5.1 needs media with at least six channels; %n clip(s) left as they were.", "", paths.length - fit.length))
+        mediaPool.setAudioFormat(fit, format)
         close()
     }
 
