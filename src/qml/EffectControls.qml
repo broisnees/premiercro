@@ -329,6 +329,9 @@ Item {
         // The mask rows Opacity and Lumetri share.
         const maskRows = () => {
             if (byKey.maskShape.value >= 1) {
+                // Premiere's group: the mask's own heading, picked to show
+                // and edit it in the Program Monitor, twirled shut to hide.
+                rows.push({ kind: "maskHeader", param: byKey.maskShape, label: qsTr("Mask (%1)").arg(1) })
                 rows.push({ kind: "maskPath", param: byKey.maskShape, label: qsTr("Mask Path") })
                 rows.push({ kind: "pair", label: qsTr("Mask Center"), params: [byKey.maskX, byKey.maskY], offset: [0, 0] })
                 rows.push({ kind: "pair", label: qsTr("Mask Size"), params: [byKey.maskWidth, byKey.maskHeight], offset: [0, 0] })
@@ -342,10 +345,12 @@ Item {
             }
         }
         if (fx.type === "opacity") {
+            // As Premiere orders it: the mask tools, the mask, then
+            // Opacity and Blend Mode.
             rows.push({ kind: "maskTools", param: byKey.maskShape, label: "" })
+            maskRows()
             rows.push({ kind: "param", param: byKey.opacity, label: byKey.opacity.label })
             rows.push({ kind: "choice", param: byKey.blend, label: byKey.blend.label })
-            maskRows()
             return rows
         }
         if (fx.type === "lumetri") {
@@ -1484,6 +1489,12 @@ Item {
             // edit to one effect doesn't rebuild every block's rows.
             const others = fx && (fx.type === "colorMode" || fx.type === "colorMask") ? clipData.effects : null
             let all = fx && fx.params ? controls.rowsFor(fx, others) : []
+            // A twirled-shut mask keeps only its heading.
+            if (controls.collapsed[clipId + ":" + fx.index + ":mask"]) {
+                const isMask = (p) => !!p && p.key.startsWith("mask")
+                all = all.filter(r => r.kind === "maskHeader" || r.kind === "maskTools"
+                                      || !(r.kind === "maskPath" || (r.kind === "pair" ? r.params.some(isMask) : isMask(r.param))))
+            }
             if (bypassParam)
                 all = all.filter(r => r.param !== bypassParam)
             if (!controls.onlyKeyframed)
@@ -2003,7 +2014,61 @@ Item {
             MouseArea { id: errorHover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
             PTip { visible: errorHover.containsMouse; text: propertyRow.modError }
         }
+        // A mask's heading: twirl, name on a bar lit while it's picked.
+        Rectangle {
+            objectName: "maskHeader"
+            visible: propertyRow.row.kind === "maskHeader"
+            readonly property string key: propertyRow.clipId + ":" + propertyRow.effectIndex + ":mask"
+            readonly property bool shut: controls.collapsed[key] === true
+            readonly property bool picked: Ui.maskClip === propertyRow.clipId && Ui.maskEffect === propertyRow.effectIndex
+            x: 22
+            width: Math.max(80, controls.leftWidth - 64)
+            height: 20
+            anchors.verticalCenter: parent.verticalCenter
+            radius: 4
+            color: picked ? Style.gray(0.3) : headerHover.containsMouse ? Style.hover : Style.gray(0.2)
+            Icon {
+                id: maskTwirl
+                x: 4
+                anchors.verticalCenter: parent.verticalCenter
+                name: parent.shut ? "chevronRight" : "chevronDown"
+                size: 12
+                color: Style.textDim
+            }
+            Text {
+                x: 22
+                anchors.verticalCenter: parent.verticalCenter
+                text: propertyRow.row.label || ""
+                color: parent.picked ? Style.strong : Style.text
+                font.family: Style.font
+                font.pixelSize: Style.body + 1
+            }
+            MouseArea {
+                id: headerHover
+                anchors.fill: parent
+                hoverEnabled: true
+                onClicked: (event) => {
+                    const header = parent
+                    if (event.x < 20) {
+                        const next = Object.assign({}, controls.collapsed)
+                        next[header.key] = !header.shut
+                        controls.collapsed = next
+                        return
+                    }
+                    // Picks the mask: its outline and handles show in the
+                    // Program Monitor; click again to let it go.
+                    if (header.picked) {
+                        Ui.maskClip = 0
+                        Ui.maskEffect = -1
+                    } else {
+                        Ui.maskClip = propertyRow.clipId
+                        Ui.maskEffect = propertyRow.effectIndex
+                    }
+                }
+            }
+        }
         Text {
+            visible: propertyRow.row.kind !== "maskHeader"
             x: propertyRow.row.kind === "heading" ? 26 : propertyRow.modded ? 62 : 52
             anchors.verticalCenter: parent.verticalCenter
             width: propertyRow.row.kind === "heading" ? 240 : propertyRow.modded ? 98 : 108
@@ -2189,7 +2254,7 @@ Item {
             x: controls.leftWidth - 30
             anchors.verticalCenter: parent.verticalCenter
             width: 26
-            visible: propertyRow.row.kind !== "maskTools" && propertyRow.row.kind !== "maskPath" && propertyRow.row.kind !== "heading"
+            visible: propertyRow.row.kind !== "maskTools" && propertyRow.row.kind !== "maskPath" && propertyRow.row.kind !== "heading" && propertyRow.row.kind !== "maskHeader"
             icon: "resetArrow"
             iconSize: 17
             tint: Style.text
