@@ -268,6 +268,8 @@ QVariantMap Settings::defaults()
         // The top bar's playback volume, 0..1, and its mute.
         {"playbackMonitorVolume", 1.0},
         {"playbackMonitorMute", false},
+        {"monitorScrollBars", true},
+        {"monitorEditOverlay", true},
         {"monitorTransport_source", true},
         {"monitorTransport_program", true},
         {"labelColors", QStringList()},

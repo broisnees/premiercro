@@ -9,6 +9,10 @@ QtObject {
     property string tool: "select"
     // Menus open now (PMenu counts itself): the app's shortcuts wait.
     property int openMenus: 0
+    // A clip edit in progress in the timeline (move, trim, ripple, roll,
+    // slip, slide): its mode, the frames it has moved and the edit point,
+    // for the Program Monitor's Timecode Overlay During Edit; null when none.
+    property var editFeedback: null
     property bool snapping: true
     // Sequence > Selection Follows Playhead: the clips under the playhead on
     // the targeted tracks are picked as it moves.

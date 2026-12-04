@@ -240,6 +240,49 @@ Item {
                 actionSafe: Qt.size(Number(project.settings.actionSafeH), Number(project.settings.actionSafeV))
                 displayGamma: prefs.colorDisplayManagement ? Number(project.settings.viewerGamma || 2.2) / 2.2 : 1
             }
+            // Timecode Overlay During Edit: while a clip is moved or trimmed
+            // in the timeline, how far and where the edit point now sits.
+            Rectangle {
+                objectName: "editTimecodeOverlay"
+                readonly property var info: Ui.editFeedback
+                visible: !monitor.isSource && info !== null && prefs.monitorEditOverlay !== false
+                anchors.horizontalCenter: view.horizontalCenter
+                anchors.bottom: view.bottom
+                anchors.bottomMargin: 14
+                z: 6
+                width: overlayRow.implicitWidth + 20
+                height: 28
+                radius: 6
+                color: Qt.rgba(0, 0, 0, 0.72)
+                border.color: Qt.rgba(1, 1, 1, 0.12)
+                Row {
+                    id: overlayRow
+                    anchors.centerIn: parent
+                    spacing: 10
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: !parent.parent.info ? "" : ({ move: qsTr("Move"), trim: qsTr("Trim"), ripple: qsTr("Ripple"), roll: qsTr("Roll"),
+                                                           slip: qsTr("Slip"), slide: qsTr("Slide"), stretch: qsTr("Rate Stretch") })[parent.parent.info.mode] || ""
+                        color: Style.textDim
+                        font.pixelSize: Style.small
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: !parent.parent.info ? "" : (parent.parent.info.delta < 0 ? "−" : "+") + timeline.smpteTimecode(Math.abs(parent.parent.info.delta))
+                        color: parent.parent.info && parent.parent.info.delta !== 0 ? "#ffd75e" : "white"
+                        font.pixelSize: Style.body + 1
+                        font.weight: Font.DemiBold
+                        font.features: { "tnum": 1 }
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: !parent.parent.info ? "" : timeline.timecode(parent.parent.info.frame)
+                        color: "white"
+                        font.pixelSize: Style.body + 1
+                        font.features: { "tnum": 1 }
+                    }
+                }
+            }
             // Zoomed past the panel: scrollbars along the bottom and right,
             // as Premiere's, showing which part is in view; drag one to pan.
             Repeater {
@@ -252,7 +295,7 @@ Item {
                     readonly property real content: horizontal ? view.frameRect.width : view.frameRect.height
                     readonly property real start: horizontal ? view.frameRect.x : view.frameRect.y
                     objectName: horizontal ? "monitorScrollH" : "monitorScrollV"
-                    visible: view.zoom > 0 && content > viewLength + 1
+                    visible: view.zoom > 0 && content > viewLength + 1 && prefs.monitorScrollBars !== false
                     x: horizontal ? view.x : view.x + view.width - width
                     y: horizontal ? view.y + view.height - height : view.y
                     width: horizontal ? view.width - 8 : 8
@@ -2220,6 +2263,8 @@ Item {
             }
         }
         PMenuItem { text: qsTr("Show Transparency Grid"); checkable: true; checked: monitor.transparencyGrid; onTriggered: monitor.transparencyGrid = checked }
+        PMenuItem { objectName: "showScrollBars"; text: qsTr("Show Scroll Bars"); checkable: true; checked: prefs.monitorScrollBars !== false; onTriggered: prefs.set("monitorScrollBars", checked) }
+        PMenuItem { objectName: "editOverlay"; visible: !monitor.isSource; height: visible ? implicitHeight : 0; text: qsTr("Timecode Overlay During Edit"); checkable: true; checked: prefs.monitorEditOverlay !== false; onTriggered: prefs.set("monitorEditOverlay", checked) }
         PMenuItem { objectName: "showTransport"; text: qsTr("Show Transport Controls"); checkable: true; checked: transportRow.visible; onTriggered: prefs.set("monitorTransport_" + monitor.role, checked) }
         PMenuItem { objectName: "globalFxMute"; text: qsTr("Global FX Mute"); checkable: true; checked: monitor.player.fxMute; onTriggered: monitor.player.fxMute = checked }
         PMenu {

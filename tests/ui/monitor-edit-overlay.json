@@ -1,0 +1,22 @@
+[
+ {"wait": 800},
+ {"eval": "program.seek(10); timeline.selectIds([]); Ui.transitionClipboard = { find: function f(o, n) { if (!o) return null; if (o.objectName === n) return o; for (const c of Array.from(o.children || [])) { const r = f(c, n); if (r) return r } return null } }; true"},
+ {"check": "Ui.transitionClipboard.find(programPanel, 'editTimecodeOverlay').visible === false", "note": "no overlay before an edit"},
+ {"eval": "const v = Ui.transitionClipboard.find(win.contentItem, 'timelineLanes') || null; const clips = []; (function walk(o) { if (!o) return; if (o.clipId !== undefined && o.isVideo === true && o.visible && o.width > 100) clips.push(o); for (const c of Array.from(o.children || [])) walk(c) })(win.contentItem); const c = clips[0]; const p = c.mapToItem(null, c.width / 2, c.height / 2); Ui.transitionClipboard.from = [p.x, p.y]; Ui.transitionClipboard.to = [p.x + 60, p.y]; true"},
+ {"press": "Ui.transitionClipboard.from"},
+ {"move": "[Ui.transitionClipboard.from[0] + 20, Ui.transitionClipboard.from[1]]"},
+ {"move": "Ui.transitionClipboard.to"},
+ {"wait": 100},
+ {"check": "Ui.editFeedback !== null && Ui.editFeedback.mode === 'move' && Ui.editFeedback.delta > 0", "note": "the timeline reports the move in progress"},
+ {"check": "Ui.transitionClipboard.find(programPanel, 'editTimecodeOverlay').visible === true", "note": "the Program Monitor shows the timecode overlay during the edit"},
+ {"eval": "prefs.set('monitorEditOverlay', false); true"},
+ {"check": "Ui.transitionClipboard.find(programPanel, 'editTimecodeOverlay').visible === false", "note": "Timecode Overlay During Edit off hides it"},
+ {"eval": "prefs.set('monitorEditOverlay', true); true"},
+ {"release": "Ui.transitionClipboard.to"},
+ {"wait": 100},
+ {"check": "Ui.editFeedback === null && !Ui.transitionClipboard.find(programPanel, 'editTimecodeOverlay').visible", "note": "and it goes when the edit ends"},
+ {"eval": "prefs.set('monitorScrollBars', false); true"},
+ {"check": "prefs.monitorScrollBars === false && Ui.transitionClipboard.find(programPanel, 'monitorScrollH') !== null", "note": "Show Scroll Bars is a setting of its own"},
+ {"eval": "prefs.set('monitorScrollBars', true); true"},
+ {"quit": 0}
+]

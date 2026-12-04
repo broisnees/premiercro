@@ -113,6 +113,22 @@ Item {
     property var dragIds: []
     property string dragMode: ""
     property real dragFrames: 0
+    // What the Program Monitor's Timecode Overlay During Edit shows: set
+    // while a clip edit runs, only when the frame count changes.
+    readonly property var editFeedback: {
+        if (dragMode === "" || dragMode === "marquee")
+            return null
+        const id = trimId > 0 && dragMode !== "move" && dragMode !== "slide" && dragMode !== "slip" ? trimId : (dragIds.length ? dragIds[0] : 0)
+        const c = id ? timeline.clip(id) : null
+        if (!c)
+            return null
+        const d = Math.round(dragFrames)
+        const point = dragMode === "move" || dragMode === "slide" ? c.start + d
+                    : dragMode === "slip" ? c.start
+                    : trimHead ? c.start + d : c.start + c.length + d
+        return { mode: dragMode, delta: d, frame: point }
+    }
+    onEditFeedbackChanged: Ui.editFeedback = editFeedback
     property int dragRows: 0
     property bool dragVideo: true
     // Alt-drag copies the clips, Ctrl-drag inserts them (Premiere's
