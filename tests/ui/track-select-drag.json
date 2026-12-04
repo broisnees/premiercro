@@ -1,0 +1,15 @@
+[
+ {"eval": "Ui.transitionClipboard = ({ a: timeline.clipAt(0, 5), b: timeline.clipAt(0, 200) }); Ui.transitionClipboard.aStart = timeline.clip(Ui.transitionClipboard.a).start; Ui.transitionClipboard.bStart = timeline.clip(Ui.transitionClipboard.b).start; 0"},
+ {"key": "A"},
+ {"wait": 100},
+ {"check": "Ui.tool === 'trackForward'", "note": "A picks Track Select Forward"},
+ {"drag": [1034, 778, 1074, 778]},
+ {"wait": 200},
+ {"check": "timeline.clip(Ui.transitionClipboard.a).start === Ui.transitionClipboard.aStart + 10", "note": "dragging with Track Select Forward moves the clip it grabbed"},
+ {"check": "timeline.clip(Ui.transitionClipboard.b).start === Ui.transitionClipboard.bStart + 10", "note": "and every clip after it"},
+ {"key": "Ctrl+Z"},
+ {"wait": 150},
+ {"check": "timeline.clip(Ui.transitionClipboard.a).start === Ui.transitionClipboard.aStart && timeline.clip(Ui.transitionClipboard.b).start === Ui.transitionClipboard.bStart", "note": "one undo puts them all back"},
+ {"key": "V"},
+ {"quit": 0}
+]
