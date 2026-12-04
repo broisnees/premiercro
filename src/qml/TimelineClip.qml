@@ -1396,8 +1396,47 @@ Item {
                 border.color: box.lit ? "white" : "#7a5a85"
                 border.width: box.lit ? 2 : 1
             }
+            // An audio crossfade draws its two fades, out and in, crossing
+            // as its type shapes them (constant power bows out, constant gain
+            // is straight), as Premiere does. A Canvas: it repaints only on a
+            // new size or type.
+            Canvas {
+                visible: !clipItem.isVideo
+                anchors.fill: parent
+                anchors.margins: 2
+                readonly property string kind: box.type
+                onKindChanged: if (visible) requestPaint()
+                onWidthChanged: if (visible) requestPaint()
+                onHeightChanged: if (visible) requestPaint()
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.reset()
+                    const w = width, h = height
+                    // Gain of the incoming fade at t (0..1); the outgoing one mirrors it.
+                    const gain = (t) => kind === "crossfade" ? t
+                                      : kind === "exponential" ? t * t
+                                      : kind === "logarithmic" ? Math.sqrt(t)
+                                      : kind === "sCurve" ? t * t * (3 - 2 * t)
+                                      : kind === "powerSCurve" ? Math.sin(Math.PI / 2 * t * t * (3 - 2 * t))
+                                      : Math.sin(Math.PI / 2 * t) // constant power
+                    ctx.lineWidth = 1.4
+                    ctx.strokeStyle = "#6f4c7c"
+                    for (const incoming of [true, false]) {
+                        ctx.beginPath()
+                        for (let i = 0; i <= 24; ++i) {
+                            const t = i / 24
+                            const g = incoming ? gain(t) : gain(1 - t)
+                            const x = t * w, y = (1 - g) * h
+                            if (i === 0) ctx.moveTo(x, y)
+                            else ctx.lineTo(x, y)
+                        }
+                        ctx.stroke()
+                    }
+                }
+            }
             // From the bottom-left corner to the top-right one.
             Rectangle {
+                visible: clipItem.isVideo
                 readonly property real run: Math.hypot(whole.width - 4, whole.height - 4)
                 x: whole.width / 2 - width / 2
                 y: whole.height / 2 - height / 2
