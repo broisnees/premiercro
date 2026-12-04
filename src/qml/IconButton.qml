@@ -99,8 +99,13 @@ Item {
                 button.clicked()
         }
     }
-    PTip {
-        visible: mouse.containsMouse && !mouse.pressed && button.tip !== "" && (typeof prefs === "undefined" || prefs.generalTooltips)
-        text: button.tip + (button.shortcut !== "" && typeof prefs !== "undefined" && prefs.generalRichTooltips ? " (" + button.shortcut + ")" : "")
+    // Made on first hover, not with every button: a popup per button cost
+    // every window its share of startup.
+    Loader {
+        active: mouse.containsMouse && button.tip !== ""
+        sourceComponent: PTip {
+            visible: mouse.containsMouse && !mouse.pressed && (typeof prefs === "undefined" || prefs.generalTooltips)
+            text: button.tip + (button.shortcut !== "" && typeof prefs !== "undefined" && prefs.generalRichTooltips ? " (" + button.shortcut + ")" : "")
+        }
     }
 }

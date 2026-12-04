@@ -53,7 +53,8 @@ Item {
     required property var clipMarkers
     required property string sourceName
     required property int fxState
-    property Item panel
+    // Typed, so its properties (ppf, viewLeft...) are looked up once, not by name on every zoom step.
+    property TimelinePanel panel
 
     readonly property var trackInfo: panel.tracks[row] || ({})
     readonly property bool inGroup: panel.dragIds.indexOf(clipId) >= 0
@@ -111,6 +112,16 @@ Item {
     height: toNewTrack ? panel.newTrackRect(panel.dragZone).height : panel.heightOf(shownRow) - 2
     z: moving || trimming ? 20 : selected ? 2 : 1
     visible: x + width >= panel.cullLeft && x <= panel.cullRight
+    // The content (thumbnails, waveform, badges, edges) is made when the clip
+    // comes near the view and kept until the view rests with it away: a zoom
+    // or scroll back and forth no longer builds and drops it at every step.
+    property bool holdContent: false
+    onVisibleChanged: if (visible) holdContent = true
+    readonly property bool contentActive: visible || holdContent
+    Connections {
+        target: panel
+        function onSweepContent() { if (!clipItem.visible) clipItem.holdContent = false }
+    }
 
     // The part of the clip in view, for its thumbnails, waveform and the
     // labels that stay on screen. A hidden clip doesn't read the scroll
@@ -140,7 +151,7 @@ Item {
         Loader {
             id: bodyContent
             anchors.fill: parent
-            active: clipItem.visible
+            active: clipItem.contentActive
             sourceComponent: Component {
                 Item {
                 // For the Spectral Repair tool, outside this component.
@@ -518,7 +529,10 @@ Item {
                                     program.seek(Math.round(clipItem.start + clipMarker.modelData.x * clipItem.length))
                             }
                         }
-                        PTip { visible: clipMarkerMouse.containsMouse; text: (clipMarker.modelData.name || qsTr("Clip marker")) + qsTr(" (right-click to clear)") }
+                        Loader {
+                            active: clipMarkerMouse.containsMouse
+                            sourceComponent: PTip { visible: clipMarkerMouse.containsMouse; text: (clipMarker.modelData.name || qsTr("Clip marker")) + qsTr(" (right-click to clear)") }
+                        }
                     }
                 }
                 }
@@ -836,10 +850,14 @@ Item {
         }
         return text
     }
-    PTip {
-        objectName: "clipTip"
-        visible: bodyMouse.containsMouse && !bodyMouse.pressed && !bodyMouse.dragging && Ui.tool === "select"
-        text: visible ? clipItem.tipText() : ""
+    // Made on hover, not with every clip.
+    Loader {
+        active: bodyMouse.containsMouse
+        sourceComponent: PTip {
+            objectName: "clipTip"
+            visible: bodyMouse.containsMouse && !bodyMouse.pressed && !bodyMouse.dragging && Ui.tool === "select"
+            text: visible ? clipItem.tipText() : ""
+        }
     }
 
     // Rubber band: opacity for video, volume for audio. Drag the line to set
@@ -1261,7 +1279,7 @@ Item {
     // near the view, like the body's content: six mouse areas a clip.
     Loader {
         anchors.fill: parent
-        active: clipItem.visible
+        active: clipItem.contentActive
         sourceComponent: Component {
             Item {
                 Edge { head: true; anchors.left: parent.left }
@@ -1351,14 +1369,17 @@ Item {
             onReleased: { fade.dragging = false; panel.hint = "" }
             onCanceled: { fade.dragging = false; panel.hint = "" }
         }
-        PTip { visible: area.containsMouse && !area.pressed; text: fade.head ? qsTr("Drag to fade in") : qsTr("Drag to fade out") }
+        Loader {
+            active: area.containsMouse
+            sourceComponent: PTip { visible: area.containsMouse && !area.pressed; text: fade.head ? qsTr("Drag to fade in") : qsTr("Drag to fade out") }
+        }
     }
     // Above the transition boxes (30), as the brackets (32) and fade
     // handles (31) were on their own.
     Loader {
         anchors.fill: parent
         z: 31
-        active: clipItem.visible
+        active: clipItem.contentActive
         sourceComponent: Component {
             Item {
                 Bracket { head: true }

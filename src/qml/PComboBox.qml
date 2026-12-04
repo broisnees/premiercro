@@ -9,6 +9,16 @@ ComboBox {
     id: box
     property var sections: []
     property bool boxed: true
+    // A tooltip on hover, as Premiere names its dropdowns ("Select Zoom
+    // Level"); made only once one is wanted.
+    property string tip: ""
+    Loader {
+        active: box.tip !== "" && box.hovered
+        sourceComponent: PTip {
+            visible: box.hovered && !box.pressed && !box.popup.visible && (typeof prefs === "undefined" || prefs.generalTooltips)
+            text: box.tip
+        }
+    }
     implicitHeight: 24
     implicitWidth: 140
     font.family: Style.font

@@ -7,6 +7,8 @@ import A1Edit
 
 ApplicationWindow {
     id: win
+    // The one Screen attachment the icons read their pixel ratio from.
+    Binding { target: Ui; property: "devicePixelRatio"; value: win.Screen.devicePixelRatio }
     width: 1680
     height: 1000
     minimumWidth: 1100

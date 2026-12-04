@@ -9,6 +9,10 @@ import A1Edit
 Item {
     id: tl
     readonly property real ppf: Ui.pxPerFrame
+    // Once the view rests, clips that left it drop their content.
+    signal sweepContent()
+    Timer { id: sweepTimer; interval: 700; onTriggered: tl.sweepContent() }
+    onPpfChanged: sweepTimer.restart()
     // The track headers' width: drag their right edge; double-click it for
     // the default. Stored in preferences on release.
     property int resizingHeaderWidth: -1
@@ -106,6 +110,7 @@ Item {
     // Clips show inside these bounds. They move in 256 px steps, with a
     // screen of margin, so a scroll re-checks every clip's visibility only
     // when it crosses a step, not on every pixel (500-clip timelines).
+    onCullLeftChanged: sweepTimer.restart()
     readonly property real cullLeft: Math.floor(lanes.contentX / 256) * 256 - 512
     readonly property real cullRight: cullLeft + Math.ceil(lanes.width / 256) * 256 + 1024
 

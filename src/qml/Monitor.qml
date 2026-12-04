@@ -2436,6 +2436,7 @@ Item {
             PComboBox {
                 id: zoomBox
                 objectName: monitor.isSource ? "sourceZoom" : "programZoom"
+                tip: qsTr("Select Zoom Level")
                 Layout.preferredWidth: 84
                 editable: true
                 model: [qsTr("Fit"), "10%", "25%", "50%", "75%", "100%", "150%", "200%", "400%"]
@@ -2481,6 +2482,7 @@ Item {
             Item { Layout.fillWidth: true }
             PComboBox {
                 visible: !monitor.isSource
+                tip: qsTr("Select Playback Resolution")
                 Layout.preferredWidth: 84
                 // Auto names the step it's at while it has stepped down.
                 model: monitor.playbackResolutions.map(r => r === 0 && monitor.player.currentDivisor > 1 && monitor.player.playing

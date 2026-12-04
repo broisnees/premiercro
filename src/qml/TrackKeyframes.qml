@@ -6,7 +6,7 @@ import QtQuick
 // point in time and level; Alt-click one to delete it.
 Item {
     id: lane
-    property Item panel
+    property TimelinePanel panel
     property var track: ({})
     property var keys: []
     // A point being dragged: drawn where it's going and moved on release
