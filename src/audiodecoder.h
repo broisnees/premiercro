@@ -44,6 +44,11 @@ public:
     // A second channel makes a pair: `channel` on the left, `right` on the right.
     void setPick(int channel, int right = -1);
     int pick() const { return m_pick; }
+    // Modify > Audio Channels > 5.1: the first six source channels are L,
+    // R, C, LFE, Ls, Rs whatever layout the file names (an 8-channel
+    // broadcast file with 5.1 on 1-6, or six unnamed channels).
+    void setSurround(bool on);
+    bool surround() const { return m_surround; }
     // How many channels the stream has.
     // Whether this reads the media's conformed audio (.cfa) rather than decoding it.
     bool conformed() const { return m_conformed; }
@@ -73,6 +78,8 @@ private:
     int m_pickRight = -1;
     int m_swrPickRight = -1;
     int m_swrPick = -1;
+    bool m_surround = false;
+    bool m_swrSurround = false;
     AVChannelLayout m_swrLayout{};
 
     int m_stream = -1;
