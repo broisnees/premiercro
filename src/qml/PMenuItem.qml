@@ -33,10 +33,10 @@ MenuItem {
             Ui.bindCommandRequested(item.command)
         }
     }
-    implicitHeight: 24
+    implicitHeight: Style.menuRow
     // Its label and shortcut, room for the submenu arrow, and a margin:
     // the menu takes its width from its widest row.
-    implicitWidth: contentItem.implicitWidth + (subMenu && !shortcut ? 20 : 0) + 24
+    implicitWidth: contentItem.implicitWidth + (subMenu && !shortcut ? 22 : 0) + 18
     // The font comes from the PMenu (Style.font at Style.body); setting it
     // again on every row relaid each row's texts at creation.
     arrow: Icon {
@@ -44,33 +44,33 @@ MenuItem {
         anchors.verticalCenter: parent.verticalCenter
         visible: item.subMenu
         name: "chevronRight"
-        size: 13
-        color: item.highlighted ? "white" : Style.text
+        size: 12
+        color: !item.enabled ? Style.menuDisabled : item.highlighted ? "white" : Style.menuSecondary
     }
     indicator: Icon {
-        x: 8
+        x: 6
         anchors.verticalCenter: parent.verticalCenter
         visible: item.checkable && item.checked
         name: item.bullet ? "dot" : "check"
         size: item.bullet ? 16 : 13
-        color: item.highlighted ? "white" : Style.text
+        color: !item.enabled ? Style.menuDisabled : item.highlighted ? "white" : Style.strong
     }
     Icon {
         visible: item.iconName !== ""
-        x: 24
+        x: 22
         anchors.verticalCenter: parent.verticalCenter
         name: item.iconName
         size: 15
-        color: !item.enabled ? Style.textFaint : item.highlighted ? "white" : Style.text
+        color: !item.enabled ? Style.menuDisabled : item.highlighted ? "white" : Style.text
     }
     contentItem: RowLayout {
         spacing: 24
         Text {
             Layout.fillWidth: true
-            leftPadding: item.iconName !== "" ? 46 : 22
+            leftPadding: item.iconName !== "" ? 44 : 22
             text: item.text
             font: item.font
-            color: !item.enabled ? Style.textFaint : item.highlighted ? "white" : Style.strong
+            color: !item.enabled ? Style.menuDisabled : item.highlighted ? "white" : Style.strong
             elide: Text.ElideRight
             renderType: Text.NativeRendering
         }
@@ -78,16 +78,15 @@ MenuItem {
         // its labels whole.
         Text {
             visible: text !== ""
-            rightPadding: item.subMenu ? 20 : 8
+            rightPadding: item.subMenu ? 22 : 8
             text: item.shortcut
-            font.family: Style.font
-            font.pixelSize: Style.small
-            color: item.highlighted ? "#e8f1fd" : Style.textFaint
+            font: item.font
+            color: !item.enabled ? Style.menuDisabled : item.highlighted ? Qt.rgba(1, 1, 1, 0.85) : Style.menuSecondary
             renderType: Text.NativeRendering
         }
     }
     background: Rectangle {
         color: item.highlighted && item.enabled ? Style.accent : "transparent"
-        radius: 4
+        radius: 5
     }
 }

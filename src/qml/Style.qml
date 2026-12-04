@@ -45,6 +45,17 @@ QtObject {
     readonly property color hover: gray(0.235)
     readonly property color pressed: gray(0.290)
     readonly property color menu: gray(0.165)
+    // macOS's own menus, opaque: a hairline rim inside a dark outline, rows a
+    // little larger than the panels' text, shortcuts and arrows in the
+    // secondary label colour.
+    readonly property color menuRim: light ? "#c8c8c8" : Qt.rgba(1, 1, 1, 0.14)
+    readonly property color menuOutline: light ? "#33000000" : "#cc000000"
+    readonly property color menuSecondary: light ? Qt.rgba(0, 0, 0, 0.5) : Qt.rgba(1, 1, 1, 0.5)
+    readonly property color menuDisabled: light ? Qt.rgba(0, 0, 0, 0.26) : Qt.rgba(1, 1, 1, 0.26)
+    readonly property color menuSeparator: light ? Qt.rgba(0, 0, 0, 0.1) : Qt.rgba(1, 1, 1, 0.1)
+    readonly property int menuFont: body + 2
+    readonly property int menuRow: 22
+    readonly property int menuRadius: 10
     readonly property color text: ink(0.925)
     readonly property color textDim: ink(0.663)
     readonly property color textFaint: ink(0.431)

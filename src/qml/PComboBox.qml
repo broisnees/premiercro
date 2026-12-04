@@ -62,7 +62,7 @@ ComboBox {
     // The same rows as PMenu: lit blue under the pointer, the current
     // entry marked by a check. Rows never move: the list is
     // exactly as tall as its rows, so it only scrolls when it can't fit.
-    readonly property int rowHeight: 24
+    readonly property int rowHeight: Style.menuRow
     delegate: ItemDelegate {
         id: option
         required property int index
@@ -75,13 +75,13 @@ ComboBox {
         hoverEnabled: true
         padding: 0
         contentItem: Item {
-            Rectangle { visible: option.divided; y: 3; x: 6; width: parent.width - 12; height: 1; color: Style.line }
+            Rectangle { visible: option.divided; y: 3; x: 4; width: parent.width - 8; height: 1; color: Style.menuSeparator }
             Icon {
                 x: 8
                 y: (option.divided ? 7 : 0) + (box.rowHeight - height) / 2
                 name: "check"
                 size: 12
-                color: option.highlighted ? "white" : Style.accent
+                color: option.highlighted ? "white" : Style.strong
                 visible: option.current
             }
             Text {
@@ -92,22 +92,23 @@ ComboBox {
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
                 text: box.textRole ? (Array.isArray(box.model) ? option.modelData[box.textRole] : option.model[box.textRole]) : option.modelData
-                color: option.highlighted ? "white" : option.current ? Style.accent : Style.strong
-                font: box.font
+                color: option.highlighted ? "white" : Style.strong
+                font.family: box.font.family
+                font.pixelSize: Style.menuFont
             }
         }
         background: Rectangle {
             y: option.divided ? 7 : 0
             width: parent.width
             height: box.rowHeight
-            radius: 4
+            radius: 5
             color: option.highlighted ? Style.accent : "transparent"
         }
     }
     popup: Popup {
         y: box.height + 2
         width: Math.max(box.width, 160)
-        padding: 4
+        padding: 5
         implicitHeight: Math.min((listLoader.item ? listLoader.item.contentHeight : 0) + topPadding + bottomPadding, 520)
         // Opens straight away, the list built once per opening.
         enter: null
@@ -135,11 +136,24 @@ ComboBox {
                 ScrollBar.vertical: PScrollBar {}
             }
         }
-        // Concentric with the rows: their radius (4) plus the padding.
-        background: Rectangle {
-            color: Style.menu
-            border.color: Style.tipBorder
-            radius: 8
+        // As PMenu's sheet: concentric with the rows (5 plus the padding).
+        background: Item {
+            Rectangle {
+                anchors { fill: parent; topMargin: 2; leftMargin: -4; rightMargin: -4; bottomMargin: -10 }
+                radius: Style.menuRadius + 6
+                color: Style.light ? "#0f000000" : "#26000000"
+            }
+            Rectangle {
+                anchors { fill: parent; margins: -1 }
+                radius: Style.menuRadius + 1
+                color: Style.menuOutline
+            }
+            Rectangle {
+                anchors.fill: parent
+                color: Style.menu
+                border.color: Style.menuRim
+                radius: Style.menuRadius
+            }
         }
     }
 }

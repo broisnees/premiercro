@@ -1770,12 +1770,17 @@ ApplicationWindow {
             implicitHeight: 26
             contentItem: Text {
                 text: barItem.text.replace("&", "")
-                color: barItem.highlighted ? "white" : Style.text
+                color: barItem.highlighted ? Style.strong : Style.text
                 font: barItem.font
                 verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: Text.AlignHCenter
             }
-            background: Rectangle { color: barItem.highlighted ? Style.hover : "transparent" }
+            // As the macOS menu bar: a rounded highlight inset in the bar.
+            background: Rectangle {
+                anchors { fill: parent; topMargin: 3; bottomMargin: 3 }
+                radius: 5
+                color: barItem.highlighted ? (Style.light ? Qt.rgba(0, 0, 0, 0.1) : Qt.rgba(1, 1, 1, 0.14)) : "transparent"
+            }
         }
         AppMenu {
             title: qsTr("&File")
