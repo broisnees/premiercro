@@ -25,6 +25,9 @@ class MediaPool : public QAbstractListModel {
     // Importing a folder brings its media in as a bin of the same name,
     // with a bin for each folder inside, as Premiere does.
     Q_PROPERTY(bool importFolders MEMBER m_importFolders NOTIFY countChanged)
+    // The Import dialog's Image Sequence option: a numbered still (or each
+    // numbered run in an imported folder) comes in as one clip (imageseq.h).
+    Q_PROPERTY(bool importImageSequence MEMBER m_importSequence NOTIFY countChanged)
     // Bins as [{id, name, parent}], in creation order.
     Q_PROPERTY(QVariantList bins READ bins NOTIFY organizationChanged)
     // Subclips: a named stretch of a file, a project item of its own.
@@ -59,7 +62,23 @@ public:
     void load(const QStringList &paths, const QHash<QString, QPair<qint64, qint64>> &marks);
     void clear();
 
-    Q_INVOKABLE void importFiles(const QVariantList &pathsOrUrls, int bin = 0);
+    // `sequence`: -1 follows importImageSequence, 0 imports numbered stills
+    // one by one, 1 as image sequences.
+    Q_INVOKABLE void importFiles(const QVariantList &pathsOrUrls, int bin = 0, int sequence = -1);
+    // The image sequence a numbered still belongs to, or "" (imageseq.h).
+    Q_INVOKABLE static QString imageSequenceOf(const QString &file);
+    // Import Layered File: a PSD's size and its pixel layers, bottom to top,
+    // as {valid, error, width, height, depth, layers: [{index, name, folder,
+    // visible, x, y, width, height, opacity}]}.
+    Q_INVOKABLE static QVariantMap layeredFile(const QString &path);
+    // Brings a PSD in the way the dialog chose. `mode` is "document" (Merge
+    // All Layers: the file's flattened picture), "merged" (the chosen layers
+    // as one still), "individual" (each chosen layer a still in a bin named
+    // after the file) or "sequence" (the same bin, for a sequence stacking
+    // them). Layer stills keep the document's size, the layer where it sits
+    // and transparent around it. Returns {paths (bottom to top), bin, width,
+    // height} or {error}.
+    Q_INVOKABLE QVariantMap importLayered(const QString &path, const QString &mode, const QVariantList &layers, int bin = 0);
     Q_INVOKABLE void remove(const QString &path);
     // Probes and adds one file right away (recordings), into `bin`.
     Q_INVOKABLE bool addNow(const QString &path, int bin = 0);
@@ -191,6 +210,9 @@ signals:
     void sourceSettingsChanged(); // pictures need decoding again
     void findFacesProgress();
     void facesFound(const QStringList &paths, int searched);
+    // A PSD with layers was imported: the Import Layered File dialog asks
+    // how to bring it in and calls importLayered.
+    void layeredFileImport(const QString &path, int bin);
 
 private:
     struct Item {
@@ -232,9 +254,15 @@ private:
     void restoreOfflineFiles(const QJsonObject &json);
     void publishOffline();
     bool m_importFolders = true;
+    bool m_importSequence = false;
+    // Stills made from PSD layers, which their PSD can make again when the
+    // cache is cleared or the PSD changes: still path -> {psd, layers: [{index, name}]}.
+    QHash<QString, QJsonObject> m_layered;
+    static bool renderLayered(const QString &still, const QJsonObject &spec);
     QHash<QString, int> m_arrivingBin; // files on their way in, and the bin they go to
     void collectFolder(const QString &folder, int bin, QStringList *files, int depth);
     QVector<Item> m_items;
+    mutable QHash<QString, int> m_rowCache; // path -> row, verified on use (rowOf)
     bool m_findingFaces = false;
     double m_findFacesDone = 0;
     std::shared_ptr<std::atomic<bool>> m_findFacesCancel;
