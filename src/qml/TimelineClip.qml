@@ -279,7 +279,8 @@ Item {
                         logarithmic: typeof prefs === "undefined" || prefs.timelineLogWaveforms
                         showClipping: typeof prefs === "undefined" || prefs.timelineShowClipping
                         // On a labeled clip the waveform is a light tint of the label.
-                        color: clipItem.shownLabel >= 0 ? Qt.lighter(clipItem.baseColor, clipItem.selected ? 2.6 : 2.2)
+                        // Audio Waveforms Use Label Color (the timeline's menu).
+                        color: clipItem.shownLabel >= 0 && (typeof prefs === "undefined" || prefs.timelineWaveformLabelColor !== false) ? Qt.lighter(clipItem.baseColor, clipItem.selected ? 2.6 : 2.2)
                              : clipItem.selected ? Style.waveformSelected : Style.waveform
                     // The lane's channel, in the corner, with a line between the two.
                     Rectangle {

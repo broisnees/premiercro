@@ -160,6 +160,7 @@ QVariantMap Settings::defaults()
         {"timelineBands", false},
         // Timeline Display Settings (wrench) and Timeline preferences
         {"timelineAudioBands", true},
+        {"timelineWaveformLabelColor", true},
         {"timelineDuplicateFrames", false},
         {"timelineThroughEdits", false},
         {"timelineClipMarkers", true},

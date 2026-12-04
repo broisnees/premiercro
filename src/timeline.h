@@ -875,6 +875,9 @@ public:
     bool dropFrameRate() const { return m_state.fpsDen == 1001 && (qRound64(m_state.fps()) == 30 || qRound64(m_state.fps()) == 60); }
     void setDropFrame(bool on);
     Q_INVOKABLE qint64 parseTimecode(const QString &text, qint64 fallback) const;
+    // Start Time: the timecode the open sequence starts at ("01:00:00:00").
+    Q_INVOKABLE bool setStartTimecode(const QString &text);
+    Q_INVOKABLE QString startTimecodeText() const { return m_state.timecode(m_state.startTimecode); }
     Q_INVOKABLE int trackAtRow(int row) const;
     Q_INVOKABLE int clipAt(int track, qint64 frame) const;
     // The highest enabled video clip at `frame`: what the Program shows on top.
@@ -983,6 +986,9 @@ private:
         }
     };
     QHash<int, Derived> computeDerived() const;
+    // parseTimecode's work; `relative` for the +/- forms, which don't count
+    // from the sequence's Start Time.
+    qint64 parseTimecodeIn(const QString &text, qint64 fallback, bool relative) const;
     static QList<int> movedRoles(const Clip &was, const Clip &now);
     const Derived &derived(int clipId) const;
     mutable QHash<int, Derived> m_derived;

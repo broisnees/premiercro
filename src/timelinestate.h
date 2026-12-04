@@ -280,6 +280,9 @@ struct Clip {
 qint64 transitionLead(const Clip &clip, bool head);
 
 struct TimelineState {
+    // Start Time (the timeline's menu): the timecode the sequence's first
+    // frame shows, in frames. Every timecode it shows or reads counts from it.
+    qint64 startTimecode = 0;
     int fpsNum = 30;
     int fpsDen = 1;
     int width = 1920;

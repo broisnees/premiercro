@@ -1,0 +1,15 @@
+[
+ {"wait": 800},
+ {"eval": "Ui.transitionClipboard = { fps: Math.round(timeline.fps) }; timeline.setStartTimecode('01:00:00:00')"},
+ {"wait": 200},
+ {"check": "timeline.timecode(0) === '01:00:00:00' || timeline.timecode(0) === '01;00;00;00'", "note": "Start Time: the sequence's first frame shows the start timecode"},
+ {"check": "program.timecode(0) === timeline.timecode(0)", "note": "and so does the Program Monitor"},
+ {"check": "timeline.parseTimecode('01:00:01:00', 0) === Ui.transitionClipboard.fps", "note": "typed timecodes count from it"},
+ {"check": "timeline.parseTimecode('+10', 5) === 15", "note": "while +/- entries stay relative"},
+ {"check": "timeline.startTimecodeText().indexOf('01') === 0", "note": "the dialog shows the current start"},
+ {"eval": "timeline.undo(); true"},
+ {"wait": 200},
+ {"check": "timeline.timecode(0).replace(/;/g, ':') === '00:00:00:00'", "note": "one undo puts it back"},
+ {"check": "!timeline.setStartTimecode('not a time')", "note": "nonsense is refused"},
+ {"quit": 0}
+]

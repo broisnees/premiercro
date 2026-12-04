@@ -2148,9 +2148,16 @@ Item {
             checked: prefs.timelineRulerNumbers !== false
             onTriggered: prefs.set("timelineRulerNumbers", checked)
         }
+        // Start Time: the timecode the sequence's first frame shows.
+        PMenuItem {
+            objectName: "sequenceStartTime"
+            text: qsTr("Start Time…")
+            onTriggered: prompt.ask(qsTr("Start Time"), timeline.startTimecodeText(), (text) => { if (text && !timeline.setStartTimecode(text)) Ui.toast(qsTr("Type a timecode such as 01:00:00:00.")) })
+        }
         PMenuSeparator {}
         // The waveform and track-height options, which Premiere keeps here
         // rather than under the wrench.
+        PMenuItem { objectName: "waveformLabelColor"; text: qsTr("Audio Waveforms Use Label Color"); checkable: true; checked: prefs.timelineWaveformLabelColor !== false; onTriggered: prefs.set("timelineWaveformLabelColor", checked) }
         PMenuItem { text: qsTr("Rectified Audio Waveforms"); checkable: true; checked: prefs.timelineRectified; onTriggered: prefs.set("timelineRectified", checked) }
         PMenuItem { text: qsTr("Logarithmic Waveform Scaling"); checkable: true; checked: prefs.timelineLogWaveforms; onTriggered: prefs.set("timelineLogWaveforms", checked) }
         PMenuItem { text: qsTr("Dynamic Waveforms"); checkable: true; checked: prefs.timelineDynamicWaveforms; onTriggered: prefs.set("timelineDynamicWaveforms", checked) }

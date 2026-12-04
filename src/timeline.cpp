@@ -7329,6 +7329,30 @@ qint64 Timeline::previousMarker(qint64 frame) const
 
 qint64 Timeline::parseTimecode(const QString &text, qint64 fallback) const
 {
+    return parseTimecodeIn(text, fallback, false);
+}
+
+bool Timeline::setStartTimecode(const QString &text)
+{
+    const QStringList parts = text.trimmed().split(QRegularExpression("[:;.,]"), Qt::SkipEmptyParts);
+    if (parts.isEmpty() || parts.size() > 4)
+        return false;
+    qint64 fields[4] = {0, 0, 0, 0};
+    for (int i = 0; i < parts.size(); ++i) {
+        bool ok = false;
+        const qint64 value = parts[i].toLongLong(&ok);
+        if (!ok || value < 0)
+            return false;
+        fields[4 - parts.size() + i] = value;
+    }
+    const qint64 frames = m_state.framesFromTimecode(fields[0], fields[1], fields[2], fields[3]);
+    if (frames == m_state.startTimecode)
+        return true;
+    return edit(tr("Start Time"), [&](TimelineState &state) { state.startTimecode = frames; });
+}
+
+qint64 Timeline::parseTimecodeIn(const QString &text, qint64 fallback, bool relative) const
+{
     // 00:01:02:03 with any separators, bare digits read from the right in
     // pairs as Premiere does, or +/- a number of frames from `fallback`.
     QString digits = text.trimmed();
@@ -7346,7 +7370,7 @@ qint64 Timeline::parseTimecode(const QString &text, qint64 fallback) const
     if (digits.startsWith('+') || digits.startsWith('-')) {
         bool ok = false;
         const qint64 delta = TimelineState::displayOptions().video == "frames" ? digits.mid(1).toLongLong(&ok)
-                                                                               : parseTimecode(digits.mid(1), -1);
+                                                                               : parseTimecodeIn(digits.mid(1), -1, true);
         ok = delta >= 0;
         return ok ? qMax<qint64>(0, fallback + (digits.startsWith('-') ? -delta : delta)) : fallback;
     }
@@ -7372,7 +7396,8 @@ qint64 Timeline::parseTimecode(const QString &text, qint64 fallback) const
             return fallback;
         fields[4 - parts.size() + i] = value;
     }
-    return m_state.framesFromTimecode(fields[0], fields[1], fields[2], fields[3]);
+    const qint64 frames = m_state.framesFromTimecode(fields[0], fields[1], fields[2], fields[3]);
+    return relative ? frames : qMax<qint64>(0, frames - m_state.startTimecode);
 }
 
 void Timeline::setDisplayOptions(const QString &video, int frameStart, const QString &audio)

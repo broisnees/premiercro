@@ -478,7 +478,7 @@ QString TimelineState::displayTime(qint64 frame, qint64 timecodeStart) const
     if (options.video == "frames") {
         // Start at 0, Start at 1, or Timecode Conversion: the number the
         // timecode label carries, from the media's own start.
-        const qint64 number = options.frameStart < 0 ? timecodeNumber(frame + timecodeStart) : frame + options.frameStart;
+        const qint64 number = options.frameStart < 0 ? timecodeNumber(frame + timecodeStart + startTimecode) : frame + options.frameStart;
         return QString::number(number);
     }
     if (options.video == "feet16" || options.video == "feet35") {
@@ -487,7 +487,7 @@ QString TimelineState::displayTime(qint64 frame, qint64 timecodeStart) const
         const qint64 count = std::abs(frame);
         return QString("%1%2+%3").arg(negative ? "-" : "").arg(count / perFoot, 4, 10, QChar('0')).arg(count % perFoot, 2, 10, QChar('0'));
     }
-    return timecode(frame + timecodeStart);
+    return timecode(frame + timecodeStart + startTimecode);
 }
 
 qint64 TimelineState::parseDisplay(const QString &input, qint64 timecodeStart) const
@@ -504,7 +504,7 @@ qint64 TimelineState::parseDisplay(const QString &input, qint64 timecodeStart) c
         // Back from a timecode-numbered frame: the frame whose label it is.
         const qint64 nominal = qMax<qint64>(1, std::llround(fps()));
         const qint64 seconds = number / nominal;
-        return framesFromTimecode(seconds / 3600, seconds / 60 % 60, seconds % 60, number % nominal) - timecodeStart;
+        return framesFromTimecode(seconds / 3600, seconds / 60 % 60, seconds % 60, number % nominal) - timecodeStart - startTimecode;
     }
     if (options.video == "feet16" || options.video == "feet35") {
         static const QRegularExpression feet("^(\\d{1,7})\\+(\\d{1,2})$");
@@ -2406,7 +2406,8 @@ QJsonObject TimelineState::toJson() const
             {"markers", markersToJson(clip.markers)}});
     }
     const QJsonArray markerArray = markersToJson(markers);
-    return QJsonObject{{"fps", QJsonArray{fpsNum, fpsDen}},
+    return QJsonObject{{"startTimecode", double(startTimecode)},
+                       {"fps", QJsonArray{fpsNum, fpsDen}},
                        {"size", QJsonArray{width, height}},
                        {"formatSet", formatSet},
                        {"dropFrame", dropFrame},
@@ -2467,6 +2468,7 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
         return makeDefault();
     }
     const QJsonArray fps = json.value("fps").toArray();
+    state.startTimecode = json.value("startTimecode").toInteger(0);
     state.fpsNum = fps.at(0).toInt(30);
     state.fpsDen = fps.at(1).toInt(1);
     const QJsonArray size = json.value("size").toArray();
