@@ -54,7 +54,15 @@ Item {
         pendingFrame = at
         prerolled = pre > 0 && at > 0
         if (!prerolled) {
-            begin()
+            // No preroll to play: with Countdown Sound Cues on, count 3, 2,
+            // 1 where the playhead stands, so it's clear the take is coming.
+            if (prefs.voiceOverCountdown) {
+                countdown = 3
+                voiceOver.cue(false)
+                stillCountdown.restart()
+            } else {
+                begin()
+            }
             return
         }
         countdown = 0
@@ -115,7 +123,7 @@ Item {
         const track = pendingTrack
         pendingTrack = -1
         countdown = 0
-        if (prerolled && prefs.voiceOverCountdown)
+        if (prefs.voiceOverCountdown)
             voiceOver.cue(true)
         if (voiceOver.start(track, pendingFrame, project.recordingsFolder())) {
             if (!program.playing)
@@ -125,6 +133,7 @@ Item {
         }
     }
     function cancel() {
+        stillCountdown.stop()
         pendingTrack = -1
         countdown = 0
     }
@@ -153,6 +162,25 @@ Item {
         }
         else
             program.pause()
+    }
+    // The countdown without preroll: a second a step, the playhead still.
+    Timer {
+        id: stillCountdown
+        interval: 1000
+        repeat: true
+        onTriggered: {
+            if (!recorder.waiting) {
+                stop()
+                return
+            }
+            recorder.countdown -= 1
+            if (recorder.countdown > 0) {
+                voiceOver.cue(false)
+            } else {
+                stop()
+                recorder.begin()
+            }
+        }
     }
     Timer {
         id: postroll

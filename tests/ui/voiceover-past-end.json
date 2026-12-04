@@ -1,6 +1,6 @@
 [
  {"wait": 800},
- {"eval": "voiceOver.fakeInput = true; prefs.set('voiceOverPrerollOn', false); prefs.set('voiceOverPostrollOn', false); timeline.setInPoint(-1); timeline.setOutPoint(-1); const a = timeline.tracks.find(t => !t.video).index; Ui.transitionClipboard = { a: a, end: program.duration, at: program.duration - 15 }; program.seek(Ui.transitionClipboard.at); voiceOver.armedTrack = a; Ui.voiceOverRecorder.start(a); true"},
+ {"eval": "voiceOver.fakeInput = true; prefs.set('voiceOverPrerollOn', false); prefs.set('voiceOverPostrollOn', false); prefs.set('voiceOverCountdown', false); timeline.setInPoint(-1); timeline.setOutPoint(-1); const a = timeline.tracks.find(t => !t.video).index; Ui.transitionClipboard = { a: a, end: program.duration, at: program.duration - 15 }; program.seek(Ui.transitionClipboard.at); voiceOver.armedTrack = a; Ui.voiceOverRecorder.start(a); true"},
  {"wait": 300},
  {"check": "voiceOver.recording && program.playing && program.runOn", "note": "a take starts half a second before the end and playback runs on"},
  {"wait": 2200},

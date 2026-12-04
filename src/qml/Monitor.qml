@@ -1410,7 +1410,7 @@ Item {
                     visible: voiceOver.recording && !(parent.recorder && parent.recorder.waiting)
                     x: 10
                     y: 10
-                    width: recLabel.implicitWidth + 26
+                    width: recLabel.implicitWidth + 26 + 50
                     height: 22
                     radius: 11
                     color: stopMouse.containsMouse ? Qt.rgba(0.88, 0.28, 0.24, 0.85) : Qt.rgba(0, 0, 0, 0.6)
@@ -1430,6 +1430,24 @@ Item {
                         color: "white"
                         font.family: Style.font
                         font.pixelSize: Style.small
+                    }
+                    // The microphone's level, so a take that hears nothing
+                    // shows it at once: green, amber near full, red at clip.
+                    Rectangle {
+                        objectName: "recordingLevel"
+                        x: recLabel.x + recLabel.implicitWidth + 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 40
+                        height: 4
+                        radius: 2
+                        color: Qt.rgba(1, 1, 1, 0.2)
+                        Rectangle {
+                            readonly property real db: voiceOver.level > 0 ? 20 * Math.log10(voiceOver.level) : -60
+                            width: parent.width * Math.max(0, Math.min(1, (db + 60) / 60))
+                            height: parent.height
+                            radius: 2
+                            color: db > -1 ? "#e0483e" : db > -9 ? "#e6b13a" : "#4cc26b"
+                        }
                     }
                 }
             }

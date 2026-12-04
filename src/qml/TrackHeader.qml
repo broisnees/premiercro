@@ -634,12 +634,14 @@ Rectangle {
             readonly property int target: voiceOver.armedTrack >= 0 ? voiceOver.armedTrack : header.track.index
             readonly property bool live: voiceOver.recording && voiceOver.track === header.track.index
             readonly property bool counting: !!recorder && recorder.waiting && recorder.pendingTrack === header.track.index
-            icon: "mic"
-            iconSize: 15
+            // Recording (or counting down to it), the microphone turns into
+            // a red Stop square, as Premiere's does.
+            icon: live || counting ? "stop" : "mic"
+            iconSize: live || counting ? 13 : 15
             implicitWidth: 22
-            checked: live || counting
             tint: live || counting ? Style.danger : Style.text
             tip: live ? qsTr("Stop Voice-over Recording")
+                 : counting ? qsTr("Cancel Voice-over Recording")
                  : qsTr("Voice-over Record (right-click for Voice-Over Record Settings)")
             onClicked: if (recorder) recorder.toggle(target)
             onRightClicked: if (Ui.voiceOverSettings) Ui.voiceOverSettings.open()
