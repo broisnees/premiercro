@@ -934,15 +934,63 @@ Item {
                  && clipItem.trackInfo.keyframes !== "none" && clipItem.trackInfo.keyframes !== "track"
         z: 5
         readonly property var keys: clipItem.band && clipItem.band.keys ? clipItem.band.keys : []
+        // The key right-clicked, and its menu (one per clip, on first use).
+        property var menuKey: null
+        Loader {
+            id: bandKeyMenuLoader
+            active: false
+            sourceComponent: PMenu {
+                id: bandKeyMenu
+                objectName: "bandKeyMenu"
+                // The picked band keys of this clip (the clicked one among them).
+                readonly property var targets: Ui.selectedKeys.filter(k => k.band && k.clipId === clipItem.clipId)
+                function set(kind) {
+                    timeline.beginGesture()
+                    for (const k of targets)
+                        timeline.setKeyInterpolation(clipItem.clipId, clipItem.band.effect, clipItem.band.key, k.frame, kind)
+                    timeline.endGesture()
+                }
+                readonly property int current: rubber.menuKey ? rubber.menuKey.interpolation : -1
+                PMenuItem { text: qsTr("Linear"); checkable: true; checked: bandKeyMenu.current === 0; onTriggered: bandKeyMenu.set(0) }
+                PMenuItem { text: qsTr("Bezier"); checkable: true; checked: bandKeyMenu.current === 2; onTriggered: bandKeyMenu.set(2) }
+                PMenuItem { text: qsTr("Auto Bezier"); checkable: true; checked: bandKeyMenu.current === 5; onTriggered: bandKeyMenu.set(5) }
+                PMenuItem { text: qsTr("Continuous Bezier"); checkable: true; checked: bandKeyMenu.current === 6; onTriggered: bandKeyMenu.set(6) }
+                PMenuItem { text: qsTr("Hold"); checkable: true; checked: bandKeyMenu.current === 1; onTriggered: bandKeyMenu.set(1) }
+                PMenuSeparator {}
+                PMenuItem { text: qsTr("Ease In"); checkable: true; checked: bandKeyMenu.current === 3; onTriggered: bandKeyMenu.set(3) }
+                PMenuItem { text: qsTr("Ease Out"); checkable: true; checked: bandKeyMenu.current === 4; onTriggered: bandKeyMenu.set(4) }
+                PMenuSeparator {}
+                PMenuItem {
+                    objectName: "bandKeyDelete"
+                    text: qsTr("Delete")
+                    onTriggered: timeline.deleteKeys(clipItem.clipId, bandKeyMenu.targets.map(k => ({ index: clipItem.band.effect, key: clipItem.band.key, frame: k.frame })))
+                }
+            }
+        }
         readonly property real level: clipItem.band ? clipItem.band.level : 1
+        // How far between two keys the value has come at t (0..1), by their
+        // interpolation, as the picture moves: Hold stays, Linear goes
+        // straight, the Beziers and eases curve out of (and into) a key.
+        function shapeAt(a, b, t) {
+            if (a.interpolation === 1)
+                return 0
+            const outCurved = a.interpolation >= 2, inCurved = b.interpolation >= 2
+            if (!outCurved && !inCurved)
+                return t
+            if (outCurved && inCurved)
+                return t * t * (3 - 2 * t)
+            return outCurved ? 1 - (1 - t) * (1 - t) : t * t
+        }
         function lineAt(fx) {
             if (keys.length === 0)
                 return level
             if (fx <= keys[0].x)
                 return keys[0].y
             for (let i = 0; i + 1 < keys.length; ++i)
-                if (fx <= keys[i + 1].x)
-                    return keys[i].y + (keys[i + 1].y - keys[i].y) * (fx - keys[i].x) / Math.max(1e-6, keys[i + 1].x - keys[i].x)
+                if (fx <= keys[i + 1].x) {
+                    const t = (fx - keys[i].x) / Math.max(1e-6, keys[i + 1].x - keys[i].x)
+                    return keys[i].y + (keys[i + 1].y - keys[i].y) * shapeAt(keys[i], keys[i + 1], t)
+                }
             return keys[keys.length - 1].y
         }
         function repaint() { if (lineLoader.item) lineLoader.item.requestPaint() }
@@ -987,7 +1035,8 @@ Item {
             onPaint: {
                 const ctx = getContext("2d")
                 ctx.reset()
-                ctx.strokeStyle = clipItem.isVideo ? "rgba(255,245,200,0.9)" : "rgba(20,60,40,0.9)"
+                // White over the clip, as Premiere draws its rubber bands.
+                ctx.strokeStyle = clipItem.isVideo ? "rgba(255,245,200,0.9)" : "rgba(255,255,255,0.9)"
                 ctx.lineWidth = 1
                 ctx.beginPath()
                 const k = rubber.keys
@@ -997,8 +1046,21 @@ Item {
                     ctx.lineTo(width, y)
                 } else {
                     ctx.moveTo(0, (1 - k[0].y) * height)
-                    for (const key of k)
-                        ctx.lineTo(key.x * width, (1 - key.y) * height)
+                    ctx.lineTo(k[0].x * width, (1 - k[0].y) * height)
+                    for (let i = 0; i + 1 < k.length; ++i) {
+                        const a = k[i], b = k[i + 1]
+                        if (a.interpolation === 1) {
+                            // Hold: flat, then a step at the next key.
+                            ctx.lineTo(b.x * width, (1 - a.y) * height)
+                            ctx.lineTo(b.x * width, (1 - b.y) * height)
+                            continue
+                        }
+                        const steps = a.interpolation === 0 && b.interpolation === 0 ? 1 : Math.max(2, Math.min(24, Math.round((b.x - a.x) * width / 6)))
+                        for (let j = 1; j <= steps; ++j) {
+                            const t = j / steps
+                            ctx.lineTo((a.x + (b.x - a.x) * t) * width, (1 - (a.y + (b.y - a.y) * rubber.shapeAt(a, b, t))) * height)
+                        }
+                    }
                     ctx.lineTo(width, (1 - k[k.length - 1].y) * height)
                 }
                 ctx.stroke()
@@ -1102,8 +1164,19 @@ Item {
                     property real startY
                     // Picked keys moving together: where each started, where each is.
                     property var group: []
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onPressed: (event) => {
                         Ui.activePanel = "timeline"
+                        // Right-click: Premiere's keyframe menu (interpolation,
+                        // delete), on every picked key, made on first use.
+                        if (event.button === Qt.RightButton) {
+                            if (!dot.picked)
+                                Ui.selectedKeys = [rubber.entry(dot.modelData)]
+                            rubber.menuKey = dot.modelData
+                            bandKeyMenuLoader.active = true
+                            bandKeyMenuLoader.item.popup()
+                            return
+                        }
                         // Shift-click adds the key to the picked ones, or takes it out.
                         if (event.modifiers & Qt.ShiftModifier) {
                             const e = rubber.entry(dot.modelData)

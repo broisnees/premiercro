@@ -37,8 +37,8 @@ Timeline clips and bands
 - [ ] A1 Show Clip Keyframes lists every effect parameter
 - [ ] A2 fx badge click opens the property picker
 - [ ] A3 Drag a band segment between two keyframes
-- [ ] A4 Right-click menu on band keyframes (interpolation, delete)
-- [ ] A5 Band draws Bezier / ease curves and Hold steps
+- [x] A4 Right-click menu on band keyframes (interpolation, delete)
+- [x] A5 Band draws Bezier / ease curves and Hold steps
 - [ ] A6 Bezier handles on band keyframes
 - [x] A7 Band hover tooltip with the value
 - [ ] A8 Copy / paste band keyframes in the Timeline
