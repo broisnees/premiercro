@@ -34,7 +34,7 @@ fi
 status=0
 for script in "$ROOT"/tests/ui/*.json; do
     echo "== $(basename "$script")"
-    if ! HOME="$WORK" XDG_STATE_HOME="$WORK/state" XDG_CONFIG_HOME="$WORK/config" QT_QPA_PLATFORM=$PLATFORM QT_FORCE_STDERR_LOGGING=1 \
+    if ! A1EDIT_HOME="$WORK" HOME="$WORK" XDG_STATE_HOME="$WORK/state" XDG_CONFIG_HOME="$WORK/config" QT_QPA_PLATFORM=$PLATFORM QT_FORCE_STDERR_LOGGING=1 \
          A1EDIT_SCRIPT="$script" wrap timeout 120 "$ROOT/build/a1edit" "$WORK/ui.a1edit" 2>>"${UITEST_LOG:-/dev/null}" | grep -E "pass|FAIL|error|script:"; then
         status=1
     fi
