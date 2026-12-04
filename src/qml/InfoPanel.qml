@@ -11,13 +11,16 @@ Item {
     property string clipKey: ""
     // Replaced only when the clip's data changed, so edits elsewhere don't
     // redraw the panel.
+    property bool stale: false
     function refresh() {
+        stale = false
         const data = clipId ? timeline.clip(clipId, program.position) : ({})
         const key = JSON.stringify(data)
         if (key !== clipKey) { clipKey = key; clipData = data }
     }
     onClipIdChanged: refresh()
-    Connections { target: timeline; function onChanged() { panel.refresh() } }
+    onVisibleChanged: if (visible && stale) refresh()
+    Connections { target: timeline; function onChanged() { if (panel.visible || !panel.clipId) panel.refresh(); else panel.stale = true } }
     readonly property var media: Ui.selectedMedia !== "" && !Ui.selectedMedia.startsWith("sequence://") ? mediaPool.get(Ui.selectedMedia) : null
 
     component Row2: RowLayout {
