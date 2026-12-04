@@ -1,0 +1,18 @@
+[
+ {"wait": 800},
+ {"eval": "win.switchWorkspace('editing'); program.seek(45); timeline.selectIds([timeline.topVideoClipAt(45)]); Ui.transitionClipboard = { id: timeline.topVideoClipAt(45), find: function f(o, n) { if (!o) return null; if (o.objectName === n) return o; for (const c of Array.from(o.children || [])) { const r = f(c, n); if (r) return r } return null }, op: function () { const fx = timeline.clip(Ui.transitionClipboard.id).effects; for (let i = 0; i < fx.length; ++i) if (fx[i].type === 'opacity') return fx[i]; return null }, val: function (k) { const o = Ui.transitionClipboard.op(); const p = o && o.params ? o.params.find(x => x.key === k) : null; return p ? p.value : undefined } }; true"},
+ {"wait": 500},
+ {"check": "!!Ui.transitionClipboard.find(win.contentItem, 'tool-rectangle') && !!Ui.transitionClipboard.find(win.contentItem, 'tool-opacityEllipse') && !!Ui.transitionClipboard.find(win.contentItem, 'tool-pen')", "note": "the Tools panel shows Pen, the shapes and the masks as their own slots"},
+ {"eval": "Ui.tool = 'opacityRect'; const r = programPanel.frameRectForTest(); const p = programPanel.mapToItem(null, r.x + r.width * 0.25, r.y + r.height * 0.25); const q = programPanel.mapToItem(null, r.x + r.width * 0.75, r.y + r.height * 0.75); Ui.transitionClipboard.drag = [p.x, p.y, q.x, q.y]; true"},
+ {"drag": "Ui.transitionClipboard.drag"},
+ {"wait": 300},
+ {"check": "Ui.transitionClipboard.val('maskShape') === 2", "note": "dragging with the Rectangle Mask tool puts a rectangle mask on the clip's Opacity"},
+ {"check": "Math.abs(Ui.transitionClipboard.val('maskX') - 50) < 3 && Math.abs(Ui.transitionClipboard.val('maskWidth') - 50) < 4 && Math.abs(Ui.transitionClipboard.val('maskHeight') - 50) < 4", "note": "covering the dragged box (the middle half of a full-frame clip)"},
+ {"eval": "timeline.undo(); Ui.tool = 'opacityEllipse'; true"},
+ {"check": "Ui.transitionClipboard.val('maskShape') === 0 || Ui.transitionClipboard.val('maskShape') === undefined", "note": "one undo takes the mask off"},
+ {"drag": "Ui.transitionClipboard.drag"},
+ {"wait": 300},
+ {"check": "Ui.transitionClipboard.val('maskShape') === 1", "note": "the Ellipse Mask tool draws an ellipse mask"},
+ {"eval": "Ui.tool = 'select'; true"},
+ {"quit": 0}
+]

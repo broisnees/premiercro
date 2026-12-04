@@ -107,6 +107,59 @@ Item {
         }
         return added
     }
+    // The Edit workspace's mask tools: a mask on the Opacity of the picked
+    // video clip (else the top one under the playhead), drawn right in the
+    // picture as Premiere's Effect Controls masks are. Ellipse and Rectangle
+    // drag out the box (a click makes a centered one); the Pen clicks points.
+    function opacityMaskTarget() {
+        const picked = timeline.selection.filter(id => timeline.clipIsVideo(id))
+        return picked.length > 0 ? picked[0] : timeline.topVideoClipAt(program.position)
+    }
+    function opacityIndex(id) {
+        const effects = timeline.clip(id).effects || []
+        for (let i = 0; i < effects.length; ++i)
+            if (effects[i].type === "opacity")
+                return i
+        return -1
+    }
+    // A point in this item to the layer's fractions (maskOverlay.toLayer's
+    // maths, for a clip that isn't the overlay's).
+    function layerFraction(g, x, y) {
+        const sx = view.frameRect.width / timeline.frameWidth, s = view.frameRect.height / timeline.frameHeight
+        const px = (x - view.frameRect.x) / sx - g.cx - g.ax, py = (y - view.frameRect.y) / s - g.cy - g.ay
+        const a = -g.rotation * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a)
+        return Qt.point((c * px - sn * py + g.ax) / g.w + 0.5, (sn * px + c * py + g.ay) / g.h + 0.5)
+    }
+    function drawOpacityMask(x, y, w, h) {
+        const id = opacityMaskTarget()
+        const index = id ? opacityIndex(id) : -1
+        const g = index >= 0 ? timeline.layerGeometry(id, program.position) : ({})
+        if (!g.w) {
+            Ui.toast(qsTr("Put the playhead over a video clip to mask it."))
+            return false
+        }
+        if (Ui.tool === "opacityPen") {
+            timeline.selectIds([id])
+            Ui.pickMask(id, index)
+            Ui.maskDrawClip = id
+            // The Pen's first click is its first point.
+            maskOverlay.drawn = [maskOverlay.toLayer(x, y)]
+            maskOverlay.forceActiveFocus()
+            return true
+        }
+        let a = layerFraction(g, x, y), b = layerFraction(g, x + w, y + h)
+        if (w <= 4 || h <= 4) {
+            a = Qt.point(a.x - 0.2, a.y - 0.2)
+            b = Qt.point(a.x + 0.4, a.y + 0.4)
+        }
+        timeline.setParams(id, index, { maskShape: Ui.tool === "opacityEllipse" ? 1 : 2,
+                                        maskX: (a.x + b.x) * 50, maskY: (a.y + b.y) * 50,
+                                        maskWidth: Math.abs(b.x - a.x) * 100, maskHeight: Math.abs(b.y - a.y) * 100 },
+                           program.position, qsTr("Draw Mask"))
+        timeline.selectIds([id])
+        Ui.pickMask(id, index)
+        return true
+    }
     readonly property string role: isSource ? "source" : "program"
     readonly property real markIn: isSource ? session.sourceIn : timeline.inPoint
     readonly property real markOut: isSource ? session.sourceOut : timeline.outPoint
@@ -439,7 +492,7 @@ Item {
                 // middle-button drag, under a hand cursor.
                 readonly property bool panning: pressed && view.zoom > 0 && (Ui.tool === "hand" || pressedButtons & Qt.MiddleButton)
                 cursorShape: panning ? Qt.ClosedHandCursor : Ui.tool === "hand" ? Qt.OpenHandCursor : (Ui.tool === "type" || Ui.tool === "verticalType") && !monitor.isSource ? Qt.IBeamCursor
-                             : (Ui.tool === "rectangle" || Ui.tool === "ellipse" || Ui.tool === "polygon" || Ui.tool === "pen" || Ui.tool === "objectMask" || Ui.tool.startsWith("mask")) && !monitor.isSource ? Qt.CrossCursor : Qt.ArrowCursor
+                             : (Ui.tool === "rectangle" || Ui.tool === "ellipse" || Ui.tool === "polygon" || Ui.tool === "pen" || Ui.tool === "objectMask" || Ui.tool.startsWith("mask") || Ui.tool.startsWith("opacity")) && !monitor.isSource ? Qt.CrossCursor : Qt.ArrowCursor
                 property point pressAt
                 property point startPan
                 property real stepCarry: 0
@@ -463,8 +516,13 @@ Item {
                     }
                     if (event.button === Qt.MiddleButton)
                         return
-                    if ((Ui.tool === "rectangle" || Ui.tool === "ellipse" || Ui.tool === "polygon" || Ui.tool === "maskEllipse" || Ui.tool === "maskRect") && !monitor.isSource) {
+                    if ((Ui.tool === "rectangle" || Ui.tool === "ellipse" || Ui.tool === "polygon" || Ui.tool === "maskEllipse" || Ui.tool === "maskRect"
+                         || Ui.tool === "opacityEllipse" || Ui.tool === "opacityRect") && !monitor.isSource) {
                         shapeDraw = Qt.rect(event.x, event.y, 0, 0)
+                        return
+                    }
+                    if (Ui.tool === "opacityPen" && !monitor.isSource && !maskOverlay.drawing) {
+                        monitor.drawOpacityMask(event.x, event.y, 0, 0)
                         return
                     }
                     if (Ui.tool === "pen" && !monitor.isSource) {
@@ -566,6 +624,10 @@ Item {
                     shapeDraw = Qt.rect(-1, -1, 0, 0)
                     if (Ui.tool.startsWith("mask")) {
                         monitor.colorMaskAt(r.x, r.y, r.width, r.height)
+                        return
+                    }
+                    if (Ui.tool === "opacityEllipse" || Ui.tool === "opacityRect") {
+                        monitor.drawOpacityMask(r.x, r.y, r.width, r.height)
                         return
                     }
                     const shape = Ui.tool === "rectangle" ? "Rectangle" : Ui.tool === "ellipse" ? "Ellipse" : "Polygon"

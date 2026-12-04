@@ -3,9 +3,10 @@ import QtQuick
 // Premiere's Tools panel: rounded buttons that wrap into as many columns as
 // the panel is wide, the active tool filled blue. Tools that share a slot
 // (Track Select Forward and Backward, Ripple, Rolling and Rate Stretch, Slip
-// and Slide, Hand and Zoom) carry a small corner triangle; press and hold,
-// or right-click, to pick another, and the slot keeps showing the last one
-// used, as in Premiere.
+// and Slide, the shapes, the masks, Hand and Zoom) carry a small corner
+// triangle; click it, press and hold, or right-click to pick another from a
+// menu with their icons, and the slot keeps showing the last one used, as in
+// Premiere.
 Rectangle {
     id: panel
     color: Style.panel
@@ -32,6 +33,10 @@ Rectangle {
         ellipse: { icon: "ellipse", tip: qsTr("Ellipse Tool: drag in the Program Monitor"), key: "" },
         polygon: { icon: "polygon", tip: qsTr("Polygon Tool: drag in the Program Monitor"), key: "" },
         objectMask: { icon: "objectMask", tip: qsTr("Object Mask Tool: click an object in the Program Monitor to mask it"), key: "" },
+        // Masks on the clip's Opacity, drawn in the Program Monitor.
+        opacityEllipse: { icon: "maskEllipse", tip: qsTr("Ellipse Mask Tool: drag over the clip in the Program Monitor"), key: "" },
+        opacityRect: { icon: "maskRect", tip: qsTr("Rectangle Mask Tool: drag over the clip in the Program Monitor"), key: "" },
+        opacityPen: { icon: "maskPen", tip: qsTr("Pen Mask Tool: click points over the clip, Enter to close"), key: "" },
         // The Color workspace's mask tools: each adds a mask to the Color
         // panel's current Adjustment.
         maskObject: { icon: "objectMask", tip: qsTr("Object Mask Tool: click an object in the Program Monitor"), key: "" },
@@ -44,7 +49,8 @@ Rectangle {
     readonly property var groups: Ui.workspace === "color"
         ? [["select"], ["maskObject", "maskEllipse", "maskRect", "maskPen", "maskHsl", "maskLuma"], ["hand", "zoom"]]
         : [["select"], ["trackForward", "trackBackward"], ["ripple", "roll", "rateStretch"],
-           ["razor", "spectralRepair"], ["slip", "slide"], ["pen", "rectangle", "ellipse", "polygon"], ["objectMask"], ["hand", "zoom"], ["type", "verticalType"]]
+           ["razor", "spectralRepair"], ["slip", "slide"], ["pen"], ["rectangle", "ellipse", "polygon"],
+           ["opacityEllipse", "opacityRect", "opacityPen", "objectMask"], ["hand", "zoom"], ["type", "verticalType"]]
     // The tool each grouped slot shows: the last one picked from it.
     property var shown: ({})
     function front(group) {
@@ -87,13 +93,21 @@ Rectangle {
                 onClicked: Ui.tool = toolId
                 onPressAndHold: if (modelData.length > 1) groupMenu.popup(slot, slot.width, 0)
                 onRightClicked: if (modelData.length > 1) groupMenu.popup(slot, slot.width, 0)
-                // The corner triangle of a slot holding several tools.
+                // The corner triangle of a slot holding several tools; a click
+                // on it opens the slot's menu straight away.
                 Icon {
                     visible: slot.modelData.length > 1
                     anchors { right: parent.right; bottom: parent.bottom; margins: 1 }
                     name: "cornerTriangle"
                     size: 6
                     color: slot.active ? "white" : Style.textDim
+                }
+                MouseArea {
+                    visible: slot.modelData.length > 1
+                    anchors { right: parent.right; bottom: parent.bottom }
+                    width: 11
+                    height: 11
+                    onClicked: groupMenu.popup(slot, slot.width, 0)
                 }
                 PMenu {
                     id: groupMenu
@@ -105,6 +119,7 @@ Rectangle {
                         delegate: PMenuItem {
                             readonly property string toolId: modelData
                             text: panel.tools[toolId].tip.split(":")[0]
+                            iconName: panel.tools[toolId].icon
                             shortcut: panel.tools[toolId].key
                             checkable: true
                             bullet: true

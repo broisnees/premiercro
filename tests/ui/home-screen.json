@@ -1,0 +1,21 @@
+[
+ {"wait": 800},
+ {"eval": "Ui.transitionClipboard = { find: function f(o, n) { if (!o) return null; if (o.objectName === n) return o; const kids = [].concat(o.contentItem ? [o.contentItem] : [], Array.from(o.children || [])); for (const c of kids) { const r = f(c, n); if (r) return r } return null } }; const real = project.path; const list = [real]; for (let i = 1; i <= 7; ++i) list.push('/nowhere/Cut ' + i + '.a1edit'); prefs.set('recentProjects', list); win.showHome = true; true"},
+ {"wait": 400},
+ {"check": "Ui.transitionClipboard.find(win.contentItem, 'homeRecent').count === 8", "note": "Home lists every recent project"},
+ {"check": "Ui.transitionClipboard.find(win.contentItem, 'homeFilter').visible", "note": "with a filter once the list is long"},
+ {"check": "!modeTabs.visible", "note": "and no project tabs, undo or export in the top bar"},
+ {"eval": "Ui.transitionClipboard.find(win.contentItem, 'homeFilter').text = 'cut 3'; true"},
+ {"wait": 200},
+ {"check": "Ui.transitionClipboard.find(win.contentItem, 'homeRecent').count === 1", "note": "the filter narrows the list"},
+ {"eval": "Ui.transitionClipboard.find(win.contentItem, 'homeFilter').text = ''; prefs.removeRecent('/nowhere/Cut 3.a1edit'); true"},
+ {"wait": 200},
+ {"check": "Ui.transitionClipboard.find(win.contentItem, 'homeRecent').count === 7", "note": "Remove from Recent takes it off"},
+ {"eval": "prefs.set('recentProjects', []); true"},
+ {"wait": 200},
+ {"check": "Ui.transitionClipboard.find(win.contentItem, 'homeEmpty').visible", "note": "an empty list shows the empty state"},
+ {"eval": "win.showHome = false; true"},
+ {"wait": 200},
+ {"check": "modeTabs.visible", "note": "leaving Home brings the top bar back"},
+ {"quit": 0}
+]

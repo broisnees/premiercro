@@ -153,9 +153,13 @@ QVariantMap Settings::defaults()
         {"timelineSnapPlayhead", true},
         {"timelinePasteToTargets", true}, // Premiere pastes to the lowest targeted track
         {"timelineShowNames", true},
+        // Show Audio Keyframes on, as in Premiere: audio clips carry their
+        // volume line and keyframes to Ctrl-click. Video's opacity line
+        // stays off: on a collapsed video track it runs through the middle
+        // of the clip, where clips are grabbed to move them.
         {"timelineBands", false},
         // Timeline Display Settings (wrench) and Timeline preferences
-        {"timelineAudioBands", false},
+        {"timelineAudioBands", true},
         {"timelineDuplicateFrames", false},
         {"timelineThroughEdits", false},
         {"timelineClipMarkers", true},
@@ -614,6 +618,7 @@ QVariantMap Settings::fileDetails(const QString &path)
     if (!info.exists())
         return {};
     return {{"size", double(info.size())}, {"modified", info.lastModified().toString("yyyy-MM-dd HH:mm")},
+            {"modifiedMs", double(info.lastModified().toMSecsSinceEpoch())},
             {"created", info.birthTime().isValid() ? info.birthTime().toString("yyyy-MM-dd HH:mm") : QString()},
             {"folder", info.absolutePath()}, {"name", info.fileName()}};
 }

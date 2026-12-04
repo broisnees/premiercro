@@ -170,6 +170,23 @@ QPainterPath IconProvider::parsePath(const QString &data)
     return path;
 }
 
+// Pixel hinting, as native icon sets are drawn: at icon sizes a 24-unit
+// glyph scaled by 2/3 puts most lines between two pixel rows, and
+// antialiasing smears them into soft grey pairs. Straight segments snap to
+// the device pixel grid (whole pixels for fills, pixel centres for strokes
+// of odd width) and stroke widths round to whole pixels; curves keep their
+// antialiased shape.
+static QPainterPath snapped(const QPainterPath &path, const QTransform &toPixels, double offset)
+{
+    QPainterPath out = toPixels.map(path);
+    for (int i = 0; i < out.elementCount(); ++i) {
+        const QPainterPath::Element e = out.elementAt(i);
+        if (e.type == QPainterPath::MoveToElement || e.type == QPainterPath::LineToElement)
+            out.setElementPositionAt(i, std::round(e.x - offset) + offset, std::round(e.y - offset) + offset);
+    }
+    return out;
+}
+
 QImage IconProvider::render(const QString &fill, const QString &stroke, double strokeWidth, double cx, double cy,
                             int px, const QColor &color)
 {
@@ -177,17 +194,21 @@ QImage IconProvider::render(const QString &fill, const QString &stroke, double s
     image.fill(Qt::transparent);
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.scale(px / 24.0, px / 24.0);
+    const double scale = px / 24.0;
     // `c`: how far the drawing sits off the middle of its box, taken back.
-    painter.translate(-cx, -cy);
+    QTransform toPixels;
+    toPixels.scale(scale, scale);
+    toPixels.translate(-cx, -cy);
     if (!fill.isEmpty()) {
-        QPainterPath path = parsePath(fill);
+        QPainterPath path = snapped(parsePath(fill), toPixels, 0);
         path.setFillRule(Qt::WindingFill);
         painter.fillPath(path, color);
     }
     if (!stroke.isEmpty()) {
-        QPen pen(color, strokeWidth > 0 ? strokeWidth : 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-        painter.strokePath(parsePath(stroke), pen);
+        const double width = std::max(1.0, std::round((strokeWidth > 0 ? strokeWidth : 2) * scale));
+        const double offset = int(width) % 2 ? 0.5 : 0.0;
+        QPen pen(color, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        painter.strokePath(snapped(parsePath(stroke), toPixels, offset), pen);
     }
     return image;
 }
