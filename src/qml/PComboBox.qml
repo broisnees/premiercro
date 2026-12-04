@@ -59,10 +59,10 @@ ComboBox {
         border.color: box.visualFocus ? Style.accent : box.hovered ? Style.gray(0.50) : Style.gray(0.38)
         opacity: box.enabled ? 1 : 0.5
     }
-    // Premiere's list: rows lit by a quiet gray under the pointer, the
-    // current entry marked by a blue check. Rows never move: the list is
+    // The same rows as PMenu: lit blue under the pointer, the current
+    // entry marked by a check. Rows never move: the list is
     // exactly as tall as its rows, so it only scrolls when it can't fit.
-    readonly property int rowHeight: 22
+    readonly property int rowHeight: 24
     delegate: ItemDelegate {
         id: option
         required property int index
@@ -81,7 +81,7 @@ ComboBox {
                 y: (option.divided ? 7 : 0) + (box.rowHeight - height) / 2
                 name: "check"
                 size: 12
-                color: Style.accent
+                color: option.highlighted ? "white" : Style.accent
                 visible: option.current
             }
             Text {
@@ -92,7 +92,7 @@ ComboBox {
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
                 text: box.textRole ? (Array.isArray(box.model) ? option.modelData[box.textRole] : option.model[box.textRole]) : option.modelData
-                color: option.current ? Style.accent : option.highlighted ? Style.strong : Style.text
+                color: option.highlighted ? "white" : option.current ? Style.accent : Style.strong
                 font: box.font
             }
         }
@@ -101,12 +101,12 @@ ComboBox {
             width: parent.width
             height: box.rowHeight
             radius: 4
-            color: option.highlighted ? Style.gray(0.30) : "transparent"
+            color: option.highlighted ? Style.accent : "transparent"
         }
     }
     popup: Popup {
         y: box.height + 2
-        width: Math.max(box.width, 150)
+        width: Math.max(box.width, 160)
         padding: 4
         implicitHeight: Math.min((listLoader.item ? listLoader.item.contentHeight : 0) + topPadding + bottomPadding, 520)
         // Opens straight away, the list built once per opening.

@@ -20,8 +20,11 @@ Item {
     // Follows `showing` until it first changes, then stays true.
     property bool shapeMade: showing
     onShowingChanged: shapeMade = true
+    // Centered, never sized: a Loader with a size resizes its item, which
+    // squeezed the 24-unit drawing into the icon's box before the scale and
+    // pushed every glyph down and right by a sixth of its size.
     Loader {
-        anchors.fill: parent
+        anchors.centerIn: parent
         active: root.shapeMade
         sourceComponent: shape
     }
